@@ -26,7 +26,7 @@ change, the affected surface, and the upgrade or migration impact.
 - After an upgrade, the apiserver deletes `run_event`'s stored progress pings in the background
   (`src/apiserver/src/realtime/run-event-ping-sweep.ts`). The host switch is `ORBIT_RUN_EVENT_PING_SWEEP_MODE`
   (`on` by default, `off` to stop); Compose maps it to the container's `ORBIT_RUN_EVENT_PING_SWEEP`. Migration
-  `2377_run_event_ping_sweep` creates only the sweep's state table and reads and writes no row of `run_event`.
+  `2475_run_event_ping_sweep` creates only the sweep's state table and reads and writes no row of `run_event`.
   About a minute after start the leader walks the heap once, paced to about 250 MB of the sweep's own WAL an hour.
   A million pings take about 1.5 hours (from the rehearsal at this pace). The autovacuum that follows writes about
   0.70 to 0.91 byte for each byte the sweep writes, in bursts the pace does not control; sweep and vacuum together
@@ -62,6 +62,12 @@ change, the affected surface, and the upgrade or migration impact.
 
 ### Changed
 
+- Runners follow OpenCode 2 (npm's `@opencode/cli`). They used to ask npm for `opencode-ai`, OpenCode 1's package,
+  which stopped at 1.19.6, so OpenCode 1.19 counted as up to date for good and OpenCode 2 was never updated. The Orbit
+  Cloud image moves from OpenCode 2.6.3 to 2.6.4. **Upgrade impact:** a runner on OpenCode 1 moves to OpenCode 2 by
+  itself (`opencode upgrade --major`) once no OpenCode session is running on it, and conversations started on
+  OpenCode 1 go on there. To keep a runner on OpenCode 1, set `ORBIT_NO_ENGINE_UPDATE=1` on it, which also stops the
+  updates of its other engines.
 - The public roadmap now separates current work, recently shipped work, and later direction, and no longer
   lists the onboarding, configuration-reference, API-reference, or release-verification work as upcoming.
 - The community guide states a sustainable maintainer response and community update cadence, including the

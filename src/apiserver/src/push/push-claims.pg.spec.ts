@@ -64,8 +64,8 @@ interface Sent {
 function apiserver(url: string, by: string, sent: Sent[]) {
   const db = prismaClientFor(url);
   const push = new PushService(db as unknown as PrismaService, CONFIG);
-  (push as unknown as { deliver: (tokens: unknown[], body: string) => Promise<number> }).deliver = async (tokens, body) => {
-    const payload = JSON.parse(body) as { kind: string; sessionID?: string };
+  (push as unknown as { deliver: (tokens: unknown[], body: string | ((locale: 'en' | 'zh-Hans') => string)) => Promise<number> }).deliver = async (tokens, body) => {
+    const payload = JSON.parse(typeof body === 'function' ? body('en') : body) as { kind: string; sessionID?: string };
     sent.push({ by, kind: payload.kind, sessionId: payload.sessionID });
     return tokens.length;
   };

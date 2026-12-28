@@ -100,6 +100,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'createdBySessionId',
   'runsForSessionId',
   'createdByRunnerId',
+  // `managed_sandbox_route_auth_code.route_id` (2379): the preview route a sign-in code is for. An address, as `sandboxId`.
+  'routeId',
   'id',
   'ownerId',
   'userId',
@@ -829,6 +831,24 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'sourceEntryId',
   'targetEntryId',
   'destParentId',
+  // Orbit Cloud hosted services (migration 2445, docs/cloud-services-design.md §1, §4.2): a hosted service,
+  // the sandbox a release was promoted from, and the service's current release. Addresses routes and tools
+  // accept and return; never a fence.
+  'serviceId',
+  'sourceSandboxId',
+  'currentReleaseId',
+  // Its safe deploys (migration 2452, §9.7): the release being deployed, the one before it, the failed one it came back
+  // from, and the release whose code a return runs again. Addresses of releases like the current one's; never a fence.
+  'targetReleaseId',
+  'previousReleaseId',
+  'returnedFromReleaseId',
+  'codeFromId',
+  // Its off-cluster copies (migration 2470, §9.8): the copy a restore brings back, the one that undoes it, the restore
+  // itself, and the release a copy has. Addresses the backup routes return and accept; never a fence.
+  'backupId',
+  'undoBackupId',
+  'restoreId',
+  'releaseId',
 ]);
 
 /** `@db.Uuid` columns that are NOT public ids. They are opaque lease/fence tokens: the runner
@@ -876,6 +896,16 @@ export const NEVER_PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'mergeOperationOwner',
   'commitOperationId',
   'commitOperationOwner',
+  // `runner.worktree_reclaim_id` (migration 2322): opaque compare-and-swap correlation token echoed as `operationId`
+  // between runner and apiserver, never exposed as a public row address.
+  'worktreeReclaimId',
+  // A hosted service's backup job lease (`managed_service.backup_lease_id`, migration 2470): a compare-and-swap fence.
+  'backupLeaseId',
+  // The set a hosted service's copy is in (`managed_service_backup.set_id`, migration 2470). It is part of the names of the
+  // set's objects in the bucket and of what binds its sealed key, byte for byte, and it is in no request and no response.
+  'setId',
+  // The log that goes on from a hosted service's copy (`managed_service_backup.database_log_id`, migration 2472). As above.
+  'databaseLogId',
   // Deployment and coordinator epochs are equality identities, not rows with a public lookup
   // surface. Translating one would make a heartbeat bind to another expectation or let a logical
   // clock/RunEvent appear to belong to a different lease generation.
@@ -927,4 +957,8 @@ export const NEVER_PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // SQL (managed-runner-instance.ts, drive-mount-credential.ts), and in activity payloads. No route takes it, and it was
   // never translated; this keeps it so.
   'mappingId',
+  // `dingtalk_link.app_id` and `dingtalk_inbound_event.app_id` (migration 2412): the dingtalk_app row a link or a message
+  // belongs to. No row is handed to a caller with it and no request carries it, so the generic codec never meets it; the
+  // name is shared with Feishu's and GitHub's app ids, which this keeps untranslated as they were.
+  'appId',
 ]);

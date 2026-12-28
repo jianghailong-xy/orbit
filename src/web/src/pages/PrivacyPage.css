@@ -9,6 +9,7 @@
   flex-direction: column;
   overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   background: var(--bg-base);
   color: var(--text-1);
   font-size: 15px;

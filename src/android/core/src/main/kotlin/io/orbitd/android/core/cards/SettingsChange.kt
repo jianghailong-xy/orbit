@@ -1,5 +1,10 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguagePreference
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.translation.Translation
 import java.time.Instant
@@ -12,26 +17,26 @@ import kotlinx.serialization.json.*
  * `SettingsLinkCard.tsx`, `settings/SettingChangedLine.tsx`.
  */
 object SettingsChangeCopy {
-    fun heading(count: Int) = "⚙️ Confirm: change $count setting${if (count == 1) "" else "s"}?"
-    const val newSessionsOnly = "Applies to new sessions only."
-    fun agentSays(why: String) = "The agent says: $why"
-    const val foot = "Only these change. You can change them back in Settings."
-    const val save = "Save changes"
-    const val chat = "💬 Chat about this"
-    const val declinePlaceholder = "What should the agent know? It reads this."
-    const val decline = "Decline"
-    const val keep = "Keep it"
-    fun changed(count: Int) = "✓ Changed $count setting${if (count == 1) "" else "s"}"
-    const val undo = "Undo"
-    const val undone = "Undone"
-    const val declined = "Declined"
-    const val stale = "This setting changed since it was proposed."
-    const val openInSettings = "Open in Settings"
-    const val turnedOn = "Turned on from"
-    const val turnedOff = "Turned off from"
-    const val setFrom = "Set from"
-    const val aConversation = "a conversation"
-    const val untitledConversation = "Untitled conversation"
+    fun heading(count: Int, l10n: OrbitL10n = englishWords) = l10n.t(Sessions.approvalSettingsHeading, mapOf("count" to count))
+    val newSessionsOnly: String get() = englishWords.t(Sessions.approvalSettingsNewSessionsOnly)
+    fun agentSays(why: String, l10n: OrbitL10n = englishWords) = l10n.t(Sessions.approvalSettingsAgentSays, mapOf("why" to why))
+    val foot: String get() = englishWords.t(Sessions.approvalSettingsFoot)
+    val save: String get() = englishWords.t(Sessions.approvalSaveChanges)
+    val chat: String get() = englishWords.t(Sessions.approvalChatEmoji)
+    val declinePlaceholder: String get() = englishWords.t(Sessions.approvalSettingsDeclinePlaceholder)
+    val decline: String get() = englishWords.t(Sessions.ownerRequestDecline)
+    val keep: String get() = englishWords.t(Sessions.ownerRequestKeepIt)
+    fun changed(count: Int, l10n: OrbitL10n = englishWords) = l10n.t(Sessions.approvalSettingsChanged, mapOf("count" to count))
+    val undo: String get() = englishWords.t(Common.undo)
+    val undone: String get() = englishWords.t(Sessions.approvalSettingsUndone)
+    val declined: String get() = englishWords.t(Sessions.ownerRequestDeclined)
+    val stale: String get() = englishWords.t(Sessions.approvalSettingsStale)
+    val openInSettings: String get() = englishWords.t(Sessions.approvalSettingsOpen)
+    val turnedOn: String get() = englishWords.t(Sessions.approvalSettingsTurnedOn)
+    val turnedOff: String get() = englishWords.t(Sessions.approvalSettingsTurnedOff)
+    val setFrom: String get() = englishWords.t(Sessions.approvalSettingsSetFrom)
+    val aConversation: String get() = englishWords.t(Sessions.approvalSettingsAConversation)
+    val untitledConversation: String get() = englishWords.t(Sessions.approvalSettingsUntitled)
 }
 
 /** One change on a card, as the request's payload holds it (`{changes: [{key, from, to, tier}]}`). */
@@ -42,52 +47,61 @@ data class SettingChangedBy(val sessionId: String, val requestId: String, val at
 
 /** A Settings row, found by its link name or by the preference key it writes. [page] is the Settings page's route id that holds the
  * row; null for a row on Settings' own list (Theme). [webPage] and [section] name it on the web, for `Settings › General › Translation`. */
-data class SettingPlace(val key: String, val title: String, val page: String?, val webPage: String, val section: String?)
+data class SettingPlace(val key: String, val titleKey: String, val page: String?, val webPageKey: String, val sectionKey: String?) {
+    val title: String get() = englishWords.t(titleKey)
+    val webPage: String get() = englishWords.t(webPageKey)
+    val section: String? get() = sectionKey?.let { englishWords.t(it) }
+}
 
 object SettingsFromConversation {
-    private fun row(key: String, title: String, page: String?, webPage: String, section: String?) =
-        key to SettingPlace(key, title, page, webPage, section)
+    private fun row(key: String, titleKey: String, page: String?, webPageKey: String, sectionKey: String?) =
+        key to SettingPlace(key, titleKey, page, webPageKey, sectionKey)
 
     private val rows: Map<String, SettingPlace> = mapOf(
-        row("theme", "Theme", null, "Appearance", null),
-        row("translationEnabled", "Translate conversations", GENERAL_PAGE, "General", "Translation"),
-        row("translationLanguage", "Your language", GENERAL_PAGE, "General", "Translation"),
-        row("translationAgentLanguage", "Agents work in", GENERAL_PAGE, "General", "Translation"),
-        row("translationBilingual", "Show both languages", GENERAL_PAGE, "General", "Translation"),
-        row("notifySessionFinished", "When a session finishes", NOTIFICATIONS_PAGE, "Notifications", null),
-        row("notifyAgentMessage", "When an agent asks for you", NOTIFICATIONS_PAGE, "Notifications", null),
-        row("recaps", "Session recaps", GENERAL_PAGE, "General", "New sessions"),
-        row("promptSuggestions", "Suggested replies", GENERAL_PAGE, "General", "New sessions"),
-        row("promptOptimizer", "Prompt optimizer", GENERAL_PAGE, "General", "New sessions"),
+        row("theme", Settings.theme, APPEARANCE_PAGE, Settings.appearance, null),
+        row("uiLanguage", Settings.language, APPEARANCE_PAGE, Settings.appearance, null),
+        row("translationEnabled", Settings.translateConversations, GENERAL_PAGE, Settings.pageGeneral, Settings.sectionTranslation),
+        row("translationLanguage", Settings.yourLanguage, GENERAL_PAGE, Settings.pageGeneral, Settings.sectionTranslation),
+        row("translationAgentLanguage", Settings.agentsWorkIn, GENERAL_PAGE, Settings.pageGeneral, Settings.sectionTranslation),
+        row("translationBilingual", Settings.showBothLanguages, GENERAL_PAGE, Settings.pageGeneral, Settings.sectionTranslation),
+        row("notifySessionFinished", Settings.notifySessionFinished, NOTIFICATIONS_PAGE, Settings.pageNotifications, null),
+        row("notifyAgentMessage", Settings.notifyAgentMessage, NOTIFICATIONS_PAGE, Settings.pageNotifications, null),
+        row("recaps", Settings.sessionRecaps, GENERAL_PAGE, Settings.pageGeneral, Settings.sectionNewSessions),
+        row("promptSuggestions", Settings.suggestedReplies, GENERAL_PAGE, Settings.pageGeneral, Settings.sectionNewSessions),
+        row("promptOptimizer", Settings.promptOptimizer, GENERAL_PAGE, Settings.pageGeneral, Settings.sectionNewSessions),
         // Providers → Model routing, beside the model tiers they route by: the web's page names no section.
-        row("acceptBetaUpdates", "Beta updates", GENERAL_PAGE, "General", "Updates"),
-        row("modelRouting", "Route by tier", MODEL_ROUTING_PAGE, "Model routing", null),
-        row("optimizeFor", "Optimize For", MODEL_ROUTING_PAGE, "Model routing", null),
-        row("relaxBlockedPins", "Run pinned tasks elsewhere", MODEL_ROUTING_PAGE, "Model routing", null),
-        row("subagentBlockedProviders", "SubAgent providers", MODEL_ROUTING_PAGE, "Model routing", null),
-        row("defaultPermissionMode", "Default permission mode", GENERAL_PAGE, "General", "New sessions"),
-        row("enableOrchestration", "Let sessions orchestrate", GENERAL_PAGE, "General", "Orchestration"),
-        row("cardFreeTaskCreates", "Tasks a session files without asking", GENERAL_PAGE, "General", "Orchestration"),
-        row("sandboxesEnabled", "Sandboxes", SANDBOXES_PAGE, "Sandboxes", null),
+        row("acceptBetaUpdates", Settings.betaUpdates, GENERAL_PAGE, Settings.pageGeneral, Settings.updates),
+        row("modelRouting", Settings.routeByTier, MODEL_ROUTING_PAGE, Settings.pageModelRouting, null),
+        row("optimizeFor", Settings.optimizeFor, MODEL_ROUTING_PAGE, Settings.pageModelRouting, null),
+        row("relaxBlockedPins", Settings.runPinnedElsewhere, MODEL_ROUTING_PAGE, Settings.pageModelRouting, null),
+        row("subagentBlockedProviders", Settings.subagentBlockedProviders, MODEL_ROUTING_PAGE, Settings.pageModelRouting, null),
+        row("defaultPermissionMode", Settings.defaultPermissionMode, GENERAL_PAGE, Settings.pageGeneral, Settings.sectionNewSessions),
+        row("enableOrchestration", Settings.letSessionsOrchestrate, GENERAL_PAGE, Settings.pageGeneral, Settings.sectionOrchestration),
+        row("cardFreeTaskCreates", Settings.cardFreeTaskCreates, GENERAL_PAGE, Settings.pageGeneral, Settings.sectionOrchestration),
+        row("sandboxesEnabled", Settings.sandboxes, SANDBOXES_PAGE, Settings.pageSandboxes, null),
+        row("previewsEnabled", Settings.previews, SANDBOXES_PAGE, Settings.pageSandboxes, null),
+        row("servicesEnabled", Settings.services, SANDBOXES_PAGE, Settings.pageSandboxes, null),
     )
 
     /** The keys with no row of their own in Settings, by title. */
     private val rowless = mapOf(
-        "coordinatorLivenessWindowSeconds" to "Coordinator liveness window",
-        "defaultModel" to "Default model", "defaultModels" to "Default model per provider",
-        "defaultEffort" to "Default effort",
+        "coordinatorLivenessWindowSeconds" to Sessions.approvalSettingsLivenessWindow,
+        "defaultModel" to Settings.providersDefaultModel, "defaultModels" to Sessions.approvalSettingsDefaultModels,
+        "defaultEffort" to Sessions.approvalSettingsDefaultEffort,
     )
 
     /** Settings' route ids for the pages that hold rows (`SettingsScreen`). */
     const val GENERAL_PAGE = "sessions"
     const val NOTIFICATIONS_PAGE = "notifications"
+    const val APPEARANCE_PAGE = "appearance"
     const val MODEL_ROUTING_PAGE = "model-routing"
     const val SANDBOXES_PAGE = "sandboxes"
 
-    private val permissionLabels = mapOf("default" to "Default", "acceptEdits" to "Accept Edits", "plan" to "Plan", "auto" to "Auto",
-        "dontAsk" to "Don't Ask", "bypassPermissions" to "Bypass")
-    private val optimizeLabels = mapOf("cost" to "Cost", "balance" to "Balance", "intelligence" to "Intelligence")
-    private val themeLabels = mapOf("system" to "System", "light" to "Light", "dark" to "Dark")
+    private val permissionLabels = mapOf("default" to Settings.feishuGroupModeDefault, "acceptEdits" to Settings.feishuGroupModeAcceptEdits,
+        "plan" to Settings.feishuGroupModePlan, "auto" to Settings.feishuGroupModeAuto, "dontAsk" to Settings.feishuGroupModeDontAsk,
+        "bypassPermissions" to Settings.feishuGroupModeBypass)
+    private val optimizeLabels = mapOf("cost" to Settings.optimizeCost, "balance" to Settings.optimizeBalance, "intelligence" to Settings.optimizeIntelligence)
+    private val themeLabels = mapOf("system" to Settings.system, "light" to Settings.light, "dark" to Settings.dark)
 
     private val loneSettings = Regex("""^\[([^\]]*)]\(orbit-settings:([^)\s]+)\)$""")
 
@@ -98,11 +112,12 @@ object SettingsFromConversation {
     fun loneLink(paragraph: String): SettingPlace? =
         loneSettings.matchEntire(paragraph.trim())?.groupValues?.get(2)?.let(::place)
 
-    fun title(key: String): String = place(key)?.title ?: rowless[key] ?: key
+    fun title(key: String, l10n: OrbitL10n = englishWords): String = (place(key)?.titleKey ?: rowless[key])?.let { l10n.t(it) } ?: key
 
     /** `Settings › General › Translation`. */
-    fun pathLabel(place: SettingPlace): String = listOfNotNull("Settings", place.webPage, place.section).joinToString(" › ")
-    fun pathLabel(forKey: String): String? = place(forKey)?.let(::pathLabel)
+    fun pathLabel(place: SettingPlace, l10n: OrbitL10n = englishWords): String =
+        listOfNotNull(Settings.title, place.webPageKey, place.sectionKey).joinToString(" › ") { l10n.t(it) }
+    fun pathLabel(forKey: String, l10n: OrbitL10n = englishWords): String? = place(forKey)?.let { pathLabel(it, l10n) }
 
     /** The changes a SETTINGS_CHANGE request carries, in the order filed. Entries naming no known key are left out. */
     fun entries(payload: JsonElement?): List<SettingsChangeEntry> =
@@ -114,10 +129,10 @@ object SettingsFromConversation {
         }
 
     /** Consecutive rows on the same Settings page share one path line; a key with no row of its own has none. */
-    fun groups(entries: List<SettingsChangeEntry>): List<Pair<String?, List<SettingsChangeEntry>>> {
+    fun groups(entries: List<SettingsChangeEntry>, l10n: OrbitL10n = englishWords): List<Pair<String?, List<SettingsChangeEntry>>> {
         val out = mutableListOf<Pair<String?, MutableList<SettingsChangeEntry>>>()
         for (entry in entries) {
-            val path = pathLabel(entry.key)
+            val path = pathLabel(entry.key, l10n)
             if (out.lastOrNull()?.first == path) out.last().second.add(entry) else out.add(path to mutableListOf(entry))
         }
         return out
@@ -126,29 +141,31 @@ object SettingsFromConversation {
     private fun JsonElement.str(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
 
     /** A value as the Settings page shows it: `Chinese (Simplified)`, not `zh-Hans`; `On`, not `true`. */
-    fun valueLabel(key: String, value: JsonElement): String {
-        (value as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull?.let { return if (it) "On" else "Off" }
+    fun valueLabel(key: String, value: JsonElement, l10n: OrbitL10n = englishWords): String {
+        (value as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull?.let { return l10n.t(if (it) Common.on else Common.off) }
         when (key) {
-            "translationLanguage", "translationAgentLanguage" -> value.str()?.let { raw -> Translation.LANGUAGES.firstOrNull { it.first == raw }?.let { return it.second } }
-            "theme" -> value.str()?.let { themeLabels[it] }?.let { return it }
-            "optimizeFor" -> value.str()?.let { optimizeLabels[it] }?.let { return it }
-            "defaultPermissionMode" -> value.str()?.let { permissionLabels[it] }?.let { return it }
-            "defaultEffort" -> return value.str()?.takeIf { it.isNotEmpty() } ?: "Engine default"
-            "defaultModel" -> return value.str()?.takeIf { it.isNotEmpty() } ?: "None"
+            "translationLanguage", "translationAgentLanguage" -> value.str()?.takeIf(Translation::isLanguage)?.let { return Translation.name(it, l10n) }
+            "theme" -> value.str()?.let { themeLabels[it] }?.let { return l10n.t(it) }
+            "uiLanguage" -> value.str()?.let { raw -> UiLanguagePreference.entries.firstOrNull { it.tag == raw } }
+                ?.let { return if (it == UiLanguagePreference.SYSTEM) l10n.t(Settings.system) else it.displayName }
+            "optimizeFor" -> value.str()?.let { optimizeLabels[it] }?.let { return l10n.t(it) }
+            "defaultPermissionMode" -> value.str()?.let { permissionLabels[it] }?.let { return l10n.t(it) }
+            "defaultEffort" -> return value.str()?.takeIf { it.isNotEmpty() } ?: l10n.t(Sessions.approvalSettingsEngineDefault)
+            "defaultModel" -> return value.str()?.takeIf { it.isNotEmpty() } ?: l10n.t(Common.none)
             "defaultModels" -> return (value as? JsonObject)?.takeIf { it.isNotEmpty() }
-                ?.let { models -> models.keys.sorted().joinToString(", ") { "$it: ${models[it]?.str().orEmpty()}" } } ?: "None"
-            "subagentBlockedProviders" -> return (value as? JsonArray)?.mapNotNull { it.str() }?.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "None"
+                ?.let { models -> models.keys.sorted().joinToString(", ") { "$it: ${models[it]?.str().orEmpty()}" } } ?: l10n.t(Common.none)
+            "subagentBlockedProviders" -> return (value as? JsonArray)?.mapNotNull { it.str() }?.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: l10n.t(Common.none)
             "coordinatorLivenessWindowSeconds" -> (value as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull?.let { seconds ->
                 return when {
-                    seconds >= 86_400 && seconds % 86_400 == 0L -> "${seconds / 86_400} ${if (seconds == 86_400L) "day" else "days"}"
-                    seconds >= 3_600 && seconds % 3_600 == 0L -> "${seconds / 3_600} ${if (seconds == 3_600L) "hour" else "hours"}"
-                    seconds >= 60 && seconds % 60 == 0L -> "${seconds / 60} ${if (seconds == 60L) "minute" else "minutes"}"
-                    else -> "$seconds ${if (seconds == 1L) "second" else "seconds"}"
+                    seconds >= 86_400 && seconds % 86_400 == 0L -> l10n.t(Sessions.approvalSettingsDurationDays, mapOf("count" to (seconds / 86_400)))
+                    seconds >= 3_600 && seconds % 3_600 == 0L -> l10n.t(Sessions.approvalSettingsDurationHours, mapOf("count" to (seconds / 3_600)))
+                    seconds >= 60 && seconds % 60 == 0L -> l10n.t(Sessions.approvalSettingsDurationMinutes, mapOf("count" to (seconds / 60)))
+                    else -> l10n.t(Sessions.approvalSettingsDurationSeconds, mapOf("count" to seconds))
                 }
             }
         }
-        if (value is JsonNull) return "Default"
-        return (value as? JsonPrimitive)?.content ?: "Default"
+        if (value is JsonNull) return l10n.t(Sessions.approvalSettingsDefault)
+        return (value as? JsonPrimitive)?.content ?: l10n.t(Sessions.approvalSettingsDefault)
     }
 
     // MARK: the changed Settings row
@@ -162,19 +179,19 @@ object SettingsFromConversation {
         }.toMap()
 
     /** A switch was turned on or off; any other value was set. */
-    fun changedLead(mark: SettingChangedBy): String {
-        val was = (mark.from as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull ?: return SettingsChangeCopy.setFrom
-        return if (was) SettingsChangeCopy.turnedOff else SettingsChangeCopy.turnedOn
+    fun changedLead(mark: SettingChangedBy, l10n: OrbitL10n = englishWords): String {
+        val was = (mark.from as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull ?: return l10n.t(Sessions.approvalSettingsSetFrom)
+        return l10n.t(if (was) Sessions.approvalSettingsTurnedOff else Sessions.approvalSettingsTurnedOn)
     }
 
     /** The conversation's name on the line: its title, `Untitled conversation`, or `a conversation` when the server no longer knows it. */
-    fun changedConversation(mark: SettingChangedBy): String =
-        mark.sessionTitle?.ifEmpty { SettingsChangeCopy.untitledConversation } ?: SettingsChangeCopy.aConversation
+    fun changedConversation(mark: SettingChangedBy, l10n: OrbitL10n = englishWords): String =
+        mark.sessionTitle?.ifEmpty { l10n.t(Sessions.approvalSettingsUntitled) } ?: l10n.t(Sessions.approvalSettingsAConversation)
 
     /** `Turned on from <conversation> · 2m ago · ` — everything before the Undo button. */
-    fun changedLine(mark: SettingChangedBy, now: Instant = Instant.now()): String {
-        val when_ = if (OwnerRequests.parse(mark.at) != null) " · ${OwnerRequests.ago(mark.at, now)}" else ""
-        return "${changedLead(mark)} ${changedConversation(mark)}$when_ · "
+    fun changedLine(mark: SettingChangedBy, now: Instant = Instant.now(), l10n: OrbitL10n = englishWords): String {
+        val when_ = if (OwnerRequests.parse(mark.at) != null) " · ${ApprovalWords.ago(OwnerRequests.ago(mark.at, now), l10n)}" else ""
+        return "${changedLead(mark, l10n)} ${changedConversation(mark, l10n)}$when_ · "
     }
 
     // MARK: Undo

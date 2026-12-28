@@ -18,6 +18,11 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
+import io.orbitd.android.i18n.LocalOrbitL10n
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.cards.OwnerRequest
 import io.orbitd.android.TestOrbitApplication
 import io.orbitd.android.core.cards.OwnerRequests
 import io.orbitd.android.core.cards.OwnerRequestsApi
@@ -118,6 +123,29 @@ class OwnerRequestCardTest {
         // Saving the key to the account is the owner's choice, never the default.
         tag(id, "save").assertIsOff()
         compose.onAllNodesWithTag("owner-request:$id:save-as", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    /** In Chinese the card draws its own words and a system request's title from the catalog; an agent's title stays as it wrote it. */
+    @Test fun theCardDrawsChineseAndASystemRequestsLocalizedTitle() {
+        val signIn = OwnerRequest(id = "sign-in", kind = OwnerRequests.BROWSER_SIGN_IN, state = "PENDING", title = "Sign in to github.com",
+            browserSite = "github.com", browserRunnerId = "r1", createdAt = "2026-12-21T00:00:00Z")
+        val decision = signIn.copy(id = "pick", kind = OwnerRequests.DECISION, title = "Pick a database", browserSite = null)
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(LocalOrbitL10n provides zh) {
+                OrbitTheme(darkTheme = false) {
+                    Column {
+                        listOf(signIn, decision, signIn.copy(id = "ended", state = "DONE")).forEach { OwnerRequestInConversation(it, store, { "mac-mini" }, {}) }
+                    }
+                }
+            }
+        }
+        tag("sign-in", "title").assertTextEquals("登录 github.com")
+        tag("sign-in", "signed-in").assertExists()
+        text(zh.t(Sessions.ownerRequestImSignedIn)).assertExists()
+        tag("ended", "resolved-title").assertTextEquals("登录 github.com")
+        tag("pick", "title").assertTextEquals("Pick a database")
+        text("发送回答").assertExists()
     }
 
     @Test fun theStepsAndDecisionAndConfirmCardsDrawTheirKinds() {
@@ -247,7 +275,7 @@ class OwnerRequestCardTest {
         val id = OwnerRequestFixture.CONFIRM_ID
         show(id)
         tag(id, "later").performClick()
-        compose.onNodeWithTag("owner-request:$id:later:In 1 hour").performClick()
+        compose.onNodeWithTag("owner-request:$id:later:1h").performClick()
         compose.waitForIdle()
         tag(id, "snoozed").assertExists()
         compose.onAllNodesWithTag("owner-request:$id:primary", useUnmergedTree = true).assertCountEquals(0)

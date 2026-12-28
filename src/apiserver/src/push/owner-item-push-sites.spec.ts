@@ -56,6 +56,8 @@ const OWNER_ITEM_WRITERS: Record<string, string> = {
     + 'the writer is project-open-item.ts, announced by integration-aftermath.ts after the commit',
   'projects/project-done-request.ts':
     'a READ: the done check reads the owner’s open items to refuse over them, it opens none',
+  'sessions/timeline-markers.ts':
+    'a READ: projects the owner’s open and settled items onto GET /sessions/:id/events/page markers, it opens none',
   'auth/tenant-isolation-fixtures.ts':
     'no door: the tenant isolation census’s PostgreSQL fixtures insert each account’s items straight '
     + 'into the table for another account to ask after, on accounts with no device to ring',

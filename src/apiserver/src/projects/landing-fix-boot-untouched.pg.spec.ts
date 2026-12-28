@@ -220,7 +220,7 @@ test('a pre-existing OPEN integration item, DONE task and task_done session are 
       if (unknown.length > 0) await openItems.deliverForTasks(unknown);
       await runLandingRegressionRepair(prisma, { log: console });
       await escalation.reconcile();
-      await escalation.sweep();
+      await escalation.reclaimOwnerHeld();
       await openItems.deliverOwed(projectId);
 
       const after = await rows();

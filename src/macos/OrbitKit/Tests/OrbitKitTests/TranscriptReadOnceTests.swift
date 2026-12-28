@@ -40,70 +40,47 @@ final class TranscriptReadOnceTests: XCTestCase {
         XCTAssertNotNil(ThinkingSummary.date("2026-09-15T17:51:52.123Z"))
     }
 
-    func testTheReadMomentsOrderAsTheStampsDid() {
-        for a in Self.stamps {
-            for b in Self.stamps {
-                let old: Bool = {
-                    guard let x = oldDate(a), let y = oldDate(b) else { return false }
-                    return x < y
-                }()
-                XCTAssertEqual(ReceiptAnchor.ascending(a, b), old, "\(a) < \(b)")
-                XCTAssertEqual(ReceiptAnchor.ascending(ThinkingSummary.date(a), ThinkingSummary.date(b)), old)
-            }
-        }
-    }
-
     private func user(_ id: String, _ text: String = "hi", queued: Bool = false,
-                      note: String? = nil, at ts: String? = nil) -> UserBubble {
+                      note: String? = nil, at ts: String? = nil, seq: Int? = nil) -> UserBubble {
         var b = UserBubble(id: id, text: text, ts: ts, pending: false, queued: queued)
         b.note = note
+        b.seq = seq
         return b
     }
 
-    private func receipt(_ intent: String, at stamp: String) -> DeliveredDecisionCard {
+    private func receipt(_ intent: String, afterSeq: TimelineMarkerPlacement, at stamp: String) -> DeliveredDecisionCard {
         DeliveredDecisionCard(kind: .criteriaDecisionReceipt(settled: SettledCriteriaDecision(
             intentId: intent, decision: .approve, decidedAt: stamp,
-            baseSeal: "a", resultingSeal: "b")), placement: .at(stamp))
+            baseSeal: "a", resultingSeal: "b")), placement: .afterSeq(afterSeq, at: stamp))
     }
 
-    /// Rows built with clocks read once (the console's `receiptClocks`) are the rows built reading
-    /// them itself, and records above the window — ties, unreadable stamps and all — keep the order
-    /// the sort reading each moment inside the comparator gave them.
-    func testRowsBuiltWithKeptClocksAreTheRowsBuiltWithout() {
+    /// Head and inline `.afterSeq` markers order deterministically by `(afterSeq, at, id)`.
+    func testAfterSeqMarkersOrderDeterministicallyAcrossPage1AndPagedWindows() {
         var state = TranscriptState()
-        state.items = [.user(user("i1", at: "2026-09-21T09:00:00.000Z")),
-                       .assistant(AssistantBubble(id: "a1", text: "…", streamingText: "", seq: 1,
+        state.items = [.user(user("i1", at: "2026-09-21T09:00:00.000Z", seq: 7)),
+                       .assistant(AssistantBubble(id: "a1", text: "…", streamingText: "", seq: 8,
                                                   turnId: "t", ts: "2026-09-21T09:10:00Z")),
                        .interrupt(id: "x1", seq: 9),
-                       .user(user("i2", at: "2026-09-21T10:00:00.000Z"))]
+                       .user(user("i2", at: "2026-09-21T10:00:00.000Z", seq: 10))]
         state.oldestSeq = 7
-        var cards: [DeliveredDecisionCard] = []
-        let moments = ["2026-09-20T09:00:00.000Z", "2026-09-19T09:00:00Z", "2026-09-20T09:00:00Z",
-                       "2026-09-18T23:59:59.999Z", "2026-09-21T09:05:00.000Z", "bogus",
-                       "2026-09-21T11:00:00Z", "2026-09-19T09:00:00.000Z", "2026-09-17T00:00:00Z"]
-        for (n, moment) in moments.enumerated() { cards.append(receipt("r\(n)", at: moment)) }
-        cards.append(DeliveredDecisionCard(kind: .criteriaDecision(intentID: "q"),
-                                           placement: .onArrival(afterItemID: "i1")))
+        let head1 = receipt("h1", afterSeq: .head, at: "2026-09-18T23:59:59.999Z")
+        let head2 = receipt("h2", afterSeq: .head, at: "2026-09-19T09:00:00.000Z")
+        let mid = receipt("m1", afterSeq: .seq(7), at: "2026-09-21T09:05:00.000Z")
+        let late = receipt("l1", afterSeq: .seq(10), at: "2026-09-21T11:00:00.000Z")
+        let cards = [head2, late, head1, mid]
 
-        let read = TranscriptRows.build(state: state, statusCards: [], canPageOlder: true,
-                                        showWorkingIndicator: false, decisionCards: cards)
-        let kept = TranscriptRows.build(state: state, statusCards: [], canPageOlder: true,
-                                        showWorkingIndicator: false, decisionCards: cards,
-                                        clocks: ReceiptAnchor.Clocks(state.items))
-        XCTAssertEqual(kept.map(\.id), read.map(\.id))
+        let page1 = TranscriptRows.build(state: state, statusCards: [], canPageOlder: false,
+                                         showWorkingIndicator: false, decisionCards: cards)
+        XCTAssertEqual(page1.map(\.id), [
+            head1.id, head2.id, "i1", mid.id, "a1", "x1", "i2", late.id, "transcript-bottom",
+        ])
 
-        // The head, against the sort as it was: in place, each moment read inside the comparator.
-        var head = cards.filter {
-            guard case .at(let moment) = $0.placement else { return false }
-            return ReceiptAnchor.place(ReceiptAnchor.Clocks(state.items), at: moment) == .beforeWindow
-        }
-        head.sort { a, b in
-            guard case .at(let x) = a.placement, case .at(let y) = b.placement else { return false }
-            guard let x = oldDate(x), let y = oldDate(y) else { return false }
-            return x < y
-        }
-        XCTAssertEqual(Array(kept.map(\.id).prefix(head.count)), head.map(\.id))
-        XCTAssertEqual(kept.map(\.id)[head.count], "load-older-7")
+        let paged = TranscriptRows.build(state: state, statusCards: [], canPageOlder: true,
+                                         showWorkingIndicator: false, decisionCards: cards)
+        XCTAssertEqual(paged.first, .loadOlder(cursor: 7, hiddenRecords: 2))
+        XCTAssertEqual(paged.map(\.id), [
+            "load-older-7", "i1", mid.id, "a1", "x1", "i2", late.id, "transcript-bottom",
+        ])
     }
 
     // MARK: questions

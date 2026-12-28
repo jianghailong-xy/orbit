@@ -41,6 +41,7 @@ function serve(detailOf: (id: string) => ReturnType<typeof scheduleDetail> = sch
     if (path.startsWith('/owner-requests')) return { requests: [] };
     if (path.startsWith('/schedules?') || path === '/schedules') return listAnswer(LIST_ROWS);
     if (path === '/schedules/drafts') return { drafts: [] };
+    if (path.startsWith('/schedules/runs?')) return { schedules: [], runs: [], nextBefore: null };
     if (path === '/workspaces') return [WS.apiserver, WS.web, WS.baseline];
     if (path === '/sessions/sess-pg-run-nov14/approvals?status=PENDING') return [PSQL_APPROVAL];
     if (path === `/schedule-requests/${RUN_WIDEN_CARD.id}`) return RUN_WIDEN_CARD;

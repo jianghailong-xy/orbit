@@ -1,13 +1,14 @@
 import { baselineAttribution } from './landingCheck';
-import type {
-  IntegrationJobKind,
-  IntegrationTimelineEntry,
-  IntegrationTimelineSection,
-  ProjectPromotionView,
-  SessionLandingView,
+import {
+  t as englishT,
+  type createTranslator,
+  type IntegrationJobKind,
+  type IntegrationTimelineEntry,
+  type IntegrationTimelineSection,
+  type ProjectPromotionView,
+  type SessionLandingView,
 } from '@orbit/shared';
 import {
-  LANDING_LIVENESS_WORDS,
   jobPhases,
   jobWords,
   landingClock,
@@ -16,6 +17,8 @@ import {
 } from '../components/ProjectPanoramaHeader';
 import { DEFAULT_MAIN_BRANCH, mainBranchName } from './projectStart';
 import { routeId } from './idCodec';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * One landing in a project's Landings window (contract §2.9 LS1, LS6, LS7; design §3; mockups v4
@@ -39,119 +42,103 @@ import { routeId } from './idCodec';
  * What the page says. The landing view has no words of its own — the timeline's sentences are
  * the server's — so every client-visible literal this page adds is here.
  */
-export const LANDING_PAGE_COPY = {
-  /** The page's own word for the subject, beside the title (mockup 05's `Landing` chip). */
-  CHIP: 'Landing',
-  RUN_BY_ORBIT: 'Run by Orbit',
+export function landingPageCopy(t: TranslateFn = englishT) {
+  return {
+    /** The page's own word for the subject, beside the title (mockup 05's `Landing` chip). */
+    CHIP: t('projects.landingPageChip'),
+    RUN_BY_ORBIT: t('projects.landingPageRunByOrbit'),
 
-  /** A TASK subject's title when no session row exists yet and the task is not read. */
-  LAND: 'Land',
-  /** A PROMOTION subject's title while its row does not exist: `Merge project/<id> → main · #n`. */
-  MERGE_ROUND: 'Merge project',
-  INTO_MAIN: 'main',
+    /** A TASK subject's title when no session row exists yet and the task is not read. */
+    LAND: t('projects.landingPageLand'),
+    INTO_MAIN: t('projects.landingPageIntoMain'),
 
-  LANDED: 'Landed',
-  ALREADY_LANDED: 'Already landed',
-  NOTHING_TO_LAND: 'Nothing to land',
-  HANDLED: 'Handled',
-  DECLINED: 'Declined',
-  CANCELLED: 'Cancelled',
-  DELETED: 'Deleted',
-  MERGED_INTO: 'Merged into',
-  NOW_ON: 'Now on',
-  LANDED_ON: 'Landed on',
-  ALREADY_ON: 'Already on',
-  NOT_LANDED: 'Not landed',
-  NOT_MERGED: 'Not merged',
-  READY: 'Ready',
-  PASSED_CHECK: 'Passed the check · waiting for the owner',
-  PASSED_ON_THE_TREE: '✓ Passed on the combined tree',
-  LANDED_EXACTLY: 'Landed exactly the tested tree',
-  AS_A_MERGE_COMMIT: 'as a merge commit',
-  BY_FAST_FORWARD: 'by fast-forward',
-  AUTOMATICALLY: 'automatically',
-  BY_YOU: 'by you',
+    LANDED: t('projects.landingPageLanded'),
+    ALREADY_LANDED: t('projects.landingPageAlreadyLanded'),
+    NOTHING_TO_LAND: t('projects.landingPageNothingToLand'),
+    HANDLED: t('projects.landingPageHandled'),
+    DECLINED: t('projects.landingPageDeclined'),
+    CANCELLED: t('projects.landingPageCancelled'),
+    DELETED: t('projects.landingPageDeleted'),
+    MERGED_INTO: t('projects.landingPageMergedInto'),
+    NOW_ON: t('projects.landingPageNowOn'),
+    LANDED_ON: t('projects.landingPageLandedOn'),
+    ALREADY_ON: t('projects.landingPageAlreadyOn'),
+    NOT_LANDED: t('projects.landingPageNotLanded'),
+    NOT_MERGED: t('projects.landingPageNotMerged'),
+    READY: t('projects.landingPageReady'),
+    PASSED_CHECK: t('projects.landingPagePassedCheck'),
+    PASSED_ON_THE_TREE: t('projects.landingPagePassedOnTheTree'),
+    LANDED_EXACTLY: t('projects.landingPageLandedExactly'),
+    AS_A_MERGE_COMMIT: t('projects.landingPageAsAMergeCommit'),
+    BY_FAST_FORWARD: t('projects.landingPageByFastForward'),
+    AUTOMATICALLY: t('projects.landingPageAutomatically'),
+    BY_YOU: t('projects.landingPageByYou'),
 
-  QUEUED: 'queued',
-  CANCELLING: 'Cancelling',
-  TIMED_OUT: 'Timed out',
-  UPDATE_UNAVAILABLE: 'Update unavailable',
-  TASK_ACCEPTANCE: 'Task acceptance',
-  MERGE_CHECK: 'Merge check',
-  LANDING_CHECK: 'Landing check',
-  RUNNING: 'running',
-  CHECKS_FAILED: 'checks failed',
-  EXIT: 'exit',
-  AFTER: 'after',
-  ON_THE_COMBINED_TREE: 'on the combined tree',
-  NOTHING_PUSHED_CLAUSE: 'nothing was pushed',
-  STOPPED_WITH_AN_ERROR: 'Stopped with an error',
-  COULD_NOT_MERGE: 'Could not merge',
-  CONFLICT: 'conflict',
-  STOPPED_NOT_LANDED: 'Stopped · not landed',
-  /** An attempt held on its pull request: it stopped nothing, it waits for GitHub (design §4.2). */
-  WAITING_FOR_GITHUB: 'Waiting for GitHub',
-  TASK_ACCEPTANCE_EXITED: (code: string, expected: string): string =>
-    `Task acceptance exited ${code} (expected ${expected}) on the combined tree`,
-  CHECKS_TIMED_OUT: 'A check timed out on the combined tree',
+    QUEUED: t('projects.landingPageQueued'),
+    CANCELLING: t('projects.landingPageCancelling'),
+    TIMED_OUT: t('projects.landingPageTimedOut'),
+    UPDATE_UNAVAILABLE: t('projects.landingPageUpdateUnavailable'),
+    TASK_ACCEPTANCE: t('projects.landingPageTaskAcceptance'),
+    MERGE_CHECK: t('projects.landingPageMergeCheck'),
+    LANDING_CHECK: t('projects.landingPageLandingCheck'),
+    RUNNING: t('projects.landingPageRunning'),
+    CHECKS_FAILED: t('projects.landingPageChecksFailed'),
+    NOTHING_PUSHED_CLAUSE: t('projects.landingPageNothingPushedClause'),
+    STOPPED_WITH_AN_ERROR: t('projects.landingPageStoppedWithAnError'),
+    COULD_NOT_MERGE: t('projects.landingPageCouldNotMerge'),
+    CONFLICT: t('projects.landingPageConflict'),
+    STOPPED_NOT_LANDED: t('projects.landingPageStoppedNotLanded'),
+    /** An attempt held on its pull request: it stopped nothing, it waits for GitHub (design §4.2). */
+    WAITING_FOR_GITHUB: t('projects.landingPageWaitingForGithub'),
+    TASK_ACCEPTANCE_EXITED: (code: string, expected: string): string =>
+      t('projects.landingPageTaskAcceptanceExited', { code, expected }),
+    CHECKS_TIMED_OUT: t('projects.landingPageChecksTimedOut'),
 
-  /** The timed-out card's one line about the claim: who took it, when, and where it stopped. */
-  TOOK_IT_AT: 'took it at',
-  STOPPED_AT: 'stopped at',
-  THE_RUNNER: 'The runner',
-  RUNNER: 'Runner',
-  NO_REPORT_FOR: 'No report for',
-  NO_REPORT_FROM: 'No report from',
-  SINCE: 'since',
-  LIMIT: 'limit',
-  NOTHING_WAS_PUSHED: 'Nothing was pushed',
-  MAY_HAVE_BEEN_PUSHED: 'May have been pushed',
-  NOTHING_PUSHED_SENTENCE:
-    'Nothing was pushed — the runner reports before it pushes, and it never did.',
-  MAY_HAVE_PUSHED_SENTENCE:
-    'May have been pushed — an older runner reports only between steps, so Orbit can’t rule it out.',
-  MAY_HAVE_PUSHED_AT: (time: string): string =>
-    `May have been pushed — it reported starting the push at ${time}, then went silent.`,
+    NOTHING_WAS_PUSHED: t('projects.landingPageNothingWasPushed'),
+    MAY_HAVE_BEEN_PUSHED: t('projects.landingPageMayHaveBeenPushed'),
+    NOTHING_PUSHED_SENTENCE: t('projects.landingPageNothingPushedSentence'),
+    MAY_HAVE_PUSHED_SENTENCE: t('projects.landingPageMayHavePushedSentence'),
+    MAY_HAVE_PUSHED_AT: (time: string): string =>
+      t('projects.landingPageMayHavePushedAt', { time }),
+    /** The menu and the two presses that leave this page (design §3, LS6). */
+    OPEN_TASK: t('projects.landingPageOpenTask'),
+    OPEN_SOURCE_SESSION: t('projects.landingPageOpenSourceSession'),
+    OPEN_COORDINATOR: t('projects.landingPageOpenCoordinator'),
+    /** The footer's way in, which the board draws with a lower-case word. */
+    OPEN_COORDINATOR_LINK: t('projects.landingPageOpenCoordinatorLink'),
+    REVIEW_CARD: t('projects.landingPageReviewCard'),
+    STOP_LANDING: t('projects.landingPageStopLanding'),
+    CANCEL_MERGE: t('projects.landingPageCancelMerge'),
+    ABANDON: t('projects.landingPageAbandon'),
+    RETRY: t('common.retry'),
+    RERUN_THE_CHECK: t('projects.landingPageRerunTheCheck'),
+    BEFORE_PUSH_ONLY: t('projects.landingPageBeforePushOnly'),
+    CANCEL_BEFORE_PUSH: t('projects.landingPageCancelBeforePush'),
+    ENDS_NOTHING_PUSHED: t('projects.landingPageEndsNothingPushed'),
+    ENDS_MAY_HAVE_PUSHED: t('projects.landingPageEndsMayHavePushed'),
+    STOP_FAILED: t('projects.landingPageStopFailed'),
+    CANCEL_FAILED: t('projects.landingPageCancelFailed'),
+    ABANDON_FAILED: t('projects.landingPageAbandonFailed'),
+    RETRY_FAILED: t('projects.landingPageRetryFailed'),
+    RERUN_FAILED: t('projects.landingPageRerunFailed'),
+    RERUN_END: t('projects.landingPageRerunEnd'),
+    ABANDON_END: t('projects.landingPageAbandonEnd'),
+    NO_RETRY_MERGE: t('projects.landingPageNoRetryMerge'),
+    LEGACY_PUSH_VARIANT: t('projects.landingPageLegacyPushVariant'),
 
-  /** The menu and the two presses that leave this page (design §3, LS6). */
-  OPEN_TASK: 'Open Task',
-  OPEN_SOURCE_SESSION: 'Open Source Session',
-  OPEN_COORDINATOR: 'Open Coordinator',
-  /** The footer's way in, which the board draws with a lower-case word. */
-  OPEN_COORDINATOR_LINK: 'Open coordinator',
-  REVIEW_CARD: 'Review Card',
-  STOP_LANDING: 'Stop Landing',
-  CANCEL_MERGE: 'Cancel Merge',
-  ABANDON: 'Abandon',
-  RETRY: 'Retry',
-  RERUN_THE_CHECK: 'Re-run the check',
-  BEFORE_PUSH_ONLY: 'Before the push only · nothing pushed yet',
-  CANCEL_BEFORE_PUSH: 'Before the push only · stops at the runner’s next report',
-  ENDS_NOTHING_PUSHED: 'Ends this attempt · nothing was pushed',
-  ENDS_MAY_HAVE_PUSHED: 'Ends this attempt · it may have been pushed',
-  STOP_FAILED: 'Stop failed',
-  CANCEL_FAILED: 'Cancel failed',
-  ABANDON_FAILED: 'Abandon failed',
-  RETRY_FAILED: 'Retry failed',
-  RERUN_FAILED: 'Re-run failed',
-  RERUN_END: 'Re-run ends this check and queues the next one on the same candidate.',
-  ABANDON_END: 'Abandon only ends it; the candidate goes back to you.',
-  NO_RETRY_MERGE:
-    'No Retry: a confirmed merge ends by Abandon, or finishes when a new process on the runner takes it over.',
-  LEGACY_PUSH_VARIANT:
-    'An older runner (reports only between steps): may have been pushed — Orbit can’t rule it out.',
-
-  LOADING_LANDING: 'Loading this landing…',
-  LOADING_LOG: 'Loading the log…',
-  LOG_UNAVAILABLE: 'Couldn’t read this log',
-  LOG_EMPTY: 'This check printed nothing.',
-  SHOW_MORE: 'Show more',
-  LOG: 'Log',
-  OLDER_ATTEMPTS_HIDDEN: 'Older attempts are not shown here.',
-  BYTES_OMITTED: (bytes: number): string => `${bytes} bytes omitted`,
-  /** The window's read-only footer names who decides (LS6: nothing to type here). */
-  DECISIONS_THE_COORDINATOR: 'Decisions: the coordinator',
-} as const;
+    LOADING_LANDING: t('projects.landingPageLoadingLanding'),
+    LOADING_LOG: t('projects.landingPageLoadingLog'),
+    LOG_UNAVAILABLE: t('projects.landingPageLogUnavailable'),
+    LOG_EMPTY: t('projects.landingPageLogEmpty'),
+    SHOW_MORE: t('projects.landingPageShowMore'),
+    LOG: t('projects.landingPageLog'),
+    OLDER_ATTEMPTS_HIDDEN: t('projects.landingPageOlderAttemptsHidden'),
+    BYTES_OMITTED: (bytes: number): string => t('projects.landingPageBytesOmitted', { bytes: String(bytes) }),
+    /** The window's read-only footer names who decides (LS6: nothing to type here). */
+    DECISIONS_THE_COORDINATOR: t('projects.landingPageDecisionsTheCoordinator'),
+  };
+}
+export const LANDING_PAGE_COPY = landingPageCopy();
 
 /**
  * Whether a detail is a landing (LS6). The renderer is chosen by this and by nothing on a list
@@ -202,14 +189,16 @@ export function landingHeaderTitle(
   landing: SessionLandingView | null | undefined,
   rowTitle: string | null | undefined,
   taskTitle?: string | null,
+  t: TranslateFn = englishT,
 ): string {
+  const copy = landingPageCopy(t);
   if (rowTitle) return rowTitle;
-  if (!landing) return LANDING_PAGE_COPY.CHIP;
+  if (!landing) return copy.CHIP;
   if (landing.subject === 'PROMOTION') {
     const project = routeId(landing.projectId) ?? landing.projectId;
-    return `${LANDING_PAGE_COPY.MERGE_ROUND} ${project} → ${LANDING_PAGE_COPY.INTO_MAIN} · #${landing.episode}`;
+    return t('projects.landingPageMergeRoundTitle', { project, main: copy.INTO_MAIN, number: String(landing.episode) });
   }
-  return taskTitle ? `${LANDING_PAGE_COPY.LAND} · ${taskTitle}` : LANDING_PAGE_COPY.LAND;
+  return taskTitle ? `${copy.LAND} · ${taskTitle}` : copy.LAND;
 }
 
 function instant(value: string | null | undefined): number {
@@ -222,13 +211,13 @@ function minutes(ms: number): number {
 }
 
 /** `17m 41s`, `1h 05m` — the check's own duration, as the timeline's sentences spell one. */
-export function landingDuration(ms: number | null | undefined): string {
+export function landingDuration(ms: number | null | undefined, t: TranslateFn = englishT): string {
   const total = Math.max(0, Math.round((ms ?? 0) / 1_000));
   const hours = Math.floor(total / 3_600);
   const mins = Math.floor((total % 3_600) / 60);
   const seconds = total % 60;
-  if (hours > 0) return `${hours}h ${String(mins).padStart(2, '0')}m`;
-  return `${mins}m ${String(seconds).padStart(2, '0')}s`;
+  if (hours > 0) return t('sessions.ownerRequestSpanHoursMinutes', { hours: String(hours), minutes: String(mins).padStart(2, '0') });
+  return t('sessions.transcriptSpanMinutesSeconds', { minutes: String(mins), seconds: String(seconds).padStart(2, '0') });
 }
 
 /** The attempt's section of the timeline, when the view carries one. */
@@ -331,11 +320,13 @@ export function landingAttemptCard(
   now: number,
   observation: LandingObservation = {},
   facts: LandingFacts = {},
+  t: TranslateFn = englishT,
 ): LandingAttemptCard | null {
+  const copy = landingPageCopy(t);
   const attempt = landing.currentAttempt;
   if (!attempt) return null;
   const main = facts.main ?? DEFAULT_MAIN_BRANCH;
-  const word = jobWords(main)[attempt.kind] ?? LANDING_PAGE_COPY.CHIP;
+  const word = jobWords(main, t)[attempt.kind] ?? copy.CHIP;
   const unavailable = landingReadUnavailable(now, observation);
   const timedOut = attempt.timedOut || attempt.liveness === 'LEASE_EXPIRED';
   const readAt = observation.updatedAt;
@@ -348,20 +339,22 @@ export function landingAttemptCard(
       || instant(attempt.startedAt);
     const frozenAt = Math.min(now, readAt ?? now);
     const stepClock = Number.isFinite(stepStart)
-      ? landingClock(Math.max(0, frozenAt - stepStart)) : '0m 0s';
+      ? landingClock(Math.max(0, frozenAt - stepStart), t) : landingClock(0, t);
     const budgetMinutes = attempt.check ? Math.round(attempt.check.budgetSeconds / 60) : null;
     const updated = readAt !== undefined ? minutes(now - readAt) : null;
     return {
       word,
-      state: LANDING_PAGE_COPY.UPDATE_UNAVAILABLE,
+      state: copy.UPDATE_UNAVAILABLE,
       right: stepClock,
       rightIsClock: true,
-      detail: LANDING_PAGE_COPY.UPDATE_UNAVAILABLE,
+      detail: copy.UPDATE_UNAVAILABLE,
       budget: attempt.check && budgetMinutes !== null
-        ? `${checkLabel(attempt.check.name)} ${stepClock} ${LANDING_LIVENESS_WORDS.OF} ${budgetMinutes}m`
+        ? t('projects.landingPageBudget', {
+          label: checkLabel(attempt.check.name, t), clock: stepClock, minutes: String(budgetMinutes),
+        })
         : null,
       progress: null,
-      live: updated === null ? null : `Updated ${updated}m ago`,
+      live: updated === null ? null : t('projects.landingPageUpdatedAgo', { minutes: String(updated) }),
       fresh: false,
       usualProgress: null,
       failure: null,
@@ -375,14 +368,14 @@ export function landingAttemptCard(
     const silentSince = instant(attempt.heartbeatAt) || instant(attempt.startedAt);
     const silent = Number.isFinite(silentSince) ? minutes(now - silentSince) : 0;
     const limit = attempt.limitSeconds != null
-      ? `${LANDING_PAGE_COPY.LIMIT} ${Math.round(attempt.limitSeconds / 60)}m`
+      ? t('projects.landingPageLimit', { minutes: String(Math.round(attempt.limitSeconds / 60)) })
       : null;
     return {
       word,
-      state: LANDING_PAGE_COPY.TIMED_OUT,
-      right: LANDING_PAGE_COPY.TIMED_OUT,
+      state: copy.TIMED_OUT,
+      right: copy.TIMED_OUT,
       rightIsClock: false,
-      detail: [`${LANDING_PAGE_COPY.NO_REPORT_FOR} ${silent}m`, limit].filter(Boolean).join(' · '),
+      detail: [t('projects.landingPageNoReportFor', { minutes: String(silent) }), limit].filter(Boolean).join(' · '),
       budget: null,
       progress: null,
       live: null,
@@ -399,10 +392,10 @@ export function landingAttemptCard(
     const queuedAt = instant(attempt.startedAt);
     return {
       word,
-      state: LANDING_PAGE_COPY.QUEUED,
-      right: Number.isFinite(queuedAt) ? landingClock(now - queuedAt) : '0m 0s',
+      state: copy.QUEUED,
+      right: Number.isFinite(queuedAt) ? landingClock(now - queuedAt, t) : landingClock(0, t),
       rightIsClock: true,
-      detail: [LANDING_PAGE_COPY.QUEUED, attempt.blockingReason?.summary ?? null]
+      detail: [copy.QUEUED, attempt.blockingReason?.summary ?? null]
         .filter((part): part is string => part != null)
         .join(' · '),
       budget: null,
@@ -418,7 +411,7 @@ export function landingAttemptCard(
   }
 
   if (attempt.state !== 'RUNNING') {
-    return terminalCard(landing, attempt, word, unavailable);
+    return terminalCard(landing, attempt, word, unavailable, t);
   }
 
   // The current step's clock: the check's own start when one is in flight, else the step's, and
@@ -433,84 +426,93 @@ export function landingAttemptCard(
     : liveness === 'SILENT' ? (Number.isFinite(heartbeat) ? heartbeat : stepStart)
       : liveness === 'LEGACY' ? (readAt ?? now)
         : now;
-  const stepClock = Number.isFinite(stepStart) ? landingClock(Math.max(0, elapsedAt - stepStart)) : '0m 0s';
+  const stepClock = Number.isFinite(stepStart) ? landingClock(Math.max(0, elapsedAt - stepStart), t) : landingClock(0, t);
   const budgetMinutes = attempt.check ? Math.round(attempt.check.budgetSeconds / 60) : null;
 
   const clauses: string[] = [];
   if (liveness === 'LIVE') {
     const moved = instant(attempt.outputMovedAt);
-    if (Number.isFinite(moved)) clauses.push(`output ${Math.max(0, Math.round((now - moved) / 1000))}s ago`);
+    if (Number.isFinite(moved)) clauses.push(t('projects.landingPageOutputAgoClause', { seconds: String(Math.max(0, Math.round((now - moved) / 1000))) }));
   } else if (liveness === 'QUIET') {
     const moved = instant(attempt.outputMovedAt);
-    if (Number.isFinite(moved)) clauses.push(`no output for ${minutes(now - moved)}m`);
+    if (Number.isFinite(moved)) clauses.push(t('projects.landingPageNoOutputForClause', { minutes: String(minutes(now - moved)) }));
     if (budgetMinutes !== null) {
-      clauses.push(`${LANDING_LIVENESS_WORDS.WITHIN_ITS} ${budgetMinutes}m ${LANDING_LIVENESS_WORDS.BUDGET}`);
+      clauses.push(t('projects.landingPageWithinBudget', { minutes: String(budgetMinutes) }));
     }
   } else if (liveness === 'SILENT') {
     const since = Number.isFinite(heartbeat) ? heartbeat : stepStart;
-    const who = attempt.runnerName
-      ? `no word from runner ${attempt.runnerName}`
-      : 'no word from the runner';
-    clauses.push(`${who} for ${Number.isFinite(since) ? minutes(now - since) : 0}m`);
+    const silent = String(Number.isFinite(since) ? minutes(now - since) : 0);
+    clauses.push(attempt.runnerName
+      ? t('projects.landingPageNoWordFromRunnerClause', { runner: attempt.runnerName, minutes: silent })
+      : t('projects.landingPageNoWordFromTheRunnerClause', { minutes: silent }));
   } else if (liveness === 'LEGACY') {
-    clauses.push('reports only between steps');
+    clauses.push(t('projects.landingPageBetweenStepsClause'));
   }
   if (facts.typicalMs != null) {
-    clauses.push(`usually ~${Math.round(facts.typicalMs / MINUTE)}m`);
+    clauses.push(t('projects.landingPageUsually', { minutes: String(Math.round(facts.typicalMs / MINUTE)) }));
   }
   if (attempt.claim >= 1) {
-    clauses.push(`claim ${attempt.claim}`);
-    if (attempt.round != null) clauses.push(landingRoundClause(attempt.round, attempt.kind));
+    clauses.push(t('projects.landingPageClaim', { number: String(attempt.claim) }));
+    if (attempt.round != null) clauses.push(landingRoundClause(attempt.round, attempt.kind, t));
   }
   if (attempt.claim > 1) {
     const first = landingFirstStartedAt(landing, attempt.jobId);
     const started = Number.isFinite(instant(attempt.startedAt))
       ? landingClockTime(attempt.startedAt) : '--:--';
     clauses.push(first
-      ? `Taken over ${started} · first started ${landingClockTime(first)}`
-      : `Taken over ${started}`);
+      ? t('projects.landingPageTakenOverFirst', { time: started, first: landingClockTime(first) })
+      : t('projects.landingPageTakenOver', { time: started }));
   }
   // Freshness is the runner's own last report, not this app's read: a successful refresh does
   // not make a silent job look active (the same rule the landing row's line follows).
   const freshnessAt = Number.isFinite(heartbeat) ? heartbeat : (readAt ?? now);
   const age = liveness === 'SILENT' ? null : minutes(now - freshnessAt);
   if (age !== null) {
-    clauses.push(age === 0 ? 'updated just now' : `updated ${age}m ago`);
+    clauses.push(age === 0
+      ? t('projects.landingPageUpdatedNowClause') : t('projects.landingPageUpdatedAgoClause', { minutes: String(age) }));
   }
 
-  const phase = attempt.phase ? jobPhases(main)[attempt.phase] ?? LANDING_PAGE_COPY.RUNNING : null;
-  const state = landingCancelling(landing) ? LANDING_PAGE_COPY.CANCELLING
-    : phase ?? LANDING_PAGE_COPY.RUNNING;
+  const phase = attempt.phase ? jobPhases(main, t)[attempt.phase] ?? copy.RUNNING : null;
+  const state = landingCancelling(landing) ? copy.CANCELLING
+    : phase ?? copy.RUNNING;
   const outputMoved = instant(attempt.outputMovedAt);
   const outputAge = Number.isFinite(outputMoved) ? Math.max(0, Math.round((now - outputMoved) / 1000)) : null;
-  const updatedWord = age === null ? null : age === 0 ? 'Updated just now' : `Updated ${age}m ago`;
+  const updatedWord = age === null ? null : age === 0
+    ? t('projects.landingPageUpdatedNow') : t('projects.landingPageUpdatedAgo', { minutes: String(age) });
   const live = liveness === 'LIVE'
-    ? [outputAge === null ? null : `Output ${outputAge}s ago`, updatedWord].filter(Boolean).join(' · ')
+    ? [outputAge === null ? null : t('projects.landingPageOutputAgo', { seconds: String(outputAge) }), updatedWord].filter(Boolean).join(' · ')
     : liveness === 'QUIET'
       ? [
-        Number.isFinite(outputMoved) ? `No output for ${minutes(now - outputMoved)}m` : null,
-        budgetMinutes !== null ? `within its ${budgetMinutes}m budget` : null,
+        Number.isFinite(outputMoved) ? t('projects.landingPageNoOutputFor', { minutes: String(minutes(now - outputMoved)) }) : null,
+        budgetMinutes !== null ? t('projects.landingPageWithinBudget', { minutes: String(budgetMinutes) }) : null,
         updatedWord,
       ].filter(Boolean).join(' · ')
       : liveness === 'SILENT'
         ? (() => {
           const since = Number.isFinite(heartbeat) ? heartbeat : stepStart;
-          const who = attempt.runnerName ? `runner ${attempt.runnerName}` : 'the runner';
-          return `No word from ${who} for ${Number.isFinite(since) ? minutes(now - since) : 0}m`;
+          const silent = String(Number.isFinite(since) ? minutes(now - since) : 0);
+          return attempt.runnerName
+            ? t('projects.landingPageNoWordFromRunner', { runner: attempt.runnerName, minutes: silent })
+            : t('projects.landingPageNoWordFromTheRunner', { minutes: silent });
         })()
         : liveness === 'LEGACY'
-          ? ['Reports only between steps', updatedWord].filter(Boolean).join(' · ')
+          ? [t('projects.landingPageBetweenSteps'), updatedWord].filter(Boolean).join(' · ')
           : updatedWord;
 
   return {
     word,
     state,
-    right: budgetMinutes === null ? stepClock : `${stepClock} ${LANDING_LIVENESS_WORDS.OF} ${budgetMinutes}m`,
+    right: budgetMinutes === null ? stepClock : t('projects.landingPageClockOf', { clock: stepClock, minutes: String(budgetMinutes) }),
     rightIsClock: true,
     detail: [state, ...clauses].join(' · '),
     budget: attempt.check
-      ? `${checkLabel(attempt.check.name)} ${stepClock} ${LANDING_LIVENESS_WORDS.OF} ${budgetMinutes}m`
-        + (facts.typicalMs != null ? ` · usually ~${Math.round(facts.typicalMs / MINUTE)}m` : '')
+      ? [
+        t('projects.landingPageBudget', {
+          label: checkLabel(attempt.check.name, t), clock: stepClock, minutes: String(budgetMinutes),
+        }),
+        facts.typicalMs != null
+          ? t('projects.landingPageUsually', { minutes: String(Math.round(facts.typicalMs / MINUTE)) }) : null,
+      ].filter(Boolean).join(' · ')
       : null,
     progress: attempt.check && Number.isFinite(stepStart)
       ? Math.max(0, Math.min(1, (elapsedAt - stepStart) / (attempt.check.budgetSeconds * 1_000)))
@@ -527,13 +529,14 @@ export function landingAttemptCard(
   };
 }
 
-function checkLabel(name: string): string {
-  return name === 'LANDING_CHECK' ? LANDING_PAGE_COPY.LANDING_CHECK : name === 'MERGE_CHECK' ? LANDING_PAGE_COPY.MERGE_CHECK : LANDING_PAGE_COPY.TASK_ACCEPTANCE;
+function checkLabel(name: string, t: TranslateFn = englishT): string {
+  const copy = landingPageCopy(t);
+  return name === 'LANDING_CHECK' ? copy.LANDING_CHECK : name === 'MERGE_CHECK' ? copy.MERGE_CHECK : copy.TASK_ACCEPTANCE;
 }
 
 /** `Merge check` / `Task acceptance`, the names the check rows use. */
-export function landingCheckLabel(name: string): string {
-  return checkLabel(name);
+export function landingCheckLabel(name: string, t: TranslateFn = englishT): string {
+  return checkLabel(name, t);
 }
 
 /** The card for an attempt that has ended but whose subject has not: what stopped it. */
@@ -542,7 +545,9 @@ function terminalCard(
   attempt: NonNullable<SessionLandingView['currentAttempt']>,
   word: string,
   unavailable: boolean,
+  t: TranslateFn,
 ): LandingAttemptCard {
+  const copy = landingPageCopy(t);
   const mergeJob = attempt.kind !== 'LAND_TASK';
   const checks = landing.checks;
   const failed = checks.find((check) => {
@@ -554,46 +559,47 @@ function terminalCard(
     timedOut?: boolean; durationMs?: number; command?: string;
   } | undefined;
   // A GITHUB_CHECK is a required check that failed on the pull request; its `command` is GitHub's name for it.
-  const githubCheck = failed?.name === 'GITHUB_CHECK' ? (failed.command ?? 'Required check') : null;
-  const label = githubCheck ? `Check failed: ${githubCheck}`
-    : failed?.name ? checkLabel(failed.name) : LANDING_PAGE_COPY.TASK_ACCEPTANCE;
+  const githubCheck = failed?.name === 'GITHUB_CHECK' ? (failed.command ?? t('projects.landingPageRequiredCheck')) : null;
+  const label = githubCheck ? t('projects.landingPageGithubCheckFailed', { check: githubCheck })
+    : failed?.name ? checkLabel(failed.name, t) : copy.TASK_ACCEPTANCE;
   const clause = githubCheck ? label : failed?.timedOut
-    ? `${LANDING_PAGE_COPY.CHECKS_FAILED} · ${LANDING_PAGE_COPY.CHECKS_TIMED_OUT.toLowerCase()}`
+    ? `${copy.CHECKS_FAILED} · ${copy.CHECKS_TIMED_OUT.toLowerCase()}`
     : failed
-      ? `${LANDING_PAGE_COPY.CHECKS_FAILED} · ${LANDING_PAGE_COPY.EXIT} ${failed.exitCode ?? '—'} `
-        + `${LANDING_PAGE_COPY.AFTER} ${landingDuration(failed.durationMs)}`
+      ? `${copy.CHECKS_FAILED} · ${t('projects.landingPageExitAfter', {
+        code: String(failed.exitCode ?? '—'), duration: landingDuration(failed.durationMs, t),
+      })}`
       : attempt.state === 'CONFLICT'
-        ? `${LANDING_PAGE_COPY.COULD_NOT_MERGE} · ${LANDING_PAGE_COPY.CONFLICT}`
+        ? `${copy.COULD_NOT_MERGE} · ${copy.CONFLICT}`
         : attempt.state === 'ERROR'
-          ? LANDING_PAGE_COPY.STOPPED_WITH_AN_ERROR
-          : LANDING_PAGE_COPY.STOPPED_NOT_LANDED;
+          ? copy.STOPPED_WITH_AN_ERROR
+          : copy.STOPPED_NOT_LANDED;
   // Held on its pull request: nothing stopped it, and the pull request block under the card says where it stands.
   const onPullRequest = attempt.state === 'PULL_REQUEST';
   const readyOk = READY_OK_KINDS.has(attempt.kind) && attempt.state === 'READY';
   const landedOk = LANDING_OK_STATES.has(attempt.state);
   const failure = onPullRequest || readyOk || landedOk ? null : githubCheck
-    ? `${label} · ${LANDING_PAGE_COPY.NOTHING_PUSHED_CLAUSE}`
+    ? `${label} · ${copy.NOTHING_PUSHED_CLAUSE}`
     : failed
-    ? `${failed.timedOut ? `${label} timed out ${LANDING_PAGE_COPY.ON_THE_COMBINED_TREE}` : LANDING_PAGE_COPY.TASK_ACCEPTANCE_EXITED(String(failed.exitCode ?? '—'), String(failed.expectedExitCode ?? 0))} · ${LANDING_PAGE_COPY.NOTHING_PUSHED_CLAUSE}`
-    : attempt.state === 'CONFLICT' ? `${LANDING_PAGE_COPY.COULD_NOT_MERGE} · ${LANDING_PAGE_COPY.CONFLICT}`
-      : attempt.state === 'ERROR' ? `${LANDING_PAGE_COPY.STOPPED_WITH_AN_ERROR} · ${LANDING_PAGE_COPY.NOTHING_PUSHED_CLAUSE}`
-        : LANDING_PAGE_COPY.STOPPED_NOT_LANDED;
+    ? `${failed.timedOut ? t('projects.landingPageCheckTimedOut', { check: label }) : copy.TASK_ACCEPTANCE_EXITED(String(failed.exitCode ?? '—'), String(failed.expectedExitCode ?? 0))} · ${copy.NOTHING_PUSHED_CLAUSE}`
+    : attempt.state === 'CONFLICT' ? `${copy.COULD_NOT_MERGE} · ${copy.CONFLICT}`
+      : attempt.state === 'ERROR' ? `${copy.STOPPED_WITH_AN_ERROR} · ${copy.NOTHING_PUSHED_CLAUSE}`
+        : copy.STOPPED_NOT_LANDED;
   return {
     word,
     state: attempt.state === 'READY'
-      ? LANDING_PAGE_COPY.READY
-      : landedOk ? LANDING_PAGE_COPY.LANDED
-        : onPullRequest ? LANDING_PAGE_COPY.WAITING_FOR_GITHUB : clause,
+      ? copy.READY
+      : landedOk ? copy.LANDED
+        : onPullRequest ? copy.WAITING_FOR_GITHUB : clause,
     right: attempt.state === 'READY'
-      ? LANDING_PAGE_COPY.READY
-      : landedOk ? LANDING_PAGE_COPY.LANDED
-        : onPullRequest ? LANDING_PAGE_COPY.WAITING_FOR_GITHUB
-          : mergeJob ? LANDING_PAGE_COPY.NOT_MERGED : LANDING_PAGE_COPY.NOT_LANDED,
+      ? copy.READY
+      : landedOk ? copy.LANDED
+        : onPullRequest ? copy.WAITING_FOR_GITHUB
+          : mergeJob ? copy.NOT_MERGED : copy.NOT_LANDED,
     rightIsClock: false,
     detail: attempt.state === 'READY'
-      ? LANDING_PAGE_COPY.PASSED_CHECK
-      : landedOk ? LANDING_PAGE_COPY.LANDED
-        : onPullRequest ? LANDING_PAGE_COPY.WAITING_FOR_GITHUB : clause,
+      ? copy.PASSED_CHECK
+      : landedOk ? copy.LANDED
+        : onPullRequest ? copy.WAITING_FOR_GITHUB : clause,
     budget: null,
     progress: null,
     live: null,
@@ -623,8 +629,8 @@ function shortSha(sha: string | null | undefined): string | null {
   return sha ? sha.slice(0, 7) : null;
 }
 
-function plural(n: number, one: string): string {
-  return `${n} ${one}${n === 1 ? '' : 's'}`;
+function taskCount(count: number, t: TranslateFn): string {
+  return t('projects.mergeTaskCount', { count });
 }
 
 /**
@@ -635,7 +641,9 @@ function plural(n: number, one: string): string {
 export function landingOutcomeCard(
   landing: SessionLandingView,
   promotion: ProjectPromotionView | null | undefined,
+  t: TranslateFn = englishT,
 ): LandingOutcomeCard | null {
+  const copy = landingPageCopy(t);
   if (!landing.settledAt) return null;
   const settledAt = landingClockTime(landing.settledAt);
   const main = mainBranchName(promotion?.upstreamRef);
@@ -644,11 +652,11 @@ export function landingOutcomeCard(
   const duration = checks.reduce((total, check) => total + (check.durationMs ?? 0), 0);
   const passed = checks.length > 0 && checks.every((check) =>
     check.timedOut !== true && (check.exitCode == null || check.exitCode === check.expectedExitCode));
-  const checkLine = passed ? `${LANDING_PAGE_COPY.PASSED_ON_THE_TREE} · ${landingDuration(duration)}` : null;
+  const checkLine = passed ? `${copy.PASSED_ON_THE_TREE} · ${landingDuration(duration, t)}` : null;
   const tree = shortSha(promotion?.landsTreeSha);
   const treeLine = tree
-    ? `${LANDING_PAGE_COPY.LANDED_EXACTLY} ${tree} · ${promotion?.landsAs === 'MERGE_COMMIT'
-      ? LANDING_PAGE_COPY.AS_A_MERGE_COMMIT : LANDING_PAGE_COPY.BY_FAST_FORWARD}`
+    ? `${copy.LANDED_EXACTLY} ${tree} · ${promotion?.landsAs === 'MERGE_COMMIT'
+      ? copy.AS_A_MERGE_COMMIT : copy.BY_FAST_FORWARD}`
     : null;
 
   switch (landing.settledAs) {
@@ -656,16 +664,16 @@ export function landingOutcomeCard(
       const merged = promotion?.merged ?? null;
       const titles = (promotion?.tasks ?? []).map((task) => task.title);
       return {
-        title: `${LANDING_PAGE_COPY.MERGED_INTO} ${main}`,
+        title: `${copy.MERGED_INTO} ${main}`,
         right: merged ? landingClockTime(merged.at) : settledAt,
         detail: [
           shortSha(merged?.sha),
-          promotion ? plural(promotion.taskIds.length, 'task') : null,
-          merged ? (merged.automatic ? LANDING_PAGE_COPY.AUTOMATICALLY : LANDING_PAGE_COPY.BY_YOU) : null,
+          promotion ? taskCount(promotion.taskIds.length, t) : null,
+          merged ? (merged.automatic ? copy.AUTOMATICALLY : copy.BY_YOU) : null,
         ].filter((part): part is string => part != null).join(' · ') || null,
         tasksHeading: promotion
-          ? `${LANDING_PAGE_COPY.NOW_ON} ${main} · ${plural(promotion.taskIds.length, 'task')}`
-          : `${LANDING_PAGE_COPY.NOW_ON} ${main}`,
+          ? `${copy.NOW_ON} ${main} · ${taskCount(promotion.taskIds.length, t)}`
+          : `${copy.NOW_ON} ${main}`,
         tasks: titles,
         checkLine,
         treeLine,
@@ -674,46 +682,46 @@ export function landingOutcomeCard(
     }
     case 'LANDED':
       return {
-        title: LANDING_PAGE_COPY.LANDED,
+        title: copy.LANDED,
         right: settledAt,
-        detail: target ? `${LANDING_PAGE_COPY.LANDED_ON} ${branchName(target)}` : null,
+        detail: target ? `${copy.LANDED_ON} ${branchName(target)}` : null,
         tasksHeading: null, tasks: [], checkLine, treeLine: null, ok: true,
       };
     case 'ALREADY_LANDED':
       return {
-        title: LANDING_PAGE_COPY.ALREADY_LANDED,
+        title: copy.ALREADY_LANDED,
         right: settledAt,
-        detail: target ? `${LANDING_PAGE_COPY.ALREADY_ON} ${branchName(target)}` : null,
+        detail: target ? `${copy.ALREADY_ON} ${branchName(target)}` : null,
         tasksHeading: null, tasks: [], checkLine, treeLine: null, ok: true,
       };
     case 'NOTHING_TO_LAND':
       return {
-        title: LANDING_PAGE_COPY.NOTHING_TO_LAND, right: settledAt, detail: null,
+        title: copy.NOTHING_TO_LAND, right: settledAt, detail: null,
         tasksHeading: null, tasks: [], checkLine: null, treeLine: null, ok: true,
       };
     case 'HANDLED':
       return {
-        title: LANDING_PAGE_COPY.HANDLED, right: settledAt, detail: null,
+        title: copy.HANDLED, right: settledAt, detail: null,
         tasksHeading: null, tasks: [], checkLine: null, treeLine: null, ok: false,
       };
     case 'DECLINED':
       return {
-        title: LANDING_PAGE_COPY.DECLINED, right: settledAt, detail: null,
+        title: copy.DECLINED, right: settledAt, detail: null,
         tasksHeading: null, tasks: [], checkLine: null, treeLine: null, ok: false,
       };
     case 'CANCELLED':
       return {
-        title: LANDING_PAGE_COPY.CANCELLED, right: settledAt, detail: null,
+        title: copy.CANCELLED, right: settledAt, detail: null,
         tasksHeading: null, tasks: [], checkLine: null, treeLine: null, ok: false,
       };
     case 'DELETED':
       return {
-        title: LANDING_PAGE_COPY.DELETED, right: settledAt, detail: null,
+        title: copy.DELETED, right: settledAt, detail: null,
         tasksHeading: null, tasks: [], checkLine: null, treeLine: null, ok: false,
       };
     default:
       return {
-        title: landing.settledAs ?? LANDING_PAGE_COPY.HANDLED, right: settledAt, detail: null,
+        title: landing.settledAs ?? copy.HANDLED, right: settledAt, detail: null,
         tasksHeading: null, tasks: [], checkLine: null, treeLine: null, ok: false,
       };
   }
@@ -742,7 +750,9 @@ export interface LandingMergeReceipt {
 export function landingMergeReceipt(
   promotion: ProjectPromotionView | null | undefined,
   landing: SessionLandingView | null | undefined,
+  t: TranslateFn = englishT,
 ): LandingMergeReceipt {
+  const copy = landingPageCopy(t);
   const main = mainBranchName(promotion?.upstreamRef);
   const recorded = (promotion?.checks ?? []) as Array<{ durationMs?: number; timedOut?: boolean; exitCode?: number; expectedExitCode?: number }>;
   const checks = recorded.length > 0
@@ -754,13 +764,13 @@ export function landingMergeReceipt(
   const tree = shortSha(promotion?.landsTreeSha);
   return {
     heading: promotion
-      ? `${LANDING_PAGE_COPY.NOW_ON} ${main} · ${plural(promotion.taskIds.length, 'task')}`
-      : `${LANDING_PAGE_COPY.NOW_ON} ${main}`,
+      ? `${copy.NOW_ON} ${main} · ${taskCount(promotion.taskIds.length, t)}`
+      : `${copy.NOW_ON} ${main}`,
     tasks: (promotion?.tasks ?? []).map((task) => task.title),
-    checkLine: passed ? `${LANDING_PAGE_COPY.PASSED_ON_THE_TREE} · ${landingDuration(duration)}` : null,
+    checkLine: passed ? `${copy.PASSED_ON_THE_TREE} · ${landingDuration(duration, t)}` : null,
     treeLine: tree
-      ? `${LANDING_PAGE_COPY.LANDED_EXACTLY} ${tree} · ${promotion?.landsAs === 'MERGE_COMMIT'
-        ? LANDING_PAGE_COPY.AS_A_MERGE_COMMIT : LANDING_PAGE_COPY.BY_FAST_FORWARD}`
+      ? `${copy.LANDED_EXACTLY} ${tree} · ${promotion?.landsAs === 'MERGE_COMMIT'
+        ? copy.AS_A_MERGE_COMMIT : copy.BY_FAST_FORWARD}`
       : null,
   };
 }
@@ -841,57 +851,59 @@ export function landingMenuItemList(
   landing: SessionLandingView,
   gates: LandingGates,
   options: { hasCoordinator: boolean; hasReview: boolean; nothingPushed: boolean },
+  t: TranslateFn = englishT,
 ): LandingMenuItem[] {
+  const copy = landingPageCopy(t);
   const items: LandingMenuItem[] = [];
   if (landing.taskId) {
-    items.push({ key: 'task', action: 'OPEN_TASK', label: LANDING_PAGE_COPY.OPEN_TASK, sub: null, danger: false });
+    items.push({ key: 'task', action: 'OPEN_TASK', label: copy.OPEN_TASK, sub: null, danger: false });
   }
   // A merge round names the session of the task that landed last, not a source this round worked
   // in: the board's merge-round menu is Review Card and Open Coordinator alone (05 d).
   if (landing.subject === 'TASK' && landing.currentAttempt?.sourceSessionId) {
     items.push({
-      key: 'source', action: 'OPEN_SOURCE_SESSION', label: LANDING_PAGE_COPY.OPEN_SOURCE_SESSION,
+      key: 'source', action: 'OPEN_SOURCE_SESSION', label: copy.OPEN_SOURCE_SESSION,
       sub: null, danger: false,
     });
   }
   if (options.hasCoordinator) {
     items.push({
-      key: 'coordinator', action: 'OPEN_COORDINATOR', label: LANDING_PAGE_COPY.OPEN_COORDINATOR,
+      key: 'coordinator', action: 'OPEN_COORDINATOR', label: copy.OPEN_COORDINATOR,
       sub: null, danger: false,
     });
   }
   if (landing.subject === 'PROMOTION' && options.hasReview) {
-    items.push({ key: 'review', action: 'REVIEW_CARD', label: LANDING_PAGE_COPY.REVIEW_CARD, sub: null, danger: false });
+    items.push({ key: 'review', action: 'REVIEW_CARD', label: copy.REVIEW_CARD, sub: null, danger: false });
   }
   if (gates.stop) {
     items.push({
-      key: 'stop', action: 'STOP', label: LANDING_PAGE_COPY.STOP_LANDING,
-      sub: LANDING_PAGE_COPY.BEFORE_PUSH_ONLY, danger: true,
+      key: 'stop', action: 'STOP', label: copy.STOP_LANDING,
+      sub: copy.BEFORE_PUSH_ONLY, danger: true,
     });
   }
   if (gates.cancel) {
     items.push({
-      key: 'cancel', action: 'CANCEL', label: LANDING_PAGE_COPY.CANCEL_MERGE,
-      sub: LANDING_PAGE_COPY.CANCEL_BEFORE_PUSH, danger: true,
+      key: 'cancel', action: 'CANCEL', label: copy.CANCEL_MERGE,
+      sub: copy.CANCEL_BEFORE_PUSH, danger: true,
     });
   }
   if (gates.abandon) {
     items.push({
-      key: 'abandon', action: 'ABANDON', label: LANDING_PAGE_COPY.ABANDON,
+      key: 'abandon', action: 'ABANDON', label: copy.ABANDON,
       // J12's verdict, not the sentence the card draws: a check never pushes, so its Abandon ends
       // an attempt that provably never reached main even though no push line is written for it.
       sub: options.nothingPushed
-        ? LANDING_PAGE_COPY.ENDS_NOTHING_PUSHED
-        : LANDING_PAGE_COPY.ENDS_MAY_HAVE_PUSHED,
+        ? copy.ENDS_NOTHING_PUSHED
+        : copy.ENDS_MAY_HAVE_PUSHED,
       danger: true,
     });
   }
   if (gates.retry) {
-    items.push({ key: 'retry', action: 'RETRY', label: LANDING_PAGE_COPY.RETRY, sub: null, danger: false });
+    items.push({ key: 'retry', action: 'RETRY', label: copy.RETRY, sub: null, danger: false });
   }
   if (gates.recheck) {
     items.push({
-      key: 'recheck', action: 'RERUN_THE_CHECK', label: LANDING_PAGE_COPY.RERUN_THE_CHECK,
+      key: 'recheck', action: 'RERUN_THE_CHECK', label: copy.RERUN_THE_CHECK,
       sub: null, danger: false,
     });
   }
@@ -910,16 +922,18 @@ export function landingMenuItemList(
 export function landingPushSentence(
   landing: SessionLandingView,
   attempt: NonNullable<SessionLandingView['currentAttempt']>,
+  t: TranslateFn = englishT,
 ): string | null {
+  const copy = landingPageCopy(t);
   if (attempt.kind === 'CHECK_PROMOTION') return null;
   const reported = pushReport(landing, attempt.jobId);
   if (attempt.progressProtocol === 'v2' && !reported.reported) {
-    return LANDING_PAGE_COPY.NOTHING_PUSHED_SENTENCE;
+    return copy.NOTHING_PUSHED_SENTENCE;
   }
   if (reported.at) {
-    return LANDING_PAGE_COPY.MAY_HAVE_PUSHED_AT(landingClockTime(reported.at));
+    return copy.MAY_HAVE_PUSHED_AT(landingClockTime(reported.at));
   }
-  return LANDING_PAGE_COPY.MAY_HAVE_PUSHED_SENTENCE;
+  return copy.MAY_HAVE_PUSHED_SENTENCE;
 }
 
 /** The timed-out card's line about the claim: who took it, when, and where it stopped. */
@@ -927,20 +941,21 @@ export function landingTimeoutLine(
   landing: SessionLandingView,
   attempt: NonNullable<SessionLandingView['currentAttempt']>,
   main: string = DEFAULT_MAIN_BRANCH,
+  t: TranslateFn = englishT,
 ): string {
-  const who = attempt.runnerName
-    ? `${LANDING_PAGE_COPY.RUNNER} ${attempt.runnerName}`
-    : LANDING_PAGE_COPY.THE_RUNNER;
+  const copy = landingPageCopy(t);
   const took = Number.isFinite(instant(attempt.startedAt))
     ? landingClockTime(attempt.startedAt) : '--:--';
   const stopped = attempt.phase
-    ? jobPhases(main)[attempt.phase] ?? LANDING_PAGE_COPY.RUNNING
-    : LANDING_PAGE_COPY.RUNNING;
+    ? jobPhases(main, t)[attempt.phase] ?? copy.RUNNING
+    : copy.RUNNING;
   const parts = [
-    `${who} ${LANDING_PAGE_COPY.TOOK_IT_AT} ${took} · ${LANDING_PAGE_COPY.STOPPED_AT} ${stopped}`,
-    `claim ${attempt.claim}`,
+    attempt.runnerName
+      ? t('projects.landingPageRunnerTook', { runner: attempt.runnerName, time: took, step: stopped })
+      : t('projects.landingPageTheRunnerTook', { time: took, step: stopped }),
+    t('projects.landingPageClaim', { number: String(attempt.claim) }),
   ];
-  if (attempt.round != null) parts.push(landingRoundClause(attempt.round, attempt.kind));
+  if (attempt.round != null) parts.push(landingRoundClause(attempt.round, attempt.kind, t));
   return parts.join(' · ');
 }
 
@@ -950,28 +965,31 @@ export function landingTimeoutLine(
  */
 export function landingNoReportBand(
   landing: SessionLandingView,
+  t: TranslateFn = englishT,
 ): { text: string; at: string } | null {
   const attempt = landing.currentAttempt;
   if (!attempt?.timedOut) return null;
   const at = attempt.heartbeatAt ?? attempt.startedAt;
   const runner = attempt.runnerName;
-  const who = runner ? `${LANDING_PAGE_COPY.NO_REPORT_FROM} ${runner}` : `${LANDING_PAGE_COPY.NO_REPORT_FROM} the runner`;
+  const time = landingClockTime(at);
   return {
-    text: `${who} ${LANDING_PAGE_COPY.SINCE} ${landingClockTime(at)}`,
+    text: runner
+      ? t('projects.landingPageNoReportFromSince', { runner, time })
+      : t('projects.landingPageNoReportFromTheRunnerSince', { time }),
     at,
   };
 }
 
 /** A section's state after its title (`Generation 1 · not landed · CHECK_FAILED`). */
-export function landingSectionState(state: string): string | null {
+export function landingSectionState(state: string, t: TranslateFn = englishT): string | null {
   switch (state) {
     case 'CHECK_FAILED':
     case 'CONFLICT':
-      return `not landed · ${state}`;
+      return t('projects.landingPageSectionNotLanded', { state });
     case 'ERROR':
-      return `stopped · ${state}`;
+      return t('projects.landingPageSectionStoppedState', { state });
     case 'CANCELLED':
-      return 'stopped';
+      return t('projects.landingPageSectionStopped');
     // A successful section says it in its own lines (the check's `passed`, the result's
     // `Landed on …`); the board's settled round wears no suffix on its headings.
     default:
@@ -1032,9 +1050,9 @@ export function landingEntryOk(entry: IntegrationTimelineEntry, kind: Integratio
 
 
 /** Attribution uses the measured scope; older events without scope keep their recorded text. */
-export function landingTimelineText(entry: IntegrationTimelineEntry): string {
+export function landingTimelineText(entry: IntegrationTimelineEntry, t: TranslateFn = englishT): string {
   return entry.kind === 'CHECK_FINISHED' && entry.data?.scope === 'BASELINE'
-    ? baselineAttribution(landingCheckPassed(entry)) : entry.text;
+    ? baselineAttribution(landingCheckPassed(entry), t) : entry.text;
 }
 
 /** Result events from older servers omit scope. Only the newest claim/round has matching check results. */

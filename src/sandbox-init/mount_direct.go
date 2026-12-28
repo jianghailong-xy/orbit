@@ -48,12 +48,13 @@ func directKeys(k, id []byte) (daemon, runner ed25519.PrivateKey) {
 
 var errDirectPeer = errors.New("the direct peer did not present this mount's key")
 
-// directTLS presents own's self-signed certificate and admits exactly one certificate, of peer's
-// key: no names, dates or chains. TLS 1.3 and the ALPN are required.
-func directTLS(own ed25519.PrivateKey, peer ed25519.PublicKey) (*tls.Config, error) {
+// pinnedEd25519TLS presents own's self-signed certificate and admits only peers whose certificate
+// carries an Ed25519 public key accepted by matchPeer: no names, dates or chains. TLS 1.3 and
+// alpn are required.
+func pinnedEd25519TLS(own ed25519.PrivateKey, alpn, commonName string, matchPeer func(ed25519.PublicKey) bool, peerErr error) (*tls.Config, error) {
 	template := &x509.Certificate{
 		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "orbit-mount"},
+		Subject:      pkix.Name{CommonName: commonName},
 		NotBefore:    time.Unix(0, 0).UTC(),
 		NotAfter:     time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC),
 		KeyUsage:     x509.KeyUsageDigitalSignature,
@@ -66,20 +67,28 @@ func directTLS(own ed25519.PrivateKey, peer ed25519.PublicKey) (*tls.Config, err
 	return &tls.Config{
 		Certificates:       []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: own}},
 		MinVersion:         tls.VersionTLS13,
-		NextProtos:         []string{mountDirectALPN},
+		NextProtos:         []string{alpn},
 		ClientAuth:         tls.RequireAnyClientCert,
 		InsecureSkipVerify: true, // no chain to verify: VerifyConnection pins the peer's key
 		VerifyConnection: func(cs tls.ConnectionState) error {
-			if cs.NegotiatedProtocol != mountDirectALPN || len(cs.PeerCertificates) != 1 {
-				return errDirectPeer
+			if cs.NegotiatedProtocol != alpn || len(cs.PeerCertificates) != 1 {
+				return peerErr
 			}
 			got, ok := cs.PeerCertificates[0].PublicKey.(ed25519.PublicKey)
-			if !ok || !bytes.Equal(got, peer) {
-				return errDirectPeer
+			if !ok || !matchPeer(got) {
+				return peerErr
 			}
 			return nil
 		},
 	}, nil
+}
+
+// directTLS presents own's self-signed certificate and admits exactly one certificate, of peer's
+// key: no names, dates or chains. TLS 1.3 and the ALPN are required.
+func directTLS(own ed25519.PrivateKey, peer ed25519.PublicKey) (*tls.Config, error) {
+	return pinnedEd25519TLS(own, mountDirectALPN, "orbit-mount", func(got ed25519.PublicKey) bool {
+		return bytes.Equal(got, peer)
+	}, errDirectPeer)
 }
 
 // openDirect opens the direct listener once and returns its port. The handshake, and the TLS

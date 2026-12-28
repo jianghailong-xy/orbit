@@ -10,6 +10,8 @@ import {
   SEARCH_FOOT_SEARCHING,
   SEARCH_PLACEHOLDER,
   WIKI_FOOT_IDLE,
+  WIKI_FOOT_PATH,
+  WIKI_FOOT_SHORT,
   WIKI_SEARCH_FAILED,
   WIKI_SEARCH_RETRY,
   SessionSearch,
@@ -19,6 +21,7 @@ import {
   wikiEmpty,
   wikiEmptyIn,
   wikiFootFound,
+  wikiShowAll,
 } from './SessionSearch';
 
 /**
@@ -87,6 +90,8 @@ beforeEach(() => {
     url.startsWith('/api/wiki/search') ? okJson(wikiAnswer) : url.startsWith('/api/sessions/search') ? okJson(sessionAnswer) : url.startsWith('/api/wiki/spaces') ? okJson([]) : okJson({}),
   );
   vi.stubGlobal('fetch', fetchMock);
+  // jsdom has no layout, and the arrows scroll the lit row into view.
+  Element.prototype.scrollIntoView = () => {};
   setSessionSearchScope(null);
   at = '';
   container = document.createElement('div');
@@ -101,7 +106,8 @@ afterEach(() => {
 });
 
 function LocationProbe() {
-  at = useLocation().pathname;
+  const { pathname, hash } = useLocation();
+  at = pathname + hash;
   return null;
 }
 
@@ -174,7 +180,7 @@ describe('the Wiki page’s search line', () => {
     await type('exit');
     expect(asked('/api/sessions/search')).toEqual([]);
     // The wiki's read asks for where an entry lives, because this caller opens what it finds.
-    expect(asked('/api/wiki/search').at(-1)).toMatch(/[?&]include=space,topics$/u);
+    expect(asked('/api/wiki/search').at(-1)).toMatch(/[?&]include=space,topics,docs$/u);
     const rows = inDoc('.ssearch-row');
     expect(rows).toHaveLength(1);
     expect(rows[0].textContent).toContain('EXECUTABLE judges by exit code and records nothing');
@@ -250,7 +256,7 @@ describe('a search opened inside one wiki', () => {
     });
     await settle();
     expect(document.querySelector('.ssearch-scope')).toBeNull();
-    expect(asked('/api/wiki/search').at(-1)).toBe('/api/wiki/search?q=exit&include=space,topics');
+    expect(asked('/api/wiki/search').at(-1)).toBe('/api/wiki/search?q=exit&include=space,topics,docs');
     expect(document.querySelector('.ssearch-wiki')?.textContent?.trim()).toBe('orbit');
   });
 
@@ -310,5 +316,70 @@ describe('a search opened inside one wiki', () => {
     await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
     await act(async () => openWikiSearch());
     expect(document.querySelector('.ssearch-scope')).toBeNull();
+  });
+});
+
+describe('the documents in the wiki palette', () => {
+  const section = (n: number) => ({
+    spaceSlug: 'orbit', docSlug: 'session-runtime', docTitle: 'Session runtime', sectionKey: `s${n}`, sectionTitle: `Part ${n}`,
+    snippet: `Part ${n} says the lease ends at expiry.`,
+  });
+  const answer = (docs: unknown, entries: unknown[] = wikiAnswer.hits) =>
+    fetchMock.mockImplementation(async (url: string) =>
+      url.startsWith('/api/wiki/search') ? okJson({ q: 'expiry lease', semantic: false, hits: entries, docs }) : url.startsWith('/api/wiki/spaces') ? okJson([]) : okJson({}),
+    );
+  const found = (n: number, total = n) => ({ searched: true, total, hits: Array.from({ length: n }, (_, i) => section(i)) });
+  const press = (key: string) =>
+    act(async () => {
+      document.querySelector('.ssearch-input')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    });
+
+  it('come before the entries, each word of the query marked, and open at the section', async () => {
+    answer(found(2));
+    await mount(() => openWikiSearch({ spaceId: 'sp', name: 'orbit' }));
+    await type('expiry lease');
+    expect(texts('.ssearch-group')).toEqual(['Documents 2', 'Entries 1']);
+    expect(texts('.ssearch-title')).toEqual(['Session runtime › Part 0', 'Session runtime › Part 1', wikiAnswer.hits[0].title]);
+    expect([...inDoc('.ssearch-row')[0].querySelectorAll('mark')].map((m) => m.textContent)).toEqual(['lease', 'expiry']);
+    expect(document.querySelector('.ssearch-foot [role="status"]')?.textContent).toBe('2 sections · 1 entry');
+    await press('ArrowDown');
+    await press('Enter');
+    expect(at).toBe('/wiki/orbit/d/session-runtime#sec-s1');
+  });
+
+  it('show five and open the rest in place, from the keyboard, with the entries still reachable below', async () => {
+    answer(found(20, 34));
+    await mount(() => openWikiSearch());
+    await type('expiry lease');
+    expect(inDoc('.ssearch-snippet')).toHaveLength(5);
+    expect(texts('.ssearch-more').map((text) => text.trim())).toEqual([wikiShowAll(20, 34)]);
+    expect(document.querySelector('.ssearch-foot [role="status"]')?.textContent).toBe('Top 20 of 34 sections · 1 entry');
+    for (let i = 0; i < 5; i += 1) await press('ArrowDown');
+    await press('Enter');
+    expect(inDoc('.ssearch-snippet')).toHaveLength(20);
+    expect(inDoc('.ssearch-more')).toHaveLength(0);
+    // The selection is on the first row that was hidden.
+    expect(document.querySelector('.ssearch-row.active .ssearch-title')?.textContent).toBe('Session runtime › Part 5');
+    for (let i = 0; i < 15; i += 1) await press('ArrowDown');
+    await press('Enter');
+    expect(at).toBe(`/wiki/orbit/e/${ENTRY}`);
+  });
+
+  it('leave no heading behind when only the other group has results, and are not "nothing" on their own', async () => {
+    answer(found(1), []);
+    await mount(() => openWikiSearch());
+    await type('expiry lease');
+    expect(texts('.ssearch-group')).toEqual(['Documents 1']);
+    expect(inDoc('.ssearch-empty')).toHaveLength(0);
+    expect(document.querySelector('.ssearch-foot [role="status"]')?.textContent).toBe('1 section');
+  });
+
+  it('say when they were not searched', async () => {
+    answer({ searched: false, total: 0, hits: [] });
+    await mount(() => openWikiSearch());
+    await type('db');
+    expect(document.querySelector('.ssearch-foot [role="status"]')?.textContent).toBe(WIKI_FOOT_SHORT);
+    await type('src/web/src');
+    expect(document.querySelector('.ssearch-foot [role="status"]')?.textContent).toBe(WIKI_FOOT_PATH);
   });
 });

@@ -9,7 +9,8 @@
     "Plan phase 5 (task 3524P71UOtTybEh6cnmZt): endReason and workFinished join the four on every kind, so a client words a released session (Finished, Failed, Ended) from these fields alone. Before it, the session.created/session.updated summary, the guest row and the shared header sent no endReason, and no kind sent workFinished. No kind sends a release cause.",
     "Task 353YrK2AEGTm6mfl8GrW9: search hits (GET /sessions/search) join the kinds with all six fields, and every kind carries the Background mark's two inputs (backgroundFields) under the list row's own expressions. Before it, search hits sent none of the six, and the detail, session.created/session.updated/session.ended, the task's sessions[] and search sent neither input; the guest row and the shared header sent activity without runningBgCount.",
     "holdReason joins the fields beside waitingOn on every kind, so a client words a hold by a paused account (Account paused, with a way to switch accounts) apart from the generic On hold without reading error.",
-    "Task T13 (docs/session-status-retirement-plan.md section 2.6): each vector's given states the stored facts (finishedAt, turnState, startedAt, endReason, lastTurnOutcome and the execution facts; \"set\" is a timestamp), not a status word. turnState is QUEUED, IN_FLIGHT, ABANDONED or null. What a payload carries is unchanged, legacy fields included."
+    "Task T13 (docs/session-status-retirement-plan.md section 2.6): each vector's given states the stored facts (finishedAt, turnState, startedAt, endReason, lastTurnOutcome and the execution facts; \"set\" is a timestamp), not a status word. turnState is QUEUED, IN_FLIGHT, ABANDONED or null. What a payload carries is unchanged, legacy fields included.",
+    "The session failure reasons plan, option B (T4): every kind carries failureReason (failureFields) beside the phase fields: the class a client draws a failed session's card and mark for, derived by the server from the row's failure_code, failure_kind and source_refusal_code, and never stored. A client reads a class it does not know, and an absent field, as unclassified and draws the generic failure."
   ],
   "fields": {
     "phase": {
@@ -96,17 +97,49 @@
       "meaning": "the runner-hosted jobs and shells still running for the session"
     }
   },
+  "failureFields": {
+    "failureReason": {
+      "type": "object",
+      "nullable": true,
+      "sharedType": "SessionFailureReason",
+      "decidedBy": "sessionFailureReason",
+      "meaning": "the failure the row carries; null unless lastTurnOutcome is FAILED and the row still holds the failure (a revive clears its error and code)",
+      "properties": {
+        "class": {
+          "type": "enum",
+          "nullable": true,
+          "values": ["HARNESS", "PROVIDER_LIMIT", "PROVIDER_UNAVAILABLE", "AUTH", "SETUP", "REQUEST", "TASK_CHECK", "POLICY_GATE"],
+          "sharedConstant": "SESSION_FAILURE_CLASSES",
+          "meaning": "who acts next; null when nothing classifies the failure"
+        },
+        "code": {
+          "type": "string",
+          "nullable": true,
+          "meaning": "the fact that decided the class: a SESSION_FAILURE_CODES value, a RunFailureKind or a SOURCE_REFUSAL_CODES value; UNCLASSIFIED when the writer named none; null for an old row that recorded none"
+        },
+        "said": { "type": "string", "nullable": true, "meaning": "the provider's own words (session.failure_said); the full text stays in error" },
+        "canRetry": { "type": "boolean", "nullable": false, "meaning": "running the same thing again can succeed: false for REQUEST and POLICY_GATE" }
+      },
+      "precedence": [
+        "the source refusal code",
+        "Orbit's code (failure_code)",
+        "the provider's kind (failure_kind; on an old row with no code, its error's legacy markers)",
+        "the exact sentences older writers failed a session with",
+        "none"
+      ]
+    }
+  },
   "legacyFields": ["status", "runStatus", "runState", "sessionState", "filingState"],
   "payloads": {
-    "listRow": { "route": "GET /sessions", "sharedType": null, "fields": ["phase", "released", "lastTurnOutcome", "waitingOn", "holdReason", "endReason", "workFinished"], "background": ["activity", "runningBgCount"] },
-    "detail": { "route": "GET /sessions/:id", "sharedType": null, "fields": ["phase", "released", "lastTurnOutcome", "waitingOn", "holdReason", "endReason", "workFinished"], "background": ["activity", "runningBgCount"] },
-    "sessionSummary": { "event": "session.created, session.updated", "sharedType": "ControlSessionSummary", "fields": ["phase", "released", "lastTurnOutcome", "waitingOn", "holdReason", "endReason", "workFinished"], "background": ["activity", "runningBgCount"] },
-    "sessionEnded": { "event": "session.ended", "sharedType": "ControlSessionEnded", "fields": ["phase", "released", "lastTurnOutcome", "waitingOn", "holdReason", "endReason", "workFinished"], "background": ["activity", "runningBgCount"] },
-    "linkPreview": { "route": "POST /link-previews", "sharedType": "LinkPreviewSession", "fields": ["phase", "released", "lastTurnOutcome", "waitingOn", "holdReason", "endReason", "workFinished"], "background": ["activity", "runningBgCount"] },
-    "guestRow": { "route": "GET /guest-sessions", "sharedType": "GuestSessionSummary", "fields": ["phase", "released", "lastTurnOutcome", "waitingOn", "holdReason", "endReason", "workFinished"], "background": ["activity", "runningBgCount"] },
-    "sharedHead": { "route": "GET /shared/:token, the guest page root", "sharedType": null, "fields": ["phase", "released", "lastTurnOutcome", "waitingOn", "holdReason", "endReason", "workFinished"], "background": ["activity", "runningBgCount"] },
-    "taskRun": { "route": "GET /tasks/:id, each run in sessions[]", "sharedType": null, "fields": ["phase", "released", "lastTurnOutcome", "waitingOn", "holdReason", "endReason", "workFinished"], "background": ["activity", "runningBgCount"] },
-    "searchHit": { "route": "GET /sessions/search, each of hits[]", "sharedType": "SessionSearchHit", "fields": ["phase", "released", "lastTurnOutcome", "waitingOn", "holdReason", "endReason", "workFinished"], "background": ["activity", "runningBgCount"] }
+    "listRow": { "route": "GET /sessions", "sharedType": null, "fields": ["phase", "released", "lastTurnOutcome", "waitingOn", "holdReason", "endReason", "workFinished"], "background": ["activity", "runningBgCount"], "failure": ["failureReason"] },
+    "detail": { "route": "GET /sessions/:id", "sharedType": null, "fields": ["phase", "released", "lastTurnOutcome", "waitingOn", "holdReason", "endReason", "workFinished"], "background": ["activity", "runningBgCount"], "failure": ["failureReason"] },
+    "sessionSummary": { "event": "session.created, session.updated", "sharedType": "ControlSessionSummary", "fields": ["phase", "released", "lastTurnOutcome", "waitingOn", "holdReason", "endReason", "workFinished"], "background": ["activity", "runningBgCount"], "failure": ["failureReason"] },
+    "sessionEnded": { "event": "session.ended", "sharedType": "ControlSessionEnded", "fields": ["phase", "released", "lastTurnOutcome", "waitingOn", "holdReason", "endReason", "workFinished"], "background": ["activity", "runningBgCount"], "failure": ["failureReason"] },
+    "linkPreview": { "route": "POST /link-previews", "sharedType": "LinkPreviewSession", "fields": ["phase", "released", "lastTurnOutcome", "waitingOn", "holdReason", "endReason", "workFinished"], "background": ["activity", "runningBgCount"], "failure": ["failureReason"] },
+    "guestRow": { "route": "GET /guest-sessions", "sharedType": "GuestSessionSummary", "fields": ["phase", "released", "lastTurnOutcome", "waitingOn", "holdReason", "endReason", "workFinished"], "background": ["activity", "runningBgCount"], "failure": ["failureReason"] },
+    "sharedHead": { "route": "GET /shared/:token, the guest page root", "sharedType": null, "fields": ["phase", "released", "lastTurnOutcome", "waitingOn", "holdReason", "endReason", "workFinished"], "background": ["activity", "runningBgCount"], "failure": ["failureReason"] },
+    "taskRun": { "route": "GET /tasks/:id, each run in sessions[]", "sharedType": null, "fields": ["phase", "released", "lastTurnOutcome", "waitingOn", "holdReason", "endReason", "workFinished"], "background": ["activity", "runningBgCount"], "failure": ["failureReason"] },
+    "searchHit": { "route": "GET /sessions/search, each of hits[]", "sharedType": "SessionSearchHit", "fields": ["phase", "released", "lastTurnOutcome", "waitingOn", "holdReason", "endReason", "workFinished"], "background": ["activity", "runningBgCount"], "failure": ["failureReason"] }
   },
   "vectors": [
     { "id": "PENDING", "given": { "finishedAt": null, "turnState": "QUEUED" }, "expect": { "phase": "PENDING", "released": false, "lastTurnOutcome": null, "waitingOn": null, "holdReason": null, "endReason": null, "workFinished": false } },

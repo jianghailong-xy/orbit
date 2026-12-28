@@ -31,6 +31,9 @@ import io.orbitd.android.core.drive.DriveLogic
 import io.orbitd.android.core.drive.DriveSync
 import io.orbitd.android.core.drive.DriveUploadItem
 import io.orbitd.android.core.drive.DriveUploadState
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Drive
+import io.orbitd.android.i18n.LocalOrbitL10n
 
 /**
  * The uploads sheet (board frame 7): the owner's uploads with their bars and Pause, and each agent's directory sync as one row with
@@ -39,42 +42,44 @@ import io.orbitd.android.core.drive.DriveUploadState
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun UploadsSheet(store: DriveStore, openSession: (String) -> Unit, openFolder: (String?, String) -> Unit, onDismiss: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val uploads by store.uploads.items.collectAsState()
     var details by remember { mutableStateOf<DriveSync?>(null) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = sheetColor(), modifier = Modifier.testTag("drive-uploads-sheet")) {
         Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(DriveLogic.UPLOADS, Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Text(l10n.t(Drive.uploads), Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.Medium)
             TextButton(onClick = { store.clearFinished() }, enabled = uploads.any { it.state == DriveUploadState.DONE } || store.syncs.any { !it.running }) {
-                Text(DriveLogic.CLEAR_FINISHED)
+                Text(l10n.t(Drive.clearFinished))
             }
         }
         if (uploads.isEmpty() && store.syncs.isEmpty())
-            Text("Nothing is uploading.", Modifier.padding(horizontal = 24.dp, vertical = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(l10n.t(Drive.uploadNothingUploading), Modifier.padding(horizontal = 24.dp, vertical = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
             items(uploads, key = { "u:${it.id}" }) { UploadRow(store, it) }
             items(store.syncs.toList(), key = { "s:${it.id}" }) { SyncRow(store, it, openSession) { details = it } }
         }
         Spacer(Modifier.height(16.dp))
     }
-    details?.let { sync -> SyncDetails(sync, openSession, openFolder = { onDismiss(); openFolder(sync.destEntryId, DriveLogic.folderLabel(sync.destPath)) }) { details = null } }
+    details?.let { sync -> SyncDetails(sync, openSession, openFolder = { onDismiss(); openFolder(sync.destEntryId, DriveLogic.folderLabel(sync.destPath, l10n)) }) { details = null } }
 }
 
 @Composable
 private fun UploadRow(store: DriveStore, upload: DriveUploadItem) {
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp).testTag("drive-upload-row:${upload.name}")) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             EntryIcon(DriveLogic.icon(upload.name))
             Column(Modifier.weight(1f)) {
                 Text(DriveLogic.uploadTitle(upload), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(DriveLogic.uploadStatus(upload), fontSize = DriveMetrics.line, maxLines = 2,
+                Text(DriveLogic.uploadStatus(upload, l10n), fontSize = DriveMetrics.line, maxLines = 2,
                     color = if (upload.state == DriveUploadState.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
             }
             when {
                 upload.pausable -> IconButton(onClick = { store.uploads.pause(upload.id) }) {
-                    Icon(painterResource(R.drawable.ic_pause), DriveLogic.PAUSE, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(painterResource(R.drawable.ic_pause), l10n.t(Drive.uploadPause), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 upload.resumable -> IconButton(onClick = { store.uploads.resume(upload.id); DriveUploads.start(store.app) }) {
-                    Icon(painterResource(R.drawable.ic_play), DriveLogic.RESUME, tint = MaterialTheme.colorScheme.primary)
+                    Icon(painterResource(R.drawable.ic_play), l10n.t(Drive.uploadResume), tint = MaterialTheme.colorScheme.primary)
                 }
                 upload.state == DriveUploadState.DONE -> Icon(painterResource(R.drawable.ic_check), null, Modifier.padding(12.dp),
                     tint = MaterialTheme.colorScheme.primary)
@@ -86,6 +91,7 @@ private fun UploadRow(store: DriveStore, upload: DriveUploadItem) {
 
 @Composable
 private fun SyncRow(store: DriveStore, sync: DriveSync, openSession: (String) -> Unit, details: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val failures = DriveLogic.syncHasFailures(sync)
     val link = TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.primary))
     Column(Modifier.fillMaxWidth().then(if (failures) Modifier.combinedClickableNoLong(details) else Modifier)
@@ -94,18 +100,19 @@ private fun SyncRow(store: DriveStore, sync: DriveSync, openSession: (String) ->
             EntryIcon(DriveLogic.Icon.FOLDER)
             Column(Modifier.weight(1f)) {
                 Text(DriveLogic.syncTitle(sync), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val status = DriveLogic.syncStatus(sync, store.syncRates[sync.id])
+                val status = DriveLogic.syncStatus(sync, store.syncRates[sync.id], l10n)
                 val error = MaterialTheme.colorScheme.error
+                val failedPhrase = l10n.t(Drive.syncFailedCount, mapOf("count" to sync.failedCount))
                 Text(buildAnnotatedString {
-                    val failedAt = if (sync.status == "DONE" && sync.failedCount > 0) status.indexOf("${sync.failedCount} failed") else -1
+                    val failedAt = if (sync.status == "DONE" && sync.failedCount > 0) status.indexOf(failedPhrase) else -1
                     if (failedAt >= 0) {
                         append(status.substring(0, failedAt))
-                        withStyle(SpanStyle(color = error)) { append("${sync.failedCount} failed") }
-                        append(status.substring(failedAt + "${sync.failedCount} failed".length))
+                        withStyle(SpanStyle(color = error)) { append(failedPhrase) }
+                        append(status.substring(failedAt + failedPhrase.length))
                     } else if (sync.status == "FAILED") withStyle(SpanStyle(color = error)) { append(status) } else append(status)
                     if (failures) {
                         append(" · ")
-                        withLink(LinkAnnotation.Clickable("details", link) { details() }) { append(DriveLogic.DETAILS) }
+                        withLink(LinkAnnotation.Clickable("details", link) { details() }) { append(l10n.t(Drive.details)) }
                     }
                 }, fontSize = DriveMetrics.line, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -128,10 +135,11 @@ private fun SyncRow(store: DriveStore, sync: DriveSync, openSession: (String) ->
 
 @Composable
 private fun AgentSyncChip() {
+    val l10n = LocalOrbitL10n.current
     Row(Modifier.background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Icon(painterResource(R.drawable.ic_cloud), null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
-        Text(DriveLogic.AGENT_SYNC, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+        Text(l10n.t(Drive.agentSync), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSecondaryContainer)
     }
 }
 
@@ -139,16 +147,17 @@ private fun AgentSyncChip() {
  * agent runs a sync again (S1). Never the runner's local path. */
 @Composable
 internal fun SyncDetails(sync: DriveSync, openSession: (String) -> Unit, openFolder: () -> Unit, onDismiss: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize().testTag("drive-sync-details"), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().systemBarsPadding()) {
                 Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onDismiss) { Icon(painterResource(R.drawable.ic_close), "Close") }
-                    Text(DriveLogic.syncDetailsTitle(sync), Modifier.weight(1f).padding(start = 6.dp), fontSize = 21.sp, maxLines = 1,
+                    IconButton(onClick = onDismiss) { Icon(painterResource(R.drawable.ic_close), l10n.t(Common.close)) }
+                    Text(DriveLogic.syncDetailsTitle(sync, l10n), Modifier.weight(1f).padding(start = 6.dp), fontSize = 21.sp, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                    val summary = DriveLogic.syncDetailsSummary(sync)
+                    val summary = DriveLogic.syncDetailsSummary(sync, l10n = l10n)
                     val session = sync.session
                     val link = TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.primary))
                     Text(buildAnnotatedString {
@@ -159,7 +168,7 @@ internal fun SyncDetails(sync: DriveSync, openSession: (String) -> Unit, openFol
                             append(summary.substring(at + session.title.length))
                         }
                     }, Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp), fontSize = 15.sp, lineHeight = 22.sp)
-                    if (sync.failed.isNotEmpty() || sync.error != null) SectionHeading(DriveLogic.DIDNT_UPLOAD)
+                    if (sync.failed.isNotEmpty() || sync.error != null) SectionHeading(l10n.t(Drive.didntUpload))
                     sync.error?.takeIf { sync.failed.isEmpty() }?.let {
                         Text(it, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.error, fontSize = DriveMetrics.line)
                     }
@@ -169,13 +178,13 @@ internal fun SyncDetails(sync: DriveSync, openSession: (String) -> Unit, openFol
                             Text(failure.error, fontSize = DriveMetrics.line, color = MaterialTheme.colorScheme.error)
                         }
                     }
-                    DriveLogic.syncMoreFailures(sync)?.let {
+                    DriveLogic.syncMoreFailures(sync, l10n)?.let {
                         Text(it, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(onClick = { onDismiss(); openFolder() }, Modifier.weight(1f)) { Text(DriveLogic.openFolder(sync)) }
-                    Button(onClick = onDismiss, Modifier.weight(1f)) { Text(DriveLogic.DONE) }
+                    OutlinedButton(onClick = { onDismiss(); openFolder() }, Modifier.weight(1f)) { Text(DriveLogic.openFolder(sync, l10n)) }
+                    Button(onClick = onDismiss, Modifier.weight(1f)) { Text(l10n.t(Common.done)) }
                 }
             }
         }

@@ -1,5 +1,9 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -19,12 +23,15 @@ object DshRuntime {
     const val PICKED_BY = "Picked by DeepSeek Harness"
 
     /** Why a runner can't start Harness, most fundamental first, or [READY] — with one sentence on what to do about it. */
-    enum class RunnerState(val hint: String?) {
+    enum class RunnerState(private val hintKey: String?) {
         READY(null),
-        UPDATE_RUNNER("This runner predates DeepSeek Harness. It updates itself when no session is running on it."),
-        UNSUPPORTED_PLATFORM("DeepSeek Harness 0.2.0-rc.2 runs on Linux, macOS and Windows runners with Node 26 only."),
-        NOT_INSTALLED("Install DeepSeek Harness on this runner from the Machines & models page."),
-        UNSUPPORTED_VERSION("This runner has a DeepSeek Harness version Orbit does not support. Reinstall it from the Machines & models page.");
+        UPDATE_RUNNER(Sessions.transcriptDshRunnerPredates),
+        UNSUPPORTED_PLATFORM(Projects.runnerDshPlatforms),
+        NOT_INSTALLED(Projects.runnerDshInstallHere),
+        UNSUPPORTED_VERSION(Projects.runnerDshBadVersion);
+
+        fun hint(l10n: OrbitL10n): String? = hintKey?.let { l10n.t(it) }
+        val hint: String? get() = hint(OrbitL10n(UiLanguage.EN))
 
         /** The one state a client can fix from here: install the pinned CLI on that machine. */
         val installable get() = this == NOT_INSTALLED || this == UNSUPPORTED_VERSION

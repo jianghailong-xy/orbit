@@ -82,11 +82,12 @@ final class SandboxesSettingsTests: XCTestCase {
         XCTAssertEqual(cap.turnedOn.preferences?.sandboxesEnabled, true)
         XCTAssertEqual(cap.sandboxes.count, 6)
 
-        // History order: Running/Pending -> Stopped/Cancelled -> Failed -> Deleted (newest first within each).
+        // History order: running and pending, then every ended one (newest first within each).
         let ordered = AccountSandboxes.orderedHistory(cap.sandboxes)
-        XCTAssertEqual(ordered.map(\.state), ["RUNNING", "RUNNING", "CANCELLED", "STOPPED", "FAILED", "PURGED"])
+        XCTAssertEqual(ordered.map(\.state), ["RUNNING", "RUNNING", "CANCELLED", "FAILED", "STOPPED", "PURGED"])
         XCTAssertEqual(AccountSandboxes.groupRank("CANCELLED"), AccountSandboxes.groupRank("STOPPED"))
-        XCTAssertLessThan(AccountSandboxes.groupRank("CANCELLED"), AccountSandboxes.groupRank("FAILED"))
+        XCTAssertEqual(AccountSandboxes.groupRank("CANCELLED"), AccountSandboxes.groupRank("FAILED"))
+        XCTAssertEqual(AccountSandboxes.groupRank("CANCELLED"), AccountSandboxes.groupRank("PURGED"))
         XCTAssertEqual(AccountSandboxes.dotKind("CANCELLED"), .stopped)
         XCTAssertTrue(AccountSandboxes.settledStates.contains("CANCELLED"))
 
@@ -122,7 +123,7 @@ final class SandboxesSettingsTests: XCTestCase {
         let purged = try XCTUnwrap(cap.sandboxes.first { $0.state == "PURGED" })
 
         XCTAssertEqual(AccountSandboxes.billName(running), "Run the apiserver pg specs for the canary fix")
-        XCTAssertEqual(AccountSandboxes.imageLine(running), "orbit-sandbox @eeeeeeeeeeee")
+        XCTAssertEqual(AccountSandboxes.machineLabel(running), "Linux · orbit-sandbox")
         XCTAssertEqual(AccountSandboxes.accountDiskLine(running), "1.2 GB of 20 GB")
         XCTAssertEqual(AccountSandboxes.stateLine(cancelled), "Cancelled: stopped by an agent")
         XCTAssertEqual(AccountSandboxes.accountDiskLine(cancelled), "10 GB disk")
@@ -294,25 +295,35 @@ final class SandboxesSettingsTests: XCTestCase {
     // MARK: - Copy parity & wiring
 
     func testCopyMatchesWebSandboxesPage() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let page = try read("src/web/src/pages/settings/SandboxesPage.tsx")
         let index = try read("src/shared/src/settingsIndex.ts")
         let rows = try read("src/web/src/lib/sandboxRows.ts")
 
-        XCTAssertTrue(page.contains(AccountSandboxes.pageDescription))
-        XCTAssertTrue(page.contains("const ENABLE_TITLE = '\(AccountSandboxes.enableTitle)';"))
+        let pageKeys: [(String, String)] = [
+            (OrbitL10n.Settings.sandboxesPageDescription, AccountSandboxes.pageDescription),
+            (OrbitL10n.Settings.sandboxesEnableTitle, AccountSandboxes.enableTitle),
+            (OrbitL10n.Settings.sandboxesHeroNote, AccountSandboxes.heroNote),
+            (OrbitL10n.Settings.sandboxesRunningAndPending, AccountSandboxes.runningAndPendingHeader),
+            (OrbitL10n.Settings.sandboxesEmptyRunning, AccountSandboxes.emptyRunning),
+            (OrbitL10n.Settings.sandboxesPrevMonth, AccountSandboxes.previousMonth),
+            (OrbitL10n.Settings.sandboxesNextMonth, AccountSandboxes.nextMonth),
+            (OrbitL10n.Settings.sandboxesHistory, AccountSandboxes.historyHeader),
+            (OrbitL10n.Settings.sandboxesAllSandboxes, AccountSandboxes.allSandboxesLabel),
+            (OrbitL10n.Settings.sandboxesEmptyHistory, AccountSandboxes.emptyHistory),
+            (OrbitL10n.Settings.sandboxesStopTitle, AccountSandboxes.stopTitle),
+            (OrbitL10n.Settings.sandboxesStopLinuxDesc, AccountSandboxes.stopDescription),
+            (OrbitL10n.Settings.sandboxesCouldNotLoad, AccountSandboxes.couldNotLoad),
+        ]
+        for (key, value) in pageKeys {
+            XCTAssertTrue(page.contains("t('\(key)'"), "SandboxesPage.tsx missing \(key)")
+            XCTAssertEqual(en.t(key), value)
+            XCTAssertFalse(zh.t(key).isEmpty)
+        }
         XCTAssertTrue(index.contains("'\(AccountSandboxes.enableDescription)'"))
-        XCTAssertTrue(page.contains(AccountSandboxes.heroNote))
-        XCTAssertTrue(page.contains("title=\"\(AccountSandboxes.runningAndPendingHeader)\""))
-        XCTAssertTrue(page.contains("'\(AccountSandboxes.emptyRunning)'"))
-        XCTAssertTrue(page.contains("aria-label=\"\(AccountSandboxes.previousMonth)\""))
-        XCTAssertTrue(page.contains("aria-label=\"\(AccountSandboxes.nextMonth)\""))
-        XCTAssertTrue(page.contains("title=\"\(AccountSandboxes.historyHeader)\""))
-        XCTAssertTrue(page.contains(">\(AccountSandboxes.allSandboxesLabel)<"))
-        XCTAssertTrue(page.contains("'\(AccountSandboxes.emptyHistory)'"))
-        XCTAssertTrue(page.contains("title=\"\(AccountSandboxes.stopTitle)\""))
-        XCTAssertTrue(page.contains("\"\(AccountSandboxes.stopDescription)\""))
-        XCTAssertTrue(page.contains(AccountSandboxes.couldNotLoad))
-        XCTAssertTrue(rows.contains("title: 'Turn sandboxes off?'"))
+        XCTAssertTrue(rows.contains("t('settings.sandboxesTurnOffTitle')"))
+        XCTAssertFalse(zh.t(OrbitL10n.Settings.sandboxesTurnOffTitle).isEmpty)
     }
 
     func testIOSSandboxesWiringAndConventions() throws {
@@ -370,7 +381,7 @@ final class SandboxesSettingsTests: XCTestCase {
         let androidCap = try JSONDecoder().decode(AndroidCapture.self, from: androidData)
         let androidRow = try XCTUnwrap(androidCap.running.account.items.first)
         XCTAssertTrue(androidRow.isAndroid)
-        XCTAssertEqual(AccountSandboxes.androidLabel(androidRow), "Android · api36-phone")
+        XCTAssertEqual(AccountSandboxes.machineLabel(androidRow), "Android · api36-phone")
         XCTAssertNil(AccountSandboxes.accountDiskLine(androidRow))
         XCTAssertEqual(AccountSandboxes.sandboxSizeLine(androidRow), "2 cores · 8 GB")
         XCTAssertEqual(AccountSandboxes.stopDescription(for: androidRow),
@@ -382,6 +393,91 @@ final class SandboxesSettingsTests: XCTestCase {
 
         let purgedAndroid = try XCTUnwrap(androidCap.purged.account.items.first)
         XCTAssertTrue(AccountSandboxes.stateLine(purgedAndroid).contains("Device discarded"))
+    }
+
+    /// The types on offer read the shared catalog keys the web's `SANDBOX_OS` maps each kind to, so a word
+    /// re-worded at one end is re-worded at both; a kind this build does not know has no name rather than Linux's.
+    func testTypesOfSandboxReadAsWeb() throws {
+        let web = try String(contentsOf: try repoRoot().appendingPathComponent("src/web/src/lib/sandboxRows.ts"), encoding: .utf8)
+        for os in SandboxOS.allCases {
+            XCTAssertTrue(web.contains("\(os.rawValue): { name: '\(os.titleKey)', use: '\(os.useKey)' }"), os.rawValue)
+            XCTAssertEqual(os.title(), os.title(.init(.zhHans)), "the system's name is its own in every language")
+            XCTAssertNotEqual(os.use(), os.use(.init(.zhHans)), "\(os.rawValue) use is translated")
+        }
+        let usage = try JSONDecoder().decode(SandboxUsage.self, from: Data(
+            #"{"asOf":"2026-12-22T00:00:00Z","months":[],"sandboxes":[],"kinds":["LINUX","WINDOWS"]}"#.utf8))
+        XCTAssertEqual(usage.kinds, ["LINUX", "WINDOWS"])
+        // Dropping the field gives what an apiserver from before kinds answered.
+        let data = try Data(contentsOf: try repoRoot().appendingPathComponent("src/web/src/test/sandboxSettingsPayloads.json"))
+        let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var old = try XCTUnwrap(json["emptyUsage"] as? [String: Any])
+        old["kinds"] = nil
+        let oldData = try JSONSerialization.data(withJSONObject: old)
+        XCTAssertNil(try JSONDecoder().decode(SandboxUsage.self, from: oldData).kinds, "an older apiserver does not say")
+        XCTAssertEqual(SandboxOS(kind: nil), .linux)
+        XCTAssertNil(SandboxOS(kind: "PLAN9"))
+    }
+
+    /// One type's usage and pages as a real apiserver answered them (sandboxTypeFilterPayloads.json, docs/sandbox-design.md S39).
+    func testOneTypeReadsItsOwnMonthsAndPages() async throws {
+        struct Pages: Decodable { let active: AccountSandboxPage; let all: AccountSandboxPage }
+        struct Answers: Decodable { let usage: SandboxUsage; let all: AccountSandboxPage; let byKind: [String: Pages] }
+        let data = try Data(contentsOf: try repoRoot().appendingPathComponent("src/web/src/test/sandboxTypeFilterPayloads.json"))
+        let answers = try JSONDecoder().decode(Answers.self, from: data)
+        XCTAssertEqual(answers.usage.types, [.linux, .windows, .android, .macos])
+        let macos = try XCTUnwrap(answers.usage.narrowed(to: .macos))
+        XCTAssertEqual(macos.months.first?.coreHours, 10.003)
+        XCTAssertEqual(macos.months.first?.days?.count, 4)
+        let total = SandboxOS.allCases.compactMap { answers.usage.narrowed(to: $0)?.months.first?.coreHours }.reduce(0, +)
+        XCTAssertEqual(total, try XCTUnwrap(answers.usage.months.first).coreHours, accuracy: 0.002)
+        for os in SandboxOS.allCases {
+            let page = try XCTUnwrap(answers.byKind[os.rawValue]).all
+            XCTAssertEqual(page.kind, os.rawValue)
+            XCTAssertEqual(page.items.count, page.total)
+            XCTAssertTrue(page.items.allSatisfy(os.matches))
+        }
+        XCTAssertEqual(SandboxOS.macos.allLabel(), "All macOS sandboxes")
+        XCTAssertEqual(SandboxOS.android.emptyRunning(), "No Android sandbox is running or starting.")
+        XCTAssertEqual(SandboxOS.android.emptyHistory(), "No Android sandbox yet.")
+
+        // An older apiserver: no usage by type, and a page that answers every type without naming one.
+        let old = SandboxUsage(asOf: answers.usage.asOf, months: answers.usage.months, kinds: answers.usage.kinds)
+        XCTAssertNil(old.narrowed(to: .macos))
+        XCTAssertNil(answers.all.kind)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let everyType = try JSONSerialization.data(withJSONObject: try XCTUnwrap(json["all"]))
+        let ofType = try XCTUnwrap((json["byKind"] as? [String: Any])?["MACOS"] as? [String: Any])
+        let macPage = try JSONSerialization.data(withJSONObject: try XCTUnwrap(ofType["all"]))
+        final class Seen: @unchecked Sendable { var urls: [String] = [] }
+        let seen = Seen()
+        AccountSandboxesProtocol.handler = { req in seen.urls.append(req.url?.absoluteString ?? ""); return (200, macPage) }
+        let page = try await client().accountSandboxesPage(cursor: "abc123", limit: 50, kind: .macos)
+        XCTAssertEqual(page.total, 4)
+        XCTAssertEqual(seen.urls, ["https://orbit.test/api/sandboxes/account/page?cursor=abc123&limit=50&kind=MACOS"])
+        AccountSandboxesProtocol.handler = { _ in (200, everyType) }
+        do {
+            _ = try await client().accountSandboxesPage(kind: .macos)
+            XCTFail("every type's rows must not pass for one type's")
+        } catch {}
+    }
+
+    /// Both pages: the tiles are under the switch and over the usage, one type at a time, cleared two ways, and the
+    /// switch's question stays about every sandbox.
+    func testBothPagesNarrowToAType() throws {
+        for (file, enableRow, account) in [("SandboxesSettingsView", "sandboxesEnableTitle", "allRows"),
+                                           ("SettingsMacSandboxesPage", "enableCard(", "allActive")] {
+            let view = try raw("src/macos/OrbitApp/Sources/OrbitApp/Views/\(file).swift")
+            let enable = try XCTUnwrap(view.range(of: enableRow), file)
+            let tiles = try XCTUnwrap(view.range(of: "SandboxTypeTiles("), file)
+            let hero = try XCTUnwrap(view.range(of: "heroCard("), file)
+            XCTAssertTrue(enable.lowerBound < tiles.lowerBound && tiles.lowerBound < hero.lowerBound, file)
+            XCTAssertTrue(view.contains("pick(os == kind ? nil : os)"), file)
+            XCTAssertTrue(view.contains("OrbitL10n.Settings.sandboxesShowAllTypes)) { pick(nil) }"), file)
+            XCTAssertTrue(view.contains("byKind == nil ? nil :"), "\(file): an older server's tiles only inform")
+            XCTAssertTrue(view.contains("stoppedByTurningOff(\(account))"), file)
+        }
+        let tiles = try raw("src/macos/OrbitApp/Sources/OrbitApp/Views/SandboxOSMark.swift")
+        XCTAssertTrue(tiles.contains(".accessibilityAddTraits(os == selected ? .isSelected : [])"))
     }
 
     /// Windows sandboxes in Settings as a real apiserver answered them (sandboxWindowsPayloads.json), read as the web's
@@ -439,19 +535,61 @@ final class SandboxesSettingsTests: XCTestCase {
         XCTAssertEqual(AccountSandboxes.turnOffQuestion(running: 3, android: 1, windows: 1).description,
                        "3 sandboxes will stop. Android devices are discarded. Windows sandboxes are discarded with their files and installed programs. Linux disks are kept for 30 days. Agents cannot create a sandbox or wake a Linux sandbox until you turn this on again.")
         let rows = try read("src/web/src/lib/sandboxRows.ts")
-        XCTAssertTrue(rows.contains("windows > 0 && 'Windows sandboxes are discarded with their files and installed programs.',"))
-        XCTAssertTrue(rows.contains("export const WINDOWS_STOP_COPY = '\(AccountSandboxes.windowsStopCopy)';"))
+        XCTAssertTrue(rows.contains("t('settings.sandboxesTurnOffWindowsDiscarded')"))
+        XCTAssertTrue(rows.contains("t('settings.sandboxesTurnOffMacosDiscarded')"))
+        XCTAssertTrue(rows.contains("t('settings.sandboxesTurnOffWindowsAndMacosDiscarded')"))
+        XCTAssertTrue(rows.contains("t('settings.sandboxesWindowsStopCopy')"))
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Settings.sandboxesWindowsStopCopy), AccountSandboxes.windowsStopCopy)
 
         // The switch's description: the owner's choice (W10 Q1), the same words as web's settingsIndex.ts.
         XCTAssertEqual(AccountSandboxes.enableDescription,
-                       "Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows sandboxes are discarded with their files and installed programs.")
+                       "Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows and macOS sandboxes are discarded with their files and installed programs.")
 
-        // Both Settings pages count Android and Windows apart when they ask.
+        // Both Settings pages count Android, Windows and macOS apart when they ask.
         for page in ["SettingsMacSandboxesPage.swift", "SandboxesSettingsView.swift"] {
             let view = try raw("src/macos/OrbitApp/Sources/OrbitApp/Views/" + page)
-            XCTAssertTrue(view.contains("windows: stopping.filter(\\.isWindows).count)"), page)
-            XCTAssertTrue(view.contains("Text(AccountSandboxes.stopDescription(for: row))"), page)
+            XCTAssertTrue(view.contains("windows: stopping.filter(\\.isWindows).count,"), page)
+            XCTAssertTrue(view.contains("macos: stopping.filter(\\.isMacos).count,"), page)
+            XCTAssertTrue(view.contains("Text(AccountSandboxes.stopDescription(for: row, l10n: l10n))"), page)
         }
+    }
+
+    /// macOS sandboxes in Settings as a real apiserver answered them (sandboxMacosPayloads.json), in the words of the
+    /// owner's board (docs/mocks/macos-sandbox).
+    func testMacosRowsReadAsWeb() throws {
+        struct Scene: Decodable {
+            struct Page: Decodable { let items: [AccountSandbox] }
+            let active, all: Page
+            let usage: SandboxUsage
+        }
+        struct Capture: Decodable { let runningAndQueued, resettingAndStopping, locked: Scene }
+        let cap = try JSONDecoder().decode(Capture.self, from: Data(contentsOf: try repoRoot().appendingPathComponent("src/web/src/test/sandboxMacosPayloads.json")))
+        // The server keeps a queued one out of History, so it is on the active page alone.
+        let queued = try XCTUnwrap(cap.runningAndQueued.active.items.first { $0.state == "QUEUED" })
+        let all = cap.runningAndQueued.all.items + [queued]
+        XCTAssertEqual(cap.runningAndQueued.usage.kinds, ["LINUX", "MACOS"])
+        XCTAssertEqual(all.count, 5)
+        for row in all {
+            XCTAssertTrue(row.isMacos)
+            XCTAssertTrue(row.isEphemeral)
+            XCTAssertEqual(AccountSandboxes.machineLabel(row), "macOS · macos26-dev")
+            XCTAssertNil(AccountSandboxes.accountDiskLine(row))
+            XCTAssertEqual(AccountSandboxes.sandboxSizeLine(row), "4 cores · 6 GB")
+        }
+        XCTAssertEqual(AccountSandboxes.stopDescription(for: try XCTUnwrap(all.first { $0.state == "RUNNING" })),
+                       "It stops adding core-hours. Stopping this macOS sandbox deletes its files and installed programs.")
+        XCTAssertEqual(AccountSandboxes.queuedPlaceLine(queued), "Queued · position 2")
+        XCTAssertEqual(all.filter(\.deleted).map { AccountSandboxes.stateLine($0) }.sorted(),
+                       ["Stopped · Files deleted", "Stopped: its time ran out · Files deleted", "Stopped: stopped by you · Files deleted"])
+        XCTAssertEqual(Set(cap.resettingAndStopping.active.items.map { AccountSandboxes.stateLine($0) }), ["Resetting", "Stopping"])
+        let failed = try XCTUnwrap(cap.locked.all.items.first { $0.state == "FAILED" })
+        XCTAssertEqual(AccountSandboxes.failureLine(failed), "Failed: The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again")
+        XCTAssertEqual(AccountSandboxes.turnOffQuestion(running: 2, macos: 2).description,
+                       "2 sandboxes will stop. macOS sandboxes are discarded with their files and installed programs. Agents cannot create a sandbox or wake a Linux sandbox until you turn this on again.")
+        XCTAssertTrue(AccountSandboxes.turnOffQuestion(running: 3, android: 1, windows: 1, macos: 1).description
+            .contains("Android devices are discarded. Windows and macOS sandboxes are discarded with their files and installed programs."))
+        XCTAssertTrue(try read("src/web/src/lib/sandboxRows.ts").contains("t('settings.sandboxesMacosStopCopy')"))
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Settings.sandboxesMacosStopCopy), AccountSandboxes.macosStopCopy)
     }
 
     func testAPIClientAccountSandboxesPageRoute() async throws {
@@ -483,12 +621,12 @@ final class SandboxesSettingsTests: XCTestCase {
     func testMacOSSandboxesWiringAndConventions() throws {
         let pages = try raw("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacPage.swift")
         XCTAssertTrue(pages.contains("case general, notifications, appearance, storage, sandboxes,"))
-        XCTAssertTrue(pages.contains("case .sandboxes: return SettingsHome.title(.sandboxes)"))
+        XCTAssertTrue(pages.contains("case .sandboxes: return SettingsHome.title(.sandboxes, l10n: l10n)"))
         XCTAssertTrue(pages.contains("case .sandboxes: return SettingsHome.systemImage(.sandboxes)"))
         XCTAssertTrue(pages.contains("case .sandboxes: return AccountSandboxes.pageDescription"))
 
         let shell = try raw("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacShell.swift")
-        XCTAssertTrue(shell.contains("group(\"Resources\", pages: [.storage, .sandboxes]"))
+        XCTAssertTrue(shell.contains("group(l10n.t(OrbitL10n.Settings.groupResources), pages: [.storage, .sandboxes]"))
         XCTAssertTrue(shell.contains("$0 != .sandboxes || model.user?.sandboxesAvailable == true"))
         XCTAssertTrue(shell.contains("case .sandboxes: SettingsMacSandboxesPage()"))
 

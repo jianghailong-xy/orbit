@@ -20,6 +20,7 @@ data class Transcript(
     val backgroundOutputs: Map<String, JsonObject> = emptyMap(),
     val taskProgress: Map<String, JsonObject> = emptyMap(),
     val settledToolIds: Set<String> = emptySet(),
+    val markers: List<TimelineMarker> = emptyList(),
 ) {
     val maxSeq: Long get() = maxOf(resumeSeq, events.lastOrNull()?.seq ?: 0)
     val oldestSeq: Long? get() = events.firstOrNull()?.seq
@@ -42,7 +43,10 @@ data class Transcript(
     fun withoutLive() = copy(textDrafts = emptyMap(), thinkingDrafts = emptyMap(), thinkingStartedTs = emptyMap(),
         toolOutputs = emptyMap(), backgroundOutputs = emptyMap(), taskProgress = emptyMap(), settledToolIds = emptySet())
 
-    fun tail(page: EventPage): Transcript = Transcript().page(page).copy(hasMore = page.hasMore)
+    fun tail(page: EventPage): Transcript = Transcript().page(page).copy(
+        hasMore = page.hasMore,
+        markers = TimelineMarker.merge(emptyList(), page.markers, hasOlder = page.hasMore),
+    )
 
     /** REST proves coverage. Live seq is not a contiguous counter (filtered events leave gaps),
      * so persisting its maximum could skip a reordered event after a process dies. Keep a
@@ -53,8 +57,17 @@ data class Transcript(
         val incoming = page.events.filter { it.durable }.map { e -> if (e.type == "thinking") e.keepingStreamed(local[e.seq]?.fields?.text("text")) else e }
         val rows = (events + incoming).associateBy { it.seq }.values.sortedBy { it.seq }
         val frontier = page.events.filter { it.seq in 1 until SENTINEL_SEQ }.maxOfOrNull { it.seq } ?: resumeSeq
-        return copy(events = rows.takeLast(WINDOW_SIZE), resumeSeq = maxOf(resumeSeq, frontier),
-            hasMore = hasMore || rows.size > WINDOW_SIZE, seeded = true)
+        val kept = rows.takeLast(WINDOW_SIZE)
+        val trimmed = rows.size > WINDOW_SIZE
+        val nextHasMore = hasMore || trimmed
+        val mergedMarkers = TimelineMarker.merge(
+            markers,
+            page.markers,
+            hasOlder = nextHasMore,
+            minSeq = if (trimmed) kept.firstOrNull()?.seq else null,
+        )
+        return copy(events = kept, resumeSeq = maxOf(resumeSeq, frontier),
+            hasMore = nextHasMore, seeded = true, markers = mergedMarkers)
     }
 
     fun apply(arrived: RunEvent): Transcript {
@@ -77,8 +90,13 @@ data class Transcript(
         val rows = if (event.durable) (events + event).sortedBy { it.seq } else events
         // Live deltas must keep the durable list's identity. Readers project that list once,
         // independently of the changing text/output tail.
-        var next = copy(events = if (event.durable) rows.takeLast(WINDOW_SIZE) else events,
-            hasMore = hasMore || rows.size > WINDOW_SIZE)
+        val trimmed = event.durable && rows.size > WINDOW_SIZE
+        val keptEvents = if (event.durable) rows.takeLast(WINDOW_SIZE) else events
+        val nextHasMore = hasMore || trimmed
+        val nextMarkers = if (trimmed) {
+            TimelineMarker.merge(markers, emptyList(), hasOlder = true, minSeq = keptEvents.firstOrNull()?.seq)
+        } else markers
+        var next = copy(events = keptEvents, hasMore = nextHasMore, markers = nextMarkers)
         // Reordered history belongs in its sorted position, without clearing the current draft.
         if (event.durable && event.seq < maxSeq) return if (event.type == "tool_result") {
             val id = fields.toolId() ?: return next

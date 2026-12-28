@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CloseOutlined, DownOutlined, LoadingOutlined, SearchOutlined, UpOutlined } from '@ant-design/icons';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import type { EventSearchHit } from '@orbit/shared';
+import { parseTimelineMarkerId, type createTranslator, type EventSearchHit, type PlainMessageKey } from '@orbit/shared';
 import { sessionEventSearchQuery } from '../lib/queries';
 import { splitHighlight } from '../lib/searchHighlight';
 import { findMatches, type FindSegment } from '../lib/findMatches';
 import { elementForSeq as elementForSeqIn } from '../lib/transcriptDeepLink';
+import { timelineMarkerKindLabel } from './SanitizedTimelineMarker';
 import { REVEAL_EVENT, relTime } from './Transcript';
+import { useLocale } from '../lib/locale';
 import { EXCHANGE_REVEAL_EVENT } from './OrbitExchangeFold';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * Find within the open session (⌘F / Ctrl+F).
@@ -67,15 +71,48 @@ const INLINE = new Set([
 const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'SVG', 'CANVAS', 'TEXTAREA', 'INPUT', 'SELECT']);
 
 /** What kind of thing matched, for the result row. Tool hits show the tool's own name instead. */
-const TYPE_LABEL: Record<string, string> = {
-  user: 'You',
-  assistant: 'Reply',
-  thinking: 'Thinking',
-  error: 'Error',
+const TYPE_LABEL_KEYS: Record<string, PlainMessageKey> = {
+  user: 'sessions.lineYou',
+  assistant: 'sessions.messageReply',
+  thinking: 'sessions.transcriptFindThinking',
+  error: 'sessions.transcriptFindError',
+  tool_result: 'sessions.transcriptToolOutput',
 };
 
-const hitLabel = (hit: EventSearchHit): string =>
-  hit.toolName ?? TYPE_LABEL[hit.type] ?? (hit.type === 'tool_result' ? 'Tool output' : hit.type);
+const hitLabel = (hit: EventSearchHit, t: TranslateFn): string => {
+  if (hit.type === 'marker') return timelineMarkerKindLabel(hit.markerKind, t);
+  const key = TYPE_LABEL_KEYS[hit.type];
+  return hit.toolName ?? (key ? t(key) : hit.type);
+};
+
+function findMarkerElement(root: HTMLElement, markerId: string): HTMLElement | null {
+  const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(markerId) : markerId;
+  const direct = root.querySelector<HTMLElement>(`[data-timeline-marker="${escaped}"]`);
+  if (direct) return direct;
+  const parsed = parseTimelineMarkerId(markerId);
+  if (!parsed) return null;
+  switch (parsed.kind) {
+    case 'closed_question':
+      return document.getElementById(`question-record-${parsed.refId}`);
+    case 'promotion_receipt':
+      return document.getElementById(`promotion-receipt-${parsed.refId}`);
+    case 'promotion_blocked':
+      return document.getElementById(`promotion-${parsed.refId}`);
+    case 'owner_request':
+      return document.getElementById(`owner-request-${parsed.refId}`);
+    case 'schedule_card':
+      return document.getElementById(`schedule-card-${parsed.refId}`);
+    case 'crossing_batch':
+      return document.getElementById(parsed.refId)
+        ?? root.querySelector<HTMLElement>(`[data-crossing-batch="${parsed.refId}"]`);
+    case 'permission_mode_change':
+      return root.querySelector<HTMLElement>(`[data-mode-change="seq-${parsed.refId}"]`);
+    case 'permission_mode_refusal':
+      return root.querySelector<HTMLElement>(`[data-mode-change="refused|${parsed.refId}"]`);
+    default:
+      return null;
+  }
+}
 
 interface Props {
   /** Resets the bar when the user switches sessions — the matches point at a DOM that's gone. */
@@ -89,9 +126,12 @@ interface Props {
   /** The earliest seq currently in the transcript, or null while nothing is loaded — how a jump
    *  knows whether its target is already in the window. */
   oldestSeq: () => number | null;
+  /** Opens or jumps the transcript window around a timeline marker or record via `?around=`. */
+  openAround?: (target: string) => Promise<void> | void;
 }
 
-export function SessionFind({ sessionId, containerRef, loadOlder, hasOlder, oldestSeq }: Props) {
+export function SessionFind({ sessionId, containerRef, loadOlder, hasOlder, oldestSeq, openAround }: Props) {
+  const { t } = useLocale();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
@@ -107,6 +147,7 @@ export function SessionFind({ sessionId, containerRef, loadOlder, hasOlder, olde
   /** The seq of the hit we last jumped to — what a rescan re-derives the current highlight from,
    *  since a prepend or a streamed chunk replaces the Range objects wholesale. */
   const currentSeqRef = useRef<number | null>(null);
+  const currentMarkerIdRef = useRef<string | null>(null);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // The callbacks the parent hands down, held in refs so every callback below stays stable:
   // WorkspaceView re-renders on each streamed chunk, and the debounce effect must not be torn down
@@ -114,10 +155,12 @@ export function SessionFind({ sessionId, containerRef, loadOlder, hasOlder, olde
   const loadOlderRef = useRef(loadOlder);
   const hasOlderRef = useRef(hasOlder);
   const oldestSeqRef = useRef(oldestSeq);
+  const openAroundRef = useRef(openAround);
   useEffect(() => {
     loadOlderRef.current = loadOlder;
     hasOlderRef.current = hasOlder;
     oldestSeqRef.current = oldestSeq;
+    openAroundRef.current = openAround;
   });
 
   const trimmed = debounced.trim();
@@ -214,9 +257,11 @@ export function SessionFind({ sessionId, containerRef, loadOlder, hasOlder, olde
       r.setEnd(nodes[m.endSeg], m.endOffset);
       return r;
     });
-    // The current match is re-derived from the seq we jumped to, not remembered as an object.
+    // The current match is re-derived from the marker or seq we jumped to, not remembered as an object.
+    const markerId = currentMarkerIdRef.current;
     const seq = currentSeqRef.current;
-    const host = seq == null ? null : elementForSeq(seq);
+    const host = (markerId ? findMarkerElement(root, markerId) : null)
+      ?? (seq == null ? null : elementForSeq(seq));
     const current = host ? (ranges.find((r) => host.contains(r.startContainer)) ?? null) : null;
     paint(ranges, current);
   }, [containerRef, elementForSeq, paint]);
@@ -257,9 +302,28 @@ export function SessionFind({ sessionId, containerRef, loadOlder, hasOlder, olde
       setCursor(i);
       cursorRef.current = i;
       currentSeqRef.current = hit.seq;
+      currentMarkerIdRef.current = hit.markerId ?? null;
       jumpingRef.current = true;
       setJumping(true);
       try {
+        if (hit.around && openAroundRef.current) {
+          await openAroundRef.current(hit.around);
+          if (!openRef.current) return;
+          // Let React commit the ?around= window and mounted markers before scanning/flashing.
+          await new Promise((r) => setTimeout(r, 0));
+          await new Promise((r) => requestAnimationFrame(() => r(null)));
+          if (!openRef.current) return;
+          rescan();
+          const root = containerRef.current;
+          const host = (root && hit.markerId ? findMarkerElement(root, hit.markerId) : null)
+            ?? (hit.seq > 0 ? elementForSeq(hit.seq) : null)
+            ?? (root?.firstElementChild as HTMLElement | null);
+          if (host) {
+            scrollToHit(host);
+            flash(host);
+          }
+          return;
+        }
         for (let page = 0; page < MAX_LOAD_PAGES; page++) {
           const oldest = oldestSeqRef.current();
           if (oldest != null && oldest <= hit.seq) break;
@@ -297,7 +361,7 @@ export function SessionFind({ sessionId, containerRef, loadOlder, hasOlder, olde
         setJumping(false);
       }
     },
-    [elementForSeq, flash, rescan, scrollToHit],
+    [containerRef, elementForSeq, flash, rescan, scrollToHit],
   );
 
   const step = useCallback(
@@ -371,6 +435,7 @@ export function SessionFind({ sessionId, containerRef, loadOlder, hasOlder, olde
     setCursor(-1);
     cursorRef.current = -1;
     currentSeqRef.current = null;
+    currentMarkerIdRef.current = null;
     if (CAN_PAINT) {
       CSS.highlights.delete(HL_ALL);
       CSS.highlights.delete(HL_CURRENT);
@@ -400,6 +465,7 @@ export function SessionFind({ sessionId, containerRef, loadOlder, hasOlder, olde
     setCursor(-1);
     cursorRef.current = -1;
     currentSeqRef.current = null;
+    currentMarkerIdRef.current = null;
     rescan();
   }, [debounced, open, rescan]);
 
@@ -433,13 +499,16 @@ export function SessionFind({ sessionId, containerRef, loadOlder, hasOlder, olde
   const capped = total > hits.length;
   // A "+" when the server stopped counting at its ceiling: the figure is a floor, not the answer.
   const totalLabel = `${total}${search.data?.totalCapped ? '+' : ''}`;
+  const shown = `${cursor >= 0 ? `${cursor + 1}/` : ''}${hits.length}`;
   const status = search.isFetching
-    ? 'Searching…'
+    ? t('sessions.transcriptFindSearching')
     : !trimmed
       ? ''
       : total === 0
-        ? 'No matches'
-        : `${cursor >= 0 ? `${cursor + 1}/` : ''}${hits.length}${capped ? ` of ${totalLabel}` : ''}`;
+        ? t('sessions.listNoMatches')
+        : capped
+          ? t('sessions.transcriptFindCountOf', { shown, total: totalLabel })
+          : shown;
 
   return (
     <div className="find-bar" role="search">
@@ -469,28 +538,30 @@ export function SessionFind({ sessionId, containerRef, loadOlder, hasOlder, olde
               close();
             }
           }}
-          placeholder="Find in session…"
-          aria-label="Find in session"
+          placeholder={t('sessions.transcriptFindPlaceholder')}
+          aria-label={t('sessions.consoleFindInSession')}
           spellCheck={false}
           autoComplete="off"
         />
-        <Tooltip content={capped ? `${totalLabel} matches — the newest ${hits.length} are listed` : undefined} side="bottom" delay={TEXT_TOOLTIP_DELAY_MS}>
+        <Tooltip content={capped
+          ? `${t('sessions.transcriptFindShownOf', { shown: String(hits.length), total: totalLabel })} · ${t('sessions.transcriptFindNewestFirst')}`
+          : undefined} side="bottom" delay={TEXT_TOOLTIP_DELAY_MS}>
           <span className={`find-count${trimmed && !search.isFetching && total === 0 ? ' find-none' : ''}`}>
             {jumping ? <LoadingOutlined spin /> : status}
           </span>
         </Tooltip>
-        <Tooltip side="bottom" content="Previous match (⇧↵)">
-          <button type="button" className="find-btn" onClick={() => step(-1)} aria-label="Previous match (⇧↵)">
+        <Tooltip side="bottom" content={`${t('sessions.transcriptFindPrevious')} (⇧↵)`}>
+          <button type="button" className="find-btn" onClick={() => step(-1)} aria-label={`${t('sessions.transcriptFindPrevious')} (⇧↵)`}>
             <UpOutlined />
           </button>
         </Tooltip>
-        <Tooltip side="bottom" content="Next match (↵)">
-          <button type="button" className="find-btn" onClick={() => step(1)} aria-label="Next match (↵)">
+        <Tooltip side="bottom" content={`${t('sessions.transcriptFindNext')} (↵)`}>
+          <button type="button" className="find-btn" onClick={() => step(1)} aria-label={`${t('sessions.transcriptFindNext')} (↵)`}>
             <DownOutlined />
           </button>
         </Tooltip>
-        <Tooltip side="bottom" align="end" content="Close (Esc)">
-          <button type="button" className="find-btn" onClick={close} aria-label="Close (Esc)">
+        <Tooltip side="bottom" align="end" content={`${t('common.close')} (Esc)`}>
+          <button type="button" className="find-btn" onClick={close} aria-label={`${t('common.close')} (Esc)`}>
             <CloseOutlined />
           </button>
         </Tooltip>
@@ -500,13 +571,13 @@ export function SessionFind({ sessionId, containerRef, loadOlder, hasOlder, olde
         <div className="find-list" ref={listRef}>
           {hits.map((hit, i) => (
             <div
-              key={hit.seq}
+              key={hit.markerId ?? `seq:${hit.seq}`}
               className={`find-row${i === cursor ? ' active' : ''}`}
               onClick={() => void jumpTo(i)}
             >
               <div className="find-row-head">
-                <span className="find-row-kind">{hitLabel(hit)}</span>
-                <span className="find-row-time">{relTime(String(hit.ts))}</span>
+                <span className="find-row-kind">{hitLabel(hit, t)}</span>
+                <span className="find-row-time">{relTime(String(hit.ts), t)}</span>
               </div>
               <div className="find-row-snippet">
                 {splitHighlight(hit.snippet, trimmed).map((seg, si) =>

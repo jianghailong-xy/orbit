@@ -11,11 +11,12 @@ import OrbitKit
 /// did not finish, grey for one that was stopped.
 struct SubagentEndStatus: View {
     let status: String
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         let tone = SubagentCardEnd.tone(status)
         HStack(spacing: 5) {
-            if let word = SubagentCardEnd.chip(status) {
+            if let word = SubagentCardEnd.chip(status, l10n: l10n) {
                 Text(word)
                     .font(.orbitMonoFine)
                     .foregroundStyle(tone == .stopped ? Color.secondary : Color.red)
@@ -27,7 +28,7 @@ struct SubagentEndStatus: View {
             SubagentEndGlyph(status: status)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(status == "DONE" ? "done" : status.lowercased())
+        .accessibilityLabel(SubagentCardEnd.chip(status, l10n: l10n) ?? l10n.t(OrbitL10n.Sessions.subagentDone))
         .accessibilityIdentifier("subagent-end-status")
     }
 }
@@ -50,6 +51,7 @@ struct SubagentEndGlyph: View {
 struct SubagentFoldedEnd: View {
     let run: SubagentRunView
     let onShowFiles: () -> Void
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         let tone = SubagentCardEnd.tone(run.status)
@@ -64,7 +66,7 @@ struct SubagentFoldedEnd: View {
             }
         } else {
             VStack(alignment: .leading, spacing: 2) {
-                if let reason = SubagentCardEnd.because(run.status) {
+                if let reason = SubagentCardEnd.because(run.status, l10n: l10n) {
                     Text(reason)
                         .font(.orbitSubtext)
                         .foregroundStyle(tone == .stopped ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Color.red))
@@ -82,8 +84,8 @@ struct SubagentFoldedEnd: View {
         let paths = run.changedFiles ?? []
         if !paths.isEmpty {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(SubagentCardEnd.fileCount(paths.count)).foregroundStyle(.secondary).fixedSize()
-                Button(SubagentCardEnd.showFiles, action: onShowFiles)
+                Text(SubagentCardEnd.fileCount(paths.count, l10n: l10n)).foregroundStyle(.secondary).fixedSize()
+                Button(l10n.t(OrbitL10n.Sessions.subagentShowFiles), action: onShowFiles)
                     .buttonStyle(.plain).foregroundStyle(.tint).fixedSize()
                 Text(SubagentCardEnd.fileNames(paths))
                     .font(.orbitMonoFine).foregroundStyle(.tertiary)
@@ -97,9 +99,11 @@ struct SubagentFoldedEnd: View {
 
 /// The row's status while waiting in a runner's FIFO slot queue: calm grey `queued` chip + clock glyph.
 struct SubagentQueuedStatus: View {
+    @Environment(\.l10n) private var l10n
+
     var body: some View {
         HStack(spacing: 5) {
-            Text(SubagentBlock.queuedChip)
+            Text(l10n.t(OrbitL10n.Sessions.subagentQueued))
                 .font(.orbitMonoFine)
                 .foregroundStyle(.secondary)
                 .fixedSize()
@@ -110,7 +114,7 @@ struct SubagentQueuedStatus: View {
                 .foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(SubagentBlock.queuedChip)
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.subagentQueued))
         .accessibilityIdentifier("subagent-queued-status")
     }
 }
@@ -118,16 +122,17 @@ struct SubagentQueuedStatus: View {
 /// Folded single-line slot-wait status with live wait timer.
 struct SubagentQueuedLine: View {
     let slotWait: SubagentSlotWait
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(SubagentBlock.queuedLine(slotWait))
+                Text(SubagentBlock.queuedLine(slotWait, l10n: l10n))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 4)
-                Text(SubagentBlock.waitingElapsed(since: slotWait.since, now: context.date))
+                Text(SubagentBlock.waitingElapsed(since: slotWait.since, now: context.date, l10n: l10n))
                     .font(.orbitMonoFine).foregroundStyle(.secondary).monospacedDigit().fixedSize()
             }
         }
@@ -140,19 +145,18 @@ struct SubagentQueuedDetail: View {
     let slotWait: SubagentSlotWait
     let runId: String?
     @Environment(\.subagentStopAction) private var stopAction
+    @Environment(\.l10n) private var l10n
     @State private var stopping = false
 
     var body: some View {
-        let whereText = slotWait.runnerName.map { $0.trimmingCharacters(in: .whitespaces) }
-            .flatMap { $0.isEmpty ? nil : " on \($0)" } ?? ""
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Text("Waiting for a free slot\(whereText)")
+                Text(SubagentBlock.waitingForSlot(slotWait, l10n: l10n))
                     .font(.orbitLabel.weight(.semibold))
                     .foregroundStyle(.primary)
                 Spacer(minLength: 4)
                 if let stopAction, let runId {
-                    Button(stopping ? "Stopping…" : "Stop") {
+                    Button(l10n.t(stopping ? OrbitL10n.Sessions.subagentStopping : OrbitL10n.Sessions.transcriptStop)) {
                         stopping = true
                         stopAction(runId)
                     }
@@ -166,7 +170,7 @@ struct SubagentQueuedDetail: View {
                 }
             }
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                Text("\(SubagentBlock.queuedDetail(slotWait)) · \(SubagentBlock.waitingElapsed(since: slotWait.since, now: context.date))")
+                Text("\(SubagentBlock.queuedDetail(slotWait, l10n: l10n)) · \(SubagentBlock.waitingElapsed(since: slotWait.since, now: context.date, l10n: l10n))")
                     .font(.orbitSubtext)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -182,11 +186,12 @@ struct SubagentQueuedDetail: View {
 /// While the end turn waits on the queue: the agent has not read it yet, and it can still be kept back.
 struct SubagentWakeQueuedLine: View {
     let onDontSend: () -> Void
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         HStack(spacing: 4) {
-            Text("\(SubagentCardEnd.waiting) ·").foregroundStyle(.tertiary)
-            Button(SubagentCardEnd.dontSend, action: onDontSend)
+            Text(l10n.t(OrbitL10n.Sessions.subagentWaitingToRead)).foregroundStyle(.tertiary)
+            Button(l10n.t(OrbitL10n.Sessions.subagentDontSend), action: onDontSend)
                 .buttonStyle(.plain).foregroundStyle(.tint)
         }
         .font(.orbitMeta)
@@ -199,6 +204,7 @@ struct SubagentEndBlock: View {
     let run: SubagentRunView
     let runId: String?
     let wake: SubagentCardEnd.WakeSeen?
+    @Environment(\.l10n) private var l10n
     @State private var allFiles = false
     @State private var showingRaw = false
 
@@ -207,21 +213,21 @@ struct SubagentEndBlock: View {
         let files = run.changedFiles ?? []
         let shown = allFiles ? files : Array(files.prefix(SubagentCardEnd.filesShown))
         VStack(alignment: .leading, spacing: 4) {
-            if let head = SubagentCardEnd.endHead(run.status, when: run.endedAt.flatMap { RelativeTime.format($0) }) {
+            if let head = SubagentCardEnd.endHead(run.status, when: run.endedAt.flatMap { RelativeTime.format($0) }, l10n: l10n) {
                 Text(head)
                     .font(.orbitSubtext)
                     .foregroundStyle(tone == .stopped ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Color.red))
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !files.isEmpty {
-                Text(SubagentCardEnd.filesHead(files.count))
+                Text(SubagentCardEnd.filesHead(files.count, l10n: l10n))
                     .font(.orbitSubtext).foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 1) {
                     ForEach(shown, id: \.self) { path in
                         Text(path).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     }
                     if shown.count < files.count {
-                        Button(SubagentCardEnd.moreFiles(files.count - shown.count)) { allFiles = true }
+                        Button(SubagentCardEnd.moreFiles(files.count - shown.count, l10n: l10n)) { allFiles = true }
                             .buttonStyle(.plain).foregroundStyle(.tint)
                     }
                 }
@@ -236,11 +242,11 @@ struct SubagentEndBlock: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, 2)
                 } label: {
-                    Text(SubagentCardEnd.rawSummary).font(.orbitMeta).foregroundStyle(.tertiary)
+                    Text(l10n.t(OrbitL10n.Sessions.transcriptWhatAgentRead)).font(.orbitMeta).foregroundStyle(.tertiary)
                 }
             }
             if let runId {
-                Text(SubagentCardEnd.runLine(runId, readAt: wake?.readAt.flatMap(SubagentCardEnd.clock)))
+                Text(SubagentCardEnd.runLine(runId, readAt: wake?.readAt.flatMap(SubagentCardEnd.clock), l10n: l10n))
                     .font(.orbitMeta).foregroundStyle(.tertiary)
                     .textSelection(.enabled)
             }

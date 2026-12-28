@@ -189,6 +189,7 @@ func newEvalSession(sc *evalScenario, provider string) (*evalSession, error) {
 	s.job = &ClaimedSession{
 		SessionID: sessionUUID, SessionUUID: sessionUUID, AgentID: agentID, TaskID: s.world.TaskID, Provider: provider,
 		AllowOrchestration: sc.Setup.Orchestration, SandboxEnabled: sc.Setup.Sandbox,
+		PreviewEnabled: sc.Setup.Preview, ServicesEnabled: sc.Setup.Services,
 		Agent: AgentExecConfig{Provider: provider, PermissionMode: sc.Turns[0].Mode,
 			Env: map[string]string{evalCLIEnv: "1"}},
 	}
@@ -267,6 +268,8 @@ func (s *evalSession) env(permissionPrompt bool) []string {
 		envWatches+"="+watchesEnv(s.job.WatchesDisabled),
 		envWiki+"="+wikiEnv(s.job.WikiDisabled),
 		envSandbox+"="+sandboxEnv(s.job.SandboxEnabled),
+		envPreview+"="+previewEnv(s.job.PreviewEnabled),
+		envServices+"="+servicesEnv(s.job.ServicesEnabled),
 		"ORBIT_SPAWN_DEPTH=0",
 	)
 	if !permissionPrompt {

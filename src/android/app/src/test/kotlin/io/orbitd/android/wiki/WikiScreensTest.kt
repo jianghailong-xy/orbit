@@ -41,15 +41,18 @@ class WikiScreensTest {
     private val space = WikiFixtures.spaceID
     /** The space's health and server runs, when a test wants them: the control plane before P9 answers 404. */
     private var healthRead: String? = null
+    /** What `wiki/search` answers, when a test says so. */
+    private var searchRead: (() -> ApiResponse)? = null
     private var jobsRead: String? = null
     /** The review queue, when a test wants its own in place of the fixture's. */
     private var reviewRead: String? = null
+
+    private fun ok(json: String) = ApiResponse(200, json.encodeToByteArray())
 
     private fun respond(api: ApiRequest): ApiResponse {
         val path = api.path.joinToString("/")
         val body = api.body?.decodeToString() ?: ""
         sent += "${api.method} $path" to body
-        fun ok(json: String) = ApiResponse(200, json.encodeToByteArray())
         return when {
             path == "auth/login" -> ok("""{"accessToken":"a","refreshToken":"r","user":{"id":"u","email":"u@example.test","name":"U"}}""")
             path == "wiki/spaces" -> ok(WikiFixtures.spaces)
@@ -65,6 +68,7 @@ class WikiScreensTest {
                 decided += Wire.json.parseToJsonElement(body).jsonObject["decisions"]!!.jsonArray[0].jsonObject["opId"]!!.jsonPrimitive.content
                 ok("{}")
             }
+            path == "wiki/search" && searchRead != null -> searchRead!!()
             path == "wiki/search" -> ok("""{"q":"secret","hits":[{"id":"${WikiFixtures.pitfallID}","kind":"pitfall","title":"runner-go’s full suite inside a session reaches production","summary":"Fix it"}]}""")
             path == "link-previews" -> ok("""{"previews":[]}""")
             else -> ApiResponse(404, "{}".encodeToByteArray())
@@ -224,6 +228,42 @@ class WikiScreensTest {
         assertTrue(sent.any { it.first == "GET wiki/search" })
         compose.onNodeWithTag("wiki-hit:${WikiFixtures.pitfallID}").performClick()
         assertEquals(OrbitRoute(Destination.WIKI_ENTRY, WikiFixtures.pitfallID), opened.last())
+    }
+
+    @Test fun searchListsTheDocumentsSectionsBeforeTheEntriesAndOpensOneAtItsSection() {
+        val sections = (0 until 7).joinToString(",") { i ->
+            """{"spaceSlug":"orbit","docSlug":"runtime","docTitle":"Session runtime","sectionKey":"s$i","sectionTitle":"Part $i","snippet":"Part $i says the lease ends."}"""
+        }
+        searchRead = { ok("""{"q":"lease","hits":[{"id":"${WikiFixtures.pitfallID}","kind":"pitfall","title":"A lease entry"}],"docs":{"searched":true,"total":7,"words":["lease"],"hits":[$sections]}}""") }
+        val route = OrbitRoute(Destination.WIKI)
+        show(route) { WikiHomeScreen(it, route, DirectoryData(), nav) }
+        compose.waitUntil(60_000) { compose.onAllNodesWithTag("wiki-search").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("wiki-search").performTextInput("lease")
+        compose.waitUntil(60_000) { compose.onAllNodesWithTag("wiki-doc-hit:runtime#s0").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Session runtime › Part 0").assertExists()
+        compose.onNodeWithTag("wiki-home-list").performScrollToNode(hasTestTag("wiki-search-more"))
+        compose.onNodeWithText("Show all 7 sections").assertExists()
+        compose.onNodeWithTag("wiki-doc-hit:runtime#s5").assertDoesNotExist()
+        compose.onNodeWithTag("wiki-search-more").performClick()
+        compose.onNodeWithTag("wiki-home-list").performScrollToNode(hasTestTag("wiki-hit:${WikiFixtures.pitfallID}"))
+        compose.onNodeWithTag("wiki-home-list").performScrollToNode(hasTestTag("wiki-doc-hit:runtime#s6"))
+        compose.onNodeWithTag("wiki-doc-hit:runtime#s6").performClick()
+        assertEquals(OrbitRoute(Destination.WIKI_DOC, "runtime", wikiSection = "s6"), opened.last())
+    }
+
+    @Test fun aFailedSearchSaysSoAndAsksAgain() {
+        var down = true
+        searchRead = { if (down) ApiResponse(500, "{}".encodeToByteArray()) else ok("""{"q":"db","hits":[],"docs":{"searched":false,"total":0,"words":[],"hits":[]}}""") }
+        val route = OrbitRoute(Destination.WIKI)
+        show(route) { WikiHomeScreen(it, route, DirectoryData(), nav) }
+        compose.waitUntil(60_000) { compose.onAllNodesWithTag("wiki-search").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("wiki-search").performTextInput("db")
+        compose.waitUntil(60_000) { compose.onAllNodesWithText("Search failed").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("No Results for “db”").assertDoesNotExist()
+        down = false
+        compose.onNodeWithText("Retry").performClick()
+        compose.waitUntil(60_000) { compose.onAllNodesWithText("No Results for “db”").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Entries only: type more to search documents.").assertExists()
     }
 
     @Test fun anEntryDrawsItsSectionsAndItsSourcesOpenWhatTheyCite() {

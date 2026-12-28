@@ -13,6 +13,7 @@ struct SessionSandboxesBand: View {
     let paused: Bool
     var reveal: SandboxReveal? = nil
     var onRows: (([SessionSandbox]) -> Void)? = nil
+    @Environment(\.l10n) private var l10n
     @State private var rows: [SessionSandbox] = []
     @State private var now = Date()
     @State private var refresh = 0
@@ -43,9 +44,9 @@ struct SessionSandboxesBand: View {
                 try? await Task.sleep(for: .seconds(rows.contains(where: \.transitioning) ? 3 : 30))
             }
         }
-        .alert("Sandbox action failed", isPresented: Binding(get: { errorMessage != nil },
-                                                           set: { if !$0 { errorMessage = nil } })) {
-            Button("OK") { errorMessage = nil }
+        .alert(l10n.t(OrbitL10n.Sessions.transcriptSandboxFailed),
+               isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+            Button(l10n.t(OrbitL10n.Common.ok)) { errorMessage = nil }
         } message: { Text(errorMessage ?? "") }
     }
 }
@@ -55,6 +56,7 @@ struct SandboxListCard: View {
     let now: Date
     let paused: Bool
     var stop: (SessionSandbox) async -> Void
+    @Environment(\.l10n) private var l10n
     @State var open = false
     @State private var turn = 0
     /// The running sandbox whose Stop asks first; set from outside only by the shots, to draw the question.
@@ -64,13 +66,13 @@ struct SandboxListCard: View {
     @State private var marked: String?
 
     var body: some View {
-        if let folded = SessionSandbox.fold(rows) {
+        if let folded = SessionSandbox.fold(rows).map(l10n.sandboxRow) {
             VStack(spacing: 0) {
                 if open {
                     Button { open = false } label: {
                         HStack(spacing: 8) {
                             Image(systemName: "server.rack")
-                            Text("Sandboxes").font(.orbitLabel.weight(.semibold))
+                            Text(l10n.t(OrbitL10n.Sessions.transcriptSandboxes)).font(.orbitLabel.weight(.semibold))
                             if let count = folded.countLine { Text(count).foregroundStyle(.secondary) }
                             Spacer()
                             Image(systemName: "chevron.down")
@@ -78,7 +80,7 @@ struct SandboxListCard: View {
                         .font(.orbitMeta).padding(.horizontal, 10).frame(minHeight: 30)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).accessibilityLabel("Hide sandboxes")
+                    .buttonStyle(.plain).accessibilityLabel(l10n.t(OrbitL10n.Sessions.transcriptHideSandboxes))
                     ViewThatFits(in: .vertical) {
                         list.fixedSize(horizontal: false, vertical: true)
                         ScrollView { list }.frame(maxHeight: 320)
@@ -100,10 +102,10 @@ struct SandboxListCard: View {
                 }
             }
             .alert(item: $question) { row in
-                Alert(title: Text("Stop this sandbox?"),
-                      message: Text(row.stopMessage),
-                      primaryButton: .destructive(Text("Stop")) { Task { await stop(row) } },
-                      secondaryButton: .cancel())
+                Alert(title: Text(l10n.t(OrbitL10n.Settings.sandboxesStopTitle)),
+                      message: Text(l10n.sandboxStopQuestion(row)),
+                      primaryButton: .destructive(Text(l10n.t(OrbitL10n.Settings.sandboxesStop))) { Task { await stop(row) } },
+                      secondaryButton: .cancel(Text(l10n.t(OrbitL10n.Common.cancel))))
             }
         }
     }
@@ -115,21 +117,21 @@ struct SandboxListCard: View {
                 let below = Self.stateBelow(row)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(row.purposeLine ?? row.machineLine).font(.orbitLabel.weight(.semibold))
+                        SandboxOSIcon(kind: row.kind, size: 14)
+                            .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
+                        Text(row.purposeLine ?? row.machineLabel).font(.orbitLabel.weight(.semibold))
                         Spacer(minLength: 0)
                         if below {
                             EmptyView()
-                        } else if let detail = row.deletionDetail {
-                            Text(row.stateLine(now: now)).foregroundStyle(Color.secondary).layoutPriority(1).help(detail)
+                        } else if let detail = l10n.sandboxDeletionDetail(row) {
+                            Text(l10n.sandboxState(row, now: now)).foregroundStyle(Color.secondary).layoutPriority(1).help(detail)
                         } else {
-                            Text(row.stateLine(now: now)).foregroundStyle(Color.secondary).layoutPriority(1)
+                            Text(l10n.sandboxState(row, now: now)).foregroundStyle(Color.secondary).layoutPriority(1)
                         }
                         if row.state == "RUNNING" { stopButton(row).layoutPriority(1) }
                         if row.state == "QUEUED" { stopWaitingButton(row).layoutPriority(1) }
                     }
-                    Text([row.purposeLine == nil ? nil : row.machineLine, row.diskLine, row.timeLine(now: now),
-                          below ? row.stateLine(now: now) : nil]
-                        .compactMap { $0 }.joined(separator: " · ")).foregroundStyle(.secondary)
+                    facts(row, below: below).foregroundStyle(.secondary)
                 }
                 .foregroundStyle(row.deleted ? Color.secondary : Color.primary)
                 .font(.orbitMeta).padding(.horizontal, 10).padding(.vertical, 5)
@@ -138,7 +140,16 @@ struct SandboxListCard: View {
         }
     }
 
-    /// A discarded Windows sandbox or Android device reads "Stopped: <reason> · Files deleted 45m ago": too long to
+    /// Its system and image (a row with no purpose is headed by them), its disk, and the time left or how long it is kept.
+    private func facts(_ row: SessionSandbox, below: Bool) -> Text {
+        let said = [l10n.sandboxDisk(row), l10n.sandboxTime(row, now: now), row.failureLine, below ? l10n.sandboxState(row, now: now) : nil]
+            .compactMap { $0 }.joined(separator: " · ")
+        guard row.purposeLine != nil else { return Text(said) }
+        return sandboxMachineLead(kind: row.kind, detail: row.machineDetail, strong: row.deleted ? .secondary : .primary,
+                                  alone: said.isEmpty, l10n: l10n) + Text(said)
+    }
+
+    /// A discarded Windows or macOS sandbox or Android device reads "Stopped: <reason> · Files deleted 45m ago": too long to
     /// share a phone's line with the title, which it squeezed into a narrow column. On iOS it follows the machine on
     /// the second line instead (owner, W10 board Q4); the Mac has the room and keeps it beside the title.
     static func stateBelow(_ row: SessionSandbox) -> Bool {
@@ -150,13 +161,13 @@ struct SandboxListCard: View {
     }
 
     private func stopButton(_ row: SessionSandbox) -> some View {
-        Button("Stop") { question = row }
+        Button(l10n.t(OrbitL10n.Settings.sandboxesStop)) { question = row }
             .buttonStyle(.borderless).foregroundStyle(.tint).fixedSize()
     }
 
     /// A queued sandbox's Stop (§16.8): the same stop, with nothing running to ask about.
     private func stopWaitingButton(_ row: SessionSandbox) -> some View {
-        Button("Stop waiting") { Task { await stop(row) } }
+        Button(l10n.t(OrbitL10n.Settings.sandboxesStopWaiting)) { Task { await stop(row) } }
             .buttonStyle(.borderless).foregroundStyle(.tint).fixedSize()
     }
 }

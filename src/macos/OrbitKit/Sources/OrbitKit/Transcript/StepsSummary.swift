@@ -40,22 +40,23 @@ public struct StepsSummary: Equatable, Sendable {
     /// `live` is whether the turn is still running (web's `StepsLine` `live`). Once it is not, a call
     /// that never got its answer is no longer "in flight" — it joins the line like any other, or the
     /// finished turn would go on showing a call at work under it.
-    public static func make(_ items: [TranscriptItem], live turnLive: Bool = true) -> StepsSummary {
+    public static func make(_ items: [TranscriptItem], live turnLive: Bool = true,
+                            l10n: OrbitL10n = OrbitL10n(.en)) -> StepsSummary {
         var settled: [TranscriptItem] = []
         var live: [Live] = []
         for item in items {
             if turnLive, case .toolCall(let card) = item, card.status == .running {
-                live.append(liveLine(card))
+                live.append(liveLine(card, l10n: l10n))
             } else {
                 settled.append(item)
             }
         }
         let failed = settled.filter { if case .toolCall(let c) = $0 { return c.status == .error }; return false }.count
-        return StepsSummary(line: sentence(settled), failed: failed, live: live)
+        return StepsSummary(line: sentence(settled, l10n: l10n), failed: failed, live: live)
     }
 
     /// The thinking first, then each kind of call in the order it first came.
-    public static func sentence(_ items: [TranscriptItem]) -> String {
+    public static func sentence(_ items: [TranscriptItem], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         var thought = false
         var thinkSeconds: TimeInterval = 0
         var order: [Verb] = []
@@ -85,15 +86,15 @@ public struct StepsSummary: Equatable, Sendable {
             }
         }
         var parts = order.map { verb in
-            verb.phrase(verb.countsFiles ? (files[verb]?.count ?? 0) + (unnamed[verb] ?? 0) : (calls[verb] ?? 0))
+            verb.phrase(verb.countsFiles ? (files[verb]?.count ?? 0) + (unnamed[verb] ?? 0) : (calls[verb] ?? 0), l10n)
         }
-        if thought { parts.insert(thinkSeconds > 0 ? "Thought for \(ThinkingSummary.duration(thinkSeconds))" : "Thought", at: 0) }
-        let line = parts.joined(separator: ", ")
+        if thought { parts.insert(ThinkingSummary.thought(for: thinkSeconds > 0 ? thinkSeconds : nil, l10n: l10n), at: 0) }
+        let line = parts.joined(separator: l10n.t(OrbitL10n.Sessions.transcriptListSeparator))
         return line.prefix(1).uppercased() + line.dropFirst()
     }
 
-    private static func liveLine(_ card: ToolCard) -> Live {
-        let d = ToolDisplay.describe(name: card.name, input: card.input, status: card.status, id: card.id)
+    private static func liveLine(_ card: ToolCard, l10n: OrbitL10n) -> Live {
+        let d = ToolDisplay.describe(name: card.name, input: card.input, status: card.status, id: card.id, l10n: l10n)
         let description = (card.input["description"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let command = card.name == "Bash" && !description.isEmpty
             ? ToolDisplay.shellCommandSummary(card.input["command"]?.stringValue ?? "")
@@ -130,19 +131,19 @@ public struct StepsSummary: Equatable, Sendable {
         /// Three edits to one file are one file edited.
         var countsFiles: Bool { self == .read || self == .edit || self == .write }
 
-        func phrase(_ n: Int) -> String {
-            func plural(_ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
+        func phrase(_ n: Int, _ l10n: OrbitL10n) -> String {
+            func counted(_ key: String) -> String { l10n.t(key, ["count": .number(n)]) }
             switch self {
-            case .list:   return "listed \(plural("directory", "directories"))"
-            case .shell:  return "ran \(plural("shell command", "shell commands"))"
-            case .read:   return "read \(plural("file", "files"))"
-            case .search: return "searched \(plural("time", "times"))"
-            case .edit:   return "edited \(plural("file", "files"))"
-            case .write:  return "wrote \(plural("file", "files"))"
-            case .fetch:  return "fetched \(plural("page", "pages"))"
-            case .web:    return "searched the web \(plural("time", "times"))"
-            case .todo:   return "updated the plan"
-            case .other:  return "used \(plural("tool", "tools"))"
+            case .list:   return counted(OrbitL10n.Sessions.transcriptStepListed)
+            case .shell:  return counted(OrbitL10n.Sessions.transcriptStepRan)
+            case .read:   return counted(OrbitL10n.Sessions.transcriptStepRead)
+            case .search: return counted(OrbitL10n.Sessions.transcriptStepSearched)
+            case .edit:   return counted(OrbitL10n.Sessions.transcriptStepEdited)
+            case .write:  return counted(OrbitL10n.Sessions.transcriptStepWrote)
+            case .fetch:  return counted(OrbitL10n.Sessions.transcriptStepFetched)
+            case .web:    return counted(OrbitL10n.Sessions.transcriptStepWebSearched)
+            case .todo:   return l10n.t(OrbitL10n.Sessions.transcriptStepPlan)
+            case .other:  return counted(OrbitL10n.Sessions.transcriptStepTools)
             }
         }
     }

@@ -19,48 +19,8 @@ import { Card } from './ui/Card';
 import { Skeleton } from './ui/Skeleton';
 import { Menu } from './ui/Menu';
 import { ConfirmCriterionDialog } from './ConfirmCriterionDialog';
-import { PROJECT_RULING_COPY, type ProjectRulingView } from '@orbit/shared';
+import { PROJECT_RULING_COPY, type createTranslator, type ProjectRulingView } from '@orbit/shared';
 import {
-  ACCEPTANCE_NOTE_MIXED,
-  ACCEPTANCE_STANDING_MIXED,
-  CRITERION_ACTION_FAILED,
-  CRITERION_CHECK_FAILED,
-  CRITERION_CHECK_PASSED,
-  CRITERION_CHECK_RUNNING,
-  CRITERION_CONFIRM,
-  CRITERION_CONFIRM_AGAIN,
-  CRITERION_CONFIRMED_BY_COORDINATOR,
-  CRITERION_CONFIRMED_BY_YOU,
-  CRITERION_MET_BY,
-  CRITERION_MET_BY_CONFIRMATION,
-  CRITERION_MET_BY_TASKS,
-  CRITERION_MODE_CONFIRMATION,
-  CRITERION_MODE_CONFIRMATION_HINT,
-  CRITERION_MODE_NOT_CHANGED,
-  CRITERION_MODE_TASKS,
-  CRITERION_MODE_TASKS_HINT,
-  CRITERION_OPEN_CONVERSATION,
-  CRITERION_RUN_CHECK,
-  CRITERION_RUN_CHECK_AGAIN,
-  CRITERION_STALE,
-  CRITERION_STALE_DETAIL,
-  CRITERION_VIEW_RUN,
-  CRITERION_WAITS_CONFIRMATION,
-  CRITERION_CHECK_STARTED,
-  CRITERION_PASS_NOTE,
-  CRITERION_FAIL_NOTE,
-  CRITERION_WHO_YOU,
-  CRITERION_WHO_COORDINATOR,
-  CRITERION_WHO_CHECK,
-  CRITERION_WITHDRAW,
-  CRITERION_HIDE_CHANGES,
-  CRITERION_SCREENSHOT,
-  CRITERION_WHAT_CHANGED,
-  CRITERION_WORDING_CONFIRMED,
-  CRITERION_WORDING_NOT_KEPT,
-  CRITERION_WORDING_NOW,
-  CONFIRM_SHEET_HOW_CHECKED,
-  MOVED_FROM,
   criterionLandingHalfSentence,
   movedByLine,
   movedOutLead,
@@ -77,9 +37,12 @@ import {
   type ProjectDoneCriterion,
 } from '../lib/projectDone';
 import type { CriterionLandingReason, ProjectTextTranslation } from '@orbit/shared';
-import { ago } from '../lib/watches';
+import { cardAgo } from '../lib/cardAgo';
+import { useLocale } from '../lib/locale';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import './ui/Typography.css';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * What this project is held to, drawn from `GET /projects/:id` → `acceptanceCriteriaItems`.
@@ -258,13 +221,11 @@ export const MOBILE_CRITERIA_PREVIEW = 4;
  *  960px master/detail breakpoint: a tablet has enough reading width for the desktop list. */
 export const ACCEPTANCE_PHONE_QUERY = '(max-width: 560px)';
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
 /** Said about the WORK, never about the criterion: the read folds task rows, and "met" is those
  *  rows agreeing rather than anybody's finding. Words in the row's own type size — a pill here
  *  would be the badge 0229 deleted, wearing a derivation's clothes. */
-const MET = 'Met by its work';
-const NOT_MET = 'Not met by its work';
+const MET = 'projects.acceptMet';
+const NOT_MET = 'projects.acceptNotMet';
 
 /** Which way the row's one mark is drawn. THREE states, not two: `satisfied === undefined` is the
  *  read declining to answer, and it gets a dashed ring of its own rather than the unmet ring —
@@ -278,11 +239,21 @@ function markState(satisfied: boolean | undefined): string {
  *  project page has not agreed to learn it. An unrecognised clause prints as itself rather than
  *  vanishing: a browser held open across a deploy is how that happens, and dropping a reason
  *  would under-report exactly when there is more to say. */
-const UNMET_CLAUSE: Record<string, string> = {
-  NO_WORK_SERVES_IT: 'No task says it serves this criterion.',
-  SERVING_WORK_UNSETTLED: 'Work filed under it has not settled by the criterion that work declared.',
-  DECLARATION_STALE: 'Work here was filed against an earlier wording of this criterion.',
-};
+const UNMET_CLAUSE = {
+  NO_WORK_SERVES_IT: 'projects.acceptClauseNoWork',
+  SERVING_WORK_UNSETTLED: 'projects.acceptClauseUnsettled',
+  DECLARATION_STALE: 'projects.acceptClauseStale',
+} as const satisfies Record<string, string>;
+
+/** A code's catalog key in a table above or below, or undefined for one this build does not know. */
+function keyOf<T extends Record<string, string>>(table: T, code: string): T[keyof T] | undefined {
+  return Object.hasOwn(table, code) ? table[code as keyof T] : undefined;
+}
+
+function clauseWords(clause: string, t: TranslateFn): string {
+  const key = keyOf(UNMET_CLAUSE, clause);
+  return key ? t(key) : clause;
+}
 
 /** The landing lane, which has no third value to print, said as the tail of the state sentence
  *  rather than as a claim of its own — lower case because it continues "Met by its work ·".
@@ -292,10 +263,9 @@ const UNMET_CLAUSE: Record<string, string> = {
  *  It is printed ONLY beside work that has met its criterion. A reader looking at a criterion
  *  nothing has settled yet is not asking where that unfinished work merged to, and answering
  *  anyway put a second sentence on every row that had nothing to do with why the row was open. */
-const LANDING: Record<string, string> = {
-  LANDED: 'on main',
-  UNKNOWN: 'no merge receipt either way',
-};
+const LANDING = {
+  UNKNOWN: 'projects.acceptLandingUnknown',
+} as const satisfies Record<string, string>;
 
 /** The third landing value, which needs the branch to say anything at all (contract §7.4 V11).
  *
@@ -310,12 +280,18 @@ function landingSentence(
   landing: string,
   ref: string | null | undefined,
   main: string,
+  t: TranslateFn,
 ): { text: string; tail?: string } {
   if (landing === ON_INTEGRATION_LINE) {
-    return { text: `on ${ref ?? 'the project branch'}`, tail: `not on ${main} yet` };
+    return {
+      text: ref ? t('projects.acceptLandingOn', { branch: ref }) : t('projects.acceptLandingOnProjectBranch'),
+      tail: t('projects.acceptLandingNotOn', { main }),
+    };
   }
-  // Landed is on the project's main branch, by name — `LANDING` says it of main.
-  return { text: landing === 'LANDED' ? `on ${main}` : LANDING[landing] ?? landing };
+  // Landed is on the project's main branch, by name.
+  if (landing === 'LANDED') return { text: t('projects.acceptLandingOn', { branch: main }) };
+  const key = keyOf(LANDING, landing);
+  return { text: key ? t(key) : landing };
 }
 
 /** The landing value that is drawn heavier than the other. A criterion its work has MET, with no
@@ -331,13 +307,12 @@ const LANDING_FLAGGED = 'UNKNOWN';
  *  The code stays on `title` for the reader matching this row against an API response, and a code
  *  this build does not recognise prints as itself — the same treatment an unknown clause gets,
  *  for the same reason: a browser held open across a deploy must under-report nothing. */
-const REQUIRED_ACTION: Record<string, string> = {
-  RUN_ACCEPTANCE_COMMAND: 'needs its acceptance command to run',
-  OBTAIN_INDEPENDENT_VERIFICATION_PASS: 'needs an independent verification pass',
-  RECORD_VERIFICATION_VERDICT: 'needs its verdict recorded',
-  SUBMIT_EVIDENCE_AND_AWAIT_INDEPENDENT_DECISION:
-    'needs evidence submitted, then an independent decision',
-};
+const REQUIRED_ACTION = {
+  RUN_ACCEPTANCE_COMMAND: 'projects.acceptActionCommand',
+  OBTAIN_INDEPENDENT_VERIFICATION_PASS: 'projects.acceptActionVerification',
+  RECORD_VERIFICATION_VERDICT: 'projects.acceptActionVerdict',
+  SUBMIT_EVIDENCE_AND_AWAIT_INDEPENDENT_DECISION: 'projects.acceptActionEvidence',
+} as const satisfies Record<string, string>;
 
 /** A criterion is one LINE of the authored field, so it is rendered as inline Markdown: emphasis,
  *  code spans and links come out as themselves, and the block elements a stray `## heading` line
@@ -349,7 +324,8 @@ const INLINE_ONLY = { p: Flat, h1: Flat, h2: Flat, h3: Flat, h4: Flat, h5: Flat,
  *  is, in the same monospace the card has always given a raw value: dropping it would say the
  *  task needs nothing. */
 function RequiredAction({ code }: { code: string }) {
-  const sentence = REQUIRED_ACTION[code];
+  const { t } = useLocale();
+  const sentence = keyOf(REQUIRED_ACTION, code);
   if (sentence === undefined) {
     return (
       <span className="acceptance-held-up-action">
@@ -357,14 +333,14 @@ function RequiredAction({ code }: { code: string }) {
       </span>
     );
   }
-  return <Tooltip content={code} delay={TEXT_TOOLTIP_DELAY_MS}><span className="acceptance-held-up-action">{sentence}</span></Tooltip>;
+  return <Tooltip content={code} delay={TEXT_TOOLTIP_DELAY_MS}><span className="acceptance-held-up-action">{t(sentence)}</span></Tooltip>;
 }
 
 /** Who confirmed a criterion, as its row's state sentence says it. */
-function confirmedState(view: CriterionConfirmationView): string {
-  if (view.confirmerKind === 'COORDINATOR') return CRITERION_CONFIRMED_BY_COORDINATOR;
-  if (view.confirmerKind === 'AGENT_CHECK') return CRITERION_CHECK_PASSED;
-  return CRITERION_CONFIRMED_BY_YOU;
+function confirmedState(view: CriterionConfirmationView, t: TranslateFn): string {
+  if (view.confirmerKind === 'COORDINATOR') return t('projects.criteriaConfirmedByCoordinator');
+  if (view.confirmerKind === 'AGENT_CHECK') return t('projects.criteriaCheckPassed');
+  return t('projects.criteriaConfirmedByYou');
 }
 
 function sessionPath(sessionId: string): string {
@@ -384,6 +360,7 @@ function ConfirmationWork({
   criterion: AcceptanceCriterionItem;
   projectId?: string;
 }) {
+  const { t, resolved } = useLocale();
   const standing = criterion.confirmation ?? null;
   const current = standing?.current ?? null;
   const running = standing?.checkRunning ?? null;
@@ -392,26 +369,23 @@ function ConfirmationWork({
   let met = false;
   let note: string | null = null;
   if (state === 'CONFIRMED' && current) {
-    sentence = confirmedState(current);
+    sentence = confirmedState(current, t);
     met = true;
     note = current.confirmerKind === 'AGENT_CHECK'
-      ? (current.note ? CRITERION_PASS_NOTE.replace('{note}', current.note) : null)
+      ? (current.note ? t('projects.criteriaPassNote', { note: current.note }) : null)
       : (current.note ? `“${current.note}”` : null);
   } else if (state === 'CHECK_FAILED' && current) {
-    sentence = CRITERION_CHECK_FAILED;
-    note = current.note ? CRITERION_FAIL_NOTE.replace('{note}', current.note) : null;
+    sentence = t('projects.criteriaCheckFailed');
+    note = current.note ? t('projects.criteriaFailNote', { note: current.note }) : null;
   } else if (state === 'STALE' && current) {
-    sentence = CRITERION_STALE;
-    const who = current.confirmerKind === 'OWNER' ? CRITERION_WHO_YOU : current.confirmerKind === 'COORDINATOR' ? CRITERION_WHO_COORDINATOR : CRITERION_WHO_CHECK;
-    note = CRITERION_STALE_DETAIL
-      .replace('{who}', who)
-      .replace('{r}', String(current.revision))
-      .replace('{date}', formatDoneDate(current.at) ?? '');
+    sentence = t('projects.criteriaStale');
+    const who = current.confirmerKind === 'OWNER' ? t('projects.criteriaWhoYou') : current.confirmerKind === 'COORDINATOR' ? t('projects.criteriaWhoCoordinator') : t('projects.criteriaWhoCheck');
+    note = t('projects.criteriaStaleDetail', { who, r: String(current.revision), date: formatDoneDate(current.at, resolved) ?? '' });
   } else {
-    sentence = running ? CRITERION_CHECK_RUNNING : CRITERION_WAITS_CONFIRMATION;
+    sentence = running ? t('projects.criteriaCheckRunning') : t('projects.criteriaWaitsConfirmation');
   }
   const shown = running && state !== 'CONFIRMED' ? running : current;
-  const when = shown ? (running && shown === running ? CRITERION_CHECK_STARTED.replace('{ago}', ago(shown.at, Date.now())) : formatDoneDateTime(shown.at)) : null;
+  const when = shown ? (running && shown === running ? t('projects.criteriaCheckStarted', { ago: cardAgo(shown.at, Date.now(), t) }) : formatDoneDateTime(shown.at, resolved)) : null;
   const run = shown?.confirmerKind === 'AGENT_CHECK' && shown.sessionId ? shown.sessionId : null;
   const conversation = shown?.confirmerKind === 'COORDINATOR' && shown.sessionId ? shown.sessionId : null;
   return (
@@ -419,8 +393,8 @@ function ConfirmationWork({
       <div className="acceptance-work acceptance-confirmation">
         <span className={`acceptance-work-state ${met ? 'is-met' : 'is-unmet'}${state === 'STALE' ? ' is-stale' : ''}`}>{sentence}</span>
         {when ? <span className="acceptance-landing">{when}</span> : null}
-        {run ? <AppLink className="acceptance-held-up-title" to={sessionPath(run)}>{CRITERION_VIEW_RUN}</AppLink> : null}
-        {conversation && projectId ? <AppLink className="acceptance-held-up-title" to={sessionPath(conversation)}>{CRITERION_OPEN_CONVERSATION}</AppLink> : null}
+        {run ? <AppLink className="acceptance-held-up-title" to={sessionPath(run)}>{t('projects.criteriaViewRun')}</AppLink> : null}
+        {conversation && projectId ? <AppLink className="acceptance-held-up-title" to={sessionPath(conversation)}>{t('projects.criteriaOpenConversation')}</AppLink> : null}
       </div>
       {note ? <div className={`acceptance-confirmation-note${state === 'CHECK_FAILED' ? ' is-failed' : ''}`}>{note}</div> : null}
       {projectId && current && current.attachmentIds.length > 0 ? <ConfirmationShots ids={current.attachmentIds} /> : null}
@@ -439,6 +413,7 @@ function ConfirmationWork({
 
 /** The screenshot a confirmation was given with (board 03 E): a thumbnail that opens the image. */
 function ConfirmationShots({ ids }: { ids: readonly string[] }) {
+  const { t } = useLocale();
   const [urls, setUrls] = useState<Record<string, string>>({});
   useEffect(() => {
     let live = true;
@@ -451,36 +426,37 @@ function ConfirmationShots({ ids }: { ids: readonly string[] }) {
     <div className="acceptance-confirmation-shots">
       {ids.map((id) => (urls[id] ? (
         <a key={id} href={urls[id]} target="_blank" rel="noreferrer" className="acceptance-confirmation-shot">
-          <img src={urls[id]} alt={CRITERION_SCREENSHOT} />
+          <img src={urls[id]} alt={t('projects.confirmSheetScreenshot')} />
         </a>
-      ) : <span key={id} className="acceptance-confirmation-shot is-loading" aria-label={CRITERION_SCREENSHOT} />))}
-      <span className="acceptance-confirmation-shot-count">{screenshotCount(ids.length)}</span>
+      ) : <span key={id} className="acceptance-confirmation-shot is-loading" aria-label={t('projects.confirmSheetScreenshot')} />))}
+      <span className="acceptance-confirmation-shot-count">{screenshotCount(ids.length, t)}</span>
     </div>
   );
 }
 
 /** Board 03 J's "What changed": the wording that was confirmed beside the wording now. */
 function WhatChanged({ criterion, confirmed }: { criterion: AcceptanceCriterionItem; confirmed: CriterionConfirmationView }) {
+  const { t } = useLocale();
   const methodMoved = confirmed.criterionText !== null && confirmed.criterionText !== undefined
     && (confirmed.criterionVerificationMethod ?? '') !== (criterion.verificationMethod ?? '');
   return (
     <div className="acceptance-what-changed">
       <div className="acceptance-what-changed-side is-then">
-        <div className="acceptance-what-changed-label">{CRITERION_WORDING_CONFIRMED.replace('{r}', String(confirmed.revision))}</div>
+        <div className="acceptance-what-changed-label">{t('projects.criteriaWordingConfirmed', { r: String(confirmed.revision) })}</div>
         {confirmed.criterionText ? (
           <>
             <div className="acceptance-what-changed-text">{confirmed.criterionText}</div>
             {methodMoved && confirmed.criterionVerificationMethod ? (
-              <div className="acceptance-what-changed-method">{CONFIRM_SHEET_HOW_CHECKED} {confirmed.criterionVerificationMethod}</div>
+              <div className="acceptance-what-changed-method">{t('projects.confirmSheetHowChecked')} {confirmed.criterionVerificationMethod}</div>
             ) : null}
           </>
-        ) : <div className="acceptance-what-changed-missing">{CRITERION_WORDING_NOT_KEPT}</div>}
+        ) : <div className="acceptance-what-changed-missing">{t('projects.criteriaWordingNotKept')}</div>}
       </div>
       <div className="acceptance-what-changed-side is-now">
-        <div className="acceptance-what-changed-label">{CRITERION_WORDING_NOW.replace('{r}', String(criterion.revision ?? ''))}</div>
+        <div className="acceptance-what-changed-label">{t('projects.criteriaWordingNow', { r: String(criterion.revision ?? '') })}</div>
         <div className="acceptance-what-changed-text">{criterion.text}</div>
         {methodMoved && criterion.verificationMethod ? (
-          <div className="acceptance-what-changed-method">{CONFIRM_SHEET_HOW_CHECKED} {criterion.verificationMethod}</div>
+          <div className="acceptance-what-changed-method">{t('projects.confirmSheetHowChecked')} {criterion.verificationMethod}</div>
         ) : null}
       </div>
     </div>
@@ -503,6 +479,7 @@ function ConfirmationActions({
   /** The confirmation of an earlier wording, when the row is STALE: What changed compares it. */
   stale?: CriterionConfirmationView | null;
 }) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const [confirming, setConfirming] = useState(false);
   const [comparing, setComparing] = useState(false);
@@ -515,27 +492,27 @@ function ConfirmationActions({
     <>
       <div className="acceptance-confirmation-actions">
         {met ? (
-          <Button size="small" variant="text" loading={withdraw.isPending} onClick={() => withdraw.mutate()}>{CRITERION_WITHDRAW}</Button>
+          <Button size="small" variant="text" loading={withdraw.isPending} onClick={() => withdraw.mutate()}>{t('projects.criteriaWithdraw')}</Button>
         ) : (
           <>
             <Button size="small" onClick={() => setConfirming(true)}>
-              {state === 'STALE' ? CRITERION_CONFIRM_AGAIN : CRITERION_CONFIRM}
+              {state === 'STALE' ? t('projects.criteriaConfirmAgain') : t('projects.criteriaConfirm')}
             </Button>
             {running ? null : (
               <Button size="small" variant="text" loading={check.isPending} onClick={() => check.mutate()}>
-                {state === 'CHECK_FAILED' ? CRITERION_RUN_CHECK_AGAIN : CRITERION_RUN_CHECK}
+                {state === 'CHECK_FAILED' ? t('projects.criteriaRunCheckAgain') : t('projects.criteriaRunCheck')}
               </Button>
             )}
             {stale ? (
               <Button size="small" variant="text" aria-expanded={comparing} onClick={() => setComparing((open) => !open)}>
-                {comparing ? CRITERION_HIDE_CHANGES : CRITERION_WHAT_CHANGED}
+                {comparing ? t('projects.criteriaHideChanges') : t('projects.criteriaWhatChanged')}
               </Button>
             ) : null}
           </>
         )}
       </div>
       {stale && comparing ? <WhatChanged criterion={criterion} confirmed={stale} /> : null}
-      {error ? <Alert type="error" title={CRITERION_ACTION_FAILED} description={error.message} /> : null}
+      {error ? <Alert type="error" title={t('projects.criteriaActionFailed')} description={error.message} /> : null}
       {confirming ? (
         <ConfirmCriterionDialog
           open
@@ -568,6 +545,7 @@ function CriterionModeMenu({
   criteria: readonly AcceptanceCriterionItem[];
   projectId: string;
 }) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const mode = criterion.satisfiedBy ?? 'TASKS';
   const change = useMutation({
@@ -604,19 +582,19 @@ function CriterionModeMenu({
     <span className="acceptance-mode">
       <Menu
         items={[
-          option('TASKS', CRITERION_MODE_TASKS, CRITERION_MODE_TASKS_HINT),
-          option('CONFIRMATION', CRITERION_MODE_CONFIRMATION, CRITERION_MODE_CONFIRMATION_HINT),
+          option('TASKS', t('projects.criteriaModeTasks'), t('projects.criteriaModeTasksHint')),
+          option('CONFIRMATION', t('projects.criteriaModeConfirmation'), t('projects.criteriaModeConfirmationHint')),
         ]}
         trigger={(
-          <button type="button" className="acceptance-mode-trigger" aria-label={`${CRITERION_MET_BY} ${criterion.ordinal}`}>
-            {CRITERION_MET_BY}: <b>{mode === 'CONFIRMATION' ? CRITERION_MET_BY_CONFIRMATION : CRITERION_MET_BY_TASKS}</b> ▾
+          <button type="button" className="acceptance-mode-trigger" aria-label={`${t('projects.criteriaMetBy')} ${criterion.ordinal}`}>
+            {t('projects.criteriaMetBy')}: <b>{mode === 'CONFIRMATION' ? t('projects.criteriaMetByConfirmation') : t('projects.criteriaMetByTasks')}</b> ▾
           </button>
         )}
       />
       {change.data?.acceptanceCriteriaHold?.notice ? (
         <span className="acceptance-mode-held">{change.data.acceptanceCriteriaHold.notice}</span>
       ) : null}
-      {change.error ? <Alert type="error" title={CRITERION_MODE_NOT_CHANGED} description={change.error.message} /> : null}
+      {change.error ? <Alert type="error" title={t('projects.criteriaModeNotChanged')} description={change.error.message} /> : null}
     </span>
   );
 }
@@ -643,6 +621,7 @@ function CriterionWork({
   /** The project whose page this is: a named task opens over it. Absent on a public page. */
   projectId?: string;
 }) {
+  const { t } = useLocale();
   if (criterion.satisfiedBy === 'CONFIRMATION') {
     return <ConfirmationWork criterion={criterion} projectId={projectId} />;
   }
@@ -650,10 +629,10 @@ function CriterionWork({
   const unmet = criterion.unmet ?? [];
   const reasoned = criterion.landingReason !== undefined;
   const landing: { text: string; tail?: string } | null = reasoned
-    ? { text: criterionLandingHalfSentence({ satisfied: criterion.satisfied, landingReason: criterion.landingReason ?? null }, mainBranch) ?? '' }
+    ? { text: criterionLandingHalfSentence({ satisfied: criterion.satisfied, landingReason: criterion.landingReason ?? null }, mainBranch, t) ?? '' }
     : criterion.landing === undefined
       ? null
-      : landingSentence(criterion.landing, integrationRef, mainBranch);
+      : landingSentence(criterion.landing, integrationRef, mainBranch, t);
   const flagged = reasoned
     ? criterion.landingReason === 'NO_RECEIPT' || criterion.landingReason === 'NO_BRANCH'
     : criterion.landing === LANDING_FLAGGED;
@@ -661,7 +640,7 @@ function CriterionWork({
     <>
       <div className="acceptance-work">
         <span className={`acceptance-work-state ${criterion.satisfied ? 'is-met' : 'is-unmet'}`}>
-          {criterion.satisfied ? MET : NOT_MET}
+          {t(criterion.satisfied ? MET : NOT_MET)}
         </span>
         {criterion.satisfied && landing?.text ? (
           <span
@@ -685,7 +664,7 @@ function CriterionWork({
             <div key={reason.clause ?? index} className="acceptance-unmet-reason">
               {reason.clause ? (
                 <div className="acceptance-unmet-clause">
-                  {UNMET_CLAUSE[reason.clause] ?? reason.clause}
+                  {clauseWords(reason.clause, t)}
                 </div>
               ) : null}
               {(reason.heldUpBy ?? []).map((task) => (
@@ -732,6 +711,7 @@ function CriterionWork({
  * must not do, so the disclosure is the same `aria-expanded` button the list itself uses.
  */
 function CriterionMethod({ method, children }: { method: string | null | undefined; children?: ReactNode }) {
+  const { t } = useLocale();
   const bodyId = useId();
   const [open, setOpen] = useState(false);
   if (!method) return children ? <div className="acceptance-mode-row">{children}</div> : null;
@@ -745,7 +725,7 @@ function CriterionMethod({ method, children }: { method: string | null | undefin
         onClick={() => setOpen((current) => !current)}
       >
         <span className="acceptance-method-marker" aria-hidden>{open ? '\u25be' : '\u25b8'}</span>
-        {"How it's checked"}
+        {t('projects.acceptHowChecked')}
       </button>
       {children}
       {open ? (
@@ -812,25 +792,27 @@ export function AcceptanceCriteriaList({
 
 /** Board 02 I: "Moved from <project> by you · Nov 11" under a criterion that came from another project. */
 function MovedFromLine({ moved }: { moved: CriterionMovedFrom }) {
+  const { t, resolved } = useLocale();
   return (
     <div className="acceptance-moved">
-      {MOVED_FROM}{' '}
+      {t('projects.criteriaMovedFrom')}{' '}
       <AppLink to={`/projects/${moved.fromProjectId}`}>{moved.fromProjectTitle}</AppLink>{' '}
-      {movedByLine(moved.movedAt, formatDoneDate)}
+      {movedByLine(formatDoneDate(moved.movedAt, resolved), t)}
     </div>
   );
 }
 
 /** Board 02 G: the criteria this project moved out — "Criterion 4 moved to <project> by you · <when>". */
 export function MovedOutLines({ movedOut, className = 'acceptance-moved-out' }: { movedOut: readonly CriterionMovedOut[]; className?: string }) {
+  const { t, resolved } = useLocale();
   if (movedOut.length === 0) return null;
   return (
     <ul className={className}>
       {movedOut.map((moved) => (
         <li key={moved.definitionId}>
-          {movedOutLead(moved)}{' '}
+          {movedOutLead(moved, t)}{' '}
           <AppLink to={`/projects/${moved.toProjectId}`}>{moved.toProjectTitle}</AppLink>{' '}
-          {movedByLine(moved.movedAt)}
+          {movedByLine(formatDoneDateTime(moved.movedAt, resolved), t)}
         </li>
       ))}
     </ul>
@@ -843,14 +825,15 @@ export function MovedOutLines({ movedOut, className = 'acceptance-moved-out' }: 
  * evaluates them; they are what the coordinator was told. Nothing is drawn when there are none.
  */
 export function OwnerRulings({ rulings }: { rulings: readonly ProjectRulingView[] }) {
+  const { t, resolved } = useLocale();
   if (rulings.length === 0) return null;
   return (
-    <section className="acceptance-rulings" aria-label={PROJECT_RULING_COPY.title}>
-      <h4 className="acceptance-rulings-title">{PROJECT_RULING_COPY.title}</h4>
+    <section className="acceptance-rulings" aria-label={t(PROJECT_RULING_COPY.title)}>
+      <h4 className="acceptance-rulings-title">{t(PROJECT_RULING_COPY.title)}</h4>
       <ul>
         {rulings.map((ruling) => {
-          const when = formatDoneDate(ruling.createdAt);
-          const source = ruling.sourceKind === 'ASK_OWNER' ? PROJECT_RULING_COPY.fromQuestion : PROJECT_RULING_COPY.fromConversation;
+          const when = formatDoneDate(ruling.createdAt, resolved);
+          const source = ruling.sourceKind === 'ASK_OWNER' ? t(PROJECT_RULING_COPY.fromQuestion) : t(PROJECT_RULING_COPY.fromConversation);
           return (
             <li key={ruling.id} className="acceptance-ruling">
               <span className="acceptance-ruling-text">{ruling.ruling}</span>
@@ -867,22 +850,21 @@ export function OwnerRulings({ rulings }: { rulings: readonly ProjectRulingView[
 /** The card's bottom line, in every loaded state: what the two numbers on this page mean, so the
  *  task tally is not read as the answer. */
 function OutcomeNote({ mixed = false }: { mixed?: boolean }) {
+  const { t } = useLocale();
   if (mixed) {
     return (
       <div className="acceptance-note">
-        <span className="acceptance-note-wide">{ACCEPTANCE_NOTE_MIXED}</span>
+        <span className="acceptance-note-wide">{t('projects.acceptNoteMixed')}</span>
       </div>
     );
   }
   return (
     <div className="acceptance-note">
       <span className="acceptance-note-wide">
-        Task completion is a process measure, and nothing evaluates these criteria — a project can
-        finish every task and still meet none of the conditions it was stated for. What a row says
-        about a criterion is computed from the work filed under it, not a judgment anybody made.
+        {t('projects.acceptNote')}
       </span>
       <span className="acceptance-note-compact">
-        Tasks track process · Nothing judges these criteria.
+        {t('projects.acceptNoteCompact')}
       </span>
     </div>
   );
@@ -970,6 +952,7 @@ export function AcceptanceCriteriaCard({
   error?: Error | null;
   action?: ReactNode;
 }) {
+  const { t } = useLocale();
   const phone = useMediaQuery(ACCEPTANCE_PHONE_QUERY);
   const criteriaListId = useId();
   // Collapsed until asked: see CRITERIA_PREVIEW. A static render cannot press the button, which
@@ -986,7 +969,7 @@ export function AcceptanceCriteriaCard({
   return (
     <Card
       className="acceptance-card"
-      title="Acceptance criteria"
+      title={t('projects.acceptTitle')}
       extra={action}
     >
       {pending ? (
@@ -997,14 +980,14 @@ export function AcceptanceCriteriaCard({
         <div className="acceptance-block">
           <Alert
             type="error"
-            title="Acceptance criteria could not be loaded"
+            title={t('projects.acceptNotLoaded')}
             description={error instanceof Error ? error.message : undefined}
           />
         </div>
       ) : criteria.length === 0 ? (
         <>
           <div className="acceptance-standing">
-            No criteria are stated for this project.
+            {t('projects.acceptNone')}
           </div>
           {projectId ? <MovedOutLines movedOut={movedOut} /> : null}
           {projectId ? <OwnerRulings rulings={rulings} /> : null}
@@ -1013,12 +996,8 @@ export function AcceptanceCriteriaCard({
         <>
           <div className="acceptance-standing">
             {confirmed > 0
-              ? ACCEPTANCE_STANDING_MIXED
-                .replace('{n}', String(criteria.length))
-                .replace('{a}', String(criteria.length - confirmed))
-                .replace('{b}', String(confirmed))
-              : `${plural(criteria.length, 'criterion', 'criteria')} stated. Whether one is met is `
-                + 'read off the work filed under it; nothing in Orbit judges the criteria themselves.'}
+              ? t('projects.acceptStandingMixed', { n: String(criteria.length), a: String(criteria.length - confirmed), b: String(confirmed) })
+              : t('projects.acceptStanding', { count: criteria.length })}
           </div>
           <AcceptanceCriteriaList
             id={criteriaListId}
@@ -1051,15 +1030,15 @@ export function AcceptanceCriteriaCard({
                 iconPlacement="end"
               >
                 {expanded
-                  ? `Show first ${previewLimit} criteria`
+                  ? t('projects.acceptShowFirst', { count: String(previewLimit) })
                   : phone
-                    ? `View all ${criteria.length} criteria`
-                    : `Show all ${criteria.length} criteria`}
+                    ? t('projects.acceptViewAll', { count: String(criteria.length) })
+                    : t('projects.acceptShowAll', { count: String(criteria.length) })}
               </Button>
               <span className="acceptance-more-meta orbit-typography orbit-typography-secondary">
                 {expanded
-                  ? `Showing all ${criteria.length} criteria`
-                  : `${criteria.length - shown.length} more not shown`}
+                  ? t('projects.acceptShowingAll', { count: String(criteria.length) })
+                  : t('projects.acceptMoreHidden', { count: String(criteria.length - shown.length) })}
               </span>
             </div>
           ) : null}

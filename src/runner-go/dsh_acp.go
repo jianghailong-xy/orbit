@@ -578,8 +578,19 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 	if err != nil {
 		return fail(err.Error())
 	}
+	handoff := newSessionHandoff(p.ctx, p.t, p.job, p.emit)
 	runtimeID := p.job.RuntimeSessionID
-	if runtimeID == "" {
+	if handoff != nil {
+		// A claim that seeds from Orbit's record starts a fresh DSH session in the new directory,
+		// whatever id the claim or the retained ledger names (session_handoff.go). Reset the ledger's
+		// stored id so no stale id is resumed or raises DSH_CONFIG_CONFLICT.
+		runtimeID = ""
+		if ledger.RuntimeSessionID != "" {
+			if err := ledger.update(func() { ledger.RuntimeSessionID = "" }); err != nil {
+				return fail("DSH_CONFIG_CONFLICT: cannot reset the runtime session id: " + err.Error())
+			}
+		}
+	} else if runtimeID == "" {
 		// Opened before Orbit heard the id: the retained state still names it.
 		runtimeID = ledger.RuntimeSessionID
 	} else if ledger.RuntimeSessionID != "" && ledger.RuntimeSessionID != runtimeID {
@@ -733,6 +744,18 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 	var queued []*RunInboxResponse
 	// A person's `!` command and its output, fed to their next message as on every other engine.
 	var shellContext []string
+	handoffLeading := false
+	settleHandoff := func(delivered bool) {
+		if !handoffLeading || handoff == nil {
+			return
+		}
+		handoffLeading = false
+		if delivered {
+			handoff.delivered(sessionID)
+			return
+		}
+		handoff.release()
+	}
 	worktree := func(req *TurnCompleteRequest) {
 		req.IsolationStatus = p.job.IsolationStatus
 		req.ChangedFiles, req.ChangedDiff = liveDiff(p.job.WT)
@@ -748,6 +771,7 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		steerer.drainAwaits()
 		result, err := dshSettlementOutcome(stopped, done.result, done.err)
 		req, ok := mapper.settle(done.turnID, result, err)
+		settleHandoff(ok && report && req.Status == stSucceeded)
 		if ok && report {
 			if err := ledger.update(func() {
 				ledger.Turns[req.TurnID] = &dshTurnRecord{State: dshTurnSettled, Status: req.Status,
@@ -841,13 +865,15 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		// This composition takes text only (no image, audio or embedded-context prompts), so attachments
 		// are saved as files and named in the prompt. Fetched before the turn is recorded: a crash until
 		// then leaves a turn that is safe to run again.
-		text, refs := prepareTextOnlyPrompt(p.ctx, p.t, p.job, resp, shellContext)
+		text, refs := prepareTextOnlyPrompt(p.ctx, p.t, p.job, resp, shellContext, p.emit)
 		shellContext = nil
 		userEvent := map[string]interface{}{"text": resp.Content, "runtimeSessionId": sessionID, "localTurnId": activeID}
 		if len(refs) > 0 {
 			userEvent["attachments"] = refs
 		}
 		p.emitFor(activeID, evUser, userEvent)
+		// The handoff leads what DeepSeek Harness reads; the `user` event above stays the person's words alone.
+		text, handoffLeading = handoff.lead(text)
 		turnID := activeID
 		permissions.begin()
 		// Recorded before the prompt is written: from here a crash leaves a turn that must not be replayed.
@@ -888,6 +914,7 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 			app.fail(err)
 		}
 		awaitPrompt()
+		settleHandoff(false)
 		setActive("", false)
 		p.setTurn("")
 	}

@@ -219,7 +219,7 @@ class ProjectPageAgentFirstShellTest {
         shot("android-no-tasks-top")
 
         scrollTo("project-graph-empty")
-        compose.onNodeWithTag("project-graph-empty").assertTextEquals("No tasks to draw yet")
+        compose.onNodeWithTag("project-graph-empty").assertTextEquals("No task dependencies to draw yet")
         compose.onNodeWithTag("project-graph").assertDoesNotExist()
         val head = top(hasText("Task graph"))
         val empty = top(hasTestTag("project-graph-empty"))

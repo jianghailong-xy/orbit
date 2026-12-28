@@ -22,6 +22,7 @@ import OrbitKit
 /// owner's answer to a criteria proposal a task's run filed — the line, its hint and its sheet say this
 /// session instead.
 struct CoordinatorDeliveryLineView: View {
+    @Environment(\.l10n) private var l10n
     @Environment(\.openCoordinatorDelivery) private var openTold
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var hSize
@@ -110,8 +111,8 @@ struct CoordinatorDeliveryLineView: View {
 
     /// The sentence, which truncates, then `Sent to the coordinator · 07:30 PM`, which does not.
     @ViewBuilder private var words: some View {
-        let sentence = CoordinatorDeliveryCard.sentence(card)
-        let sent = CoordinatorDeliveryCard.sent(card)
+        let sentence = CoordinatorDeliveryCard.sentence(card, l10n: l10n)
+        let sent = CoordinatorDeliveryCard.sent(card, l10n: l10n)
         if stacked {
             twoRows(sentence, sent)
         } else {
@@ -164,6 +165,7 @@ extension EnvironmentValues {
 /// What the coordinator was told — or this session, where it is not the project's coordinator: the line it
 /// was sent as, then the words verbatim, then the task the fact names.
 struct CoordinatorDeliverySheet: View {
+    @Environment(\.l10n) private var l10n
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     /// The app's own link door, told by the console under the sheet whether this is a phone's
@@ -179,7 +181,7 @@ struct CoordinatorDeliverySheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
-                    Text(CoordinatorDeliveryCard.line(told.card))
+                    Text(CoordinatorDeliveryCard.line(told.card, l10n: l10n))
                         .font(.orbitLabel).foregroundStyle(.secondary)
                     Text(told.text)
                         .font(.orbitMono)
@@ -188,7 +190,7 @@ struct CoordinatorDeliverySheet: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let url = CoordinatorDeliveryCard.taskLink(told.card) {
                         // Into the app's own `orbit-task:` door, once the sheet is out of the way.
-                        Button(CoordinatorDeliveryCard.itsTask) {
+                        Button(l10n.t(OrbitL10n.Sessions.messageItsTask)) {
                             dismiss()
                             // The console's answer is read before the sheet goes: after this press
                             // the card is gone, but the environment it was drawn in is not.
@@ -200,13 +202,13 @@ struct CoordinatorDeliverySheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
             }
-            .navigationTitle(CoordinatorDeliveryCard.heading(told.card))
+            .navigationTitle(CoordinatorDeliveryCard.heading(told.card, l10n: l10n))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Close", systemImage: "xmark") { dismiss() }
+                    Button(l10n.t(OrbitL10n.Common.close), systemImage: "xmark") { dismiss() }
                         .labelStyle(.iconOnly)
                 }
             }

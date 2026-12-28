@@ -66,6 +66,19 @@
   flex-direction: column;
   gap: 8px;
 }
+/* The same options drawn inline by first run's model step (board guide-in-ask/05): the row is not the
+   press, its own small button is. */
+.fmc-option--action,
+.fmc-option--action:hover {
+  cursor: default;
+  background: transparent;
+}
+.fmc-option-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
 .fmc-group {
   margin-top: 6px;
   font-size: 12px;

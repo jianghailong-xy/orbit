@@ -1,8 +1,11 @@
 import type { ReactNode } from 'react';
-import type { BranchCommit } from '@orbit/shared';
+import { t as englishT, type BranchCommit, type createTranslator } from '@orbit/shared';
 import type { SessionChangedFile } from '../api';
-import { ago } from '../lib/watches';
+import { cardAgo } from '../lib/cardAgo';
+import { useLocale } from '../lib/locale';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * The worktree bar counted in commits (docs/mocks/session-commits-first): what the session did is
@@ -14,25 +17,25 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 /** The runner lists at most this many (branch_commits.go branchCommitsMax). */
 const COMMITS_MAX = 100;
 
-export function commitCountLabel(n: number): string {
-  if (n >= COMMITS_MAX) return `${COMMITS_MAX}+ commits`;
-  return `${n} ${n === 1 ? 'commit' : 'commits'}`;
+export function commitCountLabel(n: number, t: TranslateFn = englishT): string {
+  if (n >= COMMITS_MAX) return t('projects.branchCommitsAtLeast', { count: String(COMMITS_MAX) });
+  return t('projects.branchCommits', { count: n });
 }
 
 /** What a runner-made commit is labelled, so it never reads as the agent's stated intent. Null for
  *  the agent's own commit. */
-export function savedByLabel(savedBy?: string | null): { label: string; title: string } | null {
+export function savedByLabel(savedBy?: string | null, t: TranslateFn = englishT): { label: string; title: string } | null {
   switch (savedBy) {
     case undefined:
     case null:
     case '':
       return null;
     case 'commit-button':
-      return { label: 'Saved with Commit', title: 'Orbit committed this when Commit was pressed; the message is generated from the diff.' };
+      return { label: t('projects.branchSavedWithCommit'), title: t('projects.branchSavedWithCommitTip') };
     case 'checkpoint':
-      return { label: 'Auto-saved by Orbit', title: 'A checkpoint Orbit saved while the session was parked; it is undone when the session resumes.' };
+      return { label: t('projects.branchAutoSaved'), title: t('projects.branchAutoSavedCheckpointTip') };
     default:
-      return { label: 'Auto-saved by Orbit', title: 'Work left uncommitted when the session ended, saved by Orbit; the message is generated from the diff.' };
+      return { label: t('projects.branchAutoSaved'), title: t('projects.branchAutoSavedTip') };
   }
 }
 
@@ -66,12 +69,13 @@ export function CommitSummary({
   dirty: boolean;
   fileCount: number;
 }) {
+  const { t } = useLocale();
   if (commits.length === 0) {
     return (
       <span className="wt-commits-lead">
-        <span className="wt-commits-count">Uncommitted</span>
+        <span className="wt-commits-count">{t('projects.branchUncommitted')}</span>
         <span className="wt-dim">
-          · {fileCount} {fileCount === 1 ? 'file' : 'files'}
+          · {t('projects.checkoutFiles', { count: fileCount })}
         </span>
       </span>
     );
@@ -79,11 +83,11 @@ export function CommitSummary({
   const latest = commits[0];
   return (
     <span className="wt-commits-lead">
-      {commits.length > 1 && <span className="wt-commits-count">{commitCountLabel(commits.length)}</span>}
-      {dirty && <span className="wt-commit-tag wt-commit-tag-pending">+ uncommitted</span>}
+      {commits.length > 1 && <span className="wt-commits-count">{commitCountLabel(commits.length, t)}</span>}
+      {dirty && <span className="wt-commit-tag wt-commit-tag-pending">{t('projects.branchPlusUncommitted')}</span>}
       <Tooltip content={latest.subject} truncatedOnly>
         <span className="wt-commits-subject">
-          {commits.length > 1 && <span className="wt-dim">· latest: </span>}
+          {commits.length > 1 && <span className="wt-dim">{t('projects.branchLatest')}</span>}
           {latest.subject}
         </span>
       </Tooltip>
@@ -102,8 +106,9 @@ function CommitRow({
   active?: boolean;
   onOpen: () => void;
 }) {
+  const { t } = useLocale();
   const { add, del } = commitStat(commit);
-  const saved = savedByLabel(commit.savedBy);
+  const saved = savedByLabel(commit.savedBy, t);
   const n = commit.files.length;
   return (
     <Tooltip content={commit.body ? `${commit.subject}\n\n${commit.body}` : commit.subject}>
@@ -118,12 +123,12 @@ function CommitRow({
       >
         <span className={`wt-commit-dot${saved ? ' wt-commit-dot-auto' : ''}`} aria-hidden="true" />
         <span className="wt-commit-text">
-          <span className="wt-commit-subject">{commit.subject || '(no message)'}</span>
+          <span className="wt-commit-subject">{commit.subject || t('projects.branchNoMessage')}</span>
           <span className="wt-commit-meta">
             <code className="wt-commit-sha">{shortSha(commit.sha)}</code>
             <span>
-              · {ago(commit.committedAt, now)} · {n}
-              {commit.filesTruncated ? '+' : ''} {n === 1 ? 'file' : 'files'}
+              · {cardAgo(commit.committedAt, now, t)} ·{' '}
+              {t(commit.filesTruncated ? 'projects.branchFilesAtLeast' : 'projects.checkoutFiles', { count: n })}
             </span>
             {saved && (
               <Tooltip content={saved.title} delay={TEXT_TOOLTIP_DELAY_MS}>
@@ -151,8 +156,9 @@ export interface PendingRowText {
 }
 
 function PendingRow({ active, onOpen, text }: { active?: boolean; onOpen: () => void; text?: PendingRowText }) {
+  const { t } = useLocale();
   return (
-    <Tooltip content="Changes in the worktree that no commit holds yet">
+    <Tooltip content={t('projects.branchPendingTip')}>
       <button
         type="button"
         className={`wt-commit-row${active ? ' active' : ''}`}
@@ -164,8 +170,8 @@ function PendingRow({ active, onOpen, text }: { active?: boolean; onOpen: () => 
       >
         <span className="wt-commit-dot wt-commit-dot-pending" aria-hidden="true" />
         <span className="wt-commit-text">
-          <span className="wt-commit-subject">Uncommitted changes</span>
-          <span className="wt-commit-meta">{text ? text.meta : 'Not committed yet · shown under All changes'}</span>
+          <span className="wt-commit-subject">{t('projects.branchPendingTitle')}</span>
+          <span className="wt-commit-meta">{text ? text.meta : t('projects.branchPendingMeta')}</span>
         </span>
         {text && (text.add || text.del) ? (
           <span className="wt-commit-stat">
@@ -200,6 +206,7 @@ export function CommitList({
   onOpenCommit: (sha: string) => void;
   onOpenAll: () => void;
 }) {
+  const { t } = useLocale();
   const now = Date.now();
   return (
     <div className="wt-commits-panel" onClick={(e) => e.stopPropagation()}>
@@ -210,13 +217,13 @@ export function CommitList({
       {foot ?? (
         <div className="wt-commits-foot">
           <button type="button" className="wt-commits-all" onClick={onOpenAll}>
-            All changes
+            {t('projects.branchAllChanges')}
           </button>
           <span className="wt-dim">
-            · {fileCount} {fileCount === 1 ? 'file' : 'files'}
+            · {t('projects.checkoutFiles', { count: fileCount })}
           </span>
           <span className="wt-spacer" />
-          {baseLabel && <span className="wt-dim">based on {baseLabel}</span>}
+          {baseLabel && <span className="wt-dim">{t('projects.branchBasedOn', { base: baseLabel })}</span>}
         </div>
       )}
     </div>
@@ -242,15 +249,16 @@ export function CommitRailTabs({
   onCommits: () => void;
   onAll: () => void;
 }) {
+  const { t } = useLocale();
   return (
     <div className="wt-rail-tabs" role="tablist">
       <button type="button" role="tab" aria-selected={showingCommits}
         className={`wt-rail-tab${showingCommits ? ' on' : ''}`} onClick={onCommits}>
-        Commits {commitCount >= COMMITS_MAX ? `${COMMITS_MAX}+` : commitCount}
+        {t('projects.branchCommitsTab', { count: commitCount >= COMMITS_MAX ? `${COMMITS_MAX}+` : String(commitCount) })}
       </button>
       <button type="button" role="tab" aria-selected={!showingCommits}
         className={`wt-rail-tab${showingCommits ? '' : ' on'}`} onClick={onAll}>
-        All changes {fileCount}
+        {t('projects.branchAllChangesCount', { count: String(fileCount) })}
       </button>
     </div>
   );
@@ -278,18 +286,19 @@ export function CommitRail({
 
 /** Over a commit's diff: its message first, the why, then what the diff below shows. */
 export function CommitHead({ commit, mixed }: { commit: BranchCommit; mixed: boolean }) {
+  const { t } = useLocale();
   const { add, del } = commitStat(commit);
-  const saved = savedByLabel(commit.savedBy);
+  const saved = savedByLabel(commit.savedBy, t);
   return (
     <div className="wt-commit-head">
-      <div className="wt-commit-head-subject">{commit.subject || '(no message)'}</div>
+      <div className="wt-commit-head-subject">{commit.subject || t('projects.branchNoMessage')}</div>
       <div className="wt-commit-meta">
         <code className="wt-commit-sha">{shortSha(commit.sha)}</code>
-        <span>· {ago(commit.committedAt, Date.now())}</span>
+        <span>· {cardAgo(commit.committedAt, Date.now(), t)}</span>
         <span className="wt-add">+{add}</span>
         <span className="wt-del">−{del}</span>
         <span>
-          · {commit.files.length} {commit.files.length === 1 ? 'file' : 'files'}
+          · {t('projects.checkoutFiles', { count: commit.files.length })}
         </span>
         {saved && (
           <Tooltip content={saved.title} delay={TEXT_TOOLTIP_DELAY_MS}>
@@ -302,7 +311,7 @@ export function CommitHead({ commit, mixed }: { commit: BranchCommit; mixed: boo
       {commit.body && <div className="wt-commit-head-body">{commit.body}</div>}
       {mixed && (
         <div className="wt-commit-head-note">
-          This file has other changes on the branch too, so its diff below is the file’s whole change, not this commit’s alone.
+          {t('projects.branchMixedNote')}
         </div>
       )}
     </div>

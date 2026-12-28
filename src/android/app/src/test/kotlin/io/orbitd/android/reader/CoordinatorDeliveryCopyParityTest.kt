@@ -2,6 +2,9 @@ package io.orbitd.android.reader
 
 import io.orbitd.android.core.cards.CoordinatorDelivery
 import io.orbitd.android.core.cards.CoordinatorDeliveryLine
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -69,6 +72,44 @@ class CoordinatorDeliveryCopyParityTest {
         val count = web.indexOf(".replace('{count}'")
         val task = web.indexOf(".replace('{task}'")
         assertTrue("the web fills the revision, then the count, then the title", revision in 0 until count && count < task)
+    }
+
+    private val webLine = read("src/web/src/components/CoordinatorDeliveryLine.tsx")
+
+    @Test fun everySentenceUsesTheSameCatalogKeysInEnAndZhHans() {
+        val en = OrbitL10n(UiLanguage.EN)
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        val task = CoordinatorDelivery.Task("t1", "Fix redirect")
+        val cases = listOf(
+            "EVIDENCE_SUBMITTED" to Sessions.deliveryLineEvidenceSubmitted,
+            "EVIDENCE_MOVED_IN" to Sessions.deliveryLineEvidenceMovedIn,
+            "DEPENDENT_READY" to Sessions.deliveryLineDependentReady,
+            "TASK_DISPATCH_REFUSED" to Sessions.deliveryLineDispatchRefused,
+            "PROJECT_BLOCKER_RAISED" to Sessions.deliveryLineBlockerRaised,
+            "TASK_RUN_STOPPED" to Sessions.deliveryLineRunStopped,
+            "CRITERION_UNLANDED" to Sessions.deliveryLineCriterionUnlanded,
+            "ACCEPTANCE_LANDED" to Sessions.deliveryLineLanded,
+            "ACCEPTANCE_LANDED_HELD" to Sessions.deliveryLineLandedHeld,
+            "ACCEPTANCE_LANDED_DONE" to Sessions.deliveryLineLandedDone,
+            "LOOKS_FINISHED" to Sessions.deliveryLineLooksFinished,
+            "SETTLED_UNMERGED" to Sessions.deliveryLineSettledUnmerged,
+            "MERGED_INTO_MAIN" to Sessions.deliveryLineMerged,
+            "CRITERIA_APPROVED" to Sessions.deliveryLineCriteriaApproved,
+            "CRITERIA_REJECTED" to Sessions.deliveryLineCriteriaRejected,
+            "NOBODY_HAS_THIS" to Sessions.deliveryLineNobodyHasThis,
+            "EVIDENCE_UNDECIDED" to Sessions.deliveryLineEvidenceUndecided,
+        )
+        for ((kind, key) in cases) {
+            assertHas(webLine, "CoordinatorDeliveryLine.tsx", "'$key'")
+            val card = CoordinatorDelivery(kind, task, revision = 2L, count = 3L, deliveredAt = "2026-11-01T10:00:00Z")
+            val args = mapOf("task" to task.title, "revision" to 2L, "count" to 3L)
+            assertEquals(en.t(key, args), CoordinatorDeliveryLine.sentence(card, en))
+            assertEquals(zh.t(key, args), CoordinatorDeliveryLine.sentence(card, zh))
+        }
+        assertHas(webLine, "CoordinatorDeliveryLine.tsx", "'${Sessions.deliveryLineSentToSession}'")
+        assertHas(webLine, "CoordinatorDeliveryLine.tsx", "'${Sessions.deliveryLineSessionTold}'")
+        assertEquals(zh.t(Sessions.deliveryLineSessionTold),
+            CoordinatorDeliveryLine.told(CoordinatorDelivery("CRITERIA_APPROVED", null, null, null, "2026-11-01T10:00:00Z", toCoordinator = false), zh))
     }
 
     @Test fun theTasksLinkIsTheWebs() {

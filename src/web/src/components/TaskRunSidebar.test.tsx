@@ -192,7 +192,8 @@ describe('the compact column, in the board order for each state', () => {
     expect(pill(html)).toBe('Needs you · evidence r1');
     const all = text(html);
     expect(all).toContain('Review the evidence');
-    expect(all).toContain('✓npm test');
+    expect(all).toContain('1 cited run');
+    expect(all).not.toContain('npm test');
     expect(all).toContain('Accept');
     expect(all).toContain('Send back');
     expect(all).toContain('After you accept');
@@ -405,5 +406,21 @@ describe('docked beside a conversation from 1640 px, the overlay below that and 
     const rule = /\.app-shell \.project-task-panel\.is-docked > \.task-detail-panel \{([^}]*)\}/.exec(css)![1];
     expect(rule).toMatch(/width: 420px;/);
     expect(TASK_COLUMN_QUERY).toBe('(min-width: 1640px)');
+  });
+
+  it('keeps a .project-task-slot host with the shell panel gap when Assistant or Help opens over a docked task', async () => {
+    windowWidth(DOCK_WIDTH);
+    await open(`/sessions/${OTHER_SESSION}`);
+    // Pushing a panel over the docked task swaps the task panel for its slot host, then binds that host.
+    await act(async () => rightSlot.open({ id: 'guide', onEvict: () => {} }, 'push'));
+    const slotEl = container!.querySelector<HTMLElement>('.project-task-slot');
+    expect(slotEl).not.toBeNull();
+    expect(slotEl!.style.width).toBe('420px');
+
+    const css = ['src/index.css', 'src/web/src/index.css']
+      .map((p) => resolve(process.cwd(), p))
+      .map((p) => { try { return readFileSync(p, 'utf8'); } catch { return null; } })
+      .find((c) => c != null)!;
+    expect(css).toContain('.app-shell > .project-task-slot,');
   });
 });

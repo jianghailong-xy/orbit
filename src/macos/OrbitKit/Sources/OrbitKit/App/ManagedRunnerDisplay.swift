@@ -54,106 +54,126 @@ public struct ManagedRunnerDisplay: Equatable, Sendable {
     public let moving: Bool
 }
 
-/// The fixed words, the same in every client (@orbit/shared `MANAGED_RUNNER_COPY`).
+public extension ManagedRunnerDisplay {
+    /// The title in the UI language, for a display read once (in English) and kept by a model.
+    func localizedTitle(_ l10n: OrbitL10n) -> String { ManagedRunnerCopy.title(kind, l10n: l10n) }
+    /// The detail in the UI language: the state's own sentence when the display carries it, else the
+    /// server's reason as sent.
+    func localizedDetail(_ l10n: OrbitL10n) -> String {
+        detail == ManagedRunnerCopy.detail(kind) ? ManagedRunnerCopy.detail(kind, l10n: l10n) : detail
+    }
+}
+
+/// The fixed words, the same in every client (@orbit/shared `MANAGED_RUNNER_COPY_KEYS`): each takes the
+/// UI language, English by default; the English-only statics stay for the fixture tests.
 public enum ManagedRunnerCopy {
-    public static func title(_ kind: ManagedRunnerDisplayKind) -> String {
+    private static let en = OrbitL10n(.en)
+
+    public static func title(_ kind: ManagedRunnerDisplayKind, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let key: String
         switch kind {
-        case .setup: return "Set up a managed runner"
-        case .notOffered: return "No managed runner"
-        case .preparing: return "Preparing your managed runner"
-        case .waking: return "Waking your managed runner"
-        case .modelUnavailable: return "Your managed runner needs a model"
-        case .waitingCapacity: return "Waiting for capacity"
-        case .available: return "Managed runner ready"
-        case .unresponsive: return "Managed runner not responding"
-        case .stopping: return "Managed runner going to sleep"
-        case .sleeping: return "Managed runner asleep"
-        case .waitingOperator: return "Waiting for an operator"
-        case .failed: return "Managed runner failed"
-        case .removing: return "Removing managed runner"
-        case .removed: return "Managed runner removed"
+        case .setup: key = OrbitL10n.Sessions.consoleManagedSetupTitle
+        case .notOffered: key = OrbitL10n.Sessions.consoleManagedNoneTitle
+        case .preparing: key = OrbitL10n.Sessions.consoleManagedPreparingTitle
+        case .waking: key = OrbitL10n.Sessions.consoleManagedWakingTitle
+        case .modelUnavailable: key = OrbitL10n.Sessions.consoleManagedNeedsModelTitle
+        case .waitingCapacity: key = OrbitL10n.Sessions.consoleManagedWaitingCapacity
+        case .available: key = OrbitL10n.Sessions.consoleManagedReadyTitle
+        case .unresponsive: key = OrbitL10n.Sessions.consoleManagedUnresponsiveTitle
+        case .stopping: key = OrbitL10n.Sessions.consoleManagedStoppingTitle
+        case .sleeping: key = OrbitL10n.Sessions.consoleManagedAsleepTitle
+        case .waitingOperator: key = OrbitL10n.Sessions.consoleManagedWaitingOperator
+        case .failed: key = OrbitL10n.Sessions.consoleManagedFailedTitle
+        case .removing: key = OrbitL10n.Sessions.consoleManagedRemovingTitle
+        case .removed: key = OrbitL10n.Sessions.consoleManagedRemovedTitle
         }
+        return l10n.t(key)
     }
 
     /// Said when the server gave no reason.
-    public static func detail(_ kind: ManagedRunnerDisplayKind) -> String {
+    public static func detail(_ kind: ManagedRunnerDisplayKind, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let key: String
         switch kind {
-        case .setup:
-            return "This Orbit server can run a runner for you, so you can start sessions without setting up a machine of your own."
-        case .notOffered:
-            return "This Orbit server does not give your account a managed runner. Your own runners are unaffected."
-        case .preparing:
-            return "Orbit is setting up a runner for you. Sessions can start here once it is ready."
-        case .waking:
-            return "It is starting again. Messages sent meanwhile wait for it and run once it is up."
-        case .modelUnavailable:
-            return "None of its runtimes is signed in yet and none of your model keys runs on it, so it cannot start a session. Sign one in, or add a model key, from the Machines & models page."
-        case .waitingCapacity:
-            return "The managed environment has no room for it right now. It starts by itself when room frees up."
-        case .available:
-            return "Sessions here run on the runner Orbit manages for you."
-        case .unresponsive:
-            return "Orbit has not heard from it recently. Messages sent meanwhile wait for it."
-        case .stopping:
-            return "It was idle and is stopping. Work sent now waits, and starts it again once it has stopped."
-        case .sleeping:
-            return "It went to sleep while idle. Send a message to wake it; its workspace and files are kept."
-        case .waitingOperator:
-            return "Nothing proves its previous instance stopped, so no new one starts and its data is kept until an operator acts."
-        case .failed:
-            return "It could not be started."
-        case .removing:
-            return "It is being removed and is not recreated."
-        case .removed:
-            return "It was removed. Signing in again does not recreate it."
+        case .setup: key = OrbitL10n.Sessions.consoleManagedSetupDetail
+        case .notOffered: key = OrbitL10n.Sessions.consoleManagedNoneDetail
+        case .preparing: key = OrbitL10n.Sessions.consoleManagedPreparingDetail
+        case .waking: key = OrbitL10n.Sessions.consoleManagedWakingDetail
+        case .modelUnavailable: key = OrbitL10n.Sessions.consoleManagedNeedsModelDetail
+        case .waitingCapacity: key = OrbitL10n.Sessions.consoleManagedWaitingCapacityDetail
+        case .available: key = OrbitL10n.Sessions.consoleManagedReadyDetail
+        case .unresponsive: key = OrbitL10n.Sessions.consoleManagedUnresponsiveDetail
+        case .stopping: key = OrbitL10n.Sessions.consoleManagedStoppingDetail
+        case .sleeping: key = OrbitL10n.Sessions.consoleManagedAsleepDetail
+        case .waitingOperator: key = OrbitL10n.Sessions.consoleManagedWaitingOperatorDetail
+        case .failed: key = OrbitL10n.Sessions.consoleManagedFailedDetail
+        case .removing: key = OrbitL10n.Sessions.consoleManagedRemovingDetail
+        case .removed: key = OrbitL10n.Sessions.consoleManagedRemovedDetail
         }
+        return l10n.t(key)
     }
 
-    public static let retry = "Retry"
-    public static let ensure = "Set up"
-    public static let signIn = "Open Machines & models"
-    public static let registerOwn = "Register your own machine"
+    public static func retry(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Common.retry) }
+    public static var retry: String { retry(en) }
+    public static func ensure(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.consoleManagedSetUp) }
+    public static var ensure: String { ensure(en) }
+    public static func signIn(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.consoleManagedOpenMachines) }
+    public static var signIn: String { signIn(en) }
+    public static func registerOwn(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.managedNoticeRegisterOwn) }
+    public static var registerOwn: String { registerOwn(en) }
 
     /// The state as a machine row's short label, in place of the heartbeat's Online/Offline: a managed
     /// runner asleep is Asleep, never Offline (docs/managed-runner-existing-account-entry-design.md, D4).
     /// `notOffered` has no row (D2), so no label.
-    public static func short(_ kind: ManagedRunnerDisplayKind) -> String? {
+    public static func short(_ kind: ManagedRunnerDisplayKind, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        let key: String
         switch kind {
-        case .setup: return "Set up"
-        case .preparing: return "Preparing"
-        case .waking: return "Waking up…"
-        case .modelUnavailable: return "Needs a model"
-        case .waitingCapacity: return "Waiting for capacity"
-        case .available: return "Ready"
-        case .unresponsive: return "Not responding"
-        case .stopping: return "Going to sleep"
-        case .sleeping: return "Asleep"
-        case .waitingOperator: return "Waiting for an operator"
-        case .failed: return "Failed"
-        case .removing: return "Removing"
-        case .removed: return "Removed"
+        case .setup: key = OrbitL10n.Sessions.consoleManagedSetUp
+        case .preparing: key = OrbitL10n.Sessions.consoleManagedPreparing
+        case .waking: key = OrbitL10n.Sessions.consoleManagedWaking
+        case .modelUnavailable: key = OrbitL10n.Sessions.consoleManagedNeedsModel
+        case .waitingCapacity: key = OrbitL10n.Sessions.consoleManagedWaitingCapacity
+        case .available: key = OrbitL10n.Sessions.consoleManagedReady
+        case .unresponsive: key = OrbitL10n.Sessions.consoleManagedUnresponsive
+        case .stopping: key = OrbitL10n.Sessions.consoleManagedStopping
+        case .sleeping: key = OrbitL10n.Sessions.consoleManagedAsleep
+        case .waitingOperator: key = OrbitL10n.Sessions.consoleManagedWaitingOperator
+        case .failed: key = OrbitL10n.Common.statusFailed
+        case .removing: key = OrbitL10n.Sessions.consoleManagedRemoving
+        case .removed: key = OrbitL10n.Sessions.consoleManagedRemoved
         case .notOffered: return nil
         }
+        return l10n.t(key)
     }
 
     /// The machine list's entry for an account with no mapping that the server offers one (D1).
     public enum Entry {
-        public static let title = "Managed runner"
-        public static let action = "Set up"
+        private static let en = OrbitL10n(.en)
+        public static func title(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.consoleManagedEntry) }
+        public static var title: String { title(en) }
+        public static func action(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.consoleManagedSetUp) }
+        public static var action: String { action(en) }
         /// The row's subtitle on iPhone and Android.
-        public static let subtitle = "Orbit runs a runner for you on this server."
+        public static func subtitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.consoleManagedEntryDetail) }
+        public static var subtitle: String { subtitle(en) }
         /// The web's Set up page, beside the notice.
-        public static let page = "Your own machines are not changed. Setting it up adds one machine and its workspace to this list."
+        public static func page(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.managedSetupPageNote) }
+        public static var page: String { page(en) }
         /// On Add a machine, linking to the Set up entry.
-        public static let register = "Or let Orbit run one for you"
+        public static func register(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.managedRegisterEntry) }
+        public static var register: String { register(en) }
     }
 
     /// Asked before Set up on an account that already has a runner or a workspace (D3).
     public enum Confirm {
-        public static let title = "Set up a managed runner?"
-        public static let body = "Orbit will start a runner for you on this server. Your own machines and workspaces stay as they are."
-        public static let cancel = "Cancel"
-        public static let action = "Set up"
+        private static let en = OrbitL10n(.en)
+        public static func title(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.consoleManagedConfirm) }
+        public static var title: String { title(en) }
+        public static func body(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.consoleManagedConfirmBody) }
+        public static var body: String { body(en) }
+        public static func cancel(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Common.cancel) }
+        public static var cancel: String { cancel(en) }
+        public static func action(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.consoleManagedSetUp) }
+        public static var action: String { action(en) }
     }
 
     /// Sleep is not a fault: a sending client wakes it, and nothing warns that it is offline.
@@ -162,25 +182,35 @@ public enum ManagedRunnerCopy {
         /// (@orbit/shared MANAGED_RUNNER_HOME).
         public static let home = "/home/orbit"
         public enum Notice {
-            public static let preparing = "Orbit is setting up your managed runner. You can create the workspace now; your first session starts when it’s ready."
-            public static let asleep = "Your managed runner is asleep. Your first message wakes it (about 10 s)."
+            private static let en = OrbitL10n(.en)
+            public static func preparing(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.consoleManagedNoticePreparing) }
+            public static var preparing: String { preparing(en) }
+            public static func asleep(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.consoleManagedNoticeAsleep) }
+            public static var asleep: String { asleep(en) }
         }
         public enum FolderUnchecked {
-            public static let preparing = "Not checked until your managed runner is up: used if it’s there, created if not."
-            public static let asleep = "Not checked while it’s asleep: used if it’s there, created if not."
+            private static let en = OrbitL10n(.en)
+            public static func preparing(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.consoleManagedFolderPreparing) }
+            public static var preparing: String { preparing(en) }
+            public static func asleep(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.consoleManagedFolderAsleep) }
+            public static var asleep: String { asleep(en) }
         }
     }
 
     public enum Asleep {
+        private static let en = OrbitL10n(.en)
         /// The machine row's detail line beside Asleep.
-        public static let row = "Wakes automatically when you start a session"
+        public static func row(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.consoleManagedAsleepRow) }
+        public static var row: String { row(en) }
         /// Above the composer of a workspace whose managed runner is asleep.
-        public static let composer = "Your managed runner is asleep. Sending wakes it (about 10 s)."
+        public static func composer(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.consoleManagedAsleepComposer) }
+        public static var composer: String { composer(en) }
     }
 
     /// A managed runner that has not reported yet (preparing, waiting): its Resources and Engines say
     /// only this (the web's `MANAGED_RUNNER_NOT_REPORTED`).
-    public static let notReported = RunnerPageCopy.MANAGED_RUNNER_NOT_REPORTED
+    public static func notReported(_ l10n: OrbitL10n) -> String { RunnerPageCopy.managedNotReported(l10n) }
+    public static var notReported: String { RunnerPageCopy.MANAGED_RUNNER_NOT_REPORTED }
 }
 
 /// How a machine row marks the managed runner's state: `ready` green, `progress` a spinner, `idle`
@@ -296,7 +326,7 @@ public enum ManagedRunnerLogic {
     }
 
     /// The display for a status, or nil when there is no managed UI for it.
-    public static func display(_ status: ManagedRunnerStatus?) -> ManagedRunnerDisplay? {
+    public static func display(_ status: ManagedRunnerStatus?, l10n: OrbitL10n = OrbitL10n(.en)) -> ManagedRunnerDisplay? {
         guard let status, status.enabled, status.contractVersion == contractVersion,
               let kind = kind(status) else { return nil }
         let reason = status.reason
@@ -311,8 +341,8 @@ public enum ManagedRunnerLogic {
         let said = kind == .available ? nil : reason?.message
         return ManagedRunnerDisplay(
             kind: kind,
-            title: ManagedRunnerCopy.title(kind),
-            detail: (said?.isEmpty == false ? said : nil) ?? ManagedRunnerCopy.detail(kind),
+            title: ManagedRunnerCopy.title(kind, l10n: l10n),
+            detail: (said?.isEmpty == false ? said : nil) ?? ManagedRunnerCopy.detail(kind, l10n: l10n),
             retry: status.managementState == "FAILED" && status.actions.canRetry,
             ensure: status.managementState == "NOT_PROVISIONED" && status.actions.canEnsure,
             signIn: reason?.code == modelUnavailable && status.runnerId != nil,
@@ -343,8 +373,9 @@ public enum ManagedRunnerLogic {
     public static func console(status: ManagedRunnerStatus?,
                                runnerID: String?,
                                agentID: String?,
-                               isDraft: Bool) -> ManagedRunnerConsole? {
-        guard let status, let display = display(status),
+                               isDraft: Bool,
+                               l10n: OrbitL10n = OrbitL10n(.en)) -> ManagedRunnerConsole? {
+        guard let status, let display = display(status, l10n: l10n),
               let managedRunner = status.runnerId, let runnerID,
               PublicID.storageKey(managedRunner) == PublicID.storageKey(runnerID) else { return nil }
         return ManagedRunnerConsole(display: display, runnerID: runnerID)
@@ -367,10 +398,11 @@ public enum ManagedRunnerLogic {
     /// account's managed runner, and how to show it. Nil when it is not, when the server offers no
     /// managed UI, or for `notOffered` (D2, which has no row): the client then shows that runner by
     /// its heartbeat, as before.
-    public static func row(runnerID: String?, status: ManagedRunnerStatus?) -> ManagedRunnerRow? {
+    public static func row(runnerID: String?, status: ManagedRunnerStatus?,
+                           l10n: OrbitL10n = OrbitL10n(.en)) -> ManagedRunnerRow? {
         guard let status, let managed = status.runnerId, let runnerID,
               PublicID.storageKey(managed) == PublicID.storageKey(runnerID),
-              let display = display(status), let label = ManagedRunnerCopy.short(display.kind)
+              let display = display(status, l10n: l10n), let label = ManagedRunnerCopy.short(display.kind, l10n: l10n)
         else { return nil }
         // A spinner only while it moves by itself (not while the environment is unavailable).
         let tone = ManagedRunnerRowTone(display.kind)
@@ -378,7 +410,7 @@ public enum ManagedRunnerLogic {
             kind: display.kind,
             label: label,
             tone: tone == .progress && !display.moving ? .idle : tone,
-            detail: display.kind == .sleeping && display.acceptsWork ? ManagedRunnerCopy.Asleep.row : nil,
+            detail: display.kind == .sleeping && display.acceptsWork ? ManagedRunnerCopy.Asleep.row(l10n) : nil,
             acceptsWork: display.acceptsWork,
             asleep: (display.kind == .sleeping || display.kind == .stopping) && display.acceptsWork,
             runnerID: runnerID)

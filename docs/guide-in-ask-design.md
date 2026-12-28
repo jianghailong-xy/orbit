@@ -1,7 +1,8 @@
 # A guide in Ask: setup, workspaces and problems, from one conversation
 
 **Status:** **proposed** (2026-12-17), nothing built. Boards: [`docs/mocks/guide-in-ask`](mocks/guide-in-ask/README.md)
-(01 stages 0–1 and setup, 02 stages 2–3 and the decisions, 03 entrances, 04 the guide's own entrance: three options, 05 a new account's first run in the guide). §8 lists the owner's decisions and the one still open (Q7, Q10). Being built as an Orbit project (2026-12-17).
+(01 stages 0–1 and setup, 02 stages 2–3 and the decisions, 03 entrances, 04 the guide's own entrance: three options, 05 a new account's first run in the guide, 06 the entrance button, 07 the assistant that sets up, manages and
+troubleshoots). §8 lists the owner's decisions and the ones still open (Q7, Q10, Q12–Q14). Being built as an Orbit project (2026-12-17).
 
 **Stages 3 and 2 are built, on the web (2026-12-18)**, in the order Q5 set.
 
@@ -32,6 +33,17 @@ mark); and **every account has an Orbit Cloud runner as soon as it signs in**, s
 can use a free model for now** once Orbit Cloud's free trial is switched on; until then a key or a sign-in, or Skip
 for now (Q11 = A). After a second review (§10) the step's choice is kept in the browser only (§4.5, board 05).
 
+**Landing rule (2026-12-23), within revision 3.** The owner widened who lands in the guide: every account with no
+workspaces, where the guide is available and Orbit Cloud is offered, whether or not it has ever had a session. The
+landing no longer reads the session lists, so a failed read changes nothing; `useNewAccount` stays only where the
+setup card's welcome line uses it. §4.5 states the rule.
+
+**Revision 4 (2026-12-24), proposed, nothing built.** Owner's direction: the assistant "helps users use orbit, and can
+set up, manage, and troubleshoot problems they encounter". Today it answers in one model call, from reads chosen
+beforehand, and can propose three things. Revision 4 (§4.8, board 07) lets it look things up while it answers, adds
+the actions it lacks, starting with **a machine's Max Concurrent**, and has the server check the result of each. Every
+change still waits for the owner's approval. It also puts the assistant on the session composer. Q12–Q14 are open.
+
 **Revision 2 (2026-12-17).** Revision 1 was reviewed by Claude Fable 5.2 and Gemini 4 Carbon against the code
 (§9). This revision corrects what they found:
 
@@ -45,7 +57,7 @@ The question this answers: should Orbit have a bot that guides a person through 
 workspace, and talking a problem through when one comes up? The answer this design gives: yes, and it is built on
 what Orbit already ships: the help drawer's **Ask**. It becomes a guide with its own place, beside the Help
 center rather than inside it (revision 3). Ask answers and changes nothing. This design grows
-it into a guide in four stages, each shippable on its own:
+it into a guide in five stages, each shippable on its own:
 
 0. **Measure and limit:** say where an Ask came from, count what happens after, rate-limit Asks, tag every failure
    card with its error, and keep a set of real failures to test answers against.
@@ -55,6 +67,8 @@ it into a guide in four stages, each shippable on its own:
    approval writes it.
 3. **Probes on the machine:** the runner collects a few named, redacted diagnostics. The server's model explains
    them. The model never reads the machine directly.
+4. **Set up, manage, troubleshoot** (revision 4, §4.8): the guide looks things up while it answers, proposes from a wider
+   list of actions, and the server checks each result.
 
 Stages 2 and 3 change what Ask is: it goes from answering to proposing writes, and from server state to machine data.
 They are written here so the direction is clear; each needs its own decisions (§8) before it is built.
@@ -251,19 +265,22 @@ Instead:
 Owner's direction (2026-12-18): when a new user signs in, they land on the guide's chat page, and the guide walks them
 through onboarding: a model, then a workspace, and no further (board 05). Revised after the second review (§10).
 
-- **Who lands there.** An account with no openable workspace (`firstOpenableWorkspace` in `DefaultLanding`,
-  `App.tsx`) **and** no session ever (`useNewAccount`, `WelcomeCard.tsx`). `/` opens `/guide` there, at step 1 unless
-  the account already has a model. The admin's own first account right after `/setup` counts too; coming back before
-  finishing lands there again. Someone who deleted their last workspace, or whose only workspace has no machine, lands
-  as today; a member invited to a shared workspace lands in it, as today.
+- **Who lands there.** Every account with no workspaces, where the guide is available and Orbit Cloud is offered
+  (owner's decision, 2026-12-23): `/` opens `/guide` there, whether or not the account has ever had a session, at
+  step 1 unless the account already has a model. The session lists are not read for the landing, so a failed read
+  changes nothing. The admin's own first account right after `/setup` counts too; coming back before finishing lands
+  there again. Someone whose only workspace has no machine lands as today. The workspace list is the account's own
+  (`WorkspacesService.list` reads it ownerId-only), so an account with none of its own lands here even where it has
+  shared access to someone else's workspace: an invitation opens through its own link, never through this landing.
 - **The page.** Full width, not the side panel. Two steps, each drawn from state inside the chat. A card writes only
   on its own button, pressed by the person; an answer can say what to choose but never changes a card.
 - **Orbit Cloud is the computer.** Every account has one from sign-in where managed runners are on (owner,
   2026-12-18; `ManagedRunnerService.signedIn`). Its state is one line from the managed runner's own display. A new
   account's runner reads **Needs a model** (`modelUnavailable`) until a model is connected: a sign-in or a key is what
-  makes it ready, not the other way round. Idle, it drains to sleep; a key still works then, while waking it for a
-  sign-in is new server work. The person's own computer is not a step: Settings › Machines › Add a machine stays where
-  it is, and the guide links there when asked.
+  makes it ready, not the other way round. Idle, it drains to sleep; a key still works then, and asleep or going to
+  sleep waiting for a sign-in, the guide's page asks for the wake the machine page asks for (`useWakeForSignIn`,
+  `POST /managed-runner/wake`), so a sign-in runs once it is up again. The person's own computer is not a step:
+  Settings › Machines › Add a machine stays where it is, and the guide links there when asked.
 - **Step 1, a model.** Connect a model's options drawn inline (today they are a dialog, `ConnectModelDialog.tsx`):
   sign-ins for the engines Orbit Cloud has reported (none before its first report), and Add an API key. Done by the
   free-model trial eligibility read's own test (`free-model-trial.ts`: a signed-in engine, a usable key including an
@@ -325,6 +342,130 @@ not decide where the guide's entrance goes.
 - A setup flow that is only a chat: board 05's steps are cards drawn from state, and the chat around them is fixed text.
 - Any write that does not go through an owner-only approval.
 - Giving the model direct access to files on the machine.
+- Running the assistant as a session, or giving it Orbit's MCP tools (§4.8).
+
+### 4.8 Stage 4: an assistant that sets up, manages and troubleshoots
+
+Board 07. The assistant looks things up by itself, proposes one change at a time, and checks the result.
+
+**How it answers.** Today the server makes one model call with no tools, and the model may add one `<orbit_action>`
+line. Stage 4 replaces that with a short loop on the server:
+
+1. The model asks for a **lookup**, by name, with typed arguments. The server checks the arguments, reads only this
+   person's data and returns a short result. Each lookup is one line in the answer ("Checked build-box: online").
+2. It repeats, at most **8 lookups** per answer and within the 90 seconds an answer has today. At the limit it answers
+   with what it has and says what it did not check.
+3. It ends in an answer, with at most **one proposal**. A proposal only files a card; the model has no tool that writes.
+
+**Why not MCP.** A session gets Orbit's MCP tools from the runner on its machine, so it needs a machine online and a
+signed-in engine, and those are what the assistant helps to fix. Those tools also reach much further. The assistant
+calls the same server services directly, through its own short list, and works with no machine at all.
+
+**What it can do.** Nothing outside this table exists for the model.
+
+| Kind | What | Needs from the person | Backed by |
+|---|---|---|---|
+| Look up | machines and engines, sessions and why they wait, tasks, workspaces, usage limits, settings, model access, help articles | nothing; each is shown | today's `HELP_ASK_READS`, split up and extended |
+| Change | a setting | approval | built (§4.3) |
+| Change | **Max Concurrent of one machine** | approval | the `CHANGE` owner request ([design](design/owner-request-change.md)) |
+| Change | re-send a failed session's last message | approval | built (§4.3) |
+| Change | update a runner or an engine; start a session | approval | existing server actions, behind an owner-only approval |
+| Open a form | sign in to an engine, add an API key, create a workspace, add a machine | they fill it in and press its button | the existing forms; what is typed never enters the chat |
+| Send | a machine check (built, §4.4); an unrecognised error (Q13) | read it, then **Send** | redaction before it is shown |
+| Never | run a shell command, read code, see a key, delete or sign out anything, give agents more permission | – | it links to the page instead |
+
+A settings change that gives agents more reach is still refused, as in a session (`wideningKeys`, §2.3).
+
+**Max Concurrent.** "Let build-box run 6 sessions at once" gets a card reading 4 → 6. The person can edit the number
+before **Apply**.
+
+- The rules are the ones a session's request already has (`OwnerRequestsService`): the machine must be the person's, a
+  value it already has is refused, and so is one above a managed runner's ceiling. The answer then names the most it
+  allows.
+- With several machines and none named, it asks which. An offline machine can be changed.
+- The new number applies when the machine next takes work. A lower one never stops a running session; the card says so.
+- A newer request for the same machine replaces an older pending one, whether a session or the assistant filed it.
+- New work: a migration (`owner_request_ask_origin_kind_chk` allows an Ask only `SETTINGS_CHANGE` and `GUIDE_RESEND`);
+  an approval through the Ask's own route, because `applyChange` skips rows an Ask filed; and delivery of the outcome
+  to the Ask, because `insertChange` and its withdrawals notify a session.
+- It does not need the loop. It fits today's one-action format, so it ships first.
+
+**Checking the result.** Each action names its own check, run by the server after the action: Max Concurrent reads the
+machine back, a sign-in waits for the engine to report signed in, a re-send waits for the turn to end. The server
+writes the check's line, so "Checked" is never the model's claim. If the check fails or times out, the card says so.
+For a problem, fixed means the thing that failed works again, not that the change was saved.
+
+**Setting up.** For a job with several steps (add a machine, connect a model, first workspace) the assistant shows a
+checklist. The steps come from a fixed list per job in the code; the model picks the job, and the server works out from
+the account which steps are done. The list is therefore still right after a reload, or when a step was done
+elsewhere. One card waits at a time (Q14). First run (§4.5) keeps its own page and fixed text.
+
+**Work on code** goes to an ordinary session: a card with the workspace, the engine and a first message the person can
+edit. With no machine online or no model connected, the assistant says so and offers that setup first.
+
+**Errors Orbit does not recognise.** Q4 keeps raw error text out of the prompt, so for these the assistant can only
+say it does not know. Proposed (Q13): it offers the error with paths, names and keys removed, the person reads it, and
+only their **Send** puts it in the conversation, as machine checks work today.
+
+**Language.** It answers in the language of the question. Cards, buttons, lookup and check lines stay English
+(CLAUDE.md §5).
+
+**The composer and the panel** (reported by the owner, 2026-12-23; **built on the web, 2026-12-27**).
+
+- **Built — shared composer:** `AskComposer` and the CSS only it used in `HelpAsk.tsx` / `HelpAsk.css` are gone. The
+  side panel (`GuidePanel.tsx`), Getting started (`FirstRunGuide.tsx`) and the help question page
+  (`HelpQuestionsPage.tsx`) all draw `SessionComposer` from `WorkspaceView.tsx` with `role="assistant"`. Only controls
+  that work in the assistant are offered: the text field (4,000-character cap, Enter to send, Shift+Enter newline, IME
+  composition guard, disabled while an answer is being written, draft text kept when a send fails, prefilled queries and
+  desktop focus once per opening of the side panel — skipped on coarse pointers, and never stolen when the panel moves
+  into or out of a column host or when an answer finishes while focus is outside the panel), the removable context chip
+  (omitted on Getting started), the
+  `"Reads only · asks before changing"` line and Send. Model, mode, effort, attachments (picker, paste and drop), `!`
+  shell mode, `/` slash commands, `@`/`#` references, Optimize, Stop and usage meters are excluded.
+- **Built — inner edges:** `.help-ask-pane > .composer-box` now uses `margin: 8px 16px 12px` (`0` inside
+  `.first-run-thread`), matching `.help-ask-scroll`'s `16px` horizontal padding instead of `AskComposer`'s `12px`
+  margin (`4px` wider on each side).
+- **Built — panel alignment against the page (proven causes and fix):** browser measurements showed that an ordinary
+  open in `.app-shell`, Settings and Admin (`.settings-shell`), `/help` (`.help-shell`), stacked over `HelpDrawer` or
+  `GuidePanel`, and stacked over `ChatHost`'s unframed `.wk-chat-slot` (Wiki, Scheduled and Drive chat) was already
+  aligned. Opening over the other five right-hand columns reproduced two defects:
+  1. Over a session's standalone docked task column (`TaskOverPagePanel.tsx`), suspending the task replaced
+     `.project-task-panel.is-docked` with a bare `<div>` under `.app-shell`. Portalling `.guide-panel` or
+     `.help-drawer` inside that `<div>` broke the direct-child selector
+     `:is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel)`, losing
+     `var(--panel-gap)` (`8px`) on top, right and bottom (`0..900` vs the page's `8..892`). Giving that wrapper
+     `.project-task-slot` and the shell's `--panel-gap` margin restores the `8px` gap.
+  2. Over a session's settings column, session HTML preview, project column (including a task docked inside the project
+     column) in `SessionRightColumn.tsx`, or shell HTML preview (`.app-html-column`) in `AppShell.tsx`, the suspended
+     outer `<SidePanel>` kept `.panel`'s `1px` border — and, on settings and HTML preview, the outer column's
+     `12px 12px 24px` or `12px 14px` padding — while portalling a second `.panel` inside it (`+13px / -25px` with a
+     `21px` right gap on settings; `+13px / -13px` with a `21px` or `23px` right gap on HTML preview; `+1px / -1px`
+     with a `9px` right gap on project). Marking suspended settings and HTML columns `.is-task-host` (`padding: 0`) and
+     stripping the duplicate `.panel` frame when hosting `.guide-panel` or `.help-drawer` aligns both the Assistant
+     panel and the Help center drawer with the page beside them in every case.
+
+**The model.** DeepSeek's API supports tool calls. Its strict argument checking is in beta, and thinking mode refuses a
+required or named tool choice, so stage 4 uses non-thinking mode and the server validates every argument.
+Off-peak price per million tokens (peak is double):
+
+| Model | Cached input | New input | Output |
+|---|---|---|---|
+| `deepseek-flash` | $0.003 | $0.15 | $0.60 |
+| `deepseek-v4-pro` | $0.022 | $0.66 | $1.98 |
+
+The code's default, `deepseek-chat`, is not on DeepSeek's current model page. Check what production sets before this
+starts.
+
+**Order.** Each step ships on its own:
+
+1. The Max Concurrent card; answers in the person's language; the shared composer and the panel's alignment (**the
+   shared composer and the panel's alignment are built on the web, 2026-12-27**; Max Concurrent and language are not
+   built yet).
+2. A test set for lookups (question, expected lookups, expected proposal or none) with a pass mark, then the loop.
+3. Setup checklists and forms opened from the chat.
+4. The other actions, checks after each action, the hand-off to a session and, if Q13 = A, unrecognised errors.
+
+The Max Concurrent card's own check ships with it in step 1.
 
 ## 5. Order and what proves each stage
 
@@ -333,6 +474,7 @@ not decide where the guide's entrance goes.
 1. Why?                    → verify: against the stage 0 baseline, more failed objects recovered within the set time; the test set passes
 2. Action cards            → verify: the share of Asks ending in an approved card; a spec that no Ask action is carried out by a token or an acting session
 3. Probes                  → verify: a spec that every path outside the named probes is refused (the pattern of help-ask-session.pg.spec.ts); redaction tests on the runner
+4. Sets up, manages        → verify: a spec that no lookup returns another account's data and no model tool writes; the lookup test set passes; each action has a check with a failing case; the share of proposed changes approved and then checked good
 ```
 
 Each stage sets a target against the baseline and a rule for stopping if it misses it. The reviewers disagree on what
@@ -345,6 +487,8 @@ comes after stage 0 (§8 Q5).
 | A wrong diagnosis (§1) | The test set and its pass mark (§4.1) before stage 1 ships; a fixed cause where one is classified (§4.2); citations; Still stuck one click away. |
 | Prompt injection | Session titles, raw errors, task titles and page text already enter the prompt. Today the worst result is a bad link; with stage 2 it would be a convincing card. The model only picks an action kind and an object id, and the server writes the card (§4.3). |
 | Data leaving the deployment | Ask already sends machine, workspace and session names and raw upstream error text to DeepSeek, and every follow-up replays the whole conversation. Stage 1 swaps raw errors for classified causes. Stage 3 output is redacted on the runner and shown to the person before it is sent. The admin hand-off is scrubbed the way the GitHub report is. The "what it sees" copy in the Ask pane is updated at each stage. |
+| The model asks for the wrong thing, or never stops (stage 4) | Arguments are validated on the server and a bad one returns a plain error to the model; 8 lookups and one time limit per answer; one pending card per Ask; the lookup test set. |
+| Text in a lookup's result carries instructions (stage 4) | Results are marked as data. The worst a planted instruction can do is read more of the person's own data into their own answer, or file a card the server words and the person can dismiss. |
 | Cost on the server's key | The rate limit (stage 0); fixed answers for classified causes need no model call (stage 1). |
 | The read-only boundary grows by accident | Every read, probe and action is listed by name and pinned by a spec. The runner's `helpAskReads` copy of `HELP_ASK_READS` gets a test that ties the two. |
 | The card and Ask give different instructions | Ask takes a step's state from the same reads the card draws, and the step links to the article the card follows. |
@@ -369,9 +513,12 @@ Ask's actions, or Ask could offer it where it applies, but that is §8 Q2, not s
 | Q6 | For stage 2, where does an Ask's card live? | **Decided 2026-12-17: A.** The guide files its own approval request: an Ask origin for owner requests (migration). Not chosen: B, a session that files it. |
 | Q7 | When do the native clients get a help center? | **A:** with stage 1. **B (recommended):** after the web has shown stage 1 works; meanwhile their failure cards deep-link to the web help center, as macOS's menu already does. |
 | Q8 | Where is the guide's always-visible entrance? (board 04) | **Decided 2026-12-18: B**, a ✦ button beside the avatar. Not chosen: A, a row in the sidebar's top group; C, a button at the top right of each page. |
-| Q9 | What is the guide called? | **Decided 2026-12-18: no separate name.** It is "the guide" in copy and "Guide" on its panel, with the ✦ mark. Not chosen: Beacon, Compass, Tower, Relay (board 04 ⑤). |
+| Q9 | What is the guide called? | **Decided 2026-12-18: no separate name.** It is "the guide" in copy and "Guide" on its panel, with the ✦ mark. Not chosen: Beacon, Compass, Tower, Relay (board 04 ⑤). **Changed 2026-12-23 (owner): people see "Assistant"** (its tooltip and panel title) and "the assistant" in copy, because "Guide" read like a document beside the Help center. Code, the `/guide` path and this document keep the name guide; the boards were drawn before the change. |
 | Q10 | After **Skip setup** on the first run (board 05), does the guide open again at the next sign-in? | **C (recommended):** remembered in this browser only, like step 1's choice (owner, after the second review). **A:** no; the skip is stored on the account. **B:** yes, until a workspace exists; nothing is kept. |
 | Q11 | While Orbit Cloud's free-model switch (`ORBIT_OPENCODE_FREE_TRIAL_CLOUD`) is off, waiting on OpenCode's written approval, the model step has no free option. What does it offer someone with no subscription or key? | **Decided 2026-12-18: A**, confirmed after the second review: the step offers sign-ins and a key, says in fixed text that free models are coming, and keeps **Skip for now** until the switch is on; the workspace then asks for a model with today's notice. Not chosen: B, the walk-through waits for a model; C, first run in the guide waits for the approval. |
+| Q12 | Which model runs stage 4's lookups? | **A (recommended):** `deepseek-flash`, moving to Pro only if Flash misses the test set's pass mark. **B:** `deepseek-v4-pro` from the start, at 3 to 7 times the price. |
+| Q13 | May an error Orbit does not recognise reach the model? This would amend Q4. | **A (recommended):** yes, with paths, names and keys removed, after the person reads it and presses Send. **B:** no, as Q4 decided. |
+| Q14 | How is a setup checklist approved? | **A (recommended):** each change on its own card. **B:** one approval for the whole list. |
 
 ## 9. Review of revision 1
 
@@ -437,3 +584,6 @@ is kept in the browser only, and day one offers a key or a sign-in with free mod
 - [Userflow: AI agents and product adoption](https://www.userflow.com/blog/ai-agents-product-adoption-human-touch)
 - [Adobe AEM: onboarding agent](https://experienceleague.adobe.com/en/docs/experience-manager-cloud-service/content/ai-in-aem/agentic-capabilities/brand-experience/onboarding/use-cases)
 - [Microsoft Design: designing the first five minutes](https://microsoft.design/articles/designing-the-first-five-minutes/)
+- [DeepSeek: tool calls](https://api-docs.deepseek.com/guides/tool_calls/)
+- [DeepSeek: thinking mode](https://api-docs.deepseek.com/guides/thinking_mode/)
+- [DeepSeek: models and pricing](https://api-docs.deepseek.com/quick_start/pricing)

@@ -26,6 +26,7 @@ struct WikiActivityActions {
 /// Activity's page: the status line; the banners — this space's proposals and plan; the server's runs; then
 /// Recent decisions, Recently changed with what came after the reader last looked, and Agents used the wiki.
 struct WikiActivityPage: View {
+    @Environment(\.l10n) private var l10n
     let content: WikiHomeContent
     /// The space's name, under the title.
     let spaceName: String
@@ -56,7 +57,7 @@ struct WikiActivityPage: View {
         }
         .listStyle(.plain)
         .softTopEdgeEffect()
-        .navigationTitle(WikiCopy.activity)
+        .navigationTitle(WikiCopy.activity(l10n))
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -68,14 +69,15 @@ struct WikiActivityPage: View {
     /// "Activity" over the space's name, as Review's bar carries its own title and line.
     private var titleBlock: some View {
         VStack(spacing: 1) {
-            Text(WikiCopy.activity).font(.headline)
+            Text(WikiCopy.activity(l10n)).font(.headline)
             Text(spaceName).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
         }
     }
 
     private var rows: WikiBandRows {
         WikiBandRows(content: content, now: now,
-                     actions: WikiBandActions(openEntry: actions.openEntry, openRun: actions.openRun))
+                     actions: WikiBandActions(openEntry: actions.openEntry, openRun: actions.openRun),
+                     l10n: l10n)
     }
 
     @ViewBuilder
@@ -104,29 +106,29 @@ struct WikiActivityPage: View {
                     if let jobs, !jobs.isEmpty {
                         ForEach(jobs) { job in
                             Button { actions.openJob(job.id) } label: {
-                                WikiRunListRow(row: WikiRunsLogic.row(job, now: now), tier: WikiRunsLogic.tier(job))
+                                WikiRunListRow(row: WikiRunsLogic.row(job, now: now, l10n: l10n), tier: WikiRunsLogic.tier(job, l10n: l10n))
                             }
                             .buttonStyle(.plain)
                         }
                     } else {
-                        rows.empty(WikiRunsCopy.none)
+                        rows.empty(WikiRunsCopy.none(l10n))
                     }
                 }
             }
         case .recentDecisions:
             Section {
-                rows.bandHeader(WikiCopy.recentDecisions, count: content.recentDecisions.count)
+                rows.bandHeader(WikiCopy.recentDecisions(l10n), count: content.recentDecisions.count)
                 if content.recentDecisions.isEmpty {
-                    rows.empty(WikiCopy.noDecisions)
+                    rows.empty(WikiCopy.noDecisions(l10n))
                 } else {
                     ForEach(content.recentDecisions) { entry in rows.decisionRow(entry) }
                 }
             }
         case .recentlyChanged:
             Section {
-                rows.bandHeader(WikiCopy.recentlyChanged, new: newRows > 0 ? WikiCopy.newSinceLastLooked(newRows) : nil)
+                rows.bandHeader(WikiCopy.recentlyChanged(l10n), new: newRows > 0 ? WikiCopy.newSinceLastLooked(newRows, l10n: l10n) : nil)
                 if content.recentlyChanged.isEmpty {
-                    rows.empty(WikiCopy.noChanges)
+                    rows.empty(WikiCopy.noChanges(l10n))
                 } else {
                     // One run is one row, by the changeset its items name; a row after the stamp wears the blue dot.
                     ForEach(content.recentRows) { row in
@@ -141,7 +143,7 @@ struct WikiActivityPage: View {
             }
         case .agentsUsed:
             Section {
-                rows.bandHeader(WikiCopy.agentsUsed, hint: WikiCopy.agentsUsedHint)
+                rows.bandHeader(WikiCopy.agentsUsed(l10n), hint: WikiCopy.agentsUsedHint(l10n))
                 rows.usage
             }
         }
@@ -151,11 +153,11 @@ struct WikiActivityPage: View {
     /// card's head says them — never where the model answers.
     private var runsHeader: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(WikiRunsCopy.runs)
+            Text(WikiRunsCopy.runs(l10n))
                 .font(.orbitSubtext.weight(.bold))
                 .foregroundStyle(Color.primary)
             if let model = content.health?.systemModel {
-                Text(WikiRunsCopy.systemModelLabel(model.model))
+                Text(WikiRunsCopy.systemModelLabel(model.model, l10n: l10n))
                     .font(.orbitLabel)
                     .foregroundStyle(Color.secondary)
                     .lineLimit(1)
@@ -182,7 +184,7 @@ struct WikiActivityPage: View {
         #else
         let narrow = false
         #endif
-        let parts = content.statusParts(now: now, narrow: narrow)
+        let parts = content.statusParts(now: now, narrow: narrow, l10n: l10n)
         return Text(wikiStatusText(parts))
             .help(parts.compactMap(\.hint).joined(separator: " "))
             .font(.orbitLabel)
@@ -255,6 +257,7 @@ private struct WikiActivityBannerRow: View {
 /// banner counts — and when the reader last looked, read as the page opens from before the home moved it,
 /// then moved to now.
 struct WikiActivityView: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
 
     @State private var seen: Double?
@@ -267,7 +270,7 @@ struct WikiActivityView: View {
                     WikiActivityPage(content: content, spaceName: name(of: space, in: wiki),
                                      banners: banners(wiki, space: space, now: context.date),
                                      seen: seen, jobs: wiki.currentJobs, now: context.date, actions: actions(wiki))
-                        .environment(\.wikiChatBanner, WikiChatLogic.waitingBanner(max(0, space.chatWaiting ?? 0)))
+                        .environment(\.wikiChatBanner, WikiChatLogic.waitingBanner(max(0, space.chatWaiting ?? 0), l10n: l10n))
                 } else {
                     WikiHomePlaceholder(wiki: wiki, state: wiki.activityState) { await wiki.loadActivity() }
                 }

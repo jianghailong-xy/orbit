@@ -176,15 +176,15 @@ final class TaskDetailLogicTests: XCTestCase {
     func testTheAcceptanceDraftRefusesHalfAPair() {
         var draft = TaskAcceptanceDraft(task: vllm)
         XCTAssertEqual(draft.criteria, "由账号所有者亲自验证并确认。")
-        XCTAssertNil(draft.problem)
+        XCTAssertNil(draft.problem())
         draft.command = "npm test"
-        XCTAssertEqual(draft.problem, TaskDetailCopy.acceptancePairIncomplete)
+        XCTAssertEqual(draft.problem(), TaskDetailCopy.acceptancePairIncomplete)
         draft.exitCode = "zero"
-        XCTAssertEqual(draft.problem, TaskDetailCopy.acceptanceExitCodeNotAnInteger)
+        XCTAssertEqual(draft.problem(), TaskDetailCopy.acceptanceExitCodeNotAnInteger)
         draft.exitCode = "-1"
-        XCTAssertNil(draft.problem)
+        XCTAssertNil(draft.problem())
         draft.command = "  "
-        XCTAssertEqual(draft.problem, TaskDetailCopy.acceptancePairIncomplete)
+        XCTAssertEqual(draft.problem(), TaskDetailCopy.acceptancePairIncomplete)
     }
 
     func testTheAcceptancePatchSendsOnlyWhatMoved() throws {

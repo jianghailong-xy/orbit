@@ -47,6 +47,20 @@ class ExternalSenderShellTest : ComposerShellTest() {
         assertFalse(headed(8, "From Feishu · Han Meimei"))
     }
 
+    @Test fun theConversationHeadsADingTalkMembersWordsWithTheirName() {
+        ComposerShell.events = listOf(
+            ComposerShell.obj("""{"type":"user","seq":1,"turnId":"t-0","payload":{"text":"Add a retry to the nightly export job."}}"""),
+            ComposerShell.obj("""{"type":"turn_end","seq":2,"turnId":"t-0","payload":{"subtype":"success"}}"""),
+            ComposerShell.obj("""{"type":"user","seq":3,"turnId":"t-1","payload":{"text":"Can you add the October numbers too?",
+                "externalSender":{"source":"DINGTALK","name":"Li Lei"}}}"""))
+        signIn(); openSession()
+        await { has(hasTestTag("event:3")) }
+        assertTrue("the owner's own words are still theirs", ownersBubble(1))
+        assertTrue(headed(3, "From DingTalk · Li Lei"))
+        assertFalse(headed(3, "You"))
+        assertTrue("their words are drawn as ever", headed(3, "Can you add the October numbers too?"))
+    }
+
     @Test fun theConversationHeadsAGuestsWordsWithTheirName() {
         ComposerShell.events = listOf(
             ComposerShell.obj("""{"type":"user","seq":1,"turnId":"t-0","payload":{"text":"Add a retry to the nightly export job."}}"""),
@@ -63,6 +77,27 @@ class ExternalSenderShellTest : ComposerShellTest() {
         assertFalse(headed(3, "You"))
         assertTrue("their words are drawn as ever", headed(3, "Can you add the October numbers too?"))
         assertTrue("a nameless guest reads as before", ownersBubble(5))
+    }
+
+    @Test fun aFeishuReplyQuotesTheMessageItAnswers() {
+        val headId = "01a0cca7-8609-70ed-a0e2-d4b55b832b73"
+        ComposerShell.events = listOf(
+            ComposerShell.obj("""{"type":"user","seq":1,"turnId":"t-0","payload":{"text":"Why?","repliedTo":"**41 GB** free."}}"""),
+            ComposerShell.obj("""{"type":"turn_end","seq":2,"turnId":"t-0","payload":{"subtype":"success"}}"""),
+            ComposerShell.obj("""{"type":"user","seq":3,"turnId":"t-1","payload":{"text":"Thanks"}}"""),
+            ComposerShell.obj("""{"type":"turn_end","seq":4,"turnId":"t-1","payload":{"subtype":"success"}}"""))
+        ComposerShell.answers["GET sessions/${ComposerShell.SESSION}/turns"] = { ApiResponse(200, """[{"turnId":"$headId","kind":"message",
+            "placement":"accepted","content":"Which ones?","attachments":[],"createdAt":"2026-12-24T02:00:00.000Z",
+            "repliedTo":"Two tests fail on main."}]""".encodeToByteArray()) }
+        signIn(); openSession()
+        val head = hasTestTag("accepted:$headId")
+        await { has(head) }
+        val quoted = { words: String, of: SemanticsMatcher -> has(hasText(words) and hasAnyAncestor(hasTestTag("replied-to")) and hasAnyAncestor(of), unmerged = true) }
+        assertTrue(quoted("Replying to", hasTestTag("event:1")))
+        assertTrue("as plain text", quoted("41 GB free.", hasTestTag("event:1")))
+        assertTrue("over the reader's own words", headed(1, "Why?"))
+        assertTrue("the head says what its echo will", quoted("Two tests fail on main.", head))
+        assertFalse(has(hasTestTag("replied-to") and hasAnyAncestor(hasTestTag("event:3")), unmerged = true))
     }
 
     @Test fun theHeadARunnerTookSaysWhatItsEchoWill() {

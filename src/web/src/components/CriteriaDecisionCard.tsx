@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { OwnerCardTranslation } from '@orbit/shared';
+import { t as englishT, type createTranslator, type OwnerCardTranslation, type UiLanguage } from '@orbit/shared';
 import { Alert } from './ui/Alert';
 import { useOwnerCardTranslation } from './TranslationParts';
 import { CardActionButton, CardActions } from './CardAction';
 import { ReviewCard } from './ReviewCard';
+import { useLocale } from '../lib/locale';
 import { useIsMobile } from '../lib/useMediaQuery';
 import { ENTER_HINT, useApproveHotkey, useCardKeyClaim } from './CardHotkey';
 import { api } from '../api';
 import { pendingCriteriaDecisionsQuery } from '../lib/queries';
 import { streamPoll } from '../lib/listBudget';
+import { dateLocales } from '../lib/timeWords';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * The card that asks the account owner whether this project's ruler may move, in the conversation
@@ -333,13 +337,9 @@ export const CRITERIA_DECISION_BASE_SEAL_MOVED = 'PROJECT_CRITERIA_DECISION_BASE
 export const CRITERIA_DECISION_ALREADY_SETTLED = 'PROJECT_CRITERIA_DECISION_ALREADY_SETTLED';
 
 /** The mark. Short, and the only thing on the card claiming who wrote it. */
-export const PROVENANCE_LABEL = 'FROM ORBIT';
-export const PROVENANCE_TITLE =
-  'Orbit composed this card and authorised its buttons. An agent asked for the change; nothing an '
-  + 'agent typed can appear here, and pressing a button here does not go through one.';
+export const PROVENANCE_LABEL = englishT('projects.doneFromOrbit');
 
-export const CRITERIA_DECISION_HEADING =
-  'A weakening change to this project’s ruler needs your decision';
+export const CRITERIA_DECISION_HEADING = englishT('projects.criteriaDecisionHeading');
 /**
  * What the receipt carries instead: the question is answered, and this is the record of the answer.
  *
@@ -348,33 +348,19 @@ export const CRITERIA_DECISION_HEADING =
  * your decision" over a line reading "✓ Approved by you" would be telling its reader to decide
  * something already decided.
  */
-export const CRITERIA_DECISION_RECORDED_HEADING = 'Decision recorded';
+export const CRITERIA_DECISION_RECORDED_HEADING = englishT('sessions.approvalDecisionRecorded');
 /** The heading a card that can no longer be answered carries instead. */
-export const CRITERIA_DECISION_STALE_HEADING = 'This decision is no longer yours to make';
-/** And the one for a card that cannot say: this browser has not managed the read. */
-export const CRITERIA_DECISION_UNREAD_HEADING = 'This card could not be re-read just now';
+export const CRITERIA_DECISION_STALE_HEADING = englishT('projects.criteriaDecisionStaleHeading');
 /**
  * The two a card carries instead of the stale heading once the read names the answer given at
  * another end — the verdict first, because "which was it?" is the question a dimmed card was left
  * unable to answer.
  */
-export const CRITERIA_DECISION_REFUSED_HEADING = 'Refused at another end — the ruler did not move';
-export const CRITERIA_DECISION_APPROVED_HEADING = 'Approved at another end — the ruler moved';
-export const APPROVE_LABEL = 'Approve & re-seal';
-export const REFUSE_LABEL = 'Refuse';
+export const CRITERIA_DECISION_REFUSED_HEADING = englishT('projects.criteriaDecisionRefusedHeading');
+export const CRITERIA_DECISION_APPROVED_HEADING = englishT('projects.criteriaDecisionApprovedHeading');
+export const APPROVE_LABEL = englishT('projects.criteriaDecisionApprove');
+export const REFUSE_LABEL = englishT('projects.criteriaDecisionRefuse');
 
-/**
- * What is NOT at stake, said on the card because it is the thing readers get wrong.
- *
- * A held proposal changes nothing while it is held: the criteria on record are the ones in force,
- * and the session that proposed the change was told to go on working against them. So refusing
- * stops the ruler from moving and stops nothing else — which is what makes `Refuse` an ordinary
- * answer rather than a way of blocking somebody's work.
- */
-export const NOTHING_IS_ON_HOLD =
-  'Nothing is on hold. The criteria on record are the ones in force and the session that proposed '
-  + 'this was told to keep working against them, so refusing stops the ruler from moving, not the '
-  + 'work.';
 
 /**
  * THE WORDS THE DIFF IS SAID IN, ON BOTH CLIENTS.
@@ -385,14 +371,29 @@ export const NOTHING_IS_ON_HOLD =
  * of this file and compares them with OrbitKit's, because nothing in either build catches a phrase
  * re-worded at one end only.
  */
-export const CRITERION_REWORDED_WORD = 'reworded';
-export const CRITERION_DROPPED_WORD = 'dropped';
-export const CRITERION_ADDED_WORD = 'added';
+export function criterionWord(change: SettledCriterionChange, t: TranslateFn = englishT): string {
+  switch (change) {
+    case 'REWORDED':
+      return t('projects.criteriaDecisionWordReworded');
+    case 'ADDED':
+      return t('projects.criteriaDecisionWordAdded');
+    case 'DROPPED':
+      return t('projects.criteriaDecisionWordDropped');
+  }
+}
+/** The same three, counted: `3 reworded, 1 dropped`. */
+function movedCounts(reworded: number, dropped: number, added: number, t: TranslateFn): string {
+  return [
+    reworded > 0 ? t('projects.criteriaDecisionCountReworded', { count: String(reworded) }) : '',
+    dropped > 0 ? t('projects.criteriaDecisionCountDropped', { count: String(dropped) }) : '',
+    added > 0 ? t('projects.criteriaDecisionCountAdded', { count: String(added) }) : '',
+  ].filter(Boolean).join(t('sessions.ownerRequestListSeparator')) || t('projects.criteriaDecisionNothingMoves');
+}
 
 /** The badge on one row of the diff, in the same words the summary counts them in. */
-export const CRITERION_REWORDED_LABEL = 'reworded by this proposal';
-export const CRITERION_ADDED_LABEL = 'new in this proposal';
-export const CRITERION_DROPPED_LABEL = 'dropped by this proposal';
+export const CRITERION_REWORDED_LABEL = englishT('projects.criteriaDecisionRewordedLabel');
+export const CRITERION_ADDED_LABEL = englishT('projects.criteriaDecisionAddedLabel');
+export const CRITERION_DROPPED_LABEL = englishT('projects.criteriaDecisionDroppedLabel');
 
 /**
  * WHAT THE TWO MARKS ON A REWRITTEN LINE MEAN, SPELLED OUT ONCE.
@@ -405,12 +406,11 @@ export const CRITERION_DROPPED_LABEL = 'dropped by this proposal';
  *
  * Kept to one short line because it costs one, on a card whose whole problem was height.
  */
-export const INLINE_DIFF_LEGEND = 'struck through is dropped · underlined is added';
+export const INLINE_DIFF_LEGEND = englishT('projects.criteriaDecisionLegend');
 /** On the runs themselves, for a pointer and for a screen reader that skips the legend. */
-export const DROPPED_RUN_TITLE = 'dropped by this rewrite';
-export const ADDED_RUN_TITLE = 'added by this rewrite';
+export const DROPPED_RUN_TITLE = englishT('projects.criteriaDecisionDroppedRun');
 /** And the second field, shown only when the proposal moved it. */
-export const METHOD_LABEL = 'how it is judged';
+export const METHOD_LABEL = englishT('projects.criteriaDecisionMethod');
 
 /**
  * The line that says how much of the ruler this proposal leaves alone.
@@ -421,38 +421,29 @@ export const METHOD_LABEL = 'how it is judged';
  * the whole set with three. So the count is always on screen, and the words behind it are one
  * disclosure away.
  */
-export const UNCHANGED_SUFFIX_ONE = 'criterion is unchanged by this proposal';
-export const UNCHANGED_SUFFIX_MANY = 'criteria are unchanged by this proposal';
-
-export function unchangedLine(count: number): string {
-  return `${count} ${count === 1 ? UNCHANGED_SUFFIX_ONE : UNCHANGED_SUFFIX_MANY}`;
+export function unchangedLine(count: number, t: TranslateFn = englishT): string {
+  return t('projects.criteriaDecisionUnchangedLine', { count });
 }
 
-/** What a proposal nothing could be read out of says instead of a diff. */
-export const CHANGE_SUMMARY_UNREADABLE = 'nothing this reader could read';
-/** And what a restatement that moved nothing says — every criterion came back word for word. */
-export const CHANGE_SUMMARY_NOTHING_MOVES = 'nothing moves';
 
 /** The size of the decision in one line: what moves, and how much did not. */
-export function changeSummary(diff: CriteriaProposalDiff): string {
-  if (diff.entries.length === 0) return CHANGE_SUMMARY_UNREADABLE;
-  const moved: string[] = [];
-  if (diff.changedCount > 0) moved.push(`${diff.changedCount} ${CRITERION_REWORDED_WORD}`);
-  if (diff.removedCount > 0) moved.push(`${diff.removedCount} ${CRITERION_DROPPED_WORD}`);
-  if (diff.newCount > 0) moved.push(`${diff.newCount} ${CRITERION_ADDED_WORD}`);
-  const head = moved.length === 0 ? CHANGE_SUMMARY_NOTHING_MOVES : moved.join(', ');
-  return `${head}, ${diff.sameCount} unchanged`;
+export function changeSummary(diff: CriteriaProposalDiff, t: TranslateFn = englishT): string {
+  if (diff.entries.length === 0) return t('projects.criteriaDecisionUnreadable');
+  return t('projects.criteriaDecisionSummary', {
+    moved: movedCounts(diff.changedCount, diff.removedCount, diff.newCount, t),
+    count: String(diff.sameCount),
+  });
 }
 
 /** The badge one row carries, or null for the untouched ones, which carry none. */
-export function changeLabel(change: CriteriaProposalChange): string | null {
+export function changeLabel(change: CriteriaProposalChange, t: TranslateFn = englishT): string | null {
   switch (change) {
     case 'CHANGED':
-      return CRITERION_REWORDED_LABEL;
+      return t('projects.criteriaDecisionRewordedLabel');
     case 'NEW':
-      return CRITERION_ADDED_LABEL;
+      return t('projects.criteriaDecisionAddedLabel');
     case 'REMOVED':
-      return CRITERION_DROPPED_LABEL;
+      return t('projects.criteriaDecisionDroppedLabel');
     case 'SAME':
       return null;
   }
@@ -477,8 +468,8 @@ export function hasRewrite(diff: CriteriaProposalDiff): boolean {
 }
 
 /** A seal as a reader compares it: enough to tell two apart, never the whole 64 characters. */
-export function shortSeal(seal: string): string {
-  return seal === '' ? '(unreadable)' : seal.slice(0, 12);
+export function shortSeal(seal: string, t: TranslateFn = englishT): string {
+  return seal === '' ? t('sessions.approvalReceiptSealUnreadable') : seal.slice(0, 12);
 }
 
 /**
@@ -557,60 +548,42 @@ export function isStale(standing: CriteriaDecisionStanding): boolean {
  * only "you cannot" has been told the button is broken, and a reader told which refusal can go and
  * look at what happened.
  */
-export function staleExplanation(standing: CriteriaDecisionStanding): string | null {
+export function staleExplanation(standing: CriteriaDecisionStanding, t: TranslateFn = englishT): string | null {
   switch (standing.state) {
     case 'DECIDABLE':
       return null;
     case 'BASE_SEAL_MOVED': {
       const { row } = standing;
-      return (
-        `The base seal moved. This proposal was composed against ${shortSeal(row.baselineSeal)} and `
-        + `the standard set in force is now ${shortSeal(row.currentSeal)}, so the decision door `
-        + `refuses every answer to it with `
-        + `${row.decidability.refusal ?? CRITERIA_DECISION_BASE_SEAL_MOVED}. Nothing was applied. `
-        + `What clears it is ${row.decidability.requiredAction ?? 'a proposal against the current '
-          + 'standard set'} — by the party that proposed it, which is not you.`
-      );
+      return t('projects.criteriaDecisionStaleBase', {
+        base: shortSeal(row.baselineSeal, t),
+        current: shortSeal(row.currentSeal, t),
+        refusal: row.decidability.refusal ?? CRITERIA_DECISION_BASE_SEAL_MOVED,
+        action: row.decidability.requiredAction ?? t('projects.criteriaDecisionStaleBaseAction'),
+      });
     }
     case 'SUPERSEDED':
-      return (
-        'Superseded. A later proposal against this project replaced this one, and a project holds '
-        + 'at most one pending proposal at a time, so what you would be approving here is not what '
-        + 'anybody is asking for any more. Nothing was applied. The replacement is the proposal '
-        + `now waiting for a decision, composed against ${shortSeal(standing.replacement.baselineSeal)}.`
-      );
+      return t('projects.criteriaDecisionStaleSuperseded', { base: shortSeal(standing.replacement.baselineSeal, t) });
     case 'ALREADY_SETTLED': {
       // The answer, when the read names one, in the seals the door compared: a refusal moved
       // nothing, and an approval moved the ruler from one seal to another.
       const { settled } = standing;
       if (settled?.decision === 'REJECT') {
-        return (
-          `Refused at another end. Nothing was applied: the criteria on record stayed as they were, `
-          + `and the seal stayed ${shortSeal(settled.baseSeal)}. A decision sent from this card now `
-          + `would be refused with ${CRITERIA_DECISION_ALREADY_SETTLED}.`
-        );
+        return t('projects.criteriaDecisionStaleRefused', {
+          base: shortSeal(settled.baseSeal, t),
+          refusal: CRITERIA_DECISION_ALREADY_SETTLED,
+        });
       }
       if (settled?.decision === 'APPROVE') {
-        return (
-          `Approved at another end. The weakening was applied: the ruler moved, and the seal went `
-          + `from ${shortSeal(settled.baseSeal)} to ${shortSeal(settled.resultingSeal)}. A decision `
-          + `sent from this card now would be refused with ${CRITERIA_DECISION_ALREADY_SETTLED}.`
-        );
+        return t('projects.criteriaDecisionStaleApproved', {
+          base: shortSeal(settled.baseSeal, t),
+          resulting: shortSeal(settled.resultingSeal, t),
+          refusal: CRITERIA_DECISION_ALREADY_SETTLED,
+        });
       }
-      return (
-        'Already answered. This proposal is no longer one of the project’s pending ones — the '
-        + 'answer was recorded at another end, and a decision sent from this card now would be '
-        + `refused with ${CRITERIA_DECISION_ALREADY_SETTLED}. Nothing on this card was applied by `
-        + 'you, and nothing here can change what was.'
-      );
+      return t('projects.criteriaDecisionStaleAnswered', { refusal: CRITERIA_DECISION_ALREADY_SETTLED });
     }
     case 'UNREAD':
-      return (
-        'This card could not be re-read just now, so what it is asking about cannot be shown. It '
-        + 'holds no copy of the proposal: everything on it is derived on each render, and an '
-        + 'action nobody can say the door would accept is not offered. The proposal itself is '
-        + 'untouched by this.'
-      );
+      return t('projects.criteriaDecisionStaleUnread');
   }
 }
 
@@ -619,15 +592,15 @@ export function staleExplanation(standing: CriteriaDecisionStanding): string | n
  * question somebody else has already settled — with the answer they gave, when the read names it —
  * or a card this browser could not re-derive.
  */
-export function headingFor(standing: CriteriaDecisionStanding): string {
-  if (standing.state === 'DECIDABLE') return CRITERIA_DECISION_HEADING;
-  if (standing.state === 'UNREAD') return CRITERIA_DECISION_UNREAD_HEADING;
+export function headingFor(standing: CriteriaDecisionStanding, t: TranslateFn = englishT): string {
+  if (standing.state === 'DECIDABLE') return t('projects.criteriaDecisionHeading');
+  if (standing.state === 'UNREAD') return t('projects.criteriaDecisionUnreadHeading');
   if (standing.state === 'ALREADY_SETTLED' && standing.settled) {
     return standing.settled.decision === 'APPROVE'
-      ? CRITERIA_DECISION_APPROVED_HEADING
-      : CRITERIA_DECISION_REFUSED_HEADING;
+      ? t('projects.criteriaDecisionApprovedHeading')
+      : t('projects.criteriaDecisionRefusedHeading');
   }
-  return CRITERIA_DECISION_STALE_HEADING;
+  return t('projects.criteriaDecisionStaleHeading');
 }
 
 /**
@@ -661,12 +634,13 @@ export function rewriteRuns(
  * exist for exactly this and carry it to a screen reader, which a class name does not.
  */
 function RewrittenWords({ runs }: { runs: CriterionSegment[] }): JSX.Element {
+  const { t } = useLocale();
   return (
     <>
       {runs.map((run, index) => {
         if (run.side === 'REMOVED') {
           return (
-            <Tooltip key={index} content={DROPPED_RUN_TITLE} delay={TEXT_TOOLTIP_DELAY_MS}>
+            <Tooltip key={index} content={t('projects.criteriaDecisionDroppedRun')} delay={TEXT_TOOLTIP_DELAY_MS}>
               <del className="criteria-decision-cut">
                 {run.text}
               </del>
@@ -675,7 +649,7 @@ function RewrittenWords({ runs }: { runs: CriterionSegment[] }): JSX.Element {
         }
         if (run.side === 'ADDED') {
           return (
-            <Tooltip key={index} content={ADDED_RUN_TITLE} delay={TEXT_TOOLTIP_DELAY_MS}>
+            <Tooltip key={index} content={t('projects.criteriaDecisionAddedRun')} delay={TEXT_TOOLTIP_DELAY_MS}>
               <ins className="criteria-decision-add">
                 {run.text}
               </ins>
@@ -703,7 +677,8 @@ function RewrittenWords({ runs }: { runs: CriterionSegment[] }): JSX.Element {
  * proposed.
  */
 function ChangedCriterion({ entry }: { entry: CriteriaProposalChangeEntry }): JSX.Element {
-  const badge = changeLabel(entry.change);
+  const { t } = useLocale();
+  const badge = changeLabel(entry.change, t);
   const words = entry.proposed ?? entry.onRecord;
   const textMoved = entry.change === 'CHANGED' && entry.changed.includes('text');
   const methodMoved = entry.changed.includes('verificationMethod');
@@ -717,7 +692,7 @@ function ChangedCriterion({ entry }: { entry: CriteriaProposalChangeEntry }): JS
       {badge ? <span className="criteria-decision-new">{badge}</span> : null}
       {methodMoved ? (
         <span className="criteria-decision-method">
-          {`${METHOD_LABEL}: `}
+          {`${t('projects.criteriaDecisionMethod')}: `}
           <RewrittenWords runs={rewriteRuns(entry, 'verificationMethod')} />
         </span>
       ) : null}
@@ -731,9 +706,9 @@ function ChangedCriterion({ entry }: { entry: CriteriaProposalChangeEntry }): JS
  * agent's own words and cannot be laid over a translation, so a translated rewrite is drawn whole.
  * The words on record were not written by the agent and stay as they are.
  */
-export function translatedDiff(row: PendingCriteriaDecisionRow, t: OwnerCardTranslation | undefined): CriteriaProposalDiff {
-  if (!t?.proposed) return row.diff;
-  const said = t.proposed;
+export function translatedDiff(row: PendingCriteriaDecisionRow, translation: OwnerCardTranslation | undefined): CriteriaProposalDiff {
+  if (!translation?.proposed) return row.diff;
+  const said = translation.proposed;
   return {
     ...row.diff,
     entries: row.diff.entries.map((entry) => {
@@ -768,6 +743,7 @@ export function translatedDiff(row: PendingCriteriaDecisionRow, t: OwnerCardTran
  * element opens and closes without this component knowing about it.
  */
 function ProposedChanges({ diff }: { diff: CriteriaProposalDiff }): JSX.Element {
+  const { t } = useLocale();
   const moved = movedEntries(diff);
   const unmoved = unmovedEntries(diff);
   return (
@@ -781,7 +757,7 @@ function ProposedChanges({ diff }: { diff: CriteriaProposalDiff }): JSX.Element 
       ) : null}
       {unmoved.length > 0 ? (
         <details className="criteria-decision-unchanged">
-          <summary>{unchangedLine(unmoved.length)}</summary>
+          <summary>{unchangedLine(unmoved.length, t)}</summary>
           <ol className="criteria-decision-proposed criteria-decision-proposed--quiet">
             {unmoved.map((entry, index) => (
               <li value={entry.ordinal} key={entry.definitionId ?? `same-${index}`}>
@@ -820,10 +796,11 @@ export function CriteriaDecisionCard({
   error?: Error | null;
   onDecide: (decision: CriteriaDecision) => void;
 }): JSX.Element {
+  const { t } = useLocale();
   const answerable = isAnswerable(standing);
   const [reviewOpen, setReviewOpen] = useState(false);
   const narrow = useIsMobile();
-  const stale = staleExplanation(standing);
+  const stale = staleExplanation(standing, t);
   const row =
     standing.state === 'DECIDABLE' || standing.state === 'BASE_SEAL_MOVED' ? standing.row : null;
   // The proposed criteria are the agent's words: one flip for the card (board 04-owner-cards.html).
@@ -833,20 +810,20 @@ export function CriteriaDecisionCard({
   const keys = useCardKeyClaim((!narrow || reviewOpen) && answerable && !busy, anchor);
   useApproveHotkey(keys, () => onDecide('APPROVE'), { requireMod: false, anchor });
   return (
-    <ReviewCard title={headingFor(standing)} summary={row ? changeSummary(row.diff) : stale ?? ''}
+    <ReviewCard title={headingFor(standing, t)} summary={row ? changeSummary(row.diff, t) : stale ?? ''}
       id={`criteria-decision-${standing.intentId}`} open={reviewOpen} onOpenChange={setReviewOpen}>
     <div
       ref={anchor}
       className={`approval-card criteria-decision${isStale(standing) ? ' is-stale' : ''}`}
     >
       <div className="approval-head criteria-decision-head">
-        <span className="criteria-decision-heading">{headingFor(standing)}</span>
+        <span className="criteria-decision-heading">{headingFor(standing, t)}</span>
         {/* The mark, and the reason it exists is in its own title rather than in a footnote
             somebody has to find: this card is the server's, and the agent's turn is not where it
             came from. */}
-        <Tooltip content={PROVENANCE_TITLE} delay={TEXT_TOOLTIP_DELAY_MS}>
+        <Tooltip content={t('projects.criteriaProvenanceTitle')} delay={TEXT_TOOLTIP_DELAY_MS}>
           <span className="criteria-provenance">
-            {PROVENANCE_LABEL}
+            {t('projects.doneFromOrbit')}
           </span>
         </Tooltip>
       </div>
@@ -855,37 +832,36 @@ export function CriteriaDecisionCard({
         {row ? (
           <>
             <div className="criteria-decision-kv">
-              <span className="criteria-decision-k">Base seal</span>
+              <span className="criteria-decision-k">{t('projects.criteriaDecisionBaseSeal')}</span>
               <span className="criteria-decision-v">
-                <code>{shortSeal(row.baselineSeal)}</code>
+                <code>{shortSeal(row.baselineSeal, t)}</code>
                 {row.baselineSeal === row.currentSeal
-                  ? ' · unchanged since this was drafted'
-                  : ` · the set in force is now ${shortSeal(row.currentSeal)}`}
+                  ? t('projects.criteriaDecisionBaseUnchanged')
+                  : t('projects.criteriaDecisionBaseNow', { seal: shortSeal(row.currentSeal, t) })}
               </span>
             </div>
             <div className="criteria-decision-kv">
-              <span className="criteria-decision-k">Proposed</span>
+              <span className="criteria-decision-k">{t('projects.criteriaDecisionProposed')}</span>
               {/* The legend rides on the summary's line rather than taking one of its own. On a
                   card whose whole problem is height, a row spent saying what a strikethrough
                   means is a row not spent on the criteria — and this is the line a reader is
                   already on when they meet the first one. */}
               <span className="criteria-decision-v">
-                {changeSummary(row.diff)}
+                {changeSummary(row.diff, t)}
                 {hasRewrite(row.diff) && !translated.shown
-                  ? <span className="criteria-decision-legend">{INLINE_DIFF_LEGEND}</span>
+                  ? <span className="criteria-decision-legend">{t('projects.criteriaDecisionLegend')}</span>
                   : null}
               </span>
             </div>
             <ProposedChanges diff={diff ?? row.diff} />
             {translated.foot}
-            <p className="criteria-decision-hold">{NOTHING_IS_ON_HOLD}</p>
+            <p className="criteria-decision-hold">{t('projects.criteriaDecisionNothingOnHold')}</p>
           </>
         ) : standing.state === 'UNREAD' ? null : (
           // Deliberately blank of content: see the file header. A settled or displaced proposal is
           // not published any more, and this card kept no copy of it.
           <p className="criteria-decision-gone">
-            {'This card holds the proposal’s address and nothing else — what it was asking about '
-              + 'is no longer published by the pending read.'}
+            {t('projects.criteriaDecisionGone')}
           </p>
         )}
       </div>
@@ -897,7 +873,7 @@ export function CriteriaDecisionCard({
         <Alert
           className="criteria-decision-error"
           type="error"
-          title="That decision was not recorded"
+          title={t('projects.criteriaDecisionNotRecorded')}
           description={error.message}
         />
       ) : null}
@@ -908,7 +884,7 @@ export function CriteriaDecisionCard({
           disabled={busy || !answerable}
           onClick={() => onDecide('APPROVE')}
         >
-          {APPROVE_LABEL}
+          {t('projects.criteriaDecisionApprove')}
           {keys && <span className="approval-kbd">{ENTER_HINT}</span>}
         </CardActionButton>
         <CardActionButton
@@ -916,14 +892,14 @@ export function CriteriaDecisionCard({
           disabled={busy || !answerable}
           onClick={() => onDecide('REJECT')}
         >
-          {REFUSE_LABEL}
+          {t('projects.criteriaDecisionRefuse')}
         </CardActionButton>
         {/* The second key, named but never shown: what the reader is being told is that the press
             carries one, which is why an agent quoting this card cannot reproduce it. */}
         <span className="criteria-decision-bound">
-          {`intent ${standing.intentId.slice(0, 8)} · ${
-            answerable ? 'commit token bound' : 'no key of this card is live'
-          }`}
+          {answerable
+            ? t('projects.criteriaDecisionBound', { id: standing.intentId.slice(0, 8) })
+            : t('projects.criteriaDecisionUnbound', { id: standing.intentId.slice(0, 8) })}
         </span>
       </CardActions>
     </div>
@@ -975,13 +951,16 @@ export function decideCriteriaChange(
  * proposing session is the one part only the door's response carries, and it is the part a press in
  * another window or on another device has never had.
  */
-export const REPLY_SENT_TO_SESSION = 'sent to the proposing session';
-export const REPLY_WRITTEN_ON_TASK = 'the proposing session had ended — written on its task';
-export const REPLY_NOT_SENT: Record<CriteriaDecisionReplyUnsent, string> = {
-  SESSION_GONE: 'not sent — the proposing session no longer exists',
-  SESSION_ENDED_WITHOUT_TASK: 'not sent — the proposing session had ended and ran no task',
-  DELIVERY_FAILED: 'not sent — the reply could not be delivered',
-};
+export const REPLY_SENT_TO_SESSION = englishT('projects.criteriaReplySent');
+export const REPLY_WRITTEN_ON_TASK = englishT('projects.criteriaReplyOnTask');
+const REPLY_NOT_SENT_KEY = {
+  SESSION_GONE: 'projects.criteriaReplySessionGone',
+  SESSION_ENDED_WITHOUT_TASK: 'projects.criteriaReplySessionEnded',
+  DELIVERY_FAILED: 'projects.criteriaReplyDeliveryFailed',
+} as const satisfies Record<CriteriaDecisionReplyUnsent, string>;
+export function replyNotSent(reason: CriteriaDecisionReplyUnsent, t: TranslateFn = englishT): string {
+  return t(REPLY_NOT_SENT_KEY[reason] ?? 'projects.criteriaReplyNotSent');
+}
 
 /** A receipt's moment (decision D4 A): the reader's short clock when it is today, else `M/D` before
  *  it — iOS's `OwnerConfirmations.receiptTime`, the same rule (src/shared/src/project-page-labels.fixture.json).
@@ -1003,22 +982,32 @@ export function receiptClock(
   return `${month}/${dayOfMonth} ${clock}`;
 }
 
+/** `receiptClock` in the interface's language: the browser's own clock while it is English. */
+export function receiptMoment(at: string, language: UiLanguage = 'en'): string {
+  return receiptClock(at, undefined, { locale: dateLocales(language)[0] });
+}
+
 /** What was recorded, and when: the first half of the receipt line. */
 export function criteriaVerdictReceipt(
   settled: { decision: CriteriaDecision; decidedAt: string },
+  t: TranslateFn = englishT,
+  language: UiLanguage = 'en',
 ): string {
-  const verdict = settled.decision === 'APPROVE' ? 'Approved' : 'Refused';
-  return `✓ ${verdict} by you at ${receiptClock(settled.decidedAt)}`;
+  const time = receiptMoment(settled.decidedAt, language);
+  return settled.decision === 'APPROVE'
+    ? t('projects.criteriaDecisionApprovedByYou', { time })
+    : t('projects.criteriaDecisionRefusedByYou', { time });
 }
 
 /** Where the proposing session was told, as the second half of the line, or null for nobody. */
 function ReplyReceipt({ reply }: { reply: CriteriaDecisionReply | null }): JSX.Element | null {
+  const { t, resolved } = useLocale();
   if (reply?.channel === 'SESSION') {
     return (
       <>
         {' · '}
-        <b>{REPLY_SENT_TO_SESSION}</b>
-        {` (${reply.sessionTitle}) at ${receiptClock(reply.sentAt)}`}
+        <b>{t('projects.criteriaReplySent')}</b>
+        {t('projects.criteriaReplyWhere', { title: reply.sessionTitle, time: receiptMoment(reply.sentAt, resolved) })}
       </>
     );
   }
@@ -1026,13 +1015,13 @@ function ReplyReceipt({ reply }: { reply: CriteriaDecisionReply | null }): JSX.E
     return (
       <>
         {' · '}
-        <b>{REPLY_WRITTEN_ON_TASK}</b>
-        {` (${reply.taskTitle}) at ${receiptClock(reply.sentAt)}`}
+        <b>{t('projects.criteriaReplyOnTask')}</b>
+        {t('projects.criteriaReplyWhere', { title: reply.taskTitle, time: receiptMoment(reply.sentAt, resolved) })}
       </>
     );
   }
   if (reply?.channel === 'NOT_SENT') {
-    return <>{` · ${REPLY_NOT_SENT[reply.reason] ?? 'not sent'}`}</>;
+    return <>{` · ${replyNotSent(reply.reason, t)}`}</>;
   }
   return null;
 }
@@ -1049,11 +1038,8 @@ function ReplyReceipt({ reply }: { reply: CriteriaDecisionReply | null }): JSX.E
  * an approval and a refusal publish the SAME material and only the answer says whether any of it
  * took effect — a list of criteria under a refusal, unled, reads as what the project now states.
  */
-export const SETTLED_APPROVED_LEAD = 'What this approved';
-export const SETTLED_REFUSED_LEAD = 'What this refused';
-/** And the tail of that line: how much of the ruler the decision left exactly as it was. */
-export const SETTLED_UNCHANGED_ONE = 'criterion unchanged';
-export const SETTLED_UNCHANGED_MANY = 'criteria unchanged';
+export const SETTLED_APPROVED_LEAD = englishT('projects.criteriaSettledApprovedLead');
+export const SETTLED_REFUSED_LEAD = englishT('projects.criteriaSettledRefusedLead');
 
 /**
  * THE SENTENCE THAT KEEPS THIS FROM BEING READ AS A DIFF.
@@ -1065,31 +1051,22 @@ export const SETTLED_UNCHANGED_MANY = 'criteria unchanged';
  * is told otherwise. It is one quiet line rather than a warning, because this is a limit of the
  * record and not a fault of the decision.
  */
-export const SETTLED_NO_BEFORE_WORDS =
-  'This is the proposal’s own wording. The words it replaced were never stored, so what is here is '
-  + 'one side of the change and not a before-and-after.';
+export const SETTLED_NO_BEFORE_WORDS = englishT('projects.criteriaSettledNoBeforeWords');
 /** The half a refusal has to say first: these words are on record, and nothing else is. */
-export const SETTLED_NOTHING_APPLIED =
-  'None of this was applied — the criteria on record stayed exactly as they were.';
+export const SETTLED_NOTHING_APPLIED = englishT('projects.criteriaSettledNothingApplied');
 /** A dropped criterion's row, which has no words of its own to show. */
-export const SETTLED_DROPPED_WORDS_GONE = 'its words are not on record';
+export const SETTLED_DROPPED_WORDS_GONE = englishT('projects.criteriaSettledWordsGone');
 
 /** Which lead the fold carries, which is the whole of how a refusal reads differently. */
-export function settledLead(decision: CriteriaDecision): string {
-  return decision === 'APPROVE' ? SETTLED_APPROVED_LEAD : SETTLED_REFUSED_LEAD;
+export function settledLead(decision: CriteriaDecision, t: TranslateFn = englishT): string {
+  return decision === 'APPROVE' ? t('projects.criteriaSettledApprovedLead') : t('projects.criteriaSettledRefusedLead');
 }
 
-/** One entry's badge, in the same three words the live card's summary counts them in. */
-export function settledChangeWord(change: SettledCriterionChange): string {
-  switch (change) {
-    case 'REWORDED':
-      return CRITERION_REWORDED_WORD;
-    case 'ADDED':
-      return CRITERION_ADDED_WORD;
-    case 'DROPPED':
-      return CRITERION_DROPPED_WORD;
-  }
-}
+const SETTLED_ONE = {
+  REWORDED: 'projects.criteriaSettledOneReworded',
+  ADDED: 'projects.criteriaSettledOneAdded',
+  DROPPED: 'projects.criteriaSettledOneDropped',
+} as const;
 
 /**
  * The folded line: which answer this was, what it moved, and how much it left alone.
@@ -1098,20 +1075,15 @@ export function settledChangeWord(change: SettledCriterionChange): string {
  * the whole answer and a count of one is a worse way of saying it. Anything more is counted, the
  * way the live card's `changeSummary` counts, and the ordinals are one disclosure away.
  */
-export function settledSummary(settled: SettledCriteriaDecision): string {
+export function settledSummary(settled: SettledCriteriaDecision, t: TranslateFn = englishT): string {
   const proposal = settled.proposal;
-  const lead = settledLead(settled.decision);
+  const lead = settledLead(settled.decision, t);
   if (!proposal) return lead;
   const only = proposal.changed.length === 1 ? proposal.changed[0] : null;
-  const counts: string[] = [];
-  if (proposal.rewordedCount > 0) counts.push(`${proposal.rewordedCount} ${CRITERION_REWORDED_WORD}`);
-  if (proposal.droppedCount > 0) counts.push(`${proposal.droppedCount} ${CRITERION_DROPPED_WORD}`);
-  if (proposal.addedCount > 0) counts.push(`${proposal.addedCount} ${CRITERION_ADDED_WORD}`);
   const moved = only && only.ordinal !== null
-    ? `criterion ${only.ordinal} ${settledChangeWord(only.change)}`
-    : counts.length === 0 ? CHANGE_SUMMARY_NOTHING_MOVES : counts.join(', ');
-  const unchanged = proposal.unchangedCount === 1 ? SETTLED_UNCHANGED_ONE : SETTLED_UNCHANGED_MANY;
-  return `${lead} · ${moved} · ${proposal.unchangedCount} ${unchanged}`;
+    ? t(SETTLED_ONE[only.change], { ordinal: String(only.ordinal) })
+    : movedCounts(proposal.rewordedCount, proposal.droppedCount, proposal.addedCount, t);
+  return `${lead} · ${moved} · ${t('projects.criteriaSettledUnchanged', { count: proposal.unchangedCount })}`;
 }
 
 /**
@@ -1130,13 +1102,14 @@ export function settledSummary(settled: SettledCriteriaDecision): string {
  * taken out of.
  */
 function SettledProposal({ settled }: { settled: SettledCriteriaDecision }): JSX.Element | null {
+  const { t } = useLocale();
   const proposal = settled.proposal;
   if (!proposal) return null;
   const placed = proposal.changed.filter((entry) => entry.ordinal !== null);
   const dropped = proposal.changed.filter((entry) => entry.ordinal === null);
   return (
     <details className="criteria-decision-unchanged">
-      <summary>{settledSummary(settled)}</summary>
+      <summary>{settledSummary(settled, t)}</summary>
       {placed.length > 0 ? (
         <ol className="criteria-decision-proposed">
           {placed.map((entry, index) => (
@@ -1146,7 +1119,7 @@ function SettledProposal({ settled }: { settled: SettledCriteriaDecision }): JSX
               className="criteria-decision-entry"
             >
               <span className="criteria-decision-text">{entry.text ?? ''}</span>
-              <span className="criteria-decision-new">{settledChangeWord(entry.change)}</span>
+              <span className="criteria-decision-new">{criterionWord(entry.change, t)}</span>
             </li>
           ))}
         </ol>
@@ -1155,15 +1128,15 @@ function SettledProposal({ settled }: { settled: SettledCriteriaDecision }): JSX
         <ul className="criteria-decision-proposed">
           {dropped.map((entry, index) => (
             <li key={entry.definitionId ?? `dropped-${index}`} className="criteria-decision-entry">
-              <span className="criteria-decision-text">{SETTLED_DROPPED_WORDS_GONE}</span>
-              <span className="criteria-decision-new">{settledChangeWord(entry.change)}</span>
+              <span className="criteria-decision-text">{t('projects.criteriaSettledWordsGone')}</span>
+              <span className="criteria-decision-new">{criterionWord(entry.change, t)}</span>
             </li>
           ))}
         </ul>
       ) : null}
       <p className="criteria-decision-hold">
-        {settled.decision === 'REJECT' ? `${SETTLED_NOTHING_APPLIED} ` : ''}
-        {SETTLED_NO_BEFORE_WORDS}
+        {settled.decision === 'REJECT' ? `${t('projects.criteriaSettledNothingApplied')} ` : ''}
+        {t('projects.criteriaSettledNoBeforeWords')}
       </p>
     </details>
   );
@@ -1190,17 +1163,18 @@ function SettledDiff({
   settled: SettledCriteriaDecision;
   diff: CriteriaProposalDiff;
 }): JSX.Element {
+  const { t } = useLocale();
   return (
     <details className="criteria-decision-unchanged">
-      <summary>{`${settledLead(settled.decision)} · ${changeSummary(diff)}`}</summary>
+      <summary>{`${settledLead(settled.decision, t)} · ${changeSummary(diff, t)}`}</summary>
       {hasRewrite(diff)
-        ? <span className="criteria-decision-legend">{INLINE_DIFF_LEGEND}</span>
+        ? <span className="criteria-decision-legend">{t('projects.criteriaDecisionLegend')}</span>
         : null}
       <ProposedChanges diff={diff} />
       {/* The same half a refusal has to say first on the other path: these are words that were
           turned down, and the ruler they are cut against is still the ruler in force. */}
       {settled.decision === 'REJECT'
-        ? <p className="criteria-decision-hold">{SETTLED_NOTHING_APPLIED}</p>
+        ? <p className="criteria-decision-hold">{t('projects.criteriaSettledNothingApplied')}</p>
         : null}
     </details>
   );
@@ -1215,21 +1189,22 @@ export function CriteriaDecisionReceipt({
   /** Where the answer went — known only to the window that pressed. See the note above. */
   reply?: CriteriaDecisionReply | null;
 }): JSX.Element {
+  const { t, resolved } = useLocale();
   return (
     <div
       className="approval-card criteria-decision is-answered"
       id={`criteria-decision-${settled.intentId}`}
     >
       <div className="approval-head criteria-decision-head">
-        <span className="criteria-decision-heading">{CRITERIA_DECISION_RECORDED_HEADING}</span>
-        <Tooltip content={PROVENANCE_TITLE} delay={TEXT_TOOLTIP_DELAY_MS}>
+        <span className="criteria-decision-heading">{t('sessions.approvalDecisionRecorded')}</span>
+        <Tooltip content={t('projects.criteriaProvenanceTitle')} delay={TEXT_TOOLTIP_DELAY_MS}>
           <span className="criteria-provenance">
-            {PROVENANCE_LABEL}
+            {t('projects.doneFromOrbit')}
           </span>
         </Tooltip>
       </div>
       <p className="criteria-decision-receipt">
-        <span className="criteria-decision-verdict">{criteriaVerdictReceipt(settled)}</span>
+        <span className="criteria-decision-verdict">{criteriaVerdictReceipt(settled, t, resolved)}</span>
         <ReplyReceipt reply={reply} />
       </p>
       {/* In the live card's own body, so the fold sits under the same padding and the same 360px

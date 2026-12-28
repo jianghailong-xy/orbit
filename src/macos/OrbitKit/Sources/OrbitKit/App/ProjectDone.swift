@@ -208,14 +208,18 @@ public struct AcceptedGap: Codable, Equatable, Sendable {
         guard case .array(let refs)? = fields["evidenceRefs"] else { return [] }
         return refs.compactMap(\.stringValue)
     }
+    /// Optional landing-gap reason code (e.g. `ON_PROJECT_BRANCH`).
+    public var reason: String? { fields["reason"]?.stringValue }
 
     public init(criterionKey: String, title: String? = nil, whyNotProven: String? = nil,
-                coordinatorChecked: String? = nil, evidenceRefs: [String]? = nil) {
+                coordinatorChecked: String? = nil, evidenceRefs: [String]? = nil,
+                reason: String? = nil) {
         var fields: [String: JSONValue] = ["criterionKey": .string(criterionKey)]
         if let title { fields["title"] = .string(title) }
         if let whyNotProven { fields["whyNotProven"] = .string(whyNotProven) }
         if let coordinatorChecked { fields["coordinatorChecked"] = .string(coordinatorChecked) }
         if let evidenceRefs { fields["evidenceRefs"] = .array(evidenceRefs.map(JSONValue.string)) }
+        if let reason { fields["reason"] = .string(reason) }
         self.fields = fields
     }
 
@@ -342,47 +346,38 @@ public struct ProjectDoneFinding: Codable, Equatable, Sendable {
     /// open tasks, no task, or (`confirmation`) the confirmation it waits for; an unlanded one says
     /// why in the words of the reason the check found: only work Orbit saw no merge of reads "not on
     /// main".
-    public func line(main: String, confirmation: Bool = false) -> String {
-        let template: String
-        let n: Int
+    public func line(main: String, confirmation: Bool = false, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = ProjectDone.Words(l10n)
         switch code {
-        case "DONE_NO_CRITERIA": return ProjectDone.checkNoCriteria
-        case "DONE_CRITERION_UNSATISFIED": return unmetLine(confirmation: confirmation)
-        case "DONE_CRITERION_UNLANDED": return unlandedLine(main: main)
-        case "DONE_TASKS_IN_FLIGHT": template = tasks.count == 1 ? ProjectDone.checkTask : ProjectDone.checkTasks; n = tasks.count
-        case "DONE_OWNER_ITEMS_OPEN": template = ProjectDone.checkOwnerItems; n = items.count
-        case "DONE_INTEGRATION_IN_FLIGHT": template = ProjectDone.checkLandings; n = jobs.count
-        case "DONE_LANDING_DEFERRED": template = ProjectDone.checkDeferredLandings; n = tasks.count
+        case "DONE_NO_CRITERIA": return words.checkNoCriteria
+        case "DONE_CRITERION_UNSATISFIED": return unmetLine(confirmation: confirmation, words)
+        case "DONE_CRITERION_UNLANDED": return unlandedLine(main: main, words)
+        case "DONE_TASKS_IN_FLIGHT": return words.checkTasksRunning(tasks.count)
+        case "DONE_OWNER_ITEMS_OPEN": return words.checkOwnerItems(items.count)
+        case "DONE_INTEGRATION_IN_FLIGHT": return words.checkLandings(jobs.count)
+        case "DONE_LANDING_DEFERRED": return words.checkDeferredLandings(tasks.count)
         default: return message
         }
-        return template.replacingOccurrences(of: "{n}", with: String(n)).replacingOccurrences(of: "{main}", with: main)
     }
 
-    private var ordinal: String { String(criterion?.ordinal ?? 0) }
+    private var ordinal: Int { criterion?.ordinal ?? 0 }
 
-    private func unmetLine(confirmation: Bool) -> String {
-        let fill = { (words: String) in words.replacingOccurrences(of: "{n}", with: ordinal) }
-        if confirmation { return fill(ProjectDone.checkUnmetUnconfirmed) }
-        if tasks.isEmpty { return fill(ProjectDone.checkUnmetNoTask) }
-        return tasks.count == 1
-            ? fill(ProjectDone.checkUnmetOpenTask)
-            : fill(ProjectDone.checkUnmetOpenTasks).replacingOccurrences(of: "{m}", with: String(tasks.count))
+    private func unmetLine(confirmation: Bool, _ words: ProjectDone.Words) -> String {
+        if confirmation { return words.checkUnmetUnconfirmed(ordinal) }
+        if tasks.isEmpty { return words.checkUnmetNoTask(ordinal) }
+        return words.checkUnmetOpenTasks(ordinal, count: tasks.count)
     }
 
-    private func unlandedLine(main: String) -> String {
-        let fill = { (words: String) in
-            words.replacingOccurrences(of: "{n}", with: ordinal).replacingOccurrences(of: "{main}", with: main)
-        }
+    private func unlandedLine(main: String, _ words: ProjectDone.Words) -> String {
         switch reason {
         case .noBranch?:
-            let work = tasks.isEmpty ? ProjectDone.checkItsWork
-                : "\(tasks.count) \(tasks.count == 1 ? "task" : "tasks")"
-            return fill(ProjectDone.checkNoBranch).replacingOccurrences(of: "{tasks}", with: work)
-        case .onProjectBranch?: return fill(ProjectDone.checkOnProjectBranch)
-        case .inFlight?:        return fill(ProjectDone.checkInFlight)
-        case .nothingToLand?:   return fill(ProjectDone.checkNothingToLand)
-        case .codeless?:        return fill(ProjectDone.checkCodeless)
-        default:                return fill(ProjectDone.checkUnlanded)
+            let work = tasks.isEmpty ? words.checkItsWork : words.tasksCount(tasks.count)
+            return words.checkNoBranch(ordinal, tasks: work, main: main)
+        case .onProjectBranch?: return words.checkOnProjectBranch(ordinal, main: main)
+        case .inFlight?:        return words.checkInFlight(ordinal, main: main)
+        case .nothingToLand?:   return words.checkNothingToLand(ordinal)
+        case .codeless?:        return words.checkCodeless(ordinal)
+        default:                return words.checkUnlanded(ordinal, main: main)
         }
     }
 }
@@ -573,197 +568,243 @@ public struct ProjectDoneSubject: Equatable, Sendable {
 // MARK: - the words
 
 public enum ProjectDone {
-    public static let staleHeading = "The coordinator’s request went stale"
-    public static let staleDetail = "The coordinator has been told and will ask again when the work settles."
-    public static func staleRequest(_ items: ProjectOpenItemsView?) -> String? {
+    /// The words of the done cards in one UI language, by the shared catalog's keys — the same keys
+    /// `lib/projectDone.ts` (`projectDoneCopy`) draws them with.
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n = OrbitL10n(.en)) { self.l10n = l10n }
+
+        func t(_ key: String, _ params: [String: OrbitL10n.Argument] = [:]) -> String { l10n.t(key, params) }
+
+        public var staleHeading: String { t(OrbitL10n.Projects.doneRequestStaleHeading) }
+        public var staleDetail: String { t(OrbitL10n.Projects.doneRequestStaleDetail) }
+        public func staleLine(_ reason: String) -> String {
+            t(OrbitL10n.Projects.doneRequestStaleLine, ["reason": .text(reason), "detail": .text(staleDetail)])
+        }
+
+        // The owner card, in `lib/projectDone.ts`'s order.
+        public var declineHeading: String { t(OrbitL10n.Projects.doneDeclineHeading) }
+        public var declineHint: String { t(OrbitL10n.Projects.doneDeclineHint) }
+        public var heading: String { t(OrbitL10n.Projects.doneCardHeading) }
+        public var recordHeading: String { t(OrbitL10n.Projects.doneCardRecordHeading) }
+        public var coordinatorCall: String { t(OrbitL10n.Projects.doneCardCoordinatorCall) }
+        public var doneWhen: String { t(OrbitL10n.Projects.doneCardDoneWhen) }
+        public var whatOrbitCantProve: String { t(OrbitL10n.Projects.doneCardWhatOrbitCantProve) }
+        public var coordinatorChecked: String { t(OrbitL10n.Projects.doneCardCoordinatorChecked) }
+        public var orbitChecked: String { t(OrbitL10n.Projects.doneCardOrbitChecked) }
+        public var recordAsDone: String { t(OrbitL10n.Projects.doneCardRecord) }
+        public var checkNoCriteria: String { t(OrbitL10n.Projects.doneCheckNoCriteria) }
+        public func checkUnlanded(_ n: Int, main: String) -> String {
+            t(OrbitL10n.Projects.doneCheckUnlanded, ["n": .text(String(n)), "main": .text(main)])
+        }
+        public func checkTasksRunning(_ count: Int) -> String {
+            t(OrbitL10n.Projects.doneCheckTasksRunning, ["count": .number(count)])
+        }
+        public func checkOwnerItems(_ n: Int) -> String {
+            t(OrbitL10n.Projects.doneCheckOwnerItems, ["n": .text(String(n))])
+        }
+        public func checkLandings(_ n: Int) -> String {
+            t(OrbitL10n.Projects.doneCheckLandings, ["n": .text(String(n))])
+        }
+        public func checkDeferredLandings(_ n: Int) -> String {
+            t(OrbitL10n.Projects.doneCheckDeferredLandings, ["n": .text(String(n))])
+        }
+        public var findingsAccepted: String { t(OrbitL10n.Projects.doneCardFindingsAccepted) }
+        public var recordAsDoneAnyway: String { t(OrbitL10n.Projects.doneCardRecordAnyway) }
+        public var notYet: String { t(OrbitL10n.Projects.doneCardNotYet) }
+        public var missingBeforeDone: String { t(OrbitL10n.Projects.doneCardMissing) }
+        public var notYetOptionalLabel: String { t(OrbitL10n.Projects.doneCardNotYetOptionalLabel) }
+        public var notYetOptionalPlaceholder: String { t(OrbitL10n.Projects.doneCardNotYetOptionalPlaceholder) }
+        public var notYetEscalatedHint: String { t(OrbitL10n.Projects.doneCardNotYetEscalatedHint) }
+        public var keepProjectOpen: String { t(OrbitL10n.Projects.doneCardKeepOpen) }
+        public var cancel: String { t(OrbitL10n.Common.cancel) }
+        public func landOnMain(_ main: String) -> String {
+            t(OrbitL10n.Projects.doneCardLandOnMain, ["main": .text(main)])
+        }
+        public var askCoordinatorLand: String { t(OrbitL10n.Projects.doneCardAskCoordinatorLand) }
+        public var reviewAndAct: String { t(OrbitL10n.Projects.doneCardReviewAndAct) }
+        public var escalatedMeta: String { t(OrbitL10n.Projects.doneCardEscalatedMeta) }
+        public var ownerCheckMeta: String { t(OrbitL10n.Projects.doneCardOwnerCheckMeta) }
+        public func checkOnProjectBranchGroup(_ criteria: String, main: String) -> String {
+            t(OrbitL10n.Projects.doneCheckOnProjectBranchGroup, ["criteria": .text(criteria), "main": .text(main)])
+        }
+        public var checkOnProjectBranchNoMerge: String { t(OrbitL10n.Projects.doneCheckOnProjectBranchNoMerge) }
+        public var receipt: String { t(OrbitL10n.Projects.doneCardReceipt) }
+        public var gapsAccepted: String { t(OrbitL10n.Projects.doneCardGapsAccepted) }
+        public var seeWhatAccepted: String { t(OrbitL10n.Projects.doneCardSeeAccepted) }
+        public func derivedFrom(_ date: String) -> String {
+            t(OrbitL10n.Projects.doneCardDerivedFrom, ["date": .text(date)])
+        }
+        public var derivedReopenHint: String { t(OrbitL10n.Projects.doneCardDerivedReopenHint) }
+        public var reopenProject: String { t(OrbitL10n.Projects.doneCardReopen) }
+        public var recordingExplanation: String { t(OrbitL10n.Projects.doneCardExplanation) }
+        public var notYetHint: String { t(OrbitL10n.Projects.doneCardNotYetHint) }
+        public var askedByCoordinator: String { t(OrbitL10n.Projects.doneCardAskedByCoordinator) }
+        public var showAll: String { t(OrbitL10n.Sessions.approvalShowAll) }
+        public func showAll(_ count: Int) -> String {
+            t(OrbitL10n.Projects.doneCardShowAll, ["count": .text(String(count))])
+        }
+        public var showLess: String { t(OrbitL10n.Common.showLess) }
+        public var sendToCoordinator: String { t(OrbitL10n.Projects.doneCardSendToCoordinator) }
+        public var back: String { t(OrbitL10n.Common.back) }
+        public var thisProjectIsDone: String { t(OrbitL10n.Projects.doneCardThisProjectIsDone) }
+
+        // The Why-not-done card.
+        public var whyHeading: String { t(OrbitL10n.Projects.doneWhyHeading) }
+        public var waitingOnWork: String { t(OrbitL10n.Projects.doneWhyWaitingOnWork) }
+        public var needsYourCall: String { t(OrbitL10n.Projects.doneWhyNeedsYourCall) }
+        public func on(_ main: String) -> String { t(OrbitL10n.Projects.doneWhyOnMain, ["main": .text(main)]) }
+        public var reviewDoneRequest: String { t(OrbitL10n.Projects.doneWhyReview) }
+        public var coordinatorIsOnIt: String { t(OrbitL10n.Projects.doneWhyCoordinatorIsOnIt) }
+        public var onProjectBranch: String { t(OrbitL10n.Projects.doneWhyOnProjectBranch) }
+        public var mergedOutsideOrbit: String { t(OrbitL10n.Projects.doneWhyMergedOutsideOrbit) }
+        public var nothingToLand: String { t(OrbitL10n.Projects.doneWhyNothingToLand) }
+        public var askCoordinator: String { t(OrbitL10n.Projects.doneWhyAskCoordinator) }
+        public func waitingDetail(_ main: String) -> String {
+            t(OrbitL10n.Projects.doneWhyWaitingDetail, ["main": .text(main)])
+        }
+        public func needsCallDetail(_ main: String) -> String {
+            t(OrbitL10n.Projects.doneWhyNeedsCallDetail, ["main": .text(main)])
+        }
+        public var notMetYet: String { t(OrbitL10n.Projects.doneWhyNotMetYet) }
+        public var notMetDetail: String { t(OrbitL10n.Projects.doneWhyNotMetDetail) }
+        public var notMet: String { t(OrbitL10n.Projects.doneWhyNotMet) }
+
+        // Status, rows and the project page.
+        public var recordedByYou: String { t(OrbitL10n.Projects.doneProjectRecordedByYou) }
+        public var recordedByOrbit: String { t(OrbitL10n.Projects.doneProjectRecordedByOrbit) }
+        public var readyToClose: String { t(OrbitL10n.Projects.doneReadyToClose) }
+        public var coordinatorAsked: String { t(OrbitL10n.Projects.doneProjectCoordinatorAsked) }
+        public var gapsItCouldntProve: String { t(OrbitL10n.Projects.doneProjectGapsItCouldntProve) }
+        public var notAskedYet: String { t(OrbitL10n.Projects.doneProjectNotAskedYet) }
+        public var recordAsDoneRow: String { t(OrbitL10n.Projects.doneProjectRecordAsDoneRow) }
+
+        // Words `projectDoneCopy` and the card spell inline.
+        public var noRequestMeta: String { t(OrbitL10n.Projects.doneCardNoRequestMeta) }
+        public func landedOn(_ main: String) -> String { t(OrbitL10n.Projects.doneLandedOnMain, ["main": .text(main)]) }
+        public var provenance: String { t(OrbitL10n.Projects.doneFromOrbit) }
+        public var noGaps: String { t(OrbitL10n.Projects.doneGapsNone) }
+        public var notRecorded: String { t(OrbitL10n.Projects.doneNotRecorded) }
+        public var notDeclined: String { t(OrbitL10n.Projects.doneNotDeclined) }
+        public var notReopened: String { t(OrbitL10n.Projects.doneNotReopened) }
+    }
+
+    /// English, which the server-side words and the existing callers keep.
+    public static let en = Words()
+
+    public static var staleHeading: String { en.staleHeading }
+    public static var staleDetail: String { en.staleDetail }
+    public static func staleRequest(_ items: ProjectOpenItemsView?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard items?.doneRequest == nil, let stale = items?.latestDoneRequestSuperseded else { return nil }
         if let declined = items?.latestDoneRequestDecline, declined.declinedAt >= stale.supersededAt { return nil }
-        return stale.reason.trimmingCharacters(in: CharacterSet(charactersIn: ". \n")) + ". " + staleDetail
+        return Words(l10n).staleLine(stale.reason.trimmingCharacters(in: CharacterSet(charactersIn: ". \n")))
     }
 
+    // The English words, as the callers that draw no language and the tests read them.
+    public static var declineHeading: String { en.declineHeading }
+    public static var declineHint: String { en.declineHint }
+    public static var heading: String { en.heading }
+    public static var recordHeading: String { en.recordHeading }
+    public static var coordinatorCall: String { en.coordinatorCall }
+    public static var doneWhen: String { en.doneWhen }
+    public static var whatOrbitCantProve: String { en.whatOrbitCantProve }
+    public static var coordinatorChecked: String { en.coordinatorChecked }
+    public static var orbitChecked: String { en.orbitChecked }
+    public static var recordAsDone: String { en.recordAsDone }
+    public static var checkNoCriteria: String { en.checkNoCriteria }
+    public static var findingsAccepted: String { en.findingsAccepted }
+    public static var recordAsDoneAnyway: String { en.recordAsDoneAnyway }
+    public static var notYet: String { en.notYet }
+    public static var missingBeforeDone: String { en.missingBeforeDone }
+    public static var notYetOptionalLabel: String { en.notYetOptionalLabel }
+    public static var notYetOptionalPlaceholder: String { en.notYetOptionalPlaceholder }
+    public static var notYetEscalatedHint: String { en.notYetEscalatedHint }
+    public static var keepProjectOpen: String { en.keepProjectOpen }
+    public static var cancel: String { en.cancel }
+    public static var askCoordinatorLand: String { en.askCoordinatorLand }
+    public static var reviewAndAct: String { en.reviewAndAct }
+    public static var escalatedMeta: String { en.escalatedMeta }
+    public static var ownerCheckMeta: String { en.ownerCheckMeta }
+    public static var checkOnProjectBranchNoMerge: String { en.checkOnProjectBranchNoMerge }
 
-    // The owner card, in `lib/projectDone.ts`'s order. Each is one of that file's declarations,
-    // word for word.
-
-    /// `DONE_CARD_HEADING` — the card's question, and the title of the open item that asks it.
-    public static let declineHeading = "You said not yet"
-    public static let declineHint = "The card comes back after the coordinator changes something."
-    public static let heading = "Is this project done?"
-    /// `DONE_CARD_RECORD_HEADING`.
-    public static let recordHeading = "Record as done?"
-    /// `DONE_CARD_COORDINATOR_CALL`.
-    public static let coordinatorCall = "Coordinator’s call"
-    /// `DONE_CARD_DONE_WHEN`.
-    public static let doneWhen = "Done when"
-    /// `DONE_CARD_WHAT_ORBIT_CANT_PROVE`.
-    public static let whatOrbitCantProve = "What Orbit can’t prove"
-    /// `DONE_CARD_COORDINATOR_CHECKED`.
-    public static let coordinatorChecked = "Coordinator checked"
-    /// `DONE_CARD_ORBIT_CHECKED`.
-    public static let orbitChecked = "Orbit checked"
-    /// `DONE_CARD_RECORD`.
-    public static let recordAsDone = "Record as done"
-    /// `DONE_CARD_RECORD_ANYWAY` — while some criterion is still not met.
-    public static let checkNoCriteria = "No acceptance criteria are stated"
-    public static let checkUnmet = "Criterion {n} is not met"
-    public static let checkUnlanded = "Criterion {n} is not on {main}"
-    public static let checkTasks = "{n} tasks are still running"
-    public static let checkTask = "1 task is still running"
-    public static let checkOwnerItems = "Open owner items: {n}"
-    public static let checkLandings = "Landings in flight: {n}"
-    public static let checkDeferredLandings = "Landings waiting for work sessions to finish: {n}"
-    public static let findingsHeading = "Orbit can’t prove {n} things"
-    public static let findingsAccepted = "These will be kept as the gaps you accepted."
-    public static let recordAsDoneAnyway = "Record as done anyway"
-    /// `DONE_CARD_NOT_YET`.
-    public static let notYet = "Not yet…"
-    /// `DONE_CARD_MISSING` — what "Not yet…" asks for.
-    public static let missingBeforeDone = "What’s missing before it’s done?"
-    /// `DONE_CARD_NOT_YET_OPTIONAL_LABEL`.
-    public static let notYetOptionalLabel = "Tell the coordinator what’s next (optional)"
-    /// `DONE_CARD_NOT_YET_OPTIONAL_PLACEHOLDER`.
-    public static let notYetOptionalPlaceholder = "Optional note — leave blank to send the findings above to the coordinator"
-    /// `DONE_CARD_NOT_YET_ESCALATED_HINT`.
-    public static let notYetEscalatedHint = "Closes this card, clears Needs you, and wakes the coordinator with these findings. It won’t return until the project changes."
-    /// `DONE_CARD_KEEP_OPEN`.
-    public static let keepProjectOpen = "Keep project open"
-    /// `DONE_CARD_CANCEL`.
-    public static let cancel = "Cancel"
-    /// `DONE_CARD_LAND_ON_MAIN`.
-    public static let landOnMain = "Land project branch on {main}"
-    /// `DONE_CARD_ASK_COORDINATOR_LAND`.
-    public static let askCoordinatorLand = "Ask coordinator"
-    /// `DONE_CARD_REVIEW_AND_ACT`.
-    public static let reviewAndAct = "Review & act"
-    /// `DONE_CARD_ESCALATED_META`.
-    public static let escalatedMeta = "all criteria met · coordinator hasn’t closed it"
-    /// `DONE_CARD_OWNER_CHECK_META`.
-    public static let ownerCheckMeta = "owner close-out check"
-    /// `DONE_CHECK_ON_PROJECT_BRANCH_GROUP`.
-    public static let checkOnProjectBranchGroup = "{criteria} are on the project branch, not on {main} yet"
-    /// `DONE_CARD_RECEIPT`.
-    public static let receipt = "You recorded this project done"
-    /// `DONE_CARD_GAPS_ACCEPTED`.
-    public static let gapsAccepted = "gaps accepted"
-    /// `DONE_CARD_SEE_ACCEPTED`.
-    public static let seeWhatAccepted = "See what you accepted"
-    /// `DONE_CARD_REOPEN`.
-    public static let derivedFrom = "From the criteria you confirmed on"
-    public static let derivedReopenHint = "Not right? Reopen it."
-    public static func derivedLine(_ confirmedAt: String?, timeZone: TimeZone = .current) -> String? {
-        date(confirmedAt, timeZone: timeZone).map { "\(derivedFrom) \($0). \(derivedReopenHint)" }
+    public static func hasOnProjectBranchGap(_ gaps: [AcceptedGap]) -> Bool {
+        gaps.contains { gap in
+            if gap.reason == CriterionLandingReason.onProjectBranch.rawValue { return true }
+            if case .object(let finding)? = gap.fields["finding"],
+               finding["reason"]?.stringValue == CriterionLandingReason.onProjectBranch.rawValue {
+                return true
+            }
+            return false
+        }
     }
-    public static let reopenProject = "Reopen project"
-    /// `DONE_CARD_EXPLANATION` — the one paragraph the card keeps.
-    public static let recordingExplanation =
-        "Recording it done is yours. Orbit keeps your record — a later check won’t reopen the project "
-        + "unless the criteria change or one of their tasks is reopened."
-    /// `DONE_CARD_NOT_YET_HINT` — what sending the note does.
-    public static let notYetHint =
-        "Sends your note and this card’s facts to the coordinator. The card closes; it asks again "
-        + "when it has more."
-    /// `DONE_CARD_ASKED_BY_COORDINATOR`.
-    public static let askedByCoordinator = "asked by the coordinator"
-    /// `DONE_CARD_SHOW_ALL`.
-    public static let showAll = "Show all"
-    /// `DONE_CARD_SHOW_LESS`.
-    public static let showLess = "Show less"
-    /// `DONE_CARD_SEND_TO_COORDINATOR`.
-    public static let sendToCoordinator = "Send to coordinator"
-    /// `DONE_CARD_BACK`.
-    public static let back = "Back"
-    /// `DONE_CARD_THIS_PROJECT_IS_DONE` (and `WHY_NOT_DONE_THIS_PROJECT_IS_DONE`).
-    public static let thisProjectIsDone = "This project is done"
+
+    public static var receipt: String { en.receipt }
+    public static var gapsAccepted: String { en.gapsAccepted }
+    public static var seeWhatAccepted: String { en.seeWhatAccepted }
+    public static var derivedReopenHint: String { en.derivedReopenHint }
+    /// "From the criteria you confirmed on Oct 1. Not right? Reopen it."
+    public static func derivedLine(_ confirmedAt: String?, timeZone: TimeZone = .current,
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        let words = Words(l10n)
+        return date(confirmedAt, timeZone: timeZone, l10n: l10n).map { "\(words.derivedFrom($0)) \(words.derivedReopenHint)" }
+    }
+    public static var reopenProject: String { en.reopenProject }
+    public static var recordingExplanation: String { en.recordingExplanation }
+    public static var notYetHint: String { en.notYetHint }
+    public static var askedByCoordinator: String { en.askedByCoordinator }
+    public static var showAll: String { en.showAll }
+    public static var showLess: String { en.showLess }
+    public static var sendToCoordinator: String { en.sendToCoordinator }
+    public static var back: String { en.back }
+    public static var thisProjectIsDone: String { en.thisProjectIsDone }
 
     // The Why-not-done card.
-
-    /// `WHY_NOT_DONE_HEADING`.
-    public static let whyHeading = "Why is this project not done?"
-    /// `WHY_NOT_DONE_WAITING_ON_WORK`.
-    public static let waitingOnWork = "Waiting on work"
-    /// `WHY_NOT_DONE_NEEDS_YOUR_CALL`.
-    public static let needsYourCall = "Needs your call"
-    /// `WHY_NOT_DONE_ON_MAIN`.
-    public static let onMain = "on main"
+    public static var whyHeading: String { en.whyHeading }
+    public static var waitingOnWork: String { en.waitingOnWork }
+    public static var needsYourCall: String { en.needsYourCall }
+    /// "on main".
+    public static var onMain: String { en.on(RunSettings.defaultMainBranch) }
     /// `whyNotDoneOn` — the same, said of the project's main branch by name (`ProjectDoneSubject.main`).
-    public static func on(_ main: String) -> String {
-        "on \(main)"
-    }
-    /// `WHY_NOT_DONE_REVIEW`.
-    public static let reviewDoneRequest = "Review “Is this project done?”"
-    /// `WHY_NOT_DONE_COORDINATOR_IS_ON_IT`.
-    public static let coordinatorIsOnIt = "the coordinator is on it"
-    /// `WHY_NOT_DONE_ON_PROJECT_BRANCH`.
-    public static let onProjectBranch = "On the project branch"
-    /// `WHY_NOT_DONE_MERGED_OUTSIDE_ORBIT`.
-    public static let mergedOutsideOrbit = "Merged outside Orbit"
-    /// `WHY_NOT_DONE_NOTHING_TO_LAND`.
-    public static let nothingToLand = "nothing to land"
-    /// `WHY_NOT_DONE_ASK_COORDINATOR`.
-    public static let askCoordinator = "Ask the coordinator to handle it"
-    /// `WHY_NOT_DONE_WAITING_DETAIL`.
-    public static let waitingDetail =
-        "Goes to main after the merge check — the coordinator is handling it."
-    /// `WHY_NOT_DONE_NEEDS_CALL_DETAIL`.
-    public static let needsCallDetail =
-        "Orbit saw no merge for it. The coordinator checked main has it and asked you to record the "
-        + "project done."
+    public static func on(_ main: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String { Words(l10n).on(main) }
+    public static var reviewDoneRequest: String { en.reviewDoneRequest }
+    public static var coordinatorIsOnIt: String { en.coordinatorIsOnIt }
+    public static var onProjectBranch: String { en.onProjectBranch }
+    public static var mergedOutsideOrbit: String { en.mergedOutsideOrbit }
+    public static var nothingToLand: String { en.nothingToLand }
+    public static var askCoordinator: String { en.askCoordinator }
+    public static var waitingDetail: String { en.waitingDetail(RunSettings.defaultMainBranch) }
+    public static var needsCallDetail: String { en.needsCallDetail(RunSettings.defaultMainBranch) }
     /// `whyNotDoneWaitingDetail` and `whyNotDoneNeedsCallDetail` — the two above, said of the
     /// project's main branch by name.
-    public static func waitingDetail(_ main: String) -> String {
-        "Goes to \(main) after the merge check — the coordinator is handling it."
+    public static func waitingDetail(_ main: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        Words(l10n).waitingDetail(main)
     }
-    public static func needsCallDetail(_ main: String) -> String {
-        "Orbit saw no merge for it. The coordinator checked \(main) has it and asked you to record the "
-            + "project done."
+    public static func needsCallDetail(_ main: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        Words(l10n).needsCallDetail(main)
     }
-    /// `WHY_NOT_DONE_NOT_MET_YET` — an unmet criterion's state: its work has not happened, so its
-    /// landing lane (no receipt, no code) says nothing yet.
-    public static let notMetYet = "Not met yet"
-    /// `WHY_NOT_DONE_NOT_MET_DETAIL`.
-    public static let notMetDetail = "Its work has not met this criterion yet."
-    /// `WHY_NOT_DONE_NOT_MET` — how the Why-not-done tally counts the criteria whose work has not
-    /// met them: "2 not met".
-    public static let notMet = "not met"
+    public static var notMetYet: String { en.notMetYet }
+    public static var notMetDetail: String { en.notMetDetail }
+    public static var notMet: String { en.notMet }
 
     // Status, rows and the project page.
-
-    /// `PROJECT_DONE_RECORDED_BY_YOU`.
-    public static let recordedByYou = "recorded by you"
-    /// `PROJECT_DONE_RECORDED_BY_ORBIT`.
-    public static let recordedByOrbit = "recorded by Orbit"
-    /// `READY_TO_CLOSE` — what the coordinator's session row, the request's row and the page say
-    /// while the card is waiting.
-    public static let readyToClose = "Ready to close"
-    /// `PROJECT_DONE_COORDINATOR_ASKED`.
-    public static let coordinatorAsked = "The coordinator asked"
-    /// `PROJECT_DONE_GAPS_IT_COULDNT_PROVE`.
-    public static let gapsItCouldntProve = "gaps it couldn’t prove"
-    /// `PROJECT_DONE_NOT_ASKED_YET`.
-    public static let notAskedYet = "not asked yet"
-    /// `PROJECT_DONE_RECORD_AS_DONE_ROW` — the owner's own row, and the row of a coordinator session
-    /// whose project looks finished and was not asked about in time.
-    public static let recordAsDoneRow = "Record as done…"
-
-    // Words `PROJECT_DONE_COPY` and the card spell inline.
-
-    /// `PROJECT_DONE_COPY.noRequestMeta` — the meta line of a card nobody asked for.
-    public static let noRequestMeta = "record as done anyway"
-    /// `PROJECT_DONE_COPY.landedOnMain`.
-    public static let landedOnMain = "landed on main"
+    public static var recordedByYou: String { en.recordedByYou }
+    public static var recordedByOrbit: String { en.recordedByOrbit }
+    public static var readyToClose: String { en.readyToClose }
+    public static var coordinatorAsked: String { en.coordinatorAsked }
+    public static var gapsItCouldntProve: String { en.gapsItCouldntProve }
+    public static var notAskedYet: String { en.notAskedYet }
+    public static var recordAsDoneRow: String { en.recordAsDoneRow }
+    public static var noRequestMeta: String { en.noRequestMeta }
+    /// "landed on main".
+    public static var landedOnMain: String { en.landedOn(RunSettings.defaultMainBranch) }
     /// `landedOn` — the same, said of the project's main branch by name.
-    public static func landedOn(_ main: String) -> String {
-        "landed on \(main)"
-    }
+    public static func landedOn(_ main: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String { Words(l10n).landedOn(main) }
     /// The card's provenance badge (`FROM ORBIT`).
-    public static let provenance = "FROM ORBIT"
-    /// What the gaps section says when Orbit has none.
-    public static let noGaps = "Orbit has no gaps to report."
-    /// What a press the door did not take says, over the door's own message.
-    public static let notRecorded = "Project was not recorded done"
-    /// …and the two presses beside it.
-    public static let notDeclined = "That answer was not sent"
-    public static let notReopened = "The project was not reopened"
+    public static var provenance: String { en.provenance }
+    public static var noGaps: String { en.noGaps }
+    public static var notRecorded: String { en.notRecorded }
+    public static var notDeclined: String { en.notDeclined }
+    public static var notReopened: String { en.notReopened }
 
     // MARK: the counts, in words
 
@@ -774,27 +815,38 @@ public enum ProjectDone {
 
     /// A reason as a tally says it (`REASON_LABELS`).
     public static func reasonLabel(_ reason: CriterionLandingReason) -> String {
+        reasonPart(reason, count: nil, l10n: OrbitL10n(.en))
+    }
+
+    /// "1 in flight", "2 nothing to land": a reason counted, in the catalog's words. With no count,
+    /// the reason alone (the English tallies' lower-case label).
+    static func reasonPart(_ reason: CriterionLandingReason, count: Int?, l10n: OrbitL10n) -> String {
+        let key: String
         switch reason {
-        case .inFlight:        return "in flight"
-        case .onProjectBranch: return "on the project branch"
-        case .nothingToLand:   return nothingToLand
-        case .noReceipt:       return "merged outside Orbit"
-        case .noBranch:        return landingRanWithoutBranch.lowercased()
-        case .codeless:        return "no code to land"
-        case .unknown:         return reason.rawValue
+        case .inFlight:        key = OrbitL10n.Projects.doneCountInFlight
+        case .onProjectBranch: key = OrbitL10n.Projects.doneCountOnProjectBranch
+        case .nothingToLand:   key = OrbitL10n.Projects.doneCountNothingToLand
+        case .noReceipt:       key = OrbitL10n.Projects.doneCountMergedOutside
+        case .noBranch:        key = OrbitL10n.Projects.doneCountNoBranch
+        case .codeless:        key = OrbitL10n.Projects.doneCountNoCode
+        case .unknown:         return count.map { "\($0) \(reason.rawValue)" } ?? reason.rawValue
         }
+        guard let count else {
+            return l10n.t(key, ["count": .text("")]).trimmingCharacters(in: .whitespaces)
+        }
+        return l10n.t(key, ["count": .text(String(count))])
     }
 
     /// Each reason any criterion carries, in order: "1 in flight · 1 nothing to land".
-    static func reasonParts(_ counts: ProjectDoneCounts) -> [String] {
-        reasonParts(counts.count)
+    static func reasonParts(_ counts: ProjectDoneCounts, l10n: OrbitL10n = OrbitL10n(.en)) -> [String] {
+        reasonParts(counts.count, l10n: l10n)
     }
 
     /// The same, counted by `counted`.
-    static func reasonParts(_ counted: (CriterionLandingReason) -> Int) -> [String] {
+    static func reasonParts(_ counted: (CriterionLandingReason) -> Int, l10n: OrbitL10n = OrbitL10n(.en)) -> [String] {
         reasonOrder.compactMap { reason in
             let count = counted(reason)
-            return count > 0 ? "\(count) \(reasonLabel(reason))" : nil
+            return count > 0 ? reasonPart(reason, count: count, l10n: l10n) : nil
         }
     }
 
@@ -805,15 +857,24 @@ public enum ProjectDone {
         counts.count(.nothingToLand) + counts.count(.codeless)
     }
 
+    private static func count(_ key: String, _ count: Int, _ l10n: OrbitL10n, main: String? = nil) -> String {
+        var params: [String: OrbitL10n.Argument] = ["count": .text(String(count))]
+        if let main { params["main"] = .text(main) }
+        return l10n.t(key, params)
+    }
+
     /// `projectDoneTally`: "2 criteria · 2 met · 1 landed on main · 1 nothing to land". The tallies
     /// say where work landed on `main`, the project's main branch by name.
     public static func tally(_ counts: ProjectDoneCounts?,
-                             main: String = RunSettings.defaultMainBranch) -> String {
+                             main: String = RunSettings.defaultMainBranch,
+                             l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         guard let counts else { return "" }
         let notMetCount = notMetCount(counts)
-        return (["\(counts.criteria) criteria", "\(counts.met) met",
-                 "\(counts.onMain) \(landedOn(main))"] + reasonParts(counts)
-                + (notMetCount > 0 ? ["\(notMetCount) \(notMet)"] : []))
+        return ([count(OrbitL10n.Projects.doneCountCriteria, counts.criteria, l10n),
+                 count(OrbitL10n.Projects.doneCountMet, counts.met, l10n),
+                 count(OrbitL10n.Projects.doneCountLandedOn, counts.onMain, l10n, main: main)]
+                + reasonParts(counts, l10n: l10n)
+                + (notMetCount > 0 ? [count(OrbitL10n.Projects.doneCountNotMet, notMetCount, l10n)] : []))
             .joined(separator: " · ")
     }
 
@@ -826,16 +887,17 @@ public enum ProjectDone {
     /// The tally the page's Record as done confirmation says (G1/G2): the Done tally — unmet
     /// criteria counted apart as "N not met", never by their landing reason — read off the done
     /// read's counts. With no counts (an older server) it counts the criteria themselves the same way.
-    public static func recordAsDoneTally(_ document: ProjectDocument?) -> String {
+    public static func recordAsDoneTally(_ document: ProjectDocument?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let main = RunSettings.mainBranchName(document?.integration?.upstreamRef)
         if let counts = document?.derivedDone?.counts {
-            return tally(counts, main: main)
+            return tally(counts, main: main, l10n: l10n)
         }
         let criteria = document?.acceptanceCriteriaItems ?? []
         let met = criteria.filter { $0.satisfied == true }.count
         let unmet = criteria.count - met
-        return (["\(criteria.count) criteria", "\(met) met"]
-                + (unmet > 0 ? ["\(unmet) \(notMet)"] : [])).joined(separator: " · ")
+        return ([count(OrbitL10n.Projects.doneCountCriteria, criteria.count, l10n),
+                 count(OrbitL10n.Projects.doneCountMet, met, l10n)]
+                + (unmet > 0 ? [count(OrbitL10n.Projects.doneCountNotMet, unmet, l10n)] : [])).joined(separator: " · ")
     }
 
     /// `projectDoneCardTally` — the request card's counts; its head already says how many criteria
@@ -843,31 +905,35 @@ public enum ProjectDone {
     /// criteria waiting for a confirmation are counted last.
     public static func cardTally(_ counts: ProjectDoneCounts?,
                                  main: String = RunSettings.defaultMainBranch,
-                                 waitingConfirmation: Int = 0) -> String {
+                                 waitingConfirmation: Int = 0,
+                                 l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         guard let counts else { return "" }
-        let waitPart = waitingConfirmation > 0
-            ? [cardWaitConfirmation.replacingOccurrences(of: "{n}", with: String(waitingConfirmation))] : []
+        let waitPart = waitingConfirmation > 0 ? [Words(l10n).cardWaitConfirmation(waitingConfirmation)] : []
         let onProjectBranch = counts.count(.onProjectBranch)
         let noBranch = counts.count(.noBranch)
         let nothing = nothingToLandCount(counts)
         // The unmet criteria, apart from any landing reason; those waiting for a confirmation are
         // said by their own part, so none is counted twice.
         let unmet = max(0, notMetCount(counts) - waitingConfirmation)
-        var parts = ["\(counts.met) met", "\(counts.onMain) \(landedOn(main))"]
-        if onProjectBranch > 0 { parts.append("\(onProjectBranch) \(reasonLabel(.onProjectBranch))") }
-        if noBranch > 0 { parts.append("\(noBranch) \(reasonLabel(.noBranch))") }
-        if nothing > 0 { parts.append("\(nothing) \(nothingToLand)") }
-        if unmet > 0 { parts.append("\(unmet) \(notMet)") }
+        var parts = [count(OrbitL10n.Projects.doneCountMet, counts.met, l10n),
+                     count(OrbitL10n.Projects.doneCountLandedOn, counts.onMain, l10n, main: main)]
+        if onProjectBranch > 0 { parts.append(reasonPart(.onProjectBranch, count: onProjectBranch, l10n: l10n)) }
+        if noBranch > 0 { parts.append(reasonPart(.noBranch, count: noBranch, l10n: l10n)) }
+        if nothing > 0 { parts.append(reasonPart(.nothingToLand, count: nothing, l10n: l10n)) }
+        if unmet > 0 { parts.append(count(OrbitL10n.Projects.doneCountNotMet, unmet, l10n)) }
         parts.append(contentsOf: waitPart)
         return parts.joined(separator: " · ")
     }
 
     /// `projectDoneReceiptTally` — the receipt's: how many were met, then the same three.
     public static func receiptTally(_ counts: ProjectDoneCounts?, acceptedGaps: Int,
-                                    main: String = RunSettings.defaultMainBranch) -> String {
-        guard let counts else { return "\(acceptedGaps) \(gapsAccepted)" }
-        return ["\(counts.criteria) criteria met", "\(counts.onMain) \(landedOn(main))",
-                "\(nothingToLandCount(counts)) \(nothingToLand)", "\(acceptedGaps) \(gapsAccepted)"]
+                                    main: String = RunSettings.defaultMainBranch,
+                                    l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let gaps = count(OrbitL10n.Projects.doneCountGapsAccepted, acceptedGaps, l10n)
+        guard let counts else { return gaps }
+        return [count(OrbitL10n.Projects.doneCountCriteriaMet, counts.criteria, l10n),
+                count(OrbitL10n.Projects.doneCountLandedOn, counts.onMain, l10n, main: main),
+                count(OrbitL10n.Projects.doneCountNothingToLand, nothingToLandCount(counts), l10n), gaps]
             .joined(separator: " · ")
     }
 
@@ -876,29 +942,32 @@ public enum ProjectDone {
     /// as not met and never by its landing lane. Read off the criteria's own answers, never tasks:
     /// "8 criteria · 2 on main · 6 not met".
     public static func whyNotDoneTally(_ derivedDone: ProjectDerivedDone?,
-                                       main: String = RunSettings.defaultMainBranch) -> String {
+                                       main: String = RunSettings.defaultMainBranch,
+                                       l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         guard let derivedDone else { return "" }
         let met = derivedDone.criteria.filter(\.satisfied)
         let notMetCount = derivedDone.criteria.count - met.count
-        var parts = ["\(derivedDone.criteria.count) criteria",
-                     "\(met.filter { $0.landingReason == nil }.count) \(on(main))"]
-        parts += reasonParts { reason in met.filter { $0.landingReason == reason }.count }
-        if notMetCount > 0 { parts.append("\(notMetCount) \(notMet)") }
+        var parts = [count(OrbitL10n.Projects.doneCountCriteria, derivedDone.criteria.count, l10n),
+                     count(OrbitL10n.Projects.doneCountOn, met.filter { $0.landingReason == nil }.count, l10n, main: main)]
+        parts += reasonParts({ reason in met.filter { $0.landingReason == reason }.count }, l10n: l10n)
+        if notMetCount > 0 { parts.append(count(OrbitL10n.Projects.doneCountNotMet, notMetCount, l10n)) }
         return parts.joined(separator: " · ")
     }
 
     /// `landingReasonLabel` — one criterion's reason, as a row says it. Nil is on `main`, the
     /// project's main branch by name.
     public static func landingReasonLabel(_ reason: CriterionLandingReason?,
-                                          main: String = RunSettings.defaultMainBranch) -> String {
+                                          main: String = RunSettings.defaultMainBranch,
+                                          l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = Words(l10n)
         switch reason {
-        case .inFlight?:        return "In flight"
-        case .onProjectBranch?: return onProjectBranch
-        case .noReceipt?:       return mergedOutsideOrbit
-        case .nothingToLand?:   return nothingToLand
-        case .noBranch?:        return landingRanWithoutBranch
-        case .codeless?:        return landingNoCodeToLand
-        default:                return "Landed on \(main)"
+        case .inFlight?:        return words.t(OrbitL10n.Projects.doneLandingInFlight)
+        case .onProjectBranch?: return words.onProjectBranch
+        case .noReceipt?:       return words.mergedOutsideOrbit
+        case .nothingToLand?:   return words.nothingToLand
+        case .noBranch?:        return words.landingRanWithoutBranch
+        case .codeless?:        return words.landingNoCodeToLand
+        default:                return words.t(OrbitL10n.Projects.doneLandingLandedOn, ["main": .text(main)])
         }
     }
 
@@ -913,91 +982,98 @@ public enum ProjectDone {
     }
 
     /// `doneProvenance` — who recorded it: "recorded by you · 2 gaps accepted", or Orbit.
-    public static func provenance(doneBy: ProjectDoneBy?, acceptedGaps: Int) -> String {
-        doneBy == .owner ? "\(recordedByYou) · \(acceptedGaps) \(gapsAccepted)" : recordedByOrbit
+    public static func provenance(doneBy: ProjectDoneBy?, acceptedGaps: Int,
+                                  l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = Words(l10n)
+        return doneBy == .owner
+            ? "\(words.recordedByYou) · \(count(OrbitL10n.Projects.doneCountGapsAccepted, acceptedGaps, l10n))"
+            : words.recordedByOrbit
     }
 
     // MARK: dates, the browser's way
 
     /// `formatDoneDate` — "Oct 1", in the reader's own time zone.
-    public static func date(_ iso: String?, timeZone: TimeZone = .current) -> String? {
+    /// In another language, the date in that language's own order.
+    public static func date(_ iso: String?, timeZone: TimeZone = .current,
+                            l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let iso, let date = RelativeTime.parse(iso) else { return nil }
-        return formatter("MMM d", timeZone).string(from: date)
+        return l10n.formatDate(date, template: "MMMd", timeZone: timeZone)
     }
 
     /// `formatDoneDateTime` — "Oct 1, 01:40".
-    public static func dateTime(_ iso: String?, timeZone: TimeZone = .current) -> String? {
+    public static func dateTime(_ iso: String?, timeZone: TimeZone = .current,
+                                l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let iso, let date = RelativeTime.parse(iso) else { return nil }
-        return formatter("MMM d, HH:mm", timeZone).string(from: date)
-    }
-
-    private static func formatter(_ format: String, _ timeZone: TimeZone) -> DateFormatter {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = timeZone
-        f.dateFormat = format
-        return f
+        return "\(l10n.formatDate(date, template: "MMMd", timeZone: timeZone)), \(l10n.formatDate(date, template: "Hm", timeZone: timeZone))"
     }
 
     // MARK: the owner card
 
     /// "Done when · 7 criteria" (the browser says criteria for any count).
-    public static func doneWhenHead(_ count: Int) -> String {
-        "\(doneWhen) · \(count) criteria"
+    public static func doneWhenHead(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.doneWhenHead, ["count": .text(String(count))])
     }
 
     /// "What Orbit can’t prove · 2".
-    public static func gapsHead(_ count: Int) -> String {
-        "\(whatOrbitCantProve) · \(count)"
+    public static func gapsHead(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.doneGapsHead, ["count": .text(String(count))])
     }
 
     /// "Show all 7".
-    public static func showAll(_ count: Int) -> String {
-        "\(showAll) \(count)"
+    public static func showAll(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        Words(l10n).showAll(count)
     }
 
     /// How long the coordinator's request has waited, from its own `waitingSince`: "waiting 25m"
     /// (`doneRequestWaiting`, in `formatSpan`'s words — `RelativeTime.span`). Nil for an instant
     /// this build cannot read.
-    public static func requestWaiting(_ waitingSince: String?, now: Date = Date()) -> String? {
+    public static func requestWaiting(_ waitingSince: String?, now: Date = Date(),
+                                      l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let waitingSince, let at = RelativeTime.parse(waitingSince) else { return nil }
-        return "waiting \(RelativeTime.span(now.timeIntervalSince(at)))"
+        let span = l10n.spanWords(RelativeTime.span(now.timeIntervalSince(at)))
+        return l10n.t(OrbitL10n.Projects.doneWaiting, ["span": .text(span)])
     }
 
     /// The card's meta line: which project, and who asked and how long it has waited — or that
     /// Orbit escalated it / owner opened close-out check.
     public static func meta(projectTitle: String, asked: Bool, waiting: String?,
-                            escalated: Bool = false, ownerInitiated: Bool = false) -> String {
+                            escalated: Bool = false, ownerInitiated: Bool = false,
+                            l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = Words(l10n)
         guard asked else {
-            let tail = escalated ? escalatedMeta : ownerInitiated ? ownerCheckMeta : noRequestMeta
+            let tail = escalated ? words.escalatedMeta : ownerInitiated ? words.ownerCheckMeta : words.noRequestMeta
             return "\(projectTitle) · \(tail)"
         }
-        return ([projectTitle, askedByCoordinator] + [waiting].compactMap { $0 }).joined(separator: " · ")
+        return ([projectTitle, words.askedByCoordinator] + [waiting].compactMap { $0 }).joined(separator: " · ")
     }
 
     /// What the record press says: anyway while some criterion is not met — and, owner-initiated,
     /// while the check found something or has not answered; with every criterion met and nothing
     /// found, it is plainly Record as done (board 02 ⑤ H).
     public static func recordLabel(_ counts: ProjectDoneCounts?, asked: Bool = true,
-                                   check: ProjectDoneCheck? = nil) -> String {
-        if let counts, counts.met < counts.criteria { return recordAsDoneAnyway }
-        if !asked, counts == nil || check == nil || check?.findings.isEmpty == false { return recordAsDoneAnyway }
-        return recordAsDone
+                                   check: ProjectDoneCheck? = nil, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = Words(l10n)
+        if let counts, counts.met < counts.criteria { return words.recordAsDoneAnyway }
+        if !asked, counts == nil || check == nil || check?.findings.isEmpty == false { return words.recordAsDoneAnyway }
+        return words.recordAsDone
     }
 
     /// One criterion's line in Done when's list: "met · Landed on main" — on `main`, the project's
     /// main branch by name.
     public static func criterionState(_ criterion: ProjectDoneCriterion,
-                                      main: String = RunSettings.defaultMainBranch) -> String {
-        "\(criterion.satisfied ? "met" : "not met") · \(landingReasonLabel(criterion.landingReason, main: main))"
+                                      main: String = RunSettings.defaultMainBranch,
+                                      l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let met = l10n.t(criterion.satisfied ? OrbitL10n.Projects.doneRowMet : OrbitL10n.Projects.doneRowNotMet)
+        return "\(met) · \(landingReasonLabel(criterion.landingReason, main: main, l10n: l10n))"
     }
 
     /// What the coordinator checked for a gap, and where the evidence is: "main contains the release
     /// files · evidence run-42".
-    public static func checkedLine(_ gap: AcceptedGap) -> String? {
+    public static func checkedLine(_ gap: AcceptedGap, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let checked = gap.coordinatorChecked else { return nil }
         let refs = gap.evidenceRefs
-        return refs.isEmpty ? checked : "\(checked) · evidence \(refs.joined(separator: ", "))"
+        return refs.isEmpty ? checked
+            : "\(checked) · \(l10n.t(OrbitL10n.Projects.doneGapEvidence, ["refs": .text(refs.joined(separator: ", "))]))"
     }
 
     /// The gaps the card shows: the request's. A card nobody asked for carries none — it shows the
@@ -1011,18 +1087,20 @@ public enum ProjectDone {
     /// what is open, and when the owner confirmed the criteria.
     public static func orbitCheckedLine(counts: ProjectDoneCounts?, confirmedAt: String?,
                                         openItems: Int, running: Int,
-                                        timeZone: TimeZone = .current) -> String {
+                                        timeZone: TimeZone = .current,
+                                        l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let allMet = counts.map { $0.met == $0.criteria } ?? false
         let lead = allMet
-            ? "every criterion is met by its work"
-            : "\(counts?.met ?? 0) of \(counts?.criteria ?? 0) criteria are met by their work"
-        let runningWords = running == 0 ? "nothing running" : "\(running) item\(running == 1 ? "" : "s") running"
-        let open = openItems == 0 ? "no open items" : "\(openItems) open item\(openItems == 1 ? "" : "s")"
-        var line = "\(orbitChecked): \(lead) · \(runningWords) · \(open)"
-        if let on = date(confirmedAt, timeZone: timeZone) {
-            line += " · criteria confirmed by you on \(on)"
+            ? l10n.t(OrbitL10n.Projects.doneOrbitLeadAll)
+            : l10n.t(OrbitL10n.Projects.doneOrbitLeadSome,
+                     ["met": .text(String(counts?.met ?? 0)), "total": .text(String(counts?.criteria ?? 0))])
+        var parts = [lead,
+                     l10n.t(OrbitL10n.Projects.doneOrbitItemsRunning, ["count": .number(running)]),
+                     l10n.t(OrbitL10n.Projects.doneOrbitOpenItems, ["count": .number(openItems)])]
+        if let on = date(confirmedAt, timeZone: timeZone, l10n: l10n) {
+            parts.append(l10n.t(OrbitL10n.Projects.doneOrbitConfirmedOn, ["date": .text(on)]))
         }
-        return line
+        return l10n.t(OrbitL10n.Projects.doneOrbitCheckedLine, ["parts": .text(parts.joined(separator: " · "))])
     }
 
     /// How many items the Orbit checked line counts as open (the browser's
@@ -1072,26 +1150,29 @@ public enum ProjectDone {
 
     /// The receipt's meta: "Project · recorded by you · 2 gaps accepted · Oct 1".
     public static func receiptMeta(_ subject: ProjectDoneSubject, record: ProjectDoneRecord?,
-                                   timeZone: TimeZone = .current) -> String {
+                                   timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let words = provenance(doneBy: record?.doneBy ?? subject.doneBy,
-                               acceptedGaps: accepted(subject, record: record).count)
-        let on = date(record?.doneAt ?? subject.doneAt, timeZone: timeZone)
+                               acceptedGaps: accepted(subject, record: record).count, l10n: l10n)
+        let on = date(record?.doneAt ?? subject.doneAt, timeZone: timeZone, l10n: l10n)
         return "\(subject.title) · \(words)" + (on.map { " · \($0)" } ?? "")
     }
 
     /// The receipt's own line: "You recorded this project done · Oct 1, 01:40", or Orbit's.
     public static func receiptLine(_ subject: ProjectDoneSubject, record: ProjectDoneRecord?,
-                                   timeZone: TimeZone = .current) -> String {
+                                   timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = Words(l10n)
         guard ownerRecorded(subject, record: record) else {
-            return "\(thisProjectIsDone) · \(recordedByOrbit)"
+            return "\(words.thisProjectIsDone) · \(words.recordedByOrbit)"
         }
-        let at = dateTime(record?.doneAt ?? subject.doneAt, timeZone: timeZone)
-        return receipt + (at.map { " · \($0)" } ?? "")
+        let at = dateTime(record?.doneAt ?? subject.doneAt, timeZone: timeZone, l10n: l10n)
+        return words.receipt + (at.map { " · \($0)" } ?? "")
     }
 
     /// The receipt's tally.
-    public static func receiptTally(_ subject: ProjectDoneSubject, record: ProjectDoneRecord?) -> String {
-        receiptTally(subject.counts, acceptedGaps: accepted(subject, record: record).count, main: subject.main)
+    public static func receiptTally(_ subject: ProjectDoneSubject, record: ProjectDoneRecord?,
+                                    l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        receiptTally(subject.counts, acceptedGaps: accepted(subject, record: record).count, main: subject.main,
+                     l10n: l10n)
     }
 
     // MARK: the press
@@ -1123,9 +1204,10 @@ public enum ProjectDone {
 
     /// The request's row on the project page: who asked, and how many gaps it could not prove —
     /// "The coordinator asked · 2 gaps it couldn’t prove".
-    public static func requestRowDetail(_ row: ProjectOpenItemRow) -> String {
+    public static func requestRowDetail(_ row: ProjectOpenItemRow, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         guard let request = row.doneRequest else { return row.detailLine }
-        return "\(coordinatorAsked) · \(request.gaps.count) \(gapsItCouldntProve)"
+        let words = Words(l10n)
+        return "\(words.coordinatorAsked) · \(request.gaps.count) \(words.gapsItCouldntProve)"
     }
 
     /// What the done row in a project's Open items is: the coordinator's request, the owner's own
@@ -1260,68 +1342,67 @@ public enum ProjectDone {
     }
 
     /// The Needs your call group's aside: "the coordinator asked · waiting 25m".
-    public static func askedAside(waiting: String?) -> String {
-        ([coordinatorAsked.lowercased()] + [waiting].compactMap { $0 }).joined(separator: " · ")
+    public static func askedAside(waiting: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        ([Words(l10n).coordinatorAsked.lowercased()] + [waiting].compactMap { $0 }).joined(separator: " · ")
     }
 
     /// One Why-not-done row's state: the landing reason of a met criterion, and "Not met yet" for
     /// one whose work has not met it — not its landing lane, which for unfinished work describes
     /// nothing that happened (no receipt, no code to land).
     public static func rowState(_ criterion: ProjectDoneCriterion,
-                                main: String = RunSettings.defaultMainBranch) -> String {
-        criterion.satisfied ? landingReasonLabel(criterion.landingReason, main: main) : notMetYet
+                                main: String = RunSettings.defaultMainBranch,
+                                l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        criterion.satisfied ? landingReasonLabel(criterion.landingReason, main: main, l10n: l10n) : Words(l10n).notMetYet
     }
 
     /// …and its detail, by the group it is in — where its work goes, or what the coordinator checked,
     /// of `main`, the project's main branch by name.
     public static func rowDetail(_ criterion: ProjectDoneCriterion, waitingOnWork: Bool,
-                                 main: String = RunSettings.defaultMainBranch) -> String {
-        guard criterion.satisfied else { return notMetDetail }
-        return waitingOnWork ? waitingDetail(main) : needsCallDetail(main)
+                                 main: String = RunSettings.defaultMainBranch,
+                                 l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = Words(l10n)
+        guard criterion.satisfied else { return words.notMetDetail }
+        return waitingOnWork ? words.waitingDetail(main) : words.needsCallDetail(main)
     }
 
     /// The settled card's badge: who recorded it.
-    public static func settledBadge(_ doneBy: ProjectDoneBy?) -> String {
-        doneBy == .owner ? recordedByYou : recordedByOrbit
+    public static func settledBadge(_ doneBy: ProjectDoneBy?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        doneBy == .owner ? Words(l10n).recordedByYou : Words(l10n).recordedByOrbit
     }
 
     // MARK: Ask the coordinator to handle it
 
     /// The rule the projection holds the project to (`SETTLEMENT_RULE` in `ProjectSettlementCard.tsx`).
-    public static let settlementRule =
-        "Orbit records a project done by itself — no press, no agent — when every stated criterion is "
-        + "met by work that has landed and counts, under a criteria set you have confirmed."
+    public static var settlementRule: String { settlementRule(OrbitL10n(.en)) }
+    public static func settlementRule(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.settleRule) }
 
     /// `settlementExplains`: the rule, and how many of its clauses do not hold.
-    public static func settlementExplains(_ withheld: [String]) -> String {
-        let n = withheld.count
-        return "\(settlementRule) \(n == 1 ? "One of those does not hold here." : "\(n) of those do not hold here.")"
+    public static func settlementExplains(_ withheld: [String], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.settleExplains,
+               ["count": .number(withheld.count), "rule": .text(settlementRule(l10n))])
     }
 
     /// `settlementCriterionFacts`: "Settled · No receipt".
-    public static func settlementCriterionFacts(_ criterion: ProjectDoneCriterion) -> String {
-        let settlement = criterion.satisfied ? "Settled" : "Not settled"
+    public static func settlementCriterionFacts(_ criterion: ProjectDoneCriterion,
+                                                l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let settlement = l10n.t(criterion.satisfied ? OrbitL10n.Projects.settleFactSettled
+                                                    : OrbitL10n.Projects.settleFactNotSettled)
         let landing: String
         switch criterion.landing {
-        case "LANDED":              landing = "Landed"
-        case "ON_INTEGRATION_LINE": landing = "On the integration line"
-        default:                    landing = "No receipt"
+        case "LANDED":              landing = l10n.t(OrbitL10n.Projects.settleFactLanded)
+        case "ON_INTEGRATION_LINE": landing = l10n.t(OrbitL10n.Projects.settleFactOnLine)
+        default:                    landing = l10n.t(OrbitL10n.Projects.settleFactNoReceipt)
         }
         return "\(settlement) · \(landing)"
     }
 
     /// `settlementClearsIt`: what would clear a clause, where there is a sentence for it.
-    public static func settlementClearsIt(_ clause: String) -> String? {
+    public static func settlementClearsIt(_ clause: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         switch clause {
-        case "NO_CRITERIA_STATED":
-            return "state what this project is for, as criteria the work can be measured against"
-        case "CRITERION_UNSATISFIED":
-            return "finish the work each criterion is measured by, and let it settle in its own session"
-        case "CRITERION_UNLANDED":
-            return "land the branch, or record the merge with merge_receipt where it happened outside "
-                + "Orbit"
-        default:
-            return nil
+        case "NO_CRITERIA_STATED": return l10n.t(OrbitL10n.Projects.settleClearsNoCriteria)
+        case "CRITERION_UNSATISFIED": return l10n.t(OrbitL10n.Projects.settleClearsUnsatisfied)
+        case "CRITERION_UNLANDED": return l10n.t(OrbitL10n.Projects.settleClearsUnlanded)
+        default: return nil
         }
     }
 
@@ -1337,7 +1418,7 @@ public enum ProjectDone {
             return "- \(words ?? criterion.definitionId) — \(settlementCriterionFacts(criterion))"
                 + " (blocked by \(criterion.withheld.joined(separator: ", ")))"
         }
-        let clears = (projection?.withheld ?? []).compactMap(settlementClearsIt)
+        let clears = (projection?.withheld ?? []).compactMap { settlementClearsIt($0) }
         let blockedLines = blocked.isEmpty ? "(no criterion is individually blocked)"
                                            : blocked.joined(separator: "\n")
         let clearLines = clears.isEmpty ? "(see the card)"

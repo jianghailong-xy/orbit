@@ -1,5 +1,8 @@
 package io.orbitd.android.wiki
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.i18n.LocalOrbitL10n
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -74,6 +77,7 @@ internal fun WikiMarkText(mark: WikiAnchorMark) {
 @Composable
 internal fun WikiRowLabel(title: String, time: String? = null, detail: String? = null, note: String? = null,
     struck: Boolean = false, mark: String? = null, dot: Color? = null) {
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // The title takes the room the time leaves, and the mark follows it (iOS: title, mark, Spacer, time).
@@ -83,7 +87,7 @@ internal fun WikiRowLabel(title: String, time: String? = null, detail: String? =
                 Text(title, Modifier.weight(1f, fill = false), style = WikiType.prose, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     textDecoration = if (struck) TextDecoration.LineThrough else null,
                     color = if (struck) WikiPalette.secondary else MaterialTheme.colorScheme.onSurface)
-                if (mark != null) WikiBadge(WikiCopy.trustLabel(mark), WikiLogic.trustTone(mark))
+                if (mark != null) WikiBadge(WikiCopy.trustLabel(mark, l10n = l10n), WikiLogic.trustTone(mark))
             }
             if (time != null) Text(time, style = WikiType.label, color = WikiPalette.secondary, maxLines = 1)
         }
@@ -166,17 +170,6 @@ internal object WikiDate {
         return "${at.monthValue}/${at.dayOfMonth}"
     }
     /** OrbitKit `RelativeTime.format`: "just now", "4m ago" … "3w ago", then `M/d`. */
-    fun relative(iso: String?, now: java.time.Instant, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String? {
-        val date = RelativeTime.parse(iso) ?: return null
-        val diff = RelativeTime.seconds(date, now)
-        val min = 60.0; val hour = 3600.0; val day = 86_400.0; val week = 604_800.0
-        return when {
-            diff < min -> "just now"
-            diff < hour -> "${(diff / min).toInt()}m ago"
-            diff < day -> "${(diff / hour).toInt()}h ago"
-            diff < week -> "${(diff / day).toInt()}d ago"
-            diff < 4 * week -> "${(diff / week).toInt()}w ago"
-            else -> monthDay(iso, zone)
-        }
-    }
+    fun relative(iso: String?, now: java.time.Instant, zone: java.time.ZoneId = java.time.ZoneId.systemDefault(), l10n: OrbitL10n = wikiEnL10n): String? =
+        RelativeTime.format(iso, now, zone, l10n)
 }

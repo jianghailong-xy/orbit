@@ -45,6 +45,14 @@ export type MergeReceiptRecorder = (typeof MERGE_RECEIPT_RECORDERS)[number];
  *  four hundred files is a fact about the merge, not four hundred facts. */
 export const MERGE_RECEIPT_MAX_CONFLICTS = 200;
 
+/**
+ * Refusal code when an agent tries to record a `MERGED` receipt targeting the upstream branch of a
+ * `PLATFORM` project with a sealed `ProjectLandingPolicy` (`docs/design/agent-first-landing.md`
+ * §9.2): agents must land through `landing_submit_candidate` rather than self-certifying upstream
+ * merges.
+ */
+export const MERGE_RECEIPT_LANDING_POLICY = 'MERGE_RECEIPT_LANDING_POLICY';
+
 const SHA_RE = /^[0-9a-f]{40}$/;
 
 /**

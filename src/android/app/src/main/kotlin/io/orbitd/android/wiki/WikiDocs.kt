@@ -2,6 +2,10 @@
 
 package io.orbitd.android.wiki
 
+import io.orbitd.android.i18n.LocalOrbitL10n
+import io.orbitd.android.core.i18n.generated.Wiki
+import io.orbitd.android.core.i18n.generated.Common
+
 import io.orbitd.android.directory.DirectoryData
 
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +28,7 @@ import kotlinx.coroutines.launch
  * `WikiDocScreen`). route.id = document slug, route.wikiSection = section key to scroll to (or null). */
 @Composable
 internal fun WikiDocScreen(store: WikiStore, route: OrbitRoute, data: DirectoryData, nav: WikiNav) {
+    val l10n = LocalOrbitL10n.current
     val slug = requireNotNull(route.id)
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -45,12 +50,12 @@ internal fun WikiDocScreen(store: WikiStore, route: OrbitRoute, data: DirectoryD
             doc != null -> WikiDocPage(doc, WikiDocLogic.githubRepo(state.currentSpace?.repoUrlNorm), wikiDocsWritten(state), wikiEntrySummaries(state),
                 route.wikiSection, actions)
             slug in state.missingDocs -> WikiReadingPlaceholder("wiki-doc-missing") {
-                StatusMessage(WikiCopy.title, "That document is not in this space’s plan.")
+                StatusMessage(WikiCopy.title(l10n), l10n.t(Wiki.docNotInPlan))
             }
             slug in state.failedDocs -> WikiReadingPlaceholder("wiki-doc-failed") {
-                StatusMessage("The document couldn't be loaded", "Check the connection, then try again.") { scope.launch { store.loadDoc(slug) } }
+                StatusMessage(l10n.t(Wiki.docLoadFailedTitle), l10n.t(Wiki.checkConnection)) { scope.launch { store.loadDoc(slug) } }
             }
-            else -> WikiReadingPlaceholder("wiki-doc-loading") { LoadingMessage("Loading…") }
+            else -> WikiReadingPlaceholder("wiki-doc-loading") { LoadingMessage(l10n.t(Common.loading)) }
         }
     }
     if (contentsShown) WikiContentsSheet(store, WikiContentsAt.Doc(slug), runnerOnline = wikiMaintenanceRunnerOnline(state.currentSpace, data), close = { contentsShown = false }) { pick -> wikiGo(pick, nav) }

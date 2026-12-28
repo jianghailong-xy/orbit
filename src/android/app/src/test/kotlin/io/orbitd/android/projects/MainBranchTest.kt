@@ -178,8 +178,8 @@ class MainBranchTest {
             "always asks you — a project that lands directly on master never merges by itself. The criteria and anything irreversible stay yours.",
             RunSettings.automaticHint("MAIN", "master", hasDelivery = false))
         // A project branch merges by itself, so no merge into master comes to the owner; directly into master, each one does.
-        assertTrue(StartProjectCopy.comesToYou("PROJECT_BRANCH", emptyList(), 7_200, "master").none { it.text.contains("master") })
-        assertEquals("Each merge into master", StartProjectCopy.comesToYou("MAIN", emptyList(), 7_200, "master").first().text)
+        assertTrue(StartProjectCopy.comesToYou("PROJECT_BRANCH", emptyList(), "master").none { it.text.contains("master") })
+        assertEquals("Each merge into master", StartProjectCopy.comesToYou("MAIN", emptyList(), "master").first().text)
         // The lock: the line's own sentence for a project with no Main branch row, and the row's, which locks the branch with it.
         assertEquals("This project started integrating 3d ago, so the line it lands on can no longer change. Merge it into main, or give up the branch, " +
             "to start another.", RunSettings.lineLocked("3d ago"))
@@ -280,7 +280,7 @@ class MainBranchTest {
         assertEquals("2 criteria · 1 on main · 1 on the project branch", ProjectDone.whyNotDoneTally(doc("main")))
         assertEquals("Orbit cannot prove this criterion is on master: On the project branch.", ProjectDone.syntheticGaps(doc("master")).single().text("whyNotProven"))
         assertEquals("Orbit cannot prove this criterion is on main: On the project branch.", ProjectDone.syntheticGaps(doc("main")).single().text("whyNotProven"))
-        assertEquals(ProjectDone.onMain to ProjectDone.landedOnMain, ProjectDone.on("main") to ProjectDone.landedOn("main"))
+        assertEquals("on main" to "landed on main", ProjectDone.on("main") to ProjectDone.landedOn("main"))
     }
 
     /** The merge into the project's main branch: the press, both receipt headings, the receipt's row and the card's title. */

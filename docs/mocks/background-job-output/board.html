@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Background processes: a job's output in its row</title>
+<style>
+/* ---- Orbit tokens, copied from src/web/src/index.css (:root and [data-theme='dark']) ---- */
+:root, .t-light {
+  --bg-base: #ffffff; --bg-raised: #ffffff; --bg-subtle: #fafbfc; --bg-sunken: #f7f8fa; --bg-hover: #f5f6f7;
+  --fill-muted: #f1f1f4; --border: #dee0e3; --border-subtle: #eceef1; --scrollbar-hover: #c9cdd4;
+  --text-1: #1f2329; --text-2: #646a73; --text-3: #8f959e; --text-4: #a8acb3; --dot-idle: #c0c4cc;
+  --brand: #3370ff; --brand-tint: #eaf1ff;
+  --success: #1a7f37; --error: #cf3b35; --error-bg: #fdeceb; --warning: #c2710c; --warning-bg: #fff4e6;
+  --tone: #0d9488; --tone-bg: #e2f6f3;
+}
+.t-dark {
+  --bg-base: #202023; --bg-raised: #2b2b2e; --bg-subtle: #252528; --bg-sunken: #17171a; --bg-hover: #343437;
+  --fill-muted: #38383c; --border: #424246; --border-subtle: #343437; --scrollbar-hover: #565a62;
+  --text-1: #c9ced5; --text-2: #a7adb6; --text-3: #9a9fa8; --text-4: #858a93; --dot-idle: #4a4e56;
+  --brand: #5b8cff; --brand-tint: rgba(91,140,255,.16);
+  --success: #4ac26b; --error: #f0837b; --error-bg: rgba(245,74,69,.16); --warning: #e0a23b; --warning-bg: rgba(250,140,22,.15);
+  --tone: #2dd4bf; --tone-bg: rgba(13,148,136,.18);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: #e9ebef; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+.mono, .bg-shell-cmd, .bg-shell-id, .bg-shell-meta, .chat-pre, .jo-pre, .jo-cmd, .chat-job-meta, .chat-tool-meta, .chip {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace;
+}
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: var(--scrollbar-hover); border-radius: 4px; }
+
+/* ---- board chrome (not product) ---- */
+.b-part { width: 1680px; padding: 28px 32px 36px; color: #1f2329; font-size: 13px; line-height: 1.55; }
+.b-part h1 { font-size: 22px; font-weight: 650; margin: 0 0 6px; }
+.b-part h2 { font-size: 18px; font-weight: 650; margin: 0 0 6px; }
+.b-sub { color: #4a4f57; margin: 0 0 18px; max-width: 1240px; }
+.b-row { display: flex; gap: 28px; align-items: flex-start; }
+.b-col { flex: none; }
+.b-cap { font-size: 12.5px; font-weight: 650; margin: 0 0 8px; color: #1f2329; }
+.b-cap span { font-weight: 400; color: #646a73; margin-left: 6px; }
+.b-cap.bad { color: #b3380a; } .b-cap.good { color: #1a7f37; }
+.b-note { color: #4a4f57; font-size: 12.5px; margin: 10px 2px 0; }
+.b-note b { color: #1f2329; }
+.b-list { margin: 0; padding-left: 18px; color: #4a4f57; font-size: 12.5px; }
+.b-list li { margin: 0 0 6px; }
+.b-list b { color: #1f2329; }
+.b-cap span.b-tag, .b-tag { display: inline-block; margin-left: 8px; padding: 0 7px; border-radius: 9px; background: #1a7f37; color: #fff; font-size: 11px; font-weight: 600; vertical-align: 2px; }
+.b-tag.srv { background: #b3380a; }
+.b-cap span.b-tag { color: #fff; font-weight: 600; }
+.b-box { background: #fff; border: 1px solid #d5d8dd; border-radius: 8px; padding: 12px 16px; }
+.b-grid { display: grid; gap: 22px 28px; }
+.b-part code { font-family: ui-monospace, Menlo, 'DejaVu Sans Mono', monospace; font-size: 11.5px; background: #dfe2e7; border-radius: 4px; padding: 1px 4px; }
+table.b-t { border-collapse: collapse; font-size: 12.5px; color: #4a4f57; }
+table.b-t td, table.b-t th { text-align: left; vertical-align: top; padding: 5px 14px 5px 0; border-bottom: 1px solid #e3e5e9; }
+table.b-t th { color: #1f2329; font-weight: 650; }
+
+/* the frame a mock sits in: the foot of the session column, tray above the composer */
+.frame { background: var(--bg-base); border: 1px solid var(--border); border-radius: 10px; padding: 12px; color: var(--text-1); }
+.frame.t-dark { border-color: #000; }
+.composer { border: 1px solid var(--border); border-radius: 12px; background: var(--bg-raised); padding: 10px 12px; height: 54px; font-size: 14px; color: var(--text-4); }
+.say { font-size: 14px; line-height: 1.5; color: var(--text-1); margin: 0 2px 10px; }
+
+/* ---- shipped: the tray (.bg-tray*, .bg-shell*) ---- */
+.bg-tray { margin: 0 0 8px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-subtle); overflow: hidden; }
+.bg-tray-row { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 2px 6px 2px 10px; font-size: 12px; }
+.bg-tray-ico { flex: none; color: var(--text-3); display: inline-flex; }
+.bg-tray-title { color: var(--text-1); font-weight: 500; }
+.bg-tray-count { color: var(--text-3); }
+.wt-spacer { flex: 1 1 auto; }
+.wt-expand { flex: none; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-3); font-size: 12px; }
+.bg-tray-list { border-top: 1px solid var(--border-subtle); padding: 4px 8px 6px; max-height: 320px; overflow: auto; display: flex; flex-direction: column; gap: 3px; }
+.bg-shell { border: 1px solid var(--border-subtle); border-radius: 6px; background: var(--bg-raised); overflow: hidden; flex: none; }
+.bg-shell-head { display: flex; align-items: center; gap: 8px; padding: 4px 8px; font-size: 12px; }
+.bg-shell-cmd { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-1); }
+.bg-shell-id { flex: none; color: var(--text-3); }
+.bg-shell-age { flex: none; color: var(--text-3); }
+.bg-shell-caret { flex: none; display: inline-flex; color: var(--text-3); }
+.bg-shell-detail { border-top: 1px solid var(--border-subtle); padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
+.bg-shell-empty { color: var(--text-3); font-size: 12px; font-style: italic; }
+.bg-shell-meta { color: var(--text-3); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bg-shell-kind { flex: none; padding: 0 5px; border-radius: 4px; font-size: 10.5px; color: var(--text-2); background: var(--bg-hover); }
+.bg-shell-sub { padding: 0 10px 6px 34px; font-size: 11.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bg-shell-stop { flex: none; margin-left: 6px; font-size: 12px; }
+.link { padding: 0; border: 0; background: none; font: inherit; color: var(--brand); cursor: pointer; }
+.bg-shell-goto { align-self: flex-start; font-size: 12px; }
+.chat-tool-status { flex: none; display: inline-flex; width: 13px; height: 13px; }
+.chat-tool-status.ok { color: var(--success); } .chat-tool-status.err { color: var(--error); }
+.chat-tool-status.running { color: var(--brand); } .chat-tool-status.pending { color: var(--dot-idle); }
+.chat-pre { margin: 0; font-size: 12.5px; white-space: pre-wrap; word-break: break-word; color: var(--text-1); }
+.chat-pre-wrap.muted .chat-pre { color: var(--text-2); font-size: 12px; }
+.chat-pre-wrap.cmd .chat-pre { background: var(--bg-sunken); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 8px 10px; }
+.chat-cmd-prompt { color: var(--brand); font-weight: 600; }
+.chip { flex: none; padding: 0 6px; border-radius: 5px; font-size: 11px; }
+.chip.is-failed { background: var(--error-bg); color: var(--error); }
+.chip.is-stopped { background: var(--fill-muted); color: var(--text-2); }
+.chip.is-quiet { background: var(--warning-bg); color: var(--warning); }
+
+/* ---- shipped: the job card (.chat-tool-card, .chat-job*) ---- */
+.chat-tool-card { margin: 6px 0; border: 1px solid var(--border); border-left: 3px solid var(--tone); border-radius: 8px; background: var(--bg-raised); overflow: hidden; }
+.chat-tool-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 12.5px; }
+.chat-tool-caret { flex: none; width: 1em; color: var(--text-4); font-size: 10px; display: inline-flex; }
+.chat-tool-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; background: var(--tone-bg); color: var(--tone); }
+.chat-job-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-1); }
+.chat-tool-tag { flex: none; font-size: 11.5px; font-weight: 600; color: var(--tone); background: var(--tone-bg); border-radius: 5px; padding: 0 6px; }
+.chat-tool-meta { flex: none; font-size: 11px; color: var(--text-3); background: var(--fill-muted); border-radius: 5px; padding: 0 6px; }
+.chat-tool-detail { border-top: 1px solid var(--border-subtle); }
+.chat-tool-body { padding: 8px 10px; }
+.chat-job-meta { margin: 4px 0; font-size: 11px; color: var(--text-3); overflow-wrap: anywhere; }
+
+/* ---- proposed: one output block for the tray row and the card (.jo-*) ---- */
+.jo-cmd { display: flex; align-items: baseline; gap: 6px; font-size: 12px; color: var(--text-2); cursor: pointer; }
+.jo-cmd > span.t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jo-cmd > .more { flex: none; color: var(--text-3); font-family: inherit; font-size: 11px; }
+.jo { position: relative; border-radius: 6px; background: var(--bg-sunken); padding: 6px 0; }
+.jo-pre { margin: 0; padding: 0 10px; max-height: calc(8 * 17.6px); overflow: auto; font-size: 11px; line-height: 1.6; color: var(--text-2); }
+.jo.tall .jo-pre { max-height: 480px; }
+.jo.h6 .jo-pre { max-height: calc(6 * 17.6px); }
+.jo-line { white-space: pre-wrap; word-break: break-word; }
+.jo-line.last { color: var(--text-1); }
+.jo-fold { margin-left: 10px; color: var(--text-3); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; cursor: pointer; }
+.jo-older { color: var(--text-3); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; padding-bottom: 2px; }
+.jo-say { padding: 0 10px; font-size: 12px; color: var(--text-3); }
+.jo-newest { position: absolute; right: 14px; bottom: 6px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-raised); color: var(--brand); font-size: 11px; }
+.jo-foot { display: flex; align-items: center; gap: 10px; font-size: 11.5px; color: var(--text-3); }
+.jo-foot .warn { color: var(--warning); }
+.jo-foot .link { margin-left: auto; flex: none; font-size: 12px; }
+.jo-ending { font-size: 12px; color: var(--text-3); }
+/* direction C */
+.c-step { font-size: 12.5px; color: var(--text-1); }
+.c-bar { height: 4px; border-radius: 2px; background: var(--fill-muted); overflow: hidden; }
+.c-bar i { display: block; height: 100%; background: var(--brand); }
+.hl { outline: 2px dashed #e8590c; outline-offset: -2px; border-radius: 6px; }
+</style>
+</head>
+<body>
+
+<!-- ============================ 1 ============================ -->
+<section class="b-part" id="part-1">
+  <h1>Background processes: a job's output in its row</h1>
+  <p class="b-sub">You opened a running job and wanted to know one thing: is it moving, and where has it got to. This board settles how the row answers that.
+  Example throughout: the real job from your screenshot. It had written 3 checksum lines, 3 "pushing" lines, then one percentage per line from 0% to 42%.</p>
+  <h2>1 · Today</h2>
+  <div class="b-row">
+    <div class="b-col" style="width:520px">
+      <div class="b-cap bad">Before the fix <span>your screenshot</span></div>
+      <div class="frame" id="t-before"></div>
+      <p class="b-note">The job had written 23 lines. The row said it had none, and gave two guesses instead of a reason.</p>
+    </div>
+    <div class="b-col" style="width:520px">
+      <div class="b-cap bad">After the data fix (d8c90119b7) <span>the lines arrive, drawn as a plain block</span></div>
+      <div class="frame" id="t-after"></div>
+      <p class="b-note">The list is capped at 320 px, so the row opens on the <b>oldest</b> lines. The newest one, 42%, is 13 lines below the edge.</p>
+    </div>
+    <div class="b-col" style="width:540px">
+      <div class="b-cap">What is still wrong</div>
+      <div class="b-box"><ul class="b-list">
+        <li><b>The newest line is out of view.</b> The block grows downwards inside a list that scrolls, so each new line lands further from the reader.</li>
+        <li><b>Progress lines push out the lines that explain them.</b> 17 of the 23 lines are percentages. After 40 of them, "pushing disk..." is gone from the read.</li>
+        <li><b>The command comes first and takes two lines or more.</b> The reader started this job; the title already says what it is.</li>
+        <li><b>The path gets a line of its own,</b> and the id is said twice (in the head and in the path).</li>
+        <li><b>Nothing says how fresh the lines are,</b> or that older lines exist.</li>
+        <li><b>A failed read and an empty output read the same.</b> Runner offline, runner too old and output gone all show "No output captured yet".</li>
+        <li><b>The card in the conversation draws the same output differently:</b> other sizes, another height, no reason on failure either.</li>
+      </ul></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ 2 ============================ -->
+<section class="b-part" id="part-2">
+  <h2>2 · Three directions</h2>
+  <p class="b-sub">All three keep the decision of 2026-12-17: a click opens the row in place, with "Go to card" when the card is on the page. All three work with today's read (last 40 lines, 8 KB, every 5 s).</p>
+  <div class="b-row">
+    <div class="b-col" style="width:520px">
+      <div class="b-cap good">A · A window on the newest lines <span class="b-tag">Recommended</span></div>
+      <div class="frame" id="dir-a"></div>
+      <p class="b-note"><b>The output is the row.</b> A fixed window of 8 lines, held at the newest line. A run of lines that differ only in their numbers is drawn as its newest line. The command is one line; the path and id sit behind it.</p>
+      <p class="b-note"><b>Gives up:</b> the whole command at a glance (one click away). Folding is a rule that hides lines until asked; every hidden line is still one click away.</p>
+    </div>
+    <div class="b-col" style="width:520px">
+      <div class="b-cap">B · The newest line on the row itself</div>
+      <div class="frame" id="dir-b"></div>
+      <p class="b-note"><b>No click needed.</b> Every running job shows its newest line under its name, as an agent's row already shows its step. Opening a row stays as it is today.</p>
+      <p class="b-note"><b>Gives up:</b> context. With this job the line is "42%" and nothing says of what. Each row is 18 px taller. It reads every running job every 5 s while the list is open, not only the opened row. The opened row keeps today's problems.</p>
+    </div>
+    <div class="b-col" style="width:520px">
+      <div class="b-cap">C · A summary read from the output</div>
+      <div class="frame" id="dir-c"></div>
+      <p class="b-note"><b>Orbit reads the log for you:</b> the last line that is not a number becomes the step, the newest percentage becomes a bar. The lines are behind "Show output".</p>
+      <p class="b-note"><b>Gives up:</b> the truth of the raw lines. It is a guess: most jobs print no percentage, some print several, and a wrong bar is worse than none. Two layouts to build and keep, here and in the card.</p>
+    </div>
+  </div>
+  <div class="b-box" style="margin-top:22px; max-width:1616px">
+    <b>Why A.</b> It answers "is it moving, where is it" with the job's own words and no guessing. It fits the whole opened row inside the list's 320 px, so there is one thing to scroll, not two.
+    Folding gives the 40 lines back to the lines that mean something: in the example, all 23 lines fit in 7 with nothing lost.
+    B can be added to A later if you want a glance without a click; C is not needed once runs are folded.
+  </div>
+</section>
+
+<!-- ============================ 3 ============================ -->
+<section class="b-part" id="part-3">
+  <h2>3 · Recommended: A in detail</h2>
+  <p class="b-sub">One output block, used by the tray row and by the job card. With the command folded, the open row is about 250 px tall however much the job writes.</p>
+  <div class="b-row">
+    <div class="b-col" style="width:860px">
+      <div id="rec" style="padding:14px; background:#e9ebef; width:860px">
+        <div class="frame" id="rec-frame"></div>
+      </div>
+    </div>
+    <div class="b-col" style="width:720px">
+      <div class="b-box"><table class="b-t">
+        <tr><th style="width:120px">Head</th><td>Unchanged: mark, name, id, age, Stop.</td></tr>
+        <tr><th>Command</th><td>One line, cut at the end. A click shows all of it, with one grey line under it: id · kind · started · where · output path. The same line the card has.</td></tr>
+        <tr><th>Output</th><td>Up to 8 lines (6 on a phone), then it scrolls inside itself. Shorter output makes a shorter block. Same type as the card: 11 px, on the sunken grey. The newest line is one step darker.</td></tr>
+        <tr><th>Newest line</th><td>The block opens at the bottom and stays there as lines arrive. Scroll up and it stops following; "Newest" appears and takes you back.</td></tr>
+        <tr><th>Folded run</th><td>3 or more lines in a row that are the same once their numbers are removed show as the newest one, with "16 more like this". A click shows the run.</td></tr>
+        <tr><th>Older lines</th><td>When the read says older lines exist, the block's first line says so: "Earlier lines are not shown." Nothing to click, because there is no route for them.</td></tr>
+        <tr><th>Foot</th><td>Left, how fresh: "Live · checked every 5 s" while reads succeed. It changes only when something is wrong, so it is worth reading when it does. Right: "Go to card", when the card is on the page.</td></tr>
+        <tr><th>Not a job</th><td>A plain shell gets the same block with the lines the agent last read, and a foot that says so. Agents and workflows keep their progress block.</td></tr>
+      </table></div>
+    </div>
+  </div>
+  <div class="b-row" style="margin-top:26px">
+    <div class="b-col" style="width:520px">
+      <div class="b-cap">Scrolled up <span>following stops; "Newest" returns</span></div>
+      <div class="frame" id="rec-up"></div>
+    </div>
+    <div class="b-col" style="width:520px">
+      <div class="b-cap">A folded run, opened <span>click "16 more like this"</span></div>
+      <div class="frame" id="rec-run"></div>
+    </div>
+    <div class="b-col" style="width:520px">
+      <div class="b-cap">The command, opened <span>click the command line; the row grows and the list scrolls, as today</span></div>
+      <div class="frame" id="rec-cmd"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ 4 ============================ -->
+<section class="b-part" id="part-4">
+  <h2>4 · Recommended: every state</h2>
+  <p class="b-sub">Each state says what is true in one sentence. A failed read never reads as "no output". Lines already read stay on screen when a later read fails.</p>
+  <div class="b-grid" style="grid-template-columns: repeat(3, 520px)" id="states"></div>
+</section>
+
+<!-- ============================ 5 ============================ -->
+<section class="b-part" id="part-5">
+  <h2>5 · Dark theme, phone width, and the card</h2>
+  <div class="b-row">
+    <div class="b-col" style="width:570px">
+      <div class="b-cap">Dark</div>
+      <div class="frame t-dark" id="dark"></div>
+      <div class="b-cap" style="margin-top:20px">Dark · failed job</div>
+      <div class="frame t-dark" id="dark-fail"></div>
+    </div>
+    <div class="b-col" style="width:390px">
+      <div class="b-cap">Phone, 390 px <span>6 lines; the id moves behind the command</span></div>
+      <div class="frame" id="phone" style="padding:10px"></div>
+      <div class="b-cap" style="margin-top:20px">Phone · dark · runner offline</div>
+      <div class="frame t-dark" id="phone-dark" style="padding:10px"></div>
+    </div>
+    <div class="b-col" style="width:570px">
+      <div class="b-cap">The same job's card in the conversation <span>same block, taller</span></div>
+      <div class="frame" id="card"></div>
+      <p class="b-note"><b>One block, two heights.</b> The card uses the same lines, folding, "Earlier lines" sentence, failure sentences and foot. It differs in two ways only: it may grow to 480 px (it sits in the page, not above the composer), and it keeps the list of times it woke the agent.</p>
+    </div>
+  </div>
+  <div class="b-row" style="margin-top:26px">
+    <div class="b-col" style="width:800px">
+      <div class="b-box">
+        <b>For you to decide</b>
+        <ul class="b-list" style="margin-top:8px">
+          <li><b>Fold runs of lines that differ only in numbers?</b> Recommended: yes. Without it, this job's window is 8 percentages. If you would rather never hide a line, A still works; it just shows less.</li>
+          <li><b>8 lines on desktop, 6 on a phone?</b> 8 is the most that keeps the open row inside the list's 320 px with the command and foot. 12 would need the list cap raised to about 400 px.</li>
+          <li><b>Does the command start as one line?</b> Recommended: yes. The other choice is today's full command above the output, which costs 2 to 4 of the 8 lines.</li>
+          <li><b>Change the card to the same block now, or in a second step?</b> Recommended: together, so the two cannot drift.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="b-col" style="width:800px">
+      <div class="b-box">
+        <b>Not in the recommendation</b> <span class="b-tag srv">Needs server and runner work</span>
+        <ul class="b-list" style="margin-top:8px">
+          <li><b>Earlier lines.</b> A read that takes "lines before this point" would turn the sentence "Earlier lines are not shown" into a link, "Show earlier lines". Today there is no such route.</li>
+          <li><b>Fold on the runner.</b> If the runner folded runs before it cut to 40 lines, a long progress run would no longer push "pushing disk..." out of the read. Today the fold happens after the cut, so once 40 percentages are written the row shows "Earlier lines are not shown" and one folded line.</li>
+        </ul>
+        <p class="b-note" style="margin-left:0">Neither is needed for A. Both make it better for long jobs.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+/* ---------- icons (the shapes of the app's Ant Design icons) ---------- */
+const I = {
+  spin: '<svg class="chat-tool-status running" viewBox="0 0 16 16"><path d="M8 1.6a6.4 6.4 0 1 1-6.4 6.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  ok: '<svg class="chat-tool-status ok" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.2" fill="currentColor"/><path d="M4.7 8.2l2.3 2.3 4.3-4.6" fill="none" stroke="var(--bg-raised)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  err: '<svg class="chat-tool-status err" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.2" fill="currentColor"/><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" fill="none" stroke="var(--bg-raised)" stroke-width="1.5" stroke-linecap="round"/></svg>',
+  killed: '<svg class="chat-tool-status pending" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.4" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M3.6 3.6l8.8 8.8" stroke="currentColor" stroke-width="1.5"/></svg>',
+  term: '<svg width="14" height="14" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M4.3 6l2.2 2-2.2 2M8.3 10.2h3.2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  right: '<svg width="11" height="11" viewBox="0 0 16 16"><path d="M5.5 2.5l5.5 5.5-5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  down: '<svg width="11" height="11" viewBox="0 0 16 16"><path d="M2.5 5.5l5.5 5.5 5.5-5.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+};
+
+/* ---------- the example job ---------- */
+const TITLE = "Publish macos26-dev and compare the VM with the registry's digest";
+const ID = 'bgj_6947b6317116';
+const CMD = "ssh -o BatchMode=yes long@10.66.0.5 'cd ~/orbit-macvm/m4 &amp;&amp; export ORBIT_MACOS_BAKE_DIR=$PWD &amp;&amp; b=recipe/deploy/managed-runner/macos-sandbox-image/bake.sh &amp;&amp; ref=$(/usr/bin/caffeinate -i bash $b push macos26-dev 10.66.0.3:30500/orbit/macos26-dev:b597a73bb1) &amp;&amp; echo \"published $ref\" &amp;&amp; bash $b verify macos26-dev \"$ref\"' 2&gt;&amp;1";
+const PATH = '/root/.orbit/runs/e1e998e1-ed90-5dcf-a1ef-4dff51dbab85/bgj_6947b6317116.output';
+const PRE = ['config.json: OK', 'disk.img: OK', 'nvram.bin: OK',
+  'pushing macos26-dev to 10.66.0.3:30500/orbit/macos26-dev:b597a73bb1...', 'pushing config...', 'pushing disk... this will take a while...'];
+const PCT = [0, 3, 4, 7, 9, 12, 14, 17, 19, 22, 25, 28, 31, 33, 36, 39, 42].map((n) => n + '%');
+const WHERE = 'orbit-ws01';
+
+/* ---------- pieces ---------- */
+const line = (t, cls = '') => `<div class="jo-line ${cls}">${t}</div>`;
+const fold = (n) => `<span class="jo-fold">${n} more like this ${'\u203A'}</span>`;
+const foldedLines = (extra = '') => PRE.map((l) => line(l)).join('') + line('42%' + fold(PCT.length - 1), 'last') + extra;
+
+function head({ mark = I.spin, title = TITLE, id = ID, age = '6m ago', stop = true, open = true, chip = '', kind = '' }) {
+  return `<div class="bg-shell-head">${mark}${kind ? `<span class="bg-shell-kind">${kind}</span>` : ''}<span class="bg-shell-cmd">${title}</span>${chip}${id ? `<span class="bg-shell-id">${id}</span>` : ''}<span class="bg-shell-age">${age}</span>${stop ? '<span class="bg-shell-stop"><button class="link">Stop</button></span>' : ''}<span class="bg-shell-caret">${open ? I.down : I.right}</span></div>`;
+}
+const cmdLine = (cmd = CMD) => `<div class="jo-cmd"><span class="chat-cmd-prompt">$</span><span class="t">${cmd}</span><span class="more">${I.right}</span></div>`;
+function out({ lines = '', older = false, say = '', newest = false, cls = '', id = '' }) {
+  const body = say ? `<div class="jo-say">${say}</div>`
+    : `<div class="jo-pre" ${id ? `id="${id}"` : ''} data-bottom>${older ? '<div class="jo-older">Earlier lines are not shown.</div>' : ''}${lines}</div>`;
+  return `<div class="jo ${cls}">${body}${newest ? '<span class="jo-newest">\u2193 Newest</span>' : ''}</div>`;
+}
+const foot = (left, { card = true, warn = false } = {}) =>
+  `<div class="jo-foot"><span class="${warn ? 'warn' : ''}">${left}</span>${card ? '<button class="link">Go to card</button>' : ''}</div>`;
+const LIVE = 'Live \u00B7 checked every 5 s';
+
+/** One opened job row in direction A. */
+function rowA(o = {}) {
+  const h = head(o.head || {});
+  const pieces = [o.cmd === false ? '' : (o.cmdHtml || cmdLine(o.cmdText)), o.ending ? `<div class="jo-ending">${o.ending}</div>` : '', out(o.out || { lines: foldedLines() }), foot(o.foot || LIVE, o.footOpts)];
+  return `<div class="bg-shell bg-shell-open">${h}<div class="bg-shell-detail">${pieces.join('')}</div></div>`;
+}
+const otherRows = (n = 2) => [
+  `<div class="bg-shell">${head({ mark: I.spin, kind: 'Agent', title: 'Check the restored guest on a real Mac', id: '', age: '2m ago', stop: false, open: false })}<div class="bg-shell-sub">Reading src/macos/OrbitKit/Sources/Guest/Restore.swift</div></div>`,
+  `<div class="bg-shell">${head({ mark: I.ok, title: 'web tsc + full Vitest suite', id: 'bash_3', age: '21m ago', stop: false, open: false })}</div>`,
+].slice(0, n).join('');
+function tray(rows, { count = '2 running', composer = true, say = '' } = {}) {
+  return `${say ? `<p class="say">${say}</p>` : ''}<div class="bg-tray bg-open"><div class="bg-tray-row"><span class="bg-tray-ico">${I.term}</span><span class="bg-tray-title">Background processes</span><span class="bg-tray-count">${count}</span><span class="wt-spacer"></span><span class="wt-expand">\u25BE</span></div><div class="bg-tray-list">${rows}</div></div>${composer ? '<div class="composer">Message\u2026</div>' : ''}`;
+}
+const set = (id, html) => { document.getElementById(id).innerHTML = html; };
+const pre = (text, cls) => `<div class="chat-pre-wrap ${cls}"><pre class="chat-pre">${text}</pre></div>`;
+const cmdFull = pre(`<span class="chat-cmd-prompt">$</span> ${CMD}`, 'cmd');
+
+/* ---------- 1 · today ---------- */
+set('t-before', tray(
+  `<div class="bg-shell bg-shell-open">${head({})}<div class="bg-shell-detail">${cmdFull}<div class="bg-shell-empty">No output captured yet \u2014 either the process hasn't written any, or the workspace hasn't read its .output file.</div><div class="bg-shell-meta">${PATH}</div><button class="link bg-shell-goto">Go to card</button></div></div>` + otherRows()));
+set('t-after', tray(
+  `<div class="bg-shell bg-shell-open">${head({})}<div class="bg-shell-detail">${cmdFull}${pre([...PRE, ...PCT].join('\n'), 'muted')}<div class="bg-shell-meta">${PATH}</div><button class="link bg-shell-goto">Go to card</button></div></div>` + otherRows()));
+
+/* ---------- 2 · directions ---------- */
+set('dir-a', tray(rowA() + otherRows()));
+set('dir-b', tray(
+  `<div class="bg-shell">${head({ open: false })}<div class="bg-shell-sub mono hl" style="padding-top:4px;margin:0 4px 4px;padding-left:30px;font-family:ui-monospace,Menlo,'DejaVu Sans Mono',monospace;font-size:11px">42%</div></div>`
+  + `<div class="bg-shell">${head({ title: 'apiserver tsc + full npm test', id: 'bgj_1c09d2aa71f0', age: '3m ago', open: false })}<div class="bg-shell-sub" style="font-family:ui-monospace,Menlo,'DejaVu Sans Mono',monospace;font-size:11px">PASS src/sessions/background-job-tail.spec.ts (4.211 s)</div></div>`
+  + otherRows(), { count: '3 running' }));
+set('dir-c', tray(
+  `<div class="bg-shell bg-shell-open">${head({})}<div class="bg-shell-detail"><div class="c-step">pushing disk... this will take a while...</div><div class="c-bar"><i style="width:42%"></i></div><div class="jo-foot"><span>42% \u00B7 ${LIVE}</span><button class="link" style="margin-left:auto">Show output</button><button class="link" style="margin-left:0">Go to card</button></div></div></div>`
+  + otherRows()));
+
+/* ---------- 3 · recommended ---------- */
+set('rec-frame', tray(rowA() + otherRows(), { say: 'The push is running in the background. I will compare the digests when it ends.' }));
+set('rec-up', tray(rowA({ out: { lines: PRE.map((l) => line(l)).join('') + PCT.slice(0, 9).map((l) => line(l)).join('') + line('52%' + fold(3), 'last'), newest: true, id: 'up' } }), { composer: false, count: '1 running' }));
+set('rec-run', tray(rowA({ out: { lines: PRE.slice(3).map((l) => line(l)).join('') + PCT.map((l, i) => line(l, i === PCT.length - 1 ? 'last' : '')).join('') } }), { composer: false, count: '1 running' }));
+set('rec-cmd', tray(rowA({ cmdHtml: `${cmdFull}<div class="chat-job-meta" style="margin:0">${ID} \u00B7 job \u00B7 started 14:02 \u00B7 on ${WHERE} \u00B7 ${PATH}</div>` }), { composer: false, count: '1 running' }));
+
+/* ---------- 4 · states ---------- */
+const many = Array.from({ length: 6 }, (_, i) => line('layer ' + (i + 1) + '/12 sha256:' + ['9f2c41', 'a71b08', '03de55', 'c4470a', '5be912', 'e08f3d', '71aa6c'][i] + '... pushed')).join('') + line('87%' + fold(31), 'last');
+const failLines = ['pushing disk... this will take a while...', '42%' + fold(16), 'Error: unexpected EOF while uploading blob sha256:5be912...', 'push failed after 3 attempts', 'bake.sh: push: exit 1'];
+const S = [
+  ['Reading', 'the first read, under a second', rowA({ out: { say: 'Reading the output\u2026' }, foot: '&nbsp;' })],
+  ['No output yet', 'the read succeeded; the job has written nothing', rowA({ head: { age: 'just now' }, out: { say: 'No output yet.' } })],
+  ['Older lines exist', 'the read says so (truncated)', rowA({ head: { age: '31m ago' }, out: { older: true, lines: many } })],
+  ['Gone quiet', 'reads succeed, nothing new', rowA({ head: { age: '19m ago' }, foot: 'Live \u00B7 no new output for 12m', footOpts: { warn: true } })],
+  ['Runner offline', 'lines already read stay; it tries again every 30 s, without saying so', rowA({ foot: `Can't reach ${WHERE}. Last read 14:08.`, footOpts: { warn: true } })],
+  ['Runner offline, nothing read yet', '', rowA({ out: { say: `Can't reach ${WHERE} to read the output. Trying again every 30 s.` }, foot: '&nbsp;' })],
+  ['Runner too old', 'it cannot answer the read', rowA({ out: { say: `The runner on ${WHERE} is too old to show output here. Update it to see the job's lines.` }, foot: '&nbsp;' })],
+  ['Output no longer kept', 'an ended job whose file is gone; the lines its report carried', rowA({ head: { mark: I.ok, age: '3d ago', stop: false }, out: { lines: '<div class="jo-older">The runner no longer keeps this output. These are the last lines the job reported.</div>' + line('published 10.66.0.3:30500/orbit/macos26-dev@sha256:8c1e...') + line('verify: digest matches', 'last') }, foot: 'Ended 17 Dec, 14:16 \u00B7 exit 0 \u00B7 ran 14m 02s' })],
+  ['Finished', 'read once more for the final lines, then no more reads', rowA({ head: { mark: I.ok, age: '20m ago', stop: false }, out: { lines: line('pushing disk... this will take a while...') + line('100%' + fold(38)) + line('published 10.66.0.3:30500/orbit/macos26-dev@sha256:8c1e...') + line('verify: pulling manifest') + line('verify: digest matches', 'last') }, foot: 'Ended 14:16 \u00B7 exit 0 \u00B7 ran 14m 02s' })],
+  ['Failed', 'the exit code is on the head, as on the card', rowA({ head: { mark: I.err, age: '9m ago', stop: false, chip: '<span class="chip is-failed">exit 1</span>' }, out: { lines: failLines.map((l, i) => line(l, i === failLines.length - 1 ? 'last' : '')).join('') }, foot: 'Ended 14:09 \u00B7 exit 1 \u00B7 ran 6m 41s' })],
+  ['Stopped', 'by you, or by the agent', rowA({ head: { mark: I.killed, age: '9m ago', stop: false, chip: '<span class="chip is-stopped">killed</span>' }, foot: 'Stopped by you at 14:10 \u00B7 ran 7m 48s' })],
+  ['A plain shell', 'no live read: the lines are what the agent last read', rowA({ head: { title: 'npm run dev -- --port 5180', id: 'bash_7', age: '12m ago', stop: false }, cmd: false, out: { lines: line('VITE v6.2.1  ready in 412 ms') + line('  Local:   http://localhost:5180/') + line('14:03:22 [vite] hmr update /src/components/JobCard.tsx', 'last') }, foot: 'As the agent last read it, 4m ago', footOpts: { card: false } })],
+];
+set('states', S.map(([cap, sub, row]) => `<div><div class="b-cap">${cap} <span>${sub}</span></div><div class="frame">${tray(row, { composer: false, count: '' })}</div></div>`).join(''));
+
+/* ---------- 5 · dark, phone, card ---------- */
+set('dark', tray(rowA() + otherRows()));
+set('dark-fail', tray(S[9][2], { composer: false, count: '1 failed' }));
+const phoneRow = (o) => rowA({ ...o, head: { id: '', ...(o.head || {}) }, out: { cls: 'h6', lines: foldedLines(), ...(o.out || {}) } });
+set('phone', tray(phoneRow({}) + `<div class="bg-shell">${head({ mark: I.ok, title: 'web tsc + full Vitest suite', id: '', age: '21m ago', stop: false, open: false })}</div>`, { count: '1 running' }));
+set('phone-dark', tray(phoneRow({ foot: `Can't reach ${WHERE}. Last read 14:08.`, footOpts: { warn: true } }), { count: '1 running' }));
+set('card', `<p class="say">The push is running in the background. I will compare the digests when it ends.</p>
+<div class="chat-tool-card"><div class="chat-tool-row"><span class="chat-tool-caret">${I.down}</span><span class="chat-tool-icon">${I.term}</span><span class="chat-job-title">${TITLE}</span><span class="chat-tool-tag">job</span><span class="chat-tool-meta">6m 12s</span><span class="wt-spacer"></span>${I.spin}</div>
+<div class="chat-tool-detail"><div class="chat-tool-body" style="display:flex;flex-direction:column;gap:6px">${cmdFull}<div class="chat-job-meta" style="margin:0">${ID} \u00B7 job \u00B7 started 14:02 \u00B7 on ${WHERE}</div>${out({ cls: 'tall', lines: foldedLines() })}<div class="jo-foot"><span>${LIVE}</span><button class="link">Stop</button></div></div></div></div>`);
+
+/* hold every output block at its newest line, except the "scrolled up" example */
+document.querySelectorAll('[data-bottom]').forEach((el) => { el.scrollTop = el.id === 'up' ? 35.2 : el.scrollHeight; });
+</script>
+</body>
+</html>

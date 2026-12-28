@@ -123,7 +123,7 @@ export interface RunnerObjects {
   completedSessionId: string;
   deletedSessionId: string;
   archivedSessionId: string;
-  /** Open items of the project assigned to its coordinator: one to resolve, one to hand over. */
+  /** Open items of the project's coordinator: one to resolve, and one an older runner asks to hand over. */
   coordinatorItemId: string;
   handOverItemId: string;
   /**
@@ -261,6 +261,7 @@ const LEASE = '11111111-1111-4111-8111-111111111111';
 /** The key the platform files the turn that hands `of`'s open item to its coordinator under (project-open-item.ts). */
 const openItemTurnKey = (of: RunnerTenant) => `open-item:v1:${of.runner.coordinatorItemId}:1`;
 const SHA = 'a'.repeat(40);
+const SHA256 = 'a'.repeat(64);
 
 // ── The paths ────────────────────────────────────────────────────────────────────────────────────
 
@@ -308,6 +309,34 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
   'POST /runner/integration-jobs/:jobId/sandbox': {
     as: RUNNER,
     request: (of) => ({ params: { jobId: of.runner.integrationJobId }, body: { claimGeneration: '1', leaseOwner: of.runner.leaseOwner } }),
+  },
+  // A carried landing candidate (parallel-landing-queue.md §3.9), fenced on the claim as progress is: A's own claim is no
+  // LAND_CANDIDATE, so A is answered that the job took no such record, and never one.
+  'POST /runner/integration-jobs/:jobId/fast-carry-attest': {
+    as: RUNNER,
+    request: (of) => ({
+      params: { jobId: of.runner.integrationJobId },
+      body: {
+        claimGeneration: '1',
+        leaseOwner: of.runner.leaseOwner,
+        fromBaseSha: SHA,
+        toBaseSha: SHA,
+        fromCandidateCommitSha: SHA,
+        fromCandidateTreeSha: SHA,
+        candidateCommitSha: SHA,
+        candidateTreeSha: SHA,
+        proof: {
+          scopesBlobSha: SHA,
+          candidateScopes: ['web'],
+          candidateFilesChanged: 1,
+          candidateDeltaDigest: SHA256,
+          upstreamScopes: ['runner-go'],
+          upstreamFilesChanged: 1,
+          upstreamDeltaDigest: SHA256,
+          upstreamPaths: ['src/runner-go/main.go'],
+        },
+      },
+    }),
   },
   // With the claim's own lease owner and generation: a machine that learned them is still not A's.
   'POST /runner/integration-jobs/:jobId/result': {
@@ -430,6 +459,10 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
         exitCode: 0, outputPath: '/tmp/census-job.log', outputOffset: 0, outputSize: 0, outputExcerpt: '',
       },
     }),
+  },
+  'POST /runner/sessions/:id/acceptance-preflight': {
+    as: RUNNER,
+    request: (of) => ({ params: { id: of.runner.machineSessionId }, body: { missing: ['census-tool'] } }),
   },
   'POST /runner/sessions/:id/subagents': {
     as: RUNNER,
@@ -702,10 +735,8 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
   },
   'POST /runner/projects/:id/open-items/:itemId/hand-over': {
     as: RUNNER,
-    request: (of, mine) => ({
+    request: (of) => ({
       params: { id: of.projectId, itemId: of.runner.handOverItemId },
-      headers: calling(mine.runner.coordinatorSessionId),
-      body: { note: 'the census' },
     }),
     nested: ['itemId'],
   },
@@ -791,6 +822,7 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
   // An engine CLI installed on a runner of the account at an orchestrating session's request, and its relay read back.
   'POST /runner/runners/:id/engine-install': { as: SESSION, request: (of) => ({ params: { id: of.runnerId }, body: { engine: 'claude' } }) },
   'GET /runner/runners/:id/engine-install': { as: SESSION, request: (of) => ({ params: { id: of.runnerId } }) },
+  'POST /runner/runners/:id/worktree-reclaim': { as: SESSION, request: (of) => ({ params: { id: of.runnerId }, body: { includeIdle: true } }) },
   // The spares: a delete takes them away. Each owner's goes on the card its calling session holds for it.
   'DELETE /runner/runners/:id': { as: SESSION, request: (of) => ({ params: { id: of.spare.runnerId } }) },
   'DELETE /runner/workspaces/:id': { as: SESSION, request: (of) => ({ params: { id: of.spare.workspaceId } }) },
@@ -865,6 +897,8 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
 
 /** Runner-gate routes the census cannot stand up, each with why and the reading that proves it. */
 export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
+  'GET /runner/runners/:id/worktree-reclaim':
+    'orchestration is asserted before the runner is read by (id, ownerId); another account\'s machine answers 404 before any operation is read (runner-api/runner-worktree-reclaim.controller.ts:46, runners/runners.service.ts:1564)',
   // These are sent through the real owner-card flow in runner-workspace-write.pg.spec.ts.
   'POST /runner/workspaces/:id/machines':
     'Checks the calling owner before consuming the single-use card (runner-api/runner-agents.controller.ts:193); the transaction looks up the runner by owner (workspaces/workspace-machines.service.ts:69).',
@@ -892,6 +926,10 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/managed-sandbox-capacity.ts:282 (wakeSandbox)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, with another account's runner credential, and reads the rows unchanged",
   'POST /runner/sandboxes/:id/extend':
     "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-control.ts:284 (extend)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, with another account's runner credential, and reads the rows unchanged",
+  'POST /runner/sandboxes/:id/expose':
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-preview.ts:323 (owned)); sandbox-control.pg.spec.ts sends another account's sandbox to both routes, with another account's runner credential, and reads no route written",
+  'POST /runner/sandboxes/:id/unexpose':
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-preview.ts:323 (owned)); sandbox-control.pg.spec.ts sends another account's sandbox to both routes, with another account's runner credential, and reads no route written",
   'POST /runner/sandboxes/:id/stop':
     "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-lifecycle.ts:226 (stop)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, with another account's runner credential, and reads the rows unchanged",
   'DELETE /runner/sandboxes/:id':
@@ -900,6 +938,25 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-control.ts:319 (seedingSandbox)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, with another account's runner credential, and reads the rows unchanged",
   'POST /runner/sandboxes/:id/seed/end':
     "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-control.ts:319 (seedingSandbox)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, with another account's runner credential, and reads the rows unchanged",
+  // ── hosted services (docs/cloud-services-design.md §5.2): the census apiserver runs with the services switch off ──
+  'GET /runner/services/:id':
+    "read by (id, the runner's owner, deploymentId) and nothing else, so another account's id answers 404 (managed-runners/service-control.ts:292); service-control.pg.spec.ts sends another account's service",
+  'GET /runner/services/:id/logs':
+    "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /runner/services/:id/deploy':
+    "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /runner/services/:id/rollback':
+    "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /runner/services/:id/restart':
+    "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /runner/services/:id/stop':
+    "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /runner/services/:id/start':
+    "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'DELETE /runner/services/:id':
+    "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /runner/services/:id/secret-requests':
+    "read by (id, the runner's owner, deploymentId) and nothing else, so another account's id answers 404 before filing any owner request (managed-runners/service-control.ts:388); service-control.pg.spec.ts sends another account's service",
   // Revision 42 (§12.7): a task's own work session reading its task's landing. The census's runner fixture has no
   // landing subject with a work session of its task, so A's own request could not be answered by the route here.
   'GET /runner/landings/:id':
@@ -1066,6 +1123,7 @@ const ownSessionRequests: Readonly<Record<string, (mine: RunnerTenant) => Tenant
   'PATCH /runner/agents/:id': (mine) => ({ params: { id: mine.workspaceId }, body: { description: 'renamed by the census' } }),
   'GET /runner/runners': () => ({ params: {} }),
   'POST /runner/runners/:id/engine-install': (mine) => ({ params: { id: mine.runnerId }, body: { engine: 'claude' } }),
+  'POST /runner/runners/:id/worktree-reclaim': (mine) => ({ params: { id: mine.runnerId }, body: { includeIdle: true } }),
   'GET /runner/runners/:id/engine-install': (mine) => ({ params: { id: mine.runnerId } }),
   'DELETE /runner/runners/:id': (mine) => ({ params: { id: mine.spare.runnerId } }),
   'DELETE /runner/workspaces/:id': (mine) => ({ params: { id: mine.spare.workspaceId } }),
@@ -1087,10 +1145,6 @@ const coordinatorRequests: Readonly<Record<string, (mine: RunnerTenant) => Tenan
   'POST /runner/projects/:id/done-requests': (mine) => ({ params: { id: mine.projectId }, body: { judgment: 'Done.', gaps: [] } }),
   'POST /runner/projects/:id/open-items/:itemId/resolve': (mine) => ({
     params: { id: mine.projectId, itemId: mine.runner.coordinatorItemId },
-    body: { note: 'the census' },
-  }),
-  'POST /runner/projects/:id/open-items/:itemId/hand-over': (mine) => ({
-    params: { id: mine.projectId, itemId: mine.runner.handOverItemId },
     body: { note: 'the census' },
   }),
   'POST /runner/projects/:id/tasks/:taskId/integration/retry': (mine) => ({
@@ -1168,6 +1222,17 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
   'POST /runner/heartbeat body agentDirProbes[].agentId': {
     as: RUNNER,
     request: (of) => ({ params: {}, body: heartbeat({ agentDirProbes: [{ agentId: of.workspaceId, exists: true, isGitRepo: false }] }) }),
+  },
+  // A machine-move result is matched only against the attempts waiting on the calling runner (sessions/session-machine-move.ts
+  // sessionMoveHeartbeat): one naming A's session matches none, so nothing of A's is advanced or failed. Sent with the
+  // capability that makes the heartbeat read the results at all.
+  'POST /runner/heartbeat body sessionMoveResults[].sessionId': {
+    as: RUNNER,
+    request: (of) => ({
+      params: {},
+      headers: { 'x-orbit-runner-capabilities': 'session-machine-move/v1' },
+      body: heartbeat({ sessionMoveResults: [{ sessionId: of.runner.machineSessionId, moveSyncId: LEASE, status: 'failed', moveSyncError: 'census' }] }),
+    }),
   },
   // A clone report about A's workspace from B's runner moves nothing (github/github-workspace.service.ts applyCloneReports).
   'POST /runner/heartbeat body cloneReports[].workspaceId': {
@@ -1376,6 +1441,11 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
   'POST /runner/sessions/:id/move body folderId': {
     as: SESSION,
     request: (of, mine) => ({ params: { id: mine.sessionId }, body: { folderId: of.folderId } }),
+  },
+  // As the owner's door: only a machine of B's own session's workspace can be chosen (sessions.service.ts switchMachine).
+  'POST /runner/sessions/:id/move body machineId': {
+    as: SESSION,
+    request: (of, mine) => ({ params: { id: mine.sessionId }, body: { machineId: of.machineId } }),
   },
   'POST /runner/sessions/:id/interrupt body clientTurnId': {
     as: SESSION,
@@ -1773,6 +1843,14 @@ const planUsageReadings = Object.fromEntries(
 
 /** Ids a runner-gate request carries that name nothing of an account's to reach, with why and where. */
 export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> = {
+  'POST /runner/worktree-reclaim-result body operationId':
+    'the UPDATE is scoped to the calling runner and that operation while still pending; another account\'s operation matches no row and answers 404 with nothing written (runner-api/runner-api.controller.ts:3907)',
+  'POST /runner/worktree-reclaim-result body skipped[].id':
+    'an opaque checkout id inside the result document, never used to look up a session or checkout; only operationId drives the runner-scoped UPDATE, so a foreign skipped id writes no other account\'s data (runner-api/runner-api.controller.ts:3907)',
+  'GET /runner/runners/:id/worktree-reclaim header x-orbit-session-id':
+    'orchestration.assert resolves that header as a live session of the runner owner before the owner-scoped read; another account\'s session is refused before any operation is read (runner-api/runner-worktree-reclaim.controller.ts:46)',
+  'GET /runner/runners/:id/worktree-reclaim query operationId':
+    'compared only with the operation stored on the runner already scoped by (id, ownerId); another account\'s operation answers 404 with nothing read or written (runners/runners.service.ts:1573)',
   ...Object.fromEntries([
     'GET /runner/workspaces/:id/machines',
     'POST /runner/workspaces/:id/machines',
@@ -1809,6 +1887,10 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:165, callingSession); sandbox-control.pg.spec.ts sends another account's session and another runner's session to every route",
   'POST /runner/sandboxes/:id/extend header x-orbit-session-id':
     "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:165, callingSession); sandbox-control.pg.spec.ts sends another account's session and another runner's session to every route",
+  'POST /runner/sandboxes/:id/expose header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:347, callingSession); sandbox-control.pg.spec.ts sends another account's session to it",
+  'POST /runner/sandboxes/:id/unexpose header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:347, callingSession); sandbox-control.pg.spec.ts sends another account's session to it",
   'POST /runner/sandboxes/:id/stop header x-orbit-session-id':
     "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:165, callingSession); sandbox-control.pg.spec.ts sends another account's session and another runner's session to every route",
   'DELETE /runner/sandboxes/:id header x-orbit-session-id':
@@ -1817,6 +1899,47 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:165, callingSession), and then the session the sandbox runs for, else 403 SANDBOX_SEED_REFUSED (managed-runners/sandbox-control.ts:279, seedingSandbox); sandbox-control.pg.spec.ts sends another account's session, another runner's session and another session of the account",
   'POST /runner/sandboxes/:id/seed/end header x-orbit-session-id':
     "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:165, callingSession), and then the session the sandbox runs for, else 403 SANDBOX_SEED_REFUSED (managed-runners/sandbox-control.ts:279, seedingSandbox); sandbox-control.pg.spec.ts sends another account's session, another runner's session and another session of the account",
+  // ── hosted services (docs/cloud-services-design.md §5.2): session and approval headers/fields ────────────────────
+  'POST /runner/services header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206); service-control.pg.spec.ts sends another account's session and another runner's session",
+  'POST /runner/services body approvalId':
+    "claimed strictly by (id, session_id = caller session, tool_name, status = ALLOWED, decided_by_id IS NOT NULL, writeDigest) so another account's or session's card is refused 403 SERVICE_APPROVAL_REQUIRED (managed-runners/service-approval.ts:264)",
+  'POST /runner/services body from.sandboxId':
+    "looked up strictly by (id, accountId = caller.accountId, deploymentId, kind = LINUX, state = RUNNING) in ServiceLifecycle.sourceSandbox so another account's sandbox answers 404 (managed-runners/service-lifecycle.ts:587)",
+  'GET /runner/services header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts when provided, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
+  'GET /runner/services/:id header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts when provided, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
+  'GET /runner/services/:id/logs header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts when provided, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
+  'POST /runner/services/:id/deploy header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
+  'POST /runner/services/:id/deploy body approvalId':
+    "claimed strictly by (id, session_id = caller session, tool_name, status = ALLOWED, decided_by_id IS NOT NULL, writeDigest) (managed-runners/service-approval.ts:264)",
+  'POST /runner/services/:id/deploy body from.sandboxId':
+    "looked up strictly by (id, accountId = caller.accountId, deploymentId, kind = LINUX, state = RUNNING) in ServiceLifecycle.sourceSandbox so another account's sandbox answers 404 (managed-runners/service-lifecycle.ts:587)",
+  'POST /runner/services/:id/rollback header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
+  'POST /runner/services/:id/restart header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
+  'POST /runner/services/:id/rollback body approvalId':
+    "claimed strictly by (id, session_id = caller session, tool_name, status = ALLOWED, decided_by_id IS NOT NULL, writeDigest) (managed-runners/service-approval.ts:264)",
+  'POST /runner/services/:id/restart body approvalId':
+    "claimed strictly by (id, session_id = caller session, tool_name, status = ALLOWED, decided_by_id IS NOT NULL, writeDigest) (managed-runners/service-approval.ts:264)",
+  'POST /runner/services/:id/stop header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
+  'POST /runner/services/:id/stop body approvalId':
+    "claimed strictly by (id, session_id = caller session, tool_name, status = ALLOWED, decided_by_id IS NOT NULL, writeDigest) (managed-runners/service-approval.ts:264)",
+  'POST /runner/services/:id/start header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
+  'POST /runner/services/:id/start body approvalId':
+    "claimed strictly by (id, session_id = caller session, tool_name, status = ALLOWED, decided_by_id IS NOT NULL, writeDigest) (managed-runners/service-approval.ts:264)",
+  'DELETE /runner/services/:id header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
+  'DELETE /runner/services/:id body approvalId':
+    "claimed strictly by (id, session_id = caller session, tool_name, status = ALLOWED, decided_by_id IS NOT NULL, writeDigest) (managed-runners/service-approval.ts:264)",
+  'POST /runner/services/:id/secret-requests header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
   // ── the reclaim snapshot's pages ────────────────────────────────────────────────────────────────
   'GET /runner/sessions/reclaim query after':
     "a cursor, not an address: it only narrows a read already held to the calling runner's own open sessions (assignedRunnerId "
@@ -1994,6 +2117,17 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   'POST /runner/heartbeat body expiredCommitErrors[].operationId':
     'the commit attempt token the server minted for one of the machine\'s own sessions: compared only in the update '
     + 'scoped to that session on this runner (runner-api.controller.ts:1255)',
+  'POST /runner/heartbeat body sessionMoveResults[].moveSyncId':
+    'the machine-move attempt token the server minted and handed this runner: compared only among the attempts waiting '
+    + 'on the calling runner (sessions/session-machine-move.ts:33), and written only by a CAS that names that runner '
+    + '(sessions/session-machine-move.ts:18)',
+  'POST /runner/sessions/:id/finalize body moveSyncId':
+    'the machine-move attempt token the takeover handed this runner: recorded only after the lease-fenced finalize of '
+    + 'its own session (runner-api.controller.ts:11458), by a CAS that names the calling runner '
+    + '(sessions/session-machine-move.ts:18)',
+  'POST /runner/sessions/:id/release body moveSyncId':
+    'read only by the finalize the release hands its report to (runner-api.controller.ts:11458), as on finalize: a CAS '
+    + 'that names the calling runner and its own session (sessions/session-machine-move.ts:18)',
   'POST /runner/heartbeat body commands[].agentId':
     'part of the slash-command catalogue the machine reports about itself, stored on its own row and read back only '
     + 'through it (runner-api.controller.ts:1024)',
@@ -2466,6 +2600,29 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     + 'drive.controller.ts:279'])),
   'GET /health':
     'a constant `{status:"ok"}` that touches no table — health/health.controller.ts:27',
+  'GET /preview/authorize':
+    'the preview gateway\'s auth door: Host selects a route, and only a live time-boxed public grant or an unexpired HMAC '
+    + 'cookie whose route, host and user are the sandbox\'s owner receives a signed target; public HTML first visits receive '
+    + 'only the warning, while anyone else is challenged or refused — preview/preview.service.ts:130',
+  'GET /.orbit/auth':
+    'the preview callback: the one-time code is read by SHA-256 hash, is atomically consumed once, must match the host and '
+    + 'the browser\'s nonce, and its current route owner must be the user the grant named; no other account is read or written '
+    + '— preview/preview.service.ts:170',
+  'GET /.orbit/stopped':
+    'Host selects only the stopped route\'s Orbit session link; no tenant response, auth cookie or signed target is returned '
+    + '— preview/preview.service.ts:208',
+  'GET /.orbit/public-ack':
+    'the acknowledgement sets only the anonymous public-warning cookie and redirects to a validated relative path; it returns '
+    + 'no tenant response or routing credential and is fenced to an active public route — preview/preview.service.ts:226',
+  'GET /.orbit/public-warning':
+    'Host selects only the active public route\'s warning page; no tenant response, auth cookie or signed target is returned '
+    + '— preview/preview.service.ts:264',
+  'GET /.orbit/report':
+    'Host selects a route only to render its abuse-report form; no account data or tenant content is returned '
+    + '— preview/preview.service.ts:235',
+  'POST /.orbit/report':
+    'the anonymous report writes a new Activity row with no actor id and only the caller\'s text and a hash of its address; '
+    + 'Host cannot select another account\'s rows to change or disclose — preview/preview.service.ts:243',
   'GET /clients/latest':
     'the public client download metadata the signed-out /download page reads: release feeds fetched from GitHub and '
     + 'the App Store link, with no account in the request and no table read — clients/clients.controller.ts:15, '
@@ -2516,6 +2673,12 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     'the 256-bit pollToken is the credential, found by its SHA-256 hash; once approved it reads only the single '
     + 'feishu_app row matching (decidedById, appId) and returns safe status booleans only — '
     + 'feishu/feishu-setup-sessions.service.ts:138',
+  'POST /integrations/dingtalk/setup-sessions':
+    'opens an agent-first DingTalk setup (docs/design/dingtalk-bot.md §10): writes a new dingtalk_setup_session row of its own, '
+    + 'asks DingTalk nothing and names no existing account object — dingtalk/dingtalk-setup-sessions.service.ts:81',
+  'POST /integrations/dingtalk/setup-sessions/poll':
+    'the 256-bit pollToken is the credential, found by its SHA-256 hash; once approved it reads only the approver\'s own app, '
+    + 'and only while that is the Client ID it staged — dingtalk/dingtalk-setup-sessions.service.ts:113',
   'GET /auth/google/start':
     'starts a Google sign-in flow of its own (a new row, a browser cookie); takes no id — google-login.service.ts:277',
   'GET /auth/google/callback':

@@ -1,5 +1,7 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.RunEvent
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -17,23 +19,22 @@ import kotlinx.serialization.json.JsonPrimitive
  * it, and opens back to exactly what was drawn before. The words are the web's, held to it by `OrbitExchangeFoldCopyParityTest`.
  */
 object OrbitExchangeFold {
-    const val otherBranch = "Not about a task"
-    fun handled(n: Int) = "$n Orbit updates handled"
-    fun updates(n: Int) = "$n ${if (n == 1) "update" else "updates"}"
-    fun downstream(n: Int) = "$n downstream"
-    fun last(reply: String) = "last: $reply"
-    fun replyFrom(title: String) = "Reply from $title"
+    fun handled(n: Int, l10n: OrbitL10n = englishWords): String = l10n.t(Sessions.exchangeUpdatesHandled, mapOf("count" to n))
+    fun updates(n: Int, l10n: OrbitL10n = englishWords): String = l10n.t(Sessions.exchangeUpdates, mapOf("count" to n))
+    fun downstream(n: Int, l10n: OrbitL10n = englishWords): String = l10n.t(Sessions.exchangeDownstream, mapOf("count" to n))
+    fun last(reply: String, l10n: OrbitL10n = englishWords): String = l10n.t(Sessions.exchangeLast, mapOf("reply" to reply))
+    fun replyFrom(title: String, l10n: OrbitL10n = englishWords): String = l10n.t(Sessions.exchangeReplyFrom, mapOf("title" to title))
 
-    /** How a group counts what it holds, by kind, in this order: (category, one, many) — web `CATEGORY_WORDS`. */
-    val categoryWords = listOf(
-        Triple("evidence", "evidence", "evidence"),
-        Triple("ready", "can start", "can start"),
-        Triple("project", "project update", "project updates"),
-        Triple("watch", "watch", "watches"),
-        Triple("job", "background job", "background jobs"),
-        Triple("notice", "run notice", "run notices"),
-        Triple("message", "message", "messages"),
-        Triple("reply", "reply", "replies"),
+    /** How a group counts what it holds, by kind, in this order — web `CATEGORY_KEYS`. */
+    val categoryKeys = listOf(
+        "evidence" to Sessions.exchangeKindEvidence,
+        "ready" to Sessions.exchangeKindReady,
+        "project" to Sessions.exchangeKindProject,
+        "watch" to Sessions.exchangeKindWatch,
+        "job" to Sessions.exchangeKindJob,
+        "notice" to Sessions.exchangeKindNotice,
+        "message" to Sessions.exchangeKindMessage,
+        "reply" to Sessions.exchangeKindReply,
     )
 
     /**
@@ -43,10 +44,10 @@ object OrbitExchangeFold {
      */
     val loudDeliveries = setOf("TASK_DISPATCH_REFUSED", "PROJECT_BLOCKER_RAISED")
 
-    fun messageFrom(title: String) = "Message from $title"
-    const val message = "Message"
-    fun runNoticeFor(title: String) = "Run notice: $title"
-    const val runNotice = "Run notice"
+    fun messageFrom(title: String, l10n: OrbitL10n = englishWords): String = l10n.t(Sessions.exchangeMessageFrom, mapOf("title" to title))
+    private val message = englishWords.t(Sessions.exchangeMessage)
+    fun runNoticeFor(title: String, l10n: OrbitL10n = englishWords): String = l10n.t(Sessions.exchangeRunNoticeNamed, mapOf("title" to title))
+    private val runNotice = englishWords.t(Sessions.exchangeRunNotice)
 
     /** The cards a turn can carry that are never folded: an item to act on, an owner's answer, a run's or a project's start, a review. */
     private val keptCards = listOf("openItemDelivery", "ownerAnswer", "taskStart", "scheduledRun", "projectStarted",
@@ -60,7 +61,29 @@ object OrbitExchangeFold {
 
     /** One folded exchange: where it starts and ends, when, what happened, and the first line of the agent's answer. */
     data class Summary(val seq: Long, val lastSeq: Long, val ts: String?, val what: String, val whatInTask: String?, val reply: String,
-        val category: String, val target: Target?)
+        val category: String, val target: Target?) {
+        /** The row's words in one UI language. A message's, a run notice's and a reply's are this fold's own; any other turn is said by
+         *  its own card, in the words [what] already holds (OrbitKit `OrbitExchange.title`). */
+        fun title(inTask: Boolean, l10n: OrbitL10n = englishWords): String {
+            val named = target?.title
+            return when (category) {
+                "message" -> if (inTask) l10n.t(Sessions.exchangeMessage) else named?.let { messageFrom(it, l10n) }
+                "notice" -> if (inTask || what == runNotice) l10n.t(Sessions.exchangeRunNotice) else named?.let { runNoticeFor(it, l10n) }
+                "reply" -> named?.let { replyFrom(it, l10n) }
+                "watch" -> WatchWakeCard.titles.values.firstNotNullOfOrNull { retitled(it, inTask, l10n) }
+                "job" -> retitled(BackgroundWakeCard.title, inTask, l10n)
+                else -> null
+            } ?: whatInTask?.takeIf { inTask } ?: what
+        }
+
+        /** A wake's words with its card's own title in the reader's language; the name after it stays as it is. Null when the words do
+         *  not start with [key]'s English. */
+        private fun retitled(key: String, inTask: Boolean, l10n: OrbitL10n): String? {
+            val title = englishWords.t(key)
+            val said = whatInTask?.takeIf { inTask } ?: what
+            return if (said == title || said.startsWith("$title: ")) l10n.t(key) + said.removePrefix(title) else null
+        }
+    }
 
     /**
      * What a turn's opening event says happened, when Orbit opened the turn and it is one the reader can be spared: a fact told to a
@@ -123,7 +146,7 @@ object OrbitExchangeFold {
         // (web `orbitTurnOf`).
         val note = payload.text("controlPlaneNote").orEmpty()
         BgJob.wakeupsOnly(backgroundWake(SubagentFinished.parse(note)?.rest ?: note))?.let { wake ->
-            val title = BackgroundWakeCard.title
+            val title = englishWords.t(BackgroundWakeCard.title)
             val name = BackgroundWakeCard.lineName(wake)?.takeIf { it.isNotEmpty() }
             return Head(if (name != null) "$title: $name" else title, null, "job", null)
         }
@@ -175,10 +198,10 @@ object OrbitExchangeFold {
     fun foldsAtLength(category: String, length: Int): Boolean =
         category != "reply" && length < (if (category == "watch") WATCH_FOLDS_BELOW else OTHER_FOLDS_BELOW)
 
-    fun kinds(categories: List<String>): String = categoryWords.mapNotNull { (category, one, many) ->
+    fun kinds(categories: List<String>, l10n: OrbitL10n = englishWords): String = categoryKeys.mapNotNull { (category, key) ->
         val n = categories.count { it == category }
-        if (n > 0) "$n ${if (n == 1) one else many}" else null
-    }.joinToString(", ")
+        if (n > 0) l10n.t(key, mapOf("count" to n)) else null
+    }.joinToString(l10n.t(Sessions.transcriptListSeparator))
 
     /**
      * What the app knows that places an exchange in the tree: which task a session runs, which tasks a task waits on, a task's title,
@@ -203,7 +226,7 @@ object OrbitExchangeFold {
      * whose prerequisites are not in the group is a root; exchanges about no task — a background job, a session no task is known to
      * run, such as a landing — gather in one branch, last. Null when the group is about one thing only.
      */
-    fun <E> tree(exchanges: List<E>, target: (E) -> Target?, lookup: Lookup): List<Branch<E>>? {
+    fun <E> tree(exchanges: List<E>, target: (E) -> Target?, lookup: Lookup, l10n: OrbitL10n = englishWords): List<Branch<E>>? {
         val branches = LinkedHashMap<String, Branch<E>>()
         val other = mutableListOf<E>()
         exchanges.forEach { ex ->
@@ -224,12 +247,12 @@ object OrbitExchangeFold {
         val roots = mutableListOf<Branch<E>>()
         order.forEach { key ->
             val branch = branches.getValue(key)
-            if (branch.title.isEmpty()) branch.title = "Task ${lookup.key(branch.taskId!!).takeLast(8)}"
+            if (branch.title.isEmpty()) branch.title = l10n.t(Sessions.exchangeTaskShort, mapOf("id" to lookup.key(branch.taskId!!).takeLast(8)))
             val prerequisites = lookup.upstreamOf(branch.taskId!!).map(lookup::key)
             val up = order.filter { it != key && it in prerequisites }.firstOrNull { !isBelow(branches.getValue(it), branch) }
             if (up != null) branches.getValue(up).children += branch else roots += branch
         }
-        if (other.isNotEmpty()) roots += Branch("other", null, otherBranch, other)
+        if (other.isNotEmpty()) roots += Branch("other", null, l10n.t(Sessions.exchangeNotAboutTask), other)
         return roots
     }
 

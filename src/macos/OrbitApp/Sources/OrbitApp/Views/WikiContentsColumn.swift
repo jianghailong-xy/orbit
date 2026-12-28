@@ -10,12 +10,15 @@ import OrbitKit
 
 /// The directory column, over the model's reads.
 struct WikiContentsColumn: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     #if os(macOS)
     /// The foot's Share opens the space's link panel, as the web column's Share button does.
     @State private var sharing = false
     /// The space's public link, so the foot shows the green `Shared · Live` pill when one is open.
     @State private var shareRead: ShareLinkRead?
+    /// The search panel, from the line under the name.
+    @State private var searching = false
     #endif
 
     var body: some View {
@@ -33,11 +36,14 @@ struct WikiContentsColumn: View {
                         .padding(.trailing, 16)
                         .padding(.top, 25 + 5)
                         .padding(.bottom, 7)
+                    MacWikiSearchButton { searching = true }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 10)
                 }
                 ScrollView {
                     // The web's `.wk-toc-item` rows are 32pt and touch: no gap between them.
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        WikiContentsRows(groups: docGroups.isEmpty ? wiki.directory.map(WikiArticleLogic.directoryGroups) ?? [] : [],
+                        WikiContentsRows(groups: docGroups.isEmpty ? wiki.directory.map({ WikiArticleLogic.directoryGroups($0, l10n: l10n) }) ?? [] : [],
                                          at: model.nav.wikiContentsAt, docGroups: docGroups,
                                          planPending: wiki.plan.map { WikiPlanLogic.pending($0, runnerOnline: model.wikiMaintenanceRunnerOnline) } ?? 0,
                                          macColumn: true, activityLit: model.nav.wikiActivityOnTop,
@@ -59,6 +65,12 @@ struct WikiContentsColumn: View {
                     }
                 }
             }
+            .sheet(isPresented: $searching) {
+                MacWikiSearchView(wikiName: wiki.currentSpace.map { WikiSpaceLogic.names(wiki.spaces)[$0.id] ?? $0.title ?? $0.slug } ?? "",
+                                  search: { await wiki.search($0) },
+                                  openEntry: { open(.wikiEntry(entryID: $0)) },
+                                  openSection: { open(.wikiDoc(slug: $0, section: $1)) })
+            }
             .task(id: wiki.currentSpace?.id) {
                 shareRead = await readShareLink(wiki.currentSpace?.id)
             }
@@ -75,7 +87,7 @@ struct WikiContentsColumn: View {
                     case .head:
                         columnHead(wiki)
                     case .contents:
-                        WikiContentsRows(groups: docGroups.isEmpty ? wiki.directory.map(WikiArticleLogic.directoryGroups) ?? [] : [],
+                        WikiContentsRows(groups: docGroups.isEmpty ? wiki.directory.map({ WikiArticleLogic.directoryGroups($0, l10n: l10n) }) ?? [] : [],
                                          at: model.nav.wikiContentsAt, docGroups: docGroups,
                                          planPending: wiki.plan.map { WikiPlanLogic.pending($0, runnerOnline: model.wikiMaintenanceRunnerOnline) } ?? 0,
                                          macColumn: isMac, activityWaiting: wiki.currentSpaceWaiting, openActivity: { open(.wikiActivity) },
@@ -150,7 +162,7 @@ struct WikiContentsColumn: View {
     /// nil when healthy — never tied to the waiting count.
     private func activityAlarmParts(_ wiki: WikiModel) -> [WikiStatusPart] {
         guard let health = wiki.spaceHealth ?? wiki.activity?.health else { return [] }
-        return WikiHealthLogic.parts(health, now: Date(), narrow: false)
+        return WikiHealthLogic.parts(health, now: Date(), narrow: false, l10n: l10n)
             .filter { $0.mark == .dot && ($0.tone == .error || $0.tone == .warn) }
     }
 
@@ -178,11 +190,11 @@ struct WikiContentsColumn: View {
         VStack(spacing: 0) {
             Divider().overlay(OrbitTokens.Palette.borderSubtle)
             HStack(spacing: 6) {
-                MacWikiFootButton(title: WikiModeCopy.settings, glyph: "gearshape") { open(.wikiSettings) }
+                MacWikiFootButton(title: WikiModeCopy.settings(l10n), glyph: "gearshape") { open(.wikiSettings) }
                 if shareLive {
-                    MacWikiLiveShareButton(title: "Shared · Live") { sharing = true }
+                    MacWikiLiveShareButton(title: l10n.t(OrbitL10n.Wiki.shareLiveLabel)) { sharing = true }
                 } else {
-                    MacWikiFootButton(title: "Share", glyph: "globe") { sharing = true }
+                    MacWikiFootButton(title: l10n.t(OrbitL10n.Wiki.shareLabel), glyph: "globe") { sharing = true }
                 }
                 Spacer(minLength: 0)
             }

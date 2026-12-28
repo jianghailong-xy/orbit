@@ -1,4 +1,8 @@
+import { parseTimelineMarkerId } from '@orbit/shared';
+import { canonicalTimelineMarkerId } from './decisionReceipt';
 import { encodeId } from './idCodec';
+
+const ISO_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 
 /**
  * A link to one record of a session's transcript — a turn, an event or a tool call — and what the
@@ -48,18 +52,26 @@ export function sessionItemHref(sessionId: string, itemId: string): string {
 export const sessionOwnerItemHref = sessionItemHref;
 
 /**
- * The record a session URL names, in its public spelling — or null when it names none, or names
- * something that is not an id: a malformed link opens the session at its latest message, as a link
- * without the parameter does, rather than at an error.
+ * The record, timeline marker (`<kind>:<refId>`), or ISO 8601 timestamp a session URL names —
+ * or null when it names none, or names something invalid: a malformed link opens the session
+ * at its latest message, as a link without the parameter does, rather than at an error.
  */
 export function recordAtOf(search: URLSearchParams): string | null {
   const raw = search.get(RECORD_PARAM)?.trim();
-  if (!raw) return null;
+  if (!raw || raw.length > 200) return null;
   try {
     return encodeId(raw);
   } catch {
-    return null;
+    // Fall through to TimelineMarker ids and ISO timestamps supported by `?around=`.
   }
+  const marker = parseTimelineMarkerId(raw);
+  if (marker && /^[A-Za-z0-9_.:@-]{1,200}$/.test(raw)) {
+    return canonicalTimelineMarkerId(marker.kind, marker.refId);
+  }
+  if (ISO_TIMESTAMP_RE.test(raw) && !Number.isNaN(Date.parse(raw))) {
+    return raw;
+  }
+  return null;
 }
 
 /** The owner-item id a session URL names, or null for a malformed/missing parameter. */

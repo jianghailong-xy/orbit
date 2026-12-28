@@ -1,5 +1,8 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
@@ -29,27 +32,32 @@ data class PullRequestCardModel(
     val actions: List<PullRequestAction>,
 )
 
-object PullRequestWords {
-    const val VIEW = "View on GitHub ↗"
-    const val REVIEW = "Review on GitHub ↗"
-    const val LOG = "View log ↗"
-    const val SETTINGS = "Landing settings"
-    const val TIP = "Faster next time: with Push as me, landings go straight to main when you may push there, without waiting for a pull request."
-    const val TIP_LINK = "Landing settings ›"
-    const val DISMISS = "Hide this tip"
-    const val OPEN_SESSION = "Open session"
+/** The card's links and tip ([PullRequestText] in the reader's language, [PullRequestWords] in English; web `pullRequestWords`). */
+open class PullRequestText(val l10n: OrbitL10n) {
+    val VIEW get() = l10n.t(Projects.landingPrView)
+    val REVIEW get() = l10n.t(Projects.landingPrReview)
+    val LOG get() = l10n.t(Projects.landingPrLog)
+    val SETTINGS get() = l10n.t(Projects.landingPrSettings)
+    val TIP get() = l10n.t(Projects.landingPrTip)
+    val TIP_LINK get() = l10n.t(Projects.landingPrTipLink)
+    val DISMISS get() = l10n.t(Projects.landingPrDismiss)
+    val OPEN_SESSION get() = l10n.t(Projects.landingFixOpenSessionLink)
     /** An attempt held on its pull request: it stopped nothing, it waits for GitHub (design §4.2). */
-    const val WAITING_FOR_GITHUB = "Waiting for GitHub"
+    val WAITING_FOR_GITHUB get() = l10n.t(Projects.landingPageWaitingForGithub)
 }
+
+object PullRequestWords : PullRequestText(OrbitL10n(UiLanguage.EN))
 
 object LandingPullRequest {
     /** The pull request block a read model carries, or null when it carries none. */
     fun of(owner: JsonObject?): JsonObject? = owner?.obj("pullRequest")
 
-    fun card(pr: JsonObject, main: String): PullRequestCardModel {
+    fun card(pr: JsonObject, main: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): PullRequestCardModel {
+        val words = PullRequestText(l10n)
+        fun t(key: String, vararg args: Pair<String, Any>) = l10n.t(key, mapOf(*args))
         val number = (pr["number"] as? JsonPrimitive)?.intOrNull?.let { "#$it" }.orEmpty()
         val url = pr.text("url")?.takeIf { it.isNotEmpty() }
-        val view = url?.let { listOf(PullRequestAction(PullRequestWords.VIEW, it)) }.orEmpty()
+        val view = url?.let { listOf(PullRequestAction(words.VIEW, it)) }.orEmpty()
         val checks = pr.obj("checks")
         val passed = checks?.number("passed") ?: 0
         val required = checks?.number("required") ?: 0
@@ -57,42 +65,42 @@ object LandingPullRequest {
         val segments = List(maxOf(required, 0)) { i ->
             if (i < passed) PullRequestSegment.PASSED else if (i < passed + failed.size) PullRequestSegment.FAILED else PullRequestSegment.PENDING
         }
-        val count = "$passed of $required"
+        val count = t(Projects.landingPrCount, "passed" to passed, "required" to required)
         val state = pr.text("state")
         val condition = pr.text("condition")
         val refusal = pr.obj("refusal")
 
         if (state == "MERGED") {
             val sha = pr.text("mergedSha")?.takeIf { it.isNotEmpty() }?.take(7)
-            return PullRequestCardModel(PullRequestStage.MERGED, "Landed by pull request $number".trim(), null,
-                "Merged into $main${if (sha != null) " · $sha" else ""}", PullRequestTone.GREEN, segments, view)
+            return PullRequestCardModel(PullRequestStage.MERGED, t(Projects.landingPrLandedBy, "number" to number).trim(), null,
+                "${t(Projects.landingPrMergedInto, "main" to main)}${if (sha != null) " · $sha" else ""}", PullRequestTone.GREEN, segments, view)
         }
         if (state == "CLOSED") {
-            return PullRequestCardModel(PullRequestStage.CLOSED, "Pull request closed", null,
-                "Pull request $number was closed without merging it.".replace("  ", " "), PullRequestTone.RED, segments, view)
+            return PullRequestCardModel(PullRequestStage.CLOSED, t(Projects.landingPrClosed), null,
+                t(Projects.landingPrClosedDetail, "number" to number).replace("  ", " "), PullRequestTone.RED, segments, view)
         }
         if (condition == "CHECK_FAILED" && failed.isNotEmpty()) {
             val first = failed.first()
-            return PullRequestCardModel(PullRequestStage.CHECK_FAILED, "Check failed: ${first.text("name").orEmpty()}", null,
-                "Sent back to the session with the log. Fixes update this pull request.", PullRequestTone.RED, segments,
-                listOfNotNull(first.text("url")?.takeIf { it.isNotEmpty() }?.let { PullRequestAction(PullRequestWords.LOG, it) }) + view)
+            return PullRequestCardModel(PullRequestStage.CHECK_FAILED, t(Projects.landingPrCheckFailed, "check" to first.text("name").orEmpty()), null,
+                t(Projects.landingPrCheckFailedDetail), PullRequestTone.RED, segments,
+                listOfNotNull(first.text("url")?.takeIf { it.isNotEmpty() }?.let { PullRequestAction(words.LOG, it) }) + view)
         }
         if (refusal?.text("via") == "PUSH_AS_ME") {
-            return PullRequestCardModel(PullRequestStage.FELL_BACK, "Opened a pull request instead", "Push refused",
-                "GitHub refused the push to $main: “${refusal.text("message").orEmpty()}” Landing through pull request $number.",
-                PullRequestTone.AMBER, segments, view + PullRequestAction(PullRequestWords.SETTINGS, null))
+            return PullRequestCardModel(PullRequestStage.FELL_BACK, t(Projects.landingPrFellBack), t(Projects.landingPrPushRefused),
+                t(Projects.landingPrFellBackDetail, "main" to main, "message" to refusal.text("message").orEmpty(), "number" to number),
+                PullRequestTone.AMBER, segments, view + PullRequestAction(words.SETTINGS, null))
         }
         if (condition == "BEHIND") {
-            return PullRequestCardModel(PullRequestStage.CATCHING_UP, "Catching up with $main", count,
-                "$main moved since the pull request opened. Orbit is checking the branch again on the new $main.", PullRequestTone.BLUE, segments, view)
+            return PullRequestCardModel(PullRequestStage.CATCHING_UP, t(Projects.landingPrCatchingUp, "main" to main), count,
+                t(Projects.landingPrCatchingUpDetail, "main" to main), PullRequestTone.BLUE, segments, view)
         }
         if (condition == "REVIEW_REQUIRED" || condition == "CHANGES_REQUESTED" || condition == "MERGEABLE") {
-            return PullRequestCardModel(PullRequestStage.WAITING_FOR_REVIEW, "Waiting for review", "$count ✓",
-                "Checks passed. $main requires an approving review.", PullRequestTone.BLUE, segments,
-                url?.let { listOf(PullRequestAction(PullRequestWords.REVIEW, it)) }.orEmpty())
+            return PullRequestCardModel(PullRequestStage.WAITING_FOR_REVIEW, t(Projects.landingPrWaiting), "$count ✓",
+                t(Projects.landingPrWaitingDetail, "main" to main), PullRequestTone.BLUE, segments,
+                url?.let { listOf(PullRequestAction(words.REVIEW, it)) }.orEmpty())
         }
-        return PullRequestCardModel(PullRequestStage.OPENED, "Pull request open", count,
-            "$main requires a pull request. Waiting for the required checks.", PullRequestTone.BLUE, segments, view)
+        return PullRequestCardModel(PullRequestStage.OPENED, t(Projects.landingPrOpened), count,
+            t(Projects.landingPrOpenedDetail, "main" to main), PullRequestTone.BLUE, segments, view)
     }
 
     /** The Faster tip: on the waiting-for-review card only, and not once the workspace is on Push as me. */
@@ -100,29 +108,31 @@ object LandingPullRequest {
         model.stage == PullRequestStage.WAITING_FOR_REVIEW && !hidden && workspaceMode != "PUSH_AS_ME"
 }
 
-/** The workspace's landing setting: a "Landing" section with both choices visible (option A). */
-object WorkspaceLandingWords {
-    const val SECTION = "Landing"
-    const val LEAD = "How finished work reaches main on GitHub."
-    const val PULL_REQUEST = "Pull request"
-    const val PULL_REQUEST_BODY =
-        "Orbit pushes to main when GitHub allows it. When main requires a pull request, Orbit opens one and merges it once the branch's rules pass: required checks, and a review if one is required."
-    const val PUSH_AS_ME = "Push as me"
-    const val PUSH_AS_ME_BODY =
-        "Orbit pushes to main with your GitHub account, so a landing doesn't wait for a pull request where you may push past main's rules. Needs the right to push to main. If GitHub refuses, Orbit opens a pull request instead."
-    const val DEFAULT = "Default"
-    const val NOT_CONNECTED = "Connect GitHub to push as yourself."
-    const val CONNECT = "Connect GitHub ›"
-    const val NOT_GITHUB = "Landings push with this machine's Git credential."
-    const val REFUSED = "Push refused."
-    const val CONNECT_AGAIN = "Connect GitHub again ›"
-    const val REVIEW = "Review on GitHub ↗"
+/** The workspace's landing setting: a "Landing" section with both choices visible (option A). [WorkspaceLandingText] in the reader's
+ * language, [WorkspaceLandingWords] in English — the web's `LANDING_WORDS` in `WorkspaceLandingSetting.tsx`. */
+open class WorkspaceLandingText(val l10n: OrbitL10n) {
+    val SECTION get() = l10n.t(Projects.landingWorkspaceSection)
+    val LEAD get() = l10n.t(Projects.landingWorkspaceLead)
+    val PULL_REQUEST get() = l10n.t(Projects.landingWorkspacePullRequest)
+    val PULL_REQUEST_BODY get() = l10n.t(Projects.landingWorkspacePullRequestBody)
+    val PUSH_AS_ME get() = l10n.t(Projects.landingSettingsTransportPushAsMe)
+    val PUSH_AS_ME_BODY get() = l10n.t(Projects.landingWorkspacePushAsMeBody)
+    val DEFAULT get() = l10n.t(Projects.landingWorkspaceDefault)
+    val NOT_CONNECTED get() = l10n.t(Projects.landingWorkspaceNotConnected)
+    val CONNECT get() = l10n.t(Projects.landingWorkspaceConnect)
+    val NOT_GITHUB get() = l10n.t(Projects.landingWorkspaceNotGithub)
+    val REFUSED get() = l10n.t(Projects.landingWorkspaceRefused)
+    val CONNECT_AGAIN get() = l10n.t(Projects.landingWorkspaceConnectAgain)
+    val REVIEW get() = l10n.t(Projects.landingPrReview)
 
-    fun permissionsText(account: String) = "Landing through pull requests starts once $account accepts Orbit's updated GitHub permissions."
+    fun permissionsText(account: String) = l10n.t(Projects.landingWorkspacePermissions, mapOf("account" to account))
 
     fun refusalText(branch: String, repo: String?, message: String) =
-        "GitHub refused your last push to $branch${if (repo != null) " on $repo" else ""}: “$message” Landings here open a pull request until GitHub accepts your push. Connect GitHub again if your rights have changed."
+        if (repo != null) l10n.t(Projects.landingWorkspaceRefusalOnRepo, mapOf("branch" to branch, "repo" to repo, "message" to message))
+        else l10n.t(Projects.landingWorkspaceRefusal, mapOf("branch" to branch, "message" to message))
+}
 
+object WorkspaceLandingWords : WorkspaceLandingText(OrbitL10n(UiLanguage.EN)) {
     /** `owner/repo` of a GitHub URL, for the refusal notice. */
     fun repoSlug(url: String?): String? =
         Regex("github\\.com[/:]([^/]+/[^/.]+?)(?:\\.git)?/?$").find(url.orEmpty())?.groupValues?.get(1)

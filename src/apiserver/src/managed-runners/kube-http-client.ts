@@ -570,6 +570,18 @@ export function sandboxKubeClientFromProfile(profile: ManagedRunnerProfile, deps
   });
 }
 
+/** The dedicated service manager uses the same transport with its own namespace and credential. */
+export function serviceKubeClientFromProfile(profile: ManagedRunnerProfile, deps: KubeClientDependencies = {}): SandboxKubeClient {
+  const context = profile.services?.context;
+  if (!context) throw new Error('the managed runner profile has no services section');
+  return sandboxKubeClient({
+    ...kubeconfigAccess(context, deps.readFile),
+    namespace: context.namespace,
+    requestTimeoutMs: profile.lifecycle.requestTimeoutSeconds * 1000,
+    transport: deps.transport,
+  });
+}
+
 /** The sandbox namespace's client: PVCs and Pods over the transport, `pods/exec` over a WebSocket. */
 export function sandboxKubeClient(options: Omit<KubeHttpClientOptions, 'filesNamespace'>): SandboxKubeClient {
   const base = new KubeHttpClient(options);
@@ -633,13 +645,23 @@ async function openExec(client: Omit<KubeHttpClientOptions, 'filesNamespace'>, p
   url.searchParams.set('stdout', 'true');
   if (options.tty) url.searchParams.set('tty', 'true');
   else url.searchParams.set('stderr', 'true');
-  const token = client.token?.();
+  return openExecStream({ url, what, tls: client.tls, token: client.token?.(), handshakeTimeoutMs: client.requestTimeoutMs }, options);
+}
 
+/**
+ * An exec over a WebSocket that speaks Kubernetes' v5 framing: `pods/exec`, and a Mac host channel's
+ * (mac-channel-client.ts), which frames its own as Kubernetes does. `url` names the command and the streams already.
+ */
+export function openExecStream(
+  target: { url: URL; what: string; tls?: KubeTls; token?: string; handshakeTimeoutMs: number },
+  options: KubeExecOptions,
+): Promise<KubeExec> {
+  const { what } = target;
   return new Promise((resolve, reject) => {
-    const socket = new WebSocket(url, [EXEC_PROTOCOL], {
-      ...client.tls,
-      headers: token ? { authorization: `Bearer ${token}` } : {},
-      handshakeTimeout: client.requestTimeoutMs,
+    const socket = new WebSocket(target.url, [EXEC_PROTOCOL], {
+      ...target.tls,
+      headers: target.token ? { authorization: `Bearer ${target.token}` } : {},
+      handshakeTimeout: target.handshakeTimeoutMs,
       perMessageDeflate: false,
     });
     let opened = false;

@@ -7,8 +7,8 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import type { ManagedSandbox, ManagedSandboxEvent, Prisma } from '@prisma/client';
-import { PermissionMode, toUuid } from '@orbit/shared';
+import type { ManagedSandbox, ManagedSandboxEvent, ManagedSandboxKind, Prisma } from '@prisma/client';
+import { PermissionMode, type ShellStepSandboxKind, toUuid } from '@orbit/shared';
 import { IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
 import { PrismaService } from '../prisma/prisma.service';
@@ -23,6 +23,7 @@ import { accountSandboxesEnabled, inSandboxAccount, SANDBOXES_TURNED_OFF } from 
 import { EXEC_SANDBOX_STATES } from './sandbox-exec-records';
 import { SANDBOX_PURPOSE_RELEASE } from './sandbox-exec-protocol';
 import { sandboxMountViews, type SandboxMountView } from './sandbox-mount-records';
+import { PUBLIC_PREVIEW_MAX_MINUTES, type SandboxPreviewView } from './sandbox-preview';
 import {
   fetchGroupedSandboxPage,
   parseAccountSandboxPageQuery,
@@ -37,7 +38,7 @@ import {
   runnerSandboxStateWhere,
 } from './sandbox-runner-page';
 import { queuedReceiptMessage } from './sandbox-queue';
-import { sandboxMonthUsageByAccount, sandboxUsage, type SandboxUsage } from './sandbox-usage';
+import { sandboxMonthUsageByAccount, sandboxUsage, sandboxUsageByKind, type SandboxUsage, type SandboxUsageByKind } from './sandbox-usage';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
 
 /**
@@ -49,10 +50,10 @@ import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
  *     404 on every route, as a sandbox that does not exist is;
  *   - a call that names a session must name a LIVE session of the account assigned to the calling runner, else 403;
  *     one that names none is the owner's own terminal (S17) and runs for no session;
- *   - create and wake are refused in Plan and Don't Ask, from the stricter of `permissionMode` and
+ *   - create, wake, expose and unexpose are refused in Plan and Don't Ask, from the stricter of `permissionMode` and
  *     `actualPermissionMode` of the named session, whichever way the call arrived (tool, CLI or a direct call). Best
  *     effort by design: a call that drops the header is the owner's path (S17);
- *   - create, wake and extend ask the managed runners' eligibility rule (S18), disabled accounts excluded;
+ *   - create, wake, extend and expose ask the managed runners' eligibility rule (S18), disabled accounts excluded;
  *   - a create says what the sandbox is for, in `purpose` (§5): one without it, or with a blank one, is refused 400
  *     SANDBOX_PURPOSE_REQUIRED, and one over 200 characters 400 SANDBOX_PURPOSE_TOO_LONG;
  *   - while the account's owner has sandboxes turned off in Settings (the preference `sandboxesEnabled`, §3), create
@@ -110,8 +111,8 @@ const TURN_OFF_STOPS: ManagedSandbox['state'][] = ['RESOLVING', 'PROVISIONING', 
 const REFUSED_MODES: readonly string[] = [PermissionMode.PLAN, PermissionMode.DONT_ASK];
 
 export class SandboxCreateDto {
-  @IsOptional() @IsIn(['LINUX', 'ANDROID', 'WINDOWS']) kind?: 'LINUX' | 'ANDROID' | 'WINDOWS';
-  /** A curated profile of its kind: Android's `api36-phone` (default) or `api36-tablet`, Windows' `win11-dev` (its default and only profile). */
+  @IsOptional() @IsIn(['LINUX', 'ANDROID', 'WINDOWS', 'MACOS']) kind?: 'LINUX' | 'ANDROID' | 'WINDOWS' | 'MACOS';
+  /** A curated profile of its kind: Android's `api36-phone` (default) or `api36-tablet`, Windows' `win11-dev` or macOS' `macos26-dev` (each its kind's default and only profile). */
   @IsOptional() @IsString() profile?: string;
   /** What the sandbox is for, in one short sentence. Required: optional here so that create refuses its absence in its own words. */
   @IsOptional() @IsString() purpose?: string | null;
@@ -139,6 +140,19 @@ export class SandboxWakeDto {
 
 export class SandboxExtendDto {
   @IsInt() @Min(1) @Max(100_000) minutes!: number;
+}
+
+export class SandboxExposeDto {
+  /** The port the app in the sandbox listens on, 1024–65535. Its bounds are sandbox-preview.ts's to refuse, with its own code. */
+  @IsNumber() port!: number;
+  /** `public` asks the owner for public access; it never grants it. */
+  @IsOptional() @IsIn(['owner', 'public']) visibility?: 'owner' | 'public';
+  /** The public grant's lifetime once the owner confirms: 24 hours by default, at most seven days. */
+  @IsOptional() @IsInt() @Min(1) @Max(PUBLIC_PREVIEW_MAX_MINUTES) publicMinutes?: number;
+}
+
+export class SandboxUnexposeDto {
+  @IsNumber() port!: number;
 }
 
 /** Who is asking: the account, and for the runner's door the runner and the session header it carried. */
@@ -179,6 +193,8 @@ export interface SandboxView {
    * §6.2.3): the live one, or the newest when it ended by itself, with why.
    */
   mount?: SandboxMountView;
+  /** Its preview routes (sandbox-preview.ts), on the lists only, and only while previews are on. */
+  previews?: SandboxPreviewView[];
   /** While QUEUED (§16.5): its place in the order of asking, and when it last joined the queue. */
   queuePosition: number | null;
   queuedAt: string | null;
@@ -199,7 +215,7 @@ export function sandboxView(row: ManagedSandbox, queuePosition: number | null = 
   const queued = row.state === 'QUEUED';
   const landingStepId = extractLandingStepIdFromPurpose(row.purpose);
   return {
-    id: row.id, kind: row.kind, profile: row.androidProfile ?? row.windowsProfile,
+    id: row.id, kind: row.kind, profile: row.androidProfile ?? row.windowsProfile ?? row.macosProfile,
     state: row.state,
     purpose: row.purpose,
     imageRef: row.imageRef,
@@ -240,6 +256,8 @@ export interface AccountSandboxPage {
   items: AccountSandboxView[];
   nextCursor: string | null;
   total: number;
+  /** The type the page was narrowed to, on a read that asked for one: a client's proof that the server knew the filter. */
+  kind?: ManagedSandboxKind;
 }
 
 /** One page of kept sandboxes for agents and the CLI (`GET /runner/sandboxes/page`). */
@@ -320,6 +338,16 @@ export class SandboxControl {
   }
 
   /**
+   * The types of sandbox this server has turned on, in the order Settings → Sandboxes shows them. macOS is shown only
+   * to the account that may create one.
+   */
+  kinds(accountId: string): ManagedSandboxKind[] {
+    const { windows, android, macos } = this.lifecycle().sandbox;
+    return ['LINUX', ...(windows?.enabled ? ['WINDOWS' as const] : []), ...(android?.enabled ? ['ANDROID' as const] : []),
+      ...(macos?.enabled && macos.ownerAccountId === accountId ? ['MACOS' as const] : [])];
+  }
+
+  /**
    * The live session a call names, or null for the owner's own terminal. It must belong to the account, be assigned
    * to the calling runner, and be neither deleted nor completed; anything else is refused 403, and says nothing of
    * whether such a session exists.
@@ -352,11 +380,18 @@ export class SandboxControl {
     return session;
   }
 
-  private refuseInMode(session: { permissionMode: string | null; actualPermissionMode: string | null } | null, doing: 'create' | 'wake'): void {
+  private refuseInMode(session: { permissionMode: string | null; actualPermissionMode: string | null } | null, doing: 'create' | 'wake' | 'expose' | 'unexpose'): void {
     if (!session) return;
     const mode = [session.permissionMode, session.actualPermissionMode].find((m) => m !== null && REFUSED_MODES.includes(m));
     if (mode === undefined || mode === null) return;
     const name = mode === PermissionMode.PLAN ? 'Plan' : "Don't Ask";
+    if (doing === 'expose' || doing === 'unexpose') {
+      throw new ForbiddenException({
+        code: SANDBOX_REFUSED_IN_MODE,
+        message: `A sandbox's port cannot be ${doing}d in ${name} mode, because who can reach the sandbox is not changed there. `
+          + 'Leave this mode, or ask the owner to.',
+      });
+    }
     throw new ForbiddenException({
       code: SANDBOX_REFUSED_IN_MODE,
       message: `A sandbox cannot be ${doing === 'create' ? 'created' : 'woken'} in ${name} mode, because what runs in it is not reviewed. `
@@ -451,6 +486,7 @@ export class SandboxControl {
     stepId: string;
     stepName: string;
     claimGeneration: string;
+    kind?: ShellStepSandboxKind;
     image?: string;
     cpu?: number;
     ttlMinutes: number;
@@ -463,6 +499,7 @@ export class SandboxControl {
       runsForSessionId: null,
       createdByRunnerId: input.runnerId,
       purpose: landingShellStepSandboxPurpose(input.stepId, input.claimGeneration, input.stepName),
+      ...(input.kind ? { kind: input.kind === 'macos' ? 'MACOS' as const : 'WINDOWS' as const } : {}),
       ...(input.image ? { imageRef: input.image } : {}),
       cpuMillis: toMillis(input.cpu),
       ttlMinutes: input.ttlMinutes,
@@ -564,12 +601,22 @@ export class SandboxControl {
     const mine = (row: ManagedSandbox) => (session && row.runsForSessionId === session.id ? 0 : 1);
     // Only a sandbox that takes commands has a mount: a stop ends it.
     const mounts = await sandboxMountViews(this.prisma, rows.filter((row) => (EXEC_SANDBOX_STATES as readonly string[]).includes(row.state)).map((row) => row.id), new Date());
+    const previews = await this.previewsOf(rows);
     const views = await Promise.all(rows.map((row) => this.view(row)));
     return rows.map((row, index) => ({ row, index })).sort((a, b) => mine(a.row) - mine(b.row) || a.index - b.index).map(({ row, index }) => ({
       ...views[index],
       ...(row.state === 'PURGED' ? { purgedAt: row.purgedAt?.toISOString() ?? null } : {}),
       ...(mounts.has(row.id) ? { mount: mounts.get(row.id) } : {}),
+      ...previews(row),
     }));
+  }
+
+  /** The `previews` of each listed sandbox, or nothing while previews are off. */
+  private async previewsOf(rows: ManagedSandbox[]): Promise<(row: ManagedSandbox) => { previews?: SandboxPreviewView[] }> {
+    const { previews } = this.lifecycle();
+    if (!previews.on) return () => ({});
+    const views = await previews.viewsOf(rows);
+    return (row) => ({ previews: views.get(row.id) ?? [] });
   }
 
   /**
@@ -631,12 +678,13 @@ export class SandboxControl {
     ]);
 
     const rows = page.rows;
-    const [mounts, views] = await Promise.all([
+    const [mounts, previews, views] = await Promise.all([
       sandboxMountViews(
         this.prisma,
         rows.filter((row) => (EXEC_SANDBOX_STATES as readonly string[]).includes(row.state)).map((row) => row.id),
         new Date(),
       ),
+      this.previewsOf(rows),
       Promise.all(rows.map((row) => this.view(row))),
     ]);
 
@@ -645,6 +693,7 @@ export class SandboxControl {
         ...views[index],
         ...(row.state === 'PURGED' ? { purgedAt: row.purgedAt?.toISOString() ?? null } : {}),
         ...(mounts.has(row.id) ? { mount: mounts.get(row.id) } : {}),
+        ...previews(row),
       })),
       nextCursor: page.nextCursor,
       total,
@@ -683,18 +732,21 @@ export class SandboxControl {
    * Paginated list of the account's sandboxes for Settings → Sandboxes (§9):
    * - `scope=active`: only running/starting/stopping/queued sandboxes, plus the count All sandboxes shows;
    * - `month=YYYY-MM`: sandboxes with any run overlapping that UTC month (for By month name resolution);
-   * - default (`scope=all`): cursor-paginated in All sandboxes order (active, stopped, failed, deleted; newest first
+   * - default (`scope=all`): cursor-paginated in All sandboxes order (active, then ended; newest first
    *   within each), with each row's total core-hours computed from its runs. A sandbox still waiting for its first
    *   run is left out of this list and of `total`.
+   *
+   * `kind=LINUX|ANDROID|WINDOWS|MACOS` narrows any of the three, and `total`, to one type (S39), and the answer then
+   * names it.
    */
   async accountPage(
     caller: SandboxCaller,
-    query: { cursor?: string; limit?: string; scope?: string; month?: string },
+    query: { cursor?: string; limit?: string; scope?: string; month?: string; kind?: string },
     now = new Date(),
   ): Promise<AccountSandboxPage> {
     const lifecycle = this.lifecycle();
     const parsed = parseAccountSandboxPageQuery(query);
-    const baseWhere = { accountId: caller.accountId, deploymentId: lifecycle.deploymentId };
+    const baseWhere = { accountId: caller.accountId, deploymentId: lifecycle.deploymentId, ...(parsed.kind ? { kind: parsed.kind } : {}) };
     // One still waiting for its first run (queued, or on its way up) is not history yet: Running and pending shows it,
     // and All sandboxes and its count leave it out until it has run. One that ended without running stays.
     const startedWhere = { ...baseWhere, NOT: { hasRun: false, state: { in: [...SANDBOX_HISTORY_GROUPS[0]] } } };
@@ -746,9 +798,10 @@ export class SandboxControl {
       nextCursor = page.nextCursor;
     }
 
-    const [titles, views, runs] = await Promise.all([
+    const [titles, views, previews, runs] = await Promise.all([
       this.sessionTitles(caller.accountId, rows.map((row) => row.runsForSessionId)),
       Promise.all(rows.map((row) => this.view(row))),
+      this.previewsOf(rows),
       rows.length === 0
         ? Promise.resolve([])
         : this.prisma.managedSandboxRun.findMany({
@@ -760,6 +813,7 @@ export class SandboxControl {
     return {
       items: rows.map((row, index) => ({
         ...views[index],
+        ...previews(row),
         runsForSessionTitle: row.runsForSessionId === null ? null : titles.get(row.runsForSessionId) ?? null,
         purgeReason: row.purgeReason,
         purgedAt: row.purgedAt?.toISOString() ?? null,
@@ -767,6 +821,7 @@ export class SandboxControl {
       })),
       nextCursor,
       total,
+      ...(parsed.kind ? { kind: parsed.kind } : {}),
     };
   }
 
@@ -799,12 +854,31 @@ export class SandboxControl {
    * days and months those of `timeZone`.
    */
   async usage(caller: SandboxCaller, now = new Date(), timeZone = 'UTC'): Promise<SandboxUsage> {
+    const { runs, serviceRuns } = await this.usageRuns(caller);
+    return sandboxUsage(runs, now, timeZone, serviceRuns);
+  }
+
+  /** The owner's own read, for Settings → Sandboxes: the same, with the types turned on here and each type's months (S39). */
+  async ownerUsage(caller: SandboxCaller, now = new Date(), timeZone = 'UTC'): Promise<SandboxUsage & { kinds: ManagedSandboxKind[]; byKind: SandboxUsageByKind }> {
+    const { runs, serviceRuns } = await this.usageRuns(caller);
+    return {
+      ...sandboxUsage(runs, now, timeZone, serviceRuns),
+      kinds: this.kinds(caller.accountId),
+      byKind: sandboxUsageByKind(runs, now, timeZone),
+    };
+  }
+
+  private async usageRuns(caller: SandboxCaller) {
     const lifecycle = this.lifecycle();
     const runs = await this.prisma.managedSandboxRun.findMany({
       where: { sandbox: { accountId: caller.accountId, deploymentId: lifecycle.deploymentId } },
-      select: { sandboxId: true, cpu: true, startedAt: true, endedAt: true },
+      select: { sandboxId: true, cpu: true, startedAt: true, endedAt: true, sandbox: { select: { kind: true } } },
     });
-    return sandboxUsage(runs, now, timeZone);
+    const serviceRuns = await this.prisma.managedServiceRun.findMany({
+      where: { service: { accountId: caller.accountId, deploymentId: lifecycle.deploymentId } },
+      select: { serviceId: true, cpu: true, startedAt: true, endedAt: true },
+    });
+    return { runs: runs.map(({ sandbox, ...run }) => ({ ...run, kind: sandbox.kind })), serviceRuns };
   }
 
   /** Admin → Users: every account's core-hours this UTC month, from the runs that overlap it (§9, sandbox-usage.ts). */
@@ -815,7 +889,14 @@ export class SandboxControl {
       where: { sandbox: { deploymentId: lifecycle.deploymentId }, OR: [{ endedAt: null }, { endedAt: { gt: monthStart } }] },
       select: { sandboxId: true, cpu: true, startedAt: true, endedAt: true, sandbox: { select: { accountId: true } } },
     });
-    return sandboxMonthUsageByAccount(runs.map(({ sandbox, ...run }) => ({ ...run, accountId: sandbox.accountId })), now);
+    const serviceRuns = await this.prisma.managedServiceRun.findMany({
+      where: { service: { deploymentId: lifecycle.deploymentId }, OR: [{ endedAt: null }, { endedAt: { gt: monthStart } }] },
+      select: { cpu: true, startedAt: true, endedAt: true, service: { select: { accountId: true } } },
+    });
+    return sandboxMonthUsageByAccount([
+      ...runs.map(({ sandbox, ...run }) => ({ ...run, accountId: sandbox.accountId })),
+      ...serviceRuns.map(({ service, ...run }) => ({ ...run, accountId: service.accountId })),
+    ], now);
   }
 
   /**
@@ -832,7 +913,7 @@ export class SandboxControl {
     const stopped: string[] = [];
     try {
       const rows = await inSandboxAccount(this.prisma, accountId, (tx) =>
-        tx.managedSandbox.findMany({ where: { accountId, deploymentId: lifecycle.deploymentId, OR: [{ state: { in: TURN_OFF_STOPS } }, { kind: { in: ['ANDROID', 'WINDOWS'] }, state: 'STOPPING', stopReason: null }] }, select: { id: true } }));
+        tx.managedSandbox.findMany({ where: { accountId, deploymentId: lifecycle.deploymentId, OR: [{ state: { in: TURN_OFF_STOPS } }, { kind: { in: ['ANDROID', 'WINDOWS', 'MACOS'] }, state: 'STOPPING', stopReason: null }] }, select: { id: true } }));
       for (const { id } of rows) {
         await lifecycle.stop(accountId, id, 'TURNED_OFF_IN_SETTINGS');
         stopped.push(id);
@@ -850,6 +931,35 @@ export class SandboxControl {
     await this.refuseLandingShellStepSandbox(session, caller.accountId, sandboxId);
     await this.refuseIneligible(caller.accountId);
     return this.view(await lifecycle.extend(caller.accountId, sandboxId, dto.minutes));
+  }
+
+  /** An HTTPS preview of one of its ports (sandbox-preview.ts). At the runner door, `public` only asks the owner; at the owner's LOGIN door, `public` grants directly. */
+  async expose(caller: SandboxCaller, sandboxId: string, dto: SandboxExposeDto, ownerDirectPublic = false): Promise<{ preview: SandboxPreviewView }> {
+    const { previews } = this.lifecycle();
+    const session = await this.callingSession(caller);
+    await this.refuseLandingShellStepSandbox(session, caller.accountId, sandboxId);
+    this.refuseInMode(session, 'expose');
+    await this.refuseIneligible(caller.accountId);
+    return {
+      preview: await previews.expose({
+        accountId: caller.accountId,
+        sandboxId,
+        sessionId: session?.id ?? null,
+        port: dto.port,
+        visibility: dto.visibility,
+        ownerDirectPublic,
+        publicMinutes: dto.publicMinutes,
+      }),
+    };
+  }
+
+  /** Takes a port's preview away, whichever switch is off: closing one is always allowed. */
+  async unexpose(caller: SandboxCaller, sandboxId: string, dto: SandboxUnexposeDto): Promise<{ sandboxId: string; port: number; unexposed: true }> {
+    const { previews } = this.lifecycle();
+    const session = await this.callingSession(caller);
+    await this.refuseLandingShellStepSandbox(session, caller.accountId, sandboxId);
+    this.refuseInMode(session, 'unexpose');
+    return previews.unexpose({ accountId: caller.accountId, sandboxId, port: dto.port });
   }
 
   async stop(caller: SandboxCaller, sandboxId: string): Promise<SandboxView> {

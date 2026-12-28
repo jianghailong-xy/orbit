@@ -466,13 +466,10 @@ test('reopen -> DONE hands the old integration card to the new generation, then 
       assert.ok(read.withCoordinator.some((row) => row.itemId === failed.firstItemId),
         'the H1 card remains in the owed reader');
 
-      // The queued and running states are both protected from a second turn and from the clock.
+      // The queued and running states are both protected from a second turn and from the reclaim.
       await stack.openItems.deliverForTasks([failed.taskId]);
       await stack.openItems.deliverOwed(w.projectId);
-      await stack.db.$executeRaw(Prisma.sql`
-        UPDATE "project_open_item" SET "escalate_at" = now() - interval '1 minute'
-         WHERE "id" = ${failed.firstItemId}::uuid`);
-      assert.deepEqual((await stack.escalation.sweep()).filter((row) => row.itemId === failed.firstItemId), []);
+      assert.deepEqual((await stack.escalation.reclaimOwnerHeld()).filter((row) => row.itemId === failed.firstItemId), []);
       assert.equal(
         await stack.db.projectOpenItemDelivery.count({ where: { itemId: failed.firstItemId } }),
         beforeDeliveries,
@@ -483,7 +480,7 @@ test('reopen -> DONE hands the old integration card to the new generation, then 
       assert.equal(rerun.jobId, reopened.jobId);
       await stack.openItems.deliverForTasks([failed.taskId]);
       await stack.openItems.deliverOwed(w.projectId);
-      assert.deepEqual((await stack.escalation.sweep()).filter((row) => row.itemId === failed.firstItemId), []);
+      assert.deepEqual((await stack.escalation.reclaimOwnerHeld()).filter((row) => row.itemId === failed.firstItemId), []);
       old = await openItem(stack, failed.firstItemId);
       assert.equal(old.assignee, 'COORDINATOR');
       assert.equal(await stack.db.projectOpenItemDelivery.count({ where: { itemId: failed.firstItemId } }), beforeDeliveries);

@@ -103,8 +103,11 @@ class CrossingCardsTest {
         assertEquals(listOf("moved", "approved", "approved"), listOf("MOVE_TASK", "FILE_TASK", "DEPEND_ON_TASK").map { CrossingCards.badge(of(it, 1, "APPLIED")) })
         assertEquals(listOf("refused", "refused", "refused"), listOf("MOVE_TASK", "FILE_TASK", "DEPEND_ON_TASK").map { CrossingCards.badge(of(it, 1, "DENIED")) })
         assertEquals("answered", CrossingCards.badge(batch(row("a", state = "DENIED", decidedAt = at(1)), row("b", state = "APPLIED", decidedAt = at(2)))))
-        assertEquals(listOf("task", "tasks", "dependency", "dependencies"),
-            listOf(of("FILE_TASK", 1), of("MOVE_TASK", 2), of("DEPEND_ON_TASK", 1), of("DEPEND_ON_TASK", 2)).map(CrossingCards::noun))
+        // The same words in Chinese, off the catalog keys the web draws them with.
+        val zh = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.ZH_HANS)
+        assertEquals(zh.t(io.orbitd.android.core.i18n.generated.Projects.crossingsTitle), ProjectCrossingsWords(zh).title)
+        assertNotEquals(CrossingCards.title(of("DEPEND_ON_TASK", 2)), CrossingCardsWords(zh).title(of("DEPEND_ON_TASK", 2)))
+        assertNotEquals(CrossingCards.listHead(of("MOVE_TASK", 1)), CrossingCardsWords(zh).listHead(of("MOVE_TASK", 1)))
         assertEquals(listOf("Tasks to move", "Tasks to file", "Tasks waited on"),
             listOf("MOVE_TASK", "FILE_TASK", "DEPEND_ON_TASK").map { CrossingCards.listHead(of(it, 1)) })
         assertEquals("move · 2 waiting", CrossingCards.waitingLine(of("MOVE_TASK", 2)))
@@ -192,13 +195,21 @@ class CrossingCardsTest {
         assertEquals(CrossingCards.Answerer.HERE, CrossingCards.answerer(seenLive = false, pressed = false))
     }
 
-    @Test fun cardsArePlacedAfterTheLastRowAtOrBeforeTheirMoment() {
-        val times = listOf("2026-11-10T08:59:00Z", null, "2026-11-10T09:01:00Z", "2026-11-10T09:05:00Z")
+    @Test fun cardsArePlacedStrictlyByServerMarkerAfterSeq() {
+        val rowSeqs = listOf(10L, 20L, 30L)
         val early = batch(row("e", requestedAt = "2026-11-10T08:00:00.000Z"))
         val mid = batch(row("m", requestedAt = "2026-11-10T09:02:00.000Z"))
         val late = batch(row("l", requestedAt = "2026-11-10T10:00:00.000Z"))
-        val placed = CrossingCards.place(times, listOf(early, mid, late))
-        assertEquals(listOf(early), placed[-1]); assertEquals(listOf(mid), placed[2]); assertEquals(listOf(late), placed[3])
+        val markers = listOf(
+            io.orbitd.android.core.realtime.TimelineMarker("crossing_batch:${early.id}", io.orbitd.android.core.realtime.TimelineMarkerKind.CROSSING_BATCH,
+                early.id, early.moment!!, io.orbitd.android.core.realtime.TimelineMarkerPlacement.Head),
+            io.orbitd.android.core.realtime.TimelineMarker("crossing_batch:${mid.id}", io.orbitd.android.core.realtime.TimelineMarkerKind.CROSSING_BATCH,
+                mid.id, mid.moment!!, io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(20L)),
+            io.orbitd.android.core.realtime.TimelineMarker("crossing_batch:${late.id}", io.orbitd.android.core.realtime.TimelineMarkerKind.CROSSING_BATCH,
+                late.id, late.moment!!, io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(30L)),
+        )
+        val placed = CrossingCards.place(rowSeqs, markers, listOf(early, mid, late), hasOlder = false)
+        assertEquals(listOf(early), placed[-1]); assertEquals(listOf(mid), placed[1]); assertEquals(listOf(late), placed[2])
     }
 
     // MARK: task moves served to a session (waiting-on-you-removal, owner 11-12)

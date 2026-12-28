@@ -474,6 +474,14 @@ test('SubAgent lifecycle: turn end, runner restart, the wake and its wording', {
     assert.ok(!content.includes('bg_run'), content);
   });
 
+  await t.test('a background SubAgent stopped with its session (wake: false) does not wake it', async () => {
+    const sessionId = await parkedParent();
+    const opened = await subagents.createSubagentRun(runner, sessionId, create({ toolUseId: 'toolu_01Stop', background: true }));
+    await subagents.updateSubagentRun(runner, sessionId, opened.runId, update({ status: 'STOPPED', wake: false }));
+    assert.equal((await wakeTurns(sessionId)).length, 0);
+    assert.equal((await prisma.subagentRun.findUniqueOrThrow({ where: { id: opened.runId } })).wakeOwed, false);
+  });
+
   await t.test('a parent that has ended is not woken, and its wake is settled so the sweep leaves it', async () => {
     const sessionId = await parkedParent();
     const opened = await subagents.createSubagentRun(runner, sessionId, create({ toolUseId: 'toolu_01Gone', background: true }));

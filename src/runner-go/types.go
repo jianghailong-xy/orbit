@@ -123,6 +123,9 @@ type HeartbeatRequest struct {
 	// for it here can only ever fail. A pointer so `false` is still sent — the control plane's
 	// NULL means "not reported", and a non-root runner has to be able to say so.
 	RunsAsRoot *bool `json:"runsAsRoot,omitempty"`
+	// HostTools is, for each tool looked for, whether this machine's login shell has it (host_tools.go). Omitted until
+	// the first lookup ends.
+	HostTools map[string]bool `json:"hostTools,omitempty"`
 	// Resources is the machine's CPU, memory and disk now (machine_resources.go), sent on every beat
 	// by a runner that declares machine-resources/v1.
 	Resources *MachineResources `json:"resources,omitempty"`
@@ -143,6 +146,8 @@ type HeartbeatRequest struct {
 	// ConditionSamples are the condition probes' readings since the last answered beat (condition_probe.go), oldest
 	// first per condition. Only a runner that declares condition-probe/v1 sends them; omitted when there are none.
 	ConditionSamples []ConditionSample `json:"conditionSamples,omitempty"`
+	// Answers the machine-switch commands until acknowledged on a successful beat.
+	SessionMoveResults []SessionMoveResult `json:"sessionMoveResults,omitempty"`
 }
 
 // ConditionProbe is one condition whose probe this runner runs (docs/condition-triggers-design.md §4.2), as the
@@ -487,6 +492,8 @@ type HeartbeatResponse struct {
 	// but its running SubAgent runs and bg_run jobs are left to end by themselves (session_keep_work.go). Absent
 	// from an older control plane, which reads as none.
 	KeepWorkSessionIDs []string `json:"keepWorkSessionIds,omitempty"`
+	// Machine switches between online runners of the same workspace (session-machine-move/v1).
+	SessionMoveRequests []SessionMoveCommand `json:"sessionMoveRequests,omitempty"`
 	// The owner-request secrets this runner may hold (secret_store.go), sent only to a runner that declares
 	// owner-secret/v1. A POINTER because only a present list states anything: absent (an older control plane, or an
 	// answer that reconciled nothing) removes nothing, and [] means hold nothing.
@@ -556,6 +563,9 @@ type HeartbeatResponse struct {
 	// A "clean up this checkout" the user asked for after seeing it reported wedged. Nil on older
 	// control planes and whenever no repair is in flight. Redelivered until we report an outcome.
 	RepoCleanupRequest *RepoCleanupCommand `json:"repoCleanupRequest,omitempty"`
+	// A fenced on-demand sweep of this runner's session checkouts. Redelivered until its result is
+	// accepted; the relay deduplicates it by OperationID and retries an unacknowledged result.
+	WorktreeReclaimRequest *WorktreeReclaimCommand `json:"worktreeReclaimRequest,omitempty"`
 	// Main checkout reads and actions (docs/main-checkout-git-contract.md §10), each handed out
 	// once and answered at /runner/main-checkout/:id/{snapshot,result}. Only to a runner that
 	// declares main-checkout-git/v1.
@@ -850,6 +860,10 @@ type IntegrationJobCommand struct {
 	PlanStepID             string                             `json:"planStepId,omitempty"`
 	ShellStep              *IntegrationShellStepSpec          `json:"shellStep,omitempty"`
 	RequireGithubPr        bool                               `json:"requireGithubPr,omitempty"`
+	// FastCarry is set on a LAND_CANDIDATE that may carry its candidate onto a target that moved, instead of answering
+	// TARGET_MOVED for it to be checked again (landing_fast_carry.go). Sent only to a runner that declared
+	// landingFastCarryCapabilityV1.
+	FastCarry *IntegrationFastCarryOffer `json:"fastCarry,omitempty"`
 	// BaselineSha is the candidate's base commit, sent with a LANDING_STEP_SHELL. When the step's command fails, the
 	// job runs it again in the baseline view: the candidate commit still checked out, its files swapped for this
 	// commit's tree (docs/landing-agent-first-design.md §3.1). An older control plane sends none, and nothing is re-run.
@@ -886,6 +900,53 @@ type IntegrationJobCommand struct {
 	// sandboxPoll shortens the wait between asks for a provisioning sandbox for a test; zero is the package's. Never
 	// on the wire.
 	sandboxPoll time.Duration
+	// attestFastCarry has the control plane record what FastCarry made, under this claim: the transport's in a runner,
+	// a fake in a test. Nil, nothing is carried. Never on the wire.
+	attestFastCarry func(ctx context.Context, req IntegrationFastCarryAttestRequest) error
+}
+
+// IntegrationFastCarryOffer is what a LAND_CANDIDATE needs to carry its candidate onto a target that moved
+// (docs/design/parallel-landing-queue.md §1.2).
+type IntegrationFastCarryOffer struct {
+	// BaseSha is the target commit the candidate was checked on. The repository's rules are read from it, and what the
+	// candidate and the target each changed is measured from it.
+	BaseSha string `json:"baseSha"`
+	// CandidateRef is the holding ref of the candidate a carry makes.
+	CandidateRef string `json:"candidateRef"`
+}
+
+// IntegrationFastCarryAttestRequest has the control plane record a carried candidate as what this job lands, before
+// anything is pushed to the target (POST /runner/integration-jobs/:id/fast-carry-attest).
+type IntegrationFastCarryAttestRequest struct {
+	ClaimGeneration string `json:"claimGeneration"`
+	LeaseOwner      string `json:"leaseOwner"`
+	// The target commit the candidate was checked on, and the one it was carried onto.
+	FromBaseSha string `json:"fromBaseSha"`
+	ToBaseSha   string `json:"toBaseSha"`
+	// The candidate that was checked, and what it became.
+	FromCandidateCommitSha string                    `json:"fromCandidateCommitSha"`
+	FromCandidateTreeSha   string                    `json:"fromCandidateTreeSha"`
+	CandidateCommitSha     string                    `json:"candidateCommitSha"`
+	CandidateTreeSha       string                    `json:"candidateTreeSha"`
+	CandidatePatchDigest   string                    `json:"candidatePatchDigest,omitempty"`
+	Proof                  IntegrationFastCarryProof `json:"proof"`
+}
+
+// IntegrationFastCarryProof is why the carried candidate needed no new checks, in terms anybody with the repository can
+// work out again from the request's commits: which rules were read, what each side changed under them, and that the
+// candidate's change is the same on both bases (one digest stands for both).
+type IntegrationFastCarryProof struct {
+	// ScopesBlobSha is .orbit/landing-scopes.json as it was at fromBaseSha.
+	ScopesBlobSha string `json:"scopesBlobSha"`
+	// A digest is the SHA-256 of `git diff-tree -r -z --no-renames` between the two commits.
+	CandidateScopes       []string `json:"candidateScopes"`
+	CandidateFilesChanged int      `json:"candidateFilesChanged"`
+	CandidateDeltaDigest  string   `json:"candidateDeltaDigest"`
+	UpstreamScopes        []string `json:"upstreamScopes"`
+	UpstreamFilesChanged  int      `json:"upstreamFilesChanged"`
+	UpstreamDeltaDigest   string   `json:"upstreamDeltaDigest"`
+	// UpstreamPaths is the first fastCarryMaxPaths of what the target changed.
+	UpstreamPaths []string `json:"upstreamPaths"`
 }
 
 // IntegrationCandidateSourceCommit is one source commit/ref a PREPARE_CANDIDATE job merges or rebases
@@ -913,6 +974,8 @@ type IntegrationShellStepSpec struct {
 
 // IntegrationShellStepSandbox is a SHELL step's sandbox as the plan asked for it (§6.4.1).
 type IntegrationShellStepSandbox struct {
+	// Kind is "" for Linux, or "macos" or "windows" (landing_step_sandbox_guest.go), which take none of the fields below.
+	Kind  string   `json:"kind,omitempty"`
 	Image string   `json:"image,omitempty"`
 	CPU   *float64 `json:"cpu,omitempty"`
 	// Tree is how the candidate's tree reaches the sandbox: "" or "copy" copies it into /work, "mount" serves this
@@ -1139,9 +1202,10 @@ type IntegrationJobResultRequest struct {
 	FilesChanged       *int                     `json:"filesChanged,omitempty"`
 	// With PREPARE_CANDIDATE READY: repo-relative changed file paths, git diff --stat, and bounded
 	// redacted git diff --unified=3 --no-color excerpt between baseSha and candidateCommitSha.
-	ChangedPaths       []string                 `json:"changedPaths,omitempty"`
-	DiffStat           string                   `json:"diffStat,omitempty"`
-	DiffExcerpt        string                   `json:"diffExcerpt,omitempty"`
+	ChangedPaths         []string `json:"changedPaths,omitempty"`
+	DiffStat             string   `json:"diffStat,omitempty"`
+	DiffExcerpt          string   `json:"diffExcerpt,omitempty"`
+	CandidatePatchDigest string   `json:"candidatePatchDigest,omitempty"`
 	// With PREPARE_CANDIDATE, whatever its state: the command's RetiredCandidateRefs that are gone from the
 	// remote after this job, deleted now or already absent. The control plane never names them again.
 	RetiredCandidateRefsDeleted []string `json:"retiredCandidateRefsDeleted,omitempty"`
@@ -1371,6 +1435,8 @@ type ClaudeAccountSwapNow struct {
 // can show the URL to approve and then the outcome. `URL` is set with "awaiting_code" and
 // "awaiting_approval"; `UserCode` only with the latter (the device flow's one-time code, which
 // the user types on that page); `Message` carries the reason for "failed".
+//
+// URL is the sign-in page; with a failure, the page the CLI asks the person to open before trying again.
 type LoginResultRequest struct {
 	Status   string `json:"status"`
 	URL      string `json:"url,omitempty"`
@@ -1405,6 +1471,9 @@ type MergeCommand struct {
 	// TargetBranch is the branch to merge INTO. Empty → auto-detect main, else master (the
 	// original behavior); set when the user picked a target from the status bar's dropdown.
 	TargetBranch string `json:"targetBranch,omitempty"`
+	// CreateTarget: the owner asked for a target this repository did not report, so a TargetBranch
+	// that is neither here nor on origin is created from main (see ensureMergeTarget).
+	CreateTarget bool `json:"createTarget,omitempty"`
 	// BaseSha is the commit the session's branch forked from, as the control plane recorded it
 	// at /complete. The merge replays from here so it carries only the session's own commits
 	// (see replayAnchor); the local base ref is gone by then for a torn-down checkout. Empty on
@@ -1781,10 +1850,18 @@ type ClaimedSession struct {
 	HelpAsk          *HelpAskMarker `json:"helpAsk,omitempty"`
 	SessionUUID      string         `json:"sessionUuid"`
 	RuntimeSessionID string         `json:"runtimeSessionId,omitempty"`
+	// SeedFromRecord is the seed-from-record flag (session_handoff.go): the session was moved by handoff and its new
+	// native conversation has not taken the handoff yet. The engine starts its new-session path whatever
+	// RuntimeSessionID names, and its first prompt opens with Orbit's record of the old conversation. Nil otherwise;
+	// cleared on the job once the engine took that prompt, so a respawn resumes the conversation it went into.
+	SeedFromRecord *SessionHandoffSeed `json:"seedFromRecord,omitempty"`
 	// LeaseOwner is the runner process identity observed when the server built this claim.
 	// A fresh process CAS-takes it over before it may activate an inbox generation.
 	LeaseOwner string `json:"leaseOwner,omitempty"`
 	MaxSeq     int    `json:"maxSeq"`
+	// RanElsewhere: the newest messages of this Claude session were stored by another runner, so a transcript
+	// here from an earlier stay lacks them (noteConversationRanElsewhere).
+	RanElsewhere bool `json:"ranElsewhere,omitempty"`
 	// Resume marks a session revived from an ended state: like a reclaim, claude's
 	// session already exists, so even the first spawn must --resume. Server-set.
 	Resume bool `json:"resume"`
@@ -1806,6 +1883,10 @@ type ClaimedSession struct {
 	// so the `orbit mcp` server can attribute task work and resolve the current task.
 	AgentID string `json:"agentId,omitempty"`
 	TaskID  string `json:"taskId,omitempty"`
+	// AcceptanceCommand is the task's EXECUTABLE acceptance command, sent on the claim that starts a task run's
+	// first turn so the runner can look up the programs it calls before the work starts (acceptance_preflight.go).
+	// Absent on every other claim.
+	AcceptanceCommand string `json:"acceptanceCommand,omitempty"`
 	// AllowOrchestration mirrors the account's Session orchestration switch; injected as
 	// ORBIT_ALLOW_ORCHESTRATION so `orbit mcp` conditionally exposes the session_* tools.
 	AllowOrchestration bool `json:"allowOrchestration,omitempty"`
@@ -1828,6 +1909,14 @@ type ClaimedSession struct {
 	// ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED, with managed runners on and the Kubernetes backend); the tools that act on it
 	// come with the sandbox tasks. Absent means off: absent tools.
 	SandboxEnabled bool `json:"sandboxEnabled,omitempty"`
+	// PreviewEnabled is set while sandbox previews are switched on on the server (its
+	// ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED, with the sandbox switch on); the tools that act on it
+	// come with the preview tasks. Absent means off: absent tools.
+	PreviewEnabled bool `json:"previewEnabled,omitempty"`
+	// ServicesEnabled is set while Orbit Cloud hosted services are switched on on the server (its
+	// ORBIT_MANAGED_RUNNER_SERVICES_ENABLED, with the sandbox switch on); injected as ORBIT_SERVICES=on,
+	// which offers the ten service_* tools and `orbit service` (service_tools.go). Absent means off: absent tools.
+	ServicesEnabled bool `json:"servicesEnabled,omitempty"`
 	// WorkflowsDisabled is set when the session's Agent may not start a workflow: its Workflows switch is off, or its
 	// SubAgents are. Injected as ORBIT_WORKFLOWS=off, which leaves the workflow tool out of `orbit mcp`
 	// (subagent_workflow.go); delegate is not affected. Absent means on.
@@ -1835,6 +1924,10 @@ type ClaimedSession struct {
 	// ScheduleRun is set for the session of a scheduled task's run (Session.scheduleRunId); injected as
 	// ORBIT_SCHEDULE_RUN=1, which lists schedule_run_report in its `orbit mcp` (schedule_tools.go).
 	ScheduleRun bool `json:"scheduleRun,omitempty"`
+	// AgyHookTrust is the account owner's approvals of a checkout's own .agents/hooks.json on this runner, each for
+	// one file at one SHA-256 with the programs its hooks run (antigravity_hook_trust.go). The server keeps them and
+	// sends them with the claim; the runner stores none, since a command the session runs could write one.
+	AgyHookTrust []AgyHookTrust `json:"agyHookTrust,omitempty"`
 	// OpenedBy names the platform role that opened the session (e.g. POLICY_GATE, LANDING_VERIFIER,
 	// docs/design/agent-first-landing.md §6.1, §6.4, §9.2). When POLICY_GATE or LANDING_VERIFIER,
 	// the runner enforces strict MCP tool allowlists, read-only git credentials, and post-turn
@@ -1855,6 +1948,9 @@ type ClaimedSession struct {
 	// Branch is the per-session git worktree branch (server-set). When non-empty and
 	// WorkDir is a git repo, the runner isolates the session in its own checkout on it.
 	Branch string `json:"branch,omitempty"`
+	// Pending machine switch. Both fields must name the same verified handoff.
+	MoveSyncRef string `json:"moveSyncRef,omitempty"`
+	MoveSyncSha string `json:"moveSyncSha,omitempty"`
 	// CodelessCheckout: a codeless task's run with no branch yet (design §3 B2, codelessCheckoutCapabilityV1).
 	// It runs in its own checkout detached at its base; at finalize the checkout is removed when nothing
 	// changed, or CodelessBranch is created there and the run is finalized on it like any other.
@@ -2043,9 +2139,7 @@ type RunInboxResponse struct {
 	// only thing that reads this. Meaningful only alongside TaskAcceptance: an interactive
 	// `!`-shell is never run under a task's budget.
 	//
-	// It buys wall-clock and nothing else. There is no admission, no ceiling to negotiate against
-	// and no typed termination behind it: a command that outlives this is killed and reported as
-	// exit -1, exactly as one that outlives the default is.
+	// An expired budget reports "budget" alongside the diagnostic exit code.
 	AcceptanceTimeoutSeconds int `json:"acceptanceTimeoutSeconds,omitempty"`
 	// fetch numbers the poller's fetch that brought this turn (inboxPoller.stale).
 	fetch int
@@ -2082,9 +2176,14 @@ type ReclaimSession struct {
 	RuntimeSessionID string `json:"runtimeSessionId,omitempty"`
 	LeaseOwner       string `json:"leaseOwner,omitempty"`
 	MaxSeq           int    `json:"maxSeq"`
+	// RanElsewhere, cf. ClaimedSession.RanElsewhere.
+	RanElsewhere bool `json:"ranElsewhere,omitempty"`
 	// ImportSourceCwd, cf. ClaimedSession.ImportSourceCwd: non-nil only while a transcript
 	// import is unfinished, and it names the cwd the runner locates the transcript from.
 	ImportSourceCwd *string `json:"importSourceCwd,omitempty"`
+	// SeedFromRecord, cf. ClaimedSession.SeedFromRecord: a runner that restarted before the engine took the handoff
+	// starts the new conversation again, rather than resume one the handoff never reached.
+	SeedFromRecord *SessionHandoffSeed `json:"seedFromRecord,omitempty"`
 	// ImportOnly, cf. ClaimedSession.ImportOnly: the reclaimed session is an unfinished import
 	// on a control plane that ends the claim with the import, so finishing it here does not
 	// spawn either — a runner that restarted mid-import must not warm an engine for a
@@ -2109,6 +2208,10 @@ type ReclaimSession struct {
 	BrowserEnabled bool `json:"browserEnabled,omitempty"`
 	// SandboxEnabled, cf. ClaimedSession.SandboxEnabled, said on reclaim for the same reason.
 	SandboxEnabled bool `json:"sandboxEnabled,omitempty"`
+	// PreviewEnabled, cf. ClaimedSession.PreviewEnabled, said on reclaim for the same reason.
+	PreviewEnabled bool `json:"previewEnabled,omitempty"`
+	// ServicesEnabled, cf. ClaimedSession.ServicesEnabled, said on reclaim for the same reason.
+	ServicesEnabled bool `json:"servicesEnabled,omitempty"`
 	// WorkflowsDisabled, cf. ClaimedSession: the Agent's switch may have moved since the session was first claimed.
 	WorkflowsDisabled bool `json:"workflowsDisabled,omitempty"`
 	// ScheduleRun, cf. ClaimedSession.ScheduleRun.
@@ -2119,6 +2222,9 @@ type ReclaimSession struct {
 	OrchestrationToken string `json:"orchestrationToken,omitempty"`
 	// Branch is the session's worktree branch, cf. ClaimedSession.Branch.
 	Branch string `json:"branch,omitempty"`
+	// Pending machine switch. Both fields must name the same verified handoff.
+	MoveSyncRef string `json:"moveSyncRef,omitempty"`
+	MoveSyncSha string `json:"moveSyncSha,omitempty"`
 	// CodelessCheckout and CodelessBranch, cf. ClaimedSession.
 	CodelessCheckout bool   `json:"codelessCheckout,omitempty"`
 	CodelessBranch   string `json:"codelessBranch,omitempty"`
@@ -2161,10 +2267,17 @@ type TurnCompleteRequest struct {
 	// Admission is sent on a FAILED turn only, false included: whether the turn ended before the engine
 	// produced any reply, tool call or billed token (§5.2). Nil on every other turn.
 	Admission *bool `json:"admission,omitempty"`
+	// FailureCode is the code a FAILED turn's failure was decided with, when the runner decided one
+	// (failure_code.go, e.g. ENGINE_EXITED); "" otherwise. The server ignores a code it does not know.
+	FailureCode string `json:"failureCode,omitempty"`
 	// ShellExitCode/ShellOutput are populated for synchronous shell turns. Pointers preserve
 	// the difference between a real zero/empty result and an older runner that sent neither.
 	ShellExitCode *int                   `json:"shellExitCode,omitempty"`
 	ShellOutput   *string                `json:"shellOutput,omitempty"`
+	// Only a server-queued acceptance shell reports these. A runner stop stays local.
+	AcceptanceEndReason  string `json:"acceptanceEndReason,omitempty"`
+	AcceptanceDurationMs *int64 `json:"acceptanceDurationMs,omitempty"`
+
 	Subtype       string                 `json:"subtype,omitempty"`
 	NumTurns      int                    `json:"numTurns"`
 	CostUsd       float64                `json:"costUsd"`
@@ -2177,6 +2290,11 @@ type TurnCompleteRequest struct {
 	// UsageUnknown: the runtime measured no cost or tokens for this turn (DeepSeek Harness reports
 	// neither). costUsd is then left off the wire instead of claiming a measured $0.
 	UsageUnknown bool `json:"-"`
+	// AcceptanceCutShort: a task's acceptance command whose context this runner ended before the command did
+	// (runSynchronousShellTurn). Its exit code is the kill's, not the command's, so when the runner's own stop ended
+	// it the completion is neither sent nor kept: the next process is handed the turn again and runs it
+	// (completeTurn in session.go).
+	AcceptanceCutShort bool `json:"-"`
 	// Provider-neutral runtime session/thread id discovered during this turn.
 	RuntimeSessionID string `json:"runtimeSessionId,omitempty"`
 	// Worktree isolation, reported each turn so the web can show a LIVE status bar (branch +
@@ -2277,6 +2395,7 @@ type RunFinalizeRequest struct {
 	Error            string                 `json:"error,omitempty"`
 	Failure          *RunFailure            `json:"failure,omitempty"`   // the run's last FAILED turn's, on a FAILED end (§5.1)
 	Admission        *bool                  `json:"admission,omitempty"` // the same turn's (§5.2)
+	FailureCode      string                 `json:"failureCode,omitempty"` // the run's last ERROR's code, on a FAILED end (failure_code.go)
 	ClaudeSessionID  string                 `json:"claudeSessionId,omitempty"`
 	RuntimeSessionID string                 `json:"runtimeSessionId,omitempty"`
 	NumTurns         int                    `json:"numTurns"`
@@ -2324,6 +2443,8 @@ type RunFinalizeRequest struct {
 	// WorktreeDirty reports pending changes or detached work that still needs to reach the branch.
 	// No omitempty: a clean checkout has to say false, or a server reads the field as unreported.
 	WorktreeDirty bool `json:"worktreeDirty"`
+	// The pushed tip includes any park checkpoint. Only set for machine switches.
+	MoveSyncReport
 }
 
 // RunFinalizeResponse is the control plane's reply when the runner finalizes a run through
@@ -2342,12 +2463,19 @@ type RunFinalizeResponse struct {
 // checkout (Completed / in Trash / no longer a session); any id absent must be kept.
 // Resumable is the other half: the kept sessions that are at rest here, with the branch their
 // next message comes back on. An older control plane omits it, and nothing is resumable then.
+// Ended is the kept sessions that are over here, ended or finished with no retry armed: gcResumableCheckouts takes
+// their checkouts before those of sessions somebody is waiting on, and by the same rule, since a message can still
+// resume them. Branch is empty for one that has none. An older control plane omits it too.
 type WorktreesRemovableResponse struct {
 	Removable []string `json:"removable"`
 	Resumable []struct {
 		ID     string `json:"id"`
 		Branch string `json:"branch"`
 	} `json:"resumable,omitempty"`
+	Ended []struct {
+		ID     string `json:"id"`
+		Branch string `json:"branch"`
+	} `json:"ended,omitempty"`
 }
 
 type Manifest struct {
@@ -2413,6 +2541,12 @@ type ApprovalDecisionResponse struct {
 	// also asks for the new task to be started at once, exactly as task_create's startNow does.
 	// The server sends it only on such an ALLOWED card; absent, the yes only creates.
 	StartAfterCreate bool `json:"startAfterCreate,omitempty"`
+	// An orbit_agy_hooks_trust card only (antigravity_hook_trust.go). AgyHookTrust is the record the owner's
+	// "Review and trust" wrote, read back from the server's table: an ALLOWED answer without it trusts nothing.
+	// UseBypass is their "Use Bypass for this session": the card is declined and the server has moved the session
+	// to Bypass. The held turn takes the mode from this answer; the reload that carries it follows the turn.
+	AgyHookTrust *AgyHookTrust `json:"agyHookTrust,omitempty"`
+	UseBypass    bool          `json:"useBypass,omitempty"`
 }
 
 // resolveRememberRules prefers the array form, falling back to the deprecated singular

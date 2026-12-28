@@ -2,6 +2,8 @@ package io.orbitd.android.composer
 
 import androidx.compose.ui.test.*
 import io.orbitd.android.core.net.ApiResponse
+import io.orbitd.android.core.net.NetworkException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -11,8 +13,8 @@ import java.time.Instant
  * on the runner's own Codex sign-in — and, A07-9 (iOS c3a2e1463), not there at all for an account with no credit left. */
 class CodexResetCardTest : ComposerShellTest() {
     private val fingerprint = "cxa1_0123456789abcdef0123456789abcdef"
-    private fun codexRunner(available: Int, capabilities: String = "\"codex-rate-limit-reset-v1\"") {
-        val fetched = Instant.now().minusSeconds(120).toString()
+    private fun codexRunner(available: Int, capabilities: String = "\"codex-rate-limit-reset-v1\"", ageSeconds: Long = 120) {
+        val fetched = Instant.now().minusSeconds(ageSeconds).toString()
         ComposerShell.runner = ComposerShell.obj("""{"id":"${ComposerShell.RUNNER}","name":"Fixture runner","online":true,"status":"ONLINE",
             "capabilities":[$capabilities],"heartbeatLeaseOwner":"7c9e6679-7425-40de-944b-e07fc1f90ae7","heartbeatDraining":false,
             "engines":[{"engine":"codex","installed":true,"auth":"yes"}],
@@ -71,5 +73,38 @@ class CodexResetCardTest : ComposerShellTest() {
         assertTrue(shows("1 available"))
         awaitText("Update this runner to use reset credits.")
         assertTrue(has(hasText("Use reset credit") and hasClickAction() and isNotEnabled()))
+    }
+
+    private val resetRead = "GET runners/${ComposerShell.RUNNER}/codex-rate-limit-reset"
+    private val unreachable = "Can't reach Orbit. Check your connection and try again."
+
+    @Test fun aPhoneThatCannotReachOrbitDoesNotBlameTheRunnerForOldUsage() {
+        codexRunner(available = 1, ageSeconds = 12 * 3600 + 60)
+        ComposerShell.answers[resetRead] = { throw NetworkException() }
+        signIn(); openSession(); openUsage()
+        awaitText(unreachable)
+        assertTrue(shows("Updated 12 h ago · out of date"))
+        awaitText("Usage is out of date.")
+        assertFalse(shows("Usage is out of date. Waiting for the runner to refresh it."))
+        assertTrue(has(hasText("Use reset credit") and hasClickAction() and isNotEnabled()))
+    }
+
+    @Test fun aFailedResetReadDoesNotHoldTheCardToTheRunnerTheSheetOpenedWith() {
+        codexRunner(available = 1, ageSeconds = 12 * 3600 + 60)
+        ComposerShell.answers[resetRead] = { throw NetworkException() }
+        signIn(); openSession()
+        await { has(hasTestTag("composer-context") and hasClickAction()) }
+        compose.waitForIdle()
+        // The sheet opens on the old row; the runner's newer one arrives while it is open.
+        codexRunner(available = 1)
+        val runners = CompletableDeferred<Unit>()
+        ComposerShell.gates["GET runners"] = runners
+        openUsage()
+        awaitText("Updated 12 h ago · out of date")
+        awaitText(unreachable)
+        runners.complete(Unit)
+        awaitText("Updated 2 min ago")
+        assertFalse(has(hasText("Usage is out of date", substring = true)))
+        await { has(hasText("Use reset credit") and hasClickAction() and isEnabled()) }
     }
 }

@@ -50,4 +50,20 @@ final class TranslationFailureLinesParityTests: XCTestCase {
         XCTAssertEqual(TranslationCopy.unavailableTag, f.unavailableTag)
         XCTAssertEqual(TranslationLanguage.zhHans.tag(to: .en, unavailable: true), "Chinese → English · \(f.unavailableTag)")
     }
+
+    /// The same lines in Simplified Chinese: each reason draws its own catalog key, never the English.
+    func testEveryCaseDrawsItsCatalogKeyInSimplifiedChinese() throws {
+        let f = try fixture()
+        let zh = TranslationCopy.Words(OrbitL10n(.zhHans))
+        for c in f.cases {
+            let reason = c.reason.flatMap(TranslationFailureReason.init(rawValue:))
+            let message = zh.sendFailed(reason, httpStatus: c.httpStatus)
+            let answer = zh.sendFailed(reason, httpStatus: c.httpStatus, answer: true)
+            XCTAssertEqual(message, OrbitL10n(.zhHans).t(TranslationCopy.failureKey(reason, httpStatus: c.httpStatus, answer: false)))
+            XCTAssertEqual(answer, OrbitL10n(.zhHans).t(TranslationCopy.failureKey(reason, httpStatus: c.httpStatus, answer: true)))
+            XCTAssertNotEqual(message, c.message, c.name)
+        }
+        XCTAssertEqual(SessionTranslation.refusedAnswerFoot(.timeout, l10n: OrbitL10n(.zhHans)).first,
+                       .text("翻译服务未及时响应，因此你的回答未发送"))
+    }
 }

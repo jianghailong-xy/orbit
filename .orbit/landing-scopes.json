@@ -1,0 +1,148 @@
+{
+  "version": 1,
+  "note": "Which changes of this repository can spoil each other's checks. When main moves under a checked candidate, the runner reads this file from the commit the candidate was checked on and carries the candidate onto the new main without running its checks again only if no scope depends on both changes. Whatever this file does not cover is checked again. Read docs/design/parallel-landing-queue.md, sections 1.2 and 3.9, before changing it. A test that starts reading a file of another tree adds that file here in the same change.",
+  "globalInvalidators": [
+    ".orbit/**",
+    "contracts/**",
+    "scripts/**",
+    "src/apiserver/prisma/**",
+    "src/shared/**",
+    "package*.json",
+    "**/package*.json",
+    "tsconfig*.json",
+    "**/tsconfig*.json",
+    "src/apiserver/src/**/*-removal.spec.ts",
+    "src/apiserver/src/projects/project-provenance-epoch.spec.ts",
+    "src/apiserver/src/sessions/session-terminal-status-readers.spec.ts",
+    "src/web/src/copyLanguage.test.ts"
+  ],
+  "directoryCollisionPrefixes": [
+    "src/apiserver/prisma/migrations/"
+  ],
+  "scopes": [
+    {
+      "id": "shared",
+      "note": "Also a global invalidator: every TypeScript package builds against it.",
+      "match": ["src/shared/**"],
+      "dependsOn": []
+    },
+    {
+      "id": "contracts",
+      "note": "Also a global invalidator: the fixtures that hold the server, the runner and the clients to one wire.",
+      "match": ["contracts/**"],
+      "dependsOn": []
+    },
+    {
+      "id": "apiserver",
+      "note": "Its Postgres specs build and run the Go runner; its other specs read the deploy manifests and the help library.",
+      "match": ["src/apiserver/**"],
+      "dependsOn": ["shared", "contracts", "runner-go", "link-gateway", "deploy", "docs", "client-files-server-tests-read"]
+    },
+    {
+      "id": "runner-go",
+      "match": ["src/runner-go/**"],
+      "dependsOn": ["shared", "contracts", "apiserver", "link-gateway", "deploy", "docs", "docs-evidence", "client-files-server-tests-read"]
+    },
+    {
+      "id": "link-gateway",
+      "match": ["src/link-gateway/**"],
+      "dependsOn": ["contracts", "apiserver", "runner-go"]
+    },
+    {
+      "id": "deploy",
+      "match": ["deploy/**"],
+      "dependsOn": ["docs"]
+    },
+    {
+      "id": "web",
+      "note": "The three client trees compare their words, fixtures and layouts with each other, with the design boards and with the server files listed below.",
+      "match": ["src/web/**"],
+      "dependsOn": ["shared", "contracts", "orbitkit", "android", "docs", "docs-mocks", "docs-evidence", "server-files-client-tests-read"]
+    },
+    {
+      "id": "orbitkit",
+      "match": ["src/macos/**", "src/ios/**"],
+      "dependsOn": ["shared", "contracts", "web", "android", "docs", "docs-mocks", "docs-evidence", "server-files-client-tests-read"]
+    },
+    {
+      "id": "android",
+      "match": ["src/android/**"],
+      "dependsOn": ["shared", "contracts", "web", "orbitkit", "docs", "docs-mocks", "docs-evidence", "server-files-client-tests-read"]
+    },
+    {
+      "id": "server-files-client-tests-read",
+      "note": "Server files that a web, Apple or Android test opens by name.",
+      "match": [
+        "src/apiserver/src/auth/google-login.service.ts",
+        "src/apiserver/src/files/user-file-response.ts",
+        "src/apiserver/src/projects/coordinator-handoff.ts",
+        "src/apiserver/src/projects/criteria-weakening-*.fixture.json",
+        "src/apiserver/src/projects/dto.ts",
+        "src/apiserver/src/projects/open-item-doors.ts",
+        "src/apiserver/src/projects/project-integration-retry.controller.ts",
+        "src/apiserver/src/projects/project-open-item.service.ts",
+        "src/apiserver/src/projects/projects.controller.ts",
+        "src/apiserver/src/providers/providers.service.ts",
+        "src/apiserver/src/push/owner-item-alert.ts",
+        "src/apiserver/src/runner-api/runner-delete-approval.ts",
+        "src/apiserver/src/runner-api/runner-provider-support.ts",
+        "src/apiserver/src/schedules/schedule-page-chat-note.ts",
+        "src/apiserver/src/sessions/card-translation.ts",
+        "src/apiserver/src/sessions/session-listing.ts",
+        "src/apiserver/src/sessions/sessions.service.ts",
+        "src/apiserver/src/sessions/turn-cards.ts",
+        "src/apiserver/src/sessions/workspace-write-card-values.ts",
+        "src/apiserver/src/tasks/pending-evidence-judgments.ts",
+        "src/apiserver/src/tasks/task-criterion-shape-advice.ts",
+        "src/apiserver/src/watches/watch-delivery.service.ts",
+        "src/runner-go/dsh_health.go",
+        "src/runner-go/wiki_plan_repo.go"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "client-files-server-tests-read",
+      "note": "Client files that an apiserver spec or a Go test opens by name.",
+      "match": [
+        "src/macos/OrbitKit/Sources/OrbitKit/AgentTools/AgentToolsGuide.generated.swift",
+        "src/web/src/App.tsx",
+        "src/web/src/api.ts",
+        "src/web/src/components/TaskAttributionCard*.tsx",
+        "src/web/src/components/TasksSidePanel.tsx",
+        "src/web/src/components/WorkspaceView.tsx",
+        "src/web/src/lib/agentToolsGuide.generated.json",
+        "src/web/src/lib/attribution.ts",
+        "src/web/src/lib/backgroundWake.ts",
+        "src/web/src/lib/landingSession*.ts",
+        "src/web/src/lib/referencedTask.fixtures.ts",
+        "src/web/src/lib/sessionState.ts",
+        "src/web/src/lib/useControlPlane.tsx",
+        "src/web/src/pages/ProjectsPage.tsx",
+        "src/web/src/test/*Payloads.json"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "docs",
+      "match": ["docs/**"],
+      "exclude": ["docs/design/**", "docs/evidence/**", "docs/mocks/**"],
+      "dependsOn": []
+    },
+    {
+      "id": "docs-design",
+      "note": "No test reads it; the guides link to it.",
+      "match": ["docs/design/**"],
+      "dependsOn": ["docs"]
+    },
+    {
+      "id": "docs-mocks",
+      "match": ["docs/mocks/**"],
+      "dependsOn": []
+    },
+    {
+      "id": "docs-evidence",
+      "match": ["docs/evidence/**"],
+      "dependsOn": []
+    }
+  ]
+}

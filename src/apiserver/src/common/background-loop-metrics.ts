@@ -31,7 +31,7 @@ export const BACKGROUND_LOOPS = [
   'task_reconcile',
   /** sessions/auto-retry.service.ts. Sessions read: expired claims, held retries (on the ticks that ask them) and due retries. */
   'auto_retry',
-  /** projects/landing-candidate.service.ts. Candidates its four scans read; one that two of them read counts twice. */
+  /** projects/landing-candidate.service.ts. Candidates its five scans read; one that two of them read counts twice. */
   'landing_candidate_reaper',
   /** projects/project-rollup-candidate.ts. Candidate rows a rebuild wrote; none on a tick that finds no rebuild due. */
   'project_rollup_rebuild',

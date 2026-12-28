@@ -60,7 +60,7 @@ class DeliveryModeCardTest {
             Box(Modifier.fillMaxSize()) {
                 StartProjectCard(project, "Landing observation", asked = false, askedAgo = null, request = request,
                     criteria = listOf(StartCriterion(1, "Finished work is recorded as landed once it is seen on main.")),
-                    plan = StartProjectCopy.PlanView(1, null), hasCoordinator = true, escalationSeconds = 7_200, draft = draft, onDraft = { draft = it },
+                    plan = StartProjectCopy.PlanView(1, null), hasCoordinator = true, draft = draft, onDraft = { draft = it },
                     standing = StartProjectCopy.Standing.LIVE, enabled = true, starting = false, error = null, tag = tag, startTag = "$tag-confirm",
                     onStart = {}, onViewTasks = {})
             }

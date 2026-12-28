@@ -17,6 +17,7 @@ struct TaskRunHandoffCard: View {
     var onStopAndContinue: (() -> Void)?
     var onKeepRunning: (() -> Void)?
     var onDismiss: (() -> Void)?
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -27,14 +28,14 @@ struct TaskRunHandoffCard: View {
                 if let onDismiss {
                     Button(action: onDismiss) { Image(systemName: "xmark") }
                         .buttonStyle(.plain).foregroundStyle(.secondary)
-                        .accessibilityLabel("Dismiss")
+                        .accessibilityLabel(l10n.t(OrbitL10n.Common.dismiss))
                 }
             }
             Text(conflict.body).font(.orbitLabel).foregroundStyle(.secondary)
             // A run that is letting go frees the task by itself; saying so is the whole content of
             // the wait, and it is what keeps the reader from pressing anything.
             if conflict.resendAfter != nil {
-                Label("Re-sending as soon as it lets go", systemImage: "arrow.clockwise")
+                Label(l10n.t(OrbitL10n.Projects.taskRunResending), systemImage: "arrow.clockwise")
                     .font(.orbitMeta).foregroundStyle(.secondary)
             }
             let buttons = conflict.actions.compactMap(button)
@@ -102,19 +103,20 @@ struct TaskRunHandedOverCard: View {
     let sessionID: String
     var onOpenRun: (String) -> Void
     var onDismiss: () -> Void
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 7) {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                Text(TaskRunHandoff.handedOverTitle).font(.orbitProse.bold())
+                Text(TaskRunHandoff.Words(l10n).handedOverTitle).font(.orbitProse.bold())
                 Spacer(minLength: 8)
                 Button(action: onDismiss) { Image(systemName: "xmark") }
                     .buttonStyle(.plain).foregroundStyle(.secondary)
-                    .accessibilityLabel("Dismiss")
+                    .accessibilityLabel(l10n.t(OrbitL10n.Common.dismiss))
             }
-            Text(TaskRunHandoff.handedOverBody).font(.orbitLabel).foregroundStyle(.secondary)
-            Button(TaskRunHandoff.openTheRun) { onOpenRun(sessionID) }
+            Text(TaskRunHandoff.Words(l10n).handedOverBody).font(.orbitLabel).foregroundStyle(.secondary)
+            Button(TaskRunHandoff.Words(l10n).openTheRun) { onOpenRun(sessionID) }
                 .buttonStyle(.borderedProminent)
                 .padding(.top, 2)
         }

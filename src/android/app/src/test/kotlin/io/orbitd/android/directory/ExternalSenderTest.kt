@@ -1,5 +1,7 @@
 package io.orbitd.android.directory
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.directory.SessionLine.Tone
 import java.time.Instant
@@ -9,7 +11,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Somebody outside Orbit — a connected Feishu group's member (docs/feishu-bot-design.md §8.2) — as the session row names them:
@@ -62,6 +66,17 @@ class ExternalSenderTest {
         val rewritten = io.orbitd.android.core.guests.GuestTranscript.ownMessages(listOf(io.orbitd.android.core.realtime.RunEvent("user", 1,
             buildJsonObject { put("text", "hi"); put("externalSender", guest("Bo")) })), "Bo").single()
         assertEquals("You", ExternalSender.label(ExternalSender.parse(rewritten.fields["externalSender"])!!))
+    }
+
+    /** A connected DingTalk group's member (docs/design/dingtalk-bot.md §5.1): read and named as a Feishu one is. */
+    @Test fun aDingTalkSenderIsNamedAsAFeishuOneIs() {
+        fun dingtalk(name: String?) = buildJsonObject { put("source", "DINGTALK"); put("name", name) }
+        assertEquals(ExternalMessageFrom("Li Lei", "DINGTALK"), ExternalSender.parse(dingtalk(" Li Lei ")))
+        assertEquals(ExternalMessageFrom(null, "DINGTALK"), ExternalSender.parse(dingtalk(null)))
+        assertEquals("From DingTalk · Li Lei", ExternalSender.label(ExternalMessageFrom("Li Lei", "DINGTALK")))
+        assertEquals("From DingTalk", ExternalSender.label(ExternalMessageFrom(null, "DINGTALK")))
+        assertEquals(SessionLine("From DingTalk · Li Lei: Can you also check why the export failed last night?", Tone.PREVIEW),
+            line(session("RUNNING", "previous reply", lastUserFromExternal = dingtalk("Li Lei"))))
     }
 
     @Test fun theGuestsLabelIsFromAndTheirName() {
@@ -120,5 +135,13 @@ class ExternalSenderTest {
         assertEquals("You: Done", line(row("")).text)
         assertEquals("You: Done", line(row(""","lastUserFromExternal":{"source":"TEAMS","name":"x"}""")).text)
         assertEquals("You: Done", line(row(""","lastUserFromExternal":"FEISHU"""")).text)
+    }
+
+    @Test fun theRowNamesTheSenderInTheReadersLanguage() {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        val from = ExternalMessageFrom("Li Lei")
+        val said = SessionLine.externalLine("hello", from, zh)!!.text
+        assertTrue(said, said.startsWith(ExternalSender.label(from, zh)))
+        assertNotEquals(SessionLine.externalLine("hello", from)!!.text, said)
     }
 }

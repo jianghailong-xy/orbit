@@ -22,6 +22,26 @@ class ProjectGraphLayoutTest {
         return DependencyGraph(marks, edges, 13, false, null)
     }
 
+    @Test fun aTaskNoDependencyTiesToAnythingIsLeftOut() {
+        val linked = ProjectGraphLayout.linked(realShape)
+        assertTrue(linked.marks.none { it.id == "t12" }); assertEquals(12, linked.marks.size); assertEquals(12, linked.taskCount)
+        assertTrue(ProjectGraphLayout.linked(DependencyGraph(listOf(ready("a"), ready("b")), emptyList(), 2, false, null)).marks.isEmpty())
+    }
+
+    @Test fun aParentAndItsSubtasksStayOrGoTogether() {
+        val marks = listOf(ready("p"), task("p1", parent = "p"), task("p2", parent = "p"), ready("q"), task("q1", parent = "q"), ready("z"))
+        val linked = ProjectGraphLayout.linked(DependencyGraph(marks, listOf(edge("p1", "z")), 6, false, null))
+        assertEquals(listOf("p", "p1", "p2", "z"), linked.marks.map { it.id })
+    }
+
+    @Test fun aFoldThatHoldsDependenciesStaysWithoutAnEdge() {
+        val run = GraphMark(MarkKind.RUN, "run:1", "3 steps", taskCount = 3)
+        val loose = GraphMark(MarkKind.MOTIF, "motif:1", "Sync", taskCount = 6, instanceCount = 6)
+        val chained = GraphMark(MarkKind.MOTIF, "motif:2", "Step", taskCount = 6, instanceCount = 3)
+        val linked = ProjectGraphLayout.linked(DependencyGraph(listOf(run, loose, chained), emptyList(), 15, false, null))
+        assertEquals(listOf("run:1", "motif:2"), linked.marks.map { it.id }); assertEquals(9, linked.taskCount)
+    }
+
     @Test fun aConnectedBlockOfFinishedWorkFoldsIntoOneMark() {
         val (marks, edges) = ProjectGraphLayout.prepare(realShape, emptySet())
         val fold = marks.first { it.kind == MarkKind.SETTLED }
@@ -151,15 +171,28 @@ class ProjectGraphLayoutTest {
         assertEquals(1, duplicate.placements.size)
     }
 
-    @Test fun theGraphWordsAreTheSwiftSources() {
+    /** The graph's words are the shared catalog's, drawn by the same keys as OrbitKit's `ProjectGraphLayout` and the app's graph view. */
+    @Test fun theGraphWordsAreTheSwiftSourcesKeys() {
         val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }.first { File(it, "src/macos/OrbitKit/Sources/OrbitKit").isDirectory }
         val swift = File(root, "src/macos/OrbitKit/Sources/OrbitKit/App/ProjectGraphLayout.swift").readText()
-        listOf("Ready to run", "Blocked", "Running", "Queued", "Verification failed", "Missing verifier", "Awaiting verification · verifier running",
-            "Awaiting verification · verifier blocked", "Awaiting verification · applying result", "Awaiting verification", "Finished · tap to open",
-            "dashed marks are folded", "The task list below has all of them, in dependency order.").forEach {
-            assertTrue("\"$it\" is not in ProjectGraphLayout.swift", swift.contains("\"$it\""))
-        }
+        val kotlin = File(root, "src/android/app/src/main/kotlin/io/orbitd/android/projects/ProjectGraphLayout.kt").readText()
+        val keys = Regex("""\b(Projects|Common|Sessions)\.([a-z]\w*)""").findAll(kotlin).map { it.value }.toSet()
+        assertTrue(keys.size > 20)
+        val notInSwift = keys.filter { !swift.contains("OrbitL10n.$it") }
+        assertTrue("ProjectGraphLayout.swift does not draw $notInSwift", notInSwift.isEmpty())
         val view = File(root, "src/macos/OrbitApp/Sources/OrbitApp/Views/ProjectGraphView.swift").readText()
-        listOf("Task graph", "Show the task graph full screen").forEach { assertTrue(view.contains("\"$it\"")) }
+        val graph = File(root, "src/android/app/src/main/kotlin/io/orbitd/android/projects/ProjectGraph.kt").readText()
+        listOf("Projects.projectTaskGraph", "Projects.projectNativeGraphFullScreen").forEach {
+            assertTrue("ProjectGraphView.swift does not draw $it", view.contains("OrbitL10n.$it"))
+            assertTrue("ProjectGraph.kt does not draw $it", graph.contains(it))
+        }
+        // The English each renders, and a Simplified Chinese reader's.
+        val zh = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.ZH_HANS)
+        assertEquals("Queued", ProjectGraphLayout.meta(GraphMark(MarkKind.TASK, "q", "q", null, "q", "IN_PROGRESS", false, true, "RUNNING", null), 0))
+        val fold = ProjectGraphLayout.prepare(realShape, emptySet()).first.first { it.kind == MarkKind.SETTLED }
+        assertEquals(zh.t(io.orbitd.android.core.i18n.generated.Projects.projectNativeFoldFinishedTap), ProjectGraphLayout.foldLegend(fold, zh))
+        assertTrue(ProjectGraphLayout.foldLegend(fold, zh) != ProjectGraphLayout.foldLegend(fold))
+        assertEquals(zh.t(io.orbitd.android.core.i18n.generated.Projects.projectGraphTruncatedAt, mapOf("count" to "500")), ProjectGraphLayout.truncatedNotice(500, zh).first)
+        assertTrue(ProjectGraphLayout.meta(ready("a"), 0, zh) != ProjectGraphLayout.meta(ready("a"), 0))
     }
 }

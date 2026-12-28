@@ -3,20 +3,10 @@ import { MessageOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import type { SessionMessageCard as Card } from '@orbit/shared';
 import { routeId } from '../lib/idCodec';
+import { useLocale } from '../lib/locale';
 import { sessionRequestQuery } from '../lib/queries';
-import {
-  SESSION_REQUEST_ASKS,
-  SESSION_REQUEST_DUE,
-  SESSION_REQUEST_STATE_LABEL,
-  formatReplyBy,
-} from '../lib/sessionRequest';
-import {
-  SESSION_MESSAGE_FROM,
-  SESSION_MESSAGE_NOT_YOU,
-  SESSION_MESSAGE_OPEN_TASK,
-  SESSION_MESSAGE_UNDELIVERED,
-  sessionMessageTitle,
-} from '../lib/sessionMessage';
+import { SESSION_REQUEST_STATE_KEY, formatReplyBy } from '../lib/sessionRequest';
+import { sessionMessageTitle } from '../lib/sessionMessage';
 import { AppLink } from './AppLink';
 import { ExportCtx, MD, REVEAL_EVENT, relTime } from './Transcript';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
@@ -31,8 +21,8 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
  * payload the control plane recorded beside the echo (`sessionMessage`, lib/sessionMessage). The
  * block delivery appended stays out of the transcript.
  *
- * Every word is shared with the native card (OrbitKit `SessionMessageCard`), and
- * `SessionMessageCopyParityTests.swift` reads lib/sessionMessage.ts to hold the two to it.
+ * The native card (OrbitKit `SessionMessageCard`) says the same words by the same catalog keys, and
+ * `SessionMessageCopyParityTests.swift` reads this file and lib/sessionMessage.ts to hold it to them.
  */
 export function SessionMessageCard({
   card,
@@ -55,6 +45,7 @@ export function SessionMessageCard({
    *  tail): the card it will be once a runner takes it, with how it stands and Cancel at its foot. */
   queued?: ReactNode;
 }) {
+  const { t } = useLocale();
   // An export is read on paper, where nothing can be unfolded: it gets the whole message.
   const exporting = useContext(ExportCtx) != null;
   const [expanded, setExpanded] = useState(false);
@@ -74,12 +65,12 @@ export function SessionMessageCard({
     el.addEventListener(REVEAL_EVENT, reveal);
     return () => el.removeEventListener(REVEAL_EVENT, reveal);
   }, []);
-  const title = sessionMessageTitle(card);
+  const title = sessionMessageTitle(card, t);
   const sessionPublic = routeId(card.fromSessionId);
   const sessionHref = sessionPublic ? `/sessions/${encodeURIComponent(sessionPublic)}` : null;
   const taskPublic = card.fromTaskId ? routeId(card.fromTaskId) : null;
   const taskHref = taskPublic ? `/tasks/${encodeURIComponent(taskPublic)}` : null;
-  const sentAt = ts ? relTime(ts) : null;
+  const sentAt = ts ? relTime(ts, t) : null;
   // Drawn the way a chat draws somebody else's message (docs/mocks/session-message-bubble, approved
   // 2026-11-12): who sent it on one grey line, their words in a bubble on the incoming side that hugs
   // them up to 720px, and everything else on one grey foot row. That it is not the reader's own
@@ -94,11 +85,11 @@ export function SessionMessageCard({
         data-seq={seq}
         data-orbit-round
       >
-        <Tooltip content={SESSION_MESSAGE_NOT_YOU} delay={TEXT_TOOLTIP_DELAY_MS} align="start">
+        <Tooltip content={t('sessions.messageFromSession')} delay={TEXT_TOOLTIP_DELAY_MS} align="start">
           <div className="smc-head">
             <span className="smc-mark" aria-hidden><MessageOutlined /></span>
-            <span className="smc-not-you">{SESSION_MESSAGE_NOT_YOU}</span>
-            <span aria-hidden>{SESSION_MESSAGE_FROM}</span>
+            <span className="smc-not-you">{t('sessions.messageFromSession')}</span>
+            <span aria-hidden>{t('sessions.messageFrom')}</span>
             {sessionHref ? (
               <AppLink className="smc-from" to={sessionHref}>{title}</AppLink>
             ) : (
@@ -115,19 +106,19 @@ export function SessionMessageCard({
           )}
           {tall && !exporting && (
             <button type="button" className="smc-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-              {expanded ? SESSION_MESSAGE_SHOW_LESS : SESSION_MESSAGE_SHOW_MORE}
+              {expanded ? t('common.showLess') : t('sessions.messageShowMore')}
             </button>
           )}
         </div>
         <div className="smc-meta">
           {sentAt && <span>{sentAt}</span>}
-          {taskHref && <AppLink to={taskHref}>{SESSION_MESSAGE_OPEN_TASK}</AppLink>}
+          {taskHref && <AppLink to={taskHref}>{t('sessions.messageItsTask')}</AppLink>}
           {card.requestId && (exporting
-            ? <span className="smc-request"><span className="smc-request-asks">{SESSION_REQUEST_ASKS}</span></span>
+            ? <span className="smc-request"><span className="smc-request-asks">{t('sessions.messageAskedForReply')}</span></span>
             : <SessionRequestStatus requestId={card.requestId} />)}
         </div>
         {narrower && <div className="smc-narrower">{narrower}</div>}
-        {undelivered && <div className="smc-undelivered">{SESSION_MESSAGE_UNDELIVERED}</div>}
+        {undelivered && <div className="smc-undelivered">{t('sessions.messageUndelivered')}</div>}
         {queued && <div className="smc-queued">{queued}</div>}
       </div>
     </div>
@@ -137,8 +128,6 @@ export function SessionMessageCard({
 /** Lines a long message shows while folded, and how many lines make it long enough to fold. */
 export const SESSION_MESSAGE_CLAMP_LINES = 4;
 export const SESSION_MESSAGE_CLAMP_FROM = 6;
-export const SESSION_MESSAGE_SHOW_MORE = 'Show more';
-export const SESSION_MESSAGE_SHOW_LESS = 'Show less';
 
 /**
  * Whether the body runs past SESSION_MESSAGE_CLAMP_FROM lines, by its rendered height against its own
@@ -170,17 +159,18 @@ export function useTallBody(ref: RefObject<HTMLDivElement | null>, enabled: bool
  * Read-only on purpose: the owner does not answer for the session (contract §9.3).
  */
 export function SessionRequestStatus({ requestId }: { requestId: string }) {
+  const { t, resolved } = useLocale();
   const request = useQuery(sessionRequestQuery(requestId));
   const view = request.data;
   return (
     <span className="smc-request" data-state={view?.state}>
-      <span className="smc-request-asks">{SESSION_REQUEST_ASKS}</span>
+      <span className="smc-request-asks">{t('sessions.messageAskedForReply')}</span>
       {view?.replyBy && view.state === 'OPEN' && (
-        <span className="smc-request-due">{`${SESSION_REQUEST_DUE} ${formatReplyBy(view.replyBy)}`}</span>
+        <span className="smc-request-due">{t('sessions.messageReplyDue', { time: formatReplyBy(view.replyBy, undefined, resolved) })}</span>
       )}
       {view && (
         <span className={`smc-request-state smc-request-state-${view.state.toLowerCase()}`}>
-          {SESSION_REQUEST_STATE_LABEL[view.state]}
+          {t(SESSION_REQUEST_STATE_KEY[view.state])}
         </span>
       )}
     </span>

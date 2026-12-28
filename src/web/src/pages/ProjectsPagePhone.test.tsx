@@ -187,7 +187,7 @@ async function mount(firstTitle = 'Row folding'): Promise<void> {
   await act(async () => {
     nextRoot.render(
       <QueryClientProvider client={nextClient}>
-        <MemoryRouter initialEntries={['/projects']}>
+        <MemoryRouter initialEntries={['/projects?tab=all']}>
           <ProjectsPage />
           <RouteProbe />
         </MemoryRouter>
@@ -196,7 +196,7 @@ async function mount(firstTitle = 'Row folding'): Promise<void> {
   });
   await waitForUi(() => {
     expect(nextContainer.querySelector('.project-row-title')?.textContent).toBe(firstTitle);
-    expect(nextContainer.querySelector('[data-testid="location"]')?.textContent).toBe('/projects');
+    expect(nextContainer.querySelector('[data-testid="location"]')?.textContent).toBe('/projects?tab=all');
   });
 }
 
@@ -254,7 +254,7 @@ describe('projects list on a phone', () => {
     expect(mountedContainer().querySelectorAll('.project-row').length).toBeGreaterThan(0);
     // The row itself is intact — only the badge went.
     expect(mountedContainer().querySelector('.project-row-title')?.textContent).toBe('Row folding');
-    expect(currentLocation()).toBe('/projects');
+    expect(currentLocation()).toBe('/projects?tab=all');
     expect(apiMock).toHaveBeenCalledWith('/projects?status=OPEN');
   });
 

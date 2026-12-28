@@ -10,6 +10,7 @@ import type {
   ProjectLandTask,
   TaskIntegrationView,
 } from '@orbit/shared';
+import { openItemBeingRedone, openItemRedoSession } from './project-open-item';
 import { GIT_IDENTITY_MISSING_CODE } from '@orbit/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { runnerOfflineSql } from '../runners/runner-presence';
@@ -95,6 +96,8 @@ interface TaskIntegrationRow {
   landing: string;
   isCode: boolean;
   lineStarted: boolean;
+  /** The project is DONE under a sealed landing policy: it stages nothing more (`settled-project-staging.ts`). */
+  stagingOver?: boolean;
   jobId: string | null;
   jobState: string | null;
   jobPhase: string | null;
@@ -130,6 +133,8 @@ interface TaskIntegrationRow {
   itemHandlingJobId: string | null;
   /** Revision 42 (§12.7): the task's own work session the newest item is in the hands of, while it is; else null. */
   itemWorkSessionId?: string | null;
+  /** The task was sent back and is being redone (`openItemBeingRedone`); `itemWorkSessionId` is then its open run. */
+  itemBeingRedone?: boolean;
   itemWorkSessionOfferedAt?: Date | null;
   landedAt: Date | null;
   /** The project's main branch by name, which ON_UPSTREAM is on; null with no repository bound. */
@@ -417,7 +422,8 @@ export function taskIntegrationOf(row: TaskIntegrationRow, now: Date): TaskInteg
       workSessionId: row.itemWorkSessionId,
     };
   }
-  if (itemState && !retryInFlight && row.queueBlockCode !== 'WAITING_BASELINE') {
+  // Sent back and waiting for its run to start: the failure is nobody's to act on, and the task says where it stands.
+  if (itemState && !retryInFlight && !row.itemBeingRedone && row.queueBlockCode !== 'WAITING_BASELINE') {
     return {
       ...none,
       state: itemState,
@@ -434,6 +440,8 @@ export function taskIntegrationOf(row: TaskIntegrationRow, now: Date): TaskInteg
     // Paused on a missing git identity (owner-requests/git-identity.ts): between attempts, waiting on the owner's request
     // rather than on the queue. `landTask` says why.
     if (row.jobState === 'ERROR' && row.jobErrorCode === GIT_IDENTITY_MISSING_CODE) return none;
+    // No enqueue comes next in a project whose staging ended with it: the row is done, and does not say landed.
+    if (row.stagingOver) return none;
     // Done code work on a started line with no job yet: the enqueue is the next thing that happens
     // to it (§2.3 J-T1d backfills the ones that predate the line). Queued is what it IS about to
     // be, and the lane it belongs in either way — the alternative, filing it under "Landed", would
@@ -474,6 +482,9 @@ export async function readTaskIntegrationViews(
              (${landing})::text AS "landing",
              (${isCode}) AS "isCode",
              (${lineStarted}) AS "lineStarted",
+             EXISTS (SELECT 1 FROM "project" p JOIN "project_landing_policy" policy ON policy."project_id" = p."id"
+                      WHERE p."id" = t."project_id" AND p."status" = 'DONE'
+                        AND policy."confirmed_at" IS NOT NULL) AS "stagingOver",
              t."delivered_sha" AS "deliveredSha", t."delivered_at" AS "deliveredAt"
         FROM "task" t
        WHERE t."id" IN (${ids})
@@ -504,9 +515,12 @@ export async function readTaskIntegrationViews(
              i."handling_job_id",
              -- Revision 42: offered to the task's own work session and not handed back (inWorkSessionHands).
              CASE WHEN i."work_session_offered_at" IS NOT NULL AND i."work_session_returned_at" IS NULL
-                  THEN i."work_session_id" END AS "work_session_id",
+                  THEN i."work_session_id"
+                  WHEN ${openItemBeingRedone('i')} THEN ${openItemRedoSession('i')} END AS "work_session_id",
              CASE WHEN i."work_session_offered_at" IS NOT NULL AND i."work_session_returned_at" IS NULL
-                  THEN i."work_session_offered_at" END AS "work_session_offered_at"
+                  THEN i."work_session_offered_at"
+                  WHEN ${openItemBeingRedone('i')} THEN i."work_session_returned_at" END AS "work_session_offered_at",
+             ${openItemBeingRedone('i')} AS "being_redone"
         FROM "project_open_item" i
        WHERE i."task_id" IN (${ids})
          AND i."owner_id" = ${ownerId}::uuid
@@ -523,6 +537,7 @@ export async function readTaskIntegrationViews(
        GROUP BY r."task_id"
     )
     SELECT scoped."taskId", scoped."taskStatus", scoped."landing", scoped."isCode", scoped."lineStarted",
+           scoped."stagingOver",
            scoped."deliveredSha", scoped."deliveredAt",
            newest_job."id" AS "jobId", newest_job."state" AS "jobState",
            newest_job."phase" AS "jobPhase", newest_job."generation" AS "jobGeneration",
@@ -584,6 +599,7 @@ export async function readTaskIntegrationViews(
            open_item."assignee" AS "itemAssignee", open_item."created_at" AS "itemCreatedAt",
            open_item."handling_job_id" AS "itemHandlingJobId",
            open_item."work_session_id" AS "itemWorkSessionId",
+           open_item."being_redone" AS "itemBeingRedone",
            open_item."work_session_offered_at" AS "itemWorkSessionOfferedAt",
            landed_at."at" AS "landedAt",
            -- The project's main branch by name, the same for every row: read once, as an InitPlan.

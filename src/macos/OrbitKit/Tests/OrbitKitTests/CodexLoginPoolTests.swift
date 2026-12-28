@@ -218,9 +218,9 @@ final class CodexLoginPoolTests: XCTestCase {
         XCTAssertTrue(ProvidersOverview.codexPoolValue(spent)?.label.hasPrefix("All spent · resets ") == true)
         XCTAssertTrue(ProviderPools.headline(spent).hasPrefix("All spent · resets "))
 
-        let row = try XCTUnwrap(CodexLoginPool.windows(login(usage: windows(23, 41))).first)
+        let row = try XCTUnwrap(CodexLoginPool.windows(login(usage: windows(23, 41)), now: now).first)
         XCTAssertEqual(CodexLoginPool.resets(row, now: now, timeZone: utc), "resets 3:00 PM")
-        let week = try XCTUnwrap(CodexLoginPool.windows(login(usage: windows(23, 41))).last)
+        let week = try XCTUnwrap(CodexLoginPool.windows(login(usage: windows(23, 41)), now: now).last)
         XCTAssertEqual(CodexLoginPool.resets(week, now: now, timeZone: utc), "resets Sat, Oct 3 at 9:00 AM")
         XCTAssertEqual(CodexLoginPool.line(login(plan: nil)), "ChatGPT · …7QX4")
         XCTAssertEqual(CodexLoginPool.name(login(email: nil)), "ChatGPT account")

@@ -4,7 +4,12 @@
 // (taskProgressCopy.golden.json), which is what keeps the two clients saying the same thing.
 
 import { workflowLaunchReceipt } from './events';
+import { t as englishT } from './i18n/generated/en.js';
+import type { createTranslator } from './i18n/generated/keys.js';
 import type { TaskProgress, TaskProgressAgent } from './taskProgress';
+
+/** A client passes the translator it loaded; left out, the words are English (what the server stores). */
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** Where one agent of a workflow stands, reduced to the four states a row draws. */
 export type AgentLane = 'done' | 'running' | 'queued' | 'failed';
@@ -57,16 +62,13 @@ export function progressBadge(p: TaskProgress): string | null {
   return calls > 0 ? String(calls) : null;
 }
 
-const tools = (n: number): string => (n === 1 ? '1 tool' : `${n} tools`);
-const toolCalls = (n: number): string => (n === 1 ? '1 tool call' : `${n} tool calls`);
-
 /** The right-hand word of an agent's row. */
-export function agentDetail(a: TaskProgressAgent): string {
+export function agentDetail(a: TaskProgressAgent, t: TranslateFn = englishT): string {
   const lane = agentLane(a);
-  if (lane === 'failed') return 'failed';
-  if (a.cached) return 'cached';
-  if (lane === 'queued') return 'queued';
-  return a.toolCalls != null ? tools(a.toolCalls) : '';
+  if (lane === 'failed') return t('projects.taskProgressFailed');
+  if (a.cached) return t('projects.taskProgressCached');
+  if (lane === 'queued') return t('projects.taskProgressQueued');
+  return a.toolCalls != null ? t('projects.taskProgressTools', { count: a.toolCalls }) : '';
 }
 
 /** What a running agent is doing right now: its current tool and what it is doing with it. */
@@ -76,13 +78,15 @@ export function agentNow(a: TaskProgressAgent): string {
 }
 
 /** 45s · 17m · 1h 5m */
-export function progressDuration(ms: number): string {
+export function progressDuration(ms: number, t: TranslateFn = englishT): string {
   const s = Math.floor(ms / 1000);
-  if (s < 60) return `${s}s`;
+  if (s < 60) return t('sessions.ownerRequestSpanSeconds', { count: String(s) });
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m`;
+  if (m < 60) return t('sessions.ownerRequestSpanMinutes', { count: String(m) });
   const h = Math.floor(m / 60);
-  return m % 60 === 0 ? `${h}h` : `${h}h ${m % 60}m`;
+  return m % 60 === 0
+    ? t('sessions.ownerRequestSpanHours', { count: String(h) })
+    : t('sessions.ownerRequestSpanHoursMinutes', { hours: String(h), minutes: String(m % 60) });
 }
 
 function totalToolCalls(p: TaskProgress): number {
@@ -90,11 +94,11 @@ function totalToolCalls(p: TaskProgress): number {
 }
 
 /** The footer under the list: "113 tool calls · 17m". */
-export function progressFooter(p: TaskProgress): string {
+export function progressFooter(p: TaskProgress, t: TranslateFn = englishT): string {
   const parts: string[] = [];
   const n = totalToolCalls(p);
-  if (n > 0) parts.push(toolCalls(n));
-  if (p.usage && p.usage.durationMs > 0) parts.push(progressDuration(p.usage.durationMs));
+  if (n > 0) parts.push(t('projects.taskProgressToolCalls', { count: n }));
+  if (p.usage && p.usage.durationMs > 0) parts.push(progressDuration(p.usage.durationMs, t));
   return parts.join(' · ');
 }
 
@@ -102,20 +106,20 @@ export function progressFooter(p: TaskProgress): string {
  * The tray row's second line while the work runs: where a workflow is ("Design 2/3 ·
  * design:entity-graph running · 113 tool calls"), what an agent is doing ("Bash · 46 tool calls").
  */
-export function progressTrayLine(p: TaskProgress): string | null {
+export function progressTrayLine(p: TaskProgress, t: TranslateFn = englishT): string | null {
   const parts: string[] = [];
   if (p.agents.length > 0) {
     const groups = progressPhaseGroups(p);
     const current = groups.find((g) => g.done < g.total) ?? groups[groups.length - 1];
     if (current) parts.push(`${current.title ? `${current.title} ` : ''}${current.done}/${current.total}`);
     const running = p.agents.filter((a) => agentLane(a) === 'running');
-    if (running.length === 1) parts.push(`${running[0].label} running`);
-    else if (running.length > 1) parts.push(`${running.length} agents running`);
+    if (running.length === 1) parts.push(t('projects.taskProgressAgentRunning', { label: running[0].label }));
+    else if (running.length > 1) parts.push(t('projects.taskProgressAgentsRunning', { count: running.length }));
   } else if (p.lastToolName) {
     parts.push(p.lastToolName);
   }
   const n = totalToolCalls(p);
-  if (n > 0) parts.push(toolCalls(n));
+  if (n > 0) parts.push(t('projects.taskProgressToolCalls', { count: n }));
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 

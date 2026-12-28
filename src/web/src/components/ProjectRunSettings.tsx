@@ -12,7 +12,7 @@ import type {
   UpdateProjectLandingPolicyBody,
 } from '@orbit/shared';
 import {
-  LANDING_POLICY_SETTINGS_COPY,
+  landingPolicySettingsCopy,
   landingTransportLabel,
   projectLandingPolicyQuery,
   updateProjectLandingPolicy,
@@ -20,30 +20,7 @@ import {
 import { api } from '../api';
 import {
   DEFAULT_MAIN_BRANCH,
-  RUN_AGENT_PUSH_CANCEL,
-  RUN_AGENT_PUSH_CONFIRM,
-  RUN_APPLIES_FROM_NEXT_TASK,
-  RUN_AT_MOST,
-  RUN_COORDINATOR,
-  RUN_DELIVERY,
-  RUN_DELIVERY_AGENT_PUSH,
   RUN_DELIVERY_ANCHOR,
-  RUN_DELIVERY_PLATFORM,
-  RUN_EXECUTION,
-  RUN_LINE_PROJECT_BRANCH,
-  RUN_LINE_PROJECT_BRANCH_HINT,
-  RUN_MAIN_BRANCH,
-  RUN_MAIN_BRANCH_HINT,
-  RUN_NOT_CODE,
-  RUN_NOT_PAUSED,
-  RUN_NOT_RESUMED,
-  RUN_NOT_SAVED,
-  RUN_PAUSE,
-  RUN_RESUME,
-  RUN_SAVE,
-  RUN_TASKS_LAND_ON,
-  START_HOW_IT_RUNS,
-  START_NO_LINE,
   mainBranchName,
   mainBranchRef,
   runAgentPushConfirmBody,
@@ -67,7 +44,8 @@ import {
   shortBranch,
 } from '../lib/projectStart';
 import { projectPromotionQuery } from '../lib/queries';
-import { ago } from '../lib/watches';
+import { cardAgo } from '../lib/cardAgo';
+import { useLocale } from '../lib/locale';
 import { MainBranchSelect } from './MainBranchSelect';
 import { START_MAX_CONCURRENT_TASKS } from './StartProjectCard';
 import { Alert } from './ui/Alert';
@@ -302,6 +280,8 @@ export function ProjectRunSettings({
   projectId: string;
   project: RunSettingsProject;
 }): JSX.Element {
+  const { t } = useLocale();
+  const policyCopy = landingPolicySettingsCopy(t);
   const qc = useQueryClient();
   // The same read the integration row above makes, by the same key: one request for both.
   const integration = useProjectIntegration(projectId);
@@ -361,19 +341,19 @@ export function ProjectRunSettings({
   const paused = Boolean(project.pausedAt);
   const head = (
     <header className="project-open-items-head">
-      <span className="project-open-items-title">{START_HOW_IT_RUNS}</span>
-      <span className="project-open-items-hint">{RUN_APPLIES_FROM_NEXT_TASK}</span>
+      <span className="project-open-items-title">{t('projects.startHowItRuns')}</span>
+      <span className="project-open-items-hint">{t('projects.startRunAppliesFromNextTask')}</span>
     </header>
   );
 
   if (!view) {
     return (
-      <section className="project-open-items project-run-settings" aria-label={START_HOW_IT_RUNS}>
+      <section className="project-open-items project-run-settings" aria-label={t('projects.startHowItRuns')}>
         {head}
         {integration.isError ? (
           <Alert
             type="error"
-            title="How it runs could not be loaded"
+            title={t('projects.projectRunSettingsLoadFailed')}
             description={integration.error instanceof Error ? integration.error.message : undefined}
           />
         ) : (
@@ -434,10 +414,10 @@ export function ProjectRunSettings({
     const live = promotion.data != null && LIVE_PROMOTION_STATES.includes(promotion.data.state);
     if (deliveryMode === 'AGENT_PUSH' && view.deliveryMode === 'PLATFORM' && live) {
       const confirmed = await confirm({
-        title: runAgentPushConfirmTitle(main),
-        description: runAgentPushConfirmBody(main),
-        confirmText: RUN_AGENT_PUSH_CONFIRM,
-        cancelText: RUN_AGENT_PUSH_CANCEL,
+        title: runAgentPushConfirmTitle(main, t),
+        description: runAgentPushConfirmBody(main, t),
+        confirmText: t('projects.startRunAgentPushConfirm'),
+        cancelText: t('common.cancel'),
         onConfirm: () => undefined,
       });
       if (!confirmed) return;
@@ -446,7 +426,7 @@ export function ProjectRunSettings({
   };
 
   return (
-    <section className="project-open-items project-run-settings" aria-label={START_HOW_IT_RUNS}>
+    <section className="project-open-items project-run-settings" aria-label={t('projects.startHowItRuns')}>
       {head}
 
       <div className="project-run-settings-summary">
@@ -455,14 +435,14 @@ export function ProjectRunSettings({
           {/* Where the work lands is the headline; how many run at once is the line under it. */}
           <strong>
             {draft.line === null
-              ? view.repository === null ? RUN_NOT_CODE : START_NO_LINE
+              ? view.repository === null ? t('projects.startRunNotCode') : t('projects.startNoLine')
               : draft.line === 'MAIN'
-                ? runLineMain(main)
-                : `${RUN_LINE_PROJECT_BRANCH} · ${shortBranch(branch)}`}
+                ? runLineMain(main, t)
+                : `${t('projects.startRunLineProjectBranch')} · ${shortBranch(branch)}`}
           </strong>
           <span>
             {draft.maxConcurrentTasks !== null
-              ? `${draft.maxConcurrentTasks} ${runTasksAtATime(draft.maxConcurrentTasks)}`
+              ? `${draft.maxConcurrentTasks} ${runTasksAtATime(draft.maxConcurrentTasks, t)}`
               : ''}
           </span>
         </div>
@@ -470,43 +450,43 @@ export function ProjectRunSettings({
 
       <div className="project-run-settings-grid">
         <div className="project-run-settings-group">
-          <div className="project-run-settings-group-head">{RUN_EXECUTION}</div>
+          <div className="project-run-settings-group-head">{t('projects.startRunExecution')}</div>
 
           <div className="project-integration-setting">
-            <div className="project-integration-setting-label">{RUN_TASKS_LAND_ON}</div>
+            <div className="project-integration-setting-label">{t('projects.startRunTasksLandOn')}</div>
             <div>
               {/* An empty value checks neither line: the project has not decided one. */}
               <RadioGroup<IntegrationLine | ''>
                 className="project-run-lines"
-                aria-label={RUN_TASKS_LAND_ON}
+                aria-label={t('projects.startRunTasksLandOn')}
                 value={draft.line ?? ''}
                 disabled={view.locked}
                 onValueChange={(line) => set({ line: line || null })}
               >
                 <Radio value="PROJECT_BRANCH">
-                  <b>{RUN_LINE_PROJECT_BRANCH}</b> · <Tooltip content={branch} delay={TEXT_TOOLTIP_DELAY_MS} mono>
+                  <b>{t('projects.startRunLineProjectBranch')}</b> · <Tooltip content={branch} delay={TEXT_TOOLTIP_DELAY_MS} mono>
                     <code className="start-card-branch">{shortBranch(branch)}</code>
                   </Tooltip>
                   {/* What each line means, while it can still be chosen. Once it is locked the choice
                       is history, and the sentence under the two — or under Main branch, on a project
                       that shows one — says why it cannot move. */}
                   {view.locked ? null : (
-                    <div className="project-integration-setting-hint">{RUN_LINE_PROJECT_BRANCH_HINT}</div>
+                    <div className="project-integration-setting-hint">{t('projects.startRunLineProjectBranchHint')}</div>
                   )}
                 </Radio>
                 <Radio value="MAIN">
-                  <b>{runLineMain(main)}</b>
+                  <b>{runLineMain(main, t)}</b>
                   {/* While the agent pushes, no merge into main asks anybody (O-L2): its own words. */}
                   {view.locked ? null : delivery === 'AGENT_PUSH' ? (
-                    <div className="project-integration-setting-hint">{runLineMainHintAgentPush(main)}</div>
+                    <div className="project-integration-setting-hint">{runLineMainHintAgentPush(main, t)}</div>
                   ) : (
-                    <div className="project-integration-setting-hint">{runLineMainHint(main)}</div>
+                    <div className="project-integration-setting-hint">{runLineMainHint(main, t)}</div>
                   )}
                 </Radio>
               </RadioGroup>
               {view.locked && repository === null ? (
                 <div className="project-integration-setting-hint">
-                  {runLineLocked(view.startedAt ? ago(view.startedAt, now) : null)}
+                  {runLineLocked(view.startedAt ? cardAgo(view.startedAt, now, t) : null, t)}
                 </div>
               ) : null}
             </div>
@@ -516,22 +496,22 @@ export function ProjectRunSettings({
               lock. A server that predates it reports no mode, and draws no row. */}
           {view.deliveryMode !== undefined ? (
             <div className="project-integration-setting" id={RUN_DELIVERY_ANCHOR} tabIndex={-1}>
-              <div className="project-integration-setting-label">{RUN_DELIVERY}</div>
+              <div className="project-integration-setting-label">{t('projects.startRunDelivery')}</div>
               <div>
                 <RadioGroup<DeliveryMode>
                   className="project-run-lines project-run-delivery"
-                  aria-label={RUN_DELIVERY}
+                  aria-label={t('projects.startRunDelivery')}
                   value={delivery}
                   onValueChange={(deliveryMode) => void chooseDelivery(deliveryMode)}
                 >
                   <Radio value="PLATFORM">
-                    <b>{RUN_DELIVERY_PLATFORM}</b>
-                    <div className="project-integration-setting-hint">{runDeliveryPlatformHint(main)}</div>
+                    <b>{t('projects.startRunDeliveryPlatform')}</b>
+                    <div className="project-integration-setting-hint">{runDeliveryPlatformHint(main, t)}</div>
                   </Radio>
                   <Radio value="AGENT_PUSH" disabled={draft.line !== 'MAIN'}>
-                    <b>{RUN_DELIVERY_AGENT_PUSH}</b>
+                    <b>{t('projects.startRunDeliveryAgentPush')}</b>
                     <div className="project-integration-setting-hint">
-                      {draft.line === 'MAIN' ? runDeliveryAgentPushHint(main) : runDeliveryNeedsMainLine(main)}
+                      {draft.line === 'MAIN' ? runDeliveryAgentPushHint(main, t) : runDeliveryNeedsMainLine(main, t)}
                     </div>
                   </Radio>
                 </RadioGroup>
@@ -545,7 +525,7 @@ export function ProjectRunSettings({
               no branch to name, and no row. */}
           {repository !== null && draft.upstream !== null ? (
             <div className="project-integration-setting">
-              <div className="project-integration-setting-label">{RUN_MAIN_BRANCH}</div>
+              <div className="project-integration-setting-label">{t('projects.startRunMainBranch')}</div>
               <div>
                 <MainBranchSelect
                   value={draft.upstream}
@@ -556,32 +536,32 @@ export function ProjectRunSettings({
                 />
                 <div className="project-integration-setting-hint">
                   {view.locked
-                    ? runMainBranchLocked(view.startedAt ? ago(view.startedAt, now) : null, main)
-                    : `${RUN_MAIN_BRANCH_HINT} ${runMainBranchRemembers(repository)}`}
+                    ? runMainBranchLocked(view.startedAt ? cardAgo(view.startedAt, now, t) : null, main, t)
+                    : `${t('projects.startRunMainBranchHint')} ${runMainBranchRemembers(repository, t)}`}
                 </div>
               </div>
             </div>
           ) : null}
 
           <div className="project-integration-setting">
-            <div className="project-integration-setting-label">{RUN_COORDINATOR}</div>
+            <div className="project-integration-setting-label">{t('projects.startRunCoordinator')}</div>
             <div>
               {/* What the coordinator does, for the line the project is on — or the one being chosen:
                   what it does with a merge into main depends on it, and on who delivers the work. */}
               {delivery === 'AGENT_PUSH' ? (
-                <div className="project-integration-setting-hint">{runAutomaticHintAgentPush(main)}</div>
+                <div className="project-integration-setting-hint">{runAutomaticHintAgentPush(main, t)}</div>
               ) : view.deliveryMode === undefined && draft.line === 'MAIN' ? (
                 // A server with no Delivery row: there is nowhere to point the reader, so the older
                 // sentence stands.
-                <div className="project-integration-setting-hint">{runAutomaticHintMainNoDelivery(main)}</div>
+                <div className="project-integration-setting-hint">{runAutomaticHintMainNoDelivery(main, t)}</div>
               ) : (
-                <div className="project-integration-setting-hint">{runAutomaticHint(draft.line ?? 'PROJECT_BRANCH', main)}</div>
+                <div className="project-integration-setting-hint">{runAutomaticHint(draft.line ?? 'PROJECT_BRANCH', main, t)}</div>
               )}
             </div>
           </div>
 
           <div className="project-integration-setting">
-            <div className="project-integration-setting-label">{RUN_AT_MOST}</div>
+            <div className="project-integration-setting-label">{t('projects.startRunAtMost')}</div>
             <div className="start-card-inline">
               <NumberInput
                 className="start-card-count"
@@ -589,19 +569,19 @@ export function ProjectRunSettings({
                 max={START_MAX_CONCURRENT_TASKS}
                 precision={0}
                 value={draft.maxConcurrentTasks}
-                aria-label={RUN_AT_MOST}
+                aria-label={t('projects.startRunAtMost')}
                 onValueChange={(value) => set({ maxConcurrentTasks: value })}
               />
-              <span>{runTasksAtATime(draft.maxConcurrentTasks)}</span>
+              <span>{runTasksAtATime(draft.maxConcurrentTasks, t)}</span>
             </div>
           </div>
         </div>
 
         <div className="project-run-settings-group" data-landing-settings="agent-first">
-          <div className="project-run-settings-group-head">{LANDING_POLICY_SETTINGS_COPY.SECTION}</div>
+          <div className="project-run-settings-group-head">{policyCopy.SECTION}</div>
 
           <div className="project-integration-setting">
-            <div className="project-integration-setting-label">{LANDING_POLICY_SETTINGS_COPY.TARGET}</div>
+            <div className="project-integration-setting-label">{policyCopy.TARGET}</div>
             <div>
               <div className="landing-target-row">
                 <MainBranchSelect
@@ -612,59 +592,59 @@ export function ProjectRunSettings({
                   onChange={(upstream) => setPolicy({ upstream })}
                 />
                 <span className="landing-transport-chip">
-                  {landingTransportLabel({ hardGuardrails: policyDraft.hardGuardrails }, view)}
+                  {landingTransportLabel({ hardGuardrails: policyDraft.hardGuardrails }, view, t)}
                 </span>
               </div>
-              <div className="project-integration-setting-hint">{LANDING_POLICY_SETTINGS_COPY.TARGET_HINT}</div>
+              <div className="project-integration-setting-hint">{policyCopy.TARGET_HINT}</div>
             </div>
           </div>
 
           <div className="project-integration-setting">
             <div className="project-integration-setting-label">
-              {LANDING_POLICY_SETTINGS_COPY.INTO_BRANCH(policyDraft.upstream || DEFAULT_MAIN_BRANCH)}
+              {policyCopy.INTO_BRANCH(policyDraft.upstream || DEFAULT_MAIN_BRANCH)}
             </div>
             <div>
               <Segmented<LandingAuthority>
-                aria-label={LANDING_POLICY_SETTINGS_COPY.INTO_BRANCH(policyDraft.upstream || DEFAULT_MAIN_BRANCH)}
+                aria-label={policyCopy.INTO_BRANCH(policyDraft.upstream || DEFAULT_MAIN_BRANCH)}
                 value={policyDraft.authority}
                 onValueChange={(authority) => setPolicy({ authority })}
                 options={[
-                  { value: 'AUTOMATIC', label: LANDING_POLICY_SETTINGS_COPY.AUTHORITY_AUTOMATIC },
-                  { value: 'ASK_OWNER', label: LANDING_POLICY_SETTINGS_COPY.AUTHORITY_ASK_OWNER },
+                  { value: 'AUTOMATIC', label: policyCopy.AUTHORITY_AUTOMATIC },
+                  { value: 'ASK_OWNER', label: policyCopy.AUTHORITY_ASK_OWNER },
                 ]}
               />
               <div className="project-integration-setting-hint">
                 {policyDraft.authority === 'AUTOMATIC'
-                  ? LANDING_POLICY_SETTINGS_COPY.AUTHORITY_AUTOMATIC_HINT
-                  : LANDING_POLICY_SETTINGS_COPY.AUTHORITY_ASK_OWNER_HINT}
+                  ? policyCopy.AUTHORITY_AUTOMATIC_HINT
+                  : policyCopy.AUTHORITY_ASK_OWNER_HINT}
               </div>
             </div>
           </div>
 
           <div className="project-integration-setting">
-            <div className="project-integration-setting-label">{LANDING_POLICY_SETTINGS_COPY.POLICY_LABEL}</div>
+            <div className="project-integration-setting-label">{policyCopy.POLICY_LABEL}</div>
             <div>
               <div className="landing-policy-card">
                 {editingPolicy ? (
                   <Textarea
                     value={policyDraft.policyText}
-                    aria-label={LANDING_POLICY_SETTINGS_COPY.POLICY_LABEL}
-                    placeholder={LANDING_POLICY_SETTINGS_COPY.POLICY_PLACEHOLDER}
+                    aria-label={policyCopy.POLICY_LABEL}
+                    placeholder={policyCopy.POLICY_PLACEHOLDER}
                     autoSize={{ minRows: 3, maxRows: 10 }}
                     onChange={(event) => setPolicy({ policyText: event.target.value })}
                   />
                 ) : (
                   <LandingPolicyTextView
-                    text={policyDraft.policyText || LANDING_POLICY_SETTINGS_COPY.POLICY_PLACEHOLDER}
+                    text={policyDraft.policyText || policyCopy.POLICY_PLACEHOLDER}
                   />
                 )}
                 <div className="landing-policy-card-foot">
                   <span className="landing-policy-provenance">
-                    <span className="landing-policy-badge">{LANDING_POLICY_SETTINGS_COPY.YOUR_POLICY}</span>
+                    <span className="landing-policy-badge">{policyCopy.YOUR_POLICY}</span>
                     <span>
                       {effectivePolicy.confirmedAt
-                        ? `${LANDING_POLICY_SETTINGS_COPY.CONFIRMED_AT_START} · ${ago(effectivePolicy.confirmedAt, now)}`
-                        : LANDING_POLICY_SETTINGS_COPY.UNCONFIRMED_DRAFT}
+                        ? `${policyCopy.CONFIRMED_AT_START} · ${cardAgo(effectivePolicy.confirmedAt, now, t)}`
+                        : policyCopy.UNCONFIRMED_DRAFT}
                     </span>
                   </span>
                   <button
@@ -673,17 +653,17 @@ export function ProjectRunSettings({
                     onClick={() => setEditingPolicy((open) => !open)}
                   >
                     {editingPolicy
-                      ? LANDING_POLICY_SETTINGS_COPY.DONE_EDITING
-                      : LANDING_POLICY_SETTINGS_COPY.EDIT_POLICY}
+                      ? policyCopy.DONE_EDITING
+                      : policyCopy.EDIT_POLICY}
                   </button>
                 </div>
               </div>
-              <div className="project-integration-setting-hint">{LANDING_POLICY_SETTINGS_COPY.POLICY_HINT}</div>
+              <div className="project-integration-setting-hint">{policyCopy.POLICY_HINT}</div>
             </div>
           </div>
 
           <div className="project-integration-setting" data-hard-guardrails="true">
-            <div className="project-integration-setting-label">{LANDING_POLICY_SETTINGS_COPY.HARD_GUARDRAILS}</div>
+            <div className="project-integration-setting-label">{policyCopy.HARD_GUARDRAILS}</div>
             <div>
               <button
                 type="button"
@@ -691,11 +671,11 @@ export function ProjectRunSettings({
                 aria-expanded={guardrailsOpen}
                 onClick={() => setGuardrailsOpen((open) => !open)}
               >
-                <span>{LANDING_POLICY_SETTINGS_COPY.HARD_GUARDRAILS_HINT}</span>
+                <span>{policyCopy.HARD_GUARDRAILS_HINT}</span>
                 <span className="landing-guardrails-count">
                   {effectiveGuardrailCount === 0
-                    ? `${LANDING_POLICY_SETTINGS_COPY.HARD_GUARDRAILS_NONE} ${guardrailsOpen ? '⌄' : '›'}`
-                    : `${LANDING_POLICY_SETTINGS_COPY.HARD_GUARDRAILS_COUNT(effectiveGuardrailCount)} ${guardrailsOpen ? '⌄' : '›'}`}
+                    ? `${policyCopy.HARD_GUARDRAILS_NONE} ${guardrailsOpen ? '⌄' : '›'}`
+                    : `${policyCopy.HARD_GUARDRAILS_COUNT(effectiveGuardrailCount)} ${guardrailsOpen ? '⌄' : '›'}`}
                 </span>
               </button>
               {guardrailsOpen ? (
@@ -704,7 +684,7 @@ export function ProjectRunSettings({
                     <div className="project-integration-setting-hint">
                       <code>{effectivePolicy.legacyMergeCheckGuardrail.command}</code>
                       {' — '}
-                      {LANDING_POLICY_SETTINGS_COPY.LEGACY_MERGE_CHECK_NOTE}
+                      {policyCopy.LEGACY_MERGE_CHECK_NOTE}
                     </div>
                   ) : null}
                   <label className="landing-guardrail-pr">
@@ -717,7 +697,7 @@ export function ProjectRunSettings({
                         });
                       }}
                     />
-                    <span>{LANDING_POLICY_SETTINGS_COPY.GUARDRAIL_REQUIRE_PR}</span>
+                    <span>{policyCopy.GUARDRAIL_REQUIRE_PR}</span>
                   </label>
                   {policyDraft.hardGuardrails.map((guardrail, index) => (
                     guardrail.kind === 'SHELL' ? (
@@ -725,8 +705,8 @@ export function ProjectRunSettings({
                         <div className="landing-guardrail-shell-head">
                           <Input
                             value={guardrail.name}
-                            aria-label="Guardrail name"
-                            placeholder={LANDING_POLICY_SETTINGS_COPY.GUARDRAIL_NAME_PLACEHOLDER}
+                            aria-label={t('projects.projectGuardrailName')}
+                            placeholder={policyCopy.GUARDRAIL_NAME_PLACEHOLDER}
                             onChange={(event) => {
                               const next = policyDraft.hardGuardrails.map((entry, idx) =>
                                 idx === index && entry.kind === 'SHELL'
@@ -745,14 +725,14 @@ export function ProjectRunSettings({
                               });
                             }}
                           >
-                            {LANDING_POLICY_SETTINGS_COPY.GUARDRAIL_REMOVE}
+                            {policyCopy.GUARDRAIL_REMOVE}
                           </button>
                         </div>
                         <Input
                           className="start-card-mono"
                           value={guardrail.command}
-                          aria-label="Guardrail command"
-                          placeholder={LANDING_POLICY_SETTINGS_COPY.GUARDRAIL_COMMAND_PLACEHOLDER}
+                          aria-label={t('projects.projectGuardrailCommand')}
+                          placeholder={policyCopy.GUARDRAIL_COMMAND_PLACEHOLDER}
                           onChange={(event) => {
                             const next = policyDraft.hardGuardrails.map((entry, idx) =>
                               idx === index && entry.kind === 'SHELL'
@@ -775,7 +755,7 @@ export function ProjectRunSettings({
                         ],
                       })}
                     >
-                      {LANDING_POLICY_SETTINGS_COPY.GUARDRAIL_ADD_COMMAND}
+                      {policyCopy.GUARDRAIL_ADD_COMMAND}
                     </Button>
                   </div>
                 </div>
@@ -793,7 +773,7 @@ export function ProjectRunSettings({
           loading={save.isPending}
           onClick={() => save.mutate(writes)}
         >
-          {RUN_SAVE}
+          {t('common.save')}
         </Button>
         <Button
           size="small"
@@ -801,13 +781,13 @@ export function ProjectRunSettings({
           loading={move.isPending}
           onClick={() => move.mutate(paused ? 'resume' : 'pause')}
         >
-          {paused ? RUN_RESUME : RUN_PAUSE}
+          {paused ? t('projects.startRunResume') : t('projects.startRunPause')}
         </Button>
       </div>
       <div className="project-integration-setting-hint project-run-pause-hint">
         {paused && project.pausedAt
-          ? `${runPausedSince(ago(project.pausedAt, now))} ${runPauseHint(stored.upstream ?? DEFAULT_MAIN_BRANCH)}`
-          : runPauseHint(stored.upstream ?? DEFAULT_MAIN_BRANCH)}
+          ? `${runPausedSince(cardAgo(project.pausedAt, now, t), t)} ${runPauseHint(stored.upstream ?? DEFAULT_MAIN_BRANCH, t)}`
+          : runPauseHint(stored.upstream ?? DEFAULT_MAIN_BRANCH, t)}
       </div>
 
       {/* A refused press, in the door's own words: a 409 STALE_CONFIG_REVISION is not a Retry —
@@ -816,7 +796,7 @@ export function ProjectRunSettings({
         <Alert
           className="project-run-settings-error"
           type="error"
-          title={RUN_NOT_SAVED}
+          title={t('projects.startRunNotSaved')}
           description={save.error.message}
         />
       ) : null}
@@ -824,7 +804,7 @@ export function ProjectRunSettings({
         <Alert
           className="project-run-settings-error"
           type="error"
-          title={move.variables === 'resume' ? RUN_NOT_RESUMED : RUN_NOT_PAUSED}
+          title={move.variables === 'resume' ? t('projects.startRunNotResumed') : t('projects.startRunNotPaused')}
           description={move.error.message}
         />
       ) : null}

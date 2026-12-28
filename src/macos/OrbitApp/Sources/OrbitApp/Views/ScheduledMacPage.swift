@@ -13,6 +13,7 @@ private typealias SC = ScheduleCopy
 
 /// The timeline column (web board 01 ① ② ③ ⑤).
 struct ScheduledMacPage: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     @State private var typed = ""
     @State private var asking = false
@@ -27,7 +28,7 @@ struct ScheduledMacPage: View {
                 content(scheduled)
             }
         }
-        .navigationTitle(SC.Page.title)
+        .navigationTitle(l10n.t(SC.Page.title))
     }
 
     private func content(_ scheduled: ScheduledModel) -> some View {
@@ -51,11 +52,11 @@ struct ScheduledMacPage: View {
                     // Empty (board ⑤): the tools row holds the Chat button alone, then the lead, the line, and three
                     // examples a click puts on the line.
                     HStack { Spacer(); chatButton }.padding(.top, 6)
-                    Text(SC.Empty.lead)
+                    Text(l10n.t(SC.Empty.lead))
                         .font(.orbitSubtext).foregroundStyle(.secondary)
                         .padding(.top, 10).padding(.bottom, 14)
                     quickAdd(scheduled)
-                    ForEach(SC.Empty.examples, id: \.self) { example in
+                    ForEach(SC.Empty.examples.map { l10n.t($0) }, id: \.self) { example in
                         Button { typed = example } label: {
                             Text("“\(example)”").font(.orbitSubtext).foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -69,7 +70,7 @@ struct ScheduledMacPage: View {
                     tools(scheduled)
                     ForEach(groups) { group in
                         groupHeader(group, first: group.id == groups.first?.id)
-                        ForEach(ScheduleTimelineRows.rows(group, scheduled: scheduled, now: now, wide: true,
+                        ForEach(ScheduleTimelineRows.rows(group, scheduled: scheduled, now: now, wide: true, l10n: l10n,
                                                           openTask: { id in model.route(to: .task(id)) })) { row in
                             // A clicked past run is the tinted row, not its schedule's row further down.
                             rowView(row, scheduled, selected: isSelected(row, scheduled))
@@ -106,25 +107,25 @@ struct ScheduledMacPage: View {
         .onChange(of: scheduled.columnSessionID, initial: true) { _, _ in model.syncConsoleFocus() }
         .onDisappear { model.syncConsoleFocus() }
         // A row's Delete and Stop ask first, as the detail panel's ⋯ → Delete does.
-        .orbitConfirmation({ ScheduleDisplay.deleteTitle($0.title) },
+        .orbitConfirmation({ ScheduleDisplay.deleteTitle($0.title, l10n: l10n) },
                            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                            presenting: deleting) { schedule in
-            Button(SC.DeleteConfirm.confirm, role: .destructive) {
+            Button(l10n.t(SC.DeleteConfirm.confirm), role: .destructive) {
                 Task { @MainActor in await scheduled.delete(schedule.id) }
             }
-            Button(SC.DeleteConfirm.cancel, role: .cancel) {}
+            Button(l10n.t(SC.DeleteConfirm.cancel), role: .cancel) {}
         } message: { _ in
-            Text(SC.DeleteConfirm.body)
+            Text(l10n.t(SC.DeleteConfirm.body))
         }
-        .orbitConfirmation({ _ in SC.StopConfirm.title },
+        .orbitConfirmation({ _ in l10n.t(SC.StopConfirm.title) },
                            isPresented: Binding(get: { stopping != nil }, set: { if !$0 { stopping = nil } }),
                            presenting: stopping) { run in
-            Button(SC.StopConfirm.confirm, role: .destructive) {
+            Button(l10n.t(SC.StopConfirm.confirm), role: .destructive) {
                 Task { @MainActor in await scheduled.stop(runID: run.id, scheduleID: run.scheduleId) }
             }
-            Button(SC.StopConfirm.cancel, role: .cancel) {}
+            Button(l10n.t(SC.StopConfirm.cancel), role: .cancel) {}
         } message: { _ in
-            Text(SC.StopConfirm.body)
+            Text(l10n.t(SC.StopConfirm.body))
         }
         .accessibilityIdentifier("scheduled-mac-page")
     }
@@ -147,7 +148,7 @@ struct ScheduledMacPage: View {
     private func step(_ direction: StepDirection, _ scheduled: ScheduledModel, proxy: ScrollViewProxy) -> Bool {
         let now = Date()
         let rows = scheduled.timeline(now: now)
-            .flatMap { ScheduleTimelineRows.rows($0, scheduled: scheduled, now: now, wide: true) }
+            .flatMap { ScheduleTimelineRows.rows($0, scheduled: scheduled, now: now, wide: true, l10n: l10n) }
             .filter { if case .task = $0.kind { return false } else { return true } }
         guard !rows.isEmpty else { return false }
         let inspected = scheduled.inspectedID.map(PublicID.storageKey)
@@ -169,7 +170,7 @@ struct ScheduledMacPage: View {
     private func header(_ scheduled: ScheduledModel) -> some View {
         HStack(alignment: .center, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(SC.Page.title)
+                Text(l10n.t(SC.Page.title))
                     .font(.orbitDisplayTitle)
                     .foregroundStyle(OrbitTokens.Palette.brand)
                     .lineLimit(1)
@@ -193,10 +194,10 @@ struct ScheduledMacPage: View {
     private func tools(_ scheduled: ScheduledModel) -> some View {
         @Bindable var scheduled = scheduled
         let label = scheduled.workspaceFilter.flatMap { id in scheduled.workspaces.first { $0.id == id }?.name }
-            ?? SC.Page.allWorkspaces
+            ?? l10n.t(SC.Page.allWorkspaces)
         return HStack {
             OrbitMenu(align: .leading, minWidth: 200) {
-                OrbitMenuAction(SC.Page.allWorkspaces, selected: scheduled.workspaceFilter == nil) {
+                OrbitMenuAction(l10n.t(SC.Page.allWorkspaces), selected: scheduled.workspaceFilter == nil) {
                     scheduled.workspaceFilter = nil
                 }
                 for w in scheduled.workspaces {
@@ -247,7 +248,7 @@ struct ScheduledMacPage: View {
     /// panel is open for is tinted, as the web's selected row.
     private func rowView(_ row: ScheduleRowModel, _ scheduled: ScheduledModel, selected: Bool) -> some View {
         // The phone's long-press menu on a right-click (ScheduleRowActions); the Mac has no row swipes.
-        let actions = ScheduleRowActions(row.kind, model: model, scheduled: scheduled,
+        let actions = ScheduleRowActions(row.kind, model: model, scheduled: scheduled, l10n: l10n,
                                          askRename: { s in
                                              // The schedule's detail opens, its title already a field.
                                              scheduled.draftPanel = nil
@@ -331,7 +332,7 @@ struct ScheduledMacPage: View {
             Image(systemName: "plus.circle.fill")
                 .font(.title3)
                 .foregroundStyle(Color.accentColor)
-            TextField(SC.QuickAdd.placeholder, text: $typed)
+            TextField(l10n.t(SC.QuickAdd.placeholder), text: $typed)
                 .textFieldStyle(.plain)
                 .font(.orbitControl)
                 .disabled(asking)
@@ -368,7 +369,7 @@ struct ScheduledMacPage: View {
                 .accessibilityIdentifier("schedule-quick-add-workspace")
             }
             if !typed.isEmpty {
-                Text(SC.QuickAdd.hint).font(.orbitMeta).foregroundStyle(.secondary).fixedSize()
+                Text(l10n.t(SC.QuickAdd.hint)).font(.orbitMeta).foregroundStyle(.secondary).fixedSize()
             }
         }
         .padding(.vertical, 8)
@@ -381,6 +382,7 @@ struct ScheduledMacPage: View {
 /// The detail panel's title while it is renamed (§8.4, board schedule-rename ②): a field in place. Return or
 /// leaving it saves the trimmed text; Esc, an empty field or unchanged text saves nothing.
 struct ScheduleTitleField: View {
+    @Environment(\.l10n) private var l10n
     let title: String
     let save: (String) -> Void
     let done: () -> Void
@@ -401,7 +403,7 @@ struct ScheduleTitleField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            TextField(SC.History.fields["title"] ?? "", text: $draft)
+            TextField(l10n.t(OrbitL10n.Projects.scheduleHistoryFieldsTitle), text: $draft)
                 .textFieldStyle(.plain)
                 .font(.title2.weight(.bold))
                 .padding(.horizontal, 6).padding(.vertical, 3)
@@ -414,7 +416,7 @@ struct ScheduleTitleField: View {
                     if text.count > 200 { draft = String(text.prefix(200)) }
                 }
                 .accessibilityIdentifier("schedule-title-field")
-            Text(SessionFolderCopy.editHint).font(.orbitMeta).foregroundStyle(.secondary)
+            Text(SessionFolderCopy.Words(l10n).editHint).font(.orbitMeta).foregroundStyle(.secondary)
         }
         // On the next turn of the run loop, after a menu that asked for the field has given focus back.
         .onAppear { DispatchQueue.main.async { focused = true } }
@@ -437,6 +439,7 @@ struct ScheduleTitleField: View {
 /// schedule-run-session): a run's session, or the schedule's change conversation led by its Not started card; Schedule ›
 /// there shows the schedule's detail. A draft's row shows its create card.
 struct ScheduledMacDetail: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
 
     @ViewBuilder
@@ -470,8 +473,8 @@ struct ScheduledMacDetail: View {
                 .background(Color.schedulePanelFill)
                 .id(panel.sessionID)
         } else {
-            ContentUnavailableView(SC.Page.title, systemImage: AppSection.scheduled.systemImage,
-                                   description: Text("Select a scheduled task to see its details."))
+            ContentUnavailableView(l10n.t(SC.Page.title), systemImage: AppSection.scheduled.systemImage,
+                                   description: Text(l10n.t(OrbitL10n.Projects.scheduledSelectHint)))
         }
     }
 }

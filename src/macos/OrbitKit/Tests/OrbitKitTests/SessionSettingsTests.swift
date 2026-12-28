@@ -206,6 +206,29 @@ final class SessionSettingsTests: XCTestCase {
                                                        accounts: nil, poolLogin: nil))
     }
 
+    /// The same panel in Simplified Chinese: its words, banner and hints come from the catalog.
+    @MainActor
+    func testThePanelSpeaksTheReadersLanguage() async {
+        let zh = OrbitL10n(.zhHans)
+        let words = SessionSettingsPanel.Words(zh)
+        XCTAssertEqual(SessionSettingsPanel.title, "Session Settings")
+        XCTAssertEqual(words.title, "会话设置")
+        XCTAssertEqual(words.turnOffTitle, "关闭公开链接？")
+        XCTAssertEqual(words.remove("X"), "移除 X")
+        XCTAssertEqual(SessionSettingsPanel.compactOptions(current: "default", l10n: zh).map(\.label),
+                       ["默认", "700K 个 token", "500K 个 token", "300K 个 token"])
+        XCTAssertEqual(SessionSettingsPanel.notifyLabel(.inherit, inherited: true, l10n: zh), "跟随设置（通知）")
+        XCTAssertEqual(SessionSettingsPanel.nameProblem("", l10n: zh), "请为变量命名。")
+        XCTAssertEqual(SessionSettingsPanel.restartBanner(pending: true, turnRunning: false, queued: nil, l10n: zh)?.button, "重启")
+        XCTAssertEqual(SessionSettingsPanel.workingDirectory(sessionID: "s", branch: nil, workspaceDir: "/w", machine: "HPC",
+                                                             l10n: zh)?.hint, "HPC 上工作区的文件夹")
+        let api = FakeSettingsAPI()
+        let model = SessionSettingsModel(sessionID: "s1", api: api)
+        await model.load()
+        XCTAssertEqual(model.banner(in: zh)?.title, "新的变量将在引擎重启后生效。")
+        XCTAssertNil(model.loadFailure(in: zh))
+    }
+
     // MARK: the model
 
     @MainActor
@@ -293,6 +316,69 @@ final class SessionSettingsTests: XCTestCase {
         XCTAssertEqual(api.shareCalls, ["put", "delete"])
     }
 
+    @MainActor func testMachinePickerUsesServerOrderAndAvailability() async throws {
+        let api = FakeSettingsAPI()
+        let model = SessionSettingsModel(sessionID: "s1", api: api)
+        let legacy = try JSONDecoder().decode(SessionMoveTargets.self, from: Data("{}".utf8))
+        XCTAssertTrue(legacy.machines.isEmpty)
+        XCTAssertNil(legacy.machineReason)
+        await model.load()
+        XCTAssertFalse(model.offersMachinePicker)
+
+        let targets = try JSONDecoder().decode(SessionMoveTargets.self, from: Data(Self.machineJSON.utf8))
+        api.targets = SessionMoveTargets(machines: [targets.machines[0]])
+        await model.load()
+        XCTAssertFalse(model.offersMachinePicker)
+        XCTAssertEqual(model.currentMachine?.runnerName, "orbit-ws05")
+
+        api.targets = targets
+        await model.load()
+        XCTAssertTrue(model.offersMachinePicker)
+        XCTAssertEqual(model.moveTargets?.machines.map(\.id), ["source", "cloud", "offline"])
+        XCTAssertFalse(model.canMove(to: targets.machines[0]))
+        XCTAssertTrue(model.canMove(to: targets.machines[1]))
+        XCTAssertFalse(model.canMove(to: targets.machines[2]))
+        XCTAssertEqual(targets.machines[2].reason, "orbit-macos is offline.")
+        await model.move(to: targets.machines[2])
+        XCTAssertTrue(api.machineMoves.isEmpty)
+
+        api.targets = SessionMoveTargets(machineReason: "Stop the session first.", machines: targets.machines)
+        await model.refreshMachineTargets()
+        XCTAssertTrue(model.offersMachinePicker)
+        XCTAssertFalse(model.canMove(to: targets.machines[1]))
+        XCTAssertEqual(model.moveTargets?.machineReason, "Stop the session first.")
+    }
+
+    @MainActor func testMachineMoveShowsServerConflictAndRefreshesCurrentMachineOnSuccess() async throws {
+        let api = FakeSettingsAPI()
+        api.targets = try JSONDecoder().decode(SessionMoveTargets.self, from: Data(Self.machineJSON.utf8))
+        let model = SessionSettingsModel(sessionID: "s1", api: api)
+        await model.load()
+        let destination = api.targets.machines[1]
+        api.moveError = APIError.http(status: 409, body: #"{"message":"Stop the session first."}"#)
+        await model.move(to: destination)
+        XCTAssertEqual(api.machineMoves, ["cloud"])
+        XCTAssertEqual(model.moveError, "Stop the session first.")
+        XCTAssertEqual(model.currentMachine?.id, "source")
+        XCTAssertFalse(model.moving)
+
+        api.moveError = nil
+        api.afterMove = try JSONDecoder().decode(SessionMoveTargets.self, from: Data(
+            #"{"machines":[{"machineId":"cloud","runnerName":"Orbit Cloud","current":true}]}"#.utf8))
+        await model.move(to: destination)
+        XCTAssertEqual(api.machineMoves, ["cloud", "cloud"])
+        XCTAssertEqual(model.currentMachine?.id, "cloud")
+        XCTAssertNil(model.moveError)
+    }
+
+    private static let machineJSON = """
+    {"machines":[
+        {"machineId":"source","runnerName":"orbit-ws05","runnerOnline":true,"current":true},
+        {"machineId":"cloud","runnerName":"Orbit Cloud","runnerOnline":true,"available":true},
+        {"machineId":"offline","runnerName":"orbit-macos","runnerOnline":false,"reason":"orbit-macos is offline."}
+    ]}
+    """
+
     static func link(state: ShareLinkState) -> ShareLink {
         ShareLink(id: "l1", kind: .session, token: "k3Rw9Tq2", state: state, root: ShareRootSummary(id: "s1"))
     }
@@ -308,6 +394,19 @@ private final class FakeSettingsAPI: SessionSettingsAPI, @unchecked Sendable {
     var restartError: Error?
     var restarts = 0
     var shareCalls: [String] = []
+
+    var targets = SessionMoveTargets()
+    var afterMove: SessionMoveTargets?
+    var machineMoves: [String] = []
+    var moveError: APIError?
+
+    func sessionMoveTargets(_ id: String) async throws -> SessionMoveTargets { targets }
+
+    func moveSession(_ id: String, toMachine machineID: String) async throws {
+        machineMoves.append(machineID)
+        if let moveError { throw moveError }
+        if let afterMove { targets = afterMove }
+    }
 
     func sessionSettingsDetail(_ id: String) async throws -> SessionSettingsDetail {
         SessionSettingsDetail(settings: settings, usage: SessionUsage(numTurns: 1), engineVersion: "2.4.1")

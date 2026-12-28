@@ -40,7 +40,9 @@ function makeService(
       findFirst: async (args: unknown) => {
         providerQueries.push(args);
         const where = (args as { where: { slug: string } }).where;
-        return configuredRows.find((r) => r.slug === where.slug) ?? null;
+        // A key with no model of its own is refused (docs/mocks/provider-key-no-models).
+        const row = configuredRows.find((r) => r.slug === where.slug);
+        return row ? { defaultModel: 'test-model', ...row } : null;
       },
     },
     providerPool: {

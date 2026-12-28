@@ -123,6 +123,20 @@ final class PlanUsageSheetTests: XCTestCase {
         XCTAssertEqual(codexGroups.map(\.rows.count), [2, 2])
     }
 
+    /// The engine page's list names the buckets in the sheet's words, once a group.
+    func testHeadedRowsNameEachGroupOnItsFirstRow() throws {
+        let agy = try antigravity()
+        let rows = PlanUsageDisplayGroup.headed(agy.rows, provider: agy.provider)
+        XCTAssertEqual(rows.map(\.groupLabel), ["Gemini", nil, "Third-party (3P)", nil, "gemini-argon-wtu"])
+        XCTAssertEqual(rows.map(\.percent), PlanUsageDisplayGroup.group(agy.rows, provider: agy.provider)
+            .flatMap(\.rows).map(\.percent))
+        let views = "src/macos/OrbitApp/Sources/OrbitApp/Views/"
+        XCTAssertTrue(try source(views + "RunnerEnginePage.swift")
+            .contains("PlanUsageDisplayGroup.headed(windows, provider: engine)"))
+        XCTAssertTrue(try source(views + "RunnerPageParts.swift")
+            .contains("PlanUsageDisplayGroup.headed(windows, provider: health.engine)"))
+    }
+
     func testResetsShortMatchesWebFormat() throws {
         let tz = try XCTUnwrap(TimeZone(identifier: "UTC"))
         let now = try XCTUnwrap(RelativeTime.parse("2026-11-01T13:00:00Z"))

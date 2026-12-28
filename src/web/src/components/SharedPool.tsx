@@ -9,6 +9,7 @@ import {
 } from '@ant-design/icons';
 import { api, ApiError } from '../api';
 import { encodeId } from '../lib/idCodec';
+import { renderSegments, useLocale } from '../lib/locale';
 import {
   hasPeople,
   maskTyped,
@@ -40,8 +41,6 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
  * ways a key goes in — "Add a key", and "Replace key" for one OpenAI refused. The key a person pastes goes
  * to the server once and is never shown again: from then on it is `sk-…` and its last four characters.
  */
-
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 const poolPath = (pool: SharedPool) => `${SHARED_POOLS_BASE}/${encodeId(pool.id)}`;
 
@@ -125,6 +124,7 @@ export function WhoCanUseItCard({
   accounts: number | null;
   onAddKey: () => void;
 }) {
+  const { t } = useLocale();
   const [confirm, confirmation] = useConfirm();
   const mine = ownsPool(pool);
   const people = hasPeople(pool);
@@ -132,21 +132,21 @@ export function WhoCanUseItCard({
   const added = pool.people.filter((person) => !person.creator);
   const [sharing, setSharing] = useState(false);
   const save = usePoolWrite(
-    "Couldn't change the setting",
+    t('settings.poolChangeSettingFailed'),
     (rules: { membersCanAdd?: boolean; membersCanAddAccounts?: boolean }) =>
       api(poolPath(pool), { method: 'PATCH', body: rules }),
   );
   // Back to Just me: everybody but its owner out, and their keys and session tokens with them.
-  const keepToSelf = usePoolWrite("Couldn't make the pool just yours", async () => {
+  const keepToSelf = usePoolWrite(t('settings.poolKeepToSelfFailed'), async () => {
     for (const person of pool.people) {
       if (!person.creator) await api(`${poolPath(pool)}/people/${encodeId(person.userId)}`, { method: 'DELETE' });
     }
   });
   const justMine = () =>
     void confirm({
-      title: `Make ${pool.label} just yours?`,
+      title: t('settings.poolJustMineTitle', { label: pool.label }),
       description: <JustMineCost pool={pool} accounts={accounts} />,
-      confirmText: 'Make it just mine',
+      confirmText: t('settings.poolJustMineConfirm'),
       danger: true,
       onConfirm: () => keepToSelf.mutateAsync(undefined),
     });
@@ -154,19 +154,19 @@ export function WhoCanUseItCard({
     <div className="re-card pool-card pool-sub-sec who-card">
       <div className="re-head">
         <span className="re-runner">
-          Who can use it{people && <span className="pool-head-count">{pool.people.length}</span>}
+          {t('settings.poolWhoCanUseIt')}{people && <span className="pool-head-count">{pool.people.length}</span>}
         </span>
         <span className="re-head-sp" />
         {people && (
           <span className="pool-head-note">
             {mine
-              ? 'Share of this month’s API key use'
-              : `Set by ${poolOwner(pool)?.name} · share of this month’s API key use`}
+              ? t('settings.poolShareNote')
+              : t('settings.poolSetByShareNote', { owner: poolOwner(pool)?.name ?? '' })}
           </span>
         )}
         {mine && people && (
           <Button size="small" icon={<UserAddOutlined />} onClick={() => setSharing(true)}>
-            Add people
+            {t('settings.poolAddPeople')}
           </Button>
         )}
       </div>
@@ -175,18 +175,18 @@ export function WhoCanUseItCard({
           {/* What it says is the pool's people: a press opens what changes them, and the pool's next
               read moves it. */}
           <Segmented
-            aria-label="Who can use it"
+            aria-label={t('settings.poolWhoCanUseIt')}
             value={people ? 'people' : 'me'}
             options={[
-              { value: 'me', label: 'Just me' },
-              { value: 'people', label: 'Me and people I add' },
+              { value: 'me', label: t('settings.poolJustMe') },
+              { value: 'people', label: t('settings.poolMeAndPeople') },
             ]}
             onValueChange={(value) => (value === 'people' ? setSharing(true) : justMine())}
           />
           <span className="who-mode-h">
             {people
-              ? `They see ${pool.label} under Account pools in their Settings and in the session picker.`
-              : 'Nobody else in Orbit sees this pool or its accounts.'}
+              ? t('settings.poolTheySeeWeb', { label: pool.label })
+              : t('settings.poolNobodyElse')}
           </span>
         </div>
       )}
@@ -195,31 +195,30 @@ export function WhoCanUseItCard({
         <>
           <div className="pool-rule">
             <div>
-              <div className="pool-rule-t">They can add their own API keys</div>
+              <div className="pool-rule-t">{t('settings.poolRuleKeysTitle')}</div>
               <div className="pool-rule-h">
-                Off: only you put keys in. A key they add runs everyone’s sessions here, theirs first.
+                {t('settings.poolRuleKeysHint')}
               </div>
             </div>
             <Switch
               checked={pool.membersCanAdd}
               loading={save.isPending}
               onCheckedChange={(on) => save.mutate({ membersCanAdd: on })}
-              aria-label="They can add their own API keys"
+              aria-label={t('settings.poolRuleKeysTitle')}
             />
           </div>
           <div className="pool-rule">
             <div>
-              <div className="pool-rule-t">They can add their own ChatGPT accounts</div>
+              <div className="pool-rule-t">{t('settings.poolRuleAccountsTitle')}</div>
               <div className="pool-rule-h">
-                Off: only you sign ChatGPT accounts in. An account they sign in runs everyone’s sessions
-                here too, and only they can sign it in again.
+                {t('settings.poolRuleAccountsHint')}
               </div>
             </div>
             <Switch
               checked={pool.membersCanAddAccounts}
               loading={save.isPending}
               onCheckedChange={(on) => save.mutate({ membersCanAddAccounts: on })}
-              aria-label="They can add their own ChatGPT accounts"
+              aria-label={t('settings.poolRuleAccountsTitle')}
             />
           </div>
         </>
@@ -228,9 +227,7 @@ export function WhoCanUseItCard({
         <div className="who-foot">
           <WarningFilled />
           <span>
-            <b>Your ChatGPT accounts run everyone’s sessions here.</b> The people you add start on them, and
-            fall to the API keys when none can run. OpenAI’s terms treat account sharing as a violation — an
-            account used that way can be suspended.
+            <b>{t('settings.poolWhoFootLead')}</b>{t('settings.poolWhoFootRest')}
           </span>
         </div>
       )}
@@ -238,11 +235,13 @@ export function WhoCanUseItCard({
         <div className="who-warn">
           <WarningFilled />
           <span>
-            <b>{listOf(added.map((person) => person.name))} can’t start a session here yet.</b> {pool.label} has no
-            API key{accounts !== null ? ' and no ChatGPT account signed in' : ''}.
+            <b>{t('settings.poolWhoWarnLead', { names: listOf(added.map((person) => person.name)) })}</b>
+            {accounts !== null
+              ? t('settings.poolWhoWarnNoKeyNoAccount', { label: pool.label })
+              : t('settings.poolWhoWarnNoKey', { label: pool.label })}
           </span>
           <Button size="small" variant="primary" onClick={onAddKey}>
-            Add an API key
+            {t('settings.poolAddApiKey')}
           </Button>
         </div>
       )}
@@ -265,11 +264,12 @@ function PersonRow({
   person: SharedPoolPerson;
   accounts: number | null;
 }) {
+  const { t } = useLocale();
   const mine = ownsPool(pool);
   // Nothing has run on the pool's keys this month: there is no share to draw yet.
   const ran = pool.people.some((row) => row.usage.costUsd > 0);
   const share = personShare(pool, person);
-  const sessions = plural(person.sessions, 'session');
+  const sessions = t('settings.poolCountSessions', { count: person.sessions });
   // Everyone's sessions run on the pool's ChatGPT accounts first while it holds any (2026-10-03); in a
   // pool of keys alone — a shared pool, or one whose accounts have all been taken out — on its API keys.
   const everything = accounts !== null && accounts > 0;
@@ -280,24 +280,24 @@ function PersonRow({
         <div style={{ minWidth: 0 }}>
           <div className="pool-person-name">
             <span>{person.name}</span>
-            {person.you && <span className="pool-you">you</span>}
+            {person.you && <span className="pool-you">{t('settings.poolYou')}</span>}
             {person.creator ? (
-              <span className="re-chip">OWNER</span>
+              <span className="re-chip">{t('settings.poolChipOwner')}</span>
             ) : (
-              person.role === 'ADMIN' && <span className="re-chip">ADMIN</span>
+              person.role === 'ADMIN' && <span className="re-chip">{t('settings.poolChipAdmin')}</span>
             )}
           </div>
           <div className="pool-person-meta">
             {!mine ? (
-              `${person.keys ? plural(person.keys, 'key') : 'No key'} · ${sessions}`
+              `${person.keys ? t('settings.poolCountKeys', { count: person.keys }) : t('settings.poolNoKey')} · ${sessions}`
             ) : everything ? (
               <>
-                <span className="pool-runs all">Runs on everything — your ChatGPT accounts first</span> · {sessions}
+                <span className="pool-runs all">{t('settings.poolRunsOnEverything')}</span> · {sessions}
               </>
             ) : (
               <>
-                <span className="pool-runs">Runs on the API keys</span> ·{' '}
-                {person.keys ? plural(person.keys, 'key') : 'no key'} · {sessions}
+                <span className="pool-runs">{t('settings.poolRunsOnKeys')}</span> ·{' '}
+                {person.keys ? t('settings.poolCountKeys', { count: person.keys }) : t('settings.poolNoKeyLower')} · {sessions}
               </>
             )}
           </div>
@@ -321,30 +321,31 @@ function PersonRow({
 /** The owner's say over somebody they added: whether they stay — and, in a pool made on the shared pools
  *  page, which may have more admins than its maker, whether they are one. */
 function PersonMenu({ pool, person }: { pool: SharedPool; person: SharedPoolPerson }) {
+  const { t } = useLocale();
   const [confirm, confirmation] = useConfirm();
   const trigger = useRef<HTMLButtonElement>(null);
   const at = `${poolPath(pool)}/people/${encodeId(person.userId)}`;
-  const setRole = usePoolWrite("Couldn't change the role", (role: 'ADMIN' | 'MEMBER') =>
+  const setRole = usePoolWrite(t('settings.poolChangeRoleFailed'), (role: 'ADMIN' | 'MEMBER') =>
     api(at, { method: 'PATCH', body: { role } }),
   );
-  const remove = usePoolWrite("Couldn't remove the person from the pool", () => api(at, { method: 'DELETE' }));
+  const remove = usePoolWrite(t('settings.poolRemovePersonFailed'), () => api(at, { method: 'DELETE' }));
   const items: MenuItem[] = [
     ...(pool.shared
       ? [{
           key: 'role',
-          label: person.role === 'ADMIN' ? 'Make member' : 'Make admin',
+          label: person.role === 'ADMIN' ? t('settings.poolMakeMember') : t('settings.poolMakeAdmin'),
           onSelect: () => setRole.mutate(person.role === 'ADMIN' ? 'MEMBER' : 'ADMIN'),
         }]
       : []),
     {
       key: 'remove',
-      label: 'Remove from pool',
+      label: t('settings.poolRemoveFromPool'),
       danger: true,
       onSelect: () =>
         void confirm({
-          title: `Remove ${person.name} from ${pool.label}?`,
-          description: 'Their keys leave with them.',
-          confirmText: 'Remove',
+          title: t('settings.poolRemovePersonTitle', { name: person.name, pool: pool.label }),
+          description: t('settings.poolRemovePersonNote'),
+          confirmText: t('settings.poolRemove'),
           danger: true,
           onConfirm: () => remove.mutateAsync(undefined),
           returnFocus: trigger,
@@ -355,7 +356,7 @@ function PersonMenu({ pool, person }: { pool: SharedPool; person: SharedPoolPers
     <>
       <Menu
         items={items}
-        trigger={<Button ref={trigger} size="small" variant="text" icon={<EllipsisOutlined />} aria-label={`Manage ${person.name}`} />}
+        trigger={<Button ref={trigger} size="small" variant="text" icon={<EllipsisOutlined />} aria-label={t('settings.poolManageLabel', { label: person.name })} />}
       />
       {confirmation}
     </>
@@ -365,6 +366,7 @@ function PersonMenu({ pool, person }: { pool: SharedPool; person: SharedPoolPers
 /** What going back to Just me costs (03-5): who loses the pool, which keys go with them — a key goes with
  *  whoever added it — and what stays. */
 function JustMineCost({ pool, accounts }: { pool: SharedPool; accounts: number | null }) {
+  const { t } = useLocale();
   const others = pool.people.filter((person) => !person.creator);
   const owner = poolOwner(pool);
   const keysOf = (userId: string) =>
@@ -374,13 +376,12 @@ function JustMineCost({ pool, accounts }: { pool: SharedPool; accounts: number |
     return keys.length > 0 ? [{ person, keys }] : [];
   });
   const staying = [
-    ...(accounts ? [accounts === 1 ? 'Your ChatGPT account' : 'Your ChatGPT accounts'] : []),
+    ...(accounts ? [t('settings.poolJustMineYourAccounts', { count: accounts })] : []),
     ...(owner ? keysOf(owner.userId) : []),
   ];
   return (
     <>
-      {listOf(others.map((person) => person.name))} {others.length === 1 ? 'loses' : 'lose'} it at once, and
-      their sessions on it stop.
+      {t('settings.poolJustMineLose', { names: listOf(others.map((person) => person.name)), count: others.length })}
       {leaving.length > 0 && (
         <>
           {' '}
@@ -388,15 +389,15 @@ function JustMineCost({ pool, accounts }: { pool: SharedPool; accounts: number |
             <Fragment key={person.userId}>
               {at > 0 && (at === leaving.length - 1 ? ' and ' : ', ')}
               <b>
-                {listOf(keys)} {keys.length === 1 ? 'leaves' : 'leave'} with {person.name}
+                {t('settings.poolJustMineLeaves', { keys: listOf(keys), count: keys.length, name: person.name })}
               </b>
             </Fragment>
           ))}
-          , because a key goes with whoever added it.
+          {t('settings.poolJustMineLeavesBecause', { clauses: '' })}
         </>
       )}
       {staying.length > 0 &&
-        ` ${listOf(staying)} ${staying.length > 1 || (accounts ?? 0) > 1 ? 'stay' : 'stays'}.`}
+        ` ${t('settings.poolJustMineStay', { items: listOf(staying), count: staying.length > 1 || (accounts ?? 0) > 1 ? 2 : 1 })}`}
     </>
   );
 }
@@ -418,6 +419,7 @@ function SharePoolModal({
   onAddKey: () => void;
   onClose: () => void;
 }) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const message = useToast();
   const [emails, setEmails] = useState<string[]>([]);
@@ -445,20 +447,20 @@ function SharePoolModal({
     },
     onSuccess: (missed) => {
       void qc.invalidateQueries({ queryKey: ['providers'] });
-      if (missed.length) message.warning(`Not added: ${missed.join(', ')}`);
-      else message.success(`Added to ${pool.label}`);
+      if (missed.length) message.warning(t('settings.poolShareNotAdded', { missed: missed.join(', ') }));
+      else message.success(t('settings.poolAddedTo', { label: pool.label }));
       onClose();
     },
     onError: (e: Error) => {
       void qc.invalidateQueries({ queryKey: ['providers'] });
-      message.error("Couldn't share the pool", e.message);
+      message.error(t('settings.poolShareFailed'), e.message);
     },
   });
   const footer = empty ? (
     <>
-      <Button onClick={onClose}>Cancel</Button>
+      <Button onClick={onClose}>{t('common.cancel')}</Button>
       <Button disabled={typed.length === 0} loading={share.isPending} onClick={() => share.mutate()}>
-        Share anyway
+        {t('settings.poolShareAnyway')}
       </Button>
       <Button
         variant="primary"
@@ -467,21 +469,21 @@ function SharePoolModal({
           onAddKey();
         }}
       >
-        Add an API key first
+        {t('settings.poolAddApiKeyFirst')}
       </Button>
     </>
   ) : (
     <>
-      <Button onClick={onClose}>Cancel</Button>
+      <Button onClick={onClose}>{t('common.cancel')}</Button>
       <Button variant="primary" disabled={typed.length === 0} loading={share.isPending} onClick={() => share.mutate()}>
-        Share
+        {t('settings.poolShareAction')}
       </Button>
     </>
   );
   return (
-    <Dialog open width={500} className="pool-dialog" title={`Share ${pool.label}`} footer={footer} onClose={onClose}>
+    <Dialog open width={500} className="pool-dialog" title={t('settings.poolShareTitle', { label: pool.label })} footer={footer} onClose={onClose}>
       <div className="np-field">
-        <span className="np-field-l">Emails of their Orbit accounts</span>
+        <span className="np-field-l">{t('settings.poolEmailsPlaceholder')}</span>
         <MultiSelect
           mode="tags"
           className="pool-share-emails"
@@ -495,54 +497,55 @@ function SharePoolModal({
           searchValue={typing}
           tokenSeparators={[',', ' ']}
           open={false}
-          aria-label="People to add"
+          aria-label={t('settings.poolPeopleToAddAria')}
         />
       </div>
       {empty ? (
         <div className="pa-risk">
           <WarningFilled />
           <span>
-            <b>{pool.label} has no API key yet.</b> They’ll see it but can’t start a session until it has one
-            {accounts !== null ? ', and no ChatGPT account is signed in either' : ''}.
+            <b>{t('settings.poolShareRiskLead', { label: pool.label })}</b>
+            {accounts !== null ? t('settings.poolShareRiskRestWithAccounts') : t('settings.poolShareRiskRest')}
           </span>
         </div>
       ) : (
         <>
           <ul className="pa-facts">
             <li>
-              <b>They see {pool.label}</b> under Account pools in their Settings and in the session picker, and can start
-              sessions on it.
+              <b>{t('settings.poolShareFactSeeLead', { label: pool.label })}</b>
+              {t('settings.poolShareFactSeeRestWeb')}
             </li>
             <li>
               {noKey ? (
                 <>
-                  <b>Their sessions start on your ChatGPT accounts</b>, and wait when none of them can run —
-                  the pool has no API key to fall to yet.
+                  <b>{t('settings.poolShareFactStartAccountsLead')}</b>
+                  {t('settings.poolShareFactStartAccountsWaitRest')}
                 </>
               ) : accounts && accounts > 0 ? (
                 <>
-                  <b>Their sessions start on your ChatGPT accounts</b>, and fall to the pool’s API keys —{' '}
-                  {listOf(pool.keys.map((key) => key.label))} — when none of them can run.
+                  <b>{t('settings.poolShareFactStartAccountsLead')}</b>
+                  {t('settings.poolShareFactStartAccountsFallRest', { keys: listOf(pool.keys.map((key) => key.label)) })}
                 </>
               ) : (
                 <>
-                  <b>Their sessions run on the pool’s API keys</b>, which {pool.keys.length === 1 ? 'is' : 'are'}{' '}
-                  {listOf(pool.keys.map((key) => key.label))} now.
+                  <b>{t('settings.poolShareFactRunKeysLead')}</b>
+                  {t('settings.poolShareFactRunKeysRest', { count: pool.keys.length, keys: listOf(pool.keys.map((key) => key.label)) })}
                 </>
               )}
             </li>
             {pool.membersCanAddAccounts && (
               <li>
-                <b>They can sign in ChatGPT accounts of their own</b>, which then run everyone’s sessions
-                here too — theirs and yours — until they take them out again.
+                <b>{t('settings.poolShareFactAddAccountsLead')}</b>
+                {t('settings.poolShareFactAddAccountsRest')}
               </li>
             )}
             <li>
-              <b>Everyone sees each person’s share</b> of this month’s API key use.
+              <b>{t('settings.poolShareFactShareLead')}</b>
+              {t('settings.poolShareFactShareRest')}
             </li>
           </ul>
           <Checkbox checked={canAdd} onCheckedChange={setCanAdd}>
-            They can add their own API keys
+            {t('settings.poolRuleKeysTitle')}
           </Checkbox>
         </>
       )}
@@ -553,10 +556,10 @@ function SharePoolModal({
 /** Who put in the key a second add was refused over, as the refusal names them. */
 type AddedBy = { name: string; you: boolean };
 
-const duplicateOf = (e: unknown): AddedBy | null => {
+const duplicateOf = (e: unknown, fallbackName: string): AddedBy | null => {
   if (!(e instanceof ApiError) || e.code !== 'POOL_KEY_DUPLICATE') return null;
   const by = e.body?.addedBy as Partial<AddedBy> | undefined;
-  return { name: typeof by?.name === 'string' ? by.name : 'Someone', you: by?.you === true };
+  return { name: typeof by?.name === 'string' ? by.name : fallbackName, you: by?.you === true };
 };
 
 /** The Key field of "Add a key" and "Replace key": what was typed is sent once, and all that is said of
@@ -570,23 +573,23 @@ function KeyField({
   onChange: (value: string) => void;
   error: string | null;
 }) {
+  const { t, segments } = useLocale();
   return (
     <div className="np-field">
-      <span className="np-field-l">Key</span>
+      <span className="np-field-l">{t('settings.providersKeyHeader')}</span>
       <PasswordInput
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder="sk-…"
         autoComplete="off"
-        aria-label="Key"
+        aria-label={t('settings.providersKeyHeader')}
         invalid={!!error}
       />
       {error ? (
         <div className="np-field-h np-field-err">{error}</div>
       ) : (
         <div className="np-field-h">
-          Checked once, then only its fingerprint (<b>{maskTyped(value)}</b>) is shown — the key itself
-          stays on the Orbit server.
+          {renderSegments(segments('settings.poolKeyFieldHint', { fingerprint: maskTyped(value) }), { 0: (text) => <b>{text}</b> })}
         </div>
       )}
     </div>
@@ -601,6 +604,7 @@ type AddStep = 'consent' | 'form' | 'done' | 'dup';
  * or refused because the same key is in the pool already.
  */
 export function AddKeyModal({ pool, onClose }: { pool: SharedPool; onClose: () => void }) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const [step, setStep] = useState<AddStep>('consent');
   const [label, setLabel] = useState('');
@@ -631,27 +635,27 @@ export function AddKeyModal({ pool, onClose }: { pool: SharedPool; onClose: () =
       setStep('done');
     },
     onError: (e: Error) => {
-      const by = duplicateOf(e);
+      const by = duplicateOf(e, t('settings.poolSomeone'));
       if (by) {
         setAddedBy(by);
         setStep('dup');
         return;
       }
-      setError(e.message || 'Failed');
+      setError(e.message || t('common.statusFailed'));
     },
   });
 
   const footer =
     step === 'consent' ? (
       <>
-        <Button onClick={onClose}>Cancel</Button>
+        <Button onClick={onClose}>{t('common.cancel')}</Button>
         <Button variant="primary" onClick={() => setStep('form')}>
-          Continue
+          {t('settings.poolContinue')}
         </Button>
       </>
     ) : step === 'form' ? (
       <>
-        <Button onClick={onClose}>Cancel</Button>
+        <Button onClick={onClose}>{t('common.cancel')}</Button>
         <Button
           variant="primary"
           disabled={!label.trim() || !apiKey.trim()}
@@ -661,12 +665,12 @@ export function AddKeyModal({ pool, onClose }: { pool: SharedPool; onClose: () =
             add.mutate();
           }}
         >
-          Add key
+          {t('settings.poolAddKeyButton')}
         </Button>
       </>
     ) : step === 'dup' ? (
       <>
-        <Button onClick={onClose}>Close</Button>
+        <Button onClick={onClose}>{t('common.close')}</Button>
         <Button
           variant="primary"
           onClick={() => {
@@ -674,48 +678,48 @@ export function AddKeyModal({ pool, onClose }: { pool: SharedPool; onClose: () =
             setStep('form');
           }}
         >
-          Add another key
+          {t('settings.poolAddAnotherKey')}
         </Button>
       </>
     ) : (
       <Button variant="primary" onClick={onClose}>
-        Done
+        {t('common.done')}
       </Button>
     );
 
   return (
-    <Dialog open width={500} className="pool-dialog" title={`Add a key to ${pool.label}`} footer={footer} onClose={onClose}>
+    <Dialog open width={500} className="pool-dialog" title={t('settings.poolAddKeyTitle', { label: pool.label })} footer={footer} onClose={onClose}>
       {step === 'consent' && (
         <div className="pa-consent">
-          <div className="pa-lead">Paste an OpenAI API key to put in this pool.</div>
+          <div className="pa-lead">{t('settings.poolAddKeyLeadWeb')}</div>
           <ul className="pa-facts">
             <li>
-              <b>Everyone in {pool.label} can run sessions on it</b> —{' '}
-              {plural(pool.people.length, 'person', 'people')}. Their sessions spend this key’s budget.
+              <b>{t('settings.poolAddKeyFactEveryoneLead', { label: pool.label })}</b>
+              {t('settings.poolAddKeyFactEveryoneRest', { count: pool.people.length })}
             </li>
             <li>
-              <b>The key stays on the Orbit server.</b> It never goes to a runner — runners get a
-              session token, not the key — and nobody in the pool sees it or its full value.
+              <b>{t('settings.poolAddKeyFactServerLead')}</b>
+              {t('settings.poolAddKeyFactServerRest')}
             </li>
             <li>
-              <b>Take it out, or replace it, any time.</b> Its usage shows on this page for everyone
-              in the pool.
+              <b>{t('settings.poolAddKeyFactTakeOutLead')}</b>
+              {t('settings.poolAddKeyFactTakeOutRestWeb')}
             </li>
           </ul>
           <div className="pa-risk">
             <WarningFilled />
             <span>
-              <b>Keys can’t be resold.</b> Everything run with this key is billed to its account, and
-              the person who adds it is responsible for it.
+              <b>{t('settings.poolAddKeyRiskLead')}</b>
+              {t('settings.poolAddKeyRiskRest')}
             </span>
           </div>
         </div>
       )}
       {step === 'form' && (
         <div className="pa-form">
-          <div className="pa-lead">Name it, paste it, and set what the others may spend on it.</div>
+          <div className="pa-lead">{t('settings.poolAddKeyFormLead')}</div>
           <label className="np-field">
-            <span className="np-field-l">Name</span>
+            <span className="np-field-l">{t('settings.name')}</span>
             <Input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={60} autoFocus />
           </label>
           <KeyField
@@ -727,19 +731,18 @@ export function AddKeyModal({ pool, onClose }: { pool: SharedPool; onClose: () =
             error={error}
           />
           <div className="np-field">
-            <span className="np-field-l">Limit</span>
+            <span className="np-field-l">{t('settings.poolLimitLabel')}</span>
             <Input
               prefix="$"
-              suffix="a month"
+              suffix={t('settings.poolLimitSuffix')}
               value={cap}
               inputMode="numeric"
-              placeholder="No limit"
-              aria-label="Limit"
+              placeholder={t('settings.poolNoLimit')}
+              aria-label={t('settings.poolLimitLabel')}
               onChange={(e) => setCap(e.target.value.replace(/\D/g, ''))}
             />
             <div className="np-field-h">
-              Others in {pool.label} can spend up to this on the key each month. Your own sessions
-              aren’t limited by it.
+              {t('settings.poolLimitHint', { label: pool.label })}
             </div>
           </div>
         </div>
@@ -750,11 +753,11 @@ export function AddKeyModal({ pool, onClose }: { pool: SharedPool; onClose: () =
             <CheckCircleFilled />
             <div>
               <div className="pa-done-t">
-                {added.label} is in {pool.label}
+                {t('settings.poolAddKeyDoneTitle', { label: added.label, pool: pool.label })}
               </div>
               <div className="pa-done-s">
-                <b>{added.fingerprint}</b> · ready for the next session. Only you and the pool’s admins
-                can replace it.
+                <b>{added.fingerprint}</b>
+                {t('settings.poolAddKeyDoneDetail')}
               </div>
             </div>
           </div>
@@ -764,7 +767,7 @@ export function AddKeyModal({ pool, onClose }: { pool: SharedPool; onClose: () =
               <div>
                 <div className="pa-acct-t">{added.label}</div>
                 <div className="pa-acct-s">
-                  {me.name} · {added.fingerprint} · only its fingerprint is ever shown
+                  {t('settings.poolAddKeyDoneRow', { name: me.name, fingerprint: added.fingerprint })}
                 </div>
               </div>
             </div>
@@ -775,10 +778,9 @@ export function AddKeyModal({ pool, onClose }: { pool: SharedPool; onClose: () =
         <div className="pa-done pa-dup">
           <ExclamationCircleFilled />
           <div>
-            <div className="pa-done-t">This key is already in {pool.label}</div>
+            <div className="pa-done-t">{t('settings.poolAddKeyDupTitle', { pool: pool.label })}</div>
             <div className="pa-done-s">
-              {addedBy?.you ? 'You' : (addedBy?.name ?? 'Someone')} added it. The same key twice doesn’t add
-              budget — add a different one.
+              {t('settings.poolAddKeyDupDetail', { who: addedBy?.you ? t('settings.poolYouCap') : (addedBy?.name ?? t('settings.poolSomeone')) })}
             </div>
           </div>
         </div>
@@ -798,6 +800,7 @@ export function ReplaceKeyModal({
   poolKey: SharedPoolKey;
   onClose: () => void;
 }) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const message = useToast();
   const [apiKey, setApiKey] = useState('');
@@ -810,15 +813,15 @@ export function ReplaceKeyModal({
       }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['providers'] });
-      message.success(`${poolKey.label} is back in ${pool.label}`);
+      message.success(t('settings.poolReplaceKeyDone', { label: poolKey.label, pool: pool.label }));
       onClose();
     },
     onError: (e: Error) => {
-      const by = duplicateOf(e);
+      const by = duplicateOf(e, t('settings.poolSomeone'));
       setError(
         by
-          ? `This key is already in ${pool.label} — ${by.you ? 'you' : by.name} added it.`
-          : e.message || 'Failed',
+          ? t('settings.poolReplaceKeyDup', { pool: pool.label, who: by.you ? t('settings.poolYou') : by.name })
+          : e.message || t('common.statusFailed'),
       );
     },
   });
@@ -827,11 +830,11 @@ export function ReplaceKeyModal({
       open
       width={500}
       className="pool-dialog"
-      title={`Replace ${poolKey.label}`}
+      title={t('settings.poolReplaceKeyTitle', { label: poolKey.label })}
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{t('common.cancel')}</Button>
           <Button
             variant="primary"
             disabled={!apiKey.trim()}
@@ -841,13 +844,13 @@ export function ReplaceKeyModal({
               replace.mutate();
             }}
           >
-            Replace key
+            {t('settings.poolReplaceKey')}
           </Button>
         </>
       }
     >
       <div className="pa-lead">
-        OpenAI rejected {poolKey.fingerprint}. Paste a working key to put {poolKey.label} back in the pool.
+        {t('settings.poolReplaceKeyLead', { fingerprint: poolKey.fingerprint, label: poolKey.label })}
       </div>
       <KeyField
         value={apiKey}

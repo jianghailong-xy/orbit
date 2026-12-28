@@ -1,12 +1,12 @@
 import { BadRequestException } from '@nestjs/common';
-import type { ManagedSandboxState } from '@prisma/client';
+import { ManagedSandboxKind, type ManagedSandboxState } from '@prisma/client';
 
 /**
  * Cursor-based pagination helpers for `GET /sandboxes/account/page` (docs/sandbox-design.md §9).
  *
- * Rows under Settings → Sandboxes → History → All sandboxes are ordered in four groups — active/queued first, then
- * stopped (and cancelled), failed, and deleted — newest first (`createdAt DESC, id DESC`) within each group. Keyset
- * paging walks those four buckets in order so the cursor stays exact without scanning prior pages.
+ * Rows under Settings → Sandboxes → History → All sandboxes are ordered in two groups — active/queued first, then every
+ * ended one, however it ended — newest first (`createdAt DESC, id DESC`) within each group. Keyset paging walks those
+ * two buckets in order so the cursor stays exact without scanning prior pages.
  */
 
 export const DEFAULT_ACCOUNT_PAGE_LIMIT = 50;
@@ -14,9 +14,7 @@ export const MAX_ACCOUNT_PAGE_LIMIT = 100;
 
 export const SANDBOX_HISTORY_GROUPS: ReadonlyArray<readonly ManagedSandboxState[]> = [
   ['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'RUNNING', 'STOPPING', 'WAKING', 'QUEUED'],
-  ['STOPPED', 'CANCELLED'],
-  ['FAILED'],
-  ['PURGED'],
+  ['STOPPED', 'CANCELLED', 'FAILED', 'PURGED'],
 ];
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -35,13 +33,12 @@ export interface ParsedAccountSandboxPageQuery {
   limit: number;
   scope: AccountSandboxPageScope;
   month: { start: Date; end: Date } | null;
+  /** Only sandboxes of this type, in the rows and in the total; null for every type. */
+  kind: ManagedSandboxKind | null;
 }
 
 export function sandboxHistoryGroup(state: ManagedSandboxState): number {
-  if (state === 'PURGED') return 3;
-  if (state === 'FAILED') return 2;
-  if (state === 'STOPPED' || state === 'CANCELLED') return 1;
-  return 0;
+  return SANDBOX_HISTORY_GROUPS[1].includes(state) ? 1 : 0;
 }
 
 export function encodeAccountSandboxCursor(cursor: AccountSandboxCursor): string {
@@ -74,6 +71,7 @@ export function parseAccountSandboxPageQuery(raw: {
   limit?: string;
   scope?: string;
   month?: string;
+  kind?: string;
 }): ParsedAccountSandboxPageQuery {
   let limit = DEFAULT_ACCOUNT_PAGE_LIMIT;
   if (raw.limit !== undefined && raw.limit !== '') {
@@ -101,8 +99,14 @@ export function parseAccountSandboxPageQuery(raw: {
     };
   }
 
+  let kind: ManagedSandboxKind | null = null;
+  if (raw.kind !== undefined && raw.kind !== '') {
+    kind = Object.values(ManagedSandboxKind).find((known) => known === raw.kind) ?? null;
+    if (!kind) throw new BadRequestException('invalid kind');
+  }
+
   const cursor = raw.cursor !== undefined && raw.cursor !== '' ? decodeAccountSandboxCursor(raw.cursor) : null;
-  return { cursor, limit, scope, month };
+  return { cursor, limit, scope, month, kind };
 }
 
 export interface KeysetPageResult<T extends { id: string; state: ManagedSandboxState; createdAt: Date }> {
@@ -112,7 +116,7 @@ export interface KeysetPageResult<T extends { id: string; state: ManagedSandboxS
 
 /**
  * Fetches one page of rows ordered by `(sandboxHistoryGroup(state) ASC, createdAt DESC, id DESC)` using keyset
- * queries across the four state buckets.
+ * queries across the two state buckets.
  */
 export async function fetchGroupedSandboxPage<T extends { id: string; state: ManagedSandboxState; createdAt: Date }>(
   fetchGroup: (args: {

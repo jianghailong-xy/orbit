@@ -13,10 +13,16 @@ import Foundation
 /// the owner can do nothing about it (E2, revised 2026-11-21); nothing running names the last one to
 /// end, failed or not (E3).
 public enum BackgroundRowRule {
-    /// The row's visible label.
-    public static let label = "Background"
-    /// The screen-reader label's start; the count or the one name follows.
-    public static let accessibilityPrefix = "Background processes, "
+    /// The row's visible label (`sessions.transcriptToolBackground`).
+    public static func label(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.transcriptToolBackground) }
+    public static var label: String { label(OrbitL10n(.en)) }
+    /// The screen-reader label: `Background processes, ` and the count or the one name
+    /// (`sessions.transcriptBackgroundSpoken`).
+    public static func spoken(_ summary: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.transcriptBackgroundSpoken, ["summary": .text(summary)])
+    }
+    /// The screen-reader label's start in English; the count or the one name follows.
+    public static var accessibilityPrefix: String { spoken("") }
     /// How long each name shows while the names rotate.
     public static let rotatePerNameMs = 3000
     /// How long the change from one name to the next takes.
@@ -107,7 +113,8 @@ public enum BackgroundRowRule {
     }
 
     /// What the folded row draws, or nil for no row.
-    public static func row(_ list: [Input], clearedAt: String?, sessionLive: Bool) -> Row? {
+    public static func row(_ list: [Input], clearedAt: String?, sessionLive: Bool,
+                           l10n: OrbitL10n = OrbitL10n(.en)) -> Row? {
         let (running, ended) = shown(list, clearedAt: clearedAt, sessionLive: sessionLive)
         let shown = running + ended
         guard !shown.isEmpty else { return nil }
@@ -138,7 +145,8 @@ public enum BackgroundRowRule {
         // How many run; no failed count (E2).
         var parts: [CountPart] = []
         if shown.count > 1, !running.isEmpty {
-            parts.append(CountPart(kind: "running", text: "\(running.count) running"))
+            parts.append(CountPart(kind: "running",
+                                   text: l10n.t(OrbitL10n.Sessions.displayCountRunning, ["count": .text("\(running.count)")])))
         }
         let countLine = parts.isEmpty ? nil : parts.map(\.text).joined(separator: " · ")
         let spoken: String
@@ -146,8 +154,8 @@ public enum BackgroundRowRule {
         case .one(let i): spoken = countLine ?? i.name
         case .rotate(let items, _, _): spoken = countLine ?? items[0].name
         }
-        return Row(label: label, name: name, countParts: parts, countLine: countLine,
-                   accessibilityLabel: accessibilityPrefix + spoken)
+        return Row(label: label(l10n), name: name, countParts: parts, countLine: countLine,
+                   accessibilityLabel: Self.spoken(spoken, l10n: l10n))
     }
 
     /// The tray's processes in the rule's terms: the native `completed` is the shared `done` and a
@@ -163,9 +171,10 @@ public enum BackgroundRowRule {
 
     /// The row for a session's tray, as `ConsoleModel` holds it.
     public static func row(_ procs: [BackgroundProc], items: [TranscriptItem],
-                           lastAgentTurnStartedAt: String? = nil, sessionLive: Bool) -> Row? {
+                           lastAgentTurnStartedAt: String? = nil, sessionLive: Bool,
+                           l10n: OrbitL10n = OrbitL10n(.en)) -> Row? {
         row(inputs(procs), clearedAt: clearedAt(items: items, lastAgentTurnStartedAt: lastAgentTurnStartedAt),
-            sessionLive: sessionLive)
+            sessionLive: sessionLive, l10n: l10n)
     }
 
     /// The row's cut-off: the later of the person's last message and the agent's latest turn start

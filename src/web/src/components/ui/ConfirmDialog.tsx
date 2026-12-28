@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { CheckCircleFilled, ExclamationCircleFilled } from '@ant-design/icons';
+import { useLocale } from '../../lib/locale';
 import { Button } from './Button';
 import { OverlaySurface } from './Overlay';
 
@@ -27,8 +28,11 @@ export function ConfirmDialog({ open, ...props }: ConfirmDialogProps) {
   return open ? <Confirmation {...props} /> : null;
 }
 
-function Confirmation({ kind = 'confirm', title, description, confirmText = 'OK', cancelText = 'Cancel', danger = false,
+function Confirmation({ kind = 'confirm', title, description, confirmText, cancelText, danger = false,
   width = 416, onConfirm, onClose, returnFocus }: Omit<ConfirmDialogProps, 'open'>) {
+  const { t } = useLocale();
+  const resolvedConfirmText = confirmText ?? t('common.ok');
+  const resolvedCancelText = cancelText ?? t('common.cancel');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const submitting = useRef(false);
@@ -49,7 +53,7 @@ function Confirmation({ kind = 'confirm', title, description, confirmText = 'OK'
       await onConfirm();
       if (mounted.current) onClose(true);
     } catch (cause) {
-      if (mounted.current) setError(cause instanceof Error ? cause.message : 'Could not complete this action. Please try again.');
+      if (mounted.current) setError(cause instanceof Error ? cause.message : t('common.couldNotCompleteAction'));
     } finally {
       submitting.current = false;
       if (mounted.current) setPending(false);
@@ -62,8 +66,8 @@ function Confirmation({ kind = 'confirm', title, description, confirmText = 'OK'
     description={description} width={width} busy={pending} closable={false} closeOnOutsideClick={false}
     initialFocus={success ? acknowledge : cancel} returnFocus={returnFocus} onClose={() => { if (!submitting.current) onClose(false); }}
     footer={<>
-      {!success && <Button ref={cancel} disabled={pending} onClick={() => { if (!submitting.current) onClose(false); }}>{cancelText}</Button>}
-      <Button ref={acknowledge} variant="primary" danger={danger} loading={pending} onClick={() => void submit()}>{confirmText}</Button>
+      {!success && <Button ref={cancel} disabled={pending} onClick={() => { if (!submitting.current) onClose(false); }}>{resolvedCancelText}</Button>}
+      <Button ref={acknowledge} variant="primary" danger={danger} loading={pending} onClick={() => void submit()}>{resolvedConfirmText}</Button>
     </>}>
     {error && <div className="orbit-confirm-error" role="alert">{error}</div>}
   </OverlaySurface>;

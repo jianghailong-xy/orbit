@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
-  COORDINATOR_HANDOFF_COPY as COPY,
+  coordinatorHandoffCopy,
   COORDINATOR_HANDOFF_PROMPT_HEAD,
   COORDINATOR_HANDOFF_SECTIONS,
   coordinatorHandoffFailureSentence,
@@ -10,6 +10,7 @@ import {
   isAuthErrorText,
   isEngine,
   isUsageLimitErrorText,
+  t as englishT,
   type CoordinatorHandoffRequest,
   type CoordinatorHandoffSuccessor,
   type CoordinatorHandoffView,
@@ -18,7 +19,9 @@ import {
   type SessionCoordinatorHandoffReceived,
 } from '@orbit/shared';
 import { api } from '../api';
+import { renderSegments, useLocale, type Translator } from '../lib/locale';
 import type { EngineChoice } from '../lib/sessionProviderChoices';
+import { dateLocales } from '../lib/timeWords';
 import { BrandMark } from './NewSessionProviderHero';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
@@ -30,16 +33,6 @@ import './CoordinatorHandoff.css';
  * Compact and Start a new coordinator in the composer's Context popover (board 01), and what Start
  * a new coordinator does in the conversation (board 02, docs/coordinator-handoff.md).
  */
-
-/** Board 01's copy, verbatim. */
-export const CONTEXT_ACTIONS_COPY = {
-  compact: 'Compact',
-  compactDetail: 'Summarize earlier turns and keep going here.',
-  compactWhileRunning: 'Available when this turn ends.',
-  startCoordinator: 'Start a new coordinator',
-  startCoordinatorDetail: 'This one writes a handoff note, then the project continues in a fresh conversation.',
-  startCoordinatorWhileRunning: 'Begins after this turn ends: a handoff note, then a fresh conversation.',
-} as const;
 
 /** From this fill on, Compact leads the popover (board 01 ①): the ring turns amber at the same point. */
 export const COMPACT_LEAD_PCT = 75;
@@ -67,7 +60,7 @@ export function isCoordinatorHandoffPrompt(text: string): boolean {
 }
 
 /** A wait as the dialog and the moved-waits list name it: a paused one says so, and any but a watch names its kind. */
-export const pendingWaitLabel = (wait: CoordinatorPendingWait): string => coordinatorPendingWaitLine(wait);
+export const pendingWaitLabel = (wait: CoordinatorPendingWait, t: Translator['t'] = englishT): string => coordinatorPendingWaitLine(wait, t);
 
 // ── icons (board 01/02) ───────────────────────────────────────────────────────────────────────────
 const svg = (children: ReactNode, fill = false) => (
@@ -96,6 +89,7 @@ export interface ContextActionsProps {
 }
 
 export function ContextActions({ compact, startCoordinator, running, pct, onPicked }: ContextActionsProps) {
+  const { t } = useLocale();
   if (!compact && !startCoordinator) return null;
   const lead = !!compact && !running && pct >= COMPACT_LEAD_PCT;
   return (
@@ -105,9 +99,9 @@ export function ContextActions({ compact, startCoordinator, running, pct, onPick
           onClick={() => { onPicked?.(); compact.onCompact(); }}>
           <span className="ctx-act-ic"><CompactIcon /></span>
           <span className="ctx-act-tx">
-            <b>{CONTEXT_ACTIONS_COPY.compact}</b>
+            <b>{t('sessions.composerCompact')}</b>
             <span className={running ? 'why' : undefined}>
-              {running ? CONTEXT_ACTIONS_COPY.compactWhileRunning : CONTEXT_ACTIONS_COPY.compactDetail}
+              {t(running ? 'sessions.composerCompactWhileRunning' : 'sessions.composerCompactDetail')}
             </span>
           </span>
         </button>
@@ -116,8 +110,8 @@ export function ContextActions({ compact, startCoordinator, running, pct, onPick
         <button type="button" className="ctx-act" onClick={() => { onPicked?.(); startCoordinator.onStart(); }}>
           <span className="ctx-act-ic"><HandoffIcon /></span>
           <span className="ctx-act-tx">
-            <b>{CONTEXT_ACTIONS_COPY.startCoordinator}</b>
-            <span>{running ? CONTEXT_ACTIONS_COPY.startCoordinatorWhileRunning : CONTEXT_ACTIONS_COPY.startCoordinatorDetail}</span>
+            <b>{t('sessions.composerNewCoordinator')}</b>
+            <span>{t(running ? 'sessions.composerNewCoordinatorWhileRunning' : 'sessions.composerNewCoordinatorDetail')}</span>
           </span>
         </button>
       )}
@@ -128,9 +122,10 @@ export function ContextActions({ compact, startCoordinator, running, pct, onPick
 // ── 02-1: confirm ─────────────────────────────────────────────────────────────────────────────────
 
 /** The confirm body with the project's title in bold, wherever the sentence puts it. */
-function confirmBody(projectTitle: string, running: boolean): ReactNode {
+function confirmBody(projectTitle: string, running: boolean, t: Translator['t']): ReactNode {
   const mark = '\u0000';
-  const [before, after] = (running ? COPY.confirmBodyWhileRunning : COPY.confirmBody)(mark).split(mark);
+  const copy = coordinatorHandoffCopy(t);
+  const [before, after] = (running ? copy.confirmBodyWhileRunning : copy.confirmBody)(mark).split(mark);
   return <>{before}<b>{projectTitle}</b>{after}</>;
 }
 
@@ -145,12 +140,13 @@ export interface FailedSuccessorModel {
  *  usage-limit card reads it; null when it failed for another reason (board coordinator-replace-model, decided A). */
 export function failedSuccessorModelOf(
   session: { engine?: string | null; provider?: string | null; error?: string | null } | null | undefined,
+  t: Translator['t'] = englishT,
 ): FailedSuccessorModel | null {
   if (!session?.engine) return null;
   const reason = isUsageLimitErrorText(session.error)
-    ? COPY.successorQuotaUsedUp
+    ? t('sessions.consoleHandoffQuotaUsedUp')
     : isAuthErrorText(session.error)
-      ? COPY.successorSignedOut
+      ? t('sessions.composerSignedOut')
       : null;
   return reason ? { engine: session.engine, provider: session.provider ?? null, reason } : null;
 }
@@ -163,6 +159,8 @@ export function SuccessorPicker({ engines, successor, stored, failed, onChange, 
   onChange: (successor?: CoordinatorHandoffSuccessor) => void;
   disabled?: boolean;
 }) {
+  const { t } = useLocale();
+  const copy = coordinatorHandoffCopy(t);
   const id = useId();
   const choices = engines.map<{
     value: string;
@@ -172,11 +170,13 @@ export function SuccessorPicker({ engines, successor, stored, failed, onChange, 
     pick?: CoordinatorHandoffSuccessor;
   }>((engine) => {
     const credential = engine.provider;
-    const label = credential && credential.slug !== engine.slug ? `${engine.label} via ${credential.label}` : engine.label;
+    const label = credential && credential.slug !== engine.slug
+      ? t('sessions.pickerEngineVia', { engine: engine.label, provider: credential.label })
+      : engine.label;
     const isFailed = !!failed && failed.engine === engine.slug && (!failed.provider || failed.provider === credential?.slug);
     return {
       value: engine.slug,
-      label: isFailed ? COPY.successorFailed(label, failed!.reason) : engine.unavailable ? `${label} · ${engine.unavailable}` : label,
+      label: isFailed ? copy.successorFailed(label, failed!.reason) : engine.unavailable ? `${label} · ${engine.unavailable}` : label,
       disabled: isFailed || !!engine.unavailable || !credential,
       engine,
       pick: credential ? { engine: engine.slug, provider: credential.slug } : undefined,
@@ -187,7 +187,7 @@ export function SuccessorPicker({ engines, successor, stored, failed, onChange, 
   if (stored && !valueOf(stored)) {
     const engine = engines.find((choice) => choice.slug === stored.engine);
     const provider = engine?.providers.find((choice) => choice.slug === stored.provider);
-    const unavailable = provider?.unavailable ?? (stored.provider && !provider ? 'Unavailable' : undefined);
+    const unavailable = provider?.unavailable ?? (stored.provider && !provider ? t('common.unavailable') : undefined);
     const label = [
       engine?.label ?? stored.engine,
       stored.provider !== stored.engine ? provider?.label ?? stored.provider : undefined,
@@ -200,7 +200,7 @@ export function SuccessorPicker({ engines, successor, stored, failed, onChange, 
   if (failed && !choices.some((choice) => choice.engine?.slug === failed.engine)) {
     const engine = engines.find((choice) => choice.slug === failed.engine);
     const label = engine?.label ?? (isEngine(failed.engine) ? ENGINE_CLI_NAMES[failed.engine] : failed.engine);
-    choices.unshift({ value: 'failed', label: COPY.successorFailed(label, failed.reason), disabled: true, engine });
+    choices.unshift({ value: 'failed', label: copy.successorFailed(label, failed.reason), disabled: true, engine });
   }
   const renderChoice = (key: string, label: string) => {
     const engine = choices.find((choice) => choice.value === key)?.engine;
@@ -208,16 +208,16 @@ export function SuccessorPicker({ engines, successor, stored, failed, onChange, 
   };
   return (
     <div className="handoff-successor">
-      <b id={id}>{COPY.successorRowTitle}</b>
-      <span id={`${id}-detail`} className="sub">{COPY.successorRowDetail}</span>
+      <b id={id}>{copy.successorRowTitle}</b>
+      <span id={`${id}-detail`} className="sub">{copy.successorRowDetail}</span>
       <Select
         aria-labelledby={id}
         aria-describedby={`${id}-detail`}
         size="small"
         disabled={disabled}
-        options={failed ? choices : [{ value: 'keep', label: COPY.successorKeep }, ...choices]}
+        options={failed ? choices : [{ value: 'keep', label: copy.successorKeep }, ...choices]}
         value={valueOf(successor) ?? (failed ? null : 'keep')}
-        placeholder={failed ? COPY.successorPick : undefined}
+        placeholder={failed ? copy.successorPick : undefined}
         onValueChange={(key) => {
           const pick = choices.find((choice) => choice.value === key)?.pick;
           if (key === 'keep' || pick) onChange(pick);
@@ -244,6 +244,8 @@ export function CoordinatorHandoffConfirm({
   onClose: () => void;
   onHandOver: (successor?: CoordinatorHandoffSuccessor) => Promise<unknown>;
 }) {
+  const { t } = useLocale();
+  const copy = coordinatorHandoffCopy(t);
   const waitsQ = useQuery({
     queryKey: ['project', projectId, 'coordinator', 'pending-waits'],
     meta: { entities: ['watch'] },
@@ -262,7 +264,7 @@ export function CoordinatorHandoffConfirm({
       onClose();
     } catch (cause) {
       // The same lead as the toast a refused Skip / Cancel / Try again shows, and the phones' and the Mac's line.
-      setError(`${COPY.refused}: ${cause instanceof Error ? cause.message : String(cause)}`);
+      setError(`${copy.refused}: ${cause instanceof Error ? cause.message : String(cause)}`);
       setBusy(false);
     }
   };
@@ -274,27 +276,27 @@ export function CoordinatorHandoffConfirm({
       closable={!busy}
       width={440}
       className="handoff-confirm"
-      title={COPY.confirmTitle}
+      title={copy.confirmTitle}
       footer={
         <>
-          <Button disabled={busy} onClick={onClose}>{COPY.cancel}</Button>
-          <Button variant="primary" loading={busy} onClick={() => void handOver()}>{COPY.handOver}</Button>
+          <Button disabled={busy} onClick={onClose}>{copy.cancel}</Button>
+          <Button variant="primary" loading={busy} onClick={() => void handOver()}>{copy.handOver}</Button>
         </>
       }
     >
-      <p className="handoff-confirm-body">{confirmBody(projectTitle, running)}</p>
+      <p className="handoff-confirm-body">{confirmBody(projectTitle, running, t)}</p>
       <ul className="handoff-facts">
         <li>
           <NoteIcon />
-          <span><b>{COPY.noteRowTitle}</b><span className="sub">{COPY.noteRowDetail}</span></span>
+          <span><b>{copy.noteRowTitle}</b><span className="sub">{copy.noteRowDetail}</span></span>
         </li>
         {waits.length > 0 && (
           <li>
             <WaitIcon />
             <span>
-              <b>{COPY.waitsRowTitle(waits.length)}</b>
+              <b>{copy.waitsRowTitle(waits.length)}</b>
               {/* One line each: a kind follows its label after " · ", so a joined list would blur them. */}
-              {waits.map((w) => <span key={w.id} className="sub">{pendingWaitLabel(w)}</span>)}
+              {waits.map((w) => <span key={w.id} className="sub">{pendingWaitLabel(w, t)}</span>)}
             </span>
           </li>
         )}
@@ -333,6 +335,8 @@ export function CoordinatorHandoffProgress({
   onSkip: () => void;
   onCancel: () => void;
 }) {
+  const { t } = useLocale();
+  const copy = coordinatorHandoffCopy(t);
   const writing = handoff.state === 'WRITING';
   return (
     <div className="handoff-sys brand" role="status" data-handoff-state={handoff.state}>
@@ -340,15 +344,15 @@ export function CoordinatorHandoffProgress({
       <span className="grow">
         {writing ? (
           <>
-            {compacting ? COPY.compacting : COPY.writing}
+            {compacting ? copy.compacting : copy.writing}
             <Clock since={handoff.startedAt} />
             <span className="row">
-              <Button size="small" disabled={busy} onClick={onSkip}>{COPY.skipNote}</Button>
-              <Button size="small" disabled={busy} onClick={onCancel}>{COPY.cancelHandover}</Button>
+              <Button size="small" disabled={busy} onClick={onSkip}>{copy.skipNote}</Button>
+              <Button size="small" disabled={busy} onClick={onCancel}>{copy.cancelHandover}</Button>
             </span>
           </>
         ) : (
-          COPY.handingOver
+          copy.handingOver
         )}
       </span>
     </div>
@@ -373,6 +377,13 @@ export function CoordinatorHandoffFailure({
   onSkip: (successor: CoordinatorHandoffSuccessor | null) => void;
   onKeep: () => void;
 }) {
+  const { t } = useLocale();
+  const copy = coordinatorHandoffCopy(t);
+  const code = handoff.failureCode ?? 'TURN_FAILED';
+  // The server keeps the sentence in English: its code says it again in the reader's language.
+  const reason = !handoff.failureReason || handoff.failureReason === coordinatorHandoffFailureSentence(code)
+    ? coordinatorHandoffFailureSentence(code, t)
+    : handoff.failureReason;
   // The new coordinator could not be opened, and this one is already completed: only the handover
   // without a note can still work.
   const replaceFailed = handoff.failureCode === 'REPLACE_FAILED';
@@ -382,12 +393,12 @@ export function CoordinatorHandoffFailure({
     <div className="handoff-sys err" role="alert" data-handoff-state="FAILED">
       <ErrorIcon />
       <div className="grow">
-        {handoff.failureReason ?? coordinatorHandoffFailureSentence(handoff.failureCode ?? 'TURN_FAILED')}
+        {reason}
         <SuccessorPicker engines={engines} successor={successor ?? undefined} stored={handoff.successor} onChange={(next) => setPick(next ?? null)} disabled={busy} />
         <span className="row">
-          {!replaceFailed && <Button size="small" disabled={busy} onClick={() => onRetry(successor)}>{COPY.tryAgain}</Button>}
-          <Button size="small" disabled={busy} onClick={() => onSkip(successor)}>{COPY.handOverWithoutNote}</Button>
-          {!replaceFailed && <Button size="small" disabled={busy} onClick={onKeep}>{COPY.keepThisCoordinator}</Button>}
+          {!replaceFailed && <Button size="small" disabled={busy} onClick={() => onRetry(successor)}>{copy.tryAgain}</Button>}
+          <Button size="small" disabled={busy} onClick={() => onSkip(successor)}>{copy.handOverWithoutNote}</Button>
+          {!replaceFailed && <Button size="small" disabled={busy} onClick={onKeep}>{copy.keepThisCoordinator}</Button>}
         </span>
       </div>
     </div>
@@ -397,10 +408,12 @@ export function CoordinatorHandoffFailure({
 // ── 02-4: the outgoing conversation, handed over ──────────────────────────────────────────────────
 
 export function CoordinatorHandedOverBanner({ onOpen }: { onOpen?: () => void }) {
+  const { t } = useLocale();
+  const copy = coordinatorHandoffCopy(t);
   return (
     <div className="handoff-ended" role="status">
-      <span className="grow">{COPY.handedOver}</span>
-      {onOpen && <Button size="small" variant="primary" onClick={onOpen}>{COPY.openIt}</Button>}
+      <span className="grow">{copy.handedOver}</span>
+      {onOpen && <Button size="small" variant="primary" onClick={onOpen}>{copy.openIt}</Button>}
     </div>
   );
 }
@@ -439,9 +452,9 @@ export function handoffNoteSections(note: string): HandoffNoteSection[] | null {
   return sections.length > 0 ? sections : null;
 }
 
-const timeOf = (iso: string): string => {
+const timeOf = (iso: string, locales: string[]): string => {
   const t = new Date(iso);
-  return Number.isNaN(t.getTime()) ? '' : t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return Number.isNaN(t.getTime()) ? '' : t.toLocaleTimeString(locales, { hour: 'numeric', minute: '2-digit' });
 };
 
 export function CoordinatorHandoffReceivedCard({
@@ -454,19 +467,25 @@ export function CoordinatorHandoffReceivedCard({
   history?: { decisions: number; merges: number };
   onOpenPrevious?: () => void;
 }) {
+  const { t, segments, resolved } = useLocale();
+  const copy = coordinatorHandoffCopy(t);
   const sections = received.note ? handoffNoteSections(received.note) : null;
-  const before = history ? COPY.historyBefore(history.decisions, history.merges) : null;
-  const when = timeOf(received.handedOverAt);
+  const before = history ? copy.historyBefore(history.decisions, history.merges) : null;
+  const when = timeOf(received.handedOverAt, dateLocales(resolved));
   const waits = Array.isArray(received.movedWaits) ? received.movedWaits : [];
   return (
     <div className="handoff-received">
-      <div className="handoff-card" aria-label={COPY.noteCardTitle}>
+      <div className="handoff-card" aria-label={copy.noteCardTitle}>
         <div className="handoff-card-h">
           <HandoffIcon />
           <span>
-            <b>Handoff</b> from{' '}
-            <a role="link" tabIndex={0} onClick={onOpenPrevious}
-              onKeyDown={(e) => { if (e.key === 'Enter') onOpenPrevious?.(); }}>the previous coordinator</a>
+            {renderSegments(segments('sessions.consoleHandoffNoteCard'), {
+              0: (children) => <b>{children}</b>,
+              1: (children) => (
+                <a role="link" tabIndex={0} onClick={onOpenPrevious}
+                  onKeyDown={(e) => { if (e.key === 'Enter') onOpenPrevious?.(); }}>{children}</a>
+              ),
+            })}
             {when && ` · ${when}`}
           </span>
         </div>
@@ -486,7 +505,7 @@ export function CoordinatorHandoffReceivedCard({
           <div className="handoff-card-history">
             {before} ·{' '}
             <a role="link" tabIndex={0} onClick={onOpenPrevious}
-              onKeyDown={(e) => { if (e.key === 'Enter') onOpenPrevious?.(); }}>{COPY.openPrevious} ›</a>
+              onKeyDown={(e) => { if (e.key === 'Enter') onOpenPrevious?.(); }}>{copy.openPrevious} ›</a>
           </div>
         )}
       </div>
@@ -498,12 +517,12 @@ export function CoordinatorHandoffReceivedCard({
           trigger={
             <button type="button" className="handoff-chip">
               <WaitIcon />
-              {COPY.waitsMovedHere(waits.length)}
+              {copy.waitsMovedHere(waits.length)}
             </button>
           }
         >
           <ul className="handoff-chip-list">
-            {waits.map((w) => <li key={w.id}>{pendingWaitLabel(w)}</li>)}
+            {waits.map((w) => <li key={w.id}>{pendingWaitLabel(w, t)}</li>)}
           </ul>
         </Popover>
       )}

@@ -114,16 +114,16 @@ public enum WikiSpaceLogic {
 
     /// Activity's first banner (`wikiProposalsBanner`, mock 31 ⑤): the current space's proposals —
     /// `1 proposal to review` — and no other space's. Nil with none waiting here.
-    public static func proposalsBanner(_ spaces: [WikiSpace], current currentID: String?) -> String? {
+    public static func proposalsBanner(_ spaces: [WikiSpace], current currentID: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         let waiting = proposalsWaiting(in: spaces, current: currentID)
-        return waiting > 0 ? WikiCopy.proposalsToReview(waiting) : nil
+        return waiting > 0 ? WikiCopy.proposalsToReview(waiting, l10n: l10n) : nil
     }
 
     /// A space as the web's picker lists it (`wikiSpaceOption`, mock 31 ④): its name, and what waits in it
     /// when anything does — `wikova · 2 waiting`.
-    public static func option(_ name: String, _ space: WikiSpace) -> String {
+    public static func option(_ name: String, _ space: WikiSpace, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let waiting = waitingIn(space)
-        return waiting > 0 ? "\(name) \(WikiCopy.spaceWaiting(waiting))" : name
+        return waiting > 0 ? "\(name) \(WikiCopy.spaceWaiting(waiting, l10n: l10n))" : name
     }
 
     // MARK: Activity's banners
@@ -157,9 +157,10 @@ public enum WikiSpaceLogic {
     /// space's Activity badge — as long as its plan read counts what the server's `planWaiting` counts.
     public static func activityBanners(spaces: [WikiSpace], current: WikiSpace, plans: [String: WikiPlanState],
                                        now: Date, docs: (written: Int, total: Int)?,
-                                       runnerOnline: (WikiSpace) -> Bool?) -> [ActivityBanner] {
+                                       runnerOnline: (WikiSpace) -> Bool?,
+                                       l10n: OrbitL10n = OrbitL10n(.en)) -> [ActivityBanner] {
         var banners: [ActivityBanner] = []
-        if let text = proposalsBanner(spaces, current: current.id) {
+        if let text = proposalsBanner(spaces, current: current.id, l10n: l10n) {
             banners.append(ActivityBanner(id: "review", band: .reviewBanner, text: text, tone: .amber,
                                           count: proposalsWaiting(in: spaces, current: current.id), to: .review))
         }
@@ -171,9 +172,9 @@ public enum WikiSpaceLogic {
         }
         let online = runnerOnline(current)
         if let state = plans[current.id], let look = WikiPlanLogic.look(state, runnerOnline: online) {
-            let waiting = WikiPlanLogic.waitingBanners(state, now: now, docs: docs, runnerOnline: online)
+            let waiting = WikiPlanLogic.waitingBanners(state, now: now, docs: docs, runnerOnline: online, l10n: l10n)
             if waiting.isEmpty {
-                let banner = WikiPlanLogic.banner(look, state: state, now: now, docs: docs, runnerOnline: online)
+                let banner = WikiPlanLogic.banner(look, state: state, now: now, docs: docs, runnerOnline: online, l10n: l10n)
                 banners.append(plan(banner, look: look, count: 0, space: current, band: .planBanners, text: banner.text))
             }
             for one in waiting {
@@ -186,10 +187,9 @@ public enum WikiSpaceLogic {
 
     // MARK: the native picker
 
-    /// One space as the native picker draws it (design §12.3.4, mock 31 ④): a system menu's row has a
-    /// title, a subtitle and an icon. The name is the title; the repository and the documents are the
-    /// subtitle, a line each; what waits is the amber number in the icon cell (`N.circle.fill`), and where
-    /// a menu cannot draw it amber, the subtitle ends with the web option's `· N waiting` instead.
+    /// One space as the native picker draws it (design §12.3.4, mock 31 ④). The name is the title; the
+    /// repository and the documents are the subtitle, a line each; what waits is the amber number at the row's
+    /// end, or, where a menu cannot draw it, the web option's `· N waiting` at the subtitle's end.
     public struct MenuRow: Equatable, Sendable, Identifiable {
         public let id: String
         public let slug: String
@@ -198,27 +198,22 @@ public enum WikiSpaceLogic {
         public let lines: [String]
         public let waiting: Int
 
-        /// The SF Symbol of the number in the icon cell: the numbered circles stop at 50.
-        public var waitingSymbol: String? {
-            waiting > 0 && waiting <= 50 ? "\(waiting).circle.fill" : nil
-        }
-
-        /// The subtitle, one line under another; with `sayWaiting` — no amber icon to carry it — the last
+        /// The subtitle, one line under another; with `sayWaiting` — no amber number to carry it — the last
         /// line ends with `· N waiting`.
-        public func subtitle(sayWaiting: Bool) -> String {
+        public func subtitle(sayWaiting: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
             var lines = self.lines
             if sayWaiting && waiting > 0, let last = lines.popLast() {
-                lines.append("\(last) \(WikiCopy.spaceWaiting(waiting))")
+                lines.append("\(last) \(WikiCopy.spaceWaiting(waiting, l10n: l10n))")
             }
             return lines.joined(separator: "\n")
         }
     }
 
     /// Every space's row, in the server's order.
-    public static func menuRows(_ spaces: [WikiSpace], names: [String: String]? = nil) -> [MenuRow] {
+    public static func menuRows(_ spaces: [WikiSpace], names: [String: String]? = nil, l10n: OrbitL10n = OrbitL10n(.en)) -> [MenuRow] {
         let names = names ?? self.names(spaces)
         return spaces.map { space in
-            let documents = space.docs.map { WikiCopy.documentCount($0.total) } ?? WikiCopy.noDocuments
+            let documents = space.docs.map { WikiCopy.documentCount($0.total, l10n: l10n) } ?? WikiCopy.noDocuments(l10n)
             let repository = space.repoUrlNorm.flatMap { $0.isEmpty ? nil : $0 }
             return MenuRow(id: space.id, slug: space.slug, name: names[space.id] ?? space.title ?? space.slug,
                            lines: [repository, documents].compactMap { $0 }, waiting: waitingIn(space))

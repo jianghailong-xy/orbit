@@ -96,6 +96,7 @@ struct BatchImpactRowView: View {
 /// The review's content for a batch. It has no header: the navigation bar already asks the
 /// question, and the transcript's preview draws its own.
 struct BatchCreateReviewBody: View {
+    @Environment(\.l10n) private var l10n
     let batch: BatchApprovalPreview
     /// The bodies the runner will send, for the task pages.
     let details: [BatchTaskDetail]
@@ -104,8 +105,9 @@ struct BatchCreateReviewBody: View {
 
     var body: some View {
         let levels = Approvals.batchLevels(batch.tasks)
-        let impact = Approvals.batchImpactRows(batch)
-        let detail = Approvals.batchDetailLine(batch)
+        let words = ApprovalWords(l10n)
+        let impact = words.impactRows(batch)
+        let detail = words.detailLine(batch)
         VStack(alignment: .leading, spacing: 22) {
             if !impact.isEmpty {
                 ReviewCardGroup {
@@ -142,7 +144,7 @@ struct BatchCreateReviewBody: View {
                     }
                 }
                 if batch.titlesTruncated > 0 {
-                    Text(Approvals.batchMore(batch.titlesTruncated))
+                    Text(words.more(batch.titlesTruncated))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 16)
@@ -166,6 +168,7 @@ struct BatchCreateReviewBody: View {
 /// One level: its name, how many run in parallel when more than one does, and its rows. A rail runs
 /// from level to level so the order reads top to bottom.
 private struct BatchLevelBlock<Row: View>: View {
+    @Environment(\.l10n) private var l10n
     let level: BatchLevel
     let isFirst: Bool
     let isLast: Bool
@@ -187,8 +190,9 @@ private struct BatchLevelBlock<Row: View>: View {
     }
 
     private var heading: some View {
-        let parallel = Approvals.batchLevelParallel(level).map { Text(verbatim: " · \($0)") } ?? Text(verbatim: "")
-        return (Text(Approvals.batchLevelName(level)).fontWeight(.semibold) + parallel)
+        let words = ApprovalWords(l10n)
+        let parallel = words.levelParallel(level).map { Text(verbatim: " · \($0)") } ?? Text(verbatim: "")
+        return (Text(words.levelName(level)).fontWeight(.semibold) + parallel)
             .font(.orbitLabel)
             .foregroundStyle(.secondary)
             .padding(.leading, 2)
@@ -227,6 +231,7 @@ struct BatchNumberBadge: View {
 
 /// A task's row: its number, its title, what it waits on, and the chevron that says it opens.
 struct BatchTaskRowLabel: View {
+    @Environment(\.l10n) private var l10n
     let row: BatchLevelRow
     /// A page's own "Waits on" and "Needed by" rows leave the note off, since the section heading
     /// already says it.
@@ -258,10 +263,11 @@ struct BatchTaskRowLabel: View {
     @ViewBuilder private var waitsNote: some View {
         if !row.waitsOn.isEmpty || row.waitsOutside {
             HStack(spacing: 4) {
-                Text(Approvals.batchWaitsOn)
+                Text(l10n.t(OrbitL10n.Sessions.approvalBatchWaitsOnHeading))
                 ForEach(row.waitsOn, id: \.self) { BatchNumberBadge(number: $0, small: true) }
                 if row.waitsOutside {
-                    Text(row.waitsOn.isEmpty ? Approvals.batchOutsideTask : Approvals.batchAndOutsideTask)
+                    Text(l10n.t(row.waitsOn.isEmpty ? OrbitL10n.Sessions.approvalBatchOutsideTask
+                                                    : OrbitL10n.Sessions.approvalBatchAndOutsideTask))
                 }
             }
             .font(.orbitLabel)
@@ -274,6 +280,7 @@ struct BatchTaskRowLabel: View {
 /// it, how it is judged, and the body the runner will send. There is no Create here: pressing it on
 /// one task's page would read as creating that task alone, and the decision is the whole batch's.
 struct BatchTaskPage: View {
+    @Environment(\.l10n) private var l10n
     let row: BatchLevelRow
     let levels: [BatchLevel]
     let details: [BatchTaskDetail]
@@ -285,7 +292,7 @@ struct BatchTaskPage: View {
         let detail = Approvals.batchTaskDetail(for: row, in: details)
         let waitsOn = levels.flatMap(\.rows).filter { row.waitsOn.contains($0.number) }
         let neededBy = Approvals.batchNeededBy(row, in: levels)
-        let chips = [detail?.judgedBy].compactMap { $0 } + (detail?.labels ?? [])
+        let chips = [detail.flatMap(ApprovalWords(l10n).judgedBy)].compactMap { $0 } + (detail?.labels ?? [])
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Text(row.title)
@@ -301,7 +308,7 @@ struct BatchTaskPage: View {
                     .padding(.top, 10)
                 }
                 if !waitsOn.isEmpty || row.waitsOutside {
-                    section(Approvals.batchWaitsOn) {
+                    section(l10n.t(OrbitL10n.Sessions.approvalBatchWaitsOnHeading)) {
                         ReviewCardGroup {
                             ForEach(Array(waitsOn.enumerated()), id: \.element.id) { n, r in
                                 if n > 0 { Divider().padding(.leading, 50) }
@@ -309,8 +316,7 @@ struct BatchTaskPage: View {
                             }
                             if row.waitsOutside {
                                 if !waitsOn.isEmpty { Divider().padding(.leading, 16) }
-                                Text(Approvals.batchOutsideTask.prefix(1).uppercased()
-                                     + Approvals.batchOutsideTask.dropFirst())
+                                Text(l10n.t(OrbitL10n.Sessions.approvalBatchOutsideSection))
                                     .font(.orbitProse)
                                     .foregroundStyle(.secondary)
                                     .padding(.horizontal, 16)
@@ -320,7 +326,7 @@ struct BatchTaskPage: View {
                     }
                 }
                 if !neededBy.isEmpty {
-                    section(Approvals.batchNeededByHeading) {
+                    section(l10n.t(OrbitL10n.Sessions.approvalBatchNeededBy)) {
                         ReviewCardGroup {
                             ForEach(Array(neededBy.enumerated()), id: \.element.id) { n, r in
                                 if n > 0 { Divider().padding(.leading, 50) }
@@ -330,16 +336,16 @@ struct BatchTaskPage: View {
                     }
                 }
                 if let criteria = detail?.acceptanceCriteria, !criteria.isEmpty {
-                    section(Approvals.createDoneWhen) { prose(criteria) }
+                    section(l10n.t(OrbitL10n.Sessions.approvalCreateDoneWhen)) { prose(criteria) }
                 }
                 if let description = detail?.description, !description.isEmpty {
-                    section(Approvals.batchDescriptionHeading) { prose(description) }
+                    section(l10n.t(OrbitL10n.Sessions.approvalWorkspaceDescription)) { prose(description) }
                 }
             }
             .padding()
         }
         .background(Color.reviewBackdrop)
-        .navigationTitle(Approvals.batchTaskPageTitle(row.number, of: total))
+        .navigationTitle(ApprovalWords(l10n).taskPageTitle(row.number, of: total))
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif

@@ -119,7 +119,7 @@ describe('the main branch, in the words of the settings band', () => {
   });
 
   it('lists what comes to the owner by the project’s main branch', () => {
-    const base = { ownerConfirmed: [], escalationSeconds: 7_200 };
+    const base = { ownerConfirmed: [] };
     expect(startComesToYou({ ...base, line: 'MAIN', main: 'master' })[0])
       .toEqual({ text: 'Each merge into master', detail: null });
     // A project branch merges into main by itself: no merge comes to the owner on it.

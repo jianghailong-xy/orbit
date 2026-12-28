@@ -5,6 +5,7 @@
  * alone (§8.4; `schedules-rest-surface.spec.ts` holds this).
  *
  *   GET    /api/schedules                         list (not ENDED unless ?state=), with the page's timeline runs
+ *   GET    /api/schedules/runs                    the page's earlier days: every schedule's ended runs, newest first
  *   GET    /api/schedules/drafts                  the Scheduled page's drafts: PENDING create cards
  *   POST   /api/schedules/drafts                  the quick-add line: a sentence opens an ordinary session
  *   GET    /api/schedules/chat                    the page chat: the open one, and Orbit's opening for a new one
@@ -127,6 +128,18 @@ export class SchedulesController {
   @PatScope('sessions:read', READ)
   list(@CurrentUser() user: AuthUser, @Query('state') state?: string, @Query('workspaceId', PublicIdPipe) workspaceId?: string) {
     return this.reads.list(user.userId, { state, workspaceId, timeline: true });
+  }
+
+  /** The Scheduled page's earlier days. Declared before `schedules/:id`, which would take `runs` for an id. */
+  @Get('schedules/runs')
+  @PatScope('sessions:read', READ)
+  pastRuns(
+    @CurrentUser() user: AuthUser,
+    @Query('workspaceId', PublicIdPipe) workspaceId?: string,
+    @Query('limit') limit?: string,
+    @Query('before') before?: string,
+  ) {
+    return this.reads.pastRuns(user.userId, { workspaceId, limit: limit ? Number(limit) : undefined, before });
   }
 
   @Get('schedules/drafts')

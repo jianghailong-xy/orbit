@@ -64,6 +64,7 @@ vi.mock('../../pages/ProfilePage', () => ({ ProfilePage: () => <p data-page="pro
 vi.mock('../../pages/SharedLinksPage', () => ({ SharedLinksPage: () => <p data-page="shared-links">links</p> }));
 vi.mock('../../pages/AccessTokensPage', () => ({ AccessTokensPage: () => <p data-page="access-tokens">tokens</p> }));
 vi.mock('../../pages/settings/ModelRoutingPage', () => ({ ModelRoutingPage: () => <p data-page="routing">routing</p> }));
+vi.mock('../../pages/DingTalkIntegrationPage', () => ({ DingTalkIntegrationPage: () => <p data-page="dingtalk">dingtalk</p> }));
 vi.mock('../../pages/FeishuIntegrationPage', () => ({ FeishuIntegrationPage: () => <p data-page="feishu">feishu</p> }));
 vi.mock('./SettingsProviderPages', async (original) => {
   const { useParams } = await import('react-router-dom');
@@ -313,6 +314,7 @@ describe('the Settings window', () => {
     expect(rows('Resources').map((r) => [r.label, r.href])).toEqual([['Storage', '/settings/storage']]);
     expect(rows('Integrations').map((r) => [r.label, r.href])).toEqual([
       ['Feishu', '/settings/integrations/feishu'],
+      ['DingTalk', '/settings/integrations/dingtalk'],
       ['GitHub', '/settings/integrations/github'],
     ]);
     expect(rows('Machines').map((r) => [r.label, r.href, r.dot])).toEqual([
@@ -342,6 +344,7 @@ describe('the Settings window', () => {
       '/settings/shared-links': 'shared-links',
       '/settings/access-tokens': 'access-tokens',
       '/settings/integrations/feishu': 'feishu',
+      '/settings/integrations/dingtalk': 'dingtalk',
       '/settings/machines/gpuBox': 'machine:gpuBox:',
       '/settings/machines/studioMac': 'machine:studioMac:',
       '/settings/providers': 'keys',

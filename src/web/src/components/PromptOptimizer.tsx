@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
+  isTranslationLanguage,
   PROMPT_OPTIMIZER_DAILY_LIMIT_CODE,
-  TRANSLATION_LANGUAGE_NAMES,
+  t as englishT,
+  translationLanguageName,
   type PromptOptimization,
   type PromptOptimizationContextUsed,
   type PromptOptimizationRequest,
 } from '@orbit/shared';
 import { ApiError, optimizeGuestPrompt, optimizePrompt, type OptimizedSend } from '../api';
+import { renderSegments, useLocale, type Translator } from '../lib/locale';
 import { meQuery } from '../lib/queries';
 import { translationLanguageOf } from '../lib/translation';
 import { showToast } from '../lib/toastStore';
@@ -37,7 +40,7 @@ export type PromptOptimizerTarget =
 
 const isGuestTarget = (t: PromptOptimizerTarget): t is GuestPromptOptimizerTarget => 'guestSessionId' in t;
 
-export const PROMPT_OPTIMIZER_DAILY_LIMIT_FALLBACK = "You've reached today's limit for ✦ Optimize.";
+export const PROMPT_OPTIMIZER_DAILY_LIMIT_FALLBACK = englishT('sessions.optimizerDailyLimit');
 
 /** What Use put in the box: the owner-language reading copy with the optimizer's agent-language prompt as
  *  its translation when Translation is on (D2), or the prompt alone. */
@@ -58,6 +61,7 @@ type OptimizerState =
   | { kind: 'idle' }
   | { kind: 'busy'; draft: string }
   | { kind: 'card'; draft: string; result: PromptOptimization; flipped: boolean }
+  /** `message` is the server's own sentence, empty when its 429 carries none. */
   | { kind: 'limited'; draft: string; message: string }
   | { kind: 'failed'; draft: string };
 
@@ -68,20 +72,24 @@ export const OPTIMIZE_SHORTCUT = /Mac|iPhone|iPad/.test(typeof navigator === 'un
 /** A draft the optimizer has nothing to do with: only a `/command`. */
 const onlyCommand = (draft: string): boolean => /^\/\S*$/.test(draft);
 
-function usedLabel(used: PromptOptimizationContextUsed): string {
+function usedLabel(used: PromptOptimizationContextUsed, t: Translator['t']): string {
   switch (used.kind) {
     case 'TURNS':
-      return `this session's last ${used.count} ${used.count === 1 ? 'turn' : 'turns'}`;
+      return t('sessions.optimizerSourceTurns', { count: used.count });
     case 'RECAP':
-      return 'session recap';
+      return t('sessions.optimizerSourceRecap');
     case 'PROJECT':
-      return `project "${used.title}" goal`;
+      return t('sessions.optimizerSourceProject', { title: used.title });
     case 'WIKI':
-      return `${used.count} wiki ${used.count === 1 ? 'entry' : 'entries'}`;
+      return t('sessions.optimizerSourceWiki', { count: used.count });
     case 'WORKSPACE':
-      return `workspace ${used.name}`;
+      return t('sessions.optimizerSourceWorkspace', { name: used.name });
   }
 }
+
+/** A language's name in the UI language, or its own code when this client does not know it. */
+const languageName = (language: string, t: Translator['t']): string =>
+  isTranslationLanguage(language) ? translationLanguageName(language, t) : language;
 
 export function usePromptOptimizer({
   target,
@@ -101,6 +109,7 @@ export function usePromptOptimizer({
   /** The conversation the composer is on: a new one drops whatever the old one was showing. */
   resetKey: string | null;
 }) {
+  const { t } = useLocale();
   const me = useQuery(meQuery());
   const on = !!target && me.data?.promptOptimizerAvailable === true && me.data?.preferences?.promptOptimizer !== false;
   const [state, setState] = useState<OptimizerState>({ kind: 'idle' });
@@ -177,7 +186,7 @@ export function usePromptOptimizer({
           return;
         }
         if (err instanceof ApiError && (err.code === PROMPT_OPTIMIZER_DAILY_LIMIT_CODE || err.status === 429)) {
-          setState({ kind: 'limited', draft, message: err.message.trim() || PROMPT_OPTIMIZER_DAILY_LIMIT_FALLBACK });
+          setState({ kind: 'limited', draft, message: err.message.trim() });
           return;
         }
         setState({ kind: 'failed', draft });
@@ -221,11 +230,11 @@ export function usePromptOptimizer({
       targetRef.current?.onInserted(insert);
       setState({ kind: 'idle' });
       showToast({
-        message: 'Draft replaced with the optimized prompt',
+        message: t('sessions.optimizerReplaced'),
         tone: 'neutral',
         icon: 'undo',
         key: 'prompt-optimizer-use',
-        action: { label: 'Undo', ariaLabel: 'Undo: put your draft back', onClick: () => void restore() },
+        action: { label: t('sessions.optimizerUndo'), ariaLabel: t('sessions.optimizerUndoLabel'), onClick: () => void restore() },
       });
       setTimeout(() => {
         const ta = taRef.current;
@@ -234,7 +243,7 @@ export function usePromptOptimizer({
         if (edit) ta.selectionStart = ta.selectionEnd = ta.value.length;
       }, 0);
     },
-    [state, setText, restore, taRef],
+    [state, setText, restore, taRef, t],
   );
 
   /** The composer box's keys, read before its own: the shortcut, ⌘Z after Use, Tab and Esc on the card.
@@ -296,7 +305,7 @@ export function usePromptOptimizer({
         <PromptOptimizerCard
           state={state}
           earlier={state.draft !== trimmed}
-          glossLanguage={TRANSLATION_LANGUAGE_NAMES[language]}
+          glossLanguage={translationLanguageName(language, t)}
           onUse={() => use(false)}
           onEditUse={() => use(true)}
           onTryAgain={start}
@@ -327,6 +336,7 @@ function PromptOptimizerCard({
   onDismiss: () => void;
   onFlip: () => void;
 }) {
+  const { t, segments } = useLocale();
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -337,8 +347,8 @@ function PromptOptimizerCard({
   if (state.kind === 'limited') {
     return (
       <div className="composer-optimize-failed" role="alert" onKeyDown={onKeyDown}>
-        <span>{state.message}</span>
-        <button type="button" className="composer-optimized-close" aria-label="Dismiss" onClick={onDismiss}>
+        <span>{state.message || t('sessions.optimizerDailyLimit')}</span>
+        <button type="button" className="composer-optimized-close" aria-label={t('common.dismiss')} onClick={onDismiss}>
           ×
         </button>
       </div>
@@ -347,11 +357,11 @@ function PromptOptimizerCard({
   if (state.kind === 'failed') {
     return (
       <div className="composer-optimize-failed" role="alert" onKeyDown={onKeyDown}>
-        <span>Couldn't optimize this draft.</span>
+        <span>{t('sessions.optimizerFailed')}</span>
         <button type="button" className="composer-optimize-link" onClick={onTryAgain}>
-          Try again
+          {t('sessions.optimizerTryAgain')}
         </button>
-        <button type="button" className="composer-optimized-close" aria-label="Dismiss" onClick={onDismiss}>
+        <button type="button" className="composer-optimized-close" aria-label={t('common.dismiss')} onClick={onDismiss}>
           ×
         </button>
       </div>
@@ -362,16 +372,16 @@ function PromptOptimizerCard({
   const { result, flipped } = state;
   const glossShown = !flipped && !!result.gloss;
   return (
-    <div className="composer-optimized" role="region" aria-label="Optimized prompt" onKeyDown={onKeyDown}>
+    <div className="composer-optimized" role="region" aria-label={t('sessions.optimizerCardTitle')} onKeyDown={onKeyDown}>
       <div className="composer-optimized-head">
-        <span className="composer-optimized-title">✦ Optimized prompt</span>
-        {earlier && <span className="composer-optimized-earlier">Based on an earlier draft</span>}
+        <span className="composer-optimized-title">✦ {t('sessions.optimizerCardTitle')}</span>
+        {earlier && <span className="composer-optimized-earlier">{t('sessions.optimizerBasedOnEarlier')}</span>}
         {result.gloss && (
           <button type="button" className="composer-optimize-link" onClick={onFlip}>
-            {glossShown ? `Show in ${TRANSLATION_LANGUAGE_NAMES[result.language] ?? result.language}` : `Show in ${glossLanguage}`}
+            {t('sessions.optimizerShowIn', { language: glossShown ? languageName(result.language, t) : glossLanguage })}
           </button>
         )}
-        <button type="button" className="composer-optimized-close" aria-label="Dismiss" onClick={onDismiss}>
+        <button type="button" className="composer-optimized-close" aria-label={t('common.dismiss')} onClick={onDismiss}>
           ×
         </button>
       </div>
@@ -390,34 +400,36 @@ function PromptOptimizerCard({
       </div>
       {result.contextUsed.length > 0 && (
         <div className="composer-optimized-used">
-          <span className="composer-optimized-used-label">Used:</span>
+          <span className="composer-optimized-used-label">{t('sessions.optimizerUsed')}</span>
           {result.contextUsed.map((used, i) => (
             <span key={i} className="composer-optimized-chip">
-              {usedLabel(used)}
+              {usedLabel(used, t)}
             </span>
           ))}
         </div>
       )}
       {result.gloss && (
         <div className="composer-optimized-agent-note">
-          The agent receives the {TRANSLATION_LANGUAGE_NAMES[result.language] ?? result.language} version.
+          {t('sessions.optimizerAgentReceives', { language: languageName(result.language, t) })}
         </div>
       )}
       <div className="composer-optimized-actions">
         <button type="button" className="composer-optimized-use" aria-keyshortcuts="Tab" onClick={onUse}>
-          Use
+          {t('sessions.optimizerUse')}
           <kbd className="composer-optimized-key" aria-hidden="true">
             Tab
           </kbd>
         </button>
         <button type="button" className="composer-optimized-edit" onClick={onEditUse}>
-          Edit, then use
+          {t('sessions.optimizerEditThenUse')}
         </button>
         <button type="button" className="composer-optimized-retry" onClick={onTryAgain}>
-          Try again
+          {t('sessions.optimizerTryAgain')}
         </button>
         <span className="composer-optimized-hint">
-          <span className="composer-optimized-tab-hint">Tab uses it · </span>Esc dismisses · your draft is kept
+          {renderSegments(segments('sessions.optimizerKeysHint'), {
+            0: (children) => <span className="composer-optimized-tab-hint">{children}</span>,
+          })}
         </span>
       </div>
     </div>

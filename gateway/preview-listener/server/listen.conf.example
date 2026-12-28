@@ -1,0 +1,11 @@
+# Optional TLS listener for the preview server block (../README.md).
+# Render to listen.conf beside this file if terminating TLS for *.PREVIEW_DOMAIN on the gateway:
+#
+#   cp listen.conf.example listen.conf
+#
+# Mount the certificate directory at /etc/nginx/preview-tls:ro.
+
+listen 443 ssl;
+ssl_certificate     /etc/nginx/preview-tls/fullchain.pem;
+ssl_certificate_key /etc/nginx/preview-tls/privkey.pem;
+ssl_protocols TLSv1.2 TLSv1.3;

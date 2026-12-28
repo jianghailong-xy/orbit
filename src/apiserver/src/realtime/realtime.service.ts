@@ -1853,6 +1853,8 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
         numTurns: true,
         retryAt: true,
         runtimeSessionId: true,
+        // Read for the capabilities: a session moved by handoff resumes without a runtime session id.
+        seedFromRecord: true,
         assignedRunnerId: true,
         assignedRunner: {
           select: { id: true, status: true, ...RUNNER_BEATS },
@@ -2149,6 +2151,8 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
         branch: true,
         baseSha: true,
         mergeTarget: true,
+        mergeTargets: true,
+        mergeRequestedBy: true,
         mergeRecovery: true,
         mergeRecoveryAction: true,
         mergeOperationId: true,
@@ -2198,6 +2202,10 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
             branch: s.branch!,
             workDir,
             ...(s.mergeTarget ? { targetBranch: s.mergeTarget } : {}),
+            // Only the owner's own Merge creates a branch: a name an agent got wrong is still refused.
+            // A project's integration line is Orbit's to create, never a merge's.
+            ...(s.mergeTarget && s.mergeRequestedBy === 'USER' && !s.mergeTargets.includes(s.mergeTarget)
+              && !s.mergeTarget.startsWith('project/') ? { createTarget: true as const } : {}),
             // The fork point, so the merge replays only this session's commits. The runner's own
             // copy of it dies with the checkout (removeWorktree drops the base ref), and a merge
             // is usually requested after that, so send ours.

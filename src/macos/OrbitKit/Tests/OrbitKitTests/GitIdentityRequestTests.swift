@@ -79,11 +79,11 @@ final class GitIdentityRequestTests: XCTestCase {
 
         XCTAssertEqual(OwnerRequests.kindTag(request.kind), card["tag"] as? String)
         XCTAssertEqual(OwnerRequests.primaryLabel(request.kind), card["primary"] as? String)
-        XCTAssertEqual(GitIdentityCopy.nameLabel, card["nameLabel"] as? String)
-        XCTAssertEqual(GitIdentityCopy.emailLabel, card["emailLabel"] as? String)
-        XCTAssertEqual(facts.whereSaved, card["where"] as? String)
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Sessions.ownerRequestGitName), card["nameLabel"] as? String)
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Sessions.ownerRequestGitEmail), card["emailLabel"] as? String)
+        XCTAssertEqual(facts.whereSaved(), card["where"] as? String)
         XCTAssertEqual([GitIdentityCopy.pausedCount(1), GitIdentityCopy.pausedCount(2)], card["paused"] as? [String])
-        XCTAssertEqual(facts.pausedLine, "2 paused writes will run again.")
+        XCTAssertEqual(facts.pausedLine(), "2 paused writes will run again.")
         XCTAssertEqual(Notifications.ownerRequestActionTitle(.gitIdentity), "Review")
     }
 

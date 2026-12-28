@@ -2,19 +2,19 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { useQuery } from '@tanstack/react-query';
 import { CheckOutlined, ExclamationOutlined } from '@ant-design/icons';
 import {
-  MAIN_CHECKOUT_CARD_HANDLED_COPY,
   MAIN_CHECKOUT_CARD_VISIBLE_FILES,
-  MAIN_CHECKOUT_COPY,
-  MAIN_CHECKOUT_IDENTITY_COPY,
+  MAIN_CHECKOUT_FILE_LIMIT,
+  MAIN_CHECKOUT_REFUSAL_CODES,
   mainCheckoutBarStatus,
   mainCheckoutCardHandled,
-  mainCheckoutCardSubtitle,
+  mainCheckoutCardHandledCopy,
   mainCheckoutCardTitle,
+  mainCheckoutCopy,
   mainCheckoutIdentityAnswered,
+  mainCheckoutIdentityCopy,
   mainCheckoutIdentityFieldError,
   mainCheckoutIdentityNote,
   mainCheckoutMoreFiles,
-  mainCheckoutMoveHint,
   mainCheckoutPushLabel,
   mainCheckoutResultLine,
   mainCheckoutReviewAndCommit,
@@ -36,6 +36,8 @@ import {
   useMainCheckoutResults,
   type MainCheckoutHost,
 } from '../lib/mainCheckout';
+import { renderSegments, useLocale } from '../lib/locale';
+import { dateLocales } from '../lib/timeWords';
 import { getMainCheckout } from '../api';
 import { checkedAgo, MainCheckoutCommitDrawer, mainCheckoutQueryKey } from './MainCheckoutDrawer';
 import { CommitList } from './SessionCommits';
@@ -49,6 +51,8 @@ const LEFT_KEY = 'mck-card-left:';
  *  they are — this session's (Move), main's (Review and commit), or nobody's yet (⋯). Once a later result line took
  *  them, or the checkout no longer holds them, the card stays as history with one muted line and no actions. */
 export function MainCheckoutCard({ notice, seq }: { notice: MainCheckoutChangedNotice; seq?: number }) {
+  const { t, segments } = useLocale();
+  const copy = mainCheckoutCopy(t);
   const host = useMainCheckoutHost();
   const transcript = useMainCheckoutResults();
   const writtenAt = seq === undefined ? undefined : transcript.writtenAt.get(seq);
@@ -81,10 +85,6 @@ export function MainCheckoutCard({ notice, seq }: { notice: MainCheckoutChangedN
   // A handled card keeps its buttons where they were, unpressable.
   const busy = !!host?.inFlight || !!handled;
   const canMove = actions && !!host?.sessionId && !!host?.sessionBranch;
-  const sub = mainCheckoutCardSubtitle(notice.root, notice.branch);
-  // The subtitle's path and branch read as code, as on the board.
-  const where = notice.branch ? `${notice.root} on ${notice.branch}` : notice.root;
-  const subRest = sub.slice(where.length);
   return (
     <div className="mck-card" data-seq={seq}>
       <div className="mck-card-head">
@@ -92,23 +92,22 @@ export function MainCheckoutCard({ notice, seq }: { notice: MainCheckoutChangedN
           !
         </span>
         <div className="mck-card-heading">
-          <div className="mck-card-title">{mainCheckoutCardTitle(notice.fileCount, notice.truncated)}</div>
+          <div className="mck-card-title">{mainCheckoutCardTitle(notice.fileCount, notice.truncated, t)}</div>
           <div className="mck-card-sub">
-            <code>{notice.root}</code>
-            {notice.branch && (
-              <>
-                {' on '}
-                <code>{notice.branch}</code>
-              </>
+            {/* mainCheckoutCardSubtitle, its path and branch read as code, as on the board. */}
+            {renderSegments(
+              notice.branch
+                ? segments('projects.checkoutCardWhere', { root: notice.root, branch: notice.branch })
+                : segments('projects.checkoutCardWhereNoBranch', { root: notice.root }),
+              { 0: asCode, 1: asCode },
             )}
-            {subRest}
           </div>
         </div>
       </div>
       <div className="mck-card-files">
         {shown.map((f) => (
           // The span takes the pointer while the row is disabled, so its path still shows whole.
-          <Tooltip key={f.path} content={actions && !handled ? `Review ${f.path}` : f.path} mono align="start">
+          <Tooltip key={f.path} content={actions && !handled ? t('projects.checkoutReviewFile', { path: f.path }) : f.path} mono align="start">
             <span style={{ display: 'block' }}>
               <button
                 type="button"
@@ -123,8 +122,8 @@ export function MainCheckoutCard({ notice, seq }: { notice: MainCheckoutChangedN
             </span>
           </Tooltip>
         ))}
-        {hidden > 0 && <div className="mck-card-more">{mainCheckoutMoreFiles(hidden)}</div>}
-        {notice.truncated && <div className="mck-card-more">{mainCheckoutTruncatedNote()}</div>}
+        {hidden > 0 && <div className="mck-card-more">{mainCheckoutMoreFiles(hidden, t)}</div>}
+        {notice.truncated && <div className="mck-card-more">{mainCheckoutTruncatedNote(MAIN_CHECKOUT_FILE_LIMIT, t)}</div>}
       </div>
       {actions && !left && (
         <div className="mck-card-actions">
@@ -143,11 +142,11 @@ export function MainCheckoutCard({ notice, seq }: { notice: MainCheckoutChangedN
                   })
                 }
               >
-                {MAIN_CHECKOUT_COPY.moveToThisWorktree}
+                {copy.moveToThisWorktree}
               </button>
             )}
             <button type="button" className="mck-btn" disabled={busy} onClick={() => host!.openReview()}>
-              {mainCheckoutReviewAndCommit(branch)}
+              {mainCheckoutReviewAndCommit(branch, t)}
             </button>
             <Menu
               side="bottom"
@@ -158,51 +157,44 @@ export function MainCheckoutCard({ notice, seq }: { notice: MainCheckoutChangedN
                 {
                   key: 'rescue',
                   disabled: busy,
-                  textValue: MAIN_CHECKOUT_COPY.saveAndClean,
-                  label: <MenuRow label={MAIN_CHECKOUT_COPY.saveAndClean} hint={MAIN_CHECKOUT_COPY.saveAndCleanHint} />,
+                  textValue: copy.saveAndClean,
+                  label: <MenuRow label={copy.saveAndClean} hint={copy.saveAndCleanHint} />,
                   onSelect: () => host!.rescue({ root: notice.root, fingerprint: notice.fingerprint }),
                 },
                 ...(host!.askAgent
                   ? [
                       {
                         key: 'ask',
-                        textValue: MAIN_CHECKOUT_COPY.askAgent,
-                        label: <MenuRow label={MAIN_CHECKOUT_COPY.askAgent} hint={MAIN_CHECKOUT_COPY.askAgentHint} />,
-                        onSelect: () => host!.askAgent!(askAboutChanges(notice)),
+                        textValue: copy.askAgent,
+                        label: <MenuRow label={copy.askAgent} hint={copy.askAgentHint} />,
+                        onSelect: () => host!.askAgent!(askAboutChanges(notice, t)),
                       },
                     ]
                   : []),
-                { key: 'leave', label: MAIN_CHECKOUT_COPY.leaveAsIs, onSelect: leave },
+                { key: 'leave', label: copy.leaveAsIs, onSelect: leave },
               ]}
               trigger={
-                <button type="button" className="mck-btn mck-btn-more" aria-label="More actions">
+                <button type="button" className="mck-btn mck-btn-more" aria-label={copy.moreActions}>
                   ⋯
                 </button>
               }
             />
           </div>
-          {canMove && !handled && <div className="mck-card-hint">{moveHint(host!.sessionBranch!)}</div>}
-          {handled && <div className="mck-card-hint mck-card-handled">{MAIN_CHECKOUT_CARD_HANDLED_COPY[handled]}</div>}
+          {canMove && !handled && <div className="mck-card-hint">{renderSegments(
+              segments('projects.checkoutMoveHint', { branch: host!.sessionBranch! }),
+              { 0: asCode },
+            )}</div>}
+          {handled && <div className="mck-card-hint mck-card-handled">{mainCheckoutCardHandledCopy(t)[handled]}</div>}
         </div>
       )}
       {handled && (!actions || left) && (
-        <div className="mck-card-actions mck-card-handled">{MAIN_CHECKOUT_CARD_HANDLED_COPY[handled]}</div>
+        <div className="mck-card-actions mck-card-handled">{mainCheckoutCardHandledCopy(t)[handled]}</div>
       )}
     </div>
   );
 }
 
-function moveHint(branch: string): ReactNode {
-  const text = mainCheckoutMoveHint(branch);
-  const i = text.indexOf(branch);
-  return (
-    <>
-      {text.slice(0, i)}
-      <code>{branch}</code>
-      {text.slice(i + branch.length)}
-    </>
-  );
-}
+const asCode = (children: ReactNode): ReactNode => <code>{children}</code>;
 
 function MenuRow({ label, hint }: { label: string; hint: string }) {
   return (
@@ -214,7 +206,8 @@ function MenuRow({ label, hint }: { label: string; hint: string }) {
 }
 
 function FileStat({ file }: { file: { binary?: boolean; additions?: number; deletions?: number } }) {
-  if (file.binary) return <span className="mck-file-stat session-file-bin">binary</span>;
+  const { t } = useLocale();
+  if (file.binary) return <span className="mck-file-stat session-file-bin">{t('projects.checkoutBinary')}</span>;
   return (
     <span className="mck-file-stat">
       {!!file.additions && <span className="add">+{file.additions}</span>}
@@ -236,11 +229,14 @@ export function MainCheckoutResultRow({
   /** What answers a GIT_IDENTITY_MISSING line where no MainCheckoutCtx is provided (the review drawer). */
   identityHost?: MainCheckoutHost;
 }) {
+  const { t, resolved } = useLocale();
   const host = useMainCheckoutHost();
   const answerer = host ?? identityHost ?? null;
   const transcript = useMainCheckoutResults();
   const r = notice.result;
-  const line = mainCheckoutResultLine(r, { sessionId: host?.sessionId, isolated });
+  // The target session's title is only in the server's words: `into the worktree of “…”`.
+  const targetTitle = /into the worktree of “([\s\S]*?)”\. /.exec(notice.notice)?.[1];
+  const line = mainCheckoutResultLine(r, { sessionId: host?.sessionId, targetTitle, isolated }, t);
   // A missing git identity is asked for under its line, until a set_identity written after it saved one.
   const asksIdentity =
     r.code === 'GIT_IDENTITY_MISSING' &&
@@ -251,10 +247,12 @@ export function MainCheckoutResultRow({
       r,
       transcript.results.filter((x) => seq === undefined || x.seq > seq).map((x) => x.result),
     );
-  // The server wrote the line knowing the target session's title; its words win, the lead and link are the same.
-  const text = notice.notice || line.text;
+  // In English the server's own words win, the lead and link are the same. Another language writes the line again from
+  // the result, unless it is an outcome this client does not know.
+  const known = r.status === 'done' || (!!r.code && MAIN_CHECKOUT_REFUSAL_CODES.includes(r.code));
+  const text = resolved === 'en' || !known ? notice.notice || line.text : line.text;
   const lead = text.startsWith(line.lead) ? line.lead : '';
-  const link = line.link ? linkHandler(line.link.action, r, host) : null;
+  const link = line.link ? linkHandler(line.link.action, r, host, t) : null;
   // A link the sentence already says (MOVE_CONFLICT's "ask the agent to combine them") is drawn in place; any other
   // follows the sentence.
   const rest = text.slice(lead.length);
@@ -306,6 +304,8 @@ export function MainCheckoutIdentityForm({
   retry: Omit<MainCheckoutActionRequest, 'requestId'>;
   host: MainCheckoutHost;
 }) {
+  const { t } = useLocale();
+  const copy = mainCheckoutIdentityCopy(t);
   const [name, setName] = useState(result.identityName ?? '');
   const [email, setEmail] = useState(result.identityEmail ?? '');
   const [tried, setTried] = useState(false);
@@ -319,8 +319,8 @@ export function MainCheckoutIdentityForm({
       mounted.current = false;
     };
   }, []);
-  const nameError = tried ? mainCheckoutIdentityFieldError('name', name) : null;
-  const emailError = tried ? mainCheckoutIdentityFieldError('email', email) : null;
+  const nameError = tried ? mainCheckoutIdentityFieldError('name', name, t) : null;
+  const emailError = tried ? mainCheckoutIdentityFieldError('email', email, t) : null;
   if (saved) return null;
   const busy = saving || !!host.inFlight;
 
@@ -334,7 +334,7 @@ export function MainCheckoutIdentityForm({
       const answer = await host.setIdentity!({ name: name.trim(), email: email.trim(), retry });
       if (!mounted.current) return;
       if (answer?.status === 'done') setSaved(true);
-      else if (answer) setRefusal(mainCheckoutResultLine(answer).text);
+      else if (answer) setRefusal(mainCheckoutResultLine(answer, {}, t).text);
     } finally {
       if (mounted.current) setSaving(false);
     }
@@ -344,7 +344,7 @@ export function MainCheckoutIdentityForm({
     <form className="mck-identity" onSubmit={(e) => void submit(e)} noValidate>
       <div className="mck-identity-fields">
         <label className="mck-identity-field">
-          <span className="mck-identity-label">{MAIN_CHECKOUT_IDENTITY_COPY.name}</span>
+          <span className="mck-identity-label">{copy.name}</span>
           <Input
             size="small"
             value={name}
@@ -361,7 +361,7 @@ export function MainCheckoutIdentityForm({
           )}
         </label>
         <label className="mck-identity-field">
-          <span className="mck-identity-label">{MAIN_CHECKOUT_IDENTITY_COPY.email}</span>
+          <span className="mck-identity-label">{copy.email}</span>
           <Input
             size="small"
             type="email"
@@ -379,7 +379,7 @@ export function MainCheckoutIdentityForm({
           )}
         </label>
       </div>
-      <div className="mck-identity-note">{mainCheckoutIdentityNote(result.root)}</div>
+      <div className="mck-identity-note">{mainCheckoutIdentityNote(result.root, t)}</div>
       {refusal && (
         <div className="mck-identity-error" role="alert">
           {refusal}
@@ -387,7 +387,7 @@ export function MainCheckoutIdentityForm({
       )}
       <div className="mck-identity-actions">
         <button type="submit" className="mck-btn mck-btn-primary" disabled={busy}>
-          {saving ? MAIN_CHECKOUT_IDENTITY_COPY.saving : MAIN_CHECKOUT_IDENTITY_COPY.submit}
+          {saving ? copy.saving : copy.submit}
         </button>
       </div>
     </form>
@@ -398,6 +398,7 @@ function linkHandler(
   action: MainCheckoutLinkAction,
   r: MainCheckoutActionResult,
   host: MainCheckoutHost | null,
+  t: ReturnType<typeof useLocale>['t'],
 ): (() => void) | null {
   if (!host) return null;
   switch (action) {
@@ -412,9 +413,9 @@ function linkHandler(
     case 'cancel':
       return () => host.cancel(r.requestId);
     case 'ask-agent-combine':
-      return host.askAgent ? () => host.askAgent!(askCombine(r)) : null;
+      return host.askAgent ? () => host.askAgent!(askCombine(r, t)) : null;
     case 'ask-agent-rebase-push':
-      return host.askAgent ? () => host.askAgent!(askRebasePush(r)) : null;
+      return host.askAgent ? () => host.askAgent!(askRebasePush(r, t)) : null;
     case 'open-in-new-session':
       return host.openNewSession && r.rescueBranch ? () => host.openNewSession!(rescueSessionPrompt(r)) : null;
     default:
@@ -434,7 +435,7 @@ function withCode(text: string, r: MainCheckoutActionResult): ReactNode {
     r.remoteAfter ? shortSha(r.remoteAfter) : undefined,
     r.head ? shortSha(r.head) : undefined,
     ...(r.paths ?? []),
-  ].filter((t): t is string => !!t);
+  ].filter((token): token is string => !!token);
   if (tokens.length === 0) return text;
   const unique = [...new Set(tokens)].sort((a, b) => b.length - a.length);
   const re = new RegExp(`(${unique.map(escapeRe).join('|')})`, 'g');
@@ -451,6 +452,8 @@ export function mainCheckoutFileCount(health: MainCheckoutRepoHealth | null | un
 /** Board 01⑤ / 02④: the main checkout's standing state, above the worktree bar (and the only Git bar of a Shared
  *  session). Drawn while it has uncommitted files or commits its upstream doesn't. */
 export function MainCheckoutBar({ shared }: { shared?: boolean }) {
+  const { t, resolved } = useLocale();
+  const copy = mainCheckoutCopy(t);
   const host = useMainCheckoutHost();
   const health = host?.health;
   const files = health ? mainCheckoutFileCount(health) : 0;
@@ -505,9 +508,9 @@ export function MainCheckoutBar({ shared }: { shared?: boolean }) {
         aria-expanded={toggle ? open : undefined}
       >
         {files > 0 && <span className="mck-bar-dot" aria-hidden="true" />}
-        <span className="mck-bar-label">{MAIN_CHECKOUT_COPY.label}</span>
+        <span className="mck-bar-label">{copy.label}</span>
         {health.branch && <code className="mck-bar-branch">{health.branch}</code>}
-        <span className="mck-bar-status">{mainCheckoutBarStatus(files, ahead)}</span>
+        <span className="mck-bar-status">{mainCheckoutBarStatus(files, ahead, t)}</span>
         <span className="wt-spacer" />
         {host.actionsSupported && files > 0 && (
           <button
@@ -519,7 +522,7 @@ export function MainCheckoutBar({ shared }: { shared?: boolean }) {
               host.openReview();
             }}
           >
-            {shared ? MAIN_CHECKOUT_COPY.reviewAndCommitShort : MAIN_CHECKOUT_COPY.review}
+            {shared ? copy.reviewAndCommitShort : copy.review}
           </button>
         )}
         {host.actionsSupported && ahead > 0 && (
@@ -532,7 +535,7 @@ export function MainCheckoutBar({ shared }: { shared?: boolean }) {
               host.push();
             }}
           >
-            {mainCheckoutPushLabel(upstream)}
+            {mainCheckoutPushLabel(upstream, t)}
           </button>
         )}
         {toggle && (
@@ -549,7 +552,7 @@ export function MainCheckoutBar({ shared }: { shared?: boolean }) {
           onOpenCommit={setOpenSha}
           onOpenAll={() => host.openReview()}
           pending={{
-            meta: `${files} ${files === 1 ? 'file' : 'files'} · not committed yet · opens Review`,
+            meta: t('projects.checkoutPendingMeta', { count: files }),
             add: pendingAdd,
             del: pendingDel,
           }}
@@ -557,17 +560,17 @@ export function MainCheckoutBar({ shared }: { shared?: boolean }) {
             <div className="mck-commits-foot">
               {more > 0 && (
                 <div className="wt-commits-foot">
-                  <span className="wt-dim">and {more} more not listed</span>
+                  <span className="wt-dim">{t('projects.checkoutMoreNotListed', { count: String(more) })}</span>
                   <span className="wt-dim">·</span>
                   <code>git log {range}</code>
                 </div>
               )}
               <div className="wt-commits-foot">
                 <span className="wt-dim">
-                  On {branch ?? 'HEAD'}, not on {snapshot?.upstream ?? upstream}.
+                  {t('projects.checkoutOnNotOn', { branch: branch ?? 'HEAD', upstream: snapshot?.upstream ?? upstream })}
                 </span>
                 <span className="wt-spacer" />
-                <span className="wt-dim">{checkedAgo(snapshot?.checkedAt)}</span>
+                <span className="wt-dim">{checkedAgo(snapshot?.checkedAt, Date.now(), t, dateLocales(resolved))}</span>
               </div>
             </div>
           }

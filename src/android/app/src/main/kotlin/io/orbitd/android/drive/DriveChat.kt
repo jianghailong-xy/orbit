@@ -24,8 +24,12 @@ import io.orbitd.android.composer.DraftTarget
 import io.orbitd.android.composer.SessionComposer
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.drive.*
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Drive
 import io.orbitd.android.core.realtime.SessionSnapshot
 import io.orbitd.android.core.realtime.SessionState
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.directory.DirectoryApi
 import io.orbitd.android.directory.DirectoryData
 import io.orbitd.android.directory.directoryError
@@ -49,6 +53,16 @@ import kotlinx.serialization.json.JsonObject
 val DRIVE_CHAT_ORIGIN = ChatOrigin(newChat = DriveChatCopy.NEW_CHAT, history = DriveChatCopy.HISTORY, noHistory = DriveChatCopy.NO_HISTORY,
     placeholder = DriveChatCopy.PLACEHOLDER, examples = DriveChatCopy.EXAMPLES,
     openSession = io.orbitd.android.core.schedule.ScheduledChatCopy.OPEN_SESSION, close = DriveChatCopy.CLOSE)
+
+fun driveChatOrigin(l10n: OrbitL10n) = ChatOrigin(
+    newChat = DriveChatCopy.newChat(l10n),
+    history = DriveChatCopy.history(l10n),
+    noHistory = DriveChatCopy.noHistory(l10n),
+    placeholder = DriveChatCopy.placeholder(l10n),
+    examples = DriveChatCopy.examples(l10n),
+    openSession = l10n.t(io.orbitd.android.core.schedule.ScheduledChatCopy.OPEN_SESSION_KEY),
+    close = DriveChatCopy.close(l10n),
+)
 
 /** Where the owner is in Drive, as the line under the composer names it: the folder open (null id: the top level) and the file open, if one is. */
 data class DriveChatHere(val folderId: String?, val folderName: String, val fileId: String? = null, val fileName: String? = null)
@@ -115,7 +129,8 @@ class DriveChats internal constructor(private val app: OrbitApplication, private
     fun context(): DriveChatContext? = here?.let { DriveChatContext(it.folderId, listOfNotNull(it.fileId)) }
 
     /** The line under the composer: `In Scans`, `In Scans · 1 file selected`; null before Drive has said where the owner is. */
-    fun scope(): String? = here?.let { DriveChatCopy.scope(it.folderName, topLevel = it.folderId == null, selected = listOfNotNull(it.fileId).size) }
+    fun scope(l10n: OrbitL10n = app.l10nStore.l10n): String? =
+        here?.let { DriveChatCopy.scope(it.folderName, topLevel = it.folderId == null, selected = listOfNotNull(it.fileId).size, l10n = l10n) }
 
     /** The mark a row carries, shown once (and cleared right away if opened). */
     fun markOf(entryId: String): DriveMark? {
@@ -184,6 +199,7 @@ class DriveChats internal constructor(private val app: OrbitApplication, private
  */
 @Composable
 internal fun DriveChatButton(store: DriveStore) {
+    val l10n = LocalOrbitL10n.current
     val chats = store.chat
     val uploads by store.uploads.items.collectAsState()
     val working = chats.working ||
@@ -191,10 +207,10 @@ internal fun DriveChatButton(store: DriveStore) {
         store.syncs.any { it.running }
     val count = chats.needsYou + store.syncs.count { it.needsHandling }
     val label = when {
-        count > 0 -> "Agent, ${DriveChatCopy.fabNeedsYou(count)}"
-        working -> "Agent, ${DriveChatCopy.FAB_WORKING}"
-        chats.updated && !chats.shown -> "Agent, ${DriveChatCopy.FAB_UPDATED}"
-        else -> "Agent"
+        count > 0 -> l10n.t(Drive.chatAgentLabelWithState, mapOf("state" to DriveChatCopy.fabNeedsYou(count, l10n)))
+        working -> l10n.t(Drive.chatAgentLabelWithState, mapOf("state" to DriveChatCopy.fabWorking(l10n)))
+        chats.updated && !chats.shown -> l10n.t(Drive.chatAgentLabelWithState, mapOf("state" to DriveChatCopy.fabUpdated(l10n)))
+        else -> l10n.t(Drive.chatAgentLabel)
     }
     PageChatButton(
         open = chats.shown,
@@ -234,14 +250,16 @@ internal fun DriveChatLayer(store: DriveStore, api: DirectoryApi, data: Director
 
 @Composable
 private fun ColumnScope.DriveChatSheetBody(store: DriveStore, api: DirectoryApi, data: DirectoryData, open: (OrbitRoute) -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    val origin = remember(l10n) { driveChatOrigin(l10n) }
     val chats = store.chat
     val app = store.app
     val handle = store.handle
     val rows = chats.list?.chats.orEmpty()
     val current = chats.current
     val row = current?.let { id -> rows.firstOrNull { ObjectId.same(it.sessionId, id) } }
-    ChatSheetHeader(DRIVE_CHAT_ORIGIN, title = if (current == null) DriveChatCopy.NEW_CHAT else row?.title?.ifBlank { null } ?: DriveChatCopy.NEW_CHAT,
-        history = rows.map { ChatHistoryRow(it.sessionId, it.title.ifBlank { DriveChatCopy.NEW_CHAT }, chatDetail(it)) }, current = current,
+    ChatSheetHeader(origin, title = if (current == null) origin.newChat else row?.title?.ifBlank { null } ?: origin.newChat,
+        history = rows.map { ChatHistoryRow(it.sessionId, it.title.ifBlank { origin.newChat }, chatDetail(it, l10n)) }, current = current,
         newChat = chats::newChat, pick = { chats.current = it },
         openSession = current?.let { id -> { chats.close(); open(OrbitRoute(Destination.SESSION, id, origin = Origin.LINK)) } }, close = chats::close)
     val scope: @Composable () -> Unit = { DriveChatScope(chats) }
@@ -261,24 +279,25 @@ private fun ColumnScope.DriveChatSheetBody(store: DriveStore, api: DirectoryApi,
                     // A link to a Drive file or folder leaves the sheet up at half height over it (board ③ note: the chat stays open).
                     if (next.isDrive) chats.expanded = false
                     open(next)
-                }, chat = ReaderChat(DriveChatCopy.PLACEHOLDER, scope, cards))
+                }, chat = ReaderChat(origin.placeholder, scope, cards))
             }
         }
     }
 }
 
-private fun chatDetail(row: DriveChatRow): String? = when {
-    row.needsYou > 0 -> DriveChatCopy.fabNeedsYou(row.needsYou)
-    row.working -> DriveChatCopy.FAB_WORKING
-    row.completed -> "Completed"
-    !row.open -> "Ended"
+private fun chatDetail(row: DriveChatRow, l10n: OrbitL10n): String? = when {
+    row.needsYou > 0 -> DriveChatCopy.fabNeedsYou(row.needsYou, l10n)
+    row.working -> DriveChatCopy.fabWorking(l10n)
+    row.completed -> l10n.t(Drive.chatStatusCompleted)
+    !row.open -> l10n.t(Drive.chatStatusEnded)
     else -> null
 }
 
 /** The grey line under the composer (board drive-chat 03 ② ④): the folder and the file a message carries, in place of chips. */
 @Composable
 private fun DriveChatScope(chats: DriveChats) {
-    val text = chats.scope() ?: return
+    val l10n = LocalOrbitL10n.current
+    val text = chats.scope(l10n) ?: return
     ChatScopeLine(text, R.drawable.ic_folder, Modifier.testTag("drive-chat-scope"))
 }
 
@@ -290,17 +309,16 @@ private fun DriveChatScope(chats: DriveChats) {
  */
 @Composable
 private fun DriveNewChat(store: DriveStore, door: ChatDoor, scope: @Composable () -> Unit, open: (OrbitRoute) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val chats = store.chat
-    val app = store.app
-    val handle = store.handle
     val list = chats.list
     if (list == null) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Loading…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(l10n.t(Common.loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         return
     }
-    when (val frame = DriveChatLogic.frame(list.cloud)) {
+    when (val frame = DriveChatLogic.frame(list.cloud, l10n)) {
         is DriveChatFrame.Blocked -> DriveChatBlocked(frame) { action ->
             chats.close()
             open(OrbitRoute(Destination.RUNNER, id = if (action == DriveChatAction.OPEN_CLOUD) list.cloud.runnerId else null))
@@ -312,20 +330,23 @@ private fun DriveNewChat(store: DriveStore, door: ChatDoor, scope: @Composable (
 /** One refusal's frame (board b1–b6): the title, the server's reason when the board draws one, and the one button or link that fixes it. */
 @Composable
 private fun DriveChatBlocked(frame: DriveChatFrame.Blocked, go: (DriveChatAction) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.fillMaxSize().padding(24.dp).testTag("drive-chat-blocked"), verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally) {
         Text(frame.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.testTag("drive-chat-blocked-title"))
         frame.note?.let { Text(it, Modifier.padding(top = 8.dp).testTag("drive-chat-blocked-note"), fontSize = 15.sp, textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant) }
         frame.action?.let { action ->
-            if (action == DriveChatAction.SET_UP) Button(onClick = { go(action) }, Modifier.padding(top = 16.dp).testTag("drive-chat-action")) { Text(action.label) }
-            else TextButton(onClick = { go(action) }, Modifier.padding(top = 8.dp).testTag("drive-chat-action")) { Text(action.label) }
+            if (action == DriveChatAction.SET_UP) Button(onClick = { go(action) }, Modifier.padding(top = 16.dp).testTag("drive-chat-action")) { Text(action.label(l10n)) }
+            else TextButton(onClick = { go(action) }, Modifier.padding(top = 8.dp).testTag("drive-chat-action")) { Text(action.label(l10n)) }
         }
     }
 }
 
 @Composable
 private fun DriveNewChatOpen(store: DriveStore, door: ChatDoor, scope: @Composable () -> Unit, asleep: Boolean) {
+    val l10n = LocalOrbitL10n.current
+    val origin = remember(l10n) { driveChatOrigin(l10n) }
     val chats = store.chat
     val app = store.app
     val handle = store.handle
@@ -348,14 +369,14 @@ private fun DriveNewChatOpen(store: DriveStore, door: ChatDoor, scope: @Composab
     Column(Modifier.fillMaxSize()) {
         // The examples stand at the foot of the body, just over the box (board drive-chat 03 ②).
         Box(Modifier.weight(1f).fillMaxWidth().dismissKeyboardOnTap(dismissKeyboard), contentAlignment = Alignment.BottomCenter) {
-            if (state.draft.text.isEmpty()) ChatExamples(DRIVE_CHAT_ORIGIN, useExample = { model.edit(it, it.length, it.length) },
+            if (state.draft.text.isEmpty()) ChatExamples(origin, useExample = { model.edit(it, it.length, it.length) },
                 Modifier.verticalScroll(rememberScrollState()))
         }
-        if (asleep) Text(DriveChatCopy.CLOUD_ASLEEP, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp).testTag("drive-chat-asleep"),
+        if (asleep) Text(DriveChatCopy.cloudAsleep(l10n), Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp).testTag("drive-chat-asleep"),
             fontSize = 14.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val session = remember(detailOf) { SessionState(target.key, snapshot = SessionSnapshot(detailOf, emptyList(), emptyList(), emptyList(), emptyMap()), fresh = true) }
         Box(Modifier.heightIn(max = 320.dp)) {
-            SessionComposer(app, handle, target.key, session, target, placeholder = DriveChatCopy.PLACEHOLDER)
+            SessionComposer(app, handle, target.key, session, target, placeholder = origin.placeholder)
         }
         scope()
     }
@@ -379,43 +400,45 @@ private fun driveChatCards(chats: DriveChats, sessionId: String, working: Boolea
 /** The line under a message sent while Orbit Cloud is asleep (board c2). */
 @Composable
 private fun DriveChatWaking() {
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.fillMaxWidth().padding(vertical = 12.dp).testTag("drive-chat-waking"), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(DriveChatCopy.CLOUD_WAKING, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-        Text(DriveChatCopy.CLOUD_WAKING_NOTE, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(DriveChatCopy.cloudWaking(l10n), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Text(DriveChatCopy.cloudWakingNote(l10n), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 /** One turn's changes (board frame 11): the result first, four lines, Show all in the card, Undo for the whole card; Apply when held. */
 @Composable
 internal fun DriveChangesCard(chats: DriveChats, group: DriveChatChangeGroup) {
+    val l10n = LocalOrbitL10n.current
     var all by remember(group.id) { mutableStateOf(false) }
-    val lines = DriveChatLogic.lines(group)
+    val lines = DriveChatLogic.lines(group, l10n)
     val shownLines = if (all) lines else lines.take(DriveChatLogic.PREVIEW)
     val pending = group.status == "PENDING"
     val busy = chats.pressing[group.id] == true || group.status == "APPLYING" || group.status == "UNDOING"
     val tone = when (group.status) { "PENDING" -> ChatCardTone.NEEDS_YOU; "DONE" -> ChatCardTone.DONE; else -> ChatCardTone.QUIET }
-    ChatCard(DriveChatCopy.CHANGES_TITLE, DriveChatLogic.state(group), tone, Modifier.testTag("drive-changes:${group.status}"), body = {
-        if (pending) Text(DriveChatCopy.pending(group.heldItems.size), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    ChatCard(DriveChatCopy.changesTitle(l10n), DriveChatLogic.state(group, l10n), tone, Modifier.testTag("drive-changes:${group.status}"), body = {
+        if (pending) Text(DriveChatCopy.pending(group.heldItems.size, l10n), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         shownLines.forEach { line ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(line.kind, Modifier.width(96.dp), fontWeight = FontWeight.Medium, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(line.detail, Modifier.weight(1f), fontSize = 14.sp)
             }
         }
-        if (!all && lines.size > shownLines.size) Text(DriveChatCopy.more(maxOf(lines.size, group.total) - shownLines.size), fontSize = 14.sp,
+        if (!all && lines.size > shownLines.size) Text(DriveChatCopy.more(maxOf(lines.size, group.total) - shownLines.size, l10n), fontSize = 14.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (group.skipped > 0) Text(DriveChatCopy.skipped(group.skipped), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (group.skipped > 0) Text(DriveChatCopy.skipped(group.skipped, l10n), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         chats.failures[group.id]?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 14.sp) }
     }, actions = if (lines.size <= DriveChatLogic.PREVIEW && !pending && group.status != "DONE") null else ({
         // Side by side, sharing the width (board frame 7 ①); Material's outlined buttons, Apply the filled one.
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (lines.size > DriveChatLogic.PREVIEW) OutlinedButton(onClick = { all = !all }, Modifier.weight(1f).testTag("drive-changes-show-all")) {
-                Text(if (all) DriveChatCopy.SHOW_LESS else DriveChatCopy.SHOW_ALL)
+                Text(if (all) DriveChatCopy.showLess(l10n) else DriveChatCopy.showAll(l10n))
             }
             if (pending) Button(onClick = { chats.press(group.id) { chats.api.apply(group.sessionId, group.id) } }, Modifier.weight(1f).testTag("drive-changes-apply"),
-                enabled = !busy) { Text(DriveChatCopy.APPLY) }
+                enabled = !busy) { Text(DriveChatCopy.apply(l10n)) }
             if (group.status == "DONE" || group.status == "UNDOING") OutlinedButton(onClick = { chats.press(group.id) { chats.api.undo(group.sessionId, group.id) } },
-                Modifier.weight(1f).testTag("drive-changes-undo"), enabled = !busy) { Text(if (group.status == "UNDOING") DriveChatCopy.UNDOING else DriveChatCopy.UNDO) }
+                Modifier.weight(1f).testTag("drive-changes-undo"), enabled = !busy) { Text(if (group.status == "UNDOING") DriveChatCopy.undoing(l10n) else DriveChatCopy.undo(l10n)) }
         }
     }))
 }
@@ -423,29 +446,31 @@ internal fun DriveChangesCard(chats: DriveChats, group: DriveChatChangeGroup) {
 /** An overwrite the chat would not make on its own (board frame 12): both files, Keep both over Replace, each the card's width. */
 @Composable
 internal fun DriveReplaceCard(chats: DriveChats, question: DriveChatQuestion) {
+    val l10n = LocalOrbitL10n.current
     val open = DriveChatLogic.questionNeedsYou(question)
     val busy = chats.pressing[question.id] == true || question.status == "ANSWERING"
-    ChatCard(DriveChatCopy.REPLACE_TITLE, if (open) DriveChatCopy.NEEDS_YOU else null, if (open) ChatCardTone.NEEDS_YOU else ChatCardTone.QUIET,
+    ChatCard(DriveChatCopy.replaceTitle(l10n), if (open) DriveChatCopy.needsYou(l10n) else null, if (open) ChatCardTone.NEEDS_YOU else ChatCardTone.QUIET,
         Modifier.testTag("drive-replace:${question.status}"), body = {
-        QuestionFile(DriveChatCopy.ALREADY_THERE, question.existing)
+        QuestionFile(DriveChatCopy.alreadyThere(l10n), question.existing)
         Spacer(Modifier.height(4.dp))
-        QuestionFile(DriveChatCopy.INCOMING, question.moving)
-        DriveChatLogic.answered(question)?.let { Text(it, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp)) }
+        QuestionFile(DriveChatCopy.incoming(l10n), question.moving)
+        DriveChatLogic.answered(question, l10n)?.let { Text(it, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp)) }
         chats.failures[question.id]?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 14.sp) }
     }, actions = if (!open) null else ({
         Button(onClick = { chats.press(question.id) { chats.api.answer(question.sessionId, question.id, "KEEP_BOTH") } }, Modifier.fillMaxWidth()
-            .testTag("drive-replace-keep-both"), enabled = !busy) { Text(DriveChatCopy.KEEP_BOTH) }
+            .testTag("drive-replace-keep-both"), enabled = !busy) { Text(DriveChatCopy.keepBoth(l10n)) }
         OutlinedButton(onClick = { chats.press(question.id) { chats.api.answer(question.sessionId, question.id, "REPLACE") } }, Modifier.fillMaxWidth()
-            .testTag("drive-replace-replace"), enabled = !busy) { Text(DriveChatCopy.REPLACE) }
+            .testTag("drive-replace-replace"), enabled = !busy) { Text(DriveChatCopy.replace(l10n)) }
     }))
 }
 
 @Composable
 private fun QuestionFile(label: String, file: DriveChatQuestionFile) {
+    val l10n = LocalOrbitL10n.current
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(label, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(file.path, fontSize = 15.sp)
-        Text("${DriveLogic.formatSize(file.sizeBytes)} · ${DriveChatLogic.writer(file)} · ${DriveLogic.formatWhen(file.modifiedAt)}", fontSize = 14.sp,
+        Text("${DriveLogic.formatSize(file.sizeBytes)} · ${DriveChatLogic.writer(file, l10n)} · ${DriveLogic.formatWhen(file.modifiedAt, l10n = l10n)}", fontSize = 14.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

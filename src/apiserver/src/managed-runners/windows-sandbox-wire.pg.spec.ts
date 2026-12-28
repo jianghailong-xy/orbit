@@ -182,6 +182,7 @@ Module._load = function (request) {
   assert.deepEqual([(a.active.items as Row[]).length, a.active.total], [2, 3]);
   assert.deepEqual([(b.all.items as Row[]).length, b.all.total], [4, 4]);
   for (const scene of [a, b]) {
+    assert.deepEqual(scene.usage.kinds, ['LINUX'], 'this process has neither Windows nor Android turned on');
     assert.ok((scene.usage.sandboxes as Array<{ coreHours: number }>).length >= 3, 'every machine that ran is metered');
   }
   // Regenerate the committed web fixture with SANDBOX_WINDOWS_WIRE_OUT=/absolute/path/sandboxWindowsPayloads.json.

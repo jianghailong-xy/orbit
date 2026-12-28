@@ -184,7 +184,7 @@ export const BLOCKER_SIGNAL_EXIT_INVENTORY = [
     family: 'PROJECT_BLOCKER',
     type: 'SOURCE_UNRESOLVED',
     resolveWhen:
-      'A later SOURCE resolution for the same subject reaches SELECTED — because the codebase binding was created or repointed, the ref exists again at its authority, or the prerequisite the closure needed landed — and no later dispatch repeats the refusal; or the affected task ceases to be live work. Retrying alone never ends it: all eight refusal codes routed here (the precise one is in the blocker detail) say a person must change configuration or land something first.',
+      'Nothing raises this kind any more: a refused start is recorded on its task and delivered to the project coordinator (TASK_DISPATCH_REFUSED). Migration 2459 resolved the rows left open; the kind stays in the closed set for that history.',
   },
   {
     family: 'PROJECT_BLOCKER',
@@ -215,5 +215,11 @@ export const BLOCKER_SIGNAL_EXIT_INVENTORY = [
     type: 'TASK_DISPATCH_REFUSED',
     resolveWhen:
       "Another run is put on the task — any start door's applyWorkspaceRun clears task.dispatch_refusal unless the refusal is that very run's — and that run is not refused in turn; a run refused again replaces the fact with its own. Also ends when the task is deleted. The timeline comment and the TASK_DISPATCH_REFUSED wake row remain append-only audit evidence.",
+  },
+  {
+    family: 'DURABLE_SIGNAL',
+    type: 'HARNESS_FAULTS_HELD',
+    resolveWhen:
+      "A run of the task's work that did not fail on a HARNESS, SETUP or POLICY_GATE code joins its newest three: a run started by hand (Run Now / task_start) lifts the hold while it runs, and for good unless it too ends on one of those failure codes. The hold is derived from the runs (tasks/harness-fault-hold.ts), so nothing has to be cleared. Also ends when the task is DONE, CANCELLED or deleted. The timeline comment remains append-only audit evidence.",
   },
 ] as const satisfies readonly BlockerSignalExitRegistration[];

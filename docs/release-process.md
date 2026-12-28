@@ -50,6 +50,8 @@ from `main` between releases without publishing new runner code under the last r
 
 - Runner changes reach runners when a release is tagged and deployed, never before. Deploy after pushing the
   tag; until then `/dl` keeps serving the release before it.
+- A commit deployed before the tag was pushed keeps the runner its web image was built with: that image is in the
+  registry already and is never built again. Deploy a later commit for `/dl` to serve the new release.
 - A checkout with no `v*` tag behind HEAD (a fork, a shallow clone) builds the runner from itself and warns.
   So does a plain `docker compose build` or `docker build`, which pass no runner source.
 
@@ -73,7 +75,7 @@ ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-managed-runner.sh vX.Y.Z
 - The sandboxes' two images are published the same way, right after it:
   `ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-sandbox-images.sh vX.Y.Z-beta.N` builds `orbit-sandbox`
   (`deploy/managed-runner/sandbox-image`: toolchains, PostgreSQL and Redis) and `orbit-sandbox-base`
-  (`deploy/managed-runner/sandbox-base`: only `/.orbit/init`), checks what each holds, pushes both as
+  (`deploy/managed-runner/sandbox-base`: the supervisor, restic and CA certificates), checks what each holds, pushes both as
   `<registry>/<name>:<version>` and prints each by digest. The manager profile names them by those digests.
 - It is idempotent: a tag whose image is in the registry already is skipped. Running it again after a failure is
   safe.

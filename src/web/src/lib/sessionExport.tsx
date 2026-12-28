@@ -7,8 +7,11 @@
 // external assets — openable offline in any browser, printable to PDF.
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import type { TimelineMarker } from '@orbit/shared';
+import { sanitizedTimelineMarkerInserts } from '../components/SanitizedTimelineMarker';
 import { ExportCtx, PublicLinkResolverCtx, Transcript, type PublicLinkResolver, type RunEvent } from '../components/Transcript';
 import { fetchAttachmentDataUrl, getSessionEventPage } from '../api';
+import { mergeTimelineMarkers } from './decisionReceipt';
 import { titleFirstLine } from './title';
 // Vite `?raw`: pull the real CSS text into the bundle. index.css carries the design tokens
 // (:root light + dark) and every .chat-*/.md/.diff-* rule; github.css is the light-theme
@@ -105,13 +108,15 @@ body { margin: 0; background: var(--bg-base); color: var(--text-1);
 `;
 
 /** Build a standalone HTML document string for a session's transcript. `linkResolver` is the
- *  public page's, when the file is saved from one: its links go where that page's do. */
+ *  public page's, when the file is saved from one: its links go where that page's do. `markers`
+ *  are sanitized read-only timeline marker summaries (never commitTokens or owner action controls). */
 export function buildSessionHtml(
   session: ExportSession,
   events: RunEvent[],
   images: Map<string, string>,
   theme: string,
   linkResolver: PublicLinkResolver | null = null,
+  markers: readonly TimelineMarker[] = [],
 ): string {
   const title = titleFirstLine(session.title || 'Session');
   const workspaceName = session.workspace?.name?.trim();
@@ -119,6 +124,7 @@ export function buildSessionHtml(
   const meta = [workspaceName, session.status?.toLowerCase(), started && `started ${started}`]
     .filter(Boolean)
     .join('  ·  ');
+  const inserts = sanitizedTimelineMarkerInserts(markers);
 
   const body = renderToStaticMarkup(
     createElement(
@@ -130,7 +136,7 @@ export function buildSessionHtml(
         createElement(
           'div',
           { className: 'workspace-sessions' },
-          createElement(Transcript, { events, live: false }),
+          createElement(Transcript, { events, inserts, live: false }),
         ),
       ),
     ),
@@ -170,10 +176,11 @@ export async function exportSessionHtml(
   events: RunEvent[],
   fetchImage: (id: string) => Promise<string> = fetchAttachmentDataUrl,
   linkResolver: PublicLinkResolver | null = null,
+  markers: readonly TimelineMarker[] = [],
 ): Promise<void> {
   const images = await resolveImages(events, fetchImage);
   const theme = document.documentElement.getAttribute('data-theme') ?? '';
-  const html = buildSessionHtml(session, events, images, theme, linkResolver);
+  const html = buildSessionHtml(session, events, images, theme, linkResolver, markers);
 
   const name = `${slug(session.workspace?.name || 'orbit')}-${slug(session.title || 'session')}-${new Date()
     .toISOString()
@@ -191,14 +198,18 @@ export async function exportSessionHtml(
 // The largest page the owner's event route serves.
 const OWNER_EXPORT_PAGE = 500;
 
-/** Every event of one of your sessions, unclipped: from the newest page back to the first. */
-async function ownerTranscript(sessionId: string): Promise<RunEvent[]> {
+/** Every event and sanitized timeline marker of one of your sessions, unclipped: from the newest page back to the first. */
+async function ownerTranscript(sessionId: string): Promise<{ events: RunEvent[]; markers: TimelineMarker[] }> {
   const pages: RunEvent[][] = [];
+  let markers: TimelineMarker[] = [];
   let before: number | undefined;
   for (;;) {
     const page = await getSessionEventPage(sessionId, { before, limit: OWNER_EXPORT_PAGE, whole: true });
     pages.unshift(page.events);
-    if (!page.hasMore || page.events.length === 0) return pages.flat();
+    if (page.markers?.length) {
+      markers = mergeTimelineMarkers(markers, page.markers);
+    }
+    if (!page.hasMore || page.events.length === 0) return { events: pages.flat(), markers };
     before = page.events[0].seq;
   }
 }
@@ -206,5 +217,6 @@ async function ownerTranscript(sessionId: string): Promise<RunEvent[]> {
 /** Download HTML from the session's own menu: the whole transcript read through the owner's routes,
  *  its images through the owner's attachment route — keeping a copy needs no public link. */
 export async function downloadSessionHtml(session: ExportSession): Promise<void> {
-  await exportSessionHtml(session, await ownerTranscript(session.id));
+  const { events, markers } = await ownerTranscript(session.id);
+  await exportSessionHtml(session, events, fetchAttachmentDataUrl, null, markers);
 }

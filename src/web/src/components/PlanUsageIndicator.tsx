@@ -1,6 +1,8 @@
 import { useCallback, useRef, useState, type KeyboardEvent } from 'react';
-import { CODEX_DEFAULT_ACCOUNT_SLOT, type PlanUsageSnapshot } from '@orbit/shared';
+import { CODEX_DEFAULT_ACCOUNT_SLOT, type createTranslator, type PlanUsageSnapshot, type UiLanguage } from '@orbit/shared';
 import { accountNameOf } from '../lib/engineAccounts';
+import { useLocale } from '../lib/locale';
+import { windowName } from '../lib/modelPickerCopy';
 import { formatResetTime } from '../lib/providerPools';
 import {
   bindingPlanUsageRow,
@@ -11,6 +13,8 @@ import {
   currentPlanUsageRows,
   modelPlanUsage,
   planUsageRowSpent,
+  type PlanUsageDisplayRow,
+  planUsageGroupName,
 } from '../lib/planUsage';
 import {
   CodexResetAccount,
@@ -22,6 +26,8 @@ import { compactWindowLabel } from '../lib/sessionProviderChoices';
 import { Button } from './ui/Button';
 import { Popover } from './ui/Popover';
 import { Tooltip } from './ui/Tooltip';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** What Tab moves between inside the popover. */
 const FOCUSABLE = 'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -45,13 +51,29 @@ export interface PlanUsageOtherAccounts {
 }
 
 /** When a window resets, short enough for an account's line: the time today, the day otherwise. */
-function resetsShort(iso: string, now: number = Date.now()): string {
+function resetsShort(iso: string, language: UiLanguage, now: number = Date.now()): string {
   const at = new Date(iso);
   const today = new Date(now);
   if (at.toDateString() === today.toDateString()) {
     return `${at.getHours() % 12 || 12}:${String(at.getMinutes()).padStart(2, '0')} ${at.getHours() < 12 ? 'AM' : 'PM'}`;
   }
-  return at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return at.toLocaleDateString(language === 'en' ? 'en-US' : language, { month: 'short', day: 'numeric' });
+}
+
+/** What a window has spent, or for Cursor's included allowance what is left of it: a share, or its cents ("$12.34 left"). */
+function reading(row: PlanUsageDisplayRow, t: TranslateFn): string {
+  if (row.headline) return t('sessions.pickerCursorCentsLeft', { amount: row.headline.replace(/ left$/, '') });
+  const percent = `${row.percent}%`;
+  return row.remaining ? t('sessions.pickerCursorCentsLeft', { amount: percent }) : percent;
+}
+
+/** `claudeExtraUsageLabel` in the interface's language, its amounts as written. */
+function extraUsageWords(label: string, t: TranslateFn): string {
+  if (label === 'Off') return t('common.off');
+  if (label === 'On') return t('common.on');
+  const of = /^(.+) of (.+)$/.exec(label);
+  if (of) return t('settings.sandboxesDiskOf', { used: of[1], total: of[2] });
+  return t('sessions.planUsageExtraUsed', { amount: label.replace(/ used$/, '') });
 }
 
 function SwitchAccountIcon() {
@@ -90,9 +112,13 @@ export function PlanUsageIndicator({
   account?: PlanUsageAccount;
   others?: PlanUsageOtherAccounts;
 }) {
+  const { t, resolved } = useLocale();
   const rows = [...currentPlanUsageRows(usage), ...claudeModelLimitRows(usage)];
   const extraUsage = claudeExtraUsageLabel(usage);
-  const resetHint = claudeResetHint(usage);
+  const resetsLeft = usage.resetGrants?.eligible ? usage.resetGrants.resetsLeft : 0;
+  const resetHint = claudeResetHint(usage) === null
+    ? null
+    : resetsLeft > 0 ? t('sessions.planUsageResetsLeft', { count: resetsLeft }) : t('sessions.planUsageResetsMaybe');
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -110,7 +136,7 @@ export function PlanUsageIndicator({
   const codexAccounts = reset?.runner.engines?.find((entry) => entry.engine === 'codex')?.accounts ?? [];
   // The confirmation names the account where the runner has more than one to tell apart.
   const sessionLabel =
-    codexAccounts.length > 1 ? accountNameOf(codexAccounts.find((each) => each.id === sessionSlot) ?? { id: sessionSlot }) : undefined;
+    codexAccounts.length > 1 ? accountNameOf(codexAccounts.find((each) => each.id === sessionSlot) ?? { id: sessionSlot }, t) : undefined;
   const busy = !!ownCredit?.busy;
   // The confirmation open over the popover.
   const confirming = !!ownCredit?.confirmOpen;
@@ -149,7 +175,7 @@ export function PlanUsageIndicator({
       {account && (
         <div className="cu-account">
           <div className="cu-head">
-            <span className="cu-label">Account</span>
+            <span className="cu-label">{t('common.account')}</span>
             <span className="cu-account-name">{account.label}</span>
           </div>
           {account.note && <div className="cu-reset">{account.note}</div>}
@@ -158,22 +184,22 @@ export function PlanUsageIndicator({
       {rows.map((row) => {
         const { key, label, groupLabel, window, percent, nearLimit, remaining, headline } = row;
         const spent = planUsageRowSpent(row);
-        const reading = headline ?? `${percent}%${remaining ? ' remaining' : ''}`;
+        const said = remaining && !headline ? t('sessions.planUsageRemaining', { percent: String(percent) }) : reading(row, t);
         return (
           <div className="cu-row" key={key}>
-            {groupLabel && <div className="cu-label">{groupLabel}</div>}
+            {groupLabel && <div className="cu-label">{planUsageGroupName(groupLabel, t)}</div>}
             <div className="cu-head">
-              <span className="cu-label">{label}</span>
+              <span className="cu-label">{windowName(label, t)}</span>
               {/* Cursor's included allowance counts what is left: said so, or 100% reads spent. It
                   prefers "$12.34 left" when Cursor sent cents. */}
-              <span className="cu-pct">{reading}</span>
+              <span className="cu-pct">{said}</span>
             </div>
             <div className={`runner-util ${spent ? 'spent' : nearLimit ? 'full' : ''}`}>
               <span className="runner-util-fill" style={{ width: `${spent ? 100 : percent}%` }} />
             </div>
             {/* The Engines page's clock (formatResetTime), so one reset reads alike in both. */}
             {window.resetsAt && (
-              <div className="cu-reset">Resets {formatResetTime(window.resetsAt)}</div>
+              <div className="cu-reset">{t('sessions.composerResetsAt', { time: formatResetTime(window.resetsAt, Date.now(), resolved, t) })}</div>
             )}
           </div>
         );
@@ -181,8 +207,8 @@ export function PlanUsageIndicator({
       {extraUsage && (
         <div className="cu-row">
           <div className="cu-head">
-            <span className="cu-label">Extra usage</span>
-            <span className="cu-pct">{extraUsage}</span>
+            <span className="cu-label">{t('sessions.planUsageExtra')}</span>
+            <span className="cu-pct">{extraUsageWords(extraUsage, t)}</span>
           </div>
         </div>
       )}
@@ -190,14 +216,14 @@ export function PlanUsageIndicator({
         <div className="cu-reset cu-reset-hint">
           {resetHint}{' '}
           <a href={CLAUDE_USAGE_PAGE} target="_blank" rel="noreferrer">
-            Open claude.ai usage
+            {t('sessions.planUsageOpenClaude')}
           </a>
         </div>
       )}
       {ownCredit && <CodexResetCreditCard state={ownCredit} />}
       {otherRows.length > 0 && (
-        <div className="cu-accts" role="group" aria-label="Other accounts">
-          <div className="cu-label">Other accounts</div>
+        <div className="cu-accts" role="group" aria-label={t('sessions.composerOtherAccounts')}>
+          <div className="cu-label">{t('sessions.composerOtherAccounts')}</div>
           {otherRows.map(({ id, label, usage: theirs, signedOut = false }) => {
             const row = theirs ? bindingPlanUsageRow(currentPlanUsageRows(theirs)) : undefined;
             const spent = !!row && planUsageRowSpent(row);
@@ -208,12 +234,12 @@ export function PlanUsageIndicator({
                 </span>
                 <span className="cu-acct-use">
                   {signedOut ? (
-                    'Signed out'
+                    t('sessions.composerSignedOut')
                   ) : row ? (
                     <>
-                      {compactWindowLabel(row.label)}{' '}
-                      <b className={spent ? 'spent' : undefined}>{row.headline ?? `${row.percent}%${row.remaining ? ' left' : ''}`}</b>
-                      {row.window.resetsAt && ` · resets ${resetsShort(row.window.resetsAt)}`}
+                      {windowName(compactWindowLabel(row.label), t)}{' '}
+                      <b className={spent ? 'spent' : undefined}>{reading(row, t)}</b>
+                      {row.window.resetsAt && t('sessions.composerResets', { time: resetsShort(row.window.resetsAt, resolved) })}
                     </>
                   ) : null}
                 </span>
@@ -221,7 +247,7 @@ export function PlanUsageIndicator({
                   <Button
                     size="small"
                     loading
-                    aria-label={`Switching to ${label}`}
+                    aria-label={t('sessions.composerSwitchingTo', { account: label })}
                   />
                 ) : (
                   others?.onSwitch &&
@@ -229,18 +255,18 @@ export function PlanUsageIndicator({
                     <Button
                       size="small"
                       disabled={!!others.switching}
-                      aria-label={`Sign in to ${label}`}
+                      aria-label={t('sessions.composerSignInTo', { account: label })}
                       onClick={() => others.onSwitch?.(id, true)}
                     >
-                      Sign in
+                      {t('sessions.composerSignIn')}
                     </Button>
                   ) : (
-                    <Tooltip content="Switch account" disabled={spent || !!others.switching}>
+                    <Tooltip content={t('sessions.composerSwitchAccount')} disabled={spent || !!others.switching}>
                       <Button
                         size="small"
                         // A spent account would stop the session at once; one switch at a time.
                         disabled={spent || !!others.switching}
-                        aria-label={`Switch to ${label}`}
+                        aria-label={t('sessions.composerSwitchTo', { account: label })}
                         icon={<SwitchAccountIcon />}
                         onClick={() => others.onSwitch?.(id, false)}
                       />
@@ -257,7 +283,7 @@ export function PlanUsageIndicator({
   return (
     <>
       <Popover
-        title="Plan usage"
+        title={t('sessions.composerPlanUsage')}
         side="top"
         align="end"
         // A hover shows it and leaves focus in what the user is typing in; a press opens it as a
@@ -278,7 +304,7 @@ export function PlanUsageIndicator({
             ref={trigger}
             type="button"
             className={`composer-pill composer-usage ${planUsageRowSpent(primary) ? 'spent' : primary.nearLimit ? 'full' : ''}`}
-            aria-label={`Plan usage ${primary.headline ?? `${primary.percent}%${primary.remaining ? ' left' : ''}`}${busy ? ', reset in progress' : ''}`}
+            aria-label={t(busy ? 'sessions.composerPlanUsageResetting' : 'sessions.composerPlanUsageReading', { reading: reading(primary, t) })}
           >
             <span className="composer-usage-bar">
               <span
@@ -287,7 +313,7 @@ export function PlanUsageIndicator({
               />
             </span>
             <span className="composer-usage-pct">
-              {primary.headline ?? `${primary.percent}%${primary.remaining ? ' left' : ''}`}
+              {reading(primary, t)}
             </span>
             {busy && <span className="composer-usage-resetting" aria-hidden="true" />}
           </button>

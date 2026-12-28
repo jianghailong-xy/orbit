@@ -24,8 +24,13 @@ import (
 // there: its control socket is an abstract unix socket, and the sandbox's files are all on the PVC at volRoot.
 
 const (
-	volRoot      = "/.orbit/vol"
-	ctlSocket    = "@orbit-sandbox-init"
+	volRoot   = "/.orbit/vol"
+	ctlSocket = "@orbit-sandbox-init"
+	// A hosted service's Pod keeps its control socket and hosts file here, on a tmpfs of its own. An abstract socket
+	// checks no permission, and a component must not be able to ask PID 1 for a command as root.
+	serviceRunDir    = volRoot + "/orbit/run"
+	serviceCtlSocket = serviceRunDir + "/ctl.sock"
+
 	stopGrace    = 20 * time.Second
 	stopKillWait = 5 * time.Second
 	maxRequest   = 256 << 10
@@ -57,10 +62,13 @@ type supervisor struct {
 	breaches    []breach
 	running     map[int]chan unix.WaitStatus // child pid -> its exit status
 	commands    map[string]*command          // by id, running and ended
+	ingress     *ingressForwarder            // TCP 7421 mTLS preview forwarder
+	service     *serviceManager              // hosted service supervisor
+	volumes     []*serviceVolume             // each component of a hosted service; none in a sandbox
 }
 
 func newSupervisor(vol, exe string, targets []string) *supervisor {
-	return &supervisor{
+	s := &supervisor{
 		mountInfo:       "/proc/self/mountinfo",
 		vol:             vol,
 		rootfs:          filepath.Join(vol, "rootfs"),
@@ -75,12 +83,20 @@ func newSupervisor(vol, exe string, targets []string) *supervisor {
 		running:         map[int]chan unix.WaitStatus{},
 		commands:        map[string]*command{},
 	}
+	s.ingress = newIngressForwarder(s.acceptingCommands)
+	s.service = newServiceManager(s)
+	return s
 }
 
 func serveMain(args []string) int {
 	var targets []string
 	reprobe := defaultReprobe
 	unattached := defaultUnattachedLimit
+	// A hosted service names each component's root and the folders it keeps; a sandbox has the one root.
+	volumes, args, err := parseServiceComponents(volRoot, args)
+	if err != nil {
+		return fatal(2, "CONFIG: "+err.Error())
+	}
 	for i := 0; i < len(args); i++ {
 		switch {
 		case args[i] == "--probe" && i+1 < len(args):
@@ -116,15 +132,24 @@ func serveMain(args []string) int {
 	}
 	s := newSupervisor(volRoot, exe, targets)
 	s.unattachedLimit = unattached
+	socket := ctlSocket
+	if len(volumes) > 0 {
+		s.volumes, s.rootfs, socket = volumes, volumes[0].rootfs(), serviceCtlSocket
+	}
 	// Nothing in the sandbox may read or trace PID 1 through /proc/1 (its root, its exe, its memory).
 	_ = unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0)
 
 	sigs := make(chan os.Signal, 16)
 	signal.Notify(sigs, unix.SIGTERM, unix.SIGINT, unix.SIGCHLD)
 
-	if err := setupMounts(s.rootfs); err != nil {
+	if len(volumes) > 0 {
+		err = setupServiceMounts(volumes)
+	} else {
+		err = setupMounts(s.rootfs, "/etc/hosts")
+	}
+	if err != nil {
 		reason := err.Error()
-		if !strings.HasPrefix(reason, "ROOTFS_MISSING") {
+		if !strings.HasPrefix(reason, "ROOTFS_MISSING") && !strings.HasPrefix(reason, "FOLDER_") {
 			reason = "MOUNT_FAILED: " + reason
 		}
 		return fatal(4, reason)
@@ -138,7 +163,7 @@ func serveMain(args []string) int {
 	defer close(sweepStop)
 	go s.sweepLoop(sweepStop)
 
-	ln, err := net.ListenUnix("unixpacket", &net.UnixAddr{Name: ctlSocket, Net: "unixpacket"})
+	ln, err := net.ListenUnix("unixpacket", &net.UnixAddr{Name: socket, Net: "unixpacket"})
 	if err != nil {
 		return fatal(1, "CONTROL_SOCKET: "+err.Error())
 	}
@@ -245,6 +270,12 @@ func (s *supervisor) stop() {
 	s.mu.Lock()
 	s.state = "stopping"
 	s.mu.Unlock()
+	if s.ingress != nil {
+		s.ingress.close()
+	}
+	if s.service != nil {
+		s.service.close()
+	}
 	n := s.signalAll(unix.SIGTERM)
 	logf("stopping: SIGTERM sent to %d processes", n)
 	if left := s.waitForOthers(stopGrace); left > 0 {
@@ -333,6 +364,13 @@ type status struct {
 	Commands        []commandStatus `json:"commands"`
 	// Disk is the sandbox volume's used and total bytes (statfs), left out when statfs fails.
 	Disk *diskUse `json:"disk,omitempty"`
+	// LastIngressAt records the latest forwarded connection or stream activity on TCP 7421, split
+	// by owner-authenticated versus public traffic.
+	LastIngressAt *ingressActivity `json:"lastIngressAt,omitempty"`
+	// Ingress reports the TCP 7421 preview forwarder's state once exposed.
+	Ingress *ingressStatus `json:"ingress,omitempty"`
+	// Service reports the supervised hosted service's state and health once configured.
+	Service *serviceStatus `json:"service,omitempty"`
 }
 
 type diskUse struct {
@@ -407,6 +445,24 @@ func (s *supervisor) handle(c *net.UnixConn) {
 		send(c, control{Kill: &k})
 	case "tar-in", "tar-out":
 		s.spawnWithFds(c, req, fds) // closes fds
+	case "expose":
+		res, err := s.expose(req)
+		if err != nil {
+			send(c, control{Error: err.Error()})
+			return
+		}
+		send(c, control{Expose: res})
+	case "unexpose":
+		res, err := s.unexpose(req)
+		if err != nil {
+			send(c, control{Error: err.Error()})
+			return
+		}
+		send(c, control{Unexpose: res})
+	case "configure-service":
+		s.handleConfigureService(c, req)
+	case "service-logs":
+		s.handleServiceLogs(c, req)
 	default:
 		send(c, control{Error: "unknown operation " + req.Op})
 	}
@@ -453,7 +509,27 @@ func (s *supervisor) status() *status {
 	if !s.lastReprobe.IsZero() {
 		st.LastReprobeAt = s.lastReprobe.Format(time.RFC3339)
 	}
+	if s.ingress != nil {
+		st.Ingress, st.LastIngressAt = s.ingress.snapshot()
+	}
+	if s.service != nil {
+		st.Service = s.service.snapshot()
+	}
 	return st
+}
+
+func (s *supervisor) expose(req ctlRequest) (*exposeResult, error) {
+	if s.ingress == nil {
+		return nil, errors.New("ingress forwarder is not initialized")
+	}
+	return s.ingress.expose(req.Port, req.EdgeKey)
+}
+
+func (s *supervisor) unexpose(req ctlRequest) (*unexposeResult, error) {
+	if s.ingress == nil {
+		return nil, errors.New("ingress forwarder is not initialized")
+	}
+	return s.ingress.unexpose(req.Port)
 }
 
 // spawnWithFds runs tar-in or tar-out in the sandbox with the caller's own stdin, stdout and stderr, and answers

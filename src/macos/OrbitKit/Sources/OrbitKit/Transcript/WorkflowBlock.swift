@@ -73,12 +73,14 @@ public struct WorkflowBlock: Equatable, Sendable {
     /// `run` reads a call's SubAgent run by its tool_use id. `backgroundRunning` is the transcript's own
     /// word that the work goes on, used only before the server's view is read.
     public static func describe(card: ToolCard, workflow: WorkflowRunView?, nested: [TranscriptItem],
-                                run: (String) -> SubagentRunView?, backgroundRunning: Bool = false) -> WorkflowBlock {
+                                run: (String) -> SubagentRunView?, backgroundRunning: Bool = false,
+                                l10n: OrbitL10n = OrbitL10n(.en)) -> WorkflowBlock {
+        func counted(_ key: String, _ n: Int) -> String { l10n.t(key, ["count": .number(n)]) }
         let state = self.state(card: card, workflow: workflow, backgroundRunning: backgroundRunning)
         var calls: [Call] = []
         for item in nested {
             guard case .toolCall(let child) = item, child.name == SubagentBlock.toolName else { continue }
-            calls.append(call(child, run: run(child.id), workflowEnded: state != .running))
+            calls.append(call(child, run: run(child.id), workflowEnded: state != .running, l10n: l10n))
         }
         let ended = calls.filter { $0.state == .done || $0.state == .failed }.count
         let runningCalls = calls.filter { $0.state == .running }.count
@@ -94,13 +96,13 @@ public struct WorkflowBlock: Equatable, Sendable {
 
         var parts: [String] = []
         if state == .running, let phase = currentPhase(calls) { parts.append(phase) }
-        parts.append("\(doneCount) of \(started)")
-        parts.append(money(cost, limit: workflow?.maxCostUsd))
+        parts.append(l10n.t(OrbitL10n.Sessions.consoleMoreCallsOf, ["done": .number(doneCount), "total": .number(started)]))
+        parts.append(money(cost, limit: workflow?.maxCostUsd, l10n: l10n))
 
         var live: [String] = []
         if state == .running {
-            if runningCalls > 0 { live.append("\(runningCalls) running") }
-            if queuedCalls > 0 { live.append("\(queuedCalls) queued") }
+            if runningCalls > 0 { live.append(counted(OrbitL10n.Sessions.displayCountRunning, runningCalls)) }
+            if queuedCalls > 0 { live.append(counted(OrbitL10n.Sessions.displayCountQueued, queuedCalls)) }
         }
 
         let error = state == .running || state == .done ? nil : nonEmpty(workflow?.error)
@@ -110,16 +112,16 @@ public struct WorkflowBlock: Equatable, Sendable {
                 ?? scriptName(card.input["script"]?.stringValue) ?? "",
             state: state,
             progress: parts.joined(separator: " · "),
-            live: live.isEmpty ? nil : live.joined(separator: ", "),
+            live: live.isEmpty ? nil : live.joined(separator: l10n.t(OrbitL10n.Sessions.transcriptListSeparator)),
             error: error,
-            sections: sections(calls, phases: workflow?.phases ?? [], workflowRunning: state == .running))
+            sections: sections(calls, phases: workflow?.phases ?? [], workflowRunning: state == .running, l10n: l10n))
     }
 
     /// `$0.84`, or `$0.84 of $5.00` when the call set a limit.
-    public static func money(_ cost: Double, limit: Double?) -> String {
+    public static func money(_ cost: Double, limit: Double?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let spent = String(format: "$%.2f", cost)
         guard let limit else { return spent }
-        return spent + " of " + String(format: "$%.2f", limit)
+        return l10n.t(OrbitL10n.Sessions.consoleMoreSpentOf, ["spent": .text(spent), "limit": .text(String(format: "$%.2f", limit))])
     }
 
     private static func state(card: ToolCard, workflow: WorkflowRunView?, backgroundRunning: Bool) -> State {
@@ -137,7 +139,7 @@ public struct WorkflowBlock: Equatable, Sendable {
         return .done
     }
 
-    private static func call(_ card: ToolCard, run: SubagentRunView?, workflowEnded: Bool) -> Call {
+    private static func call(_ card: ToolCard, run: SubagentRunView?, workflowEnded: Bool, l10n: OrbitL10n) -> Call {
         let state: CallState
         if let run {
             state = run.isRunning ? .running : run.status == "DONE" ? .done : .failed
@@ -150,7 +152,7 @@ public struct WorkflowBlock: Equatable, Sendable {
         var result: String?
         if state == .done || state == .failed {
             let block = SubagentBlock.describe(input: card.input, run: run, status: card.status,
-                                               result: SubagentResult.text(callResult: card.result, run: run))
+                                               result: SubagentResult.text(callResult: card.result, run: run), l10n: l10n)
             result = block.outcomeIsFiles || state == .done ? block.outcome : nil
         }
         return Call(
@@ -170,7 +172,8 @@ public struct WorkflowBlock: Equatable, Sendable {
 
     /// The calls by phase: the script's phases in the order its meta lists them, then any other phase in
     /// the order its first call came, then the calls with none.
-    private static func sections(_ calls: [Call], phases: [String], workflowRunning: Bool) -> [Section] {
+    private static func sections(_ calls: [Call], phases: [String], workflowRunning: Bool, l10n: OrbitL10n) -> [Section] {
+        func counted(_ key: String, _ n: Int) -> String { l10n.t(key, ["count": .number(n)]) }
         var order: [String?] = []
         for phase in phases where calls.contains(where: { $0.phase == phase }) { order.append(phase) }
         for call in calls where !order.contains(call.phase) { order.append(call.phase) }
@@ -182,15 +185,15 @@ public struct WorkflowBlock: Equatable, Sendable {
             let running = members.filter { $0.state == .running }.count
             let queued = members.filter { $0.state == .queued }.count
             var counts: [String] = []
-            if ended > 0 || (running == 0 && queued == 0) { counts.append("\(ended) done") }
-            if running > 0 { counts.append("\(running) running") }
-            if queued > 0 { counts.append("\(queued) queued") }
+            if ended > 0 || (running == 0 && queued == 0) { counts.append(counted(OrbitL10n.Sessions.orbitLinkCountDone, ended)) }
+            if running > 0 { counts.append(counted(OrbitL10n.Sessions.displayCountRunning, running)) }
+            if queued > 0 { counts.append(counted(OrbitL10n.Sessions.displayCountQueued, queued)) }
             // A phase that is over, while the work goes on in a later one, gives its room to the live one.
             let folds = workflowRunning && phase != last && running == 0 && queued == 0 && members.count > 3
             let shown = folds ? 2 : members.count
             return Section(title: phase, header: ([phase].compactMap { $0 } + counts).joined(separator: " · "),
                            calls: members, shown: shown,
-                           more: folds ? "\(members.count - shown) more" : nil)
+                           more: folds ? counted(OrbitL10n.Sessions.consoleMoreHiddenCalls, members.count - shown) : nil)
         }
     }
 

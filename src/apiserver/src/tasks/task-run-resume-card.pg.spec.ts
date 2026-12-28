@@ -78,6 +78,7 @@ const CARD_FIELDS: Record<keyof TurnCards, true> = {
   sessionMessage: true,
   sessionReplies: true,
   externalSender: true,
+  repliedTo: true,
 };
 const FIELDS = Object.keys(CARD_FIELDS) as Array<keyof TurnCards>;
 

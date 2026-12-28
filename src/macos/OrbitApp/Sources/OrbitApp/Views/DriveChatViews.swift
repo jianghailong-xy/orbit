@@ -318,6 +318,7 @@ extension View {
 
 struct DriveChatNewBody: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     let chat: WikiChatModel
     let scope: String
 
@@ -325,7 +326,7 @@ struct DriveChatNewBody: View {
         let cloud = chat.driveRead?.cloud
         let managed = model.managedRunner?.status
         let managementState = cloud?.runnerId == managed?.runnerId ? managed?.managementState : nil
-        switch DriveChatLogic.cloudFrame(cloud, managementState: managementState) {
+        switch DriveChatLogic.cloudFrame(cloud, managementState: managementState, l10n: l10n) {
         case .ready, .asleep:
             VStack(spacing: 0) {
                 // The examples alone, over the box (board drive-chat 03 ② ②): no Runs on line, no empty-state words.
@@ -344,7 +345,7 @@ struct DriveChatNewBody: View {
                     .defaultScrollAnchor(.bottom)
                 }
                 if cloud?.state == .asleep {
-                    Text(DriveChatCopy.asleep)
+                    Text(DriveChatCopy.asleep(l10n))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -363,14 +364,14 @@ struct DriveChatNewBody: View {
                             Text(detail).font(.orbitSubtext).foregroundStyle(.secondary)
                         }
                         if action == .setUp {
-                            Button(DriveChatLogic.CloudAction.setUp.rawValue) { perform(.setUp, runnerID: nil) }
+                            Button(DriveChatLogic.CloudAction.setUp.label(l10n)) { perform(.setUp, runnerID: nil) }
                                 .buttonStyle(.borderedProminent)
                                 .disabled(model.managedRunner?.acting == true)
                             if let error = model.managedRunner?.errorText {
                                 Text(error).font(.orbitLabel).foregroundStyle(.secondary)
                             }
                         } else if let action {
-                            Button(action.rawValue) { perform(action, runnerID: cloud?.runnerId) }
+                            Button(action.label(l10n)) { perform(action, runnerID: cloud?.runnerId) }
                                 .buttonStyle(.plain)
                                 .foregroundStyle(Color.accentColor)
                         }
@@ -410,7 +411,7 @@ struct DriveChatNewBody: View {
     /// The origin's examples, one outlined row each, the panel's width, left-aligned (board drive-chat 03 ② ②).
     private var examples: some View {
         VStack(spacing: 8) {
-            ForEach(DriveChatCopy.examples, id: \.self) { example in
+            ForEach(DriveChatCopy.examples(l10n), id: \.self) { example in
                 Button {
                     chat.fillDraft(example)
                 } label: {
@@ -553,14 +554,15 @@ private struct DriveCardButton: View {
 /// One turn's changes (frames 2, 7): the result first, the first four items, `and N more`, Show all, Undo — or, held
 /// past 200, `N changes waiting for Apply` and Apply; once undone, what Undo left as it was.
 struct DriveChangesCard: View {
+    @Environment(\.l10n) private var l10n
     let chat: WikiChatModel
     let group: DriveChatChangeGroup
     @State private var all = false
 
     var body: some View {
-        let look = DriveChatLogic.changesLook(group, all: all, pressing: chat.pressing.contains("group:\(group.id)"))
+        let look = DriveChatLogic.changesLook(group, all: all, pressing: chat.pressing.contains("group:\(group.id)"), l10n: l10n)
         let hasActions = look.toggle != nil || look.undo || look.apply
-        DriveCardFrame(title: DriveChatCopy.changesTitle, state: look.state, tone: look.tone, content: {
+        DriveCardFrame(title: DriveChatCopy.changesTitle(l10n), state: look.state, tone: look.tone, content: {
             if let pending = look.pending { Text(pending) }
             ForEach(look.lines) { line in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -582,12 +584,12 @@ struct DriveChangesCard: View {
             HStack(spacing: 8) {
                 if let toggle = look.toggle { DriveCardButton(title: toggle) { all.toggle() } }
                 if look.apply {
-                    DriveCardButton(title: DriveChatCopy.apply, primary: true, disabled: look.busy) {
+                    DriveCardButton(title: DriveChatCopy.apply(l10n), primary: true, disabled: look.busy) {
                         Task { await chat.press(group, apply: true) }
                     }
                 }
                 if look.undo {
-                    DriveCardButton(title: DriveChatCopy.undo, disabled: look.busy) {
+                    DriveCardButton(title: DriveChatCopy.undo(l10n), disabled: look.busy) {
                         Task { await chat.press(group, apply: false) }
                     }
                 }
@@ -603,6 +605,7 @@ struct DriveReplaceCard: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var hSize
     #endif
+    @Environment(\.l10n) private var l10n
     let chat: WikiChatModel
     let question: DriveChatQuestion
 
@@ -617,21 +620,21 @@ struct DriveReplaceCard: View {
     var body: some View {
         let open = DriveChatLogic.needsYou(question)
         let busy = chat.pressing.contains("question:\(question.id)") || question.status == .answering
-        DriveCardFrame(title: DriveChatCopy.replaceTitle, state: open ? DriveChatCopy.needsYou : nil,
+        DriveCardFrame(title: DriveChatCopy.replaceTitle(l10n), state: open ? DriveChatCopy.needsYou(l10n) : nil,
                        tone: open ? .needsYou : .quiet, content: {
-            file(DriveChatCopy.alreadyThere, question.existing)
-            file(DriveChatCopy.incoming, question.moving)
-            if let note = DriveChatLogic.questionNote(question) {
+            file(DriveChatCopy.alreadyThere(l10n), question.existing)
+            file(DriveChatCopy.incoming(l10n), question.moving)
+            if let note = DriveChatLogic.questionNote(question, l10n: l10n) {
                 Text(note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if let failed = chat.pressFailed(card: "question:\(question.id)") {
                 Text(failed).font(.orbitLabel).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
         }, actions: {
-            let keep = DriveCardButton(title: DriveChatCopy.keepBoth, primary: true, disabled: busy) {
+            let keep = DriveCardButton(title: DriveChatCopy.keepBoth(l10n), primary: true, disabled: busy) {
                 Task { await chat.answer(question, .keepBoth) }
             }
-            let replace = DriveCardButton(title: DriveChatCopy.replace, disabled: busy) {
+            let replace = DriveCardButton(title: DriveChatCopy.replace(l10n), disabled: busy) {
                 Task { await chat.answer(question, .replace) }
             }
             if stacked {
@@ -644,7 +647,7 @@ struct DriveReplaceCard: View {
     }
 
     private func file(_ label: String, _ file: DriveChatQuestionFile) -> some View {
-        let facts = DriveChatLogic.facts(file)
+        let facts = DriveChatLogic.facts(file, l10n: l10n)
         return VStack(alignment: .leading, spacing: 1) {
             Text(label).font(.orbitLabel.weight(.semibold)).foregroundStyle(.secondary)
             Text(facts.path).fixedSize(horizontal: false, vertical: true)
@@ -658,18 +661,20 @@ struct DriveReplaceCard: View {
 
 /// `New`, `Moved` or `Renamed` after a row's name, until the row is opened.
 struct DriveMarkPill: View {
+    @Environment(\.l10n) private var l10n
     let mark: DriveChatLogic.Mark
 
     var body: some View {
         let tint: Color = mark == .new ? .green : .blue
-        Text(mark.rawValue)
+        let text = mark.label(l10n)
+        Text(text)
             .font(.orbitRowNote.weight(.semibold))
             .foregroundStyle(tint)
             .padding(.horizontal, 7)
             .padding(.vertical, 1)
             .background(tint.opacity(0.16), in: Capsule())
             .fixedSize()
-            .accessibilityLabel(mark.rawValue)
+            .accessibilityLabel(text)
     }
 }
 

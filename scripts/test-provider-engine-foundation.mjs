@@ -37,6 +37,7 @@ export const foundationPgNames = [
   'T2 the claim records the engine of a session an older replica wrote',
   'T2 one DeepSeek key runs Claude Code, OpenCode and DeepSeek Harness sessions, each in its own variables',
   'T2 changing a key protocol, disabling it or deleting it never changes a session engine',
+  'a key with no models holds its session with the reason until one is added, and refuses a new one',
   'T2 reclaim, lease takeover and activation rebuild a session on its recorded engine',
   'T2 meta reports the recorded engine',
   'T2 new sessions record their engine at creation',

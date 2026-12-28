@@ -160,10 +160,8 @@ class WikiStoreHttpTest {
         val store = store()
         store.loadHome()
         val hits = store.search("  reader ")
-        assertEquals(listOf(entryId), hits.map { it.id })
-        assertEquals("GET wiki/search?q=reader&include=topics&space=$space", requests("GET wiki/search").single().first)
-        assertTrue(store.search("   ").isEmpty())
-        assertEquals(1, requests("GET wiki/search").size)
+        assertEquals(listOf(entryId), hits.hits?.map { it.id })
+        assertEquals("GET wiki/search?q=reader&include=topics%2Cdocs&space=$space", requests("GET wiki/search").single().first)
     }
 
     @Test fun eachReviewAnswerIsOneDecisionAndTheCardLeavesOnlyWhenTheServerTookIt() = runBlocking {

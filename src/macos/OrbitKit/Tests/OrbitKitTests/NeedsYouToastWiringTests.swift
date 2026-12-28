@@ -56,7 +56,7 @@ final class NeedsYouToastWiringTests: XCTestCase {
         XCTAssertTrue(notice.contains("NeedsYouLogic.newlyWaiting(needsYouSessions, seen: seen, excluding: focusedConsoleSessionID,"))
         // Once per conversation, across launches (the owner, 2026-12-03): what is noticed is kept on
         // the device and never noticed again.
-        XCTAssertTrue(notice.contains("announced: Set(needsYouAnnounced))"))
+        XCTAssertTrue(notice.contains("announced: Set(needsYouAnnounced), l10n: l10n)"))
         XCTAssertTrue(notice.contains("UserDefaults.standard.set(needsYouAnnounced, forKey: Self.needsYouAnnouncedKey)"))
         XCTAssertTrue(model.contains("UserDefaults.standard.stringArray(forKey: AppModel.needsYouAnnouncedKey) ?? []"))
         // A conversation's notice goes when it stops waiting.
@@ -103,14 +103,28 @@ final class NeedsYouToastWiringTests: XCTestCase {
         let console = code(try source("Views/Console/ConsoleView.swift"))
         let capsule = try slice(console, from: "private func waitingCapsule(_ here: WaitingBelow) -> some View {",
                                 to: ".accessibilityHint(")
+        XCTAssertTrue(capsule.contains("if here.side == .above || here.side == .below {"),
+                      "drops directional chevron when on screen (.here) or unknown (nil)")
         XCTAssertTrue(capsule.contains(#"here.side == .above ? "chevron.up" : "chevron.down""#))
         XCTAssertTrue(capsule.contains("console.requestScroll(to: here.rowID)"))
         let principal = try slice(console, from: "ToolbarItem(placement: .principal) {", to: "principalQuestion(proxy)")
         XCTAssertTrue(principal.contains("let here = hidesStickyQuestion ? nil : console.waitingBelow"))
-        XCTAssertTrue(principal.contains("$0.side == .above || !atBottom || console.detached"),
-                      "said while its card is out of sight")
+        XCTAssertTrue(principal.contains("$0.side != .here && ($0.side == .above || !atBottom || console.detached)"),
+                      "hidden when the target card is on screen (.here), shown while out of sight")
         XCTAssertTrue(principal.contains(".transition(reduceMotion ? .opacity : .push(from: .bottom))"),
                       "one capsule changing, not two swapped (08-motion)")
+        // Universal AnchorRow on every content TranscriptRow + scroll-top loadOlder + folded-row prepend restoration.
+        let list = try slice(console, from: "private var rowsList: some View {", to: "private func follows(")
+        XCTAssertTrue(list.contains(".modifier(AnchorRow(rowID: row.id, enabled: row.tracksViewport,"),
+                      "AnchorRow covers every content TranscriptRow")
+        XCTAssertTrue(list.contains("ruler.viewportBottom = rect.maxY"),
+                      "captures viewport bottom for 48pt/half-height on-screen visibility")
+        let tracker = try slice(console, from: "private struct ScrollTracker", to: "private struct AnchorRow: ViewModifier {")
+        XCTAssertTrue(tracker.contains("TailPinning.shouldLoadOlder("),
+                      "ScrollTracker triggers loadOlder when contentOffset.y < 400")
+        let prepend = try slice(console, from: "else if let prependAnchor {", to: "recomputeStuck()")
+        XCTAssertTrue(prepend.contains("TranscriptRows.resolveAnchor("),
+                      "prepend restoration resolves boundary items folded into .steps/.exchanges")
         let model = code(try source("ConsoleModel.swift"))
         XCTAssertTrue(model.contains("NeedsYouLogic.here(rows: rows, approvalIDs: state.pendingApprovals.map(\\.id),"),
                       "its own approvals too")

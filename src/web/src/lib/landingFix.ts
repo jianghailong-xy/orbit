@@ -4,8 +4,13 @@ import type {
   ProjectOpenItemRow,
   SessionLandingView,
 } from '@orbit/shared';
-import { toUuid } from '@orbit/shared';
+import { t as englishT, toUuid, type createTranslator } from '@orbit/shared';
 import { elapsedLabel } from './projectAttention';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
+
+/** How many rounds of fixes the task's own session gets for one landing (§12.5 W8, appendix A-Q32). */
+export const LANDING_FIX_ROUND_LIMIT = 2;
 
 /**
  * A failed landing handed first to the task's own session, which wrote the work (contract revision 42,
@@ -13,65 +18,67 @@ import { elapsedLabel } from './projectAttention';
  * word the web adds for it is here once: the card in that session, the landing window's Fixing state
  * and hand-back, the three timeline rows, the Open items group and the task row.
  */
-export const LANDING_FIX_COPY = {
-  /** The card's eyebrow and its pill (web a ①). */
-  FROM_ORBIT_LANDING: 'FROM ORBIT · LANDING',
-  CONFLICT: 'Conflict',
-  CHECKS_FAILED: 'Checks failed',
-  AGENT_CHECK_FAILED: 'Agent check failed',
-  COULD_NOT_LAND_ON: 'Orbit could not land your work on',
-  NOTHING_WAS_PUSHED: 'Nothing was pushed.',
-  NOTHING_WAS_MERGED: 'Nothing was merged.',
-  THE_PROJECT_BRANCH: 'the project branch',
-  /** The card's foot: the turn's last paragraph, said for the reader. */
-  FOOT: (branch: string): string =>
-    `Orbit lands the new commit and runs the checks again. Do not push ${branch}. `
-    + 'Not yours to fix? End your turn without committing and say why.',
-  /** The one line once its fix is landing again (web a ③). */
-  LANDING: 'Landing',
-  AGAIN: 'again',
+export function landingFixCopy(t: TranslateFn = englishT) {
+  return {
+    /** The card's eyebrow and its pill (web a ①). */
+    FROM_ORBIT_LANDING: t('projects.landingFixFromOrbitLanding'),
+    CONFLICT: t('projects.landingFixConflict'),
+    CHECKS_FAILED: t('projects.landingFixChecksFailed'),
+    AGENT_CHECK_FAILED: t('projects.landingFixAgentCheckFailed'),
+    COULD_NOT_LAND_ON: t('projects.landingFixCouldNotLandOn'),
+    NOTHING_WAS_PUSHED: t('projects.landingFixNothingWasPushed'),
+    NOTHING_WAS_MERGED: t('projects.landingFixNothingWasMerged'),
+    THE_PROJECT_BRANCH: t('projects.landingFixTheProjectBranch'),
+    /** The card's foot: the turn's last paragraph, said for the reader. */
+    FOOT: (branch: string): string => t('projects.landingFixFoot', { branch }),
+    /** The one line once its fix is landing again (web a ③). */
+    LANDING: t('projects.landingFixLanding'),
+    AGAIN: t('projects.landingFixAgain'),
 
-  /** The landing's state word while the task's session holds it (web b ①): purple, neither amber nor red. */
-  FIXING: 'Fixing',
-  ITS_OWN_SESSION_IS_ON_IT: 'its own session is on it',
-  THE_TASKS_SESSION: 'The task’s session',
-  IS_FIXING_IT: 'is fixing it',
-  IS_ON_IT: 'is on it',
-  ROUND: (round: number): string => `round ${round} of ${LANDING_FIX_ROUND_LIMIT}`,
-  OPEN_SESSION: 'Open Session',
-  /** The Open items row's door, lower case as the board draws it (web d ①). */
-  OPEN_SESSION_LINK: 'Open session',
-  /** The session row of the task's own session while it fixes its landing (web a ③). */
-  SESSION_ROW_LINE: 'Landing · the task’s session is fixing it',
-  /** The task row's integration segment (web e ②). */
-  TASK_ROW: 'Landing · fixing',
-  /** The Open items group (web d ①). */
-  GROUP: 'Being fixed by its session',
+    /** The landing's state word while the task's session holds it (web b ①): purple, neither amber nor red. */
+    FIXING: t('projects.landingFixFixing'),
+    ITS_OWN_SESSION_IS_ON_IT: t('projects.landingFixItsOwnSessionIsOnIt'),
+    THE_TASKS_SESSION: t('projects.landingFixTheTasksSession'),
+    IS_FIXING_IT: t('projects.landingFixIsFixingIt'),
+    IS_ON_IT: t('projects.landingFixIsOnIt'),
+    ROUND: (round: number): string =>
+      t('projects.landingFixRound', { round: String(round), limit: String(LANDING_FIX_ROUND_LIMIT) }),
+    OPEN_SESSION: t('projects.landingFixOpenSession'),
+    /** The Open items row's door, lower case as the board draws it (web d ①). */
+    OPEN_SESSION_LINK: t('projects.landingFixOpenSessionLink'),
+    /** The session row of the task's own session while it fixes its landing (web a ③). */
+    SESSION_ROW_LINE: t('projects.landingFixSessionRowLine'),
+    /** The task row's integration segment (web e ②). */
+    TASK_ROW: t('projects.landingFixTaskRow'),
+    /** The Open items group (web d ①). */
+    GROUP: t('projects.landingFixGroup'),
 
-  /** The timeline rows' second lines (web b ②, c ②). */
-  IT_WROTE_THIS_WORK: 'It wrote this work',
-  LAST_WORDS_BELOW: 'Its last words are on the card below.',
+    /** The timeline rows' second lines (web b ②, c ②). */
+    IT_WROTE_THIS_WORK: t('projects.landingFixItWroteThisWork'),
+    LAST_WORDS_BELOW: t('projects.landingFixLastWordsBelow'),
 
-  /** The hand-back card (web c ①). */
-  COORDINATOR: 'Coordinator',
-  HAS_IT: 'has it',
-  JUST_NOW: 'just now',
-  SAID_NOTHING: 'It said nothing about it.',
-  /** The window's footer while a landing is in its own session's hands (web b ③). */
-  DECISIONS_SESSION_FIRST: 'Decisions: the task’s own session first, then the coordinator',
-} as const;
-
-/** How many rounds of fixes the task's own session gets for one landing (§12.5 W8, appendix A-Q32). */
-export const LANDING_FIX_ROUND_LIMIT = 2;
+    /** The hand-back card (web c ①). */
+    COORDINATOR: t('projects.landingFixCoordinator'),
+    HAS_IT: t('projects.landingFixHasIt'),
+    JUST_NOW: t('projects.landingFixJustNow'),
+    SAID_NOTHING: t('projects.landingFixSaidNothing'),
+    /** The window's footer while a landing is in its own session's hands (web b ③). */
+    DECISIONS_SESSION_FIRST: t('projects.landingFixDecisionsSessionFirst'),
+  };
+}
+export const LANDING_FIX_COPY = landingFixCopy();
 
 /** What the hand-back card says the session did, by why it was handed back (§12.4 `work_session_return_reason`). */
-export const LANDING_FIX_RETURNED_BECAUSE: Readonly<Record<OpenItemWorkSessionReturnReason, string>> = {
-  NO_NEW_COMMIT: 'The task’s session ended its turn without a new commit:',
-  TURN_FAILED: 'The task’s session’s fix turn failed. What it said last:',
-  SESSION_ENDED: 'The task’s session was ended before it landed a fix. What it said last:',
-  ROUNDS_EXHAUSTED: `The task’s session has used its ${LANDING_FIX_ROUND_LIMIT} rounds of fixes. What it said last:`,
-  TASK_MOVED_ON: 'The task moved on. What its session said last:',
-};
+export const landingFixReturnedBecause = (
+  t: TranslateFn = englishT,
+): Readonly<Record<OpenItemWorkSessionReturnReason, string>> => ({
+  NO_NEW_COMMIT: t('projects.landingFixReturnedNoNewCommit'),
+  TURN_FAILED: t('projects.landingFixReturnedTurnFailed'),
+  SESSION_ENDED: t('projects.landingFixReturnedSessionEnded'),
+  ROUNDS_EXHAUSTED: t('projects.landingFixReturnedRoundsExhausted', { limit: String(LANDING_FIX_ROUND_LIMIT) }),
+  TASK_MOVED_ON: t('projects.landingFixReturnedTaskMovedOn'),
+});
+export const LANDING_FIX_RETURNED_BECAUSE = landingFixReturnedBecause();
 
 /** The three timeline rows revision 42 added (§12.7), which the window draws on their own lines. */
 export const LANDING_FIX_ENTRY_KINDS: ReadonlySet<string> = new Set([
@@ -79,14 +86,14 @@ export const LANDING_FIX_ENTRY_KINDS: ReadonlySet<string> = new Set([
 ]);
 
 /** A branch said as the card says it: the project's own branch by role, any other by name. */
-export function landingFixBranchWords(branch: string): string {
-  return branch.startsWith('project/') ? LANDING_FIX_COPY.THE_PROJECT_BRANCH : branch;
+export function landingFixBranchWords(branch: string, t: TranslateFn = englishT): string {
+  return branch.startsWith('project/') ? t('projects.landingFixTheProjectBranch') : branch;
 }
 
 /** `4m`, or `just now` under a minute — how long something has been in someone's hands. */
-export function landingFixSince(at: string | null | undefined, now: number): string {
-  const label = elapsedLabel(at, now);
-  return label === null || label === '<1m' ? LANDING_FIX_COPY.JUST_NOW : label;
+export function landingFixSince(at: string | null | undefined, now: number, t: TranslateFn = englishT): string {
+  const label = elapsedLabel(at, now, t);
+  return label === null || label === elapsedLabel(new Date(now).toISOString(), now, t) ? t('projects.landingFixJustNow') : label;
 }
 
 // ── the turn in the task's own session (web a ①) ──────────────────────────────────────────────
@@ -153,6 +160,7 @@ const RECORD_LINE = /^The full record: landing (\S+)\.$/;
 const SHELL_STEP_LINE = /^- (.+) \(([A-Z_]+)(?:, exit (-?\d+))?\): ([\s\S]+)$/;
 const AGENT_STEP_LINE = /^- (.+) \(([A-Z_]+)\): ([\s\S]+)$/;
 const EVIDENCE_FILE_LINE = /^- (.+?)(?: — (.+?))? \(([^,]+), fileId: (\S+), step: (.+)\)$/;
+const VERIFICATION_FAILED = 'Landing verification failed';
 const NO_FILES = '(the runner named no files)';
 const NO_CONFLICT_PATHS = '(no conflicting paths were listed)';
 
@@ -287,7 +295,7 @@ function parseCandidateLandingFixTurn(
       ? `Runtime verifier check “${agentFailures[0]!.name}” failed`
       : shellFailures.length > 0
         ? `Shell verification step “${shellFailures[0]!.name}” failed`
-        : extraLines[0] ?? 'Landing verification failed';
+        : extraLines[0] ?? VERIFICATION_FAILED;
   const flatLines = [
     ...shellFailures.flatMap((s) => (s.logTail.length > 0 ? s.logTail : [`${s.name}: ${s.summary}`])),
     ...extraLines,
@@ -346,16 +354,37 @@ export function parseLandingFixTurn(text: string | null | undefined): LandingFix
 }
 
 /** The card's sentence over the files: the failure, the target said as `the project branch`. */
-export function landingFixFailureWords(turn: LandingFixTurn): { before: string; sha: string | null; after: string } {
+export function landingFixFailureWords(
+  turn: LandingFixTurn,
+  t: TranslateFn = englishT,
+): { before: string; sha: string | null; after: string } {
+  const after = t('projects.landingFixSentenceEnd');
   if (turn.state === 'CONFLICT' && turn.verb) {
-    return { before: `Conflict while ${turn.verb} ${landingFixBranchWords(turn.target)}${turn.targetSha ? ' at ' : ''}`, sha: turn.targetSha, after: '.' };
+    const branch = landingFixBranchWords(turn.target, t);
+    const syncing = /^syncing (\S+) into$/u.exec(turn.verb)?.[1];
+    const before = syncing
+      ? t('projects.landingFixConflictSyncing', { source: syncing, branch })
+      : t(turn.verb === 'merging into' ? 'projects.landingFixConflictMerging'
+        : turn.verb === 'rebasing onto' ? 'projects.landingFixConflictRebasing'
+          : 'projects.landingFixConflictPreparing', { branch });
+    return { before: turn.targetSha ? `${before}${t('projects.landingFixAt')}` : before, sha: turn.targetSha, after };
   }
-  return { before: turn.failure, sha: null, after: '.' };
+  return { before: landingFixCheckFailure(turn, t), sha: null, after };
+}
+
+/** What a failed check's turn says, in the reader's words where the turn's facts give them; an unnamed failure is the
+ *  turn's own sentence. */
+function landingFixCheckFailure(turn: LandingFixTurn, t: TranslateFn): string {
+  const agent = turn.agentFailures?.[0];
+  if (agent) return t('projects.landingFixAgentStepFailed', { step: agent.name });
+  const shell = turn.shellFailures?.[0];
+  if (shell) return t('projects.landingFixShellStepFailed', { step: shell.name });
+  return turn.failure === VERIFICATION_FAILED ? t('projects.landingFixVerificationFailed') : turn.failure;
 }
 
 /** The steps as the card says them: the target by its role, as the sentence over them does. */
-export function landingFixSteps(turn: LandingFixTurn): string[] {
-  const words = landingFixBranchWords(turn.target);
+export function landingFixSteps(turn: LandingFixTurn, t: TranslateFn = englishT): string[] {
+  const words = landingFixBranchWords(turn.target, t);
   return turn.steps.map((step) => step.split(turn.target).join(words));
 }
 
@@ -426,15 +455,16 @@ export function landingFixStanding(
 }
 
 /** The line under a hand-off: who it went to, and which round; under a hand-back, where its words are. */
-export function landingFixEventSub(event: LandingFixEvent, events: readonly LandingFixEvent[], settled: boolean): string | null {
+export function landingFixEventSub(event: LandingFixEvent, events: readonly LandingFixEvent[], settled: boolean, t: TranslateFn = englishT): string | null {
+  const copy = landingFixCopy(t);
   const index = events.indexOf(event);
   if (event.entry.kind === 'HANDED_TO_SESSION') {
     const returned = events[index + 1]?.entry.kind === 'RETURNED_TO_COORDINATOR';
-    const round = LANDING_FIX_COPY.ROUND(event.round ?? 1);
-    return returned ? round : `${LANDING_FIX_COPY.IT_WROTE_THIS_WORK} · ${round}`;
+    const round = copy.ROUND(event.round ?? 1);
+    return returned ? round : `${copy.IT_WROTE_THIS_WORK} · ${round}`;
   }
   if (event.entry.kind === 'RETURNED_TO_COORDINATOR' && index === events.length - 1 && !settled) {
-    return LANDING_FIX_COPY.LAST_WORDS_BELOW;
+    return copy.LAST_WORDS_BELOW;
   }
   return null;
 }
@@ -481,22 +511,22 @@ export function openItemFixRound(row: Pick<ProjectOpenItemRow, 'workSession'>): 
 }
 
 /** `conflict`, `checks failed`: the failure's word in a landing head. */
-export function landingFixFailureWord(kind: string): string {
-  return kind === 'INTEGRATION_CHECK_FAILED' ? 'checks failed' : 'conflict';
+export function landingFixFailureWord(kind: string, t: TranslateFn = englishT): string {
+  return t(kind === 'INTEGRATION_CHECK_FAILED' ? 'projects.landingFixFailureChecks' : 'projects.landingFixFailureConflict');
 }
 
 /** The row's title (web d ①): `Landing conflict · <task>`. */
-export function openItemFixTitle(row: Pick<ProjectOpenItemRow, 'kind' | 'facts' | 'title'>): string {
-  const what = row.kind === 'INTEGRATION_CHECK_FAILED' ? 'Landing checks failed' : 'Landing conflict';
-  return `${what} · ${row.facts?.task?.title ?? row.title}`;
+export function openItemFixTitle(row: Pick<ProjectOpenItemRow, 'kind' | 'facts' | 'title'>, t: TranslateFn = englishT): string {
+  return t(row.kind === 'INTEGRATION_CHECK_FAILED' ? 'projects.landingFixItemCheckFailed' : 'projects.landingFixItemConflict',
+    { task: row.facts?.task?.title ?? row.title });
 }
 
 /** The row's line: `The task’s session is on it · 4m · round 1 of 2 · nothing was pushed`. */
-export function openItemFixLine(row: Pick<ProjectOpenItemRow, 'workSession' | 'facts'>, now: number): string {
+export function openItemFixLine(row: Pick<ProjectOpenItemRow, 'workSession' | 'facts'>, now: number, t: TranslateFn = englishT): string {
   return [
-    `${LANDING_FIX_COPY.THE_TASKS_SESSION} ${LANDING_FIX_COPY.IS_ON_IT}`,
-    landingFixSince(row.workSession?.offeredAt, now),
-    LANDING_FIX_COPY.ROUND(openItemFixRound(row)),
-    row.facts?.nothingLanded === false ? null : 'nothing was pushed',
+    t('projects.landingFixSessionIsOnIt'),
+    landingFixSince(row.workSession?.offeredAt, now, t),
+    landingFixCopy(t).ROUND(openItemFixRound(row)),
+    row.facts?.nothingLanded === false ? null : t('projects.landingFixNothingPushed'),
   ].filter(Boolean).join(' · ');
 }

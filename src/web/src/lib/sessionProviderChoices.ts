@@ -5,8 +5,10 @@ import {
   ENGINE_CLI_NAMES,
   isAccountEngine,
   PROVIDER_PRESETS,
+  t as englishT,
   withEnginePlanUsage,
   type AnthropicBoundCredential,
+  type createTranslator,
   type ProviderBrand,
 } from '@orbit/shared';
 import type {
@@ -17,12 +19,12 @@ import type {
   RunnerRegionView,
   RuntimeDefaultModels,
 } from '@orbit/shared';
-import { CLAUDE_REGION_NOT_SUPPORTED } from './claudeRegionCopy';
 import type { CodexLogin } from './codexLogin';
-import { CURSOR_KEY_PRESET, CURSOR_STATE_LABEL, cursorRunnerState, type CursorRunnerFacts } from './cursorRuntime';
-import { DSH_CONNECT_HREF, DSH_PRESET_SLUG, DSH_STATE_LABEL, dshRunnerState, type DshRunnerFacts } from './dshRuntime';
+import { CURSOR_KEY_PRESET, cursorRunnerState, cursorStateLabel, type CursorRunnerFacts } from './cursorRuntime';
+import { DSH_CONNECT_HREF, DSH_PRESET_SLUG, dshRunnerState, type DshRunnerFacts } from './dshRuntime';
 import { accountNameOf, accountPlanUsage, runsOnEnvKey } from './engineAccounts';
 import { encodeId } from './idCodec';
+import { windowName } from './modelPickerCopy';
 import { webShowsEngine } from './runnerEngines';
 import { bindingPlanUsageRow, currentPlanUsageRows, cursorUsageLimit } from './planUsage';
 import type { SharedPool } from './sharedPools';
@@ -35,8 +37,10 @@ import {
   type ConfiguredProvider,
 } from './workspaceDefaults';
 
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
+
 /** What a key with no model says wherever a model would be named (docs/mocks/provider-key-no-models). */
-export const NO_MODELS_CONFIGURED = 'No models configured';
+export const NO_MODELS_CONFIGURED = englishT('settings.providersNoModelsConfigured');
 
 /** Where a key gets its models: its own page in Settings, addressed by its slug — the pickers' rows
  *  carry no id (GET /providers keeps it out), and the key page reads either. */
@@ -215,12 +219,13 @@ export function defaultModelLabel(
   modelCatalog?: RunnerModelCatalog | null,
   configured?: ConfiguredProvider[] | null,
   runtimeDefaultModels?: RuntimeDefaultModels,
+  t: TranslateFn = englishT,
 ): string {
-  if (noModelsKey(provider, configured)) return NO_MODELS_CONFIGURED;
+  if (noModelsKey(provider, configured)) return t('settings.providersNoModelsConfigured');
   const model = defaultModelFor(engine, provider, modelCatalog, configured, runtimeDefaultModels);
   const named = modelOptionsFor(engine, provider, modelCatalog, configured).find((option) => option.value === model);
   if (named) return named.label;
-  return model || 'Managed by the provider';
+  return model || t('sessions.pickerManagedByProvider');
 }
 
 /** Whether the runner reports another of the engine's accounts signed in. The engine's own `auth`
@@ -234,10 +239,10 @@ function anAccountSignedIn(health?: RunnerEngineHealth): boolean {
  *  signed out — a CLI that isn't installed has nothing to sign into. Only the CLI's own "no"
  *  counts for auth, and only while none of its other accounts is signed in: `unknown` is an engine
  *  that wouldn't answer, which is not evidence enough to take the choice away. */
-function engineBlocker(health?: RunnerEngineHealth): string | undefined {
+function engineBlocker(health: RunnerEngineHealth | undefined, t: TranslateFn): string | undefined {
   if (!health) return undefined;
-  if (!health.installed) return 'Not installed';
-  if (health.auth === 'no' && !anAccountSignedIn(health)) return 'Not signed in';
+  if (!health.installed) return t('settings.runnerEngineNotInstalled');
+  if (health.auth === 'no' && !anAccountSignedIn(health)) return t('settings.poolNotSignedIn');
   return undefined;
 }
 
@@ -245,35 +250,36 @@ function engineBlocker(health?: RunnerEngineHealth): string | undefined {
  *  Moonshot row spawns the Kimi CLI with its key in the environment). The binary has to be there,
  *  so a missing one blocks it exactly as it blocks the engine. Sign-in doesn't apply: the pasted
  *  key is the credential, and a signed-out CLI runs this provider fine. */
-function byokBlocker(health?: RunnerEngineHealth): string | undefined {
-  return health && !health.installed ? 'Not installed' : undefined;
+function byokBlocker(health: RunnerEngineHealth | undefined, t: TranslateFn): string | undefined {
+  return health && !health.installed ? t('settings.runnerEngineNotInstalled') : undefined;
 }
 
 /** Harness admission, read the way the server reads it (dshRunnerState). Its credential is the
  *  configured key itself, so there is nothing to be signed into. */
-function dshBlocker(runner: DshRunnerFacts | null | undefined): string | undefined {
+function dshBlocker(runner: DshRunnerFacts | null | undefined, t: TranslateFn): string | undefined {
   const state = dshRunnerState(runner);
-  return state === 'ready' ? undefined : DSH_STATE_LABEL[state];
+  // Harness is short of the same four things Cursor CLI is, in the same words.
+  return state === 'ready' ? undefined : cursorStateLabel(state, t);
 }
 
 /** Cursor CLI admission, read the way the server reads it (cursorRunnerState): the runner has to run
  *  the pinned build before any credential can — a key as much as its own sign-in — and its own sign-in
  *  has to be signed in on top. Not signed in is the CLI's own "no" for Default, as for every engine. */
-function cursorBlocker(runner: CursorRunnerFacts | null | undefined, health?: RunnerEngineHealth, login = false): string | undefined {
+function cursorBlocker(runner: CursorRunnerFacts | null | undefined, health: RunnerEngineHealth | undefined, login: boolean, t: TranslateFn): string | undefined {
   const state = cursorRunnerState(runner);
-  if (state !== 'ready') return CURSOR_STATE_LABEL[state];
-  return login ? engineBlocker(health) : undefined;
+  if (state !== 'ready') return cursorStateLabel(state, t);
+  return login ? engineBlocker(health, t) : undefined;
 }
 
 /** Antigravity admission uses the runner capability the server reads when dispatching. */
-function antigravityBlocker(state?: RunnerAntigravityState, health?: RunnerEngineHealth, login = false): string | undefined {
-  if (state?.supported === false) return 'Update runner';
-  if (state?.installed === false) return 'Not installed';
+function antigravityBlocker(state: RunnerAntigravityState | undefined, health: RunnerEngineHealth | undefined, login: boolean, t: TranslateFn): string | undefined {
+  if (state?.supported === false) return t('settings.runnerResourcesUpdate');
+  if (state?.installed === false) return t('settings.runnerEngineNotInstalled');
   if (login) {
-    if (health?.auth === 'no' || (state?.authSource === 'google' && !state.envKeyAvailable)) return 'Not signed in';
-    return engineBlocker(health);
+    if (health?.auth === 'no' || (state?.authSource === 'google' && !state.envKeyAvailable)) return t('settings.poolNotSignedIn');
+    return engineBlocker(health, t);
   }
-  return byokBlocker(health);
+  return byokBlocker(health, t);
 }
 
 /** What the pickers judge an engine and its credentials by: the account's keys and pools, and the
@@ -304,6 +310,8 @@ export interface ChoiceSources {
    *  verdict. Blocked, its Anthropic-bound credentials can't run Claude Code there; absent or null
    *  (a runner that doesn't check), nothing is gated. */
   region?: Pick<RunnerRegionView, 'verdict'> | null;
+  /** The UI language's words for the reasons and names below; English where the caller gives none. */
+  t?: TranslateFn;
 }
 
 /** Why an Anthropic-bound credential can't run Claude Code on this runner, or nothing: the runner's
@@ -317,7 +325,7 @@ function regionBlocker(
 ): Pick<ProviderChoice, 'unavailable' | 'fixEngine' | 'regionBlocked'> | null {
   if (engine !== AgentProvider.CLAUDE || sources.region?.verdict !== 'blocked') return null;
   if (!credentialIsAnthropicBound(credential)) return null;
-  return { unavailable: CLAUDE_REGION_NOT_SUPPORTED, fixEngine: engine, regionBlocked: true };
+  return { unavailable: (sources.t ?? englishT)('settings.claudeRegionNotSupported'), fixEngine: engine, regionBlocked: true };
 }
 
 /** An engine and a provider of it — a draft's pick, or what a workspace last ran on. */
@@ -338,8 +346,7 @@ const poolRunsOn = (pool: PoolChoiceSource, engine: AgentProvider): boolean =>
 
 /** Said with a Codex pool of one's own listed under Claude Code, which runs on its ChatGPT account
  *  through Orbit's gateway rather than the Codex CLI. */
-export const CODEX_POOL_ON_CLAUDE_NOTICE =
-  'Runs Claude Code on your ChatGPT account outside the official Codex CLI. OpenAI may restrict the account.';
+export const CODEX_POOL_ON_CLAUDE_NOTICE = englishT('sessions.pickerCodexPoolNotice');
 
 /** OpenCode has no sign-in to judge, only whether it is there: Orbit installs it, so a machine without
  *  it lists it with the reason. A runner that has reported nothing claims nothing. */
@@ -360,8 +367,8 @@ export const PI_CONNECT_KEY_HREF = '/settings/providers/new';
 
 /** What an account's sign-in is called in the menu: the one account the runner reports by its own
  *  name, else Default — the account dispatch resolves a session on the sign-in to. */
-const signInLabel = (health?: RunnerEngineHealth): string =>
-  health?.accounts?.length === 1 ? accountNameOf(health.accounts[0]) : 'Default';
+const signInLabel = (health: RunnerEngineHealth | undefined, t: TranslateFn): string =>
+  health?.accounts?.length === 1 ? accountNameOf(health.accounts[0], t) : t('sessions.pickerEffortDefault');
 
 /** The runner's accounts of an engine, when it has signed in more than one: each with its own
  *  quota's tightest window, as the composer's quota pill reads it. An account signed out on this
@@ -370,28 +377,29 @@ function accountChoices(
   engine: AgentProvider,
   health: RunnerEngineHealth | undefined,
   usage: PlanUsage | null | undefined,
+  t: TranslateFn,
 ): AccountChoice[] | undefined {
   if (!isAccountEngine(engine) || (health?.accounts?.length ?? 0) < 2) return undefined;
   return health!.accounts!.filter((account) => account.auth !== 'no' || runsOnEnvKey(health, account)).map((account): AccountChoice => {
     // Antigravity's Default on the runner's Gemini key: it runs, on the key, with no quota.
-    if (runsOnEnvKey(health, account)) return { id: account.id, label: accountNameOf(account), quota: 'env key' };
+    if (runsOnEnvKey(health, account)) return { id: account.id, label: accountNameOf(account, t), quota: t('settings.accountCopyEnvKey') };
     const snapshot = accountPlanUsage(usage, engine, account.id);
     // A Cursor CLI account is spent once a turn on it met Cursor's limit, which no reading says.
     if (engine === AgentProvider.CURSOR && account.auth === 'yes' && cursorUsageLimit(snapshot)) {
-      return { id: account.id, label: accountNameOf(account), quota: 'Spent', nearLimit: true };
+      return { id: account.id, label: accountNameOf(account, t), quota: t('settings.poolStatusSpent'), nearLimit: true };
     }
     // The window that stops it: a Claude login's 5-hour window can read 0% while its weekly one is
     // spent, and the first window alone would say it has room.
     const quota = account.auth === 'yes' && snapshot ? bindingPlanUsageRow(currentPlanUsageRows(snapshot)) : undefined;
     return {
       id: account.id,
-      label: accountNameOf(account),
+      label: accountNameOf(account, t),
       ...(quota
         ? {
             // Antigravity's buckets go by agy's own names for them (gemini-5h).
             quota: quota.remaining
-              ? `${quota.groupLabel ?? quota.label} ${quota.percent}% left`
-              : `${engine === AgentProvider.ANTIGRAVITY ? (quota.groupLabel ?? quota.label) : compactWindowLabel(quota.label)} ${quota.percent}%`,
+              ? t('sessions.pickerQuotaLeft', { window: quota.groupLabel ?? windowName(quota.label, t), percent: String(quota.percent) })
+              : `${engine === AgentProvider.ANTIGRAVITY ? (quota.groupLabel ?? windowName(quota.label, t)) : windowName(compactWindowLabel(quota.label), t)} ${quota.percent}%`,
             ...(quota.nearLimit ? { nearLimit: true } : {}),
           }
         : {}),
@@ -416,28 +424,29 @@ function accountChoices(
 export function engineProviders(engine: AgentProvider, sources: ChoiceSources): ProviderChoice[] {
   const { configured, modelCatalog, runtimeDefaultModels, engineHealth, antigravity, dshRunner } = sources;
   const pools = sources.pools ?? [];
+  const t = sources.t ?? englishT;
   const antigravityKeyAvailable = sources.antigravityKeyAvailable ?? antigravity?.envKeyAvailable ?? false;
   const health = engineHealth?.find((e) => e.engine === engine);
   const modelLabel = (provider: string) =>
-    defaultModelLabel(engine, provider, modelCatalog, configured, runtimeDefaultModels);
+    defaultModelLabel(engine, provider, modelCatalog, configured, runtimeDefaultModels, t);
   // What a credential that brings its own key needs from this runner: the engine's CLI, and for
   // Harness and agy what the server admits them on.
   const carried =
     engine === AgentProvider.DSH
-      ? dshBlocker(dshRunner)
+      ? dshBlocker(dshRunner, t)
       : engine === AgentProvider.ANTIGRAVITY
-        ? antigravityBlocker(antigravity, health)
+        ? antigravityBlocker(antigravity, health, false, t)
         : engine === AgentProvider.CURSOR
-          ? cursorBlocker(dshRunner, health)
+          ? cursorBlocker(dshRunner, health, false, t)
           : engine === AgentProvider.OPENCODE
             ? openCodeMissing(engineHealth)
-              ? 'Not installed'
+              ? t('settings.runnerEngineNotInstalled')
               : undefined
             : engine === AgentProvider.PI
               ? piMissing(engineHealth)
-                ? 'Not installed'
+                ? t('settings.runnerEngineNotInstalled')
                 : undefined
-              : byokBlocker(health);
+              : byokBlocker(health, t);
 
   const own: ProviderChoice[] = [];
   if (isLoginProvider(engine) && (engine !== AgentProvider.ANTIGRAVITY || antigravityKeyAvailable || antigravity?.authSource === 'google')) {
@@ -445,17 +454,17 @@ export function engineProviders(engine: AgentProvider, sources: ChoiceSources): 
       antigravity?.authSource === 'google' && !(antigravityKeyAvailable && !antigravity.envKeyAvailable);
     const blocker =
       engine === AgentProvider.ANTIGRAVITY
-        ? antigravityBlocker(antigravity, health, !antigravityKeyAvailable || usesGoogleAccount)
+        ? antigravityBlocker(antigravity, health, !antigravityKeyAvailable || usesGoogleAccount, t)
         : engine === AgentProvider.CURSOR
-          ? cursorBlocker(dshRunner, health, true)
-          : engineBlocker(health);
+          ? cursorBlocker(dshRunner, health, true, t)
+          : engineBlocker(health, t);
     const region = regionBlocker(engine, sources, { kind: 'login', engine });
-    const accounts = blocker || region ? undefined : accountChoices(engine, health, withEnginePlanUsage(sources.planUsage, engineHealth));
+    const accounts = blocker || region ? undefined : accountChoices(engine, health, withEnginePlanUsage(sources.planUsage, engineHealth), t);
     own.push({
       slug: engine,
-      label: signInLabel(health),
+      label: signInLabel(health, t),
       kind: 'login',
-      ...(engine === AgentProvider.ANTIGRAVITY ? { labelDetail: usesGoogleAccount ? 'Google account' : 'env key' } : {}),
+      ...(engine === AgentProvider.ANTIGRAVITY ? { labelDetail: t(usesGoogleAccount ? 'sessions.pickerGoogleAccount' : 'settings.accountCopyEnvKey') } : {}),
       ...brandForProvider(engine, ENGINE_CLI_NAMES[engine]),
       modelLabel: modelLabel(engine),
       ...(region ?? (blocker ? { unavailable: blocker, fixEngine: engine } : {})),
@@ -475,7 +484,7 @@ export function engineProviders(engine: AgentProvider, sources: ChoiceSources): 
       label: pool.label,
       kind: 'pool' as const,
       ...(engine === AgentProvider.CLAUDE && poolEngine(pool) === AgentProvider.CODEX
-        ? { notice: CODEX_POOL_ON_CLAUDE_NOTICE }
+        ? { notice: t('sessions.pickerCodexPoolNotice') }
         : {}),
       ...brandForProvider(pool.slug, pool.label, ENGINE_PRESET[poolEngine(pool)]),
       modelLabel: modelLabel(pool.slug),
@@ -522,9 +531,10 @@ export function engineProviders(engine: AgentProvider, sources: ChoiceSources): 
 
 /** OpenCode's own configuration on the runner — whatever `opencode auth login` set up there. */
 function openCodeOwnChoice(sources: ChoiceSources): ProviderChoice {
+  const t = sources.t ?? englishT;
   return {
     slug: AgentProvider.OPENCODE,
-    label: "OpenCode's own sign-in",
+    label: t('sessions.pickerOpenCodeSignIn'),
     kind: 'opencode',
     labelDetail: 'opencode auth',
     ...brandForProvider(AgentProvider.OPENCODE, ENGINE_CLI_NAMES[AgentProvider.OPENCODE]),
@@ -534,16 +544,18 @@ function openCodeOwnChoice(sources: ChoiceSources): ProviderChoice {
       sources.modelCatalog,
       sources.configured,
       sources.runtimeDefaultModels,
+      t,
     ),
-    ...(openCodeMissing(sources.engineHealth) ? { unavailable: 'Not installed', fixEngine: AgentProvider.OPENCODE } : {}),
+    ...(openCodeMissing(sources.engineHealth) ? { unavailable: t('settings.runnerEngineNotInstalled'), fixEngine: AgentProvider.OPENCODE } : {}),
   };
 }
 
 /** PI's own runner-local configuration (`~/.pi/agent` auth.json / models.json). */
 function piOwnChoice(sources: ChoiceSources): ProviderChoice {
+  const t = sources.t ?? englishT;
   return {
     slug: AgentProvider.PI,
-    label: "Pi's own config",
+    label: t('sessions.pickerPiConfig'),
     kind: 'pi',
     labelDetail: '~/.pi/agent',
     ...brandForProvider(AgentProvider.PI, ENGINE_CLI_NAMES[AgentProvider.PI]),
@@ -553,11 +565,12 @@ function piOwnChoice(sources: ChoiceSources): ProviderChoice {
       sources.modelCatalog,
       sources.configured,
       sources.runtimeDefaultModels,
+      t,
     ),
     ...(piMissing(sources.engineHealth)
-      ? { unavailable: 'Not installed', fixEngine: AgentProvider.PI }
+      ? { unavailable: t('settings.runnerEngineNotInstalled'), fixEngine: AgentProvider.PI }
       : piNoKey(sources.engineHealth)
-        ? { unavailable: 'No API key', fixHref: PI_CONNECT_KEY_HREF }
+        ? { unavailable: t('sessions.pickerNoApiKey'), fixHref: PI_CONNECT_KEY_HREF }
         : {}),
   };
 }
@@ -582,13 +595,15 @@ const KEY_VENDORS: Readonly<Record<string, string>> = {
 /** A key as a sentence names it, lowercase for the middle of one: `the DeepSeek key “DeepSeek 2”` —
  *  its vendor and the name its owner gave it, never its slug. A custom endpoint is DeepSeek's when
  *  DeepSeek Harness runs it (`engines`, which only the server can tell). */
-export function keyName(row: Pick<ConfiguredProvider, 'label' | 'presetSlug' | 'engines'>): string {
+export function keyName(row: Pick<ConfiguredProvider, 'label' | 'presetSlug' | 'engines'>, t: TranslateFn = englishT): string {
   const vendor = row.presetSlug
     ? KEY_VENDORS[row.presetSlug]
     : row.engines?.includes(AgentProvider.DSH)
       ? KEY_VENDORS.deepseek
       : undefined;
-  return vendor ? `the ${vendor} key “${row.label}”` : `the key “${row.label}”`;
+  return vendor
+    ? t('sessions.pickerVendorKeyNamed', { vendor, label: row.label })
+    : t('sessions.pickerKeyNamed', { label: row.label });
 }
 
 /** What a session runs on, engine and credential in one phrase, as a workspace's settings say it
@@ -598,10 +613,11 @@ export function engineVia(
   engine: AgentProvider,
   provider: string,
   configured?: readonly ConfiguredProvider[] | null,
+  t: TranslateFn = englishT,
 ): string {
   const name = ENGINE_CLI_NAMES[engine];
   if (provider === engine) return name;
-  return `${name} via ${configured?.find((p) => p.slug === provider)?.label ?? provider}`;
+  return t('sessions.pickerEngineVia', { engine: name, provider: configured?.find((p) => p.slug === provider)?.label ?? provider });
 }
 
 /** What names a credential where its engine is not beside it: an engine's own sign-in by the
@@ -626,18 +642,19 @@ export function currentProviderChoice(
   const found = providers.find((choice) => choice.slug === provider);
   if (found) return found;
   const { configured, modelCatalog, runtimeDefaultModels, antigravity } = sources;
-  const modelLabel = defaultModelLabel(engine, provider, modelCatalog, configured, runtimeDefaultModels);
+  const t = sources.t ?? englishT;
+  const modelLabel = defaultModelLabel(engine, provider, modelCatalog, configured, runtimeDefaultModels, t);
   if (provider === AgentProvider.OPENCODE) return openCodeOwnChoice(sources);
   if (provider === AgentProvider.PI) return piOwnChoice(sources);
   if (isLoginProvider(provider)) {
     const google = antigravity?.authSource === 'google';
     const blocker =
-      provider === AgentProvider.ANTIGRAVITY ? antigravityBlocker(antigravity, undefined, !antigravity?.envKeyAvailable) : undefined;
+      provider === AgentProvider.ANTIGRAVITY ? antigravityBlocker(antigravity, undefined, !antigravity?.envKeyAvailable, t) : undefined;
     return {
       slug: provider,
-      label: 'Default',
+      label: t('sessions.pickerEffortDefault'),
       kind: 'login',
-      ...(provider === AgentProvider.ANTIGRAVITY ? { labelDetail: google ? 'Google account' : 'env key' } : {}),
+      ...(provider === AgentProvider.ANTIGRAVITY ? { labelDetail: t(google ? 'sessions.pickerGoogleAccount' : 'settings.accountCopyEnvKey') } : {}),
       ...brandForProvider(provider, ENGINE_CLI_NAMES[provider as AgentProvider]),
       modelLabel,
       ...(blocker ? { unavailable: blocker, fixEngine: provider } : {}),
@@ -646,7 +663,7 @@ export function currentProviderChoice(
   if (provider === AgentProvider.DSH && !configured.some((p) => p.slug === provider)) {
     return {
       slug: provider,
-      label: 'Workspace key',
+      label: t('sessions.pickerWorkspaceKey'),
       kind: 'key',
       labelDetail: 'ORBIT_DSH_API_KEY',
       ...brandForProvider(provider, ENGINE_CLI_NAMES[AgentProvider.DSH]),
@@ -748,6 +765,7 @@ function landingOf(engine: AgentProvider, providers: ProviderChoice[], preferred
  * and it is drawn at all only once a runner of the account knows it (webShowsEngine).
  */
 export function engineChoices(sources: ChoiceSources, preferred: readonly EnginePick[] = []): EngineChoice[] {
+  const t = sources.t ?? englishT;
   const fleet = sources.fleet ?? (sources.dshRunner ? [sources.dshRunner] : null);
   return ALL_ENGINES.flatMap((engine): EngineChoice[] => {
     if (!webShowsEngine(engine, fleet)) return [];
@@ -756,9 +774,9 @@ export function engineChoices(sources: ChoiceSources, preferred: readonly Engine
     if (engine === AgentProvider.DSH && sources.dshRunner) {
       // A runner too old for Harness says so first: a key connected now still couldn't run on it.
       if (dshRunnerState(sources.dshRunner) === 'updateRunner') {
-        return [{ ...engineHead(engine), providers: [], provider: null, unavailable: DSH_STATE_LABEL.updateRunner, fixEngine: engine }];
+        return [{ ...engineHead(engine), providers: [], provider: null, unavailable: cursorStateLabel('updateRunner', t), fixEngine: engine }];
       }
-      return [{ ...engineHead(engine), providers: [], provider: null, unavailable: 'Connect a DeepSeek key', fixHref: DSH_CONNECT_HREF }];
+      return [{ ...engineHead(engine), providers: [], provider: null, unavailable: t('sessions.pickerConnectDeepSeek'), fixHref: DSH_CONNECT_HREF }];
     }
     return [];
   });

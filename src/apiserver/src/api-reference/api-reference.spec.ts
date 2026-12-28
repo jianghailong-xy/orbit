@@ -10,7 +10,9 @@ import { collectApiRoutes, renderApiReference } from './api-reference';
  * where the message names the command that fixes it.
  */
 test('docs/api-reference.md matches the routes the application mounts', async () => {
-  const expected = renderApiReference(await collectApiRoutes());
+  const routes = await collectApiRoutes();
+  assert.deepEqual(routes.filter((route) => route.path.startsWith('/api/.orbit/')).map((route) => route.path), []);
+  const expected = renderApiReference(routes);
   const committed = readFileSync(path.resolve(__dirname, '../../../../docs/api-reference.md'), 'utf8');
   assert.equal(
     committed,

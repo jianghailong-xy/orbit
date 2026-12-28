@@ -79,6 +79,9 @@ test('of the G6 platform prefixes, landing-fix:v1: alone revives, and only a tas
  * wake, a task run's brief, a coordinator's delivery).
  */
 const RESUME_CALLERS: Record<string, { calls: number; key: string; g6: string | null }> = {
+  'dingtalk/dingtalk-direct.service.ts': { calls: 1, key: 'dingtalk:, the owner\'s message quoting a session in a DingTalk direct message', g6: null },
+  'feishu/feishu-direct.service.ts': { calls: 1, key: 'feishu:, a person\'s reply in a Feishu direct message', g6: null },
+  'feishu/feishu-group.service.ts': { calls: 1, key: 'feishu:, a person\'s mention in a Feishu topic', g6: null },
   'projects/coordinator-delivery.service.ts': { calls: 1, key: 'coordinator-wake-delivery:v1: (derivedUuid), to a coordinator', g6: null },
   'projects/coordinator-handoff.service.ts': { calls: 1, key: 'coordinator-handoff:v1:, to a coordinator', g6: null },
   'projects/project-open-item.service.ts': { calls: 1, key: 'landing-fix:v1:<jobId>, to a task_done work session', g6: LANDING_FIX_TURN_KEY_PREFIX },

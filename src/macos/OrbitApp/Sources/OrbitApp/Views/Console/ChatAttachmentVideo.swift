@@ -9,6 +9,7 @@ import OrbitKit
 struct ChatAttachmentVideo: View {
     let attachment: TurnAttachment
     @Environment(AttachmentImageStore.self) private var store
+    @Environment(\.l10n) private var l10n
     @State private var player: AVPlayer?
     @State private var aspect: CGFloat = 16.0 / 9.0
     @State private var failed = false
@@ -28,7 +29,7 @@ struct ChatAttachmentVideo: View {
                     .aspectRatio(aspect, contentMode: .fit)
                     .frame(maxWidth: Self.side, maxHeight: Self.side)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .accessibilityLabel(attachment.name ?? "Video sent by user")
+                    .accessibilityLabel(attachment.name ?? l10n.t(OrbitL10n.Sessions.transcriptVideoSentByUser))
             } else {
                 RoundedRectangle(cornerRadius: 12).fill(.quaternary)
                     .frame(width: Self.side, height: Self.side * 9 / 16)
@@ -65,7 +66,7 @@ struct ChatAttachmentVideo: View {
             .appendingPathExtension(fileExtension(mime: attachment.mime, name: attachment.name))
     }
 
-    static func fileExtension(mime: String?, name: String?) -> String {
+    nonisolated static func fileExtension(mime: String?, name: String?) -> String {
         switch mime?.split(separator: ";").first?.trimmingCharacters(in: .whitespaces).lowercased() {
         case "video/quicktime": return "mov"
         case "video/x-m4v": return "m4v"

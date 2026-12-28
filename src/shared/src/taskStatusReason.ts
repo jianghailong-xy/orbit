@@ -6,6 +6,11 @@
  * The cause is read from the run's own outcome, newest fact first: the acceptance rounds Orbit ran
  * (migration 1672), the session's error sentence, then how its last turn ended or why it was ended.
  */
+import { t as englishT } from './i18n/generated/en.js';
+import type { createTranslator } from './i18n/generated/keys.js';
+
+/** A client passes the translator it loaded; left out, the words are English (what the server stores). */
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** The causes a pill can name. */
 export type TaskStatusReasonKey =
@@ -16,15 +21,15 @@ export type TaskStatusReasonKey =
   | 'RUNNER_LOST'
   | 'RUN_FAILED';
 
-/** The words for each cause, after the status and a ` · `. `CHECK_EXITED` takes the code. */
+/** The words for each cause, after the status and a ` · `, as catalog keys. `CHECK_EXITED` takes the code. */
 export const TASK_STATUS_REASON_COPY = {
-  CHECK_EXITED: (exitCode: number) => `check exited ${exitCode}`,
-  RUN_STOPPED: 'run stopped',
-  RUN_INTERRUPTED: 'run interrupted',
-  OVER_BUDGET: 'over budget',
-  RUNNER_LOST: 'runner lost',
-  RUN_FAILED: 'run failed',
-} as const satisfies Record<TaskStatusReasonKey, string | ((exitCode: number) => string)>;
+  CHECK_EXITED: 'projects.taskReasonCheckExited',
+  RUN_STOPPED: 'projects.taskReasonRunStopped',
+  RUN_INTERRUPTED: 'projects.taskReasonRunInterrupted',
+  OVER_BUDGET: 'projects.taskReasonOverBudget',
+  RUNNER_LOST: 'projects.taskReasonRunnerLost',
+  RUN_FAILED: 'projects.taskReasonRunFailed',
+} as const satisfies Record<TaskStatusReasonKey, string>;
 
 /** What a cause is read from: one run of the task, as GET /tasks/:id lists it. */
 export interface TaskStatusReasonInput {
@@ -69,8 +74,8 @@ export function taskFailureReason(run: TaskStatusReasonInput | null | undefined)
 }
 
 /** The cause in words: `check exited 1`, `runner lost`. */
-export function taskStatusReasonText(reason: TaskStatusReason): string {
+export function taskStatusReasonText(reason: TaskStatusReason, t: TranslateFn = englishT): string {
   return reason.key === 'CHECK_EXITED'
-    ? TASK_STATUS_REASON_COPY.CHECK_EXITED(reason.exitCode)
-    : TASK_STATUS_REASON_COPY[reason.key];
+    ? t(TASK_STATUS_REASON_COPY.CHECK_EXITED, { code: String(reason.exitCode) })
+    : t(TASK_STATUS_REASON_COPY[reason.key]);
 }

@@ -5,9 +5,12 @@ package macvm
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"sync"
 	"time"
 
+	"orbit/vm-init/internal/agent"
 	"orbit/vm-init/internal/wire"
 )
 
@@ -131,6 +134,8 @@ func (m *Machine) watch(access context.Context, p Process) {
 	m.finish(f)
 }
 
+// watchUntil asks for one status at a time, and a slow one never holds up the disk's check. A busy guest can take many
+// seconds to start the processes that answer (docs/macos-sandbox-research.md), so only a long silence gives it up.
 func (m *Machine) watchUntil(access context.Context, p Process) *Failure {
 	ctx, cancel := context.WithCancel(access)
 	defer cancel()
@@ -141,36 +146,55 @@ func (m *Machine) watchUntil(access context.Context, p Process) *Failure {
 		case <-ctx.Done():
 		}
 	}()
+	type answer struct {
+		agent.Status
+		err error
+	}
+	answers := make(chan answer, 1)
+	ask := func() {
+		actx, done := context.WithTimeout(ctx, m.h.AnswerLimit)
+		defer done()
+		s, _, err := m.h.status(actx, m.name)
+		answers <- answer{s, err}
+	}
 	t := time.NewTicker(m.h.HeartbeatEvery)
 	defer t.Stop()
-	for missed := 0; ; {
+	asking, last, why := false, time.Now(), ""
+	for {
 		select {
 		case <-ctx.Done():
 			if access.Err() != nil {
 				return nil
 			}
 			return p.Failure()
+		case a := <-answers:
+			asking = false
+			switch {
+			case a.err != nil:
+				why = ": " + clip(a.err.Error())
+			case a.Instance != m.h.Clean.Instance:
+				return failed(AgentOffline, "The guest agent started again, and its commands are gone.")
+			default:
+				if silence := time.Since(last); silence > 3*m.h.HeartbeatEvery {
+					m.h.Log.Printf("%s: the guest agent answered after %.1f s of silence", m.name, silence.Seconds())
+				}
+				last = time.Now()
+				m.mu.Lock()
+				m.state.LastProbeAt = last.UTC()
+				m.mu.Unlock()
+			}
+			continue
 		case <-t.C:
 		}
 		if err := m.h.checkDisk(); err != nil {
 			return asFailure(err, DiskFull)
 		}
-		hctx, done := context.WithTimeout(ctx, m.h.HeartbeatEvery)
-		s, _, err := m.h.status(hctx, m.name)
-		done()
-		switch {
-		case ctx.Err() != nil:
-		case err != nil:
-			if missed++; missed >= heartbeatMiss {
-				return failed(AgentOffline, "Three heartbeats in a row went unanswered: "+clip(err.Error()))
-			}
-		case s.Instance != m.h.Clean.Instance:
-			return failed(AgentOffline, "The guest agent started again, and its commands are gone.")
-		default:
-			missed = 0
-			m.mu.Lock()
-			m.state.LastProbeAt = time.Now().UTC()
-			m.mu.Unlock()
+		if silence := time.Since(last); silence >= m.h.SilenceLimit {
+			return failed(AgentOffline, fmt.Sprintf("The guest agent has not answered for %.0f s%s", silence.Seconds(), why))
+		}
+		if !asking {
+			asking = true
+			go ask()
 		}
 	}
 }
@@ -202,7 +226,7 @@ func (m *Machine) Ctl(ctx context.Context, args []string, stdio Stdio) (int, err
 	return m.h.Driver.Exec(jctx, m.name, args, stdio)
 }
 
-func (m *Machine) Screenshot(ctx context.Context) ([]byte, error) {
+func (m *Machine) Screenshot(ctx context.Context, errw io.Writer) ([]byte, error) {
 	jctx, release, err := m.acquire(ctx)
 	if err != nil {
 		return nil, err
@@ -210,7 +234,7 @@ func (m *Machine) Screenshot(ctx context.Context) ([]byte, error) {
 	defer release()
 	sctx, cancel := context.WithTimeout(jctx, callLimit)
 	defer cancel()
-	return m.h.Driver.Screenshot(sctx, m.name)
+	return m.h.Driver.Screenshot(sctx, m.name, errw)
 }
 
 // Reset is W§6's reset id: live calls end with SANDBOX_RESET, and a new clone takes the VM's place. The result of each id is

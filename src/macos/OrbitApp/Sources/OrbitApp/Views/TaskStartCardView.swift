@@ -27,6 +27,7 @@ struct TaskStartCardView: View {
     var onCancelQueued: (() -> Void)?
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.l10n) private var l10n
     /// Where the project row goes: the app's own link door, which reads for the conversation that
     /// coordinates the project and falls back to the deployment's page when there is none.
     @Environment(AppModel.self) private var app: AppModel?
@@ -49,6 +50,7 @@ struct TaskStartCardView: View {
     private static let baseFoldHeight: CGFloat = 56
     #endif
 
+    private var words: TaskStartCard.Words { TaskStartCard.Words(l10n) }
     private var folded: Bool { !showingDetails && TaskStartCard.foldsDescription(card) }
     private var queued: Bool { onCancelQueued != nil }
 
@@ -65,7 +67,7 @@ struct TaskStartCardView: View {
                 if let criteria = card.acceptanceCriteria {
                     // As written, the way the task page shows them: criteria are checks, not
                     // documents, and their globs (`RunnerEngines*`) read as emphasis as Markdown.
-                    section(TaskStartCard.criteriaHeading) {
+                    section(words.criteriaHeading) {
                         Text(criteria)
                             .font(.orbitProse)
                             .textSelection(.enabled)
@@ -74,21 +76,21 @@ struct TaskStartCardView: View {
                     }
                 }
                 if let instructions = card.listInstructions {
-                    section(TaskStartCard.instructionsHeading) {
+                    section(words.instructionsHeading) {
                         MarkdownView(source: instructions, base: .body, ink: .primary)
                             .font(.orbitProse)
                             .textSelection(.enabled)
                     }
                 }
             }
-            if let judged = TaskStartCard.judgedBy(card) { judgedRow(judged) }
+            if let judged = TaskStartCard.judgedBy(card, l10n: l10n) { judgedRow(judged) }
             links
-            Text(TaskStartCard.meta(card, ts: ts))
+            Text(TaskStartCard.meta(card, ts: ts, l10n: l10n))
                 .font(.orbitMeta).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if undelivered {
                 // Amber, not red: the turn was handed to a session that has not confirmed it.
-                Text(TaskStartCard.undelivered)
+                Text(words.undelivered)
                     .font(.orbitMeta).foregroundStyle(.orange)
             }
             raw
@@ -111,7 +113,7 @@ struct TaskStartCardView: View {
     private func queuedFoot(_ cancel: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
             QueuedWord()
-            Button("Cancel") { cancel() }
+            Button(l10n.t(OrbitL10n.Common.cancel)) { cancel() }
                 .buttonStyle(.plain)
                 .font(.orbitMeta)
                 .foregroundStyle(.tint)
@@ -124,12 +126,12 @@ struct TaskStartCardView: View {
         HStack(spacing: 6) {
             Image(systemName: "play.circle.fill")
                 .font(.orbitMeta).foregroundStyle(.tint)
-            Text(TaskStartCard.header)
+            Text(words.header)
                 .font(.orbitLabel.weight(.semibold)).foregroundStyle(.tint)
                 .lineLimit(1)
             Spacer(minLength: 6)
             if card.auto {
-                Text(TaskStartCard.autoLabel)
+                Text(words.autoLabel)
                     .font(.orbitMeta).foregroundStyle(.secondary)
                     .lineLimit(1)
                     .padding(.horizontal, 7).padding(.vertical, 2)
@@ -144,8 +146,11 @@ struct TaskStartCardView: View {
     /// link opens: the conversation that coordinates the project, or the deployment's own page. The
     /// door needs a read to answer that, which is why it is the model's and not the system's.
     private func projectRow(_ project: TaskStartProject) -> some View {
-        HStack(spacing: 4) {
-            Text(TaskStartCard.projectLabel).font(.orbitLabel).foregroundStyle(.secondary)
+        let label = words.projectRow(project.title)
+        return HStack(spacing: 4) {
+            if !label.before.isEmpty {
+                Text(label.before).font(.orbitLabel).foregroundStyle(.secondary)
+            }
             if let url = TaskStartCard.projectLink(card) {
                 Button {
                     // The app's own door; the system action is only for a card drawn with no app
@@ -208,7 +213,7 @@ struct TaskStartCardView: View {
                     .font(.orbitMeta).foregroundStyle(.secondary)
                 Text(judged).font(.orbitLabel.weight(.medium))
             }
-            if let how = TaskStartCard.judgedHow(card) {
+            if let how = TaskStartCard.judgedHow(card, l10n: l10n) {
                 Text(how)
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -222,7 +227,7 @@ struct TaskStartCardView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if showingDetails {
-                    Button(wholeCommand ? TaskStartCard.hideCommand : TaskStartCard.showCommand) {
+                    Button(wholeCommand ? words.hideCommand : words.showCommand) {
                         wholeCommand.toggle()
                     }
                     .buttonStyle(.plain).font(.orbitLabel).foregroundStyle(.tint)
@@ -244,7 +249,7 @@ struct TaskStartCardView: View {
                     showingDetails.toggle()
                 } label: {
                     HStack(spacing: 4) {
-                        Text(showingDetails ? TaskStartCard.hideDetails : TaskStartCard.showDetails)
+                        Text(showingDetails ? words.hideDetails : words.showDetails)
                         Image(systemName: showingDetails ? "chevron.up" : "chevron.down")
                             .font(.orbitMeta)
                     }
@@ -254,7 +259,7 @@ struct TaskStartCardView: View {
             }
             Spacer(minLength: 0)
             if let url = TaskStartCard.taskLink(card) {
-                Button(TaskStartCard.openTask) { openTaskLink(url) }
+                Button(words.openTask) { openTaskLink(url) }
                     .buttonStyle(.plain).font(.orbitLabel).foregroundStyle(.tint)
             }
         }
@@ -278,7 +283,7 @@ struct TaskStartCardView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 4)
         } label: {
-            Text(TaskStartCard.rawSummary)
+            Text(words.rawSummary)
                 .font(.orbitMeta)
                 .foregroundStyle(.secondary)
         }

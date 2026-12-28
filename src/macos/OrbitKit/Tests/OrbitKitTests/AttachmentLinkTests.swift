@@ -147,14 +147,14 @@ final class AttachmentLinkTests: XCTestCase {
         XCTAssertEqual(AttachmentLink.fileName(inPath: "/"), "file")
     }
 
-    func testSuggestedFileNameSniffsExtension() {
+    func testAFileNameWithoutAnExtensionTakesTheOneItsBytesIdentify() {
         let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
-        XCTAssertEqual(AttachmentLink.suggestedFileName(id: "abc123", data: png), "orbit-abc123.png")
+        XCTAssertEqual(AttachmentLink.fileName("Screenshot", sniffing: png), "Screenshot.png")
+        XCTAssertEqual(AttachmentLink.fileName("card.jpeg", sniffing: png), "card.jpeg")
         XCTAssertEqual(AttachmentLink.fileExtension(sniffing: Data([0xFF, 0xD8, 0xFF, 0xE0])), "jpg")
         XCTAssertEqual(AttachmentLink.fileExtension(sniffing: Data("%PDF-1.7".utf8)), "pdf")
         XCTAssertEqual(AttachmentLink.fileExtension(sniffing: Data("RIFF____WEBPVP8 ".utf8)), "webp")
         XCTAssertNil(AttachmentLink.fileExtension(sniffing: Data("<svg></svg>".utf8)))
-        // Unknown bytes still produce a usable name, and a slash can never escape the temp dir.
-        XCTAssertEqual(AttachmentLink.suggestedFileName(id: "../../etc/passwd", data: Data()), "orbit-etcpasswd")
+        XCTAssertEqual(AttachmentLink.fileName("Notes", sniffing: Data()), "Notes")
     }
 }

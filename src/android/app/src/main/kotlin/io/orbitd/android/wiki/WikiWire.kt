@@ -236,7 +236,19 @@ data class WikiSearchHit(val id: String, val kind: String? = null, val title: St
 /** `unavailable` says why nothing could be looked up (contract `searchUnavailable`, [WikiSearchUnavailable]); null on an
  * answer that searched a wiki. Kept as the server spelled it, so a value newer than this build still decodes. */
 @Serializable
-data class WikiSearchResponse(val q: String? = null, val hits: List<WikiSearchHit>? = null, val unavailable: String? = null)
+data class WikiSearchResponse(val q: String? = null, val hits: List<WikiSearchHit>? = null, val unavailable: String? = null,
+    val docs: WikiDocSearch? = null)
+
+/** What `include=docs` adds to a search (contract `docs.reads.search`): the sections that matched. [searched] is false when
+ * the documents were not looked at, [total] counts them all, [words] are the ones to mark. Null from an older server. */
+@Serializable
+data class WikiDocSearch(val searched: Boolean? = null, val total: Int? = null, val words: List<String>? = null,
+    val hits: List<WikiDocSearchHit>? = null)
+
+/** A written section of a document; [snippet] is the sentence that matched, null when only titles did. */
+@Serializable
+data class WikiDocSearchHit(val spaceSlug: String, val docSlug: String, val docTitle: String, val sectionKey: String,
+    val sectionTitle: String, val snippet: String? = null)
 
 /** The closed set behind [WikiSearchResponse.unavailable] (src/shared `WIKI_SEARCH_UNAVAILABLE`). */
 object WikiSearchUnavailable {

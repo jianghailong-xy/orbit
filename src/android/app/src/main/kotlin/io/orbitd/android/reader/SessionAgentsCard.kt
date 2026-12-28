@@ -28,6 +28,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.orbitd.android.R
+import io.orbitd.android.core.cards.SpanWords
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.watch.WatchIcons
 import io.orbitd.android.wiki.RelativeTime
 import io.orbitd.android.wiki.WikiRunsLogic
@@ -80,6 +84,7 @@ internal fun SessionAgentsCardView(
     val shape = RoundedCornerShape(8.dp)
     val ink = MaterialTheme.colorScheme.onSurface
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val l10n = LocalOrbitL10n.current
     Column(
         Modifier
             .fillMaxWidth()
@@ -94,10 +99,10 @@ internal fun SessionAgentsCardView(
                 .fillMaxWidth()
                 .clickable(
                     role = Role.Button,
-                    onClickLabel = if (opened) "Hides the agents" else "Shows the agents",
+                    onClickLabel = l10n.t(if (opened) Sessions.subagentHidesAgents else Sessions.subagentShowsAgents),
                     onClick = onToggle,
                 )
-                .semantics { contentDescription = summary.spoken }
+                .semantics { contentDescription = summary.spokenWords(l10n) }
                 .heightIn(min = 30.dp)
                 .padding(horizontal = 10.dp, vertical = 3.dp)
                 .testTag("session-agents:line"),
@@ -111,7 +116,7 @@ internal fun SessionAgentsCardView(
                 style = MaterialTheme.typography.labelMedium,
             )
             Text(
-                "Agents",
+                l10n.t(Sessions.subagentAgents),
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                 maxLines = 1,
                 softWrap = false,
@@ -123,7 +128,7 @@ internal fun SessionAgentsCardView(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        summary.band,
+                        summary.bandWords(l10n),
                         Modifier.weight(1f, fill = false),
                         style = MaterialTheme.typography.labelSmall,
                         color = secondary,
@@ -136,7 +141,7 @@ internal fun SessionAgentsCardView(
                     CircularProgressIndicator(
                         Modifier
                             .size(13.dp)
-                            .semantics { contentDescription = "Running" }
+                            .semantics { contentDescription = l10n.t(Sessions.displayRunning) }
                             .testTag("session-agents:spinner"),
                         strokeWidth = 2.dp,
                         color = MaterialTheme.colorScheme.primary,
@@ -144,14 +149,14 @@ internal fun SessionAgentsCardView(
                 } else {
                     Icon(
                         painterResource(R.drawable.ic_clock),
-                        "Queued",
+                        l10n.t(Sessions.displayQueued),
                         Modifier.size(13.dp).testTag("session-agents:queued"),
                         tint = secondary,
                     )
                 }
             } else {
                 Text(
-                    summary.band,
+                    summary.bandWords(l10n),
                     style = MaterialTheme.typography.labelSmall,
                     color = secondary,
                     maxLines = 1,
@@ -328,6 +333,7 @@ private fun AgentListRow(
     onClick: () -> Unit,
 ) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val l10n = LocalOrbitL10n.current
     val engine = run.engine?.takeIf { it.isNotEmpty() } ?: parentEngine?.takeIf { it.isNotEmpty() }
     val tone = SubagentEnd.tone(run.status)
     val failed = !run.isRunning && tone == SubagentEnd.Tone.FAILED
@@ -336,14 +342,14 @@ private fun AgentListRow(
         SubagentSessionSummary.sheetModelLabel(run)?.let(::add)
         run.place?.let(::add)
         if (!run.isRunning && !run.readonly && tone == SubagentEnd.Tone.OK && run.changedFiles.isNotEmpty()) {
-            add(if (run.changedFiles.size == 1) "1 file" else "${run.changedFiles.size} files")
+            add(l10n.t(Sessions.trayFiles, mapOf("count" to run.changedFiles.size)))
         }
     }
     val ending = when {
         run.isRunning || tone == SubagentEnd.Tone.OK -> null
-        run.status == "INTERRUPTED" -> "Interrupted"
-        run.status == "STOPPED" -> "Stopped"
-        else -> "Failed"
+        run.status == "INTERRUPTED" -> l10n.t(Sessions.displayInterrupted)
+        run.status == "STOPPED" -> l10n.t(Sessions.transcriptStopped)
+        else -> l10n.t(Sessions.transcriptFailed)
     }
     Row(
         Modifier
@@ -358,7 +364,7 @@ private fun AgentListRow(
             when {
                 run.isQueued -> Icon(
                     painterResource(R.drawable.ic_clock),
-                    "Queued",
+                    l10n.t(Sessions.displayQueued),
                     Modifier.size(13.dp),
                     tint = secondary,
                 )
@@ -369,7 +375,7 @@ private fun AgentListRow(
                 )
                 tone == SubagentEnd.Tone.OK -> Icon(
                     painterResource(R.drawable.ic_check),
-                    "Done",
+                    l10n.t(Common.statusDone),
                     Modifier.size(13.dp),
                     tint = secondary.copy(alpha = 0.7f),
                 )
@@ -383,7 +389,7 @@ private fun AgentListRow(
                 }
                 else -> Icon(
                     painterResource(R.drawable.ic_x_circle_filled),
-                    ending ?: "Failed",
+                    ending ?: l10n.t(Sessions.transcriptFailed),
                     Modifier.size(14.dp),
                     tint = MaterialTheme.colorScheme.error,
                 )
@@ -396,7 +402,7 @@ private fun AgentListRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    run.description?.takeIf { it.isNotBlank() } ?: run.type.ifBlank { "Agent" },
+                    run.description?.takeIf { it.isNotBlank() } ?: run.type.ifBlank { l10n.t(Sessions.approvalAgent) },
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                     maxLines = 1,
@@ -433,7 +439,7 @@ private fun AgentListRow(
             }
             if (run.isQueued && run.slotWait != null) {
                 Text(
-                    SubagentBlock.queuedLine(run.slotWait),
+                    SubagentBlock.queuedLine(run.slotWait, l10n),
                     style = MaterialTheme.typography.labelSmall,
                     color = secondary,
                     maxLines = 1,
@@ -463,6 +469,7 @@ private fun AgentListRow(
 
 @Composable
 private fun AgentRunTime(run: SubagentRun) {
+    val l10n = LocalOrbitL10n.current
     if (run.isQueued && run.slotWait != null) {
         var now by remember { mutableStateOf(Instant.now()) }
         LaunchedEffect(run.toolUseId, run.slotWait.since) {
@@ -472,7 +479,7 @@ private fun AgentRunTime(run: SubagentRun) {
             }
         }
         Text(
-            SubagentBlock.waitingElapsed(run.slotWait.since, now),
+            SubagentBlock.waitingElapsed(run.slotWait.since, now, l10n),
             style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -490,7 +497,7 @@ private fun AgentRunTime(run: SubagentRun) {
         }
         val secs = maxOf(0.0, Duration.between(start, now).toMillis() / 1000.0)
         Text(
-            WikiRunsLogic.duration(secs),
+            SpanWords.span(WikiRunsLogic.duration(secs), l10n),
             style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
             color = MaterialTheme.colorScheme.primary,
             maxLines = 1,
@@ -499,7 +506,7 @@ private fun AgentRunTime(run: SubagentRun) {
     } else {
         val elapsed = remember(run.startedAt, run.createdAt, run.endedAt) { SubagentBlock.duration(run) } ?: return
         Text(
-            elapsed,
+            SpanWords.span(elapsed, l10n),
             style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,

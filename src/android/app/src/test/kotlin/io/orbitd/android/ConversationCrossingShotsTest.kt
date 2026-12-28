@@ -32,7 +32,7 @@ import org.robolectric.shadows.ShadowDialog
 /**
  * The crossing card where the owner meets it (task 34vT0PEhdlq1lILqsg2WG): in the production shell, Launch's coordinator conversation
  * — the owner's message, the agent's answer, and the eight moves it asked for placed right after that answer — its details and answers
- * drawn on the card itself with no sheet, Approve pressed there, and the card answered in place; and, seen waiting, answered at
+ * drawn on the card itself with no sheet, Approve pressed there, and the card answered in place; arriving while the conversation is open; and, seen waiting, answered at
  * another end. A move batch is answered with ONE body through the session's batch door (owner 11-12). NATIVE frames and semantics are written under `$ORBIT_CROSSING_SHOTS` (default: the JVM's tmpdir), `conversation-*`.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -98,7 +98,11 @@ class ConversationCrossingShotsTest {
         }
     }
 
-    private fun publish() { ProjectShell.crossings = JsonArray(rows.reversed()).toString() }
+    /** The crossing door's rows, and the marker the server projects for their batch: after the agent's answer. */
+    private fun publish() {
+        ProjectShell.crossings = JsonArray(rows.reversed()).toString()
+        ProjectShell.coordMarkers = """[{"id":"crossing_batch:$batch","kind":"crossing_batch","refId":"$batch","at":"${rows.first()["requestedAt"]!!.jsonPrimitive.content}","afterSeq":2}]"""
+    }
     private fun answer(door: String, state: String) {
         val i = rows.indexOfFirst { it["publicId"]?.jsonPrimitive?.content == door }
         rows[i] = JsonObject(rows[i] + mapOf("state" to JsonPrimitive(state), "decidedAt" to JsonPrimitive(Instant.now().toString())))
@@ -108,7 +112,7 @@ class ConversationCrossingShotsTest {
     @Test fun pendingThenApprovedInTheConversation() {
         signIn(); open("orbit-session:$coord")
         await { shows("Move these tasks here?") && shows("I asked to move the 8 tasks") }
-        // The card is the agent's answer's neighbour in the transcript, not a card in the rail at its foot.
+        // The card is the agent's answer's neighbour in the transcript, drawn inline with its details and Approve/Refuse actions.
         val agent = compose.onNodeWithText("I asked to move the 8 tasks", substring = true, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
         val card = node(batch).fetchSemanticsNode().positionInRoot.y
         assertTrue("card below the agent's message", card > agent)
@@ -126,10 +130,28 @@ class ConversationCrossingShotsTest {
         assertNull("no sheet opened over the conversation", ShadowDialog.getLatestDialog())
         // The card in the conversation folds into its record and keeps the receipt.
         await { shows("Decision recorded") }
+        assertEquals("8 tasks from Runner v1: control-plane link to WebSocket · for criteria 4–11", text("$batch:summary"))
         assertTrue(text("$batch:receipt").matches(Regex("Decision recorded · ✓ Approved by you at \\d{1,2}:\\d{2}.*")))
         assertEquals("moved", text("$batch:badge"))
         assertEquals("8 tasks from Runner v1: control-plane link to WebSocket · for criteria 4–11", text("$batch:summary"))
         shot("conversation-answered-card")
+
+        node("$batch:preview").performClick()
+        compose.onNodeWithTag("$batch:unfolded", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Hide details", useUnmergedTree = true).assertExists()
+        shot("conversation-answered-unfolded")
+    }
+
+    /** The stream carries no markers: a card asked for after the page was read finds its place by reading the page's markers again. */
+    @Test fun aRequestArrivingWhileTheConversationIsOpenIsDrawnInIt() {
+        val (asked, marked) = ProjectShell.crossings to ProjectShell.coordMarkers
+        ProjectShell.crossings = null; ProjectShell.coordMarkers = "[]"
+        signIn(); open("orbit-session:$coord")
+        await { shows("I asked to move the 8 tasks") }
+        assertFalse(shows("Move these tasks here?"))
+        ProjectShell.crossings = asked; ProjectShell.coordMarkers = marked
+        ProjectShell.event("session.updated", coord)
+        await { shows("Move these tasks here?") && shows("move · 8 waiting") }
     }
 
     @Test fun seenWaitingThenRefusedAtAnotherEnd() {

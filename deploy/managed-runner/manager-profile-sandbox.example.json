@@ -18,6 +18,12 @@
   "sandboxBlockedCidrs": ["REPLACE_ME"],
   "sandboxProbeTargets": ["REPLACE_ME"],
   "sandboxResolvers": ["REPLACE_ME"],
+  "preview": {
+    "domain": "REPLACE_ME",
+    "edgeNamespace": "REPLACE_ME",
+    "hmacKey": "REPLACE_ME",
+    "edgePublicKey": "REPLACE_ME"
+  },
   "sizes": {
     "cpuMillis": { "default": 1000 },
     "memoryGiBPerCore": 4,

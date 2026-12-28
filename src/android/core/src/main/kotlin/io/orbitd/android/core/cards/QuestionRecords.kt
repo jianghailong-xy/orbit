@@ -1,5 +1,6 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.generated.Sessions
 import kotlinx.serialization.json.*
 
 /**
@@ -27,11 +28,11 @@ object QuestionRecords {
     }
 
     /** Under a reply given in the conversation instead of a pick, and over it once the card opens. */
-    const val REPLIED_IN_CHAT = "Replied in chat"
+    val REPLIED_IN_CHAT: String get() = englishWords.t(Sessions.approvalQuestionReplied)
     /** Over the words typed instead of a listed option, once the card opens. */
-    const val YOUR_ANSWER = "Your answer"
+    val YOUR_ANSWER: String get() = englishWords.t(Sessions.ownerRequestYourAnswer)
     /** Beside a question that took several picks: the words the question card itself uses. */
-    const val MULTIPLE_CHOICE = "Multiple choice"
+    val MULTIPLE_CHOICE: String get() = englishWords.t(Sessions.approvalQuestionMultiple)
 
     /** Error results that are the call failing rather than a person replying. */
     private val failurePrefixes = listOf("<tool_use_error>", "approval poll failed")

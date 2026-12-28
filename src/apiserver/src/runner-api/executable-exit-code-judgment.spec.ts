@@ -3,21 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
-/**
- * "The task's own session runs the command and the server derives DONE/FAILED from the exit code."
- *
- * That sentence described this controller until 2026-09-02, when the account owner had the
- * judgment machinery deleted; on 2026-09-03 the owner asked for the comparison itself back,
- * without any of the recording — "根据 exit code 来简单判断，不需要实际记录数据". So the sentence is
- * true again, and this file replaces the negative control that asserted it was false
- * (`executable-derivation-removal.spec.ts`).
- *
- * Restoring a derivation is easy to do too generously — the usual failure is to bring back the
- * comparison and, with it, the ledger that made it auditable. So this reads the whole
- * `turnComplete` handler and asserts three things: the comparison is there, `task.status` is the
- * ONLY thing it writes, and none of the removed evidence carriers came back with it.
- */
-
+// The owner decision of 2026-12-17 limits exit-code judgment to ordinary exits and legacy reports.
 const API = path.resolve(__dirname, '../..');
 const CONTROLLER = readFileSync(path.join(API, 'src/runner-api/runner-api.controller.ts'), 'utf8');
 
@@ -54,7 +40,7 @@ test('the derived status is the only Task write, and it is a compare-and-set', (
   const body = write.slice(0, write.indexOf('});'));
   for (const guard of [
     /status: \{ in: \[\.\.\.EXECUTABLE_ACCEPTANCE_PENDING_STATUSES\] \}/u,
-    /acceptanceCommand: lockedAcceptanceTask\.acceptanceCommand/u,
+    /acceptanceCommand: currentCheck\.acceptanceCommand/u,
     /acceptanceExpectedExitCode: expectedExitCode/u,
     /completionCriterion: 'EXECUTABLE'/u,
     /data: \{ status: derivedStatus \}/u,
@@ -63,42 +49,19 @@ test('the derived status is the only Task write, and it is a compare-and-set', (
   }
 });
 
-test('nothing about the run is recorded: the comparison writes one status and stops', () => {
-  // The account owner's instruction was that the exit code is a comparison input and not data.
-  // The removal suites already assert tree-wide that no deleted carrier came back; what belongs
-  // HERE is the shape of the block that replaced them, because that is where a "make it
-  // diagnosable" repair would land. It inserts nothing, and it hands nothing to a helper.
+test('only exits and legacy reports reach comparison, and an environment end never fails the session', () => {
   const handler = turnCompleteHandler();
-  const start = handler.indexOf('let acceptanceTaskChanged');
-  assert.ok(start > 0);
-  const comparison = handler.slice(start, handler.indexOf('acceptanceTaskAwaitingResult', start));
-  for (const forbidden of [/\.create\(/u, /createMany\(/u, /upsert\(/u, /taskComment/u,
-    /Evidence/u, /Judgment/u, /Attempt/u, /Ledger/u]) {
-    assert.doesNotMatch(comparison, forbidden,
-      `the comparison writes a record through ${forbidden}: nothing about the run may be stored`);
-  }
-  // `shellOutput` is not read on this path at all any more: the comparison needs one integer, and
-  // requiring the output would make an unread field able to withhold a judgment.
-  assert.doesNotMatch(comparison, /shellOutput/u,
-    'the comparison must not depend on output it does not use');
-  // And it touches the database exactly once. This is the measure that means something: every
-  // read this block does not perform is a fact it cannot have consulted, and every write it does
-  // not perform is a row it cannot have left behind. One `await`, and it is the status write.
-  const awaits = [...comparison.matchAll(/await\s+([A-Za-z0-9_.]+)/gu)].map((m) => m[1]);
-  assert.deepEqual(awaits, ['tx.task.updateMany'],
-    'the comparison reaches the database more than once; it has inputs or outputs it should not');
-});
-
-test('an incomparable turn still reaches the human signal, and only that turn does', () => {
-  const handler = turnCompleteHandler();
-  // Mutually exclusive by construction: the signal is guarded on the comparison NOT having moved
-  // the task, so a judged turn cannot also produce it.
-  assert.match(handler,
-    /if \(taskAcceptanceTurn && acceptanceTaskAwaitingResult && !acceptanceTaskChanged\) \{/u);
-  assert.match(handler, /postExecutableAcceptanceUnavailableComment\(/u);
-  // And the comparison is the only thing that can clear that flag.
-  const sets = [...handler.matchAll(/acceptanceTaskChanged = true/gu)];
-  assert.equal(sets.length, 1);
+  // A reason this server does not know is dropped, never refused: the round is judged as a legacy one.
+  assert.match(handler, /const reportedEndReason = taskAcceptanceTurn \? dto\.acceptanceEndReason : undefined/);
+  assert.match(handler, /\(ACCEPTANCE_END_REASONS as readonly string\[\]\)\.includes\(reportedEndReason\) \? reportedEndReason : null/);
+  assert.doesNotMatch(handler, /Unknown acceptance end reason/);
+  assert.match(handler, /const environmentEnd = endReason != null && endReason !== 'exited'/);
+  assert.match(handler, /if \(currentCheck && !environmentEnd && dto\.status === RunStatus\.SUCCEEDED && Number\.isInteger\(dto\.shellExitCode\)\)/);
+  assert.match(handler, /if \(environmentEnd\) \{\s+checkRetryAt = currentCheck \? acceptanceRetryAt/);
+  assert.match(handler, /if \(!checkRetryAt\) \{\s+checkNeedsAction = true;\s+const why = await openUnavailableCheck/);
+  assert.match(handler, /if \(taskAcceptanceTurn && acceptanceTaskAwaitingResult && !acceptanceTaskChanged && !environmentEnd\)/);
+  assert.match(handler, /await recordTaskAcceptanceRound\(tx, \{[^}]*endReason,[^}]*retryAt: checkRetryAt,/);
+  assert.match(handler, /turnOutcomeOf\(\{\s+kind: completedTurn\?\.kind,\s+status: dto\.status,\s+environmentEnd,/);
 });
 
 test('the pure criterion boundary owns the comparison and has no default arm', () => {

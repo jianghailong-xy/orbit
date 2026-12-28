@@ -98,11 +98,27 @@ final class AntigravityAccountsTests: XCTestCase {
         // The row carries the one closest to its limit — 3p-weekly, at 2% used — and the engine page
         // all four (accountWindows).
         XCTAssertEqual(RunnerPageFormat.engineWindows(hpc, engine: "antigravity", now: now).map(\.groupLabel), ["3p-weekly"])
-        let rows = RunnerPageFormat.accountWindows(hpc, engine: "antigravity", account: "default")
+        let rows = RunnerPageFormat.accountWindows(hpc, engine: "antigravity", account: "default", now: now)
         XCTAssertEqual(rows.map(\.groupLabel), ["gemini-weekly", "gemini-5h", "3p-weekly", "3p-5h"])
         XCTAssertEqual(rows.map(\.label), ["Weekly", "5-hour", "Weekly", "5-hour"])
         XCTAssertEqual(rows.map(\.percent), [0, 0, 2, 0])
         XCTAssertFalse(rows.contains(where: \.remaining), "the share used, as every other engine's")
+    }
+
+    /// A bucket whose reset passed since the last reading is the fresh one it now is, as the usage sheet
+    /// says: nothing used and no reset to name, rather than "94%, Resets 8:50 PM" at 8:55 PM.
+    func testABucketPastItsResetReadsFreshOnTheEnginePage() throws {
+        let reset = ISO8601DateFormatter().date(from: "2026-12-23T12:50:00Z")!
+        let hpc = try runner(engine(accounts: [("default", nil, "yes")], defaultBuckets: [
+            ["id": "gemini-weekly", "window": "weekly", "remainingFraction": 0.06, "resetTime": "2026-12-23T12:50:00Z"],
+            ["id": "3p-weekly", "window": "weekly", "remainingFraction": 0, "resetTime": "2026-12-24T07:25:00Z"]]))
+        let before = RunnerPageFormat.accountWindows(hpc, engine: "antigravity", account: "default",
+                                                     now: reset.addingTimeInterval(-60))
+        XCTAssertEqual(before.map(\.percent), [94, 100])
+        let after = RunnerPageFormat.accountWindows(hpc, engine: "antigravity", account: "default",
+                                                    now: reset.addingTimeInterval(300))
+        XCTAssertEqual(after.map(\.percent), [0, 100])
+        XCTAssertEqual(after.map { $0.window.resetsAt }, [nil, "2026-12-24T07:25:00Z"])
     }
 
     /// ③ Several read like Claude Code: "2 accounts signed in", and on the row the window closest to its
@@ -117,11 +133,11 @@ final class AntigravityAccountsTests: XCTestCase {
         XCTAssertEqual(RunnerPageFormat.engineNextAccount(hpc, engine: "antigravity", now: now), "Default")
         XCTAssertEqual(RunnerPageFormat.engineWindows(hpc, engine: "antigravity", now: now).map(\.groupLabel),
                        ["3p-weekly"])
-        XCTAssertEqual(RunnerPageFormat.accountWindows(hpc, engine: "antigravity", account: "default").map(\.percent),
+        XCTAssertEqual(RunnerPageFormat.accountWindows(hpc, engine: "antigravity", account: "default", now: now).map(\.percent),
                        [0, 0, 2, 0])
-        XCTAssertEqual(RunnerPageFormat.accountWindows(hpc, engine: "antigravity", account: work).map(\.percent),
+        XCTAssertEqual(RunnerPageFormat.accountWindows(hpc, engine: "antigravity", account: work, now: now).map(\.percent),
                        [39, 96, 0, 0])
-        XCTAssertEqual(RunnerPageFormat.accountWindows(hpc, engine: "antigravity", account: "gone"), [])
+        XCTAssertEqual(RunnerPageFormat.accountWindows(hpc, engine: "antigravity", account: "gone", now: now), [])
     }
 
     /// ④ Any account signed out is the row's to say, and the usual Sign In with it.
@@ -131,7 +147,7 @@ final class AntigravityAccountsTests: XCTestCase {
         XCTAssertEqual(RunnerPageFormat.engineStatus(try agy(hpc), runner: hpc),
                        RunnerPageFormat.Status(text: "Signed out", tone: .warn))
         XCTAssertTrue(RunnerPageFormat.needsSignIn(try agy(hpc)))
-        XCTAssertEqual(RunnerPageFormat.accountWindows(hpc, engine: "antigravity", account: work), [],
+        XCTAssertEqual(RunnerPageFormat.accountWindows(hpc, engine: "antigravity", account: work, now: now), [],
                        "a signed-out account has no quota")
         XCTAssertEqual(RunnerPageFormat.engineNextAccount(hpc, engine: "antigravity", now: now), "Default",
                        "a new session still starts on the one that is in, as web's row says")
@@ -142,8 +158,8 @@ final class AntigravityAccountsTests: XCTestCase {
         let defaultOut = try runner(engine(auth: "no", accounts: [("default", nil, "no"), (work, "Work", "yes")],
                                            others: [work: workBuckets]))
         XCTAssertEqual(RunnerPageFormat.engineStatus(try agy(defaultOut), runner: defaultOut)?.text, "Signed out")
-        XCTAssertEqual(RunnerPageFormat.accountWindows(defaultOut, engine: "antigravity", account: "default"), [])
-        XCTAssertEqual(RunnerPageFormat.accountWindows(defaultOut, engine: "antigravity", account: work).map(\.percent),
+        XCTAssertEqual(RunnerPageFormat.accountWindows(defaultOut, engine: "antigravity", account: "default", now: now), [])
+        XCTAssertEqual(RunnerPageFormat.accountWindows(defaultOut, engine: "antigravity", account: work, now: now).map(\.percent),
                        [39, 96, 0, 0])
         XCTAssertEqual(RunnerPageFormat.engineNextAccount(defaultOut, engine: "antigravity", now: now), "Work")
         XCTAssertEqual(RunnerPageFormat.engineWindows(defaultOut, engine: "antigravity", now: now).map(\.percent), [96])

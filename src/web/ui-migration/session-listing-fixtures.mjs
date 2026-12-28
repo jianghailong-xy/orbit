@@ -62,7 +62,7 @@ export function answerListing(rows, folders, searchParams, { needsYou = needsYou
     workspaceId: uuid(workspaceId),
     folderId: uuid(folderId),
     sessions: inScope.map((row) => ({
-      id: uuid(row.id), folderId: uuid(row.folderId ?? null), pinnedAt: date(row.pinnedAt), listedAt: date(row.listedAt),
+      id: uuid(row.id), title: row.title, folderId: uuid(row.folderId ?? null), pinnedAt: date(row.pinnedAt), listedAt: date(row.listedAt),
       createdAt: date(row.createdAt), lastTurnAt: date(row.lastTurnAt), completedAt: date(row.completedAt ?? row.archivedAt),
       projectId: uuid(row.projectMembership?.projectId ?? null),
       // The row's own fields, which place it in Open's attention sections (ListingRowFacts).
@@ -96,7 +96,9 @@ export function answerListing(rows, folders, searchParams, { needsYou = needsYou
       });
   const withFolders = !folderId && (!cursor || restarted);
   return {
-    ...(withFolders ? { folders: built.folders.map((tally) => ({ ...tally, folderId: fixtureId(tally.folderId) })) } : {}),
+    ...(withFolders ? { folders: built.folders.map((tally) => ({
+      ...tally, folderId: fixtureId(tally.folderId), projectIds: tally.projectIds.map(fixtureId),
+    })) } : {}),
     entries,
     next,
     ...(restarted ? { restarted: true } : {}),

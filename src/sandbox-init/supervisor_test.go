@@ -156,7 +156,7 @@ func TestMountTargetsNeverFollowLinks(t *testing.T) {
 }
 
 func TestSetupMountsNeedsAnUnpackedRoot(t *testing.T) {
-	err := setupMounts(filepath.Join(t.TempDir(), "rootfs"))
+	err := setupMounts(filepath.Join(t.TempDir(), "rootfs"), "/etc/hosts")
 	if err == nil || !strings.HasPrefix(err.Error(), "ROOTFS_MISSING") {
 		t.Errorf("got %v", err)
 	}

@@ -12,7 +12,8 @@ import {
 } from '../api';
 import { copyText } from '../lib/clipboard';
 import { encodeId } from '../lib/idCodec';
-import { countOf, EXPIRY_CHOICES, previewUrl, publicLinkUrl, shortDate, viewsLine } from '../lib/shareLinks';
+import { englishTranslator, useLocale, type Translator } from '../lib/locale';
+import { EXPIRY_CHOICES, previewUrl, publicLinkUrl, shortDate, viewsLine } from '../lib/shareLinks';
 import { useToast } from '../lib/toast';
 import { Button, LinkButton } from './ui/Button';
 import { Checkbox } from './ui/Checkbox';
@@ -29,21 +30,21 @@ import { SessionGuestsSection } from './SessionGuests';
  *  nothing below it is shared then. */
 interface LayerRow {
   layer: ShareLayer | null;
-  name: string;
-  detail: string | ((counts: ShareCounts | undefined) => string);
-  count: (counts: ShareCounts) => string;
+  name: (t: Translator['t']) => string;
+  detail: (t: Translator['t'], counts: ShareCounts | undefined) => string;
+  count: (t: Translator['t'], counts: ShareCounts) => string;
   warn?: true;
   under?: ShareLayer;
 }
 
 /** The Conversations layer's risk, in the contract's fixed words (§8). */
-export const CONVERSATIONS_RISK = 'Can include command output and file contents.';
+export const CONVERSATIONS_RISK = englishTranslator.t('settings.shareConversationsRisk');
 
 /** What the dialog says and does for one kind of root (docs/share-links-design.md §1, §8). */
 interface RootKindSpec {
-  title: string;
+  titleKey: 'settings.shareTitleSession' | 'settings.shareTitleTask' | 'settings.shareTitleProject' | 'settings.shareTitleWiki';
   /** Under "Anyone with the link": what a visitor can and cannot do. */
-  publicDetail: string;
+  publicDetailKey: 'settings.sharePublicDetailSession' | 'settings.sharePublicDetailOther';
   layers: readonly LayerRow[];
   /** The signed-in address "Copy link" hands out — never the public one. A session's also opens for its guests. */
   appPath: (id: string) => string;
@@ -54,20 +55,20 @@ interface RootKindSpec {
 /** The kinds of root this dialog is wired for. */
 const ROOT_KINDS: { readonly [K in ShareRootKind]?: RootKindSpec } = {
   SESSION: {
-    title: 'Share session',
-    publicDetail: 'Anyone with the link can view — no sign-in. They can’t reply or change anything.',
+    titleKey: 'settings.shareTitleSession',
+    publicDetailKey: 'settings.sharePublicDetailSession',
     layers: [
       {
         layer: null,
-        name: 'Messages',
-        detail: 'What you and the agent wrote',
-        count: (counts) => countOf(counts.messages ?? 0, 'message'),
+        name: (t) => t('settings.shareLayerMessages'),
+        detail: (t) => t('settings.shareLayerMessagesDetail'),
+        count: (t, counts) => t('settings.shareCountMessages', { count: counts.messages ?? 0 }),
       },
       {
         layer: 'toolOutput',
-        name: 'Tool calls and output',
-        detail: 'Commands, file reads and what they returned. Off shows only which tools ran.',
-        count: (counts) => countOf(counts.toolCalls ?? 0, 'call'),
+        name: (t) => t('settings.shareLayerToolOutput'),
+        detail: (t) => t('settings.shareLayerToolOutputDetail'),
+        count: (t, counts) => t('settings.shareCountCalls', { count: counts.toolCalls ?? 0 }),
       },
     ],
     appPath: (id) => `/sessions/${encodeId(id)}`,
@@ -75,27 +76,30 @@ const ROOT_KINDS: { readonly [K in ShareRootKind]?: RootKindSpec } = {
     shows: [['session'], ['sessions']],
   },
   TASK: {
-    title: 'Share task',
-    publicDetail: 'Anyone with the link can view — no sign-in. They can’t change anything.',
+    titleKey: 'settings.shareTitleTask',
+    publicDetailKey: 'settings.sharePublicDetailOther',
     layers: [
       {
         layer: null,
-        name: 'Overview',
-        detail: 'Description, acceptance, dependencies and runs',
-        count: () => 'Always',
+        name: (t) => t('settings.shareLayerOverview'),
+        detail: (t) => t('settings.shareLayerOverviewTaskDetail'),
+        count: (t) => t('settings.shareAlways'),
       },
       {
         layer: 'commentsAndFiles',
-        name: 'Comments & files',
-        detail: 'Written by agents and people',
-        count: (counts) =>
-          [countOf(counts.comments ?? 0, 'comment'), ...(counts.files ? [countOf(counts.files, 'file')] : [])].join(' · '),
+        name: (t) => t('settings.shareLayerCommentsFiles'),
+        detail: (t) => t('settings.shareLayerCommentsFilesDetail'),
+        count: (t, counts) =>
+          [
+            t('settings.shareCountComments', { count: counts.comments ?? 0 }),
+            ...(counts.files ? [t('settings.shareCountFiles', { count: counts.files })] : []),
+          ].join(' · '),
       },
       {
         layer: 'conversations',
-        name: 'Conversations',
-        detail: CONVERSATIONS_RISK,
-        count: (counts) => countOf(counts.transcripts ?? 0, 'transcript'),
+        name: (t) => t('settings.shareLayerConversations'),
+        detail: (t) => t('settings.shareConversationsRisk'),
+        count: (t, counts) => t('settings.shareCountTranscripts', { count: counts.transcripts ?? 0 }),
         warn: true,
       },
     ],
@@ -104,38 +108,46 @@ const ROOT_KINDS: { readonly [K in ShareRootKind]?: RootKindSpec } = {
     shows: [],
   },
   PROJECT: {
-    title: 'Share project',
-    publicDetail: 'Anyone with the link can view — no sign-in. They can’t change anything.',
+    titleKey: 'settings.shareTitleProject',
+    publicDetailKey: 'settings.sharePublicDetailOther',
     layers: [
       {
         layer: null,
-        name: 'Overview',
-        detail: 'Goal, work overview, acceptance criteria and task graph',
-        count: () => 'Always',
+        name: (t) => t('settings.shareLayerOverview'),
+        detail: (t) => t('settings.shareLayerOverviewProjectDetail'),
+        count: (t) => t('settings.shareAlways'),
       },
       {
         layer: 'taskPages',
-        name: 'Task pages',
-        detail: 'Description, acceptance and runs for each task',
-        count: (counts) => countOf(counts.tasks ?? 0, 'task'),
+        name: (t) => t('settings.shareLayerTaskPages'),
+        detail: (t) => t('settings.shareLayerTaskPagesDetail'),
+        count: (t, counts) => t('settings.shareCountTasks', { count: counts.tasks ?? 0 }),
       },
       {
         layer: 'commentsAndFiles',
-        name: 'Comments & files',
-        detail: 'Written by agents and people',
-        count: (counts) =>
-          [countOf(counts.comments ?? 0, 'comment'), ...(counts.files ? [countOf(counts.files, 'file')] : [])].join(' · '),
+        name: (t) => t('settings.shareLayerCommentsFiles'),
+        detail: (t) => t('settings.shareLayerCommentsFilesDetail'),
+        count: (t, counts) =>
+          [
+            t('settings.shareCountComments', { count: counts.comments ?? 0 }),
+            ...(counts.files ? [t('settings.shareCountFiles', { count: counts.files })] : []),
+          ].join(' · '),
         under: 'taskPages',
       },
       {
         layer: 'conversations',
-        name: 'Conversations',
+        name: (t) => t('settings.shareLayerConversations'),
         // What the transcripts are, then the fixed risk sentence (§8).
-        detail: (counts) =>
-          counts
-            ? `${countOf(counts.runs ?? 0, 'run')}${(counts.transcripts ?? 0) > (counts.runs ?? 0) ? ' and the coordinator' : ''}. ${CONVERSATIONS_RISK}`
-            : CONVERSATIONS_RISK,
-        count: (counts) => countOf(counts.transcripts ?? 0, 'transcript'),
+        detail: (t, counts) => {
+          if (!counts) return t('settings.shareConversationsRisk');
+          const runs = counts.runs ?? 0;
+          const lead =
+            (counts.transcripts ?? 0) > runs
+              ? t('settings.shareCountRunsCoordinator', { count: runs })
+              : t('settings.shareCountRuns', { count: runs });
+          return `${lead}. ${t('settings.shareConversationsRisk')}`;
+        },
+        count: (t, counts) => t('settings.shareCountTranscripts', { count: counts.transcripts ?? 0 }),
         warn: true,
         under: 'taskPages',
       },
@@ -146,21 +158,21 @@ const ROOT_KINDS: { readonly [K in ShareRootKind]?: RootKindSpec } = {
     shows: [],
   },
   WIKI: {
-    title: 'Share wiki',
-    publicDetail: 'Anyone with the link can view — no sign-in. They can’t change anything.',
+    titleKey: 'settings.shareTitleWiki',
+    publicDetailKey: 'settings.sharePublicDetailOther',
     layers: [
       {
         layer: null,
-        name: 'Documents',
-        detail: 'The wiki’s home and every document written so far',
-        count: (counts) => countOf(counts.documents ?? 0, 'document'),
+        name: (t) => t('settings.shareLayerDocuments'),
+        detail: (t) => t('settings.shareLayerDocumentsDetail'),
+        count: (t, counts) => t('settings.shareCountDocuments', { count: counts.documents ?? 0 }),
       },
       {
         layer: 'footnotes',
-        name: 'Footnotes',
+        name: (t) => t('settings.shareLayerFootnotes'),
         // What a footnote shows, then the fixed risk sentence (§8).
-        detail: `The quotes and code each sentence cites, with file paths and lines. ${CONVERSATIONS_RISK}`,
-        count: (counts) => countOf(counts.footnotes ?? 0, 'footnote'),
+        detail: (t) => `${t('settings.shareFootnotesDetail')} ${t('settings.shareConversationsRisk')}`,
+        count: (t, counts) => t('settings.shareCountFootnotes', { count: counts.footnotes ?? 0 }),
         warn: true,
       },
     ],
@@ -177,10 +189,6 @@ const ROOT_KINDS: { readonly [K in ShareRootKind]?: RootKindSpec } = {
 export const canShareKind = (kind: ShareRootKind): boolean => ROOT_KINDS[kind] != null;
 
 export const shareLinkQueryKey = (kind: ShareRootKind, id: string) => ['share-links', kind, id] as const;
-
-// The contract's words for turning a link off (§8).
-const TURN_OFF_TITLE = 'Turn off this link?';
-const TURN_OFF_DETAIL = 'Anyone who has it loses access right away.';
 
 /**
  * The one Share dialog: Access (Only you / Anyone with the link), the public link and Copy, the
@@ -210,6 +218,7 @@ export function ShareModal({
    *  message, which the section's consequence line says. Without it the dialog has no People section. */
   guests?: { runnerName: string; permissionMode: string };
 }) {
+  const { t, resolved: locale } = useLocale();
   const spec = ROOT_KINDS[kind];
   const message = useToast();
   const qc = useQueryClient();
@@ -247,10 +256,10 @@ export function ShareModal({
     onError: (e: Error, body) =>
       message.error(
         body.include
-          ? "Couldn't change what the link includes"
+          ? t('settings.shareUpdateIncludeFailed')
           : body.expiresAt !== undefined
-            ? "Couldn't change when the link expires"
-            : "Couldn't turn on the link",
+            ? t('settings.shareUpdateExpiryFailed')
+            : t('settings.shareTurnOnFailed'),
         e.message,
       ),
   });
@@ -263,7 +272,7 @@ export function ShareModal({
       setExpiryChoice(null);
       refreshShown();
     },
-    onError: (e: Error) => message.error("Couldn't turn off the link", e.message),
+    onError: (e: Error) => message.error(t('settings.sharedLinksTurnOffFailed', { count: 1 }), e.message),
   });
 
   if (!spec) return null;
@@ -276,7 +285,7 @@ export function ShareModal({
   const copy = (text: string, done: string) => {
     void copyText(text).then((ok) => {
       if (!ok) {
-        message.error("Couldn't copy the link");
+        message.error(t('settings.sharedLinksCopyFailed'));
         return;
       }
       message.success(done);
@@ -303,12 +312,12 @@ export function ShareModal({
               {
                 key: 'private',
                 icon: <LockOutlined />,
-                textValue: 'Only you',
+                textValue: t('settings.shareOnlyYou'),
                 selected: !link,
                 label: (
                   <AccessOption
-                    title="Only you"
-                    detail="Turns the link off. Turning it on again makes a new link."
+                    title={t('settings.shareOnlyYou')}
+                    detail={t('settings.shareOnlyYouDetail')}
                     chosen={!link}
                   />
                 ),
@@ -319,26 +328,32 @@ export function ShareModal({
               {
                 key: 'public',
                 icon: <GlobalOutlined />,
-                textValue: 'Anyone with the link',
+                textValue: t('settings.shareAnyoneWithLink'),
                 selected: !!link,
-                label: <AccessOption title="Anyone with the link" detail="No sign-in needed to view." chosen={!!link} />,
+                label: (
+                  <AccessOption
+                    title={t('settings.shareAnyoneWithLink')}
+                    detail={t('settings.shareAnyoneWithLinkDetail')}
+                    chosen={!!link}
+                  />
+                ),
                 onSelect: () => {
                   if (!link) putMut.mutate({});
                 },
               },
             ]}
             trigger={
-              <button ref={accessButton} type="button" className="share-access-select" aria-label="Access">
-                {link ? 'Anyone with the link' : 'Only you'} <DownOutlined className="share-access-caret" />
+              <button ref={accessButton} type="button" className="share-access-select" aria-label={t('settings.shareAccess')}>
+                {link ? t('settings.shareAnyoneWithLink') : t('settings.shareOnlyYou')} <DownOutlined className="share-access-caret" />
               </button>
             }
           />
           <div className="share-access-detail">
             {link
-              ? spec.publicDetail
+              ? t(spec.publicDetailKey)
               : people
-                ? 'No public link. People you invite below can still open and reply.'
-                : 'Only you can open it, signed in. Choose “Anyone with the link” to make a public link.'}
+                ? t('settings.sharePrivateWithGuestsDetail')
+                : t('settings.sharePrivateDetail')}
           </div>
         </div>
       </div>
@@ -348,10 +363,10 @@ export function ShareModal({
         onOpenChange={(next) => {
           if (!next) setConfirmOff(false);
         }}
-        title={TURN_OFF_TITLE}
-        description={TURN_OFF_DETAIL}
-        confirmText="Turn off"
-        cancelText="Cancel"
+        title={t('settings.sharedLinksTurnOffTitle')}
+        description={t('settings.sharedLinksTurnOffDetail')}
+        confirmText={t('settings.sharedLinksTurnOff')}
+        cancelText={t('common.cancel')}
         danger
         confirmLoading={offMut.isPending}
         side="bottom"
@@ -367,16 +382,16 @@ export function ShareModal({
   const expiryValue = expiryChoice ?? (expiry ? 'until' : 'never');
 
   return (
-    <Dialog open={open} onClose={onClose} title={spec.title} width={520} className="share-dialog" returnFocus={returnFocus}>
+    <Dialog open={open} onClose={onClose} title={t(spec.titleKey)} width={520} className="share-dialog" returnFocus={returnFocus}>
       {shareQ.isPending ? (
         <div className="share-dialog-state">
           <Spinner />
         </div>
       ) : shareQ.isError ? (
         <div className="share-dialog-state">
-          Couldn’t load this link: {shareQ.error.message}{' '}
+          {t('settings.shareCouldNotLoad')} {shareQ.error.message}{' '}
           <Button size="small" onClick={() => void shareQ.refetch()}>
-            Retry
+            {t('common.retry')}
           </Button>
         </div>
       ) : !link ? (
@@ -385,16 +400,16 @@ export function ShareModal({
           {people}
           <div className="share-dialog-foot">
             <span className="share-dialog-stat">
-              Copy link{' '}
+              {t('settings.sharedLinksCopyLink')}{' '}
               <span className="share-dialog-muted">
-                {people ? '— works for you and the people you invite' : '— the signed-in link, for yourself'}
+                {people ? t('settings.shareFootGuestsLink') : t('settings.shareFootSelfLink')}
               </span>
             </span>
             <Button
               icon={<LinkOutlined />}
-              onClick={() => copy(`${window.location.origin}${appPath ?? spec.appPath(rootId)}`, 'Link copied')}
+              onClick={() => copy(`${window.location.origin}${appPath ?? spec.appPath(rootId)}`, t('settings.sharedLinksLinkCopied'))}
             >
-              Copy link
+              {t('settings.sharedLinksCopyLink')}
             </Button>
           </div>
         </>
@@ -405,29 +420,30 @@ export function ShareModal({
             <input
               className="share-dialog-url-input"
               readOnly
-              aria-label="Public link"
+              aria-label={t('settings.sharePublicLinkInput')}
               value={publicLinkUrl(link.token)}
               onFocus={(e) => e.target.select()}
             />
             <Button
               variant="primary"
               icon={copied ? <CheckOutlined /> : <CopyOutlined />}
-              onClick={() => copy(publicLinkUrl(link.token), 'Link copied')}
+              onClick={() => copy(publicLinkUrl(link.token), t('settings.sharedLinksLinkCopied'))}
             >
-              {copied ? 'Copied' : 'Copy'}
+              {copied ? t('settings.shareCopied') : t('settings.accessTokensCopy')}
             </Button>
           </div>
 
-          <div className="share-dialog-label">Includes</div>
+          <div className="share-dialog-label">{t('settings.shareIncludes')}</div>
           <div className="share-layers">
             {spec.layers.map((row) => {
               const on = row.layer === null || link.include[row.layer] !== false;
               // Under a layer that is off, this one shares nothing whatever it says: greyed out.
               const idle = row.under !== undefined && link.include[row.under] === false;
-              const detail = typeof row.detail === 'function' ? row.detail(counts) : row.detail;
+              const name = row.name(t);
+              const detail = row.detail(t, counts);
               return (
                 <div
-                  key={row.name}
+                  key={row.layer ?? 'root'}
                   className={`share-layer${row.under ? ' is-nested' : ''}${idle ? ' is-idle' : ''}`}
                   data-layer={row.layer ?? 'overview'}
                 >
@@ -440,34 +456,36 @@ export function ShareModal({
                       if (layer) putMut.mutate({ include: { [layer]: checked } });
                     }}
                   >
-                    <span className="share-layer-name">{row.name}</span>
+                    <span className="share-layer-name">{name}</span>
                     <span className={`share-layer-detail${row.warn && on && !idle ? ' is-warn' : ''}`}>{detail}</span>
                   </Checkbox>
-                  <span className="share-layer-count">{counts ? row.count(counts) : ''}</span>
+                  <span className="share-layer-count">{counts ? row.count(t, counts) : ''}</span>
                 </div>
               );
             })}
           </div>
 
           <div className="share-dialog-row">
-            <span className="share-dialog-key">Updates</span>
+            <span className="share-dialog-key">{t('settings.shareUpdates')}</span>
             <span className="share-dialog-live">
               <i aria-hidden />
-              Live — viewers see changes as they happen
+              {t('settings.shareLiveLine')}
             </span>
           </div>
           <div className="share-dialog-row">
-            <span className="share-dialog-key">Expires</span>
+            <span className="share-dialog-key">{t('settings.shareExpires')}</span>
             <Select
               size="small"
-              aria-label="Expires"
+              aria-label={t('settings.shareExpires')}
               className="share-dialog-expiry"
               matchTriggerWidth={false}
               disabled={busy}
               value={expiryValue}
-              options={EXPIRY_CHOICES.map(({ value, label }) => ({ value, label }))}
+              options={EXPIRY_CHOICES.map(({ value, labelKey }) => ({ value, label: t(labelKey) }))}
               // A link reopened with an expiry has no duration any more, only the day it stops.
-              renderValue={(value, option) => (value === 'until' && expiry ? `Until ${shortDate(expiry)}` : option?.label ?? value)}
+              renderValue={(value, option) =>
+                value === 'until' && expiry ? t('settings.shareUntilDate', { date: shortDate(expiry, locale) }) : option?.label ?? value
+              }
               onValueChange={(value) => {
                 if (value === null) return;
                 const days = EXPIRY_CHOICES.find((choice) => choice.value === value)?.days ?? null;
@@ -478,19 +496,19 @@ export function ShareModal({
               }}
             />
             {expiry && expiryValue !== 'until' && (
-              <span className="share-dialog-hint">Stops working {shortDate(expiry)}</span>
+              <span className="share-dialog-hint">{t('settings.shareStopsWorkingDate', { date: shortDate(expiry, locale) })}</span>
             )}
           </div>
 
           {people}
           <div className="share-dialog-foot">
-            <span className="share-dialog-stat">{viewsLine(link, Date.now())}</span>
+            <span className="share-dialog-stat">{viewsLine(link, Date.now(), t)}</span>
             {/* The owner looking at their own link before handing it out is not a visit (?preview=1). */}
             <LinkButton href={previewUrl(link.token)} target="_blank" rel="noopener noreferrer">
-              Preview ↗
+              {t('common.preview')} ↗
             </LinkButton>
             <Button variant="primary" onClick={onClose}>
-              Done
+              {t('common.done')}
             </Button>
           </div>
         </>

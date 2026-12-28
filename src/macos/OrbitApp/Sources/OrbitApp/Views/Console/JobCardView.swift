@@ -51,6 +51,7 @@ struct JobCardView: View {
     let card: ToolCard
     @Environment(\.jobCardHost) private var host
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.l10n) private var l10n
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var hSize
     #endif
@@ -88,7 +89,7 @@ struct JobCardView: View {
     private func look(now: Date) -> BgJobCard.Look {
         BgJobCard.look(input: card.input, jobId: jobId, startedAt: BgJobCard.receipt(card.result)?.startedAt,
                        proc: proc, wakes: wakes, tail: tail, live: host?.live ?? false,
-                       canStop: host != nil, where: host?.place, now: now)
+                       canStop: host != nil, where: host?.place, now: now, l10n: l10n)
     }
 
     var body: some View {
@@ -110,9 +111,9 @@ struct JobCardView: View {
             guard was, !now, polled, !gone, tail?.status == "running", let jobId, let host else { return }
             Task { if let last = try? await host.tail(jobId) { tail = last } }
         }
-        .orbitConfirmation(BgJobCard.stopConfirm, isPresented: $asking) {
-            Button(BgJobCard.stop, role: .destructive) { stopJob() }
-            Button("Cancel", role: .cancel) {}
+        .orbitConfirmation(l10n.t(OrbitL10n.Sessions.transcriptJobStopTitle), isPresented: $asking) {
+            Button(l10n.t(OrbitL10n.Sessions.transcriptStop), role: .destructive) { stopJob() }
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         }
     }
 
@@ -188,7 +189,7 @@ struct JobCardView: View {
         // The folded card's Stop: its long-press (iOS) or right-click (macOS) menu.
         .contextMenu {
             if look.stoppable {
-                Button(BgJobCard.stop, systemImage: "stop.circle") { asking = true }
+                Button(l10n.t(OrbitL10n.Sessions.transcriptStop), systemImage: "stop.circle") { asking = true }
             }
         }
         .accessibilityIdentifier("job-card")
@@ -257,7 +258,7 @@ struct JobCardView: View {
     /// blank once the transcript detaches and reattaches the row (see `SpinnerGlyph`).
     @ViewBuilder private func mark(_ phase: BgJobCard.Phase) -> some View {
         switch phase {
-        case .running: SpinnerGlyph(color: .toolSpinner).accessibilityLabel("running")
+        case .running: SpinnerGlyph(color: .toolSpinner).accessibilityLabel(l10n.t(OrbitL10n.Sessions.projectStateRunning))
         case .done: Image(systemName: "checkmark.circle.fill").font(.orbitLabel).foregroundStyle(.green)
         case .failed: Image(systemName: "xmark.circle.fill").font(.orbitLabel).foregroundStyle(.red)
         case .killed: Image(systemName: "stop.circle.fill").font(.orbitLabel).foregroundStyle(.gray)
@@ -288,7 +289,7 @@ struct JobCardView: View {
                     .foregroundStyle(failed ? AnyShapeStyle(Color.red) : AnyShapeStyle(.secondary))
                     .lineLimit(2).truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Button(BgJobCard.showFullOutput) { open = true }
+                Button(l10n.t(OrbitL10n.Sessions.transcriptJobShowFull)) { open = true }
                     .buttonStyle(.plain).font(.orbitMeta).foregroundStyle(.tint)
             }
         }
@@ -318,7 +319,7 @@ struct JobCardView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if shown.count < look.lines.count {
-                        Button(BgJobCard.showAll(look.lines.count)) { allLines = true }
+                        Button(BgJobCard.showAll(look.lines.count, l10n: l10n)) { allLines = true }
                             .buttonStyle(.plain).font(.orbitMeta).foregroundStyle(.tint)
                     }
                 }
@@ -326,7 +327,7 @@ struct JobCardView: View {
                 .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
             }
             if look.stoppable {
-                Button(BgJobCard.stop) { asking = true }
+                Button(l10n.t(OrbitL10n.Sessions.transcriptStop)) { asking = true }
                     .buttonStyle(.plain).font(.orbitLabel).foregroundStyle(.tint)
                     .accessibilityIdentifier("job-stop")
             }
@@ -338,7 +339,7 @@ struct JobCardView: View {
     /// `Woke the agent 1 time`, one row per wake with what the agent read behind it.
     private var wakeBlock: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(BgJobCard.wokeHead(wakes.count)).font(.orbitSubtext).foregroundStyle(.secondary)
+            Text(BgJobCard.wokeHead(wakes.count, l10n: l10n)).font(.orbitSubtext).foregroundStyle(.secondary)
             ForEach(Array(wakes.enumerated()), id: \.offset) { _, wake in
                 JobWakeRow(wake: wake)
             }
@@ -352,11 +353,12 @@ struct JobCardView: View {
 /// One time the job woke its agent: when, what it said, when the agent read it, and what it read.
 private struct JobWakeRow: View {
     let wake: BgJobCard.WakeSeen
+    @Environment(\.l10n) private var l10n
     @State private var showingRaw = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(BgJobCard.wakeLine(wake)).font(.orbitSubtext).foregroundStyle(.primary.opacity(0.8))
+            Text(BgJobCard.wakeLine(wake, l10n: l10n)).font(.orbitSubtext).foregroundStyle(.primary.opacity(0.8))
             DisclosureGroup(isExpanded: $showingRaw) {
                 Text(wake.text)
                     .font(.orbitMonoFine).foregroundStyle(.tertiary)
@@ -364,7 +366,7 @@ private struct JobWakeRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 2)
             } label: {
-                Text(BgJobCard.rawSummary).font(.orbitMeta).foregroundStyle(.secondary)
+                Text(l10n.t(OrbitL10n.Sessions.transcriptWhatAgentRead)).font(.orbitMeta).foregroundStyle(.secondary)
             }
         }
     }

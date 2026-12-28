@@ -29,12 +29,12 @@ final class TranscriptSettlementTests: XCTestCase {
     }
 
     private func authIDs(_ r: TranscriptReducer) -> [String] {
-        r.state.items.compactMap { if case .authError(let id, _) = $0 { return id }; return nil }
+        r.state.items.compactMap { if case .authError(let id, _, _) = $0 { return id }; return nil }
     }
 
     private func switchIDs(_ r: TranscriptReducer) -> [String] {
         r.state.items.compactMap {
-            if case .notice(let id, _, let accountSwitch) = $0, accountSwitch { return id }
+            if case .notice(let id, _, let accountSwitch, _) = $0, accountSwitch { return id }
             return nil
         }
     }

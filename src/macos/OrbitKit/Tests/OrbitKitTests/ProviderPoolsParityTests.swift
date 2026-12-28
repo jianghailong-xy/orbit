@@ -268,40 +268,28 @@ final class ProviderPoolsParityTests: XCTestCase {
     /// The web's sentence for the member the next session starts on ends by saying how it was chosen,
     /// which differs for a shared pool's key; an account pool's words are the branch this client says.
     func testTheAccountSaysWhoseItIsInTheWebsSentences() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let web = try source("src/web/src/lib/providerPools.ts")
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+        for key in [OrbitL10n.Settings.poolAccountHelpRunning,
+                    OrbitL10n.Settings.poolAccountHelpStartsKey,
+                    OrbitL10n.Settings.poolAccountHelpStartsAccount] {
+            XCTAssertTrue(web.contains("'\(key)'"), "providerPools.ts no longer references \(key)")
+            XCTAssertFalse(zh.t(key, ["pool": "P", "member": "M"]).isEmpty)
+        }
         let pool = ProviderPool(id: "p", slug: "s", label: "POOLNAME")
         let member = PoolMember(id: "m", slug: "k", label: "MEMBERNAME", state: .available)
-        func theirs(_ current: Bool) -> String {
-            ProviderPools.accountHelp(pool: pool, account: PoolAccount(member: member, current: current))
-                .replacingOccurrences(of: "POOLNAME", with: "${pool.label}")
-                .replacingOccurrences(of: "MEMBERNAME", with: "${account.member.label}")
-        }
-        XCTAssertTrue(web.contains("`\(theirs(true))`"), "providerPools.ts has no `\(theirs(true))`")
-        let next = theirs(false)
-        let chosen = " — the account whose quota resets soonest"
-        XCTAssertTrue(next.hasSuffix(chosen))
-        let opening = next.dropLast(chosen.count)
-        XCTAssertTrue(web.contains("`\(opening) — ${ pool.shared ? 'the key it picks for you right now' : 'the account whose quota resets soonest' }`"),
-                      "providerPools.ts no longer says `\(next)` for an account pool")
-        // A shared pool's key says the same sentence with the web's other branch, which the ternary
-        // above already carries — so it has to be the same opening and the one word changed.
+        XCTAssertEqual(ProviderPools.accountHelp(pool: pool, account: PoolAccount(member: member, current: true)),
+                       en.t(OrbitL10n.Settings.poolAccountHelpRunning, ["pool": "POOLNAME", "member": "MEMBERNAME"]))
+        XCTAssertEqual(ProviderPools.accountHelp(pool: pool, account: PoolAccount(member: member, current: false)),
+                       en.t(OrbitL10n.Settings.poolAccountHelpStartsAccount, ["pool": "POOLNAME", "member": "MEMBERNAME"]))
         let shared = ProviderPool(id: "p", slug: "s", label: "POOLNAME", members: [member],
                                   shared: SharedPool(id: "p", slug: "s", label: "POOLNAME"))
-        let asKey = ProviderPools
-            .accountHelp(pool: shared, account: PoolAccount(member: member, current: false))
-            .replacingOccurrences(of: "POOLNAME", with: "${pool.label}")
-            .replacingOccurrences(of: "MEMBERNAME", with: "${account.member.label}")
-        XCTAssertTrue(asKey.hasSuffix(" — the key it picks for you right now"), asKey)
-        XCTAssertEqual(asKey.replacingOccurrences(of: "the key it picks for you right now",
-                                                  with: "the account whose quota resets soonest"),
-                       next, "a shared pool's sentence differs from an account pool's in one branch only")
-        // Running — as opposed to starting — names the key the same way either kind does.
-        XCTAssertEqual(ProviderPools
-            .accountHelp(pool: shared, account: PoolAccount(member: member, current: true))
-            .replacingOccurrences(of: "POOLNAME", with: "${pool.label}")
-            .replacingOccurrences(of: "MEMBERNAME", with: "${account.member.label}"),
-                       theirs(true))
+        XCTAssertEqual(ProviderPools.accountHelp(pool: shared, account: PoolAccount(member: member, current: false)),
+                       en.t(OrbitL10n.Settings.poolAccountHelpStartsKey, ["pool": "POOLNAME", "member": "MEMBERNAME"]))
+        XCTAssertEqual(ProviderPools.accountHelp(pool: shared, account: PoolAccount(member: member, current: true)),
+                       en.t(OrbitL10n.Settings.poolAccountHelpRunning, ["pool": "POOLNAME", "member": "MEMBERNAME"]))
     }
 
     /// A pool that cannot run is greyed in the words the server puts on it (`poolViews`' `unavailable`),
@@ -324,23 +312,24 @@ final class ProviderPoolsParityTests: XCTestCase {
     /// A spent pool says when it frees up in the words the pool's head says it on /providers
     /// (AccountPools' `PoolGauge`), where "All spent · " and "resets …" are two runs of one line.
     func testASpentPoolSaysWhenInThePoolHeadsWords() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let web = try source("src/web/src/components/AccountPools.tsx")
         let now = RelativeTime.parse("2026-09-25T09:00:00.000Z")!
         let spent = ProviderPool(id: "p", slug: "s", label: "L", resetsAt: "2026-09-25T10:30:00.000Z",
                                  members: [PoolMember(id: "m", slug: "k", label: "K", state: .spent)])
         let withReset = try XCTUnwrap(ProviderPools.spentNote(spent, now: now))
         let head = try XCTUnwrap(withReset.components(separatedBy: " · resets ").first)
-        // The head's first run is chosen by what the pool holds — a pool of nothing but keys is capped, not
-        // spent, unless what stopped them is OpenAI's own out-of-budget mark (`allOutOfBudget`); one with a
-        // ChatGPT account in it is spent — and an account's reset is `formatResetTime`, the same clock this
-        // client reads.
         let prose = web.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
         XCTAssertTrue(prose.contains("const keysOnly = !!pool.shared && !pool.members.some((member) => member.login);"),
                       "AccountPools.tsx no longer reads a pool of nothing but keys as capped")
-        XCTAssertTrue(prose.contains("const spent = !keysOnly ? '\(head)' : allOutOfBudget(pool.shared!) ? '\(SharedPoolPage.allOutOfBudgetWords)' : '\(SharedPoolPage.allAtCapWords)';"),
-                      "AccountPools.tsx no longer heads a spent account pool with `\(head)`")
-        XCTAssertTrue(prose.contains("{spent} · </span>resets{' '} {keysOnly ? formatCapReset(head.resetsAt) : formatResetTime(head.resetsAt)}"),
-                      "AccountPools.tsx no longer says `\(head) · resets <time>`")
+        for key in [OrbitL10n.Settings.poolAllSpent, OrbitL10n.Settings.poolAllOutOfBudget, OrbitL10n.Settings.poolAllAtCap] {
+            XCTAssertTrue(prose.contains("t('\(key)')"), "AccountPools.tsx no longer uses \(key)")
+            XCTAssertFalse(zh.t(key).isEmpty)
+        }
+        XCTAssertTrue(prose.contains("t('settings.poolResetsWhen'"), "AccountPools.tsx no longer uses poolResetsWhen")
+        XCTAssertEqual(head, en.t(OrbitL10n.Settings.poolAllSpent))
+        XCTAssertFalse(zh.t(OrbitL10n.Settings.poolSpentResets, ["spent": "X", "when": "Y"]).isEmpty)
 
         let noReset = ProviderPool(id: "p", slug: "s", label: "L", members: spent.members)
         XCTAssertEqual(ProviderPools.spentNote(noReset, now: now), head)

@@ -22,8 +22,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.core.realtime.Transcript
+import io.orbitd.android.i18n.LocalOrbitL10n
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -33,6 +37,7 @@ import kotlinx.serialization.json.JsonObject
  * flight is drawn under the line on its own and joins it once it answers. A failure unfolds nothing: the line counts it, in red.
  */
 internal object Steps {
+    private val en = OrbitL10n(UiLanguage.EN)
     private val CARD_TOOLS = setOf("AskUserQuestion", "ExitPlanMode", "mcp__orbit__session_create", "mcp__orbit__task_create_batch",
         "mcp__orbit__task_create", "mcp__orbit__project_create", "Agent", "Task", "Workflow",
         SubagentBlock.TOOL_NAME, WorkflowBlock.TOOL_NAME, io.orbitd.android.core.cards.BgJob.TOOL) +
@@ -66,10 +71,10 @@ internal object Steps {
     }
 
     /** The line's words: the thinking first, then each kind of call in the order it came, first letter capitalised. */
-    fun summary(steps: List<TranscriptRow>): String {
+    fun summary(steps: List<TranscriptRow>, l10n: OrbitL10n = en): String {
         var thought = false
         var thinkMs = 0L
-        class Kind(val phrase: (Int) -> String) { var calls = 0; val files = HashSet<String>(); var unnamed = 0 }
+        class Kind(val phrase: String) { var calls = 0; val files = HashSet<String>(); var unnamed = 0 }
         val kinds = LinkedHashMap<String, Kind>()
         steps.forEach { row ->
             if (row.event.type == "thinking") { thought = true; thinkMs += row.thinkingMs() ?: 0; return@forEach }
@@ -79,9 +84,10 @@ internal object Steps {
             val file = if (key in FILE_KINDS) file(row.event) else null
             if (file != null) kind.files += file else kind.unnamed++
         }
-        val parts = kinds.map { (key, kind) -> kind.phrase(if (key in FILE_KINDS) kind.files.size + kind.unnamed else kind.calls) }.toMutableList()
-        if (thought) parts.add(0, if (thinkMs > 0) "Thought for ${ThinkingSummary.duration(thinkMs / 1000.0)}" else "Thought")
-        return parts.joinToString(", ").replaceFirstChar(Char::uppercase)
+        val parts = kinds.map { (key, kind) ->
+            l10n.t(kind.phrase, mapOf("count" to if (key in FILE_KINDS) kind.files.size + kind.unnamed else kind.calls)) }.toMutableList()
+        if (thought) parts.add(0, ThinkingSummary.thought(thinkMs, l10n))
+        return parts.joinToString(l10n.t(Sessions.transcriptListSeparator)).replaceFirstChar(Char::uppercase)
     }
 
     /** A call with no answer yet, where nothing after it in [events] ended its turn: still in flight. */
@@ -91,12 +97,12 @@ internal object Steps {
     fun failed(row: TranscriptRow): Boolean = row.result?.fields?.let { it.string("isError") == "true" || it.string("is_error") == "true" } == true
 
     /** What a call in flight is doing, in its own words: the description, else the command or the thing it reads. */
-    fun purpose(event: RunEvent): String {
+    fun purpose(event: RunEvent, l10n: OrbitL10n = en): String {
         val input = input(event)
         return input?.string("description")?.takeIf { it.isNotBlank() }
             ?: input?.string("command")?.let(::shellCommand)
             ?: input?.string("file_path") ?: input?.string("path") ?: input?.string("pattern") ?: input?.string("query") ?: input?.string("url")
-            ?: name(event) ?: "Tool"
+            ?: name(event) ?: l10n.t(Sessions.approvalTool)
     }
 
     /** The command under a described shell call's purpose; nothing for any other call, whose purpose already says it. */
@@ -110,20 +116,19 @@ internal object Steps {
     private fun input(event: RunEvent) = event.fields["input"] as? JsonObject
     private fun file(event: RunEvent) = input(event)?.let { it.string("file_path") ?: it.string("path") }?.takeIf { it.isNotEmpty() }
 
-    private fun plural(n: Int, one: String, many: String) = "$n ${if (n == 1) one else many}"
-
-    private fun verb(event: RunEvent): Pair<String, (Int) -> String> = when (name(event)) {
+    /** A call's kind and the message that counts it. */
+    private fun verb(event: RunEvent): Pair<String, String> = when (name(event)) {
         "Bash" -> if (shellCommand(input(event)?.string("command").orEmpty()).split(Regex("\\s+")).first() in setOf("ls", "tree", "find"))
-            "list" to { n -> "listed ${plural(n, "directory", "directories")}" }
-            else "shell" to { n -> "ran ${plural(n, "shell command", "shell commands")}" }
-        "Read" -> "read" to { n -> "read ${plural(n, "file", "files")}" }
-        "Grep", "Glob" -> "search" to { n -> "searched ${plural(n, "time", "times")}" }
-        "Edit", "MultiEdit", "apply_patch" -> "edit" to { n -> "edited ${plural(n, "file", "files")}" }
-        "Write" -> "write" to { n -> "wrote ${plural(n, "file", "files")}" }
-        "WebFetch" -> "fetch" to { n -> "fetched ${plural(n, "page", "pages")}" }
-        "WebSearch" -> "web" to { n -> "searched the web ${plural(n, "time", "times")}" }
-        "TodoWrite" -> "todo" to { _ -> "updated the plan" }
-        else -> "other" to { n -> "used ${plural(n, "tool", "tools")}" }
+            "list" to Sessions.transcriptStepListed
+            else "shell" to Sessions.transcriptStepRan
+        "Read" -> "read" to Sessions.transcriptStepRead
+        "Grep", "Glob" -> "search" to Sessions.transcriptStepSearched
+        "Edit", "MultiEdit", "apply_patch" -> "edit" to Sessions.transcriptStepEdited
+        "Write" -> "write" to Sessions.transcriptStepWrote
+        "WebFetch" -> "fetch" to Sessions.transcriptStepFetched
+        "WebSearch" -> "web" to Sessions.transcriptStepWebSearched
+        "TodoWrite" -> "todo" to Sessions.transcriptStepPlan
+        else -> "other" to Sessions.transcriptStepTools
     }
 
     /** Codex wraps every shell call as `/bin/bash -lc "<command>"` (web `shellCommandSummary`): the command is what is inside. */
@@ -146,7 +151,8 @@ internal fun StepsRowView(row: TranscriptRow, model: FullEvents, live: Transcrip
     val events = live?.events
     val running = if (events == null) emptyList() else row.steps.filter { Steps.inFlight(it, events) }
     val settled = row.steps.filter { it !in running }
-    val line = remember(settled) { Steps.summary(settled) }
+    val l10n = LocalOrbitL10n.current
+    val line = remember(settled, l10n) { Steps.summary(settled, l10n) }
     val failed = settled.count(Steps::failed)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val error = MaterialTheme.colorScheme.error
@@ -154,12 +160,12 @@ internal fun StepsRowView(row: TranscriptRow, model: FullEvents, live: Transcrip
     Column(Modifier.fillMaxWidth().padding(horizontal = if (highlighted) 10.dp else 0.dp).testTag("steps:${row.event.seq}"),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (line.isNotEmpty()) Row(Modifier.fillMaxWidth().heightIn(min = 32.dp)
-            .clickable(onClickLabel = if (expanded) "Hide steps" else "Show steps", role = Role.Button) { expanded = !expanded }
-            .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }.testTag("steps-line"),
+            .clickable(onClickLabel = l10n.t(if (expanded) Sessions.transcriptHideSteps else Sessions.transcriptShowSteps), role = Role.Button) { expanded = !expanded }
+            .semantics { stateDescription = l10n.t(if (expanded) Sessions.trayExpanded else Sessions.trayCollapsed) }.testTag("steps-line"),
             horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(buildAnnotatedString {
                 append(line)
-                if (failed > 0) withStyle(SpanStyle(color = error)) { append(" · $failed failed") }
+                if (failed > 0) withStyle(SpanStyle(color = error)) { append(" · ${l10n.t(Sessions.displayCountFailed, mapOf("count" to failed))}") }
             // iOS `StepsRowView.line`: the label size (footnote, regular), two lines at most; the chevron at meta size, semibold.
             }, Modifier.weight(1f, fill = false), color = muted, style = MaterialTheme.typography.bodySmall, maxLines = 2,
                 overflow = TextOverflow.Ellipsis)
@@ -183,7 +189,7 @@ private fun StepInFlight(event: RunEvent) {
     Column(Modifier.fillMaxWidth().testTag("step-live:${event.seq}")) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("●", Modifier.clearAndSetSemantics { }, color = muted, style = MaterialTheme.typography.labelSmall)
-            Text(Steps.purpose(event), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(Steps.purpose(event, LocalOrbitL10n.current), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Steps.command(event)?.let { command ->
             Text("⎿ $ $command", Modifier.padding(start = 4.dp), color = muted, fontFamily = FontFamily.Monospace,

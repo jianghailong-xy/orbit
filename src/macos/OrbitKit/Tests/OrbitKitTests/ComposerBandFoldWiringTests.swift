@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import OrbitKit
 
 /// SwiftUI doesn't exist on Linux, so nothing here compiles the app shell — CI's `client.yml` does.
 /// These hold a phone's folded composer band to the source (the owner, 2026-10-16): while the reader
@@ -199,9 +200,22 @@ final class ComposerBandFoldWiringTests: XCTestCase {
         }
         // `FoldedBand.branch` writes the merge slot's chips word for word; the slot has to still say them.
         let slot = code(try source("Views/WorktreeBar.swift"))
-        XCTAssertTrue(slot.contains("WTChip(title: \"✓ Merged\" + (elsewhere ? \" → \\(detail.mergeTarget!)\" : \"\"))"))
-        XCTAssertTrue(slot.contains("WTChip(title: \"✓ In \\(landed)\")"))
-        XCTAssertTrue(slot.contains("WTPillButton(title: \"Merging…\", disabled: true) {}"))
+        XCTAssertTrue(slot.contains("WTChip(title: elsewhere\n"
+                                    + "                   ? l10n.t(OrbitL10n.Sessions.consoleMergedArrow, [\"target\": .text(detail.mergeTarget!)])\n"
+                                    + "                   : l10n.t(OrbitL10n.Sessions.consoleMerged))"))
+        XCTAssertTrue(slot.contains("WTChip(title: l10n.t(OrbitL10n.Sessions.consoleMergeIn, [\"target\": .text(landed)]))"))
+        XCTAssertTrue(slot.contains("WTPillButton(title: l10n.t(OrbitL10n.Sessions.transcriptBandMerging), disabled: true) {}"))
+        // …and in the bar's language: the pill hands its own to FoldedBand.branch.
+        XCTAssertTrue(bar.contains("added: added, deleted: deleted, l10n: l10n)"), "the pill's chips are in the UI language")
+        func landed(_ status: String?, merged: Bool?, target: String?, _ l10n: OrbitL10n) -> FoldedBand.Branch? {
+            FoldedBand.branch(mergeStatus: status, branchMerged: merged, mergeTarget: target, targets: ["main"],
+                              diverged: false, recovering: false, added: 1, deleted: 0, l10n: l10n)
+        }
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(landed("merged", merged: nil, target: nil, OrbitL10n(.en)), .landed("✓ Merged"))
+        XCTAssertEqual(landed("merged", merged: nil, target: nil, zh), .landed("✓ 已合并"))
+        XCTAssertEqual(landed("merged", merged: nil, target: "dev", zh), .landed("✓ 已合并 → dev"))
+        XCTAssertEqual(landed(nil, merged: true, target: nil, zh), .landed("✓ 已在 main 中"))
     }
 
     /// The marks' row fits the pill: only each count holds its size, and a long landing chip

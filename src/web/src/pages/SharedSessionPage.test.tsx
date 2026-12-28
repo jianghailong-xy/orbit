@@ -11,6 +11,7 @@ import {
   deriveSessionRunState,
   deriveSessionState,
   type SubagentRunView,
+  type TimelineMarker,
   withoutToolOutput,
 } from '@orbit/shared';
 import { sharedStreamUrl, type SharedEvent, type SharedSession, type SharedSessionNow } from '../api';
@@ -924,6 +925,116 @@ describe('links on the shared page', () => {
       'Open the failed session ↗',
     ]) {
       expect(text).toContain(words);
+    }
+  });
+});
+
+describe('sanitized read-only timeline markers on the shared page', () => {
+  it('renders questions, rulings, mode changes, and decision/merge receipts read-only without commitTokens or owner actions', async () => {
+    const DIRTY_TOKEN = 'commit_tok_secret_share_999';
+    const markers = [
+      {
+        id: 'closed_question:q1',
+        kind: 'closed_question',
+        refId: 'q1',
+        at: '2026-12-22T01:01:00.000Z',
+        afterSeq: 201,
+        commitToken: DIRTY_TOKEN,
+        summary: {
+          title: 'Ship dark mode toggle first?',
+          outcome: 'ANSWERED',
+          detail: 'Yes, ship dark mode first.',
+          live: true,
+        },
+      },
+      {
+        id: 'project_ruling:r1',
+        kind: 'project_ruling',
+        refId: 'r1',
+        at: '2026-12-22T01:02:00.000Z',
+        afterSeq: 202,
+        summary: {
+          title: 'Keep offline exports self-contained',
+          outcome: 'LIVE',
+          detail: 'Never depend on external CDNs.',
+        },
+      },
+      {
+        id: 'permission_mode_change:1',
+        kind: 'permission_mode_change',
+        refId: '1',
+        at: '2026-12-22T01:03:00.000Z',
+        afterSeq: 205,
+        summary: {
+          title: 'Permission mode changed to auto',
+          outcome: 'auto',
+          meta: { seq: 1, fromMode: 'default', toMode: 'auto', cause: 'OWNER_PICK' },
+        },
+      },
+      {
+        id: 'promotion_receipt:p1',
+        kind: 'promotion_receipt',
+        refId: 'p1',
+        at: '2026-12-22T01:04:00.000Z',
+        afterSeq: 206,
+        summary: {
+          title: 'Merged into main',
+          outcome: 'MERGED',
+          detail: 'a1b2c3d',
+          meta: { commitsAhead: 3, filesChanged: 7, upstreamRef: 'secret-ref' },
+        },
+      },
+      {
+        id: 'criteria_decision_receipt:c1',
+        kind: 'criteria_decision_receipt',
+        refId: 'c1',
+        at: '2026-12-22T01:05:00.000Z',
+        afterSeq: 208,
+        summary: {
+          title: 'Criteria proposal approved',
+          outcome: 'APPROVE',
+          detail: 'Ready for implementation.',
+        },
+      },
+      // Owner-only live card MUST be filtered out even if present in a fixture.
+      {
+        id: 'owner_request:or1',
+        kind: 'owner_request',
+        refId: 'or1',
+        at: '2026-12-22T01:06:00.000Z',
+        afterSeq: 208,
+        summary: {
+          title: 'Provide production API key',
+          outcome: 'PENDING',
+          live: true,
+        },
+      },
+    ] as unknown as TimelineMarker[];
+
+    answer = { ...served(rows.T6_RUN, TAIL, false), markers };
+    await mountPage();
+
+    const rendered = [...container.querySelectorAll<HTMLElement>('[data-timeline-marker]')];
+    expect(rendered.map((el) => el.dataset.timelineMarker)).toEqual([
+      'closed_question:q1',
+      'project_ruling:r1',
+      'permission_mode_change:1',
+      'promotion_receipt:p1',
+      'criteria_decision_receipt:c1',
+    ]);
+    const text = container.textContent!;
+    expect(text).toContain('Ship dark mode toggle first?');
+    expect(text).toContain('Yes, ship dark mode first.');
+    expect(text).toContain('Keep offline exports self-contained');
+    expect(text).toContain('Permission mode changed to auto');
+    expect(text).toContain('Merged into main');
+    expect(text).toContain('Criteria proposal approved');
+    expect(text).not.toContain('Provide production API key');
+    expect(container.innerHTML).not.toContain(DIRTY_TOKEN);
+    expect(container.innerHTML).not.toContain('commitToken');
+    expect(container.innerHTML).not.toContain('secret-ref');
+    for (const el of rendered) {
+      expect(el.querySelectorAll('button, a')).toHaveLength(0);
     }
   });
 });

@@ -165,10 +165,10 @@ func TestUnderAStorageBudgetsFloorALookThatFoundNothingWaitsMinutesNotAnHour(t *
 	}
 }
 
-// Without a usable budget the hour's wait holds, whatever the heartbeat brings: with no budget at all, and with one
-// that cannot be one, the sweep judges the machine's own floor, and nothing it is sent is a measurement. A checkout the
-// rule can take from five minutes after the look stays until the hour is up.
-func TestWithoutAUsableBudgetALookThatFoundNothingStillWaitsAnHour(t *testing.T) {
+// Without a usable storage budget, a runner under its statfs floor (Kubernetes PVCs and self-managed runners)
+// also uses the short resumableBudgetSweepWait backoff instead of a 1-hour lockout, and ignores unusable budget
+// payloads sent by the heartbeat.
+func TestWithoutAUsableBudgetALookThatFoundNothingWaitsShortBackoffUnderFloor(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		// budget is the budget the heartbeat sends, measured ago before now; nil is none.
@@ -194,22 +194,22 @@ func TestWithoutAUsableBudgetALookThatFoundNothingStillWaitsAnHour(t *testing.T)
 			logs, looked := s.sweepAfter(0, underTheMachinesFloor(storage))
 
 			want := "gc: no resumable checkout can go and the disk is still under its floor; " + resumableWaitLine +
-				s.clock.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+				s.clock.Now().Add(resumableBudgetSweepWait).UTC().Format(time.RFC3339)
 			if !looked || !strings.Contains(logs, want) {
-				t.Fatalf("the look found nothing (looked %v) and starts the hour's wait (%q), got:\n%s", looked, want, logs)
+				t.Fatalf("the look found nothing (looked %v) and starts the short wait (%q), got:\n%s", looked, want, logs)
 			}
 			later := s.checkoutAged("sess-later", 20)
-			for elapsed := worktreeGCInterval; elapsed < time.Hour; elapsed += worktreeGCInterval {
-				storage.budget.Store(c.budget(2*time.Hour - elapsed))
-				if _, looked := s.sweepAfter(worktreeGCInterval, underTheMachinesFloor(storage)); looked {
-					t.Fatalf("%s into the hour it looked", elapsed)
-				}
+			// One sweep interval (5m) is still inside the 7.5m short backoff; unusable budgets do not end it.
+			storage.budget.Store(c.budget(2*time.Hour - worktreeGCInterval))
+			if _, looked := s.sweepAfter(worktreeGCInterval, underTheMachinesFloor(storage)); looked {
+				t.Fatal("five minutes into the short wait it looked")
 			}
-			requireCheckoutOnDisk(t, later, "nothing looked for an hour")
+			requireCheckoutOnDisk(t, later, "nothing looked during the short wait")
+			// The next sweep (10m total) is past resumableBudgetSweepWait (7.5m) and reclaims it without waiting an hour.
 			if _, looked := s.sweepAfter(worktreeGCInterval, underTheMachinesFloor(storage)); !looked {
-				t.Fatal("the hour is up, and it did not look")
+				t.Fatal("the short wait is up, and it did not look")
 			}
-			requireCheckoutReclaimed(t, later, "the first look after the hour finds it")
+			requireCheckoutReclaimed(t, later, "the first look after the short wait finds it")
 		})
 	}
 }
@@ -262,12 +262,12 @@ func TestABudgetThatComesInUnderItsFloorEndsAnHoursWait(t *testing.T) {
 				s.clock.Advance(worktreeGCInterval)
 			}
 
-			// The control plane keeps it from this look, which starts the hour's wait, and then lets it go.
+			// The control plane keeps it from this look, which starts the short floor wait, and then lets it go.
 			s.set(func() { s.answers["sess-parked"] = "kept" })
 			logs, looked := s.sweepAfter(worktreeGCInterval, underTheMachinesFloor(storage))
 
-			if !looked || !strings.Contains(logs, resumableWaitLine+s.clock.Now().Add(time.Hour).UTC().Format(time.RFC3339)) {
-				t.Fatalf("without a budget, the look found nothing and starts the hour's wait (looked %v), got:\n%s", looked, logs)
+			if !looked || !strings.Contains(logs, resumableWaitLine+s.clock.Now().Add(resumableBudgetSweepWait).UTC().Format(time.RFC3339)) {
+				t.Fatalf("without a budget, the look found nothing and starts the short floor wait (looked %v), got:\n%s", looked, logs)
 			}
 			requireCheckoutOnDisk(t, parked, "the control plane kept it")
 			s.set(func() { s.answers["sess-parked"] = "resumable" })
@@ -277,7 +277,7 @@ func TestABudgetThatComesInUnderItsFloorEndsAnHoursWait(t *testing.T) {
 			if _, looked := s.sweepAfter(worktreeGCInterval, underTheMachinesFloor(storage)); !looked {
 				t.Fatal("a budget under its floor came in, and the sweep did not look")
 			}
-			requireCheckoutReclaimed(t, parked, "the budget's measurement ended the hour's wait")
+			requireCheckoutReclaimed(t, parked, "the budget's measurement ended the wait")
 		})
 	}
 }

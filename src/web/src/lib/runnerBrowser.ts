@@ -3,59 +3,61 @@
 // any runner that is not the caller's own managed one: both read here as "no browser", so nothing is drawn.
 
 import { queryOptions } from '@tanstack/react-query';
-import type { RunnerBrowserClearResponse, RunnerBrowserState } from '@orbit/shared';
+import { t as englishT, type createTranslator, type RunnerBrowserClearResponse, type RunnerBrowserState } from '@orbit/shared';
 import { api, ApiError, getToken } from '../api';
 
-export const RUNNER_BROWSER_COPY = {
-  title: 'Browser',
-  viewOnly: 'View only',
-  takeControl: 'Take control',
-  done: 'Done',
-  controlling: 'You are controlling the browser',
-  agentKeepsRunning: 'the agent keeps running',
-  watching: 'Watching the browser',
-  usedBy: 'used by',
-  heldByNone: 'Not in use by any session',
-  heldBy: (title: string) => `Used by “${title}” · it keeps running`,
-  heldByUntitled: 'Used by another session · it keeps running',
-  untitledSession: 'another session',
-  fit: 'Fit',
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
+
+export const runnerBrowserCopy = (t: TranslateFn = englishT) => ({
+  title: t('projects.runnerBrowserTitle'),
+  viewOnly: t('projects.runnerBrowserViewOnly'),
+  takeControl: t('projects.runnerBrowserTakeControl'),
+  done: t('common.done'),
+  controlling: t('projects.runnerBrowserControlling'),
+  agentKeepsRunning: t('projects.runnerBrowserAgentKeepsRunning'),
+  watching: t('projects.runnerBrowserWatching'),
+  usedBy: t('projects.runnerBrowserUsedByLabel'),
+  heldByNone: t('projects.runnerBrowserNotInUse'),
+  heldBy: (title: string) => t('projects.runnerBrowserUsedBy', { title }),
+  heldByUntitled: t('projects.runnerBrowserUsedByOther'),
+  untitledSession: t('projects.runnerBrowserAnotherSession'),
+  fit: t('projects.runnerBrowserFit'),
   actualSize: '100%',
   size: (percent: number | null) => `1280 × 800${percent ? ` · ${percent}%` : ''}`,
-  pasteHint: (mac: boolean) => (mac ? 'Paste with ⌘V' : 'Paste with Ctrl+V'),
-  pasting: 'Pasting…',
-  pasteTooLarge: 'The text is too long to paste (more than 64 KB)',
-  pasteNoAnswer: 'The paste did not reach the runner',
-  tabTitle: 'Browser · Orbit Cloud',
-  live: 'Live',
-  connecting: 'Connecting…',
-  disconnected: 'Disconnected',
-  section: 'Browser',
-  rowTitle: 'Browser',
-  idle: 'Idle · not running',
-  running: 'Running',
-  runningHeldBy: (title: string) => `Running · used by “${title}”`,
-  unknown: 'Not reported yet',
-  openBrowser: 'Open browser',
-  savedLogins: 'Saved logins',
-  savedLoginsLine: 'Sites you sign in to here stay signed in on this runner. Agents on this runner can use them.',
-  clear: 'Clear saved logins',
-  clearTitle: 'Clear saved logins?',
-  clearBody:
-    'This stops the browser on this runner and deletes its profile. Every site signed in to here is signed out, for you and for the agents.',
-  clearConfirm: 'Clear',
-  clearAsked: 'Saved logins will be cleared when the runner next checks in',
-  clearPending: 'Clearing when the runner next checks in…',
-  clearFailed: "Couldn't clear saved logins",
+  pasteHint: (mac: boolean) => (mac ? t('projects.runnerBrowserPasteMac') : t('projects.runnerBrowserPasteCtrl')),
+  pasting: t('projects.runnerBrowserPasting'),
+  pasteTooLarge: t('projects.runnerBrowserPasteTooLarge'),
+  pasteNoAnswer: t('projects.runnerBrowserPasteNoAnswer'),
+  tabTitle: t('projects.runnerBrowserTabTitle'),
+  live: t('projects.runnerBrowserLive'),
+  connecting: t('common.menuBarConnecting'),
+  disconnected: t('sessions.lineDisconnected'),
+  section: t('projects.runnerBrowserTitle'),
+  rowTitle: t('projects.runnerBrowserTitle'),
+  idle: t('projects.runnerBrowserIdle'),
+  running: t('common.running'),
+  runningHeldBy: (title: string) => t('projects.runnerBrowserRunningUsedBy', { title }),
+  unknown: t('sessions.composerNotReported'),
+  openBrowser: t('sessions.ownerRequestOpenBrowser'),
+  savedLogins: t('projects.runnerBrowserSavedLogins'),
+  savedLoginsLine: t('projects.runnerBrowserSavedLoginsLine'),
+  clear: t('projects.runnerBrowserClearLogins'),
+  clearTitle: t('projects.runnerBrowserClearLoginsTitle'),
+  clearBody: t('projects.runnerBrowserClearLoginsBody'),
+  clearConfirm: t('common.clear'),
+  clearAsked: t('projects.runnerBrowserClearAsked'),
+  clearPending: t('projects.runnerBrowserClearPending'),
+  clearFailed: t('projects.runnerBrowserClearFailed'),
   // The sign-in request's banner above the tab's bar (board 03-agent-tools frame ①, notes ④ ⑤).
-  signInAsked: (site: string, title: string | null) => (title ? `Sign in to ${site}, asked by “${title}”` : `Sign in to ${site}`),
-  signedIn: 'I’m signed in',
-  signedInFailed: "Couldn't send your answer",
+  signInAsked: (site: string, title: string | null) => (title ? t('projects.runnerBrowserSignInAsked', { site, title }) : t('projects.runnerBrowserSignInTo', { site })),
+  signedIn: t('sessions.ownerRequestImSignedIn'),
+  signedInFailed: t('projects.runnerBrowserAnswerFailed'),
   // An engine sign-in this tab saw going through the runner's browser, and then fail: the card says so in the tab
   // the owner left, so this one says it too instead of staying on the vendor's last page.
-  engineSignInFailed: (engine: string) => `Couldn't sign in to ${engine}`,
-  engineSignInRetry: 'Try again from the sign-in card.',
-} as const;
+  engineSignInFailed: (engine: string) => t('projects.runnerBrowserEngineSignInFailed', { engine }),
+  engineSignInRetry: t('projects.runnerBrowserEngineSignInRetry'),
+});
+export const RUNNER_BROWSER_COPY = runnerBrowserCopy();
 
 /** `GET /runners/:id/browser`, or null when the server has no browser for it (the switch off answers 404). */
 export const runnerBrowserQuery = (runnerId: string) =>

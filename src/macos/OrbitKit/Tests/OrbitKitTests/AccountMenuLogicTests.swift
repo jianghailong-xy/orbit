@@ -60,6 +60,20 @@ final class AccountMenuLogicTests: XCTestCase {
         XCTAssertEqual(AccountMenuLogic.currentTheme(unknown.preferences), .system)
     }
 
+    func testCurrentLanguageReadsPreferenceAndDefaultsToSystem() throws {
+        let none = try decodeUser(#"{"id":"u1","email":"a@b.c"}"#)
+        XCTAssertEqual(AccountMenuLogic.currentLanguage(none.preferences), .system)
+
+        let en = try decodeUser(#"{"id":"u1","email":"a@b.c","preferences":{"uiLanguage":"en"}}"#)
+        XCTAssertEqual(AccountMenuLogic.currentLanguage(en.preferences), .en)
+
+        let zh = try decodeUser(#"{"id":"u1","email":"a@b.c","preferences":{"uiLanguage":"zh-Hans"}}"#)
+        XCTAssertEqual(AccountMenuLogic.currentLanguage(zh.preferences), .zhHans)
+
+        let unknown = try decodeUser(#"{"id":"u1","email":"a@b.c","preferences":{"uiLanguage":"fr"}}"#)
+        XCTAssertEqual(AccountMenuLogic.currentLanguage(unknown.preferences), .system)
+    }
+
     // MARK: - Machines
 
     func testMachinesSummaryHandlesEmptyAllOnlineAndPartial() throws {

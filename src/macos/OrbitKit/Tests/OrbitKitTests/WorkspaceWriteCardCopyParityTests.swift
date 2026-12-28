@@ -29,29 +29,44 @@ final class WorkspaceWriteCardCopyParityTests: XCTestCase {
     }
 
     func testTheCardSaysTheWordsTheWebCardSays() throws {
+        try ApprovalCopyParity.assertShared([
+            "approvalSaveChanges", "approvalCreateIt", "approvalWorkspaceVariables", "approvalWorkspaceNoVariables",
+            "approvalWorkspaceVariablesRemoved", "approvalWorkspaceNote", "approvalWorkspaceCleared", "approvalWorkspaceDirectory",
+            "approvalWorkspaceBaseInstructions", "approvalWorkspaceRuntimeInstructions", "approvalWorkspaceRunner",
+            "approvalWorkspaceWorktree", "approvalWorkspaceWorktreeOn", "approvalWorkspaceWorktreeOff", "approvalWorkspaceName",
+            "approvalWorkspaceDescription", "approvalWorkspaceMergeTarget",
+        ])
         let web = try source("src/web/src/components/ApprovalPanel.tsx")
-            .replacingOccurrences(of: "['`]\\s*\\+\\s*\\n?\\s*['`]", with: "", options: .regularExpression)
-        for (what, needle) in [
-            ("the yes on a change", "'\(Approvals.workspaceSaveAction)'"),
-            ("the yes on a create", "'\(Approvals.workspaceCreateAction)'"),
-            ("the caption over the variables", ">\(Approvals.workspaceVariables)<"),
-            ("the line for none", ">\(Approvals.workspaceNoVariables)<"),
-            ("the caption over what goes", ">\(Approvals.workspaceVariablesRemoved)<"),
-            ("the note", "'\(Approvals.workspaceWriteNote)'"),
-            ("the decline", "'\(Approvals.decliningPrefix(toolName: "orbit_agent_update"))'"),
-            ("a cleared field", "'Cleared'"),
-            ("the folder", "'Working directory'"),
-            ("the base instructions", "'Base instructions'"),
-            ("the runtime instructions", "'Runtime instructions'"),
-            ("the runner", "'Runner'"),
-            ("the worktree", "'Worktree'"),
-            ("a worktree on", "'Each session gets its own git worktree'"),
-            ("a worktree off", "'Sessions run in the shared folder'"),
-            ("the name", "'Name'"),
-            ("the description", "'Description'"),
-            ("the merge target", "'Merge target'"),
-        ] {
-            XCTAssertTrue(web.contains(needle), "\(what) drifted: no \(needle.debugDescription) on the web card")
+        XCTAssertTrue(web.contains("'\(Approvals.decliningPrefix(toolName: "orbit_agent_update"))'"), "the decline drifted")
+        for (english, key) in [(Approvals.workspaceVariables, OrbitL10n.Sessions.approvalWorkspaceVariables),
+                               (Approvals.workspaceNoVariables, OrbitL10n.Sessions.approvalWorkspaceNoVariables),
+                               (Approvals.workspaceVariablesRemoved, OrbitL10n.Sessions.approvalWorkspaceVariablesRemoved),
+                               (Approvals.workspaceWriteNote, OrbitL10n.Sessions.approvalWorkspaceNote)] {
+            ApprovalCopyParity.assertTranslated(english) { $0.l10n.t(key) }
+        }
+    }
+
+    func testTheFieldsReadAsTheyDidAndHaveChineseOfTheirOwn() throws {
+        for (tool, worktree) in [("orbit_agent_update", true), ("orbit_agent_update", false), ("orbit_agent_create", true)] {
+            let input: JSONValue = .object([
+                "name": .string("web"), "runner": .object(["name": .string("mini")]),
+                "changes": .object([
+                    "workDir": .string("/srv/web"), "systemPrompt": .string(""), "appendSystemPrompt": .string("Cleared"),
+                    "runner": .object(["name": .string("mini")]), "enableWorktree": .bool(worktree), "name": .string("web2"),
+                    "description": .string("d"), "defaultMergeTarget": .string("main"),
+                ]),
+            ])
+            let card = try XCTUnwrap(Approvals.workspaceWritePreview(toolName: tool, from: input))
+            ApprovalCopyParity.assertTranslated(card.heading) { $0.heading(card) }
+            ApprovalCopyParity.assertTranslated(card.action) { $0.action(card) }
+            ApprovalCopyParity.assertTranslated(card.status) { $0.workspaceStatus(input) }
+            XCTAssertEqual(ApprovalWords(OrbitL10n(.en)).fields(card, input: input), card.fields)
+            let zh = ApprovalWords(ApprovalCopyParity.zh).fields(card, input: input)
+            for (native, english) in zip(zh, card.fields) { XCTAssertNotEqual(native.caption, english.caption) }
+            // What the write sets is shown as it is, a value that reads like the app's own word included.
+            XCTAssertEqual(zh[0].value, "/srv/web")
+            XCTAssertEqual(zh[1].value, ApprovalCopyParity.zh.t(OrbitL10n.Sessions.approvalWorkspaceCleared))
+            XCTAssertEqual(zh[2].value, "Cleared")
         }
     }
 
@@ -68,17 +83,17 @@ final class WorkspaceWriteCardCopyParityTests: XCTestCase {
         for wire in [
             "Approvals.workspaceWritePreview(toolName: approval.toolName ?? \"\", from: $0)",
             "} else if let writing {",
-            "title: writing.heading",
+            "title: words.heading(writing)",
             "Text(writing.name)",
-            "Text(writing.status)",
+            "Text(words.workspaceStatus(approval.input))",
             "workspaceWriteBlock(workDir)",
             "ForEach(env) { workspaceWriteBlock($0.line) }",
-            "CardCaption(Approvals.workspaceVariables)",
-            "Text(Approvals.workspaceNoVariables)",
-            "CardCaption(Approvals.workspaceVariablesRemoved)",
-            "ForEach(writing.fields)",
-            "Text(Approvals.workspaceWriteNote)",
-            "if let writing { return writing.action }",
+            "CardCaption(l10n.t(OrbitL10n.Sessions.approvalWorkspaceVariables))",
+            "Text(l10n.t(OrbitL10n.Sessions.approvalWorkspaceNoVariables))",
+            "CardCaption(l10n.t(OrbitL10n.Sessions.approvalWorkspaceVariablesRemoved))",
+            "ForEach(words.fields(writing, input: approval.input))",
+            "Text(l10n.t(OrbitL10n.Sessions.approvalWorkspaceNote))",
+            "if let writing { return words.action(writing) }",
             "if let writing { return writing.declineName }",
             "Approvals.workspaceWriteRawInput(toolName: approval.toolName ?? \"\", from: $0)",
         ] {

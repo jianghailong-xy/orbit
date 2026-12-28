@@ -238,31 +238,66 @@ public enum ProjectCrossings {
 
     public static let moveKind = "MOVE_TASK"
 
+    /// The card's words in one UI language, read from the shared catalog (`projects.crossing…`);
+    /// the static members below are the English ones.
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+        private func w(_ key: String) -> String { l10n.t(key) }
+
+        public var title: String { w(OrbitL10n.Projects.crossingsTitle) }
+        public var unreadable: String { w(OrbitL10n.Projects.crossingsNotLoaded) }
+        /// A project end the server sent no title for.
+        public var unnamedProject: String { w(OrbitL10n.Projects.crossingUnnamedProject) }
+        /// The target end of a move that takes its task out of its project.
+        public var noProject: String { w(OrbitL10n.Projects.crossingNoProject) }
+        public var approveAsk: String { w(OrbitL10n.Projects.crossingApproveEllipsis) }
+        public var refuseAsk: String { w(OrbitL10n.Projects.crossingRefuseEllipsis) }
+        public var cancel: String { w(OrbitL10n.Common.cancel) }
+        /// The head over the second press's crossing key.
+        public var crossingKeyLabel: String {
+            w(OrbitL10n.Projects.crossingKeyLabel).trimmingCharacters(in: .whitespaces)
+        }
+        /// The head of a refused answer, over the server's code and reason.
+        public var notRecorded: String { w(OrbitL10n.Projects.crossingNotRecorded) }
+        public var moveSubjectLabel: String { w(OrbitL10n.Projects.crossingSubject) }
+        public var moveRequestedCriterionLabel: String { w(OrbitL10n.Projects.crossingRequestedCriterion) }
+        public var moveWithdrawnCriterionLabel: String { w(OrbitL10n.Projects.crossingWithdrawnCriterion) }
+        public var moveWithdrawnCriterionNote: String { w(OrbitL10n.Projects.crossingWithdrawnNote) }
+        public var moveCriterionGone: String { w(OrbitL10n.Projects.crossingCriterionGone) }
+        public var moveApproveConsequence: String { w(OrbitL10n.Projects.crossingMoveApprove) }
+        public var moveOutApproveConsequence: String { w(OrbitL10n.Projects.crossingOutApprove) }
+        public var moveDenyConsequence: String { w(OrbitL10n.Projects.crossingMoveDeny) }
+        public var fileApproveConsequence: String { w(OrbitL10n.Projects.crossingFileApprove) }
+        public var fileDenyConsequence: String { w(OrbitL10n.Projects.crossingFileDeny) }
+
+        /// How many crossings are still questions — the card's count.
+        public func waiting(_ count: Int) -> String {
+            l10n.t(OrbitL10n.Projects.crossingWaiting, ["count": .number(count)])
+        }
+
+        public func reasonGiven(_ reason: String) -> String {
+            l10n.t(OrbitL10n.Projects.crossingReasonGiven, ["reason": .text(reason)])
+        }
+    }
+
+    private static let en = Words(OrbitL10n(.en))
+
     // MARK: the card
 
-    public static let title = "Cross-project crossings"
-    public static let unreadable = "Crossings could not be loaded"
-    /// A project end the server sent no title for.
-    public static let unnamedProject = "unnamed project"
-    /// The target end of a move that takes its task out of its project.
-    public static let noProject = "no project"
+    public static var title: String { en.title }
+    public static var unreadable: String { en.unreadable }
+    public static var unnamedProject: String { en.unnamedProject }
+    public static var noProject: String { en.noProject }
     public static let arrow = " → "
-    public static let approveAsk = "Approve…"
-    public static let refuseAsk = "Refuse…"
-    public static let cancel = "Cancel"
-    /// The head over the second press's crossing key.
-    public static let crossingKeyLabel = "Crossing"
-    /// The head of a refused answer, over the server's code and reason.
-    public static let notRecorded = "That answer was not recorded"
+    public static var approveAsk: String { en.approveAsk }
+    public static var refuseAsk: String { en.refuseAsk }
+    public static var cancel: String { en.cancel }
+    public static var crossingKeyLabel: String { en.crossingKeyLabel }
+    public static var notRecorded: String { en.notRecorded }
 
-    /// How many crossings are still questions — the card's count.
-    public static func waiting(_ count: Int) -> String {
-        "\(count) waiting"
-    }
-
-    public static func reasonGiven(_ reason: String) -> String {
-        "Reason given: \(reason)"
-    }
+    public static func waiting(_ count: Int) -> String { en.waiting(count) }
+    public static func reasonGiven(_ reason: String) -> String { en.reasonGiven(reason) }
 
     /// The part of the crossing key the second press shows.
     public static func shortKey(_ key: String) -> String {
@@ -271,18 +306,15 @@ public enum ProjectCrossings {
 
     // MARK: a move
 
-    public static let moveSubjectLabel = "Task to move"
-    public static let moveRequestedCriterionLabel = "Target criterion requested"
-    public static let moveWithdrawnCriterionLabel = "Source criterion it serves now"
-    public static let moveWithdrawnCriterionNote = "Confirming the move withdraws this declaration."
-    public static let moveCriterionGone = "The target project no longer states this criterion."
-    public static let moveApproveConsequence =
-        "Confirming is the move: the task joins the target project as soon as you answer, and nobody has to send the request again."
+    public static var moveSubjectLabel: String { en.moveSubjectLabel }
+    public static var moveRequestedCriterionLabel: String { en.moveRequestedCriterionLabel }
+    public static var moveWithdrawnCriterionLabel: String { en.moveWithdrawnCriterionLabel }
+    public static var moveWithdrawnCriterionNote: String { en.moveWithdrawnCriterionNote }
+    public static var moveCriterionGone: String { en.moveCriterionGone }
+    public static var moveApproveConsequence: String { en.moveApproveConsequence }
     /// `moveApproveConsequence` for a move to no project, which no target project receives.
-    public static let moveOutApproveConsequence =
-        "Confirming takes the task out of this project as soon as you answer; no project's acceptance counts it any more."
-    public static let moveDenyConsequence =
-        "Refusing is final for this request, and the task stays where it is. If you change your mind, move the task yourself."
+    public static var moveOutApproveConsequence: String { en.moveOutApproveConsequence }
+    public static var moveDenyConsequence: String { en.moveDenyConsequence }
 
     /// What each state means for a move, where `TaskDetailCopy.crossingStateMeaning` speaks for a
     /// filing: the task is already filed, so "not filed anywhere until you answer" would be false of
@@ -293,22 +325,21 @@ public enum ProjectCrossings {
 
     // MARK: a filing, and a dependency
 
-    public static let fileApproveConsequence =
-        "The writer may then file this work under the target project. It is not filed by this answer."
-    public static let fileDenyConsequence =
-        "Refusing is final for this crossing. If you change your mind, file the work yourself."
+    public static var fileApproveConsequence: String { en.fileApproveConsequence }
+    public static var fileDenyConsequence: String { en.fileDenyConsequence }
 
     // MARK: the state
 
     /// What a state is called — `lib/attribution.ts`'s `CROSSING_STATE_LABEL`, which the task page's
     /// attribution card already holds. A state nobody wrote a label for reads as its own code.
-    public static func label(_ state: String) -> String {
-        TaskDetailCopy.crossingStateLabel[state] ?? state
+    public static func label(_ state: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        TaskDetailCopy.Words(l10n).crossingStateLabel[state] ?? state
     }
 
     /// What follows from the row's state, in the words for its kind.
-    public static func meaning(_ row: ProjectCrossing) -> String {
-        (row.isMove ? moveStateMeaning : TaskDetailCopy.crossingStateMeaning)[row.state] ?? row.state
+    public static func meaning(_ row: ProjectCrossing, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = TaskDetailCopy.Words(l10n)
+        return (row.isMove ? words.moveTaskStateMeaning : words.crossingStateMeaning)[row.state] ?? row.state
     }
 
     /// A crossing that is still a question is the only one that can be answered.
@@ -352,8 +383,8 @@ public enum ProjectCrossings {
         row.fromProjectPublicId ?? row.fromProjectId
     }
 
-    public static func toID(_ row: ProjectCrossing) -> String {
-        row.toProjectPublicId ?? row.toProjectId ?? noProject
+    public static func toID(_ row: ProjectCrossing, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        row.toProjectPublicId ?? row.toProjectId ?? Words(l10n).noProject
     }
 
     /// The task a move moves, by id.
@@ -376,42 +407,52 @@ public enum ProjectCrossings {
     /// What the second press is agreeing to: the answer, the subject, both ends — by title, by id
     /// when the server sent none — and what follows from it.
     public struct Prompt: Equatable, Sendable {
-        public let verb: String
+        public let decision: ProjectCrossingDecision
         public let from: String
         public let to: String
         public let subject: String
         public let consequence: String
 
-        public init(verb: String, from: String, to: String, subject: String, consequence: String) {
-            self.verb = verb
+        /// The answer as a word, in English: "Approve" or "Refuse".
+        public var verb: String { decision == .approve ? "Approve" : "Refuse" }
+
+        public init(decision: ProjectCrossingDecision, from: String, to: String, subject: String, consequence: String) {
+            self.decision = decision
             self.from = from
             self.to = to
             self.subject = subject
             self.consequence = consequence
         }
+
+        public init(verb: String, from: String, to: String, subject: String, consequence: String) {
+            self.init(decision: verb == "Refuse" ? .deny : .approve, from: from, to: to, subject: subject,
+                      consequence: consequence)
+        }
     }
 
-    public static func prompt(_ row: ProjectCrossing, _ decision: ProjectCrossingDecision) -> Prompt {
-        let verb = decision == .approve ? "Approve" : "Refuse"
+    public static func prompt(_ row: ProjectCrossing, _ decision: ProjectCrossingDecision,
+                              l10n: OrbitL10n = OrbitL10n(.en)) -> Prompt {
+        let words = Words(l10n)
         let from = row.fromProject?.title ?? fromID(row)
-        let to = row.isToNoProject ? noProject : row.toProject?.title ?? toID(row)
+        let to = row.isToNoProject ? words.noProject : row.toProject?.title ?? toID(row, l10n: l10n)
         if row.isMove {
-            return Prompt(verb: verb, from: from, to: to, subject: subjectTitle(row),
-                          consequence: decision == .deny ? moveDenyConsequence
-                              : row.isToNoProject ? moveOutApproveConsequence : moveApproveConsequence)
+            return Prompt(decision: decision, from: from, to: to, subject: subjectTitle(row),
+                          consequence: decision == .deny ? words.moveDenyConsequence
+                              : row.isToNoProject ? words.moveOutApproveConsequence : words.moveApproveConsequence)
         }
-        return Prompt(verb: verb, from: from, to: to, subject: row.title,
-                      consequence: decision == .approve ? fileApproveConsequence : fileDenyConsequence)
+        return Prompt(decision: decision, from: from, to: to, subject: row.title,
+                      consequence: decision == .approve ? words.fileApproveConsequence : words.fileDenyConsequence)
     }
 
     /// The second press's question, naming the subject and both ends.
-    public static func question(_ prompt: Prompt) -> String {
-        "\(prompt.verb) moving “\(prompt.subject)” from \(prompt.from) to \(prompt.to)?"
+    public static func question(_ prompt: Prompt, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(prompt.decision == .approve ? OrbitL10n.Projects.crossingAskApprove : OrbitL10n.Projects.crossingAskRefuse,
+               ["subject": .text(prompt.subject), "from": .text(prompt.from), "to": .text(prompt.to)])
     }
 
     /// The press that sends the answer.
-    public static func confirmLabel(_ prompt: Prompt) -> String {
-        "Yes, \(prompt.verb.lowercased())"
+    public static func confirmLabel(_ prompt: Prompt, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(prompt.decision == .approve ? OrbitL10n.Projects.crossingYesApprove : OrbitL10n.Projects.crossingYesRefuse)
     }
 
     /// The body of the press: the answer, and the key of the crossing it was given on.

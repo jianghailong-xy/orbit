@@ -1,5 +1,8 @@
 package io.orbitd.android.reader
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.RunEvent
 import kotlinx.serialization.json.*
 import java.time.Instant
@@ -248,25 +251,14 @@ internal object EngineErrors {
     }
 
     /** The auto-retry card's own title for a failure that fixes itself (OrbitKit `AutoRetryLogic`). */
-    fun autoRetryTitle(quota: Boolean, message: String): String =
-        if (!quota) when {
-            isDroppedConnectionErrorText(message) -> "Connection dropped"
-            isNetworkIssueErrorText(message) -> "Can’t reach Google"
-            isAntigravityExitedErrorText(message) -> "Antigravity exited unexpectedly"
-            isCheckoutInspectErrorText(message) -> "Couldn’t read the checkout"
-            else -> "Provider unavailable"
-        } else "${quotaWindow(message).replaceFirstChar(Char::uppercase)} reached"
-
-    /** Which quota window a usage-limit message says ran out (web `quotaWindow`): the runtime's "session limit" is its 5-hour one. */
-    fun quotaWindow(message: String): String {
-        quotaLimitModel(message)?.let { return "$it limit" }
-        val m = message.lowercase()
-        return when {
-            m.contains("hit your session limit") || m.contains("hit your 5-hour limit") -> "5-hour limit"
-            m.contains("hit your weekly limit") -> "weekly limit"
-            else -> "usage limit"
-        }
-    }
+    fun autoRetryTitle(quota: Boolean, message: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String =
+        if (!quota) l10n.t(when {
+            isDroppedConnectionErrorText(message) -> Sessions.transcriptDroppedTitle
+            isNetworkIssueErrorText(message) -> Sessions.transcriptUnreachableTitle
+            isAntigravityExitedErrorText(message) -> Sessions.transcriptExitedTitle
+            isCheckoutInspectErrorText(message) -> Sessions.transcriptCheckoutTitle
+            else -> Sessions.transcriptProviderUnavailableTitle
+        }) else AutoRetryLogic.quotaWindow(message, l10n).first.replaceFirstChar(Char::uppercase)
 
     /**
      * Whether a retryable or sign-in failure arrived after the latest typed user message had already

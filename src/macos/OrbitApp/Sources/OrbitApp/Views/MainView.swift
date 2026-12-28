@@ -637,6 +637,7 @@ private struct TaskSidebarSyncObserver: View {
 /// server has the wiki on for, as the drawer draws it.
 struct SectionSidebar: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @AppStorage("sidebar.workspacesExpanded") private var workspacesExpanded = true
     @AppStorage("sidebar.projectsExpanded") private var projectsExpanded = true
     @AppStorage("sidebar.sharedWithMeExpanded") private var sharedWithMeExpanded = true
@@ -738,7 +739,7 @@ struct SectionSidebar: View {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                     // New workspace on any machine (docs/mocks/new-workspace-form/02-apple-entry, owner A): the + at the
                     // head's trailing edge, a menu of machines or the one machine's page.
-                    SidebarGroup(title: AppSection.agents.title, count: model.agents?.orderedItems.count,
+                    SidebarGroup(title: AppSection.agents.title(l10n: l10n), count: model.agents?.orderedItems.count,
                                  expanded: $workspacesExpanded, first: true) {
                         workspaceRows(shortcutIndex: shortcutIndex)
                     } trailing: { hovering in
@@ -747,7 +748,7 @@ struct SectionSidebar: View {
 
                     // A group, not a row: an account with no open project draws no Projects group at all.
                     if !projects.isEmpty {
-                        SidebarGroup(title: AppSection.projects.title, count: projects.count, expanded: $projectsExpanded) {
+                        SidebarGroup(title: AppSection.projects.title(l10n: l10n), count: projects.count, expanded: $projectsExpanded) {
                             ForEach(projects) { row in
                                 projectRow(row)
                             }
@@ -851,13 +852,13 @@ struct SectionSidebar: View {
             Button(SharedWithMe.leaveConfirm, role: .destructive) {
                 Task { leaveFailure = await model.leaveSharedSession(session) }
             }
-            Button("Cancel", role: .cancel) {}
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         } message: { session in
             Text(SharedWithMe.leaveMessage(session))
         }
-        .alert("Couldn\u{2019}t leave", isPresented: Binding(
+        .alert(l10n.t(OrbitL10n.Sessions.listLeaveFailed), isPresented: Binding(
             get: { leaveFailure != nil }, set: { if !$0 { leaveFailure = nil } })) {
-            Button("OK", role: .cancel) {}
+            Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) {}
         } message: {
             Text(leaveFailure ?? "")
         }
@@ -889,10 +890,10 @@ struct SectionSidebar: View {
                             .frame(width: 6, height: 6)
                             .background(Circle().fill(OrbitTokens.Palette.canvas).frame(width: 9, height: 9))
                             .offset(x: 3, y: 2)
-                            .accessibilityLabel("A scheduled run is running")
+                            .accessibilityLabel(l10n.t(OrbitL10n.Common.scheduledRunRunning))
                     }
                 }
-            Text(row.section.title).lineLimit(1)
+            Text(row.section.title(l10n: l10n)).lineLimit(1)
             Spacer(minLength: 6)
             Text("\(row.waiting)")
                 .font(.orbitMeta.weight(.semibold))
@@ -900,7 +901,7 @@ struct SectionSidebar: View {
                 .foregroundStyle(OrbitTokens.Palette.warningSolid)
                 .opacity(row.waiting > 0 ? 1 : 0)
                 .accessibilityHidden(row.waiting == 0)
-                .accessibilityLabel("\(row.waiting) waiting on you")
+                .accessibilityLabel(l10n.t(OrbitL10n.Common.waitingOnYou, ["count": .number(row.waiting)]))
         }
         .sidebarRow(tag, selection: $selection, frames: rowFrames)
         .accessibilityIdentifier("sidebar-\(row.section.rawValue)")
@@ -938,9 +939,9 @@ struct SectionSidebar: View {
     /// that succeeded — offline the list couldn't be fetched, which isn't the same thing.
     private func emptyWorkspacesText(_ none: String) -> String {
         switch model.agents?.listPresentation {
-        case .failed?: return "Couldn't load workspaces"
+        case .failed?: return l10n.t(OrbitL10n.Common.couldNotLoadWorkspaces)
         case .empty?: return none
-        default: return "Loading…"
+        default: return l10n.t(OrbitL10n.Common.loading)
         }
     }
 
@@ -965,7 +966,7 @@ struct SectionSidebar: View {
                     // The selected row is drawn in the brand colour, its folder too.
                     selected: selection == .agent(agent.id),
                     offline: agents?.runnerIsOffline(agent.recommendedRunnerID) ?? false,
-                    running: model.runningWorkspaceIDs.contains(agent.id),
+                    running: model.workspaceIsRunning(agent.id),
                     diskHeld: model.diskHeldWorkspaceIDs.contains(agent.id),
                     waiting: model.agentNeedsYou[agent.id] ?? 0,
                     capacityHeld: model.capacityHeldByWorkspace[agent.id] ?? 0,
@@ -985,7 +986,7 @@ struct SectionSidebar: View {
                 setUpRow(machine, separates: machine.isManaged && (agents?.machinesToSetUp.count ?? 0) > 1)
                     .sidebarRow(.machine(machine.id), selection: $selection, frames: rowFrames)
             case .placeholder:
-                Text(emptyWorkspacesText("No workspaces"))
+                Text(emptyWorkspacesText(l10n.t(OrbitL10n.Common.noWorkspaces)))
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .padding(.horizontal, OrbitTokens.Space.sidebarRowPadding)
                     .frame(maxWidth: .infinity, minHeight: OrbitTokens.Sidebar.rowHeight, alignment: .leading)
@@ -998,22 +999,22 @@ struct SectionSidebar: View {
         ForEach(WorkspaceRowMenuItem.items(for: agent, managedStatus: model.managedRunner?.status), id: \.self) { item in
             switch item {
             case .wakeMachine:
-                Button("Wake Machine") { Task { await model.managedRunner?.wake(for: agent) } }
+                Button(l10n.t(OrbitL10n.Common.wakeMachine)) { Task { await model.managedRunner?.wake(for: agent) } }
                     .disabled(model.managedRunner?.acting == true)
             case .newSession:
-                Button("New Session") {
+                Button(l10n.t(OrbitL10n.Common.newSession)) {
                     openWorkspace(agent.id)
                     model.newSessionInCurrentAgent()
                 }
             case .divider:
                 Divider()
             case .addMachine:
-                Button("Add Machine…") {
+                Button(l10n.t(OrbitL10n.Common.addMachineEllipsis)) {
                     opensAddMachine = true
                     editingWorkspace = agent
                 }
             case .settings:
-                Button("Settings…") {
+                Button(l10n.t(OrbitL10n.Macos.settings)) {
                     opensAddMachine = false
                     editingWorkspace = agent
                 }
@@ -1033,7 +1034,7 @@ struct SectionSidebar: View {
         let ink = model.machineDraftRunnerID == machine.id ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.accentColor)
         return VStack(alignment: .leading, spacing: OrbitTextScale.points(4)) {
             Label {
-                Text(MachineSetupCopy.setupTitle(machine: machine.name))
+                Text(MachineSetupCopy.setupTitle(machine: machine.name, l10n: l10n))
                     .foregroundStyle(ink)
             } icon: {
                 Image(systemName: machine.isManaged ? "cloud" : "folder.badge.plus")
@@ -1068,6 +1069,9 @@ enum MacChromeLayout {
     static let sidebarTopBarHeight: CGFloat = 52
     /// The 44pt band used by the pre-window-bar page heads inside their panels. It grows with the text size (⌘+ / ⌘−).
     static var panelHeaderHeight: CGFloat { OrbitTextScale.points(44) }
+    /// The room over the session list's, the conversation's and the right-hand column's heads. It centres all three
+    /// 33pt into their cards, the line the web's heads share (`.workspace-view`, `.session-col`).
+    static let panelHeaderTop: CGFloat = 11
     /// The web's sidebar as it opens: `DEFAULT_SIDEBAR_WIDTH` (src/web/src/lib/sidebarWidth.ts), which the app's rail
     /// and the Settings nav take at run time over `.app-nav`'s 264 (`OrbitTokens.Sidebar.width`). With it the panel
     /// starts where the web's does, 280 across the window, so the session list's day head and titles are on the
@@ -1134,7 +1138,7 @@ private struct MacWindowBarControls: View {
                 .background(MacWindowBarDragArea(identifier: NSUserInterfaceItemIdentifier("orbit.windowBarSearchDragArea")))
             Spacer(minLength: 0)
             if let update, update.phase != .none {
-                MacWindowBarUpdatePill(phase: update.phase, install: update.installAndRelaunch)
+                MacWindowBarUpdatePill(phase: update.phase, action: update.pillClicked)
                     .background(MacWindowBarDragArea(identifier: MacWindowBarUpdatePill.dragAreaID))
             }
             MacWindowBarRightPanelButton(shown: shown, isEnabled: projectID != nil) {
@@ -1151,51 +1155,58 @@ private struct MacWindowBarControls: View {
     }
 }
 
-/// The window bar's app-update status, a quiet capsule like a native toolbar's status item: "Downloading update" with
-/// a small spinner while Sparkle downloads, then "Restart to update", which installs and relaunches through Sparkle's
-/// own immediate-installation block. While downloading it is not a button, so a press on it still moves the window.
+/// The window bar's app-update status. A version waiting for the person is a filled brand capsule: "Restart to Update"
+/// installs and relaunches through Sparkle's own immediate-installation block, "Update Available" opens Sparkle's
+/// window. "Downloading update" is a quiet capsule with a small spinner; it is not a button, so a press on it still
+/// moves the window.
 struct MacWindowBarUpdatePill: View {
     static let dragAreaID = NSUserInterfaceItemIdentifier("orbit.windowBarUpdatePillDragArea")
-    static let height: CGFloat = 24
+    static let height: CGFloat = 26
 
     let phase: AppUpdateStatus.Phase
-    let install: () -> Void
+    let action: () -> Void
+    @Environment(\.l10n) private var l10n
     @State private var hovering = false
 
-    private var label: some View {
-        HStack(spacing: 6) {
-            if phase == .downloading {
-                ProgressView().controlSize(.mini)
-            } else {
-                Image(systemName: "arrow.down.circle")
-                    .font(.orbitChromeLabel)
-                    .foregroundStyle(OrbitTokens.Palette.brand)
-            }
-            Text(phase.title ?? "")
-                .font(.orbitChromeLabel)
-                .foregroundStyle(hovering ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text2)
-                .lineLimit(1)
-                .fixedSize()
-        }
-        .padding(.horizontal, 10)
-        .frame(height: Self.height)
-        .background(Capsule(style: .continuous).fill(hovering ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgRaised))
-        .overlay(Capsule(style: .continuous).strokeBorder(OrbitTokens.Palette.border, lineWidth: 0.5))
+    private var titleText: String { phase.title(l10n) ?? "" }
+
+    private var title: some View {
+        Text(titleText)
+            .font(.orbitChromeLabel)
+            .lineLimit(1)
+            .fixedSize()
     }
 
     var body: some View {
-        if phase == .ready {
-            Button(action: install) { label.contentShape(Capsule(style: .continuous)) }
-                .buttonStyle(.plain)
-                .onHover { hovering = $0 }
-                .help("Install the update and relaunch Orbit")
-                .accessibilityLabel(phase.title ?? "")
-                .accessibilityIdentifier("window-bar-update-pill")
+        if phase == .downloading {
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.mini)
+                title.foregroundStyle(OrbitTokens.Palette.text2)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: Self.height)
+            .background(Capsule(style: .continuous).fill(OrbitTokens.Palette.bgRaised))
+            .overlay(Capsule(style: .continuous).strokeBorder(OrbitTokens.Palette.border, lineWidth: 0.5))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(titleText)
+            .accessibilityIdentifier("window-bar-update-pill")
         } else {
-            label
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(phase.title ?? "")
-                .accessibilityIdentifier("window-bar-update-pill")
+            Button(action: action) {
+                HStack(spacing: 6) {
+                    title
+                    Image(systemName: "arrow.right").font(.orbitChromeLabel)
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .frame(height: Self.height)
+                .background(Capsule(style: .continuous).fill(OrbitTokens.Palette.brand).brightness(hovering ? -0.08 : 0))
+                .contentShape(Capsule(style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .onHover { hovering = $0 }
+            .help(l10n.t(phase == .ready ? OrbitL10n.Macos.updateInstallHelp : OrbitL10n.Macos.updateSeeNewVersionHelp))
+            .accessibilityLabel(titleText)
+            .accessibilityIdentifier("window-bar-update-pill")
         }
     }
 }
@@ -1230,6 +1241,7 @@ private struct MacWindowBarRightPanelButton: View {
 
 /// Quiet sidebar toggle button matching the web's collapse icon at the rail's top-right edge (no Liquid Glass pill).
 struct SidebarToggleButton: View {
+    @Environment(\.l10n) private var l10n
     let collapsed: Bool
     let action: () -> Void
     @State private var hovering = false
@@ -1248,13 +1260,14 @@ struct SidebarToggleButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(collapsed ? "Show Sidebar (⌥⌘S)" : "Hide Sidebar (⌥⌘S)")
-        .accessibilityLabel(collapsed ? "Show Sidebar" : "Hide Sidebar")
+        .help(l10n.t(collapsed ? OrbitL10n.Macos.sidebarRailShowHint : OrbitL10n.Macos.sidebarRailHideHint))
+        .accessibilityLabel(l10n.t(collapsed ? OrbitL10n.Macos.sidebarRailShow : OrbitL10n.Macos.sidebarRailHide))
     }
 }
 
 /// Quiet session-search button beside `SidebarToggleButton` in the macOS sidebar header (opens ⌘K search).
 private struct SidebarSearchButton: View {
+    @Environment(\.l10n) private var l10n
     let action: () -> Void
     @State private var hovering = false
 
@@ -1272,8 +1285,8 @@ private struct SidebarSearchButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help("Search Sessions (⌘K)")
-        .accessibilityLabel("Search Sessions")
+        .help(l10n.t(OrbitL10n.Macos.sidebarRailSearchHint))
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.listSheetTitle))
     }
 }
 
@@ -1435,6 +1448,7 @@ private struct SidebarIcon: View {
 /// 7pt circle centred in the 20pt icon column so project titles align with the rows above. Static
 /// `--dot-idle` when quiet; `--brand` with a GPU-composited pulse while work is in flight.
 private struct SidebarProjectDot: View {
+    @Environment(\.l10n) private var l10n
     let working: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.liveRowCues) private var liveRowCues
@@ -1450,9 +1464,9 @@ private struct SidebarProjectDot: View {
             }
         }
         .frame(width: OrbitTextScale.points(20), height: OrbitTextScale.points(20))
-        .help(working ? "Work in flight" : "")
+        .help(working ? l10n.t(OrbitL10n.Common.workInFlight) : "")
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(working ? "Work in flight" : "")
+        .accessibilityLabel(working ? l10n.t(OrbitL10n.Common.workInFlight) : "")
         .accessibilityHidden(!working)
     }
 }
@@ -1805,6 +1819,7 @@ extension View {
 /// Help center, Settings, and Sign out.
 struct AccountFooter: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @Environment(\.openURL) private var openURL
     var collapsed: Bool = false
     @State private var hovering = false
@@ -1815,8 +1830,9 @@ struct AccountFooter: View {
         HStack(spacing: 0) {
             OrbitMenu(side: .top, align: .leading, minWidth: 280, maxWidth: 280, itemMinHeight: 44) {
                 let now = Date()
-                let profile = AccountMenuLogic.profile(user: model.user)
+                let profile = AccountMenuLogic.profile(user: model.user, l10n: l10n)
                 let theme = AccountMenuLogic.ThemeChoice(rawValue: model.theme) ?? .system
+                let uiLanguage = UiLanguagePreference(stored: model.uiLanguage)
                 let runnerRows = model.agents?.runnerRows ?? []
                 let runners = runnerRows.isEmpty ? (model.runners?.runners ?? []) : runnerRows
                 let managedID = model.managedRunner?.display == nil ? nil : model.managedRunner?.status?.runnerId
@@ -1834,7 +1850,7 @@ struct AccountFooter: View {
                             nowMs: RunnerPageFormat.nowMs(now),
                             latestVersion: runnersModel.latestVersion,
                             managed: false
-                        )
+                        , l10n: l10n)
                         return !items.isEmpty
                     }()
                     return LocalMacSidebarState.resolve(
@@ -1849,7 +1865,7 @@ struct AccountFooter: View {
                         serverRunner: control?.serverRunner,
                         hasAttention: hasAttention,
                         now: now
-                    )
+                    , l10n: l10n)
                     #else
                     return nil
                     #endif
@@ -1859,7 +1875,8 @@ struct AccountFooter: View {
                     managedRunnerID: managedID,
                     managedStatus: model.managedRunner?.status,
                     localMac: localMacState,
-                    now: now
+                    now: now,
+                    l10n: l10n
                 )
 
                 OrbitMenuSection {
@@ -1878,28 +1895,43 @@ struct AccountFooter: View {
 
                 OrbitMenuSection {
                     OrbitMenuSubmenu(
-                        AccountMenuLogic.appearanceTitle,
+                        AccountMenuLogic.appearanceTitle(l10n: l10n),
                         id: "appearance",
                         systemImage: "paintpalette",
-                        trailing: .text(theme.label, tone: .secondary),
+                        trailing: .text(theme.label(l10n: l10n), tone: .secondary),
                         maxWidth: 240
                     ) {
-                        for option in AccountMenuLogic.ThemeChoice.allCases {
-                            OrbitMenuAction(
-                                option.label,
-                                id: "theme-\(option.rawValue)",
-                                icon: .system(option.systemImage, tone: option == theme ? .brand : .quiet),
-                                checked: option == theme,
-                                iconInLabel: true
-                            ) {
-                                model.saveTheme(option.rawValue)
+                        OrbitMenuSection {
+                            for option in AccountMenuLogic.ThemeChoice.allCases {
+                                OrbitMenuAction(
+                                    option.label(l10n: l10n),
+                                    id: "theme-\(option.rawValue)",
+                                    icon: .system(option.systemImage, tone: option == theme ? .brand : .quiet),
+                                    checked: option == theme,
+                                    iconInLabel: true
+                                ) {
+                                    model.saveTheme(option.rawValue)
+                                }
+                            }
+                        }
+                        OrbitMenuSection {
+                            for option in UiLanguagePreference.allCases {
+                                OrbitMenuAction(
+                                    option == .system ? l10n.t(OrbitL10n.Settings.system) : option.displayName,
+                                    id: "ui-language-\(option.rawValue)",
+                                    icon: .system("globe", tone: option == uiLanguage ? .brand : .quiet),
+                                    checked: option == uiLanguage,
+                                    iconInLabel: true
+                                ) {
+                                    model.saveUiLanguage(option.rawValue)
+                                }
                             }
                         }
                     }
 
                     if machines.isEmpty {
                         OrbitMenuAction(
-                            AccountMenuLogic.machinesTitle,
+                            AccountMenuLogic.machinesTitle(l10n: l10n),
                             id: "machines",
                             systemImage: "desktopcomputer",
                             trailing: .text(machines.summary, tone: .secondary)
@@ -1908,7 +1940,7 @@ struct AccountFooter: View {
                         }
                     } else {
                         OrbitMenuSubmenu(
-                            AccountMenuLogic.machinesTitle,
+                            AccountMenuLogic.machinesTitle(l10n: l10n),
                             id: "machines",
                             systemImage: "desktopcomputer",
                             trailing: .text(machines.summary, tone: .secondary),
@@ -1921,7 +1953,7 @@ struct AccountFooter: View {
                             }
                             OrbitMenuSection {
                                 OrbitMenuAction(
-                                    AccountMenuLogic.addMachineTitle,
+                                    AccountMenuLogic.addMachineTitle(l10n: l10n),
                                     id: "machines-add",
                                     icon: .system("plus", tone: .quiet),
                                     iconInLabel: true
@@ -1933,30 +1965,30 @@ struct AccountFooter: View {
                     }
 
                     OrbitMenuAction(
-                        ModelRouting.title,
+                        l10n.t(OrbitL10n.Settings.pageModelRouting),
                         id: "model-routing",
                         systemImage: "list.number",
-                        trailing: .text(AccountMenuLogic.modelRoutingValue(model.user?.preferences), tone: .secondary)
+                        trailing: .text(AccountMenuLogic.modelRoutingValue(model.user?.preferences, l10n: l10n), tone: .secondary)
                     ) {
                         model.openSettings(page: .routing)
                     }
 
                     OrbitMenuAction(
-                        AccountMenuLogic.helpCenterTitle,
+                        AccountMenuLogic.helpCenterTitle(l10n: l10n),
                         id: "help",
                         systemImage: "questionmark.circle"
                     ) {
                         if let url = model.helpCenterWebURL { openURL(url) }
                     }
 
-                    OrbitMenuAction(AppSection.settings.title, id: "settings", systemImage: "gearshape") {
+                    OrbitMenuAction(AppSection.settings.title(l10n: l10n), id: "settings", systemImage: "gearshape") {
                         model.openSettings(page: .general)
                     }
                 }
 
                 OrbitMenuSection {
                     OrbitMenuAction(
-                        SettingsCopy.signOut,
+                        l10n.t(OrbitL10n.Auth.signOut),
                         id: "sign-out",
                         systemImage: "rectangle.portrait.and.arrow.right",
                         role: .destructive
@@ -1969,7 +2001,7 @@ struct AccountFooter: View {
                 HStack(spacing: collapsed ? 0 : 10) {
                     AccountAvatar(name: display)
                     if !collapsed {
-                        Text(display ?? "Account")
+                        Text(display ?? l10n.t(OrbitL10n.Common.account))
                             .font(.orbitSidebarLabel.weight(.medium))
                             .lineLimit(1)
                             .foregroundStyle(OrbitTokens.Palette.text1)
@@ -1986,7 +2018,7 @@ struct AccountFooter: View {
                 .contentShape(Rectangle())
             }
             .onHover { hovering = $0 }
-            .orbitTooltip(collapsed ? (display ?? "Account") : "", side: .trailing)
+            .orbitTooltip(collapsed ? (display ?? l10n.t(OrbitL10n.Common.account)) : "", side: .trailing)
         }
         .padding(OrbitTokens.Space.sidebarInset)
         .sheet(isPresented: $addingRunner) { AddRunnerSheet() }
@@ -2967,7 +2999,14 @@ struct SectionDetail: View {
     #if os(iOS)
     @Environment(AppModel.self) private var model
     #endif
+    @Environment(\.l10n) private var l10n
     let section: AppSection
+
+    /// "Browse settings in the list."
+    private var browse: String {
+        let name = section.title(l10n: l10n)
+        return l10n.t(OrbitL10n.Macos.sidebarRailBrowse, ["section": .text(name.lowercased())])
+    }
 
     var body: some View {
         switch section {
@@ -3011,13 +3050,13 @@ struct SectionDetail: View {
             #else
             // macOS leaves this pane a placeholder on purpose: ⌘, opens the real Settings window,
             // and the middle column here is the whole form already.
-            ContentUnavailableView(section.title, systemImage: section.systemImage,
-                                   description: Text("Browse \(section.title.lowercased()) in the list."))
+            ContentUnavailableView(section.title(l10n: l10n), systemImage: section.systemImage,
+                                   description: Text(browse))
             #endif
         case .skills:
             // Still single-pane: Skills is a browse-only list with nothing to select into.
-            ContentUnavailableView(section.title, systemImage: section.systemImage,
-                                   description: Text("Browse \(section.title.lowercased()) in the list."))
+            ContentUnavailableView(section.title(l10n: l10n), systemImage: section.systemImage,
+                                   description: Text(browse))
         }
     }
 }
@@ -3038,6 +3077,7 @@ struct ComingSoon: View {
 /// the reader back exactly where they were.
 struct TaskOverPagePanel: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     /// Docked as a right sidebar beside a conversation (`docs/task-run-sidebar-design.md`).
     var docked = false
     /// The conversation beside which this task is docked, if any.
@@ -3071,7 +3111,7 @@ struct TaskOverPagePanel: View {
 
     private var closeButton: some View {
         Button { model.closeTaskOverPage() } label: {
-            Label("Close", systemImage: "xmark")
+            Label(l10n.t(OrbitL10n.Common.close), systemImage: "xmark")
         }
         .buttonStyle(.bordered)
         .controlSize(.small)

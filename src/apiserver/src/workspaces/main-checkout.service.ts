@@ -24,7 +24,6 @@ import {
   MAIN_CHECKOUT_REFUSAL_CODES,
   MAIN_CHECKOUT_SNAPSHOT_WAIT_SECONDS,
   MAIN_CHECKOUT_UNSUPPORTED_CODE,
-  RunEventType,
   mainCheckoutResultLine,
   type MainCheckoutActionAnswer,
   type MainCheckoutActionCommand,
@@ -40,16 +39,14 @@ import {
   type MainCheckoutSnapshot,
   type MainCheckoutSnapshotAnswer,
   type MainCheckoutView,
-  type NormalizedRunEvent,
 } from '@orbit/shared';
 import { primaryAutoMachine } from './workspace-machine';
 import { readRunnerRepoHealth, repoHealthForWorkspace } from '../common/runner-repo-health';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
-import { isHeldPastClaim } from '../common/session-release';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { RUNNER_BEATS, runnerIsOnline, runnerPresentAt } from '../runners/runner-presence';
-import { TURN_STATE_SELECT } from '../sessions/session-turn-state';
+import { announceSystemLine, writeSystemLine, type WrittenSystemLine } from '../sessions/session-system-line';
 
 /**
  * The main checkout's read and its four actions (docs/main-checkout-git-contract.md §2, §5–§7, §10).
@@ -307,7 +304,7 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
         (tx) => this.writeLine(tx, initiatedFrom.id, created.id, waiting, 'waiting'),
         loggedRetry(this.logger, 'mainCheckout.waitingLine'),
       );
-      this.afterLine(published);
+      announceSystemLine(this.realtime, published);
     }
     return { requestId: request.requestId, status: 'pending' };
   }
@@ -411,7 +408,7 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
       if (kept.count === 0) return null;
       return row.initiatedFromSessionId ? this.writeLine(tx, row.initiatedFromSessionId, row.id, result, 'late') : null;
     }, loggedRetry(this.logger, 'mainCheckout.lateResult'));
-    this.afterLine(late);
+    announceSystemLine(this.realtime, late);
     return { accepted: false };
   }
 
@@ -475,7 +472,7 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
       const row = await tx.mainCheckoutRequest.findUniqueOrThrow({ where: { id }, select: { initiatedFromSessionId: true } });
       return row.initiatedFromSessionId ? this.writeLine(tx, row.initiatedFromSessionId, id, result, 'result') : null;
     }, loggedRetry(this.logger, 'mainCheckout.finish'));
-    this.afterLine(published);
+    announceSystemLine(this.realtime, published);
     return won;
   }
 
@@ -493,7 +490,7 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
         });
         return data.initiatedFromSessionId ? this.writeLine(tx, data.initiatedFromSessionId, row.id, result, 'result') : null;
       }, loggedRetry(this.logger, 'mainCheckout.refuse'));
-      this.afterLine(published);
+      announceSystemLine(this.realtime, published);
       return true;
     } catch (error) {
       if (isUniqueViolation(error)) return false;
@@ -502,15 +499,9 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Write one result line into `sessionId` as a system event (contract §7, §10.3), inside the caller's transaction.
-   *
-   * The runner numbers a live session's events itself and keeps the counter in memory, so a row written here at
-   * max(seq)+1 would take the seq its next event is about to use, and the runner's would be dropped. So:
-   *   - a live session on a runner with the capability gets a `notice` turn; the runner writes the event under its own
-   *     numbering, and the inbox answers the turn as it hands it out (it never reaches the agent nor opens a turn);
-   *   - any other session gets the event here, at max(seq)+1 under the session's row lock: the next claim reads the
-   *     maximum afresh, and a claim that comes first finds the lock held.
-   * Returns the event to publish after commit, if one was written here.
+   * Write one result line into `sessionId` as a system event (contract §7, §10.3), inside the caller's transaction:
+   * through its runner when it is live, here when it is not (sessions/session-system-line.ts). Returns what to
+   * announce after commit, if a line was written.
    */
   private async writeLine(
     tx: Prisma.TransactionClient,
@@ -518,19 +509,9 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
     requestRowId: string,
     result: MainCheckoutActionResult,
     occasion: LineOccasion,
-  ): Promise<{ sessionId: string; event?: NormalizedRunEvent; inbox?: boolean } | null> {
-    const locked = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM "session" WHERE id = ${sessionId}::uuid FOR UPDATE`;
-    if (locked.length === 0) return null; // the session is gone; the outcome stays on the request
-    const session = await tx.session.findUniqueOrThrow({
-      where: { id: sessionId },
-      select: {
-        // isHeldPastClaim's (common/session-release.ts).
-        ...TURN_STATE_SELECT,
-        isolationStatus: true,
-        assignedRunnerId: true,
-        assignedRunner: { select: { capabilities: true } },
-      },
-    });
+  ): Promise<WrittenSystemLine | null> {
+    const session = await tx.session.findUnique({ where: { id: sessionId }, select: { isolationStatus: true } });
+    if (!session) return null; // the session is gone; the outcome stays on the request
     const targetTitle =
       result.targetSessionId && result.targetSessionId !== sessionId
         ? (await tx.session.findUnique({ where: { id: result.targetSessionId }, select: { title: true } }))?.title ?? undefined
@@ -551,42 +532,7 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
       result,
       ...(retry ? { retry } : {}),
     };
-    const live =
-      isHeldPastClaim(session) &&
-      !!session.assignedRunnerId &&
-      !!session.assignedRunner?.capabilities.includes(MAIN_CHECKOUT_GIT_CAPABILITY);
-    if (live) {
-      const clientTurnId = `${MAIN_CHECKOUT_NOTICE_TURN_PREFIX}${requestRowId}:${occasion}`;
-      const existing = await tx.conversationTurn.findUnique({
-        where: { sessionId_clientTurnId: { sessionId, clientTurnId } },
-        select: { id: true },
-      });
-      if (existing) return null;
-      const last = await tx.conversationTurn.findFirst({ where: { sessionId }, orderBy: { seq: 'desc' }, select: { seq: true } });
-      await tx.conversationTurn.create({
-        data: { sessionId, seq: (last?.seq ?? 0) + 1, clientTurnId, kind: 'notice', content: JSON.stringify(payload), status: 'PENDING' },
-      });
-      return { sessionId, inbox: true };
-    }
-    const [max] = await tx.$queryRaw<Array<{ max: number }>>`
-      SELECT coalesce(max("seq"), 0) AS "max" FROM "run_event" WHERE "session_id" = ${sessionId}::uuid
-    `;
-    const seq = Number(max?.max ?? 0) + 1;
-    const createdAt = new Date();
-    await tx.runEvent.create({
-      data: { sessionId, seq, type: RunEventType.SYSTEM, payload: payload as unknown as Prisma.InputJsonValue, createdAt },
-    });
-    return {
-      sessionId,
-      event: { seq, type: RunEventType.SYSTEM, ts: createdAt.toISOString(), payload: payload as unknown as Record<string, unknown> },
-    };
-  }
-
-  /** After commit: show the line written here, or hint the runner that a `notice` turn waits in the inbox. */
-  private afterLine(written: { sessionId: string; event?: NormalizedRunEvent; inbox?: boolean } | null): void {
-    if (!written) return;
-    if (written.event) this.realtime?.publish(written.sessionId, written.event);
-    if (written.inbox) this.realtime?.notifyInbox(written.sessionId);
+    return writeSystemLine(tx, sessionId, `${MAIN_CHECKOUT_NOTICE_TURN_PREFIX}${requestRowId}:${occasion}`, payload);
   }
 
   // ── reads ─────────────────────────────────────────────────────────────────────────────────────────

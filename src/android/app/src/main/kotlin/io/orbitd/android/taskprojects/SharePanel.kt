@@ -14,6 +14,11 @@ import androidx.compose.ui.window.DialogProperties
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Settings
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.management.LiveSharePanel
 import io.orbitd.android.management.ManagementApi
 import kotlinx.serialization.json.JsonObject
@@ -25,18 +30,30 @@ import java.time.Instant
 enum class ShareRootKind(val segment: String) { TASK("tasks"), PROJECT("projects"), WIKI("wiki/spaces") }
 
 object SharePanelCopy {
-    const val onlyYou = "Only you"
-    const val copyLink = "Copy Link"
-    const val share = "Share…"
-    const val liveLink = "Live link"
-    const val copyAsMarkdown = "Copy as Markdown"
-    const val linkCopied = "Link copied"
-    const val markdownCopied = "Markdown copied"
-    const val done = "Done"
-    fun title(kind: ShareRootKind) = when (kind) {
-        ShareRootKind.TASK -> "Share task"
-        ShareRootKind.PROJECT -> "Share project"
-        ShareRootKind.WIKI -> "Share wiki"
+    private val en = OrbitL10n(UiLanguage.EN)
+
+    val onlyYou: String get() = onlyYou(en)
+    val copyLink: String get() = copyLink(en)
+    val share: String get() = share(en)
+    val liveLink: String get() = liveLink(en)
+    val copyAsMarkdown: String get() = copyAsMarkdown(en)
+    val linkCopied: String get() = linkCopied(en)
+    val markdownCopied: String get() = markdownCopied(en)
+    val done: String get() = done(en)
+
+    fun onlyYou(l10n: OrbitL10n = en): String = l10n.t(Settings.shareOnlyYou)
+    fun copyLink(l10n: OrbitL10n = en): String = l10n.t(Settings.sharedLinksCopyLinkTitle)
+    fun share(l10n: OrbitL10n = en): String = l10n.t(Settings.shareMenuAction)
+    fun liveLink(l10n: OrbitL10n = en): String = l10n.t(Settings.shareLiveLink)
+    fun copyAsMarkdown(l10n: OrbitL10n = en): String = l10n.t(Settings.shareCopyAsMarkdown)
+    fun linkCopied(l10n: OrbitL10n = en): String = l10n.t(Settings.sharedLinksLinkCopied)
+    fun markdownCopied(l10n: OrbitL10n = en): String = l10n.t(Settings.shareMarkdownCopied)
+    fun done(l10n: OrbitL10n = en): String = l10n.t(Common.done)
+
+    fun title(kind: ShareRootKind, l10n: OrbitL10n = en): String = when (kind) {
+        ShareRootKind.TASK -> l10n.t(Settings.shareTitleTask)
+        ShareRootKind.PROJECT -> l10n.t(Settings.shareTitleProject)
+        ShareRootKind.WIKI -> l10n.t(Settings.shareTitleWiki)
     }
     /** The web's `ago`: "just now" under ten seconds, then a span such as "3h 20m ago". */
     fun ago(iso: String, now: Instant = Instant.now()): String? {
@@ -58,19 +75,21 @@ object SharePanel {
     /** The open link; one that has ended reads as no link at all. */
     fun open(read: JsonObject?): JsonObject? = read?.obj("link")?.takeIf { it.text("state") != "ENDED" }
     /** What a ⋯ menu's Share… says under itself; nothing before the read came back. */
-    fun menuStatus(read: JsonObject?): String? = read?.let { if (open(it) == null) SharePanelCopy.onlyYou else SharePanelCopy.liveLink }
+    fun menuStatus(read: JsonObject?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? =
+        read?.let { if (open(it) == null) SharePanelCopy.onlyYou(l10n) else SharePanelCopy.liveLink(l10n) }
 }
 
 /** The Share dialog of one task, project or wiki space. [changed] hears the server's answer to every read and change of its link. */
 @Composable
 fun ShareSheet(app: OrbitApplication, handle: SessionHandle, kind: ShareRootKind, rootId: String, close: () -> Unit, changed: (JsonObject) -> Unit = {}) {
     val api = remember(handle) { ManagementApi(app.session, handle, app.processScope) }
+    val l10n = LocalOrbitL10n.current
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxWidth(0.94f).testTag("share-sheet"), shape = MaterialTheme.shapes.large) {
             Column(Modifier.padding(20.dp).heightIn(max = 680.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(SharePanelCopy.title(kind), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    TextButton(onClick = close) { Text(SharePanelCopy.done) }
+                    Text(SharePanelCopy.title(kind, l10n), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    TextButton(onClick = close) { Text(SharePanelCopy.done(l10n)) }
                 }
                 LiveSharePanel(api, kind.name, rootId, changed)
             }

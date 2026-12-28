@@ -98,6 +98,20 @@ final class SessionFolderAPIClientTests: XCTestCase {
         return recorder
     }
 
+    func testSwitchMachinePostsOnlyMachineIDAndReadsConflictReason() async throws {
+        let refused = answer(#"{"message":"Stop the session first."}"#, status: 409)
+        do {
+            try await client().moveSession("s1", toMachine: "m2")
+            XCTFail("Expected the server's conflict")
+        } catch {
+            guard case APIError.http(409, _) = error else { throw error }
+            XCTAssertEqual(APIClient.failureReason(error), "Stop the session first.")
+        }
+        XCTAssertEqual(refused.sent.map(\.method), ["POST"])
+        XCTAssertEqual(refused.sent.map(\.path), ["/api/sessions/s1/move"])
+        XCTAssertEqual(refused.sent.first?.body as? [String: String], ["machineId": "m2"])
+    }
+
     func testListingCreatingRenamingAndDeletingFolders() async throws {
         let listed = answer(#"[{"id":"f1","workspaceId":"w1","name":"Notes"}]"#)
         let folders = try await client().listSessionFolders()

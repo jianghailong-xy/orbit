@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { evidenceReminderDue, evidenceReminderKey } from './project-orphan-sweep.service';
+import { uuidToBase62 } from '@orbit/shared';
+
+import {
+  evidenceReminderDue,
+  evidenceReminderKey,
+  landingWorkReadyReminderKey,
+  landingWorkReadyReminderMessage,
+} from './project-orphan-sweep.service';
 
 /**
  * When the orphan sweep reminds a coordinator of evidence it holds
@@ -29,4 +36,31 @@ test('reminder n is due from window × 2^n after the pickup, and only the latest
 
 test('the ledger key names the revision and the reminder', () => {
   assert.equal(evidenceReminderKey('0190a1b2-0000-7000-8000-000000000001', 3), 'EVIDENCE_REMIND:0190a1b2-0000-7000-8000-000000000001:3');
+});
+
+test('the landing-work-ready reminder ledger key names the wake and reminder index', () => {
+  assert.equal(
+    landingWorkReadyReminderKey('0190a1b2-0000-7000-8000-000000000002', 2),
+    'LANDING_WORK_READY_REMIND:0190a1b2-0000-7000-8000-000000000002:2',
+  );
+});
+
+test('the landing-work-ready reminder message names uncovered staged tasks and landing_submit_candidate', () => {
+  const projectId = '0190a1b2-0000-7000-8000-000000000010';
+  const taskId = '0190a1b2-0000-7000-8000-000000000020';
+  const takenAt = new Date('2026-12-21T00:00:00.000Z');
+  const message = landingWorkReadyReminderMessage(
+    { id: projectId, title: 'Sealed landing project' },
+    [{ taskId, title: 'Ship staging fix', sha: 'a'.repeat(40) }],
+    takenAt,
+    0,
+  );
+  assert.ok(message.startsWith('[Reminder 1: staged code work is still waiting for a landing candidate]'));
+  assert.ok(message.includes(uuidToBase62(projectId)));
+  assert.ok(message.includes(uuidToBase62(taskId)));
+  assert.ok(message.includes('Ship staging fix'));
+  assert.ok(message.includes('aaaaaaaaaa'));
+  assert.ok(message.includes('landing_submit_candidate'));
+  assert.ok(message.includes(takenAt.toISOString()));
+  assert.ok(message.includes('no timer escalates this to the account owner'));
 });

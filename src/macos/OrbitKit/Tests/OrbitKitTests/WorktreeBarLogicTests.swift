@@ -208,6 +208,15 @@ final class WorktreeBarLogicTests: XCTestCase {
         XCTAssertNil(WorktreeBarLogic.defaultTarget(targets: [], agentDefaultTarget: "main"))
     }
 
+    // MARK: typed merge target
+
+    func testTypedTargetIsOfferedOnlyForANewUsableName() {
+        XCTAssertEqual(WorktreeBarLogic.typedTarget(" develop ", targets: ["main"]), "develop")
+        for name in ["", "main", "bad name", "a..b", "-x", "x.lock", "a/", "orbit/other"] {
+            XCTAssertNil(WorktreeBarLogic.typedTarget(name, targets: ["main"]), name)
+        }
+    }
+
     // MARK: resolvable
 
     /// Any conflict is resolvable, whatever the target — retrying it would replay the same rebase.

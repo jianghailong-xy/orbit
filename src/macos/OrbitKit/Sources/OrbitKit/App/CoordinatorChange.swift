@@ -8,64 +8,110 @@ import Foundation
 /// for one that does not (in Trash, never opened) the two refusals `sessions.create` gives a
 /// workspace — disabled, or on no runner — read off the workspace list.
 public enum CoordinatorChangeCopy {
-    /// The coordinator menu's item, and the Unavailable and Trash cards' button.
-    public static let button = "Change workspace…"
-    public static let title = "Change workspace"
-    public static func sub(_ project: String, from: String?) -> String {
-        from.map { "\(project) · coordinated from \($0)" } ?? project
+    /// The words in one UI language, read from the shared catalog (the web's `changeCopy`); the static
+    /// members below are the English ones.
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+
+        public var button: String { l10n.t(OrbitL10n.Projects.projectChangeButton) }
+        public var title: String { l10n.t(OrbitL10n.Projects.projectChangeTitle) }
+        public func sub(_ project: String, from: String?) -> String {
+            from.map { l10n.t(OrbitL10n.Projects.projectChangeSub, ["project": .text(project), "from": .text($0)]) }
+                ?? project
+        }
+        public var current: String { l10n.t(OrbitL10n.Projects.projectChangeCurrent) }
+        public var runnerOffline: String { l10n.t(OrbitL10n.Projects.projectRunnerOffline) }
+        public var comesAlong: String { l10n.t(OrbitL10n.Projects.projectChangeComesAlong) }
+        public var newConversation: String { l10n.t(OrbitL10n.Projects.projectChangeNewConversation) }
+        public var foot: String { l10n.t(OrbitL10n.Projects.projectChangeFoot) }
+        public var disabled: String { l10n.t(OrbitL10n.Projects.projectWorkspaceDisabled) }
+        public var noRunner: String { l10n.t(OrbitL10n.Projects.projectWorkspaceNoRunner) }
+        public var cancel: String { l10n.t(OrbitL10n.Common.cancel) }
+        public var move: String { l10n.t(OrbitL10n.Projects.projectChangeMove) }
+        public var startThere: String { l10n.t(OrbitL10n.Projects.projectChangeStartThere) }
+
+        /// The confirmation's title, either way.
+        public func title(project: String, to: String) -> String {
+            l10n.t(OrbitL10n.Projects.projectChangeConfirmTitle, ["project": .text(project), "to": .text(to)])
+        }
+
+        /// The confirmation when the conversation can come along: both ways, the move first. `files`
+        /// is the sentence about changes left on the branch (`SessionMoveCopy.filesSentence`), when
+        /// there are any.
+        public func moveParagraphs(to: String, from: String, files: String?) -> [String] {
+            let move = l10n.t(OrbitL10n.Projects.projectChangeMoveLine, ["to": .text(to)])
+            return [
+                files.map { "\(move) \($0)" } ?? move,
+                l10n.t(OrbitL10n.Projects.projectChangeStartLine, ["from": .text(from), "to": .text(to)]),
+                l10n.t(OrbitL10n.Projects.projectChangeEitherWay),
+            ]
+        }
+
+        /// The confirmation when only a new conversation can open there: why, first, when there is one.
+        public func newParagraphs(to: String, from: String?, outgoing: OutgoingCoordinator,
+                                  reason: String?) -> [String] {
+            var paragraphs: [String] = []
+            if let reason, outgoing != .none {
+                paragraphs.append(l10n.t(OrbitL10n.Projects.projectChangeCannotCome,
+                                         ["reason": .text(CoordinatorChangeCopy.sentence(reason))]))
+            }
+            switch outgoing {
+            case .open:
+                paragraphs.append(from.map {
+                    l10n.t(OrbitL10n.Projects.projectChangeCompletesIn, ["from": .text($0), "to": .text(to)])
+                } ?? l10n.t(OrbitL10n.Projects.projectChangeCompletes, ["to": .text(to)]))
+            case .completed:
+                paragraphs.append(from.map {
+                    l10n.t(OrbitL10n.Projects.projectChangeStaysIn, ["from": .text($0), "to": .text(to)])
+                } ?? l10n.t(OrbitL10n.Projects.projectChangeStays, ["to": .text(to)]))
+            case .none:
+                paragraphs.append(l10n.t(OrbitL10n.Projects.projectChangeOpensEmpty, ["to": .text(to)]))
+            }
+            paragraphs.append(l10n.t(OrbitL10n.Projects.projectChangeTasksKeep))
+            return paragraphs
+        }
+
+        /// The new start's button: it completes an open conversation, and says so.
+        public func newAction(_ to: String, outgoing: OutgoingCoordinator) -> String {
+            l10n.t(outgoing == .open ? OrbitL10n.Projects.projectChangeCompleteAndStart : OrbitL10n.Projects.projectChangeStartIn,
+                   ["to": .text(to)])
+        }
     }
-    public static let current = "Current"
-    public static let runnerOffline = "Runner offline"
-    public static let comesAlong = "Conversation comes along"
-    public static let newConversation = "New conversation"
-    public static let foot = "Tasks keep running where they are. Only where the project is coordinated from changes."
-    public static let disabled = "This workspace is disabled."
-    public static let noRunner = "This workspace has no runner."
-    public static let cancel = "Cancel"
-    public static let move = "Move conversation"
-    public static let startThere = "Start a new one there"
+    private static let en = Words(OrbitL10n(.en))
+
+    /// The coordinator menu's item, and the Unavailable and Trash cards' button.
+    public static var button: String { en.button }
+    public static var title: String { en.title }
+    public static func sub(_ project: String, from: String?) -> String { en.sub(project, from: from) }
+    public static var current: String { en.current }
+    public static var runnerOffline: String { en.runnerOffline }
+    public static var comesAlong: String { en.comesAlong }
+    public static var newConversation: String { en.newConversation }
+    public static var foot: String { en.foot }
+    public static var disabled: String { en.disabled }
+    public static var noRunner: String { en.noRunner }
+    public static var cancel: String { en.cancel }
+    public static var move: String { en.move }
+    public static var startThere: String { en.startThere }
 
     /// The confirmation's title, either way.
-    public static func title(project: String, to: String) -> String { "Coordinate \(project) from \(to)?" }
+    public static func title(project: String, to: String) -> String { en.title(project: project, to: to) }
 
-    /// The confirmation when the conversation can come along: both ways, the move first. `files` is
-    /// the sentence about changes left on the branch (`SessionMoveCopy.filesSentence`), when there are any.
     public static func moveParagraphs(to: String, from: String, files: String?) -> [String] {
-        var move = ["this conversation goes to \(to) and continues there."]
-        if let files { move.append(files) }
-        return [
-            "Move conversation: \(move.joined(separator: " "))",
-            "Start a new one there: this conversation is completed and stays readable in \(from), and a new, empty one opens in \(to).",
-            "Either way, its tasks keep running where they are.",
-        ]
+        en.moveParagraphs(to: to, from: from, files: files)
     }
 
-    /// The confirmation when only a new conversation can open there: why, first, when there is one.
     public static func newParagraphs(to: String, from: String?, outgoing: OutgoingCoordinator,
                                      reason: String?) -> [String] {
-        let place = from.map { " in \($0)" } ?? ""
-        var paragraphs: [String] = []
-        if let reason, outgoing != .none {
-            paragraphs.append("This conversation can’t come along: \(sentence(reason))")
-        }
-        switch outgoing {
-        case .open:
-            paragraphs.append("It is completed — a turn in flight finishes first — and stays readable\(place). A new, empty one opens in \(to).")
-        case .completed:
-            paragraphs.append("It stays completed and readable\(place). A new, empty one opens in \(to).")
-        case .none:
-            paragraphs.append("A new, empty one opens in \(to).")
-        }
-        paragraphs.append("Its tasks keep running where they are.")
-        return paragraphs
+        en.newParagraphs(to: to, from: from, outgoing: outgoing, reason: reason)
     }
 
-    /// The new start's button: it completes an open conversation, and says so.
     public static func newAction(_ to: String, outgoing: OutgoingCoordinator) -> String {
-        outgoing == .open ? "Complete and start in \(to)" : "Start in \(to)"
+        en.newAction(to, outgoing: outgoing)
     }
 
-    private static func sentence(_ text: String) -> String {
+    fileprivate static func sentence(_ text: String) -> String {
         guard let last = text.last, ".!?".contains(last) else { return "\(text)." }
         return text
     }
@@ -125,8 +171,11 @@ public struct CoordinatorChangeRow: Identifiable, Equatable, Sendable {
     }
 
     /// The row's second line: its detail and, where it can be picked, which way the project goes.
-    public var subtitle: String {
-        let wayText = way.map { $0 == .move ? CoordinatorChangeCopy.comesAlong : CoordinatorChangeCopy.newConversation }
+    public var subtitle: String { subtitle(OrbitL10n(.en)) }
+
+    public func subtitle(_ l10n: OrbitL10n) -> String {
+        let words = CoordinatorChangeCopy.Words(l10n)
+        let wayText = way.map { $0 == .move ? words.comesAlong : words.newConversation }
         return [detail, wayText].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
@@ -165,7 +214,9 @@ public enum CoordinatorChangeLogic {
     /// yet, which draws no Runner offline.
     public static func rows(_ workspaces: [Agent], currentWorkspaceID: String?,
                             runnerName: (String) -> String?, runnerOnline: (String) -> Bool?,
-                            providerName: (String) -> String) -> [CoordinatorChangeRow] {
+                            providerName: (String) -> String,
+                            l10n: OrbitL10n = OrbitL10n(.en)) -> [CoordinatorChangeRow] {
+        let words = CoordinatorChangeCopy.Words(l10n)
         let rows = workspaces.map { w -> CoordinatorChangeRow in
             let provider = w.defaultProvider
             let usual = [providerName(provider), w.runnerId.flatMap(runnerName)]
@@ -174,8 +225,8 @@ public enum CoordinatorChangeLogic {
                 return CoordinatorChangeRow(workspaceId: w.id, name: w.name, provider: provider, detail: usual,
                                             way: nil, reason: nil, isCurrent: true, runnerOffline: false)
             }
-            let reason = w.enabled == false ? CoordinatorChangeCopy.disabled
-                : w.runnerId == nil ? CoordinatorChangeCopy.noRunner : nil
+            let reason = w.enabled == false ? words.disabled
+                : w.runnerId == nil ? words.noRunner : nil
             return CoordinatorChangeRow(
                 workspaceId: w.id, name: w.name, provider: provider, detail: reason ?? usual,
                 way: reason == nil ? .new : nil, reason: reason, isCurrent: false,
@@ -188,9 +239,10 @@ public enum CoordinatorChangeLogic {
     /// The sheet's one row array: the workspaces to pick, or the single sentence that stands in while
     /// the server's targets are being read or could not be. The view draws it with one ForEach and no
     /// branch of its own around the rows.
-    public static func listRows(_ rows: [CoordinatorChangeRow]?, failure: String?) -> [CoordinatorChangeListRow] {
+    public static func listRows(_ rows: [CoordinatorChangeRow]?, failure: String?,
+                                l10n: OrbitL10n = OrbitL10n(.en)) -> [CoordinatorChangeListRow] {
         if let rows { return rows.map(CoordinatorChangeListRow.pick) }
-        return [.note(failure ?? SessionMoveCopy.loadingWorkspaces)]
+        return [.note(failure ?? SessionMoveCopy.Words(l10n).loadingWorkspaces)]
     }
 }
 
@@ -213,15 +265,20 @@ public enum CoordinatorChangeListRow: Equatable, Sendable, Identifiable {
 /// until its Send, which replaces the coordinator on what the draft picked, with the draft as its first
 /// instruction. The web's words (`WorkspaceView`, `CoordinatorChange.tsx`).
 public enum CoordinatorDraftCopy {
-    public static func banner(project: String) -> String { "◧ This starts a new coordinator for \(project)" }
-    public static let detail =
-        "— the current one is completed when you send. Pick what it runs on above, and say what it should pick up first"
+    public static func banner(project: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        "◧ " + l10n.t(OrbitL10n.Sessions.consoleNewCoordinatorFor, ["project": .text(project)])
+    }
+    public static var detail: String { detail(OrbitL10n(.en)) }
+    public static func detail(_ l10n: OrbitL10n) -> String { "— " + l10n.t(OrbitL10n.Sessions.consoleNewCoordinatorDetail) }
     /// The banner's ✕: the draft is left, and the coordinator stays as it is.
-    public static let keep = "Keep the current coordinator"
+    public static var keep: String { keep(OrbitL10n(.en)) }
+    public static func keep(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.consoleKeepCoordinator) }
     /// The first instruction the draft opens with, the project as a `#` reference: ready to send, so picking
-    /// the model and pressing Send is enough.
+    /// the model and pressing Send is enough. Sent to the agent, so it stays English.
     public static func takeOverPrompt(project: String) -> String {
         "#\(project) Take over coordinating this project: read where it stands, report it, and carry on from there."
     }
-    public static func failed(_ reason: String) -> String { "Couldn't start the new coordinator — \(reason)." }
+    public static func failed(_ reason: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.projectNativeCoordinatorStartFailed, ["reason": .text(reason)])
+    }
 }

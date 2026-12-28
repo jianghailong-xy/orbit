@@ -12,6 +12,7 @@ import type {
   SessionSearchResponse,
   TaskRunReason,
   TranslationLanguage,
+  UiLanguagePreference,
   WatchView,
 } from '@orbit/shared';
 import {
@@ -45,6 +46,7 @@ import type { PendingDecisionQueue } from '../components/DecisionRail';
 import type { OwnerConfirmationView } from '../components/OwnerConfirmationCard';
 import type { PendingCriteriaDecisionQueue } from '../components/CriteriaDecisionCard';
 import type { ProjectOpenItemsView } from '../components/CoordinatorQuestionCard';
+import type { ProjectBlocker } from '../components/ProjectBlockers';
 import type { ProjectCrossingRow, TaskAttribution } from './attribution';
 import type { TaskMoveBatch } from './crossingBatches';
 import type { EvidenceFileCitation, EvidenceFilePage } from './evidenceFiles';
@@ -61,6 +63,7 @@ import type {
   WikiPlanVersion,
   WikiPlanVersionSummary,
   WikiJobsRead,
+  WikiDocSearch,
   WikiSearchRow,
   WikiSpaceHealth,
   WikiSpaceWorkspaces,
@@ -190,6 +193,9 @@ export const presetModelsQuery = () =>
  *  UpdatePreferencesDto; every key is optional and falls back to an app default. */
 export interface UserPreferences {
   theme?: 'system' | 'light' | 'dark';
+  /** Settings › Appearance (`uiLanguage`, docs/design/language-switching.md): UI and human-facing
+   *  server copy language, completely independent of Session Translation. Absent = 'system'. */
+  uiLanguage?: UiLanguagePreference;
   defaultModel?: string;
   defaultPermissionMode?: string;
   /** Account-wide default reasoning effort for a new session (last-picked-wins). '' = model
@@ -208,6 +214,12 @@ export interface UserPreferences {
   /** Whether agents may create and wake Orbit Cloud sandboxes for this account (Settings › Sandboxes,
    *  docs/sandbox-design.md §3). Absent means on; turning it off stops every running sandbox. */
   sandboxesEnabled?: boolean;
+  /** Whether agents may expose preview URLs for this account's running Linux sandboxes
+   *  (Settings › Sandboxes, docs/cloud-services-design.md §6). Absent means on. */
+  previewsEnabled?: boolean;
+  /** Whether agents may deploy and manage hosted services for this account
+   *  (Settings › Services, docs/cloud-services-design.md §6). Absent means on. */
+  servicesEnabled?: boolean;
   /** How many tasks a session creates before each create is carded; absent = 8, 0 = every one. */
   cardFreeTaskCreates?: number | null;
   /** Smart model selection for the whole account — the Suggested tiers and the Agent switch that
@@ -273,6 +285,10 @@ export interface Me {
   /** The server has Orbit Cloud sandboxes (its own switch), so Settings has a Sandboxes page. Absent from a server
    *  that predates the page, which reads as none. */
   sandboxesAvailable?: boolean;
+  /** The server has sandbox preview URLs enabled (`ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED`). */
+  previewsAvailable?: boolean;
+  /** The server has hosted services enabled (`ORBIT_MANAGED_RUNNER_SERVICES_ENABLED`). */
+  servicesAvailable?: boolean;
   /** Each setting last changed from a conversation's card, by preference key (docs/settings-from-conversation-design.md
    *  §5.3). Absent from a server that predates it. */
   changedBy?: Record<string, SettingChangedBy>;
@@ -322,9 +338,7 @@ export interface StoredFile {
   sessionTitle: string | null;
   /** `upload`: an agent's file_upload; `task-input`: attached to a task; `conversation`: sent in a session. */
   source: 'upload' | 'task-input' | 'conversation';
-  pinnedAt: string | null;
-  expiresAt: string | null;
-  /** Set when nothing keeps it any more: a week lists what arrived then, expired or not. */
+  /** Set when nothing keeps it any more: a week lists what arrived then, deleted or not. */
   expiredAt: string | null;
   /** What keeps it from being deleted, or null when it can be. */
   heldBy: 'EVIDENCE' | 'CONVERSATION' | null;
@@ -1300,6 +1314,20 @@ export const projectOpenItemsQuery = (projectId: string) =>
   });
 
 /**
+ * The project detail read (`GET /projects/:id`), typed only as far as the Projects Brief reads it:
+ * its open blockers. The same key and entities as the project page's own read of that document, so
+ * the two share one cache entry; typed narrowly because the endpoint's payload is not the list row's
+ * (`ProjectsService.get` writes `blockers`, from `readProjectBlockers`).
+ */
+export const projectBlockersReadQuery = (projectId: string) =>
+  queryOptions({
+    queryKey: ['project', projectId] as const,
+    meta: { entities: ['project', 'task'] },
+    queryFn: () =>
+      api<{ blockers?: { open: ProjectBlocker[] } }>(`/projects/${encodeURIComponent(projectId)}`),
+  });
+
+/**
  * The candidate this project is currently asking its owner to merge into main, or nothing
  * (contract §3.6). One row at a time by construction: the server serves the newest, and only one
  * candidate per source is ever live.
@@ -1754,15 +1782,15 @@ export const wikiEntryQuery = (entryId: string | null) =>
  *
  * `include=space,topics` because this caller OPENS what it finds: an entry's page is
  * `/wiki/<space>/e/<id>`, a space AND an id (`WikiSearchRowAdditions`). The last anchor check its row
- * marks comes on every hit.
+ * marks comes on every hit. `docs` adds the documents' sections (absent from a server a release behind).
  */
 export const wikiSearchQuery = (q: string, spaceId: string | null) =>
   queryOptions({
     queryKey: ['wiki', 'search', q, spaceId] as const,
     meta: { entities: ['wiki'] },
     queryFn: () =>
-      api<{ q: string; semantic: boolean; hits: WikiSearchRow[] }>(
-        `/wiki/search?q=${encodeURIComponent(q)}${spaceId ? `&space=${encodeURIComponent(spaceId)}` : ''}&include=space,topics`,
+      api<{ q: string; semantic: boolean; hits: WikiSearchRow[]; docs?: WikiDocSearch }>(
+        `/wiki/search?q=${encodeURIComponent(q)}${spaceId ? `&space=${encodeURIComponent(spaceId)}` : ''}&include=space,topics,docs`,
       ),
     // The same minute the session search keeps: a result set is a snapshot of a corpus that moves
     // when somebody writes, and one palette session is not a reason to re-read it per keystroke.

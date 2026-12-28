@@ -86,10 +86,23 @@ final class QueuedCloneTests: XCTestCase {
             dir = dir.deletingLastPathComponent()
         }
         let web = try XCTUnwrap(copy)
-        XCTAssertTrue(web.contains("export const CLONE_WAIT_TITLE = '\(QueuedClone.WAIT_TITLE)';"))
-        XCTAssertTrue(web.contains("export const CLONE_FAILED_TITLE = '\(QueuedClone.FAILED_TITLE)';"))
-        XCTAssertTrue(web.contains("export const CLONE_FAILED_WAIT = '\(QueuedClone.FAILED_WAIT)';"))
-        XCTAssertTrue(web.contains("export const CLONE_WAIT_STARTS = '\(QueuedClone.STARTS)';"))
-        XCTAssertTrue(web.contains("return `Cloning · ${progress}%`;"))
+        // The web draws these from the catalog; each Swift word is that key's English, and the key has its own Chinese.
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        let words: [(String, String, String)] = [
+            ("CLONE_WAIT_TITLE", OrbitL10n.Projects.runnerCloneWaitTitle, QueuedClone.WAIT_TITLE),
+            ("CLONE_FAILED_TITLE", OrbitL10n.Sessions.pickerMachineCloneFailed, QueuedClone.FAILED_TITLE),
+            ("CLONE_FAILED_WAIT", OrbitL10n.Projects.runnerCloneFailedWait, QueuedClone.FAILED_WAIT),
+            ("CLONE_WAIT_STARTS", OrbitL10n.Projects.runnerCloneStarts, QueuedClone.STARTS),
+        ]
+        for (name, key, value) in words {
+            XCTAssertTrue(web.contains("export const \(name) = englishT('\(key)');"), "runnerSlots.ts lost \(name)")
+            XCTAssertEqual(en.t(key), value)
+            XCTAssertNotEqual(zh.t(key), value, "\(key) has no Chinese of its own")
+        }
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.runnerCloneWaitTitle), "等待克隆")
+        XCTAssertTrue(web.contains("return t('projects.runnerCloneProgress', { progress: String(progress) });"))
+        XCTAssertEqual(en.t(OrbitL10n.Projects.runnerCloneProgress, ["progress": 42]), QueuedClone.rowLabel(progress: 42))
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.runnerCloneProgress, ["progress": 42]), "正在克隆 · 42%")
     }
 }

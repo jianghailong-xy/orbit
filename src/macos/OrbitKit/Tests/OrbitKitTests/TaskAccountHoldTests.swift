@@ -57,6 +57,29 @@ final class TaskAccountHoldTests: XCTestCase {
         XCTAssertTrue(TaskAccountHoldCopy.line(hold, now: tomorrow, timeZone: utc).hasSuffix("Next try Nov 22, 13:19"))
     }
 
+    /// The same line in Simplified Chinese, from the web's keys (`projects.taskHold…`); the time is the
+    /// reader's own date words.
+    func testTheRowLineRendersInSimplifiedChinese() throws {
+        let hold = try decode(TaskAccountHold.self, holdJSON)
+        let now = RelativeTime.parse("2026-11-22T10:00:00Z")!
+        let l10n = OrbitL10n(.zhHans)
+        let line = TaskAccountHoldCopy.line(hold, now: now, timeZone: utc, l10n: l10n)
+        XCTAssertTrue(line.hasPrefix(l10n.t(OrbitL10n.Projects.taskHoldLineNext,
+                                            ["reason": .text(hold.accounts[0].line), "time": "13:19"])
+                                        .components(separatedBy: "13:19")[0]), line)
+        XCTAssertTrue(line.contains("13:19"), line)
+        XCTAssertNotEqual(line, TaskAccountHoldCopy.line(hold, now: now, timeZone: utc))
+        XCTAssertTrue(TaskAccountHoldCopy.accessibilityLine(hold, now: now, timeZone: utc, l10n: l10n)
+            .hasSuffix(" · " + l10n.t(OrbitL10n.Projects.taskHoldOpenAccount)))
+        let plain = TaskAccountHold(reason: "x")
+        XCTAssertEqual(TaskAccountHoldCopy.line(plain, l10n: l10n), l10n.t(OrbitL10n.Projects.taskHoldLine, ["reason": "x"]))
+        let zh = TaskAccountHoldCopy.Words(l10n)
+        XCTAssertEqual([zh.held, zh.openAccount, zh.runElsewhere],
+                       [l10n.t(OrbitL10n.Projects.taskHeld), l10n.t(OrbitL10n.Projects.taskHoldOpenAccount),
+                        l10n.t(OrbitL10n.Projects.taskHoldRunElsewhere)])
+        XCTAssertNotEqual(zh.held, TaskAccountHoldCopy.held)
+    }
+
     func testWithNoAccountsTheLineIsTheReason() {
         let hold = TaskAccountHold(reason: "No account can run it now", until: "2026-11-22T13:19:00Z")
         XCTAssertEqual(TaskAccountHoldCopy.line(hold, timeZone: utc), "Held · No account can run it now")

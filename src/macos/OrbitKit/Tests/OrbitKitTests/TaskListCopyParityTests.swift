@@ -56,55 +56,90 @@ final class TaskListCopyParityTests: XCTestCase {
             .replacingOccurrences(of: "['`]\\s*\\+\\s*['`]", with: "", options: .regularExpression)
     }
 
-    func testTheViewsAreNamedAsTheWebNamesThem() throws {
+    private static let swiftCopy = "src/macos/OrbitKit/Sources/OrbitKit/App/TaskListCopy.swift"
+
+    /// The web page reads `ns.key` and TaskListCopy reads `OrbitL10n.Ns.key`, for every key given.
+    private func assertSharedKeys(_ keys: [String], line: UInt = #line) throws {
         let page = try source(Self.webPage)
-        XCTAssertTrue(page.contains("'\(TaskListCopy.allTasks)'"), "web no longer calls the view \(TaskListCopy.allTasks)")
-        XCTAssertTrue(page.contains("'\(TaskListCopy.noList)'"), "web no longer calls the tasks in no list \(TaskListCopy.noList)")
-        XCTAssertTrue(page.contains("label: '\(TaskListCopy.tasksView)'"))
-        XCTAssertTrue(page.contains("label: '\(TaskListCopy.batchesView)'"))
-        XCTAssertTrue(page.contains("placeholder=\"\(TaskListCopy.searchTasks)\""))
+        let swift = try source(Self.swiftCopy)
+        for key in keys {
+            let parts = key.split(separator: ".")
+            let swiftName = "OrbitL10n.\(parts[0].prefix(1).uppercased() + parts[0].dropFirst()).\(parts[1])"
+            XCTAssertTrue(page.contains("'\(key)'"), "web no longer reads \(key)", line: line)
+            XCTAssertTrue(swift.contains(swiftName), "TaskListCopy.swift no longer reads \(swiftName)", line: line)
+        }
+    }
+
+    func testTheViewsAreNamedAsTheWebNamesThem() throws {
+        try assertSharedKeys(["projects.listAllTasks", "projects.taskNoList", "sessions.transcriptTasks",
+                              "projects.listBatches", "projects.listSearch"])
+        let page = try source(Self.webPage)
+        XCTAssertTrue(page.contains("{ label: t('sessions.transcriptTasks'), value: 'tasks' }"))
+        XCTAssertTrue(page.contains("{ label: t('projects.listBatches'), value: 'batches' }"))
+        XCTAssertTrue(page.contains("placeholder={t('projects.listSearch')}"))
+        XCTAssertEqual([TaskListCopy.allTasks, TaskListCopy.noList, TaskListCopy.tasksView, TaskListCopy.batchesView,
+                        TaskListCopy.searchTasks], ["All tasks", "No list", "Tasks", "Batches", "Search tasks"])
     }
 
     func testThePinnedSectionAndTheLineAboutProjectsAreTheWebs() throws {
-        let page = try source(Self.webPage)
-        XCTAssertTrue(page.contains(">\(TaskListCopy.happeningNow)<"), "the pinned section's name")
-        XCTAssertTrue(page.contains(TaskListCopy.scopeNoteLead), "the scope note's first sentence")
-        // The count sits between the two halves on the web, bolded; the tail follows it.
-        XCTAssertTrue(page.contains("tasks in{' '}"), "the scope note's middle")
-        XCTAssertTrue(page.contains("projects are on their project pages."), "the scope note's tail")
-        let tail = TaskListCopy.scopeNote(tasks: 1, projects: 1).tail
-        XCTAssertTrue(tail.hasSuffix("projects are on their project pages."))
-        XCTAssertTrue(page.contains(">\(TaskListCopy.projectsLink)<"), "the link to Projects")
-        XCTAssertTrue(page.contains(TaskListCopy.steeringSession), "a list's steering session")
+        try assertSharedKeys(["projects.listHappeningNow", "projects.listOutsideProjects", "projects.listProjectsLink",
+                              "projects.listConsole", "projects.listDoneOf"])
+        XCTAssertEqual(TaskListCopy.happeningNow, "Happening now")
+        XCTAssertEqual(TaskListCopy.scopeNoteLead, "Tasks outside projects.")
+        let note = TaskListCopy.scopeNote(tasks: 111_233, projects: 71)
+        XCTAssertEqual(note.count, 111_233.formatted())
+        XCTAssertEqual(note.tail, "tasks in 71 projects are on their project pages.")
+        let done = TaskListCopy.doneOfTotal(done: 3, total: 9)
+        XCTAssertEqual([done.lead, done.done, done.tail], ["Done", "3", "/ 9"])
+        XCTAssertEqual(TaskListCopy.projectsLink, "Projects ›")
+        XCTAssertEqual(TaskListCopy.steeringSession, "Steering session ›")
     }
 
     func testALockedRowSaysWhatTheWebRowsTooltipSays() throws {
+        try assertSharedKeys(["projects.listPrerequisiteCancelled", "projects.taskHintWaiting", "projects.taskStartsAt",
+                              "sessions.orbitLinkUnassigned"])
         let page = try source(Self.webPage)
-        XCTAssertTrue(page.contains("'\(TaskListCopy.prerequisiteCancelled)'"))
-        XCTAssertTrue(page.contains("'\(TaskListCopy.waitingForPrerequisites)'"))
-        XCTAssertTrue(page.contains("\(TaskListCopy.startsPrefix){starts.local}"), "the scheduled-start marker")
-        XCTAssertTrue(page.contains(">\(TaskListCopy.unassigned)<"))
+        XCTAssertTrue(page.contains("{t('projects.taskStartsAt', { time: starts.local })}"), "the scheduled-start marker")
+        XCTAssertEqual(TaskListCopy.starts("Sep 27, 9:00 AM"), "Starts Sep 27, 9:00 AM")
+        XCTAssertEqual([TaskListCopy.prerequisiteCancelled, TaskListCopy.waitingForPrerequisites, TaskListCopy.unassigned],
+                       ["Prerequisite cancelled — resolve it", "Waiting for prerequisites", "Unassigned"])
     }
 
     func testTheEmptyStatesAreTheWebsSentences() throws {
+        try assertSharedKeys(["projects.listEmptyReady", "projects.listEmptyRunning", "projects.listEmptyList",
+                              "projects.listEmptyUnlisted", "projects.listEmpty", "projects.listNoMatch"])
         let page = try source(Self.webPage)
-        for sentence in [TaskListCopy.noneReady, TaskListCopy.noneRunning, TaskListCopy.noneInList,
-                         TaskListCopy.noneUnlisted, TaskListCopy.noneYet] {
-            XCTAssertTrue(page.contains("'\(sentence)'"), "web no longer says: \(sentence)")
-        }
-        XCTAssertTrue(page.contains("`No tasks match “${query.trim()}”.`"))
+        XCTAssertTrue(page.contains("t('projects.listNoMatch', { query: query.trim() })"))
         XCTAssertEqual(TaskListCopy.noneMatch("x"), "No tasks match “x”.")
+        XCTAssertEqual(TaskListCopy.noneYet, "No tasks yet.")
     }
 
     func testTheBatchTableAndTheBulkBarAreTheWebsWords() throws {
+        try assertSharedKeys(["projects.listLabelsTruncated", "projects.listSelected", "projects.taskRunRun",
+                              "sessions.transcriptStop", "projects.listSetAssignee", "common.delete", "projects.listNoLabels"])
         let page = try source(Self.webPage)
-        XCTAssertTrue(page.contains("Showing the {rows.length.toLocaleString()} largest of {labelTotal.toLocaleString()} labels."))
+        XCTAssertTrue(page.contains("t('projects.listLabelsTruncated', { shown: rows.length.toLocaleString(), total: labelTotal.toLocaleString() })"))
         XCTAssertEqual(TaskListCopy.showingLargest(30, of: 63), "Showing the 30 largest of 63 labels.")
-        XCTAssertTrue(page.contains("{selectedRows.length} selected"))
-        // A button's text node in JSX: `>` then the label then `</Button>`, whatever the indentation.
-        for label in [TaskListCopy.run, TaskListCopy.stop, TaskListCopy.setAssignee, TaskListCopy.delete] {
-            let pattern = ">\\s*" + NSRegularExpression.escapedPattern(for: label) + "\\s*</Button>"
-            XCTAssertNotNil(page.range(of: pattern, options: .regularExpression), "the bulk bar's \(label)")
+        XCTAssertTrue(page.contains("t('projects.listSelected', { count: String(selectedRows.length) })"))
+        XCTAssertEqual(TaskListCopy.selected(2), "2 selected")
+        XCTAssertEqual([TaskListCopy.run, TaskListCopy.stop, TaskListCopy.setAssignee, TaskListCopy.delete],
+                       ["Run", "Stop", "Set assignee", "Delete"])
+    }
+
+    func testTheListRendersInSimplifiedChinese() {
+        let l10n = OrbitL10n(.zhHans)
+        let zh = l10n.taskList
+        XCTAssertEqual(zh.allTasks, l10n.t(OrbitL10n.Projects.listAllTasks))
+        XCTAssertEqual(zh.noneMatch("x"), l10n.t(OrbitL10n.Projects.listNoMatch, ["query": "x"]))
+        XCTAssertEqual(zh.starts("9:00"), l10n.t(OrbitL10n.Projects.taskStartsAt, ["time": "9:00"]))
+        XCTAssertEqual(zh.doneOfTotal(done: 3, total: 9).done, "3")
+        XCTAssertEqual(zh.scopeNote(tasks: 5, projects: 2).count, "5")
+        for (chinese, english) in [(zh.allTasks, TaskListCopy.allTasks), (zh.happeningNow, TaskListCopy.happeningNow),
+                                   (zh.noneYet, TaskListCopy.noneYet), (zh.selected(2), TaskListCopy.selected(2)),
+                                   (zh.restHeader(sort: .created, descending: false),
+                                    TaskListCopy.restHeader(sort: .created, descending: false)),
+                                   (zh.left(3), TaskListCopy.left(3)), (zh.scopeNote(tasks: 5, projects: 2).lead, TaskListCopy.scopeNoteLead)] {
+            XCTAssertNotEqual(chinese, english)
         }
     }
 

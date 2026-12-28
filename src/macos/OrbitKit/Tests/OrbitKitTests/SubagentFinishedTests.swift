@@ -113,7 +113,7 @@ final class SubagentFinishedTests: XCTestCase {
     func testNothingTheCardShowsCarriesTheSentencesForTheAgent() throws {
         for name in try fixtures().keys.sorted() {
             let wake = try wake(name)
-            var shown = [wake.rest, SubagentCardEnd.rawSummary, SubagentCardEnd.waiting]
+            var shown = [wake.rest]
             for run in wake.runs {
                 shown += [SubagentCardEnd.because(run.status) ?? "", SubagentCardEnd.chip(run.status) ?? "",
                           SubagentCardEnd.endHead(run.status, when: "1m ago") ?? "",

@@ -7,12 +7,53 @@ public enum AccountPause {
         return date > now
     }
 
-    public static func minutes(hours: String) -> Int? {
-        guard let hours = Double(hours.trimmingCharacters(in: .whitespacesAndNewlines)),
-              hours.isFinite, hours > 0, hours <= 168 else { return nil }
-        let minutes = hours * 60
-        guard minutes >= 1, abs(minutes.rounded() - minutes) < 0.000001 else { return nil }
-        return Int(minutes.rounded())
+    /// What the pause sheet offers, on every client: until the account's quota resets, a preset, or a
+    /// time of the reader's own.
+    public enum Choice: Hashable, Sendable {
+        case reset
+        case preset(minutes: Int)
+        case custom
+    }
+
+    public static func presets(_ l10n: OrbitL10n = OrbitL10n(.en)) -> [(minutes: Int, title: String)] {
+        [
+            (60, l10n.t(OrbitL10n.Projects.runnerPausePreset1h)),
+            (8 * 60, l10n.t(OrbitL10n.Projects.runnerPausePreset8h)),
+            (24 * 60, l10n.t(OrbitL10n.Projects.runnerPausePreset1d)),
+            (3 * 24 * 60, l10n.t(OrbitL10n.Projects.runnerPausePreset3d)),
+        ]
+    }
+
+    public static let presets: [(minutes: Int, title: String)] = presets()
+
+    /// The longest pause the server takes: 7 days.
+    public static let maxMinutes = 7 * 24 * 60
+
+    /// When an account's quota resets, and the window that does.
+    public struct Reset: Equatable, Sendable {
+        public let label: String
+        public let at: Date
+    }
+
+    /// The reset a pause can wait for: the weekly window's, else any other's, that a pause can reach. Of
+    /// several, the last — the quota is whole again only then. Nil when none is known.
+    public static func reset(_ rows: [PlanUsageRow], now: Date = Date()) -> Reset? {
+        let known = rows.compactMap { row -> Reset? in
+            guard let at = row.window.resetsAt.flatMap(RelativeTime.parse), minutes(until: at, now: now) != nil else { return nil }
+            return Reset(label: row.label, at: at)
+        }
+        let weekly = known.filter { $0.label.lowercased().contains("weekly") }
+        let candidates = weekly.isEmpty ? known : weekly
+        return candidates.dropFirst().reduce(candidates.first) { last, next in
+            last.map { next.at > $0.at ? next : $0 }
+        }
+    }
+
+    /// The pause that ends at `date`, in whole minutes and never before it; nil when that is past or more
+    /// than 7 days away.
+    public static func minutes(until date: Date, now: Date = Date()) -> Int? {
+        let minutes = (date.timeIntervalSince(now) / 60).rounded(.up)
+        return minutes >= 1 && minutes <= Double(maxMinutes) ? Int(minutes) : nil
     }
 }
 

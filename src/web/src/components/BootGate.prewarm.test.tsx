@@ -6,6 +6,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BootGate } from './BootGate';
 import { routeId } from '../lib/idCodec';
+import { LocaleProvider } from '../lib/locale';
+import { loadUiTranslator } from '../lib/uiLanguage';
 
 /**
  * BootGate's reads are for the splash only. Left on after it, they are lists on screen as far as the
@@ -15,7 +17,15 @@ import { routeId } from '../lib/idCodec';
  * 306 of the other in 65 minutes, from one browser).
  */
 
-const h = vi.hoisted(() => ({ calls: [] as string[], workspaceId: '' }));
+const h = vi.hoisted(() => ({ calls: [] as string[], workspaceId: '', localeWait: undefined as Promise<void> | undefined }));
+
+vi.mock('../lib/uiLanguage', async (original) => {
+  const actual = await original<typeof import('../lib/uiLanguage')>();
+  return { ...actual, loadUiTranslator: async (language: 'en' | 'zh-Hans') => {
+    await h.localeWait;
+    return actual.loadUiTranslator(language);
+  } };
+});
 
 vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api')>()),
@@ -24,7 +34,7 @@ vi.mock('../api', async (importOriginal) => ({
     h.calls.push(path);
     if (path === '/workspaces') return [{ id: h.workspaceId, runnerId: 'R1', name: 'orbit' }];
     if (path === '/runners') return [{ id: 'R1', name: 'runner' }];
-    if (path === '/users/me') return { id: 'U1', email: 'owner@example.com' };
+    if (path === '/users/me') return { id: 'U1', email: 'owner@example.com', preferences: { uiLanguage: h.localeWait ? 'zh-Hans' : 'en' } };
     return [];
   }),
 }));
@@ -63,6 +73,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   h.calls = [];
+  h.localeWait = undefined;
+  localStorage.clear();
 });
 
 afterEach(async () => {
@@ -81,6 +93,38 @@ afterEach(async () => {
 });
 
 describe('BootGate warms the first screen and then lets go', () => {
+  it('keeps the public-route splash until the initial Chinese catalog is available', async () => {
+    localStorage.setItem('orbit-ui-language', 'zh-Hans');
+    let release!: () => void;
+    h.localeWait = new Promise<void>((resolve) => { release = resolve; });
+    const splash = document.createElement('div');
+    splash.id = 'boot';
+    document.body.appendChild(splash);
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () => {
+      root!.render(
+        <QueryClientProvider client={client}>
+          <LocaleProvider>
+            <MemoryRouter initialEntries={['/login']}><BootGate><div>App</div></BootGate></MemoryRouter>
+          </LocaleProvider>
+        </QueryClientProvider>,
+      );
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(splash.classList.contains('hide')).toBe(false);
+    await act(async () => {
+      release();
+      await loadUiTranslator('zh-Hans');
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(splash.classList.contains('hide')).toBe(true);
+    splash.remove();
+    client.clear();
+  });
+
   it('reads the scoped Open list once, for the splash, and not again when the lists are refreshed', async () => {
     const client = await boot();
     expect(pageReads(), 'the splash did not warm the scoped Open list').toHaveLength(1);

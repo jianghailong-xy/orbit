@@ -1,7 +1,16 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { TRANSLATION_UNAVAILABLE_TAG, translationFailureSentence } from './translation';
+import { createTranslator } from './i18n/generated/keys';
+import { messages as zhMessages } from './i18n/generated/zh-Hans';
+import {
+  TRANSLATION_FAILURE_LINES,
+  TRANSLATION_UNAVAILABLE_TAG,
+  translationFailureLineOf,
+  translationFailureSentence,
+  translationLanguageName,
+  translationLanguageShortName,
+} from './translation';
 
 /**
  * `translation-failure-lines.fixture.json` is frame 7's B column of docs/ux/translation-failure-policy.html:
@@ -106,38 +115,45 @@ describe('translationFailureSentence', () => {
   });
 
   /** OrbitKit and Android run their own copies against this fixture (TranslationFailureLinesParityTests,
-   *  TranslationFailureLinesParityTest). This reads their sources too, so one run on any host compares all three. */
-  describe('OrbitKit and Android say the same words', () => {
+   *  TranslationFailureLinesParityTest). This reads their sources too, so one run on any host proves all three draw
+   *  the same catalog keys (`sessions.translationFail*`). */
+  describe('OrbitKit and Android draw the same catalog keys', () => {
     const repo = path.join(__dirname, '../../..');
     const read = (rel: string) => readFileSync(path.join(repo, rel), 'utf8');
-    const literals = (code: string) => [...code.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]);
-    const clauses = [
-      ...new Set(
-        fixture.cases.map((c) => c.message).filter((m) => m !== "Couldn't translate, so it wasn't sent").map((m) => m.replace(/, so it wasn't sent$/, '')),
-      ),
-    ].sort();
+    const keys = [
+      ...new Set(Object.values(TRANSLATION_FAILURE_LINES).flatMap((line) => [line.message, line.answer])),
+    ].map((key) => key.replace(/^sessions\./, ''));
 
     it('OrbitKit TranslationCopy', () => {
       const swift = read('src/macos/OrbitKit/Sources/OrbitKit/Models/Translation.swift');
-      const cause = swift.slice(swift.indexOf('private static func failureCause('), swift.indexOf('// "Show both languages" in a conversation'));
-      expect(cause.length).toBeGreaterThan(0);
-      expect([...new Set(literals(cause))].sort()).toEqual(clauses);
-      expect(swift).toContain('return "\\(cause), so \\(answer ? "your answer" : "it") wasn\'t sent"');
-      expect(swift).toContain(`public static let sendFailed = "Couldn't translate, so it wasn't sent"`);
-      expect(swift).toContain(`public static let unavailableTag = "${fixture.unavailableTag}"`);
+      const table = swift.slice(swift.indexOf('static func failureKey('), swift.indexOf('public static func sentToAgentLabel('));
+      expect(table.length).toBeGreaterThan(0);
+      for (const key of keys) expect(table, key).toContain(`K.${key}`);
     });
 
     it('Android TranslationFailureCopy', () => {
       const kt = read('src/android/app/src/main/kotlin/io/orbitd/android/translation/TranslationViews.kt');
       const start = kt.indexOf('object TranslationFailureCopy {');
       const copy = kt.slice(start, kt.indexOf('\n}\n', start));
-      const consts = Object.fromEntries([...copy.matchAll(/const val (\w+) = "([^"]*)"/g)].map((m) => [m[1], m[2]]));
-      const { MESSAGE_NOT_SENT, ANSWER_NOT_SENT, COMPOSER_UNAVAILABLE, ...rest } = consts;
-      expect(Object.values(rest).sort()).toEqual(clauses);
-      expect(MESSAGE_NOT_SENT).toBe(", so it wasn't sent");
-      expect(ANSWER_NOT_SENT).toBe(", so your answer wasn't sent");
-      expect(COMPOSER_UNAVAILABLE).toBe(fixture.unavailableTag);
-      expect(kt).toContain(`const val SEND_FAILED = "Couldn't translate, so it wasn't sent"`);
+      for (const key of keys.filter((k) => !k.startsWith('translationFailGeneric'))) expect(copy, key).toContain(`Sessions.${key}`);
+      expect(kt).toContain('Sessions.translationFailGenericMessage');
+    });
+  });
+
+  describe('in Simplified Chinese', () => {
+    const zh = createTranslator('zh-Hans', zhMessages).t;
+    for (const c of fixture.cases) {
+      it(c.name, () => {
+        const line = TRANSLATION_FAILURE_LINES[translationFailureLineOf(c.reason, c.httpStatus)];
+        expect(translationFailureSentence('message', c.reason, c.httpStatus, zh)).toBe(zh(line.message));
+        expect(translationFailureSentence('answer', c.reason, c.httpStatus, zh)).toBe(zh(line.answer));
+        expect(translationFailureSentence('message', c.reason, c.httpStatus, zh)).not.toBe(c.message);
+      });
+    }
+    it('names the languages in the composer tag', () => {
+      expect(translationLanguageShortName('zh-Hans', zh)).toBe('中文');
+      expect(translationLanguageName('ja', zh)).toBe('日语');
+      expect(zh('sessions.translationTagUnavailable', { tag: '中文 → 英语' })).toBe('中文 → 英语 · 暂不可用，消息将等待发送');
     });
   });
 

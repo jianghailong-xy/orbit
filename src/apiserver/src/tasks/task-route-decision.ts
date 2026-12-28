@@ -646,7 +646,7 @@ export async function readRunHistory(
     where: { ownerId, taskId, startsTaskWork: true },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     select: {
-      id: true, createdAt: true, ...RELEASE_FAILURE_SELECT, ...LEGACY_STATUS_SELECT, error: true, failureKind: true, accountHealthEffect: true,
+      id: true, createdAt: true, ...RELEASE_FAILURE_SELECT, ...LEGACY_STATUS_SELECT, error: true, failureKind: true, failureCode: true, accountHealthEffect: true, checkUnavailable: true,
       engine: true, provider: true, providerBuiltin: true, ownerId: true, model: true, effort: true,
     },
   });
@@ -672,14 +672,16 @@ export async function readRunHistory(
   return runs.map((run, index): ModelRoutingRun => {
     // The run failed: released by a failure (common/session-release.ts).
     const failed = releaseWasFailure(run);
+    const notCounted = failed || run.checkUnavailable ? runNotCounted(run) : null;
     const next = runs[index + 1]?.createdAt;
     const judged = (at: Date) => at >= run.createdAt && (!next || at < next);
     return {
       ordinal: index + 1,
       // The word derived from the facts (plan §3.1); a task's run is never a LANDING container.
       status: legacySessionStatus(run),
-      // Skipped for escalation when its failure was the account's or the provider's (common/run-not-counted.ts, §7.4).
-      ...(failed && runNotCounted(run) ? { notCounted: runNotCounted(run) } : {}),
+      // Skipped for escalation when its failure was the account's, the provider's or Orbit's own (common/run-not-counted.ts,
+      // §7.4). An unavailable check is parked, so it need not be a failed release.
+      ...(notCounted ? { notCounted } : {}),
       ...(failed && run.accountHealthEffect === 'TRIAL' ? { trialOf: run.provider } : {}),
       level: MODEL_ROUTING_LEVELS.find((level) => level === levels.get(run.id)) ?? null,
       ranLevel: MODEL_ROUTING_LEVELS.find((level) => level === ranLevels.get(run.id)) ?? null,
@@ -1092,6 +1094,8 @@ export async function readTaskRouteSummaries(
 /** One entry of the task's Suggested picker: the model and effort a tier resolves to (§7.5). */
 export interface ModelHintOption {
   level: ModelRoutingLevel;
+  /** The engine the model runs on: a route may leave the task's own. Null exactly when `model` is. */
+  engine: string | null;
   provider: string | null;
   /** Null when the engine has no tier table, or no runner of the Agent's has reported its models. */
   model: string | null;
@@ -1145,6 +1149,7 @@ export async function readModelHintOptions(
     const model = decision?.level ? decision.model : null;
     return {
       level,
+      engine: model ? decision!.engine : null,
       provider: (model ? decision!.provider : null) ?? env?.provider ?? task.provider ?? null,
       model,
       label: model ? runnerCatalogRow(decision!.engine, model, env!.modelCatalog)?.label ?? model : null,

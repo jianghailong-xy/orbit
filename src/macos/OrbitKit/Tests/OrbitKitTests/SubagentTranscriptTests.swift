@@ -66,7 +66,7 @@ final class SubagentTranscriptTests: XCTestCase {
         let sub = r.state.subagentItems["toolu_agent"] ?? []
         XCTAssertEqual(sub.count, 4, "\(sub)")
         guard case .toolCall(let bash) = sub[0], case .assistant(let words) = sub[1],
-              case .toolCall(let nested) = sub[2], case .error(_, let failure) = sub[3] else {
+              case .toolCall(let nested) = sub[2], case .error(_, let failure, _) = sub[3] else {
             return XCTFail("sub = \(sub)")
         }
         XCTAssertEqual(bash.status, .ok, "its result closed it inside the nested list")

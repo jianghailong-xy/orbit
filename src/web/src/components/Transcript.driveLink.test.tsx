@@ -164,21 +164,30 @@ describe('a reply linking a drive file', () => {
     expect(currentLocation).toBe('/drive?folder=f-previews');
   });
 
-  it('still navigates to Drive for a non-previewable file card', async () => {
+  it('opens a file with no preview in place too, so closing it stays in the session', async () => {
     apiMock.mockResolvedValue({
       ...FILE,
       id: 'z1',
       parentId: 'f1',
       name: 'archive.zip',
       path: '/Orbit UI migration/archive.zip',
+      lastWriter: { kind: 'OWNER', sessionId: null, runnerId: null, at: '2026-12-07T12:00:00Z' },
     });
     await reply('[archive.zip](orbit-drive:z1)');
     const card = container.querySelector<HTMLAnchorElement>('a.drive-file-card')!;
     await act(async () => {
       card.click();
     });
-    expect(document.querySelector('.orbit-image-preview')).toBeNull();
-    expect(currentLocation).toBe('/drive?folder=f1&file=z1');
+    expect(document.querySelector('.orbit-image-preview')?.textContent).toContain('No preview for this kind of file');
+    expect(currentLocation).toBe('/sessions/s1');
+
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('.orbit-image-preview [aria-label="Close"]')!.click();
+    });
+    await vi.waitFor(() => {
+      expect(document.querySelector('.orbit-image-preview')).toBeNull();
+    });
+    expect(currentLocation).toBe('/sessions/s1');
   });
 
   it('previews a transfer card image row in place over the session, while Show in Drive navigates to Drive', async () => {

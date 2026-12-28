@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { useQueryClient, type Query, type QueryClient, type QueryFilters } from '@tanstack/react-query';
+import { replaceEqualDeep, useQueryClient, type Query, type QueryClient, type QueryFilters } from '@tanstack/react-query';
 import { CONTROL_HINT_DRIVE_CHANGED, CONTROL_HINT_DRIVE_SYNCS, CONTROL_HINT_LIST_SCOPES, type WatchView } from '@orbit/shared';
 import { getToken } from '../api';
 import { streamReport } from './listBudget';
@@ -14,7 +14,7 @@ import {
   type TaskReachDeclaration,
 } from './sessionReach';
 import type { ProjectPlacement } from './queries';
-import { listingRows, patchListingRows } from './sessionListingData';
+import { isSessionListingKey, listingKeyFolder, listingRows, patchListingRows } from './sessionListingData';
 import { refreshDriveSyncs } from './driveSyncs';
 
 // Coalesce a burst of control events (a turn end fires status + approval back-to-back) into a
@@ -38,6 +38,11 @@ const LISTS_MIN_INTERVAL_MS = 5_000;
 // `task.changed` names no project, so while a run writes tasks every one of them may have moved, and
 // read on each window they would be read far more often than the polls they replace.
 const PROJECT_PAGE_MIN_INTERVAL_MS = 5_000;
+// The folders open in place on a workspace's list are each a listing read of their own, so a hint, which names a
+// workspace and no folder, read them all beside the list: on 2026-12-26 one tab with eight open made half of
+// production's slow requests. The list itself, whose folder rows carry the tallies, still follows every hint;
+// the open folders' rows, whose state the session events write in place, are read this often at most.
+const OPEN_FOLDERS_MIN_INTERVAL_MS = 10_000;
 // The server pings ~every 20s (EventsController keepalive); 45s of total silence means the socket
 // went half-dead without firing onerror. EventSource has no read timeout, so we watch for it.
 const WATCHDOG_SILENCE_MS = 45_000;
@@ -195,11 +200,11 @@ const tallyShare = (facts: TallyFacts): string => {
 
 /**
  * What an open page takes from a `session.updated` summary before its reads come back: why the run
- * failed, how many turns it had, the gate that holds it, and the run state those are read with —
+ * failed and that failure's class, how many turns it had, the gate that holds it, and the run state those are read with —
  * a cleared error under a run that still reads failed would be a different failure. A null clears.
  */
 const LIVE_SUMMARY_FIELDS = [
-  'error', 'numTurns', 'queuedReason',
+  'error', 'failureReason', 'numTurns', 'queuedReason',
   'status', 'runStatus', 'sessionState', 'runState', 'phase', 'released', 'lastTurnOutcome',
 ] as const;
 
@@ -210,7 +215,7 @@ function adoptSessionSummary(qc: QueryClient, sessionId: string, data: Record<st
   const facts = LIVE_SUMMARY_FIELDS.filter((field) => data[field] !== undefined).map((field) => [field, data[field]] as const);
   if (facts.length === 0) return;
   const moves = (row: CachedRow | null | undefined): boolean =>
-    row?.id === sessionId && facts.some(([field, value]) => row[field] !== value);
+    row?.id === sessionId && facts.some(([field, value]) => replaceEqualDeep(row[field], value) !== row[field]);
   const adopt = <T,>(row: T): T =>
     moves(row as CachedRow) ? { ...row, ...Object.fromEntries(facts) } : row;
   for (const query of qc.getQueryCache().findAll({
@@ -255,6 +260,10 @@ export function ControlPlaneProvider({ children }: { children: ReactNode }) {
     let projectsTimer: ReturnType<typeof setTimeout> | undefined;
     let projectPagesTimer: ReturnType<typeof setTimeout> | undefined;
     let projectPagesReadAt = -Infinity;
+    let openFoldersTimer: ReturnType<typeof setTimeout> | undefined;
+    let openFoldersReadAt = -Infinity;
+    // The open folders' listings (query hashes) a hint reached since they were last read.
+    const openFoldersDue = new Set<string>();
     // The project pages whose reads are due ('' for every project), with the entities the events
     // that queued them said moved.
     const projectPagesDue = new Map<string, Set<string>>();
@@ -370,14 +379,36 @@ export function ControlPlaneProvider({ children }: { children: ReactNode }) {
     // `scopes`: the workspaces the window's hints named (`hints=list_scopes`), or null when one of them named none, or
     // when this tab's own write asked: a list filtered to one workspace is read only when its workspace is among them,
     // and a list with no workspace filter on every hint (docs/realtime-control-plane-stream.md §4.8).
-    const refetchOpenList = (scopes: ReadonlySet<string> | null): void => {
+    //
+    // `ownWrite`: this tab's own write asked, so the folders open in place are read with the list. For a hint alone
+    // they wait out OPEN_FOLDERS_MIN_INTERVAL_MS.
+    const refetchOpenList = (scopes: ReadonlySet<string> | null, ownWrite: boolean): void => {
       if (!hinted) return;
-      refresh({
-        predicate: ({ queryKey }) => isOpenList(queryKey) && (
-          scopes === null || typeof queryKey[2] !== 'string' || !queryKey[2]
-          || [...scopes].some((scope) => sameWorkspace(scope, queryKey[2] as string))
-        ),
-      });
+      const reached = ({ queryKey }: Query): boolean => isOpenList(queryKey) && (
+        scopes === null || typeof queryKey[2] !== 'string' || !queryKey[2]
+        || [...scopes].some((scope) => sameWorkspace(scope, queryKey[2] as string))
+      );
+      const folders = new Set(qc.getQueryCache().findAll({ type: 'active', predicate: reached })
+        .filter(openInPlace).map((query) => query.queryHash));
+      refresh({ predicate: (query) => reached(query) && !folders.has(query.queryHash) });
+      if (folders.size === 0) return;
+      for (const hash of folders) openFoldersDue.add(hash);
+      const wait = ownWrite ? 0 : openFoldersReadAt + OPEN_FOLDERS_MIN_INTERVAL_MS - Date.now();
+      if (wait <= 0) readOpenFolders();
+      else openFoldersTimer ??= setTimeout(readOpenFolders, wait);
+    };
+    // A folder's listing shown under its row on the workspace's own list, which is on screen too. A folder's own page
+    // reads the same query, but is then the list itself.
+    const openInPlace = ({ queryKey }: Query): boolean =>
+      isSessionListingKey(queryKey) && listingKeyFolder(queryKey) !== null &&
+      qc.getQueryCache().findAll({ queryKey: [...queryKey.slice(0, 5), null], exact: true, type: 'active' }).length > 0;
+    const readOpenFolders = (): void => {
+      clearTimeout(openFoldersTimer);
+      openFoldersTimer = undefined;
+      openFoldersReadAt = Date.now();
+      const due = new Set(openFoldersDue);
+      openFoldersDue.clear();
+      refresh({ predicate: (query) => due.has(query.queryHash) });
     };
     // The sidebar's tallies (queries.ts workspaceSessionCountsQuery), read at the end of a window in which some
     // session's share of them moved (`tallyShare`), a session's process may have started or ended, or this tab wrote.
@@ -783,7 +814,7 @@ export function ControlPlaneProvider({ children }: { children: ReactNode }) {
     // session behind it (refetchEntities).
     const pendingSubjects = new Map<string, SessionSubject>();
     let pendingAnySession = false;
-    const pendingFlags = new Set<'openList' | 'watches' | 'counts'>();
+    const pendingFlags = new Set<'openList' | 'ownWrite' | 'watches' | 'counts'>();
     // The workspaces this window's `sessions.list_changed` named, unioned; null once something asked for every Open list.
     let pendingOpenScopes: Set<string> | null = new Set();
     // The window's task changes, and whether a task event said nothing of its rows (refetchEntities' `tasks`); the
@@ -802,7 +833,7 @@ export function ControlPlaneProvider({ children }: { children: ReactNode }) {
         if (pending.has('task')) refetchTaskLists();
         if (pending.has('project')) refetchProjects();
         if (pending.has('watch') || pendingFlags.has('watches')) refetchWatches();
-        if (pendingFlags.has('openList')) refetchOpenList(pendingOpenScopes);
+        if (pendingFlags.has('openList')) refetchOpenList(pendingOpenScopes, pendingFlags.has('ownWrite'));
         // Decided once the window's events are all in: an approval asked and answered inside it moved nothing.
         if (talliesMoved() || pendingFlags.has('counts')) refetchCounts();
         for (const id of pendingSessions) {
@@ -919,6 +950,7 @@ export function ControlPlaneProvider({ children }: { children: ReactNode }) {
       pendingAnySession = true;
       // The server's hint for the write joins this read in the window.
       pendingFlags.add('openList');
+      pendingFlags.add('ownWrite');
       pendingOpenScopes = null;
       pendingFlags.add('counts');
       openWindow();
@@ -1090,8 +1122,10 @@ export function ControlPlaneProvider({ children }: { children: ReactNode }) {
           refetchProjectPages('', ['task'], change.resync ? null : idsOrNull((ev.data as { rowProjectIds?: unknown } | null | undefined)?.rowProjectIds));
         }
         // The translator was skipped or is in use again (MeTranslation.translationUnavailableUntil): the composer's
-        // tag reads /users/me.
-        if (ev.type === 'translation.status_changed') void qc.invalidateQueries({ queryKey: ['user', 'me'], exact: true });
+        // tag reads /users/me. Account preferences (uiLanguage, theme, etc.) sync across tabs/devices the same way.
+        if (ev.type === 'translation.status_changed' || ev.type === 'preferences.changed') {
+          void qc.invalidateQueries({ queryKey: ['user', 'me'], exact: true });
+        }
         // The session an event is about: the envelope's, or a session event's own id from a peer
         // that leaves the envelope's empty. An approval's id is the approval's.
         const subject = ev.sessionId || (ev.type.startsWith('session.') && typeof id === 'string' ? id : '');
@@ -1183,6 +1217,7 @@ export function ControlPlaneProvider({ children }: { children: ReactNode }) {
       if (listsTimer) clearTimeout(listsTimer);
       if (projectsTimer) clearTimeout(projectsTimer);
       if (projectPagesTimer) clearTimeout(projectPagesTimer);
+      if (openFoldersTimer) clearTimeout(openFoldersTimer);
       for (const timer of projectSessionTimers.values()) clearTimeout(timer);
       if (placementTimer) clearTimeout(placementTimer);
       unsubscribeCache();

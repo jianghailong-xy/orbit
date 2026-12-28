@@ -59,6 +59,7 @@ type dirState struct {
 	id       FileID            // the directory it is the state of
 	children map[string]uint64 // name → digest of the entry last sent
 	repo     bool              // a hidden repository, watched only to see it stop being one
+	read     *walkRead         // a partial optional read, valid only while this state is tracked
 }
 
 func keyOf(p Path) string { return strings.Join(p, "/") }
@@ -344,36 +345,154 @@ type listed struct {
 // loadDir reads a tracked directory in full and makes it the runner's record of that directory:
 // each entry by §6.7.2's steps, served or "listed, refused", and what is hidden left out. It
 // returns the entries and the record it replaced. The caller holds the view.
-func (s *Server) loadDir(key string, d *dir) (now []listed, old map[string]uint64, visited int, e Errno) {
+func (s *Server) loadDir(key string, d *dir, interruptible bool) (now []listed, old map[string]uint64, visited int, e Errno) {
+	if interruptible {
+		return s.loadWalkDir(key, d)
+	}
 	names, e := d.names(s.tune.listingCap)
 	if e != OK {
 		return nil, nil, s.tune.listingCap + 1, e
 	}
 	dcanon := canonicalPath(d.comps)
-	fresh := make(map[string]uint64, len(names))
 	now = make([]listed, 0, len(names))
 	for _, name := range names {
 		v := s.look(d, dcanon, name)
 		switch v.kind {
 		case viewServed, viewRefused:
-			digest := s.digestOf(v)
-			fresh[name] = digest
-			now = append(now, listed{name, v, digest})
+			now = append(now, listed{name, v, s.digestOf(v)})
 		case viewHidden:
 			if v.repo {
 				s.watchRepo(childKey(key, name), d, name, v.st)
 			}
 		}
 	}
+	return s.commitLoadedDir(key, now, len(names)+1)
+}
+
+type walkRead struct {
+	id      FileID
+	gen     uint64
+	names   []string
+	next    int
+	entries map[string]listed
+}
+
+// loadWalkDir resumes after the last entry read rather than restarting a directory after every
+// refresh. Saved reads belong to their dirState and to the rescan generation that started them.
+func (s *Server) loadWalkDir(key string, d *dir) (now []listed, old map[string]uint64, visited int, e Errno) {
+	gen := s.rescanGen.Load()
+	s.mu.Lock()
+	st := s.dirs[key]
+	s.mu.Unlock()
+	if st == nil || st.repo || st.id != d.st.id {
+		return nil, nil, 0, ESTALE
+	}
+	r := st.read
+	if r != nil && r.gen != gen {
+		st.read = nil
+		r = nil
+	}
+	if r != nil && r.id != d.st.id {
+		st.read = nil
+		r = nil
+	}
+	if r == nil {
+		names, err := d.names(s.tune.listingCap)
+		if err != OK {
+			return nil, nil, s.tune.listingCap + 1, err
+		}
+		r = &walkRead{id: d.st.id, gen: gen, names: names, entries: map[string]listed{}}
+		st.read = r
+		visited = 1
+	}
+	dcanon := canonicalPath(d.comps)
+	for r.next < len(r.names) {
+		if s.rescanGen.Load() != gen {
+			st.read = nil
+			return nil, nil, visited, ESTALE
+		}
+		name := r.names[r.next]
+		if s.testWalkEntry != nil {
+			s.testWalkEntry()
+		}
+		v := s.look(d, dcanon, name)
+		visited++
+		if s.rescanGen.Load() != gen {
+			st.read = nil
+			return nil, nil, visited, ESTALE
+		}
+		switch v.kind {
+		case viewServed, viewRefused:
+			r.entries[name] = listed{name, v, s.digestOf(v)}
+		case viewHidden:
+			delete(r.entries, name)
+			if v.repo {
+				s.watchRepo(childKey(key, name), d, name, v.st)
+			}
+		default:
+			delete(r.entries, name)
+		}
+		r.next++
+		if s.refreshWaiting.Load() > 0 {
+			return nil, nil, visited, EINTR
+		}
+	}
+	if s.rescanGen.Load() != gen {
+		st.read = nil
+		return nil, nil, visited, ESTALE
+	}
+	s.mu.Lock()
+	current := s.dirs[key] == st
+	s.mu.Unlock()
+	if !current {
+		st.read = nil
+		return nil, nil, visited, ESTALE
+	}
+	names := make([]string, 0, len(r.entries))
+	for name := range r.entries {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	now = make([]listed, 0, len(names))
+	for _, name := range names {
+		now = append(now, r.entries[name])
+	}
+	now, old, visited, e = s.commitLoadedDir(key, now, visited)
+	st.read = nil
+	return now, old, visited, e
+}
+
+// observeWalkView folds a refresh or settlement that ran while a directory read was paused into
+// its saved entries, so the resumed walk cannot publish the older view it had of that name.
+func (s *Server) observeWalkView(pkey, name string, v view) {
+	s.mu.Lock()
+	st := s.dirs[pkey]
+	s.mu.Unlock()
+	if st == nil || st.read == nil {
+		return
+	}
+	switch v.kind {
+	case viewServed, viewRefused:
+		st.read.entries[name] = listed{name, v, s.digestOf(v)}
+	default:
+		delete(st.read.entries, name)
+	}
+}
+
+func (s *Server) commitLoadedDir(key string, now []listed, visited int) ([]listed, map[string]uint64, int, Errno) {
+	fresh := make(map[string]uint64, len(now))
+	for _, l := range now {
+		fresh[l.name] = l.digest
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := s.dirs[key]
 	if st == nil || st.repo {
-		return now, nil, len(names) + 1, OK
+		return now, nil, visited, OK
 	}
-	old = st.children
+	old := st.children
 	if s.tracked+len(fresh)-len(old) > s.tune.treeCap {
-		return nil, nil, len(names) + 1, EFBIG
+		return nil, nil, visited, EFBIG
 	}
 	for name := range old {
 		if _, still := fresh[name]; !still {
@@ -392,7 +511,7 @@ func (s *Server) loadDir(key string, d *dir) (now []listed, old map[string]uint6
 	}
 	s.tracked += len(fresh) - len(old)
 	st.children = fresh
-	return now, old, len(names) + 1, OK
+	return now, old, visited, OK
 }
 
 // ---- TREE and LISTDIR ----
@@ -449,7 +568,7 @@ func (s *Server) opTree(ctx context.Context, epoch uint64, m *Message) {
 			}
 			key := keyOf(comps)
 			if s.prepare(key, d) {
-				now, _, visited, e := s.loadDir(key, d)
+				now, _, visited, e := s.loadDir(key, d, false)
 				if e != OK {
 					s.mu.Lock()
 					s.untrustLocked(key, comps, 1) // over the listing cap (§4): LISTDIR answers EFBIG
@@ -636,7 +755,9 @@ func (s *Server) refreshPass(keys []string, flags map[string]int, budget *int) [
 		return keys
 	}
 	n := min(len(keys), refreshChunk)
+	s.refreshWaiting.Add(1)
 	s.lockChangeView()
+	s.refreshWaiting.Add(-1)
 	b := &batch{s: s}
 	var held *dir
 	heldKey := "\x00"
@@ -692,6 +813,7 @@ func (s *Server) refresh(d *dir, pkey string, comps Path, flags int, b *batch, b
 		return // its directory is not one the runner has shown
 	}
 	v := s.look(d, canonicalPath(d.comps), name)
+	s.observeWalkView(pkey, name, v)
 	if v.kind == viewAbsent || v.kind == viewHidden {
 		s.mu.Lock()
 		_, known := pst.children[name]
@@ -731,53 +853,68 @@ func (s *Server) refresh(d *dir, pkey string, comps Path, flags int, b *batch, b
 	s.mu.Unlock()
 	b.add(s.itemOf(comps, v, isFile && flags&evContents != 0))
 	if isDir && cur == nil && !waiting {
-		s.expandFrom(comps, b, budget)
+		s.expandFrom(comps, b, budget, false)
 	}
 }
 
 // expandFrom sends a new directory's subtree (§6.3.8), breadth-first. What does not fit in this
-// drain's budget is declared untrusted and sent when the walk budget allows: the daemon asks the
-// runner about it until then, so a large tree on the runner cannot hold a PONG back.
-func (s *Server) expandFrom(start Path, b *batch, budget *int) {
+// drain's budget, or remains when a refresh or rescan interrupts it, is declared untrusted and sent later.
+func (s *Server) expandFrom(start Path, b *batch, budget *int, interruptible bool) {
 	queue := []Path{start}
 	for len(queue) > 0 {
 		comps := queue[0]
 		queue = queue[1:]
 		if *budget <= 0 {
-			key := keyOf(comps)
-			b.flush()
-			s.mu.Lock()
-			if !s.pending[key] && !s.underUntrustedLocked(key) {
-				s.pending[key] = true
-				s.expandQ = append(s.expandQ, key)
-				s.emitTrustLocked(comps, false)
-			}
-			s.mu.Unlock()
+			s.deferExpansion(comps, b)
 			continue
 		}
-		queue = append(queue, s.expandOne(comps, b, budget)...)
+		subdirs, e := s.expandOne(comps, b, budget, interruptible)
+		if e == EINTR || e == ESTALE {
+			s.deferExpansion(comps, b)
+			for _, rest := range queue {
+				s.deferExpansion(rest, b)
+			}
+			return
+		}
+		queue = append(queue, subdirs...)
 	}
+}
+
+func (s *Server) deferExpansion(comps Path, b *batch) {
+	key := keyOf(comps)
+	b.flush()
+	s.mu.Lock()
+	if !s.pending[key] && !s.underUntrustedLocked(key) {
+		s.pending[key] = true
+		s.expandQ = append(s.expandQ, key)
+		s.emitTrustLocked(comps, false)
+	}
+	s.mu.Unlock()
 }
 
 // expandOne watches one new directory, lists it and sends its entries; it returns the directories
 // found inside.
-func (s *Server) expandOne(comps Path, b *batch, budget *int) []Path {
+func (s *Server) expandOne(comps Path, b *batch, budget *int, interruptible bool) ([]Path, Errno) {
 	d, e := s.root.walk(comps)
 	if e != OK {
-		return nil // gone again: its directory's event says so
+		return nil, OK // gone again: its directory's event says so
 	}
 	defer d.close()
 	key := keyOf(comps)
 	b.flush()
 	if !s.prepare(key, d) {
-		return nil
+		return nil, OK
 	}
-	now, _, visited, e := s.loadDir(key, d)
+	now, _, visited, e := s.loadDir(key, d, interruptible)
+	if e == EINTR || e == ESTALE {
+		s.walkDebt(visited, false)
+		return nil, e
+	}
 	if e != OK {
 		s.mu.Lock()
 		s.untrustLocked(key, comps, 1)
 		s.mu.Unlock()
-		return nil
+		return nil, OK
 	}
 	*budget -= len(now) + 1
 	s.walkDebt(visited, false)
@@ -790,7 +927,7 @@ func (s *Server) expandOne(comps Path, b *batch, budget *int) []Path {
 			subdirs = append(subdirs, p)
 		}
 	}
-	return subdirs
+	return subdirs, OK
 }
 
 // expandWaiting sends one directory that waited for the walk budget, then trusts it again.
@@ -812,9 +949,16 @@ func (s *Server) expandWaiting() {
 	defer s.viewMu.Unlock()
 	b := &batch{s: s}
 	budget := s.tune.inline
-	subdirs := s.expandOne(comps, b, &budget)
+	subdirs, e := s.expandOne(comps, b, &budget, true)
 	for _, sub := range subdirs {
-		s.expandFrom(sub, b, &budget)
+		s.expandFrom(sub, b, &budget, true)
+	}
+	if e != OK {
+		b.flush()
+		s.mu.Lock()
+		s.expandQ = append([]string{key}, s.expandQ...)
+		s.mu.Unlock()
+		return
 	}
 	b.flush()
 	s.mu.Lock()
@@ -840,6 +984,9 @@ type scan struct {
 func (s *Server) startScan(rescan bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if rescan {
+		s.rescanGen.Add(1)
+	}
 	if s.scan != nil && (s.scan.rescan || !rescan) {
 		if rescan {
 			s.scan.queue = []string{""} // events were lost again: from the root once more
@@ -887,7 +1034,23 @@ func (s *Server) scanStep() {
 		return
 	}
 	b := &batch{s: s}
-	now, old, visited, e := s.loadDir(key, d)
+	requeue := func() {
+		s.mu.Lock()
+		if s.scan == job {
+			job.queue = append([]string{key}, job.queue...)
+		}
+		s.mu.Unlock()
+	}
+	now, old, visited, e := s.loadDir(key, d, true)
+	if e == ESTALE {
+		s.walkDebt(visited, !job.rescan)
+		return
+	}
+	if e == EINTR {
+		s.walkDebt(visited, !job.rescan)
+		requeue()
+		return
+	}
 	if e != OK {
 		s.mu.Lock()
 		s.untrustLocked(key, comps, 1)
@@ -920,7 +1083,7 @@ func (s *Server) scanStep() {
 		}
 		s.mu.Unlock()
 		if sub == nil && !waiting {
-			s.expandFrom(p, b, &budget)
+			s.expandFrom(p, b, &budget, true)
 		}
 	}
 	for name := range old {
@@ -1032,6 +1195,7 @@ func (s *Server) settleDueNow() {
 		if !tracked || v.kind != viewServed || v.st.typ != ObjTypeFile {
 			continue // gone or changed in kind: its event says so
 		}
+		s.observeWalkView(pkey, comps[len(comps)-1], v)
 		s.mu.Lock()
 		digest := s.digestOf(v)
 		changed := pst.children[comps[len(comps)-1]] != digest
@@ -1053,12 +1217,11 @@ func (s *Server) lockChangeView() {
 	s.stats.sample(&s.stats.viewWait, time.Since(start))
 }
 
-// yieldView lets requests waiting for the view in between two paths of one of the change loop's
-// exclusive holds (fuse-optimization plan A4e): a settle pass or a refresh chunk otherwise holds a
-// mutation for as many paths as it has. What was looked at so far is queued first, so each path's
-// CHANGE still precedes anything a request answers after it.
+// yieldView lets requests and dirty refreshes waiting for the view in between two paths of one of
+// the change loop's exclusive holds. What was looked at so far is queued first, so each path's
+// CHANGE still precedes anything answered after it.
 func (s *Server) yieldView(b *batch) {
-	if s.viewWaiting.Load() == 0 {
+	if s.viewWaiting.Load() == 0 && s.refreshWaiting.Load() == 0 {
 		return
 	}
 	b.flush()

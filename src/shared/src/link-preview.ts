@@ -11,6 +11,7 @@
  */
 import type { ProjectIntegrationBuckets, SessionWaitingKind } from './project-progress';
 import type { SessionHoldReason, SessionPhase, SessionTurnOutcome, SessionWaitingOn } from './session-phase';
+import type { SessionFailureReason } from './sessionFailureReason';
 import type { SessionActivity } from './task-run-reason';
 import type {
   ProjectStatus,
@@ -86,6 +87,9 @@ export interface LinkPreviewSession<Instant = string> {
   waitingOn?: SessionWaitingOn | null;
   holdReason?: SessionHoldReason | null;
   workFinished?: boolean;
+  /** The failure the session's row carries (sessionFailureReason): its class, code, the provider's words and whether
+   *  a retry is offered; null when it carries none. Absent from an older control plane. */
+  failureReason?: SessionFailureReason | null;
   pendingApprovals: number;
   waitingKind: SessionWaitingKind | null;
   runningBgCount: number;

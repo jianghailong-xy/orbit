@@ -64,6 +64,9 @@ export interface IntegrationTimelineActorInput {
   userId?: string | null;
 }
 
+/** The fact that a later landing found an unknown push on the target (J12), written on the job that pushed it. */
+export const RECOVERED_PUSH_EVENT_KEY = 'unknown-push-recovered';
+
 /** One fact to append. `key` is its identity within the attempt; replaying it inserts nothing. */
 export interface IntegrationJobEventInput {
   jobId: string;
@@ -251,6 +254,12 @@ export function stepText(input: {
   }
 }
 
+/** A candidate carried onto its moved target (docs/design/parallel-landing-queue.md §3.9). */
+export function fastCarriedText(input: { upstreamRef: string; fromBaseSha: string; toBaseSha: string }): string {
+  return `Carried onto ${branchNameOf(input.upstreamRef)} at ${shortShaOf(input.toBaseSha)} · its checks still hold, `
+    + `nothing it depends on changed since ${shortShaOf(input.fromBaseSha)}`;
+}
+
 /** "Round 2 of 3" for a task's landing, "Round 1" for the two merge kinds, which have one round
  *  per claim (§2.9, §7.2 V6): the M is the kind's own most rounds per claim, never a check count. */
 export function roundText(round: number, kind: string): string {
@@ -388,6 +397,11 @@ export function resultText(input: {
   }
 }
 
+/** J12: a later landing found the commit of an attempt whose push outcome nobody could read. */
+export function recoveredPushText(targetRef: string, landedSha: string): string {
+  return `Found on ${branchNameOf(targetRef)} · ${shortShaOf(landedSha)} · a later landing saw that this push had landed`;
+}
+
 export function handedToText(input: {
   assignee: 'COORDINATOR' | 'OWNER';
   itemKind: string;
@@ -410,6 +424,17 @@ export function cancelledText(beforeItRan: boolean): string {
   return beforeItRan
     ? 'Stopped · cancelled before it ran'
     : 'Stopped · cancelled when the answer came back';
+}
+
+/** The `cause` on a staging job's timeline when its project's DONE ended it (`settled-project-staging.ts`). */
+export const PROJECT_DONE_CAUSE = 'PROJECT_DONE';
+
+/** Why the project's end ended a staging job, and whether the work it carried is known to be on main. */
+export function stagingEndedReason(input: { mainBranch: string; sourceRef: string; onMain: boolean }): string {
+  return 'The project is done, so its finished work is no longer staged. ' + (input.onMain
+    ? `This task's work is on ${input.mainBranch}.`
+    : `Orbit has no record that this task's work reached ${input.mainBranch}: it stays on `
+      + `${branchNameOf(input.sourceRef)}, and reopening the project stages it again.`);
 }
 
 export function abandonedText(by: 'OWNER' | 'COORDINATOR', reason: string | null): string {

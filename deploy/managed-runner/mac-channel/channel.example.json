@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "instanceId": "orbit-example-mac",
+  "listen": { "host": "10.66.0.5", "port": 7400, "allowPeers": ["10.66.0.4"] },
+  "tokenFile": "/Users/orbit-vm/orbit-mac-channel/token",
+  "operatorTokenFile": "/Users/orbit-vm/orbit-mac-channel/operator-token",
+  "stateDir": "/Users/orbit-vm/orbit-mac-channel/state",
+  "tart": {
+    "home": "/Users/orbit-vm/orbit-mac-channel/tart-home",
+    "bin": "/Users/orbit-vm/orbit-mac-channel/tart-2.43.0/tart.app/Contents/MacOS/tart",
+    "execBin": "/Users/orbit-vm/orbit-mac-channel/tart-2.42.0/tart.app/Contents/MacOS/tart",
+    "netFilter": "/Users/orbit-vm/orbit-mac-channel/bin/orbit-mac-netfilter"
+  },
+  "maxMachines": 1,
+  "minFreeBytes": 16106127360,
+  "network": {
+    "blocked": ["10.66.0.5:22", "192.168.1.1:80", "10.66.0.4:22", "192.168.64.1:22", "172.16.0.1:80", "100.64.0.1:80"],
+    "blockedUdp": ["192.168.1.1:53"],
+    "resolvers": ["8.8.8.8:53"],
+    "publicHost": "www.apple.com",
+    "publicUrl": "https://www.apple.com/",
+    "timeoutMs": 3000
+  },
+  "profiles": {
+    "macos26-dev": {
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "repository": "10.66.0.3:30500/orbit/macos26-dev",
+      "insecureRegistry": true,
+      "clean": ["orbit-macos26-dev-clean-a"]
+    }
+  }
+}

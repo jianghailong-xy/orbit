@@ -1480,9 +1480,7 @@
      "marks": [
       "Failed"
      ],
-     "rowIcons": [
-      "FAILED"
-     ]
+     "rowIcons": []
     }
    },
    "sessionSummary": {
@@ -1558,9 +1556,7 @@
      "marks": [
       "Failed"
      ],
-     "rowIcons": [
-      "FAILED"
-     ]
+     "rowIcons": []
     }
    },
    "taskRun": {
@@ -1598,9 +1594,7 @@
      "marks": [
       "Failed"
      ],
-     "rowIcons": [
-      "FAILED"
-     ]
+     "rowIcons": []
     }
    },
    "searchHit": {
@@ -1642,9 +1636,7 @@
      "marks": [
       "Failed"
      ],
-     "rowIcons": [
-      "FAILED"
-     ]
+     "rowIcons": []
     }
    }
   },
@@ -5337,9 +5329,7 @@
      "marks": [
       "Retrying"
      ],
-     "rowIcons": [
-      "RETRYING"
-     ]
+     "rowIcons": []
     }
    },
    "sessionSummary": {
@@ -5415,9 +5405,7 @@
      "marks": [
       "Retrying"
      ],
-     "rowIcons": [
-      "RETRYING"
-     ]
+     "rowIcons": []
     }
    },
    "taskRun": {
@@ -5455,9 +5443,7 @@
      "marks": [
       "Retrying"
      ],
-     "rowIcons": [
-      "RETRYING"
-     ]
+     "rowIcons": []
     }
    },
    "searchHit": {
@@ -5499,9 +5485,7 @@
      "marks": [
       "Retrying"
      ],
-     "rowIcons": [
-      "RETRYING"
-     ]
+     "rowIcons": []
     }
    }
   },
@@ -5625,9 +5609,7 @@
      "marks": [
       "Failed"
      ],
-     "rowIcons": [
-      "FAILED"
-     ]
+     "rowIcons": []
     }
    },
    "sessionSummary": {
@@ -5703,9 +5685,7 @@
      "marks": [
       "Failed"
      ],
-     "rowIcons": [
-      "FAILED"
-     ]
+     "rowIcons": []
     }
    },
    "taskRun": {
@@ -5743,9 +5723,7 @@
      "marks": [
       "Failed"
      ],
-     "rowIcons": [
-      "FAILED"
-     ]
+     "rowIcons": []
     }
    },
    "searchHit": {
@@ -5787,9 +5765,7 @@
      "marks": [
       "Failed"
      ],
-     "rowIcons": [
-      "FAILED"
-     ]
+     "rowIcons": []
     }
    }
   },

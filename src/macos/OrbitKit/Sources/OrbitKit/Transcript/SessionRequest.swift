@@ -209,62 +209,82 @@ public struct SessionRequestPeer: Codable, Equatable, Sendable {
 /// What the cards say, in the web's own words: `lib/sessionRequest.ts`, which
 /// `SessionRequestCopyParityTests` holds this end to.
 public enum SessionRequestCopy {
-    /// The recipient's card: the line saying this message is a request.
-    public static let asks = "Asked for a reply"
-    /// Before the deadline, on the same line.
-    public static let due = "due"
-    /// The asker's card: whose reply this is.
-    public static let replyFrom = "Reply from"
-    public static let youAsked = "You asked"
-    public static let lastWords = "Its last words, not a reply"
-    public static let chose = "Chose"
-    public static let openRequest = "Open the request ↗"
-    public static let notYou = "Handed back by Orbit, not typed by you"
-    public static let neverSeen = "The session never saw the request."
+    /// The cards' fixed words in one UI language; the statics below are the English ones.
+    public struct Words: Sendable {
+        private let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+
+        /// The recipient's card: the line saying this message is a request.
+        public var asks: String { l10n.t(OrbitL10n.Sessions.messageAskedForReply) }
+        /// The asker's card: whose reply this is.
+        public var replyFrom: String { l10n.t(OrbitL10n.Sessions.messageReplyFrom) }
+        public var youAsked: String { l10n.t(OrbitL10n.Sessions.messageYouAsked) }
+        public var lastWords: String { l10n.t(OrbitL10n.Sessions.messageLastWords) }
+        public var chose: String { l10n.t(OrbitL10n.Sessions.messageChose) }
+        public var openRequest: String { l10n.t(OrbitL10n.Sessions.messageOpenRequest) }
+        public var notYou: String { l10n.t(OrbitL10n.Sessions.messageHandedBack) }
+        public var neverSeen: String { l10n.t(OrbitL10n.Sessions.messageNeverSeen) }
+    }
+    private static let en = Words(OrbitL10n(.en))
+
+    public static let asks = en.asks
+    public static let replyFrom = en.replyFrom
+    public static let youAsked = en.youAsked
+    public static let lastWords = en.lastWords
+    public static let chose = en.chose
+    public static let openRequest = en.openRequest
+    public static let notYou = en.notYou
+    public static let neverSeen = en.neverSeen
 
     /// What each state is called on the recipient's card.
-    public static func stateLabel(_ state: SessionRequestState) -> String {
+    public static func stateLabel(_ state: SessionRequestState, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch state {
-        case .open: return "Waiting for a reply"
-        case .closed(.replied): return "Replied"
-        case .closed(.noReply): return "Closed: went idle without replying"
-        case .closed(.recipientEnded): return "Closed: this session ended"
-        case .closed(.expired): return "Closed: the deadline passed"
-        case .closed(.undelivered): return "Closed: never delivered"
+        case .open: return l10n.t(OrbitL10n.Sessions.messageRequestOpen)
+        case .closed(.replied): return l10n.t(OrbitL10n.Sessions.messageRequestReplied)
+        case .closed(.noReply): return l10n.t(OrbitL10n.Sessions.messageRequestNoReply)
+        case .closed(.recipientEnded): return l10n.t(OrbitL10n.Sessions.messageRequestEnded)
+        case .closed(.expired): return l10n.t(OrbitL10n.Sessions.messageRequestExpired)
+        case .closed(.undelivered): return l10n.t(OrbitL10n.Sessions.messageRequestUndelivered)
         }
     }
 
     /// What each outcome is called on the asker's card.
-    public static func outcomeLabel(_ outcome: SessionRequestOutcome) -> String {
+    public static func outcomeLabel(_ outcome: SessionRequestOutcome, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch outcome {
-        case .replied: return "Replied"
-        case .noReply: return "No reply"
-        case .recipientEnded: return "Session ended"
-        case .expired: return "Expired"
-        case .undelivered: return "Not delivered"
+        case .replied: return l10n.t(OrbitL10n.Sessions.messageRequestReplied)
+        case .noReply: return l10n.t(OrbitL10n.Sessions.messageOutcomeNoReply)
+        case .recipientEnded: return l10n.t(OrbitL10n.Sessions.messageOutcomeEnded)
+        case .expired: return l10n.t(OrbitL10n.Sessions.messageOutcomeExpired)
+        case .undelivered: return l10n.t(OrbitL10n.Sessions.messageOutcomeUndelivered)
         }
     }
 
     /// The asked session as a card names it: its title, or what an untitled one is called.
-    public static func title(_ reply: SessionReply) -> String {
+    public static func title(_ reply: SessionReply, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let title = reply.fromTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        return title.isEmpty ? SessionMessageCard.untitled : title
+        return title.isEmpty ? SessionMessageCard.Words(l10n).untitled : title
     }
 
     /// "Asked for a reply · due 18:00" while it waits; the deadline goes once it has an outcome.
     public static func statusLine(_ view: SessionRequestView?, now: Date = Date(),
-                                  calendar: Calendar = .current) -> String {
-        guard let view, view.state == .open, let due = formatReplyBy(view.replyBy, now: now, calendar: calendar) else {
+                                  calendar: Calendar = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let asks = Words(l10n).asks
+        guard let view, view.state == .open,
+              let due = formatReplyBy(view.replyBy, now: now, calendar: calendar, l10n: l10n) else {
             return asks
         }
-        return "\(asks) · \(Self.due) \(due)"
+        return "\(asks) · \(l10n.t(OrbitL10n.Sessions.messageReplyDue, ["time": .text(due)]))"
     }
 
     /// The deadline as a card says it: the time today, otherwise the day and the time.
-    public static func formatReplyBy(_ iso: String, now: Date = Date(), calendar: Calendar = .current) -> String? {
+    public static func formatReplyBy(_ iso: String, now: Date = Date(), calendar: Calendar = .current,
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let at = RelativeTime.parse(iso) else { return nil }
         let clock = RelativeTime.formatDate(at, format: "HH:mm", calendar: calendar, timeZone: calendar.timeZone)
         if calendar.isDate(at, inSameDayAs: now) { return clock }
+        if l10n.language != .en {
+            return "\(l10n.formatDate(at, template: "MMMd", timeZone: calendar.timeZone)) \(clock)"
+        }
         let day = RelativeTime.formatDate(at, format: "MMM d", calendar: calendar, timeZone: calendar.timeZone)
         return "\(day), \(clock)"
     }

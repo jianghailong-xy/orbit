@@ -1,7 +1,10 @@
 import { useEffect, useRef } from 'react';
-import type { WorkspaceLandingMode, WorkspaceLandingView } from '@orbit/shared';
+import type { createTranslator, WorkspaceLandingMode, WorkspaceLandingView } from '@orbit/shared';
+import { useLocale } from '../../lib/locale';
 import { Segmented } from '../ui/Segmented';
 import { SettingsCard, SettingsRow, SettingsSection } from './SettingsBlocks';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * The workspace's landing setting (docs/mocks/protected-branch-landing, option A, owner 2026-11-23): a
@@ -9,30 +12,26 @@ import { SettingsCard, SettingsRow, SettingsSection } from './SettingsBlocks';
  * chosen one's words under it.
  * `landing` is the `landing` block of `GET /workspaces/:id`.
  */
-export const LANDING_WORDS = {
-  SECTION: 'Landing',
-  LEAD: 'How finished work reaches main on GitHub.',
-  PULL_REQUEST: 'Pull request',
-  PULL_REQUEST_BODY:
-    "Orbit pushes to main when GitHub allows it. When main requires a pull request, Orbit opens one and merges it once the branch's rules pass: required checks, and a review if one is required.",
-  PUSH_AS_ME: 'Push as me',
-  PUSH_AS_ME_BODY:
-    "Orbit pushes to main with your GitHub account, so a landing doesn't wait for a pull request where you may push past main's rules. Needs the right to push to main. If GitHub refuses, Orbit opens a pull request instead.",
-  NOT_CONNECTED: 'Connect GitHub to push as yourself.',
-  CONNECT: 'Connect GitHub ›',
-  NOT_GITHUB: "Landings push with this machine's Git credential.",
-  REFUSED: 'Push refused.',
-  CONNECT_AGAIN: 'Connect GitHub again ›',
-  REVIEW: 'Review on GitHub ↗',
-} as const;
+const landingWords = (t: TranslateFn) => ({
+  SECTION: t('projects.landingWorkspaceSection'),
+  LEAD: t('projects.landingWorkspaceLead'),
+  PULL_REQUEST: t('projects.landingWorkspacePullRequest'),
+  PULL_REQUEST_BODY: t('projects.landingWorkspacePullRequestBody'),
+  PUSH_AS_ME: t('projects.landingSettingsTransportPushAsMe'),
+  PUSH_AS_ME_BODY: t('projects.landingWorkspacePushAsMeBody'),
+  DEFAULT: t('projects.landingWorkspaceDefault'),
+  NOT_CONNECTED: t('projects.landingWorkspaceNotConnected'),
+  CONNECT: t('projects.landingWorkspaceConnect'),
+  NOT_GITHUB: t('projects.landingWorkspaceNotGithub'),
+  REFUSED: t('projects.landingWorkspaceRefused'),
+  CONNECT_AGAIN: t('projects.landingWorkspaceConnectAgain'),
+  REVIEW: t('projects.landingPrReview'),
+});
 
-export function permissionsText(account: string): string {
-  return `Landing through pull requests starts once ${account} accepts Orbit's updated GitHub permissions.`;
-}
-
-export function refusalText(branch: string, repo: string | null, message: string): string {
-  return `GitHub refused your last push to ${branch}${repo ? ` on ${repo}` : ''}: “${message}” Landings here open a pull request until GitHub accepts your push. Connect GitHub again if your rights have changed.`;
-}
+const refusalText = (branch: string, repo: string | null, message: string, t: TranslateFn): string =>
+  repo
+    ? t('projects.landingWorkspaceRefusalOnRepo', { branch, repo, message })
+    : t('projects.landingWorkspaceRefusal', { branch, message });
 
 export function WorkspaceLandingSetting({
   landing,
@@ -48,6 +47,8 @@ export function WorkspaceLandingSetting({
   onChoose: (mode: WorkspaceLandingMode) => void;
   connectHref?: string;
 }) {
+  const { t } = useLocale();
+  const words = landingWords(t);
   // A link to #landing opens the page here.
   const section = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -55,9 +56,9 @@ export function WorkspaceLandingSetting({
   }, []);
   if (landing.mode === null) {
     return (
-      <SettingsSection title={LANDING_WORDS.SECTION} className="workspace-section-landing">
+      <SettingsSection title={words.SECTION} className="workspace-section-landing">
         <SettingsCard>
-          <p className="landing-setting-lead" data-landing-state="not-github">{LANDING_WORDS.NOT_GITHUB}</p>
+          <p className="landing-setting-lead" data-landing-state="not-github">{words.NOT_GITHUB}</p>
         </SettingsCard>
       </SettingsSection>
     );
@@ -65,24 +66,24 @@ export function WorkspaceLandingSetting({
   const pushDisabled = !landing.pushAsMe.available;
   const refusal = landing.mode === 'PUSH_AS_ME' ? landing.lastRefusal : null;
   return (
-    <SettingsSection title={LANDING_WORDS.SECTION} className="workspace-section-landing">
+    <SettingsSection title={words.SECTION} className="workspace-section-landing">
       <SettingsCard>
         <div ref={section} id="landing" />
         <SettingsRow
-          title={LANDING_WORDS.LEAD.replace(/\.$/, '')}
+          title={words.LEAD.replace(/[.。]$/u, '')}
           description={
             <>
-              {landing.mode === 'PUSH_AS_ME' ? LANDING_WORDS.PUSH_AS_ME_BODY : LANDING_WORDS.PULL_REQUEST_BODY}
+              {landing.mode === 'PUSH_AS_ME' ? words.PUSH_AS_ME_BODY : words.PULL_REQUEST_BODY}
               {landing.pushAsMe.reason === 'GITHUB_NOT_CONNECTED' ? (
                 <span className="landing-setting-connect">
-                  {LANDING_WORDS.NOT_CONNECTED} <a href={connectHref}>{LANDING_WORDS.CONNECT}</a>
+                  {words.NOT_CONNECTED} <a href={connectHref}>{words.CONNECT}</a>
                 </span>
               ) : null}
             </>
           }
           control={
             <Segmented
-              aria-label={LANDING_WORDS.SECTION}
+              aria-label={words.SECTION}
               className="landing-setting-modes"
               value={landing.mode}
               disabled={saving}
@@ -93,25 +94,25 @@ export function WorkspaceLandingSetting({
                   disabled: pushDisabled,
                   label: (
                     <>
-                      {LANDING_WORDS.PUSH_AS_ME} <span className="landing-setting-default">Default</span>
+                      {words.PUSH_AS_ME} <span className="landing-setting-default">{words.DEFAULT}</span>
                     </>
                   ),
                 },
-                { value: 'PULL_REQUEST', label: LANDING_WORDS.PULL_REQUEST },
+                { value: 'PULL_REQUEST', label: words.PULL_REQUEST },
               ]}
             />
           }
         />
         {landing.permissionsPending ? (
           <p className="landing-setting-notice" role="status" data-landing-state="permissions-pending">
-            {permissionsText(landing.permissionsPending.account)}{' '}
-            <a href={landing.permissionsPending.reviewUrl} target="_blank" rel="noreferrer">{LANDING_WORDS.REVIEW}</a>
+            {t('projects.landingWorkspacePermissions', { account: landing.permissionsPending.account })}{' '}
+            <a href={landing.permissionsPending.reviewUrl} target="_blank" rel="noreferrer">{words.REVIEW}</a>
           </p>
         ) : null}
         {refusal ? (
           <p className="landing-setting-notice" role="status" data-landing-state="refused">
-            <strong>{LANDING_WORDS.REFUSED}</strong> {refusalText(refusal.branch, repo, refusal.message)}{' '}
-            <a href={connectHref}>{LANDING_WORDS.CONNECT_AGAIN}</a>
+            <strong>{words.REFUSED}</strong> {refusalText(refusal.branch, repo, refusal.message, t)}{' '}
+            <a href={connectHref}>{words.CONNECT_AGAIN}</a>
           </p>
         ) : null}
       </SettingsCard>

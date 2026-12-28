@@ -8,10 +8,13 @@ import {
 import {
   ApiError,
   api,
+  refreshSession,
+  logoutSession,
   decideApproval,
   getSessionEventPage,
   getShareLink,
   getWorktreeFile,
+  listAccountSandboxesPage,
   listQueuedTurns,
   listShareLinks,
   putShareLink,
@@ -32,6 +35,31 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+it('sends the resolved language on authenticated and signed-out auth requests', async () => {
+  const values = new Map<string, string>([['orbit-ui-language', 'zh-Hans']]);
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: (key: string) => values.delete(key),
+  });
+  const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+    new Response(JSON.stringify({ accessToken: 'access', refreshToken: 'refresh' }), { status: 200 }));
+  vi.stubGlobal('fetch', fetchMock);
+  await api('/auth/login', { method: 'POST', body: { email: 'a@example.test', password: 'test' } });
+  values.set('orbit_token', 'access');
+  values.set('orbit_refresh', 'refresh');
+  await api('/users/me');
+  await refreshSession();
+  await logoutSession();
+  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+    '/api/auth/login', '/api/users/me', '/api/auth/refresh', '/api/auth/logout',
+  ]);
+  for (const [, init] of fetchMock.mock.calls) {
+    expect(new Headers(init?.headers).get('X-Orbit-Locale')).toBe('zh-Hans');
+  }
+  expect(new Headers(fetchMock.mock.calls[0][1]?.headers).has('Authorization')).toBe(false);
 });
 
 describe('getSessionEventPage', () => {
@@ -83,7 +111,7 @@ describe('public links', () => {
     await listShareLinks();
 
     const [url] = fetchMock.mock.calls[0] as unknown as [string];
-    expect(url).toContain('/api/share-links?kind=SESSION,TASK,PROJECT,WIKI');
+    expect(url).toContain('/api/share-links?kind=SESSION,TASK,PROJECT,WIKI,PREVIEW');
   });
 
   it('a wiki space’s link lives under its space', async () => {
@@ -436,5 +464,28 @@ describe('decideApproval', () => {
     expect(sent[0].body).toEqual({ behavior: 'allow', startAfterCreate: true });
     expect(sent[1].body).toEqual({ behavior: 'allow' });
     expect(sent[2].body).toEqual({ behavior: 'allow' });
+  });
+});
+
+/** docs/sandbox-design.md S39: an older apiserver ignores `kind` and answers every type of sandbox. */
+describe('listAccountSandboxesPage', () => {
+  const answer = (body: unknown) => {
+    const fetchMock = vi.fn(async (_url: string) => okJson(body));
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  };
+
+  it('asks for one type and takes the answer that names it', async () => {
+    const page = { items: [], nextCursor: null, total: 4, kind: 'MACOS' };
+    const fetchMock = answer(page);
+    await expect(listAccountSandboxesPage({ scope: 'active', kind: 'MACOS' })).resolves.toEqual(page);
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/sandboxes\/account\/page\?scope=active&kind=MACOS$/);
+  });
+
+  it('refuses an answer that does not, and takes it when no type was asked for', async () => {
+    const page = { items: [], nextCursor: null, total: 8 };
+    answer(page);
+    await expect(listAccountSandboxesPage({ kind: 'MACOS' })).rejects.toThrow('This server cannot list one type of sandbox.');
+    await expect(listAccountSandboxesPage({})).resolves.toEqual(page);
   });
 });

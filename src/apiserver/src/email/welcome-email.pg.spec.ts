@@ -154,7 +154,7 @@ test('welcome email on PostgreSQL: 0516/0517, sign-up and admin-created accounts
       'status text NOT NULL', 'attempts int4 NOT NULL', 'generation int4 NOT NULL', 'key_attempt int4 NOT NULL',
       'next_attempt_at timestamptz NOT NULL', 'last_error text NULL', 'last_attempt_at timestamptz NULL',
       'provider_message_id text NULL', 'sent_at timestamptz NULL', 'created_at timestamptz NOT NULL', 'updated_at timestamptz NOT NULL',
-      'session_id uuid NULL',
+      'session_id uuid NULL', 'locale text NULL',
     ];
     assert.deepEqual(await shape('email_settings'), settings);
     assert.deepEqual(await shape('email_outbox'), outbox);
@@ -203,7 +203,11 @@ test('welcome email on PostgreSQL: 0516/0517, sign-up and admin-created accounts
   const worker2 = new EmailOutboxWorker(db2 as unknown as PrismaService, settingsOf(db2), { loop: false }, MANAGED_RUNNERS_OFF);
 
   let addresses = 0;
-  const call = async (method: string, route: string, options: { body?: unknown; cookie?: string; bearer?: string } = {}): Promise<Answer> => {
+  const call = async (
+    method: string,
+    route: string,
+    options: { body?: unknown; cookie?: string; bearer?: string; headers?: Record<string, string> } = {},
+  ): Promise<Answer> => {
     const response = await fetch(`${base}${route}`, {
       method,
       redirect: 'manual',
@@ -212,6 +216,7 @@ test('welcome email on PostgreSQL: 0516/0517, sign-up and admin-created accounts
         ...(options.cookie ? { cookie: `orbit_oauth_flow=${options.cookie}` } : {}),
         ...(options.bearer ? { authorization: `Bearer ${options.bearer}` } : {}),
         ...(options.body === undefined ? {} : { 'content-type': 'application/json' }),
+        ...(options.headers ?? {}),
       },
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     });
@@ -234,15 +239,17 @@ test('welcome email on PostgreSQL: 0516/0517, sign-up and admin-created accounts
     assert.ok(ticket, `the callback hands the Web a ticket: ${back.location}`);
     return { ticket, verifier };
   };
-  const exchange = ({ ticket, verifier }: { ticket: string; verifier: string }) =>
-    call('POST', '/api/auth/google/exchange', { body: { ticket, codeVerifier: verifier } });
-  const signUp = async (account: FakeGoogleAccount) => {
-    const answer = await exchange(await ticketFor(account));
+  const exchange = (
+    { ticket, verifier }: { ticket: string; verifier: string },
+    headers?: Record<string, string>,
+  ) => call('POST', '/api/auth/google/exchange', { body: { ticket, codeVerifier: verifier }, headers });
+  const signUp = async (account: FakeGoogleAccount, headers?: Record<string, string>) => {
+    const answer = await exchange(await ticketFor(account), headers);
     assert.equal(answer.status, 201, answer.text);
     return toUuid(answer.json.user.id);
   };
   const outboxOf = async (userId: string) => rows(
-    `SELECT status, to_address, created_by_id, attempts, generation, key_attempt, last_error, provider_message_id,
+    `SELECT status, to_address, created_by_id, locale, attempts, generation, key_attempt, last_error, provider_message_id,
             sent_at IS NOT NULL AS sent FROM email_outbox WHERE user_id = $1`, [userId],
   );
   const activityOf = async (type: string, userId: string) => rows(
@@ -356,7 +363,7 @@ test('welcome email on PostgreSQL: 0516/0517, sign-up and admin-created accounts
     try {
       await holder.query('BEGIN');
       await holder.query('LOCK TABLE "user" IN SHARE MODE');
-      const answers = Promise.all(tickets.map(exchange));
+      const answers = Promise.all(tickets.map((t) => exchange(t)));
       const waiting = async () => (await rows(
         `SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'relation' AND relation = '"user"'::regclass AND NOT granted`,
       ))[0].n;
@@ -502,5 +509,61 @@ test('welcome email on PostgreSQL: 0516/0517, sign-up and admin-created accounts
     assert.deepEqual(resent.json, { status: 'PENDING' });
     assert.equal(await worker.drain(), 1);
     assert.equal(received[0].body.reply_to, 'help@example.test');
+  });
+
+  await t.test('(10) welcome email locale: X-Orbit-Locale, Accept-Language, and inviting admin locale', async () => {
+    await call('PUT', '/api/admin/email', { bearer: admin.token, body: { enabled: true, fromAddress: FROM, replyTo: '', welcomeEnabled: true } });
+
+    // Google signup with X-Orbit-Locale: zh-Hans
+    received.length = 0;
+    const zhHeaderUser = await signUp(person('Lin Header'), { 'x-orbit-locale': 'zh-Hans', 'accept-language': 'en-US' });
+    assert.equal((await outboxOf(zhHeaderUser))[0].locale, 'zh-Hans');
+    assert.equal(await worker.drain(), 1);
+    assert.equal(received[0].body.subject, '欢迎使用 Orbit，Lin');
+    assert.match(received[0].body.html, /<html lang="zh-Hans">/);
+
+    // Google signup with Accept-Language: zh-CN vs zh-TW (zh-TW falls back to en)
+    received.length = 0;
+    const zhAcceptUser = await signUp(person('Wei Accept'), { 'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8' });
+    const twAcceptUser = await signUp(person('Mei Traditional'), { 'accept-language': 'zh-TW,zh-Hant;q=0.9' });
+    assert.equal((await outboxOf(zhAcceptUser))[0].locale, 'zh-Hans');
+    assert.equal((await outboxOf(twAcceptUser))[0].locale, 'en');
+    assert.equal(await worker.drain(), 2);
+    const bySubj = new Map(received.map((r) => [r.body.subject, r.body]));
+    assert.match(bySubj.get('欢迎使用 Orbit，Wei')!.html, /<html lang="zh-Hans">/);
+    assert.match(bySubj.get('Welcome to Orbit, Mei')!.html, /<html lang="en">/);
+
+    // Admin-created user inherits the inviting admin's resolved locale (explicit uiLanguage or latest ClientVersion.locale).
+    await db.user.update({ where: { id: admin.id }, data: { preferences: { uiLanguage: 'zh-Hans' } } });
+    received.length = 0;
+    const adminCreated = await call('POST', '/api/admin/users', {
+      bearer: admin.token,
+      body: { email: `admin-zh-${RUN}@example.test`, name: 'Chen Admin' },
+    });
+    assert.equal(adminCreated.status, 201, adminCreated.text);
+    const createdId = toUuid(adminCreated.json.id);
+    assert.equal((await outboxOf(createdId))[0].locale, 'zh-Hans');
+    assert.equal(await worker.drain(), 1);
+    assert.equal(received[0].body.subject, '欢迎使用 Orbit，Chen');
+    assert.match(received[0].body.html, /<html lang="zh-Hans">/);
+
+    // Admin with uiLanguage: 'system' resolves from most recently updated ClientVersion.locale.
+    await db.user.update({ where: { id: admin.id }, data: { preferences: { uiLanguage: 'system' } } });
+    await db.clientVersion.create({
+      data: { userId: admin.id, kind: 'web', version: '1.0.0', locale: 'en', lastSeenAt: new Date('2026-12-20T00:00:00Z') },
+    });
+    await db.clientVersion.create({
+      data: { userId: admin.id, kind: 'ios', version: '1.0.0', locale: 'zh-Hans', lastSeenAt: new Date('2026-12-21T00:00:00Z') },
+    });
+    received.length = 0;
+    const adminSystemCreated = await call('POST', '/api/admin/users', {
+      bearer: admin.token,
+      body: { email: `admin-sys-${RUN}@example.test`, name: 'Zhou System' },
+    });
+    assert.equal(adminSystemCreated.status, 201, adminSystemCreated.text);
+    assert.equal((await outboxOf(toUuid(adminSystemCreated.json.id)))[0].locale, 'zh-Hans');
+    assert.equal(await worker.drain(), 1);
+    assert.equal(received[0].body.subject, '欢迎使用 Orbit，Zhou');
+    assert.match(received[0].body.html, /<html lang="zh-Hans">/);
   });
 });

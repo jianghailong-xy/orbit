@@ -1,10 +1,14 @@
 import type { JSX } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { t as englishT, type createTranslator } from '@orbit/shared';
 import { api } from '../api';
+import { useLocale } from '../lib/locale';
 import { pendingDecisionsQuery } from '../lib/queries';
 import { newRunRequestToken, runRequestResend } from '../lib/runRequestToken';
 import { Alert } from './ui/Alert';
 import { CardActionButton, CardActions } from './CardAction';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * Restart the task: the one action the owner's pending row offers for evidence nobody else can move
@@ -18,17 +22,15 @@ import { CardActionButton, CardActions } from './CardAction';
  * own placement again and refuses with 409 `EVIDENCE_RESTART_NOT_OFFERED` once the row is no longer
  * the owner's to move.
  *
- * The words are the contract the iOS/macOS and Android owner cards copy; their parity tests read
- * the declarations below.
+ * The words are the catalog keys the iOS/macOS and Android owner cards draw too; the constants below are
+ * their English.
  */
 export const RESTART_TASK_OWNER_ACTION = 'RESTART_TASK';
-export const EVIDENCE_RESTART_ACTION = 'Restart the task';
-export const EVIDENCE_RESTART_EXPLANATION =
-  'No run of this task is live to submit it again, and no coordinator was told to act on it. '
-  + 'Restart the task and a new run will submit evidence against the standard it is held to now.';
-export const EVIDENCE_RESTART_STARTED = 'Restarted: a new run will submit the evidence again.';
-export const EVIDENCE_RESTART_REFUSED = 'Not restarted';
-export const EVIDENCE_RESTART_STALE = 'Not restarted: this row is out of date';
+export const EVIDENCE_RESTART_ACTION = englishT('projects.evidenceRestartAction');
+export const EVIDENCE_RESTART_EXPLANATION = englishT('projects.evidenceRestartExplanation');
+export const EVIDENCE_RESTART_STARTED = englishT('projects.evidenceRestartStarted');
+export const EVIDENCE_RESTART_REFUSED = englishT('projects.evidenceRestartRefused');
+export const EVIDENCE_RESTART_STALE = englishT('projects.evidenceRestartStale');
 export const EVIDENCE_RESTART_NOT_OFFERED = 'EVIDENCE_RESTART_NOT_OFFERED';
 
 /** The press as data: the address the row was read at, and the Run press's own token. */
@@ -43,11 +45,11 @@ export function evidenceRestartRequest(
 }
 
 /** A refusal, said as staleness when the server's code means the row has moved on. */
-export function evidenceRestartRefusal(error: Error): { stale: boolean; title: string } {
+export function evidenceRestartRefusal(error: Error, t: TranslateFn = englishT): { stale: boolean; title: string } {
   const code = (error as { code?: unknown }).code;
   return code === EVIDENCE_RESTART_NOT_OFFERED
-    ? { stale: true, title: EVIDENCE_RESTART_STALE }
-    : { stale: false, title: EVIDENCE_RESTART_REFUSED };
+    ? { stale: true, title: t('projects.evidenceRestartStale') }
+    : { stale: false, title: t('projects.evidenceRestartRefused') };
 }
 
 /**
@@ -63,6 +65,7 @@ export function EvidenceRestartAction({
   /** The session whose pending read this row came from. */
   sessionId: string;
 }): JSX.Element {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const restart = useMutation({
     ...runRequestResend,
@@ -73,10 +76,10 @@ export function EvidenceRestartAction({
     onSettled: () =>
       qc.invalidateQueries({ queryKey: pendingDecisionsQuery(sessionId).queryKey }),
   });
-  const refusal = restart.error ? evidenceRestartRefusal(restart.error) : null;
+  const refusal = restart.error ? evidenceRestartRefusal(restart.error, t) : null;
   return (
     <div className="evidence-restart">
-      <span className="orbit-typography">{EVIDENCE_RESTART_EXPLANATION}</span>
+      <span className="orbit-typography">{t('projects.evidenceRestartExplanation')}</span>
       {restart.error && refusal ? (
         <Alert
           className="evidence-restart-error"
@@ -86,7 +89,7 @@ export function EvidenceRestartAction({
         />
       ) : null}
       {restart.isSuccess ? (
-        <div className="decision-ask-picked">{EVIDENCE_RESTART_STARTED}</div>
+        <div className="decision-ask-picked">{t('projects.evidenceRestartStarted')}</div>
       ) : (
         <CardActions className="evidence-restart-actions">
           <CardActionButton
@@ -94,7 +97,7 @@ export function EvidenceRestartAction({
             disabled={restart.isPending}
             onClick={() => restart.mutate({ triggerId: newRunRequestToken() })}
           >
-            {EVIDENCE_RESTART_ACTION}
+            {t('projects.evidenceRestartAction')}
           </CardActionButton>
         </CardActions>
       )}

@@ -8,7 +8,7 @@ import { ENGINE_CLI_NAMES, IOS_APP_STORE_URL, type LatestClientsResponse } from 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { BootGate } from './components/BootGate';
-import { HOME_ORIGIN, HOME_SEO } from './lib/homeSeo';
+import { HOME_SEO } from './lib/homeSeo';
 import { servesPublicHome } from './lib/publicHome';
 import { ThemeProvider } from './lib/theme';
 import { welcomeAgentPrompt } from './lib/welcomeCopy';
@@ -185,6 +185,7 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
       'projects',
       'wiki',
       'cloud',
+      'deploys',
       'anywhere',
       'pricing',
     ]);
@@ -340,7 +341,7 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
       [...section().querySelectorAll('.home-cmdbar-tabs button')].find((b) => b.textContent === label) as HTMLButtonElement;
 
     // The code element holds only the exact single-line command — no shell prompt prefix or comments.
-    expect(code().textContent).toBe('curl -fsSL https://orbitd.io/install.sh | bash');
+    expect(code().textContent).toBe(`curl -fsSL ${window.location.origin}/install.sh | bash`);
     expect(modeBtn('macOS & Linux').getAttribute('aria-pressed')).toBe('true');
     expect(modeBtn('Windows').getAttribute('aria-pressed')).toBe('false');
     expect(modeBtn('Ask an agent').getAttribute('aria-pressed')).toBe('false');
@@ -348,7 +349,7 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     await act(async () => {
       copyBtn().click();
     });
-    expect(writeText).toHaveBeenLastCalledWith('curl -fsSL https://orbitd.io/install.sh | bash');
+    expect(writeText).toHaveBeenLastCalledWith(`curl -fsSL ${window.location.origin}/install.sh | bash`);
     expect(copyBtn().textContent).toBe('Copied');
 
     // Switching to Windows swaps the single-line command in place and clears the Copied badge.
@@ -356,13 +357,13 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
       modeBtn('Windows').click();
     });
     expect(modeBtn('Windows').getAttribute('aria-pressed')).toBe('true');
-    expect(code().textContent).toBe('irm https://orbitd.io/install.ps1 | iex');
+    expect(code().textContent).toBe(`irm ${window.location.origin}/install.ps1 | iex`);
     expect(copyBtn().textContent).toBe('Copy');
 
     await act(async () => {
       copyBtn().click();
     });
-    expect(writeText).toHaveBeenLastCalledWith('irm https://orbitd.io/install.ps1 | iex');
+    expect(writeText).toHaveBeenLastCalledWith(`irm ${window.location.origin}/install.ps1 | iex`);
     expect(copyBtn().textContent).toBe('Copied');
 
     // Switching to Ask an agent shows the single-line agent setup prompt in the same bar.
@@ -370,20 +371,20 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
       modeBtn('Ask an agent').click();
     });
     expect(modeBtn('Ask an agent').getAttribute('aria-pressed')).toBe('true');
-    expect(code().textContent).toBe(welcomeAgentPrompt(HOME_ORIGIN));
+    expect(code().textContent).toBe(welcomeAgentPrompt(window.location.origin));
     expect(copyBtn().textContent).toBe('Copy');
 
     await act(async () => {
       copyBtn().click();
     });
-    expect(writeText).toHaveBeenLastCalledWith(welcomeAgentPrompt(HOME_ORIGIN));
+    expect(writeText).toHaveBeenLastCalledWith(welcomeAgentPrompt(window.location.origin));
     expect(copyBtn().textContent).toBe('Copied');
 
     // Visiting from a Windows browser selects the Windows command by default.
     setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36');
     await visit('/');
     expect(modeBtn('Windows').getAttribute('aria-pressed')).toBe('true');
-    expect(code().textContent).toBe('irm https://orbitd.io/install.ps1 | iex');
+    expect(code().textContent).toBe(`irm ${window.location.origin}/install.ps1 | iex`);
   });
 
   it('names every engine the product runs, by the product\'s names, with its mark, and says nine because there are nine', async () => {
@@ -436,11 +437,17 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     ]);
     expect(pricing!.textContent).toContain('Pay for cloud hardware, not for agents.');
     expect(pricing!.textContent).toContain('Own logins · $0 markup');
-    expect(pricing!.textContent).toContain('Team runners, pools & secrets');
+    // Every plan answers the same questions in the same order, so the cards compare line by line.
+    const rows = plans.map((p) => [...p.querySelectorAll('.home-row .home-meta')].map((l) => l.textContent));
+    expect(rows[0]).toContain('Sandbox cap');
+    expect(rows[1]).toEqual(rows[0]);
+    expect(rows[2]).toEqual(rows[0]);
+    expect(plans[0].querySelector('.home-tag')).toBeNull();
+    expect(pricing!.textContent).toContain('Shared projects, runners, secrets and approvals');
     expect(pricing!.textContent).toContain('Cloud Machine');
     expect(pricing!.textContent).toContain('2 cores · 4 GiB · 256 GiB disk');
     expect(pricing!.textContent).toContain('4 cores · 8 GiB · 512 GiB disk');
-    expect(pricing!.textContent).toContain('4c · 8 GiB · 512 GiB disk / seat');
+    expect(pricing!.textContent).toContain('4 cores · 8 GiB · 512 GiB disk / seat');
     expect(pricing!.textContent).not.toContain('Cloud Runner');
     expect(pricing!.textContent).toContain('50 GiB');
     expect(pricing!.textContent).toContain('500 GiB');
@@ -458,7 +465,9 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(pricing!.textContent).not.toContain('after 1.0');
     expect(hrefOf('Start for free')).toEqual(['/login']);
     expect(hrefOf('Try Pro for $1')).toEqual(['/login']);
-    expect(hrefOf('Request early access')).toEqual(['/login']);
+    const [earlyAccess] = hrefOf('Request early access');
+    expect(earlyAccess).toMatch(/^mailto:jianghailong\.rd@gmail\.com\?/);
+    expect(new URL(earlyAccess!).searchParams.get('subject')).toBe('Orbit Team early access');
     expect(hrefOf('self-hosting guide')).toEqual([]);
     expect(requests).toEqual([]);
   });
@@ -505,7 +514,7 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
 
     await openTab('Your machines');
     expect(selected()).toEqual(['Your machines']);
-    expect(drawing().textContent).toContain('curl -fsSL https://orbitd.io/install.sh | bash');
+    expect(drawing().textContent).toContain(`curl -fsSL ${window.location.origin}/install.sh | bash`);
     expect(drawing().querySelectorAll('.home-node')).toHaveLength(0);
 
     await openTab('Orbit Cloud');

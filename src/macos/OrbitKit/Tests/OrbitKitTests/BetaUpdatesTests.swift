@@ -90,8 +90,8 @@ final class BetaUpdatesTests: XCTestCase {
         XCTAssertEqual(RunnerPageCopy.runnerBetaHeldTitle(latest: "0.2.2-beta.7"), "Beta 0.2.2-beta.7 available · Beta updates are off")
         XCTAssertEqual(RunnerPageCopy.RUNNER_BETA_HELD_ACTION, "Beta updates…")
         let web = try source("src/web/src/lib/runnerCopy.ts")
-        XCTAssertTrue(web.contains("return `Beta ${latest} available · Beta updates are off`;"))
-        XCTAssertTrue(web.contains("export const RUNNER_BETA_HELD_ACTION = '\(RunnerPageCopy.RUNNER_BETA_HELD_ACTION)';"))
+        XCTAssertTrue(web.contains("settings.runnerBetaHeldTitle"))
+        XCTAssertTrue(web.contains("settings.runnerBetaHeldAction"))
     }
 
     /// The row's words are the shared table's (`PERSONAL_SETTINGS.acceptBetaUpdates`), which web and Android draw too.
@@ -102,7 +102,8 @@ final class BetaUpdatesTests: XCTestCase {
         XCTAssertTrue(shared.contains("'acceptBetaUpdates', '/settings/general', '\(SettingsCopy.betaUpdates)', '\(SettingsCopy.betaUpdatesHint)',"),
                       "settingsIndex.ts's acceptBetaUpdates row no longer says what the Apple clients say")
         let web = try source("src/web/src/pages/settings/GeneralPage.tsx")
-        XCTAssertTrue(web.contains("<SettingsSection title=\"\(SettingsCopy.updates)\">"))
+        XCTAssertTrue(web.contains("<SettingsSection title={t('settings.updates')}>"))
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Settings.updates), SettingsCopy.updates)
     }
 
     // MARK: the views draw it
@@ -111,9 +112,9 @@ final class BetaUpdatesTests: XCTestCase {
     func testIOSGeneralDrawsTheSwitch() throws {
         let sheet = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsSheet.swift")
         let page = code(try slice(sheet, from: "private struct SessionSettingsPage: View {", to: "// MARK: - Notifications"))
-        for part in ["case .updates:", "updatesSection", "Toggle(SettingsCopy.betaUpdates, isOn: $betaUpdates)",
-                     ".settingRow(\"acceptBetaUpdates\")", "SettingsHeader(SettingsCopy.updates)",
-                     "Text(SettingsCopy.betaUpdatesHint)", "@State private var betaUpdates = false",
+        for part in ["case .updates:", "updatesSection", "Toggle(l10n.t(OrbitL10n.Settings.betaUpdates), isOn: $betaUpdates)",
+                     ".settingRow(\"acceptBetaUpdates\")", "SettingsHeader(l10n.t(OrbitL10n.Settings.updates))",
+                     "Text(l10n.t(OrbitL10n.Settings.betaUpdatesDescription))", "@State private var betaUpdates = false",
                      "betaUpdates = p?.betaUpdatesOn ?? false",
                      "guard (model.user?.preferences?.betaUpdatesOn ?? false) != value else { return }",
                      "UpdatePreferencesRequest(acceptBetaUpdates: value)"] {
@@ -127,8 +128,8 @@ final class BetaUpdatesTests: XCTestCase {
         let page = code(try slice(pages, from: "struct SettingsMacGeneralPage: View {", to: "\n// MARK: -"))
         let body = try slice(page, from: "SettingsMacPageBody {", to: "}")
         XCTAssertTrue(body.contains("orchestrationSection\n            updatesSection\n"), "Updates is General's last section")
-        for part in ["SettingsMacSection(title: SettingsCopy.updates)", "SettingsMacRow(title: SettingsCopy.betaUpdates,",
-                     "description: SettingsCopy.betaUpdatesHint,", "SettingsMacSwitch(label: SettingsCopy.betaUpdates, isOn: $betaUpdates)",
+        for part in ["SettingsMacSection(title: l10n.t(OrbitL10n.Settings.updates))", "SettingsMacRow(title: l10n.t(OrbitL10n.Settings.betaUpdates),",
+                     "description: l10n.t(OrbitL10n.Settings.betaUpdatesDescription),", "SettingsMacSwitch(label: l10n.t(OrbitL10n.Settings.betaUpdates), isOn: $betaUpdates)",
                      "settingRowBlock(\"acceptBetaUpdates\")", "@State private var betaUpdates = false",
                      "betaUpdates = p?.betaUpdatesOn ?? false",
                      "guard (model.user?.preferences?.betaUpdatesOn ?? false) != betaUpdates else { return }",
@@ -140,8 +141,10 @@ final class BetaUpdatesTests: XCTestCase {
     /// The held card stands in the Update card's place on both kinds of runner page, and offers no Update Now.
     func testTheHeldCardTakesTheUpdateCardsPlace() throws {
         let card = code(try source("src/macos/OrbitApp/Sources/OrbitApp/Views/RunnerBetaHeldSection.swift"))
-        XCTAssertTrue(card.contains("Text(RunnerPageCopy.runnerBetaHeldTitle(latest: latest))"))
-        XCTAssertTrue(card.contains("Text(RunnerPageCopy.RUNNER_BETA_HELD_ACTION)"))
+        XCTAssertTrue(card.contains("Text(RunnerPageCopy.runnerBetaHeldTitle(latest: latest, l10n: l10n))"))
+        XCTAssertTrue(card.contains("Text(RunnerPageCopy.betaHeldAction(l10n))"))
+        XCTAssertEqual(RunnerPageCopy.betaHeldAction(OrbitL10n(.en)), RunnerPageCopy.RUNNER_BETA_HELD_ACTION)
+        XCTAssertNotEqual(RunnerPageCopy.betaHeldAction(OrbitL10n(.zhHans)), RunnerPageCopy.RUNNER_BETA_HELD_ACTION)
         XCTAssertTrue(card.contains("SettingsFromConversation.place(\"acceptBetaUpdates\")"), "the button opens the Beta updates row")
         XCTAssertTrue(card.contains("model.openSettings(at: place)"))
         XCTAssertFalse(card.contains("UPDATE_NOW"), "no Update Now on a held card")
@@ -151,7 +154,7 @@ final class BetaUpdatesTests: XCTestCase {
                                     to: "updateSection(card)")
         XCTAssertTrue(selfManaged.contains("} else if !managedWaiting, let latest = RunnerBetaHeld.held(runner.betaHeld) {\n"
                                            + "                RunnerBetaHeldSection(latest: latest)\n"
-                                           + "            } else if !managedWaiting, let card = RunnerPageFormat.updateCard(runner, now: now) {"),
+                                           + "            } else if !managedWaiting, let card = RunnerPageFormat.updateCard(runner, now: now, l10n: l10n) {"),
                       "a self-managed runner's hold is drawn before, and in place of, its Update card")
         XCTAssertTrue(page.contains("RunnerPageFormat.isBehindLatest(runner, latest: runners.latestVersion), RunnerBetaHeld.held(runner.betaHeld) == nil,"),
                       "About offers no Update Runner Now for a held beta")

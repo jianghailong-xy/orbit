@@ -214,6 +214,23 @@ describe('pressing Continue with Apple', () => {
     expect(appleButton()!.getAttribute('aria-busy')).toBeNull();
   });
 
+  it('can be pressed again when Safari’s Apple sheet is closed and the page never left', async () => {
+    await open('/login');
+    const sent = recordNavigation();
+    await pressApple();
+    await until(() => sent.assigned.length === 1, 'the first start');
+    expect(appleButton()!.getAttribute('aria-busy')).toBe('true');
+
+    // No pageshow or any other event: closing the sheet tells the page nothing.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 3100));
+    });
+    expect(appleButton()!.getAttribute('aria-busy')).toBeNull();
+
+    await pressApple();
+    await until(() => sent.assigned.length === 2, 'the second start');
+  });
+
   it('shows an actionable error when WebCrypto is unavailable (off HTTPS)', async () => {
     await open('/login');
     const sent = recordNavigation();

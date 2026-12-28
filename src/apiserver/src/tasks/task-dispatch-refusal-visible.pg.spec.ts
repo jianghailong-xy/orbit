@@ -91,11 +91,8 @@ import { WORD_SELECT, wordOf } from '../test-support/session-word';
  *
  * plus the switched-off coordinator (the refusal is still on the task, the wake is refused on the
  * switch and nobody is told), an ordinary run failure (not mistaken for a refused start), and the
- * PROJECT's own side of a refusal (SR50) from BOTH gates: one `SOURCE_UNRESOLVED` item per line and
- * code — the same key, the same detail and the same next-step sentence whether the runner refused
- * at resolution or at the checkout, because §10.3's claim is about the CODE and not about the gate
- * that produced it — raised once however many runs that line stops, and none at all for a task in
- * no project.
+ * PROJECT's own side of a refusal (SR50) from BOTH gates: the coordinator is told about each one,
+ * behind any message it has not read yet, and the project page gets no item.
  *
  * Not destructive: every case owns freshly generated ids and its own temporary repository.
  */
@@ -528,7 +525,7 @@ const refusalOf = async (db: PrismaClient, taskId: string) =>
   (await db.task.findUniqueOrThrow({ where: { id: taskId }, select: { dispatchRefusal: true } }))
     .dispatchRefusal as unknown as TaskDispatchRefusal | null;
 
-/** The project's own exception items: what the project page counts as needing a person (SR50). */
+/** The project's blockers: what the project page counts as needing a person. A refusal adds none (SR50). */
 function blockers(db: PrismaClient, projectId: string) {
   return db.projectBlocker.findMany({
     where: { projectId },
@@ -773,66 +770,31 @@ test('a run that fails for any other reason is not taken for a refused start',
     }
   });
 
-test('a start refused at resolution opens the project\'s SOURCE_UNRESOLVED item, once per line and code',
+test('starts refused at resolution are each queued for the coordinator, and open no project item',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     const f = await fixture(stack, 'source-item');
     try {
-      // The line the dependent is dispatched from is the project's own, and the runner cannot
-      // resolve it (the incident's shape: the branch was never created).
       const p = await prerequisite(stack, f, 'landed-on-the-line', { onto: 'line' });
-      const first = await dependentOf(stack, f, 'refused-line', p.taskId);
-      const sessionId = await start(stack, f, first);
-      const refused = await refuseAtResolution(stack, f, sessionId);
-      assert.equal(refused.response.state, 'REFUSED');
-      assert.equal(refused.response.wonRace, true);
-      assert.equal(refused.response.refusalCode, 'BASE_REF_NOT_FOUND');
-      assert.equal(await refusalOf(stack.db, first).then((r) => r?.ref), refused.ref,
-        'the refusal on the task is not about the ref that could not be resolved');
+      const before = (await coordinatorMessages(stack.db, f)).length;
+      const refusedTasks: string[] = [];
+      for (const title of ['refused-line', 'refused-line-again']) {
+        const taskId = await dependentOf(stack, f, title, p.taskId);
+        const refused = await refuseAtResolution(stack, f, await start(stack, f, taskId));
+        assert.equal(refused.response.refusalCode, 'BASE_REF_NOT_FOUND');
+        assert.equal((await refusalOf(stack.db, taskId))?.ref, refused.ref);
+        refusedTasks.push(taskId);
+      }
 
-      // SR50: the project's own exception item — the kind migration 0231 declared, on the project,
-      // owned by the person who can change the binding or create the branch.
-      const items = await blockers(stack.db, f.projectId);
-      assert.equal(items.length, 1, 'one refused start left the project with no item, or with two');
-      const [item] = items;
-      assert.equal(item.kind, 'SOURCE_UNRESOLVED');
-      assert.equal(item.owner, 'USER');
-      assert.equal(item.recovery, 'HUMAN');
-      assert.equal(item.severity, 'CRITICAL');
-      assert.equal(item.subjectType, 'PROJECT');
-      assert.equal(item.subjectId, f.projectId);
-      assert.equal(item.resolvedAt, null);
-      assert.equal(item.lifecycleGeneration, 1n);
-      assert.deepEqual(item.detail, {
-        code: 'BASE_REF_NOT_FOUND',
-        fixAction: 'FIX_REF',
-        ref: refused.ref,
-        taskIds: [first],
-      });
-      // The row's advice is the task comment's and the coordinator message's own sentence: three
-      // readers, one next step, no second copy of §10.1's pairing to drift.
-      assert.ok(
-        item.requiredAction.includes(dispatchRefusalNextStep({ fixAction: 'FIX_REF', ref: refused.ref })),
-        'the project item gives a next step of its own',
-      );
-
-      // A second task dispatched from the same line is the same thing to fix, and so is a re-issue
-      // of the first refusal (a runner whose response was lost): one open item, and the row that is
-      // there is the first one.
-      const second = await dependentOf(stack, f, 'refused-line-again', p.taskId);
-      const secondSession = await start(stack, f, second);
-      await refuseAtResolution(stack, f, secondSession);
-      await stack.api.pinSessionSource(
-        { id: f.runnerId, ownerId: f.ownerId },
-        sessionId,
-        {
-          refusal: {
-            code: 'BASE_REF_NOT_FOUND',
-            detail: { ref: refused.ref, refAuthority: 'REMOTE', remoteName: 'origin', stderr: refused.stderr },
-          },
-        },
-      );
-      assert.deepEqual(await blockers(stack.db, f.projectId), items, 'the item was raised a second time');
+      // Nobody reads the conversation between the two, so the second arrives while the first is still
+      // unread. It waits behind it: a refusal there would be told to nobody.
+      const wakes = await refusalWakes(stack.db, f.projectId);
+      assert.deepEqual(wakes.map((wake) => wake.status), ['DELIVERED', 'DELIVERED']);
+      assert.deepEqual(wakes.map((wake) => String(wake.subjectId)).sort(), [...refusedTasks].sort());
+      const messages = (await coordinatorMessages(stack.db, f)).slice(before);
+      assert.equal(messages.length, 2);
+      for (const message of messages) assert.match(message.content ?? '', /This is yours to handle/u);
+      assert.deepEqual(await blockers(stack.db, f.projectId), [], 'a refused start opened a project item');
     } finally {
       release(f, []);
       await stack.db.$disconnect();
@@ -893,100 +855,21 @@ test('a start refused for a task in no project records the refusal and opens no 
     }
   });
 
-test('a start refused at its checkout opens the project\'s SOURCE_UNRESOLVED item, once per line and code',
+test('a start refused at its checkout is delivered to the coordinator, and opens no project item',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     const f = await fixture(stack, 'checkout-item');
     try {
-      // The scene case (a) drives: the line exists and has not absorbed main, and the prerequisite's
-      // landing went to main — so the checkout is where this start stops.
+      // Case (a)'s scene: the line has not absorbed main, where the prerequisite landed.
       await lineExists(stack, f);
       const p = await prerequisite(stack, f, 'landed-on-main-for-item', { onto: 'main' });
-      const first = await dependentOf(stack, f, 'refused-at-checkout', p.taskId);
-
-      const sessionId = await start(stack, f, first);
-      const outcome = await runnerTakes(stack, f, sessionId);
+      const taskId = await dependentOf(stack, f, 'refused-at-checkout', p.taskId);
+      const outcome = await runnerTakes(stack, f, await start(stack, f, taskId));
       assert.deepEqual(outcome.missing, [p.landedSha], 'the checkout was admitted, so nothing was refused');
 
-      // The refusal is on the task (case a) — and the PROJECT now carries its own item for the same
-      // fact. SR50 says all eight codes reach the one kind, and §10.3's claim is about the CODE: the
-      // gate that produced it is not part of it, so a checkout refusal has to raise the row a
-      // resolution refusal raises, in the same shape.
-      assert.equal((await refusalOf(stack.db, first))?.code, 'DEPENDENCY_BASE_NOT_LANDED');
-      const items = await blockers(stack.db, f.projectId);
-      assert.equal(items.length, 1, 'one refused start left the project with no item, or with two');
-      const [item] = items;
-      assert.equal(item.kind, 'SOURCE_UNRESOLVED');
-      assert.equal(item.owner, 'USER');
-      assert.equal(item.recovery, 'HUMAN');
-      assert.equal(item.severity, 'CRITICAL');
-      assert.equal(item.subjectType, 'PROJECT');
-      assert.equal(item.subjectId, f.projectId);
-      assert.equal(item.resolvedAt, null);
-      assert.equal(item.lifecycleGeneration, 1n);
-      // Key, detail and advice, the same three the pin door's row carries: the two facts a person has
-      // to change under the one kind, and §10.1's own next step for this code rather than a second
-      // sentence free to drift from the task comment's.
-      assert.equal(item.dedupeKey, `SOURCE_UNRESOLVED:DEPENDENCY_BASE_NOT_LANDED:refs/heads/${f.branch}`);
-      assert.deepEqual(item.detail, {
-        code: 'DEPENDENCY_BASE_NOT_LANDED',
-        fixAction: 'SYNC_INTEGRATION_LINE',
-        ref: `refs/heads/${f.branch}`,
-        taskIds: [first],
-      });
-      assert.ok(
-        item.requiredAction.includes(
-          dispatchRefusalNextStep({ fixAction: 'SYNC_INTEGRATION_LINE', ref: `refs/heads/${f.branch}` }),
-        ),
-        'the project item gives a next step of its own',
-      );
-
-      // One row per line and code, not one per run: starting the same task again meets the same
-      // refusal, and a second task dispatched from the same line is the same thing to fix. The row
-      // that is there is the first one — same id, same generation, its `taskIds` still the first
-      // task's, because a second refusal finds it open and writes nothing.
-      const again = await start(stack, f, first);
-      assert.deepEqual((await runnerTakes(stack, f, again)).missing, [p.landedSha]);
-      const second = await dependentOf(stack, f, 'refused-at-checkout-again', p.taskId);
-      const secondSession = await start(stack, f, second);
-      assert.deepEqual((await runnerTakes(stack, f, secondSession)).missing, [p.landedSha]);
-      assert.deepEqual(await blockers(stack.db, f.projectId), items, 'the item was raised a second time');
-
-      // And the key's OTHER half is the code, which is what lets the kind stay one value while the
-      // fix does not (SR50). The same line can be unresolved because it has not absorbed the
-      // prerequisite, or because the commit this run pinned to is not in the runner's repository at
-      // all: the second is a different action (RESTORE_COMMIT) and gets a row of its own.
-      const gone = 'b'.repeat(40);
-      const missingObject = await dependentOf(stack, f, 'refused-object-missing', p.taskId);
-      const objectSession = await start(stack, f, missingObject);
-      await claimWrite(stack, objectSession);
-      const frozen = await freezeSessionSourcePin(
-        stack.prisma,
-        { sessionId: objectSession, runnerId: f.runnerId, ownerId: f.ownerId },
-        // G4 is judged at the checkout, after the pin froze, so this scene states the pin the runner
-        // stood on — a commit object that is not in the repository it asked.
-        { baseSha: gone },
-      );
-      assert.equal(frozen.state, 'PINNED');
-      const finalized = await stack.api.finalize({ id: f.runnerId }, objectSession, {
-        status: SharedRunStatus.FAILED,
-        error: `BASE_SHA_UNAVAILABLE: no commit object for ${gone} in this repository`,
-      });
-      assert.equal(finalized.ok, true);
-      const rows = await blockers(stack.db, f.projectId);
-      assert.equal(rows.length, 2, 'a second code on the same line did not get an item of its own');
-      const objectItem = rows.find((row) => row.id !== item.id);
-      assert.ok(objectItem, 'the second code raised no item of its own');
-      assert.equal(objectItem.dedupeKey, `SOURCE_UNRESOLVED:BASE_SHA_UNAVAILABLE:refs/heads/${f.branch}`);
-      assert.deepEqual(objectItem.detail, {
-        code: 'BASE_SHA_UNAVAILABLE',
-        fixAction: 'RESTORE_COMMIT',
-        ref: `refs/heads/${f.branch}`,
-        taskIds: [missingObject],
-      });
-      assert.ok(objectItem.requiredAction.includes(
-        dispatchRefusalNextStep({ fixAction: 'RESTORE_COMMIT', ref: `refs/heads/${f.branch}` }),
-      ));
+      assert.equal((await refusalOf(stack.db, taskId))?.code, 'DEPENDENCY_BASE_NOT_LANDED');
+      assert.deepEqual((await refusalWakes(stack.db, f.projectId)).map((wake) => wake.status), ['DELIVERED']);
+      assert.deepEqual(await blockers(stack.db, f.projectId), [], 'a refused start opened a project item');
     } finally {
       release(f, []);
       await stack.db.$disconnect();
@@ -1046,6 +929,88 @@ test('a checkout refusal for a task in no project records the refusal and opens 
          WHERE "detail" -> 'taskIds' @> ${JSON.stringify([orphan.id])}::jsonb
       `;
       assert.deepEqual(stray, [], 'the refusal of a project-less task was filed against some project');
+    } finally {
+      release(f, []);
+      await stack.db.$disconnect();
+    }
+  });
+
+test('a CHECKOUT_FAILED refusal is recorded on the task but opens no project item',
+  { skip, timeout: 180_000 }, async () => {
+    const stack = await connect();
+    const f = await fixture(stack, 'checkout-failed-no-item');
+    try {
+      // G7's code is a machine's own problem (a full disk, a stale path), so the task records the
+      // refusal with the checkout fix, never "enable isolation".
+      const taskId = await task(stack, f, 'refused-at-checkout-by-a-full-disk');
+      const sessionId = randomUUID();
+      await stack.db.session.create({
+        data: {
+          id: sessionId, ownerId: f.ownerId, creatorId: f.ownerId, taskId,
+          workspaceId: f.workspaceId, assignedRunnerId: f.runnerId,
+          title: 'refused-at-checkout-by-a-full-disk', prompt: 'do the thing', provider: 'claude',
+          providerBuiltin: true, turnState: 'IN_FLIGHT',
+          dispatchOrigin: SessionDispatchOrigin.USER, startsTaskWork: true,
+          // A checkout refusal is decided AFTER the pin froze, so the row carries the pin this run
+          // stood on (session_source_pin_chk, 0231).
+          sourceState: 'PINNED', sourceKind: 'PROJECT_UPSTREAM',
+          sourceCodebaseId: randomUUID(), sourceRepoUrl: 'https://github.com/example/dispatch-refusal',
+          sourceRef: `refs/heads/${f.branch}`, sourceRefAuthority: 'REMOTE', sourceConfigRevision: 0n,
+          sourceBaseSha: 'a'.repeat(40), sourceResolvedAt: new Date(),
+          sourceRequiredContains: [],
+        },
+      });
+
+      const finalized = await stack.api.finalize({ id: f.runnerId }, sessionId, {
+        status: SharedRunStatus.FAILED,
+        error: 'CHECKOUT_FAILED: `git worktree add` failed: fatal: could not create directory: No space left on device',
+      });
+      assert.equal(finalized.ok, true);
+
+      const recorded = await refusalOf(stack.db, taskId);
+      assert.equal(recorded?.code, 'CHECKOUT_FAILED');
+      assert.equal(recorded?.fixAction, 'FIX_RUNNER_CHECKOUT');
+      assert.equal(recorded?.sessionId, sessionId);
+      assert.deepEqual(await blockers(stack.db, f.projectId), [], 'a full disk filed the project’s line as unresolved');
+    } finally {
+      release(f, []);
+      await stack.db.$disconnect();
+    }
+  });
+
+test('an old runner’s WORKTREE_REQUIRED on a Legacy session is recorded as CHECKOUT_FAILED and opens no item',
+  { skip, timeout: 180_000 }, async () => {
+    const stack = await connect();
+    const f = await fixture(stack, 'legacy-checkout-refusal');
+    try {
+      // The compat half of the split: a Legacy (UNBOUND) session has no isolation gate to trip —
+      // its path DEGRADES to shared when isolation is off — so a WORKTREE_REQUIRED in its error
+      // line is only ever an older runner spelling the environmental failure. `readDispatchRefusal`
+      // classifies it as what it is, and no project item calls a full disk an unresolved line.
+      const taskId = await task(stack, f, 'legacy-run-refused-at-checkout');
+      const sessionId = randomUUID();
+      await stack.db.session.create({
+        data: {
+          id: sessionId, ownerId: f.ownerId, creatorId: f.ownerId, taskId,
+          workspaceId: f.workspaceId, assignedRunnerId: f.runnerId,
+          title: 'legacy-run-refused-at-checkout', prompt: 'do the thing', provider: 'claude',
+          providerBuiltin: true, turnState: 'IN_FLIGHT',
+          dispatchOrigin: SessionDispatchOrigin.USER, startsTaskWork: true,
+          // UNBOUND: the Legacy path (SR45) — no SOURCE columns at all.
+        },
+      });
+
+      const finalized = await stack.api.finalize({ id: f.runnerId }, sessionId, {
+        status: SharedRunStatus.FAILED,
+        error: 'WORKTREE_REQUIRED: `git worktree add` failed: fatal: already exists',
+      });
+      assert.equal(finalized.ok, true);
+
+      const recorded = await refusalOf(stack.db, taskId);
+      assert.equal(recorded?.code, 'CHECKOUT_FAILED', 'the old spelling was recorded instead of the classification');
+      assert.equal(recorded?.fixAction, 'FIX_RUNNER_CHECKOUT');
+      assert.equal(recorded?.reason, '`git worktree add` failed: fatal: already exists');
+      assert.deepEqual(await blockers(stack.db, f.projectId), [], 'a Legacy checkout failure opened a project item');
     } finally {
       release(f, []);
       await stack.db.$disconnect();

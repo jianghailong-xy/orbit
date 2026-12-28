@@ -1,31 +1,36 @@
 import Foundation
 
 /// The Scheduled page chat's words on iOS and macOS: the web's (src/web/src/lib/scheduledChat.ts,
-/// src/web/src/components/ScheduleChatExtras.tsx; the shared `SCHEDULE_PAGE_CHAT_COPY`), word for word —
+/// src/web/src/components/ScheduleChatExtras.tsx; the shared `SCHEDULE_PAGE_CHAT_COPY`), each the same catalog key —
 /// `ScheduledChatCopyParityTests` holds them to it. "‹ Chat" is board scheduled-chat 01 part 4 ③'s.
 public enum ScheduledChatCopy {
+    private typealias P = OrbitL10n.Projects
     /// The page's toolbar button (board 1 ①, 4 ①).
-    public static let button = "Agent"
+    public static let button = P.scheduledChatButton
     /// A chat's title until the session has one of its own.
-    public static let title = "Scheduled chat"
-    public static let history = "Scheduled chats"
-    public static let noHistory = "No Scheduled chats yet"
-    public static let placeholder = "Ask about your schedules, or say what to change…"
-    public static let noWorkspace = "Add a machine or Orbit Cloud to manage your schedules by chat"
-    public static let chooseWorkspace = "Choose where this chat runs"
+    public static let title = P.scheduledChatTitle
+    public static let history = P.scheduledChatHistory
+    public static let noHistory = P.scheduledChatNoHistory
+    public static let placeholder = P.scheduledChatPlaceholder
+    public static let noWorkspace = P.scheduledChatNoWorkspace
+    public static let chooseWorkspace = P.scheduledChatChooseWorkspace
     /// The session row's tag (`SCHEDULE_PAGE_CHAT_COPY.fromScheduled`, design §4.3 D4 A).
-    public static let fromScheduled = "From Scheduled"
+    public static let fromScheduled = P.schedulePageChatFromScheduled
+    /// What the server's Runs in says of a workspace that was deleted (`SCHEDULE_PAGE_CHAT_COPY.deletedWorkspace`).
+    public static let pageChatDeletedWorkspace = P.schedulePageChatDeletedWorkspace
     /// The Run now button the agent offers (design §4.6, board 3 ③): the person's press.
-    public static let runNow = "Run now"
-    public static let started = "Started"
-    public static let openRun = "open run"
+    public static let runNow = P.scheduleActionsRunNow
+    public static let started = P.scheduledChatRunStarted
+    public static let openRun = P.scheduledChatOpenRun
     /// The schedule's sheet opened from the chat sheet goes back to the conversation (board 4 ③).
-    public static let back = "Chat"
+    public static let back = P.scheduledChatBack
 
     /// The amber count's spoken words.
-    public static func waiting(_ n: Int) -> String { "\(n) waiting" }
+    public static func waiting(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.say(P.scheduledChatWaiting, ["count": String(n)])
+    }
 
-    /// The web's exported strings, by name (`ScheduledChatCopyParityTests`).
+    /// The web's exported keys, by name (`ScheduledChatCopyParityTests`).
     public static let web: [String: String] = [
         "SCHEDULED_CHAT_BUTTON": button,
         "SCHEDULED_CHAT_TITLE": title,
@@ -38,6 +43,12 @@ public enum ScheduledChatCopy {
 
     /// `RUN_NOW_COPY`, by key.
     public static let runNowWeb: [String: String] = ["button": runNow, "started": started, "openRun": openRun]
+
+    /// The keys this client draws of `SCHEDULE_PAGE_CHAT_COPY`, by path (the contract's `pageChatCopy`).
+    public static let pageChatContract: [String: String] = [
+        "fromScheduled": fromScheduled,
+        "deletedWorkspace": pageChatDeletedWorkspace,
+    ]
 }
 
 /// The Scheduled page chat's rules on iOS and macOS (docs/scheduled-chat-design.md §3, §4, §6; the web's
@@ -54,18 +65,18 @@ public enum ScheduledChatLogic {
     public static func isScheduledChat(_ session: Session) -> Bool { session.chatOrigin == origin }
 
     /// The tag a session's row carries (the web's `SessionTitleRow`): From Scheduled for a page chat, none otherwise.
-    public static func originTag(_ chatOrigin: String?) -> String? {
-        chatOrigin == origin ? ScheduledChatCopy.fromScheduled : nil
+    public static func originTag(_ chatOrigin: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        chatOrigin == origin ? l10n.t(ScheduledChatCopy.fromScheduled) : nil
     }
 
     /// A page chat's session row as the panel's history and button read it (`scheduledChatRow`).
-    public static func row(_ session: Session) -> WikiChatRow {
+    public static func row(_ session: Session, l10n: OrbitL10n = OrbitL10n(.en)) -> WikiChatRow {
         let completed = session.effectiveLifecycleState == .completed || session.completedAt != nil
         let approvals = max(0, session.pendingApprovals ?? 0)
         let at = session.lastTurnAt ?? session.createdAt
         let status = session.effectiveRunStatus
         let title = (session.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return WikiChatRow(sessionId: session.id, title: title.isEmpty ? ScheduledChatCopy.title : title,
+        return WikiChatRow(sessionId: session.id, title: title.isEmpty ? l10n.t(ScheduledChatCopy.title) : title,
                            status: status.rawValue, open: !completed, completed: completed,
                            working: session.phase == .running || status == .running || status == .pending,
                            createdAt: session.createdAt, updatedAt: at, lastActiveAt: at, drafts: 0,
@@ -82,8 +93,8 @@ public enum ScheduledChatLogic {
     /// pick from, the open page chats from the Open list, and the button's counts — the chats' approvals and the
     /// schedule cards waiting in them (`waitingCards`).
     public static func hostList(sessions: [Session], workspace: WikiChatWorkspace?, choices: [WikiChatWorkspace],
-                                waitingCards: Int = 0) -> WikiChatList {
-        let chats = sessions.filter(isScheduledChat).map(row).filter(\.open).sorted(by: byLastActive)
+                                waitingCards: Int = 0, l10n: OrbitL10n = OrbitL10n(.en)) -> WikiChatList {
+        let chats = sessions.filter(isScheduledChat).map { row($0, l10n: l10n) }.filter(\.open).sorted(by: byLastActive)
         let remembered = workspace.map {
             WikiChatWorkspace(id: $0.id, name: $0.name, runner: $0.runner, online: $0.online, eligible: true)
         }
@@ -95,13 +106,14 @@ public enum ScheduledChatLogic {
     }
 
     /// The history (design §3): Open and Completed page chats, searched by title, newest first.
-    public static func history(open: [Session], completed: [Session], query: String) -> [WikiChatRow] {
+    public static func history(open: [Session], completed: [Session], query: String,
+                               l10n: OrbitL10n = OrbitL10n(.en)) -> [WikiChatRow] {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         var seen = Set<String>()
         return (open + completed)
             .filter(isScheduledChat)
             .filter { seen.insert(PublicID.storageKey($0.id)).inserted }
-            .map(row)
+            .map { row($0, l10n: l10n) }
             .filter { needle.isEmpty || $0.title.lowercased().contains(needle) }
             .sorted(by: byLastActive)
     }

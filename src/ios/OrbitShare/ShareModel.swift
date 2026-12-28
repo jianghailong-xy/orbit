@@ -27,9 +27,9 @@ final class ShareModel {
             }
         }
 
-        var title: String {
+        func title(l10n: OrbitL10n) -> String {
             switch self {
-            case .newSession(let w): return ShareCopy.newSession(in: w.name)
+            case .newSession(let w): return ShareCopy.newSession(in: w.name, l10n: l10n)
             case .session(let row): return row.title
             }
         }
@@ -58,6 +58,7 @@ final class ShareModel {
     var items: [SharePickerItem] { loaded.map(\.item) }
     /// Nil: no snapshot, so signed out.
     let snapshot: RecentSessionsSnapshot?
+    var l10n: OrbitL10n { OrbitL10n(snapshot?.uiLanguage ?? matchUiLanguage(Locale.preferredLanguages)) }
     /// The workspace the sheet is in: the one the person is using in the app until they pick
     /// another. New session starts here and the session rows are its sessions.
     var workspace: RecentSessionsSnapshot.Workspace?
@@ -136,7 +137,8 @@ final class ShareModel {
 
     private static func load(_ provider: NSItemProvider, index: Int, into dir: URL) async -> Loaded {
         let types = provider.registeredTypeIdentifiers.compactMap(UTType.init)
-        let fallbackName = provider.suggestedName ?? "item"
+        let suggestedName = provider.suggestedName
+        let fallbackName = suggestedName ?? "item"
         // A web link: into the composer text (§3.4, D3).
         if !types.contains(where: { $0.conforms(to: .fileURL) }),
            types.contains(where: { $0.conforms(to: .url) }),
@@ -172,7 +174,7 @@ final class ShareModel {
                                                   file: nil))
                     return
                 }
-                var name = provider.suggestedName ?? url.deletingPathExtension().lastPathComponent
+                var name = suggestedName ?? url.deletingPathExtension().lastPathComponent
                 let ext = url.pathExtension.isEmpty ? (picked.preferredFilenameExtension ?? "") : url.pathExtension
                 if !ext.isEmpty, (name as NSString).pathExtension.lowercased() != ext.lowercased() {
                     name += "." + ext
@@ -216,10 +218,11 @@ final class ShareModel {
         do {
             entry = try ShareInbox(root: container).write(target: destination.target, items: sources, note: text)
         } catch {
-            phase = .failed(ShareCopy.addFailed)
+            phase = .failed(l10n.t(OrbitL10n.Common.shareAddFailed))
             return
         }
         cleanUp()
+        let title = destination.title(l10n: l10n)
         #if os(macOS)
         let notified = NSWorkspace.shared.open(ShareHandoffLink.url(target: entry.target, entryID: entry.id))
         #else
@@ -227,9 +230,9 @@ final class ShareModel {
             phase = .opened
             return
         }
-        let notified = await Self.notify(entry: entry, title: destination.title)
+        let notified = await Self.notify(entry: entry, title: title, l10n: l10n)
         #endif
-        phase = .done(title: destination.title, notified: notified)
+        phase = .done(title: title, notified: notified)
     }
 
     func cleanUp() {
@@ -237,13 +240,15 @@ final class ShareModel {
     }
 
     #if !os(macOS)
-    private static func notify(entry: ShareEntry, title: String) async -> Bool {
+    private static func notify(entry: ShareEntry, title: String, l10n: OrbitL10n) async -> Bool {
         let center = UNUserNotificationCenter.current()
         let status = await center.notificationSettings().authorizationStatus
         guard status == .authorized || status == .provisional || status == .ephemeral else { return false }
         let content = UNMutableNotificationContent()
         content.title = "Orbit"
-        content.body = ShareCopy.notificationBody(files: entry.items.count, title: title)
+        content.body = entry.items.isEmpty
+            ? l10n.t(OrbitL10n.Notifications.shareTextReady, ["title": .text(title)])
+            : l10n.t(OrbitL10n.Notifications.shareFilesReady, ["title": .text(title), "count": .number(entry.items.count)])
         content.sound = .default
         content.userInfo = [ShareHandoffLink.userInfoKey:
                                 ShareHandoffLink.url(target: entry.target, entryID: entry.id).absoluteString]

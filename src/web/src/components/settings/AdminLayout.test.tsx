@@ -12,7 +12,7 @@ import { resetSettingsReturn } from '../../lib/settingsReturn';
  * Admin drawn as Settings is (owner's choice A, docs/mocks/admin-settings-style): it takes over the window, no
  * app sidebar, a nav of its pages in three groups — Accounts (Users with its count, Sign-in), Server (Email, Model tiers
  * with its row count, Help feedback),
- * Integrations (Feishu bots, GitHub App) — each setting's On / Off as a dot, and Back to Orbit and Esc return to the page Admin
+ * Integrations (Feishu bots, DingTalk bots, GitHub App) — each setting's On / Off as a dot, and Back to Orbit and Esc return to the page Admin
  * was opened from, across pages inside it. The addresses stay /admin, /admin/sign-in, /admin/email and
  * /admin/integrations, with the GitHub App at /admin/integrations/github; Help feedback is /admin/help-feedback and
  * Model tiers /admin/model-tiers.
@@ -62,6 +62,10 @@ vi.mock('../../pages/AdminIntegrationsPage', async (original) => ({
   ...(await original<typeof import('../../pages/AdminIntegrationsPage')>()),
   AdminIntegrationsPage: () => <p data-page="integrations">integrations</p>,
 }));
+vi.mock('../../pages/AdminDingTalkPage', async (original) => ({
+  ...(await original<typeof import('../../pages/AdminDingTalkPage')>()),
+  AdminDingTalkPage: () => <p data-page="dingtalk">dingtalk</p>,
+}));
 vi.mock('../../pages/AdminGithubPage', async (original) => ({
   ...(await original<typeof import('../../pages/AdminGithubPage')>()),
   AdminGithubPage: () => <p data-page="github">github</p>,
@@ -88,6 +92,7 @@ beforeEach(() => {
     if (path === '/admin/email') return { on: true };
     if (path === '/admin/model-tiers') return { rows: [{ id: 'r1' }, { id: 'r2' }], onServer: [] };
     if (path === '/admin/integrations/feishu') return { allowed: true, connectedApps: 0, enabledApps: 0 };
+    if (path === '/admin/integrations/dingtalk') return { allowed: false, connectedApps: 0, enabledApps: 0 };
     // GitHub: saved, but switched off: Off.
     if (path === '/admin/integrations/github') {
       return { enabled: false, appId: '1', slug: 'x', clientId: 'Iv1', secretSaved: true, keySaved: true, secretUnreadable: false, callbackUrl: 'x', connectedUsers: 0, clonedWorkspaces: 0 };
@@ -204,6 +209,7 @@ describe('the Admin window', () => {
         title: 'Integrations',
         rows: [
           { label: 'Feishu bots', href: '/admin/integrations', meta: null, dot: 'On' },
+          { label: 'DingTalk bots', href: '/admin/integrations/dingtalk', meta: null, dot: 'Off' },
           { label: 'GitHub App', href: '/admin/integrations/github', meta: null, dot: 'Off' },
         ],
       },
@@ -221,6 +227,7 @@ describe('the Admin window', () => {
       ['Feishu bots', '/admin/integrations', 'integrations'],
       ['Help feedback', '/admin/help-feedback', 'help-feedback'],
       ['GitHub App', '/admin/integrations/github', 'github'],
+      ['DingTalk bots', '/admin/integrations/dingtalk', 'dingtalk'],
       ['Feishu bots', '/admin/integrations', 'integrations'],
       ['Users', '/admin', 'users'],
     ] as const) {

@@ -793,6 +793,8 @@ func claimedSessionFromReclaim(r ReclaimSession) *ClaimedSession {
 		Agent:              agent,
 		WorkDir:            r.WorkDir,
 		Branch:             r.Branch,
+		MoveSyncRef:        r.MoveSyncRef,
+		MoveSyncSha:        r.MoveSyncSha,
 		AutoInitGit:        r.AutoInitGit,
 		CodelessCheckout:   r.CodelessCheckout,
 		CodelessBranch:     r.CodelessBranch,
@@ -808,6 +810,8 @@ func claimedSessionFromReclaim(r ReclaimSession) *ClaimedSession {
 		DocumentsDisabled:  r.DocumentsDisabled,
 		BrowserEnabled:     r.BrowserEnabled,
 		SandboxEnabled:     r.SandboxEnabled,
+		PreviewEnabled:     r.PreviewEnabled,
+		ServicesEnabled:    r.ServicesEnabled,
 		WorkflowsDisabled:  r.WorkflowsDisabled,
 		ScheduleRun:        r.ScheduleRun,
 		OpenedBy:           r.OpenedBy,
@@ -815,8 +819,10 @@ func claimedSessionFromReclaim(r ReclaimSession) *ClaimedSession {
 		Reclaimed:          true,
 		SessionUUID:        r.SessionUUID,
 		RuntimeSessionID:   r.RuntimeSessionID,
+		SeedFromRecord:     r.SeedFromRecord,
 		LeaseOwner:         r.LeaseOwner,
 		MaxSeq:             r.MaxSeq,
+		RanElsewhere:       r.RanElsewhere,
 		Source:             r.Source,
 	}
 }
@@ -934,10 +940,30 @@ type worktreeSweeper struct {
 	resumableWaitUntil time.Time
 	// When the storage budget was measured that the look starting the wait was judged on; zero without a budget.
 	resumableWaitMeasured time.Time
+	// Whether the wait started while strictly below the dispatch-blocking floor (short backoff) rather
+	// than only in the proactive high-watermark headroom band.
+	resumableWaitBelowFloor bool
+	// pool.checkoutIdleSeq when the look that started the wait began; a higher sequence means an engine
+	// recycled or a session parked since, so a previously busy checkout may now be reclaimable.
+	resumableWaitIdleSeq uint64
+	// resumableWaiting mirrors whether sweepResumable currently holds a pending wait so nudgeResumable
+	// only wakes the schedule when the runner is under disk pressure.
+	resumableWaiting atomic.Bool
+	// nudged lets an engine recycle or idle park wake due() early while a resumable wait is pending.
+	nudged atomic.Bool
 	// sweeping is held by the sweep under way, the schedule's or makeRoom's: one at a time, and the wait above is its.
 	sweeping sync.Mutex
 	// running is the schedule's last sweep, closed when it has ended; nil before the first. The run loop's alone.
 	running chan struct{}
+}
+
+// nudgeResumable requests an early sweep when a resumable-checkout wait is currently pending under
+// disk pressure, so a checkout whose engine just recycled or parked is reclaimed without waiting out
+// the full backoff or sweep interval. No-op when not waiting.
+func (s *worktreeSweeper) nudgeResumable() {
+	if s != nil && s.resumableWaiting.Load() {
+		s.nudged.Store(true)
+	}
 }
 
 // start runs one of the schedule's sweeps on a goroutine of its own: a removal takes as long as the disk does, and
@@ -983,62 +1009,93 @@ func (s *worktreeSweeper) waitUntil(deadline time.Time) bool {
 // sweeper never runs one and never banks a backlog to run the moment it is armed: the schedule
 // only moves on a sweep that actually happened. Nor while the last one is still going, nor while the startup volume check is still looking
 // at the checkouts a sweep removes (startupVolume): the claim loop asks again on its next pass.
+// A pending nudgeResumable (set only when an engine recycled/parked during a disk-pressure wait)
+// wakes the schedule before nextAt.
 func (s *worktreeSweeper) due(now time.Time) bool {
-	if !s.armed || now.Before(s.nextAt) || !s.idle() || !startupVolume.ready() {
+	if !s.armed || !s.idle() || !startupVolume.ready() {
 		return false
 	}
+	if now.Before(s.nextAt) && !s.nudged.Swap(false) {
+		return false
+	}
+	s.nudged.Store(false)
 	s.nextAt = now.Add(s.interval)
 	return true
 }
 
 // sweepResumable runs the second half of a sweep, unless a look that found nothing is still waiting out its
-// resumableSweepWait, which a disk back above its floor ends early. A reading that failed says nothing about
+// backoff, which a disk back above its watermark, an engine recycle/idle park, or (under a proactive
+// watermark-only wait) crossing below the dispatch floor ends early. A reading that failed says nothing about
 // the disk, so it leaves the wait as it is. This decides when anybody looks and never what may go.
 //
-// A look that found nothing under a storage budget's floor waits resumableBudgetSweepWait instead. Any wait also ends
-// early on a reading under a budget's floor that was judged on a newer measurement of the budget than the look was, if
-// the look had one at all: the volume's usage has moved since, which nothing else tells the schedule.
+// A look that found nothing while strictly below the floor — either a Docker storage budget's floor or a
+// Kubernetes/self-managed statfs floor (last.belowFloor()) — waits resumableBudgetSweepWait instead of an
+// hour. Any wait also ends early on a reading under a budget's floor that was judged on a newer measurement
+// of the budget than the look was, if the look had one at all: the volume's usage has moved since, which
+// nothing else tells the schedule. The 1-hour resumableSweepWait is reserved for the non-urgent proactive
+// headroom band above the dispatch floor (belowGCWatermark() && !belowFloor()).
 //
-// forCheckout is a sweep making room for a session checkout about to be made under a storage budget (makeRoom). It
-// does not wait: that checkout is the change the wait assumes has not happened, and the look stays within the sweep's
-// own budget (resumableSweepBudget). A look of its that finds nothing starts a wait as any other does.
+// forCheckout is a sweep making room for a session checkout about to be made (makeRoom). It does not wait:
+// that checkout is the change the wait assumes has not happened, and the look stays within the sweep's own
+// budget (resumableSweepBudget). A look of its that finds nothing starts a wait as any other does.
 func (s *worktreeSweeper) sweepResumable(t *Transport, pool *sessionPool, pressure worktreeGCPressure, forCheckout bool) {
 	if !forCheckout && pool.clock.Now().Before(s.resumableWaitUntil) {
 		pressure = pressure.again()
-		if !pressure.measured || pressure.belowFloor() && !pressure.measuredAfter(s.resumableWaitMeasured) {
+		escalatedToFloor := pressure.belowFloor() && !s.resumableWaitBelowFloor
+		engineRecycled := pool.checkoutIdleSeq.Load() != s.resumableWaitIdleSeq
+		if !pressure.measured || (pressure.belowGCWatermark() && !pressure.measuredAfter(s.resumableWaitMeasured) && !escalatedToFloor && !engineRecycled) {
 			return
 		}
 		s.resumableWaitUntil = time.Time{}
+		s.resumableWaitBelowFloor = false
+		s.resumableWaiting.Store(false)
 	}
+	idleSeqBefore := pool.checkoutIdleSeq.Load()
 	foundNothing, last := gcResumableCheckouts(t, pool, pressure)
 	if !foundNothing {
+		s.resumableWaitUntil = time.Time{}
+		s.resumableWaitBelowFloor = false
+		s.resumableWaiting.Store(false)
 		return
 	}
-	if last.underBudgetFloor() {
+	s.resumableWaitIdleSeq = idleSeqBefore
+	s.resumableWaiting.Store(true)
+	if pool.checkoutIdleSeq.Load() != idleSeqBefore {
+		s.nudged.Store(true)
+	}
+	if last.belowFloor() {
 		s.resumableWaitUntil = pool.clock.Now().Add(resumableBudgetSweepWait)
-		s.resumableWaitMeasured, _ = last.budget.measuredAt()
-		logln(fmt.Sprintf("gc: no resumable checkout can go and the storage budget is still under its floor; not looking again until %s, or sooner once a newer measurement of the volume comes in or the budget is back above its floor",
-			s.resumableWaitUntil.UTC().Format(time.RFC3339)))
+		s.resumableWaitBelowFloor = true
+		if last.budget != nil {
+			s.resumableWaitMeasured, _ = last.budget.measuredAt()
+			logln(fmt.Sprintf("gc: no resumable checkout can go and the storage budget is still under its floor; not looking again until %s, or sooner once a newer measurement of the volume comes in, an engine recycles, or the budget is back above its floor",
+				s.resumableWaitUntil.UTC().Format(time.RFC3339)))
+		} else {
+			s.resumableWaitMeasured = time.Time{}
+			logln(fmt.Sprintf("gc: no resumable checkout can go and the disk is still under its floor; not looking again until %s, or sooner once an engine recycles or the disk is back above its floor",
+				s.resumableWaitUntil.UTC().Format(time.RFC3339)))
+		}
 		return
 	}
-	s.resumableWaitUntil, s.resumableWaitMeasured = pool.clock.Now().Add(resumableSweepWait), time.Time{}
-	logln(fmt.Sprintf("gc: no resumable checkout can go and the disk is still under its floor; not looking again until %s, or sooner once the disk is back above its floor",
+	s.resumableWaitUntil, s.resumableWaitMeasured, s.resumableWaitBelowFloor = pool.clock.Now().Add(resumableSweepWait), time.Time{}, false
+	logln(fmt.Sprintf("gc: no resumable checkout can go and the disk is still under its high watermark; not looking again until %s, or sooner once an engine recycles, free space drops under the floor, or the disk is back above its watermark",
 		s.resumableWaitUntil.UTC().Format(time.RFC3339)))
 }
 
-// makeRoom runs a sweep off the schedule for a session checkout about to be made under a storage budget
-// (checkoutRoom): both halves as the schedule runs them, on a reading that counts that checkout as made already, so
-// that it stops once the checkout fits above the floor, and without waiting out a look that found nothing
-// (sweepResumable). The schedule does not move. Not armed, it runs nothing, as the schedule does not: until a reclaim
-// has answered, a checkout about to be re-attached reads as an orphan. While the schedule's sweep is going it waits for
-// that one, which is freeing the same disk, and sweeps only if the checkout still does not fit.
+// makeRoom runs a sweep off the schedule for a session checkout about to be made under a storage budget or
+// statfs disk floor (checkoutRoom): both halves as the schedule runs them, on a reading that counts that
+// checkout as made already, so that it stops once the checkout fits above the floor/watermark, and without
+// waiting out a look that found nothing (sweepResumable). The schedule does not move. Not armed, it runs
+// nothing, as the schedule does not: until a reclaim has answered, a checkout about to be re-attached reads
+// as an orphan. While the schedule's sweep is going it waits for that one, which is freeing the same disk,
+// and sweeps only if the checkout still does not fit.
 func (s *worktreeSweeper) makeRoom(t *Transport, pool *sessionPool, pressure worktreeGCPressure) {
 	if !s.armed || !startupVolume.ready() {
 		return
 	}
 	if !s.sweeping.TryLock() {
 		s.sweeping.Lock()
-		if pressure = pressure.again(); !pressure.belowFloor() {
+		if pressure = pressure.again(); !pressure.belowGCWatermark() {
 			s.sweeping.Unlock()
 			return
 		}
@@ -1525,7 +1582,7 @@ func manualWorktreeCommandAllowed(operationID, leaseOwner, processOwner string) 
 // checked out.
 func settleSessionCheckout(job *ClaimedSession, execDir string) {
 	if job.WT != nil {
-		if checkoutAbsent(job.WT.Path) {
+		if worktreeState(job.WT.Path) != ValidWorktree {
 			return // a session at rest: its next claim does this (restoreAbsentCheckout)
 		}
 		uncommitParkCheckpoint(job.WT)
@@ -1933,6 +1990,17 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// same way and stored beside the floor, with the checkouts the sweep has removed since it was
 	// measured (checkoutStorage). No budget is the floor's rule as it was.
 	var storage checkoutStorage
+	var worktreeGCForReclaim *worktreeSweeper
+	var worktreeReclaimReady atomic.Bool
+	worktreeReclaims := newWorktreeReclaimRelay(
+		func() bool {
+			return worktreeReclaimReady.Load() && startupVolume.ready() && !pool.isDrainingForUpdate()
+		},
+		func(cmd WorktreeReclaimCommand) WorktreeReclaimResult {
+			return reclaimWorktreesOnDemand(t, pool, worktreeGCForReclaim, &storage, cmd)
+		},
+		t.worktreeReclaimResult,
+	)
 	// Whether session checkouts here are cloned from their workspace's checkout or written out by git: the worktrees
 	// root's filesystem is probed at start, so that the log says which before the first checkout is made. A checkout
 	// made later probes again only on a filesystem not probed yet (clone_checkout.go).
@@ -2089,6 +2157,8 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// fresh each scan so an agent added after startup is covered without a restart.
 	repoHealth := &repoHealthProbe{dirs: runnerAgents.repoDirs}
 	go repoHealth.run(loopCtx)
+	hostTools := &hostToolsProbe{}
+	go hostTools.run(loopCtx)
 	var assetMu sync.Mutex
 	var hbCommands, hbSkills []SlashCommandInfo
 	refreshHeartbeatAssets := func() {
@@ -2331,6 +2401,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// Condition probes (condition_probe.go): the heartbeat answer names them, each runs on its own interval, and
 	// what they read rides the next beat.
 	conditions := newConditionProber(loopCtx)
+	var moves sessionMoves
 	setOrbitGitCredentialSource(t.gitCredential)
 	defer setOrbitGitCredentialSource(nil)
 
@@ -2439,6 +2510,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			cloneReports, cloneSeq := clones.snapshot()
 			storage.diskResources(&resources)
 			conditionSamples := conditions.take()
+			moveResults := moves.results()
 			resp, supervisors, err := sendHeartbeatCycle(pool, telemetry, HeartbeatRequest{
 				Status: "ONLINE", Version: version,
 				LeaseOwner: t.leaseOwner, Draining: draining,
@@ -2451,12 +2523,14 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				Resources:            &resources,
 				Repos:                repoHealth.snapshotNow(),
 				RunsAsRoot:           &runsAsRoot,
+				HostTools:            hostTools.snapshotNow(),
 				ReposRoot:            machineReposRoot,
 				SelfUpdate:           selfUpdateReport(),
 				ManagedWorkload:      workload,
 				Browser:              runnerBrowser().Report(),
 				CloneReports:         cloneReports,
 				ConditionSamples:     conditionSamples,
+				SessionMoveResults:   moveResults,
 			}, t.heartbeat)
 			if err != nil {
 				// Kept for the next beat (bounded per condition).
@@ -2516,6 +2590,9 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			// Owner-request secrets: fetch what is newly listed and remove what is not. Off this goroutine, which
 			// the fetches must not hold up; one reconcile runs at a time, in the order the answers came.
 			secretSync.post(resp.SecretGrants, resp.SecretGrantsRemoving)
+			if !draining {
+				moves.reconcile(loopCtx, pool, t.leaseOwner, resp.SessionMoveRequests, moveResults, &heartbeatOps, beatNow)
+			}
 			// Fork keep-alive refs no open task names any more (design §2.6). Only on a beat that states
 			// both the open snapshots and the workspaces' directories, which is a full reconcile.
 			forkRefs.post(resp.ForkSnapshotsOpen, resp.AgentDirs)
@@ -3028,6 +3105,8 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				}
 				repoHealth.refresh() // report the repaired state on the next heartbeat, not in a minute
 			}
+			// A requested reclaim runs beside the heartbeat under the same sweeper mutex as the schedule.
+			worktreeReclaims.start(resp.WorktreeReclaimRequest, &heartbeatOps)
 			// Main checkout reads and actions (main_checkout_actions.go). Each is handed out once
 			// and runs on its own goroutine, so a Move of many files never holds the heartbeat up;
 			// the checkout's lock serializes the ones on one checkout, and with merges into it.
@@ -3500,6 +3579,10 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// The reclaim's sessions are still being started in the background (startupStarts), and one not
 	// started yet has no supervisor either: the claim loop arms the sweeper once they all have.
 	worktreeGC := worktreeSweeper{interval: worktreeGCInterval, armed: reclaimed && !reclaimSkipped && startupStarts.finished()}
+	worktreeGCForReclaim = &worktreeGC
+	worktreeReclaimReady.Store(worktreeGC.armed)
+	pool.setOnCheckoutIdle(worktreeGC.nudgeResumable)
+	defer pool.setOnCheckoutIdle(nil)
 	armOnceStarted := reclaimed && !reclaimSkipped && !worktreeGC.armed
 	// From here on, a session checkout made under a storage budget is counted on it until the channel measures it, and
 	// makes room for itself first, with this sweeper, when it would take the budget under its floor (checkoutRoom).
@@ -3561,6 +3644,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				worktreeGC.armed = true
 				pool.endUnclaimedHostlessJobs()
 				gcUploads(t, pool.ids())
+				worktreeReclaimReady.Store(true)
 			}
 		}
 		// Sessions set aside by an earlier reclaim have authoritative rows but no local
@@ -3605,6 +3689,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			if len(skipped) == 0 {
 				worktreeGC.armed = true
 				pool.endUnclaimedHostlessJobs()
+				worktreeReclaimReady.Store(true)
 			}
 		}
 		// It reads the RUNNING rows alone, which a late claim is (reclaimClaimedSessions): a page, where the whole

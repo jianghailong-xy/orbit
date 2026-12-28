@@ -22,7 +22,8 @@
  *       the outside sender (FEISHU, open_id, the name Feishu gives, null when it gives none), the owner's do not; the
  *       session row carries `lastUserFromExternal` beside `lastUserText` on the list, the detail and the column, the
  *       runner's inbox hands the sender over without the open_id, the echo is stored with it, and the reply clears
- *       the row's with the text.
+ *       the row's with the text;
+ *  (11) a member's mention in the topic of an ended session revives it with that turn; one in Trash is refused.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/feishu/feishu-group.pg.spec.ts
  */
@@ -35,7 +36,7 @@ import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { JwtService } from '@nestjs/jwt';
-import { RunnerStatus, type PrismaClient } from '@prisma/client';
+import { RunnerStatus, type Prisma, type PrismaClient } from '@prisma/client';
 import { uuidToBase62 } from '@orbit/shared';
 import { Client } from 'pg';
 
@@ -46,6 +47,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { encryptSecret } from '../providers/provider-crypto';
 import '../test-support/daemon-routes-over-http';
+import { sessionChatPlaces } from '../sessions/session-chat-place';
 import { feishuDerivedUuid, feishuTurnKey } from './feishu-direct.service';
 import { FEISHU_TEST_OPEN_PLATFORM_ENV } from './feishu-open-platform';
 import { feishuDedupeUuid } from './feishu-outbound';
@@ -116,7 +118,7 @@ test('Feishu: a connected group sends work, one topic per request', {
   await db.user.create({
     data: {
       id: ownerId, email: `feishu-group-${RUN}@feishu-group.invalid`, name: 'owner', passwordHash: hashPassword(`password-${RUN}`), role: 'MEMBER',
-      preferences: { defaultPermissionMode: ACCOUNT_MODE },
+      preferences: { defaultPermissionMode: ACCOUNT_MODE, uiLanguage: 'en' },
     },
   });
   const runnerId = randomUUID();
@@ -419,12 +421,29 @@ test('Feishu: a connected group sends work, one topic per request', {
     const detail = await call(server!, 'GET', `/api/sessions/${uuidToBase62(sessionId)}`, bearer);
     assert.equal(detail.status, 200, detail.text);
     assert.deepEqual(JSON.parse(detail.text).lastUserFromExternal, want, 'the detail');
+    const { chatOrigin, chatPlace, answersTo } = JSON.parse(detail.text);
+    const group = { source: 'FEISHU', kind: 'GROUP', name: TEAM };
+    assert.deepEqual({ chatOrigin, chatPlace, answersTo }, { chatOrigin: 'FEISHU', chatPlace: group, answersTo: group }, 'the detail names the group');
+    // An app or a group switched off is sent nothing, so nobody else is said to read the answer; where it started stays.
+    // Each is rolled back: the running apiserver drops its connection to an app it sees switched off.
+    const rolledBack = new Error('rolled back');
+    for (const off of [
+      (tx: Prisma.TransactionClient) => tx.feishuApp.update({ where: { appId: X.appId }, data: { enabled: false } }),
+      (tx: Prisma.TransactionClient) => tx.feishuChatRoute.updateMany({ where: { appId: X.appId, chatId: TEAM }, data: { enabled: false, disabledReason: 'OWNER' } }),
+    ]) {
+      await assert.rejects(db.$transaction(async (tx) => {
+        await off(tx);
+        assert.deepEqual(await sessionChatPlaces(tx, ownerId, { id: sessionId, openedBy: 'FEISHU' }), { chatPlace: group, answersTo: null });
+        throw rolledBack;
+      }), rolledBack);
+    }
     const list = await call(server!, 'GET', `/api/sessions?workspaceId=${uuidToBase62(team.id)}`, bearer);
     assert.equal(list.status, 200, list.text);
     const listed = JSON.parse(list.text);
     const row = (Array.isArray(listed) ? listed : listed.items ?? listed.sessions).find((r: { id: string }) => r.id === uuidToBase62(sessionId));
     assert.ok(row, `the list has the session: ${list.text.slice(0, 300)}`);
     assert.deepEqual(row.lastUserFromExternal, want, 'the list row');
+    assert.equal(row.chatOrigin, 'FEISHU', 'the row tag');
     assert.equal(JSON.stringify(row).includes(BOB), false, 'the list row does not carry the open_id');
 
     // The runner's inbox hands it over with the sender, never the open_id.
@@ -486,5 +505,22 @@ test('Feishu: a connected group sends work, one topic per request', {
     const [words] = textsTo(denied.messageId);
     assert.match(words!, /^Nothing was started: the bot isn't allowed to download files yet\. .*im:message:readonly/);
     assert.equal(await db.feishuThread.count({ where: { rootMessageId: denied.messageId } }), 0);
+  });
+
+  await t.test('(11) a member\'s mention in the topic of an ended session revives it with that turn; one in Trash is refused', async () => {
+    const { sessionId, messageId: root } = started!;
+    await db.session.update({ where: { id: sessionId }, data: { turnState: null, finishedAt: new Date(), completedAt: new Date(), runtimeSessionId: randomUUID() } });
+    const m = await mention(TEAM, BOB, 'One more thing', { root });
+    const turns = () => db.conversationTurn.findMany({ where: { sessionId, clientTurnId: feishuTurnKey(X.appId, m.eventId) } });
+    assert.deepEqual((await turns()).map((turn) => [turn.content, turn.externalSenderId]), [['One more thing', BOB]], JSON.stringify(textsTo(m.messageId)));
+    const revived = await db.session.findUniqueOrThrow({ where: { id: sessionId } });
+    assert.deepEqual([revived.turnState, revived.finishedAt, revived.completedAt, revived.permissionMode], ['QUEUED', null, null, ROUTE_MODE]);
+    await again(m.eventId);
+    assert.equal((await turns()).length, 1, 'handled twice, one turn');
+    assert.deepEqual(textsTo(m.messageId), []);
+
+    await db.session.update({ where: { id: sessionId }, data: { turnState: null, finishedAt: new Date(), deletedAt: new Date() } });
+    const refused = await mention(TEAM, BOB, 'And this', { root });
+    assert.deepEqual(textsTo(refused.messageId), ["This wasn't sent to the session: the session is in Trash; restore it before sending a message."]);
   });
 });

@@ -13,6 +13,7 @@ import type { ConfirmationUnderReview } from './owner-confirmation-review';
 import type { SessionOwnerItem, SessionOwnerRequest, SessionTaskMoveGroup, SessionWaitingKind } from './project-progress';
 import type { ExternalMessageFrom, OrbitMessageFrom, SessionMessageFrom } from './session-message';
 import type { SessionCreatedTasksActive, SessionHoldReason, SessionPhase, SessionTurnOutcome, SessionWaitingOn } from './session-phase';
+import type { SessionFailureReason } from './sessionFailureReason';
 import type { SessionActivity } from './task-run-reason';
 import type { SessionRequestPeer } from './session-request';
 import type { SessionSourceRefusalDetail, SourceRefusalCode, SourceState } from './source';
@@ -94,6 +95,10 @@ export enum ControlEventType {
    *  above), sent to every user. `data` is a `ControlResourceChanged` whose id is `translation` and nothing
    *  else: a nudge to read `GET /users/me` again. Shipped clients treat it as an unknown type. */
   TRANSLATION_STATUS_CHANGED = 'translation.status_changed',
+  /** The owner's account preferences (`PATCH /users/me/preferences`) changed. USER-SCOPED (see above):
+   *  `data` is a `ControlResourceChanged` naming the owner, a nudge for other tabs and devices to re-read
+   *  `GET /users/me` so preferences such as `uiLanguage` and `theme` sync live. */
+  PREFERENCES_CHANGED = 'preferences.changed',
   /** The owner's drive changed: a write added rows to its change feed (docs/drive-technical-design.md §5.4).
    *  USER-SCOPED (see above). `data` is a `ControlDriveChanged`: the feed's seq and nothing else, a nudge to read
    *  `GET /drive/changes`. Sent ONLY to a stream that declared it with `GET /api/events?hints=drive_changed`
@@ -264,6 +269,9 @@ export interface ControlSessionSummary {
   holdReason?: SessionHoldReason | null;
   endReason?: string | null;
   workFinished?: boolean;
+  /** The failure the session's row carries (sessionFailureReason): its class, code, the provider's words and whether
+   *  a retry is offered; null when it carries none. Absent from an older control plane. */
+  failureReason?: SessionFailureReason | null;
   /** The Background mark's inputs (SessionBackgroundFields), as the list row carries them. Absent from an older
    *  control plane. */
   activity?: SessionActivity | null;
@@ -461,6 +469,9 @@ export interface ControlSessionEnded {
   waitingOn?: SessionWaitingOn | null;
   holdReason?: SessionHoldReason | null;
   workFinished?: boolean;
+  /** The failure the session's row carries (sessionFailureReason): its class, code, the provider's words and whether
+   *  a retry is offered; null when it carries none. Absent from an older control plane. */
+  failureReason?: SessionFailureReason | null;
   /** The Background mark's inputs (SessionBackgroundFields), the row as it stands now. Absent from an older
    *  control plane. */
   activity?: SessionActivity | null;

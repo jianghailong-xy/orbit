@@ -33,7 +33,7 @@ class AntigravityAccountsTest {
         assertTrue(RunnerPage.antigravityCanSignIn(runner))
         // The row carries the bucket closest to its limit; the engine page every bucket.
         assertEquals(listOf("3p-5h"), RunnerPage.engineWindows(runner, "antigravity", ms("2026-10-04T03:00:00Z")).map { it.groupLabel })
-        val rows = RunnerPage.accountWindows(runner, "antigravity", "default")
+        val rows = RunnerPage.accountWindows(runner, "antigravity", "default", ms("2026-10-04T03:00:00Z"))
         assertEquals(listOf("Weekly", "5-hour"), rows.map { it.label })
         assertEquals(listOf("gemini-weekly", "3p-5h"), rows.map { it.groupLabel })
         assertEquals(listOf(28, 82), rows.map { it.percent })
@@ -201,11 +201,22 @@ class AntigravityAccountsTest {
         assertFalse(RunnerPage.needsSignIn(health))
         assertNull(RunnerPage.signInHint(hpc, "antigravity"))
         assertEquals(listOf("3p-weekly"), RunnerPage.engineWindows(hpc, "antigravity", now).map { it.groupLabel })
-        val rows = RunnerPage.accountWindows(hpc, "antigravity", "default")
+        val rows = RunnerPage.accountWindows(hpc, "antigravity", "default", now)
         assertEquals(listOf("gemini-weekly", "gemini-5h", "3p-weekly", "3p-5h"), rows.map { it.groupLabel })
         assertEquals(listOf("Weekly", "5-hour", "Weekly", "5-hour"), rows.map { it.label })
         assertEquals(listOf(0, 0, 2, 0), rows.map { it.percent })
         assertFalse("the share used, as every other engine's", rows.any { it.remaining })
+    }
+
+    /** A bucket whose reset passed since the last reading is the fresh one it now is, as the usage sheet says. */
+    @Test fun aBucketPastItsResetReadsFreshOnTheEnginePage() {
+        val hpc = runner(engine(accounts = listOf(Triple("default", null, "yes")),
+            defaultBuckets = buckets(listOf(0.06, 1.0, 0.0, 1.0), "2026-12-23T12:50:00Z", "2026-12-23T17:50:00Z")))
+        val before = RunnerPage.accountWindows(hpc, "antigravity", "default", ms("2026-12-23T12:49:00Z"))
+        assertEquals(listOf(94, 0, 100, 0), before.map { it.percent })
+        val after = RunnerPage.accountWindows(hpc, "antigravity", "default", ms("2026-12-23T12:55:00Z"))
+        assertEquals(listOf(0, 0, 0, 0), after.map { it.percent })
+        assertEquals(listOf(null, "2026-12-23T17:50:00Z", null, "2026-12-23T17:50:00Z"), after.map { it.window.str("resetsAt") })
     }
 
     /** ③ Several read like Claude Code: "2 accounts signed in", and the window of the account a new session starts on, named. */
@@ -216,9 +227,9 @@ class AntigravityAccountsTest {
         // Work's 5 hours are down to 4%, nearly spent: a new session starts on Default.
         assertEquals("Default", RunnerPage.engineNextAccount(hpc, "antigravity", now))
         assertEquals(listOf("3p-weekly"), RunnerPage.engineWindows(hpc, "antigravity", now).map { it.groupLabel })
-        assertEquals(listOf(0, 0, 2, 0), RunnerPage.accountWindows(hpc, "antigravity", "default").map { it.percent })
-        assertEquals(listOf(39, 96, 0, 0), RunnerPage.accountWindows(hpc, "antigravity", work).map { it.percent })
-        assertEquals(emptyList<UsageRow>(), RunnerPage.accountWindows(hpc, "antigravity", "gone"))
+        assertEquals(listOf(0, 0, 2, 0), RunnerPage.accountWindows(hpc, "antigravity", "default", now).map { it.percent })
+        assertEquals(listOf(39, 96, 0, 0), RunnerPage.accountWindows(hpc, "antigravity", work, now).map { it.percent })
+        assertEquals(emptyList<UsageRow>(), RunnerPage.accountWindows(hpc, "antigravity", "gone", now))
     }
 
     /** ④ Any account signed out is the row's to say, with the usual Sign In. */
@@ -226,14 +237,14 @@ class AntigravityAccountsTest {
         val hpc = runner(engine(accounts = listOf(Triple("default", null, "yes"), Triple(work, "Work", "no")), defaultBuckets = defaultBuckets))
         assertEquals("Signed out" to "warn", RunnerPage.engineStatus(agy(hpc), hpc))
         assertTrue(RunnerPage.needsSignIn(agy(hpc)))
-        assertEquals("a signed-out account has no quota", emptyList<UsageRow>(), RunnerPage.accountWindows(hpc, "antigravity", work))
+        assertEquals("a signed-out account has no quota", emptyList<UsageRow>(), RunnerPage.accountWindows(hpc, "antigravity", work, now))
         assertEquals("Default", RunnerPage.engineNextAccount(hpc, "antigravity", now))
         assertEquals(listOf("3p-weekly"), RunnerPage.engineWindows(hpc, "antigravity", now).map { it.groupLabel })
         // Default signed out takes its buckets with it, and the rest are still each one's own.
         val defaultOut = runner(engine(auth = "no", accounts = listOf(Triple("default", null, "no"), Triple(work, "Work", "yes")), others = mapOf(work to workBuckets)))
         assertEquals("Signed out", RunnerPage.engineStatus(agy(defaultOut), defaultOut)?.first)
-        assertEquals(emptyList<UsageRow>(), RunnerPage.accountWindows(defaultOut, "antigravity", "default"))
-        assertEquals(listOf(39, 96, 0, 0), RunnerPage.accountWindows(defaultOut, "antigravity", work).map { it.percent })
+        assertEquals(emptyList<UsageRow>(), RunnerPage.accountWindows(defaultOut, "antigravity", "default", now))
+        assertEquals(listOf(39, 96, 0, 0), RunnerPage.accountWindows(defaultOut, "antigravity", work, now).map { it.percent })
         assertEquals("Work", RunnerPage.engineNextAccount(defaultOut, "antigravity", now))
         assertEquals(listOf(96), RunnerPage.engineWindows(defaultOut, "antigravity", now).map { it.percent })
     }

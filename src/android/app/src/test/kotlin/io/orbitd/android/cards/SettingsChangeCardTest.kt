@@ -191,7 +191,9 @@ class SettingsChangeCardTest {
         assertEquals(Destination.SETTINGS, route.destination)
         assertEquals("sessions", route.id)
         assertEquals("translationEnabled", route.recordId)
-        assertEquals(null, OrbitLinks.parse("orbit-settings:theme")!!.id)
+        listOf("theme", "uiLanguage").forEach {
+            assertEquals(OrbitRoute(Destination.SETTINGS, "appearance", recordId = it, origin = Origin.LINK), OrbitLinks.parse("orbit-settings:$it"))
+        }
         // The routing switches open Providers → Model routing at their row.
         listOf("modelRouting", "optimizeFor", "relaxBlockedPins", "subagentBlockedProviders").forEach {
             assertEquals(OrbitRoute(Destination.SETTINGS, "model-routing", recordId = it, origin = Origin.LINK), OrbitLinks.parse("orbit-settings:$it"))

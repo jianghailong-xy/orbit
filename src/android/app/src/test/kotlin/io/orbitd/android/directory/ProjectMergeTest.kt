@@ -1,6 +1,9 @@
 package io.orbitd.android.directory
 
 import io.orbitd.android.core.cards.PromotionStage
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.projects.ProjectPage
 import java.time.Instant
 import java.time.ZoneOffset
@@ -75,6 +78,16 @@ class ProjectMergeTest {
         // With no reason from the server the sentence stops at what it does know.
         assertEquals("“同步项目线与 main：解开迁移台账冲突” is landing on the project line · queued", ProjectMergeCard.blockedByLine(blocked, landings(summary = null)))
         assertEquals("Blocked by", ProjectMergeCard.blockedByLabel)
+    }
+
+    /** The same row in Chinese: the catalog's sentence around the task's own title and the server's own reason, as written. */
+    @Test fun theBlockedByRowSpeaksTheReadersLanguage() {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        val blocked = candidate("BLOCKED", listOf("a.go"))
+        assertEquals(zh.t(Projects.mergeInFrontLanding, mapOf("task" to "同步项目线与 main：解开迁移台账冲突")) + " · " + zh.t(Projects.mergeInFrontQueued),
+            ProjectMergeCard.blockedByLine(blocked, landings(summary = null), zh))
+        assertEquals(zh.t(Projects.mergeBlockedBy), ProjectMergeCard.blockedByLabel(zh))
+        assertNotEquals(ProjectMergeCard.blockedByLabel, ProjectMergeCard.blockedByLabel(zh))
     }
 
     /** Nothing to name is said as nothing: an invented step would be worse than the sentence the card already had. */

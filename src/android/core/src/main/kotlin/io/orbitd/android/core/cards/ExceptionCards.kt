@@ -1,29 +1,42 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.doubleOrNull
 import java.time.Duration
 import java.time.Instant
 import kotlin.math.roundToLong
 
+private fun parseInstant(iso: String?): Instant? = iso?.let { runCatching { Instant.parse(it) }.getOrNull() }
+
 /**
- * The exception that became the owner's without anybody asking, and the pause only they can lift, as the coordinator's conversation
- * draws them (A08-17; OrbitKit `ExceptionCards`, the browser's `ProjectProgressStatus.tsx`). The card opens with what has to happen
- * next in the server's own sentence (`requiredAction`) and who is already fixing it (`handledBy`); then the doors the server listed,
+ * The landing whose runner stopped reporting, work that landed without the owner's confirmation, and the pause only the owner can lift,
+ * as the coordinator's conversation draws them (A08-17; OrbitKit `ExceptionCards`, the browser's `ProjectProgressStatus.tsx`). The card
+ * opens with what has to happen next in the server's own sentence (`requiredAction`) and who is already fixing it (`handledBy`); then the doors the server listed,
  * in three weights, the server's `primaryAction` first, each with the one line saying what pressing it does; then the facts of the
- * item's payload; and last the owner's own ending. Every word is iOS's (`ExceptionCardsTest` reads OrbitKit's source).
+ * item's payload; and last the owner's own ending. Every word is a catalog message the browser draws by the same key
+ * (`ExceptionCardsTest` reads the catalog, the web and OrbitKit).
  *
  * The row is the open-items read's own (`ProjectOpenItemRow`); actions and kinds keep the server's spelling.
+ *
+ * [ExceptionCardWords] draws them in the reader's language; [ExceptionCards] is the same words in English, which is what a test and
+ * a caller with no language in scope get.
  */
-object ExceptionCards {
-    const val escalatedTitle = "Escalated to you"
-    const val pauseTitle = "Paused"
+open class ExceptionCardWords(val l10n: OrbitL10n) {
+    protected fun t(key: String, args: Map<String, Any> = emptyMap()) = l10n.t(key, args)
+
+    /** The landing baseline card's words, which an item carrying a baseline draws its facts from. */
+    protected val landingCheck get() = LandingCheckWords(l10n)
+
+    val escalatedTitle get() = t(Sessions.lineEscalated)
+    val pauseTitle get() = t(Sessions.linePaused)
     /** Work that reached main without the owner's confirmation (§10.7, owner 2026-10-28) is theirs from birth and never escalates, so
-     * its card wears its own kind word — the browser's `OWNER_ITEM_LANDED_WITHOUT_CONFIRMATION`. */
-    const val landedTitle = "Landed without your confirmation"
-    const val provenance = "FROM ORBIT"
+     * its card wears its own kind word — the browser's `LANDED_STATUS_FALLBACK`. */
+    val landedTitle get() = t(Sessions.lineLandedUnconfirmed)
+    val provenance get() = t(Projects.projectFromOrbit)
 
     /** The word a card is headed by: a pause's, work that landed without the owner's confirmation, else an escalation's. */
     fun title(row: JsonObject): String = when (row.text("kind")) {
@@ -31,13 +44,31 @@ object ExceptionCards {
         "LANDED_WITHOUT_CONFIRMATION" -> landedTitle
         else -> escalatedTitle
     }
+    /** Whether a row is drawn as the landed card (iOS `landedCardHere`): work that reached the branch without the owner's
+     * confirmation, theirs, with no repair task on it. */
+    fun landedCardHere(row: JsonObject): Boolean =
+        row.text("kind") == "LANDED_WITHOUT_CONFIRMATION" && row.text("assignee") == "OWNER" && !fixing(row)
+
+    /** Whether the landed card draws Accept: the server listed it. */
+    fun landedAcceptable(row: JsonObject): Boolean = "ACCEPT" in drawn(row)
+
+    /** Whether the landed card draws `Open task session`: the server listed it and the row names a session or a task. */
+    fun landedSession(row: JsonObject): Boolean = "OPEN_TASK_SESSION" in drawn(row)
+
+    /** A landed title — `Reached <branch> without your confirmation: <work>` — as its card's two lines, the status and the work. A
+     * title that does not read that way is kept whole as the heading, under the kind word (iOS `landedTitleParts`). */
+    fun landedTitleParts(title: String): Pair<String, String> {
+        val parts = Regex("(Reached .+? without your confirmation): (.+)", RegexOption.DOT_MATCHES_ALL).matchEntire(title)
+        return parts?.let { it.groupValues[1] to it.groupValues[2] } ?: (landedTitle to title)
+    }
+
     /** What a card whose item the read no longer carries says about itself. */
-    const val gone = "This exception is no longer open."
+    val gone get() = t(Projects.projectExceptionGone)
 
     // MARK: what has to happen next
 
     /** What a card opens with when the row names no next step and carries no sentence of its own. */
-    const val requiredActionFallback = "Review what needs to happen next."
+    val requiredActionFallback get() = t(Projects.projectRequiredActionFallback)
 
     /** The card's first sentence: the server's `requiredAction`, else the fact that opened the item, else the standing sentence. */
     fun requiredAction(row: JsonObject): String = row.text("requiredAction")?.takeIf { it.isNotBlank() }
@@ -45,15 +76,15 @@ object ExceptionCards {
 
     /** One sentence per task filed as this item's fix, so a reader knows somebody is on it before weighing a press; null when none is. */
     fun handledByLine(row: JsonObject): String? = row.objects("handledBy").takeIf { it.isNotEmpty() }
-        ?.joinToString(" · ") { "The coordinator is fixing this in ${it.text("title").orEmpty()}." }
+        ?.joinToString(" · ") { t(Projects.projectCoordinatorFixing, mapOf("title" to it.text("title").orEmpty())) }
 
     // MARK: a live repair task (board card-ui-polish ①)
 
     /** The tag an item wears while a repair task filed for it is still live — OrbitKit's `fixingTag`, the browser's `FIXING_TAG`. */
-    const val fixingTag = "Fixing"
+    val fixingTag get() = t(Projects.projectTagFixing)
     /** The one line that replaces the server's sentence and the handled-by sentences, with nothing for the reader to do under it. */
-    const val beingFixedIn = "Being fixed in"
-    const val fixingNothingForYou = "In progress · nothing for you to do unless it fails."
+    val beingFixedIn get() = t(Projects.projectBeingFixedIn)
+    val fixingNothingForYou get() = t(Projects.projectFixingNothing)
 
     /** The repair tasks still working on an item: any whose state is not DONE or CANCELLED — the server's own test (`hasLiveFix`), so
      * the card and the sentence it replaces agree. */
@@ -63,103 +94,44 @@ object ExceptionCards {
 
     // MARK: the doors (mock 7, 方案 B)
 
-    /** The three weights a press is drawn in: the step this kind of exception asks for, the other way to take it, and the quiet rest. */
-    enum class PressTier { PRIMARY, SECONDARY, LINK }
-
-    /** One press: the server's action, its weight, what it is called and the line under it saying what pressing it does. */
-    data class CardPress(val action: String, val tier: PressTier, val label: String, val consequence: String)
-
-    const val openTaskSession = "Open task session"
+    val openTaskSession get() = t(Projects.projectActionOpenTaskSession)
     /** The two landing doors (board v4 06, §4.6 X-E5): the way into the landing this item is about, and the press that ends a
      * timed-out attempt. */
-    const val openLanding = "Open landing"
-    const val abandon = "Abandon"
-    /** RETRY's two names: a task's landing (or a failed task's run) again, and a merge candidate's check again. */
-    const val retry = "Retry"
-    const val rerunCheck = "Re-run the check"
-    /** §10.8's two doors (revision 29): the owner's answer to work that reached main without their confirmation, and another look at
-     * the line — on work not seen there, and on the item a project's failing observations open. */
-    const val accept = "Accept"
-    const val observeAgain = "Observe again"
-    private val actionLabels = mapOf("REVIEW" to "Review", "ANSWER" to "Answer", "RESUME" to "Resume",
-        "OPEN_COORDINATOR" to "Open coordinator", "OPEN_TASK_SESSION" to openTaskSession, "RETRY" to retry,
-        "CANCEL_TASK" to "Cancel task", "ASK_COORDINATOR_AGAIN" to "Ask the coordinator again",
-        "OPEN_LANDING" to openLanding, "ABANDON" to abandon, "ACCEPT" to accept, "OBSERVE" to observeAgain)
-    private val actionConsequences = mapOf(
-        "REVIEW" to "Open the current merge card.",
-        "ANSWER" to "Record your answer on the coordinator question.",
-        "RESUME" to "The coordinator resumes and held work can continue.",
-        "OPEN_COORDINATOR" to "Open the coordinator conversation.",
-        "OPEN_TASK_SESSION" to "Open the task session to repair the branch.",
-        "RETRY" to "A new integration attempt is queued with your reason.",
-        "CANCEL_TASK" to "The task is cancelled and its open item closes.",
-        "ASK_COORDINATOR_AGAIN" to "It goes back to the coordinator with a fresh escalation clock.",
-        "OPEN_LANDING" to "Open the landing: every attempt, step by step.",
-        "ABANDON" to "Ends this attempt. Nothing was pushed, and nothing is queued again.",
-        "ACCEPT" to "You accept the work as it landed, and this item closes.",
-        "OBSERVE" to "An observation of the line is queued with your reason.")
-    const val promotionRetryConsequence = "The current candidate is checked again with your reason."
-    const val taskRunAgainConsequence = "The task runs again and this item closes with it."
+    val openLanding get() = t(Projects.projectActionOpenLanding)
+    val abandon get() = t(Projects.projectActionAbandon)
+    /** §10.8's door (revision 29): the owner's answer to work that reached main without their confirmation. */
+    val accept get() = t(Projects.projectActionAccept)
+    private val actionLabels get() = mapOf("REVIEW" to t(Projects.projectActionReview), "ANSWER" to t(Projects.projectActionAnswer),
+        "RESUME" to t(Projects.projectActionResume), "OPEN_COORDINATOR" to t(Projects.projectOpenCoordinator),
+        "OPEN_TASK_SESSION" to openTaskSession, "OPEN_LANDING" to openLanding, "ABANDON" to abandon, "ACCEPT" to accept)
+    private val actionConsequences get() = mapOf(
+        "REVIEW" to t(Projects.projectWhyReview),
+        "ANSWER" to t(Projects.projectWhyAnswer),
+        "RESUME" to t(Projects.projectWhyResume),
+        "OPEN_COORDINATOR" to t(Projects.projectWhyOpenCoordinator),
+        "OPEN_TASK_SESSION" to t(Projects.projectWhyOpenTaskSession),
+        "OPEN_LANDING" to t(Projects.projectWhyOpenLanding),
+        "ABANDON" to t(Projects.projectWhyAbandon),
+        "ACCEPT" to t(Projects.projectWhyAccept))
     /** J12's other half, for a claim Orbit cannot prove never pushed (a legacy claim, a v2 one that recorded a push, or a row that
      * predates the facts) — the browser's `ABANDON_MAY_HAVE_PUSHED`. */
-    const val abandonMayHavePushed = "Ends this attempt. It may have been pushed, and nothing is queued again."
-    /** J12's rule (contract §4.6 revision 23 E1): a `CHECK_PROMOTION` never pushes, and a v2 claim that never recorded a PUSH proves
-     * none happened. A legacy claim reports only between steps, so its silence proves nothing — nor does a row without facts. */
-    fun pushIsImpossible(lease: JsonObject?): Boolean =
-        lease?.text("jobKind") == "CHECK_PROMOTION" || (lease?.text("progressProtocol") == "v2" && lease?.flag("pushReported") == false)
-    /** The reason a RETRY carries when the row has no `requiredAction`: the door requires one. */
-    const val retryReasonFallback = "Retry the integration after the failed check."
-    const val markHandledConsequence = "Only if you dealt with it yourself. Your reason goes on the record."
+    val abandonMayHavePushed get() = t(Projects.projectWhyAbandonMayHavePushed)
+    val markHandledConsequence get() = t(Projects.projectWhyMarkHandled)
 
-    /** The doors a card may lead with; the rest only look or only stop, and are drawn quiet. */
-    private val leadingActions = setOf("OPEN_TASK_SESSION", "RETRY", "ASK_COORDINATOR_AGAIN")
-    /** The next step a kind asks for where the design names one; any other kind keeps the server's order. */
-    private val kindNextStep = mapOf("INTEGRATION_CONFLICT" to "OPEN_TASK_SESSION", "INTEGRATION_CHECK_FAILED" to "OPEN_TASK_SESSION",
-        "TASK_FAILED" to "RETRY")
-    /** The kinds the owner closes by hand (the server's `HAND_CLOSABLE_RESOLUTIONS`, OrbitKit's `handClosableKinds`): a delivery
-     * review among them, and X-E5's silence, theirs to judge as dealt with (§4.6). */
-    private val handClosableKinds = setOf("INTEGRATION_CONFLICT", "INTEGRATION_CHECK_FAILED", "INTEGRATION_ERROR", "TASK_FAILED", "DELIVERY_REVIEW",
-        "LANDING_LEASE_EXPIRED")
+    /** What one door is called. Null for a door the browser has no label for, which is never drawn. */
+    fun actionLabel(action: String): String? = actionLabels[action]
 
-    /** What one door is called: a RETRY on a row that names a merge candidate re-runs that candidate's check. Null for a door the
-     * browser has no label for, which is never drawn. */
-    fun actionLabel(row: JsonObject, action: String): String? =
-        if (action == "RETRY" && row.text("promotionId") != null) rerunCheck else actionLabels[action]
-
-    /** The line under a door: for a RETRY, the candidate's re-check, a failed task's run again, or a landing queued again; for an
-     * ABANDON, J12's verdict on whether a push can be ruled out. */
+    /** The line under a door: for an ABANDON, J12's verdict on whether a push can be ruled out. */
     fun actionConsequence(row: JsonObject, action: String): String {
-        if (action == "RETRY") {
-            if (row.text("promotionId") != null) return promotionRetryConsequence
-            if (row.text("kind") == "TASK_FAILED") return taskRunAgainConsequence
-        }
-        if (action == "ABANDON") return if (pushIsImpossible(row.obj("lease"))) actionConsequences.getValue("ABANDON") else abandonMayHavePushed
+        if (action == "ABANDON") return if (ExceptionCards.pushIsImpossible(row.obj("lease"))) actionConsequences.getValue("ABANDON") else abandonMayHavePushed
         return actionConsequences[action].orEmpty()
-    }
-
-    /** What a RETRY press carries as its reason: the item's own sentence about what has to happen, trimmed, else the fallback. */
-    fun retryReason(row: JsonObject): String = row.text("requiredAction")?.trim()?.takeIf { it.isNotEmpty() } ?: retryReasonFallback
-
-    /**
-     * Which of RETRY's three doors this row's press goes through (`open-item-doors.ts`): a failed task runs again (`task-start`,
-     * `POST tasks/:id/execute`); a row that names a merge candidate re-runs that candidate's check (`integration-retry-promotion`,
-     * `POST projects/:id/promotions/:promotionId/integration/retry`); any other row queues its task's landing again
-     * (`integration-retry-task`, `POST projects/:id/tasks/:taskId/integration/retry`). Null when the row carries no address for it.
-     */
-    fun retryVerb(row: JsonObject): CardVerb? = when {
-        row.text("kind") == "TASK_FAILED" -> if (row.text("taskId") != null) CardVerb.RETRY_TASK else null
-        row.text("promotionId") != null -> CardVerb.RERUN_CHECK
-        row.text("taskId") != null -> CardVerb.RETRY_INTEGRATION
-        else -> null
     }
 
     /** Whether the row carries the address a press needs. [mergeCard] is the merge candidate whose card this conversation draws:
      * `Review` scrolls to that card, so it is drawn only where the card is. */
     fun addressed(row: JsonObject, action: String, mergeCard: String? = null): Boolean = when (action) {
-        // Accept answers the item itself; Observe again is the project's door, onto the line the card's project names (§10.8).
-        "ASK_COORDINATOR_AGAIN", "ANSWER", "RESUME", "ACCEPT", "OBSERVE" -> true
-        "RETRY" -> row.text("taskId") != null || row.text("promotionId") != null
-        "CANCEL_TASK" -> row.text("taskId") != null
+        // Accept answers the item itself (§10.8).
+        "ANSWER", "RESUME", "ACCEPT" -> true
         "REVIEW" -> row.text("promotionId") != null && row.text("promotionId") == mergeCard
         "OPEN_COORDINATOR" -> row.obj("delivery")?.text("sessionId") != null
         "OPEN_TASK_SESSION" -> row.text("sessionId") != null || row.text("taskId") != null
@@ -173,10 +145,9 @@ object ExceptionCards {
 
     /** The doors a card draws: the server's own list, minus what this build cannot name and what the row carries no address for. */
     fun drawn(row: JsonObject, mergeCard: String? = null): List<String> =
-        row.strings("actions").filter { actionLabel(row, it) != null && addressed(row, it, mergeCard) }
+        row.strings("actions").filter { actionLabel(it) != null && addressed(row, it, mergeCard) }
 
-    /** The doors a card leads with, in order: the server's `primaryAction` when it lists it, else the step the kind asks for — or,
-     * on an item that has become the owner's, the way back to the coordinator — then the same step taken another way. */
+    /** The doors a card leads with, in order: the server's `primaryAction` when it lists it, else the way onto the work. */
     fun leadingDoors(row: JsonObject, actions: List<String>): List<String> {
         // §4.6 X-E5 is escalated at birth with ABANDON as its lead: a server that sends no primaryAction (an older build) still
         // leads with the one press that ends the attempt, and with nothing else.
@@ -185,43 +156,40 @@ object ExceptionCards {
             if (ending.isNotEmpty()) return ending + actions.filter { it != "ABANDON" }
         }
         row.text("primaryAction")?.takeIf { it in actions }?.let { primary -> return listOf(primary) + actions.filter { it != primary } }
-        val leading = actions.filter { it in leadingActions }
-        val next = if (row.text("assignee") == "OWNER") "ASK_COORDINATOR_AGAIN" else kindNextStep[row.text("kind")]
-        if (next == null || next !in leading) return leading
-        return listOf(next) + leading.filter { it != next }
+        return actions.filter { it == "OPEN_TASK_SESSION" }
     }
 
     /** The card's whole action row: the pair it leads with in their own order, then the rest of the server's list, quiet. [quiet] is a
      * repair task already on the item (board card-ui-polish ①, D1 = A): every door is a quiet link and none of them is the reader's
      * next step, so no door carries a consequence line. */
-    fun presses(row: JsonObject, mergeCard: String? = null, quiet: Boolean = false): List<CardPress> {
+    fun presses(row: JsonObject, mergeCard: String? = null, quiet: Boolean = false): List<ExceptionCards.CardPress> {
         val actions = drawn(row, mergeCard)
         val leading = leadingDoors(row, actions)
         val primary = leading.firstOrNull()
         val secondary = leading.getOrNull(1)
         return (leading + actions.filter { it !in leading }).map { action ->
-            CardPress(action, if (quiet) PressTier.LINK else if (action == primary) PressTier.PRIMARY else if (action == secondary) PressTier.SECONDARY
-                else PressTier.LINK, actionLabel(row, action) ?: action, if (quiet) "" else actionConsequence(row, action))
+            ExceptionCards.CardPress(action, if (quiet) ExceptionCards.PressTier.LINK
+                else if (action == primary) ExceptionCards.PressTier.PRIMARY
+                else if (action == secondary) ExceptionCards.PressTier.SECONDARY
+                else ExceptionCards.PressTier.LINK, actionLabel(action) ?: action, if (quiet) "" else actionConsequence(row, action))
         }
     }
 
     /** What the card draws: a pause's one Resume, prominent — a pause is a card of its own, not one of the three weights — and any
      * other item's [presses]. */
-    fun cardPresses(row: JsonObject, mergeCard: String? = null): List<CardPress> =
+    fun cardPresses(row: JsonObject, mergeCard: String? = null): List<ExceptionCards.CardPress> =
         if (row.text("kind") != "FUSE_PAUSED") presses(row, mergeCard)
-        else drawn(row).filter { it == "RESUME" }.map { CardPress(it, PressTier.PRIMARY, actionLabel(row, it) ?: it, actionConsequence(row, it)) }
+        else drawn(row).filter { it == "RESUME" }.map {
+            ExceptionCards.CardPress(it, ExceptionCards.PressTier.PRIMARY, actionLabel(it) ?: it, actionConsequence(row, it))
+        }
 
     /** The request a door sends, where it is one: the card's verb for it, which the catalogue grants from the same row. Null for a
      * door that only looks — the two ways onto the work, and `Review`. */
-    fun verb(row: JsonObject, action: String): CardVerb? = when (action) {
-        "ASK_COORDINATOR_AGAIN" -> CardVerb.RETURN_COORDINATOR
-        "RETRY" -> retryVerb(row)
-        "CANCEL_TASK" -> CardVerb.CANCEL_TASK
+    fun verb(action: String): CardVerb? = when (action) {
         "RESUME" -> CardVerb.RESUME
         // OPEN_LANDING only looks (it opens a session), so it has no verb: the card opens it where it is pressed.
         "ABANDON" -> CardVerb.ABANDON
         "ACCEPT" -> CardVerb.ACCEPT
-        "OBSERVE" -> CardVerb.OBSERVE
         else -> null
     }
 
@@ -231,60 +199,42 @@ object ExceptionCards {
 
     // MARK: the owner's own ending
 
-    const val markHandled = "Mark as handled"
-    const val markHandledTitle = "Mark this item as handled?"
-    const val markHandledBody = "It stops being something this project owes anyone. The reason is what the record gains, because nothing " +
-        "on the line could verify the ending for itself — the task, its branch and its history stay where they are."
-    const val markHandledReason = "Why is it no longer open?"
-    /** The door's own ceiling (`MAX_OPEN_ITEM_RESOLUTION_NOTE`). */
-    const val markHandledMaxLength = 2_000
+    val markHandled get() = t(Projects.projectMarkHandled)
+    val markHandledTitle get() = t(Projects.projectMarkHandledTitle)
+    val markHandledBody get() = t(Projects.projectMarkHandledBody)
+    val markHandledReason get() = t(Projects.projectWhyNoLongerOpen)
 
-    /** Whether the owner may close this item themselves: it is theirs, and its kind is one the door closes by hand. */
-    fun markable(row: JsonObject): Boolean = row.text("assignee") == "OWNER" && row.text("kind") in handClosableKinds
-
-    // MARK: Observe again's reason (§10.8)
-
-    /** The door requires a reason, so the press asks for one first, as Mark as handled does, and says what an observation does. */
-    const val observeTitle = "Look at the line again?"
-    const val observeBody = "A runner fetches the line and looks for each finished task’s commit on it. Whatever it finds is recorded as " +
-        "landed, and the tasks waiting on that work start. Your reason goes on the record."
-    const val observeReason = "Why look again?"
-    /** The door's own ceiling: blank or longer is 400 `INTEGRATION_OBSERVE_REASON_REQUIRED`. */
-    const val observeReasonMaxLength = 2_000
+    /** Whether the owner may close this item themselves: X-E5's silence alone, theirs to judge as dealt with (§4.6). */
+    fun markable(row: JsonObject): Boolean = row.text("assignee") == "OWNER" && row.text("kind") == "LANDING_LEASE_EXPIRED"
 
     // What a refused press says, by the door it went through (the browser's headlines).
-    const val notMarkedHandled = "The item was not closed"
-    const val notRerunCheck = "The check was not re-run"
-    const val notRetriedLanding = "The task integration was not retried"
-    const val notRunAgain = "The task was not run again"
-    const val notReturned = "That item was not sent back"
-    const val notResumed = "The coordinator was not resumed"
-    const val notAbandoned = "The attempt was not ended"
-    const val notAccepted = "The work was not accepted"
-    const val notObserved = "No observation was queued"
+    val notMarkedHandled get() = t(Projects.projectItemNotClosed)
+    val notResumed get() = t(Projects.projectNotResumed)
+    val notAbandoned get() = t(Projects.projectAbandonFailed)
+    val notAccepted get() = t(Projects.projectAcceptFailed)
 
     /** The headline a refusal of [verb] is said under, ahead of the server's reason; null for a verb this card does not press. */
     fun refusalHeadline(verb: CardVerb): String? = when (verb) {
         CardVerb.MARK_HANDLED -> notMarkedHandled
-        CardVerb.RERUN_CHECK -> notRerunCheck
-        CardVerb.RETRY_INTEGRATION -> notRetriedLanding
-        CardVerb.RETRY_TASK -> notRunAgain
-        CardVerb.RETURN_COORDINATOR -> notReturned
         CardVerb.RESUME -> notResumed
         CardVerb.ABANDON -> notAbandoned
         CardVerb.ACCEPT -> notAccepted
-        CardVerb.OBSERVE -> notObserved
         else -> null
     }
 
     // MARK: the coordinator's handling (§4.7 H1)
 
     /** The rows a card draws while a rerun or an observation it asked for is in flight: what is running, and the reason given for it. */
-    const val handlingLabel = "Handling"
-    const val reasonLabel = "Reason"
+    val handlingLabel get() = t(Projects.projectTagHandling)
+    val reasonLabel get() = t(Projects.projectFactReason)
+    /** The fold under a long value, and the line that opens it again. */
+    val showLess get() = t(Common.showLess)
+    val showDetails get() = t(Projects.taskStartShowDetails)
+    val chatAboutThis get() = t(Sessions.ownerRequestChat)
+    val back get() = t(Common.back)
 
     /** "Observing main…": an observation lands nothing and re-runs nothing, it only looks (§10.8), so it says its own words. */
-    fun observing(branch: String) = "Observing $branch…"
+    fun observing(branch: String) = t(Projects.projectObserving, mapOf("branch" to branch))
 
     /** §4.7 H1 in one line (the browser's `handlingLine`): which rerun, which generation, where it is and since when it was asked —
      * "the rerun of the landing — generation 3 is queued · asked 2m ago" — and for an observation, "Observing main… — running · asked
@@ -293,239 +243,188 @@ object ExceptionCards {
     fun handlingLine(row: JsonObject, now: Instant = Instant.now(), main: String = "main"): String? {
         val handling = row.obj("handling") ?: return null
         val running = handling.text("state") == "RUNNING"
-        val asked = "asked ${ago(handling.text("startedAt"), now)}"
-        if (handling.text("jobKind") == "OBSERVE_LANDING") return "${observing(main)} — ${if (running) "running" else "queued"} · $asked"
+        val asked = ago(handling.text("startedAt"), now)
+        if (handling.text("jobKind") == "OBSERVE_LANDING")
+            return t(if (running) Projects.projectHandlingObservingRunning else Projects.projectHandlingObservingQueued,
+                mapOf("line" to observing(main), "ago" to asked))
         val check = handling.text("jobKind")?.let { it == "CHECK_PROMOTION" } ?: (row.text("promotionId") != null)
-        val rerun = if (check) "the re-check of the merge into $main" else "the rerun of the landing"
-        return "$rerun — generation ${handling.number("generation")} ${if (running) "is running" else "is queued"} · $asked"
+        val rerun = if (check) t(Projects.projectRerunMerge, mapOf("branch" to main)) else t(Projects.projectRerunLanding)
+        return t(if (running) Projects.projectHandlingRunning else Projects.projectHandlingQueued,
+            mapOf("rerun" to rerun, "generation" to handling.number("generation").toString(), "ago" to asked))
     }
 
     /** The reason the rerun or observation was asked for, as its asker gave it; null when nothing is handling the item. */
     fun handlingReason(row: JsonObject): String? = row.obj("handling")?.text("reason")?.takeIf { it.isNotBlank() }
 
-    /** The browser's `ago`: "just now" under ten seconds, then "12m ago". */
+    /** The browser's `ago`: "just now" under ten seconds, then "12m ago", in the reader's language (`SpanWords.ago`). */
     private fun ago(iso: String?, now: Instant): String {
-        val at = parse(iso) ?: return if (iso == null) "never" else "unknown"
+        val at = parseInstant(iso) ?: return if (iso == null) t(Projects.watchNever) else t(Common.unknown)
         val seconds = Duration.between(at, now).seconds
-        return if (seconds < 10) "just now" else "${span(Duration.ofSeconds(seconds))} ago"
+        return SpanWords.ago(if (seconds < 10) "just now" else "${BackgroundWakeCard.duration(seconds)} ago", l10n)
     }
 
     // MARK: the heading and the footer
 
-    /** An escalated item's heading while its coordinator cannot be reached — web's `ESCALATED_UNREACHABLE_HEADING`, verbatim. */
-    const val escalatedUnreachableHeading = "Now yours — the coordinator can’t take messages"
-    /** The same item while its coordinator can be asked again, with no number: the card's one clock is the total wait at its top right
-     * (board owner-exception-who-fixes, D3 = A), and how long the coordinator had it is in Details. Web's `ESCALATED_REACHABLE_HEADING`. */
-    const val escalatedReachableHeading = "Now yours — the coordinator didn’t get to it"
-    const val coordinatorEndedHeading = "Now yours — the coordinator conversation ended"
-    const val handedOverHeading = "Now yours — the coordinator handed it over"
-    const val noCoordinatorHeading = "Now yours — this project has no coordinator"
-
-    /** How the item became the owner's, one sentence per way; null for an item that was the owner's from the start. */
-    fun heading(row: JsonObject, now: Instant = Instant.now()): String? {
-        if (row.obj("baseline") != null) return LandingCheckCopy.title(row.obj("facts")?.text("targetRef")?.removePrefix("refs/heads/") ?: "the project branch")
-        // §4.6 X-E5 (revision 23): the item is escalated at birth, so `waitedBeforeEscalation` would only ever say "1s". Its heading
+    /** The heading of an item whose title is not it: a failing landing baseline's, and X-E5's. */
+    fun heading(row: JsonObject): String? {
+        if (row.obj("baseline") != null)
+            return landingCheck.title(row.obj("facts")?.text("targetRef")?.removePrefix("refs/heads/") ?: t(Projects.projectTheProjectBranch))
+        // §4.6 X-E5 (revision 23): the item is escalated at birth, so its heading
         // is the fact it is about — how long the claim has been silent, counted from the last report the runner made (board v4 06).
         if (row.text("kind") == "LANDING_LEASE_EXPIRED") {
             val silent = leaseSilentMinutes(row)
-            return if (silent == null) "Now yours — no report from the runner"
-            else "Now yours — no report from the runner for ${silent}m"
+            return if (silent == null) t(Projects.projectYoursNoReport)
+            else t(Projects.projectYoursNoReportFor, mapOf("count" to silent))
         }
-        return headingByReason(row, now)
+        return null
     }
 
-    private fun headingByReason(row: JsonObject, now: Instant): String? = when (row.text("assigneeReason")) {
-        // The clock moved it, but with no coordinator to ask or message (the server's reading, which the doors already show), "no one
-        // acted" would point at somebody who cannot.
-        "ESCALATED" -> if (row.flag("coordinatorUnreachable")) escalatedUnreachableHeading else escalatedReachableHeading
-        "COORDINATOR_ENDED" -> coordinatorEndedHeading
-        "CHAIN_LIMIT" -> "Now yours — the 3rd failure in this chain"
-        "HANDED_OVER" -> handedOverHeading
-        "NO_COORDINATOR" -> noCoordinatorHeading
-        else -> null
-    }
-
-    /** The card's first line: how it became the owner's, or its own title. */
-    fun headingLine(row: JsonObject, now: Instant = Instant.now()): String = heading(row, now) ?: row.text("title").orEmpty()
+    /** The card's first line: its [heading], or its own title. */
+    fun headingLine(row: JsonObject): String = heading(row) ?: row.text("title").orEmpty()
 
     /** What escalated, under a heading that is not the title; null when the heading is the title. */
-    fun subject(row: JsonObject, now: Instant = Instant.now()): String? = if (heading(row, now) == null) null else row.text("title")
+    fun subject(row: JsonObject): String? = if (heading(row) == null) null else row.text("title")
 
     /** The minutes the claim had been silent when the item was opened — the server's own count, off the two instants the row carries.
      * Nil when the row predates the facts. */
     fun leaseSilentMinutes(row: JsonObject): Int? {
         val lease = row.obj("lease") ?: return null
-        val reported = lease.text("lastReportAt")?.let(::parse) ?: return null
-        val opened = (row.text("escalatedAt") ?: row.text("waitingSince"))?.let(::parse) ?: return null
+        val reported = lease.text("lastReportAt")?.let(::parseInstant) ?: return null
+        val opened = (row.text("escalatedAt") ?: row.text("waitingSince"))?.let(::parseInstant) ?: return null
         return maxOf(1, Duration.between(reported, opened).seconds.toInt() / 60)
-    }
-
-    /** How long the coordinator had it before the clock took it away; "a while" when the read does not say. */
-    fun waitedBeforeEscalation(row: JsonObject): String {
-        val escalated = parse(row.text("escalatedAt")) ?: return "a while"
-        val since = parse(row.text("waitingSince")) ?: return "a while"
-        return span(Duration.between(since, escalated))
     }
 
     /** How long it has been waiting. */
     fun waited(row: JsonObject, now: Instant = Instant.now()): String =
-        parse(row.text("waitingSince"))?.let { span(Duration.between(it, now)) } ?: "a while"
+        parseInstant(row.text("waitingSince"))?.let { span(Duration.between(it, now)) } ?: t(Projects.projectAWhile)
 
-    const val ownerPrefix = "Owner: you"
-    const val cameToOwnerAt = " · came to the owner at "
-
-    /** "Owner: you · waiting 2h 10m", and when a clock moved it, how long the coordinator had it first. */
+    /** "Owner: you · waiting 2h 10m". */
     fun ownerLine(row: JsonObject, now: Instant = Instant.now()): String {
-        val waiting = "$ownerPrefix · waiting ${waited(row, now)}"
-        // §4.6 X-E5 is escalated at birth: there is no window it waited the coordinator through, so the footer says the wait alone.
-        if (row.text("kind") == "LANDING_LEASE_EXPIRED" || row.text("escalatedAt") == null) return waiting
-        return waiting + cameToOwnerAt + waitedBeforeEscalation(row)
+        val waiting = t(Projects.projectWaited, mapOf("span" to waited(row, now)))
+        return t(Projects.projectOwnerYou, mapOf("waited" to waiting))
     }
 
-    private fun span(duration: Duration) = BackgroundWakeCard.duration(duration.seconds)
-    private fun parse(iso: String?): Instant? = iso?.let { runCatching { Instant.parse(it) }.getOrNull() }
+    private fun span(duration: Duration) = SpanWords.span(BackgroundWakeCard.duration(duration.seconds), l10n)
 
     // MARK: the fact block (§7.5, mock 5)
 
-    /** How one run of a fact's value is drawn: the card's prose, the machine's own words (mono), or a check's verdict (alert). */
-    enum class Face { PLAIN, MONO, BAD }
-    data class Run(val text: String, val face: Face = Face.PLAIN)
+    val taskLabel get() = t(Projects.projectFactTask)
+    val intoLabel get() = t(Projects.projectFactInto)
+    // §4.6 X-E5's lease block (board v4 06 c): the claim the item is about, in three rows.
+    val landingFactLabel get() = t(Projects.projectFactLanding)
+    val runnerFactLabel get() = t(Projects.projectFactRunner)
+    val stepFactLabel get() = t(Projects.projectFactStep)
+    /** The landing line's phase words, which `ProjectPage.phaseWords` names too; a lease row wears the same ones. */
+    private fun phaseWords(main: String) = mapOf("FETCH" to t(Sessions.projectPhaseFetching),
+        "MAIN_SYNC" to t(Sessions.projectPhaseSyncing, mapOf("branch" to main)), "REBASE" to t(Sessions.projectPhaseRebasing),
+        "MERGE" to t(Sessions.projectPhaseMerging), "CHECK" to t(Sessions.projectPhaseChecking),
+        "VERIFY" to t(Projects.projectPhaseVerifying), "PUSH" to t(Sessions.projectPhasePushing))
+    val theRunnerWord get() = t(Projects.projectLeaseTheRunner)
+    val nothingLandedWord get() = t(Projects.projectFactNothingLanded)
 
-    /** One fact: a label, its value in the runs it is drawn in, and — on the Check row — the failed check's log, hung under it. */
-    data class FactRow(val label: String, val runs: List<Run>, val logTail: CheckTail? = null) {
-        constructor(label: String, value: String, mono: Boolean = false) : this(label, listOf(Run(value, if (mono) Face.MONO else Face.PLAIN)))
-        val value: String get() = runs.joinToString("") { it.text }
+    /** The rows of the item's payload, in the browser's order (`ItemFactRows`), field for field. X-E5 draws the claim it is about in
+     * three rows instead of the item's sentence; an item an older build opened carries no lease and keeps that sentence. */
+    fun facts(row: JsonObject): ExceptionCards.Facts {
+        row.obj("baseline")?.let { baseline -> return ExceptionCards.Facts.Rows(listOf(
+            ExceptionCards.FactRow("", landingCheck.baselineBody),
+            ExceptionCards.FactRow(landingCheck.held, row.strings("heldTaskIds").size.toString()),
+            ExceptionCards.FactRow(landingCheck.upstream, baseline.text("upstreamSha").orEmpty(), mono = true),
+            ExceptionCards.FactRow(landingCheck.tip, baseline.text("targetSha").orEmpty(), mono = true),
+            ExceptionCards.FactRow(landingCheck.baseline, baseline.text("mergeTreeSha").orEmpty(), mono = true),
+            ExceptionCards.FactRow(landingCheck.label, baseline.obj("check")?.text("command").orEmpty(), mono = true),
+            ExceptionCards.FactRow("", landingCheck.resumes))) }
+
+        if (row.text("kind") == "LANDING_LEASE_EXPIRED") row.obj("lease")?.let { return ExceptionCards.Facts.Rows(leaseFacts(row, it)) }
+        val facts = row.obj("facts") ?: return ExceptionCards.Facts.DetailLine(row.text("detailLine").orEmpty())
+        val rows = mutableListOf<ExceptionCards.FactRow>()
+        facts.obj("task")?.text("title")?.let { rows += ExceptionCards.FactRow(taskLabel, it) }
+        facts.text("targetRef")?.let { ref ->
+            // The branch by its name: `refs/heads/main` is the server's spelling, not a person's.
+            var into = ref.removePrefix("refs/heads/")
+            facts.text("targetSha")?.let { into += " " + t(Projects.projectFactAt, mapOf("sha" to it.take(7))) }
+            if (facts.flag("nothingLanded")) into += " · " + nothingLandedWord
+            rows += ExceptionCards.FactRow(intoLabel, into)
+        }
+        return ExceptionCards.Facts.Rows(rows)
     }
 
-    /** What a failed check printed, folded from the end, where the reason it is red always is; its colour codes stripped. */
-    data class CheckTail(val lines: List<String>, val hidden: Int) {
-        val shown: List<String> get() = if (hidden == 0) lines else lines.takeLast(foldedLines)
-        /** "Show 3 more lines", or null when every line is on screen. */
-        val more: String? get() = if (hidden > 0) "Show $hidden more lines" else null
-
-        companion object {
-            const val foldedLines = 6
-            const val less = "Show less"
-            private val ansi = Regex("\u001B\\[[0-9;?]*[ -/]*[@-~]")
-
-            /** The tail as the card draws it, or null when the check printed nothing. */
-            fun of(outputTail: String?): CheckTail? {
-                val cleaned = outputTail?.replace(ansi, "") ?: return null
-                if (cleaned.isBlank()) return null
-                val lines = cleaned.split("\n")
-                return CheckTail(lines, maxOf(0, lines.size - foldedLines))
-            }
+    /** §4.6 X-E5's three rows: which landing on which runner and since when, and where the runner had got to (board v4 06 c). */
+    private fun leaseFacts(row: JsonObject, lease: JsonObject): List<ExceptionCards.FactRow> {
+        val rows = mutableListOf<ExceptionCards.FactRow>()
+        val generation = lease.number("generation")?.let { t(Projects.projectLeaseGeneration, mapOf("generation" to it)) }
+        val landing = listOfNotNull(row.obj("facts")?.obj("task")?.text("title"), generation).joinToString(" · ")
+        if (landing.isNotEmpty()) rows += ExceptionCards.FactRow(landingFactLabel, landing)
+        fun clock(at: String?): String? = parseInstant(at)?.let { instant ->
+            val time = instant.atZone(java.time.ZoneId.systemDefault())
+            "%02d:%02d".format(time.hour, time.minute)
         }
+        val runner = listOfNotNull(lease.text("runner") ?: theRunnerWord,
+            lease.text("lastReportAt")?.let(::clock)?.let { t(Projects.projectLeaseLastReport, mapOf("time" to it)) },
+            lease.text("leaseExpiredAt")?.let(::clock)?.let { t(Projects.projectLeaseExpired, mapOf("time" to it)) }).joinToString(" · ")
+        if (runner.isNotEmpty()) rows += ExceptionCards.FactRow(runnerFactLabel, runner)
+        // The M is the job kind's most rounds per claim (§7.2 V6), never `checkCount`: the two merge kinds have one round and name none.
+        val round = lease.number("round")?.let { n ->
+            if (lease.text("jobKind") == "LAND_TASK")
+                t(Projects.projectLivenessRoundOf, mapOf("round" to n, "total" to ExceptionCards.landTaskRoundsPerClaim))
+            else t(Projects.projectLivenessRound, mapOf("round" to n))
+        }
+        // The step in the landing line's own words where the phase has one, else the server's step word (iOS `leaseFacts`).
+        val step = listOfNotNull(lease.text("phase")?.let { phaseWords("main")[it] } ?: lease.text("step"),
+            lease.text("claimGeneration")?.let { t(Projects.projectLivenessClaim, mapOf("claim" to it)) }, round).joinToString(" · ")
+        if (step.isNotEmpty()) rows += ExceptionCards.FactRow(stepFactLabel, step)
+        return rows
+    }
+}
+
+/** The card's words in English, and everything about it that is not words: the shapes its rows and presses are drawn in, and the
+ * ceilings its doors carry. */
+object ExceptionCards : ExceptionCardWords(OrbitL10n(UiLanguage.EN)) {
+    /** The exceptions a project's coordinator always handles (the server's `COORDINATOR_EXCEPTION_KINDS`): never the owner's card. */
+    val coordinatorKinds = setOf("TASK_FAILED", "INTEGRATION_CONFLICT", "INTEGRATION_CHECK_FAILED", "INTEGRATION_ERROR", "DELIVERY_REVIEW",
+        "LANDING_UNOBSERVED")
+
+    /** The three weights a press is drawn in: the step this kind of exception asks for, the other way to take it, and the quiet rest. */
+    enum class PressTier { PRIMARY, SECONDARY, LINK }
+
+    /** One press: the server's action, its weight, what it is called and the line under it saying what pressing it does. */
+    data class CardPress(val action: String, val tier: PressTier, val label: String, val consequence: String)
+
+    /** J12's rule (contract §4.6 revision 23 E1): a `CHECK_PROMOTION` never pushes, and a v2 claim that never recorded a PUSH proves
+     * none happened. A legacy claim reports only between steps, so its silence proves nothing — nor does a row without facts. */
+    fun pushIsImpossible(lease: JsonObject?): Boolean =
+        lease?.text("jobKind") == "CHECK_PROMOTION" || (lease?.text("progressProtocol") == "v2" && lease?.flag("pushReported") == false)
+
+    /** The English halves of `projectOwnerYou`, `projectLeaseGeneration`, `…LastReport` and `…Expired`, which the card draws as
+     * whole catalog sentences. Nothing is drawn from these: iOS keeps the same words (`OwnerItemCards.ownerPrefix`,
+     * `generationWord`, …) and `ExceptionCardsTest` compares the two clients' word lists by them. */
+    const val ownerPrefix = "Owner: you"
+    const val generationWord = "generation"
+    const val lastReportWord = "last report"
+    const val leaseExpiredWord = "lease expired"
+
+    /** The door's own ceiling (`MAX_OPEN_ITEM_RESOLUTION_NOTE`). */
+    const val markHandledMaxLength = 2_000
+    /** The most rounds one claim of a `LAND_TASK` can run: the M of "round N of M" (§7.2 V6) — the first round plus up to two refetches
+     * when the push loses a race (contract J5, appendix A-Q5; runner-go `integrate.go` `integrationRefetchRounds + 1`). iOS
+     * `ProjectPage.landTaskRoundsPerClaim`. Here because core is what this card and the app's landing head and page both reach. */
+    const val landTaskRoundsPerClaim = 3
+
+    /** How one run of a fact's value is drawn: the card's prose, or the machine's own words (mono). */
+    enum class Face { PLAIN, MONO }
+    data class Run(val text: String, val face: Face = Face.PLAIN)
+
+    /** One fact: a label and its value in the runs it is drawn in. */
+    data class FactRow(val label: String, val runs: List<Run>) {
+        constructor(label: String, value: String, mono: Boolean = false) : this(label, listOf(Run(value, if (mono) Face.MONO else Face.PLAIN)))
+        val value: String get() = runs.joinToString("") { it.text }
     }
 
     /** What the card draws for the item's facts: the payload's rows, or — for a row whose payload this build cannot read — the
      * server's own sentence, as the card drew it before the rows existed. */
     sealed interface Facts {
         data class DetailLine(val line: String) : Facts
-        data class Rows(val rows: List<FactRow>) : Facts {
-            /** The failed check's log, wherever its row is. */
-            val logTail: CheckTail? get() = rows.firstNotNullOfOrNull { it.logTail }
-        }
+        data class Rows(val rows: List<FactRow>) : Facts
     }
-
-    const val taskLabel = "Task"
-    const val intoLabel = "Into"
-    const val filesLabel = "Files"
-    const val afterAFixLabel = "After a fix"
-    // §4.6 X-E5's lease block (board v4 06 c): the claim the item is about, in three rows.
-    const val landingFactLabel = "Landing"
-    const val runnerFactLabel = "Runner"
-    const val stepFactLabel = "Step"
-    /** The landing line's phase words, which `ProjectPage.phaseWords` names too; a lease row wears the same ones. */
-    private val phaseWords = mapOf("FETCH" to "fetching", "MAIN_SYNC" to "syncing main", "REBASE" to "rebasing", "MERGE" to "merging",
-        "CHECK" to "checking", "VERIFY" to "verifying", "PUSH" to "pushing")
-    const val generationWord = "generation"
-    const val lastReportWord = "last report"
-    const val leaseExpiredWord = "lease expired"
-    const val theRunnerWord = "The runner"
-    /** The most rounds one claim of a `LAND_TASK` can run: the M of "round N of M" (§7.2 V6) — the first round plus up to two refetches
-     * when the push loses a race (contract J5, appendix A-Q5; runner-go `integrate.go` `integrationRefetchRounds + 1`). iOS
-     * `ProjectPage.landTaskRoundsPerClaim`. Here because core is what this card and the app's landing head and page both reach. */
-    const val landTaskRoundsPerClaim = 3
-    const val checkLabel = "Check"
-    const val branchLabel = "Branch"
-    const val howLabel = "How"
-    const val retriesLabel = "Retries"
-    const val errorLabel = "Error"
-    const val nothingLanded = " · nothing landed"
-    const val afterAFix = "push to the task branch — Orbit re-integrates and re-checks on its own"
-    const val branchUnchanged = "unchanged — the task passed on its own branch; it fails only on the combined tree"
-
-    /** The rows of the item's payload, in the browser's order (`ItemFactRows`), field for field. X-E5 draws the claim it is about in
-     * three rows instead of the item's sentence; an item an older build opened carries no lease and keeps that sentence. */
-    fun facts(row: JsonObject): Facts {
-        row.obj("baseline")?.let { baseline -> return Facts.Rows(listOf(
-            FactRow("", LandingCheckCopy.baselineBody),
-            FactRow(LandingCheckCopy.held, row.strings("heldTaskIds").size.toString()),
-            FactRow(LandingCheckCopy.upstream, baseline.text("upstreamSha").orEmpty(), mono = true),
-            FactRow(LandingCheckCopy.tip, baseline.text("targetSha").orEmpty(), mono = true),
-            FactRow(LandingCheckCopy.baseline, baseline.text("mergeTreeSha").orEmpty(), mono = true),
-            FactRow(LandingCheckCopy.label, baseline.obj("check")?.text("command").orEmpty(), mono = true),
-            FactRow("", LandingCheckCopy.resumes))) }
-
-        if (row.text("kind") == "LANDING_LEASE_EXPIRED") row.obj("lease")?.let { return Facts.Rows(leaseFacts(row, it)) }
-        val facts = row.obj("facts") ?: return Facts.DetailLine(row.text("detailLine").orEmpty())
-        val rows = mutableListOf<FactRow>()
-        val task = facts.obj("task")
-        task?.text("title")?.let { rows += FactRow(taskLabel, it) }
-        facts.text("targetRef")?.let { ref ->
-            // The branch by its name: `refs/heads/main` is the server's spelling, not a person's.
-            var into = ref.removePrefix("refs/heads/")
-            facts.text("targetSha")?.let { into += " at ${it.take(7)}" }
-            if (facts.flag("nothingLanded")) into += nothingLanded
-            rows += FactRow(intoLabel, into)
-        }
-        val files = facts.strings("files")
-        if (files.isNotEmpty()) rows += FactRow(filesLabel, files.joinToString(" · "), mono = true)
-        // Only where the item is about a task: the push this sentence describes is to that task's branch.
-        if (task != null && files.isNotEmpty()) rows += FactRow(afterAFixLabel, afterAFix)
-        facts.obj("check")?.let { check ->
-            rows += FactRow(checkLabel, listOf(Run(check.text("command").orEmpty(), Face.MONO), Run(" · "), Run(checkVerdict(check), Face.BAD),
-                Run(" after ${checkDuration((check["durationMs"] as? JsonPrimitive)?.doubleOrNull ?: 0.0)}")),
-                CheckTail.of(check.text("outputTail")))
-        }
-        // The server writes the sentence by the job the check failed in (a task's landing, or a promotion of the project branch or of one
-        // task's branch to main); a server older than `branchLine` leaves the task's.
-        if (facts.flag("branchUnchanged")) rows += FactRow(branchLabel, facts.text("branchLine") ?: branchUnchanged)
-        facts.obj("failure")?.let { failure ->
-            rows += FactRow(howLabel, howFailed(failure))
-            chainStanding(failure)?.let { rows += FactRow(retriesLabel, it) }
-        }
-        facts.text("errorCode")?.let { rows += FactRow(errorLabel, it, mono = true) }
-        return Facts.Rows(rows)
-    }
-
-    /** §4.6 X-E5's three rows: which landing on which runner and since when, and where the runner had got to (board v4 06 c). */
-    private fun leaseFacts(row: JsonObject, lease: JsonObject): List<FactRow> {
-        val rows = mutableListOf<FactRow>()
-        val generation = lease.number("generation")?.let { "$generationWord $it" }
-        val landing = listOfNotNull(row.obj("facts")?.obj("task")?.text("title"), generation).joinToString(" · ")
-        if (landing.isNotEmpty()) rows += FactRow(landingFactLabel, landing)
-        fun clock(at: String?): String? = parse(at)?.let { instant ->
-            val time = instant.atZone(java.time.ZoneId.systemDefault())
-            "%02d:%02d".format(time.hour, time.minute)
-        }
-        val runner = listOfNotNull(lease.text("runner") ?: theRunnerWord,
-            lease.text("lastReportAt")?.let(::clock)?.let { "$lastReportWord $it" },
-            lease.text("leaseExpiredAt")?.let(::clock)?.let { "$leaseExpiredWord $it" }).joinToString(" · ")
-        if (runner.isNotEmpty()) rows += FactRow(runnerFactLabel, runner)
-        // The M is the job kind's most rounds per claim (§7.2 V6), never `checkCount`: the two merge kinds have one round and name none.
-        val round = lease.number("round")?.let { n -> "round $n" + (if (lease.text("jobKind") == "LAND_TASK") " of $landTaskRoundsPerClaim" else "") }
-        // The step in the landing line's own words where the phase has one, else the server's step word (iOS `leaseFacts`).
-        val step = listOfNotNull(lease.text("phase")?.let { phaseWords[it] } ?: lease.text("step"),
-            lease.text("claimGeneration")?.let { "claim $it" }, round).joinToString(" · ")
-        if (step.isNotEmpty()) rows += FactRow(stepFactLabel, step)
-        return rows
-    }
-
-    /** How a check ended: the code it returned, or that its budget ran out. */
-    fun checkVerdict(check: JsonObject): String = check.number("exitCode")?.let { "exit $it" }
-        ?: if (check.flag("timedOut")) "timed out" else "no exit code"
 
     /** How long a check took, as the browser's `checkDuration` rounds it: "48s", "6m 12s", "1h 4m". */
     fun checkDuration(ms: Double): String {
@@ -534,295 +433,5 @@ object ExceptionCards {
         if (h > 0) return if (m > 0) "${h}h ${m}m" else "${h}h"
         if (m > 0) return if (s > 0) "${m}m ${s}s" else "${m}m"
         return "${s}s"
-    }
-
-    private val how = mapOf(
-        "ACCEPTANCE_EXIT_MISMATCH" to "the acceptance command exited",
-        "RUN_FAILED" to "a turn of the run failed",
-        "RUNNER_FINALIZED_FAILED" to "the runner finished the run as failed",
-        "REAPED_API_ERROR" to "the run stopped on an API or sign-in error and was reaped",
-        "ATTEMPT_LOST_RUNNER_OFFLINE" to "its runner went offline and the attempt was taken back",
-        "ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED" to "its runtime never started and the attempt was taken back",
-        "REPORTED_FAILED" to "somebody filed it as failed")
-
-    /** Why an attempt failed, in the browser's words, the same sentence whether or not it knows the reason. */
-    fun howFailed(failure: JsonObject): String {
-        val said = failure.text("how")?.let { how[it] } ?: "the task failed"
-        val exitCode = failure.number("exitCode") ?: return said
-        return "$said $exitCode (expected ${failure.number("expectedExitCode") ?: 0})"
-    }
-
-    /** Where the attempt's chain stands; null when the payload carries no counts. */
-    fun chainStanding(failure: JsonObject): String? {
-        val attempt = failure.number("attempt") ?: return null
-        val limit = failure.number("limit") ?: return null
-        val standing = "attempt $attempt of $limit in this chain"
-        return if (attempt >= limit) "$standing — this one is the owner's" else "$standing — the ${ordinal(limit)} failure goes straight to the owner"
-    }
-
-    fun ordinal(n: Int): String {
-        if (n % 100 in 11..13) return "${n}th"
-        return when (n % 10) { 1 -> "${n}st"; 2 -> "${n}nd"; 3 -> "${n}rd"; else -> "${n}th" }
-    }
-
-    // MARK: "Who fixes it?" (board docs/mocks/owner-exception-who-fixes, D1–D4 = A; web `WhoFixesItCard`)
-    //
-    // The owner exception card organised around the owner's first question: the heading is the live cause, a subline says what it is,
-    // then WHO FIXES IT? — the coordinator (why it can or cannot, and the one press that brings it back or hands this to it) and you
-    // (the task session) — then how it ends, the facts folded into Details, and after a divider the two ways to end it without fixing
-    // it. One clock: the total wait at the top right. D1 = A: a repair press only repairs the coordinator; once it is back the item
-    // reads askable and the card turns into the reachable card where it is. Every word is web's (`ExceptionCardsTest` reads it).
-
-    const val whoFixesIt = "Who fixes it?"
-    const val whoFixesCoordinator = "The coordinator"
-    const val whoFixesYou = "You"
-    const val fixItMyself = "Fix it myself"
-    const val startNewCoordinator = "Start a new coordinator"
-    const val setUpCoordinator = "Set up a coordinator…"
-    const val chatFirstLink = "or Chat about this first"
-    const val askAgainOnceBack = "Once it’s back, Ask the coordinator again hands this to it with a fresh clock."
-    const val runnerDownSentence = "Its runner is offline. Ask again comes back here as soon as it is."
-    const val coordinatorEndedSentence = "Its conversation was completed."
-    const val noCoordinatorSentence = "This project isn’t coordinated."
-    const val handedOverSentence = "It handed this to you on purpose."
-    /** The web's `HANDOVER_NOTE_CAPTION`: the caption over the coordinator's hand-over note, in the coordinator row. */
-    const val handoverNoteCaption = "Why the coordinator handed it over"
-    const val closesByItself = "Closes by itself once this work lands — push a fix to the task branch and you’re done."
-    const val alreadySettled = "Already settled?"
-    const val markHandledSettledConsequence = "The work landed another way. Your reason goes on the record."
-    const val cancelTaskSettledConsequence = "Stops the task. This item closes with it."
-    const val detailsLabel = "Details"
-    const val cameToYouLabel = "Came to you"
-    /** How many files Details lists before "and N more". */
-    const val detailFilesShown = 5
-    /** The coordinator card's Change workspace… press (web `CHANGE_COPY.button`). */
-    const val changeWorkspace = "Change workspace…"
-
-    /** The subline's word for what kind of exception this is (web `WHO_FIXES_KIND`). */
-    val whoFixesKind = mapOf("INTEGRATION_CONFLICT" to "Merge conflict", "INTEGRATION_CHECK_FAILED" to "Checks failed",
-        "INTEGRATION_ERROR" to "Integration error", "TASK_FAILED" to "Task failed", "DELIVERY_REVIEW" to "Delivery review")
-    /** A delivery review's subline word, by the reason it was opened (web `REVIEW_HEADING`); else the item's title. */
-    private val reviewHeading = mapOf("CRITERION_EXEMPTION_ARGUED" to "Kept the judgment method Orbit questioned",
-        "OUTSIDE_DECLARED_SCOPE" to "Changed files it didn’t declare", "MERGE_REFUSED_BY_GIT" to "Git refused to merge it")
-    /** What "Fix it myself" opens and what the owner does there, by kind (web `FIX_IT_MYSELF_CONSEQUENCE`). */
-    val fixItMyselfConsequence = mapOf(
-        "INTEGRATION_CONFLICT" to "Opens the task session. Fix the conflict there and push to the task branch.",
-        "INTEGRATION_CHECK_FAILED" to "Opens the task session. Fix the check there and push to the task branch.",
-        "DEFAULT" to "Opens the task session.")
-
-    fun fixItMyselfLine(row: JsonObject): String = fixItMyselfConsequence[row.text("kind")] ?: fixItMyselfConsequence.getValue("DEFAULT")
-
-    /** The one fix a broken coordinator workspace has (web `COORDINATOR_FIX_LABEL`). */
-    fun fixLabel(cause: CoordinatorCause, workspace: String): String? = when (cause) {
-        CoordinatorCause.WORKSPACE_DISABLED -> "Enable $workspace"
-        CoordinatorCause.WORKSPACE_TRASHED -> "Restore $workspace"
-        CoordinatorCause.WORKSPACE_UNBOUND -> "Bind $workspace to a runner"
-        else -> null
-    }
-
-    /** Why the coordinator can or cannot take this item right now (board part 6's rows). */
-    enum class CoordinatorCause { WORKSPACE_DISABLED, WORKSPACE_TRASHED, WORKSPACE_UNBOUND, RUNNER_DOWN, COORDINATOR_ENDED, NO_COORDINATOR, ESCALATED, HANDED_OVER }
-
-    data class CoordinatorReading(val cause: CoordinatorCause, val workspaceId: String? = null, val workspaceName: String? = null)
-
-    /** What the card reads of `GET /projects/:id/coordinator/status` (docs/project-coordinator-status-contract.md) — only this. */
-    data class CoordinatorStatus(val state: String?, val workspaceId: String?, val workspaceName: String?, val sessionLifecycleState: String?,
-        val refusalDetail: String?) {
-        companion object {
-            fun of(view: JsonObject?): CoordinatorStatus? {
-                val state = view?.text("state") ?: return null
-                val coordination = view.obj("coordination")
-                return CoordinatorStatus(state, coordination?.text("workspaceId"), coordination?.text("workspaceName"),
-                    coordination?.obj("session")?.text("lifecycleState"), view.obj("openability")?.text("refusalDetail"))
-            }
-        }
-    }
-
-    /** The two facts of the coordinator's workspace a LIVE status does not carry, from `GET /workspaces`: [bound] is null where the
-     * list does not say (no `runnerId` key), so an older read never claims a workspace is unbound. */
-    data class WorkspaceFacts(val enabled: Boolean?, val bound: Boolean?) {
-        companion object {
-            fun of(workspace: JsonObject?): WorkspaceFacts? = workspace?.let {
-                WorkspaceFacts(bool(it, "enabled"), if (it.containsKey("runnerId")) it.text("runnerId") != null else null)
-            }
-        }
-    }
-
-    private fun bool(row: JsonObject, key: String): Boolean? = (row[key] as? JsonPrimitive)?.booleanOrNull
-
-    /** The kinds the card draws once they are the owner's by escalation, a hand-over, an ended or missing coordinator. A failed
-     * chain's 3rd failure, a silent landing claim, and a failing landing baseline keep cards of their own. */
-    private val whoFixesKinds = setOf("INTEGRATION_CONFLICT", "INTEGRATION_CHECK_FAILED", "INTEGRATION_ERROR", "TASK_FAILED", "DELIVERY_REVIEW")
-
-    fun whoFixesIt(row: JsonObject): Boolean = row.obj("baseline") == null &&
-        row.text("assignee") == "OWNER" && row.text("kind") in whoFixesKinds &&
-        row.text("assigneeReason") != "CHAIN_LIMIT" && row.text("assigneeReason") != "DEFAULT"
-
-    /** Whether the server drew Ask again: the coordinator can take it, and the status is not read. */
-    fun askable(row: JsonObject): Boolean = "ASK_COORDINATOR_AGAIN" in row.strings("actions")
-
-    /**
-     * The live cause, board part 6 (web `readCoordinatorCause`). Askable first; otherwise what the coordinator status says is wrong —
-     * the bound workspace (UNAVAILABLE's refusal detail, or for a LIVE conversation the workspace list), no coordinator ever, a
-     * conversation that ended — and, when nothing else is wrong, its run is down. Without a status read yet, the row decides.
-     */
-    fun readCoordinatorCause(row: JsonObject, status: CoordinatorStatus? = null, workspace: WorkspaceFacts? = null): CoordinatorReading {
-        fun read(cause: CoordinatorCause) = CoordinatorReading(cause, status?.workspaceId, status?.workspaceName)
-        if (askable(row)) return read(if (row.text("assigneeReason") == "HANDED_OVER") CoordinatorCause.HANDED_OVER else CoordinatorCause.ESCALATED)
-        val unreachable = bool(row, "coordinatorUnreachable")
-        if (status != null) {
-            if (status.state == "UNAVAILABLE") return read(when (status.refusalDetail) {
-                "WORKSPACE_DISABLED" -> CoordinatorCause.WORKSPACE_DISABLED
-                "WORKSPACE_TRASHED" -> CoordinatorCause.WORKSPACE_TRASHED
-                "WORKSPACE_UNBOUND" -> CoordinatorCause.WORKSPACE_UNBOUND
-                else -> CoordinatorCause.COORDINATOR_ENDED
-            })
-            if (status.state == "NEVER_OPENED") return read(CoordinatorCause.NO_COORDINATOR)
-            if (status.state == "TRASHED") return read(CoordinatorCause.COORDINATOR_ENDED)
-            if (status.sessionLifecycleState == "COMPLETED") return read(CoordinatorCause.COORDINATOR_ENDED)
-            // It takes a message but cannot be asked: the conversation is over.
-            if (unreachable == false) return read(CoordinatorCause.COORDINATOR_ENDED)
-            if (workspace?.enabled == false) return read(CoordinatorCause.WORKSPACE_DISABLED)
-            if (workspace?.bound == false) return read(CoordinatorCause.WORKSPACE_UNBOUND)
-            return read(CoordinatorCause.RUNNER_DOWN)
-        }
-        if (row.text("assigneeReason") == "NO_COORDINATOR" || row.obj("chat")?.text("refusal") == "NO_COORDINATOR") return read(CoordinatorCause.NO_COORDINATOR)
-        if (unreachable == false || row.text("assigneeReason") == "COORDINATOR_ENDED") return read(CoordinatorCause.COORDINATOR_ENDED)
-        return read(CoordinatorCause.RUNNER_DOWN)
-    }
-
-    /** The card's heading for each cause (board part 6, first column). */
-    fun whoFixesHeading(cause: CoordinatorCause): String = when (cause) {
-        CoordinatorCause.COORDINATOR_ENDED -> coordinatorEndedHeading
-        CoordinatorCause.NO_COORDINATOR -> noCoordinatorHeading
-        CoordinatorCause.ESCALATED -> escalatedReachableHeading
-        CoordinatorCause.HANDED_OVER -> handedOverHeading
-        else -> escalatedUnreachableHeading
-    }
-
-    /** The coordinator row's status sentence (board part 6, second column). */
-    fun coordinatorRowSentence(row: JsonObject, reading: CoordinatorReading): String {
-        val its = reading.workspaceName?.let { "Its workspace $it" } ?: "Its workspace"
-        return when (reading.cause) {
-            CoordinatorCause.WORKSPACE_DISABLED -> "$its is disabled, so it can’t take messages."
-            CoordinatorCause.WORKSPACE_TRASHED -> "$its is in Trash, so it can’t take messages."
-            CoordinatorCause.WORKSPACE_UNBOUND -> "$its isn’t bound to a runner."
-            CoordinatorCause.RUNNER_DOWN -> runnerDownSentence
-            CoordinatorCause.COORDINATOR_ENDED -> coordinatorEndedSentence
-            CoordinatorCause.NO_COORDINATOR -> noCoordinatorSentence
-            CoordinatorCause.ESCALATED -> "Reachable. It had this for ${waitedBeforeEscalation(row)} and didn’t get to it."
-            // The coordinator's own note is drawn under its caption (OwnerCardTranslation.handoverNote), not in here.
-            CoordinatorCause.HANDED_OVER -> handedOverSentence
-        }
-    }
-
-    /** What a coordinator-row press does. */
-    enum class RowPressKind { ASK_AGAIN, CHAT_FIRST, FIX, CHANGE_WORKSPACE, START_NEW_COORDINATOR, SET_UP_COORDINATOR }
-
-    /** One coordinator-row press: what it does, its weight (LINK is a text link) and its label. */
-    data class RowPress(val kind: RowPressKind, val tier: PressTier, val label: String)
-
-    /** The coordinator row's presses (board part 6, third column), in order, with their weight. */
-    fun coordinatorRowPresses(reading: CoordinatorReading): List<RowPress> {
-        val ask = actionLabels.getValue("ASK_COORDINATOR_AGAIN")
-        val chat = RowPress(RowPressKind.CHAT_FIRST, PressTier.LINK, chatFirstLink)
-        return when (reading.cause) {
-            CoordinatorCause.WORKSPACE_DISABLED, CoordinatorCause.WORKSPACE_TRASHED, CoordinatorCause.WORKSPACE_UNBOUND -> reading.workspaceName
-                ?.let { listOf(RowPress(RowPressKind.FIX, PressTier.PRIMARY, fixLabel(reading.cause, it)!!),
-                    RowPress(RowPressKind.CHANGE_WORKSPACE, PressTier.LINK, changeWorkspace)) }
-                ?: listOf(RowPress(RowPressKind.CHANGE_WORKSPACE, PressTier.SECONDARY, changeWorkspace))
-            CoordinatorCause.RUNNER_DOWN -> listOf(RowPress(RowPressKind.CHANGE_WORKSPACE, PressTier.SECONDARY, changeWorkspace))
-            CoordinatorCause.COORDINATOR_ENDED -> listOf(RowPress(RowPressKind.START_NEW_COORDINATOR, PressTier.PRIMARY, startNewCoordinator))
-            CoordinatorCause.NO_COORDINATOR -> listOf(RowPress(RowPressKind.SET_UP_COORDINATOR, PressTier.PRIMARY, setUpCoordinator))
-            CoordinatorCause.ESCALATED -> listOf(RowPress(RowPressKind.ASK_AGAIN, PressTier.PRIMARY, ask), chat)
-            // D4 = A: the owner was handed this on purpose, so "Fix it myself" leads and Ask again is the second weight.
-            CoordinatorCause.HANDED_OVER -> listOf(RowPress(RowPressKind.ASK_AGAIN, PressTier.SECONDARY, ask), chat)
-        }
-    }
-
-    /** Ask again's note naming the project's escalation window (web `askAgainFreshClock`): "… with a fresh 2h clock." */
-    fun askAgainFreshClock(escalationSeconds: Long): String =
-        "It goes back to the coordinator with a fresh ${span(Duration.ofSeconds(escalationSeconds))} clock."
-
-    /** The line under the coordinator row's presses. [escalationSeconds] is the project's window (`exceptionEscalationSeconds` on the
-     * project document); without one, Ask again keeps its standing consequence. */
-    fun coordinatorRowNote(row: JsonObject, reading: CoordinatorReading, escalationSeconds: Long? = null): String? = when (reading.cause) {
-        CoordinatorCause.ESCALATED, CoordinatorCause.HANDED_OVER ->
-            if (escalationSeconds != null && escalationSeconds > 0) askAgainFreshClock(escalationSeconds) else actionConsequence(row, "ASK_COORDINATOR_AGAIN")
-        CoordinatorCause.RUNNER_DOWN -> null
-        else -> askAgainOnceBack
-    }
-
-    /** D4 = A: a hand-over leads with the owner's own row; everything else with the coordinator's. */
-    fun youLead(reading: CoordinatorReading): Boolean = reading.cause == CoordinatorCause.HANDED_OVER
-
-    /** "Fix it myself" is the primary press where nothing in the coordinator row is: a hand-over, and a run that is only down. */
-    fun fixItMyselfLeads(reading: CoordinatorReading): Boolean =
-        reading.cause == CoordinatorCause.HANDED_OVER || reading.cause == CoordinatorCause.RUNNER_DOWN
-
-    /** The green line: an integration item with a task branch closes by itself once a fix lands there. A candidate's failed check has
-     * no task branch to push to. */
-    fun closesByItself(row: JsonObject): Boolean =
-        row.text("kind") in setOf("INTEGRATION_CONFLICT", "INTEGRATION_CHECK_FAILED", "INTEGRATION_ERROR") &&
-            row.text("taskId") != null && row.text("promotionId") == null
-
-    /** "<kind> · <task title> → <project name>", from what the row carries. */
-    fun whoFixesSubline(row: JsonObject, projectName: String?): String {
-        val kind = if (row.text("kind") == "DELIVERY_REVIEW") row.obj("facts")?.obj("review")?.text("reason")?.let { reviewHeading[it] } ?: row.text("title").orEmpty()
-            else whoFixesKind[row.text("kind")] ?: row.text("title").orEmpty()
-        val task = row.obj("facts")?.obj("task")?.text("title") ?: return kind
-        return if (projectName != null) "$kind · $task → $projectName" else "$kind · $task"
-    }
-
-    /** The folded Details summary: "Details · 9 files". */
-    fun detailsSummary(row: JsonObject): String {
-        val files = row.obj("facts")?.strings("files")?.size ?: 0
-        return listOfNotNull(detailsLabel, if (files > 0) "$files file${if (files == 1) "" else "s"}" else null).joinToString(" · ")
-    }
-
-    /** The "Came to you" fact: how long the coordinator had it, which the heading no longer says. */
-    fun cameToYouLine(row: JsonObject): String? = if (row.text("escalatedAt") == null) null else "after ${waitedBeforeEscalation(row)} with the coordinator"
-
-    /** A target ref as Details draws it: the branch name, its long id cut short. */
-    fun shortRef(ref: String): String {
-        val name = ref.removePrefix("refs/heads/")
-        return if (name.length > 18) "${name.take(16)}…" else name
-    }
-
-    /** The card's one clock (D3 = A): the total wait, from `waitingSince`. */
-    fun whoFixesClock(row: JsonObject, now: Instant = Instant.now()): String = "waiting ${waited(row, now)}"
-
-    /** The facts Details unfolds into (web `ItemFactRows` folded): the task is already on the subline, the branch is the project's by
-     * name, the files stop at five, and "After a fix" gives way to the card's own line about how it ends; then how long the coordinator
-     * had it. The landing row is the view's, because it is a link. */
-    fun detailRows(row: JsonObject, projectName: String?): List<FactRow> {
-        val all = when (val facts = facts(row)) {
-            is Facts.Rows -> facts.rows
-            is Facts.DetailLine -> emptyList()
-        }
-        val payload = row.obj("facts")
-        val rows = mutableListOf<FactRow>()
-        all.forEach { fact ->
-            when (fact.label) {
-                taskLabel, afterAFixLabel -> Unit
-                intoLabel -> payload?.text("targetRef")?.let { ref ->
-                    val runs = mutableListOf<Run>()
-                    projectName?.let { runs += Run("$it’s branch ") }
-                    runs += Run(shortRef(ref), Face.MONO)
-                    var tail = payload.text("targetSha")?.let { " at ${it.take(7)}" }.orEmpty()
-                    if (payload.flag("nothingLanded")) tail += nothingLanded
-                    if (tail.isNotEmpty()) runs += Run(tail)
-                    rows += FactRow(intoLabel, runs)
-                }
-                filesLabel -> payload?.strings("files")?.let { files ->
-                    val runs = mutableListOf(Run(files.take(detailFilesShown).joinToString(" · "), Face.MONO))
-                    if (files.size > detailFilesShown) runs += Run(" and ${files.size - detailFilesShown} more")
-                    rows += FactRow("$filesLabel (${files.size})", runs)
-                }
-                else -> rows += fact
-            }
-        }
-        cameToYouLine(row)?.let { rows += FactRow(cameToYouLabel, it) }
-        return rows
     }
 }

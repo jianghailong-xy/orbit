@@ -21,6 +21,8 @@ public struct TurnCards: Equatable, Sendable {
     /// Not a card that replaces the bubble — a line over it (`From Feishu · <name>`) — but recorded beside
     /// the turn the same way, and listed on both views of the queue with the others (turn-cards.ts).
     public var externalSender: ExternalMessageFrom?
+    /// Nor is this: the message a Feishu reply was made to, quoted at the top of the bubble (`RepliedTo`).
+    public var repliedTo: String?
     public var sessionReplies: [SessionReply]?
     public var reviewRequest: ConfirmationReviewRequestCard?
     public var reviewReturn: ConfirmationReturnCard?
@@ -36,7 +38,7 @@ public struct TurnCards: Equatable, Sendable {
     public init(itemCard: OpenItemDelivery? = nil, ownerAnswer: OwnerAnswer? = nil,
                 coordinatorDelivery: CoordinatorDelivery? = nil, taskStart: TaskStart? = nil,
                 startedCard: ProjectStarted? = nil, sessionMessage: SessionMessage? = nil,
-                externalSender: ExternalMessageFrom? = nil,
+                externalSender: ExternalMessageFrom? = nil, repliedTo: String? = nil,
                 sessionReplies: [SessionReply]? = nil,
                 reviewRequest: ConfirmationReviewRequestCard? = nil,
                 reviewReturn: ConfirmationReturnCard? = nil,
@@ -55,6 +57,7 @@ public struct TurnCards: Equatable, Sendable {
         self.startedCard = startedCard
         self.sessionMessage = sessionMessage
         self.externalSender = externalSender
+        self.repliedTo = repliedTo
         self.sessionReplies = sessionReplies
         self.reviewRequest = reviewRequest
         self.reviewReturn = reviewReturn
@@ -76,7 +79,7 @@ extension UserBubble {
         get {
             TurnCards(itemCard: itemCard, ownerAnswer: ownerAnswer, coordinatorDelivery: coordinatorDelivery,
                       taskStart: taskStart, startedCard: startedCard,
-                      sessionMessage: sessionMessage, externalSender: externalSender,
+                      sessionMessage: sessionMessage, externalSender: externalSender, repliedTo: repliedTo,
                       sessionReplies: sessionReplies,
                       reviewRequest: reviewRequest, reviewReturn: reviewReturn,
                       reviewAnswers: reviewAnswers,
@@ -91,6 +94,7 @@ extension UserBubble {
             startedCard = newValue.startedCard
             sessionMessage = newValue.sessionMessage
             externalSender = newValue.externalSender
+            repliedTo = newValue.repliedTo
             sessionReplies = newValue.sessionReplies
             reviewRequest = newValue.reviewRequest
             reviewReturn = newValue.reviewReturn

@@ -7,6 +7,7 @@ import { deleteTask } from '../lib/taskDeletion';
 import { useToast } from '../lib/toast';
 import { taskDocumentReach, type SessionReachDeclaration } from '../lib/sessionReach';
 import { TaskDetailPanel } from './TaskDetailPanel';
+import { useLocale } from '../lib/locale';
 
 /**
  * One of a project's tasks, open over the project's page (`/projects/:id/tasks/:taskId`).
@@ -20,6 +21,7 @@ import { TaskDetailPanel } from './TaskDetailPanel';
  * own project's page, or the Tasks page for a task filed under no project.
  */
 export function ProjectTaskPanel({ projectId, taskId }: { projectId: string; taskId: string }) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const message = useToast();
   const openTask = useOpenProjectTask(projectId);
@@ -39,7 +41,7 @@ export function ProjectTaskPanel({ projectId, taskId }: { projectId: string; tas
       // not go on naming a task that no longer exists.
       close();
       qc.removeQueries({ queryKey: ['task', taskId], exact: true });
-      message.success('Task deleted');
+      message.success(t('projects.projectTaskDeleted'));
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['project', projectId] }),
         qc.invalidateQueries({ queryKey: ['tasks'] }),

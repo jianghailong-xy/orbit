@@ -1,106 +1,164 @@
 import Foundation
 
-/// The Drive chat's words on iOS and macOS: the web's (src/web/src/lib/driveChat.ts, driveChanges.ts; the shared
-/// `DRIVE_CHAT_COPY`), word for word — `DriveChatCopyParityTests` holds them to it.
+/// The Drive chat's words on iOS and macOS: backed by the shared `drive` i18n catalog (`OrbitL10n.Drive`),
+/// held in catalog-key parity with the web by `DriveChatCopyParityTests`.
 public enum DriveChatCopy {
+    private static let en = OrbitL10n(.en)
+
     // The panel (board drive-chat 02 ① ⑥, 03 ②).
-    public static let placeholder = "Ask about your files"
+    public static func placeholder(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.chatPlaceholder) }
+    public static var placeholder: String { placeholder(en) }
+
     /// A new chat's empty state, rows over the box while it is empty; a press fills the box and sends nothing.
-    public static let examples = [
-        "Sort these receipts into Receipts 2026 by month",
-        "What’s taking up the most space?",
-        "Find the lease and tell me when the notice period ends",
-    ]
-    public static let history = "Drive chats"
-    public static let noHistory = "No Drive chats yet"
-    public static let asleep = "Orbit Cloud is asleep. Sending wakes it."
-    public static let waking = "Waking Orbit Cloud…"
-    public static let queued = "Your message runs once it is up."
+    public static func examples(_ l10n: OrbitL10n = OrbitL10n(.en)) -> [String] {
+        [
+            l10n.t(OrbitL10n.Drive.chatExample1),
+            l10n.t(OrbitL10n.Drive.chatExample2),
+            l10n.t(OrbitL10n.Drive.chatExample3),
+        ]
+    }
+    public static var examples: [String] { examples(en) }
+
+    public static func history(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.chatHistory) }
+    public static var history: String { history(en) }
+    public static func noHistory(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.chatNoHistory) }
+    public static var noHistory: String { noHistory(en) }
+    public static func asleep(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.chatCloudAsleep) }
+    public static var asleep: String { asleep(en) }
+    public static func waking(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.chatCloudWaking) }
+    public static var waking: String { waking(en) }
+    public static func queued(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.chatCloudWakingNote) }
+    public static var queued: String { queued(en) }
     /// The round button's green check (board ④).
-    public static let updated = "Drive updated"
+    public static func updated(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.chatUpdated) }
+    public static var updated: String { updated(en) }
     /// The session header's origin tag.
-    public static let fromDrive = "From Drive"
+    public static func fromDrive(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.chatFromDrive) }
+    public static var fromDrive: String { fromDrive(en) }
 
     /// The folder as the "Orbit attached:" line under a sent message names it: `Folder · Scans`, `Folder · Drive`.
-    public static func folderLabel(_ name: String) -> String { "Folder · \(name)" }
+    public static func folderLabel(_ name: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Drive.chatFolderLabel, ["name": .text(name)])
+    }
 
     /// The web's grey line under the box (board drive-chat 03 ② ④, `driveChatScope`): what a message carries, as
     /// `In Scans`, `In Scans · 3 files selected`; the top level names no folder, so nil there when nothing is selected.
-    public static func scope(folderName: String?, topLevel: Bool, selected n: Int) -> String? {
-        let picked = n == 0 ? nil : "\(n) \(n == 1 ? "file" : "files") selected"
+    public static func scope(folderName: String?, topLevel: Bool, selected n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        let picked = n == 0 ? nil : l10n.t(OrbitL10n.Drive.chatScopeFilesSelected, ["count": .number(n)])
         guard let folderName, !topLevel else { return picked }
-        let place = "In \(folderName)"
+        let place = l10n.t(OrbitL10n.Drive.chatScopeInFolder, ["folder": .text(folderName)])
         return picked.map { "\(place) · \($0)" } ?? place
     }
 
     // The cards (board ② ③ ⑦ ⑧).
-    public static let changesTitle = "Drive changes"
-    public static let needsYou = "Needs you"
-    public static let undone = "Undone"
-    public static let applying = "Applying…"
-    public static let undoing = "Undoing…"
-    public static let showAll = "Show all"
-    public static let showLess = "Show less"
-    public static let undo = "Undo"
-    public static let apply = "Apply"
-    public static let replaceTitle = "Replace a file?"
-    public static let keepBoth = "Keep both"
-    public static let replace = "Replace"
-    public static let alreadyThere = "Already there"
-    public static let incoming = "Incoming"
-    public static let replaced = "Replaced. The old file is in its versions."
-    public static let staleQuestion = "This question is no longer open."
+    public static func changesTitle(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.changesTitle) }
+    public static var changesTitle: String { changesTitle(en) }
+    public static func needsYou(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.changesNeedsYou) }
+    public static var needsYou: String { needsYou(en) }
+    public static func undone(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.changesUndone) }
+    public static var undone: String { undone(en) }
+    public static func applying(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.changesApplying) }
+    public static var applying: String { applying(en) }
+    public static func undoing(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.changesUndoing) }
+    public static var undoing: String { undoing(en) }
+    public static func showAll(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.changesShowAll) }
+    public static var showAll: String { showAll(en) }
+    public static func showLess(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.changesShowLess) }
+    public static var showLess: String { showLess(en) }
+    public static func undo(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.changesUndo) }
+    public static var undo: String { undo(en) }
+    public static func apply(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.changesApply) }
+    public static var apply: String { apply(en) }
+    public static func replaceTitle(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.replaceTitle) }
+    public static var replaceTitle: String { replaceTitle(en) }
+    public static func keepBoth(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.replaceKeepBoth) }
+    public static var keepBoth: String { keepBoth(en) }
+    public static func replace(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.replaceReplace) }
+    public static var replace: String { replace(en) }
+    public static func alreadyThere(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.replaceAlreadyThere) }
+    public static var alreadyThere: String { alreadyThere(en) }
+    public static func incoming(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.replaceIncoming) }
+    public static var incoming: String { incoming(en) }
+    public static func replaced(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.replaceReplaced) }
+    public static var replaced: String { replaced(en) }
+    public static func staleQuestion(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.replaceStale) }
+    public static var staleQuestion: String { staleQuestion(en) }
 
-    public static func keptBoth(_ savedAs: String?) -> String {
-        "Kept both\(savedAs.map { " · saved as \($0)" } ?? "")."
+    public static func keptBoth(_ savedAs: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if let savedAs { return l10n.t(OrbitL10n.Drive.replaceKeptBothSavedAs, ["name": .text(savedAs)]) }
+        return l10n.t(OrbitL10n.Drive.replaceKeptBoth)
     }
 
-    private static func plural(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
-
     /// `Done · 24 changes`.
-    public static func done(_ n: Int) -> String { "Done · \(plural(n, "change", "changes"))" }
+    public static func done(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Drive.changesDone, ["count": .number(n)])
+    }
     /// `212 changes waiting for Apply`.
-    public static func pending(_ n: Int) -> String { "\(plural(n, "change", "changes")) waiting for Apply" }
+    public static func pending(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Drive.changesPending, ["count": .number(n)])
+    }
     /// `and 20 more`.
-    public static func more(_ n: Int) -> String { "and \(n) more" }
+    public static func more(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Drive.changesMore, ["count": .number(n)])
+    }
     /// `2 left as they are`.
-    public static func skipped(_ n: Int) -> String { "\(n) left as \(n == 1 ? "it is" : "they are")" }
+    public static func skipped(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Drive.changesSkipped, ["count": .number(n)])
+    }
 
     /// The marks a chat's changes leave on the list (board ② ⑤).
-    public static let markNew = "New"
-    public static let markMoved = "Moved"
-    public static let markRenamed = "Renamed"
+    public static func markNew(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.markNew) }
+    public static var markNew: String { markNew(en) }
+    public static func markMoved(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.markMoved) }
+    public static var markMoved: String { markMoved(en) }
+    public static func markRenamed(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.markRenamed) }
+    public static var markRenamed: String { markRenamed(en) }
 
-    static let kindLabels: [String: String] = [
-        "NEW_FOLDER": "New folder", "NEW_FILE": "New file", "MOVE": "Moved", "RENAME": "Renamed", "TRASH": "To Trash",
-        "EDIT": "Edited",
+    static let kindLabelKeys: [String: String] = [
+        "NEW_FOLDER": OrbitL10n.Drive.kindNewFolder,
+        "NEW_FILE": OrbitL10n.Drive.kindNewFile,
+        "MOVE": OrbitL10n.Drive.kindMoved,
+        "RENAME": OrbitL10n.Drive.kindRenamed,
+        "TRASH": OrbitL10n.Drive.kindToTrash,
+        "EDIT": OrbitL10n.Drive.kindEdited,
+    ]
+
+    static func kindLabel(_ kind: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        kindLabelKeys[kind].map { l10n.t($0) } ?? kind
+    }
+
+    static var kindLabels: [String: String] { kindLabelKeys.mapValues { en.t($0) } }
+
+    /// Every `DRIVE_*` catalog key shared with the web libs, by its web export name.
+    public static let webKeys: [String: String] = [
+        "DRIVE_CHAT_PLACEHOLDER": OrbitL10n.Drive.chatPlaceholder,
+        "DRIVE_CHAT_HISTORY": OrbitL10n.Drive.chatHistory,
+        "DRIVE_CHAT_NO_HISTORY": OrbitL10n.Drive.chatNoHistory,
+        "DRIVE_CHAT_UPDATED": OrbitL10n.Drive.chatUpdated,
+        "DRIVE_CHANGES_TITLE": OrbitL10n.Drive.changesTitle,
+        "DRIVE_CHANGES_NEEDS_YOU": OrbitL10n.Drive.changesNeedsYou,
+        "DRIVE_CHANGES_UNDONE": OrbitL10n.Drive.changesUndone,
+        "DRIVE_CHANGES_APPLYING": OrbitL10n.Drive.changesApplying,
+        "DRIVE_CHANGES_UNDOING": OrbitL10n.Drive.changesUndoing,
+        "DRIVE_CHANGES_SHOW_ALL": OrbitL10n.Drive.changesShowAll,
+        "DRIVE_CHANGES_SHOW_LESS": OrbitL10n.Drive.changesShowLess,
+        "DRIVE_CHANGES_UNDO": OrbitL10n.Drive.changesUndo,
+        "DRIVE_CHANGES_APPLY": OrbitL10n.Drive.changesApply,
+        "DRIVE_REPLACE_TITLE": OrbitL10n.Drive.replaceTitle,
+        "DRIVE_REPLACE_KEEP_BOTH": OrbitL10n.Drive.replaceKeepBoth,
+        "DRIVE_REPLACE_REPLACE": OrbitL10n.Drive.replaceReplace,
     ]
 
     /// Every `DRIVE_*` string the web libs export, by its name.
-    public static let web: [String: String] = [
-        "DRIVE_CHAT_PLACEHOLDER": placeholder,
-        "DRIVE_CHAT_HISTORY": history,
-        "DRIVE_CHAT_NO_HISTORY": noHistory,
-        "DRIVE_CHAT_UPDATED": updated,
-        "DRIVE_CHANGES_TITLE": changesTitle,
-        "DRIVE_CHANGES_NEEDS_YOU": needsYou,
-        "DRIVE_CHANGES_UNDONE": undone,
-        "DRIVE_CHANGES_APPLYING": applying,
-        "DRIVE_CHANGES_UNDOING": undoing,
-        "DRIVE_CHANGES_SHOW_ALL": showAll,
-        "DRIVE_CHANGES_SHOW_LESS": showLess,
-        "DRIVE_CHANGES_UNDO": undo,
-        "DRIVE_CHANGES_APPLY": apply,
-        "DRIVE_REPLACE_TITLE": replaceTitle,
-        "DRIVE_REPLACE_KEEP_BOTH": keepBoth,
-        "DRIVE_REPLACE_REPLACE": replace,
-    ]
+    public static var web: [String: String] { webKeys.mapValues { en.t($0) } }
 
     /// The shared `DRIVE_CHAT_COPY`, by its key.
-    public static let shared: [String: String] = [
-        "fromDrive": fromDrive,
-        "runsIn": WikiChatCopy.runsIn,
-    ]
+    public static var shared: [String: String] {
+        [
+            "fromDrive": fromDrive,
+            "runsIn": en.t(OrbitL10n.Drive.chatRunsIn),
+        ]
+    }
 }
 
 /// The Drive chat's rules on iOS and macOS (the web's driveChat.ts and driveChanges.ts): the chats read as the chat
@@ -130,6 +188,14 @@ public enum DriveChatLogic {
         case openCloud = "Open Orbit Cloud"
         case addModel = "Add a model"
         case setUp = "Set up Orbit Cloud"
+
+        public func label(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+            switch self {
+            case .openCloud: return l10n.t(OrbitL10n.Drive.chatCloudOpen)
+            case .addModel: return l10n.t(OrbitL10n.Drive.chatCloudAddModel)
+            case .setUp: return l10n.t(OrbitL10n.Drive.chatCloudSetUp)
+            }
+        }
     }
 
     public enum CloudFrame: Equatable {
@@ -138,34 +204,34 @@ public enum DriveChatLogic {
     }
 
     /// The panel for a new chat. Existing chats keep their own session and engine.
-    public static func cloudFrame(_ cloud: DriveChatCloud?, managementState: String? = nil) -> CloudFrame {
+    public static func cloudFrame(_ cloud: DriveChatCloud?, managementState: String? = nil, l10n: OrbitL10n = OrbitL10n(.en)) -> CloudFrame {
         switch cloud?.state {
         case .ready: return .ready
         case .asleep: return .asleep
         case .off, nil:
-            return .blocked(title: "Drive chat is not available on this server")
+            return .blocked(title: l10n.t(OrbitL10n.Drive.chatCloudOff))
         case .unavailable where managementState == "DELETING":
-            return .blocked(title: "Orbit Cloud is being removed", detail: cloud?.reason?.message)
+            return .blocked(title: l10n.t(OrbitL10n.Drive.chatCloudDeleting), detail: cloud?.reason?.message)
         case .unavailable:
-            return .blocked(title: "Drive chat needs Orbit Cloud, which is not available for this account")
+            return .blocked(title: l10n.t(OrbitL10n.Drive.chatCloudUnavailable))
         case .failed:
             let reason = cloud?.reason?.message
             if managementState == "DELETING" || reason?.contains("Orbit Cloud is DELETING") == true {
-                return .blocked(title: "Orbit Cloud is being removed", detail: reason)
+                return .blocked(title: l10n.t(OrbitL10n.Drive.chatCloudDeleting), detail: reason)
             }
             if managementState == "FENCING" || reason?.contains("Orbit Cloud is FENCING") == true {
-                return .blocked(title: "Orbit Cloud is waiting for an operator", detail: reason, action: .openCloud)
+                return .blocked(title: l10n.t(OrbitL10n.Drive.chatCloudFencing), detail: reason, action: .openCloud)
             }
-            return .blocked(title: "Orbit Cloud failed", detail: reason, action: .openCloud)
+            return .blocked(title: l10n.t(OrbitL10n.Drive.chatCloudFailed), detail: reason, action: .openCloud)
         case .updating:
-            return .blocked(title: "Orbit Cloud is updating; try again in a few minutes")
+            return .blocked(title: l10n.t(OrbitL10n.Drive.chatCloudUpdating))
         case .noModel:
-            return .blocked(title: "Orbit Cloud needs a model",
-                            detail: "Sign in to an engine or add a model key to chat about your files.",
+            return .blocked(title: l10n.t(OrbitL10n.Drive.chatCloudNoModelTitle),
+                            detail: l10n.t(OrbitL10n.Drive.chatCloudNoModelBody),
                             action: .addModel)
         case .notProvisioned:
-            return .blocked(title: "Drive chat runs on Orbit Cloud",
-                            detail: "Orbit runs a runner for you on this server.", action: .setUp)
+            return .blocked(title: l10n.t(OrbitL10n.Drive.chatCloudNotProvisionedTitle),
+                            detail: l10n.t(OrbitL10n.Drive.chatCloudNotProvisionedBody), action: .setUp)
         }
     }
 
@@ -202,9 +268,9 @@ public enum DriveChatLogic {
     }
 
     /// The round button (`driveChatFab`): the Wiki's four looks, its green check read as the drive's.
-    public static func fab(_ counts: WikiChatFabCounts?) -> WikiChatLogic.FabLook {
+    public static func fab(_ counts: WikiChatFabCounts?, l10n: OrbitL10n = OrbitL10n(.en)) -> WikiChatLogic.FabLook {
         let look = WikiChatLogic.fab(counts)
-        return look.state == .updated ? WikiChatLogic.FabLook(state: .updated, label: DriveChatCopy.updated, count: 0) : look
+        return look.state == .updated ? WikiChatLogic.FabLook(state: .updated, label: DriveChatCopy.updated(l10n), count: 0) : look
     }
 
     /// Whether a page wears the chat (board ① note 6): the drive's files view; Trash and Storage do not.
@@ -216,12 +282,12 @@ public enum DriveChatLogic {
     /// shows neither, which a new chat sends as `noFolder`.
     /// The grey line under the box (board drive-chat 03 ② ④): the folder open, by its name, and the files selected, as
     /// what the message carries — the web's `driveChatScope`.
-    public static func scopeLine(_ attachments: WikiChatLogic.Attachments) -> String? {
+    public static func scopeLine(_ attachments: WikiChatLogic.Attachments, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         let selected = WikiChatLogic.shownFiles(attachments)?.ids.count ?? 0
         guard case .folder(let folderId, let name)? = WikiChatLogic.shown(attachments).page else {
-            return DriveChatCopy.scope(folderName: nil, topLevel: false, selected: selected)
+            return DriveChatCopy.scope(folderName: nil, topLevel: false, selected: selected, l10n: l10n)
         }
-        return DriveChatCopy.scope(folderName: name, topLevel: folderId == nil, selected: selected)
+        return DriveChatCopy.scope(folderName: name, topLevel: folderId == nil, selected: selected, l10n: l10n)
     }
 
     public static func context(_ attachments: WikiChatLogic.Attachments) -> DriveChatContext? {
@@ -260,21 +326,21 @@ public enum DriveChatLogic {
         }
     }
 
-    private static func label(_ kind: String) -> String { DriveChatCopy.kindLabels[kind] ?? kind }
+    private static func label(_ kind: String, l10n: OrbitL10n) -> String { DriveChatCopy.kindLabel(kind, l10n: l10n) }
 
-    static func itemLine(_ item: DriveChatChangeItem) -> Line {
-        let kind = label(item.kind)
+    static func itemLine(_ item: DriveChatChangeItem, l10n: OrbitL10n = OrbitL10n(.en)) -> Line {
+        let kind = label(item.kind, l10n: l10n)
         let before = item.before.name ?? "", after = item.after.name ?? ""
         switch item.kind {
         case "RENAME": return Line(id: item.id, kind: kind, detail: "\(before) → \(after)")
-        case "MOVE": return Line(id: item.id, kind: kind, detail: "\(after) → \(item.after.parentPath ?? DriveLogic.title)")
+        case "MOVE": return Line(id: item.id, kind: kind, detail: "\(after) → \(item.after.parentPath ?? l10n.t(OrbitL10n.Drive.title))")
         case "TRASH": return Line(id: item.id, kind: kind, detail: before)
         default: return Line(id: item.id, kind: kind, detail: after)
         }
     }
 
-    static func heldLine(_ item: DriveChatHeldItem) -> Line {
-        let kind = label(item.kind)
+    static func heldLine(_ item: DriveChatHeldItem, l10n: OrbitL10n = OrbitL10n(.en)) -> Line {
+        let kind = label(item.kind, l10n: l10n)
         if item.kind == "MOVE" || item.kind == "RENAME" {
             return Line(id: item.id, kind: kind, detail: "\(item.fromPath ?? item.name) → \(item.toPath ?? "")")
         }
@@ -282,8 +348,8 @@ public enum DriveChatLogic {
     }
 
     /// What a group's card lists: what was made, or for a group held for Apply what is held (`driveGroupLines`).
-    public static func lines(_ group: DriveChatChangeGroup) -> [Line] {
-        group.status == .pending ? group.heldItems.map(heldLine) : group.items.map(itemLine)
+    public static func lines(_ group: DriveChatChangeGroup, l10n: OrbitL10n = OrbitL10n(.en)) -> [Line] {
+        group.status == .pending ? group.heldItems.map { heldLine($0, l10n: l10n) } : group.items.map { itemLine($0, l10n: l10n) }
     }
 
     public enum CardTone: Equatable, Sendable {
@@ -314,26 +380,26 @@ public enum DriveChatLogic {
         public let busy: Bool
     }
 
-    public static func changesLook(_ group: DriveChatChangeGroup, all: Bool, pressing: Bool = false) -> ChangesLook {
-        let lines = lines(group)
+    public static func changesLook(_ group: DriveChatChangeGroup, all: Bool, pressing: Bool = false, l10n: OrbitL10n = OrbitL10n(.en)) -> ChangesLook {
+        let lines = lines(group, l10n: l10n)
         let shown = all ? lines : Array(lines.prefix(preview))
         let state: String
         let tone: CardTone
         switch group.status {
-        case .done: state = DriveChatCopy.done(group.total); tone = .done
-        case .pending: state = DriveChatCopy.needsYou; tone = .needsYou
-        case .applying: state = DriveChatCopy.applying; tone = .quiet
-        case .undoing: state = DriveChatCopy.undoing; tone = .quiet
-        case .undone: state = DriveChatCopy.undone; tone = .quiet
+        case .done: state = DriveChatCopy.done(group.total, l10n: l10n); tone = .done
+        case .pending: state = DriveChatCopy.needsYou(l10n); tone = .needsYou
+        case .applying: state = DriveChatCopy.applying(l10n); tone = .quiet
+        case .undoing: state = DriveChatCopy.undoing(l10n); tone = .quiet
+        case .undone: state = DriveChatCopy.undone(l10n); tone = .quiet
         }
         return ChangesLook(
             state: state, tone: tone,
             // An undone card says what Undo left, not what it reversed (board ② beside: "2 left as they are").
             lines: group.status == .undone ? [] : shown,
-            more: group.status != .undone && !all && lines.count > shown.count ? DriveChatCopy.more(lines.count - shown.count) : nil,
-            pending: group.status == .pending ? DriveChatCopy.pending(group.heldItems.count) : nil,
-            skipped: group.skipped > 0 ? DriveChatCopy.skipped(group.skipped) : nil,
-            toggle: group.status != .undone && lines.count > preview ? (all ? DriveChatCopy.showLess : DriveChatCopy.showAll) : nil,
+            more: group.status != .undone && !all && lines.count > shown.count ? DriveChatCopy.more(lines.count - shown.count, l10n: l10n) : nil,
+            pending: group.status == .pending ? DriveChatCopy.pending(group.heldItems.count, l10n: l10n) : nil,
+            skipped: group.skipped > 0 ? DriveChatCopy.skipped(group.skipped, l10n: l10n) : nil,
+            toggle: group.status != .undone && lines.count > preview ? (all ? DriveChatCopy.showLess(l10n) : DriveChatCopy.showAll(l10n)) : nil,
             undo: group.status == .done, apply: group.status == .pending,
             busy: pressing || group.status == .applying || group.status == .undoing)
     }
@@ -355,19 +421,20 @@ public enum DriveChatLogic {
         public var line: String { "\(size) · \(writer) · \(when)" }
     }
 
-    public static func facts(_ file: DriveChatQuestionFile, now: Date = Date(), calendar: Calendar = .current) -> Facts {
+    public static func facts(_ file: DriveChatQuestionFile, now: Date = Date(), calendar: Calendar = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> Facts {
         let writer = file.lastWriter
-        let who = writer.kind == "OWNER" ? "You"
-            : writer.sessionTitle.map { "Agent in \($0)" } ?? (writer.kind == "AGENT" ? "An agent" : "Another machine")
+        let who = writer.kind == "OWNER" ? l10n.t(OrbitL10n.Drive.you)
+            : writer.sessionTitle.map { l10n.t(OrbitL10n.Drive.agentInSession, ["title": .text($0)]) }
+            ?? (writer.kind == "AGENT" ? l10n.t(OrbitL10n.Drive.anAgent) : l10n.t(OrbitL10n.Drive.anotherMachine))
         return Facts(path: file.path, size: DriveLogic.formatSize(file.sizeBytes), writer: who,
-                     when: DriveLogic.formatWhen(file.modifiedAt, now: now, calendar: calendar))
+                     when: DriveLogic.formatWhen(file.modifiedAt, now: now, calendar: calendar, l10n: l10n))
     }
 
     /// The line an answered or stale question says in place of its buttons.
-    public static func questionNote(_ question: DriveChatQuestion) -> String? {
+    public static func questionNote(_ question: DriveChatQuestion, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         switch question.status {
-        case .answered: return question.choice == .replace ? DriveChatCopy.replaced : DriveChatCopy.keptBoth(question.outcome?.name)
-        case .stale: return question.reason ?? DriveChatCopy.staleQuestion
+        case .answered: return question.choice == .replace ? DriveChatCopy.replaced(l10n) : DriveChatCopy.keptBoth(question.outcome?.name, l10n: l10n)
+        case .stale: return question.reason ?? DriveChatCopy.staleQuestion(l10n)
         case .open, .answering: return nil
         }
     }
@@ -425,6 +492,14 @@ public enum DriveChatLogic {
 
     public enum Mark: String, Equatable, Sendable {
         case new = "New", moved = "Moved", renamed = "Renamed"
+
+        public func label(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+            switch self {
+            case .new: return DriveChatCopy.markNew(l10n)
+            case .moved: return DriveChatCopy.markMoved(l10n)
+            case .renamed: return DriveChatCopy.markRenamed(l10n)
+            }
+        }
     }
 
     /// The rows a Drive chat's groups left marked, entry id (storage key) → mark and the item that made it: created,
@@ -466,7 +541,7 @@ public enum DriveChatLogic {
     /// What the `<orbit_drive_chat>` block a message carries is named on the "Orbit attached:" line: `Folder · Scans`,
     /// `Folder · Scans · 12 files`, `12 files`. Nil when it names neither a folder nor a selection — a first message's
     /// guidance alone is the chat's own words, not something the owner attached.
-    public static func noteLabel(_ block: String) -> String? {
+    public static func noteLabel(_ block: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         let text = block.drop { $0.isWhitespace }
         let open = "<\(noteTag)"
         guard text.hasPrefix(open), let close = text.firstIndex(of: ">") else { return nil }
@@ -481,11 +556,11 @@ public enum DriveChatLogic {
         }
         var parts: [String] = []
         if let folder = attributes["folder"] {
-            let name = folder == "/" ? DriveLogic.title : (folder.split(separator: "/").last.map(String.init) ?? folder)
-            parts.append(DriveChatCopy.folderLabel(name))
+            let name = folder == "/" ? l10n.t(OrbitL10n.Drive.title) : (folder.split(separator: "/").last.map(String.init) ?? folder)
+            parts.append(DriveChatCopy.folderLabel(name, l10n: l10n))
         }
         if let raw = attributes["selected"], let n = Int(raw), n > 0 {
-            parts.append("\(n) \(n == 1 ? "file" : "files")")
+            parts.append(DriveLogic.files(n, l10n: l10n))
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }

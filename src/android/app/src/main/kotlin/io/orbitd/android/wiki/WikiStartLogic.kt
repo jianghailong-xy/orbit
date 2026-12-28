@@ -1,5 +1,7 @@
 package io.orbitd.android.wiki
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Wiki
 import java.time.Instant
 import java.time.ZoneId
 
@@ -12,44 +14,76 @@ import java.time.ZoneId
 // card: they are held to `src/shared/src/wiki-start.fixture.json`, which `WikiStartLogicTest` reads where the web reads it.
 
 internal object WikiStartCopy {
-    const val title = "Set up this wiki"
-    const val firstTitle = "Set up your first wiki"
-    const val lead = "Documents for this codebase, written from its repository and sessions, for you and your agents."
-    const val firstLead = "A wiki is documents for one codebase, written from its repository and sessions, for you and your agents."
-    const val connect = "Connect the repository"
-    const val connectFirst = "Connect a repository"
-    const val confirm = "Confirm the plan"
-    const val write = "Write the documents"
-    const val connectText = "Pick the workspace Orbit reads this repository from."
-    const val connectFirstText = "Pick a workspace. Its repository is what this wiki will describe."
-    const val noRepository = "None of your workspaces has a repository yet. Add one, then come back."
-    const val confirmTodo = "The ${WikiPlanCopy.drafterServer} drafts the documents this wiki should have. Nothing is written until you confirm it."
-    const val writeTodo = "They appear here one by one."
-    const val connected = "Connected"
-    const val draftingNote = "Usually 1–2 hours. You can leave this page."
-    const val noPlan = "No plan yet. A plan lays out this wiki’s documents; nothing is written until you confirm it."
-    const val notWritten = "No document is written yet."
-    const val create = "Create wiki"
-    const val createOpen = "Create wiki…"
+    fun title(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.startTitle)
+    val title: String get() = title(wikiEnL10n)
+    fun firstTitle(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.startFirstTitle)
+    val firstTitle: String get() = firstTitle(wikiEnL10n)
+    fun lead(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.startLead)
+    val lead: String get() = lead(wikiEnL10n)
+    fun firstLead(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.startFirstLead)
+    val firstLead: String get() = firstLead(wikiEnL10n)
+    fun connect(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.startConnect)
+    val connect: String get() = connect(wikiEnL10n)
+    fun connectFirst(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.startConnectFirst)
+    val connectFirst: String get() = connectFirst(wikiEnL10n)
+    fun confirm(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.startConfirm)
+    val confirm: String get() = confirm(wikiEnL10n)
+    fun write(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.startWrite)
+    val write: String get() = write(wikiEnL10n)
+    fun connectText(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.startConnectText)
+    val connectText: String get() = connectText(wikiEnL10n)
+    fun connectFirstText(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.startConnectFirstText)
+    val connectFirstText: String get() = connectFirstText(wikiEnL10n)
+    fun noRepository(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.startNoRepository)
+    val noRepository: String get() = noRepository(wikiEnL10n)
+    fun confirmTodo(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.startConfirmTodo)
+    val confirmTodo: String get() = confirmTodo(wikiEnL10n)
+    fun writeTodo(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.startWriteTodo)
+    val writeTodo: String get() = writeTodo(wikiEnL10n)
+    fun connected(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.startConnected)
+    val connected: String get() = connected(wikiEnL10n)
+    fun draftingNote(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.startDraftingNote)
+    val draftingNote: String get() = draftingNote(wikiEnL10n)
+    fun noPlan(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.startNoPlan)
+    val noPlan: String get() = noPlan(wikiEnL10n)
+    fun notWritten(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.startNotWritten)
+    val notWritten: String get() = notWritten(wikiEnL10n)
+    fun create(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.createWiki)
+    val create: String get() = create(wikiEnL10n)
+    fun createOpen(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.createWikiOpen)
+    val createOpen: String get() = createOpen(wikiEnL10n)
     /** The sheet's answer on the right (mock 41: a sheet form, Cancel on the left, Create on the right). */
-    const val createSubmit = "Create"
-    const val createNote = "A wiki describes one repository and stays up to date from its sessions, tasks and receipts. Runs on the server with this deployment’s ${WikiPlanCopy.drafterServer}."
-    const val workspaceOffline = "offline"
+    fun createSubmit(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.createAnswer)
+    val createSubmit: String get() = createSubmit(wikiEnL10n)
+    fun createNote(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.createNote)
+    val createNote: String get() = createNote(wikiEnL10n)
+    fun workspaceOffline(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.workspaceOffline)
+    val workspaceOffline: String get() = workspaceOffline(wikiEnL10n)
     /** The way to another wiki (docs/wiki-explicit-creation-design.md §3.4): the head picker's last item (board 47: no drawer row). */
-    const val newWiki = "New wiki…"
+    fun newWiki(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.newWiki)
+    val newWiki: String get() = newWiki(wikiEnL10n)
     /** On a repository in the Create wiki form that already has a wiki in use: one repository, one wiki. */
-    const val hasAWiki = "Has a wiki"
+    fun hasAWiki(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.hasAWiki)
+    val hasAWiki: String get() = hasAWiki(wikiEnL10n)
 
     /** A done first step: where maintenance reads the repository from. */
-    fun readsFrom(workspace: String?) = if (workspace.isNullOrEmpty()) connected else "Reads from $workspace"
+    fun readsFrom(workspace: String?, l10n: OrbitL10n = wikiEnL10n) =
+        if (workspace.isNullOrEmpty()) connected(l10n) else l10n.t(Wiki.startReadsFrom, mapOf("workspace" to workspace))
     /** A done second step: `v1 confirmed Nov 2 · 34 documents`. */
-    fun confirmed(version: Int, day: String?, documents: Int) =
-        "v$version confirmed${if (day.isNullOrEmpty()) "" else " $day"} · ${WikiCopy.documentCount(documents)}"
+    fun confirmed(version: Int, day: String?, documents: Int, l10n: OrbitL10n = wikiEnL10n): String {
+        val docs = WikiCopy.documentCount(documents, l10n)
+        return if (day.isNullOrEmpty()) l10n.t(Wiki.startConfirmed, mapOf("version" to version, "docs" to docs))
+        else l10n.t(Wiki.startConfirmedOn, mapOf("version" to version, "day" to day, "docs" to docs))
+    }
     /** Under the workspace in the form that makes a wiki: what the wiki will be about, and how it gets there. */
-    fun createRepositoryNote(repository: String) = "This wiki will describe $repository. The server reads the repository through this workspace’s runner."
-    const val draftQueued = "Draft queued · ${WikiPlanCopy.queuedText}."
-    fun drafting(attempt: Int, attempts: Int, ago: String) = "Drafting the plan · attempt $attempt of $attempts · started $ago"
-    const val draftingSoon = "Drafting the plan · ${WikiPlanCopy.writingSoon}"
+    fun createRepositoryNote(repository: String, l10n: OrbitL10n = wikiEnL10n) =
+        l10n.t(Wiki.createRepositoryNote, mapOf("repository" to repository))
+    fun draftQueued(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.startDraftQueued, mapOf("text" to WikiPlanCopy.queuedText(l10n)))
+    val draftQueued: String get() = draftQueued(wikiEnL10n)
+    fun drafting(attempt: Int, attempts: Int, ago: String, l10n: OrbitL10n = wikiEnL10n) =
+        l10n.t(Wiki.startDraftingAttempt, mapOf("attempt" to attempt, "max" to attempts, "ago" to ago))
+    fun draftingSoon(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.startDraftingSoon, mapOf("text" to WikiPlanCopy.writingSoon(l10n)))
+    val draftingSoon: String get() = draftingSoon(wikiEnL10n)
 }
 
 /** One workspace as the two forms offer it: its id and the words it is listed by, its repository ([WikiStartLogic.repositoryName])
@@ -82,71 +116,71 @@ internal object WikiStartLogic {
     data class Context(val now: Instant, val maintenance: Boolean, val readsFrom: String?, val runnerOnline: Boolean?,
         val directory: WikiDocsDirectory? = null, val zone: ZoneId = ZoneId.systemDefault())
 
-    private fun openPlan(primary: Boolean) = Action(WikiPlanCopy.open, ActionTo.PLAN, primary)
-    private val viewRunners = Action(WikiPlanCopy.viewRunners, ActionTo.RUNNERS, true)
-    private val confirmTodo = Step(StepState.TODO, WikiStartCopy.confirm, WikiStartCopy.confirmTodo)
-    private val writeTodo = Step(StepState.TODO, WikiStartCopy.write, WikiStartCopy.writeTodo)
+    private fun openPlan(primary: Boolean, l10n: OrbitL10n) = Action(WikiPlanCopy.open(l10n), ActionTo.PLAN, primary)
+    private fun viewRunners(l10n: OrbitL10n) = Action(WikiPlanCopy.viewRunners(l10n), ActionTo.RUNNERS, true)
+    private fun confirmTodo(l10n: OrbitL10n) = Step(StepState.TODO, WikiStartCopy.confirm(l10n), WikiStartCopy.confirmTodo(l10n))
+    private fun writeTodo(l10n: OrbitL10n) = Step(StepState.TODO, WikiStartCopy.write(l10n), WikiStartCopy.writeTodo(l10n))
 
     /** The second step before a version is confirmed: the draft, wherever it has got to. */
-    private fun confirmStep(state: WikiPlanState, context: Context): Step {
-        val title = WikiStartCopy.confirm
+    private fun confirmStep(state: WikiPlanState, context: Context, l10n: OrbitL10n): Step {
+        val title = WikiStartCopy.confirm(l10n)
         val open = WikiPlanLogic.openJob(state)
         val failed = WikiPlanLogic.failedJob(state)
         val draft = state.draft
         val look = WikiPlanLogic.look(state, context.runnerOnline)
         fun wait(text: String, action: Action, note: String? = null) = Step(StepState.WAIT, title, text, note, action = action)
-        if (look == WikiPlanLogic.Look.HELD && open != null) return wait(WikiPlanLogic.heldText(open, WikiPlanLogic.Held.RUNNER_OFFLINE), viewRunners)
-        if (look == WikiPlanLogic.Look.DRAFT_FAILED && failed != null) return wait(WikiPlanLogic.draftFailedText(failed, state), openPlan(true))
+        if (look == WikiPlanLogic.Look.HELD && open != null) return wait(WikiPlanLogic.heldText(open, WikiPlanLogic.Held.RUNNER_OFFLINE, l10n), viewRunners(l10n))
+        if (look == WikiPlanLogic.Look.DRAFT_FAILED && failed != null) return wait(WikiPlanLogic.draftFailedText(failed, state, l10n), openPlan(true, l10n))
         if (look == WikiPlanLogic.Look.DRAFT_READY && draft != null)
-            return wait(WikiPlanLogic.draftReadyText(draft), openPlan(true), WikiPlanLogic.draftReadyNote(draft))
-        if (look == WikiPlanLogic.Look.QUEUED) return Step(StepState.RUN, title, WikiStartCopy.draftQueued, action = openPlan(false))
+            return wait(WikiPlanLogic.draftReadyText(draft, l10n), openPlan(true, l10n), WikiPlanLogic.draftReadyNote(draft, l10n))
+        if (look == WikiPlanLogic.Look.QUEUED) return Step(StepState.RUN, title, WikiStartCopy.draftQueued(l10n), action = openPlan(false, l10n))
         if (look == WikiPlanLogic.Look.DRAFTING && open != null) {
-            val text = open.startedAt?.let { WikiStartCopy.drafting(open.attempt ?: 1, open.attemptsMax ?: 3, WikiHealthLogic.ago(it, context.now)) }
-                ?: WikiStartCopy.draftingSoon
-            return Step(StepState.RUN, title, text, WikiStartCopy.draftingNote, action = openPlan(false))
+            val text = open.startedAt?.let { WikiStartCopy.drafting(open.attempt ?: 1, open.attemptsMax ?: 3, WikiHealthLogic.ago(it, context.now, l10n), l10n) }
+                ?: WikiStartCopy.draftingSoon(l10n)
+            return Step(StepState.RUN, title, text, WikiStartCopy.draftingNote(l10n), action = openPlan(false, l10n))
         }
-        return wait(WikiStartCopy.noPlan, Action(WikiPlanCopy.draft, ActionTo.DRAFT, true), WikiPlanCopy.noteServer)
+        return wait(WikiStartCopy.noPlan(l10n), Action(WikiPlanCopy.draft(l10n), ActionTo.DRAFT, true), WikiPlanCopy.noteServer(l10n))
     }
 
     /** The third step, once a version is confirmed: its documents' writing, or that it stopped. */
-    private fun writeStep(state: WikiPlanState, context: Context): Step {
-        val title = WikiStartCopy.write
+    private fun writeStep(state: WikiPlanState, context: Context, l10n: OrbitL10n): Step {
+        val title = WikiStartCopy.write(l10n)
         val build = WikiPlanLogic.buildJob(state)
         if (build != null && WikiPlanLogic.held(build, context.runnerOnline) != null)
-            return Step(StepState.WAIT, title, WikiPlanLogic.heldText(build, WikiPlanLogic.Held.RUNNER_OFFLINE), action = viewRunners)
-        val card = WikiPlanLogic.jobCard(build ?: WikiPlanLogic.failedBuild(state), context.now, context.runnerOnline, null, true, context.directory)
-            ?: return Step(StepState.WAIT, title, WikiStartCopy.notWritten, action = openPlan(true))
+            return Step(StepState.WAIT, title, WikiPlanLogic.heldText(build, WikiPlanLogic.Held.RUNNER_OFFLINE, l10n), action = viewRunners(l10n))
+        val card = WikiPlanLogic.jobCard(build ?: WikiPlanLogic.failedBuild(state), context.now, context.runnerOnline, null, true, context.directory, l10n)
+            ?: return Step(StepState.WAIT, title, WikiStartCopy.notWritten(l10n), action = openPlan(true, l10n))
         val text = "${card.title} · ${card.text}"
-        if (card.look == WikiPlanLogic.JobLook.FAILED) return Step(StepState.WAIT, title, text, action = openPlan(true))
-        return Step(StepState.RUN, title, text, progress = card.progress, action = openPlan(false))
+        if (card.look == WikiPlanLogic.JobLook.FAILED) return Step(StepState.WAIT, title, text, action = openPlan(true, l10n))
+        return Step(StepState.RUN, title, text, progress = card.progress, action = openPlan(false, l10n))
     }
 
     /** The card of a wiki with nothing to read. The first step waits while there is no workspace to read the repository
      * through: a job held for one, or no job and maintenance not on. With a version confirmed the second step is done
      * whatever the first says, so a workspace lost later reads as what it is. */
-    fun card(state: WikiPlanState, context: Context): Card {
+    fun card(state: WikiPlanState, context: Context, l10n: OrbitL10n = wikiEnL10n): Card {
         val held = WikiPlanLogic.held(WikiPlanLogic.openJob(state) ?: WikiPlanLogic.buildJob(state), context.runnerOnline)
         val noPlan = WikiPlanLogic.look(state, context.runnerOnline) == WikiPlanLogic.Look.NO_PLAN
         val connect = (held != null && held != WikiPlanLogic.Held.RUNNER_OFFLINE) || (noPlan && !context.maintenance)
         val confirmed = state.confirmed
-        val first = if (connect) Step(StepState.WAIT, WikiStartCopy.connect, WikiStartCopy.connectText, action = Action(WikiModeCopy.setUp, ActionTo.SET_UP, true))
-            else Step(StepState.DONE, WikiStartCopy.connect, WikiStartCopy.readsFrom(context.readsFrom))
+        val first = if (connect) Step(StepState.WAIT, WikiStartCopy.connect(l10n), WikiStartCopy.connectText(l10n), action = Action(WikiModeCopy.setUp(l10n), ActionTo.SET_UP, true))
+            else Step(StepState.DONE, WikiStartCopy.connect(l10n), WikiStartCopy.readsFrom(context.readsFrom, l10n))
         val second = when {
-            confirmed != null -> Step(StepState.DONE, WikiStartCopy.confirm, WikiStartCopy.confirmed(confirmed.version,
-                WikiModeLogic.monthDay(confirmed.confirmedAt.orEmpty(), context.zone), confirmed.docs.orEmpty().size))
-            connect -> confirmTodo
-            else -> confirmStep(state, context)
+            confirmed != null -> Step(StepState.DONE, WikiStartCopy.confirm(l10n), WikiStartCopy.confirmed(confirmed.version,
+                WikiModeLogic.monthDay(confirmed.confirmedAt.orEmpty(), context.zone, l10n), confirmed.docs.orEmpty().size, l10n))
+            connect -> confirmTodo(l10n)
+            else -> confirmStep(state, context, l10n)
         }
-        val third = if (confirmed != null && !connect) writeStep(state, context) else writeTodo
-        return Card(WikiStartCopy.title, WikiStartCopy.lead, listOf(first, second, third))
+        val third = if (confirmed != null && !connect) writeStep(state, context, l10n) else writeTodo(l10n)
+        return Card(WikiStartCopy.title(l10n), WikiStartCopy.lead(l10n), listOf(first, second, third))
     }
 
     /** The card of an account with no wiki: the same three steps, the first of which makes one — or, with no workspace on a
      * repository to make one from, says so and offers nothing to press. */
-    fun firstCard(workspaces: Boolean) = Card(WikiStartCopy.firstTitle, WikiStartCopy.firstLead, listOf(
-        if (workspaces) Step(StepState.WAIT, WikiStartCopy.connectFirst, WikiStartCopy.connectFirstText, action = Action(WikiStartCopy.createOpen, ActionTo.CREATE, true))
-        else Step(StepState.WAIT, WikiStartCopy.connectFirst, WikiStartCopy.noRepository),
-        confirmTodo, writeTodo))
+    fun firstCard(workspaces: Boolean, l10n: OrbitL10n = wikiEnL10n) = Card(WikiStartCopy.firstTitle(l10n), WikiStartCopy.firstLead(l10n), listOf(
+        if (workspaces) Step(StepState.WAIT, WikiStartCopy.connectFirst(l10n), WikiStartCopy.connectFirstText(l10n), action = Action(WikiStartCopy.createOpen(l10n), ActionTo.CREATE, true))
+        else Step(StepState.WAIT, WikiStartCopy.connectFirst(l10n), WikiStartCopy.noRepository(l10n)),
+        confirmTodo(l10n), writeTodo(l10n)))
 
     // MARK: the workspaces the two forms offer
 
@@ -216,22 +250,32 @@ internal object WikiStartLogic {
      * when it is not among the workspaces read — whether that workspace's runner is offline, and the maintenance. */
     data class CreateCardFacts(val repository: String?, val readsFrom: String?, val offline: Boolean, val maintenance: String)
 
-    fun createCardFacts(repoUrlNorm: String?, workspaceId: String?, choices: List<WikiWorkspaceChoice>): CreateCardFacts {
+    fun createCardFacts(repoUrlNorm: String?, workspaceId: String?, choices: List<WikiWorkspaceChoice>, l10n: OrbitL10n = wikiEnL10n): CreateCardFacts {
         val workspace = workspaceId?.let { id -> choices.firstOrNull { sameWikiId(it.id, id) } }
-        return CreateCardFacts(repoUrlNorm, workspace?.label, workspace?.online == false, WikiCreateCardCopy.maintenanceText)
+        return CreateCardFacts(repoUrlNorm, workspace?.label, workspace?.online == false, WikiCreateCardCopy.maintenanceText(l10n))
     }
 }
 
 /** The WIKI_CREATE owner-request card's words (docs/wiki-explicit-creation-design.md §3.6, board 46 part 3; web `WIKI_CREATE_*`). */
 internal object WikiCreateCardCopy {
-    const val repository = "Repository"
-    const val readsFrom = "Reads from"
-    const val maintenance = "Maintenance"
-    const val create = WikiStartCopy.create
-    const val changeSettings = "Change settings…"
-    const val notHere = "Not for this repository"
+    fun repository(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.createRepository)
+    val repository: String get() = repository(wikiEnL10n)
+    fun readsFrom(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.createReadsFrom)
+    val readsFrom: String get() = readsFrom(wikiEnL10n)
+    fun maintenance(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.createMaintenance)
+    val maintenance: String get() = maintenance(wikiEnL10n)
+    fun create(l10n: OrbitL10n = wikiEnL10n) = WikiStartCopy.create(l10n)
+    val create: String get() = create(wikiEnL10n)
+    fun changeSettings(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.createChangeSettings)
+    val changeSettings: String get() = changeSettings(wikiEnL10n)
+    fun notHere(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.createNotHere)
+    val notHere: String get() = notHere(wikiEnL10n)
     /** The maintenance a wiki made from the card starts with: the Create wiki form's defaults, on. */
-    val maintenanceText = WikiMaintenanceSettings.default.let { "On · ${WikiModeCopy.runsADay(it.dailyRunLimit)} · last ${it.lookbackDays} days" }
+    fun maintenanceText(l10n: OrbitL10n = wikiEnL10n) = WikiMaintenanceSettings.default.let {
+        l10n.t(Wiki.createMaintenanceText, mapOf("runs" to WikiModeCopy.runsADay(it.dailyRunLimit, l10n), "days" to (it.lookbackDays ?: 0)))
+    }
+    val maintenanceText: String get() = maintenanceText(wikiEnL10n)
     /** A DONE card's line: the wiki it made, by name when the answer names it. */
-    fun created(name: String?) = if (name.isNullOrEmpty()) "Wiki created" else "Created the wiki $name"
+    fun created(name: String?, l10n: OrbitL10n = wikiEnL10n) =
+        if (name.isNullOrEmpty()) l10n.t(Wiki.createdWikiUnnamed) else l10n.t(Wiki.createdWiki, mapOf("name" to name))
 }

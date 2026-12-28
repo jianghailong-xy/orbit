@@ -6,12 +6,10 @@ import { WikiEmpty } from './WikiCards';
 import { WikiContentsButton } from './WikiDirectory';
 import { wikiArticlesQuery, wikiDocsQuery } from '../lib/queries';
 import { MOBILE_QUERY, useMediaQuery } from '../lib/useMediaQuery';
-import { WIKI_TITLE, wikiSpacePath } from '../lib/wiki';
+import { wikiSpacePath } from '../lib/wiki';
 import {
-  WIKI_BROWSE,
   WIKI_BROWSE_SHOWN,
   WIKI_BROWSE_SHOWN_PHONE,
-  WIKI_NO_ARTICLES,
   wikiArticlePath,
   wikiBrowseCategories,
   wikiBrowseSummary,
@@ -35,6 +33,8 @@ import {
   wikiSectionKindLabel,
   type WikiDocsDirectory,
 } from '../lib/wikiDocs';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 /**
  * Browse by category (criterion 10, mocks 15–16; by document since its second revision, mocks 27 ②,
@@ -47,6 +47,7 @@ import {
  * phone a topic opens with its caret, one at a time, or a screen would hold a single topic.
  */
 export function WikiBrowsePage({ spaceId, spaceSlug }: { spaceId: string; spaceSlug: string }) {
+  useLocale();
   const docs = useQuery(wikiDocsQuery(spaceId));
   // A space with a confirmed plan browses by its documents (mock 27 ②); before one, by topic articles.
   if (docs.data && wikiReadsByDocs(docs.data)) return <WikiDocsBrowse directory={docs.data} spaceSlug={spaceSlug} />;
@@ -54,6 +55,7 @@ export function WikiBrowsePage({ spaceId, spaceSlug }: { spaceId: string; spaceS
 }
 
 function WikiArticlesBrowse({ spaceId, spaceSlug }: { spaceId: string; spaceSlug: string }) {
+  useLocale();
   const directory = useQuery(wikiArticlesQuery(spaceId));
   const categories = useMemo(() => (directory.data ? wikiBrowseCategories(directory.data) : []), [directory.data]);
   const totals = wikiBrowseTotals(categories);
@@ -62,15 +64,15 @@ function WikiArticlesBrowse({ spaceId, spaceSlug }: { spaceId: string; spaceSlug
     <div className="wk-browse-page">
       <div className="wk-art-crumbrow">
         <div className="wk-crumb">
-          <Link to={wikiSpacePath(spaceSlug)}>{WIKI_TITLE}</Link>
+          <Link to={wikiSpacePath(spaceSlug)}>{currentTranslator().t('wiki.title')}</Link>
           <RightOutlined className="ic" />
-          <span>{WIKI_BROWSE}</span>
+          <span>{currentTranslator().t('wiki.browse')}</span>
         </div>
         <WikiContentsButton />
       </div>
-      <h1 className="t-title">{WIKI_BROWSE}</h1>
+      <h1 className="t-title">{currentTranslator().t('wiki.browse')}</h1>
       <div className="t-meta">{wikiBrowseSummary(totals.articles, totals.topics, totals.entries)}</div>
-      {directory.isSuccess && totals.articles === 0 && <WikiEmpty>{WIKI_NO_ARTICLES}</WikiEmpty>}
+      {directory.isSuccess && totals.articles === 0 && <WikiEmpty>{currentTranslator().t('wiki.noArticles')}</WikiEmpty>}
       {categories.map((category) => (
         <section className="wk-browse-cat" key={category.key} id={`wk-cat-${category.key}`}>
           <h2>
@@ -86,6 +88,7 @@ function WikiArticlesBrowse({ spaceId, spaceSlug }: { spaceId: string; spaceSlug
 }
 
 function BrowseTopic({ row, spaceSlug }: { row: WikiBrowseTopic; spaceSlug: string }) {
+  useLocale();
   const phone = useMediaQuery(MOBILE_QUERY);
   const [open, setOpen] = useState(false);
   const [all, setAll] = useState(false);
@@ -137,17 +140,18 @@ function BrowseTopic({ row, spaceSlug }: { row: WikiBrowseTopic; spaceSlug: stri
  * section's kind; on a phone a document opens with its caret, its first sections and `N more sections`.
  */
 function WikiDocsBrowse({ directory, spaceSlug }: { directory: WikiDocsDirectory; spaceSlug: string }) {
+  useLocale();
   return (
     <div className="wk-browse-page wk-browse-docs">
       <div className="wk-art-crumbrow">
         <div className="wk-crumb">
-          <Link to={wikiSpacePath(spaceSlug)}>{WIKI_TITLE}</Link>
+          <Link to={wikiSpacePath(spaceSlug)}>{currentTranslator().t('wiki.title')}</Link>
           <RightOutlined className="ic" />
-          <span>{WIKI_BROWSE}</span>
+          <span>{currentTranslator().t('wiki.browse')}</span>
         </div>
         <WikiContentsButton />
       </div>
-      <h1 className="t-title">{WIKI_BROWSE}</h1>
+      <h1 className="t-title">{currentTranslator().t('wiki.browse')}</h1>
       <div className="t-meta">{wikiDocsBrowseSummary(directory).join(' · ')}</div>
       {directory.categories
         .filter((category) => category.docs.length > 0)
@@ -167,6 +171,7 @@ function WikiDocsBrowse({ directory, spaceSlug }: { directory: WikiDocsDirectory
 }
 
 function BrowseDoc({ doc, spaceSlug }: { doc: WikiDocsDirectory['categories'][number]['docs'][number]; spaceSlug: string }) {
+  useLocale();
   const phone = useMediaQuery(MOBILE_QUERY);
   const [open, setOpen] = useState(false);
   const [all, setAll] = useState(false);

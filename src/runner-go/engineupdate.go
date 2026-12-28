@@ -407,10 +407,11 @@ func sameVersion(installed, latest string) bool {
 	return a != "" && a == b
 }
 
-// currentVersion is sameVersion that also counts an install ahead of the feed as current. OpenCode
-// is the case: its feed is npm's `latest` (1.19.6), while OpenCode 2 ships only as GitHub releases,
-// so a machine on 2.4.4 compared for equality is "behind" forever and runs `opencode upgrade` on
-// every pass.
+// currentVersion is sameVersion that also counts an install ahead of the feed as current: compared
+// for equality, a machine whose updater knows of a release before the feed does is "behind" it and
+// runs that updater on every pass. OpenCode was the case while its feed here was opencode-ai, the npm
+// package of OpenCode 1, which stopped at 1.19.6: OpenCode 2 ships as @opencode/cli, so every
+// OpenCode 2 install was ahead.
 func currentVersion(installed, latest string) bool {
 	a, b := versionNumber(installed), versionNumber(latest)
 	return a != "" && b != "" && (a == b || isNewer(a, b))
@@ -483,6 +484,15 @@ var ansiEscapeRe = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1
 // survive into the record — live on vmi3129740, `opencode upgrade` did this every 30 minutes for
 // a month and every pass reported the same unreadable "printed 543 B".
 func (o *engineOutput) lastLines(n, maxRunes int) string {
+	lines := o.lines()
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return clip(strings.Join(lines, " · "), maxRunes)
+}
+
+// lines is what the command said, cleaned as lastLines quotes it.
+func (o *engineOutput) lines() []string {
 	o.mu.Lock()
 	text := ansiEscapeRe.ReplaceAllString(string(o.tail), "")
 	o.mu.Unlock()
@@ -496,13 +506,7 @@ func (o *engineOutput) lastLines(n, maxRunes int) string {
 		}
 		lines = append(lines, line)
 	}
-	if len(lines) == 0 {
-		return ""
-	}
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
-	}
-	return clip(strings.Join(lines, " · "), maxRunes)
+	return lines
 }
 
 func humanSize(n int64) string {
@@ -634,6 +638,13 @@ func updateEngine(ctx context.Context, spec engineSpec, servicePath string, prox
 			return rec, spec.name + " — not updated while anthropic is blocked"
 		}
 	}
+	// OpenCode 1 updating itself needs more than the command: the flag for leaving 1.x, what its npm is
+	// not told, an answer to its question, and its failures read off its output. OpenCode 2 needs none of it.
+	openCodeMajor, _ := openCodeMajorFromVersion(before)
+	openCode1 := spec.bin == providerOpenCode && openCodeMajor == 1 && cmdStr == spec.updateCmd
+	if openCode1 && openCodeNeedsMajorFlag(before, latest) {
+		cmdStr += " --major"
+	}
 	// Named in every message from here down. A failure that says which version it was reaching for
 	// is a failure someone can act on; the same failure without it is a shrug.
 	//
@@ -664,6 +675,17 @@ func updateEngine(ctx context.Context, spec engineSpec, servicePath string, prox
 	// `claude update` from a Claude Code that does not talk to Anthropic, while blocked: quiet (claude_region.go).
 	if spec.bin == providerClaude {
 		env = claudeQuietEnv(env, nil)
+	}
+	if openCode1 {
+		if isNpm {
+			// It runs the npm on PATH as it is. One with another prefix does not list this copy, and npm
+			// 12 runs no install script it was not told to allow, which leaves an `opencode` that cannot
+			// start.
+			env = append(env, "npm_config_prefix="+inst.prefix, "npm_config_allow_scripts=opencode-ai,@opencode/cli")
+		}
+		// About a copy it cannot place it asks "Install anyways?", and unanswered it waits out the ceiling
+		// above, on every pass. Return takes the answer it offers: No.
+		cmd.Stdin = strings.NewReader("\r")
 	}
 	cmd.Env = env
 	// Without this the timeout above is decorative. CommandContext kills the `sh` it started
@@ -752,6 +774,16 @@ func updateEngine(ctx context.Context, spec engineSpec, servicePath string, prox
 		return repairAfterUpdate(ctx, spec, binPath, servicePath, env, inst, isNpm, prev, before, step,
 			"`"+cmdStr+"` exited 0 but "+binPath+" no longer answers --version", facts)
 	}
+	// OpenCode 1 says on screen that its upgrade failed, and exits 0 all the same.
+	if openCode1 && latest != "" && after == before {
+		detail := "`" + cmdStr + "` left " + binPath + " at " + shownVersion(before)
+		if why := openCode1Error(out); why != "" {
+			detail += ": " + clip(why, engineOutputQuoteRunes)
+		}
+		logln("engine-update:", spec.name, "failed:", detail)
+		rec := recordEngineUpdate(spec.bin, updateFailed, step+detail+" — install it by hand with `"+spec.installCmd+"`", facts)
+		return rec, spec.name + " — update failed: " + detail
+	}
 	// Exited 0 and moved nothing. Recorded as `checked` either way — but when the feed said there
 	// was something to fetch, BehindSince keeps running, and a week of that is the alarm. That is
 	// the case this used to be blindest to: an updater writing to a copy PATH doesn't resolve
@@ -839,6 +871,29 @@ func engineUpdateCommand(spec engineSpec, binPath, home string) (string, bool) {
 		return "", false
 	}
 	return spec.installCmd, spec.installCmd != ""
+}
+
+// openCodeNeedsMajorFlag reports whether updating OpenCode from installed to latest is the step from OpenCode 1 to
+// OpenCode 2, which `opencode upgrade` takes only with --major: without it 1.19.6 answers that it is already
+// installed. Only that step may have the flag. OpenCode 2 refuses it, and so does OpenCode 1 before 1.19.0, whose plain
+// upgrade goes to 1.19.6 (from npm) or straight to OpenCode 2 (a curl install). And with no answer from the feed the
+// upgrade stays the plain one, because on an npm install --major removes OpenCode 1 before it fetches OpenCode 2.
+func openCodeNeedsMajorFlag(installed, latest string) bool {
+	from, _ := openCodeMajorFromVersion(installed)
+	to, _ := openCodeMajorFromVersion(latest)
+	return from == 1 && to >= 2 && !isNewer("1.19.0", versionNumber(installed))
+}
+
+// openCode1Error is why OpenCode 1 says an upgrade did not happen: the last line it prints as an error, which it marks
+// with ■, or with x on a console without Unicode.
+func openCode1Error(out *engineOutput) string {
+	why := ""
+	for _, line := range out.lines() {
+		if mark, text, ok := strings.Cut(line, " "); ok && (mark == "■" || mark == "x") {
+			why = text
+		}
+	}
+	return why
 }
 
 // windowsNpmUpdate is the update of an engine npm installed on Windows, where the engine on PATH is npm's .cmd

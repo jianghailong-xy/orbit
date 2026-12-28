@@ -158,7 +158,7 @@ final class CriteriaDecisionTests: XCTestCase {
         let settled = CriteriaDecisions.standing(queue: queue([]), intentId: "i-1")
         let unread = CriteriaDecisions.standing(queue: nil, intentId: "i-1")
         // The fixtures are the three dead states and not three copies of one.
-        XCTAssertEqual([moved, replaced, settled].map(CriteriaDecisions.badge),
+        XCTAssertEqual([moved, replaced, settled].map { (standing: CriteriaDecisionStanding) in CriteriaDecisions.badge(standing, l10n: OrbitL10n(.en)) },
                        ["seal moved", "replaced", "settled"])
 
         XCTAssertEqual([live, moved, replaced, settled, unread].map(CriteriaDecisions.isDimmed),
@@ -773,7 +773,7 @@ final class CriteriaDecisionTests: XCTestCase {
             let text = AcceptanceConfirmations.startExplanation(count: 10,
                                                                 standing: confirmation(state))
             XCTAssertTrue(text.contains("derives done from these 10 and from nothing else"), text)
-            XCTAssertTrue(text.hasSuffix(AcceptanceConfirmations.editEndsIt), text)
+            XCTAssertTrue(text.hasSuffix("Editing any criterion ends this confirmation and Orbit will ask again."), text)
         }
         // A card asked a second time opens by saying why, and only that card does.
         XCTAssertTrue(

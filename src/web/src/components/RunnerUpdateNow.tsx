@@ -2,9 +2,6 @@ import type { RefObject } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Runner } from './TasksSidePanel';
 import {
-  RUNNER_UPDATE_NOW,
-  RUNNER_UPDATE_NOW_FAILED,
-  RUNNER_UPDATE_NOW_JOBS_NOTE,
   runnerUpdateNowTitle,
   runnerUpdateNowToast,
 } from '../lib/runnerCopy';
@@ -12,12 +9,14 @@ import { awaitRunnerUpdateNowAnswer, runnerUpdateNowBody, runnerUpdateNowConfirm
 import { useToast } from '../lib/toast';
 import { Button } from './ui/Button';
 import { useConfirm } from './ui/ConfirmDialog';
+import { useLocale } from '../lib/locale';
 
 /** What the confirmation says (board 3 ⑧): what it does, the turns it interrupts and for how long they have run, and the jobs. */
 export function RunnerUpdateNowDescription({ version, turns }: { version: string; turns: ReturnType<typeof runnerUpdateNowTurns> }) {
+  const { t } = useLocale();
   return (
     <div className="runner-update-now">
-      <p>{runnerUpdateNowBody(version, turns.length)}</p>
+      <p>{runnerUpdateNowBody(version, turns.length, t)}</p>
       {turns.length > 0 && (
         <ul className="runner-update-now-turns">
           {turns.map((turn) => (
@@ -28,7 +27,7 @@ export function RunnerUpdateNowDescription({ version, turns }: { version: string
           ))}
         </ul>
       )}
-      {turns.length > 0 && <p className="runner-update-now-jobs">{RUNNER_UPDATE_NOW_JOBS_NOTE}</p>}
+      {turns.length > 0 && <p className="runner-update-now-jobs">{t('settings.runnerUpdateNowJobsNote')}</p>}
     </div>
   );
 }
@@ -44,6 +43,7 @@ export function RunnerUpdateNowDescription({ version, turns }: { version: string
  * No runner (a popover that offers no Update Now…): `open` does nothing.
  */
 export function useRunnerUpdateNow(runner: Runner | undefined, machine: string) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const message = useToast();
   const [confirm, confirmation] = useConfirm();
@@ -51,22 +51,22 @@ export function useRunnerUpdateNow(runner: Runner | undefined, machine: string) 
   const now = useMutation({
     mutationFn: () => updateRunnerNow(runner!.id),
     onSuccess: () => {
-      message.success(runnerUpdateNowToast(version));
+      message.success(runnerUpdateNowToast(version, t));
       void qc.invalidateQueries({ queryKey: ['runners'] });
       void qc.invalidateQueries({ queryKey: ['sessions'] });
       // The runner answers on its next heartbeat, after that read: read again until it reports the restart.
       void awaitRunnerUpdateNowAnswer(qc, runner!.id);
     },
-    onError: (e: Error) => message.error(RUNNER_UPDATE_NOW_FAILED, e.message),
+    onError: (e: Error) => message.error(t('settings.runnerUpdateNowFailed'), e.message),
   });
   const open = (returnFocus?: RefObject<HTMLElement | null>) => {
     if (!runner) return;
     // Read when it opens, so each turn's `running 47 min` is as of the press.
-    const turns = runnerUpdateNowTurns(runner, Date.now());
+    const turns = runnerUpdateNowTurns(runner, Date.now(), t);
     void confirm({
-      title: runnerUpdateNowTitle(machine),
+      title: runnerUpdateNowTitle(machine, t),
       description: <RunnerUpdateNowDescription version={version} turns={turns} />,
-      confirmText: runnerUpdateNowConfirm(turns.length),
+      confirmText: runnerUpdateNowConfirm(turns.length, t),
       danger: true,
       width: 520,
       onConfirm: () => now.mutateAsync(),
@@ -77,9 +77,10 @@ export function useRunnerUpdateNow(runner: Runner | undefined, machine: string) 
 }
 
 export function RunnerUpdateNowPress({ pending, onClick }: { pending: boolean; onClick: () => void }) {
+  const { t } = useLocale();
   return (
     <Button className="runner-update-now-button" loading={pending} onClick={onClick}>
-      {RUNNER_UPDATE_NOW}
+      {t('settings.runnerUpdateNow')}
     </Button>
   );
 }

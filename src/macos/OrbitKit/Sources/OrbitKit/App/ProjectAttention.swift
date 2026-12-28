@@ -18,28 +18,31 @@ public enum ProjectAttentionSection: String, CaseIterable, Sendable, Identifiabl
 
     public var id: String { rawValue }
 
-    public var title: String {
+    /// The lane's title, in English (`title(_:)` draws it in one UI language).
+    public var title: String { title(OrbitL10n(.en)) }
+
+    public func title(_ l10n: OrbitL10n) -> String {
         switch self {
-        case .attention: return "Needs attention"
-        case .running: return "Running"
-        case .ready: return "Ready"
-        case .waiting: return "Waiting"
-        case .definition: return "Needs definition"
-        case .completed: return "Completed"
+        case .attention: return l10n.t(OrbitL10n.Projects.projectAttentionNeeds)
+        case .running: return l10n.t(OrbitL10n.Projects.projectAttentionRunning)
+        case .ready: return l10n.t(OrbitL10n.Projects.projectAttentionReady)
+        case .waiting: return l10n.t(OrbitL10n.Projects.projectAttentionWaiting)
+        case .definition: return l10n.t(OrbitL10n.Projects.projectAttentionDefinition)
+        case .completed: return l10n.t(OrbitL10n.Projects.projectAttentionCompleted)
         }
     }
 
     /// Why a row is in this lane and how the lane is ordered, as the web's section header says it.
-    public var note: String {
+    public var note: String { note(OrbitL10n(.en)) }
+
+    public func note(_ l10n: OrbitL10n) -> String {
         switch self {
-        case .attention:
-            return "Owner-only decisions, stale coordination, non-convergence, quiet work, or closure · reason/severity first, then oldest signal"
-        case .running: return "Fresh work in flight · newest task activity first"
-        case .ready: return "Can start now, nothing running · oldest task activity first"
-        case .waiting:
-            return "Dependency-blocked or verification-gated work remains · oldest task activity first"
-        case .definition: return "No tasks filed yet · title A–Z"
-        case .completed: return "Closed projects · newest task activity first · folded by default"
+        case .attention: return l10n.t(OrbitL10n.Projects.projectAttentionNeedsNote)
+        case .running: return l10n.t(OrbitL10n.Projects.projectAttentionRunningNote)
+        case .ready: return l10n.t(OrbitL10n.Projects.projectAttentionReadyNote)
+        case .waiting: return l10n.t(OrbitL10n.Projects.projectAttentionWaitingNote)
+        case .definition: return l10n.t(OrbitL10n.Projects.projectAttentionDefinitionNote)
+        case .completed: return l10n.t(OrbitL10n.Projects.projectAttentionCompletedNote)
         }
     }
 
@@ -225,24 +228,29 @@ public enum ProjectAttention {
     }
 
     /// Compact age for a blocker chip. Future or unreadable instants make no age claim.
-    private static func elapsedDayLabel(_ iso: String?, now: Date) -> String? {
+    private static func elapsedDayLabel(_ iso: String?, now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         let at = rank(iso)
         let nowSeconds = now.timeIntervalSince1970
         if at == -.infinity || at > nowSeconds { return nil }
         let days = Int(((nowSeconds - at) / day).rounded(.down))
-        return days == 0 ? "<1d" : "\(days)d"
+        return days == 0 ? "<" + l10n.t(OrbitL10n.Sessions.ownerRequestSpanDays, ["count": .number(1)])
+            : l10n.t(OrbitL10n.Sessions.ownerRequestSpanDays, ["count": .number(days)])
     }
 
     /// How long an item has been waiting, for the chips that name one: `20m`, `2h`, `3d`.
-    static func elapsedLabel(_ iso: String?, now: Date) -> String? {
+    static func elapsedLabel(_ iso: String?, now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         let at = rank(iso)
         let nowSeconds = now.timeIntervalSince1970
         if at == -.infinity || at > nowSeconds { return nil }
         let waited = nowSeconds - at
-        if waited < minute { return "<1m" }
-        if waited < hour { return "\(Int((waited / minute).rounded(.down)))m" }
-        if waited < day { return "\(Int((waited / hour).rounded(.down)))h" }
-        return "\(Int((waited / day).rounded(.down)))d"
+        if waited < minute { return "<" + l10n.t(OrbitL10n.Sessions.ownerRequestSpanMinutes, ["count": .number(1)]) }
+        if waited < hour {
+            return l10n.t(OrbitL10n.Sessions.ownerRequestSpanMinutes, ["count": .number(Int((waited / minute).rounded(.down)))])
+        }
+        if waited < day {
+            return l10n.t(OrbitL10n.Sessions.ownerRequestSpanHours, ["count": .number(Int((waited / hour).rounded(.down)))])
+        }
+        return l10n.t(OrbitL10n.Sessions.ownerRequestSpanDays, ["count": .number(Int((waited / day).rounded(.down)))])
     }
 
     // MARK: facts about one row
@@ -400,11 +408,11 @@ public enum ProjectAttention {
         }
     }
 
-    private static func severityLabel(_ severity: ProjectAttentionSeverity?) -> String? {
+    private static func severityLabel(_ severity: ProjectAttentionSeverity?, l10n: OrbitL10n) -> String? {
         switch severity {
-        case .critical?: return "Critical"
-        case .warning?: return "Warning"
-        case .info?: return "Info"
+        case .critical?: return l10n.t(OrbitL10n.Projects.projectSeverityCritical)
+        case .warning?: return l10n.t(OrbitL10n.Projects.projectSeverityWarning)
+        case .info?: return l10n.t(OrbitL10n.Projects.projectSeverityInfo)
         case .unknown?, nil: return nil
         }
     }
@@ -463,14 +471,14 @@ public enum ProjectAttention {
 
     // MARK: words
 
-    private static func coordinatorLeadCopy(_ kind: CoordinatorLeadKind) -> String? {
+    private static func coordinatorLeadCopy(_ kind: CoordinatorLeadKind, l10n: OrbitL10n) -> String? {
         switch kind {
-        case .integrationConflict: return "resolving a merge conflict"
-        case .integrationCheckFailed: return "checks failed"
-        case .integrationError: return "handling an integration error"
-        case .taskFailed: return "handling a failed task"
-        case .deliveryReview: return "reviewing a delivery"
-        case .landingUnobserved: return "handling work not on the line yet"
+        case .integrationConflict: return l10n.t(OrbitL10n.Projects.projectLeadConflict)
+        case .integrationCheckFailed: return l10n.t(OrbitL10n.Projects.projectLeadCheckFailed)
+        case .integrationError: return l10n.t(OrbitL10n.Projects.projectLeadIntegrationError)
+        case .taskFailed: return l10n.t(OrbitL10n.Projects.projectLeadTaskFailed)
+        case .deliveryReview: return l10n.t(OrbitL10n.Projects.projectLeadDeliveryReview)
+        case .landingUnobserved: return l10n.t(OrbitL10n.Projects.projectLeadUnobserved)
         case .unknown: return nil
         }
     }
@@ -478,32 +486,36 @@ public enum ProjectAttention {
     /// What the row says the owner must do, by the item's kind — a merge approval naming the
     /// project's main branch, `main`, which the row carries (`ProjectSummary.mainBranch`).
     public static func ownerItemSays(_ item: ProjectListOwnerItem,
-                                     main: String = RunSettings.defaultMainBranch) -> String? {
+                                     main: String = RunSettings.defaultMainBranch,
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         switch item.kind {
-        case .promotionApproval: return "Needs you · Approve merge to \(main)"
+        case .promotionApproval: return l10n.t(OrbitL10n.Projects.projectNeedsMergeApproval, ["main": .text(main)])
         case .coordinatorQuestion:
-            return "Needs you · \(item.count) question\(item.count == 1 ? "" : "s") from coordinator"
-        case .escalated: return "Needs you · \(item.count) escalated to you"
-        case .fusePaused: return "Paused · coordinator stopped itself"
-        case .landedWithoutConfirmation: return "Needs you · Landed without your confirmation"
+            return l10n.t(OrbitL10n.Projects.projectNeedsAnswer, ["count": .number(item.count)])
+        case .escalated: return l10n.t(OrbitL10n.Projects.projectNeedsEscalated, ["count": .number(item.count)])
+        case .fusePaused: return l10n.t(OrbitL10n.Projects.projectFusePaused)
+        case .landedWithoutConfirmation: return l10n.t(OrbitL10n.Projects.projectNeedsLandedUnconfirmed)
         case .unknown: return nil
         }
     }
 
     /// The fifth, in the words the coordinator's session row and its pinned strip say it
     /// (`StartProject.readyToStart`): its coordinator has asked to start the project.
-    public static let readyToStartSays = "Needs you · \(StartProject.readyToStart)"
+    public static var readyToStartSays: String { readyToStartSays(OrbitL10n(.en)) }
+    public static func readyToStartSays(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.projectNeedsStart) }
 
     /// The sixth, in the words the coordinator's session row and the project page say it
     /// (`ProjectDone.readyToClose`): its coordinator has asked to record the project done.
-    public static let readyToCloseSays = "Needs you · \(ProjectDone.readyToClose)"
+    public static var readyToCloseSays: String { readyToCloseSays(OrbitL10n(.en)) }
+    public static func readyToCloseSays(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.projectNeedsClose) }
 
     private static func joined(_ parts: [String?]) -> String {
         parts.compactMap { $0 }.joined(separator: " · ")
     }
 
     /// The chip beside the title, or nil for a row that needs none.
-    public static func chip(of project: ProjectSummary, now: Date) -> ProjectAttentionChip? {
+    public static func chip(of project: ProjectSummary, now: Date,
+                            l10n: OrbitL10n = OrbitL10n(.en)) -> ProjectAttentionChip? {
         guard let reason = reason(of: project, now: now) else { return nil }
         let b = project.buckets
 
@@ -512,39 +524,39 @@ public enum ProjectAttention {
         case .readyToStart:
             return ProjectAttentionChip(
                 tone: .warning,
-                text: joined([readyToStartSays, elapsedLabel(startRequest(project)?.waitingSince, now: now)]))
+                text: joined([readyToStartSays(l10n), elapsedLabel(startRequest(project)?.waitingSince, now: now, l10n: l10n)]))
 
         // The coordinator asked to record the project done, and has been waiting this long.
         case .doneRequest:
             return ProjectAttentionChip(
                 tone: .warning,
-                text: joined([readyToCloseSays, elapsedLabel(doneRequest(project)?.waitingSince, now: now)]))
+                text: joined([readyToCloseSays(l10n), elapsedLabel(doneRequest(project)?.waitingSince, now: now, l10n: l10n)]))
 
         case .approveMergeToMain, .coordinatorQuestion, .escalatedToYou, .fusePaused,
              .landedWithoutConfirmation:
             guard let item = leadOwnerItem(project),
-                  let says = ownerItemSays(item, main: RunSettings.mainBranchName(project.mainBranch))
+                  let says = ownerItemSays(item, main: RunSettings.mainBranchName(project.mainBranch), l10n: l10n)
             else { return nil }
             return ProjectAttentionChip(
                 tone: .warning,
-                text: joined([says, elapsedLabel(item.oldestWaitingSince, now: now)]))
+                text: joined([says, elapsedLabel(item.oldestWaitingSince, now: now, l10n: l10n)]))
 
         case .coordinatorHandling:
             guard let held = project.attention?.coordinatorItems else { return nil }
             return ProjectAttentionChip(
                 tone: .brand,
-                text: joined(["Coordinator", coordinatorLeadCopy(held.leadKind),
-                              elapsedLabel(held.oldestWaitingSince, now: now)]))
+                text: joined([l10n.t(OrbitL10n.Projects.projectCoordinator), coordinatorLeadCopy(held.leadKind, l10n: l10n),
+                              elapsedLabel(held.oldestWaitingSince, now: now, l10n: l10n)]))
 
         case .needsUser:
             let blockers = project.attention?.userBlockers ?? 0
             return ProjectAttentionChip(
                 tone: .warning,
                 text: joined([
-                    "Needs you",
-                    severityLabel(project.attention?.maxSeverity),
-                    elapsedDayLabel(project.attention?.attentionSinceAt, now: now),
-                    "\(blockers) blocker\(blockers == 1 ? "" : "s")",
+                    l10n.t(OrbitL10n.Common.needsYou),
+                    severityLabel(project.attention?.maxSeverity, l10n: l10n),
+                    elapsedDayLabel(project.attention?.attentionSinceAt, now: now, l10n: l10n),
+                    l10n.t(OrbitL10n.Projects.projectBlockerCount, ["count": .number(blockers)]),
                 ]))
 
         case .autoRemediation:
@@ -553,27 +565,28 @@ public enum ProjectAttention {
             return ProjectAttentionChip(
                 tone: .warning,
                 text: joined([
-                    "Auto-remediation",
-                    "Coordinator-owned",
-                    severityLabel(project.attention?.maxSeverity),
-                    elapsedDayLabel(project.attention?.attentionSinceAt, now: now),
-                    "\(blockers) blocker\(blockers == 1 ? "" : "s")",
-                    userBlockers > 0 ? "\(userBlockers) need you" : nil,
+                    l10n.t(OrbitL10n.Projects.projectAutoRemediation),
+                    l10n.t(OrbitL10n.Projects.projectCoordinatorOwned),
+                    severityLabel(project.attention?.maxSeverity, l10n: l10n),
+                    elapsedDayLabel(project.attention?.attentionSinceAt, now: now, l10n: l10n),
+                    l10n.t(OrbitL10n.Projects.projectBlockerCount, ["count": .number(blockers)]),
+                    userBlockers > 0 ? l10n.t(OrbitL10n.Projects.projectNeedYou, ["count": .number(userBlockers)]) : nil,
                 ]))
 
         case .readyToClose:
             let settled = b.done + b.cancelled
             let total = b.running + b.ready + b.blocked + b.awaitingVerification
                 + failedTaskCount(project) + settled
-            return ProjectAttentionChip(tone: .brand, text: "\(settled)/\(total) tasks settled · project still open")
+            return ProjectAttentionChip(tone: .brand, text: l10n.t(OrbitL10n.Projects.projectSettledStillOpen,
+                                                                     ["settled": .number(settled), "total": .number(total)]))
 
         case .noActivityRunning:
             guard let days = quietDays(project.lastActivityAt, now: now) else { return nil }
-            return ProjectAttentionChip(tone: .warning, text: "Running · no activity \(days)d")
+            return ProjectAttentionChip(tone: .warning, text: l10n.t(OrbitL10n.Projects.projectQuietRunning, ["days": .number(days)]))
 
         case .noActivityReady:
             guard let days = quietDays(project.lastActivityAt, now: now) else { return nil }
-            return ProjectAttentionChip(tone: .warning, text: "Ready · no activity \(days)d")
+            return ProjectAttentionChip(tone: .warning, text: l10n.t(OrbitL10n.Projects.projectQuietReady, ["days": .number(days)]))
         }
     }
 

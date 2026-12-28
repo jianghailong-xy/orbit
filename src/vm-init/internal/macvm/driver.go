@@ -33,8 +33,8 @@ type VmDriver interface {
 	Stop(ctx context.Context, name string) error
 	// Delete removes a stopped VM's bundle. A name that has none is no error.
 	Delete(ctx context.Context, name string) error
-	// Screenshot is a PNG of the guest's screen.
-	Screenshot(ctx context.Context, name string) ([]byte, error)
+	// Screenshot is a PNG of the guest's screen. What the guest says about a picture that it did take goes to errw, if there is one.
+	Screenshot(ctx context.Context, name string, errw io.Writer) ([]byte, error)
 	// IP is the guest's own address, on a network only the guest is on.
 	IP(ctx context.Context, name string) (string, error)
 }
@@ -60,7 +60,7 @@ const (
 	RestoreFailed     = "RESTORE_FAILED"     // the clean state did not come back as it was saved
 	GuestCheckFailed  = "GUEST_CHECK_FAILED" // the clock or the public network
 	NetworkUnconfined = "NETWORK_UNCONFINED" // the guest reached a private target
-	AgentOffline      = "AGENT_OFFLINE"      // three heartbeats missed, or the agent started again
+	AgentOffline      = "AGENT_OFFLINE"      // no answer for SilenceLimit, or the agent started again
 	DiskFull          = "DISK_FULL"          // the host's disk is at its floor
 	VMExit            = "VM_EXIT"            // the VM ended by itself
 	HelperExit        = "HELPER_EXIT"        // the network filter ended

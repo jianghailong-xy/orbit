@@ -182,8 +182,9 @@ type bgJobSpec struct {
 	// Sandbox, when set, is the Orbit Cloud sandbox the command runs in (docs/sandbox-design.md §7.3): the process
 	// is `orbit sandbox exec <id> -- …` with Command as one argv word, run in /work there (sandboxJobArgv).
 	Sandbox string
-	// SandboxKind is the sandbox's kind, LINUX or WINDOWS, as one GET read it (sandboxKindOf): a Windows job runs in
-	// PowerShell 7 in C:\work (docs/windows-sandbox-design.md §8). Never guessed from the id.
+	// SandboxKind is the sandbox's kind, LINUX, WINDOWS or MACOS, as one GET read it (sandboxKindOf): a Windows job
+	// runs in PowerShell 7 in C:\work (docs/windows-sandbox-design.md §8), a macOS job in bash -lc in
+	// /Users/orbit/work. Never guessed from the id.
 	SandboxKind string
 	Mount       string
 }
@@ -1506,12 +1507,15 @@ func bgJobTakesNoSlot(kind, sandbox string) bool {
 var sandboxJobExecutable = orbitCLIExecutable
 
 // sandboxJobArgv is the arguments of `orbit` for a job that runs command in sandbox id of kind: `sh -c` with the
-// command as its own argv word on Linux, and `pwsh … -Command <script>` on Windows (windowsJobScript), which takes no
-// mount.
+// command as its own argv word on Linux, `pwsh … -Command <script>` on Windows (windowsJobScript), and
+// `bash -lc <script>` on macOS (macosJobScript). Windows and macOS take no mount.
 func sandboxJobArgv(id, kind, command string, mount ...string) []string {
 	args := []string{"sandbox", "exec", id}
 	if kind == sandboxKindWindows {
 		return append(append(append(args, "--"), windowsPwsh...), windowsJobScript(command))
+	}
+	if kind == sandboxKindMacos {
+		return append(append(append(args, "--"), macosBash...), macosJobScript(command))
 	}
 	if len(mount) > 0 && mount[0] != "" {
 		args = append(args, "--mount="+mount[0])

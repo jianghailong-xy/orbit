@@ -70,10 +70,6 @@ const said = (upstream: string | null, [before, onMaster]: Said): string =>
 
 /** The next steps that say a merge reaches main (`openItemRequiredAction`). */
 const STEPS = {
-  CHECK_FAILED: [
-    'Nothing on the project branch reaches main until this check passes — re-run it or ask the coordinator to fix it.',
-    'Nothing on the project branch reaches master until this check passes — re-run it or ask the coordinator to fix it.',
-  ],
   APPROVAL: [
     'You must decide whether this promotion reaches main — review it, then approve, decline, or cancel it.',
     'You must decide whether this promotion reaches master — review it, then approve, decline, or cancel it.',
@@ -91,14 +87,6 @@ const STEPS = {
     'The project branch cannot reach master until this integration is repaired — re-run it or ask the coordinator to fix it.',
   ],
 } as const satisfies Record<string, Said>;
-
-/**
- * An item the owner holds names the coordinator only while its card can ask it again (c2420ff05,
- * `ASK_COORDINATOR_AGAIN`). Here it never can: the delivery card does not read the coordinator's
- * conversation at all, and this spec's coordinator, where there is one, is not a conversation a
- * message reaches. So the owner's sentence ends at its own step, and the coordinator's keeps the clause.
- */
-const ownersStep = (sentence: string): string => sentence.replace(' or ask the coordinator to fix it.', '.');
 
 /** A full 40-hex object name, which is the only kind a job column and a receipt accept. */
 const sha = (nibble: string) => nibble.repeat(40);
@@ -314,8 +302,8 @@ test('the sentences about a merge into main name the project’s main branch, an
   /** Every item shape whose next step says a merge reaches main, as the item table holds it. */
   const SHAPES: Array<{ kind: string; assignee: 'OWNER' | 'COORDINATOR'; payload: object; step: Said }> = [
     {
-      kind: 'INTEGRATION_CHECK_FAILED', assignee: 'OWNER',
-      payload: { jobKind: 'CHECK_PROMOTION', failureClass: 'CHECK_FAILED' }, step: STEPS.CHECK_FAILED,
+      kind: 'INTEGRATION_CHECK_FAILED', assignee: 'COORDINATOR',
+      payload: { jobKind: 'CHECK_PROMOTION', failureClass: 'CHECK_FAILED' }, step: STEPS.REPAIR,
     },
     { kind: 'PROMOTION_APPROVAL', assignee: 'OWNER', payload: {}, step: STEPS.APPROVAL },
     {
@@ -327,11 +315,11 @@ test('the sentences about a merge into main name the project’s main branch, an
       payload: { jobKind: 'CHECK_PROMOTION', failureClass: 'CHECK_TIMED_OUT' }, step: STEPS.TIMED_OUT,
     },
     {
-      kind: 'INTEGRATION_CHECK_FAILED', assignee: 'OWNER',
+      kind: 'INTEGRATION_CHECK_FAILED', assignee: 'COORDINATOR',
       payload: { jobKind: 'LAND_PROMOTION', failureClass: 'CHECK_TIMED_OUT' }, step: STEPS.TIMED_OUT,
     },
     {
-      kind: 'INTEGRATION_ERROR', assignee: 'OWNER',
+      kind: 'INTEGRATION_ERROR', assignee: 'COORDINATOR',
       payload: { jobKind: 'LAND_PROMOTION', failureClass: 'ERROR', errorCode: 'PUSH_REJECTED' }, step: STEPS.REPAIR,
     },
   ];
@@ -358,7 +346,7 @@ test('the sentences about a merge into main name the project’s main branch, an
           },
           select: { id: true },
         });
-        const expected = shape.assignee === 'OWNER' ? ownersStep(said(upstream, shape.step)) : said(upstream, shape.step);
+        const expected = said(upstream, shape.step);
         assert.deepEqual(await nextStep(w, item.id), { listed: expected, card: expected },
           `${shape.kind} with the ${shape.assignee.toLowerCase()}`);
       }

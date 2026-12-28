@@ -27,8 +27,8 @@ import Foundation
 /// control plane taking it are the same promise to the person waiting, and splitting them would
 /// be a distinction only the implementation can see.
 ///
-/// The web twin is `web/src/lib/steerDelivery.ts`; the labels are deliberately identical, so the
-/// same message reads the same on every client watching it.
+/// The web twin is `web/src/lib/steerDelivery.ts`; the labels are the same `sessions.tray*` catalog keys,
+/// so the same message reads the same on every client watching it.
 public enum SteerDeliveryTone: Equatable, Sendable {
     /// Accepted, not yet in the conversation.
     case progress
@@ -57,32 +57,32 @@ public enum SteerDelivery {
     /// `user_delivery` that amended it. `nil` covers the window before any event exists at all —
     /// the control plane has accepted the message and the runner has not yet leased it — which is
     /// the same promise as `enqueued` and reads the same.
-    public static func state(_ delivery: String?) -> SteerDeliveryState {
+    public static func state(_ delivery: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> SteerDeliveryState {
         switch delivery {
         case "written":
             // The engine has it and the model has not read it yet: `claude` busy in a tool call
             // takes it into the conversation only when that tool finishes, and codex buffers a
             // steer until its next model request — measured at 31 seconds. It has arrived; what it
             // waits for is the engine.
-            return SteerDeliveryState(label: "Waiting to be read", tone: .progress)
+            return SteerDeliveryState(label: l10n.t(OrbitL10n.Sessions.trayStateWaiting), tone: .progress)
         case "acknowledged":
             // The engine echoed it back (claude's --replay-user-messages, codex's userMessage
             // item). The message is in the conversation, and the reply this turn gives is the
             // answer to it.
-            return SteerDeliveryState(label: "Read in this turn", tone: .delivered)
+            return SteerDeliveryState(label: l10n.t(OrbitL10n.Sessions.trayStateRead), tone: .delivered)
         case "requeued":
             // It missed the turn it was aimed at, and the runner can prove nothing read it, so
             // it goes back to being an ordinary queued message. The one non-delivery that still
             // ends with the message being read — progress, not failure.
-            return SteerDeliveryState(label: "Queued for next turn instead", tone: .progress)
+            return SteerDeliveryState(label: l10n.t(OrbitL10n.Sessions.trayStateRequeued), tone: .progress)
         case "failed":
-            return SteerDeliveryState(label: "Not delivered", tone: .failed)
+            return SteerDeliveryState(label: l10n.t(OrbitL10n.Sessions.trayStateNotDelivered), tone: .failed)
         case "unconfirmed":
             // It reached the engine; whether the engine read it is what nobody can say. Neutral on
             // purpose: it may have been acted on, and a resend would do the work twice.
-            return SteerDeliveryState(label: "Couldn't confirm it was read", tone: .failed)
+            return SteerDeliveryState(label: l10n.t(OrbitL10n.Sessions.trayStateUnconfirmed), tone: .failed)
         default:
-            return SteerDeliveryState(label: "Sending…", tone: .progress)
+            return SteerDeliveryState(label: l10n.t(OrbitL10n.Sessions.trayStateSending), tone: .progress)
         }
     }
 
@@ -166,18 +166,18 @@ public enum SteerDelivery {
     /// Why a message did not land, in the sender's words rather than the protocol's: what stopped
     /// reading it. The receipt's own reason stands in for a code these words do not cover. Web
     /// parity: `steerDelivery.ts`'s `deliveryFailureExplanation`.
-    public static func failureExplanation(code: String?, reason: String?) -> String? {
+    public static func failureExplanation(code: String?, reason: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         switch code {
         case "CURRENT_WORK_TARGET_COMPLETED":
-            return "The turn finished before it was read."
+            return l10n.t(OrbitL10n.Sessions.trayWhyTurnFinished)
         case "CURRENT_WORK_INTERRUPTED":
-            return "The turn was interrupted before it was read."
+            return l10n.t(OrbitL10n.Sessions.trayWhyInterrupted)
         case "CURRENT_WORK_SESSION_ENDED", "CURRENT_WORK_SESSION_FINALIZED":
-            return "The session ended before it was read."
+            return l10n.t(OrbitL10n.Sessions.trayWhySessionEnded)
         case "CURRENT_WORK_SESSION_REAPED":
-            return "The runner disappeared while it was being delivered."
+            return l10n.t(OrbitL10n.Sessions.trayWhyRunnerGone)
         case "CURRENT_WORK_RUNTIME_REJECTED":
-            return "The engine rejected it."
+            return l10n.t(OrbitL10n.Sessions.trayWhyRejected)
         default:
             return reason
         }

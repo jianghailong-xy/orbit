@@ -363,7 +363,14 @@ object OrbitLinks {
         if (kind == null || canonical == null) null else {
             val query = uri.rawQuery ?: if (uri.isOpaque) uri.rawSchemeSpecificPart.substringAfter('?', "") else null
             val record = if (kind == Destination.SESSION) query?.split('&')?.firstOrNull { it.startsWith("at=") }
-                ?.substringAfter('=')?.let { URLDecoder.decode(it, "UTF-8") }?.let(ObjectId::canonical) else null
+                ?.substringAfter('=')?.let { URLDecoder.decode(it, "UTF-8").trim() }?.takeIf { it.isNotEmpty() }
+                ?.let { raw ->
+                    ObjectId.canonical(raw)
+                        ?: raw.takeIf {
+                            io.orbitd.android.core.realtime.TimelineMarker.isValidId(it) ||
+                                io.orbitd.android.core.realtime.TimelineMarker.isIsoTimestamp(it)
+                        }
+                } else null
             // A workspace's page is its own root: the workspace it is entered over is itself, as the drawer opens it.
             OrbitRoute(kind, canonical, workspaceId = canonical.takeIf { kind == Destination.WORKSPACE }, recordId = record, origin = origin)
         }

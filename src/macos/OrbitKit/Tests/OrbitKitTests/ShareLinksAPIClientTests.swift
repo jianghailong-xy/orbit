@@ -118,7 +118,7 @@ final class ShareLinksAPIClientTests: XCTestCase {
         // Every kind this build draws, by name: a server lists no other, so a kind added later never
         // reaches a build that cannot decode it.
         XCTAssertEqual(listed.sent, [.init(method: "GET", path: "/api/share-links", body: "",
-                                           query: "kind=SESSION,TASK,PROJECT,WIKI")])
+                                           query: "kind=SESSION,TASK,PROJECT,WIKI,PREVIEW")])
 
         let turned = answer(#"{"count":2}"#)
         let count = try await client().turnOffShareLinks(["L1", "L2"])

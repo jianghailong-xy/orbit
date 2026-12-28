@@ -66,13 +66,13 @@ final class WatchWiringTests: XCTestCase {
         XCTAssertTrue(card.contains("WatchProjection.stripLabel"))
         XCTAssertTrue(card.contains("WatchProjection.targetTitle(kind:"))
         XCTAssertTrue(card.contains("summary.lineParts"))
-        XCTAssertTrue(card.contains("WatchProjection.stripPill(target)"))
-        XCTAssertTrue(card.contains("WatchProjection.stripGlyph(target)"))
+        XCTAssertTrue(card.contains("WatchProjection.stripPill(target, l10n: l10n)"))
+        XCTAssertTrue(card.contains("WatchProjection.stripGlyph(target, l10n: l10n)"))
         // Opened, the card lists targets and only adds the freshness line while unchecked; the
         // long resume sentence is intentionally omitted.
         XCTAssertFalse(card.contains("WatchProjection.stripSentence(for: watch, now: now)"),
                        "the card should not repeat the resume sentence above every target")
-        XCTAssertTrue(card.contains("WatchProjection.stripStaleLine(for: watch, now: now)"))
+        XCTAssertTrue(card.contains("WatchProjection.stripStaleLine(for: watch, now: now, l10n: l10n)"))
         for borrowed in ["BackgroundTrayView", "bgRunningLabel", "Background process", "\"terminal\""] {
             XCTAssertFalse(card.contains(borrowed), "the Watching card borrows \(borrowed)")
         }
@@ -94,7 +94,7 @@ final class WatchWiringTests: XCTestCase {
         XCTAssertTrue(row.contains("recaps: app.user?.preferences?.showRecaps ?? true"))
         // …and the machine, whose name a session held for the Claude region says (ClaudeRegionTests).
         // (With the session facts the glyph is the state's, from `phase` alone: `SessionDisplay`.)
-        XCTAssertTrue(row.contains("StatusGlyphView(glyph: displayState?.glyph ?? .make(for: session, watching: watching, machine: machine))"))
+        XCTAssertTrue(row.contains("StatusGlyphView(glyph: displayState?.localizedGlyph(l10n) ?? .make(for: session, watching: watching, machine: machine))"))
         // The phone and iPad rows have no leading glyph: their trailing cue is where the eye goes.
         XCTAssertTrue(row.contains("SessionLiveIndicator(session: session, watching: watching)"))
         let indicator = code(try slice(source("Views/AgentsView.swift"),
@@ -128,6 +128,6 @@ final class WatchWiringTests: XCTestCase {
         XCTAssertTrue(apply.contains("watches?.nudge()"))
         let configure = try slice(app, from: "private func configure(_ url: URL) {", to: "// MARK: settings")
         XCTAssertTrue(configure.contains("watchesModel.onMatched"))
-        XCTAssertTrue(configure.contains("Notifications.content(for: event)"))
+        XCTAssertTrue(configure.contains("Notifications.content(for: event, l10n: self.l10n)"))
     }
 }

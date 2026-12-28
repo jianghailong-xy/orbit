@@ -38,4 +38,18 @@ final class OpenFolderRowsTests: XCTestCase {
         XCTAssertEqual(order.session(afterLeaving: "t2"), "t1")
         XCTAssertNil(order.session(afterLeaving: "missing"))
     }
+
+    /// Two open folders, 44 of row each: A from 0 to 300, B from 300 to 500, then loose sessions.
+    func testAnOpenFoldersRowIsHeldWhileItsRowsScrollUnderIt() {
+        let spans = [PinnedFolder.Span(folderID: "A", top: 0, bottom: 300), PinnedFolder.Span(folderID: "B", top: 300, bottom: 500)]
+        func held(_ line: Double) -> PinnedFolder? { PinnedFolder.held(spans, line: line, rowHeight: 44) }
+        XCTAssertNil(held(0), "its own row is in place")
+        XCTAssertEqual(held(1), PinnedFolder(folderID: "A", offset: 0))
+        XCTAssertEqual(held(256), PinnedFolder(folderID: "A", offset: 0))
+        XCTAssertEqual(held(290), PinnedFolder(folderID: "A", offset: -34), "the folder's end pushes it up")
+        XCTAssertNil(held(300), "the next folder's own row is in place")
+        XCTAssertEqual(held(310), PinnedFolder(folderID: "B", offset: 0))
+        XCTAssertNil(held(500), "nothing is held over the sessions in no folder")
+        XCTAssertNil(PinnedFolder.held([], line: 100, rowHeight: 44))
+    }
 }

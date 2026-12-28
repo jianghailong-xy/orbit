@@ -13,9 +13,9 @@ import OrbitKit
 // down to it (`reveal`). Shared by macOS and iOS; SwiftUI here is parse-checked only on Linux.
 
 /// How a fold says when: the device's short time, as the turn foot says it.
-private func exchangeClock(_ ts: String?) -> String {
+private func exchangeClock(_ ts: String?, _ l10n: OrbitL10n) -> String {
     guard let ts, let date = ThinkingSummary.date(ts) else { return "" }
-    return date.formatted(date: .omitted, time: .shortened)
+    return l10n.language == .en ? date.formatted(date: .omitted, time: .shortened) : l10n.formatTime(date)
 }
 
 struct OrbitExchangeFoldView: View {
@@ -49,6 +49,7 @@ private struct FoldLine: View {
     let time: String
     let expanded: Bool
     let toggle: () -> Void
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         Group {
@@ -83,7 +84,7 @@ private struct FoldLine: View {
         .onTapGesture(perform: toggle)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
-        .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+        .accessibilityValue(l10n.t(expanded ? OrbitL10n.Sessions.trayExpanded : OrbitL10n.Sessions.trayCollapsed))
     }
 
     @ViewBuilder private var lead: some View {
@@ -125,14 +126,15 @@ private struct ExchangeRowView: View {
     let inTask: Bool
     let reveal: String?
     let render: (TranscriptRow) -> AnyView
+    @Environment(\.l10n) private var l10n
     @State private var expanded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             FoldLine(mark: "→", chevronFirst: false,
-                     title: inTask ? (exchange.whatInTask ?? exchange.what) : exchange.what,
+                     title: exchange.title(inTask: inTask, l10n: l10n),
                      titleStrong: false, detail: exchange.reply, detailPrefix: "— ",
-                     time: exchangeClock(exchange.ts), expanded: expanded) { expanded.toggle() }
+                     time: exchangeClock(exchange.ts, l10n), expanded: expanded) { expanded.toggle() }
             if expanded {
                 FoldBody {
                     ForEach(exchange.rows) { row in render(row) }
@@ -157,18 +159,19 @@ private struct ExchangeGroupView: View {
     let lookup: () -> ExchangeTreeLookup
     let want: () -> Void
     let render: (TranscriptRow) -> AnyView
+    @Environment(\.l10n) private var l10n
     @State private var expanded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             FoldLine(mark: "⋯", chevronFirst: false,
-                     title: OrbitExchangeFold.groupCount(exchanges.count), titleStrong: false,
-                     detail: OrbitExchangeFold.kinds(exchanges), detailPrefix: "· ",
-                     time: "\(exchangeClock(exchanges.first?.ts)) – \(exchangeClock(exchanges.last?.ts))",
+                     title: OrbitExchangeFold.groupCount(exchanges.count, l10n: l10n), titleStrong: false,
+                     detail: OrbitExchangeFold.kinds(exchanges, l10n: l10n), detailPrefix: "· ",
+                     time: "\(exchangeClock(exchanges.first?.ts, l10n)) – \(exchangeClock(exchanges.last?.ts, l10n))",
                      expanded: expanded) { expanded.toggle() }
             if expanded {
                 FoldBody {
-                    if let tree = OrbitExchangeFold.tree(exchanges, lookup: lookup()) {
+                    if let tree = OrbitExchangeFold.tree(exchanges, lookup: lookup(), l10n: l10n) {
                         ForEach(tree) { branch in
                             TaskBranchView(branch: branch, reveal: reveal, render: render)
                         }
@@ -198,6 +201,7 @@ private struct TaskBranchView: View {
     let branch: ExchangeBranch
     let reveal: String?
     let render: (TranscriptRow) -> AnyView
+    @Environment(\.l10n) private var l10n
     @State private var expanded = false
 
     var body: some View {
@@ -205,9 +209,9 @@ private struct TaskBranchView: View {
         let latest = expanded ? branch.exchanges.last : every.last
         VStack(alignment: .leading, spacing: 4) {
             FoldLine(mark: nil, chevronFirst: true, title: branch.title, titleStrong: true,
-                     detail: expanded ? phoneless(OrbitExchangeFold.updates(branch.exchanges.count))
-                                      : OrbitExchangeFold.branchSummary(branch),
-                     detailPrefix: "· ", time: exchangeClock(latest?.ts), expanded: expanded) { expanded.toggle() }
+                     detail: expanded ? phoneless(OrbitExchangeFold.updates(branch.exchanges.count, l10n: l10n))
+                                      : OrbitExchangeFold.branchSummary(branch, l10n: l10n),
+                     detailPrefix: "· ", time: exchangeClock(latest?.ts, l10n), expanded: expanded) { expanded.toggle() }
             if expanded {
                 FoldBody(dashed: true) {
                     ForEach(branch.exchanges) { exchange in

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useLocale } from '../lib/locale';
 
 /**
  * The Wiki's card shell: the project page's Open items card, which is the frame every block on the
@@ -41,5 +42,6 @@ export function WikiCard({
 
 /** What a block says when there is nothing in it yet. Never an empty box. */
 export function WikiEmpty({ children }: { children: ReactNode }) {
+  useLocale();
   return <div className="wk-empty">{children}</div>;
 }

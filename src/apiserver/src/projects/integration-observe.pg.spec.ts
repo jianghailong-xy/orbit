@@ -64,12 +64,12 @@ import { ProjectOpenItemService } from './project-open-item.service';
  *      INTEGRATION_REPOSITORY_UNKNOWN with nothing written;
  *  (6) after it: an observation that does not see the commit leaves the item OPEN and no longer
  *      handled, with no second item; one that sees it closes it RESOLVED / LANDED;
- *  (7) IE:observe (§10.6 O-J4): its coordinator message names integration_observe, the hand-over now
- *      accepts it (its cell holds the door), and the observation the door queues resolves it
- *      JOB_MOVED_ON when it answers;
+ *  (7) IE:observe (§10.6 O-J4): its coordinator message names integration_observe, the observation
+ *      the door queues resolves it JOB_MOVED_ON when it answers, and an older runner's hand-over is
+ *      refused;
  *  (8) O-X1 for IE:observe (§10.7): while a task of the project waits to be observed, open_item_resolve
  *      refuses it 409 OPEN_ITEM_CONDITION_STANDS on the coordinator's runner door and the owner's user
- *      door, naming integration_observe and open_item_hand_over and nothing else, and writes nothing;
+ *      door, naming integration_observe and nothing else, and writes nothing;
  *      once nothing waits, either door closes it by hand as before;
  *  (9) A-Q23: an observation is not an integration attempt — with only a queued OBSERVE_LANDING the
  *      integration view's inFlightJobs is empty and the project list counts nothing in flight, while a
@@ -633,7 +633,7 @@ test('(6) §10.8: an observation that does not see the commit leaves the item OP
 
 // ═══ (7) IE:observe ═════════════════════════════════════════════════════════════════════════════
 
-test('(7) §10.6 O-J4 §10.8: IE:observe names integration_observe to its coordinator, can be handed to the owner, and the observation the door queues resolves it JOB_MOVED_ON',
+test('(7) §10.6 O-J4 §10.8: IE:observe names integration_observe to its coordinator, stays with it, and the observation the door queues resolves it JOB_MOVED_ON',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
@@ -672,7 +672,8 @@ test('(7) §10.6 O-J4 §10.8: IE:observe names integration_observe to its coordi
       assert.equal(resolved.state, 'RESOLVED');
       assert.equal(resolved.resolution, 'JOB_MOVED_ON');
 
-      // A second one, handed to the owner: the hand-over is in its cell's allow-list now.
+      // A second one, and a runner from before open_item_hand_over was removed: the call is refused and
+      // the item stays with the coordinator.
       const second = await stack.db.projectOpenItem.create({
         data: {
           projectId: w.projectId, ownerId: w.ownerId, kind: 'INTEGRATION_ERROR', state: 'OPEN', assignee: 'COORDINATOR',
@@ -682,13 +683,12 @@ test('(7) §10.6 O-J4 §10.8: IE:observe names integration_observe to its coordi
         },
         select: { id: true },
       });
-      const handed = await stack.runnerDoor.handOverOpenItem(
-        runnerOf(w), w.coordinatorSessionId, w.projectId, second.id, { note: 'only the owner can give the runner a deploy key' },
-      ) as unknown as { assignee: string };
-      assert.equal(handed.assignee, 'OWNER');
+      await assert.rejects(stack.runnerDoor.handOverOpenItem(runnerOf(w), w.projectId, second.id),
+        (error: { getResponse?: () => { code?: string } }) =>
+          error.getResponse?.().code === 'OPEN_ITEM_STAYS_WITH_COORDINATOR');
       const row = await itemRow(stack, second.id);
-      assert.equal(row.assignee, 'OWNER');
-      assert.equal(row.assigneeReason, 'HANDED_OVER');
+      assert.equal(row.assignee, 'COORDINATOR');
+      assert.equal(row.assigneeReason, 'DEFAULT');
     } finally {
       await stack.db.$disconnect();
     }
@@ -714,7 +714,7 @@ async function observationErrorItem(stack: Stack, w: World, generation: number):
   return opened.id;
 }
 
-test('(8) §10.7 O-X1: IE:observe is not closed by hand while a task waits to be observed — 409 OPEN_ITEM_CONDITION_STANDS on both doors, naming integration_observe and open_item_hand_over — and closes by hand once nothing waits',
+test('(8) §10.7 O-X1: IE:observe is not closed by hand while a task waits to be observed — 409 OPEN_ITEM_CONDITION_STANDS on both doors, naming integration_observe — and closes by hand once nothing waits',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
@@ -736,10 +736,8 @@ test('(8) §10.7 O-X1: IE:observe is not closed by hand while a task waits to be
         assert.equal(refused.status, 409, `${label}: ${refused.message}`);
         assert.equal(refused.code, 'OPEN_ITEM_CONDITION_STANDS', label);
         // §4.7 T17: only the doors this cell really has that move the wait.
-        for (const door of ['integration_observe', 'open_item_hand_over']) {
-          assert.match(refused.message, new RegExp(`\\b${door}\\b`), `${label}: the refusal does not name ${door}`);
-        }
-        for (const door of ['integration_retry', 'merge_receipt', 'task_reopen', 'open_item_resolve']) {
+        assert.match(refused.message, /\bintegration_observe\b/, `${label}: the refusal does not name integration_observe`);
+        for (const door of ['open_item_hand_over', 'integration_retry', 'merge_receipt', 'task_reopen', 'open_item_resolve']) {
           assert.doesNotMatch(refused.message, new RegExp(`\\b${door}\\b`), `${label}: the refusal names ${door}`);
         }
       }
