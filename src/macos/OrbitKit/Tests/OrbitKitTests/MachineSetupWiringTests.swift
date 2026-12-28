@@ -229,7 +229,9 @@ final class MachineSetupWiringTests: XCTestCase {
                                  "Text(l10n.t(OrbitL10n.Projects.machineSetupFromMachine)).tag(false)", "githubField(github)", "githubMachines",
                                  "else { localFields }", "nameField.padding"],
                           "source decides which fields create the workspace")
-        XCTAssertTrue(card.contains("Button(l10n.t(OrbitL10n.Projects.machineSetupConnect))"))
+        try assertInOrder(card, ["private var machineMenu", "Menu {", "ForEach(runners)", ".pickerStyle(.inline)", "Divider()",
+                                 "Button(\"\\(l10n.t(OrbitL10n.Projects.machineSetupConnect))…\"", "} label: {"],
+                          "Connect a machine is the machine menu's last row")
         XCTAssertTrue(card.contains("Text(l10n.t(OrbitL10n.Projects.machineSetupExistingFolder)).tag(true)"))
         XCTAssertTrue(card.contains("Text(l10n.t(OrbitL10n.Sessions.folderDialogNew)).tag(false)"))
         XCTAssertTrue(card.contains("onCandidate: { setup.repository = $0 }"))
