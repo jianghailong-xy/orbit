@@ -421,7 +421,6 @@ What it changes:
 ### 9.4 Still open
 
 - A power cut of the host with Postgres writing. The forced stops above kept the host's page cache.
-- Where backups go, and how a Pod that cannot reach private addresses sends them there.
 
 ### 9.5 Order
 
@@ -493,7 +492,7 @@ Not measured: the same in the production services namespace, and a deploy from a
 
 ### 9.8 Off-cluster backups (step 3)
 
-**Status:** storage not chosen yet; the owner decides before anything is built.
+**Status:** being built. **The owner chose Cloudflare R2** on 2026-12-28, 00:48 UTC, on the prices and the delete limit below. The choice covers two private buckets with a 15-day lock, `orbit-app-backups` and `orbit-app-backups-lab`, and one key for the objects of those two. Turning backups on in production is a separate decision.
 
 **Where the backups go.** Prices were read on 2026-12-28. "Full" is every volume the namespace's quota allows (128 GiB) filled, stored about three times over because of the delete limit below: 430 GB if little changes, 860 GB if everything changes every week. Production had no App on that day, so the cost starts near zero.
 
