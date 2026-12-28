@@ -661,7 +661,7 @@ The copy of §9.8 is the base, every 45 minutes rather than once a day: it is on
 | Case | What Orbit does |
 | --- | --- |
 | How far behind | `backup.database.completeUntil` and `behindSeconds` of `GET /api/services/:id`: every change up to then is in the storage. Normally about 2 minutes |
-| The storage refuses or cannot be reached | The segments wait on the App's disk and are sent, in order, once it answers. The owner is told once (`DATABASE_LOG_STOPPED`) when the log is more than 5 minutes behind, and at once when less than a quarter of the disk is free. They are told once more when it is back |
+| The storage refuses or cannot be reached | The segments wait on the App's disk and are sent, in order, once it answers. The owner is told once (`DATABASE_LOG_STOPPED`) when the log is more than 5 minutes behind, and at once when less than a quarter of the disk is free, or less than half while the storage fails and more than 8 segments wait. They are told once more when it is back |
 | Nobody collects the log for a day: backups are turned off, or no apiserver runs | `archive_command` drops the segments instead of filling the disk. When they are collected again, a new copy is made at once, and the time between cannot be chosen |
 | A volume is replaced by a restore or a failed deploy | A new log begins, with a new copy. A log belongs to one volume for good, so two histories of a database never mix |
 | A hole in the log | Seen when a segment is sent, and a new copy is made at once. A recovery that meets one fails and says so. It never stops early and calls that done |

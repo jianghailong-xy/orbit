@@ -20,6 +20,8 @@ const LOG_UNFINISHED_MS = 90_000;
 const LOG_LATE_MS = 5 * MINUTE;
 /** Under this part of the disk free, a log that is not taken away is told at once. */
 const LOW_SPACE = 0.25;
+/** And under this one, a log that piles up because the storage fails: many writes can fill the rest between two visits. */
+const HALF_SPACE = 0.5;
 /** Segments that wait after a visit that sent others. */
 const BACKLOG = 8;
 
@@ -62,7 +64,9 @@ export function lateSentence(
 ): string | null {
   const since = Math.max((log.completeUntil ?? log.createdAt).getTime(), row.runStartedAt?.getTime() ?? 0);
   const free = visit?.totalBytes ? visit.freeBytes / visit.totalBytes : 1;
-  const filling = free < LOW_SPACE && visit !== null && visit.waiting > 0 && (failure !== null || visit.waiting > BACKLOG);
+  const waiting = visit?.waiting ?? 0;
+  const filling = failure !== null && waiting > BACKLOG ? free < HALF_SPACE
+    : free < LOW_SPACE && waiting > 0 && (failure !== null || waiting > BACKLOG);
   if (now.getTime() - since <= LOG_LATE_MS && !filling) return null;
   return `${log.completeUntil ? `The changes since ${minute(log.completeUntil)} are` : 'Its changes are'} only on the app’s own disk.`
     + `${failure ? ` ${failure}` : ''}`
