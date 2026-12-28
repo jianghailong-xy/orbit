@@ -184,6 +184,9 @@ const ALLOWED_READERS: Readonly<Record<string, string>> = {
   // who may answer it.
   'src/apiserver/src/tasks/task-evidence-decision.ts':
     'refuses the evidence submitter its own decision; reads no task project provenance',
+  // A spec's seed: the same N10 column is NOT NULL on the evidence row it inserts. Only pg specs import it.
+  'src/apiserver/src/test-support/passed-deadlines.ts':
+    'seeds a completion-evidence row for two pg specs; reads no task project provenance',
   // The user door's submit route names the same N10 field in its access-token declaration, and only
   // to REFUSE: a token confined to workspaces may not submit evidence from a session outside them
   // (docs/personal-access-token-design.md §6.3). The request's field is judged, never a task column.

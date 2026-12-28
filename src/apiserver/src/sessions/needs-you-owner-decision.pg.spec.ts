@@ -84,6 +84,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import {
   CreatorType,
@@ -99,6 +100,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { QueueService } from '../queue/queue.service';
 import { RealtimeService } from '../realtime/realtime.service';
+import { readOpenListVersion } from './open-list-version';
 import { SessionsService } from './sessions.service';
 import {
   assertCoordinatorPgUrlIsIsolated,
@@ -1156,6 +1158,20 @@ test('the badge says Record as done… once a finished-looking project has waite
     assert.equal((await rowOf()).pendingApprovals, 0);
     assert.equal(await needsYou(), 0);
     assert.deepEqual(await sweep(), [], 'and the owner is not pushed while the coordinator has it');
+  });
+
+  await t.test('(8a-clock) the window running out lights the row and moves the Open list\'s version, with no write', async () => {
+    // Taken up long after it was sent: the window is counted from here, not from the wake's own clock.
+    await sql.query(
+      `UPDATE "conversation_turn" SET "delivered_at" = (now() AT TIME ZONE 'UTC') - interval '7198 seconds'
+        WHERE "session_id" = $1::uuid AND "client_turn_id" = $2`,
+      [f.coordinatorSessionId, clientTurnId],
+    );
+    assert.equal((await rowOf()).pendingApprovals, 0, 'still the coordinator\'s');
+    const version = await readOpenListVersion(db as never, f.ownerId);
+    await sleep(2_500);
+    assert.equal((await rowOf()).waitingKind, 'RECORD_AS_DONE', 'the owner\'s now');
+    assert.notEqual(await readOpenListVersion(db as never, f.ownerId), version, 'and a list held at the old version is not answered 304');
   });
 
   await t.test('(8b) once the window has run out with no request, the row lights as Record as done…', async () => {
