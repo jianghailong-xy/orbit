@@ -627,4 +627,22 @@ An App is one `ManagedService` with one volume and one Pod, as before. What runs
 
 **What a deploy does** is §9.7 for the App as a whole: one clone, and one return. The database is stopped with the rest, so it is down during a deploy of `web` too.
 
-@@MEASURED@@
+**Measured (2026-12-28)** in the [lab](managed-runner-lab.md) as in §9.7, with an App of `web` and `db` on 0.5 core and 2 GiB, made by `orbit service create --components` and one card. Repeat it with `scripts/managed-runner/lab/services.sh drill components,delete`.
+
+| Check | Result |
+| --- | --- |
+| Created | One card. 139 s from the command to healthy, both images unpacked |
+| `web` asks the database | `db` is `127.0.0.1` in `/etc/hosts`; `DATABASE_URL` opens `app` as `app`, no superuser. `postgres` as the user is refused |
+| `web` looks at the database's process | UID 20001 against 999, no capability, no new privileges. Its environment, root and working directory: permission denied. A signal and a change to root: not permitted. No file of the database in its root filesystem |
+| Ways to port 5432 | Refused from the node, closed from another Pod. The one route goes to 8080, and the ingress policy opens 7421 only |
+| Secrets | The password, the address and `API_KEY` are in no Pod object, log, API answer or file of the App's root filesystems |
+| A parallel hash join of 2,000,000 rows, with `/dev/shm` at 64 MB | Works |
+| Every process of Postgres killed 15 times while four clients wrote, acknowledgements kept outside the App | 4,143 acknowledged, 0 missing. `web` was the same process throughout. Back in 4 to 65 s, nearly all of it the wait before a restart, which grows to a minute |
+| The whole gVisor sandbox killed 3 times while they wrote | 237 acknowledged, 0 missing. A new Pod with its secrets and variables answered in 36 to 44 s |
+| A deploy of `web`; a deploy of `db` | Every row there. Down for 117 s and 98 s |
+| A deploy of `web` that deletes half the rows and never gets healthy | Every row back. Down for 435 s, 300 s of it the wait for health |
+| A return by hand; delete | The rows stay. No PVC and no Ceph image left |
+
+The machine under the lab was busy with other work, so the times are upper bounds more than typical ones.
+
+Not measured: the production services namespace, a request through the edge itself to such an App, a component made from a sandbox on a real cluster, and a host that loses power. `pg_amcheck` was not run, as nobody is a superuser there; the checksums are on, and each table was read whole.
