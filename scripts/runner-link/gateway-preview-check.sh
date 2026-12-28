@@ -92,7 +92,7 @@ http.createServer((req, res) => {
   const url = new URL(req.url, 'http://apiserver');
   if (url.pathname === '/api/health') {
     res.writeHead(200, { 'content-type': 'text/plain' });
-    res.end('apiserver-ok\n');
+    res.end(req.headers['x-test-mode'] === 'address-main' ? `${req.headers['x-real-ip'] ?? ''}\n` : 'apiserver-ok\n');
     return;
   }
   if (url.pathname === '/.orbit/auth') {
@@ -392,6 +392,12 @@ if grep -q 'signed-target:GET:/health:203.0.113.88' <<<"$address_body"; then
   ok "a trusted proxy's visitor header supplies the visitor address"
 else
   fail "trusted visitor header did not reach the apiserver: $address_body"
+fi
+main_address="$(curl -sS -H 'Host: orbit.test' -H 'X-Test-Mode: address-main' -H 'CF-Connecting-IP: 203.0.113.88' "$gw/api/health")"
+if [ -n "$main_address" ] && [ "$main_address" != 203.0.113.88 ]; then
+  ok "preview trusted-address configuration does not change the main Orbit host"
+else
+  fail "preview trusted-address configuration changed the main Orbit host: $main_address"
 fi
 curl -sS -o /dev/null -H 'Host: p-3000-abc.preview.test' "$gw/.orbit/auth?code=SECRET_AUTH_CODE_999&state=xyz"
 

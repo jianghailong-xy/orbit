@@ -43,16 +43,16 @@ limit_req_zone $orbit_permanent_addr_key zone=orbit_permanent_per_addr:10m rate=
 limit_conn_zone $host zone=orbit_preview_open_streams:10m;
 limit_req_status 429;
 
-# Optional: the visitor address Cloudflare vouches for, from its published ranges. With no file mounted here,
-# remote_addr stays the address that connected, exactly as before.
-include /etc/nginx/preview-listener/trusted-proxies/*.conf;
-
 server {
     access_log /var/log/nginx/access.log orbit;
 
     listen 80;
     server_name *.__PREVIEW_DOMAIN__;
     include /etc/nginx/preview-listener/server/*.conf;
+
+    # Optional: the visitor address Cloudflare vouches for, from its published ranges. With no file mounted here,
+    # remote_addr stays the address that connected, exactly as before. Only this server reads the file.
+    include /etc/nginx/preview-listener/trusted-proxies/*.conf;
 
     keepalive_timeout 120s;
     resolver 127.0.0.11 valid=10s ipv6=off;
