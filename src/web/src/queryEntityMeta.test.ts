@@ -130,6 +130,7 @@ const EXEMPT: Record<string, string> = {
   'src/pages/AdminUsersPage.tsx#4': "an account's Cloud Runner size is written from this tab; no control-plane event announces it",
   'src/pages/AdminUsersPage.tsx#6': "access tokens are written from this tab; no control-plane event announces them",
   'src/components/drive/DriveViewer.tsx#1': "a video's play URL, keyed by the file's version; kept out of ['drive'] so a Drive refresh does not mint a new URL and restart playback",
+  'src/pages/DingTalkConnectGroupPage.tsx#1': "DingTalk chat routing is integration configuration; no control-plane event announces it",
   'src/pages/DingTalkIntegrationPage.tsx#1': "DingTalk integration settings are written from this tab, and the page polls the connection's state; no control-plane event announces them",
   'src/pages/FeishuConnectGroupPage.tsx#1': "Feishu chat routing is integration configuration; no control-plane event announces it",
   'src/pages/FeishuIntegrationPage.tsx#1': "Feishu integration settings are written from this tab; no control-plane event announces them",

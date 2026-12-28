@@ -63,6 +63,7 @@ the public statement of scope, so the design has to deliver each line:
 | Your machines: unlimited, shared fleet | team runners (§6.1) |
 | Cloud Machine: 4 cores, 8 GiB, 512 GiB disk per seat | one managed runner per seat, not one per team (§6.1) |
 | Sandboxes: 200 core-hours per seat, pooled, then $0.04 per core-hour | one monthly allowance for the account (§8.1) |
+| Sandbox cap: up to 16 cores, kept 30 days | a limit on each sandbox, the same as Pro's (§8.1) |
 | Orbit Drive: 1 TiB per seat, shared pool | one Drive quota for the account (§8.1) |
 | Past the limit: pauses, or team cap | a spend cap on the account, set by an OWNER (§8.1) |
 
@@ -552,6 +553,8 @@ Account.seats  Int                    TEAM only: the seats paid for
 - **Allowances are computed, not stored**: sandbox core-hours = 200 × seats, Drive = 1 TiB × seats, Cloud Machines =
   seats, running sandboxes = 2 × seats. Each is one number for the account. Nothing is tracked per member, so a
   heavy member can use a light member's share. That is what "pooled" means on the pricing page.
+- **Each sandbox has its own cap**, the same as Pro's: up to 16 cores, and kept 30 days after it stops (owner's
+  decision, 2026-12-28). It is not pooled and does not grow with seats.
 - **Usage is still recorded per member** (`actorId` on each sandbox run, Drive write and LLM usage row), so an OWNER
   can see who used what, and can set an optional cap per member, like `ProviderPoolPerson` caps today.
 - **Past the limit** is the same rule as a personal account: new cloud runs wait, files stay readable. The spend

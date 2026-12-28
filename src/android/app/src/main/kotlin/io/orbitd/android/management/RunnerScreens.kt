@@ -1823,7 +1823,11 @@ internal fun RunnerSignInCard(api: ManagementApi, runner: JsonObject, engine: St
             else PasteBack(relay, page, ::open) { cancel() }
             else -> {
                 if (engine == "antigravity") GoogleSignInTerms()
-                if (relay.status == "failed") relay.message?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Ink.amber) }
+                if (relay.status == "failed") relay.message?.let {
+                    Text(it, style = MaterialTheme.typography.labelMedium, color = Ink.amber)
+                    // The page the CLI asks the person to open before trying again (web `failureNote`).
+                    page?.let { url -> OutlinedButton(onClick = { open(url) }) { Text(l10n.t(Sessions.readerLinkOpen)) } }
+                }
                 // Kimi's sign-in is itself a choice: kimi.com and kimi.ai keep separate accounts, and left to itself the CLI goes
                 // to the site its installer came from. So the press that starts it picks the site, and nothing is picked for the
                 // user; Current marks the site of the login it signs in again.

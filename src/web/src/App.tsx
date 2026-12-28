@@ -68,6 +68,7 @@ import { ProjectDetailPage, ProjectsPage } from './pages/ProjectsPage';
 import { SharedLinksPage } from './pages/SharedLinksPage';
 import { AccessTokensPage } from './pages/AccessTokensPage';
 import { SecretsPage } from './pages/SecretsPage';
+import { DingTalkConnectGroupPage } from './pages/DingTalkConnectGroupPage';
 import { DingTalkIntegrationPage } from './pages/DingTalkIntegrationPage';
 import { FeishuConnectGroupPage } from './pages/FeishuConnectGroupPage';
 import { FeishuIntegrationPage } from './pages/FeishuIntegrationPage';
@@ -462,6 +463,7 @@ export function App() {
             <Route path="integrations/feishu/connect-group" element={<FeishuConnectGroupPage />} />
             {/* The account's own DingTalk app (docs/design/dingtalk-bot.md). */}
             <Route path="integrations/dingtalk" element={<DingTalkIntegrationPage />} />
+            <Route path="integrations/dingtalk/connect-group" element={<DingTalkConnectGroupPage />} />
             {/* The account's GitHub connection (docs/github-workspace-design.md §8). */}
             <Route path="integrations/github" element={<GithubIntegrationPage />} />
             {/* Adding a machine from Settings stays in Settings; a new account's first sign-in still lands on the welcome card at /runners/register. */}

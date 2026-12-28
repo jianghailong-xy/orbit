@@ -13,7 +13,7 @@ import type { AuthCredential } from '../common/current-user.decorator';
  *    nothing.
  *  - the runner's `sessions/:id/turns` without a calling session: `runner` (the `orbit` CLI, a script).
  *  - the Feishu doors: `feishu`; the DingTalk one: `dingtalk`.
- * A session's message (`sender_session_id`) and a Feishu group member's (`external_sender_*`) already have their
+ * A session's message (`sender_session_id`) and a Feishu or DingTalk group member's (`external_sender_*`) already have their
  * own columns; their `sentFrom` is read off those, so the sender is said one way.
  */
 export interface TurnSenderClient {
@@ -63,8 +63,8 @@ export function sentFromOf(
   externalSender: ExternalMessageFrom | null | undefined,
 ): MessageSentFrom | null {
   if (sessionMessage) return { client: 'session', sessionTitle: sessionMessage.fromTitle };
-  if (externalSender?.source === 'FEISHU') {
-    return { client: 'feishu', ...(externalSender.name ? { name: externalSender.name } : {}) };
+  if (externalSender?.source === 'FEISHU' || externalSender?.source === 'DINGTALK') {
+    return { client: externalSender.source === 'FEISHU' ? 'feishu' : 'dingtalk', ...(externalSender.name ? { name: externalSender.name } : {}) };
   }
   const detail = turn.senderClientDetail ?? undefined;
   switch (turn.senderClient) {

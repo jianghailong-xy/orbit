@@ -820,6 +820,20 @@ export function RunnerSignIn({
     );
   }
 
+  const failureNote = status === 'failed' && failure && (
+    <>
+      <div className="rsi-warn">{failure}</div>
+      {/* What the CLI asks for before it will sign in, such as Google's account verification. */}
+      {page && !refused && (
+        <div className="rsi-actions">
+          <a className="rsi-open" href={page} target="_blank" rel="noopener noreferrer">
+            <ExportOutlined /> {t('sessions.readerLinkOpen')}
+          </a>
+        </div>
+      )}
+    </>
+  );
+
   // Idle, or a failed attempt the user can retry. The two ways back in sit side by side here:
   // signing in fixes this one machine with the account the user already pays for; a key fixes
   // every runner at once but has to be issued and pasted. Neither is the obvious default, so
@@ -831,7 +845,7 @@ export function RunnerSignIn({
   if (engine === 'kimi') {
     return (
       <div className="rsi">
-        {status === 'failed' && failure && <div className="rsi-warn">{failure}</div>}
+        {failureNote}
         {err && <div className="rsi-warn">{err.message}</div>}
         <div className="rsi-q">{t('projects.runnerSignInWhichKimi')}</div>
         <div className="rsi-sites">
@@ -873,7 +887,7 @@ export function RunnerSignIn({
   return (
     <div className="rsi">
       {engine === 'antigravity' && <GoogleSignInTerms />}
-      {status === 'failed' && failure && <div className="rsi-warn">{failure}</div>}
+      {failureNote}
       {err && <div className="rsi-warn">{err.message}</div>}
       <div className="rsi-actions">
         <button

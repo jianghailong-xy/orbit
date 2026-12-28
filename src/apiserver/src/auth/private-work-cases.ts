@@ -417,6 +417,7 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
       'GET /integrations/feishu',
       'GET /integrations/dingtalk',
       'GET /integrations/feishu/chats',
+      'GET /integrations/dingtalk/chats',
       'GET /integrations/github',
       'GET /integrations/github/start',
       'GET /integrations/github/repos',

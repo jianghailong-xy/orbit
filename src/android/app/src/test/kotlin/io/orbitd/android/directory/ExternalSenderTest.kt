@@ -68,6 +68,17 @@ class ExternalSenderTest {
         assertEquals("You", ExternalSender.label(ExternalSender.parse(rewritten.fields["externalSender"])!!))
     }
 
+    /** A connected DingTalk group's member (docs/design/dingtalk-bot.md §5.1): read and named as a Feishu one is. */
+    @Test fun aDingTalkSenderIsNamedAsAFeishuOneIs() {
+        fun dingtalk(name: String?) = buildJsonObject { put("source", "DINGTALK"); put("name", name) }
+        assertEquals(ExternalMessageFrom("Li Lei", "DINGTALK"), ExternalSender.parse(dingtalk(" Li Lei ")))
+        assertEquals(ExternalMessageFrom(null, "DINGTALK"), ExternalSender.parse(dingtalk(null)))
+        assertEquals("From DingTalk · Li Lei", ExternalSender.label(ExternalMessageFrom("Li Lei", "DINGTALK")))
+        assertEquals("From DingTalk", ExternalSender.label(ExternalMessageFrom(null, "DINGTALK")))
+        assertEquals(SessionLine("From DingTalk · Li Lei: Can you also check why the export failed last night?", Tone.PREVIEW),
+            line(session("RUNNING", "previous reply", lastUserFromExternal = dingtalk("Li Lei"))))
+    }
+
     @Test fun theGuestsLabelIsFromAndTheirName() {
         assertEquals("From Alice Chen", ExternalSender.label(ExternalMessageFrom("Alice Chen", "ORBIT_GUEST")))
     }

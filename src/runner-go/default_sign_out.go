@@ -168,7 +168,10 @@ func signOutAdded(ctx context.Context, engine, id string) error {
 	case providerCursor:
 		return removeCredentialFile("Cursor CLI", id, cursorStoredLoginPath(dir))
 	case providerAntigravity:
-		return removeCredentialFile("Antigravity", id, antigravityTokenFile(dir))
+		if err := removeAntigravityToken(dir); err != nil {
+			return fmt.Errorf("could not sign Antigravity's %s out: %w", id, err)
+		}
+		return nil
 	}
 	return fmt.Errorf("this runner cannot sign %s account %s out", engine, id)
 }
@@ -185,7 +188,10 @@ func signOutDefault(ctx context.Context, engine string) error {
 	case providerCursor:
 		return removeCredentialFile("Cursor CLI", "Default", cursorStoredLoginPath(cursorDefaultAccountDir()))
 	case providerAntigravity:
-		return removeCredentialFile("Antigravity", "Default", antigravityTokenFile(antigravityGoogleDir()))
+		if err := removeAntigravityToken(antigravityGoogleDir()); err != nil {
+			return fmt.Errorf("could not sign Antigravity's Default out: %w", err)
+		}
+		return nil
 	case providerGrok:
 		return signOutGrokDefault(ctx)
 	}

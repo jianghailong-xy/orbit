@@ -19,13 +19,14 @@ export const DINGTALK_ALLOWED_ACTIONS: readonly DingTalkAllowedAction[] = [
     service: 'SessionsService',
     method: 'create',
     condition: 'The owner’s direct message that starts a session (§5, rules 3 and 5), in the app’s default workspace or the'
-      + ' account’s only one, with no permissionMode: the account’s default applies.',
+      + ' account’s only one, with no permissionMode: the account’s default applies. Or a mention in a connected group, by its owner or someone they allowed,'
+      + ' in the group’s workspace and permission mode and within its limits.',
   },
   {
     service: 'SessionsService',
     method: 'createTurn',
     condition: 'The owner’s direct message that quotes a message of the session (rule 1), or that continues the chat’s live'
-      + ' current session while no other has posted (rule 4).',
+      + ' current session while no other has posted (rule 4). In a connected group, only a quote, by the same people as above.',
   },
   {
     service: 'SessionsService',
@@ -53,8 +54,10 @@ export const DINGTALK_INFRASTRUCTURE = [
   'DingTalkAlerts',
   'DingTalkAppService',
   'DingTalkCardActions',
+  'DingTalkChatRouteService',
   'DingTalkClient',
   'DingTalkDirectService',
+  'DingTalkGroupService',
   'DingTalkInboxService',
   'DingTalkLimiter',
   'DingTalkLinkService',
@@ -95,12 +98,18 @@ export const DINGTALK_ACTIONS: readonly DingTalkInboundAction[] = [
   },
   {
     key: 'start', handler: 'dingtalk-direct.service.ts#start', calls: ['SessionsService.create'],
-    scope: 'Names nothing: the app’s default workspace, read only as a workspace of the app’s ownerId, or that account’s only one.',
+    scope: 'Names nothing: the app’s default workspace, read only as a workspace of the app’s ownerId, or that account’s only one.'
+      + ' In a group, the workspace of this app’s dingtalk_chat_route row for it.',
+  },
+  {
+    key: 'connect-group', handler: 'dingtalk-group.service.ts#sendLink', calls: [],
+    scope: 'The message’s group: a dingtalk_chat_route row of this app, and a link sent to the app’s bound owner. Only that'
+      + ' account confirms it.',
   },
   {
     key: 'continue', handler: 'dingtalk-direct.service.ts#continue', calls: ['SessionsService.createTurn', 'SessionsService.resume'],
     scope: 'The quoted message’s id: a dingtalk_message row of this app and chat. Unquoted, the chat’s dingtalk_thread rows of'
-      + ' this app. The turn is written as the app’s ownerId, so a session of another account is not found.',
+      + ' this app; in a group that follows a session, that session, which its owner chose from their own. The turn is written as the app’s ownerId, so a session of another account is not found.',
   },
   {
     key: 'card', handler: 'dingtalk-card-actions.ts#decide', calls: ['SessionsService.decideApproval', 'SessionsService.listApprovals'],

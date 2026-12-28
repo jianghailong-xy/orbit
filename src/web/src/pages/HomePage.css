@@ -170,6 +170,10 @@
   letter-spacing: -0.042em;
 }
 
+.home-hero h1:lang(zh-Hans) {
+  word-break: keep-all;
+}
+
 .home-hero h1 span,
 .home-sec h2 span {
   color: var(--text-3);

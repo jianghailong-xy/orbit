@@ -11,5 +11,5 @@ set -e
 
 root=/usr/share/nginx/html
 cp /usr/share/orbit/home.html /usr/share/orbit/home-cny.html /usr/share/orbit/robots.txt "$root/"
-sed -i 's|<html lang="en">|<html lang="en" data-homepage="on">|' "$root/index.html" "$root/home.html" "$root/home-cny.html"
+sed -i 's|<html lang="\([^"]*\)">|<html lang="\1" data-homepage="on">|' "$root/index.html" "$root/home.html" "$root/home-cny.html"
 echo "homepage.sh: the public homepage is on"

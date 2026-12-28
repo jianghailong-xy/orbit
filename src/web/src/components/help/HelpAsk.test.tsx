@@ -6,7 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { managedRunnerDisplay, type GuideActionCard, type GuideCheck, type GuideCheckOffer, type HelpAskConversation, type HelpAskMessage, type HelpAskStuck, type HelpArticleMeta, type HelpIndex, type ManagedRunnerStatus } from '@orbit/shared';
+import { managedRunnerDisplay, type GuideActionCard, type GuideCheck, type GuideCheckOffer, type HelpAskConversation, type HelpAskList, type HelpAskMessage, type HelpAskStuck, type HelpArticleMeta, type HelpIndex, type ManagedRunnerStatus } from '@orbit/shared';
 import { HelpDrawerProvider, useHelpDrawer } from '../../lib/helpDrawer';
 import { GuideProvider, useGuide, type GuideAt } from '../../lib/guide';
 import { rightSlot, useSlotOccupant } from '../../lib/rightSlot';
@@ -58,6 +58,8 @@ const AT = '2026-11-26T10:00:00.000Z';
 const said = (role: HelpAskMessage['role'], text: string, error?: string): HelpAskMessage => ({ role, text, at: AT, ...(error ? { error } : {}) });
 /** The Ask GET /api/help/ask/s-ask answers with. */
 let conversation: HelpAskConversation = { id: 's-ask', title: '', page: null, status: 'answered', messages: [], createdAt: AT, checks: [], actions: [] };
+const otherConversation: HelpAskConversation = { id: 'other-ask', title: 'Other question', page: null, status: 'answered', messages: [said('user', 'Other question'), said('assistant', 'Other answer.')], createdAt: AT, checks: [], actions: [] };
+let historyList: HelpAskList = { questions: [] };
 const ask = (messages: HelpAskMessage[], status: HelpAskConversation['status'] = 'answered', checks: GuideCheck[] = []) => {
   conversation = { id: 's-ask', title: messages[0]?.text ?? '', page: null, status, messages, createdAt: AT, checks, actions: [] };
 };
@@ -71,6 +73,8 @@ const STUCK: HelpAskStuck = {
 };
 let stuck: HelpAskStuck = STUCK;
 let posts: Array<{ url: string; body: unknown }> = [];
+let heldPostUrl: string | null = null;
+let heldPostResolver: ((status: number) => void) | null = null;
 /** Did this answer it?'s POST /api/help/feedback bodies, kept apart from `posts`. */
 let votes: unknown[] = [];
 let container: HTMLDivElement;
@@ -84,6 +88,9 @@ beforeEach(() => {
   // Signed in, as the drawer always is: link buttons resolve for the reader's account.
   localStorage.setItem('orbit_token', 'tok');
   posts = [];
+  historyList = { questions: [] };
+  heldPostUrl = null;
+  heldPostResolver = null;
   votes = [];
   stuck = STUCK;
   doors = () => null;
@@ -100,6 +107,13 @@ beforeEach(() => {
         return new Response(null, { status: 204 });
       }
       if (init?.method === 'POST') posts.push({ url, body: init.body === undefined ? undefined : JSON.parse(String(init.body)) });
+      if (init?.method === 'POST' && heldPostUrl === url) {
+        heldPostUrl = null;
+        const response = await new Promise<Response>((resolve) => {
+          heldPostResolver = (status) => resolve(new Response(JSON.stringify(status < 400 ? { id: 's-ask' } : { message: 'Temporary error' }), { status, headers: { 'content-type': 'application/json' } }));
+        });
+        if (!response.ok) return response;
+      }
       if (url === '/api/help/ask/s-ask/messages' && init?.method === 'POST') {
         const { content } = JSON.parse(String(init.body)) as { content: string };
         ask([...conversation.messages, said('user', content)], 'working');
@@ -109,7 +123,11 @@ beforeEach(() => {
           ? [200, INDEX]
           : url === '/api/help/articles/a-machine-shows-offline'
             ? [200, { ...INDEX.articles[4], body: 'A machine that sleeps stops beating.' }]
-            : url === '/api/help/ask' && init?.method === 'POST'
+            : url === '/api/help/ask/conversations'
+              ? [200, historyList]
+              : url === '/api/help/ask/other-ask'
+                ? [200, otherConversation]
+                : url === '/api/help/ask' && init?.method === 'POST'
               ? [201, { id: 's-ask' }]
               : url === '/api/help/ask/s-ask' || url === '/api/help/ask/s-ask/messages'
                 ? [url.endsWith('/messages') ? 201 : 200, conversation]
@@ -156,7 +174,21 @@ function Where() {
 
 function Opener({ at }: { at?: GuideAt }) {
   const guide = useGuide();
-  return !guide.open ? <button type="button" data-testid="open" onClick={() => guide.openGuide(at)} /> : null;
+  return <>
+    {!guide.open && <button type="button" data-testid="open" onClick={() => guide.openGuide(at)} />}
+    <button type="button" data-testid="select-other-ask" onClick={() => guide.setGuideSession('other-ask')} />
+    <button type="button" data-testid="select-original-ask" onClick={() => guide.setGuideSession('s-ask')} />
+  </>;
+}
+
+function GuideActionsForTest() {
+  const guide = useGuide();
+  return <>
+    <button type="button" data-testid="handoff-question" onClick={() => guide.openGuide({ query: 'Handed-over question' })} />
+    <button type="button" data-testid="handoff-article" onClick={() => guide.openGuide({ article: 'a-machine-shows-offline' })} />
+    <button type="button" data-testid="handoff-other-article" onClick={() => guide.openGuide({ article: 'add-a-second-machine' })} />
+    <button type="button" data-testid="explain-with-draft" onClick={() => guide.explainFailure({ objectKind: 'machine', objectId: 'build-box', failureKind: 'runner.offline' })} />
+  </>;
 }
 
 function ColumnHostSlot() {
@@ -184,6 +216,7 @@ async function mount(path: string, at?: GuideAt, errorCard = false) {
               </Routes>
               <Where />
               <Opener at={at} />
+              <GuideActionsForTest />
               <ColumnHostSlot />
               <HelpDrawer />
               <GuidePanel />
@@ -198,6 +231,17 @@ async function mount(path: string, at?: GuideAt, errorCard = false) {
 
 async function click(el: HTMLElement) {
   await act(async () => el.click());
+  await settle();
+}
+
+function holdPost(url: string) {
+  heldPostUrl = url;
+}
+
+async function resolveHeldPost(status = 201) {
+  const resolve = heldPostResolver;
+  expect(resolve).not.toBeNull();
+  await act(async () => resolve!(status));
   await settle();
 }
 
@@ -698,6 +742,309 @@ describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () 
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, value);
     textarea.dispatchEvent(new Event('input', { bubbles: true }));
   }
+
+  it('keeps a new question and its removed context chip through host changes, while new conversations start blank', async () => {
+    await mount('/settings/machines');
+    const original = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => typeText(original, 'Draft for this question'));
+    await click(button('Remove Settings → Machines')!);
+    expect(pane().querySelector('[data-help-ask-chip]')).toBeNull();
+
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Draft for this question');
+    expect(pane().querySelector('[data-help-ask-chip]')).toBeNull();
+    await act(async () => setColumnHost(false));
+    await settle();
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Draft for this question');
+    expect(pane().querySelector('[data-help-ask-chip]')).toBeNull();
+
+    await click(button('New conversation')!);
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('');
+    expect(pane().querySelector('[data-help-ask-chip]')).not.toBeNull();
+  });
+
+  it('keeps an unsent follow-up with its conversation through host changes and does not show it in another conversation', async () => {
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')], 'answered');
+    await mount('/sessions/s-1', { askSession: 's-ask' });
+    await act(async () => typeText(pane().querySelector<HTMLTextAreaElement>('textarea')!, 'Follow-up draft'));
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Follow-up draft');
+
+    await click(container.querySelector<HTMLElement>('[data-testid="select-other-ask"]')!);
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('');
+    await click(container.querySelector<HTMLElement>('[data-testid="select-original-ask"]')!);
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Follow-up draft');
+  });
+
+  it('keeps a handed-over question through a host move without restoring it over later edits', async () => {
+    await mount('/settings/machines', { query: 'Handed over question' });
+    const textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(textarea.value).toBe('Handed over question');
+    await act(async () => typeText(textarea, 'Person edited this'));
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Person edited this');
+  });
+
+  it.each([
+    ['new question', 'end', null, 11, 'hello world!!'],
+    ['new question', 'middle', null, 5, 'hello!! world'],
+    ['follow-up', 'end', 's-ask', 11, 'hello world!!'],
+    ['follow-up', 'middle', 's-ask', 5, 'hello!! world'],
+  ] as const)('restores the %s caret at the %s after its host moves', async (_kind, _position, askSession, caret, expected) => {
+    if (askSession) ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')], 'answered');
+    await mount('/settings/machines', askSession ? { askSession } : undefined);
+    let textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => typeText(textarea, 'hello world'));
+    textarea.setSelectionRange(caret, caret);
+    await act(async () => textarea.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowLeft', bubbles: true })));
+
+    await act(async () => setColumnHost(true));
+    await settle();
+    textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(document.activeElement).toBe(textarea);
+    expect(textarea.selectionStart).toBe(caret);
+    expect(textarea.selectionEnd).toBe(caret);
+    await act(async () => {
+      textarea.setRangeText('!!', textarea.selectionStart, textarea.selectionEnd, 'end');
+      textarea.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: '!!' }));
+    });
+    expect(textarea.value).toBe(expected);
+  });
+
+  it('restores a saved caret when the moved draft is focused later, without taking focus on the move', async () => {
+    await mount('/settings/machines');
+    let textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => typeText(textarea, 'hello world'));
+    textarea.setSelectionRange(5, 5);
+    await act(async () => textarea.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowLeft', bubbles: true })));
+    const outside = document.createElement('button');
+    outside.textContent = 'Outside';
+    container.appendChild(outside);
+    outside.focus();
+
+    await act(async () => setColumnHost(true));
+    await settle();
+    textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(document.activeElement).toBe(outside);
+    textarea.focus();
+    expect(textarea.selectionStart).toBe(5);
+    expect(textarea.selectionEnd).toBe(5);
+  });
+
+  it('does not reset selection while the person selects or types without a host move', async () => {
+    await mount('/settings/machines');
+    const textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    const setSelectionRange = vi.spyOn(HTMLTextAreaElement.prototype, 'setSelectionRange');
+    try {
+      await act(async () => typeText(textarea, 'hello world'));
+      textarea.setSelectionRange(7, 11, 'backward');
+      setSelectionRange.mockClear();
+      await act(async () => {
+        textarea.dispatchEvent(new Event('select', { bubbles: true }));
+        textarea.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowLeft', shiftKey: true, bubbles: true }));
+        typeText(textarea, 'X');
+      });
+      expect(setSelectionRange).not.toHaveBeenCalled();
+    } finally {
+      setSelectionRange.mockRestore();
+    }
+  });
+
+  it('keeps a backward selection and its direction through a host move', async () => {
+    await mount('/settings/machines');
+    let textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => typeText(textarea, 'hello world'));
+    textarea.setSelectionRange(7, 11, 'backward');
+    await act(async () => {
+      textarea.dispatchEvent(new Event('select', { bubbles: true }));
+      textarea.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowLeft', shiftKey: true, bubbles: true }));
+    });
+
+    await act(async () => setColumnHost(true));
+    await settle();
+    textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(textarea.selectionStart).toBe(7);
+    expect(textarea.selectionEnd).toBe(11);
+    expect(textarea.selectionDirection).toBe('backward');
+  });
+
+  it('keeps one new-question post in flight across a host move and ignores a second Enter', async () => {
+    await mount('/settings/machines');
+    let textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => typeText(textarea, 'One question'));
+    holdPost('/api/help/ask');
+    await act(async () => textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+    await settle();
+    expect(posts).toHaveLength(1);
+
+    await act(async () => setColumnHost(true));
+    await settle();
+    textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(pane().querySelector<HTMLButtonElement>('.composer-send')!.disabled).toBe(true);
+    await act(async () => textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+    expect(posts).toHaveLength(1);
+    await resolveHeldPost();
+    expect(posts).toHaveLength(1);
+  });
+
+  it('keeps one follow-up in flight across a host move, ignores a second Enter, and keeps newer text on success', async () => {
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')], 'answered');
+    await mount('/sessions/s-1', { askSession: 's-ask' });
+    let textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => typeText(textarea, 'First follow-up'));
+    holdPost('/api/help/ask/s-ask/messages');
+    await act(async () => textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+    await settle();
+    expect(posts).toHaveLength(1);
+
+    await act(async () => setColumnHost(true));
+    await settle();
+    textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(pane().querySelector<HTMLButtonElement>('.composer-send')!.disabled).toBe(true);
+    await act(async () => textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+    expect(posts).toHaveLength(1);
+    await act(async () => typeText(textarea, 'Newer follow-up'));
+    await resolveHeldPost();
+    expect(posts).toHaveLength(1);
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Newer follow-up');
+  });
+
+  it('keeps a failed follow-up draft and lets it send again after a host move', async () => {
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')], 'answered');
+    await mount('/sessions/s-1', { askSession: 's-ask' });
+    let textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => typeText(textarea, 'Retry this follow-up'));
+    holdPost('/api/help/ask/s-ask/messages');
+    await act(async () => textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+    await settle();
+    await act(async () => setColumnHost(true));
+    await settle();
+    await resolveHeldPost(503);
+
+    textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(textarea.value).toBe('Retry this follow-up');
+    expect(pane().querySelector<HTMLButtonElement>('.composer-send')!.disabled).toBe(false);
+    await act(async () => textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+    await settle();
+    expect(posts).toHaveLength(2);
+    expect((posts[1].body as { content: string }).content).toBe('Retry this follow-up');
+  });
+
+  it('keeps drafts attached to conversations picked from History', async () => {
+    historyList = { questions: [
+      { id: 's-ask', title: 'Original question', origin: 'Machines', outcome: 'answered', createdAt: AT, sentTo: null },
+      { id: 'other-ask', title: 'Other question', origin: 'Help', outcome: 'answered', createdAt: AT, sentTo: null },
+    ] };
+    ask([said('user', 'Original question'), said('assistant', 'Original answer.')], 'answered');
+    await mount('/sessions/s-1', { askSession: 's-ask' });
+    await act(async () => typeText(pane().querySelector<HTMLTextAreaElement>('textarea')!, 'Original draft'));
+    await click(button('Past conversations')!);
+    const rows = [...container.querySelectorAll<HTMLElement>('[data-guide-history] [data-help-question]')];
+    await click(rows.find((row) => row.dataset.helpQuestion === 'other-ask')!);
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('');
+    await act(async () => typeText(pane().querySelector<HTMLTextAreaElement>('textarea')!, 'Other draft'));
+    await click(button('Past conversations')!);
+    const again = [...container.querySelectorAll<HTMLElement>('[data-guide-history] [data-help-question]')];
+    await click(again.find((row) => row.dataset.helpQuestion === 's-ask')!);
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Original draft');
+  });
+
+  it('uses new question and article handoffs even when another draft exists, including the same question twice', async () => {
+    await mount('/settings/machines');
+    await act(async () => typeText(pane().querySelector<HTMLTextAreaElement>('textarea')!, 'Old draft'));
+    await click(container.querySelector<HTMLElement>('[data-testid="handoff-question"]')!);
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Handed-over question');
+    await act(async () => typeText(pane().querySelector<HTMLTextAreaElement>('textarea')!, 'Edited handoff'));
+    await click(container.querySelector<HTMLElement>('[data-testid="handoff-question"]')!);
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Handed-over question');
+
+    await act(async () => typeText(pane().querySelector<HTMLTextAreaElement>('textarea')!, 'Question draft'));
+    await click(container.querySelector<HTMLElement>('[data-testid="handoff-article"]')!);
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('');
+    expect(pane().querySelector('[data-help-ask-chip]')?.textContent).toContain('Article: A machine shows Offline');
+  });
+
+  it('keeps a deleted handed-over question empty through a move and gives a different handed-over article its chip', async () => {
+    await mount('/settings/machines', { query: 'Delete this handoff' });
+    const textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => typeText(textarea, ''));
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('');
+
+    await click(container.querySelector<HTMLElement>('[data-testid="handoff-article"]')!);
+    await click(button('Remove Article: A machine shows Offline')!);
+    await click(container.querySelector<HTMLElement>('[data-testid="handoff-other-article"]')!);
+    expect(pane().querySelector('[data-help-ask-chip]')?.textContent).toContain('Article: Add a second machine');
+  });
+
+  it('does not carry a new-question draft into Explain', async () => {
+    await mount('/settings/machines');
+    await act(async () => typeText(pane().querySelector<HTMLTextAreaElement>('textarea')!, 'Before explain'));
+    await click(container.querySelector<HTMLElement>('[data-testid="explain-with-draft"]')!);
+    expect(container.querySelector('[data-help-ask-session="s-ask"]')).not.toBeNull();
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('');
+    expect(posts[0]).toMatchObject({ url: '/api/help/ask', body: { content: 'Why?', surface: 'failure-card' } });
+  });
+
+  it('keeps a follow-up draft when the column host disappears', async () => {
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')], 'answered');
+    await mount('/sessions/s-1', { askSession: 's-ask' });
+    await act(async () => typeText(pane().querySelector<HTMLTextAreaElement>('textarea')!, 'Follow-up before column closes'));
+    await act(async () => setColumnHost(true));
+    await settle();
+    await act(async () => setColumnHost(false));
+    await settle();
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Follow-up before column closes');
+  });
+
+  it('does not let an in-flight reply replace New conversation or a newly reopened draft', async () => {
+    await mount('/settings/machines');
+    let textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => typeText(textarea, 'Old in-flight question'));
+    holdPost('/api/help/ask');
+    await act(async () => textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+    await settle();
+    await click(button('New conversation')!);
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.disabled).toBe(false);
+    await resolveHeldPost();
+    expect(container.querySelector('[data-help-ask-session]')).toBeNull();
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.disabled).toBe(false);
+
+    textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => typeText(textarea, 'Question before close'));
+    holdPost('/api/help/ask');
+    await act(async () => textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+    await settle();
+    await click(button('Close assistant')!);
+    await click(container.querySelector<HTMLElement>('[data-testid="open"]')!);
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.disabled).toBe(false);
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('');
+    await act(async () => typeText(pane().querySelector<HTMLTextAreaElement>('textarea')!, 'Newer draft after reopening'));
+    await resolveHeldPost();
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.disabled).toBe(false);
+    expect(container.querySelector('[data-help-ask-session]')).toBeNull();
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Newer draft after reopening');
+  });
+
+  it('shows a late answer after close when the panel has not reopened yet', async () => {
+    await mount('/settings/machines');
+    const textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => typeText(textarea, 'Question before close'));
+    holdPost('/api/help/ask');
+    await act(async () => textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+    await settle();
+    await click(button('Close assistant')!);
+    expect(container.querySelector<HTMLTextAreaElement>('[data-help-pane="ask"] textarea')).toBeNull();
+    await resolveHeldPost();
+    await settle();
+    expect(container.querySelector<HTMLTextAreaElement>('[data-help-pane="ask"] textarea')).toBeNull();
+    await click(container.querySelector<HTMLElement>('[data-testid="open"]')!);
+    expect(container.querySelector('[data-help-ask-session="s-ask"]')).not.toBeNull();
+  });
 
   it('reuses SessionComposer from WorkspaceView across the side panel, Getting started and help pages, with AskComposer gone', async () => {
     const helpAskTsx = readWebFile('src/components/help/HelpAsk.tsx');

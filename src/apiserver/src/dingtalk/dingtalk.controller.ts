@@ -1,12 +1,15 @@
-import { Body, Controller, Delete, Get, HttpCode, Patch, Post, Put, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Reads } from '../auth/owner-actor-reads.decorator';
 import { TeamRole } from '../auth/team-role';
+import { viewerOf } from '../auth/work-visibility';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
+import { PublicIdPipe } from '../common/public-id';
 import { DingTalkAppService } from './dingtalk-app.service';
+import { DingTalkChatRouteService } from './dingtalk-chat-route.service';
 import { DingTalkOwnerService } from './dingtalk-owner.service';
-import { ChangeDingTalkAppDto, ConnectDingTalkAppDto } from './dto';
+import { ChangeDingTalkAppDto, ChangeDingTalkChatDto, ConfirmDingTalkChatDto, ConnectDingTalkAppDto } from './dto';
 
 /**
  * Settings → Integrations → DingTalk (docs/design/dingtalk-bot.md): the account's own DingTalk app. The account itself, so no
@@ -20,6 +23,7 @@ export class DingTalkController {
   constructor(
     private readonly apps: DingTalkAppService,
     private readonly owner: DingTalkOwnerService,
+    private readonly chats: DingTalkChatRouteService,
   ) {}
 
   /** The administrators' switch, and the account's app (null while it has none). */
@@ -65,5 +69,36 @@ export class DingTalkController {
   @Reads('ownerId')
   sendTest(@CurrentUser() user: AuthUser) {
     return this.apps.sendTest(user.ownerId);
+  }
+
+  /** The connected groups; with `ticket`, also the group that ticket would connect, while it works. */
+  @Get('chats')
+  @Reads('ownerId', 'actorId')
+  chatRoutes(@CurrentUser() user: AuthUser, @Query('ticket') ticket?: string) {
+    return this.chats.list(viewerOf(user), typeof ticket === 'string' && ticket !== '' ? ticket.slice(0, 128) : undefined);
+  }
+
+  /** Connect the group a ticket names with the owner's choices: once per ticket. */
+  @Post('chats/confirm')
+  @PatForbidden('OWNER_INTERACTIVE')
+  @Reads('ownerId', 'actorId')
+  confirmChat(@CurrentUser() user: AuthUser, @Body() dto: ConfirmDingTalkChatDto) {
+    return this.chats.confirm(viewerOf(user), dto);
+  }
+
+  /** Switch a group off or on, or change what it was confirmed with. */
+  @Patch('chats/:id')
+  @PatForbidden('OWNER_INTERACTIVE')
+  @Reads('ownerId', 'actorId')
+  changeChat(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: ChangeDingTalkChatDto) {
+    return this.chats.change(viewerOf(user), id, dto);
+  }
+
+  /** The group is no longer connected. */
+  @Delete('chats/:id')
+  @PatForbidden('OWNER_INTERACTIVE')
+  @Reads('ownerId')
+  removeChat(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
+    return this.chats.remove(user.ownerId, id);
   }
 }

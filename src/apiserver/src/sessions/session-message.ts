@@ -1,6 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
+  EXTERNAL_MESSAGE_SOURCES,
   uuidToBase62,
   type CoordinatorDeliveryCard,
   type ExternalMessageFrom,
@@ -457,6 +458,7 @@ export function lastUserFromExternalOf(row: {
 /**
  * Who outside Orbit sent a turn, as the one door that knows writes it: the source, the sender's id there and their
  * name. FEISHU (feishu-group.service.ts): a Feishu open_id, and the name Feishu gave, null when it would not say.
+ * DINGTALK (dingtalk/dingtalk-group.service.ts): a senderStaffId, and the senderNick of the message.
  * ORBIT_GUEST (session-guests/guest-sessions.service.ts): the invited account's user id, and its name.
  */
 export interface ExternalTurnSender {
@@ -467,7 +469,7 @@ export interface ExternalTurnSender {
 
 /** A stored `external_sender_source` / `last_user_from_external_source` as a source this server knows, or null. */
 function externalSourceOf(stored: string | null | undefined): ExternalMessageSource | null {
-  return stored === 'FEISHU' || stored === 'ORBIT_GUEST' ? stored : null;
+  return EXTERNAL_MESSAGE_SOURCES.find((source) => source === stored) ?? null;
 }
 
 /** The turn's columns for an outside sender (migration 0502), or none. A name is kept to one line of 200 characters. */

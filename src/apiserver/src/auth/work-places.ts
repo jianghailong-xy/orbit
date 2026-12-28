@@ -92,6 +92,8 @@ export const UNDER_WORK: Readonly<Record<string, string>> = {
   approval: 'c.session_id',
   background_job_wake: 'c.session_id',
   conversation_turn: 'c.session_id',
+  // The session a group follows, and who may write to it there. A group that follows none is the team's.
+  dingtalk_chat_route: 'c.session_id',
   dingtalk_inbound_event: 'c.session_id',
   dingtalk_message: 'c.session_id',
   dingtalk_outbox: 'c.session_id',

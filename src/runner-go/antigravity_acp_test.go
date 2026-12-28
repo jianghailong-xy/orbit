@@ -797,6 +797,14 @@ func newAgyACPHarness(t *testing.T, geminiHandler http.HandlerFunc) *agyACPHarne
 		case strings.HasSuffix(r.URL.Path, "/inbox"):
 			select {
 			case resp := <-h.inbox:
+				if resp.Env != nil && len(resp.Env) == 0 {
+					// The control plane sends an empty environment as {}, which omitempty would leave out.
+					_ = json.NewEncoder(w).Encode(struct {
+						RunInboxResponse
+						Env map[string]string `json:"env"`
+					}{resp, resp.Env})
+					return
+				}
 				_ = json.NewEncoder(w).Encode(resp)
 			case <-time.After(15 * time.Second):
 				_, _ = w.Write([]byte(`{}`))

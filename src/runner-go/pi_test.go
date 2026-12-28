@@ -1041,6 +1041,39 @@ func TestPiSteerCoordinator(t *testing.T) {
 	}
 }
 
+// PI can read a steer before it answers the command, so the claim receipt can come while the steer is still being sent.
+// It is reported written first all the same, and a steer PI has read counts as delivered whatever the answer says.
+func TestPiSteerReceiptBeforeTheAnswerIsReportedInOrder(t *testing.T) {
+	piTestHome(t)
+	for name, answer := range map[string]error{"queued": nil, "no answer in time": context.DeadlineExceeded} {
+		t.Run(name, func(t *testing.T) {
+			var events dshProcessEvents
+			var completions piTestCompletions
+			var c *piSteerCoordinator
+			c = newPiSteerCoordinator(context.Background(), nil, &ClaimedSession{SessionID: "pi-steer-session"}, "pi-runtime",
+				func(_ context.Context, text string) error {
+					c.receipt(text)
+					time.Sleep(50 * time.Millisecond) // an acknowledgement that does not wait is reported by now
+					return answer
+				}, events.emit, completions.complete, func() piSteerState { return piSteerState{activeID: "turn-1"} })
+			c.deliver(&RunInboxResponse{TurnID: "steer-1", Kind: "steer", Content: "change plan", TargetTurnID: "turn-1"})
+			c.wait()
+			var got []string
+			for _, ev := range events.snapshot() {
+				got = append(got, strings.TrimSpace(ev.typ+" "+asString(ev.payload["delivery"])))
+			}
+			want := []string{evUser + " " + string(deliveryWritten), evUserDelivery + " " + string(deliveryWritten),
+				evUserDelivery + " " + string(deliveryAcknowledged)}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("events = %q, want %q", got, want)
+			}
+			if done := completions.of("steer-1"); len(done) != 1 || done[0].Status != stSucceeded {
+				t.Errorf("completions = %+v", done)
+			}
+		})
+	}
+}
+
 func TestPiCompactInstructionsAndControls(t *testing.T) {
 	for content, want := range map[string]struct {
 		instructions string

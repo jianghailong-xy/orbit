@@ -75,6 +75,10 @@ export default defineConfig(({ command }) => ({
         replacement: fileURLToPath(new URL('../shared/src/index.ts', import.meta.url)),
       },
       {
+        find: /^@orbit\/shared\/i18n\/home$/,
+        replacement: fileURLToPath(new URL('../shared/src/i18n/generated/home.ts', import.meta.url)),
+      },
+      {
         find: /^@orbit\/shared\/i18n\/zh-Hans$/,
         replacement: fileURLToPath(new URL('../shared/src/i18n/generated/zh-Hans.ts', import.meta.url)),
       },
