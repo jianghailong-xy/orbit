@@ -25,9 +25,13 @@ import { RUNNER_OFFLINE_AFTER_MS, runnerIsOnline, runnerPresenceSql } from '../r
  * behind the open transaction holding it, and two writers taking two counters in opposite orders
  * deadlocked.
  *
- * The sources are every table `listRows` and the readers it calls reach (owner decisions, landing
+ * The sources are the tables `listRows` and the readers it calls reach (owner decisions, landing
  * candidates and sandboxes included, request peers, confirmations under review, project membership,
- * the queued-gate lateral). The
+ * the queued-gate lateral), but for three that have no counter: `project_criterion_confirmation` and
+ * `project_landing_policy` (`confirmed_at`), which help decide "Record as done…" on a coordinator's
+ * row, and `session_guest`, the row's guests icon. A write of one of these alone leaves the version
+ * standing, so a reader keeps the old row until anything else moves the version, an online runner's
+ * beat included (docs/session-list-scale-design.md §3.4). The
  * probe reads their counters, not their rows: hashing the rows of an account with a hundred
  * thousand tasks and eight thousand sessions was most of the database's read time on every poll.
  * Anyone adding a source to the list row must add it here and give its table triggers
@@ -41,8 +45,9 @@ import { RUNNER_OFFLINE_AFTER_MS, runnerIsOnline, runnerPresenceSql } from '../r
  * The rest of the list is a fact about the clock, not the rows: a runner going offline, a job going
  * quiet, a share link expiring, a fence going stale, a review window or an escalation passing.
  * Each is a threshold that flips once while the data stands still, so the version carries how many
- * have flipped, decided on the SAME clock the list decides it on (Postgres `now()` for the SQL
- * ones, `nowMs` for the JS ones). Read before the list is built and with an earlier clock, a
+ * have flipped — for the decision deadlines, which ones, since a re-delivered turn takes its own back —
+ * decided on the SAME clock the list decides it on (Postgres `now()` for the SQL ones, `nowMs` for the
+ * JS ones). Read before the list is built and with an earlier clock, a
  * version can only lag the list it is sent with — which costs one more 200 later, never a 304 over
  * a stale body. The rows those thresholds are read from are read live, as are the few sources that
  * are tiny or belong to someone else: runners, their presence rows, share links, and the foreign
@@ -66,8 +71,8 @@ export async function readOpenListVersion(
  * - `steady`: what of the rest a row can show that no per-row check of that read covers — each
  *   runner's name and status and whether it reads online. Not the runners' beats: the delta does not
  *   count a raw heartbeat as a change, and their presence rows are rewritten every 30 s.
- * - `deadlinesPassed`: the decision deadlines passed, after which a row's waiting cards and decisions
- *   are read again for every row.
+ * - `deadlinesPassed`: which decision deadlines have passed; when that changes, a row's waiting cards
+ *   and decisions are read again for every row.
  */
 export interface OpenListVersionParts {
   version: string;
@@ -81,8 +86,12 @@ export interface OpenListVersionParts {
    * version and not this.
    */
   hintClock: string;
-  /** How many of the account's decision deadlines have passed (the version's own count of them). */
-  deadlinesPassed: number;
+  /**
+   * Which of the account's decision deadlines have passed: their number and an order-free fingerprint of
+   * the instants. Not the number alone: a re-delivered turn sets its deadline ahead again, and another one
+   * passing in the same gap would leave the number as it was.
+   */
+  deadlinesPassed: string;
 }
 
 export async function readOpenListVersionParts(
@@ -161,10 +170,11 @@ export async function readOpenListVersionParts(
       -- joined here), a coordinator's escalation running out (from a delivered wake or a done
       -- request; at once when its session has ended, hence both), a confirmation review falling due.
       -- Two are counted from the moment the coordinator or the task's creator took the turn up, as
-      -- their readers count them (projectsToRecordAsDone, readConfirmationReviews): the turn can wait
-      -- in the inbox for longer than the window. Each joins one turn by its unique key, for the few
-      -- wakes of open projects and reviews nobody has answered yet.
-      (SELECT json_agg(${ms(Prisma.sql`at`)}) FROM (
+      -- their readers count them (projectsToRecordAsDone, confirmationReviewStates): the turn can wait
+      -- in the inbox for longer than the window. Each joins one turn by its unique key: of the delivery
+      -- that reader picks for each open project (its newest), and of each review nobody has answered yet.
+      -- Compared here with the JS clock, so no instant is sent to the apiserver to be counted there.
+      (SELECT count(*)::text || '/' || COALESCE(sum(hashint8extended(${ms(Prisma.sql`at`)}::bigint, 0)), 0)::text FROM (
         SELECT e.review_turn_at + ${EVIDENCE_REVIEW_WINDOW_SECONDS} * interval '1 second' AS at
           FROM task_completion_evidence e
          WHERE e.owner_id = ${o} AND e.review_turn_at IS NOT NULL
@@ -173,10 +183,13 @@ export async function readOpenListVersionParts(
           FROM project_coordinator_wake w JOIN project p ON p.id = w.project_id
          WHERE p.owner_id = ${o} AND w.status = 'DELIVERED'
         UNION ALL
-        SELECT ct.delivered_at + p.exception_escalation_seconds * interval '1 second'
-          FROM project_coordinator_wake w JOIN project p ON p.id = w.project_id
+        SELECT ct.delivered_at + w.escalation * interval '1 second'
+          FROM (SELECT DISTINCT ON (w.project_id) w.session_id, w.delivery, p.exception_escalation_seconds AS escalation
+                  FROM project_coordinator_wake w JOIN project p ON p.id = w.project_id
+                 WHERE p.owner_id = ${o} AND p.status = 'OPEN' AND w.event = ${LOOKS_FINISHED_DELIVERY}
+                   AND w.status IN ('DELIVERED', 'REFUSED')
+                 ORDER BY w.project_id, w.updated_at DESC, w.id DESC) w
           JOIN conversation_turn ct ON ct.session_id = w.session_id AND ct.client_turn_id = w.delivery->>'clientTurnId'
-         WHERE p.owner_id = ${o} AND p.status = 'OPEN' AND w.status = 'DELIVERED' AND w.event = ${LOOKS_FINISHED_DELIVERY}
         UNION ALL
         SELECT unnest(ARRAY[i.updated_at, i.updated_at + p.exception_escalation_seconds * interval '1 second'])
           FROM project_open_item i JOIN project p ON p.id = i.project_id
@@ -189,19 +202,18 @@ export async function readOpenListVersionParts(
           FROM task_owner_confirmation_review v
           JOIN conversation_turn ct ON ct.session_id = v.reviewer_session_id AND ct.client_turn_id = v.delivery_turn_client_id
          WHERE v.owner_id = ${o} AND v.reviewer_kind = 'TASK_CREATOR' AND v.delivery = 'DELIVERED'
-           AND NOT EXISTS (SELECT 1 FROM task_owner_confirmation_review_record r WHERE r.request_id = v.request_id)
+           AND NOT EXISTS (SELECT 1 FROM task_owner_confirmation_review_record r WHERE r.review_id = v.id)
         UNION ALL
         -- An owner request stops being counted on its row at its deadline, before the sweep that
         -- writes it EXPIRED (owner-decision-signal.ts).
         SELECT r.expires_at FROM owner_request r
          WHERE r.owner_id = ${o} AND r.state = 'PENDING' AND r.expires_at IS NOT NULL
-      ) d) AS deadlines
+      ) d WHERE ${ms(Prisma.sql`at`)} <= ${nowMs}::bigint) AS deadlines
   `);
 
   const { bg_jobs, runner_clock, deadlines, bg_holders, ...rows } = row;
-  // Same predicates as the readers, on the same instant-or-earlier: each count only moves one way.
-  const deadlinesPassed = ((deadlines ?? []) as Array<number | null>)
-    .filter((at) => at != null && at <= nowMs).length;
+  // Same predicates as the readers, on the same instant-or-earlier.
+  const deadlinesPassed = String(deadlines);
   const freshJobs = ((bg_jobs ?? []) as Array<[string[], unknown]>)
     .reduce((n, [jobs, activity]) => n + freshRunningBgJobs(jobs, activity, nowMs).length, 0);
   const runners = ((runner_clock ?? []) as Array<[string, number | null, string, string]>)

@@ -463,7 +463,7 @@ import {
 } from './session-recovery';
 import { isClaudeRegionError } from '../runners/runner-region';
 import { managedFirstSessionKey } from '../managed-runners/managed-runner-supply';
-import { SANDBOX_AT_REST, sandboxQueuedSessions } from '../managed-runners/sandbox-queue';
+import { SANDBOX_NOT_AT_REST, sandboxQueuedSessions } from '../managed-runners/sandbox-queue';
 import {
   MANAGED_RUNNER_DEMAND,
   demandAnswer,
@@ -5056,7 +5056,7 @@ export class SessionsService {
                         bool_or(ms.state::text = ANY(${[...SANDBOX_ON_ITS_WAY_STATES]}::text[])) AS coming
                    FROM managed_sandbox ms
                   WHERE ms.account_id = ${o} AND ms.runs_for_session_id IS NOT NULL
-                    AND ms.state::text <> ALL(${SANDBOX_AT_REST}::text[])
+                    AND ms.state = ANY(${SANDBOX_NOT_AT_REST}::managed_sandbox_state[])
                   GROUP BY ms.runs_for_session_id) b) AS sandboxes,
         -- What decides whether a pending question is held with its coordinator (questionHolds): the
         -- request, the recipient's row and the turn it was delivered in. Only an OPEN request can be
