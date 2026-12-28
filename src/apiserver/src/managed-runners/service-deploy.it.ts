@@ -50,6 +50,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatService } from '../auth/pat.service';
 import { PREVIEW_PUBLIC_ACK_COOKIE } from '../preview/preview-auth';
 import { PREVIEW_PREFIX_EXCLUSIONS, PreviewController } from '../preview/preview.controller';
+import { PreviewRateLimiter } from '../preview/preview-rate-limiter';
 import { PreviewService } from '../preview/preview.service';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -1173,13 +1174,16 @@ while (1) {
       const gateway = Number((await run('docker', ['port', container, '80'])).stdout.trim().split(':').at(-1));
 
       let host = '';
-      type Visit = { status: number; robots: string | undefined; body: string };
+      type Visit = { status: number; robots: string | undefined; setCookie: string | undefined; body: string };
       /** One request from the internet's side: no Orbit cookie, unless the visitor has pressed Continue. */
       const visit = (path = '/health', headers: Record<string, string> = {}, onData?: (chunk: string) => void) => new Promise<Visit>((done, fail) => {
         http.get({ host: '127.0.0.1', port: gateway, path, agent: false, headers: { host, accept: '*/*', ...headers } }, (response) => {
           let body = '';
           response.on('data', (chunk: Buffer) => { body += chunk; onData?.(chunk.toString()); });
-          response.on('end', () => done({ status: response.statusCode!, robots: response.headers['x-robots-tag'] as string | undefined, body }));
+          response.on('end', () => done({
+            status: response.statusCode!, robots: response.headers['x-robots-tag'] as string | undefined,
+            setCookie: response.headers['set-cookie']?.join('; '), body,
+          }));
           response.on('error', fail);
         }).on('error', fail);
       });
@@ -1215,12 +1219,18 @@ while (1) {
         await look('private', { status: 401 });
         await control.setVisibility(door, id, { visibility: 'public', publicMinutes: 7 * 24 * 60 });
         await look('public for 7 days', { ...hello, robots: NOINDEX });
+        const timedAck = await visit('/.orbit/public-ack?rt=%2F');
+        assert.equal(timedAck.status, 302);
+        assert.match(timedAck.setCookie ?? '', /Max-Age=86400(?:;|$)/);
         ahead = 8 * DAY;
         await look('the same after 8 days', { status: 401 });
         ahead = 0;
 
         await control.setVisibility(door, id, { visibility: 'public', untilTurnedOff: true });
         await look('public until turned off', { ...hello, robots: undefined });
+        const permanentAck = await visit('/.orbit/public-ack?rt=%2F');
+        assert.equal(permanentAck.status, 302);
+        assert.match(permanentAck.setCookie ?? '', /Max-Age=2592000(?:;|$)/);
         ahead = 8 * DAY;
         await look('the same after 8 days, permanent', { ...hello, robots: undefined });
         ahead = 0;
@@ -1253,17 +1263,39 @@ while (1) {
         say('public until turned off', facts);
       });
 
-      await part('how much one site may serve today', async () => {
+      await part('permanent public request budgets and what their counter costs', async () => {
+        const counter = new PreviewRateLimiter();
+        const counterCpuFrom = process.cpuUsage();
+        const counterFrom = performance.now();
+        for (let i = 0; i < 3_000; i += 1) counter.take('counter.preview.invalid', `visitor-${i % 6}`, true, i * 20);
+        const counterCpu = process.cpuUsage(counterCpuFrom);
+        const counterMs = performance.now() - counterFrom;
+        say('the counter at 3,000 requests in one minute', {
+          wallMs: Math.round(counterMs * 100) / 100,
+          cpuMs: Math.round((counterCpu.user + counterCpu.system) / 10) / 100,
+          cpuMicrosecondsPerRequest: Math.round((counterCpu.user + counterCpu.system) / 3_000 * 100) / 100,
+        });
+
         await control.setVisibility(door, id, { visibility: 'public', untilTurnedOff: true });
         await sleep(61_000); // the apiserver's minute starts empty
         const statuses: number[] = [];
         const from = Date.now();
+        const previewCpuFrom = process.cpuUsage();
         for (let i = 0; i < 160; i += 1) {
           statuses.push((await visit()).status);
           await sleep(60);
         }
+        const previewCpu = process.cpuUsage(previewCpuFrom);
+        const elapsedMs = Date.now() - from;
         const count = (status: number) => statuses.filter((each) => each === status).length;
-        say('one visitor, 160 requests', { seconds: Math.round((Date.now() - from) / 1000), ok: count(200), tooMany: count(429), firstRefused: statuses.indexOf(429) + 1 });
+        assert.equal(count(200), 160, statuses.join(','));
+        assert.equal(count(429), 0, statuses.join(','));
+        say('one visitor, 160 requests', {
+          seconds: Math.round(elapsedMs / 100) / 10,
+          ok: count(200), tooMany: count(429), firstRefused: statuses.indexOf(429) + 1,
+          // The lab's apiserver and HTTP client share this process, so this is an upper bound for the server alone.
+          previewProcessCpuMs: Math.round((previewCpu.user + previewCpu.system) / 1000 * 100) / 100,
+        });
         await control.setVisibility(door, id, { visibility: 'owner' });
       });
     }

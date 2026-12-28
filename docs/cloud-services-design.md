@@ -760,14 +760,28 @@ The revoke is of one App. Its owner can make another App, at another address, an
 | Public until turned off; the same 8 days later | 200 without `noindex`, both times |
 | A browser's first visit; after Continue | The warning, with `noindex`; the App, without |
 | After a revoke, after the owner tried to publish again, and after Allow again | 401 each time |
-| After the owner turned it off | 401, 4 ms later. A 20-second response already open went on to its end, 19 s more |
-| 160 requests in 12 s | 119 answered, and 429 from the 120th on |
+| After the owner turned it off | 401, 3 ms later. A 20-second response already open went on to its end, 19.1 s more |
+| Continue for an App with an end date; for a permanent App | `Max-Age=86400` (24 hours); `Max-Age=2592000` (30 days) |
+| 160 requests in 11.5 s | 160 answered, no 429 |
+| The counter at the new 3,000-a-minute rate | 50.14 ms of CPU for 3,000 checks, 16.71 µs each: about 0.084% of one core over that minute |
+| The preview process during those 160 requests | 844.74 ms of CPU. This is an upper bound for the apiserver alone because the lab's HTTP client shares the process |
 
-**Recommendations, for the owner to decide.** None of these is built.
+**Request limits and Continue, built.**
 
-1. **Raise the limits of Apps that are public until turned off, before one is announced.** The tightest limit today is the apiserver's 120 requests a minute for a whole App, all its visitors together. A page with 30 files is then four page views a minute, and anyone can use that up and close the site to others. I recommend 3,000 a minute for each such App and 600 for each visitor. Previews keep 120 and 240.
-2. **Count visitors, not Cloudflare, at the gateway.** `limit_req` counts the address that connects, which behind Cloudflare is Cloudflare's, so visitors through one of its servers share 20 requests a second. Set `real_ip_header` with Cloudflare's published ranges, then allow such an App 50 a second with a burst of 200. The apiserver needs `TRUSTED_PROXIES` for the same reason.
-3. **Keep the 64 open streams of one App** at the edge. It protects the one node that all Apps share.
+| Subject | What Orbit does |
+| --- | --- |
+| Apiserver, permanent public App | 3,000 requests a minute for the App and 600 for each visitor, in independent sliding windows |
+| Apiserver, preview or App with an end date | The existing 120 for the App and 240 for each visitor |
+| Visitor address | The gateway trusts `CF-Connecting-IP` only from Cloudflare's published ranges; the apiserver's `TRUSTED_PROXIES` uses the same list. `gateway/preview-listener/trusted-proxies/cloudflare.conf.example` is the one source, and `scripts/update-cloudflare-ranges.sh` refreshes it and prints the apiserver setting. With no file and no setting, headers are ignored as before |
+| Gateway, permanent public App | 50 requests a second for the App and for each visitor, each with a burst of 200. Authorization marks the App for a loopback-only second listener; an old apiserver sends no marker and keeps the old limits, and an old gateway ignores it |
+| Gateway, other hosts | The existing 30 a second for the host with a burst of 60, and 20 for each visitor with a burst of 40 |
+| Open streams | 64 for one App at the edge, protecting the one node all Apps share |
+| Continue | 30 days for a permanent public App; 24 hours for a preview or an App with an end date |
+
+A deploy renders `preview.conf` and sets both trusted-range inputs again ([sandbox-operations.md](sandbox-operations.md#updating-permanent-public-request-limits)).
+The measured table above records the request-path and counter cost. The lab's trusted proxy is a stand-in; the real Cloudflare hop is checked only during a production rollout.
+
+**Remaining recommendations, for the owner to decide.**
+
 4. **Keep the warning page on the shared domain.** Every App there shares one reputation: one phishing page can put the whole domain on a block list. Its price is that search engines, which ask for HTML and keep no cookie, get the warning and its `noindex`. **So the pages of an App on the shared domain are not listed yet, although their own header allows it**; files and other answers that are not asked for as HTML can be.
 5. **Leave the warning out on an owner's own domain** (step 6). The site then answers for its own reputation, and its pages can be listed.
-6. **Remember Continue for 30 days instead of 24 hours** for these Apps, so that a returning visitor is not warned every day.
