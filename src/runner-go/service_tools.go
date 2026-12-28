@@ -46,7 +46,7 @@ const serviceFoldersRule = "A deploy replaces everything on the service's disk e
 	"Read the app's code or image documentation to find those folders before you create or deploy it."
 
 // serviceDiskRule tells an agent to ask for the room the app needs, by itself.
-const serviceDiskRule = "An app has one disk, which its components and folders share. " +
+const serviceDiskRule = "An app's components and folders share one disk. " +
 	"Work out how much the app will store and ask for it with `diskGiB`: a whole number of GiB from 4 to the limit an administrator sets (32 unless changed), or 4 GiB for each 0.25 core when left out. " +
 	"service_grow_disk makes it larger later; it can never shrink. Each deploy and backup makes a copy of the disk, so the cluster needs room for twice its size, and SERVICE_NO_ROOM says when it has none."
 

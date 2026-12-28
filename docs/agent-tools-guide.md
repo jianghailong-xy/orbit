@@ -452,17 +452,17 @@ Try asking: *"Deploy this web app as a persistent hosted service."* · *"Check t
 | Step | MCP | CLI | Approval | Why |
 | --- | --- | --- | --- | --- |
 | 1? | `service_list` | `orbit service list` | none | Check existing hosted services first (an account is capped at 3 hosted services). |
-| 2 | `service_create` | `orbit service create` | card | Create the service from a running Linux sandbox or a public OCI image. List the folders the app writes data to in `folders`, beside those its image declares, and give the disk the size the app needs. Always files an owner confirmation card in every permission mode (standing compute cost). |
+| 2 | `service_create` | `orbit service create` | card | Create the service from a running Linux sandbox or a public OCI image. List the folders the app writes data to in `folders`, beside those its image declares, and choose the disk's size. Always files an owner confirmation card in every permission mode (standing compute cost). |
 | 3? | `service_create` | `orbit service create` | card | An app with a database, on one card: list its components. web gets DATABASE_URL and reaches the database at db:5432; nothing outside the app does. |
 | 4? | `service_secret_request` | `orbit service secret-request` | owner | When the service needs credentials, file a write-only SECRET owner card, naming the component that gets them; values go straight into ManagedServiceSecret and supervisor RAM, and agents see names and set/missing only. |
-| 5? | `service_get` | `orbit service get` | none | Inspect state, URL, each component's health and variables, whether required secrets are set, how full the disk is and which folder uses the most of it, and pendingChanges: what waits for the next start. |
+| 5? | `service_get` | `orbit service get` | none | Inspect state, URL, each component's health and variables, whether required secrets are set, how full the disk is and what fills it, and pendingChanges: what waits for the next start. |
 | 6? | `service_logs` | `orbit service logs` | none | Read bounded, secret-redacted stdout/stderr logs, one component at a time. |
 | 7? | `service_deploy` | `orbit service deploy` | card | Deploy a new release. The app stops, its volume is cloned, and the release starts; if it is not healthy within 5 minutes, the previous release and its data come back. In an app of several components, name only those that change. Read service_get after it: RUNNING with lastDeployFailure set means the deploy failed. |
 | 8? | `service_rollback` | `orbit service rollback` | card | Run the previous version again when a release that did become healthy turns out wrong. It changes the code and its environment variables; the data and the secrets stay as they are now. |
 | 9? | `service_restart` | `orbit service restart` | card | Restart every component on a fresh Pod, so that pendingChanges take effect. |
 | 10? | `service_stop` | `orbit service stop` | card | Stop compute metering while keeping the volume and secrets. |
 | 11? | `service_start` | `orbit service start` | card | Start a stopped, failed, or crash-looped service again. |
-| 12? | `service_grow_disk` | `orbit service grow-disk` | card | Make the disk larger before it is full. The app restarts, its data stays, and the disk never shrinks. Always files an owner confirmation card in every permission mode. |
+| 12? | `service_grow_disk` | `orbit service grow-disk` | card | Make the disk larger before it is full: the app restarts and its data stays. Always files an owner confirmation card in every permission mode. |
 | 13? | `service_delete` | `orbit service delete` | card | Permanently delete the service, its volume with the data in it, route, and stored secrets. Always files an owner confirmation card in every permission mode. |
 
 **Done when:** service_get reports state RUNNING (or the requested stop/delete/secret-request completed) and service_logs confirms healthy startup.
