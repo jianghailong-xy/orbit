@@ -623,13 +623,68 @@ export interface ServiceSecretMetadata {
   updatedAt: string;
 }
 
+/** One program of an app. Its secrets are names and set or missing, never values. */
+export interface ServiceComponentView {
+  name: string;
+  preset: 'postgres' | null;
+  /** This one has the app's address. The others are reached from inside the app alone. */
+  hasUrl: boolean;
+  sourceKind: 'SANDBOX' | 'IMAGE';
+  imageRef: string | null;
+  port: number;
+  environment: Record<string, string>;
+  secrets: { name: string; required: boolean; set: boolean }[];
+  /** Names Orbit sets itself, such as DATABASE_URL. */
+  setByOrbit: string[];
+  /** Paths its image declares that are not kept, each with the reason. */
+  notKept: { path: string; reason: string }[];
+  /** Null while the app is not up, or the component is still starting. */
+  health: 'HEALTHY' | 'UNHEALTHY' | null;
+  healthDetail: string | null;
+}
+
+export interface ServiceRestoreView {
+  id: string;
+  kind: 'RESTORE' | 'TEST';
+  state: 'RUNNING' | 'DONE' | 'FAILED';
+  backupId: string;
+  /** The moment asked for, when it was not a copy. */
+  targetAt: string | null;
+  /** The copy to restore to undo this one, for 7 days. */
+  undoBackupId: string | null;
+  failure: string | null;
+  startedAt: string;
+  endedAt: string | null;
+}
+
+/** The copies outside the cluster. `OFF`: this server makes none, and then no app may be public with no end. */
+export interface ServiceBackupView {
+  state: 'OFF' | 'NOTHING_TO_BACK_UP' | 'WAITING' | 'OK' | 'LATE';
+  lastGoodAt: string | null;
+  lastFailure: { at: string; reason: string } | null;
+  /** The log of the app's database, or null when it has none. Every change up to `completeUntil` is saved. */
+  database: { state: 'WAITING' | 'OK' | 'LATE'; completeUntil: string | null; lastFailure: { at: string; reason: string } | null } | null;
+  restore: ServiceRestoreView | null;
+  /** The newest weekly test. */
+  restoreTest: ServiceRestoreView | null;
+}
+
+export interface ServiceBackupList {
+  /** The stretches of time the database can be brought back to any moment of, newest first. */
+  moments: { from: string; to: string }[];
+  /** Newest first. */
+  backups: { id: string; kind: 'HOURLY' | 'BEFORE_RESTORE'; dataAt: string; folders: { name: string; files: number; bytes: number }[] }[];
+}
+
 export interface ServiceView {
   id: string;
   name: string;
   purpose: string | null;
   state: ServiceState;
   /** The app's programs. The fields below describe the one with the URL. */
-  components: { name: string; hasUrl: boolean }[];
+  components: ServiceComponentView[];
+  /** Variables and secrets changed since the app started, which wait for its next start. */
+  pendingChanges: { component: string; kind: 'environment' | 'secret'; name: string }[];
   url: string | null;
   port: number;
   visibility: 'owner' | 'public';
@@ -639,8 +694,7 @@ export interface ServiceView {
   /** An administrator revoked public access: only they can allow it again. */
   publicBlocked: boolean;
   pendingPublicApproval: boolean;
-  /** The copies outside the cluster. `OFF`: this server makes none, and then no app may be public with no end. */
-  backup: { state: 'OFF' | 'NOTHING_TO_BACK_UP' | 'WAITING' | 'OK' | 'LATE' };
+  backup: ServiceBackupView;
   sourceKind: 'SANDBOX' | 'IMAGE';
   sourceSandboxId: string | null;
   imageRef: string | null;
@@ -650,15 +704,21 @@ export interface ServiceView {
   cpuMillis: number;
   memoryMiB: number;
   diskGiB: number;
+  /** The disk as last read while the app ran. Null before that. */
+  disk: { totalBytes: number; usedBytes: number; freeBytes: number; low: boolean; largestFolder: string | null; measuredAt: string } | null;
   requiredSecrets: string[];
   secrets: ServiceSecretStatus[];
   currentReleaseId: string | null;
   /** What a deploy keeps. One not mounted was left out of a later deploy: its data stays on the disk. */
-  folders: { name: string; path: string; mounted: boolean }[];
+  folders: { name: string; path: string; component: string; mounted: boolean; fromImage: boolean; usedBytes: number | null }[];
+  /** The version that is live, or was before the app stopped. `changed`: the components it brought new code for. */
+  currentRelease: { sequence: number; liveAt: string | null; changed: string[] } | null;
+  /** The version being deployed. Null at a start, a restart or a restore, which keep the version. */
+  nextRelease: { sequence: number } | null;
   /** The version a person can return to: its code, over the data as it is now. */
-  previousRelease: { sequence: number; imageRef: string | null; sourceSandboxId: string | null; command: string; liveAt: string | null } | null;
+  previousRelease: { sequence: number; imageRef: string | null; sourceSandboxId: string | null; command: string; liveAt: string | null; changed: string[] } | null;
   /** Set when the last deploy failed and the app went back to the release before it. */
-  lastDeployFailure: { sequence: number; failure: string | null; at: string | null } | null;
+  lastDeployFailure: { sequence: number; failure: string | null; at: string | null; changed: string[] } | null;
   crashCount: number;
   /** Whether the app answers its health check; null while it is not meant to be up. */
   health: 'HEALTHY' | 'UNHEALTHY' | null;
@@ -693,9 +753,10 @@ export const getService = (id: string): Promise<ServiceView> =>
 
 export const getServiceLogs = (
   id: string,
-  params?: { offset?: number; tail?: number; tailBytes?: number; limit?: number },
+  params?: { component?: string; offset?: number; tail?: number; tailBytes?: number; limit?: number },
 ): Promise<ServiceLogsResult> => {
   const query = new URLSearchParams();
+  if (params?.component !== undefined) query.set('component', params.component);
   if (params?.offset !== undefined) query.set('offset', String(params.offset));
   if (params?.tail !== undefined) query.set('tail', String(params.tail));
   if (params?.tailBytes !== undefined) query.set('tailBytes', String(params.tailBytes));
@@ -718,6 +779,24 @@ export const rollbackService = (id: string): Promise<ServiceView> =>
 
 export const deleteService = (id: string): Promise<ServiceView> =>
   api<ServiceView>(`/services/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+export const listServiceBackups = (id: string): Promise<ServiceBackupList> =>
+  api<ServiceBackupList>(`/services/${encodeURIComponent(id)}/backups`);
+
+/** Replaces the app's data with a copy, or with its data at a moment. The version stays. */
+export const restoreService = (id: string, to: { backupId: string } | { at: string }): Promise<ServiceView> =>
+  api<ServiceView>(`/services/${encodeURIComponent(id)}/restore`, { method: 'POST', body: to });
+
+/** `diskGiB` is the size the disk is to have. */
+export const growServiceDisk = (id: string, diskGiB: number): Promise<ServiceView> =>
+  api<ServiceView>(`/services/${encodeURIComponent(id)}/disk`, { method: 'POST', body: { diskGiB } });
+
+/** Every variable of the component: one left out is removed. */
+export const setServiceEnvironment = (id: string, component: string, environment: Record<string, string>): Promise<ServiceView> =>
+  api<ServiceView>(`/services/${encodeURIComponent(id)}/components/${encodeURIComponent(component)}/environment`, {
+    method: 'PUT',
+    body: { environment },
+  });
 
 export const setServiceVisibility = (
   id: string,
