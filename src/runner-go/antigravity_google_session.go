@@ -75,10 +75,26 @@ func placeAntigravityToken(geminiDir, accountDir string) error {
 
 // removeAntigravityToken removes the sign-in copy from a session's Gemini directory, if it holds one.
 func removeAntigravityToken(geminiDir string) error {
-	if err := os.Remove(antigravityTokenFile(geminiDir)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+	_, err := removeAntigravityTokenFiles(antigravityTokenFile(geminiDir))
+	return err
+}
+
+// removeAntigravityTokenFiles removes the sign-in kept at path, under each name agy keeps it by, and
+// says whether there was one. agy 1.6.4 saves a refreshed "unified" sign-in beside path, as
+// path-unified with an empty path-unified-session, and from then on reads that one before path: left
+// in a session's directory, it is the account every later agy of the session runs on, whichever
+// account the session was moved to (contract §16.15).
+func removeAntigravityTokenFiles(path string) (bool, error) {
+	removed := false
+	var failed error
+	for _, name := range []string{path, path + "-unified", path + "-unified-session"} {
+		if err := os.Remove(name); err == nil {
+			removed = true
+		} else if !errors.Is(err, os.ErrNotExist) {
+			failed = errors.Join(failed, err)
+		}
 	}
-	return nil
+	return removed, failed
 }
 
 // pruneAntigravityTokenCopies removes the sign-in copies a runner that stopped without reaping its agy
@@ -94,9 +110,11 @@ func pruneAntigravityTokenCopies() {
 			continue
 		}
 		path := antigravityTokenFile(filepath.Join(runsDir(), entry.Name(), "antigravity"))
-		if err := os.Remove(path); err == nil {
+		found, err := removeAntigravityTokenFiles(path)
+		if found {
 			removed++
-		} else if !errors.Is(err, os.ErrNotExist) {
+		}
+		if err != nil {
 			logln("antigravity: removing a leftover Google sign-in copy failed:", err)
 		}
 	}

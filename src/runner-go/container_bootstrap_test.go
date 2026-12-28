@@ -1416,6 +1416,7 @@ func TestContainerEarlierHomeMigration(t *testing.T) {
 			{"a sign-in at", ".orbit/kimi-accounts/a1/credentials/kimi-code.json"},
 			{"a sign-in at", ".orbit/antigravity/google/antigravity-cli/antigravity-oauth-token"},
 			{"a sign-in at", ".orbit/antigravity-accounts/a1/antigravity-cli/antigravity-oauth-token"},
+			{"a sign-in at", ".orbit/antigravity-accounts/a1/antigravity-cli/antigravity-oauth-token-unified"},
 			{"a sign-in at", ".orbit/cursor/default/xdg-config/cursor/auth.json"},
 			{"a sign-in at", ".orbit/cursor-accounts/a1/xdg-config/cursor/auth.json"},
 			{"a workspace file at", "update-now-it/README.md"},
