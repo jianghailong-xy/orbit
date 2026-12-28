@@ -561,10 +561,8 @@ final class SessionProjectPageWiringTests: XCTestCase {
 
         let page = code(try appSource("Views/SessionProjectPage.swift"))
         let projectRow = try slice(page, from: "struct SessionProjectListRow: View {", to: "\n}\n")
-        XCTAssertTrue(projectRow.contains(".listRowBackground(holdsOpenConversation ? Color.accentColor : nil)"),
-                      "the project row lights as the list's own selection while its coordinator or a member is open")
-        XCTAssertTrue(projectRow.contains(".environment(\\.backgroundProminence, holdsOpenConversation ? .increased : .standard)"),
-                      "its text reads as a selected row's")
+        XCTAssertTrue(projectRow.contains(".listRowBackground(holdsOpenConversation ? Color.accentColor.opacity(0.12) : nil)"),
+                      "the project row lights with a light tint, on which its text stays readable, while its coordinator or a member is open")
         let showing = try slice(app, from: "func isIPadProjectColumnShowing(_ projectID: String) -> Bool {", to: "\n    }")
         XCTAssertTrue(showing.contains("guard taskOverPageID == nil else { return false }"),
                       "the button is not lit while a task holds the right-hand slot")
