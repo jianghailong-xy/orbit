@@ -381,6 +381,23 @@ export function NewSessionProviderHero({
       </Link>
     </div>
   );
+  // Claude Code on a key while the machine's own Claude sign-in is out (docs/mocks/claude-account-on-hold B): which key it
+  // spends, and the way to sign in. Quiet, since the key runs; said for as long as Claude is signed out.
+  const ownClaude = current.slug === 'claude' ? current.providers.find((choice) => choice.kind === 'login') : undefined;
+  const keySummary = !disabled && machine && current.provider && current.provider.kind !== 'login'
+    && ownClaude?.unavailable === t('settings.poolNotSignedIn') && (
+    <div className="np-summary">
+      <span>
+        {renderSegments(segments('sessions.pickerUsing', { provider: providerNameOn(current.slug, current.provider) }), {
+          0: (name) => <b>{name}</b>,
+        })}
+      </span>
+      <span className="np-dot">·</span>
+      <span>{renderSegments(segments('sessions.pickerNotSignedInOn', { engine: current.label, machine }), machineName)}</span>
+      <span className="np-dot">·</span>
+      <Link to={fixLink({ slug: current.slug, fixEngine: ownClaude?.fixEngine })}>{t('sessions.composerSignIn')}</Link>
+    </div>
+  );
   // Nothing here runs it (board ④): another provider's key is the way out on this machine.
   const cantRunNote = cantRun && (
     <div className="np-cant-run">
@@ -417,7 +434,7 @@ export function NewSessionProviderHero({
       {place && <PlacePill place={place} />}
       {fixSummary ??
         fallbackSummary ??
-        (projectIntent ? (
+        (keySummary || (projectIntent ? (
           <div className="np-summary">
             <b>{current.provider ? providerNameOn(current.slug, current.provider) : current.label}</b>
             <span className="np-dot">·</span>
@@ -425,7 +442,7 @@ export function NewSessionProviderHero({
             <span className="np-dot">·</span>
             <Link to={`/settings/machines/${encodeId(runnerId)}`}>{t('common.menuBarManage')}</Link>
           </div>
-        ) : null)}
+        ) : null))}
       {cantRunNote}
       {note && <div className="np-note">{note}</div>}
     </div>

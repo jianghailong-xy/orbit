@@ -2731,6 +2731,8 @@ export interface MessageParams {
   "settings.accountHealthCheckingAgain": undefined;
   "settings.accountHealthCheckFailed": undefined;
   "settings.accountHealthNeedsActionSaid": { product: string; said: string };
+  "settings.accountHealthClaudeHold": undefined;
+  "settings.accountHealthClaudeHoldStatus": undefined;
   "settings.accountHealthNeedsActionRefused": { product: string };
   "settings.accountHealthNotUsedFailedRuns": { count: string };
   "settings.accountHealthTryingNow": undefined;
@@ -5321,6 +5323,7 @@ export interface MessageParams {
   "sessions.pickerReasonNamedHereFix": { name: string; reason: string };
   "sessions.pickerAnthropicUnavailableOn": { machine: string };
   "sessions.pickerUsing": { provider: string };
+  "sessions.pickerNotSignedInOn": { engine: string; machine: string };
   "sessions.pickerCantRun": { engine: string; reason: string };
   "sessions.pickerCantRunHere": { engine: string; reason: string };
   "sessions.pickerCantRunOn": { engine: string; machine: string; reason: string };
@@ -6240,6 +6243,9 @@ export interface MessageParams {
   "sessions.failureAuthAccountTitle": { provider: string };
   "sessions.failureAuthAccountSaid": { provider: string; said: string };
   "sessions.failureAuthAccountFix": { provider: string };
+  "sessions.failureClaudeHoldTitle": undefined;
+  "sessions.failureClaudeHoldBody": undefined;
+  "sessions.failureClaudeHoldAppeal": undefined;
   "sessions.failureAuthSignedInTitle": { engine: string };
   "sessions.failureAuthSignedInTitleAccount": { engine: string; account: string };
   "sessions.failureAuthSignedInTitleMachine": { engine: string; machine: string };

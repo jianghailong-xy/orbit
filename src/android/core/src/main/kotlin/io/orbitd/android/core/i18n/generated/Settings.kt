@@ -2299,6 +2299,8 @@ object Settings {
     const val accountHealthCheckingAgain = "settings.accountHealthCheckingAgain"
     const val accountHealthCheckFailed = "settings.accountHealthCheckFailed"
     const val accountHealthNeedsActionSaid = "settings.accountHealthNeedsActionSaid"
+    const val accountHealthClaudeHold = "settings.accountHealthClaudeHold"
+    const val accountHealthClaudeHoldStatus = "settings.accountHealthClaudeHoldStatus"
     const val accountHealthNeedsActionRefused = "settings.accountHealthNeedsActionRefused"
     const val accountHealthNotUsedFailedRuns = "settings.accountHealthNotUsedFailedRuns"
     const val accountHealthTryingNow = "settings.accountHealthTryingNow"
@@ -4845,14 +4847,16 @@ private fun putSettingsEn22(m: MutableMap<String, List<Node>>) {
     m["settings.accountHealthCheckingAgain"] = listOf(Node.Text("Checking again: Orbit will use this account for the next run"))
     m["settings.accountHealthCheckFailed"] = listOf(Node.Text("Couldn't check again"))
     m["settings.accountHealthNeedsActionSaid"] = listOf(Node.Text("Needs action · "), Node.Arg("product"), Node.Text(" said \""), Node.Arg("said"), Node.Text("\""))
+    m["settings.accountHealthClaudeHold"] = listOf(Node.Text("On hold by Anthropic"))
+    m["settings.accountHealthClaudeHoldStatus"] = listOf(Node.Text("On hold"))
     m["settings.accountHealthNeedsActionRefused"] = listOf(Node.Text("Needs action · "), Node.Arg("product"), Node.Text(" refused this account"))
     m["settings.accountHealthNotUsedFailedRuns"] = listOf(Node.Text("Not used for now · failed to start "), Node.Arg("count"), Node.Text(" runs"))
     m["settings.accountHealthTryingNow"] = listOf(Node.Text("trying it now"))
-    m["settings.accountHealthTriedAgainAt"] = listOf(Node.Text("tried again at "), Node.Arg("time"))
-    m["settings.accountHealthSince"] = listOf(Node.Text("since "), Node.Arg("since"))
 }
 
 private fun putSettingsEn23(m: MutableMap<String, List<Node>>) {
+    m["settings.accountHealthTriedAgainAt"] = listOf(Node.Text("tried again at "), Node.Arg("time"))
+    m["settings.accountHealthSince"] = listOf(Node.Text("since "), Node.Arg("since"))
     m["settings.accountPauseLeftHoursMinutes"] = listOf(Node.Arg("hours"), Node.Text("h "), Node.Arg("minutes"), Node.Text("m left"))
     m["settings.accountPauseLeftHours"] = listOf(Node.Arg("hours"), Node.Text("h left"))
     m["settings.accountPauseLeftMinutes"] = listOf(Node.Arg("minutes"), Node.Text("m left"))
@@ -4951,11 +4955,11 @@ private fun putSettingsEn23(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkAppSaved"] = listOf(Node.Text("DingTalk app saved"))
     m["settings.dingtalkAppSavedDetail"] = listOf(Node.Text("DingTalk accepted the Client ID and Client Secret."))
     m["settings.dingtalkConnectYourApp"] = listOf(Node.Text("Connect your app"))
-    m["settings.dingtalkSecretPlaceholderReplace"] = listOf(Node.Text("Enter the Client Secret again"))
-    m["settings.dingtalkSecretPlaceholderNew"] = listOf(Node.Text("Paste the Client Secret"))
 }
 
 private fun putSettingsEn24(m: MutableMap<String, List<Node>>) {
+    m["settings.dingtalkSecretPlaceholderReplace"] = listOf(Node.Text("Enter the Client Secret again"))
+    m["settings.dingtalkSecretPlaceholderNew"] = listOf(Node.Text("Paste the Client Secret"))
     m["settings.dingtalkSecretHint"] = listOf(Node.Text("Orbit asks DingTalk whether these credentials work before saving them, keeps the secret encrypted, and never shows it again."))
     m["settings.dingtalkSaveAppFailed"] = listOf(Node.Text("Couldn't save the app"))
     m["settings.dingtalkConnectButton"] = listOf(Node.Text("Connect"))
@@ -5035,7 +5039,7 @@ private fun putSettingsEn24(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkTroublePromptHint"] = listOf(Node.Text("Paste this into your coding agent to diagnose and fix DingTalk setup issues:"))
 }
 
-internal val settingsEn: Map<String, List<Node>> = buildMap(2477) {
+internal val settingsEn: Map<String, List<Node>> = buildMap(2479) {
     putSettingsEn0(this)
     putSettingsEn1(this)
     putSettingsEn2(this)
@@ -7425,14 +7429,16 @@ private fun putSettingsZhHans22(m: MutableMap<String, List<Node>>) {
     m["settings.accountHealthCheckingAgain"] = listOf(Node.Text("正在重新检查：Orbit 将在下次运行中使用此账号"))
     m["settings.accountHealthCheckFailed"] = listOf(Node.Text("无法重新检查"))
     m["settings.accountHealthNeedsActionSaid"] = listOf(Node.Text("需要处理 · "), Node.Arg("product"), Node.Text(" 返回：“"), Node.Arg("said"), Node.Text("”"))
+    m["settings.accountHealthClaudeHold"] = listOf(Node.Text("已被 Anthropic 暂停使用"))
+    m["settings.accountHealthClaudeHoldStatus"] = listOf(Node.Text("已暂停使用"))
     m["settings.accountHealthNeedsActionRefused"] = listOf(Node.Text("需要处理 · "), Node.Arg("product"), Node.Text(" 拒绝了此账号"))
     m["settings.accountHealthNotUsedFailedRuns"] = listOf(Node.Text("暂时停用 · 连续 "), Node.Arg("count"), Node.Text(" 次启动运行失败"))
     m["settings.accountHealthTryingNow"] = listOf(Node.Text("正在尝试"))
-    m["settings.accountHealthTriedAgainAt"] = listOf(Node.Text("将于 "), Node.Arg("time"), Node.Text(" 重试"))
-    m["settings.accountHealthSince"] = listOf(Node.Text("始于 "), Node.Arg("since"))
 }
 
 private fun putSettingsZhHans23(m: MutableMap<String, List<Node>>) {
+    m["settings.accountHealthTriedAgainAt"] = listOf(Node.Text("将于 "), Node.Arg("time"), Node.Text(" 重试"))
+    m["settings.accountHealthSince"] = listOf(Node.Text("始于 "), Node.Arg("since"))
     m["settings.accountPauseLeftHoursMinutes"] = listOf(Node.Text("剩余 "), Node.Arg("hours"), Node.Text(" 小时 "), Node.Arg("minutes"), Node.Text(" 分钟"))
     m["settings.accountPauseLeftHours"] = listOf(Node.Text("剩余 "), Node.Arg("hours"), Node.Text(" 小时"))
     m["settings.accountPauseLeftMinutes"] = listOf(Node.Text("剩余 "), Node.Arg("minutes"), Node.Text(" 分钟"))
@@ -7531,11 +7537,11 @@ private fun putSettingsZhHans23(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkAppSaved"] = listOf(Node.Text("钉钉应用已保存"))
     m["settings.dingtalkAppSavedDetail"] = listOf(Node.Text("钉钉已验证通过该 Client ID 和 Client Secret。"))
     m["settings.dingtalkConnectYourApp"] = listOf(Node.Text("连接你的应用"))
-    m["settings.dingtalkSecretPlaceholderReplace"] = listOf(Node.Text("重新输入 Client Secret"))
-    m["settings.dingtalkSecretPlaceholderNew"] = listOf(Node.Text("粘贴 Client Secret"))
 }
 
 private fun putSettingsZhHans24(m: MutableMap<String, List<Node>>) {
+    m["settings.dingtalkSecretPlaceholderReplace"] = listOf(Node.Text("重新输入 Client Secret"))
+    m["settings.dingtalkSecretPlaceholderNew"] = listOf(Node.Text("粘贴 Client Secret"))
     m["settings.dingtalkSecretHint"] = listOf(Node.Text("Orbit 会在保存前向钉钉验证凭据是否有效，加密存储密钥，且不再显示。"))
     m["settings.dingtalkSaveAppFailed"] = listOf(Node.Text("无法保存应用"))
     m["settings.dingtalkConnectButton"] = listOf(Node.Text("连接"))
@@ -7615,7 +7621,7 @@ private fun putSettingsZhHans24(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkTroublePromptHint"] = listOf(Node.Text("将以下内容粘贴到你的编程代理中，以诊断并修复钉钉配置问题："))
 }
 
-internal val settingsZhHans: Map<String, List<Node>> = buildMap(2477) {
+internal val settingsZhHans: Map<String, List<Node>> = buildMap(2479) {
     putSettingsZhHans0(this)
     putSettingsZhHans1(this)
     putSettingsZhHans2(this)
