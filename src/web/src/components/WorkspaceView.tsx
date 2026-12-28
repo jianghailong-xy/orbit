@@ -374,7 +374,7 @@ import { startHistoryImport } from '../lib/claudeHistoryImport';
 import { ManagedRunnerNotice } from './ManagedRunnerNotice';
 import { useNewAccount } from './WelcomeCard';
 import type { LoginEngine } from '@orbit/shared';
-import { sessionOriginTag } from '@orbit/shared';
+import { isChatAppOrigin, sessionAnswersToLine, sessionChatBadge, sessionOriginTag, type SessionChatPlace } from '@orbit/shared';
 import { useDriveEnabled } from '../lib/driveSwitch';
 import { managedRowOf, managedRunnerStatusQuery, useManagedRunnerId, type ManagedRunner } from '../lib/managedRunner';
 import {
@@ -1918,8 +1918,8 @@ export function SessionTitleRow({
   return (
     <div className="session-title-row">
       <div className={`session-title${completed ? ' is-completed' : ''}`}>{s.title}</div>
-      {s.chatOrigin === 'SCHEDULE_CHAT' && (
-        <span className="session-origin-tag" data-origin="SCHEDULE_CHAT">{sessionOriginTag(s.chatOrigin, t)}</span>
+      {(s.chatOrigin === 'SCHEDULE_CHAT' || isChatAppOrigin(s.chatOrigin)) && (
+        <span className="session-origin-tag" data-origin={s.chatOrigin}>{sessionOriginTag(s.chatOrigin, t)}</span>
       )}
       {completed && (
         <span className="session-completed-mark">
@@ -1956,6 +1956,23 @@ export function SessionTitleRow({
       )}
       <span className="session-time">{sessionRowTime(s, t, resolved)}</span>
       <CoordinatorBadge projectId={s.projectId} />
+    </div>
+  );
+}
+
+/** The line above the message box while a group or somebody else is sent the next answer too, its name in bold
+ *  (docs/mocks/session-chat-origin). */
+export function SessionAnswersTo({ place }: { place: SessionChatPlace | null | undefined }) {
+  const { t } = useLocale();
+  const line = sessionAnswersToLine(place, t);
+  if (!line) return null;
+  const at = place?.name ? line.lastIndexOf(place.name) : -1;
+  return (
+    <div className="session-answers-to">
+      <span aria-hidden>↗</span>
+      <span>
+        {at < 0 || !place?.name ? line : <>{line.slice(0, at)}<b>{place.name}</b>{line.slice(at + place.name.length)}</>}
+      </span>
     </div>
   );
 }
@@ -4301,7 +4318,16 @@ export function WorkspaceView({
   // Unfolded on demand by the title bar's button while the window is too narrow: the column then lies
   // over the conversation's right edge instead of squeezing it, until it is folded or the window widens.
   const [projectColumnOnDemand, setProjectColumnOnDemand] = useState(false);
+  // Closed along with a preview or a task that was drawn over it (their ✕ empties the whole slot). Not a hand
+  // fold: it lasts only while this conversation stays open, so the column is back on switching away and back.
+  const [projectColumnEvicted, setProjectColumnEvicted] = useState(false);
+  useLayoutEffect(() => setProjectColumnEvicted(false), [selectedId]);
+  const evictProjectColumn = (): void => {
+    setProjectColumnEvicted(true);
+    setProjectColumnOnDemand(false);
+  };
   const foldProjectColumn = (folded: boolean): void => {
+    setProjectColumnEvicted(false);
     setProjectColumnFolded(folded);
     setProjectColumnOnDemand(!folded && projectColumnCrowds);
     localStorage.setItem(PROJECT_COLUMN_FOLDED_KEY, folded ? '1' : '0');
@@ -4567,6 +4593,7 @@ export function WorkspaceView({
     },
   });
   const detailForSelected = sessionDetailQ.data?.id === selectedId ? sessionDetailQ.data : null;
+  const chatBadge = sessionChatBadge(detailForSelected?.chatOrigin, detailForSelected?.chatPlace, t);
   // A wiki chat's full page draws the same cards as its panel (contract `chat.drafts.toolResult`, `chat.binding.read`).
   const wikiChatCards = useWikiChatSessionCards(
     selectedId ?? null,
@@ -5411,7 +5438,7 @@ export function WorkspaceView({
   // Folded by hand, the column hides and its project page stays, so the title bar's button brings it back.
   // Too narrow, it is folded by itself unless the button asked for it; that fold is not a hand fold, so
   // the column comes back once the window is wide enough.
-  const projectColumnOpen = showProjectColumn && !projectColumnFolded && (!projectColumnCrowds || projectColumnOnDemand);
+  const projectColumnOpen = showProjectColumn && !projectColumnFolded && !projectColumnEvicted && (!projectColumnCrowds || projectColumnOnDemand);
   useEffect(() => {
     if (!projectColumnCrowds || !showProjectColumn) setProjectColumnOnDemand(false);
   }, [projectColumnCrowds, showProjectColumn]);
@@ -5435,7 +5462,7 @@ export function WorkspaceView({
     titleBarPromotionQ.data,
   );
   const [slotHost, setSlotHost] = useState<HTMLDivElement | null>(null);
-  useSlotOccupant('project', projectColumnOpen, () => foldProjectColumn(true), pageProjectTitle, slotHost ?? undefined);
+  useSlotOccupant('project', projectColumnOpen, evictProjectColumn, pageProjectTitle, slotHost ?? undefined);
   // Whether the address named the column's project together with, or after, the conversation now open
   // (a project row, a member's mark, a link), rather than the selection having moved on under a column
   // already open. Read by the effect below, so it is written first. It starts from what the console
@@ -5508,6 +5535,17 @@ export function WorkspaceView({
     if (columnProjectId !== selectedCoordinatedProjectId) setProjectPage(selectedCoordinatedProjectId, false, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- foldProjectColumn and setProjectPage are rebuilt each render
   }, [selectedId, selectedCoordinatedProjectId, isMobile]);
+  // Switching to a project's coordinator by any way that names no column (browser Back, a link in a
+  // conversation) opens its column, as its row's click does; a hand fold still holds. The conversation the
+  // console mounted on is left as its address says: a copied /sessions/<id> opens with no column.
+  const mountedSelection = useRef(selectedId);
+  useEffect(() => {
+    if (mountedSelection.current === selectedId) return;
+    mountedSelection.current = null;
+    if (isMobile || !selectedId || columnProjectId || !selectedCoordinatedProjectId) return;
+    setProjectPage(selectedCoordinatedProjectId, false, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- setProjectPage is rebuilt each render
+  }, [selectedId, selectedCoordinatedProjectId, columnProjectId, isMobile]);
 
   // The rows in the order they're actually on screen. Sectioning can reorder relative to the
   // server sort — Completed arrives ordered by completion time but buckets by last activity,
@@ -14890,6 +14928,7 @@ export function WorkspaceView({
                   </button>
                 </Tooltip>
               )}
+              {!isMobile && !composing && chatBadge && <span className="session-chat-badge" title={chatBadge}>{chatBadge}</span>}
               {/* docs/mocks/session-header-compact: a wide window says Shared on the Share button beside ⋯. */}
               {isMobile && !composing && selected && selectedShared && (
                 <Tooltip content={t('sessions.consoleSharedSettings')} side="bottom">
@@ -15347,6 +15386,8 @@ export function WorkspaceView({
                   onOpenPrevious={() => navigate(sessionPath(coordinatorHandoffReceived.handoffFromSessionId))}
                 />
               )}
+              {/* A phone's header is the title's row alone, so the badge tops the conversation there. */}
+              {isMobile && chatBadge && <div className="session-chat-badge-row"><span className="session-chat-badge">{chatBadge}</span></div>}
               {/* The transcript, in the contexts its cards read (SessionConversation). */}
               <MainCheckoutCtx.Provider value={mainCheckout.host}>
               <TurnStatusFootCtx.Provider value={turnFoot}>
@@ -16098,6 +16139,7 @@ export function WorkspaceView({
             || runConflict.conflict.kind === 'CONFIRM_SWITCH') && (
           <TaskRunHandoffNotice conflict={runConflict.conflict} onAction={answerRunConflict} />
         )}
+        {!composing && !selectedTrashed && <SessionAnswersTo place={detailForSelected?.answersTo} />}
         {composerProviderNote && (
           <div className="composer-provider-note" role="status">
             {composerProviderNote}

@@ -271,6 +271,10 @@ final class ConsoleModel {
     /// SR18's line for a run of a task forked from a session, as the detail read words it. Nil on
     /// any other session.
     private(set) var sessionForkSource: String?
+    /// The badge's words' facts and the composer line's, for a session opened from Feishu or DingTalk (`SessionChat`).
+    private(set) var chatOrigin: String?
+    private(set) var chatPlace: SessionChatPlace?
+    private(set) var answersTo: SessionChatPlace?
     private(set) var antigravityInstalling = false
     private(set) var runnerInstall: RunnerInstallState?
     /// Fix with an agent's state on this session's machine, for the transcript's missing-bubblewrap
@@ -3762,6 +3766,12 @@ final class ConsoleModel {
         // Only the detail read carries it, and a fork never changes (SR12): a list row's absence
         // is not taken as its end.
         if let fork = session.forkSource, sessionForkSource != fork { sessionForkSource = fork }
+        // The detail read's too, but the next answer's reader changes, and nobody is a reading of its own.
+        if session.saysAnswersTo {
+            if chatOrigin != session.chatOrigin { chatOrigin = session.chatOrigin }
+            if chatPlace != session.chatPlace { chatPlace = session.chatPlace }
+            if answersTo != session.answersTo { answersTo = session.answersTo }
+        }
         if let keys = session.agent?.antigravityKeyAvailableByRunner, workspaceAntigravityKeys != keys {
             workspaceAntigravityKeys = keys
         }

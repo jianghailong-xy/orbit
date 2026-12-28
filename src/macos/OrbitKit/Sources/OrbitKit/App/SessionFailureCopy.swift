@@ -315,8 +315,26 @@ public enum SessionFailureCopy {
         }
     }
 
-    /// The card for one failure. An unknown class, or none, draws "This run failed" with the
-    /// engine's or runner's words (shared `sessionFailureCard`).
+    private static func genericBody(_ error: String?, _ l10n: OrbitL10n) -> String {
+        typealias S = OrbitL10n.Sessions
+        guard let error else { return l10n.t(S.failureGenericNoReason) }
+        let message = error.replacingOccurrences(
+            of: #"^(?:AI_APICallError|AI\.Error|Upstream request failed): "#, with: "", options: .regularExpression)
+        if message.range(of: #"^Free usage limit reached(?:\.|$)"#, options: .regularExpression) != nil {
+            return message.contains("OpenCode Go") ? l10n.t(S.failureOpenCodeFreeLimit) : l10n.t(S.failureFreeLimit)
+        }
+        if message.range(of: #"^Model \S+ has been deprecated(?:\.|$)"#, options: .regularExpression) != nil {
+            return l10n.t(S.failureModelDeprecated)
+        }
+        if message.range(of: #"^Model is unavailable(?:\.|$)"#, options: .regularExpression) != nil {
+            return l10n.t(S.failureModelUnavailable)
+        }
+        if message.range(of: #"^Unexpected server error(?:\.|$)"#, options: .regularExpression) != nil {
+            return l10n.t(S.failureUnexpectedServer)
+        }
+        return error
+    }
+
     public static func card(_ input: CardInput, l10n: OrbitL10n = OrbitL10n(.en)) -> Card {
         typealias S = OrbitL10n.Sessions
         let cls = knownClass(input.reason?.class)
@@ -424,7 +442,7 @@ public enum SessionFailureCopy {
                         actions: [.openThePrerequisite, .chatAboutThis])
         case nil:
             return Card(title: l10n.t(S.failureGenericTitle),
-                        body: "\(error ?? l10n.t(S.failureGenericNoReason))\(retry)",
+                        body: "\(genericBody(error, l10n))\(retry)",
                         tone: armed ? .grey : .red,
                         actions: or(.tryAgain, .chatAboutThis))
         }

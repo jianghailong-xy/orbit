@@ -36,7 +36,7 @@ import type { DingTalkClient } from './dingtalk-client';
 import { dingtalkSessionId } from './dingtalk-direct.service';
 import { DINGTALK_GROUP_REPLIES as SAYS, DINGTALK_MAKE_GROUP_REPLIES as MAKES, DingTalkGroupService } from './dingtalk-group.service';
 import { renderGroupMessage } from './dingtalk-outbox';
-import { CREATE_GROUP_PATH, CREATE_TEMPLATE_GROUP_PATH, SEND_TO_GROUP_PATH, SEND_TO_USERS_PATH } from './dingtalk-protocol';
+import { ADD_BOT_PATH, CREATE_GROUP_PATH, CREATE_TEMPLATE_GROUP_PATH, SEND_TO_GROUP_PATH, SEND_TO_USERS_PATH } from './dingtalk-protocol';
 import { FAKE_BANS, type FakeAnswer } from './test-support/fake-dingtalk';
 import { directChat, until, type ChatAccount, type MessageOptions } from './test-support/direct-chat';
 
@@ -412,10 +412,20 @@ test('DingTalk: a connected group starts and continues sessions, within what its
       await answers(both, answer, id);
     };
     const before = chat.sentToGroup(GROUP).length;
+    const group = { source: 'DINGTALK', kind: 'GROUP', name: 'Release train' };
+    const places = async () => {
+      const { chatOrigin, chatPlace, answersTo } = (await chat.api(alice, 'GET', `/api/sessions/${uuidToBase62(both)}`)).json;
+      return { chatOrigin, chatPlace, answersTo };
+    };
     await resent(mine, 'Still not.', GROUP);
+    assert.deepEqual(await places(), { chatOrigin: 'DINGTALK', chatPlace: group, answersTo: group }, 'the group spoke last');
+    await change({ enabled: false });
+    assert.deepEqual(await places(), { chatOrigin: 'DINGTALK', chatPlace: group, answersTo: null }, 'a group switched off is sent nothing');
+    await change({ enabled: true });
     assert.ok(chat.sent().at(-1)!.includes('Still not.'));
     assert.equal(chat.sentToGroup(GROUP).length, before);
     await resent(bobs, 'Very soon.', alice.chat);
+    assert.deepEqual(await places(), { chatOrigin: 'DINGTALK', chatPlace: group, answersTo: null }, 'the owner’s own chat spoke last');
     assert.ok(chat.sentToGroup(GROUP).at(-1)!.endsWith('Very soon.'));
     await allIdle();
   });
@@ -510,6 +520,17 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     };
     const key = await inOrbit('Any news?', 'Half way.');
     assert.ok(chat.sentToGroup(F).at(-1)!.endsWith('Half way.'));
+    // Its detail says so above the message box, wherever the session was started.
+    const says = async (id: string) => {
+      const { chatOrigin, chatPlace, answersTo } = (await chat.api(alice, 'GET', `/api/sessions/${uuidToBase62(id)}`)).json;
+      return { chatOrigin, chatPlace, answersTo };
+    };
+    const follower = { source: 'DINGTALK', kind: 'GROUP', name: 'Export bug' };
+    assert.deepEqual(await says(s), { chatOrigin: 'DINGTALK', chatPlace: null, answersTo: follower });
+    const { openedBy } = await db.session.findUniqueOrThrow({ where: { id: s } });
+    await db.session.update({ where: { id: s }, data: { openedBy: 'PERSON' } });
+    assert.deepEqual(await says(s), { chatOrigin: null, chatPlace: null, answersTo: follower }, 'a session started in Orbit');
+    await db.session.update({ where: { id: s }, data: { openedBy } });
 
     // Every message goes to it, quoting it, a colleague or nothing.
     const said = [];
@@ -539,6 +560,7 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     await answers(s, 'Only for you.', (await chat.turns(s)).at(-1)!.id);
     assert.ok(chat.sent().at(-1)!.includes('Only for you.'));
     assert.equal(chat.sentToGroup(F).length, inGroupBefore);
+    assert.deepEqual((await says(s)).answersTo, follower, 'the owner’s own chat spoke last, and the group still follows');
     await chat.age(alice, 60);
     assert.equal((await dm(alice, 'Unrelated again')).decision, 'START');
 
@@ -557,6 +579,7 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     await inOrbit('And now?', 'All done.');
     assert.equal(chat.sentToGroup(F).length, told);
     assert.ok(chat.sent().at(-1)!.includes('All done.'));
+    assert.deepEqual([(await says(s)).answersTo, (await says(next)).answersTo], [null, follower]);
     assert.deepEqual([(await here('Bob here', BOB)).sessionId, (await chat.turns(next)).at(-1)!.externalSenderName], [next, 'Bob Builder']);
 
     // Off, it is the owner's direct session again.
@@ -590,9 +613,11 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     // Without a template: the old API, and the bot is not in the group.
     const s = await fresh('A title that is longer than twenty characters');
     const notInIt: FakeAnswer = { status: 400, body: JSON.stringify({ code: 'resource.not.found', message: 'no such robot in the group' }) };
+    const bots = () => fake.requestsTo(ADD_BOT_PATH);
     fake.nextGroupSends.push(notInIt);
+    fake.nextBots.push({ status: 403, body: JSON.stringify({ code: 'Forbidden.AccessDenied', message: 'no permission' }) });
     const first = await dm(alice, '/group');
-    assert.deepEqual([first.decision, first.sessionId, first.answer, first.answerState], ['GROUP', s, MAKES.madeWithoutBot('A title that is long'), 'SENT']);
+    assert.deepEqual([first.decision, first.sessionId, first.answer, first.answerState], ['GROUP', s, MAKES.madeWithoutBot('A title that is long', 'DingTalk error Forbidden.AccessDenied: no permission'), 'SENT']);
     assert.deepEqual([old().length, scene().length, old()[0].body], [1, 0, { name: 'A title that is long', owner: alice.staff, useridlist: [alice.staff] }]);
     const waiting = (await routeOf(s))!;
     assert.deepEqual([waiting.enabled, waiting.disabledReason, waiting.allowedSenders], [false, 'BOT_PENDING', []]);
@@ -617,6 +642,7 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     const quote = (await db.dingTalkMessage.findFirstOrThrow({ where: { sessionId: second, conversationId: alice.chat } })).messageKey!;
     const made = await dm(alice, '/group Our  second\nmatter', { quote });
     assert.deepEqual([made.decision, made.sessionId, made.answer], ['GROUP', second, MAKES.made('Our second matter')]);
+    assert.equal(bots().length, 1, 'the one of the template is not added again');
     const { uuid, ...body } = scene()[0].body;
     assert.deepEqual([old().length, scene().length, body], [1, 1, { title: 'Our second matter', template_id: 'template-1', owner_user_id: alice.staff, user_ids: [alice.staff] }]);
     assert.ok(uuid);
@@ -641,10 +667,22 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     await again(alice, unknown.msgId!);
     assert.deepEqual([asked() - before, await routeOf(fourth)], [3, null]);
 
+    // Not in it at first, and added: it is on at once. Taken, yet still not in it: it waits.
+    fake.nextGroupSends.push(notInIt);
+    assert.equal((await dm(alice, '/group')).answer, MAKES.made('Fourth matter'));
+    const added = (await routeOf(fourth))!;
+    assert.deepEqual([bots().length, bots()[1].body, added.enabled], [2, { openConversationId: added.conversationId, robotCode: alice.clientId }, true]);
+    assert.equal(chat.sentToGroup(added.conversationId).at(-1), `**Fourth matter**\n\n${SAYS.following}`);
+    await db.dingTalkChatRoute.delete({ where: { id: added.id } });
+    fake.nextGroupSends.push(notInIt, notInIt);
+    assert.equal((await dm(alice, '/group')).answer, MAKES.madeWithoutBot('Fourth matter', null));
+    assert.equal((await routeOf(fourth))!.disabledReason, 'BOT_PENDING');
+    await db.dingTalkChatRoute.deleteMany({ where: { sessionId: fourth } });
+
     // [isolation:make-group] a quote of another account's message names no session.
     const theirs = await db.dingTalkMessage.create({ data: { id: randomUUID(), appId: other.appId, conversationId: other.chat, sessionId: second, messageKey: `theirs-${RUN}`, postedAt: new Date() } });
     assert.equal((await dm(alice, '/group', { quote: theirs.messageKey! })).answer, MAKES.which);
-    assert.equal(asked() - before, 3);
+    assert.equal(asked() - before, 5);
     await db.dingTalkChatRoute.deleteMany({ where: { id: { in: [waiting.id, on.id] } } });
     await allIdle();
   });

@@ -30,6 +30,11 @@ export const UPDATE_CARD_PATH = '/v1.0/card/ai/instances/update';
 /** Make a group from a template (`development/create-a-scene-group`), and without one: the old API's, which takes the token in the URL. */
 export const CREATE_TEMPLATE_GROUP_PATH = '/v1.0/im/sceneGroup/create';
 export const CREATE_GROUP_PATH = '/chat/create';
+/**
+ * Add a bot to a group. DingTalk's own SDK has it (im_1.0, AddRobotToConversation) and its documentation does not, so what it
+ * needs is not known and a refusal is expected.
+ */
+export const ADD_BOT_PATH = '/v1.0/im/conversations/robots';
 /** The longest name each gives a group. */
 export const TEMPLATE_GROUP_NAME_MAX = 30;
 export const GROUP_NAME_MAX = 20;

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { MANAGED_RUNNER_COPY, managedRunnerDisplay, managedSetupState, type DirProbe, type ManagedRunnerStatus } from '@orbit/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeId } from '../lib/idCodec';
@@ -158,6 +158,8 @@ async function checkFolder(name: string): Promise<void> {
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  // jsdom has none; the machine menu measures its trigger with one.
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   onCreate.mockReset();
   vi.mocked(api).mockReset();
   vi.mocked(api).mockImplementation((async (path: string) => {
@@ -180,6 +182,7 @@ afterEach(async () => {
   client?.clear();
   host?.remove();
   host = null;
+  vi.unstubAllGlobals();
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
 });
 
@@ -206,13 +209,62 @@ describe('the card: a new workspace, from a folder and a name', () => {
 
   it('names a machine by its display name', async () => {
     const page = await open(machine({ displayName: 'Austin box' }));
-    expect(said(page.querySelector('option'))).toContain('Austin box · ');
+    expect(said(page.querySelector('.msc-machine-trigger'))).toContain('Austin box · ');
   });
 
   it('a new account’s first machine is greeted instead', async () => {
     const page = await open(machine(), { welcome: true });
     expect(said(page.querySelector('.msc-title'))).not.toContain('New workspace on');
     expect(page.querySelectorAll('input')).toHaveLength(2);
+  });
+});
+
+describe('the machine menu', () => {
+  const OTHER_ID = encodeId('0199f0a8-3c2e-7b51-9a6e-000000000001');
+  const Where = () => <output>{useLocation().pathname}</output>;
+  const trigger = () => host!.querySelector<HTMLButtonElement>('.msc-machine-trigger')!;
+  const rows = () => [...document.querySelectorAll<HTMLElement>('.msc-machine-menu .orbit-menu-item')];
+  async function openMenu(): Promise<void> {
+    await open();
+    const runners = [machine(), machine({ id: OTHER_ID, name: 'orbit@build', reposRoot: '/home/build/orbit-repos' })];
+    await act(async () => root!.render(
+      <QueryClientProvider client={client!}>
+        <MemoryRouter>
+          <MachineSetupCard runner={runners[0]} runners={runners} onCreate={onCreate} creating={false} createError={null} />
+          <Where />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    ));
+    await type(field('folder'), 'notes');
+    await press(trigger());
+  }
+
+  it('lists the machines, the chosen one checked, with Connect a machine last and nowhere else', async () => {
+    await openMenu();
+    expect(host!.querySelector('a[href="/runners/register"]')).toBeNull();
+    expect(rows().map((row) => row.getAttribute('aria-checked'))).toEqual(['true', 'false', null]);
+    expect(said(rows()[1])).toContain('orbit@build');
+    expect(said(rows()[2])).toBe('Connect a machine…');
+  });
+
+  it('picks another machine and starts the folder again', async () => {
+    await openMenu();
+    await press(rows()[1]);
+    expect(said(trigger())).toContain('orbit@build');
+    expect(field('folder').value).toBe('');
+  });
+
+  it('keeps what is typed when the chosen machine is picked again', async () => {
+    await openMenu();
+    await press(rows()[0]);
+    expect(trigger().getAttribute('aria-expanded')).toBe('false');
+    expect(field('folder').value).toBe('notes');
+  });
+
+  it('Connect a machine opens the registration page', async () => {
+    await openMenu();
+    await press(rows()[2]);
+    expect(host!.querySelector('output')!.textContent).toBe('/runners/register');
   });
 });
 
