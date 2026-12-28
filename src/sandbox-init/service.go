@@ -603,6 +603,29 @@ func (m *serviceManager) close() {
 	m.mu.Unlock()
 }
 
+// stopPort stops the supervised components when they serve port, leaving the manager open for a later configure.
+func (m *serviceManager) stopPort(port int) {
+	if port <= 0 {
+		return
+	}
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
+
+	m.mu.Lock()
+	if m.closed || len(m.components) == 0 || m.publicPort != port {
+		m.mu.Unlock()
+		return
+	}
+	m.publicPort = 0
+	m.mu.Unlock()
+
+	m.stopComponents()
+
+	m.mu.Lock()
+	m.closeRingsLocked()
+	m.mu.Unlock()
+}
+
 func (m *serviceManager) snapshot() *serviceStatus {
 	m.mu.Lock()
 	components := m.components
@@ -929,6 +952,10 @@ func (c *serviceComponent) spawnChild() (int, chan unix.WaitStatus, []*os.File, 
 		return 0, nil, nil, err
 	}
 	c.m.sup.running[pid] = done
+	if c.m.sup.servicePids == nil {
+		c.m.sup.servicePids = map[int]struct{}{}
+	}
+	c.m.sup.servicePids[pid] = struct{}{}
 	c.m.sup.mu.Unlock()
 
 	_ = devNull.Close()
@@ -1118,6 +1145,10 @@ func probeServiceOnce(ctx context.Context, client *http.Client, cfg componentCon
 		d := net.Dialer{Timeout: timeout}
 		c, err := d.DialContext(ctx, "tcp", addr)
 		if err != nil {
+			if c6, err6 := d.DialContext(ctx, "tcp", fmt.Sprintf("[::1]:%d", port)); err6 == nil {
+				_ = c6.Close()
+				return true, "tcp ok"
+			}
 			return false, "tcp probe failed: " + err.Error()
 		}
 		_ = c.Close()

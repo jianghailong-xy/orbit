@@ -61,6 +61,7 @@ type supervisor struct {
 	lastReprobe time.Time
 	breaches    []breach
 	running     map[int]chan unix.WaitStatus // child pid -> its exit status
+	servicePids map[int]struct{}             // pids in running that belong to supervised service components
 	commands    map[string]*command          // by id, running and ended
 	ingress     *ingressForwarder            // TCP 7421 mTLS preview forwarder
 	service     *serviceManager              // hosted service supervisor
@@ -81,6 +82,7 @@ func newSupervisor(vol, exe string, targets []string) *supervisor {
 		sweepEvery:      defaultSweepEvery,
 		state:           "proving",
 		running:         map[int]chan unix.WaitStatus{},
+		servicePids:     map[int]struct{}{},
 		commands:        map[string]*command{},
 	}
 	s.ingress = newIngressForwarder(s.acceptingCommands)
@@ -257,6 +259,7 @@ func (s *supervisor) reap() {
 		s.mu.Lock()
 		ch, ok := s.running[pid]
 		delete(s.running, pid)
+		delete(s.servicePids, pid)
 		s.mu.Unlock()
 		if ok {
 			ch <- ws
@@ -496,7 +499,8 @@ func (s *supervisor) status() *status {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st := &status{Mounts: mounts, State: s.state, ProbeTargets: s.targets, Breaches: s.breaches, CommandsRunning: len(s.running), Commands: cmds}
+	runningCmds := max(len(s.running)-len(s.servicePids), 0)
+	st := &status{Mounts: mounts, State: s.state, ProbeTargets: s.targets, Breaches: s.breaches, CommandsRunning: runningCmds, Commands: cmds}
 	if st.Breaches == nil {
 		st.Breaches = []breach{}
 	}
@@ -528,6 +532,9 @@ func (s *supervisor) expose(req ctlRequest) (*exposeResult, error) {
 func (s *supervisor) unexpose(req ctlRequest) (*unexposeResult, error) {
 	if s.ingress == nil {
 		return nil, errors.New("ingress forwarder is not initialized")
+	}
+	if s.service != nil {
+		s.service.stopPort(req.Port)
 	}
 	return s.ingress.unexpose(req.Port)
 }

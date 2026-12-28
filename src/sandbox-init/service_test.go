@@ -144,14 +144,18 @@ func serviceTestHelperMain(args []string) int {
 		}
 		return serviceTestHelperMain([]string{"tcp", args[1], "0"})
 
-	case "tcp":
-		// args: tcp <port> <delayMs>
+	case "tcp", "tcp6":
+		// args: tcp|tcp6 <port> <delayMs>
 		port, _ := strconv.Atoi(args[1])
 		delayMs, _ := strconv.Atoi(args[2])
 		if delayMs > 0 {
 			time.Sleep(time.Duration(delayMs) * time.Millisecond)
 		}
-		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		host, network := "127.0.0.1", "tcp4"
+		if args[0] == "tcp6" {
+			host, network = "[::1]", "tcp6"
+		}
+		ln, err := net.Listen(network, fmt.Sprintf("%s:%d", host, port))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
@@ -967,4 +971,59 @@ func TestServiceConcurrentStatusAndLogsUnderRace(t *testing.T) {
 	})
 	done.Store(true)
 	wg.Wait()
+}
+
+func TestSandboxPreviewServiceExcludesCommandsRunningStopsOnUnexposeAndProbesIPv6(t *testing.T) {
+	_, addr, edgePub, _ := testIngressSetup(t, func(s *supervisor) {
+		s.service.healthInterval = 20 * time.Millisecond
+		s.service.stopGrace = 100 * time.Millisecond
+	})
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := freeTCPPort(t)
+	code, res, msg := callConfigureService(t, addr, "", singleConfig{
+		Release: "preview-1",
+		Command: []string{exe, "__service-test", "http", strconv.Itoa(port)},
+		Port:    port,
+		EdgeKey: hex.EncodeToString(edgePub),
+	})
+	if code != 0 || res.State != "healthy" {
+		t.Fatalf("configure-service: code=%d res=%+v msg=%s", code, res, msg)
+	}
+
+	// A supervised preview app must not count as an active runner command in ctl status (so sandbox idle still fires).
+	st := ctlStatus(t, addr)
+	if st.CommandsRunning != 0 || st.Service == nil || st.Service.State != "running" || st.Service.Health != "healthy" {
+		t.Fatalf("expected commandsRunning=0 with healthy service, got commandsRunning=%d service=%+v", st.CommandsRunning, st.Service)
+	}
+
+	// ctl unexpose stops the supervised process on that port and leaves the supervisor ready for a later configure-service.
+	var uOut, uErr bytes.Buffer
+	if rc := ctlQuery(addr, ctlRequest{Op: "unexpose", Port: port}, &uOut, &uErr); rc != 0 {
+		t.Fatalf("unexpose: rc=%d err=%s", rc, uErr.String())
+	}
+	st = ctlStatus(t, addr)
+	if st.Service != nil || st.CommandsRunning != 0 {
+		t.Fatalf("expected service cleared after unexpose, got %+v", st)
+	}
+
+	// Reconfiguring after unexpose works, including for an IPv6-only ([::1]) listener when IPv6 loopback is available.
+	if ln6, err := net.Listen("tcp6", "[::1]:0"); err == nil {
+		p6 := ln6.Addr().(*net.TCPAddr).Port
+		_ = ln6.Close()
+		code, res, msg = callConfigureService(t, addr, "", singleConfig{
+			Release: "preview-v6",
+			Command: []string{exe, "__service-test", "tcp6", strconv.Itoa(p6), "0"},
+			Port:    p6,
+			EdgeKey: hex.EncodeToString(edgePub),
+		})
+		if code != 0 || res.State != "healthy" {
+			t.Fatalf("ipv6 configure-service: code=%d res=%+v msg=%s", code, res, msg)
+		}
+		if st := ctlStatus(t, addr); st.CommandsRunning != 0 {
+			t.Fatalf("ipv6 commandsRunning=%d", st.CommandsRunning)
+		}
+	}
 }
