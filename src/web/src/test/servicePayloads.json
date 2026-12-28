@@ -271,6 +271,7 @@
   "adminSettings": {
     "largestCpu": 2,
     "maxServicesPerAccount": 3,
+    "largestDiskGiB": 32,
     "memoryGiBPerCore": 4,
     "diskGiBPerCore": 16,
     "publicPreviews": true

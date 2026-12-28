@@ -16,7 +16,7 @@ vi.mock('../api', async (importOriginal) => ({
 const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() };
 vi.mock('../lib/toast', () => ({ useToast: () => toast }));
 const { api, listAdminServiceRoutes, revokeAdminServiceRoute } = await import('../api');
-const { AdminServicesPage, LARGEST_SERVICE_CPU_LABEL, MAX_SERVICES_PER_ACCOUNT_LABEL } = await import('./AdminServicesPage');
+const { AdminServicesPage, LARGEST_SERVICE_CPU_LABEL, LARGEST_SERVICE_DISK_LABEL, MAX_SERVICES_PER_ACCOUNT_LABEL } = await import('./AdminServicesPage');
 
 let settings: ServiceAdminSettings;
 let puts: unknown[];
@@ -88,20 +88,24 @@ afterEach(async () => {
 });
 
 describe('Admin → Apps', () => {
-  it('shows Largest app CPU, Max apps per account, and saves changes', async () => {
+  it('shows Largest app CPU, Largest app disk, Max apps per account, and saves changes', async () => {
     await open();
     expect(container!.textContent).toContain(LARGEST_SERVICE_CPU_LABEL);
+    expect(container!.textContent).toContain(LARGEST_SERVICE_DISK_LABEL);
     expect(container!.textContent).toContain(MAX_SERVICES_PER_ACCOUNT_LABEL);
 
     const inputs = container!.querySelectorAll<HTMLInputElement>('[role="spinbutton"]');
     expect(Number(inputs[0].value)).toBe(2);
-    expect(Number(inputs[1].value)).toBe(3);
+    expect(Number(inputs[1].value)).toBe(32);
+    expect(Number(inputs[2].value)).toBe(3);
 
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(inputs[0], '4');
       inputs[0].dispatchEvent(new Event('input', { bubbles: true }));
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(inputs[1], '5');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(inputs[1], '64');
       inputs[1].dispatchEvent(new Event('input', { bubbles: true }));
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(inputs[2], '5');
+      inputs[2].dispatchEvent(new Event('input', { bubbles: true }));
     });
     await settle();
 
@@ -111,7 +115,7 @@ describe('Admin → Apps', () => {
     });
     await settle();
 
-    expect(puts).toEqual([{ largestCpu: 4, maxServicesPerAccount: 5 }]);
+    expect(puts).toEqual([{ largestCpu: 4, largestDiskGiB: 64, maxServicesPerAccount: 5 }]);
   });
 
   it('lists active public service routes and revokes on click', async () => {
