@@ -3175,6 +3175,11 @@ extension OrbitL10n {
         public static let failureTaskCheckBodyDefault = "sessions.failureTaskCheckBodyDefault"
         public static let failurePolicyGateTitle = "sessions.failurePolicyGateTitle"
         public static let failurePolicyGateBody = "sessions.failurePolicyGateBody"
+        public static let failureOpenCodeFreeLimit = "sessions.failureOpenCodeFreeLimit"
+        public static let failureFreeLimit = "sessions.failureFreeLimit"
+        public static let failureModelDeprecated = "sessions.failureModelDeprecated"
+        public static let failureModelUnavailable = "sessions.failureModelUnavailable"
+        public static let failureUnexpectedServer = "sessions.failureUnexpectedServer"
         public static let failureGenericTitle = "sessions.failureGenericTitle"
         public static let failureGenericNoReason = "sessions.failureGenericNoReason"
         public static let failureAlertPrefix = "sessions.failureAlertPrefix"
@@ -3216,7 +3221,7 @@ extension OrbitL10n {
     }
 
     static let sessionsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 3212)
+        var m = [String: [Node]](minimumCapacity: 3217)
         fillSessionsEn0(&m)
         fillSessionsEn1(&m)
         fillSessionsEn2(&m)
@@ -6521,6 +6526,11 @@ extension OrbitL10n {
         m["sessions.failureTaskCheckBodyDefault"] = [.text("The command didn't exit the way the task expects.")]
         m["sessions.failurePolicyGateTitle"] = [.text("Waiting for a prerequisite")]
         m["sessions.failurePolicyGateBody"] = [.arg("branch"), .text(" doesn't have the work this task depends on yet. Orbit stopped the run before it started.")]
+        m["sessions.failureOpenCodeFreeLimit"] = [.text("Free usage limit reached. Connect a provider, subscribe to OpenCode Go, or switch models to continue.")]
+        m["sessions.failureFreeLimit"] = [.text("Free usage limit reached. Switch models to continue.")]
+        m["sessions.failureModelDeprecated"] = [.text("This model has been retired. Switch to another model.")]
+        m["sessions.failureModelUnavailable"] = [.text("This model is unavailable. Try again later or switch models.")]
+        m["sessions.failureUnexpectedServer"] = [.text("The server encountered an unexpected error. Try again later.")]
         m["sessions.failureGenericTitle"] = [.text("This run failed")]
         m["sessions.failureGenericNoReason"] = [.text("No reason was recorded.")]
         m["sessions.failureAlertPrefix"] = [.text("Failed · "), .arg("title")]
@@ -6542,14 +6552,14 @@ extension OrbitL10n {
         m["sessions.timelineMarkerKindCrossing"] = [.text("Cross-project handoff")]
         m["sessions.timelineMarkerKindSchedule"] = [.text("Schedule")]
         m["sessions.timelineMarkerKindScheduledRun"] = [.text("Scheduled run")]
+    }
+
+    private static func fillSessionsEn32(_ m: inout [String: [Node]]) {
         m["sessions.timelineMarkerKindDefault"] = [.text("Timeline")]
         m["sessions.timelineOutcomeApproved"] = [.text("Approved")]
         m["sessions.timelineOutcomeRejected"] = [.text("Rejected")]
         m["sessions.timelineOutcomeConfirmed"] = [.text("Confirmed")]
         m["sessions.timelineOutcomeSentBack"] = [.text("Sent back")]
-    }
-
-    private static func fillSessionsEn32(_ m: inout [String: [Node]]) {
         m["sessions.timelineOutcomeMerged"] = [.text("Merged")]
         m["sessions.timelineOutcomeBlocked"] = [.text("Blocked")]
         m["sessions.timelineOutcomeAnswered"] = [.text("Answered")]
@@ -6565,7 +6575,7 @@ extension OrbitL10n {
     }
 
     static let sessionsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 3212)
+        var m = [String: [Node]](minimumCapacity: 3217)
         fillSessionsZhHans0(&m)
         fillSessionsZhHans1(&m)
         fillSessionsZhHans2(&m)
@@ -9870,6 +9880,11 @@ extension OrbitL10n {
         m["sessions.failureTaskCheckBodyDefault"] = [.text("命令未按任务预期的方式退出。")]
         m["sessions.failurePolicyGateTitle"] = [.text("等待前置任务")]
         m["sessions.failurePolicyGateBody"] = [.arg("branch"), .text(" 尚未包含此任务依赖的改动。Orbit 在运行启动前已将其阻止。")]
+        m["sessions.failureOpenCodeFreeLimit"] = [.text("免费额度已用尽。请连接服务商、订阅 OpenCode Go 或切换模型后继续。")]
+        m["sessions.failureFreeLimit"] = [.text("免费额度已用尽。请切换模型后继续。")]
+        m["sessions.failureModelDeprecated"] = [.text("此模型已下线。请切换到其他模型。")]
+        m["sessions.failureModelUnavailable"] = [.text("此模型暂不可用。请稍后重试或切换模型。")]
+        m["sessions.failureUnexpectedServer"] = [.text("服务器发生意外错误。请稍后重试。")]
         m["sessions.failureGenericTitle"] = [.text("本次运行失败")]
         m["sessions.failureGenericNoReason"] = [.text("未记录原因。")]
         m["sessions.failureAlertPrefix"] = [.text("失败 · "), .arg("title")]
@@ -9891,14 +9906,14 @@ extension OrbitL10n {
         m["sessions.timelineMarkerKindCrossing"] = [.text("跨项目交接")]
         m["sessions.timelineMarkerKindSchedule"] = [.text("定时任务")]
         m["sessions.timelineMarkerKindScheduledRun"] = [.text("定时运行")]
+    }
+
+    private static func fillSessionsZhHans32(_ m: inout [String: [Node]]) {
         m["sessions.timelineMarkerKindDefault"] = [.text("时间线")]
         m["sessions.timelineOutcomeApproved"] = [.text("已批准")]
         m["sessions.timelineOutcomeRejected"] = [.text("已拒绝")]
         m["sessions.timelineOutcomeConfirmed"] = [.text("已确认")]
         m["sessions.timelineOutcomeSentBack"] = [.text("已退回")]
-    }
-
-    private static func fillSessionsZhHans32(_ m: inout [String: [Node]]) {
         m["sessions.timelineOutcomeMerged"] = [.text("已合并")]
         m["sessions.timelineOutcomeBlocked"] = [.text("已阻塞")]
         m["sessions.timelineOutcomeAnswered"] = [.text("已回答")]

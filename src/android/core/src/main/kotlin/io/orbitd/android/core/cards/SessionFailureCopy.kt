@@ -197,7 +197,19 @@ object SessionFailureCopy {
             ?: error ?: l10n.t(Sessions.failureSetupDefault, mapOf("machine" to machine))
     }
 
-    /** The card for one failure. An unknown class, or none, draws "This run failed" with the engine's or runner's words. */
+    private fun genericBody(error: String?, l10n: OrbitL10n): String {
+        if (error == null) return l10n.t(Sessions.failureGenericNoReason)
+        val message = error.replaceFirst(Regex("""^(?:AI_APICallError|AI\.Error|Upstream request failed): """), "")
+        return when {
+            Regex("""^Free usage limit reached(?:\.|$)""").containsMatchIn(message) ->
+                l10n.t(if ("OpenCode Go" in message) Sessions.failureOpenCodeFreeLimit else Sessions.failureFreeLimit)
+            Regex("""^Model \S+ has been deprecated(?:\.|$)""").containsMatchIn(message) -> l10n.t(Sessions.failureModelDeprecated)
+            Regex("""^Model is unavailable(?:\.|$)""").containsMatchIn(message) -> l10n.t(Sessions.failureModelUnavailable)
+            Regex("""^Unexpected server error(?:\.|$)""").containsMatchIn(message) -> l10n.t(Sessions.failureUnexpectedServer)
+            else -> error
+        }
+    }
+
     fun card(input: Input, l10n: OrbitL10n = en): Card {
         val cls = knownClass(input.reason?.cls)
         val code = input.reason?.code
@@ -269,7 +281,7 @@ object SessionFailureCopy {
                 if (code == "FORK_IN_BOUND_PROJECT") l10n.t(FIX_ACTION_WHY_KEYS.getValue("FORK_OUTSIDE_PROJECT"))
                 else l10n.t(Sessions.failurePolicyGateBody, mapOf("branch" to (branchName(input.branch) ?: l10n.t(Sessions.failureDefaultBranch)))),
                 Tone.GREY, listOf(Action.OPEN_THE_PREREQUISITE, Action.CHAT_ABOUT_THIS))
-            else -> Card(l10n.t(Sessions.failureGenericTitle), "${error ?: l10n.t(Sessions.failureGenericNoReason)}$retry",
+            else -> Card(l10n.t(Sessions.failureGenericTitle), "${genericBody(error, l10n)}$retry",
                 if (armed) Tone.GREY else Tone.RED, or(Action.TRY_AGAIN, Action.CHAT_ABOUT_THIS))
         }
     }

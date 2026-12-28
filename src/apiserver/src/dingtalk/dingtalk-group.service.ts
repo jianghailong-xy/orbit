@@ -51,17 +51,20 @@ export const DINGTALK_GROUP_REPLIES = {
   following: 'This group now follows this work. Mention the bot to continue it.',
 } as const;
 
+/** Where DingTalk has it (`dingstart/add-robot-to-group`). */
+const ADD_BY_HAND = 'Add this bot yourself: in the group, open Group Settings → Group Management → Robots → Add Robot and choose it from your organization’s robots';
+
 /** What `/group` is answered in the owner's direct chat. */
 export const DINGTALK_MAKE_GROUP_REPLIES = {
   which: "I can't tell which session the group is for, so no group was made. Quote one of this bot's replies and send /group again.",
   gone: 'No group was made: this session is no longer in Orbit.',
   has: (name: string) => `This session already has the group “${name}”. To make another, first remove that one in Orbit (Settings → Integrations → DingTalk).`,
   waiting: (name: string) =>
-    `This session already has the group “${name}”, but I'm not in it yet. Add this bot in the group's settings, then mention it there. To make another group instead, first remove that one in Orbit (Settings → Integrations → DingTalk).`,
+    `This session already has the group “${name}”, but I'm not in it yet. ${ADD_BY_HAND}, then mention it there. To make another group instead, first remove that one in Orbit (Settings → Integrations → DingTalk).`,
   made: (name: string) =>
     `I made the group “${name}” for this session. Mention the bot there to continue. Only you can give it work; to let others, send "@bot connect" in the group.`,
-  madeWithoutBot: (name: string) =>
-    `I made the group “${name}” for this session, but I'm not in it yet. Add this bot in the group's settings, then mention it there to continue. Until then I answer here.`,
+  madeWithoutBot: (name: string, why: string | null) =>
+    `I made the group “${name}” for this session, but I could not join it${why === null ? '' : ` (${why})`}. ${ADD_BY_HAND}, then mention it there to continue. Until then I answer here.`,
   notMade: (why: string) => `No group was made. ${why}.`,
   /** After it, when DingTalk refused: what is most often missing. */
   permission: 'Check that the app has the permission qyapi_chat_manage and that a version with it is published.',
@@ -234,7 +237,7 @@ export class DingTalkGroupService {
       this.prisma.session.findFirst({
         where: { id: sessionId, ownerId: app.ownerId, deletedAt: null, workspace: { is: VISIBLE_WORKSPACE } }, select: { title: true, workspaceId: true, permissionMode: true },
       }),
-      this.prisma.dingTalkApp.findUnique({ where: { id: app.id }, select: { clientSecretEnc: true, groupTemplateId: true } }),
+      this.prisma.dingTalkApp.findUnique({ where: { id: app.id }, select: { clientSecretEnc: true, robotCode: true, groupTemplateId: true } }),
     ]);
     if (!session) return gone;
     const clientSecret = row && readableSecret(row.clientSecretEnc);
@@ -264,10 +267,20 @@ export class DingTalkGroupService {
         allowedSenders: [], confirmedAt: new Date(), enabled: false, disabledReason: 'BOT_PENDING',
       },
     });
-    const joined = await this.announce(app.id, conversationId, session.title);
+    // A template's bots are in it already. Else DingTalk is asked to add this one.
+    let joined = await this.announce(app.id, conversationId, session.title);
+    let why: string | null = null;
+    if (!joined) {
+      const added = await this.client.addBot({ clientId: app.clientId, clientSecret, robotCode: row.robotCode }, conversationId);
+      if (added.ok) joined = await this.announce(app.id, conversationId, session.title);
+      else {
+        why = describeFailure(added);
+        this.logger.warn(`dingtalk app ${app.clientId}: the bot was not added to the group it made (${why})`);
+      }
+    }
     if (joined) await this.open(this.prisma, app, conversationId, sessionId);
     this.logger.log(`dingtalk app ${app.clientId}: made a group for session ${sessionId}${joined ? '' : '; the bot is still to be added to it'}`);
-    return settled(joined ? made(name) : madeWithoutBot(name));
+    return settled(joined ? made(name) : madeWithoutBot(name, why));
   }
 
   /** The bot is in the group it made: the session is the group's from now on. */
