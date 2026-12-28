@@ -728,8 +728,16 @@ func TestALongOpenWriteRidesOutAServerStall(t *testing.T) {
 	}
 	f.mu.Unlock()
 	until.Store(time.Now().Add(3 * time.Second).UnixNano())
+	// Watched beside the writes: one that starts just after the mount goes offline returns only once it is back.
+	var wentOffline atomic.Bool
+	go func() {
+		for t.Context().Err() == nil && !wentOffline.Load() {
+			wentOffline.Store(!rep.CurrentStatus().Connected)
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
 	// Writes go on through the stall until the mount is offline: nothing is answered, not even the probe.
-	for deadline := time.Now().Add(5 * time.Second); rep.CurrentStatus().Connected; {
+	for deadline := time.Now().Add(5 * time.Second); !wentOffline.Load(); {
 		if time.Now().After(deadline) {
 			t.Fatal("the stall never put the mount offline")
 		}
