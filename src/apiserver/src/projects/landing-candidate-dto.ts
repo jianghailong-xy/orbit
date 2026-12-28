@@ -82,6 +82,7 @@ type HydrationPrisma = Pick<
   | 'session'
   | 'projectIntegrationJob'
   | '$queryRaw'
+  | 'task'
 >;
 
 function pickActiveJobForCandidate<
@@ -217,7 +218,11 @@ export async function hydrateLandingCandidateDtos(
     ...new Set(candidates.filter((c) => c.state === 'AWAITING_OWNER').map((c) => c.projectId)),
   ];
 
-  const [plans, steps, landings, prs, policySessions, activeJobs, replacements, policies, queuePositions] = await Promise.all([
+  const landedTaskIds = [
+    ...new Set(candidates.filter((c) => c.state === 'LANDED').flatMap((c) => c.sourceTaskIds)),
+  ];
+
+  const [plans, steps, landings, prs, policySessions, activeJobs, replacements, policies, queuePositions, landedTasks] = await Promise.all([
     prisma.projectLandingPlan.findMany({
       where: { candidateId: { in: candidateIds }, ownerId },
     }),
@@ -279,7 +284,14 @@ export async function hydrateLandingCandidateDtos(
     queuedSerialKeys.length > 0
       ? queuePositionsOf(prisma, queuedSerialKeys)
       : Promise.resolve(new Map<string, { queuePosition: number; queueLength: number }>()),
+    landedTaskIds.length > 0
+      ? prisma.task.findMany({
+          where: { id: { in: landedTaskIds }, ownerId },
+          select: { id: true, title: true },
+        })
+      : Promise.resolve([]),
   ]);
+  const taskTitleById = new Map(landedTasks.map((task) => [task.id, task.title]));
 
   const planByCandidate = new Map(plans.map((p) => [p.candidateId, p]));
   const stepsByPlan = new Map<string, typeof steps>();
@@ -455,6 +467,9 @@ export async function hydrateLandingCandidateDtos(
       policyRevision: c.policyRevision,
       upstreamRef: c.upstreamRef,
       sourceTaskIds: c.sourceTaskIds,
+      ...(c.state === 'LANDED'
+        ? { sourceTaskTitles: c.sourceTaskIds.flatMap((id) => taskTitleById.get(id) ?? []) }
+        : {}),
       sourceCommits: Array.isArray(c.sourceCommits)
         ? (c.sourceCommits as unknown as ProjectLandingCandidateDto['sourceCommits'])
         : [],
