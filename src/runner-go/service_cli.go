@@ -130,8 +130,8 @@ var serviceCLICapabilities = []cliCapabilitySpec{
 		Arguments: []string{
 			"--name <name> (required)",
 			"--components <file|-> (components, a JSON list; replaces the fields of a single program)",
-			"--command <cmd> (required without --components)",
-			"--port <1024-65535> (required without --components)",
+			"--command <cmd> (needed without --components)",
+			"--port <1024-65535> (needed without --components)",
 			"--from-sandbox <sandboxId> (from.sandboxId; mutually exclusive with --from-image)",
 			"--from-image <imageRef> (from.image; mutually exclusive with --from-sandbox)",
 			"--purpose <text>",

@@ -5857,6 +5857,9 @@ var catalogMetadata = map[string]operationMeta{
 		ApprovalKey:     serviceCreateApprovalToolName,
 		SuccessEvidence: "A receipt with the service's id, url, state (PROVISIONING or AWAITING_SECRETS), and write-only secret status.",
 		Returns:         "The service (JSON): id, name, state, url, port, visibility, pendingPublicApproval, components, secrets (names and set/missing only).",
+		Example: map[string]interface{}{
+			"name": "photos", "from": map[string]interface{}{"image": "ghcr.io/example/photos:1"}, "command": "node server.js", "port": 8080,
+		},
 	},
 	"service_deploy": {
 		Object:          objectService,
