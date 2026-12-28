@@ -17,7 +17,9 @@
  *
  * Then `LISTING_ALONE`: reads that share a build with none, on a workspace with folders and no project, while other
  * workspaces of the account hold 0, 5 and 60 open projects whose work is settled (LISTING_CPU_SETTLED): what a
- * folder's own page asks for, a further page, the same folder in Completed, and the list.
+ * folder's own page asks for, a further page, the same folder in Completed, and the list. LISTING_CPU_SETTLED_HERE
+ * puts those projects in the listed workspace instead and measures the list; set LISTING_CPU_SIZES and
+ * LISTING_CPU_SETTLED empty to run only that scenario.
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -50,9 +52,10 @@ import { SessionsController } from './sessions.controller';
 import { SessionsService } from './sessions.service';
 
 const URL = process.env.COORDINATOR_PG_URL;
-const SIZES = (process.env.LISTING_CPU_SIZES ?? '1300,3000').split(',').map(Number);
+const SIZES = (process.env.LISTING_CPU_SIZES ?? '1300,3000').split(',').filter(Boolean).map(Number);
 const ROUNDS = Number(process.env.LISTING_CPU_ROUNDS ?? 12);
-const SETTLED = (process.env.LISTING_CPU_SETTLED ?? '0,5,60').split(',').map(Number);
+const SETTLED = (process.env.LISTING_CPU_SETTLED ?? '0,5,60').split(',').filter(Boolean).map(Number);
+const SETTLED_HERE = (process.env.LISTING_CPU_SETTLED_HERE ?? '').split(',').filter(Boolean).map(Number);
 const PROFILE_DIR = process.env.LISTING_CPU_PROFILE_DIR;
 const PROFILE_ROUNDS = 6;
 const FOLDERS = 8;
@@ -185,7 +188,8 @@ async function seedAlone(db: PrismaClient) {
       ...(Math.floor(i / FOLDERS) % 2 ? { status: 'SUCCEEDED' as const, finishedAt: at, completedAt: at } : {}),
     });
   }
-  const coordinators = Array.from({ length: Math.max(...SETTLED) }, () => session({ workspaceId: other }));
+  const coordinators = Array.from({ length: SETTLED.length ? Math.max(...SETTLED) : 0 }, () => session({ workspaceId: other }));
+  const coordinatorsHere = Array.from({ length: SETTLED_HERE.length ? Math.max(...SETTLED_HERE) : 0 }, () => session({}));
   await db.session.createMany({ data: rows });
   let settled = 0;
   /** Open projects of the other workspace whose one task is settled, which their coordinators were told, up to `n`. */
@@ -211,7 +215,30 @@ async function seedAlone(db: PrismaClient) {
           ${coordinator}::uuid, ${JSON.stringify({ clientTurnId })}::jsonb)`;
     }
   };
-  return { bearer, workspaceId, folders, settle, nudge: rows[0].id! };
+  let settledHere = 0;
+  const settleHere = async (n: number) => {
+    for (; settledHere < n; settledHere += 1) {
+      const id = idOf(`${tag} here project ${settledHere}`);
+      const coordinator = coordinatorsHere[settledHere];
+      const clientTurnId = idOf(`${tag} here turn ${settledHere}`);
+      await seedProject(db, { id, ownerId, title: `Settled here project ${settledHere}` });
+      await db.$executeRaw`UPDATE project SET coordinator_session_id = ${coordinator}::uuid WHERE id = ${id}::uuid`;
+      await db.task.createMany({
+        data: [{
+          id: idOf(`${tag} here task ${settledHere}`), ownerId, creatorType: 'USER', creatorId: ownerId, title: 'settled here', projectId: id,
+          completionCriterion: 'OWNER_CONFIRMED', status: 'CANCELLED',
+        }],
+      });
+      await db.conversationTurn.createMany({
+        data: [{ sessionId: coordinator, seq: 1, clientTurnId, kind: 'message', deliveredAt: at, answeredAt: at }],
+      });
+      await db.$executeRaw`
+        INSERT INTO project_coordinator_wake (id, project_id, event, subject_type, subject_id, subject_version, idempotency_key, status, session_id, delivery)
+        VALUES (${idOf(`${tag} here wake ${settledHere}`)}::uuid, ${id}::uuid, 'PROJECT_TASKS_SETTLED', 'PROJECT', ${id}, '1', ${`settled ${id}`}, 'DELIVERED',
+          ${coordinator}::uuid, ${JSON.stringify({ clientTurnId })}::jsonb)`;
+    }
+  };
+  return { bearer, workspaceId, folders, settle, settleHere, nudge: rows[0].id! };
 }
 
 /** Where a profile's self time went: by the code it ran in, and the functions that took most. */
@@ -446,6 +473,32 @@ async function measure() {
         settledElsewhere: settled,
         ...Object.fromEntries(Object.entries(costs).map(([name, cost]) => [name, { ...cost, cpuMs: tenths(median(cost.cpuMs)) }])),
       })}`);
+    }
+    for (const settled of SETTLED_HERE) {
+      await alone.settleHere(settled);
+      await sql.query('ANALYZE');
+      const costs: number[] = [];
+      let statements = 0;
+      let body = '';
+      const query = Client.prototype.query;
+      let sent = 0;
+      Client.prototype.query = function counted(this: Client, ...args: unknown[]) {
+        sent += 1;
+        return (query as (...a: unknown[]) => unknown).apply(this, args);
+      } as typeof Client.prototype.query;
+      for (let i = 0; i < ROUNDS + 4; i += 1) {
+        await sql.query('UPDATE session SET title = $2 WHERE id = $1', [alone.nudge, `nudge here ${settled} ${i}`]);
+        sent = 0;
+        const cpu = process.threadCpuUsage();
+        const [answer] = await ask([listing('view=open')]);
+        const used = process.threadCpuUsage(cpu);
+        assert.equal(answer.status, 200, String(answer.next));
+        if (i >= 4) costs.push((used.user + used.system) / 1000);
+        statements = sent;
+        body = answer.digest;
+      }
+      Client.prototype.query = query;
+      console.log(`LISTING_SETTLED_HERE ${JSON.stringify({ settledHere: settled, cpuMs: tenths(median(costs)), statements, body })}`);
     }
   } finally {
     await client.terminate();

@@ -69,6 +69,7 @@ import '../test-support/dequeue-under-lease';
 import { turnStateOfWord } from '../sessions/session-turn-state';
 import type { SessionFixture } from '../test-support/session-word';
 import { seedToolCalls } from '../test-support/tool-call-events';
+import { assertOwnerDecisionLongListMatchesShort } from '../test-support/owner-decision-scope';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const suite = URL ? test : test.skip;
@@ -421,6 +422,7 @@ suite('outside a project the dispatching session settles the evidence, and the o
         assert.equal(await waitingOn(reviewer), 1);
         const signals = await readOwnerDecisionSignals(db, ownerId, { sessionIds: [reviewer] });
         assert.deepEqual(signals, [{ sessionId: reviewer, projectId: null, count: 1, kind: 'EVIDENCE_DECISION' }]);
+        await assertOwnerDecisionLongListMatchesShort(db, ownerId, [reviewer], ['EVIDENCE_DECISION']);
         const listed = (await sessions.list(ownerId, { view: 'open' }) as unknown as Array<{
           id: string; pendingApprovals: number; waitingKind?: string | null;
         }>).find((each) => each.id === reviewer);

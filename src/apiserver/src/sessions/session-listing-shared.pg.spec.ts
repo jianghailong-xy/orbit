@@ -19,6 +19,7 @@ import { ownerDecisionsBySession, readOwnerDecisionsBySession, readOwnerDecision
 import { RealtimeService } from '../realtime/realtime.service';
 import { SessionTagsService } from '../session-tags/session-tags.service';
 import { fixtureFacts } from '../test-support/session-word';
+import { assertOwnerDecisionLongListMatchesShort } from '../test-support/owner-decision-scope';
 import { AutoRetryService } from './auto-retry.service';
 import { MergeReceiptService } from './merge-receipt.service';
 import type { ListingView } from './session-listing';
@@ -235,6 +236,9 @@ test('one read of many sessions\' owner decisions says of each what a read scope
   for (const id of ids) {
     assert.deepEqual(folded.get(id), (await readOwnerDecisionsBySession(s.db, s.ownerId, { sessionIds: [id] })).get(id), id);
   }
+  await assertOwnerDecisionLongListMatchesShort(s.db, s.ownerId, ids, [
+    'CROSSING_REQUEST', 'MOVE_REQUEST', 'OWNER_CONFIRMATION', 'OWNER_ITEM', 'OWNER_REQUEST', 'SCHEDULE_CARD', 'START_REQUEST',
+  ]);
 });
 
 test('no build is shared across an owner, workspace, view, version, folder set or confined token', { skip }, async () => {
@@ -281,7 +285,9 @@ test('no build is shared across an owner, workspace, view, version, folder set o
   assert.deepEqual(await sessions.sessionListing(stranger.ownerId, opts, state), { folders: [], entries: [], next: null },
     'another owner at the same state is served nothing of it');
 
-  // Neither of these moves the Open list's version.
+  // Neither of these moves the Open list's version. Read at the current version first, so the next build can be
+  // caused only by the folder changing.
+  await builds('the workspace just before folder changes', s.ownerId, base, 1);
   const version = await sessions.openListVersion(s.ownerId);
   const empty = await s.folder('Brand new');
   const added = await builds('a new, empty folder', s.ownerId, base, 1);
@@ -290,7 +296,12 @@ test('no build is shared across an owner, workspace, view, version, folder set o
   const renamed = await builds('a renamed folder', s.ownerId, base, 1);
   assert.deepEqual(renamed.folders!.map((f) => f.rowCount), [3, 2, 0], 'and its row moves');
   await s.db.sessionFolder.delete({ where: { id: empty } });
-  assert.equal(await sessions.openListVersion(s.ownerId), version, 'the version stood through all three');
+  const replacement = await s.folder('Zed');
+  assert.notEqual(replacement, empty);
+  const recreated = await builds('a deleted folder recreated with the same name', s.ownerId, base, 1);
+  assert.deepEqual(recreated.folders!.map((folder) => folder.folderId), [s.a, s.b, replacement].map(uuidToBase62),
+    'the new id is a new folder, not the old row under its old name');
+  assert.equal(await sessions.openListVersion(s.ownerId), version, 'the version stood through all four');
 
   // A write moves it: the next read sees the write.
   await s.db.session.update({ where: { id: s.ids.plain }, data: { title: 'plain, renamed' } });
