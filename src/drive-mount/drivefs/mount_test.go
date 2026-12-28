@@ -229,22 +229,27 @@ func TestAnAllZeroChunkIsOneBlob(t *testing.T) {
 	}
 }
 
-func TestAWriteInsideAnExistingFileIsRefused(t *testing.T) {
-	f, mnt, rep := mountFake(t, Options{})
-	// Go's SIGURG preemption signal can interrupt the caller's FUSE request and cancel its door call.
-	// Block it on the syscall caller for this stress test. The FUSE server still runs normally.
+// blockPreemption keeps Go's SIGURG preemption signal, which can interrupt the caller's FUSE request and cancel its
+// door call, off the calling goroutine's thread until the function it answers runs. The FUSE server still runs normally.
+func blockPreemption(t *testing.T) func() {
+	t.Helper()
 	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
 	var blocked, previous unix.Sigset_t
 	blocked.Val[0] = 1 << (unix.SIGURG - 1)
 	if err := unix.PthreadSigmask(unix.SIG_BLOCK, &blocked, &previous); err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
+	return func() {
 		if err := unix.PthreadSigmask(unix.SIG_SETMASK, &previous, nil); err != nil {
 			t.Error(err)
 		}
-	}()
+		runtime.UnlockOSThread()
+	}
+}
+
+func TestAWriteInsideAnExistingFileIsRefused(t *testing.T) {
+	f, mnt, rep := mountFake(t, Options{})
+	defer blockPreemption(t)()
 	p := filepath.Join(mnt, "h.txt")
 	if err := os.WriteFile(p, []byte("hello\n"), 0o644); err != nil {
 		t.Fatalf("create and write: %v, errors.log: %v", err, rep.Lines())
@@ -874,6 +879,7 @@ func (s oneSession) Session(uint32) (string, string) { return string(s), "" }
 // file EEXIST (the owner is asked; the daemon does not wait for the answer), a change past the turn's 200th EDQUOT.
 func TestADriveChatsRefusalsFailTheCallAndSayWhy(t *testing.T) {
 	f, mnt, rep := mountFake(t, Options{Attributor: oneSession("s-chat")})
+	defer blockPreemption(t)()
 	for _, name := range []string{"a.txt", "b.txt"} {
 		if err := os.WriteFile(filepath.Join(mnt, name), []byte(name), 0o644); err != nil {
 			t.Fatal(err)
