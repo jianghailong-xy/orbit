@@ -174,7 +174,7 @@ export async function readOpenListVersionParts(
       -- in the inbox for longer than the window. Each joins one turn by its unique key: of the delivery
       -- that reader picks for each open project (its newest), and of each review nobody has answered yet.
       -- Compared here with the JS clock, so no instant is sent to the apiserver to be counted there.
-      (SELECT count(*)::text || '/' || COALESCE(sum(hashint8extended(${ms(Prisma.sql`at`)}::bigint, 0)), 0)::text FROM (
+      (SELECT count(*)::text || '/' || COALESCE(sum(hashfloat8extended(date_part('epoch', at), 0)), 0)::text FROM (
         SELECT e.review_turn_at + ${EVIDENCE_REVIEW_WINDOW_SECONDS} * interval '1 second' AS at
           FROM task_completion_evidence e
          WHERE e.owner_id = ${o} AND e.review_turn_at IS NOT NULL
@@ -208,7 +208,7 @@ export async function readOpenListVersionParts(
         -- writes it EXPIRED (owner-decision-signal.ts).
         SELECT r.expires_at FROM owner_request r
          WHERE r.owner_id = ${o} AND r.state = 'PENDING' AND r.expires_at IS NOT NULL
-      ) d WHERE ${ms(Prisma.sql`at`)} <= ${nowMs}::bigint) AS deadlines
+      ) d WHERE at <= to_timestamp(${nowMs}::float8 / 1000)) AS deadlines
   `);
 
   const { bg_jobs, runner_clock, deadlines, bg_holders, ...rows } = row;
