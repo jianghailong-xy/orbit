@@ -54,17 +54,27 @@ export class SetDingTalkAdminDto implements DingTalkAdminChange {
   allowed!: boolean;
 }
 
+const startsSessions = (dto: { sessionId?: string }): boolean => dto.sessionId === undefined;
+
 /** `POST /integrations/dingtalk/chats/confirm`: the group a ticket names, connected with the owner's choices. */
 export class ConfirmDingTalkChatDto implements DingTalkChatConfirm {
   @IsString()
   @MaxLength(128)
   ticket!: string;
 
+  /** The one session the group follows. */
+  @ValidateIf((_, value) => value !== undefined)
   @IsPublicId()
-  workspaceId!: string;
+  sessionId?: string;
 
+  /** What a group that starts sessions needs, and one that follows a session does not. */
+  @ValidateIf(startsSessions)
+  @IsPublicId()
+  workspaceId?: string;
+
+  @ValidateIf(startsSessions)
   @IsEnum(PermissionMode)
-  permissionMode!: PermissionMode;
+  permissionMode?: PermissionMode;
 
   /** Null is everyone in the group, so leaving it out is a 400 rather than that. */
   @ValidateIf((_, value) => value !== null)
@@ -74,15 +84,17 @@ export class ConfirmDingTalkChatDto implements DingTalkChatConfirm {
   @Length(1, 200, { each: true })
   allowedStaffIds!: string[] | null;
 
+  @ValidateIf(startsSessions)
   @IsInt()
   @Min(1)
   @Max(DINGTALK_CHAT_MAX_CONCURRENT_LIMIT)
-  maxConcurrentSessions!: number;
+  maxConcurrentSessions?: number;
 
+  @ValidateIf(startsSessions)
   @IsInt()
   @Min(1)
   @Max(DINGTALK_CHAT_SESSIONS_PER_DAY_LIMIT)
-  sessionsPerDay!: number;
+  sessionsPerDay?: number;
 }
 
 /** `PATCH /integrations/dingtalk/chats/:id`: switch a connected group off or on, or change what it was confirmed with. */

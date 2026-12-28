@@ -345,7 +345,9 @@ function GroupRow({ route, workspaceName }: { route: DingTalkChatRoute; workspac
         <div>
           <div className="admin-signin-label" id={switchId}>{name}</div>
           <div className="admin-signin-hint">
-            {t('settings.feishuGroupSummary', {
+            {route.followsSession ? t('settings.dingtalkGroupFollowsSummary', {
+              session: route.followsSession.title ?? t('settings.dingtalkSessionGone'), who,
+            }) : t('settings.feishuGroupSummary', {
               workspace: workspaceName,
               mode: modeLabel(route.permissionMode, t),
               who,
@@ -355,7 +357,7 @@ function GroupRow({ route, workspaceName }: { route: DingTalkChatRoute; workspac
           </div>
           <div className="admin-signin-hint">
             {route.enabled
-              ? t('settings.dingtalkGroupToday', { count: route.sessionsToday })
+              ? !route.followsSession && t('settings.dingtalkGroupToday', { count: route.sessionsToday })
               : t(route.disabledReason === 'BOT_REMOVED' ? 'settings.feishuOffReasonBotRemoved' : 'settings.feishuOffReasonOwner')}
           </div>
         </div>

@@ -172,6 +172,25 @@ its text. A group has no current session: an unquoted mention always starts one.
   `group.disbanded`, `bot.stopped`, `resource.unavailable` or `invalid.openConversationId`, the group is switched off and Settings says
   why. Only another `@bot connect` brings it back.
 
+### 5.2 A group that follows one session
+
+For work that runs for days, or that others should see (added 2026-12-28 at the owner's request). The owner makes the group, adds the bot,
+sends `@bot connect`, and on the page chooses "Follow one session" and one of the sessions they wrote to last
+(`dingtalk_chat_route.session_id`, migration 2456). The bot then says so in the group.
+
+- Every mention goes to that session, whatever it quotes; one that has ended runs again. `/new`, and a quote of another session's message,
+  are refused: one group, one session. The limits of §5.1 do not apply, since nothing is started.
+- Nobody but the owner may give instructions unless the owner allows them: the work was the owner's before the group could read it.
+- The session keeps its own workspace and permission mode. The page says what the mode allows.
+- A turn that no chat's message wrote (written in Orbit, or the session's own) is answered in the group. What the owner asks in the direct
+  chat, by quoting, is answered there. The group reads no other session's answers, also after it was connected to another one.
+- In the owner's direct chat the session is not the current one while the group is on: an unquoted message there starts another (§5, rule 5).
+- Trash or a deleted session: the group is told that nothing was sent. It never turns into a group that starts sessions.
+- The mention is still needed: DingTalk delivers no other message of a group to a bot.
+
+Not built: the bot making the group itself (`/group <name>`). DingTalk's `POST /v1.0/im/sceneGroup/create` takes an internal app, but needs
+`qyapi_chat_manage` and a group template made in the developer console, and has to be tried on a real organization first.
+
 ## 6. Sending
 
 - One message per finished turn, no progress messages. A session spoken to in the chat sends its reply there, and no "finished" alert

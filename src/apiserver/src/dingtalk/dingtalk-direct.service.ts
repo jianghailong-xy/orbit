@@ -182,7 +182,9 @@ export class DingTalkDirectService {
       orderBy: [{ lastSpokenAt: 'desc' }, { createdAt: 'desc' }],
       select: { sessionId: true, lastSpokenAt: true },
     });
-    const session = current && (await tx.session.findFirst({
+    // One that a group follows is spoken to there: here only a quote reaches it.
+    const followed = current !== null && (await tx.dingTalkChatRoute.count({ where: { appId: app.id, sessionId: current.sessionId, enabled: true } })) > 0;
+    const session = current && !followed && (await tx.session.findFirst({
       where: { id: current.sessionId, ownerId: app.ownerId, deletedAt: null }, select: { finishedAt: true },
     }));
     const spokenAt = current?.lastSpokenAt ?? null;
@@ -214,7 +216,7 @@ export class DingTalkDirectService {
     if (plan.sessionId === null) return null;
     return plan.decision === 'START'
       ? this.start(app, message, plan.sessionId, chat)
-      : this.continue(app, message, plan.sessionId, plan.decision === 'QUOTED', chat);
+      : this.continue(app, message, plan.sessionId, plan.decision === 'QUOTED' || chat === 'GROUP', chat);
   }
 
   private async start(app: DingTalkDirectApp, message: DingTalkDirectMessage, sessionId: string, chat: Chat): Promise<string | null> {
@@ -286,7 +288,7 @@ export class DingTalkDirectService {
     return { refusal: all.length === 0 ? DINGTALK_DIRECT_REPLIES.noWorkspace : DINGTALK_DIRECT_REPLIES.chooseWorkspace };
   }
 
-  /** A turn of the session. A quote revives one that has ended, as a message from the App does (`revive`); one in Trash is refused. */
+  /** A turn of the session. A quote, or a group that follows it, revives one that has ended, as a message from the App does (`revive`); one in Trash is refused. */
   private async continue(app: DingTalkDirectApp, message: DingTalkDirectMessage, sessionId: string, revive: boolean, chat: Chat): Promise<string | null> {
     const content = message.text!;
     const clientTurnId = dingtalkTurnKey(app.id, message.msgId);

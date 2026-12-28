@@ -329,7 +329,7 @@ describe('Settings → Integrations → DingTalk', () => {
 describe('the connected groups', () => {
   const group = (over: Partial<DingTalkChatRoute>): DingTalkChatRoute => ({
     id: 'g-1', chatName: 'Release team', workspaceId: 'ws-1', permissionMode: 'auto', allowedSenders: null, people: [], maxConcurrentSessions: 2,
-    sessionsPerDay: 20, sessionsToday: 1, enabled: true, disabledReason: null, confirmedAt: '2026-12-23T08:00:00.000Z', ...over,
+    sessionsPerDay: 20, sessionsToday: 1, enabled: true, disabledReason: null, confirmedAt: '2026-12-23T08:00:00.000Z', followsSession: null, ...over,
   });
   const row = (name: string) => card('Groups')?.querySelector<HTMLElement>(`li[aria-label="${name}"]`);
 
@@ -348,8 +348,11 @@ describe('the connected groups', () => {
       group({}),
       group({ id: 'g-2', chatName: 'Gone', allowedSenders: [{ staffId: 's-1', name: 'Bob' }], enabled: false, disabledReason: 'BOT_REMOVED' }),
       group({ id: 'g-3', chatName: 'Mine', allowedSenders: [] }),
+      group({ id: 'g-4', chatName: 'Export', allowedSenders: [], followsSession: { id: 's-1', title: 'Export bug' } }),
     ];
     await open();
+    expect(row('Export')!.textContent).toContain('Follows Export bug · only you');
+    expect(row('Export')!.textContent).not.toContain('started today');
     expect(row('Release team')!.textContent).toContain('orbit · Auto mode · Everyone in the group from your organization · up to 2 at a time, 20 a day');
     expect(row('Release team')!.textContent).toContain('1 session started today (UTC).');
     expect(row('Mine')!.textContent).toContain('only you');

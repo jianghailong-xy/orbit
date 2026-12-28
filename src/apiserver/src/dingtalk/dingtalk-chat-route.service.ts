@@ -6,17 +6,22 @@ import {
   DINGTALK_CHAT_NOT_FOUND_MESSAGE,
   DINGTALK_CHAT_TICKET_INVALID,
   DINGTALK_CHAT_TICKET_INVALID_MESSAGE,
+  PermissionMode,
   type DingTalkChatChange,
   type DingTalkChatConfirm,
   type DingTalkChatDisabledReason,
   type DingTalkChatPerson,
   type DingTalkChatRoute,
   type DingTalkChatRoutes,
+  type DingTalkChatSession,
 } from '@orbit/shared';
 import { hashChatTicket } from '../feishu/feishu-chat-route.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
-import { allowedSendersOf } from './dingtalk-group.service';
+import { DingTalkGroupService, allowedSendersOf } from './dingtalk-group.service';
+
+/** How many sessions the page offers a group to follow. */
+const SESSIONS_OFFERED = 100;
 
 /** What every read of a group needs of its app: who the owner is, and in which organization. */
 const APP = { select: { ownerId: true, ownerStaffId: true, ownerCorpId: true } } as const;
@@ -33,7 +38,10 @@ type Row = DingTalkChatRouteRow & { app: { ownerId: string; ownerStaffId: string
 export class DingTalkChatRouteService {
   private readonly logger = new Logger(DingTalkChatRouteService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly groups: DingTalkGroupService,
+  ) {}
 
   /** `GET /integrations/dingtalk/chats`: the connected groups; and the group a live ticket names, when given one. */
   async list(ownerId: string, ticket?: string): Promise<DingTalkChatRoutes> {
@@ -50,14 +58,14 @@ export class DingTalkChatRouteService {
         expiresAt: pending.ticketExpiresAt!.toISOString(),
         connected: pending.confirmedAt !== null,
         people: await this.people(pending),
+        sessions: await this.sessions(ownerId),
       },
     };
   }
 
   /** `POST /integrations/dingtalk/chats/confirm`. */
   async confirm(ownerId: string, dto: DingTalkChatConfirm): Promise<DingTalkChatRoute> {
-    const workspace = await this.prisma.workspace.findFirst({ where: { id: dto.workspaceId, ownerId, ...VISIBLE_WORKSPACE }, select: { id: true } });
-    if (!workspace) throw new NotFoundException('No such workspace.');
+    const { session, ...place } = dto.sessionId === undefined ? await this.startingIn(ownerId, dto) : await this.following(ownerId, dto.sessionId);
     const app = await this.prisma.dingTalkApp.findUnique({ where: { ownerId }, select: { id: true, ownerStaffId: true } });
     const live = {
       appId: app?.id, ticketHash: hashChatTicket(dto.ticket), ticketStaffId: app?.ownerStaffId ?? '', ticketExpiresAt: { gt: new Date() },
@@ -67,11 +75,9 @@ export class DingTalkChatRouteService {
     const { count } = !target ? { count: 0 } : await this.prisma.dingTalkChatRoute.updateMany({
       where: { id: target.id, ...live },
       data: {
-        workspaceId: workspace.id,
-        permissionMode: dto.permissionMode,
+        ...place,
+        sessionId: session?.id ?? null,
         allowedSenders: await this.named(target, dto.allowedStaffIds),
-        maxConcurrentSessions: dto.maxConcurrentSessions,
-        sessionsPerDay: dto.sessionsPerDay,
         enabled: true,
         disabledReason: null,
         confirmedAt: new Date(),
@@ -81,8 +87,53 @@ export class DingTalkChatRouteService {
       },
     });
     if (!target || count === 0) throw new ConflictException({ code: DINGTALK_CHAT_TICKET_INVALID, message: DINGTALK_CHAT_TICKET_INVALID_MESSAGE });
-    this.logger.log(`account ${ownerId} connected a DingTalk group to workspace ${workspace.id} (${dto.permissionMode})`);
+    if (session) {
+      // The session belongs to the group from now on, so what it says before anyone speaks there is answered there too.
+      await this.prisma.dingTalkThread.createMany({
+        data: [{ appId: target.appId, conversationId: target.conversationId, sessionId: session.id, staffId: app!.ownerStaffId!, isGroup: true }], skipDuplicates: true,
+      });
+      this.logger.log(`account ${ownerId} connected a DingTalk group to session ${session.id}`);
+      await this.groups.announce(target.appId, target.conversationId, session.title);
+    } else this.logger.log(`account ${ownerId} connected a DingTalk group to workspace ${place.workspaceId} (${place.permissionMode})`);
     return this.presentOne(ownerId, target.id);
+  }
+
+  /** What a group that starts sessions is confirmed with. The DTO holds all of it when there is no `sessionId`. */
+  private async startingIn(ownerId: string, dto: DingTalkChatConfirm) {
+    const workspace = await this.prisma.workspace.findFirst({ where: { id: dto.workspaceId!, ownerId, ...VISIBLE_WORKSPACE }, select: { id: true } });
+    if (!workspace) throw new NotFoundException('No such workspace.');
+    return {
+      session: null, workspaceId: workspace.id, permissionMode: dto.permissionMode!,
+      maxConcurrentSessions: dto.maxConcurrentSessions!, sessionsPerDay: dto.sessionsPerDay!,
+    };
+  }
+
+  /** What a group that follows a session is confirmed with. The workspace and the mode are the session's, for display: its turns run as it does. */
+  private async following(ownerId: string, sessionId: string) {
+    const session = await this.prisma.session.findFirst({
+      where: { id: sessionId, ownerId, deletedAt: null, workspace: { is: VISIBLE_WORKSPACE } }, select: { id: true, title: true, workspaceId: true, permissionMode: true },
+    });
+    if (!session) throw new NotFoundException('No such session.');
+    return { session, workspaceId: session.workspaceId!, permissionMode: session.permissionMode ?? PermissionMode.DEFAULT };
+  }
+
+  /** The sessions a group can follow: those the owner wrote to last, in Orbit or in their direct chat (whose openings `ownerLastSentAt` leaves out). */
+  private async sessions(ownerId: string): Promise<DingTalkChatSession[]> {
+    const direct = await this.prisma.dingTalkThread.findMany({
+      where: { app: { ownerId }, isGroup: false, lastSpokenAt: { not: null } }, orderBy: { lastSpokenAt: 'desc' }, take: SESSIONS_OFFERED, select: { sessionId: true, lastSpokenAt: true },
+    });
+    const offered = { ownerId, deletedAt: null, workspace: { is: VISIBLE_WORKSPACE } };
+    const select = { id: true, title: true, workspaceId: true, permissionMode: true, ownerLastSentAt: true } as const;
+    const [spoken, sent] = await Promise.all([
+      this.prisma.session.findMany({ where: { ...offered, id: { in: direct.map((thread) => thread.sessionId) } }, select }),
+      this.prisma.session.findMany({ where: { ...offered, ownerLastSentAt: { not: null } }, orderBy: { ownerLastSentAt: 'desc' }, take: SESSIONS_OFFERED, select }),
+    ]);
+    const spokenAt = new Map(direct.map((thread) => [thread.sessionId, thread.lastSpokenAt!.getTime()]));
+    const lastAt = (row: { id: string; ownerLastSentAt: Date | null }) => Math.max(spokenAt.get(row.id) ?? 0, row.ownerLastSentAt?.getTime() ?? 0);
+    return [...new Map([...spoken, ...sent].map((row) => [row.id, row])).values()]
+      .sort((a, b) => lastAt(b) - lastAt(a))
+      .slice(0, SESSIONS_OFFERED)
+      .map(({ id, title, workspaceId, permissionMode }) => ({ id, title, workspaceId: workspaceId!, permissionMode }));
   }
 
   /** `PATCH /integrations/dingtalk/chats/:id`. A group DingTalk said the bot is gone from is not switched on, only connected again. */
@@ -135,6 +186,10 @@ export class DingTalkChatRouteService {
     return {
       id: row.id,
       chatName: row.chatName,
+      followsSession: row.sessionId === null ? null : {
+        id: row.sessionId,
+        title: (await this.prisma.session.findFirst({ where: { id: row.sessionId, ownerId: row.app.ownerId }, select: { title: true } }))?.title ?? null,
+      },
       // The CHECK on a confirmed row holds both.
       workspaceId: row.workspaceId!,
       permissionMode: row.permissionMode!,

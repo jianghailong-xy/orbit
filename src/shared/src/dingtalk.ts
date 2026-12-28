@@ -189,6 +189,8 @@ export interface DingTalkChatRoute {
   id: string;
   /** Null when DingTalk gave none. */
   chatName: string | null;
+  /** The one session the group follows; null for a group whose messages start sessions. Its title is null once it is gone. */
+  followsSession: { id: string; title: string | null } | null;
   workspaceId: string;
   permissionMode: string;
   /** Who may send work besides the owner, who always may; null is everyone in the group. */
@@ -204,6 +206,15 @@ export interface DingTalkChatRoute {
   confirmedAt: string;
 }
 
+/** A session a group can follow. */
+export interface DingTalkChatSession {
+  id: string;
+  title: string;
+  workspaceId: string;
+  /** Null is the default mode. */
+  permissionMode: string | null;
+}
+
 /** The group a live ticket would connect. */
 export interface DingTalkChatPending {
   chatName: string | null;
@@ -212,6 +223,8 @@ export interface DingTalkChatPending {
   connected: boolean;
   /** As `DingTalkChatRoute.people`: DingTalk does not say who is in a group. */
   people: DingTalkChatPerson[];
+  /** The sessions the owner wrote to last, latest first: what the group can follow. */
+  sessions: DingTalkChatSession[];
 }
 
 /** `GET /api/integrations/dingtalk/chats?ticket=`; `pending` is null without a ticket that works. */
@@ -220,15 +233,19 @@ export interface DingTalkChatRoutes {
   pending: DingTalkChatPending | null;
 }
 
-/** `POST /api/integrations/dingtalk/chats/confirm`. */
+/**
+ * `POST /api/integrations/dingtalk/chats/confirm`: a group that follows `sessionId`, or, without one, a group that starts
+ * sessions, for which the workspace, the mode and the limits are required.
+ */
 export interface DingTalkChatConfirm {
   ticket: string;
-  workspaceId: string;
-  permissionMode: string;
+  sessionId?: string;
+  workspaceId?: string;
+  permissionMode?: string;
   /** Null lets everyone in the group send work; an empty list nobody but the owner. */
   allowedStaffIds: string[] | null;
-  maxConcurrentSessions: number;
-  sessionsPerDay: number;
+  maxConcurrentSessions?: number;
+  sessionsPerDay?: number;
 }
 
 /** `PATCH /api/integrations/dingtalk/chats/:id`. */
