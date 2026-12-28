@@ -64,8 +64,13 @@ docker exec orbit-gateway nginx -t && docker compose up -d --wait --no-deps gate
   carry the app's own `X-Robots-Tag`, or none. Orbit's own pages under `/.orbit/` are never indexed.
 - **Access-log redaction:** `gateway/nginx.conf`'s `$logged_request` map strips the query string on `/.orbit/auth`
   requests carrying `code=`, so one-time authorization codes never appear in `access.log`.
-- **Rate and stream limiting:** After authorization, a loopback-only second listener applies `limit_req` and `limit_conn`.
-  Timed Apps and previews keep 30 requests a second per host with a burst of 60, and 20 per visitor with a burst of 40.
-  An App public until turned off gets 50 a second per host and per visitor, each with a burst of 200. Every App keeps
-  its 64-open-stream cap at the edge. Excess requests return `429`. An apiserver that does not send
-  `X-Orbit-Preview-Permanent` selects the old limits; an old gateway ignores the new header.
+- **Rate and stream limiting:** Before authorization, every host and visitor has a 200-request-a-second ceiling with a
+  burst of 400, so refused floods can also return `429` at the gateway. After authorization, a loopback-only listener
+  on port 18081 applies the selected budgets and `limit_conn`. Timed Apps and previews keep 30 requests a second per
+  host with a burst of 60, and 20 per visitor with a burst of 40. An App public until turned off gets 200 a second per
+  host with a burst of 400, and 50 per visitor with a burst of 200, so one visitor cannot use the whole App budget.
+  Every App keeps its 64-open-stream cap at the edge. A timed request refused at this second hop has already cost one
+  apiserver authorization and one timed counter hit. An apiserver that does not send `X-Orbit-Preview-Permanent`
+  selects the old limits; an old gateway ignores the new header.
+- **Request bodies:** Both preview hops set `client_max_body_size 100m`, the usual Cloudflare limit. The original
+  one-hop listener used nginx's 1 MiB default and returned 413 for a tested 2 MiB upload; both hops now pass all 2 MiB.

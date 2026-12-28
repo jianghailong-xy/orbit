@@ -36,9 +36,11 @@ map $http_x_orbit_preview_permanent $orbit_permanent_addr_key {
     1       $binary_remote_addr;
 }
 
+limit_req_zone $host zone=orbit_preview_preauth_per_host:10m rate=200r/s;
+limit_req_zone $binary_remote_addr zone=orbit_preview_preauth_per_addr:10m rate=200r/s;
 limit_req_zone $orbit_preview_host_key zone=orbit_preview_per_host:10m rate=30r/s;
 limit_req_zone $orbit_preview_addr_key zone=orbit_preview_per_addr:10m rate=20r/s;
-limit_req_zone $orbit_permanent_host_key zone=orbit_permanent_per_host:10m rate=50r/s;
+limit_req_zone $orbit_permanent_host_key zone=orbit_permanent_per_host:10m rate=200r/s;
 limit_req_zone $orbit_permanent_addr_key zone=orbit_permanent_per_addr:10m rate=50r/s;
 limit_conn_zone $host zone=orbit_preview_open_streams:10m;
 limit_req_status 429;
@@ -55,6 +57,7 @@ server {
     include /etc/nginx/preview-listener/trusted-proxies/*.conf;
 
     keepalive_timeout 120s;
+    client_max_body_size 100m;
     resolver 127.0.0.11 valid=10s ipv6=off;
 
     if ($http_x_orbit_gateway) {
@@ -140,6 +143,11 @@ server {
     # matching request budgets before it proxies to orbit-preview-edge. limit_req runs before auth_request in one
     # location, which is why selection needs this second hop.
     location / {
+        # Even a request authorization will refuse gets this ceiling before it can reach the apiserver. It is no
+        # tighter than a permanent App's budgets; timed and permanent selection still happens after authorization.
+        limit_req zone=orbit_preview_preauth_per_host burst=400 nodelay;
+        limit_req zone=orbit_preview_preauth_per_addr burst=400 nodelay;
+
         auth_request /_orbit_preview_authorize;
         auth_request_set $orbit_preview_target $upstream_http_x_orbit_preview_target;
         auth_request_set $orbit_preview_cookie $upstream_http_cookie;
@@ -151,7 +159,7 @@ server {
         auth_request_set $orbit_preview_set_cookie $upstream_http_set_cookie;
         error_page 401 403 = @orbit_preview_denied;
 
-        set $preview_gateway 127.0.0.1:8081;
+        set $preview_gateway 127.0.0.1:18081;
         proxy_pass http://$preview_gateway$request_uri;
         proxy_http_version 1.1;
         proxy_set_header X-Orbit-Gateway 1;
@@ -183,17 +191,18 @@ server {
 # visitor cannot choose either a larger budget or somebody else's address.
 server {
     access_log off;
-    listen 127.0.0.1:8081;
+    listen 127.0.0.1:18081;
     server_name _;
 
     set_real_ip_from 127.0.0.1;
     real_ip_header X-Real-IP;
+    client_max_body_size 100m;
     resolver 127.0.0.11 valid=10s ipv6=off;
 
     location / {
         limit_req zone=orbit_preview_per_host burst=60 nodelay;
         limit_req zone=orbit_preview_per_addr burst=40 nodelay;
-        limit_req zone=orbit_permanent_per_host burst=200 nodelay;
+        limit_req zone=orbit_permanent_per_host burst=400 nodelay;
         limit_req zone=orbit_permanent_per_addr burst=200 nodelay;
         limit_conn orbit_preview_open_streams 64;
 
@@ -204,8 +213,8 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $http_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Request-Id $request_id;
+        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+        proxy_set_header X-Request-Id $http_x_request_id;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $orbit_preview_connection;
         proxy_set_header X-Orbit-Preview-Target $http_x_orbit_preview_target;

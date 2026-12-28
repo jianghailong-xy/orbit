@@ -773,9 +773,11 @@ The revoke is of one App. Its owner can make another App, at another address, an
 | Apiserver, permanent public App | 3,000 requests a minute for the App and 600 for each visitor, in independent sliding windows |
 | Apiserver, preview or App with an end date | The existing 120 for the App and 240 for each visitor |
 | Visitor address | The gateway trusts `CF-Connecting-IP` only from Cloudflare's published ranges; the apiserver's `TRUSTED_PROXIES` uses the same list. `gateway/preview-listener/trusted-proxies/cloudflare.conf.example` is the one source, and `scripts/update-cloudflare-ranges.sh` refreshes it and prints the apiserver setting. With no file and no setting, headers are ignored as before |
-| Gateway, permanent public App | 50 requests a second for the App and for each visitor, each with a burst of 200. Authorization marks the App for a loopback-only second listener; an old apiserver sends no marker and keeps the old limits, and an old gateway ignores it |
-| Gateway, other hosts | The existing 30 a second for the host with a burst of 60, and 20 for each visitor with a burst of 40 |
+| Before authorization | 200 requests a second for each host and visitor, each with a burst of 400, so private, stopped and unknown hosts have a gateway ceiling too |
+| Gateway, permanent public App | 200 requests a second for the App with a burst of 400, and 50 for each visitor with a burst of 200. Authorization marks the App for a loopback-only second listener; an old apiserver sends no marker and keeps the old limits, and an old gateway ignores it |
+| Gateway, other hosts | The existing 30 a second for the host with a burst of 60, and 20 for each visitor with a burst of 40. A request refused here has already cost one apiserver authorization and one timed counter hit |
 | Open streams | 64 for one App at the edge, protecting the one node all Apps share |
+| Request bodies | 100 MB at each preview hop. The original listener's 1 MiB nginx default returned 413 for the tested 2 MiB upload |
 | Continue | 30 days for a permanent public App; 24 hours for a preview or an App with an end date |
 
 A deploy renders `preview.conf` and sets both trusted-range inputs again ([sandbox-operations.md](sandbox-operations.md#updating-permanent-public-request-limits)).

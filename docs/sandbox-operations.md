@@ -1289,9 +1289,13 @@ old gateway limits in front of the App:
    docker exec orbit-gateway nginx -t
    ```
 
-   The rendered file contains the loopback-only second listener, both request-budget pairs, and the 64-open-stream cap
-   for each App at the edge. Timed Apps and previews keep 30 requests a second per host with a burst of 60 and 20 per
-   visitor with a burst of 40. Permanent public Apps get 50 a second per host and per visitor, each with a burst of 200.
+   The rendered file contains the loopback-only second listener on port 18081, the request budgets, and the
+   64-open-stream cap for each App at the edge. Port 8081 remains the gateway's `stub_status` listener. Before
+   authorization, every host and visitor has a 200-request-a-second ceiling with a burst of 400. Timed Apps and previews
+   keep 30 a second per host with a burst of 60 and 20 per visitor with a burst of 40. Permanent public Apps get 200 a
+   second per host with a burst of 400 and 50 per visitor with a burst of 200. A timed request refused at the second hop
+   has already cost one apiserver authorization and one timed counter hit. Both preview hops allow request bodies up to
+   100 MB; the original listener's 1 MiB default returned 413 for a tested 2 MiB upload.
 2. **Set the same Cloudflare ranges at both hops.** Run `scripts/update-cloudflare-ranges.sh`; it fetches and validates
    <https://www.cloudflare.com/ips-v4/> and <https://www.cloudflare.com/ips-v6/>, rewrites the single source file
    `gateway/preview-listener/trusted-proxies/cloudflare.conf.example`, and prints the matching `TRUSTED_PROXIES` value.

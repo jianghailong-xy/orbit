@@ -11,6 +11,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 image=nginx:alpine
 old_image=nginx:1.25-alpine
+preview_template="${ORBIT_PREVIEW_CONF_TEMPLATE:-$repo/gateway/preview-listener/http/preview.conf.example}"
 keep=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -44,7 +45,7 @@ trap cleanup EXIT
 log "1. nginx -t with and without gateway/preview-listener/"
 mkdir -p "$work/preview-listener/http" "$work/preview-listener/server" "$work/tls"
 sed -e 's/__PREVIEW_DOMAIN__/preview.test/g' -e 's/__PREVIEW_EDGE_UPSTREAM__/preview-edge:30421/g' \
-  "$repo/gateway/preview-listener/http/preview.conf.example" > "$work/preview-listener/http/preview.conf"
+  "$preview_template" > "$work/preview-listener/http/preview.conf"
 
 loads() {
   local img="$1"
@@ -88,8 +89,14 @@ rm -f "$work/preview-listener/trusted-proxies/cloudflare.conf"
 # --- 2. Stand-ins for apiserver and preview-edge ----------------------------------------------------------------------
 cat > "$work/apiserver.mjs" <<'EOF'
 import http from 'node:http';
+let authorizations = 0;
 http.createServer((req, res) => {
   const url = new URL(req.url, 'http://apiserver');
+  if (url.pathname === '/api/auth-count') {
+    res.writeHead(200, { 'content-type': 'text/plain' });
+    res.end(`${authorizations}\n`);
+    return;
+  }
   if (url.pathname === '/api/health') {
     res.writeHead(200, { 'content-type': 'text/plain' });
     res.end(req.headers['x-test-mode'] === 'address-main' ? `${req.headers['x-real-ip'] ?? ''}\n` : 'apiserver-ok\n');
@@ -116,6 +123,7 @@ http.createServer((req, res) => {
     return;
   }
   if (url.pathname === '/api/preview/authorize') {
+    authorizations += 1;
     const mode = req.headers['x-test-mode'];
     if (mode === 'stopped') {
       res.writeHead(403, { 'x-orbit-preview-action': 'stopped' });
@@ -151,7 +159,7 @@ http.createServer((req, res) => {
     }
     const sanitized = pairs.filter((p) => !p.startsWith('__Host-orbit_preview=')).join('; ');
     res.writeHead(200, {
-      'x-orbit-preview-target': `signed-target:${req.headers['x-orbit-original-method'] ?? ''}:${req.headers['x-orbit-original-uri'] ?? ''}${mode === 'address' ? `:${req.headers['x-real-ip'] ?? ''}` : ''}`,
+      'x-orbit-preview-target': `signed-target:${req.headers['x-orbit-original-method'] ?? ''}:${req.headers['x-orbit-original-uri'] ?? ''}${mode === 'address' ? `:${req.headers['x-real-ip'] ?? ''}` : ''}${mode === 'facts' ? `:${req.headers['x-request-id'] ?? ''}` : ''}`,
       cookie: sanitized,
       ...(['permanent', 'legacy-permanent'].includes(mode) ? { 'x-orbit-preview-indexable': '1' } : {}),
       ...(['permanent', 'address'].includes(mode) ? { 'x-orbit-preview-permanent': '1' } : {}),
@@ -167,20 +175,27 @@ EOF
 cat > "$work/edge.mjs" <<'EOF'
 import http from 'node:http';
 http.createServer((req, res) => {
-  res.writeHead(200, {
-    'content-type': 'application/json',
-    ...(req.url.startsWith('/plain') ? {} : { 'x-robots-tag': req.url.startsWith('/private') ? 'noindex' : 'all' }),
-    'set-cookie': [
-      'tenant_a=1; Domain=preview.test; Path=/; HttpOnly',
-      'tenant_b=2; Domain=.preview.test; Path=/',
-    ],
+  let bodyBytes = 0;
+  req.on('data', (chunk) => { bodyBytes += chunk.length; });
+  req.on('end', () => {
+    res.writeHead(200, {
+      'content-type': 'application/json',
+      ...(req.url.startsWith('/plain') ? {} : { 'x-robots-tag': req.url.startsWith('/private') ? 'noindex' : 'all' }),
+      'set-cookie': [
+        'tenant_a=1; Domain=preview.test; Path=/; HttpOnly',
+        'tenant_b=2; Domain=.preview.test; Path=/',
+      ],
+    });
+    res.end(JSON.stringify({
+      edge: true,
+      url: req.url,
+      target: req.headers['x-orbit-preview-target'] ?? null,
+      cookie: req.headers.cookie ?? null,
+      proto: req.headers['x-forwarded-proto'] ?? null,
+      requestId: req.headers['x-request-id'] ?? null,
+      bodyBytes,
+    }));
   });
-  res.end(JSON.stringify({
-    edge: true,
-    url: req.url,
-    target: req.headers['x-orbit-preview-target'] ?? null,
-    cookie: req.headers.cookie ?? null,
-  }));
 }).listen(30421);
 EOF
 
@@ -198,9 +213,10 @@ services:
     volumes: ["./edge.mjs:/edge.mjs:ro"]
   gateway:
     image: $image
-    ports: ["127.0.0.1::80"]
+    ports: ["127.0.0.1::80", "127.0.0.1::443"]
     volumes:
       - $repo/gateway/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - $work/tls:/etc/nginx/preview-tls:ro
 EOF
 
 {
@@ -228,14 +244,13 @@ cat > "$work/measure.mjs" <<'EOF'
 import http from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-const [base, mode, host, localAddress, countText, delayText] = process.argv.slice(2);
+const [base, mode, host, visitor, countText, delayText] = process.argv.slice(2);
 const count = Number(countText);
 const delay = Number(delayText ?? 0);
 const one = () => new Promise((resolve, reject) => {
   const req = http.request(`${base}/health`, {
-    localAddress,
     agent: false,
-    headers: { host, 'x-test-mode': mode, cookie: '__Host-orbit_preview=secret_preview_tok' },
+    headers: { host, 'x-test-mode': mode, 'cf-connecting-ip': visitor, cookie: '__Host-orbit_preview=secret_preview_tok' },
   }, (res) => {
     res.resume();
     res.on('end', () => resolve(res.statusCode));
@@ -244,10 +259,10 @@ const one = () => new Promise((resolve, reject) => {
   req.end();
 });
 const statuses = [];
-if (delay) {
+if (delayText !== undefined) {
   for (let i = 0; i < count; i += 1) {
     statuses.push(await one());
-    await sleep(delay);
+    if (delay) await sleep(delay);
   }
 } else {
   statuses.push(...await Promise.all(Array.from({ length: count }, one)));
@@ -256,7 +271,8 @@ console.log(JSON.stringify({
   mode, count,
   ok: statuses.filter((s) => s === 200).length,
   tooMany: statuses.filter((s) => s === 429).length,
-  other: statuses.filter((s) => s !== 200 && s !== 429).length,
+  notFound: statuses.filter((s) => s === 404).length,
+  other: statuses.filter((s) => ![200, 404, 429].includes(s)).length,
 }));
 EOF
 
@@ -352,26 +368,36 @@ fi
 nf_code="$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: p-3000-abc.preview.test' -H 'X-Test-Mode: not-found' "$gw/app")"
 [ "$nf_code" = "404" ] && ok "not-found returns 404" || fail "not-found returned $nf_code"
 
-# The permanent measurement over about 12 seconds, then the legacy budgets concurrently.
-permanent_rates="$(node "$work/measure.mjs" "$gw" permanent permanent-rates.preview.test 127.0.0.2 160 60)"
-if grep -q '"ok":160,"tooMany":0' <<<"$permanent_rates"; then
-  ok "permanent App answers 160 requests over about 12 seconds ($permanent_rates)"
+# The loopback proxy must not take over nginx-exporter's existing status listener.
+stub="$(dc exec -T gateway wget -qO- http://127.0.0.1:8081/stub_status)"
+if grep -q 'Active connections:' <<<"$stub"; then
+  ok "stub_status still answers on port 8081"
 else
-  fail "permanent App rate check: $permanent_rates"
+  fail "stub_status on port 8081 was replaced: $stub"
 fi
-for mode in preview legacy-permanent; do
-  visitor=127.0.0.3; [ "$mode" = preview ] || visitor=127.0.0.4
-  rates="$(node "$work/measure.mjs" "$gw" "$mode" "$mode-rates.preview.test" "$visitor" 80)"
-  if grep -q '"tooMany":0' <<<"$rates"; then
-    fail "$mode kept no old gateway limit: $rates"
-  else
-    ok "$mode keeps the old gateway limits ($rates)"
-  fi
-done
-if grep -q 'limit_conn orbit_preview_open_streams 64;' "$work/preview-listener/http/preview.conf"; then
-  ok "the per-App edge cap remains 64 open streams"
+
+# Two hops each need to admit more than nginx's old, pre-task default of 1 MiB.
+node -e 'require("node:fs").writeFileSync(process.argv[1], Buffer.alloc(2 * 1024 * 1024, 120))' "$work/upload.bin"
+upload_code="$(curl -sS -o "$work/upload.answer" -w '%{http_code}' -H 'Host: upload.preview.test' \
+  -H 'Cookie: __Host-orbit_preview=secret_preview_tok' --data-binary @"$work/upload.bin" "$gw/upload")"
+if [ "$upload_code" = 200 ] && grep -q '"bodyBytes":2097152' "$work/upload.answer"; then
+  ok "a 2 MiB upload passes both 100 MB hops (the 1 MiB cap predates this task)"
 else
-  fail "the 64-stream per-App edge cap is missing"
+  fail "2 MiB upload code=$upload_code body=$(cat "$work/upload.answer")"
+fi
+
+# A real TLS request keeps its original scheme and request id through both hops.
+cp "$repo/gateway/preview-listener/server/listen.conf.example" "$work/preview-listener/server/listen.conf"
+up_mode mounted
+https_gw="https://$(dc port gateway 443)"
+facts_body="$(curl -ksS -H 'Host: facts.preview.test' -H 'X-Test-Mode: facts' \
+  -H 'Cookie: __Host-orbit_preview=secret_preview_tok' "$https_gw/health")"
+facts_id="$(sed -n 's/.*"requestId":"\([^"]*\)".*/\1/p' <<<"$facts_body")"
+if [ -n "$facts_id" ] && grep -q '"proto":"https"' <<<"$facts_body" \
+  && grep -q "signed-target:GET:/health:$facts_id" <<<"$facts_body"; then
+  ok "HTTPS scheme and request id survive both hops"
+else
+  fail "forwarded facts changed between hops: $facts_body"
 fi
 
 # A visitor header from a peer outside every trusted range is only the visitor's own claim.
@@ -399,6 +425,60 @@ if [ -n "$main_address" ] && [ "$main_address" != 203.0.113.88 ]; then
 else
   fail "preview trusted-address configuration changed the main Orbit host: $main_address"
 fi
+
+if grep -q 'limit_conn orbit_preview_open_streams 64;' "$work/preview-listener/http/preview.conf"; then
+  ok "the per-App edge cap remains 64 open streams"
+else
+  fail "the 64-stream per-App edge cap is missing"
+fi
+permanent_rates="$(node "$work/measure.mjs" "$gw" permanent permanent-rates.preview.test 203.0.113.10 160 60)"
+if grep -q '"ok":160,"tooMany":0' <<<"$permanent_rates"; then
+  ok "permanent App answers 160 requests over about 12 seconds ($permanent_rates)"
+else
+  fail "permanent App rate check: $permanent_rates"
+fi
+
+# Timed and legacy cases have independent visitor addresses and an exact authorization-cost count.
+auth_before="$(curl -sS -H 'Host: orbit.test' "$gw/api/auth-count")"
+preview_rates="$(node "$work/measure.mjs" "$gw" preview preview-rates.preview.test 203.0.113.11 80)"
+auth_after="$(curl -sS -H 'Host: orbit.test' "$gw/api/auth-count")"
+auth_spent=$((auth_after - auth_before))
+if grep -q '"tooMany":0' <<<"$preview_rates" || [ "$auth_spent" != 80 ]; then
+  fail "timed limit or its apiserver cost is wrong: $preview_rates, authorizations=$auth_spent"
+else
+  ok "timed limits hold; every one costs one apiserver authorization ($preview_rates)"
+fi
+legacy_rates="$(node "$work/measure.mjs" "$gw" legacy-permanent legacy-rates.preview.test 203.0.113.12 80)"
+legacy_ok="$(sed -n 's/.*"ok":\([0-9]*\).*/\1/p' <<<"$legacy_rates")"
+if [ "$legacy_ok" -ge 20 ] && ! grep -q '"tooMany":0' <<<"$legacy_rates"; then
+  ok "an old apiserver keeps the old limits with a fresh visitor ($legacy_rates)"
+else
+  fail "legacy apiserver rate check was not independent: $legacy_rates"
+fi
+
+# One visitor far beyond 600 requests leaves room for another under the higher App ceiling.
+shared_rates="$(node "$work/measure.mjs" "$gw" permanent shared-permanent.preview.test 203.0.113.13 650 1)"
+second_code="$(curl -sS -o "$work/shared-second.answer" -w '%{http_code}' -H 'Host: shared-permanent.preview.test' \
+  -H 'X-Test-Mode: permanent' -H 'CF-Connecting-IP: 203.0.113.14' \
+  -H 'Cookie: __Host-orbit_preview=secret_preview_tok' "$gw/health")"
+if grep -q '"ok":[1-9]' <<<"$shared_rates" && ! grep -q '"tooMany":0' <<<"$shared_rates" && [ "$second_code" = 200 ]; then
+  ok "650 requests from one visitor do not close the App to another ($shared_rates; second=200)"
+else
+  fail "one visitor closed the permanent App: $shared_rates; second=$second_code"
+fi
+
+# Refused requests hit the pre-authorization ceiling instead of all reaching the apiserver.
+flood_before="$(curl -sS -H 'Host: orbit.test' "$gw/api/auth-count")"
+flood_rates="$(node "$work/measure.mjs" "$gw" not-found unknown.preview.test 203.0.113.15 650 1)"
+flood_after="$(curl -sS -H 'Host: orbit.test' "$gw/api/auth-count")"
+flood_spent=$((flood_after - flood_before))
+if ! grep -q '"notFound":0' <<<"$flood_rates" && ! grep -q '"tooMany":0' <<<"$flood_rates" \
+  && [ "$flood_spent" -gt 0 ] && [ "$flood_spent" -lt 650 ]; then
+  ok "a refused flood gets gateway 429s; only $flood_spent of 650 reached authorization"
+else
+  fail "pre-authorization flood limit failed: $flood_rates; authorizations=$flood_spent"
+fi
+
 curl -sS -o /dev/null -H 'Host: p-3000-abc.preview.test' "$gw/.orbit/auth?code=SECRET_AUTH_CODE_999&state=xyz"
 
 # Access log hygiene: code= on /.orbit/auth must be redacted
