@@ -540,6 +540,8 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(detail.contains("app.iPadProjectColumnAddress"))
         XCTAssertEqual(detail.components(separatedBy: "onClose: { app.setIPadProjectColumnFolded(true) })").count - 1, 2,
                        "docked beside the conversation or floating over it, with ✕ (owner 2026-12-28)")
+        XCTAssertEqual(detail.components(separatedBy: "IPadSidebarDivider(stored: $").count - 1, 2,
+                       "the docked column and the docked task are each dragged to a width of their own")
         XCTAssertFalse(detail.contains("systemGroupedBackground"),
                        "the project's column and a docked task are white to the top, as the conversation is")
         XCTAssertTrue(detail.contains("app.updateIPadProjectColumnLayout(detailWidth: width)"))

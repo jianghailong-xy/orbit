@@ -2578,6 +2578,10 @@ struct AgentConsoleDetail: View {
     @Environment(AppModel.self) private var app
     #if os(iOS)
     @Environment(\.iPadTaskSidebarWidth) private var iPadTaskSidebarWidth
+    /// The widths the reader dragged the right sidebar to, 0 while never dragged.
+    @AppStorage("orbit.iPadProjectColumnWidth") private var projectColumnWidth = 0.0
+    @AppStorage("orbit.iPadTaskSidebarWidth") private var taskSidebarWidth = 0.0
+    @State private var detailWidth = 0.0
     #else
     /// Tracks the last seen (sessionID, coordinatedProjectID) so a live promotion (`project_create`)
     /// unfolds and opens the project column beside the conversation without firing on ordinary opens.
@@ -2673,21 +2677,25 @@ struct AgentConsoleDetail: View {
                     }
                 }
             if showsActiveConversation, let sidebarWidth = iPadTaskSidebarWidth {
-                Divider()
+                IPadSidebarDivider(stored: $taskSidebarWidth, detailWidth: detailWidth, fallback: Double(sidebarWidth))
                 TaskOverPagePanel(docked: true, hereSessionID: app.selectedAgentSessionID)
-                    .frame(width: sidebarWidth)
+                    .frame(width: CGFloat(IPadRightSidebarWidth.width(
+                        stored: taskSidebarWidth, detailWidth: detailWidth, fallback: Double(sidebarWidth))))
                     .frame(maxHeight: .infinity)
                     .background(Color(uiColor: .systemBackground).ignoresSafeArea())
             } else if !projectOverlay, let address = projectColumn {
-                Divider()
+                IPadSidebarDivider(stored: $projectColumnWidth, detailWidth: detailWidth,
+                                   fallback: AppModel.iPadProjectColumnWidth)
                 SessionProjectPage(address: address, rowNavigation: .selection,
                                    onClose: { app.setIPadProjectColumnFolded(true) })
-                    .frame(width: projectWidth)
+                    .frame(width: CGFloat(IPadRightSidebarWidth.width(
+                        stored: projectColumnWidth, detailWidth: detailWidth, fallback: AppModel.iPadProjectColumnWidth)))
                     .frame(maxHeight: .infinity)
                     .background(Color(uiColor: .systemBackground).ignoresSafeArea())
             }
         }
         .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { width in
+            detailWidth = width
             app.updateIPadProjectColumnLayout(detailWidth: width)
         }
         .toolbar(showsActiveConversation ? .hidden : .automatic, for: .navigationBar)
@@ -2770,6 +2778,50 @@ struct AgentConsoleDetail: View {
         }
     }
 }
+
+#if os(iOS)
+/// The line between the conversation and the iPad's docked right sidebar, which drags to resize it: a
+/// grip marks the place, and a finger-wide strip over the line takes the drag.
+private struct IPadSidebarDivider: View {
+    @Binding var stored: Double
+    let detailWidth: Double
+    /// The sidebar's width while never dragged.
+    let fallback: Double
+    @State private var dragStart: Double?
+
+    var body: some View {
+        Divider()
+            .ignoresSafeArea()
+            .overlay {
+                Capsule()
+                    .fill(dragStart == nil ? Color(uiColor: .tertiaryLabel) : Color.accentColor)
+                    .frame(width: 5, height: 36)
+            }
+            .overlay {
+                Color.clear
+                    .frame(width: 24)
+                    .contentShape(Rectangle())
+                    .hoverEffect(.highlight)
+                    .gesture(drag)
+            }
+            // Over both neighbours, whose own touches would otherwise take the strip's halves.
+            .zIndex(1)
+            .accessibilityHidden(true)
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 1, coordinateSpace: .global)
+            .onChanged { value in
+                let start = dragStart
+                    ?? IPadRightSidebarWidth.width(stored: stored, detailWidth: detailWidth, fallback: fallback)
+                if dragStart == nil { dragStart = start }
+                let range = IPadRightSidebarWidth.range(detailWidth: detailWidth, fallback: fallback)
+                stored = min(max(start - Double(value.translation.width), range.lowerBound), range.upperBound)
+            }
+            .onEnded { _ in dragStart = nil }
+    }
+}
+#endif
 
 /// The draft composer shown in the Agents detail pane while composing a new session. Mirrors the
 /// web "new session" state: an empty-transcript hint over the *same* `ComposerView` a live console
