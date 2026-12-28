@@ -12610,6 +12610,8 @@ model ManagedSandbox {
   imageDigest           String?                    @map("image_digest")
   imageEnv              Json?                      @map("image_env")
   imageWorkingDir       String?                    @map("image_working_dir")
+  /// The image's VOLUME paths, which an app made from this sandbox keeps (migration 2473). Null from before it.
+  imageVolumes          Json?                      @map("image_volumes")
   /// The image's compressed layers in bytes, from its registry manifest (§4.5): the 4 GiB ceiling, and what the
   /// UNPACKING deadline scales with (migration 2063).
   imageSizeBytes        BigInt?                    @map("image_size_bytes")
@@ -12731,6 +12733,8 @@ model ServiceDeploymentSetting {
   largestCpuMillis      Int?     @map("largest_cpu_millis")
   /// Maximum active hosted services per account; null: no limit.
   maxServicesPerAccount Int?     @map("max_services_per_account")
+  /// The largest disk one hosted service may have, in GiB; null: no limit (migration 2473).
+  largestDiskGiB        Int?     @default(32) @map("largest_disk_gib")
   updatedAt             DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
   /// The administrator who set it. An id rather than a relation, so deleting them writes nothing here.
   updatedById           String?  @map("updated_by_id") @db.Uuid
@@ -12854,6 +12858,10 @@ model ManagedSandboxRoute {
   host                  String
   visibility            ManagedSandboxRouteVisibility  @default(OWNER)
   publicUntil           DateTime?                      @map("public_until") @db.Timestamptz(3)
+  /// Public with no end, for a service only (migration 2474). A null publicUntil without it is not public.
+  publicUntilTurnedOff  Boolean                        @default(false) @map("public_until_turned_off")
+  /// An administrator revoked public access, and nothing makes the route public until one allows it again.
+  publicBlockedAt       DateTime?                      @map("public_blocked_at") @db.Timestamptz(3)
   pendingPublicApproval Boolean                        @default(false) @map("pending_public_approval")
   createdBySessionId    String?                        @map("created_by_session_id") @db.Uuid
   createdBySession      Session?                       @relation("ManagedSandboxRouteCreatedBy", fields: [createdBySessionId], references: [id], onDelete: SetNull)
@@ -12994,7 +13002,7 @@ model ManagedService {
   targetReleaseId      String?                    @map("target_release_id") @db.Uuid
   /// The release before the current one, while its root filesystem is still on the volume.
   previousReleaseId    String?                    @map("previous_release_id") @db.Uuid
-  /// The folders a deploy keeps: [{ name, path, component }], as the target release has them.
+  /// The folders a deploy keeps: [{ name, path, component, fromImage? }], as the target release has them.
   folders              Json                       @default("[]")
   /// The clone of the volume a deploy under way returns to, and when it was complete.
   snapshotPvcName      String?                    @map("snapshot_pvc_name")
@@ -13030,6 +13038,11 @@ model ManagedService {
   healthCheckedAt      DateTime?                  @map("health_checked_at") @db.Timestamptz(3)
   /// What the supervisor last said of each component (migration 2471): { name: { health, detail } }.
   componentHealth      Json?                      @map("component_health")
+  /// What the supervisor last said of the disk (migration 2473): { usedBytes, totalBytes, at, folders: { name: bytes } | null }.
+  diskUsage            Json?                      @map("disk_usage")
+  /// Since when the disk is nearly full, and when the owner was told. Both end once there is room again.
+  diskLowSince         DateTime?                  @map("disk_low_since") @db.Timestamptz(3)
+  diskLowNoticeAt      DateTime?                  @map("disk_low_notice_at") @db.Timestamptz(3)
   /// What the Pod `podUid` was started with: each component's variables, and when each of its secrets was last set.
   appliedConfig        Json?                      @map("applied_config")
   /// Start of the current unhealthy spell; it ends once the app has stayed healthy for a minute.

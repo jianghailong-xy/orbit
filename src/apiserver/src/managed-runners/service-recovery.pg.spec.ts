@@ -25,6 +25,7 @@ import type { Pod } from './kube-client';
 import { reviewServiceExecAdmission, reviewServiceExposePolicyAdmission, reviewServicePodAdmission } from './managed-runner-admission.controller';
 import { serviceRunPodName } from './managed-service-pods';
 import type { SandboxRuntime } from './sandbox-worker';
+import type { ServiceBackups } from './service-backups';
 import { ServiceAdminController } from './service-admin.controller';
 import { ServiceControl } from './service-control';
 import { ServiceLifecycle, type ServiceNotice } from './service-lifecycle';
@@ -32,6 +33,7 @@ import { ServiceSweep } from './service-sweep';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const GATE = { enabled: true, problem: null };
+const ADMIN = { userId: '00000000-0000-4000-8000-000000000001', email: 'admin@example.invalid' };
 const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
 const EVERY_OP: FakeKubeOp[] = ['get', 'create', 'delete', 'patch', 'list', 'listVolumeAttachments', 'exec'];
@@ -426,7 +428,7 @@ test('a hosted service recovers by itself, and its owner hears of every spell an
     await control.setVisibility(owner, live.id, { visibility: 'public' });
     assert.equal((await authorize(live.id, visitor)).kind, 'ALLOW');
     const { route } = await w.cookieFor(live.id);
-    await new ServiceAdminController(undefined as never, w.prisma).revokeRoute(route.id);
+    await new ServiceAdminController(undefined as never, w.prisma).revokeRoute(ADMIN, route.id);
     await assert.rejects(authorize(live.id, visitor), /available only to its owner/);
     assert.equal((await authorize(live.id)).kind, 'ALLOW', 'its owner still reaches it');
 
@@ -440,6 +442,93 @@ test('a hosted service recovers by itself, and its owner hears of every spell an
     assert.equal((await authorize(live.id)).kind, 'STOPPED', 'a stop closes it even while its Pod cannot be removed');
     cluster.clearFaults();
     await until(live.id, 'STOPPED');
+    await w.drop(live.id);
+  });
+
+  await t.test('an app is public until its owner turns it off, and an administrator’s revoke holds', async () => {
+    const live = await running('Permanent');
+    const { route } = await w.cookieFor(live.id);
+    const owner = { accountId: w.owner.id, runnerId: null };
+    const control = new ServiceControl(w.prisma, w.lifecycle, {} as ServiceBackups);
+    const admin = new ServiceAdminController(undefined as never, w.prisma, w.lifecycle);
+    const visitor = `${PREVIEW_PUBLIC_ACK_COOKIE}=1`;
+    const refused = () => assert.rejects(authorize(live.id, visitor), /available only to its owner/);
+    const indexable = async () => {
+      const answer = await authorize(live.id, visitor);
+      assert.equal(answer.kind, 'ALLOW');
+      return (answer as { indexable: boolean }).indexable;
+    };
+    const DAY = 24 * 60 * MINUTE;
+    const later = (ms: number) => { w.world.clock.now = new Date(w.world.clock.now.getTime() + ms); };
+
+    // A null publicUntil is not public, and no administrator is shown it as public.
+    await db.managedSandboxRoute.update({ where: { id: route.id }, data: { visibility: 'PUBLIC', publicUntil: null } });
+    await refused();
+    assert.equal((await control.get(owner, live.id)).visibility, 'owner');
+    assert.deepEqual((await admin.publicRoutes()).routes, []);
+    await control.setVisibility(owner, live.id, { visibility: 'owner' });
+
+    // Only for a service, only with backups, and never with an end as well.
+    await assert.rejects(new ServiceControl(w.prisma, w.lifecycle).setVisibility(owner, live.id, { visibility: 'public', untilTurnedOff: true }), /makes no backups/);
+    await assert.rejects(control.setVisibility(owner, live.id, { visibility: 'public', untilTurnedOff: true, publicMinutes: 60 }), /either publicMinutes or untilTurnedOff/);
+    await refused();
+
+    // With an end, it ends within 7 days and is not for search engines.
+    await control.setVisibility(owner, live.id, { visibility: 'public', publicMinutes: 7 * 24 * 60 });
+    assert.equal(await indexable(), false);
+    later(7 * DAY + SECOND);
+    await refused();
+
+    const shown = await control.setVisibility(owner, live.id, { visibility: 'public', untilTurnedOff: true });
+    assert.deepEqual([shown.visibility, shown.publicUntil, shown.publicUntilTurnedOff], ['public', null, true]);
+    assert.equal(await indexable(), true);
+    later(8 * DAY);
+    await until(live.id, 'RUNNING');
+    assert.equal(await indexable(), true, 'still public after 8 days');
+    later(400 * DAY);
+    await until(live.id, 'RUNNING');
+    assert.equal(await indexable(), true, 'and after more than a year');
+    await w.lifecycle.restart(w.caller, live.id);
+    await until(live.id, 'RUNNING');
+    assert.equal(await indexable(), true, 'a restart does not change it');
+
+    // The owner turns it off: the next request is refused, with no time passing.
+    const off = await control.setVisibility(owner, live.id, { visibility: 'owner' });
+    assert.deepEqual([off.visibility, off.publicUntilTurnedOff], ['owner', false]);
+    await refused();
+    assert.equal((await authorize(live.id)).kind, 'ALLOW', 'its owner still reaches it');
+
+    // A visitor reports it; an administrator reads that and revokes it. The owner hears of it once, and cannot undo it.
+    await control.setVisibility(owner, live.id, { visibility: 'public', untilTurnedOff: true });
+    await w.preview.report(route.host, 'phishing', 'asks for a password', '203.0.113.7');
+    const [listed] = (await admin.publicRoutes()).routes;
+    assert.deepEqual([listed.id, listed.untilTurnedOff, listed.publicUntil, listed.blockedAt, listed.reportCount], [route.id, true, null, null, 1]);
+    assert.deepEqual(listed.latestReports.map(({ reason, details }) => [reason, details]), [['phishing', 'asks for a password']]);
+    await admin.revokeRoute(ADMIN, route.id);
+    await admin.revokeRoute(ADMIN, route.id);
+    await refused();
+    assert.deepEqual(told(live.id), ['PUBLIC_REVOKED']);
+    for (const dto of [{ untilTurnedOff: true }, { publicMinutes: 5 }, {}]) {
+      await assert.rejects(control.setVisibility(owner, live.id, { visibility: 'public', ...dto }), (error: { getResponse: () => { code?: string } }) => {
+        assert.equal(error.getResponse().code, 'PUBLIC_ACCESS_BLOCKED');
+        return true;
+      });
+    }
+    await control.setVisibility(owner, live.id, { visibility: 'owner' });
+    await w.lifecycle.restart(w.caller, live.id);
+    await until(live.id, 'RUNNING');
+    await assert.rejects(control.setVisibility(owner, live.id, { visibility: 'public', untilTurnedOff: true }), /revoked public access/);
+    await refused();
+    assert.equal((await control.get(owner, live.id)).publicBlocked, true);
+    assert.ok((await admin.publicRoutes()).routes[0].blockedAt, 'it stays in the administrators’ list');
+
+    // Only an administrator gives the choice back, and that alone publishes nothing.
+    await admin.allowRoute(ADMIN, route.id);
+    await refused();
+    assert.deepEqual((await admin.publicRoutes()).routes, []);
+    assert.deepEqual(told(live.id), ['PUBLIC_REVOKED', 'PUBLIC_ALLOWED']);
+    await control.setVisibility(owner, live.id, { visibility: 'public', untilTurnedOff: true });
+    assert.equal(await indexable(), true);
     await w.drop(live.id);
   });
 

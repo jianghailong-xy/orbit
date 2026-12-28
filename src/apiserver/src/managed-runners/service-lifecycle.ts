@@ -16,19 +16,22 @@ import {
   serviceBackupPodName, serviceImportCommand, servicePvcName, serviceRunPodName, serviceSnapshotPvcName, serviceUnpackPodName,
 } from './managed-service-pods';
 import { lockSandboxAccount } from './managed-sandbox-capacity';
+import { gibOf } from './sandbox-lifecycle';
 import { checkedPublicPreviewMinutes, PREVIEW_PUBLIC_OFF, previewHost, publicPreviewsEnabled } from './sandbox-preview';
 import { quotaRefused } from './sandbox-queue';
-import type { SandboxImageResolver } from './sandbox-registry';
+import { RegistryUnavailable, type ResolvedSandboxImage, type SandboxImageResolver, SandboxImageRefused } from './sandbox-registry';
 import { sandboxSizes } from './sandbox-sizes';
 import {
   type AppPlan, APP_SECRETS_MAX, APP_SECRETS_MAX_BYTES, type ComponentImage, type ComponentInput, componentNamed, componentsJson, componentsOf, databaseFor,
-  parseComponentChanges, parseComponentName, parseEnvironment, parseNewComponents, planDeploy, planNewApp, planReturn, primaryOf, refuseNameClash, refusePreset,
+  keepImageFolders, parseComponentChanges, parseComponentName, parseEnvironment, parseNewComponents, planDeploy, planNewApp, planReturn, primaryOf, refuseNameClash, refusePreset,
   resolveComponents, type ServiceComponent, type ServiceFill, serviceVolume, startedWith,
 } from './service-components';
-import { type ServiceFolder, storedFolders, targetRelease } from './service-folders';
+import { declaredPaths, type FolderNotKept, SERVICE_FOLDERS_MAX, type ServiceFolder, storedFolders, targetRelease } from './service-folders';
 import { DATABASE_URL, databaseUrl, POSTGRES_PASSWORD } from './service-postgres';
 import { type ServiceSecretMetadata, ServiceSecretStore } from './service-secret-store';
-import { isServiceCpuMillis, largestServiceCpuMillis, maxServicesPerAccount, SERVICE_ACCOUNT_CAP, SERVICE_MAX_CPU_MILLIS } from './service-admin-setting';
+import {
+  isServiceCpuMillis, largestServiceCpuMillis, maxServicesPerAccount, SERVICE_ACCOUNT_CAP, SERVICE_MAX_CPU_MILLIS, serviceDiskGiB,
+} from './service-admin-setting';
 
 export { SERVICE_ACCOUNT_CAP, SERVICE_MAX_CPU_MILLIS };
 export const SERVICE_RETRY_AFTER_SECONDS = 5;
@@ -49,6 +52,11 @@ const HEALTH_FRESH_MS = 30_000;
 export const UNHEALTHY_GRACE_MS = 2 * 60_000;
 /** How long an app stays healthy before its unhealthy spell is over, so one that flaps is one spell. */
 export const HEALTHY_STABLE_MS = 60_000;
+/** The owner is told once this much of the disk is used, and again only after less than the second is. */
+export const DISK_LOW_AT = 0.85;
+const DISK_LOW_OVER_AT = 0.8;
+/** How long the notice waits for the folder that uses the most to be known. */
+const DISK_FOLDERS_WAIT_MS = 2 * 60_000;
 const RECOVERY_RETRY_MS = 5_000;
 const RECOVERY_RETRY_MAX_MS = 2 * 60_000;
 const CRASH_LOOP_RETRY_MS = 10 * 60_000;
@@ -85,6 +93,8 @@ type CreateInput = ComponentsInput & {
   purpose?: string;
   /** Of the whole App: its components share it. */
   cpuMillis?: number;
+  /** Left out, it follows the CPU. */
+  diskGiB?: number | null;
   visibility?: 'OWNER' | 'PUBLIC';
   /** True only when the account owner's interactive LOGIN session requests public access directly. */
   ownerDirectPublic?: boolean;
@@ -101,8 +111,8 @@ type Options = {
 /** What the owner is told about one of their apps. */
 export type ServiceNotice = {
   serviceId: string;
-  kind: 'UNHEALTHY' | 'RECOVERED' | 'STOPPED' | 'RETURNED'
-    | 'BACKUPS_STOPPED' | 'BACKUPS_BACK' | 'DATABASE_LOG_STOPPED' | 'DATABASE_LOG_BACK' | 'RESTORED' | 'RESTORE_FAILED' | 'RESTORE_TEST_FAILED';
+  kind: 'UNHEALTHY' | 'RECOVERED' | 'STOPPED' | 'RETURNED' | 'DISK_LOW'
+    | 'PUBLIC_REVOKED' | 'PUBLIC_ALLOWED' | 'BACKUPS_STOPPED' | 'BACKUPS_BACK' | 'DATABASE_LOG_STOPPED' | 'DATABASE_LOG_BACK' | 'RESTORED' | 'RESTORE_FAILED' | 'RESTORE_TEST_FAILED';
   title: string;
   message: string;
 };
@@ -172,6 +182,7 @@ export class ServiceLifecycle {
           : `Service CPU must be between 0.25 and ${largestCpu / 1000} cores in steps of 0.25.`,
       );
     }
+    const diskGiB = await serviceDiskGiB(this.db, cpu, input.diskGiB);
     const { name: _name, purpose: _purpose, ...fields } = input;
     const plan = planNewApp(parseNewComponents(fields));
     const wantsPublic = input.visibility === 'PUBLIC';
@@ -185,12 +196,14 @@ export class ServiceLifecycle {
     const directPublicUntil = wantsPublic && input.ownerDirectPublic
       ? new Date(this.now().getTime() + checkedPublicPreviewMinutes(input.publicMinutes) * 60_000)
       : null;
-    const components = await resolveComponents(plan.components, (component) => this.source(caller, component));
+    const resolved = await this.resolveNewApp(caller, plan);
+    const { components } = resolved;
     const primary = primaryOf(components);
     const database = components.find(({ preset }) => preset === 'postgres');
     const id = randomUUID();
     const first = randomUUID();
-    const folders = asJson(plan.folders);
+    const folders = asJson(resolved.folders);
+    await this.requireRoomForNewDisk(diskGiB, id);
     const preview = this.sandbox.preview!;
     try {
       return await withTransactionRetry(this.db, async (tx) => {
@@ -209,7 +222,7 @@ export class ServiceLifecycle {
         const row = await tx.managedService.create({ data: {
           id, ...codeOf(primary), name, purpose: input.purpose, accountId: caller.accountId, deploymentId: this.deploymentId,
           state: components.some(({ requiredSecrets }) => requiredSecrets.length) ? 'AWAITING_SECRETS' : 'PROVISIONING',
-          pvcName: servicePvcName(id), cpu, memoryMiB: cpu / 250 * 1024, diskGiB: cpu / 250 * 4,
+          pvcName: servicePvcName(id), cpu, memoryMiB: cpu / 250 * 1024, diskGiB,
           requiredSecrets: primary.requiredSecrets, createdBySessionId: caller.sessionId, folders, targetReleaseId: first,
           releases: { create: {
             ...codeOf(primary), id: first, sequence: 1, rootDir: primary.rootDir, components: componentsJson(components), folders,
@@ -245,10 +258,32 @@ export class ServiceLifecycle {
       sources.set(component.name, source);
       return source;
     });
-    return this.changeRelease(caller, id, async (row) => {
-      const plan = await this.deployPlan(row, input);
-      return { plan: { ...plan, components: await resolveComponents(plan.components, async ({ name }) => sources.get(name)!) } };
+    return this.changeRelease(caller, id, async (row) => ({
+      plan: await this.resolveDeploy(row, await this.deployPlan(row, input), async ({ name }) => sources.get(name)!),
+    }));
+  }
+
+  /** A new App with its images looked up, and the folders they declare. */
+  async resolveNewApp(caller: Caller, plan: AppPlan): Promise<AppPlan> {
+    return keepImageFolders({ ...plan, components: await resolveComponents(plan.components, (component) => this.source(caller, component)) });
+  }
+
+  /** The same for a deploy: a folder goes on with the data it had in any release that worked. */
+  async resolveDeploy(
+    row: ManagedService, plan: AppPlan, source: (component: ServiceComponent) => Promise<{ digest: string | null; image: ComponentImage }>,
+  ): Promise<AppPlan> {
+    const releases = await this.db.managedServiceRelease.findMany({
+      where: { serviceId: row.id, liveAt: { not: null } }, orderBy: { sequence: 'desc' }, select: { folders: true },
     });
+    return keepImageFolders(
+      { ...plan, components: await resolveComponents(plan.components, source) },
+      row.currentReleaseId ? storedFolders(row.folders) : [], releases.flatMap(({ folders }) => storedFolders(folders)),
+    );
+  }
+
+  /** What a deploy would make of an App now, with its new images looked up, for the card. */
+  async previewDeploy(caller: Caller, row: ManagedService, input: ComponentsInput): Promise<AppPlan> {
+    return this.resolveDeploy(row, await this.deployPlan(row, input), (component) => this.source(caller, component));
   }
 
   /** The components and folders of a service now: those of the release it runs or is being brought to. */
@@ -401,6 +436,76 @@ export class ServiceLifecycle {
     }
   }
 
+  /** Whether the quota has room for one more volume of this size. Any other answer is left to the change itself. */
+  private async hasRoom(id: string, diskGiB: number): Promise<boolean> {
+    try {
+      await this.kube.persistentVolumeClaims.create(this.claimSpec({ id, diskGiB }, `${servicePvcName(id)}-room`), { dryRun: true });
+      return true;
+    } catch (error) {
+      return !quotaRefused(error);
+    }
+  }
+
+  /** Every deploy and backup makes a second copy of the disk, so an App without room for one could do neither. */
+  async requireRoomForNewDisk(diskGiB: number, id: string = randomUUID()): Promise<void> {
+    if (await this.hasRoom(id, 2 * diskGiB)) return;
+    throw noRoom(`There is no room on the cluster for an app with a ${diskGiB} GiB disk. It needs ${2 * diskGiB} GiB: the disk, `
+      + 'and the copy that each deploy and backup makes of it. Nothing was created. Ask for a smaller disk, or delete an app that is no longer needed.');
+  }
+
+  /** Refuses a size this App's disk cannot grow to, before anyone is asked. */
+  async requireGrowth(row: ManagedService, diskGiB: number): Promise<void> {
+    this.refuseWhileRestoring(row);
+    if ((row.state !== 'RUNNING' && !TERMINAL_STATES.includes(row.state) && !(await this.recovering(row))) || row.snapshotPvcName) {
+      throw new ConflictException('The hosted service is already changing state.');
+    }
+    if (Number.isInteger(diskGiB) && diskGiB < row.diskGiB) {
+      throw new BadRequestException({
+        code: 'SERVICE_DISK_SHRINK', message: `A disk can grow and never shrink. This app has ${row.diskGiB} GiB, and nothing was changed.`,
+      });
+    }
+    if (diskGiB === row.diskGiB) throw new BadRequestException(`The app has a disk of ${row.diskGiB} GiB already.`);
+    await serviceDiskGiB(this.db, row.cpu, diskGiB);
+    const more = diskGiB - row.diskGiB;
+    if (await this.hasRoom(row.id, more + diskGiB)) return;
+    throw noRoom(`There is no room on the cluster to grow this disk from ${row.diskGiB} to ${diskGiB} GiB. It needs ${more + diskGiB} GiB: `
+      + `${more} GiB for the disk, and ${diskGiB} GiB for the copy that each deploy and backup makes of it. `
+      + 'Nothing was changed. Ask for less, or delete an app that is no longer needed.');
+  }
+
+  /**
+   * Grows the App's disk and restarts the App, which then sees the new size. The size is recorded before the cluster is
+   * asked, so an apiserver that dies in between leaves a volume that the next start grows. A stopped App stays stopped.
+   */
+  async growDisk(caller: Caller, id: string, diskGiB: number): Promise<ManagedService> {
+    await this.requireEligible(this.db, caller.accountId);
+    return this.serial(id, async () => {
+      await this.requireEligible(this.db, caller.accountId);
+      const before = await this.owned(caller, id);
+      await this.requireGrowth(before, diskGiB);
+      const row = await this.db.managedService.update({ where: { id, state: before.state, stopReason: before.stopReason }, data: { diskGiB } });
+      try {
+        await this.growClaim(row, await this.claim(row));
+      } catch (error) {
+        if (error instanceof KubeApiError && [400, 403, 422].includes(error.status)) {
+          await this.db.managedService.update({ where: { id }, data: { diskGiB: before.diskGiB } });
+          throw noRoom(quotaRefused(error)
+            ? `There is no room on the cluster to grow this disk to ${diskGiB} GiB. Nothing was changed.`
+            : 'The cluster refused to grow this disk. Nothing was changed.');
+        }
+        logger.warn(`The disk of hosted service ${id} was not grown yet. Its next start asks again.`);
+      }
+      return row.state === 'STOPPED' ? row : this.restartNow(row);
+    });
+  }
+
+  /** Asks for a volume as large as the row says. The cluster grows it, and its filesystem when a Pod mounts it. */
+  private async growClaim(row: ManagedService, claim: PersistentVolumeClaim | null): Promise<void> {
+    const has = gibOf(claim?.spec.resources?.requests?.storage);
+    if (!claim || has === null || has >= row.diskGiB) return;
+    await this.kube.growPersistentVolumeClaim(claim.metadata.name!, claim.metadata.uid!, `${row.diskGiB}Gi`);
+  }
+
   /** `ownerAsked`: the owner stopped it, or confirmed the card. A stop they did not ask for is told to them. */
   async stop(
     caller: Caller, id: string, reason: 'OWNER' | 'AGENT' | 'ADMIN' = 'OWNER', ownerAsked = reason === 'OWNER',
@@ -445,44 +550,50 @@ export class ServiceLifecycle {
       await this.requireEligible(this.db, caller.accountId);
       const row = await this.owned(caller, id);
       this.refuseWhileRestoring(row);
-      if (['STOPPED', 'FAILED', 'CRASH_LOOP'].includes(row.state)) {
-        const missing = await this.missingRequiredSecrets(row);
-        return withTransactionRetry(this.db, async (tx) => {
-          const target = await targetRelease(tx, row);
-          if (target.state === 'FAILED') {
-            await tx.managedServiceRelease.update({
-              where: { id: target.id },
-              data: { state: target.filesystemReadyAt ? 'DEPLOYING' : 'PENDING', endedAt: null, failure: null },
-            });
-          }
-          return tx.managedService.update({
-            where: { id, state: row.state, stopReason: row.stopReason },
-            data: {
-              ...FRESH_START, state: missing ? 'AWAITING_SECRETS' : 'DEPLOYING', stopNoticeAt: missing ? this.now() : null,
-            },
-          });
-        }, loggedRetry(logger, 'services.restart'));
-      }
-      if (row.state !== 'RUNNING' && !(await this.recovering(row))) {
-        throw new ConflictException('The hosted service is already changing state.');
-      }
+      return this.restartNow(row);
+    });
+  }
+
+  /** Under the service's lock. */
+  private async restartNow(row: ManagedService): Promise<ManagedService> {
+    const { id } = row;
+    if (['STOPPED', 'FAILED', 'CRASH_LOOP'].includes(row.state)) {
       const missing = await this.missingRequiredSecrets(row);
-      await this.removePod(serviceRunPodName(row.id), row);
       return withTransactionRetry(this.db, async (tx) => {
-        await this.endRun(row, this.now(), tx);
-        await tx.managedSandboxRoute.updateMany({
-          where: { serviceId: row.id },
-          data: { peerPublicKey: null, peerRunStartedAt: null },
-        });
+        const target = await targetRelease(tx, row);
+        if (target.state === 'FAILED') {
+          await tx.managedServiceRelease.update({
+            where: { id: target.id },
+            data: { state: target.filesystemReadyAt ? 'DEPLOYING' : 'PENDING', endedAt: null, failure: null },
+          });
+        }
         return tx.managedService.update({
           where: { id, state: row.state, stopReason: row.stopReason },
           data: {
             ...FRESH_START, state: missing ? 'AWAITING_SECRETS' : 'DEPLOYING', stopNoticeAt: missing ? this.now() : null,
-            podName: null, podUid: null, podIp: null, runStartedAt: null, queuedFrom: null, queuedAt: null,
           },
         });
       }, loggedRetry(logger, 'services.restart'));
-    });
+    }
+    if (row.state !== 'RUNNING' && !(await this.recovering(row))) {
+      throw new ConflictException('The hosted service is already changing state.');
+    }
+    const missing = await this.missingRequiredSecrets(row);
+    await this.removePod(serviceRunPodName(row.id), row);
+    return withTransactionRetry(this.db, async (tx) => {
+      await this.endRun(row, this.now(), tx);
+      await tx.managedSandboxRoute.updateMany({
+        where: { serviceId: row.id },
+        data: { peerPublicKey: null, peerRunStartedAt: null },
+      });
+      return tx.managedService.update({
+        where: { id, state: row.state, stopReason: row.stopReason },
+        data: {
+          ...FRESH_START, state: missing ? 'AWAITING_SECRETS' : 'DEPLOYING', stopNoticeAt: missing ? this.now() : null,
+          podName: null, podUid: null, podIp: null, runStartedAt: null, queuedFrom: null, queuedAt: null,
+        },
+      });
+    }, loggedRetry(logger, 'services.restart'));
   }
 
   async delete(caller: Caller, id: string, reason: 'OWNER' | 'AGENT' | 'ADMIN' = 'OWNER'): Promise<ManagedService> {
@@ -760,12 +871,13 @@ export class ServiceLifecycle {
     const podIp = pod.status?.podIP;
     if (podIp && podIp !== row.podIp) data.podIp = podIp;
     if (!row.healthCheckedAt || now.getTime() - row.healthCheckedAt.getTime() >= HEALTH_EVERY_MS) {
-      const reading = podReady(pod) ? await this.readHealth(row) : { healthy: false, detail: 'The app’s machine is not responding.', since: null, components: {} };
+      const reading = podReady(pod) ? await this.readHealth(row) : { healthy: false, detail: 'The app’s machine is not responding.', since: null, components: {}, disk: null };
       if (reading) {
         data.health = reading.healthy ? 'HEALTHY' : 'UNHEALTHY';
         data.healthDetail = reading.healthy ? null : reading.detail;
         data.healthCheckedAt = now;
         data.componentHealth = reading.components;
+        if (reading.disk) Object.assign(data, diskChange(row, reading.disk, now));
         if (reading.healthy) {
           data.lastHealthyAt = now;
           if (row.unhealthySince && (!reading.since || now.getTime() - reading.since.getTime() >= HEALTHY_STABLE_MS)) data.unhealthySince = null;
@@ -795,7 +907,9 @@ export class ServiceLifecycle {
       });
       void exec.done.catch(() => undefined);
       if ((await within(exec.done, 10_000)).exitCode !== 0) return null;
-      const { service } = JSON.parse(Buffer.concat(out).toString('utf8')) as {
+      const { service, disk, folders } = JSON.parse(Buffer.concat(out).toString('utf8')) as {
+        disk?: { usedBytes?: number; totalBytes?: number };
+        folders?: { name?: string; bytes?: number }[];
         service?: { health?: string; healthDetail?: string; healthySince?: string; components?: { name?: string; health?: string; healthDetail?: string }[] };
       };
       if (service?.health !== 'healthy' && service?.health !== 'unhealthy') return null;
@@ -808,6 +922,10 @@ export class ServiceLifecycle {
           health: component.health === 'healthy' ? 'HEALTHY' : component.health === 'unhealthy' ? 'UNHEALTHY' : null,
           detail: component.health === 'healthy' ? null : component.healthDetail?.slice(0, 300) || null,
         }])),
+        disk: Number.isSafeInteger(disk?.usedBytes) && Number.isSafeInteger(disk?.totalBytes) && disk!.totalBytes! > 0 ? {
+          usedBytes: disk!.usedBytes!, totalBytes: disk!.totalBytes!,
+          folders: folders ? Object.fromEntries(folders.map(({ name, bytes }) => [String(name), Number(bytes)])) : null,
+        } : null,
       };
     } catch {
       return null;
@@ -858,6 +976,12 @@ export class ServiceLifecycle {
       await this.db.managedService.update({ where: { id }, data: { unhealthyNoticeAt: null } });
       return told('RECOVERED', `${row.name} is healthy again`, 'It answers its health check again.');
     }
+    const usage = storedDiskUsage(row);
+    if (row.state === 'RUNNING' && row.diskLowSince && !row.diskLowNoticeAt && usage
+      && (usage.foldersAt === usage.at || now.getTime() - row.diskLowSince.getTime() >= DISK_FOLDERS_WAIT_MS)) {
+      await this.db.managedService.update({ where: { id }, data: { diskLowNoticeAt: now } });
+      return told('DISK_LOW', `${row.name} is running out of disk space`, diskLowText(row, usage));
+    }
     return [];
   }
 
@@ -899,6 +1023,15 @@ export class ServiceLifecycle {
     }
     const currentClaim = await this.claim(row);
     if (!currentClaim && release.filesystemReadyAt) throw new ServiceStepFailure('The hosted service volume is missing.');
+    try {
+      await this.growClaim(row, currentClaim);
+    } catch (error) {
+      if (!quotaRefused(error)) throw error;
+      // The size was recorded and the cluster has no room for it after all. The app is better off up, on the disk it has.
+      const diskGiB = gibOf(currentClaim!.spec.resources!.requests!.storage)!;
+      logger.warn(`There is no room to grow the disk of hosted service ${row.id}. It stays at ${diskGiB} GiB.`);
+      row = await this.db.managedService.update({ where: { id: row.id }, data: { diskGiB, reservedDiskGiB: diskGiB } });
+    }
     const pvc = currentClaim ?? await this.ensureClaim(row);
     if (pvc.metadata.deletionTimestamp) return;
     if (release.state === 'PENDING') {
@@ -1012,6 +1145,7 @@ export class ServiceLifecycle {
       return;
     }
     const phase = sandboxPodState(pod);
+    let output = terminationMessage(pod);
     if (phase.state === 'ENDED' && phase.phase === 'Failed') {
       throw new ServiceStepFailure(volumeRefusal(terminationMessage(pod)) ?? 'The hosted service filesystem could not be prepared.');
     }
@@ -1035,14 +1169,19 @@ export class ServiceLifecycle {
       if (copy.exitCode !== 0) {
         throw new ServiceStepFailure(volumeRefusal(copy.stderr) ?? 'The source filesystem could not be copied to the hosted service.');
       }
+      output = copy.stderr;
     }
-    const components = componentsOf(release, row).map((component) => (component.name === fill.name ? { ...component, ready: true } : component));
+    const skipped = skippedFolders(output, fill.folders);
+    const notKept: FolderNotKept[] = skipped.map(({ folder: { path }, reason }) => ({ path, reason }));
+    const folders = asJson(storedFolders(row.folders).filter(({ name }) => !skipped.some(({ folder }) => folder.name === name)));
+    const components = componentsOf(release, row).map((component) => (component.name === fill.name
+      ? { ...component, ready: true, ...(notKept.length ? { notKept: [...component.notKept ?? [], ...notKept] } : {}) } : component));
     await this.db.$transaction([
       this.db.managedServiceRelease.update({ where: { id: release.id }, data: {
-        components: componentsJson(components), ...(components.every(({ ready }) => ready) ? { filesystemReadyAt: this.now() } : {}),
+        components: componentsJson(components), folders, ...(components.every(({ ready }) => ready) ? { filesystemReadyAt: this.now() } : {}),
       } }),
       this.db.managedService.update({ where: { id: row.id }, data: {
-        podName: null, stateDeadlineAt: new Date(this.now().getTime() + START_TIMEOUT_MS),
+        folders, podName: null, stateDeadlineAt: new Date(this.now().getTime() + START_TIMEOUT_MS),
       } }),
     ]);
   }
@@ -1302,16 +1441,24 @@ export class ServiceLifecycle {
       if (!sandbox) throw new NotFoundException('No running Linux sandbox can be promoted from that ID.');
       const env = Array.isArray(sandbox.imageEnv) ? sandbox.imageEnv.filter((entry): entry is string => typeof entry === 'string') : [];
       // Everything in a sandbox runs as root, and so do the files it made.
-      return { digest: null, image: { env, user: null, workingDir: sandbox.imageWorkingDir } };
+      return { digest: null, image: { env, user: null, workingDir: sandbox.imageWorkingDir, ...declared(component, sandbox.imageVolumes) } };
     }
-    const { digest, env, user, workingDir } = await this.images.resolve(component.imageRef!);
-    return { digest, image: { env, user: user ?? null, workingDir } };
+    let image: ResolvedSandboxImage;
+    try {
+      image = await this.images.resolve(component.imageRef!);
+    } catch (error) {
+      if (error instanceof SandboxImageRefused) throw new BadRequestException(error.message);
+      if (error instanceof RegistryUnavailable) throw new ConflictException(`The registry of ${component.imageRef} did not answer, so nothing was changed. Try again later.`);
+      throw error;
+    }
+    const { digest, env, user, workingDir, volumes } = image;
+    return { digest, image: { env, user: user ?? null, workingDir, ...declared(component, volumes) } };
   }
 
   private sourceSandbox(accountId: string, id: string) {
     return this.db.managedSandbox.findFirst({
       where: { id, accountId, deploymentId: this.deploymentId, kind: 'LINUX', state: 'RUNNING', pvcName: { not: null } },
-      select: { id: true, podName: true, imageEnv: true, imageWorkingDir: true },
+      select: { id: true, podName: true, imageEnv: true, imageWorkingDir: true, imageVolumes: true },
     });
   }
 
@@ -1352,7 +1499,7 @@ export class ServiceLifecycle {
     }, { timeout: COPY_TIMEOUT_MS + 60_000 });
   }
 
-  private labels(row: ManagedService) {
+  private labels(row: Pick<ManagedService, 'id'>) {
     return {
       'app.kubernetes.io/name': SERVICE_APP_LABEL_VALUE,
       [SANDBOX_DEPLOYMENT_LABEL]: this.deploymentId, [SERVICE_ID_LABEL]: row.id,
@@ -1375,7 +1522,7 @@ export class ServiceLifecycle {
     return this.createObject(this.kube.persistentVolumeClaims, this.claimSpec(row, row.pvcName), row);
   }
 
-  claimSpec(row: ManagedService, name: string, cloneOf?: string): PersistentVolumeClaim {
+  claimSpec(row: Pick<ManagedService, 'id' | 'diskGiB'>, name: string, cloneOf?: string): PersistentVolumeClaim {
     return {
       apiVersion: 'v1', kind: 'PersistentVolumeClaim',
       metadata: { name, namespace: this.kube.namespace, labels: this.labels(row) },
@@ -1497,7 +1644,60 @@ interface HealthReading {
   detail: string;
   since: Date | null;
   components: Record<string, { health: 'HEALTHY' | 'UNHEALTHY' | null; detail: string | null }>;
+  disk: { usedBytes: number; totalBytes: number; folders: Record<string, number> | null } | null;
 }
+
+/** The disk as the supervisor last read it. The folders' own sizes may be older. */
+export interface StoredDiskUsage {
+  usedBytes: number;
+  totalBytes: number;
+  at: string;
+  folders: Record<string, number> | null;
+  foldersAt: string | null;
+}
+
+export const storedDiskUsage = (row: Pick<ManagedService, 'diskUsage'>): StoredDiskUsage | null => row.diskUsage as unknown as StoredDiskUsage | null;
+
+/** A new reading, and whether the disk is nearly full. It stays so until clearly less is used. */
+function diskChange(
+  row: ManagedService, { usedBytes, totalBytes, folders }: NonNullable<HealthReading['disk']>, now: Date,
+): Prisma.ManagedServiceUpdateManyMutationInput {
+  const last = storedDiskUsage(row);
+  const at = now.toISOString();
+  const usage: StoredDiskUsage = {
+    usedBytes, totalBytes, at, folders: folders ?? last?.folders ?? null, foldersAt: folders ? at : last?.foldersAt ?? null,
+  };
+  const used = usedBytes / totalBytes;
+  return {
+    diskUsage: usage as unknown as Prisma.InputJsonValue,
+    ...(used >= DISK_LOW_AT ? { diskLowSince: row.diskLowSince ?? now } : used < DISK_LOW_OVER_AT ? { diskLowSince: null, diskLowNoticeAt: null } : {}),
+  };
+}
+
+const gibText = (bytes: number): string => `${(bytes / 2 ** 30).toFixed(1)} GiB`;
+
+/** The folders share the disk, so the owner is told which one uses the most of it. */
+function diskLowText(row: ManagedService, { usedBytes, totalBytes, folders }: StoredDiskUsage): string {
+  const [largest] = Object.entries(folders ?? {}).sort(([, a], [, b]) => b - a);
+  const rest = usedBytes - Object.values(folders ?? {}).reduce((sum, bytes) => sum + bytes, 0);
+  const mounted = storedFolders(row.folders).some(({ name }) => name === largest?.[0]);
+  return [
+    `Its disk is ${Math.round(usedBytes / totalBytes * 100)}% full: ${gibText(totalBytes - usedBytes)} of ${gibText(totalBytes)} is free.`,
+    largest ? `The folder ${largest[0]}${mounted ? '' : ', which the app no longer sees,'} uses the most, ${gibText(largest[1])}.` : '',
+    largest && rest > largest[1] ? `The app’s program and what it writes outside its folders use ${gibText(rest)}.` : '',
+    'Free some space, or ask an agent to grow the disk.',
+  ].filter(Boolean).join(' ');
+}
+
+const noRoom = (message: string): ConflictException => new ConflictException({ code: 'SERVICE_NO_ROOM', message });
+
+/** What a source declares as VOLUME, as a component stores it. */
+function declared(component: ServiceComponent, volumes: unknown): Pick<ComponentImage, 'volumes'> {
+  const paths = declaredPaths(Array.isArray(volumes) ? volumes.filter((path): path is string => typeof path === 'string') : []);
+  if (paths.length > IMAGE_VOLUMES_MAX) throw new BadRequestException(`The image of ${component.name} declares more than ${IMAGE_VOLUMES_MAX} folders.`);
+  return paths.length ? { volumes: paths } : {};
+}
+const IMAGE_VOLUMES_MAX = 4 * SERVICE_FOLDERS_MAX;
 
 /** Why the supervisor refused to start a component, such as a user its image does not have. No other output is shown. */
 function configurationRefusal(output: string): string | null {
@@ -1521,6 +1721,17 @@ function volumeRefusal(output: string | undefined): string | null {
   const folder = /FOLDER_REFUSED: ([^\n]{1,600})/.exec(output ?? '');
   if (folder) return `A folder cannot be kept: ${folder[1].replace(/[^\x20-\x7e]/g, '?')}.`;
   return output?.includes('IMAGE_TOO_LARGE') ? 'The new version does not fit on the app’s disk.' : null;
+}
+
+/** The image's own folders the supervisor left out, and why (src/sandbox-init/service_volume.go). */
+function skippedFolders(output: string | undefined, folders: ServiceFolder[]): { folder: ServiceFolder; reason: string }[] {
+  const lines = (output ?? '').split('\n').flatMap((line) => line.split('FOLDER_SKIPPED: ').slice(1));
+  return folders.filter(({ fromImage }) => fromImage).flatMap((folder) => {
+    const line = lines.find((text) => text.startsWith(`${folder.name} (`));
+    if (!line) return [];
+    const why = line.slice(`${folder.name} (${folder.path}): `.length).replace(/[^\x20-\x7e]/g, '?').trim();
+    return [{ folder, reason: `${why || 'it cannot be kept there'}.` }];
+  });
 }
 
 /** What the supervisor wrote as it ended. No code of the app can write it (src/sandbox-init/mounts.go). */

@@ -12,11 +12,12 @@ vi.mock('../api', async (importOriginal) => ({
   api: vi.fn(),
   listAdminServiceRoutes: vi.fn(),
   revokeAdminServiceRoute: vi.fn(),
+  allowAdminServiceRoute: vi.fn(),
 }));
 const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() };
 vi.mock('../lib/toast', () => ({ useToast: () => toast }));
-const { api, listAdminServiceRoutes, revokeAdminServiceRoute } = await import('../api');
-const { AdminServicesPage, LARGEST_SERVICE_CPU_LABEL, MAX_SERVICES_PER_ACCOUNT_LABEL } = await import('./AdminServicesPage');
+const { allowAdminServiceRoute, api, listAdminServiceRoutes, revokeAdminServiceRoute } = await import('../api');
+const { AdminServicesPage, LARGEST_SERVICE_CPU_LABEL, LARGEST_SERVICE_DISK_LABEL, MAX_SERVICES_PER_ACCOUNT_LABEL } = await import('./AdminServicesPage');
 
 let settings: ServiceAdminSettings;
 let puts: unknown[];
@@ -61,8 +62,12 @@ beforeEach(() => {
   vi.mocked(listAdminServiceRoutes).mockReset().mockImplementation(async () => ({ routes: structuredClone(routes) }));
   vi.mocked(revokeAdminServiceRoute).mockReset().mockImplementation(async (id: string) => {
     revokes.push(id);
-    routes = routes.filter((r) => r.id !== id);
+    routes = routes.map((r) => (r.id === id ? { ...r, publicUntil: null, untilTurnedOff: false, blockedAt: '2026-12-28T00:00:00.000Z' } : r));
     return { id, revoked: true as const };
+  });
+  vi.mocked(allowAdminServiceRoute).mockReset().mockImplementation(async (id: string) => {
+    routes = routes.filter((r) => r.id !== id);
+    return { id, allowed: true as const };
   });
   vi.mocked(api).mockReset().mockImplementation(async (path, opts) => {
     if (path === '/admin/services' && !opts?.method) return structuredClone(settings);
@@ -88,20 +93,24 @@ afterEach(async () => {
 });
 
 describe('Admin → Apps', () => {
-  it('shows Largest app CPU, Max apps per account, and saves changes', async () => {
+  it('shows Largest app CPU, Largest app disk, Max apps per account, and saves changes', async () => {
     await open();
     expect(container!.textContent).toContain(LARGEST_SERVICE_CPU_LABEL);
+    expect(container!.textContent).toContain(LARGEST_SERVICE_DISK_LABEL);
     expect(container!.textContent).toContain(MAX_SERVICES_PER_ACCOUNT_LABEL);
 
     const inputs = container!.querySelectorAll<HTMLInputElement>('[role="spinbutton"]');
     expect(Number(inputs[0].value)).toBe(2);
-    expect(Number(inputs[1].value)).toBe(3);
+    expect(Number(inputs[1].value)).toBe(32);
+    expect(Number(inputs[2].value)).toBe(3);
 
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(inputs[0], '4');
       inputs[0].dispatchEvent(new Event('input', { bubbles: true }));
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(inputs[1], '5');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(inputs[1], '64');
       inputs[1].dispatchEvent(new Event('input', { bubbles: true }));
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(inputs[2], '5');
+      inputs[2].dispatchEvent(new Event('input', { bubbles: true }));
     });
     await settle();
 
@@ -111,11 +120,17 @@ describe('Admin → Apps', () => {
     });
     await settle();
 
-    expect(puts).toEqual([{ largestCpu: 4, maxServicesPerAccount: 5 }]);
+    expect(puts).toEqual([{ largestCpu: 4, largestDiskGiB: 64, maxServicesPerAccount: 5 }]);
   });
 
-  it('lists active public service routes and revokes on click', async () => {
+  it('lists public apps with their abuse reports, revokes one, and allows it again', async () => {
+    Object.assign(routes[0], {
+      publicUntil: null, untilTurnedOff: true, reportCount: 1,
+      latestReports: [{ at: '2026-12-27T00:00:00.000Z', reason: 'phishing', details: 'asks for a password' }],
+    });
     await open();
+    expect(container!.textContent).toContain('Its owner turns it off');
+    expect(container!.textContent).toContain('phishing (asks for a password)');
     expect(container!.textContent).toContain('webhook-relay--owner.orbitd.app');
     expect(container!.textContent).toContain('webhook-relay');
     expect(container!.textContent).toContain('owner@orbitd.io');
@@ -127,6 +142,13 @@ describe('Admin → Apps', () => {
     await settle();
 
     expect(revokes).toEqual(['route-svc-1']);
+    expect(container!.textContent).toContain('Revoked ');
+    const allowBtn = [...container!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Allow again')!;
+    await act(async () => {
+      allowBtn.click();
+    });
+    await settle();
+    expect(allowAdminServiceRoute).toHaveBeenCalledWith('route-svc-1');
     expect(container!.textContent).toContain('No active public routes.');
   });
 });

@@ -31,6 +31,7 @@ import {
   ServiceCreateDto,
   ServiceDeployDto,
   ServiceEnvironmentDto,
+  ServiceGrowDiskDto,
   ServicePutSecretDto,
   ServiceRestoreDto,
   ServiceSecretRequestDto,
@@ -47,7 +48,7 @@ import type { ServiceSecretMetadata } from './service-secret-store';
 /**
  * The runner's door for Orbit Cloud hosted services (docs/cloud-services-design.md §5.2, milestone S4).
  *
- *   - `create` and `delete` ALWAYS require an owner confirmation card answered by a person;
+ *   - `create`, `disk` (growing the disk) and `delete` ALWAYS require an owner confirmation card answered by a person;
  *   - `deploy`, `rollback`, `restart`, `stop`, and `start` require a card in Default and Accept Edits, and run directly
  *     in Auto and Bypass;
  *   - every write is refused in Plan and Don't Ask;
@@ -141,6 +142,18 @@ export class RunnerServiceController {
     @Body() dto: ServiceActionApprovalDto,
   ): Promise<ServiceView> {
     return this.control.restart(this.serviceCaller(runner, session), id, dto?.approvalId);
+  }
+
+  /** Grows the app's disk to `diskGiB` and restarts the app. */
+  @Post(':id/disk')
+  @HttpCode(202)
+  growDisk(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') session: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() dto: ServiceGrowDiskDto,
+  ): Promise<ServiceView> {
+    return this.control.growDisk(this.serviceCaller(runner, session), id, dto);
   }
 
   @Post(':id/stop')
@@ -303,6 +316,13 @@ export class OwnerServiceController {
   @HttpCode(202)
   restart(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<ServiceView> {
     return this.control.restart(this.serviceCaller(user), id);
+  }
+
+  /** Grows the app's disk to `diskGiB` and restarts the app. */
+  @Post(':id/disk')
+  @HttpCode(202)
+  growDisk(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: ServiceGrowDiskDto): Promise<ServiceView> {
+    return this.control.growDisk(this.serviceCaller(user), id, dto);
   }
 
   @Post(':id/stop')

@@ -9,14 +9,15 @@ import { canonicalJson } from '../projects/canonical-json';
 import {
   type AppPlan, type ComponentInput, parseComponentChanges, parseNewComponents, planNewApp, primaryOf, providedByOrbit, type ServiceComponent,
 } from './service-components';
-import { keptSentence } from './service-folders';
-import type { ServiceLifecycle } from './service-lifecycle';
+import { serviceDiskGiB } from './service-admin-setting';
+import { folderText, keptSentence } from './service-folders';
+import { type ServiceLifecycle, storedDiskUsage } from './service-lifecycle';
 
 /**
  * Server-enforced confirmation cards for Orbit Cloud hosted service mutations
  * (docs/cloud-services-design.md §5.2, milestone S4).
  *
- *   - `service_create` and `service_delete` ALWAYS require an owner confirmation card answered by a person
+ *   - `service_create`, `service_grow_disk` and `service_delete` ALWAYS require an owner confirmation card answered by a person
  *     (`decidedById IS NOT NULL`) in Default, Accept Edits, Auto, and Bypass modes.
  *   - `service_deploy`, `service_rollback`, `service_restart`, `service_stop`, and `service_start` require a
  *     person-answered confirmation card in Default and Accept Edits modes, and run directly in Auto and Bypass modes.
@@ -33,6 +34,7 @@ export const SERVICE_RESTART_APPROVAL_TOOL_NAME = 'orbit_service_restart';
 export const SERVICE_STOP_APPROVAL_TOOL_NAME = 'orbit_service_stop';
 export const SERVICE_START_APPROVAL_TOOL_NAME = 'orbit_service_start';
 export const SERVICE_DELETE_APPROVAL_TOOL_NAME = 'orbit_service_delete';
+export const SERVICE_GROW_DISK_APPROVAL_TOOL_NAME = 'orbit_service_grow_disk';
 
 export const SERVICE_APPROVAL_TOOL_NAMES: ReadonlySet<string> = new Set([
   SERVICE_CREATE_APPROVAL_TOOL_NAME,
@@ -42,6 +44,7 @@ export const SERVICE_APPROVAL_TOOL_NAMES: ReadonlySet<string> = new Set([
   SERVICE_STOP_APPROVAL_TOOL_NAME,
   SERVICE_START_APPROVAL_TOOL_NAME,
   SERVICE_DELETE_APPROVAL_TOOL_NAME,
+  SERVICE_GROW_DISK_APPROVAL_TOOL_NAME,
 ]);
 
 export const SERVICE_APPROVAL_REQUIRED = 'SERVICE_APPROVAL_REQUIRED';
@@ -54,6 +57,9 @@ const DEPLOY_NOTICE = 'The app is down while its data is copied and the new vers
 const ROLLBACK_NOTICE = 'Changes the code and its environment variables: the previous version runs again on the data the app has now. '
   + 'Secrets have no versions, so their current values stay. '
   + 'Nothing written since the last deploy is undone. The app is down while it changes.';
+
+const GROW_NOTICE = 'The app restarts to see the new size, and is down while it does. Its data stays. A disk can never shrink again. '
+  + 'The copy that each deploy and backup makes grows with it.';
 
 const SPENT_KEY = 'serviceAppliedAt';
 
@@ -109,6 +115,8 @@ export interface CanonicalServiceCreate {
   cpu: number;
   visibility: 'owner' | 'public';
   publicMinutes: number | null;
+  /** Left out when not asked for. */
+  diskGiB?: number;
   components: ComponentInput[];
 }
 
@@ -132,7 +140,18 @@ export function canonicalServiceCreateTarget(raw: Record<string, unknown>): Cano
     throw new BadRequestException('visibility must be "owner" or "public".');
   }
   const publicMinutes = raw.publicMinutes === undefined || raw.publicMinutes === null ? null : Number(raw.publicMinutes);
-  return { name, purpose, cpu: cpuMillis / 1000, visibility, publicMinutes, components };
+  const disk = raw.diskGiB === undefined || raw.diskGiB === null ? {} : { diskGiB: parseDiskGiB(raw.diskGiB) };
+  return { name, purpose, cpu: cpuMillis / 1000, ...disk, visibility, publicMinutes, components };
+}
+
+/** What a person confirms when a disk grows. */
+export const canonicalServiceGrowDiskTarget = (serviceId: string, raw: Record<string, unknown>) =>
+  ({ serviceId, diskGiB: parseDiskGiB(raw.diskGiB) });
+
+function parseDiskGiB(raw: unknown): number {
+  const diskGiB = typeof raw === 'string' && raw.trim() ? Number(raw) : raw;
+  if (typeof diskGiB !== 'number' || !Number.isInteger(diskGiB) || diskGiB < 1) throw new BadRequestException('diskGiB is a whole number of GiB.');
+  return diskGiB;
 }
 
 /** `current`: the components the app has, which say whose fields those given without a list are. */
@@ -151,7 +170,7 @@ const sourceText = (component: ServiceComponent): string => (component.preset ==
 
 /** One component as the owner reads it on a card: all it will be, and no secret's value. */
 function componentCard(component: ServiceComponent, { components, folders }: AppPlan): Record<string, unknown> {
-  const kept = folders.filter((folder) => folder.component === component.name).map(({ name, path }) => `${name} (${path})`);
+  const kept = folders.filter((folder) => folder.component === component.name).map(folderText);
   return {
     name: component.name,
     source: sourceText(component),
@@ -166,6 +185,7 @@ function componentCard(component: ServiceComponent, { components, folders }: App
     ...(providedByOrbit(component, components).length ? { setByOrbit: providedByOrbit(component, components) } : {}),
     secretsItNeeds: component.requiredSecrets,
     keptFolders: kept,
+    ...(component.notKept ? { notKept: component.notKept.map(({ path, reason }) => `${path} is declared by the image and not kept: ${reason}`) } : {}),
   };
 }
 
@@ -230,9 +250,11 @@ export async function serviceCardInput(
       throw new ForbiddenException('Hosted services are unavailable for this account.');
     }
     const target = canonicalServiceCreateTarget(rawInput);
-    const plan = planNewApp(target.components);
-    const hasUrl = primaryOf(plan.components).url;
     const cpuMillis = Math.round(target.cpu * 1000);
+    const diskGiB = await serviceDiskGiB(lifecycle.db, cpuMillis, target.diskGiB);
+    const plan = await lifecycle.resolveNewApp({ accountId: caller.ownerId }, planNewApp(target.components));
+    const hasUrl = primaryOf(plan.components).url;
+    await lifecycle.requireRoomForNewDisk(diskGiB);
     return {
       action: 'create',
       name: target.name,
@@ -240,7 +262,7 @@ export async function serviceCardInput(
       components: plan.components.map((component) => componentCard(component, plan)),
       cpu: target.cpu,
       memoryMiB: (cpuMillis / 250) * 1024,
-      diskGiB: (cpuMillis / 250) * 4,
+      diskGiB,
       monthlyCoreHours: Math.round(target.cpu * HOURS_A_MONTH * 10) / 10,
       visibility: target.visibility,
       publicMinutes: target.publicMinutes,
@@ -262,7 +284,7 @@ export async function serviceCardInput(
   });
   if (!service) throw new NotFoundException('Hosted service not found.');
 
-  if (toolName === SERVICE_DEPLOY_APPROVAL_TOOL_NAME || toolName === SERVICE_ROLLBACK_APPROVAL_TOOL_NAME || toolName === SERVICE_RESTART_APPROVAL_TOOL_NAME || toolName === SERVICE_START_APPROVAL_TOOL_NAME) {
+  if (toolName === SERVICE_DEPLOY_APPROVAL_TOOL_NAME || toolName === SERVICE_ROLLBACK_APPROVAL_TOOL_NAME || toolName === SERVICE_RESTART_APPROVAL_TOOL_NAME || toolName === SERVICE_START_APPROVAL_TOOL_NAME || toolName === SERVICE_GROW_DISK_APPROVAL_TOOL_NAME) {
     if (!(await lifecycle.isAccountEligible(caller.ownerId))) {
       throw new ForbiddenException('Hosted services are unavailable for this account.');
     }
@@ -279,7 +301,7 @@ export async function serviceCardInput(
   if (toolName === SERVICE_DEPLOY_APPROVAL_TOOL_NAME) {
     const before = await lifecycle.app(service);
     const target = canonicalServiceDeployTarget(service.id, rawInput, before.components);
-    const plan = await lifecycle.deployPlan(service, { components: target.components });
+    const plan = await lifecycle.previewDeploy({ accountId: caller.ownerId }, service, { components: target.components });
     const left = before.folders.filter(({ name }) => !plan.folders.some((folder) => folder.name === name)).map(({ name }) => name);
     return {
       action: 'deploy',
@@ -293,6 +315,22 @@ export async function serviceCardInput(
       afterDeploy: keptSentence(plan.folders),
       ...(left.length ? { noLongerMounted: `The app no longer sees ${left.join(', ')}. The data stays on its disk.` } : {}),
       ...(service.currentReleaseId ? { notice: DEPLOY_NOTICE } : {}),
+      writeSalt,
+      writeDigest: serviceWriteDigest(writeSalt, toolName, target),
+    };
+  }
+
+  if (toolName === SERVICE_GROW_DISK_APPROVAL_TOOL_NAME) {
+    const target = canonicalServiceGrowDiskTarget(service.id, rawInput);
+    await lifecycle.requireGrowth(service, target.diskGiB);
+    const usage = storedDiskUsage(service);
+    return {
+      action: 'grow disk',
+      ...base,
+      diskGiB: target.diskGiB,
+      diskGiBNow: service.diskGiB,
+      ...(usage ? { usedNow: `${Math.round(usage.usedBytes / usage.totalBytes * 100)}%` } : {}),
+      notice: service.state === 'STOPPED' ? GROW_NOTICE.replace(/^.*? Its data/, 'The app is stopped and stays stopped. Its data') : GROW_NOTICE,
       writeSalt,
       writeDigest: serviceWriteDigest(writeSalt, toolName, target),
     };
@@ -346,7 +384,7 @@ export async function claimServiceApproval(
       if (spent.length === 1) return spent[0].id;
     }
   }
-  const action = toolName.replace('orbit_service_', '');
+  const action = toolName.replace('orbit_service_', '').replace(/_/g, ' ');
   throw new ForbiddenException({
     code: SERVICE_APPROVAL_REQUIRED,
     toolName,

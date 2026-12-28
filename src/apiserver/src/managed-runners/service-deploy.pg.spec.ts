@@ -59,7 +59,7 @@ test('a deploy keeps the listed folders, and a failed one returns the previous r
     assert.equal(back.pvcName, `${app.pvcName}-r2`, 'the clone is the volume now');
     assert.equal(back.command, 'app:1');
     const seenView = await view(app.id);
-    assert.deepEqual(seenView.folders, [{ ...UPLOADS, mounted: true }], 'the folder of the failed release is not kept');
+    assert.deepEqual(seenView.folders, [{ ...UPLOADS, mounted: true, fromImage: false, usedBytes: null }], 'the folder of the failed release is not kept');
     assert.equal(seenView.lastDeployFailure?.sequence, 2);
     assert.match(seenView.lastDeployFailure?.failure ?? '', /did not become healthy in time/);
     assert.deepEqual(told(app.id), ['RETURNED']);
@@ -87,7 +87,7 @@ test('a deploy keeps the listed folders, and a failed one returns the previous r
     await deploy(app.id, 'app:1', []);
     await settled(app.id);
     assert.equal((await appFiles(app.id))['/app/uploads/photo'], undefined);
-    assert.deepEqual((await view(app.id)).folders, [{ ...UPLOADS, mounted: false }]);
+    assert.deepEqual((await view(app.id)).folders, [{ ...UPLOADS, mounted: false, fromImage: false, usedBytes: null }]);
 
     await deploy(app.id, 'app:2', [{ name: 'uploads', path: '/srv/uploads', component: 'web' }]);
     await settled(app.id);

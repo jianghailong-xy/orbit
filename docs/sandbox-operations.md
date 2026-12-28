@@ -1259,6 +1259,21 @@ The apiserver now describes an App to the supervisor as a list of components, wh
 
 Going back to the old apiserver after an App with several components was made is not possible for that App: delete it first.
 
+### Updating to an image's own folders and disk sizes (`service-v4`)
+
+The apiserver now tells the supervisor which folders only the image declares, with an option a `service-v3` image does not have
+([cloud-services-design.md §9.11](cloud-services-design.md#911-an-images-own-folders-and-the-size-of-the-disk-as-built)).
+
+1. Publish the new `orbit-sandbox-base`, pull it on the nodes, and confirm its label contains `service-v4`.
+2. Set `sandbox.baseImage` to that digest in the same change that deploys the new apiserver. With the new apiserver on an old
+   image, a deploy of an image that declares a `VOLUME` fails and returns to the release that ran.
+3. No cluster manifest changes. Migration `2473` only adds columns. The service manager's role may already grow a PVC, and
+   `sandbox-data-xfs` has `allowVolumeExpansion`.
+4. An App that runs keeps its folders and its disk. The folders its image declares are kept from its next deploy on, with what
+   it wrote there until then. Its free space is shown from its next start on.
+
+`service-budget` limits the sum of all disks and their copies: 128 GiB of storage has room for one App of 64 GiB, or for two of 32.
+
 ### Off-cluster backups
 
 What is copied, how often, and what limits a delete: [cloud-services-design.md §9.8](cloud-services-design.md#98-off-cluster-backups-step-3).
