@@ -71,6 +71,10 @@ const (
 // the Gemini directory the sign-in writes: Default's, or an added account's.
 func preserveAntigravityGoogleLogin(dir string) (func(bool), error) {
 	path := antigravityTokenFile(dir)
+	// A refresh leaves the sign-in under agy's new name as well, where the fresh flow would still find it.
+	if err := adoptAntigravityUnifiedToken(dir); err != nil {
+		return nil, err
+	}
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		return func(bool) {}, nil
 	} else if err != nil {

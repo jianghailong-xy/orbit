@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// Antigravity: the sign-out deletes the Google sign-in's token file and nothing else in its Gemini
+// Antigravity: the sign-out deletes the Google sign-in's token files and nothing else in its Gemini
 // directory, and the engine then reports Default signed out. Linux only for the recorded agy probe that
 // shows it signed in first (replayGoogleProbe).
 func TestDefaultSignOutAntigravityDeletesOnlyTheTokenFile(t *testing.T) {
@@ -27,8 +27,11 @@ func TestDefaultSignOutAntigravityDeletesOnlyTheTokenFile(t *testing.T) {
 	spec := engineSpec{name: "Antigravity", bin: providerAntigravity, exe: "agy"}
 	assertDefaultSignedIn(t, probeEngines([]engineSpec{spec}, filepath.Dir(bin)))
 
+	// A refresh leaves the sign-in under agy's new name too (contract §16.15).
+	refreshed := []string{rel + "-unified", rel + "-unified-session"}
+	writeSiblings(t, root, refreshed...)
 	before := fileDigests(t, root)
 	signOutDone(t, providerAntigravity)
-	assertOnlyRemoved(t, before, fileDigests(t, root), []string{rel}, siblings)
+	assertOnlyRemoved(t, before, fileDigests(t, root), append(refreshed, rel), siblings)
 	assertDefaultSignedOut(t, probeEngines([]engineSpec{spec}, filepath.Dir(bin)))
 }

@@ -235,7 +235,7 @@ func startAgyACPClient(ctx context.Context, job *ClaimedSession, execDir, gemini
 		waitErr := waitSessionProcessTree(cmd)
 		stderrWriter.flush()
 		if c.tokenCopy != "" {
-			if err := os.Remove(c.tokenCopy); err != nil && !errors.Is(err, os.ErrNotExist) {
+			if _, err := removeAntigravityTokenFiles(c.tokenCopy); err != nil {
 				logln("antigravity acp: removing Google sign-in copy failed:", err)
 			}
 		}
@@ -2311,10 +2311,10 @@ func runAntigravityACPSessionProcess(
 		envChanged := false
 		for _, reload := range pendingReloads {
 			applyRuntimeReload(job, reload.Content)
-			if len(reload.Env) > 0 {
+			// An empty environment is a change too: it is how a move onto Default is told.
+			if applyProviderEnv(job, reload) {
 				envChanged = true
 			}
-			applyProviderEnv(job, reload)
 		}
 		pendingReloads = nil
 		wantMode := strings.TrimSpace(job.Agent.PermissionMode)
