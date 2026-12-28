@@ -165,6 +165,8 @@ func windowBarRender(_ content: some View, dark: Bool, margin: CGFloat = 10) thr
     let host = NSHostingView(rootView: content
         .fixedSize()
         .padding(margin)
+        // The canvas fills the whole picture: a transparent edge pixel would read as black, which is ink in light mode.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(OrbitTokens.Palette.canvas))
     let size = host.fittingSize
     host.frame = NSRect(origin: .zero, size: size)
