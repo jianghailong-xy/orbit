@@ -412,7 +412,7 @@ func startAgyProcess(ctx context.Context, job *ClaimedSession, execDir, geminiDi
 		stderr.flush()
 		// The sign-in copy lives exactly as long as the agy that runs on it.
 		if p.tokenCopy != "" {
-			if err := os.Remove(p.tokenCopy); err != nil && !errors.Is(err, os.ErrNotExist) {
+			if _, err := removeAntigravityTokenFiles(p.tokenCopy); err != nil {
 				logln("antigravity: removing the session's Google sign-in copy failed:", err)
 			}
 		}

@@ -1705,6 +1705,8 @@
   "messageOpenRequest": "Open the request ↗",
   "messageHandedBack": "Handed back by Orbit, not typed by you",
   "messageNeverSeen": "The session never saw the request.",
+  "messageFromDingTalk": "From DingTalk",
+  "messageFromDingTalkNamed": "From DingTalk · {name}",
   "messageFromFeishu": "From Feishu",
   "messageFromFeishuNamed": "From Feishu · {name}",
   "messageFromNamed": "From {name}",

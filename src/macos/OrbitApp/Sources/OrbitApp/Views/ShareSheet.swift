@@ -40,8 +40,8 @@ struct ShareSheet: View {
 
     init(kind: ShareRootKind, rootID: String, baseURL: URL, tokenStore: TokenStore,
          guests: SessionGuestContext? = nil,
-         onAccessChange: @escaping () -> Void = {},
-         onChange: @escaping (ShareLinkRead) -> Void = { _ in }) {
+         onChange: @escaping (ShareLinkRead) -> Void = { _ in },
+         onAccessChange: @escaping () -> Void = {}) {
         self.kind = kind
         self.rootID = rootID
         self.baseURL = baseURL

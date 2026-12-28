@@ -37,6 +37,24 @@ final class ExternalSenderTests: XCTestCase {
         }
     }
 
+    /// A connected DingTalk group's member (docs/design/dingtalk-bot.md §5.1): read, headed and named on the row as a Feishu one is.
+    func testADingTalkSenderIsNamedInBothPlaces() throws {
+        let from = ExternalMessageFrom(source: "DINGTALK", name: "Li Lei")
+        XCTAssertEqual(ExternalSender.parse(.object(["source": .string("DINGTALK"), "name": .string(" Li Lei ")])), from)
+        XCTAssertEqual(ExternalSender.parse(.object(["source": .string("DINGTALK"), "name": .null])), ExternalMessageFrom(source: "DINGTALK", name: nil))
+        XCTAssertEqual(ExternalSender.label(from), "From DingTalk · Li Lei")
+        XCTAssertEqual(ExternalSender.label(ExternalMessageFrom(source: "DINGTALK", name: nil)), "From DingTalk")
+
+        let named = try row(#","lastUserFromExternal":{"source":"DINGTALK","name":"Li Lei"}"#)
+        XCTAssertEqual(named.lastUserFromExternal, from)
+        XCTAssertEqual(SessionLine.make(for: named, live: true), SessionLine(text: "From DingTalk · Li Lei: Fix the build", tone: .preview))
+
+        var reducer = TranscriptReducer()
+        reducer.apply(try echo(#"{"source": "DINGTALK", "name": "Li Lei"}"#))
+        XCTAssertEqual(try bubble(reducer).externalSender, from)
+        XCTAssertEqual(try bubble(reducer).text, "Fix the build")
+    }
+
     func testTheGuestsLabelIsFromAndTheirName() {
         XCTAssertEqual(ExternalSender.label(ExternalMessageFrom(source: "ORBIT_GUEST", name: "Alice Chen")), "From Alice Chen")
     }
@@ -250,13 +268,14 @@ final class ExternalSenderTests: XCTestCase {
     func testTheWordsAreTheWebsOwn() throws {
         let lib = try source(Self.webLib)
         let swift = try source("src/macos/OrbitKit/Sources/OrbitKit/Transcript/ExternalSender.swift")
-        for key in ["messageFromFeishu", "messageFromFeishuNamed", "messageFromNamed"] {
+        for key in ["messageFromFeishu", "messageFromFeishuNamed", "messageFromDingTalk", "messageFromDingTalkNamed", "messageFromNamed"] {
             XCTAssertTrue(lib.contains("'sessions.\(key)'"), "\(Self.webLib) is missing sessions.\(key)")
             XCTAssertTrue(swift.contains("OrbitL10n.Sessions.\(key)"), "ExternalSender.swift is missing OrbitL10n.Sessions.\(key)")
         }
         XCTAssertEqual(ExternalSender.fromFeishu, "From Feishu")
         let zh = OrbitL10n(.zhHans)
         for from in [ExternalMessageFrom(name: "Li Lei"), ExternalMessageFrom(name: nil),
+                     ExternalMessageFrom(source: ExternalSender.dingtalkSource, name: "Li Lei"),
                      ExternalMessageFrom(source: ExternalSender.guestSource, name: "Li Lei")] {
             XCTAssertNotEqual(ExternalSender.label(from, l10n: zh), ExternalSender.label(from))
             XCTAssertTrue(try XCTUnwrap(SessionLine.externalLine("Hi", from, l10n: zh)).text
@@ -266,6 +285,12 @@ final class ExternalSenderTests: XCTestCase {
                       "the web's EXTERNAL_SENDER_NAME_SEPARATOR drifted from \(ExternalSender.nameSeparator.debugDescription)")
         XCTAssertTrue(lib.contains("from.source !== '\(ExternalSender.feishuSource)'"),
                       "the web reads another source than \(ExternalSender.feishuSource)")
+        XCTAssertTrue(lib.contains(
+            "if (from.source === '\(ExternalSender.dingtalkSource)') return { source: '\(ExternalSender.dingtalkSource)', name };"),
+                      "the web reads a DingTalk sender by another rule")
+        XCTAssertTrue(lib.contains(
+            "return from.name ? t('sessions.messageFromDingTalkNamed', { name: from.name }) : t('sessions.messageFromDingTalk');"),
+                      "the web's DingTalk label changed shape")
         // A guest: read only with a name, and labelled `From <name>`.
         XCTAssertTrue(lib.contains(
             "if (from.source === '\(ExternalSender.guestSource)') return name ? { source: '\(ExternalSender.guestSource)', name } : null;"),

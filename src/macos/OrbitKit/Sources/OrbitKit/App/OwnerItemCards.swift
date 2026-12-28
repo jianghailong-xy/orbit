@@ -2261,7 +2261,7 @@ public enum ExceptionCards {
     /// the two instants the row carries. Nil when the row predates the facts.
     public static func leaseSilentMinutes(_ row: ProjectOpenItemRow) -> Int? {
         guard let reported = row.lease?.lastReportAt.flatMap(RelativeTime.parse),
-              let opened = (row.escalatedAt ?? row.waitingSince).flatMap(RelativeTime.parse)
+              let opened = RelativeTime.parse(row.escalatedAt ?? row.waitingSince)
         else { return nil }
         return max(1, Int((opened.timeIntervalSince(reported) / 60).rounded(.down)))
     }

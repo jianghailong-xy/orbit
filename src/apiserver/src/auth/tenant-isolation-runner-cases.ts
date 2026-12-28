@@ -2675,6 +2675,12 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     'the 256-bit pollToken is the credential, found by its SHA-256 hash; once approved it reads only the single '
     + 'feishu_app row matching (decidedById, appId) and returns safe status booleans only — '
     + 'feishu/feishu-setup-sessions.service.ts:138',
+  'POST /integrations/dingtalk/setup-sessions':
+    'opens an agent-first DingTalk setup (docs/design/dingtalk-bot.md §10): writes a new dingtalk_setup_session row of its own, '
+    + 'asks DingTalk nothing and names no existing account object — dingtalk/dingtalk-setup-sessions.service.ts:81',
+  'POST /integrations/dingtalk/setup-sessions/poll':
+    'the 256-bit pollToken is the credential, found by its SHA-256 hash; once approved it reads only the approver\'s own app, '
+    + 'and only while that is the Client ID it staged — dingtalk/dingtalk-setup-sessions.service.ts:113',
   'GET /auth/google/start':
     'starts a Google sign-in flow of its own (a new row, a browser cookie); takes no id — google-login.service.ts:277',
   'GET /auth/google/callback':

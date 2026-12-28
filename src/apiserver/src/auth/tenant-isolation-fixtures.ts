@@ -837,6 +837,22 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
         pollExpiresAt: new Date(Date.now() + 1_800_000),
       },
     });
+    // The same code on both platforms' tables: each has its own.
+    const dingtalkSetupUserCode = feishuSetupUserCode;
+    await db.dingTalkSetupSession.create({
+      data: {
+        userCode: dingtalkSetupUserCode,
+        pollTokenHash: createHash('sha256').update(`${dingtalkSetupUserCode}-dingtalk-poll-${name}`).digest('hex'),
+        clientId: `ding${createHash('sha256').update(`dingtalk-setup-${name}-${RUN}`).digest('hex').slice(0, 16)}`,
+        requesterIp: '127.0.0.1',
+        status: 'APPROVED',
+        decidedById: personId,
+        accountId: ownerId,
+        decidedAt: new Date(),
+        approvalExpiresAt: new Date(Date.now() + 600_000),
+        pollExpiresAt: new Date(Date.now() + 1_800_000),
+      },
+    });
     const device = await db.deviceToken.create({
       data: {
         userId: personId, token: `census-${name}-${RUN}`, platform: 'android', environment: 'production',
@@ -943,10 +959,16 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
     const feishuChatRouteId = await feishuChatRoute('group');
     const spareFeishuChatRouteId = await feishuChatRoute('spare-group');
     // A DingTalk app of the account's, switched off for the same reason (docs/design/dingtalk-bot.md §3).
-    await db.dingTalkApp.upsert({
+    const dingtalkApp = await db.dingTalkApp.upsert({
       where: { ownerId }, update: {},
       create: { ownerId, clientId: `ding${randomUUID().replace(/-/g, '').slice(0, 16)}`, clientSecretEnc: 'census:not:a-secret', enabled: false },
     });
+    // And two groups connected to it (§5).
+    const dingtalkChatRoute = async (chat: string) => (await db.dingTalkChatRoute.create({
+      data: { appId: dingtalkApp.id, conversationId: `cid-${chat}-${randomUUID().slice(0, 8)}`, workspaceId, permissionMode: 'default', enabled: true, confirmedAt: new Date() },
+    })).id;
+    const dingtalkChatRouteId = await dingtalkChatRoute('group');
+    const spareDingtalkChatRouteId = await dingtalkChatRoute('spare-group');
     // Two other accounts invited to reply in the session (docs/session-guests-design.md): one the owner invites again, one
     // the owner's remove takes out.
     const guest = async (label: string) => {
@@ -981,6 +1003,7 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
       deviceUserCode,
       cliLoginUserCode,
       feishuSetupUserCode,
+      dingtalkSetupUserCode,
       deviceToken: device.token,
       deviceRegistrationId: device.id,
       workspaceId,
@@ -1052,6 +1075,7 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
       wikiPlanCardId,
       wikiTopicSlug: 'census',
       feishuChatRouteId,
+      dingtalkChatRouteId,
       guestEmail,
       adminSubjectId: adminSubject.userId,
       adminSubjectTokenId,
@@ -1091,6 +1115,7 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
         tagId: idOf(await as('POST', '/session-tags', { name: `${name} spare tag`, color: '#663399' }), 'a spare tag'),
         shareLinkId,
         feishuChatRouteId: spareFeishuChatRouteId,
+        dingtalkChatRouteId: spareDingtalkChatRouteId,
         guestUserId: spareGuestUserId,
         listId: idOf(await as('POST', '/task-lists', { title: `${name} spare list` }), 'a spare list'),
         taskId: await task(`${work} spare task`),

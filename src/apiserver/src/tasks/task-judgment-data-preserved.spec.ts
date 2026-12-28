@@ -4282,8 +4282,21 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // approval cards (nullable columns, one CHECK, three indexes). The one UPDATE fills the new chat column of dingtalk_app.
       // No task, preserved relation, trigger, function or DONE fence is named: its approval_id is only a pointer.
       '2453_dingtalk_alerts',
-      // 2454 is one index on `activity`, built CONCURRENTLY. No row is written.
-      '2454_team_audit_idx'],
+      // 2454 creates dingtalk_chat_route, keyed to dingtalk_app and workspace, adds a default-false flag to dingtalk_thread and a
+      // nullable column to dingtalk_inbound_event, and admits DINGTALK in the closed CHECKs of "conversation_turn"'s external
+      // sender and "session"'s copy of it; 2455 validates them. No row is written, and no task, preserved relation,
+      // trigger, function or DONE fence is named.
+      '2454_dingtalk_groups', '2455_dingtalk_external_sender_validate',
+      // 2456 adds a nullable column to dingtalk_chat_route. No row is written, and no task, preserved relation, trigger, function or
+      // DONE fence is named: its session_id is only a pointer.
+      '2456_dingtalk_group_follows',
+      // 2457 creates dingtalk_setup_session with its indexes and a foreign key to "user". No row is written, and no task,
+      // preserved relation, trigger, function or DONE fence is named.
+      '2457_dingtalk_setup_session',
+      // 2458 is one index on `activity`, built CONCURRENTLY. No row is written.
+      '2458_team_audit_idx',
+      // 2459 adds the nullable dingtalk_setup_session.account_id, the account a setup was decided in. No row is written.
+      '2459_dingtalk_setup_session_account'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

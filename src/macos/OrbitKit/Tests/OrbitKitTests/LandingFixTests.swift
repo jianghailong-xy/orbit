@@ -194,4 +194,12 @@ final class LandingFixTests: XCTestCase {
         XCTAssertEqual(LandingFix.itemDetail(row, now: now),
                        "The task's session is on it · 4m · round 1 of 2 · nothing was pushed")
     }
+
+    func testALandingErrorsRowNamesItInWords() throws {
+        let row = try JSONDecoder().decode(ProjectOpenItemRow.self, from: Data("""
+        {"itemId": "i1", "kind": "INTEGRATION_ERROR", "title": "Landing error",
+         "waitingSince": "2026-11-23T10:02:00.000Z", "assignee": "COORDINATOR", "taskId": "t1"}
+        """.utf8))
+        XCTAssertEqual(LandingFix.itemHead(row, taskTitle: "Fix login"), "Landing error · Fix login")
+    }
 }

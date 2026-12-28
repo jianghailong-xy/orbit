@@ -2870,7 +2870,8 @@ export interface ClaudeAccountSwapResult {
 /** Runner → control plane: progress of a sign-in relay. */
 export interface LoginResult {
   /** `awaiting_code` (paste-back flow) and `awaiting_approval` (device flow) carry `url`; only
-   *  the latter carries `userCode`; `failed` carries `message`. */
+   *  the latter carries `userCode`; `failed` carries `message`, and `url` when there is a page the person
+   *  has to open before trying again. */
   status: 'awaiting_code' | 'awaiting_approval' | 'done' | 'failed';
   url?: string;
   /** The one-time code the user types on the sign-in page, for the device flow. */
@@ -3228,6 +3229,7 @@ export interface RunnerLoginState {
   status: 'pending' | 'awaiting_code' | 'awaiting_approval' | 'done' | 'failed' | null;
   /** Which engine this relay is signing in; null when nothing is in flight. */
   engine: LoginEngine | null;
+  /** The sign-in page while one is waiting; with `failed`, the page to open before trying again, if any. */
   url: string | null;
   /** Set with `awaiting_approval`: the code to enter on the page at `url`. */
   userCode: string | null;

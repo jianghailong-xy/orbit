@@ -266,6 +266,20 @@ test('the owner channel refuses a personal access token door by door and field b
   const chatToChange = await connectedChat('to-change');
   const chatToRemove = await connectedChat('to-remove');
   const chatRow = (id: string) => db.feishuChatRoute.findUnique({ where: { id } });
+  // The same of a DingTalk app (docs/design/dingtalk-bot.md §5).
+  // On, so that its setup door answers what it says of the runner rather than of the switch.
+  await db.dingTalkDeploymentSetting.create({ data: { id: 1, allowed: true } });
+  const dingtalkApp = await db.dingTalkApp.create({
+    data: { ownerId: userId, clientId: `ding-owner-channel-${RUN}`, clientSecretEnc: 'owner:channel:not-a-secret', enabled: false, ownerStaffId: 'staff-owner', ownerCorpId: 'corp-1' },
+  });
+  const dingtalkChat = async (chat: string, data: Record<string, unknown> = { workspaceId, permissionMode: 'default', enabled: true, confirmedAt: new Date() }) =>
+    (await db.dingTalkChatRoute.create({ data: { appId: dingtalkApp.id, conversationId: `cid-${chat}-${RUN}`, ...data } })).id;
+  const pendingDingtalk = await dingtalkChat('pending', {
+    ticketHash: hashChatTicket(chatTicket), ticketStaffId: 'staff-owner', ticketExpiresAt: new Date(Date.now() + 30 * 60_000),
+  });
+  const dingtalkToChange = await dingtalkChat('to-change');
+  const dingtalkToRemove = await dingtalkChat('to-remove');
+  const dingtalkRow = (id: string) => db.dingTalkChatRoute.findUnique({ where: { id } });
 
   // A hosted service of the account's (docs/cloud-services-design.md §5.2, §6), stopped so that no sweep acts on it: public
   // now, with one secret to delete.
@@ -653,6 +667,27 @@ test('the owner channel refuses a personal access token door by door and field b
       login: 200,
       observe: async () => (await chatRow(chatToRemove)) !== null,
     },
+    // And a DingTalk group.
+    {
+      route: 'POST /integrations/dingtalk/chats/confirm',
+      path: '/integrations/dingtalk/chats/confirm',
+      body: { ticket: chatTicket, workspaceId, permissionMode: 'acceptEdits', allowedStaffIds: ['staff-member'], maxConcurrentSessions: 3, sessionsPerDay: 7 },
+      login: 201,
+      observe: async () => (await dingtalkRow(pendingDingtalk))?.confirmedAt ?? null,
+    },
+    {
+      route: 'PATCH /integrations/dingtalk/chats/:id',
+      path: `/integrations/dingtalk/chats/${dingtalkToChange}`,
+      body: { maxConcurrentSessions: 5 },
+      login: 200,
+      observe: async () => (await dingtalkRow(dingtalkToChange))?.maxConcurrentSessions,
+    },
+    {
+      route: 'DELETE /integrations/dingtalk/chats/:id',
+      path: `/integrations/dingtalk/chats/${dingtalkToRemove}`,
+      login: 200,
+      observe: async () => (await dingtalkRow(dingtalkToRemove)) !== null,
+    },
     // Opening the Feishu bot to everyone the app is available to (§14.1): the token writes no column of the app.
     {
       route: 'PUT /integrations/feishu/access',
@@ -675,6 +710,16 @@ test('the owner channel refuses a personal access token door by door and field b
       login: 404,
     },
     { route: 'POST /integrations/feishu/setup-sessions/:userCode/deny', path: '/integrations/feishu/setup-sessions/ZZZZ2-ZZZZ3/deny', login: 404 },
+    // And the DingTalk ones (docs/design/dingtalk-bot.md §10).
+    { route: 'POST /integrations/dingtalk/agent-setup', path: '/integrations/dingtalk/agent-setup', login: 409 },
+    { route: 'GET /integrations/dingtalk/setup-sessions/:userCode', path: '/integrations/dingtalk/setup-sessions/ZZZZ2-ZZZZ3', login: 404 },
+    {
+      route: 'POST /integrations/dingtalk/setup-sessions/:userCode/approve',
+      path: '/integrations/dingtalk/setup-sessions/ZZZZ2-ZZZZ3/approve',
+      body: { clientSecret: 'not-used' },
+      login: 404,
+    },
+    { route: 'POST /integrations/dingtalk/setup-sessions/:userCode/deny', path: '/integrations/dingtalk/setup-sessions/ZZZZ2-ZZZZ3/deny', login: 404 },
     // A scheduled task's create cards, pressed for real: the token writes nothing, the login's press decides the card.
     {
       route: 'POST /schedule-requests/:id/allow', path: `/schedule-requests/${cardToAllow}/allow`, body: {},

@@ -167,8 +167,7 @@
 }
 /* New session is a plain bordered button: in dark, blue already means the selected row, your own
    messages and links. */
-:root[data-theme='dark'] .session-new,
-:root[data-theme='dark'] .session-new.active {
+:root[data-theme='dark'] .session-new {
   background: transparent;
   border-color: var(--border);
   color: var(--text-1);
@@ -3411,6 +3410,7 @@ button.toast--pill:focus-visible {
   border-radius: 8px;
   background: var(--brand-tint);
   color: var(--brand);
+  font: inherit;
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
@@ -3430,13 +3430,35 @@ button.toast--pill:focus-visible {
   color: var(--brand);
   opacity: 0.6;
 }
-.session-new.active {
-  background: var(--brand-tint);
-  border-color: var(--brand-border);
+.session-col-head:has(.session-new) {
+  container: session-head / inline-size;
 }
-/* Search row. Shaped like the field it opens instead of a bare magnifier, so it reads as
-   "search" without a tooltip, and full-width so it's a real target on touch — the one place
-   ⌘K can't be pressed. Sits under New session and stays quiet: same column, lower priority. */
+.session-col-head .session-new {
+  height: 32px;
+  margin: 0 0 0 auto;
+  gap: 5px;
+  padding: 0 9px;
+  background: var(--brand-strong);
+  border-color: transparent;
+  color: var(--on-brand, #fff);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.session-col-head .session-new:hover {
+  background: var(--brand);
+}
+.session-col-head .session-new-kbd {
+  margin-left: 3px;
+  color: inherit;
+  opacity: 1;
+}
+@container session-head (width < 360px) {
+  .session-new-kbd { display: none; }
+}
+@container session-head (width < 255px) {
+  .session-new-label { display: none; }
+  .session-new { width: 32px; justify-content: center; }
+}
 /* Rows picked with Shift/⌘-click (docs/mocks/session-multi-select-trash): the bar in the search field's place,
    and the picked rows tinted as the open one is. */
 .session-picked-bar {
@@ -3495,13 +3517,24 @@ button.toast--pill:focus-visible {
 .session-trash-empty:hover {
   text-decoration: underline;
 }
+.session-search-row {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  margin: 0 0 8px;
+  container: search-row / inline-size;
+}
+.session-col-head:has(.session-new) + .session-search-row {
+  margin-top: 6px;
+}
 .session-search {
+  container: session-search / inline-size;
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex: none;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
   height: 34px;
-  margin: 0 0 8px;
   padding: 0 8px;
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
@@ -3564,6 +3597,7 @@ button.toast--pill:focus-visible {
   font-size: 10px;
 }
 .session-search-kbd {
+  white-space: nowrap;
   margin-left: auto;
   padding: 1px 6px;
   border: 1px solid var(--border);
@@ -3682,6 +3716,27 @@ button.toast--pill:focus-visible {
 .session-scope-menu .anticon {
   font-size: 10px;
   color: var(--text-4);
+}
+.session-search-row .session-scope-menu {
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-1);
+  white-space: nowrap;
+}
+.session-search-row .anticon-filter {
+  font-size: 13px;
+  color: var(--text-2);
+}
+@container search-row (width < 290px) {
+  .session-scope-menu .anticon-filter { display: none; }
+}
+@container session-search (width < 185px) {
+  .session-search-kbd { display: none; }
+}
+@container session-search (width < 75px) {
+  .session-search-label { position: absolute; width: 1px; clip-path: inset(50%); }
+  .anticon-search { margin: auto; }
 }
 .session-scope-menu:hover {
   background: var(--bg-sunken);
@@ -28066,6 +28121,10 @@ a.evidence-decision-receipt-title:hover {
 }
 .feishu-agent-setup {
   margin-bottom: 16px;
+}
+/* Under a request to approve: the settings pages take a card's own margin away. */
+.feishu-setup-approval + .feishu-agent-setup {
+  margin-top: 28px;
 }
 .feishu-agent-launch {
   display: flex;

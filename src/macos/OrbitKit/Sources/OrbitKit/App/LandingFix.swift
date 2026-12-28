@@ -497,7 +497,7 @@ public enum LandingFix {
         let task = (taskTitle?.isEmpty == false ? taskTitle : nil) ?? row.title
         switch row.kind {
         case .integrationCheckFailed: return l10n.t(OrbitL10n.Projects.landingFixItemCheckFailed, ["task": .text(task)])
-        case .integrationError: return "\(TaskLandingCopy.Words(l10n).label("ERROR")) · \(task)"
+        case .integrationError: return [TaskLandingCopy.Words(l10n).label("ERROR"), task].compactMap { $0 }.joined(separator: " · ")
         default: return l10n.t(OrbitL10n.Projects.landingFixItemConflict, ["task": .text(task)])
         }
     }

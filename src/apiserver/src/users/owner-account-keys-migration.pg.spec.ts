@@ -53,6 +53,7 @@ const PEOPLE: Record<string, string> = {
   'client_version.user_id': 'who runs the client',
   'conversation_turn.sent_by_id': 'who sent the message',
   'device_token.user_id': 'whose device it is',
+  'dingtalk_setup_session.decided_by_id': 'who approved or declined the setup (its account_id is the account)',
   'email_outbox.user_id': 'who the email is for',
   'feishu_member.user_id': 'the member a Feishu person is',
   'feishu_setup_session.decided_by_id': 'who approved or declined the setup (its account_id is the account)',
