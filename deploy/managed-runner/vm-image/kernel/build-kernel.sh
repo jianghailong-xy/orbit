@@ -7,10 +7,9 @@
 # The tarball is checked against kernel.org's signed sha256sums.asc (pinned autosigner
 # fingerprint, and the pinned sha256 of the tarball must be in the signed list). The build uses
 # the pinned resolved config in guest-6.12.config: olddefconfig must not change it, and
-# check-config.sh must find every option of guest-kernel.fragment in it. One patch is applied,
-# patches/virtio-blk-ignore-wce.patch (docs/cloud-runner-microvm-flush.md), which changes nothing
-# unless the kernel command line asks for it. The compile runs in the pinned Debian container from
-# pins.env, with apt pinned to the snapshot date there. The result is OUT/vmlinux with
+# check-config.sh must find every option of guest-kernel.fragment in it. Every patch
+# in patches/ is applied; each says at its top why it is there. The compile runs in the pinned
+# Debian container from pins.env, with apt pinned to the snapshot date there. The result is OUT/vmlinux with
 # OUT/vmlinux.sha256 beside it.
 #
 # --resolve is the deliberate way to re-derive the pinned config, used only when taking a new
@@ -71,7 +70,7 @@ docker run --rm --memory "${KERNEL_BUILD_MEMORY:-16g}" \
   -v "$tarball:/in/linux.tar.xz:ro" \
   -v "$HERE/guest-kernel.fragment:/in/fragment:ro" \
   -v "$HERE/check-config.sh:/in/check-config.sh:ro" \
-  -v "$HERE/patches/virtio-blk-ignore-wce.patch:/in/patch:ro" \
+  -v "$HERE/patches:/in/patches:ro" \
   -v "$pinmount" -v "$OUT:/out" \
   -e KVER="$KVER" -e JOBS="$JOBS" -e MODE="$mode" -e DEBIAN_SNAPSHOT="$DEBIAN_SNAPSHOT" \
   "$BUILDER_IMAGE" bash -euo pipefail -c '
@@ -86,7 +85,7 @@ docker run --rm --memory "${KERNEL_BUILD_MEMORY:-16g}" \
     apt-get -qq update && apt-get -qq install -y --no-install-recommends \
       build-essential bc bison flex libelf-dev libssl-dev xz-utils cpio python3 patch binutils >/dev/null
     mkdir -p /build && tar -xJf /in/linux.tar.xz -C /build && cd /build/linux-$KVER
-    patch -p1 < /in/patch
+    for p in /in/patches/*.patch; do patch -p1 < "$p"; done
     if [ "$MODE" = pinned ]; then
       cp /pin/guest-6.12.config .config
       make -s olddefconfig

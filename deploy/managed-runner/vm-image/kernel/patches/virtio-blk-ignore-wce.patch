@@ -1,6 +1,6 @@
 virtio_blk: ignore_wce=1 assumes a write cache whenever the device offers flushes
 
-The guest kernel's one patch (docs/cloud-runner-microvm-flush.md; finding 14 of docs/cloud-runner-microvm-spike.md).
+The guest kernel's flush patch (docs/cloud-runner-microvm-flush.md; finding 14 of docs/cloud-runner-microvm-spike.md).
 Applied by build-kernel.sh to the pinned 6.12 LTS. It changes nothing unless the kernel command line carries
 virtio_blk.ignore_wce=1, which the launcher must pass for the volume to be durable.
 

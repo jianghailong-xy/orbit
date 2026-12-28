@@ -1,0 +1,29 @@
+libnvdimm: finish registering the pmem disk before the root is mounted
+
+The guest's root is /dev/pmem0. libnvdimm registers the region, the namespace and the disk from async work in a domain of
+its own that is ASYNC_DOMAIN_EXCLUSIVE, which async_synchronize_full() does not wait for. That call is what the kernel
+relies on before it mounts root= (wait_for_device_probe() in prepare_namespace()) and before it runs an initramfs's /init
+(kernel_init()), so both could start while the disk was still on its way.
+
+What was seen: device_add_disk() makes the /dev/pmem0 node first and the block device behind it a little later
+(bdev_add()). An open in between fails with ENXIO: "/dev/pmem0: Can't open blockdev", no root, and a panic when the
+initramfs's switch_root, as PID 1, gives up ("Attempted to kill init!"). It takes a busy host to hit.
+
+What it does: the domain takes part in async_synchronize_full(), so both places wait until the disk can be opened.
+Nothing else changes: the work is as asynchronous as before, and nd_synchronize() waits for the same domain.
+
+--- a/drivers/nvdimm/bus.c
++++ b/drivers/nvdimm/bus.c
+@@ -478,7 +478,11 @@
+ 	return !!test_bit(to_nd_device_type(dev), &nd_drv->type);
+ }
+ 
+-static ASYNC_DOMAIN_EXCLUSIVE(nd_async_domain);
++/*
++ * Not exclusive: a pmem disk can be the root, so the kernel must wait for its
++ * registration before it mounts the root or starts the initramfs's init.
++ */
++static ASYNC_DOMAIN(nd_async_domain);
+ 
+ void nd_synchronize(void)
+ {

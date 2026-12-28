@@ -6,7 +6,9 @@ pinned in [pins.env](pins.env):
 1. **The guest kernel** ([kernel/](kernel)): a pinned 6.12 LTS `vmlinux` for Cloud Hypervisor's
    direct kernel boot (PVH), checked against kernel.org's signed `sha256sums.asc`, built on the
    pinned resolved config `kernel/guest-6.12.config`, carrying the flush patch
-   (`kernel/patches/virtio-blk-ignore-wce.patch`, [docs/cloud-runner-microvm-flush.md](../../docs/cloud-runner-microvm-flush.md)).
+   (`kernel/patches/virtio-blk-ignore-wce.patch`, [docs/cloud-runner-microvm-flush.md](../../docs/cloud-runner-microvm-flush.md))
+   and the root patch (`kernel/patches/nvdimm-wait-for-pmem-root.patch`), which has the kernel wait for the pmem disk
+   before it mounts the root from it.
 2. **The read-only erofs root** ([rootfs/](rootfs)): the released runner image flattened by
    [rootfs/build-rootfs.sh](rootfs/build-rootfs.sh) into an uncompressed erofs image built with
    `-E noinline_data`, so erofs maps every file directly and DAX works over virtio-pmem
@@ -54,6 +56,7 @@ never published to the production registry without the owner's OK.**
 | kernel tarball | `KERNEL_VERSION`, `KERNEL_SHA256` | the sha256 must appear in kernel.org's `sha256sums.asc`, whose signature must be by the pinned autosigner `KERNEL_AUTOSIGNER` |
 | resolved config | `kernel/guest-6.12.config` | its generated header names the version; `olddefconfig` must not change it; `check-config.sh` must find every option of `kernel/guest-kernel.fragment` in it |
 | flush patch | `kernel/patches/virtio-blk-ignore-wce.patch` | `patch -p1` must apply; the built vmlinux must carry the parameter name; the flush test proves the behavior |
+| root patch | `kernel/patches/nvdimm-wait-for-pmem-root.patch` | `patch -p1` must apply; without it a boot on a busy host can panic with no root |
 | build container | `BUILDER_IMAGE` digest | apt is pinned to `DEBIAN_SNAPSHOT`, the date the image's own sources file names |
 | Cloud Hypervisor | `CH_VERSION`, `CH_SHA256`, `CHR_SHA256` | sha256 of both release binaries, as GitHub publishes them |
 | runner image | `RUNNER_IMAGE` digest (`RUNNER_IMAGE_TAG` for reference) | docker resolves the digest; the root build verifies its contents (see below) |
@@ -191,6 +194,7 @@ vm-image/
 │   ├── guest-kernel.fragment    the required options, each with its reason
 │   ├── guest-6.12.config        the pinned resolved config
 │   └── patches/
+│       ├── nvdimm-wait-for-pmem-root.patch   the root patch: the pmem disk before the root
 │       └── virtio-blk-ignore-wce.patch   the flush patch (the flush doc)
 ├── rootfs/
 │   ├── build-rootfs.sh          runner image → uncompressed erofs with -E noinline_data
