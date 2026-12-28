@@ -23,5 +23,8 @@ export async function purgeAccountServices(db: PrismaClient, lifecycle: ServiceL
 }
 
 export async function deleteAccountServiceRows(tx: Prisma.TransactionClient, accountId: string): Promise<number> {
+  // Nothing opens the copies any more. The backup sweep deletes them once the bucket's lock ends.
+  await tx.managedServiceBackup.deleteMany({ where: { set: { ownerId: accountId } } });
+  await tx.managedServiceBackupSet.updateMany({ where: { ownerId: accountId }, data: { passwordEnc: null, purgeAt: new Date() } });
   return (await tx.managedService.deleteMany({ where: { accountId, ...PURGED } })).count;
 }

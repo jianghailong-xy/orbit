@@ -103,6 +103,46 @@ export interface TransactionUnit {
  */
 export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
+    at: 'managed-runners/service-backups.ts#restore', shape: 'TX_BARE', isolation: '', attempts: 1,
+    locks: "Under the outer service advisory lock: inserts the restore, then updates the service, fenced on its state and stop reason.",
+    identity: "The one restore under way that restore_id names; a service that has one is refused before the unit.",
+    replay: "The restore and the closed app commit together or not at all.",
+    effects: "A dry-run clone asks the quota before it. The Pod of a copy being made is deleted after it.",
+    answer: "A copy that is not the service's is 404, and a service already changing is 409, with nothing written.",
+  },
+  {
+    at: 'managed-runners/service-backups.ts#copy', shape: 'TX_BARE', isolation: '', attempts: 1,
+    locks: "The first write, under the outer service advisory lock and only while the row has this job's lease, inserts the copy. The unit then updates that copy, fenced on RUNNING, and closes the service's older sets. No lock is held while the data moves.",
+    identity: "The copy row this job inserted.",
+    replay: "The end of a copy and the close of the older sets commit together. Without it the copy stays RUNNING, and the next sweep that finds the lease over records it as failed and makes another.",
+    effects: "The Pod has stored the copy before the unit. A snapshot no row names is deleted with its set.",
+    answer: "The job ends, and the next sweep retries.",
+  },
+  {
+    at: 'managed-runners/service-backups.ts#restoreApp', shape: 'TX_BARE', isolation: '', attempts: 1,
+    locks: "Under the outer service advisory lock, and only while the row has this job's lease: updates the restore, then the service.",
+    identity: "The restore that restore_id names.",
+    replay: "Both rows or neither. Until it commits the restore is still under way, and the next lease starts it again, three times at most.",
+    effects: "The owner is told after it commits.",
+    answer: "The next sweep takes the restore up again.",
+  },
+  {
+    at: 'managed-runners/service-backups.ts#replaceVolume', shape: 'TX_BARE', isolation: '', attempts: 1,
+    locks: "Under the outer service advisory lock, and only while the row has this job's lease: updates the restore, then the service, whose working volume becomes the restored one. Before it, one update by key records the copy an undo needs.",
+    identity: "The restore that restore_id names, and the volume this job filled.",
+    replay: "Both rows or neither. The volume from before is only read until this commits, and is deleted by the lifecycle after it.",
+    effects: "The volume was filled and its Pod deleted before the unit.",
+    answer: "The next sweep starts the restore again from its first step.",
+  },
+  {
+    at: 'managed-runners/service-backups.ts#test', shape: 'TX_BARE', isolation: '', attempts: 1,
+    locks: "Inserts the test, on its own. Later, under the outer service advisory lock, and only while the row has this job's lease: updates that test, then the service's next test time.",
+    identity: "The test row this job inserted.",
+    replay: "Both rows or neither. Without it the test stays RUNNING until its lease is over, and is then recorded as interrupted.",
+    effects: "The owner is told of a failed test after it commits.",
+    answer: "The next sweep retries.",
+  },
+  {
     at: 'managed-runners/service-lifecycle.ts#create', shape: 'TX_RETRIED', isolation: '', attempts: 4,
     locks: "The sandbox account advisory lock, then inserts the service, initial release and route, with foreign keys to the user and optional attribution session.",
     identity: "The generated service ID and account name, under the account cap lock.",
@@ -5312,6 +5352,23 @@ export interface StatementUnit {
  * whose writes are not atomic with each other.
  */
 export const STATEMENT_UNITS: readonly StatementUnit[] = [
+  { at: 'managed-runners/service-backups.ts#take', class: 'ONE_ROW_BY_KEY', statements: 1, note: "Under the service advisory lock, take the lease of a service that has none." },
+  { at: 'managed-runners/service-backups.ts#choose', class: 'ONE_ROW_BY_KEY', statements: 2, note: "Under the service advisory lock, count one more try of a restore, or put off the next copy of an app that keeps no folder." },
+  { at: 'managed-runners/service-backups.ts#perform', class: 'ONE_ROW_CAS', statements: 1, note: "Heartbeat: one updateMany by (id, backup_lease_id) that extends the lease. A lease taken by another job matches nothing." },
+  { at: 'managed-runners/service-backups.ts#clean', class: 'ONE_ROW_BY_KEY', statements: 4, note: "Under the service advisory lock, and only while the row has the lease that ended: record what it left RUNNING as interrupted, give up the lease, then forget its Pod and volumes once each is gone. Any later sweep goes on from what is recorded." },
+  { at: 'managed-runners/service-backups.ts#hourly', class: 'ONE_ROW_BY_KEY', statements: 2, note: "Under the service advisory lock, and only while the row has this lease: when the next copy is due, after a good one or a failed one." },
+  { at: 'managed-runners/service-backups.ts#openSet', class: 'INSERT', statements: 1, note: "Under the service advisory lock, begin a set of copies with a key of its own. One with no good copy yet is used by the next try." },
+  { at: 'managed-runners/service-backups.ts#makeClaim', class: 'ONE_ROW_BY_KEY', statements: 1, note: "Under the service advisory lock, record the name of a volume before it is created, so that it is deleted whatever happens." },
+  { at: 'managed-runners/service-backups.ts#startPod', class: 'ONE_ROW_BY_KEY', statements: 1, note: "Under the service advisory lock, record which volume the backup Pod may mount before it is created. Admission reads it." },
+  { at: 'managed-runners/service-backups.ts#stopPod', class: 'ONE_ROW_BY_KEY', statements: 1, note: "Under the service advisory lock, withdraw that volume once the Pod is gone." },
+  { at: 'managed-runners/service-backups.ts#collectLogs', class: 'ONE_ROW_CAS', statements: 1, note: "Take one visit to a database's log by moving its log_due_at, compared with the value read, so one apiserver makes it. One that ends without a word is made up for when that time comes." },
+  { at: 'managed-runners/service-backups.ts#collectLog', class: 'ONE_ROW_BY_KEY', statements: 1, note: "After a visit, when the next one is due." },
+  { at: 'managed-runners/service-backups.ts#visit', class: 'ONE_ROW_BY_KEY', statements: 3, note: "Record what a visit said of the one log it was for: why it failed, or how far the log is complete and its last segment; then, where a log began or has a hole, that a copy is due. Two visits at once store the same segments, and either record is true." },
+  { at: 'managed-runners/service-backups.ts#tellLog', class: 'ONE_ROW_CAS', statements: 1, note: "Record that the owner is told that the log is late, or no longer, before the push is sent: one updateMany by (id, the log_late_notice_at that was read), so one apiserver sends it, once." },
+  { at: 'managed-runners/service-backups.ts#openLog', class: 'INSERT', statements: 1, note: "Under the service advisory lock, begin the log of a volume that has none, with a key of its own. Unique by (service, volume)." },
+  { at: 'managed-runners/service-backups.ts#tellLate', class: 'ONE_ROW_CAS', statements: 3, note: "Record that the owner is told of missing copies before the push is sent: one updateMany by (id, backup_late_notice_at IS NULL), so one apiserver sends it, once. The others set the time from which copies are late, where there is none, and clear it for an app that keeps no folder." },
+  { at: 'managed-runners/service-backups.ts#purge', class: 'ONE_ROW_CAS', statements: 3, note: "Claim one set whose time is over by moving its purge_at, compared with the value read. After its objects are deleted its row goes too, or, when the storage still refuses, purge_at moves by a day." },
+  { at: 'managed-runners/service-lifecycle.ts#halt', class: 'ONE_ROW_BY_KEY', statements: 2, note: "Under the service advisory lock, clear the address of a run that a restore ended, and its routes, after its Pod is gone. A replay finds nothing left to clear." },
   { at: 'managed-runners/service-lifecycle.ts#cloneVolume', class: 'ONE_ROW_BY_KEY', statements: 2, note: 'Under the service advisory lock, record the name of the clone before it is created, then that it is complete. A lost create is found again by that name.' },
   { at: 'managed-runners/service-lifecycle.ts#removeRetired', class: 'ONE_ROW_BY_KEY', statements: 1, note: 'Under the service advisory lock, forget a volume no longer used once it is gone. The list is read again first; until the write, the next sweep finds it gone and forgets it then.' },
   { at: 'managed-runners/service-lifecycle.ts#retryLater', class: 'ONE_ROW_BY_KEY', statements: 1, note: 'Under the service advisory lock, record when a release that was live is next tried and why it is not back.' },
@@ -5352,8 +5409,10 @@ export const STATEMENT_UNITS: readonly StatementUnit[] = [
   { at: 'managed-runners/sandbox-preview.ts#close', class: 'ONE_ROW_BY_KEY', statements: 1, note: "A port no longer exposed, or an expose that could not be opened: one DELETE of its route by id (its sign-in codes cascade), and only while it is not revoked when a caller asked. Deleted already, it matches nothing." },
   { at: 'managed-runners/sandbox-preview.ts#settle', class: 'MANY_ROWS', statements: 1, note: "The sweep, once a minute: one DELETE of the routes of this deployment's sandboxes that keep nothing (PURGED, CANCELLED, or FAILED before they ran). Such a sandbox never leaves that state, and a purge deletes its routes itself, so it finds a row only after a cancel or a failed create; run twice, it deletes nothing more." },
   // Hosted service write-only secret store (migration 2445, docs/cloud-services-design.md §3.4).
-  { at: 'managed-runners/service-secret-store.ts#putSecret', class: 'ONE_ROW_BY_KEY', statements: 2, note: "Upsert one write-only hosted service secret by (service_id, name): reads existing id to bind AAD (id, serviceId, ownerId), then inserts or updates `value_enc` for that single row (managed_service and user FOR KEY SHARE via FKs). Concurrent inserts of the same name meet on `managed_service_secret_name_key` (P2002); caller retries safely." },
-  { at: 'managed-runners/service-secret-store.ts#deleteSecret', class: 'ONE_ROW_BY_KEY', statements: 1, note: "Delete one hosted service secret by (service_id, owner_id, name). Already absent matches nothing and returns `{ deleted: false }`." },
+  { at: 'managed-runners/service-secret-store.ts#putSecret', class: 'ONE_ROW_BY_KEY', statements: 2, note: "Upsert one write-only hosted service secret by (service_id, component, name): reads existing id to bind AAD (id, serviceId, ownerId), then inserts or updates `value_enc` for that single row (managed_service and user FOR KEY SHARE via FKs). Concurrent inserts of the same name meet on `managed_service_secret_name_key` (P2002); caller retries safely." },
+  { at: 'managed-runners/service-secret-store.ts#makeDatabasePassword', class: 'INSERT', statements: 1, note: "Under the service advisory lock, or before its service can be stepped, store the password Orbit makes for a Postgres component, where that component has none. One that is there is never replaced, so a replay keeps the password the data was made with." },
+  { at: 'managed-runners/service-lifecycle.ts#setEnvironment', class: 'ONE_ROW_BY_KEY', statements: 1, note: "Under the service advisory lock, and only while no deploy is under way, store one component's environment variables in the release the service runs. A replay writes the same list." },
+  { at: 'managed-runners/service-secret-store.ts#deleteSecret', class: 'ONE_ROW_BY_KEY', statements: 1, note: "Delete one hosted service secret by (service_id, owner_id, component, name). Already absent matches nothing and returns `{ deleted: false }`." },
   // Android sandbox writes introduced with migration 2227.
   { at: 'managed-runners/sandbox-exec-records.ts#attachAdb', class: 'ONE_ROW_BY_KEY', statements: 2, note: "Android ADB relay attach/resume (migration 2227): runs inside inSandboxAccount's retried transaction (pg_advisory_xact_lock 4002020 on accountId first; scanned as AUTOCOMMIT because the closure sits directly in attachAdb). After checking the sandbox and attachment cap, issues one UPDATE of managed_sandbox_exec by (sandbox_id, command_id) incrementing mount_holder or one INSERT of managed_sandbox_exec (FKs take managed_sandbox and session FOR KEY SHARE), then one UPDATE of managed_sandbox.last_exec_at by id. No trigger on either table." },
   { at: 'managed-runners/sandbox-exec.ts#fromCtl', class: 'ONE_ROW_CAS', statements: 1, note: "Android ADB relay end on supervisor exit/error frame (migration 2227): once all output bytes are acknowledged, one autocommit UPDATE of managed_sandbox_exec by id while mount_holder matches this relay's generation and state is RUNNING, writing state (EXITED or LOST), exit_code and ended_at. No FK column moves and no trigger names the table; a superseded relay or already-ended row matches nothing." },
@@ -6372,6 +6431,14 @@ export const EXCLUDED_SOURCES: readonly ExcludedSource[] = [
   {
     path: 'test-support/sandbox-world.ts',
     why: 'A PostgreSQL-spec fixture helper for the sandbox sweep spec. It seeds the accounts, runners, workspaces and parked sessions the sandboxes of a spec run for, in that spec\'s own database, and is imported by those specs alone, never by an application module or reachable from an HTTP route.',
+  },
+  {
+    path: 'test-support/service-world.ts',
+    why: 'A PostgreSQL-spec fixture helper for the hosted service specs: the owner and the cluster the services of a spec run on, in that spec\'s own database. Imported by those specs alone, never by an application module or reachable from an HTTP route.',
+  },
+  {
+    path: 'test-support/service-backup-world.ts',
+    why: 'A PostgreSQL-spec fixture helper for the specs of the copies a hosted service has outside the cluster: the owner of the services, in that spec\'s own database. Imported by those specs alone, never by an application module or reachable from an HTTP route.',
   },
   {
     path: 'test-support/managed-runner-world.ts',

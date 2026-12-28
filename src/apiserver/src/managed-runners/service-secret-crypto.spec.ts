@@ -121,33 +121,35 @@ test('secret name validation enforces ^[A-Z][A-Z0-9_]{0,63}$', () => {
 });
 
 test('ServiceSecretStore is write-only on all public methods and only decryptForSupervisor opens rows with matching AAD', async () => {
-  type Row = { id: string; serviceId: string; ownerId: string; name: string; valueEnc: string; createdAt: Date; updatedAt: Date };
+  type Row = { id: string; serviceId: string; ownerId: string; component: string; name: string; managed?: boolean; valueEnc: string; createdAt: Date; updatedAt: Date };
   const rows = new Map<string, Row>();
-  const keyOf = (serviceId: string, name: string) => `${serviceId}:${name}`;
+  const keyOf = (row: Pick<Row, 'serviceId' | 'component' | 'name'>) => `${row.serviceId}:${row.component}:${row.name}`;
+  // As the database answers: the fields selected and no other.
+  const pick = (row: Row, select: Record<string, true>) => Object.fromEntries(Object.keys(select).map((key) => [key, row[key as keyof Row]]));
   const fakeDb = {
     managedServiceSecret: {
       findUnique: async ({ where }: any) => {
-        const row = rows.get(keyOf(where.serviceId_name.serviceId, where.serviceId_name.name));
+        const row = rows.get(keyOf(where.serviceId_component_name));
         return row ? { id: row.id } : null;
       },
-      create: async ({ data }: any) => {
+      create: async ({ data, select }: any) => {
         const now = new Date();
         const row: Row = { ...data, createdAt: now, updatedAt: now };
-        rows.set(keyOf(row.serviceId, row.name), row);
-        return row;
+        rows.set(keyOf(row), row);
+        return pick(row, select);
       },
-      update: async ({ where, data }: any) => {
+      update: async ({ where, data, select }: any) => {
         const found = [...rows.values()].find((r) => r.id === where.id)!;
         const updated: Row = { ...found, ...data, updatedAt: new Date() };
-        rows.set(keyOf(updated.serviceId, updated.name), updated);
-        return updated;
+        rows.set(keyOf(updated), updated);
+        return pick(updated, select);
       },
-      findMany: async ({ where }: any) =>
+      findMany: async ({ where, select }: any) =>
         [...rows.values()]
-          .filter((r) => r.serviceId === where.serviceId && r.ownerId === where.ownerId)
-          .sort((a, b) => a.name.localeCompare(b.name)),
+          .filter((r) => r.serviceId === where.serviceId && r.ownerId === where.ownerId && (where.managed === undefined || Boolean(r.managed) === where.managed))
+          .sort((a, b) => a.name.localeCompare(b.name)).map((row) => pick(row, select)),
       deleteMany: async ({ where }: any) => {
-        const k = keyOf(where.serviceId, where.name);
+        const k = keyOf(where);
         const existing = rows.get(k);
         if (existing && existing.ownerId === where.ownerId) {
           rows.delete(k);
@@ -161,48 +163,58 @@ test('ServiceSecretStore is write-only on all public methods and only decryptFor
   const secretValue = 'ghp_WriteOnlySecretValue987654321';
 
   await withKeyAsync(KEY, async () => {
-    const put = await store.putSecret({ serviceId: SERVICE_ID, ownerId: OWNER_ID, name: 'GITHUB_TOKEN', plaintext: secretValue });
-    assert.deepEqual(Object.keys(put).sort(), ['createdAt', 'id', 'name', 'serviceId', 'updatedAt']);
+    const put = await store.putSecret({ serviceId: SERVICE_ID, ownerId: OWNER_ID, component: 'web', name: 'GITHUB_TOKEN', plaintext: secretValue });
+    assert.deepEqual(Object.keys(put).sort(), ['component', 'createdAt', 'id', 'name', 'serviceId', 'updatedAt']);
     assert.equal(JSON.stringify(put).includes(secretValue), false, 'putSecret never returns plaintext');
     assert.equal('valueEnc' in put, false, 'putSecret never returns ciphertext');
 
     const listed = await store.listSecrets({ serviceId: SERVICE_ID, ownerId: OWNER_ID });
     assert.equal(listed.length, 1);
-    assert.deepEqual(Object.keys(listed[0]).sort(), ['createdAt', 'id', 'name', 'serviceId', 'updatedAt']);
+    assert.deepEqual(Object.keys(listed[0]).sort(), ['component', 'createdAt', 'id', 'name', 'serviceId', 'updatedAt']);
     assert.equal(JSON.stringify(listed).includes(secretValue), false, 'listSecrets never returns plaintext');
 
     const statuses = await store.secretStatuses({
       serviceId: SERVICE_ID,
       ownerId: OWNER_ID,
-      requiredNames: ['GITHUB_TOKEN', 'WEBHOOK_SECRET'],
+      required: [{ component: 'web', name: 'GITHUB_TOKEN' }, { component: 'db', name: 'GITHUB_TOKEN' }],
     });
     assert.deepEqual(statuses, [
-      { name: 'GITHUB_TOKEN', set: true },
-      { name: 'WEBHOOK_SECRET', set: false },
+      { component: 'web', name: 'GITHUB_TOKEN', set: true },
+      { component: 'db', name: 'GITHUB_TOKEN', set: false },
     ]);
 
     // Stored ciphertext never contains plaintext and decrypts only via decryptForSupervisor.
-    const storedRow = rows.get(keyOf(SERVICE_ID, 'GITHUB_TOKEN'))!;
+    const storedRow = rows.get(keyOf({ serviceId: SERVICE_ID, component: 'web', name: 'GITHUB_TOKEN' }))!;
     assert.equal(storedRow.valueEnc.includes(secretValue), false);
     const decrypted = await store.decryptForSupervisor({ serviceId: SERVICE_ID, ownerId: OWNER_ID });
-    assert.deepEqual(decrypted, { GITHUB_TOKEN: secretValue });
+    assert.deepEqual(decrypted, { web: { GITHUB_TOKEN: secretValue } });
 
     // Replacing keeps the same row id and updates ciphertext.
     const updatedValue = 'ghp_RotatedSecretValue123456';
-    const put2 = await store.putSecret({ serviceId: SERVICE_ID, ownerId: OWNER_ID, name: 'GITHUB_TOKEN', plaintext: updatedValue });
+    const put2 = await store.putSecret({ serviceId: SERVICE_ID, ownerId: OWNER_ID, component: 'web', name: 'GITHUB_TOKEN', plaintext: updatedValue });
     assert.equal(put2.id, put.id);
-    assert.deepEqual(await store.decryptForSupervisor({ serviceId: SERVICE_ID, ownerId: OWNER_ID }), { GITHUB_TOKEN: updatedValue });
+    assert.deepEqual(await store.decryptForSupervisor({ serviceId: SERVICE_ID, ownerId: OWNER_ID }), { web: { GITHUB_TOKEN: updatedValue } });
 
     // Invalid names are rejected.
     await assert.rejects(
-      store.putSecret({ serviceId: SERVICE_ID, ownerId: OWNER_ID, name: 'bad-name', plaintext: 'x' }),
+      store.putSecret({ serviceId: SERVICE_ID, ownerId: OWNER_ID, component: 'web', name: 'bad-name', plaintext: 'x' }),
       /Secret names must match/,
     );
 
+    // A preset's password is made once, for its component alone, and no list, status or delete reaches it.
+    const database = { serviceId: SERVICE_ID, ownerId: OWNER_ID, component: 'db' };
+    await store.makeDatabasePassword(database);
+    const made = (await store.decryptForSupervisor(database)).db.POSTGRES_PASSWORD;
+    assert.match(made, /^[A-Za-z0-9_-]{32}$/);
+    await store.makeDatabasePassword(database);
+    assert.equal((await store.decryptForSupervisor(database)).db.POSTGRES_PASSWORD, made);
+    assert.deepEqual((await store.listSecrets(database)).map(({ name }) => name), ['GITHUB_TOKEN']);
+    assert.deepEqual(await store.secretStatuses({ ...database, required: [{ component: 'db', name: 'POSTGRES_PASSWORD' }] }), [{ component: 'db', name: 'POSTGRES_PASSWORD', set: false }]);
+
     // Another owner cannot read or delete.
     assert.deepEqual(await store.listSecrets({ serviceId: SERVICE_ID, ownerId: randomUUID() }), []);
-    assert.deepEqual(await store.deleteSecret({ serviceId: SERVICE_ID, ownerId: randomUUID(), name: 'GITHUB_TOKEN' }), { deleted: false });
-    assert.deepEqual(await store.deleteSecret({ serviceId: SERVICE_ID, ownerId: OWNER_ID, name: 'GITHUB_TOKEN' }), { deleted: true });
+    assert.deepEqual(await store.deleteSecret({ serviceId: SERVICE_ID, ownerId: randomUUID(), component: 'web', name: 'GITHUB_TOKEN' }), { deleted: false });
+    assert.deepEqual(await store.deleteSecret({ serviceId: SERVICE_ID, ownerId: OWNER_ID, component: 'web', name: 'GITHUB_TOKEN' }), { deleted: true });
     assert.deepEqual(await store.listSecrets({ serviceId: SERVICE_ID, ownerId: OWNER_ID }), []);
   });
 });
