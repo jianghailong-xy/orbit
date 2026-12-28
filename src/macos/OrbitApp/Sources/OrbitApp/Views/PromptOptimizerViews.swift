@@ -104,6 +104,13 @@ struct PromptOptimizeButton: View {
     #if os(macOS)
     @FocusState private var isFocused: Bool
     #endif
+    private var showsFocus: Bool {
+        #if os(macOS)
+        isFocused
+        #else
+        false
+        #endif
+    }
 
     var body: some View {
         Button(action: action) {
@@ -124,12 +131,7 @@ struct PromptOptimizeButton: View {
     }
 
     private func pill(compact: Bool) -> some View {
-        #if os(macOS)
-        let focused = isFocused
-        #else
-        let focused = false
-        #endif
-        return HStack(spacing: 4) {
+        HStack(spacing: 4) {
             if busy {
                 ProgressView().controlSize(.mini)
                 if !compact { Text(words.optimizing) }
@@ -144,8 +146,8 @@ struct PromptOptimizeButton: View {
         .fixedSize()
         .padding(.horizontal, compact ? 0 : 9)
         .frame(width: compact ? 32 : nil, height: 26)
-        .background(busy ? Color.primary.opacity(focused ? 0.09 : 0.05)
-                         : Color.accentColor.opacity(focused ? 0.16 : 0.10), in: Capsule())
+        .background(busy ? Color.primary.opacity(showsFocus ? 0.09 : 0.05)
+                         : Color.accentColor.opacity(showsFocus ? 0.16 : 0.10), in: Capsule())
         .overlay(Capsule().strokeBorder(busy ? Color.primary.opacity(0.12) : Color.accentColor.opacity(0.25),
                                         lineWidth: 1))
         .contentShape(Capsule())

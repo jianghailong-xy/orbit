@@ -37,6 +37,7 @@ afterEach(() => {
     root = null;
   }
   container.remove();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -51,28 +52,62 @@ function renderHome() {
   });
 }
 
-describe('homepage pricing', () => {
-  it('shows RMB throughout the live and prerendered orbitd.work pricing section', () => {
+describe('homepage language and pricing', () => {
+  it('shows Simplified Chinese and RMB in live and prerendered pages only on orbitd.work', () => {
     vi.stubGlobal('location', new URL('https://orbitd.work/'));
     renderHome();
     const { bodyHtml, headHtml } = renderHomeDocument('1.0.0', 'CNY');
     const doc = new DOMParser().parseFromString(bodyHtml, 'text/html');
     expect(headHtml).toContain('"priceCurrency":"CNY"');
+    expect(headHtml).toContain('content="zh_CN"');
+    expect(headHtml).toContain('rel="canonical" href="https://orbitd.work/"');
+    expect(headHtml).toContain('"inLanguage":"zh-Hans"');
+    expect(document.title).toContain('编程智能体');
     for (const page of [container, doc]) {
+      expect(page.querySelector('.home-page')?.getAttribute('lang')).toBe('zh-Hans');
+      expect(page.querySelector('h1')?.textContent).toContain('攻克复杂项目');
+      expect(page.querySelector('nav')?.textContent).toContain('登录');
+      expect(page.querySelector('footer')?.textContent).toContain('隐私政策');
+      expect(page.querySelector('#deploys')?.textContent).toContain('公开预览？');
       const pricing = page.querySelector('#pricing')!.textContent!;
       expect(pricing).not.toContain('$');
       expect(pricing).not.toContain('estimates');
-      expect(pricing).toContain('Own logins · ¥0 markup');
-      expect(pricing).toContain('Try Pro for ¥1');
-      expect(pricing).toContain('renews at ¥99 / month');
-      expect(pricing).toContain('¥149/ seat / month');
-      expect(pricing).toContain('¥0.2 per core-hour');
+      expect(pricing).toContain('自有账号 · 加价 ¥0');
+      expect(pricing).toContain('¥1 试用 Pro');
+      expect(pricing).toContain('每月 ¥99 自动续订');
+      expect(pricing).toContain('¥149/ 席位 / 月');
+      expect(pricing).toContain('每核时 ¥0.2');
     }
   });
 
-  it('keeps USD on unrelated hosts', () => {
-    vi.stubGlobal('location', new URL('https://orbitd.work.example/'));
+  it('restores the app language when leaving the Chinese homepage', () => {
+    vi.stubGlobal('location', new URL('https://orbitd.work/'));
+    document.documentElement.lang = 'en';
     renderHome();
+    expect(document.documentElement.lang).toBe('zh-Hans');
+    act(() => root!.unmount());
+    root = null;
+    expect(document.documentElement.lang).toBe('en');
+  });
+
+  it('keeps demo interactions in Chinese on orbitd.work', () => {
+    vi.stubGlobal('location', new URL('https://orbitd.work/'));
+    renderHome();
+    const send = [...container.querySelectorAll('button')].find((button) => button.textContent === '提交答复');
+    act(() => send!.click());
+    expect(container.textContent).toContain('决定已记录');
+    const tabs = container.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    for (const [i, label] of ['云机器', '批准这台机器？', '确认此任务已完成？'].entries()) {
+      act(() => tabs[i + 1].click());
+      expect(container.querySelector('[role="tabpanel"]')?.textContent).toContain(label);
+    }
+  });
+
+  it.each(['orbitd.io', 'orbitd.work.example', 'www.orbitd.work'])('keeps English and USD on %s', (host) => {
+    vi.stubGlobal('location', new URL(`https://${host}/`));
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['zh-CN']);
+    renderHome();
+    expect(container.querySelector('h1')?.textContent).toContain('Distributed machines.');
     expect(container.querySelector('#pricing')!.textContent).toContain('Try Pro for $1');
   });
 });

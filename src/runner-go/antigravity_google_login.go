@@ -43,6 +43,20 @@ const (
 	antigravityGooglePlanFirstEntry = "> 1."
 )
 
+// After the code agy keeps drawing — its spinner turns ten times a second — until it wants a key. One that
+// has drawn nothing for this long is on a page the relay does not know: the sign-in ends there with what
+// the page says, instead of waiting out the relay's timeout.
+var antigravityGoogleQuietLimit = 20 * time.Second
+
+const antigravityGoogleSigningInMarker = "Signing in..."
+
+var (
+	terminalOSCRe    = regexp.MustCompile(`\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)`)
+	terminalLinkRe   = regexp.MustCompile(`\x1b\]8;[^;\x07\x1b]*;(https://[^\x07\x1b\s]+)(?:\x07|\x1b\\)`)
+	visibleURLRe     = regexp.MustCompile(`https?://\S+`)
+	brailleSpinnerRe = regexp.MustCompile(`[\x{2800}-\x{28FF}]`)
+)
+
 // agy's TUI asks the terminal who it is (secondary Device Attributes, CSI > c) before it draws, and
 // on macOS (agy 1.5.16) draws nothing until a terminal answers: no login menu, no link, an agy that
 // waits out the relay's timeout. The relay answers it once, as a VT220-class terminal would
@@ -121,6 +135,8 @@ type antigravityGoogleLoginOutput struct {
 	left      bool   // agy left the code prompt for its error page (antigravityGoogleErrorPageMarker)
 	code      string // submitted code, kept private so error extraction never echoes it
 	errorText string // sanitized single-line error from agy's error page
+	link      string // the page agy asks the person to open; for the sign-in card only, never logged
+	drewAt    time.Time
 	ready     bool
 	planned   bool // the selected plan was taken (antigravityGooglePlanPageMarker)
 	answered  bool // the terminal identity query (antigravityGoogleDA2Query)
@@ -138,6 +154,7 @@ func (o *antigravityGoogleLoginOutput) Write(p []byte) (int, error) {
 		}
 	}
 	o.tail += string(p)
+	o.drewAt = time.Now()
 	if !o.answered && strings.Contains(o.tail, antigravityGoogleDA2Query) {
 		o.answered = true
 		o.actions = append(o.actions, antigravityGoogleDA2Reply)
@@ -156,13 +173,13 @@ func (o *antigravityGoogleLoginOutput) Write(p []byte) (int, error) {
 		}
 	}
 	if o.protected && !o.left {
-		if reason, hasPlan, drawn := readAntigravityGooglePlanPage(text, o.code); drawn {
+		if reason, link, hasPlan, drawn := readAntigravityGooglePlanPage(text, o.code); drawn {
 			if hasPlan && !o.planned {
 				o.planned = true
 				o.actions = append(o.actions, "\r")
 				o.tail = "" // the page drawn after this key is a new one
 			} else {
-				o.left, o.errorText = true, reason
+				o.left, o.errorText, o.link = true, reason, link
 			}
 		}
 	}
@@ -215,6 +232,7 @@ func (o *antigravityGoogleLoginOutput) protect(code string) bool {
 	}
 	o.protected, o.submitted = true, true
 	o.code = code
+	o.drewAt = time.Now()
 	o.errorText = ""
 	o.before.Reset()
 	o.tail = ""
@@ -241,24 +259,25 @@ func extractAntigravityGoogleError(text, secret string) string {
 }
 
 // readAntigravityGooglePlanPage reads agy's plan page once it is drawn: whether it offers a plan, and
-// what Google said above the entries. The reason stops at the first label ("Verify:"), because the link under it can be
-// personal to the account; the address above the list ("Signed in as …") is never read.
-func readAntigravityGooglePlanPage(text, secret string) (reason string, hasPlan, drawn bool) {
+// what Google said above the entries. The reason stops at the first label ("Verify:"); the link under it can
+// be personal to the account, so it is handed back apart, for the owner's card and no log. The address above
+// the list ("Signed in as …") is never read.
+func readAntigravityGooglePlanPage(text, secret string) (reason, link string, hasPlan, drawn bool) {
 	_, page, ok := strings.Cut(text, antigravityGooglePlanPageMarker)
 	if !ok {
-		return "", false, false
+		return "", "", false, false
 	}
 	_, list, ok := strings.Cut(page, antigravityGooglePlanListMarker)
 	if !ok {
-		return "", false, false
+		return "", "", false, false
 	}
 	list, _, ok = strings.Cut(list, antigravityGooglePlanListEnd)
 	if !ok {
-		return "", false, false
+		return "", "", false, false
 	}
 	list, first, ok := strings.Cut(list, antigravityGooglePlanFirstEntry)
 	if !ok {
-		return "", false, false
+		return "", "", false, false
 	}
 	hasPlan = strings.TrimSpace(first) != ""
 	var lines []string
@@ -268,7 +287,35 @@ func readAntigravityGooglePlanPage(text, secret string) (reason string, hasPlan,
 		}
 		lines = append(lines, line)
 	}
-	return cleanAntigravityGoogleError(strings.Join(lines, "\n"), secret), hasPlan, true
+	return cleanAntigravityGoogleError(strings.Join(lines, "\n"), secret), firstTerminalLink(list), hasPlan, true
+}
+
+// firstTerminalLink is the first https page a drawn text links to, or "".
+func firstTerminalLink(text string) string {
+	if m := terminalLinkRe.FindStringSubmatch(text); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// readAntigravityGoogleUnknownPage is what agy drew after taking the code, on a page the relay does not
+// know, as one line, and the page it links to. Nothing before the "Signing in..." that replaces the code
+// prompt is read — the code is echoed there — nor the line naming the account.
+func readAntigravityGoogleUnknownPage(text, secret string) (said, link string) {
+	i := strings.LastIndex(text, antigravityGoogleSigningInMarker)
+	if i < 0 {
+		return "", ""
+	}
+	page := text[i+len(antigravityGoogleSigningInMarker):]
+	link = firstTerminalLink(page)
+	page = visibleURLRe.ReplaceAllString(terminalOSCRe.ReplaceAllString(page, ""), "")
+	var lines []string
+	for _, line := range strings.Split(brailleSpinnerRe.ReplaceAllString(page, ""), "\n") {
+		if !strings.Contains(line, "Signed in as") {
+			lines = append(lines, line)
+		}
+	}
+	return cleanAntigravityGoogleError(strings.Join(lines, "\n"), secret), link
 }
 
 // cleanAntigravityGoogleError makes one bounded line of what agy drew, or "" if it could echo the code.
@@ -354,7 +401,9 @@ func (r *loginRelay) pumpAntigravityGoogle(run *loginRun, cmd *exec.Cmd, report 
 		actions := o.actions
 		o.actions = nil
 		rejected, submitted, ready, url := o.rejected, o.submitted, o.ready, o.url
-		refused, left, errorText := o.refused, o.left, o.errorText
+		refused, left, errorText, link := o.refused, o.left, o.errorText, o.link
+		quiet := submitted && time.Since(o.drewAt) > antigravityGoogleQuietLimit
+		tail, secret := o.tail, o.code
 		o.rejected = false
 		o.mu.Unlock()
 		for _, keys := range actions {
@@ -376,7 +425,7 @@ func (r *loginRelay) pumpAntigravityGoogle(run *loginRun, cmd *exec.Cmd, report 
 				logln("login: Antigravity Google sign-in error: " + errorText)
 				message = "Google sign-in failed — Antigravity answered: " + errorText
 			}
-			report(LoginResultRequest{Status: loginFailed, Message: message})
+			report(LoginResultRequest{Status: loginFailed, Message: message, URL: link})
 			return
 		}
 		if rejected {
@@ -411,6 +460,20 @@ func (r *loginRelay) pumpAntigravityGoogle(run *loginRun, cmd *exec.Cmd, report 
 				report(LoginResultRequest{Status: loginFailed, Message: message})
 				return
 			}
+		}
+		if quiet && !exited {
+			// What agy shows goes to the owner's card alone: nobody has read this page before.
+			logln("login: Antigravity Google sign-in stopped at a page this runner does not know")
+			message := "Google sign-in stopped at a step Orbit doesn't know — update this runner, then try again."
+			said, link := readAntigravityGoogleUnknownPage(stripANSI(tail), secret)
+			if ready {
+				link = ""
+				message = "Google sign-in finished, but this runner can't find what Antigravity saved — update the runner, then try again."
+			} else if said != "" {
+				message = "Google sign-in stopped at a step Orbit doesn't know. Antigravity shows: " + said
+			}
+			report(LoginResultRequest{Status: loginFailed, Message: message, URL: link})
+			return
 		}
 		if exited {
 			report(LoginResultRequest{Status: loginFailed, Message: "Google sign-in did not complete"})

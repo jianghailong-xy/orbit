@@ -263,7 +263,7 @@ describe('nginx: homepage prerender and crawl/AI discovery files', () => {
       writeFileSync(join(dir, 'index.html'), shell);
       mkdirSync(join(dir, 'kept'));
       writeFileSync(join(dir, 'kept/home.html'), shell);
-      writeFileSync(join(dir, 'kept/home-cny.html'), shell);
+      writeFileSync(join(dir, 'kept/home-cny.html'), shell.replace('lang="en"', 'lang="zh-Hans"'));
       writeFileSync(join(dir, 'kept/robots.txt'), 'User-agent: *\nAllow: /\n');
       const script = readFileSync(new URL('../homepage.sh', import.meta.url), 'utf8')
         .replace('/usr/share/nginx/html', dir)
@@ -278,7 +278,7 @@ describe('nginx: homepage prerender and crawl/AI discovery files', () => {
       expect(marked('index.html')).toBe(on);
       if (on) {
         expect(marked('home.html')).toBe(true);
-        expect(marked('home-cny.html')).toBe(true);
+        expect(readFileSync(join(dir, 'home-cny.html'), 'utf8')).toContain('<html lang="zh-Hans" data-homepage="on">');
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });
