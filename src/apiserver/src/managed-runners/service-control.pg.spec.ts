@@ -32,6 +32,7 @@ import {
   SERVICE_CREATE_APPROVAL_TOOL_NAME,
   SERVICE_DELETE_APPROVAL_TOOL_NAME,
   SERVICE_DEPLOY_APPROVAL_TOOL_NAME,
+  SERVICE_GROW_DISK_APPROVAL_TOOL_NAME,
   SERVICE_REFUSED_IN_MODE,
   SERVICE_RESTART_APPROVAL_TOOL_NAME,
   SERVICE_ROLLBACK_APPROVAL_TOOL_NAME,
@@ -450,6 +451,19 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
     await assert.rejects(ownerCtrl.setEnvironment(otherUser, serviceId, 'web', { environment: { TAKEN: '1' } }), /not found/i);
     await assert.rejects(runnerCtrl.get(otherRunner as Runner, undefined, serviceId), /not found/i);
     await assert.rejects(runnerCtrl.get(otherRunner as Runner, sAuto.id, serviceId), (e) => errCode(e) === SERVICE_SESSION_REFUSED);
+
+    const otherWorkspace = await db.workspace.create({ data: { ownerId: other.id, runnerId: otherRunner.id, name: 'ws-other', workDir: '/tmp/ws-other' } });
+    const sOther = await db.session.create({ data: {
+      ownerId: other.id, creatorId: other.id, workspaceId: otherWorkspace.id, assignedRunnerId: otherRunner.id,
+      title: 's-other', prompt: 'test', permissionMode: 'auto', actualPermissionMode: 'auto',
+    } });
+    const { diskGiB } = await db.managedService.findUniqueOrThrow({ where: { id: serviceId } });
+    await assert.rejects(ownerCtrl.growDisk(otherUser, serviceId, { diskGiB: 12 }), /not found/i);
+    await assert.rejects(runnerCtrl.growDisk(otherRunner as Runner, sOther.id, serviceId, { diskGiB: 12 }), /not found/i);
+    await assert.rejects(runnerCtrl.growDisk(otherRunner as Runner, sAuto.id, serviceId, { diskGiB: 12 }), (e) => errCode(e) === SERVICE_SESSION_REFUSED);
+    await assert.rejects(serviceCardInput(prisma, lifecycle, { ownerId: other.id, runnerId: otherRunner.id, sessionId: sOther.id },
+      SERVICE_GROW_DISK_APPROVAL_TOOL_NAME, { serviceId, diskGiB: 12 }), /not found/i);
+    assert.equal((await db.managedService.findUniqueOrThrow({ where: { id: serviceId } })).diskGiB, diskGiB);
 
     await assert.rejects(
       ownerCtrl.putSecret(ownerPat, reqNoSession, serviceId, 'SECOND_KEY', { value: 'another_secret_value' }),
