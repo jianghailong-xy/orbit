@@ -363,6 +363,13 @@ async function waitingElsewhere(s: Awaited<ReturnType<typeof seed>>, n: number) 
   const text = 'The work holds.';
   const digest = (label: string) => createHash('sha256').update(label).digest('hex');
   const projectId = await s.project('evidence elsewhere', await s.session('evidence coordinator', { workspaceId: elsewhere }));
+  // Paused by its fuse: until it resumes, its evidence is the owner's to decide and not its coordinator's.
+  await db.projectFuseEpisode.create({
+    data: {
+      projectId, ownerId, generation: 1, dimension: 'SELF_STARTED_TURNS', observed: 31, limitValue: 30, windowStart: at,
+      spend: { selfStartedTurns: 31, sessionsOpened: 0, successorRetries: 0 }, crossingFact: { kind: 'SELF_STARTED_TURN' },
+    },
+  });
   const run = async (title: string, data: { completionCriterion: 'OWNER_CONFIRMED' | 'EVIDENCE_JUDGMENT'; projectId?: string }) => {
     const taskId = (await db.task.create({
       data: { ownerId, creatorType: 'USER', creatorId: ownerId, title, status: 'IN_PROGRESS', acceptanceCriteria: text, ...data },
