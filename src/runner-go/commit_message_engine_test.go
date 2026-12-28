@@ -34,7 +34,7 @@ func TestCommitsInTheTestBinaryRunNoCommitMessageEngine(t *testing.T) {
 	const id, branch = "sCommitMsg", "orbit/sCommitMsg"
 	checkout := filepath.Join(worktreesDir(), id)
 	mustGit(t, repo, "worktree", "add", "-b", branch, checkout)
-	// The record of its run, without which no session's message is asked for (sessionCommitMessage).
+	// The record of its run, which does not keep its message from being asked for (sessionCommitMessage).
 	if err := os.MkdirAll(runDir(id), 0o755); err != nil {
 		t.Fatal(err)
 	}

@@ -16,7 +16,7 @@ import (
 // message of a commit Orbit makes, as the session ends or by the Commit button, and the summary of a conversation too
 // long to carry, for a rebuild or a handoff. It starts none of them for a session whose requester may not use that
 // login, however the session came to it, and writes what a machine without claude would. A commit for a session it has
-// no record of is made the same way. The last case is the control: one whose requester may has all four from claude.
+// no record of has its message from claude. The last case is the control: one whose requester may has all four from claude.
 func TestTheRunnerAsksNoClaudeForASessionThatMayNotUseTheMachinesLogin(t *testing.T) {
 	const id = "77777777-7777-4777-8777-777777777777"
 	const may = `{"sessionId":"` + id + `","sessionUuid":"` + id + `"}`
@@ -40,7 +40,7 @@ func TestTheRunnerAsksNoClaudeForASessionThatMayNotUseTheMachinesLogin(t *testin
 	}{
 		{name: "claimed, and may not", read: claimed, wire: mayNot},
 		{name: "reclaimed, and may not", read: reclaimed, wire: mayNot},
-		{name: "no record of the session", read: claimed, wire: may, noRecord: true, summaries: true},
+		{name: "no record of the session", read: claimed, wire: may, noRecord: true, commits: true, summaries: true},
 		{name: "may", read: claimed, wire: may, commits: true, summaries: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
