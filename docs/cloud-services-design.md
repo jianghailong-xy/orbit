@@ -740,7 +740,7 @@ Not measured: production's cluster, an App promoted from a sandbox whose image d
 
 | Subject | What Orbit does |
 | --- | --- |
-| The flag | `public_until_turned_off` on the App's route (migration 2474). A null `public_until` without it is not public anywhere: not to a visitor, in the admin list or in Shared links. A sandbox preview cannot have it |
+| The flag | `public_until_turned_off` on the App's route (migration 2481). A null `public_until` without it is not public anywhere: not to a visitor, in the admin list or in Shared links. A sandbox preview cannot have it |
 | Who sets it | The owner, signed in and with no acting session, in Settings → Apps after a confirmation: `POST /api/services/:id/visibility` with `untilTurnedOff: true`. An agent cannot ask for it; its card still gives at most 7 days |
 | Backups | Refused (`SERVICE_BACKUPS_OFF`) on a server that makes no backups, so it cannot be offered in production before §9.8 is turned on there |
 | Turning it off | The next request is refused. A response or WebSocket already open goes on until it ends |

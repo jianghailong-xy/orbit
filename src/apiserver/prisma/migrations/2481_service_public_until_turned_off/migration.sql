@@ -1,4 +1,4 @@
--- 2474 — Hosted services: public until the owner turns it off, and an administrator's revoke that holds
+-- 2481 — Hosted services: public until the owner turns it off, and an administrator's revoke that holds
 -- (docs/cloud-services-design.md §9.12). Only adds: a server from before it ignores both columns, and reads an App that is
 -- public until turned off as not public, because its public_until is null.
 
