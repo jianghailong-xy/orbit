@@ -1125,7 +1125,7 @@ func (c *serviceComponent) probeLoop(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		ok, detail := probeServiceOnce(ctx, client, c.cfg, timeout)
+		ok, detail := probeServiceOnce(ctx, client, c.cfg, timeout, c.volume == nil)
 		if ctx.Err() != nil {
 			return
 		}
@@ -1160,7 +1160,9 @@ func (c *serviceComponent) probeLoop(ctx context.Context) {
 	}
 }
 
-func probeServiceOnce(ctx context.Context, client *http.Client, cfg componentConfig, timeout time.Duration) (bool, string) {
+// probeServiceOnce tries 127.0.0.1, where a hosted service's components reach each other. orIPv6 also takes a TCP
+// listener on [::1] alone, for a sandbox's preview app.
+func probeServiceOnce(ctx context.Context, client *http.Client, cfg componentConfig, timeout time.Duration, orIPv6 bool) (bool, string) {
 	port, healthPath := cfg.Port, cfg.HealthPath
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 	if cfg.Health == healthPostgres {
@@ -1170,9 +1172,11 @@ func probeServiceOnce(ctx context.Context, client *http.Client, cfg componentCon
 		d := net.Dialer{Timeout: timeout}
 		c, err := d.DialContext(ctx, "tcp", addr)
 		if err != nil {
-			if c6, err6 := d.DialContext(ctx, "tcp", fmt.Sprintf("[::1]:%d", port)); err6 == nil {
-				_ = c6.Close()
-				return true, "tcp ok"
+			if orIPv6 {
+				if c6, err6 := d.DialContext(ctx, "tcp", fmt.Sprintf("[::1]:%d", port)); err6 == nil {
+					_ = c6.Close()
+					return true, "tcp ok"
+				}
 			}
 			return false, "tcp probe failed: " + err.Error()
 		}

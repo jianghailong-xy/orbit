@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
@@ -1059,6 +1060,34 @@ func TestSandboxPreviewServiceExcludesCommandsRunningStopsOnUnexposeAndProbesIPv
 		}
 		if st := ctlStatus(t, addr); st.CommandsRunning != 0 {
 			t.Fatalf("ipv6 commandsRunning=%d", st.CommandsRunning)
+		}
+	}
+}
+
+// The components of a hosted service reach each other on 127.0.0.1 (componentHosts), so one that listens on [::1] alone
+// is not healthy there. A preview app is: only the forwarder has to reach it, and that tries both.
+func TestOnlyAPreviewAppIsHealthyOnIPv6LoopbackAlone(t *testing.T) {
+	ln, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		t.Skip("no IPv6 loopback")
+	}
+	defer ln.Close()
+	s, _ := testSupervisor(t)
+	s.service.healthInterval = 10 * time.Millisecond
+	for _, tc := range []struct {
+		volume *serviceVolume
+		want   string
+	}{{nil, "healthy"}, {&serviceVolume{component: "db"}, "unhealthy"}} {
+		c := &serviceComponent{
+			m: s.service, volume: tc.volume, wasHealthy: make(chan struct{}),
+			cfg: componentConfig{Name: "db", Port: ln.Addr().(*net.TCPAddr).Port},
+		}
+		// Cancelled, not timed out: a dial inherits a deadline, and would fail at it.
+		ctx, cancel := context.WithCancel(context.Background())
+		time.AfterFunc(100*time.Millisecond, cancel)
+		c.probeLoop(ctx)
+		if c.health != tc.want {
+			t.Fatalf("volume %+v: health %q (%s), want %q", tc.volume, c.health, c.healthDetail, tc.want)
 		}
 	}
 }
