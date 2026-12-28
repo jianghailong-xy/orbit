@@ -4931,7 +4931,9 @@ export class SessionsService {
     // (`questions`: what decides whether it is held reads that coordinator's row and turn); otherwise
     // only the rows that moved, the rows something was already waiting on, and the coordinators',
     // whose decisions come from project tables. A row nothing waited on gains a card or a decision
-    // only through a write of one of those sources, or of its own row.
+    // only through a write of one of those sources, of its own row, or of the session that filed its
+    // task: that one's evidence card is drawn on the run's row while it is in Trash
+    // (ownerEvidenceCard), which the row's token carries (`filerTrashed`).
     const overlayInputs = shortHash([parts.deadlinesPassed, questions]);
     const everyOverlay = held.overlayInputs !== overlayInputs || Object.keys({ ...held.epochs, ...parts.epochs })
       .some((source) => held.epochs[source] !== parts.epochs[source] && !OPEN_LIST_ROW_ONLY_SOURCES.has(source));
@@ -4967,7 +4969,7 @@ export class SessionsService {
    * of `listOverlay`, and a token that moves whenever anything the row query reads for the row moves
    * (see OPEN_LIST_ROW_SOURCES). The token is the row's own version (ctid and xmin, which every write
    * of the row moves, a raw one included), the values it reads from its task, its context task and
-   * its root, the turn in flight, the SubAgent title and how many of its jobs are fresh; and, from
+   * its root, whether the session that filed its evidence task is in Trash, the turn in flight, the SubAgent title and how many of its jobs are fresh; and, from
    * a few reads over the account, the project each of its membership candidates names (title and
    * status), its workspace's name, model and effort, whether it waits on a watch, is shared or
    * has a guest, and how many of the tasks it created are running and queued (other sessions' rows
@@ -4987,6 +4989,7 @@ export class SessionsService {
       taskTitle: string | null;
       taskProjectId: string | null;
       contextProjectId: string | null;
+      filerTrashed: boolean | null;
       turnAt: Date | null;
       subagentTitle: string | null;
     };
@@ -5006,6 +5009,11 @@ export class SessionsService {
         t.title AS "taskTitle",
         t.project_id AS "taskProjectId",
         ctx.project_id AS "contextProjectId",
+        -- Where the evidence card of a task in no project is drawn (ownerEvidenceCard): in the session that filed
+        -- it, or in this run while that session is in Trash. Its move there writes nothing of this row's.
+        CASE WHEN t.project_id IS NULL AND t.completion_criterion = 'EVIDENCE_JUDGMENT' AND t.status IN ('OPEN', 'IN_PROGRESS') THEN (
+          SELECT filer.deleted_at IS NOT NULL FROM session filer WHERE filer.id = t.creator_session_id
+        ) END AS "filerTrashed",
         CASE WHEN ${sessionTurnStateSql('s')} IN ('IN_FLIGHT', 'QUEUED') THEN (
           SELECT max(ct.delivered_at) FROM conversation_turn ct
            WHERE ct.session_id = s.id AND ct.answered_at IS NULL
@@ -5093,7 +5101,7 @@ export class SessionsService {
       const workspace = row.workspaceId == null ? null : workspaces.get(row.workspaceId);
       if (row.workspaceId != null && !workspace) unknown = true;
       const token = shortHash([
-        row.own, row.taskTitle, row.turnAt, row.subagentTitle,
+        row.own, row.taskTitle, row.filerTrashed === true, row.turnAt, row.subagentTitle,
         freshRunningBgJobs(row.runningBgJobs, row.runningBgJobActivity, nowMs).length,
         workspace,
         // Every project a direct membership candidate of the row can name.

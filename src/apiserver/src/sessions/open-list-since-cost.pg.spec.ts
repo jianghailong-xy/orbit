@@ -22,6 +22,8 @@ import { turnStateOfWord } from './session-turn-state';
  * For each it reports the rows built, the median wall time, and the shared buffers of every raw
  * statement it ran (replayed under EXPLAIN (ANALYZE, BUFFERS)); the Prisma reads both make alike —
  * the row overlay's cards and decisions, read by session id — are in the time, not the buffers.
+ * It also holds the read to the overlays it may read again: after a session's and a turn's write, those
+ * of the rows that moved and of the few something waits on, never the whole column's.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/sessions/open-list-since-cost.pg.spec.ts
  */
@@ -71,11 +73,14 @@ test(`a since= read of a ${ROWS}-row column builds only the rows that moved`, { 
   };
   // Where the time goes: each step's milliseconds in the read being measured.
   let phases: Record<string, number> = {};
+  // How many rows' overlays it read.
+  let overlaid = 0;
   const timed = sessions as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
   for (const name of ['listOverlay', 'openListProbe']) {
     const original = timed[name].bind(sessions);
     timed[name] = async (...args: unknown[]) => {
       const started = performance.now();
+      if (name === 'listOverlay') overlaid += (args[1] as unknown[]).length;
       try {
         return await original(...args);
       } finally {
@@ -121,7 +126,8 @@ test(`a since= read of a ${ROWS}-row column builds only the rows that moved`, { 
   const inA: string[] = [];
   for (let n = 0; n < 10; n++) inA.push(await make(a, n));
   // A few rows something is waiting on, as a busy column always has: each asked an A session for a reply.
-  for (const from of inB.slice(0, 3)) {
+  const waiting = inB.slice(0, 3);
+  for (const from of waiting) {
     const turn = await db.conversationTurn.create({
       data: { sessionId: inA[0], seq: inB.indexOf(from) + 1, kind: 'message', status: 'IN_FLIGHT', clientTurnId: randomUUID() },
     });
@@ -153,6 +159,9 @@ test(`a since= read of a ${ROWS}-row column builds only the rows that moved`, { 
   const write = async (inBMoved: number, card: boolean) => {
     round += 1;
     await db.session.update({ where: { id: inA[1 + (round % (inA.length - 1))] }, data: { title: `a moved ${round}` } });
+    await db.conversationTurn.create({
+      data: { sessionId: inA[1], seq: round, kind: 'message', status: 'PENDING', clientTurnId: randomUUID() },
+    });
     // An approval card in A: a source every row's overlay reads, so the read reads them all again.
     if (card) await db.approval.create({ data: { sessionId: inA[1], toolName: 'Bash', input: {}, status: 'PENDING' } });
     for (let i = 0; i < inBMoved; i++) {
@@ -187,12 +196,15 @@ test(`a since= read of a ${ROWS}-row column builds only the rows that moved`, { 
       recorded = [];
       built = 0;
       phases = {};
+      overlaid = 0;
       const started = performance.now();
       const answer = await sessions.listOpenSince(ownerId, filters, cursor);
       after.ms.push(performance.now() - started);
       after.rows.push(built);
       after.phases.push(phases);
       after.buffers.push(await buffers());
+      if (card) assert.equal(overlaid, ROWS, 'a card reads every overlay again (the count proves nothing)');
+      else assert.ok(overlaid <= moved + waiting.length, `a session and a turn write read ${overlaid} overlays again`);
       assert.equal(answer.full, false);
       assert.equal((answer as { upserts: unknown[] }).upserts.length, moved);
       cursor = answer.cursor;

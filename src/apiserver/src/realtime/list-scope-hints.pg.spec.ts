@@ -22,7 +22,7 @@ import { SessionsService } from '../sessions/sessions.service';
 import { OpenListHints } from './open-list-hints';
 import { RealtimeService } from './realtime.service';
 import { turnStateOfWord } from '../sessions/session-turn-state';
-import { seedCrossingDeadlines } from '../test-support/passed-deadlines';
+import { seedCrossingDeadlines, seedFiledEvidence } from '../test-support/passed-deadlines';
 import { fixtureFacts, type SessionFixture } from '../test-support/session-word';
 
 /**
@@ -282,6 +282,33 @@ test('rule 3 in one workspace: an OPEN RUN_QUESTION to a completed coordinator i
   await f.db.$executeRaw`UPDATE conversation_turn SET status = 'IN_FLIGHT', delivered_at = now() WHERE id = ${turn}::uuid`;
   const scopes = scopesOf(await nextHint(scoped.hints, 1));
   assert.ok(scopes?.includes(pub(f.a)), `the hint did not name A (${scopes === undefined ? 'every list' : scopes.join(', ')})`);
+});
+
+test('rule 6: the session in B that filed an evidence task going to Trash, and back, names A, whose run\'s row gets and loses the card', { skip }, async (t) => {
+  const f = await fixture(t);
+  const sessions = new SessionsService(
+    f.prisma,
+    inert<ConstructorParameters<typeof SessionsService>[1]>(),
+    inert<ConstructorParameters<typeof SessionsService>[2]>(),
+  );
+  await seedFiledEvidence(f.db, { ownerId: f.ownerId, filer: f.b1, run: f.a1, deliveredAt: new Date() });
+  const scoped = open(f, t, SCOPED);
+  await settled(scoped.hints);
+  const read = (since: string) => sessions.listOpenSince(f.ownerId, { runnerId: f.runnerId, workspaceId: f.a }, since) as Promise<Delta>;
+  let { cursor } = await read('');
+  for (const [what, move] of [
+    ['going to Trash', () => sessions.remove(f.ownerId, f.b1)],
+    ['its restore', () => sessions.restore(f.ownerId, f.b1)],
+  ] as const) {
+    const told = scoped.hints.length;
+    await move();
+    const delta = await read(cursor);
+    assert.equal(delta.upserts?.length, 1, `${what} did not move A's column (the case proves nothing)`);
+    cursor = delta.cursor;
+    assert.deepEqual(scopesOf(await nextHint(scoped.hints, told)), [pub(f.a), pub(f.b)].sort(), what);
+    // The next tick's hint, if any, is not this move's.
+    await sleep(1_200);
+  }
 });
 
 test('a workspace holding a PENDING row is named whenever any workspace moves', { skip }, async (t) => {
