@@ -36,7 +36,7 @@ import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { JwtService } from '@nestjs/jwt';
-import { RunnerStatus, type PrismaClient } from '@prisma/client';
+import { RunnerStatus, type Prisma, type PrismaClient } from '@prisma/client';
 import { uuidToBase62 } from '@orbit/shared';
 import { Client } from 'pg';
 
@@ -47,6 +47,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { encryptSecret } from '../providers/provider-crypto';
 import '../test-support/daemon-routes-over-http';
+import { sessionChatPlaces } from '../sessions/session-chat-place';
 import { feishuDerivedUuid, feishuTurnKey } from './feishu-direct.service';
 import { FEISHU_TEST_OPEN_PLATFORM_ENV } from './feishu-open-platform';
 import { feishuDedupeUuid } from './feishu-outbound';
@@ -420,12 +421,29 @@ test('Feishu: a connected group sends work, one topic per request', {
     const detail = await call(server!, 'GET', `/api/sessions/${uuidToBase62(sessionId)}`, bearer);
     assert.equal(detail.status, 200, detail.text);
     assert.deepEqual(JSON.parse(detail.text).lastUserFromExternal, want, 'the detail');
+    const { chatOrigin, chatPlace, answersTo } = JSON.parse(detail.text);
+    const group = { source: 'FEISHU', kind: 'GROUP', name: TEAM };
+    assert.deepEqual({ chatOrigin, chatPlace, answersTo }, { chatOrigin: 'FEISHU', chatPlace: group, answersTo: group }, 'the detail names the group');
+    // An app or a group switched off is sent nothing, so nobody else is said to read the answer; where it started stays.
+    // Each is rolled back: the running apiserver drops its connection to an app it sees switched off.
+    const rolledBack = new Error('rolled back');
+    for (const off of [
+      (tx: Prisma.TransactionClient) => tx.feishuApp.update({ where: { appId: X.appId }, data: { enabled: false } }),
+      (tx: Prisma.TransactionClient) => tx.feishuChatRoute.updateMany({ where: { appId: X.appId, chatId: TEAM }, data: { enabled: false, disabledReason: 'OWNER' } }),
+    ]) {
+      await assert.rejects(db.$transaction(async (tx) => {
+        await off(tx);
+        assert.deepEqual(await sessionChatPlaces(tx, ownerId, { id: sessionId, openedBy: 'FEISHU' }), { chatPlace: group, answersTo: null });
+        throw rolledBack;
+      }), rolledBack);
+    }
     const list = await call(server!, 'GET', `/api/sessions?workspaceId=${uuidToBase62(team.id)}`, bearer);
     assert.equal(list.status, 200, list.text);
     const listed = JSON.parse(list.text);
     const row = (Array.isArray(listed) ? listed : listed.items ?? listed.sessions).find((r: { id: string }) => r.id === uuidToBase62(sessionId));
     assert.ok(row, `the list has the session: ${list.text.slice(0, 300)}`);
     assert.deepEqual(row.lastUserFromExternal, want, 'the list row');
+    assert.equal(row.chatOrigin, 'FEISHU', 'the row tag');
     assert.equal(JSON.stringify(row).includes(BOB), false, 'the list row does not carry the open_id');
 
     // The runner's inbox hands it over with the sender, never the open_id.

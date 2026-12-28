@@ -68,6 +68,7 @@ import type {
   SessionMessageCard,
   SessionMessageFrom,
   ExternalMessageFrom,
+  SessionChatPlace,
   OrbitMessageFrom,
   SessionReplyCard,
   SessionMoveTargets,
@@ -2573,6 +2574,12 @@ export interface SessionDetail {
   lastUserFrom?: SessionMessageFrom | null;
   /** That Orbit wrote it, as the list row carries it (`SessionListItem.lastUserFromOrbit`). */
   lastUserFromOrbit?: OrbitMessageFrom | null;
+  /** Which chat door opened it (`SessionChatOrigin`); null, or absent from an older server, for any other session. */
+  chatOrigin?: string | null;
+  /** Where a session opened from Feishu or DingTalk was started, and who else is sent the next answer. Null, or absent from
+   *  an older server, when only the owner reads there. */
+  chatPlace?: SessionChatPlace | null;
+  answersTo?: SessionChatPlace | null;
   /** And when somebody outside Orbit sent it (`SessionListItem.lastUserFromExternal`). */
   lastUserFromExternal?: ExternalMessageFrom | null;
   startedAt?: string | null;

@@ -29,6 +29,8 @@ export interface FailureCardFacts {
 export interface FailureCardPresses extends Partial<Record<SessionFailureAction, () => void>> {
   /** The model RETRY_ON_MODEL names. */
   modelLabel?: string;
+  /** Run on another provider: the held Claude account's card. */
+  useAnotherProvider?: () => void;
   /** A press is already in flight, so none is offered twice. */
   busy?: boolean;
 }
@@ -78,7 +80,7 @@ export function FailureCardFrame({
   neverStarted?: boolean;
   /** The provider classes' switch: drawn in place of the AUTO_RETRY action. */
   autoRetry?: { on: boolean; onToggle?: () => void } | null;
-  /** Said in place of the presses (the task has moved on to another run). */
+  /** Drawn in place of the presses: the task has moved on to another run, or the card brings its own. */
   instead?: ReactNode;
 }) {
   const { t } = useLocale();

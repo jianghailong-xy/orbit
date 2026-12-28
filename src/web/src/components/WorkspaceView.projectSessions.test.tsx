@@ -516,7 +516,8 @@ describe('project entry navigation and actions', { timeout: 60_000 }, () => {
     await until(() => expect(page()).toBeNull());
     await hoverProjectMenu();
     await click(menuItem('Open Session'), 'Open Session for the coordinator');
-    await until(() => expect(shown()).toBe(`/sessions/${COORDINATOR.id}`));
+    // With its column beside it, as the row's click opens it.
+    await until(() => expect(shown()).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`));
   });
 
   it('opens the oldest waiting member named on the second line', async () => {
@@ -984,6 +985,60 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
     // With no column open, stepping onto the project's row opens it beside the coordinator, as a click does.
     await press('ArrowUp');
     await until(() => expect(shown()).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`));
+    await until(() => expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]));
+  });
+
+  const openLoose = async (): Promise<void> => {
+    await click([...listColumn().querySelectorAll('.session-row:not(.session-project-row)')]
+      .find((el) => el.querySelector('.session-title')?.textContent === LOOSE.title), 'the loose session in the list');
+    await until(() => expect(shown()).toBe(`/sessions/${LOOSE.id}`));
+    expect(column()).toBeNull();
+  };
+
+  it('opens the column again when browser Back returns to the coordinator', async () => {
+    await mount();
+    await click(projectRow(), 'the project row');
+    await until(() => expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]));
+    await openLoose();
+    await act(async () => routerNavigate(-1));
+    await until(() => expect(address).toBe(`/sessions/${COORDINATOR.id}`));
+    await until(() => expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]));
+  });
+
+  it('keeps a hand fold when browser Back returns to the coordinator', async () => {
+    await mount();
+    await click(projectRow(), 'the project row');
+    await until(() => expect(column()).not.toBeNull());
+    await click(projectSessionsButton(), 'the Project sessions button');
+    await until(() => expect(column()).toBeNull());
+    await openLoose();
+    await act(async () => routerNavigate(-1));
+    await until(() => expect(address).toBe(`/sessions/${COORDINATOR.id}`));
+    await settle();
+    expect(column()).toBeNull();
+  });
+
+  it('closes the column with a preview’s ✕ for this visit only: it is back after switching away and back', async () => {
+    await mount();
+    await click(projectRow(), 'the project row');
+    await until(() => expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]));
+    const { openHtmlFile } = await import('../lib/htmlFilePanel');
+    const { rightSlot } = await import('../lib/rightSlot');
+    await act(async () => openHtmlFile({ key: 'file:report', name: 'report.html', path: null, load: async () => 'about:blank' }));
+    expect(column()?.querySelector('.html-panel')).toBeTruthy();
+    // What the preview's ✕ (and a docked task's) calls.
+    await act(async () => rightSlot.closeAll());
+    await settle();
+    expect(column()).toBeNull();
+    // The title bar's button brings it straight back.
+    await click(projectSessionsButton(), 'the Project sessions button');
+    await until(() => expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]));
+    await act(async () => openHtmlFile({ key: 'file:report', name: 'report.html', path: null, load: async () => 'about:blank' }));
+    await act(async () => rightSlot.closeAll());
+    await settle();
+    expect(column()).toBeNull();
+    await openLoose();
+    await click(projectRow(), 'the project row');
     await until(() => expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]));
   });
 

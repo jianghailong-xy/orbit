@@ -4293,10 +4293,16 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2457 creates dingtalk_setup_session with its indexes and a foreign key to "user". No row is written, and no task,
       // preserved relation, trigger, function or DONE fence is named.
       '2457_dingtalk_setup_session',
-      // 2458 is one index on `activity`, built CONCURRENTLY. No row is written.
-      '2458_team_audit_idx',
-      // 2459 adds the nullable dingtalk_setup_session.account_id, the account a setup was decided in. No row is written.
-      '2459_dingtalk_setup_session_account'],
+      // 2458 adds a nullable column to dingtalk_app and widens two CHECKs of the dingtalk_ tables. No row is written, and no task,
+      // preserved relation, trigger, function or DONE fence is named.
+      '2458_dingtalk_make_group',
+      // 2459 resolves the open SOURCE_UNRESOLVED rows of "project_blocker", as 0266 did for its kind. No task row is written,
+      // and no preserved relation, trigger, function or DONE fence is named.
+      '2459_resolve_source_unresolved_blockers',
+      // 2460 is one index on `activity`, built CONCURRENTLY. No row is written.
+      '2460_team_audit_idx',
+      // 2461 adds the nullable dingtalk_setup_session.account_id, the account a setup was decided in. No row is written.
+      '2461_dingtalk_setup_session_account'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

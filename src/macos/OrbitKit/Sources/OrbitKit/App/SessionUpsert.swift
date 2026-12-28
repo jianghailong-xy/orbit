@@ -337,6 +337,7 @@ public extension Session {
         merged.coordinatorHandoffReceived = coordinatorHandoffReceived ?? self.coordinatorHandoffReceived
         merged.enginePhase = enginePhase ?? self.enginePhase
         // The list's alone, and no event carries them: kept until the list is read again.
+        merged.chatOrigin = chatOrigin
         merged.shared = shared
         merged.hasGuests = hasGuests
         merged.phase = phase

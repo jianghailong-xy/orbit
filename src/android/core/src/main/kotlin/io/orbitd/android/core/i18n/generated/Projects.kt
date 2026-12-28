@@ -5082,6 +5082,15 @@ object Projects {
     const val briefCheckedAgo = "projects.briefCheckedAgo"
     const val briefLastChecked = "projects.briefLastChecked"
     const val briefBanner = "projects.briefBanner"
+    const val landedLatest = "projects.landedLatest"
+    const val landedTasksOn = "projects.landedTasksOn"
+    const val landedMore = "projects.landedMore"
+    const val landedChecksPassed = "projects.landedChecksPassed"
+    const val landedDetails = "projects.landedDetails"
+    const val landedShowMore = "projects.landedShowMore"
+    const val landedLandings = "projects.landedLandings"
+    const val landedLandingsCount = "projects.landedLandingsCount"
+    const val landedEnlarge = "projects.landedEnlarge"
 }
 
 private fun putProjectsEn0(m: MutableMap<String, List<Node>>) {
@@ -10313,9 +10322,18 @@ private fun putProjectsEn50(m: MutableMap<String, List<Node>>) {
     m["projects.briefCheckedAgo"] = listOf(Node.Text("Checked "), Node.Arg("age"), Node.Text(" ago"))
     m["projects.briefLastChecked"] = listOf(Node.Text("Last checked "), Node.Arg("clock"))
     m["projects.briefBanner"] = listOf(Node.Text("Couldn't refresh. Showing what was true at "), Node.Arg("clock"), Node.Text("."))
+    m["projects.landedLatest"] = listOf(Node.Text("Latest landing · "), Node.Arg("time"))
+    m["projects.landedTasksOn"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" task is")), "other" to listOf(Node.Arg("count"), Node.Text(" tasks are")))), Node.Text(" on "), Node.Arg("branch"))
+    m["projects.landedMore"] = listOf(Node.Text("and "), Node.Arg("count"), Node.Text(" more"))
+    m["projects.landedChecksPassed"] = listOf(Node.Arg("passed"), Node.Text(" of "), Node.Arg("total"), Node.Text(" checks passed"))
+    m["projects.landedDetails"] = listOf(Node.Text("Details"))
+    m["projects.landedShowMore"] = listOf(Node.Text("Show more"))
+    m["projects.landedLandings"] = listOf(Node.Text("Landings"))
+    m["projects.landedLandingsCount"] = listOf(Node.Text("Landings · "), Node.Arg("count"))
+    m["projects.landedEnlarge"] = listOf(Node.Text("Enlarge "), Node.Arg("name"))
 }
 
-internal val projectsEn: Map<String, List<Node>> = buildMap(5078) {
+internal val projectsEn: Map<String, List<Node>> = buildMap(5087) {
     putProjectsEn0(this)
     putProjectsEn1(this)
     putProjectsEn2(this)
@@ -15598,9 +15616,18 @@ private fun putProjectsZhHans50(m: MutableMap<String, List<Node>>) {
     m["projects.briefCheckedAgo"] = listOf(Node.Arg("age"), Node.Text("前检查"))
     m["projects.briefLastChecked"] = listOf(Node.Text("上次检查："), Node.Arg("clock"))
     m["projects.briefBanner"] = listOf(Node.Text("无法刷新。当前显示的是 "), Node.Arg("clock"), Node.Text(" 时的状态。"))
+    m["projects.landedLatest"] = listOf(Node.Text("最近一次合入 · "), Node.Arg("time"))
+    m["projects.landedTasksOn"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个任务")), "other" to listOf(Node.Arg("count"), Node.Text(" 个任务")))), Node.Text("已在 "), Node.Arg("branch"), Node.Text(" 上"))
+    m["projects.landedMore"] = listOf(Node.Text("另有 "), Node.Arg("count"), Node.Text(" 项"))
+    m["projects.landedChecksPassed"] = listOf(Node.Arg("total"), Node.Text(" 项检查中 "), Node.Arg("passed"), Node.Text(" 项通过"))
+    m["projects.landedDetails"] = listOf(Node.Text("详情"))
+    m["projects.landedShowMore"] = listOf(Node.Text("显示更多"))
+    m["projects.landedLandings"] = listOf(Node.Text("合入记录"))
+    m["projects.landedLandingsCount"] = listOf(Node.Text("合入记录 · "), Node.Arg("count"))
+    m["projects.landedEnlarge"] = listOf(Node.Text("放大 "), Node.Arg("name"))
 }
 
-internal val projectsZhHans: Map<String, List<Node>> = buildMap(5078) {
+internal val projectsZhHans: Map<String, List<Node>> = buildMap(5087) {
     putProjectsZhHans0(this)
     putProjectsZhHans1(this)
     putProjectsZhHans2(this)

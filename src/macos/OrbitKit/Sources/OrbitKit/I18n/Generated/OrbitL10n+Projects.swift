@@ -5079,10 +5079,19 @@ extension OrbitL10n {
         public static let briefCheckedAgo = "projects.briefCheckedAgo"
         public static let briefLastChecked = "projects.briefLastChecked"
         public static let briefBanner = "projects.briefBanner"
+        public static let landedLatest = "projects.landedLatest"
+        public static let landedTasksOn = "projects.landedTasksOn"
+        public static let landedMore = "projects.landedMore"
+        public static let landedChecksPassed = "projects.landedChecksPassed"
+        public static let landedDetails = "projects.landedDetails"
+        public static let landedShowMore = "projects.landedShowMore"
+        public static let landedLandings = "projects.landedLandings"
+        public static let landedLandingsCount = "projects.landedLandingsCount"
+        public static let landedEnlarge = "projects.landedEnlarge"
     }
 
     static let projectsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 5078)
+        var m = [String: [Node]](minimumCapacity: 5087)
         fillProjectsEn0(&m)
         fillProjectsEn1(&m)
         fillProjectsEn2(&m)
@@ -10366,10 +10375,19 @@ extension OrbitL10n {
         m["projects.briefCheckedAgo"] = [.text("Checked "), .arg("age"), .text(" ago")]
         m["projects.briefLastChecked"] = [.text("Last checked "), .arg("clock")]
         m["projects.briefBanner"] = [.text("Couldn't refresh. Showing what was true at "), .arg("clock"), .text(".")]
+        m["projects.landedLatest"] = [.text("Latest landing · "), .arg("time")]
+        m["projects.landedTasksOn"] = [.plural("count", ["one": [.arg("count"), .text(" task is")], "other": [.arg("count"), .text(" tasks are")]]), .text(" on "), .arg("branch")]
+        m["projects.landedMore"] = [.text("and "), .arg("count"), .text(" more")]
+        m["projects.landedChecksPassed"] = [.arg("passed"), .text(" of "), .arg("total"), .text(" checks passed")]
+        m["projects.landedDetails"] = [.text("Details")]
+        m["projects.landedShowMore"] = [.text("Show more")]
+        m["projects.landedLandings"] = [.text("Landings")]
+        m["projects.landedLandingsCount"] = [.text("Landings · "), .arg("count")]
+        m["projects.landedEnlarge"] = [.text("Enlarge "), .arg("name")]
     }
 
     static let projectsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 5078)
+        var m = [String: [Node]](minimumCapacity: 5087)
         fillProjectsZhHans0(&m)
         fillProjectsZhHans1(&m)
         fillProjectsZhHans2(&m)
@@ -15653,5 +15671,14 @@ extension OrbitL10n {
         m["projects.briefCheckedAgo"] = [.arg("age"), .text("前检查")]
         m["projects.briefLastChecked"] = [.text("上次检查："), .arg("clock")]
         m["projects.briefBanner"] = [.text("无法刷新。当前显示的是 "), .arg("clock"), .text(" 时的状态。")]
+        m["projects.landedLatest"] = [.text("最近一次合入 · "), .arg("time")]
+        m["projects.landedTasksOn"] = [.plural("count", ["one": [.arg("count"), .text(" 个任务")], "other": [.arg("count"), .text(" 个任务")]]), .text("已在 "), .arg("branch"), .text(" 上")]
+        m["projects.landedMore"] = [.text("另有 "), .arg("count"), .text(" 项")]
+        m["projects.landedChecksPassed"] = [.arg("total"), .text(" 项检查中 "), .arg("passed"), .text(" 项通过")]
+        m["projects.landedDetails"] = [.text("详情")]
+        m["projects.landedShowMore"] = [.text("显示更多")]
+        m["projects.landedLandings"] = [.text("合入记录")]
+        m["projects.landedLandingsCount"] = [.text("合入记录 · "), .arg("count")]
+        m["projects.landedEnlarge"] = [.text("放大 "), .arg("name")]
     }
 }

@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import {
   DINGTALK_APP_PERMISSIONS,
   DINGTALK_CONSOLE_URL,
+  DINGTALK_GROUP_TEMPLATE_ID_MAX_LENGTH,
   formatUiDate,
   formatUiTime,
   type DingTalkAppChange,
@@ -182,6 +183,7 @@ function AppSummary({ app, allowed, onReplace }: { app: DingTalkAppSettings; all
             options={(workspaces.data ?? []).map((w: { id: string; name: string }) => ({ value: w.id, label: w.name }))}
           />
         </div>
+        <GroupTemplateField key={app.groupTemplateId ?? ''} saved={app.groupTemplateId ?? ''} />
         <div className="admin-signin-row">
           <div>
             <div className="admin-signin-label" id={alertsId}>
@@ -252,6 +254,58 @@ function AppSummary({ app, allowed, onReplace }: { app: DingTalkAppSettings; all
     </section>
   );
 }
+
+/** The DingTalk template `/group` makes groups from. Blank is no template. */
+function GroupTemplateField({ saved }: { saved: string }) {
+  const { t } = useLocale();
+  const qc = useQueryClient();
+  const message = useToast();
+  const [value, setValue] = useState(saved);
+  const ids = { field: useId(), hint: useId() };
+  const groupTemplateId = value.trim();
+  const save = useMutation({
+    mutationFn: (body: DingTalkAppChange) => api<DingTalkIntegration>('/integrations/dingtalk', { method: 'PATCH', body }),
+    onSuccess: (integration) => {
+      qc.setQueryData(dingtalkIntegrationQuery().queryKey, integration);
+      message.success(t(groupTemplateId ? 'settings.dingtalkGroupTemplateSaved' : 'settings.dingtalkGroupTemplateCleared'));
+    },
+    onError: (e: Error) => message.error(t('settings.dingtalkSaveAppFailed'), e.message),
+  });
+  return (
+    <form
+      className="admin-signin-field"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (groupTemplateId !== saved && !save.isPending) save.mutate({ groupTemplateId: groupTemplateId || null });
+      }}
+    >
+      <label className="admin-signin-label" htmlFor={ids.field}>
+        {t('settings.dingtalkGroupTemplate')}
+      </label>
+      <div className="feishu-code-row">
+        <Input
+          id={ids.field}
+          aria-describedby={ids.hint}
+          value={value}
+          maxLength={DINGTALK_GROUP_TEMPLATE_ID_MAX_LENGTH}
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(e) => setValue(e.target.value)}
+        />
+        <Button type="submit" disabled={groupTemplateId === saved} loading={save.isPending}>
+          {t('common.save')}
+        </Button>
+      </div>
+      <div className="admin-signin-hint" id={ids.hint}>{t('settings.dingtalkGroupTemplateHint')}</div>
+    </form>
+  );
+}
+
+const OFF_REASONS = {
+  BOT_REMOVED: 'settings.feishuOffReasonBotRemoved',
+  BOT_PENDING: 'settings.dingtalkOffReasonBotPending',
+  OWNER: 'settings.feishuOffReasonOwner',
+} as const satisfies Record<NonNullable<DingTalkChatRoute['disabledReason']>, string>;
 
 /** The app's owner, and the one-time code that makes whoever sends it to the bot the owner. */
 function OwnerSection({ app, allowed }: { app: DingTalkAppSettings; allowed: boolean }) {
@@ -360,14 +414,14 @@ function GroupRow({ route, workspaceName }: { route: DingTalkChatRoute; workspac
           <div className="admin-signin-hint">
             {route.enabled
               ? !route.followsSession && t('settings.dingtalkGroupToday', { count: route.sessionsToday })
-              : t(route.disabledReason === 'BOT_REMOVED' ? 'settings.feishuOffReasonBotRemoved' : 'settings.feishuOffReasonOwner')}
+              : t(OFF_REASONS[route.disabledReason ?? 'OWNER'])}
           </div>
         </div>
         <div className="feishu-group-actions">
           <Switch
             aria-labelledby={switchId}
             checked={route.enabled}
-            disabled={!route.enabled && route.disabledReason === 'BOT_REMOVED'}
+            disabled={!route.enabled && (route.disabledReason === 'BOT_REMOVED' || route.disabledReason === 'BOT_PENDING')}
             loading={change.isPending}
             onCheckedChange={(enabled) => change.mutate({ enabled })}
           />
@@ -534,6 +588,7 @@ function CredentialsForm({
 const PERMISSION_DESCRIPTIONS = {
   qyapi_robot_sendmsg: 'settings.dingtalkSetupStep3PermDesc',
   'AICard.Instance.Write': 'settings.dingtalkSetupStep3CardPermDesc',
+  qyapi_chat_manage: 'settings.dingtalkSetupStep3GroupPermDesc',
 } as const satisfies Record<(typeof DINGTALK_APP_PERMISSIONS)[number], string>;
 
 /** What to do in DingTalk's developer console, in the order its documentation gives. */

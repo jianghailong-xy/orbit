@@ -62,7 +62,7 @@ const WRONG = `wrong-secret-${randomUUID()}`;
 const SECRETS = [X.clientSecret, X_ROTATED, Y.clientSecret, WRONG];
 
 const APP_KEYS = [
-  'alertsInDingTalk', 'approvalsInDingTalk', 'clientId', 'connection', 'createdAt', 'defaultWorkspaceId', 'defaultWorkspacePublicId', 'enabled', 'hasSecret', 'lastConnectedAt', 'lastError', 'lastMessageAt', 'nextAttemptAt',
+  'alertsInDingTalk', 'approvalsInDingTalk', 'clientId', 'connection', 'createdAt', 'defaultWorkspaceId', 'defaultWorkspacePublicId', 'enabled', 'groupTemplateId', 'hasSecret', 'lastConnectedAt', 'lastError', 'lastMessageAt', 'nextAttemptAt',
   'ownerName', 'ownerStaffId', 'quotaExceededAt', 'secretUnreadable', 'undelivered', 'updatedAt',
 ];
 
@@ -223,7 +223,11 @@ test('DingTalk apps: saved only once DingTalk trades the credentials, one accoun
     assertApp(await ask('PATCH', ROUTE, a.bearer, { enabled: false }), { enabled: false }, 'switched off');
     const both = { alertsInDingTalk: true, approvalsInDingTalk: true };
     assertApp(await ask('PATCH', ROUTE, a.bearer, both), both, 'alerts and approvals on');
-    assertApp(await ask('PUT', ROUTE, a.bearer, Y), { clientId: Y.clientId, ownerStaffId: null, ownerName: null, enabled: false, ...both }, 'another app');
+    // DingTalk's id can look like one of Orbit's, and is answered as it was given.
+    const groupTemplateId = randomUUID();
+    assertApp(await ask('PATCH', ROUTE, a.bearer, { groupTemplateId: ` ${groupTemplateId} ` }), { groupTemplateId, ...both }, 'a group template');
+    assertApp(await ask('PATCH', ROUTE, a.bearer, { enabled: false }), { groupTemplateId }, 'left as it is');
+    assertApp(await ask('PUT', ROUTE, a.bearer, Y), { clientId: Y.clientId, ownerStaffId: null, ownerName: null, groupTemplateId: null, enabled: false, ...both }, 'another app');
     assert.notEqual((await appRows())[0].id, row.id);
     assertApp(await ask('PUT', ROUTE, b.bearer, { ...X, clientSecret: X_ROTATED }), { clientId: X.clientId, enabled: true }, "the old Client ID, now B's");
     assertApp(await ask('PATCH', ROUTE, a.bearer, { enabled: true }), { enabled: true }, 'switched on');
@@ -251,6 +255,7 @@ test('DingTalk apps: saved only once DingTalk trades the credentials, one accoun
     assert.equal((await ask('PATCH', ROUTE, c.bearer, { enabled: false })).status, 404);
     assert.equal((await ask('PATCH', ROUTE, a.bearer, { enabled: 'yes' })).status, 400);
     assert.equal((await ask('PATCH', ROUTE, a.bearer, { approvalsInDingTalk: 'yes' })).status, 400);
+    for (const groupTemplateId of [1, 'x'.repeat(201)]) assert.equal((await ask('PATCH', ROUTE, a.bearer, { groupTemplateId })).status, 400);
 
     const pats = new PatService(db as unknown as PrismaService);
     const token = (await pats.issue(a.id, { name: `every scope ${RUN}`, scopes: [...PAT_SCOPES], expiresInDays: 90, createdVia: 'WEB' })).token;

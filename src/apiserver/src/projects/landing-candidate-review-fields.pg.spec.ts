@@ -12,6 +12,7 @@
  *   (e) The DTO carries `ownerActions` and `verification` (docs/landing-agent-first-design.md §2.3, 2307):
  *       a drawn Merge is accepted by the approve door, an undrawn one is refused by it, and the 2307
  *       columns read back with their defaults and CHECKs.
+ *   (f) A LANDED candidate's DTO carries `sourceTaskTitles`, its tasks' titles in order.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/landing-candidate-review-fields.pg.spec.ts
  */
@@ -660,5 +661,17 @@ test('Landing review fields: needsOwnerReason, decline reason, replacement, boun
     const withBaseline = await dtoOf(s.projectId, judging.candidateId);
     assert.equal(withBaseline.ownerBrief, 'x'.repeat(600));
     assert.deepEqual(withBaseline.plan?.steps[0]?.baseline, { outcome: 'SAME', baseSha7: 'aaaaaaa', exitCode: 1, summary: null });
+  });
+
+  // ── (f) sourceTaskTitles ─────────────────────────────────────────────────────────────────────
+  await t.test('(f) only a LANDED DTO carries its tasks\' titles, in order, without a task that is gone', async () => {
+    const p = await makeProject('titles');
+    const [first, second] = p.tasks;
+    const landed = await seedCandidate(p, {
+      state: 'LANDED', gateVerdict: 'PASS', sourceTaskIds: [second!.id, randomUUID(), first!.id],
+    });
+    assert.deepEqual((await dtoOf(p.projectId, landed.candidateId)).sourceTaskTitles, ['titles task 2', 'titles task 1']);
+    const failed = await seedCandidate(p, { state: 'FAILED' });
+    assert.equal((await dtoOf(p.projectId, failed.candidateId)).sourceTaskTitles, undefined);
   });
 });

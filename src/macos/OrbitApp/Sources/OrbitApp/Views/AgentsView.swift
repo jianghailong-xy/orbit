@@ -3448,7 +3448,7 @@ struct NewSessionView: View {
 }
 
 /// `From Scheduled` after a page chat's title (design §4.3 D4 A; the web's `.session-origin-tag`): a card left in the
-/// chat is reachable from the session list. Nothing for any other session.
+/// chat is reachable from the session list. `Feishu` or `DingTalk` after a session's opened from there. Nothing for any other session.
 struct SessionOriginTagView: View {
     @Environment(\.l10n) private var l10n
     let session: Session
@@ -3461,6 +3461,17 @@ struct SessionOriginTagView: View {
                 .padding(.horizontal, 6)
                 .padding(.vertical, 1)
                 .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                .lineLimit(1)
+                .fixedSize()
+                .accessibilityIdentifier("session-origin-tag")
+        } else if let app = SessionChat.originTag(session.chatOrigin, l10n: l10n) {
+            // Grey: blue is a running session's (docs/mocks/session-chat-origin).
+            Text(app)
+                .font(.orbitMeta)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1)
+                .background(.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                 .lineLimit(1)
                 .fixedSize()
                 .accessibilityIdentifier("session-origin-tag")
