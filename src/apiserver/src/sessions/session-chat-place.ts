@@ -42,23 +42,23 @@ async function feishuPlaces(db: Db, ownerId: string, sessionId: string): Promise
     db.feishuDeploymentSetting.findUnique({ where: { id: 1 }, select: { allowed: true } }),
   ]);
   if (!first || !last) return NONE;
-  const read = async (chain: typeof first): Promise<{ place: SessionChatPlace | null; gone: boolean }> => {
+  const read = async (chain: typeof first): Promise<{ place: SessionChatPlace | null; on: boolean }> => {
     const route = await db.feishuChatRoute.findUnique({
-      where: { appId_chatId: { appId: chain.appId, chatId: chain.chatId } }, select: { chatName: true, disabledReason: true },
+      where: { appId_chatId: { appId: chain.appId, chatId: chain.chatId } }, select: { chatName: true, enabled: true },
     });
     // A group's topic is known by its root too, after its route was removed (feishu-outbox.ts).
     if (route || sessionId === feishuDerivedUuid('feishu-group-session', chain.appId, chain.rootMessageId)) {
-      return { place: { source: 'FEISHU', kind: 'GROUP', name: route?.chatName ?? null }, gone: route?.disabledReason === 'BOT_REMOVED' };
+      return { place: { source: 'FEISHU', kind: 'GROUP', name: route?.chatName ?? null }, on: route?.enabled ?? false };
     }
-    if (chain.openAccessOpenId === null) return { place: null, gone: false };
+    if (chain.openAccessOpenId === null) return { place: null, on: true };
     const said = await db.conversationTurn.findFirst({
       where: { sessionId, externalSenderSource: 'FEISHU', externalSenderId: chain.openAccessOpenId, externalSenderName: { not: null } },
       select: { externalSenderName: true },
     });
-    return { place: { source: 'FEISHU', kind: 'PERSON', name: said?.externalSenderName ?? null }, gone: false };
+    return { place: { source: 'FEISHU', kind: 'PERSON', name: said?.externalSenderName ?? null }, on: true };
   };
   const [started, next] = await Promise.all([read(first), read(last)]);
-  const sends = last.app.enabled && (setting?.allowed ?? true) && !next.gone;
+  const sends = last.app.enabled && (setting?.allowed ?? true) && next.on;
   return { chatPlace: started.place, answersTo: sends ? next.place : null };
 }
 
