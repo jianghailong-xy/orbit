@@ -490,7 +490,9 @@ func (p *postgresRun) recover(ctx context.Context, feed *walFeed, target string,
 	for scan := bufio.NewScanner(lines); scan.Scan(); {
 		line := scan.Text()
 		if _, at, ok := strings.Cut(line, "last completed transaction was at log time "); ok {
-			result.RecoveredTo = strings.TrimSpace(at)
+			if at, err := time.Parse("2006-01-02 15:04:05.999999-07", strings.TrimSpace(at)); err == nil {
+				result.RecoveredTo = at.UTC().Format(time.RFC3339Nano)
+			}
 		} else if _, why, ok := strings.Cut(line, "FATAL:  "); ok && fatal == "" {
 			fatal = why
 		} else if strings.Contains(line, "database system is ready to accept connections") {

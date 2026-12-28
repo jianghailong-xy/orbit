@@ -904,6 +904,8 @@ export const NEVER_PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // The set a hosted service's copy is in (`managed_service_backup.set_id`, migration 2470). It is part of the names of the
   // set's objects in the bucket and of what binds its sealed key, byte for byte, and it is in no request and no response.
   'setId',
+  // The log that goes on from a hosted service's copy (`managed_service_backup.database_log_id`, migration 2472). As above.
+  'databaseLogId',
   // Deployment and coordinator epochs are equality identities, not rows with a public lookup
   // surface. Translating one would make a heartbeat bind to another expectation or let a logical
   // clock/RunEvent appear to belong to a different lease generation.

@@ -350,7 +350,7 @@ func TestRecoverToAMomentAndToTheEnd(t *testing.T) {
 		if got.Segments != len(sent.Shipped) && got.Segments != len(sent.Shipped)-1 {
 			t.Errorf("used %d of %d segments", got.Segments, len(sent.Shipped))
 		}
-		if at, err := time.Parse("2006-01-02 15:04:05.999999-07", got.RecoveredTo); err != nil || time.Since(at) > time.Minute || time.Since(at) < 0 {
+		if at, err := time.Parse(time.RFC3339Nano, got.RecoveredTo); err != nil || time.Since(at) > time.Minute || time.Since(at) < 0 {
 			t.Errorf("recovered to %q", got.RecoveredTo)
 		}
 		base.opened()

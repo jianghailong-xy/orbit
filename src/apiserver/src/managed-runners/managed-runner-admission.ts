@@ -44,6 +44,7 @@ import {
   servicePodOfName,
   buildServiceBackupPod,
   SERVICE_BACKUP_COMMAND,
+  SERVICE_LOG_COLLECT_COMMAND,
   isServicePvcName,
   type ServicePodKind,
   type ServicePodRow,
@@ -979,6 +980,7 @@ export interface ServiceExecRow {
  *   - admits `/.orbit/init ctl configure-service` on the active run Pod and
  *     `/.orbit/init import-release`, with the release and folders of the row, on the sandbox promotion copier;
  *   - admits `/.orbit/init service-backup` on the backup Pod while its job is at work;
+ *   - admits `/.orbit/init service-wal` on the active run Pod;
  *   - these commands require the exact argv, their designated container, stdin, stdout, stderr and no TTY;
  *   - admits the reads `/.orbit/init ctl service-logs` and `/.orbit/init ctl status` on the active run Pod, without stdin.
  */
@@ -1052,7 +1054,7 @@ export function decideServiceExecAdmission(
   const exactStatus = Array.isArray(argv)
     && argv.length === SERVICE_STATUS_COMMAND.length
     && SERVICE_STATUS_COMMAND.every((part, i) => argv[i] === part);
-  const validConfigureOpts = exactConfigure && options?.stdin === true;
+  const validConfigureOpts = (exactConfigure || sameJson(argv, SERVICE_LOG_COLLECT_COMMAND)) && options?.stdin === true;
   const validReadOpts = (validLogs || exactStatus) && options?.stdin !== true;
   if (
     options?.container !== SERVICE_RUN_CONTAINER
@@ -1063,7 +1065,7 @@ export function decideServiceExecAdmission(
   ) {
     return deny(
       'SERVICE_EXEC_REFUSED',
-      'the service manager must use an admitted Pod command (configure-service, service-logs or status) without a TTY',
+      'the service manager must use an admitted Pod command (configure-service, service-logs, status or service-wal) without a TTY',
     );
   }
   return { allowed: true, reason: 'AUTHORIZED' };

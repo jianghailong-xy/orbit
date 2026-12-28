@@ -15,6 +15,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
+  IsISO8601,
   IsIn,
   IsInt,
   IsNumber,
@@ -120,7 +121,9 @@ export class ServiceEnvironmentDto {
 }
 
 export class ServiceRestoreDto {
-  @IsString() backupId!: string;
+  /** One of the two: a copy, or the moment to bring the data back to. */
+  @IsOptional() @IsString() backupId?: string;
+  @IsOptional() @IsISO8601({ strict: true }) at?: string;
   /** Replaces the app's data without copying it first, so that it cannot be undone: for a volume that cannot be read. */
   @IsOptional() @IsBoolean() withoutUndo?: boolean;
 }
@@ -437,13 +440,15 @@ export class ServiceControl {
 
   /** The owner's door alone: it replaces the app's data. */
   async restore(caller: ServiceCaller, id: string, dto: ServiceRestoreDto): Promise<ServiceView> {
-    let backupId: string;
+    if ((dto.backupId === undefined) === (dto.at === undefined)) throw new BadRequestException('Give either backupId or at.');
+    let to: { backupId: string } | { at: Date };
     try {
-      backupId = toUuid(dto.backupId);
+      to = dto.at === undefined ? { backupId: toUuid(dto.backupId!) } : { at: new Date(dto.at) };
     } catch {
       throw new BadRequestException('backupId is not the id of a copy.');
     }
-    return this.viewFor(await this.requireBackups().restore({ accountId: caller.accountId }, id, backupId, dto.withoutUndo ?? false));
+    if ('at' in to && !/(Z|[+-]\d{2}:?\d{2})$/.test(dto.at!)) throw new BadRequestException('at needs a time zone, such as 2026-01-31T09:30:00Z.');
+    return this.viewFor(await this.requireBackups().restore({ accountId: caller.accountId }, id, to, dto.withoutUndo ?? false));
   }
 
   private requireBackups(): ServiceBackups {

@@ -13001,6 +13001,9 @@ model ManagedService {
   backupClaimCount     Int                        @default(0) @map("backup_claim_count")
   /// The restore under way. The app is down until it ends.
   restoreId            String?                    @map("restore_id") @db.Uuid
+  /// The database's log (migration 2472, §9.10): when it is next collected, and when the owner was told it is not.
+  logDueAt             DateTime?                  @map("log_due_at") @db.Timestamptz(3)
+  logLateNoticeAt      DateTime?                  @map("log_late_notice_at") @db.Timestamptz(3)
   runStartedAt         DateTime?                  @map("run_started_at") @db.Timestamptz(3)
   lastHealthyAt        DateTime?                  @map("last_healthy_at") @db.Timestamptz(3)
   /// What the supervisor last reported, or UNHEALTHY while a release that was live is being brought back.
@@ -13038,6 +13041,7 @@ model ManagedService {
   runs                 ManagedServiceRun[]
   routes               ManagedSandboxRoute[]
   restores             ManagedServiceRestore[]
+  databaseLogs         ManagedServiceDatabaseLog[]
 
   @@unique([deploymentId, pvcName], map: "managed_service_pvc_key")
   @@index([accountId, state])
@@ -13184,6 +13188,9 @@ model ManagedServiceBackup {
   /// Each folder has a checksum.
   checksums  Boolean                  @default(false)
   addedBytes BigInt?                  @map("added_bytes")
+  /// The database log that goes on from this copy, and the latest moment the copy can have changes of (migration 2472).
+  databaseLogId String?               @map("database_log_id") @db.Uuid
+  dataUntil  DateTime?                @map("data_until") @db.Timestamptz(3)
   failure    String?
   startedAt  DateTime                 @default(now()) @map("started_at") @db.Timestamptz(3)
   endedAt    DateTime?                @map("ended_at") @db.Timestamptz(3)
@@ -13191,6 +13198,27 @@ model ManagedServiceBackup {
   @@index([serviceId, state, dataAt])
   @@index([setId])
   @@map("managed_service_backup")
+}
+
+/// The log of a service's database on one volume, outside the cluster (docs/cloud-services-design.md §9.10; migration
+/// 2472). A volume put in the place of another starts a new one: both go on from the same segment names with other contents.
+model ManagedServiceDatabaseLog {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  serviceId     String         @map("service_id") @db.Uuid
+  service       ManagedService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  pvcName       String         @map("pvc_name")
+  /// What its segments are encrypted with, sealed like a service secret.
+  keyEnc        String         @map("key_enc")
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Every change up to here is in the storage. Null until it is first collected.
+  completeUntil DateTime?      @map("complete_until") @db.Timestamptz(3)
+  lastSegment   String?        @map("last_segment")
+  /// Why the last try sent nothing, or not all.
+  failure       String?
+  failedAt      DateTime?      @map("failed_at") @db.Timestamptz(3)
+
+  @@unique([serviceId, pvcName], map: "managed_service_database_log_volume_key")
+  @@map("managed_service_database_log")
 }
 
 /// A copy brought back: onto the app, or for the weekly test onto a volume that is then deleted (migration 2470).
@@ -13205,6 +13233,10 @@ model ManagedServiceRestore {
   undoBackupId String?                   @map("undo_backup_id") @db.Uuid
   /// The owner chose not to save the current data first.
   withoutUndo  Boolean                   @default(false) @map("without_undo")
+  /// The moment asked for, when it was not a copy (migration 2472).
+  targetAt     DateTime?                 @map("target_at") @db.Timestamptz(3)
+  /// { recoveredTo, segments } of the database, where its log was used.
+  database     Json?
   attempts     Int                       @default(0)
   /// [{ name, files, bytes, sha256? }] as they were read back.
   folders      Json                      @default("[]")

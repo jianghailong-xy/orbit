@@ -416,7 +416,7 @@ else {
         const ageMs = Date.now() - newest.dataAt.getTime();
         assert.ok(ageMs <= 3_600_000, `${ageMs}`);
         const from = Date.now();
-        await backups.restore(caller, id, newest.id, false);
+        await backups.restore(caller, id, { backupId: newest.id }, false);
         const { downMs } = await settle(id, from);
         const after = await folderSums(id);
         assert.deepEqual(after, sums[1]);
@@ -427,14 +427,14 @@ else {
 
       await part('the oldest copy is restored in place, and that is undone', async () => {
         let from = Date.now();
-        await backups.restore(caller, id, first.id, false);
+        await backups.restore(caller, id, { backupId: first.id }, false);
         const back = await settle(id, from);
         const oldest = await folderSums(id);
         assert.deepEqual(oldest, sums[0]);
         const { undoBackupId } = await db.managedServiceRestore.findFirstOrThrow({ where: { serviceId: id, kind: 'RESTORE' }, orderBy: { startedAt: 'desc' } });
         await oneClaim(id);
         from = Date.now();
-        await backups.restore(caller, id, undoBackupId!, false);
+        await backups.restore(caller, id, { backupId: undoBackupId! }, false);
         const undone = await settle(id, from);
         const after = await folderSums(id);
         assert.deepEqual(after, sums[1]);
