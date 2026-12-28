@@ -131,6 +131,12 @@ const EXEMPT: ReadonlyMap<string, string> = new Map([
     + 'fixture that queued real integration jobs would give every suite that uses it a repository '
     + 'to fetch from.',
   ],
+  [
+    'test-support/settled-staging-world.ts#writeTaskDone',
+    'A pg-spec fixture, not a door, reachable from no request. #finishTask states the delivered commit '
+    + 'and queues the integration in the same transaction; the other caller stands for work a pull '
+    + 'request delivered, which has no staging to queue.',
+  ],
 ]);
 
 /**

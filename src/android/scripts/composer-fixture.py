@@ -192,7 +192,12 @@ class Handler(BaseHTTPRequestHandler):
                     return
             return self.reply({'turnId':answer['turnId'],'status':'PENDING','kind':answer['kind']})
         if path.endswith('/config') or path.endswith('/account'):
-            state.config.update(body); return self.reply({'ok':True})
+            state.config.update(body)
+            # A move reads back as the server records it: the account by its engine's field, pinned unless it is Automatic.
+            if path.endswith('/account') and 'account' in body:
+                pinned=body['account']!='automatic'; state.config['codexAccountPinned']=pinned
+                if pinned: state.config['codexAccount']=body['account']
+            return self.reply({'ok':True})
         # Run now (docs/mocks/queued-run-now): the queued message starts over the limit, and the row says so while it runs.
         if path.endswith('/run-now'):
             state.controls.append({'action':'run-now','method':method})
