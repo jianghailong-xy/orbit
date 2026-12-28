@@ -22,22 +22,35 @@
  *
  * Nor is `disk` (§9.11): an App with one listed folder and one its image declares, made, deployed and grown by the tools of
  * `orbit mcp`, which ORBIT_SERVICES_LAB_CLI has. With the bucket's settings it also loses its volume and is restored.
+ *
+ * Nor is `public` (§9.12), an App without folders as a visitor meets it: the gateway's nginx with the preview listener of
+ * this checkout, the real preview controller, and the edge that `services.sh edge` puts in the lab.
  */
 
 import assert from 'node:assert/strict';
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual, promisify } from 'node:util';
 
-import type { ModuleRef } from '@nestjs/core';
+import { Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { type ModuleRef, NestFactory } from '@nestjs/core';
+import { JwtModule } from '@nestjs/jwt';
 import { type ManagedService, Prisma, type PrismaClient, type Runner } from '@prisma/client';
 
+import { createImpersonationJwt, Impersonation } from '../auth/impersonation';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { PatService } from '../auth/pat.service';
+import { PREVIEW_PUBLIC_ACK_COOKIE } from '../preview/preview-auth';
+import { PREVIEW_PREFIX_EXCLUSIONS, PreviewController } from '../preview/preview.controller';
+import { PreviewService } from '../preview/preview.service';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated } from '../projects/coordinator-pg-test-safety';
@@ -48,7 +61,9 @@ import { ManagedRunnerAdmissionController } from './managed-runner-admission.con
 import type { ManagedRunnerProfile } from './managed-runner-profile';
 import type { ManagedRunnerRuntime } from './managed-runner-runtime';
 import { RegistryImageResolver } from './sandbox-registry';
+import type { SandboxRuntime } from './sandbox-worker';
 import { SERVICE_CREATE_APPROVAL_TOOL_NAME, serviceCardInput } from './service-approval';
+import { ServiceAdminController } from './service-admin.controller';
 import { serviceBackupConfig } from './service-backup-bucket';
 import { componentsOf } from './service-components';
 import { ServiceControl } from './service-control';
@@ -70,6 +85,7 @@ const BACKUPS = serviceBackupConfig((name) => process.env[name], console.log);
 
 function labProfile(): ManagedRunnerProfile {
   const profile = testManagedRunnerProfile({ sandbox: true, services: true });
+  const edgeKey = (name: string) => readFileSync(`${LAB}/edge/${name}`, 'utf8').trim();
   const context = {
     kubeconfig: `${LAB}/kubeconfig.json`, context: 'manager', apiServer: 'https://127.0.0.1:16443',
     namespace: 'orbit-cloud-services', username: MANAGER,
@@ -79,6 +95,9 @@ function labProfile(): ManagedRunnerProfile {
     services: { context },
     sandbox: {
       ...profile.sandbox!, baseImage: readFileSync(`${LAB}/base-image`, 'utf8').trim(),
+      ...(existsSync(`${LAB}/edge/public`) ? {
+        preview: { domain: 'preview.invalid', edgeNamespace: 'orbit-cloud-ingress', hmacKey: edgeKey('hmac.key'), edgePublicKey: edgeKey('public') },
+      } : {}),
       sandboxBlockedCidrs: [], sandboxProbeTargets: ['10.43.0.1:443', '10.77.0.1:6443'],
     },
   };
@@ -303,7 +322,7 @@ else {
     });
 
     let id = '';
-    const existing = await db.managedService.findFirst({ where: { accountId: owner.id, name: { in: ['shop', 'drill', 'ledger', 'notes'] }, deletedAt: null } });
+    const existing = await db.managedService.findFirst({ where: { accountId: owner.id, name: { in: ['shop', 'drill', 'ledger', 'notes', 'site'] }, deletedAt: null } });
     if (existing) id = existing.id;
 
     if (PARTS.has('deploy')) {
@@ -1101,6 +1120,152 @@ while (1) {
         say('restored', { sums: await sums(), folders: copy.folders, restoreMs: downMs, ...await sizes() });
       });
       agent.close();
+    }
+
+    if (PARTS.has('public')) {
+      const DAY = 24 * 60 * 60_000;
+      const bridge = '172.17.0.1'; // Docker's own, where the gateway's container reaches this host
+      let ahead = 0;
+      const preview = new PreviewService(
+        db as unknown as PrismaService, new ConfigService({ PUBLIC_ORIGIN: 'https://orbit.invalid' }),
+        { enabled: true, lifecycle: { sandbox: profile.sandbox, previews: { on: true } } } as unknown as SandboxRuntime,
+        { enabled: true, problem: null }, undefined, lifecycle,
+      );
+      preview.now = () => new Date(Date.now() + ahead);
+      const secret = 'lab';
+      class PreviewApp {}
+      Module({
+        imports: [JwtModule.register({ secret })], controllers: [PreviewController],
+        providers: [JwtAuthGuard, { provide: PreviewService, useValue: preview }, { provide: PatService, useValue: {} },
+          { provide: Impersonation, useValue: new Impersonation(createImpersonationJwt(new ConfigService({ JWT_SECRET: secret }))) }],
+      })(PreviewApp);
+      const web = await NestFactory.create(PreviewApp, { logger: ['error'] });
+      web.setGlobalPrefix('api', { exclude: PREVIEW_PREFIX_EXCLUSIONS });
+      await web.listen(0, bridge);
+      const freePort = async () => {
+        const probe = http.createServer().listen(0, bridge);
+        await new Promise((ready) => probe.once('listening', ready));
+        const { port } = probe.address() as AddressInfo;
+        await new Promise((closed) => probe.close(closed));
+        return port;
+      };
+      const edgePort = await freePort();
+      const tunnel = spawn(process.env.ORBIT_SERVICES_LAB_SSH!, ['tunnel', `${bridge}:${edgePort}`], { stdio: 'inherit', detached: true });
+
+      // The gateway as it is deployed: both files of this checkout, with the two addresses filled in.
+      const repo = resolve(__dirname, '../../../..');
+      const conf = mkdtempSync(join(tmpdir(), 'orbit-lab-gateway-'));
+      mkdirSync(`${conf}/preview-listener/http`, { recursive: true });
+      cpSync(`${repo}/gateway/nginx.conf`, `${conf}/default.conf`);
+      const apiserverPort = (web.getHttpServer().address() as AddressInfo).port;
+      writeFileSync(`${conf}/preview-listener/http/preview.conf`, readFileSync(`${repo}/gateway/preview-listener/http/preview.conf.example`, 'utf8')
+        .replaceAll('__PREVIEW_DOMAIN__', profile.sandbox!.preview!.domain).replaceAll('__PREVIEW_EDGE_UPSTREAM__', `${bridge}:${edgePort}`)
+        .replaceAll('set $apiserver apiserver:3000;', `set $apiserver ${bridge}:${apiserverPort};`));
+      await run('chmod', ['-R', 'a+rX', conf]);
+      const container = `orbit-lab-gateway-${process.pid}`;
+      await run('docker', ['run', '-d', '--rm', '--name', container, '-p', '127.0.0.1::80', '-v', `${conf}/default.conf:/etc/nginx/conf.d/default.conf:ro`,
+        '-v', `${conf}/preview-listener:/etc/nginx/preview-listener:ro`, 'nginx:alpine']);
+      t.after(async () => {
+        await run('docker', ['rm', '-f', container]).catch(() => undefined);
+        process.kill(-tunnel.pid!, 'SIGTERM');
+        await web.close();
+      });
+      const gateway = Number((await run('docker', ['port', container, '80'])).stdout.trim().split(':').at(-1));
+
+      let host = '';
+      type Visit = { status: number; robots: string | undefined; body: string };
+      /** One request from the internet's side: no Orbit cookie, unless the visitor has pressed Continue. */
+      const visit = (path = '/health', headers: Record<string, string> = {}, onData?: (chunk: string) => void) => new Promise<Visit>((done, fail) => {
+        http.get({ host: '127.0.0.1', port: gateway, path, agent: false, headers: { host, accept: '*/*', ...headers } }, (response) => {
+          let body = '';
+          response.on('data', (chunk: Buffer) => { body += chunk; onData?.(chunk.toString()); });
+          response.on('end', () => done({ status: response.statusCode!, robots: response.headers['x-robots-tag'] as string | undefined, body }));
+          response.on('error', fail);
+        }).on('error', fail);
+      });
+      const browser = { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' };
+      const pressed = { ...browser, cookie: `${PREVIEW_PUBLIC_ACK_COOKIE}=1` };
+      const NOINDEX = 'noindex, nofollow, noarchive';
+      // No folder is kept, so nothing is copied and the bucket is never asked.
+      const backups = createServiceBackups(lifecycle, BACKUPS ?? { endpoint: 'https://bucket.invalid', bucket: 'b', region: 'auto', accessKeyId: 'a', secretAccessKey: 's' });
+      const control = new ServiceControl(db as unknown as PrismaService, lifecycle, backups);
+      const door = { accountId: owner.id, runnerId: null };
+      const administrator = { userId: owner.id, email: OWNER };
+      const admin = new ServiceAdminController(undefined as never, db as unknown as PrismaService, lifecycle);
+
+      await part('an App that is public until turned off answers anyone, also after 8 days, and stops when its owner says so', async () => {
+        await db.sandboxDeploymentSetting.upsert({ where: { id: 1 }, create: { id: 1, publicPreviews: true }, update: { publicPreviews: true } });
+        const slow = 'printf "#!/bin/sh\\necho Content-Type: text/plain\\necho\\ni=0; while [ \\$i -lt 20 ]; do echo tick \\$i; i=\\$((i+1)); sleep 1; done\\n"';
+        const made = await lifecycle.create(caller, {
+          name: 'site', port: 8080, from: busybox, healthPath: '/health',
+          command: `mkdir -p /www/cgi-bin; echo hello from the lab > /www/health; cp /www/health /www/index.html; ${slow} > /www/cgi-bin/slow; chmod +x /www/cgi-bin/slow; exec httpd -f -p 8080 -h /www`,
+        });
+        id = made.id;
+        await settle(id, Date.now());
+        host = (await db.managedSandboxRoute.findUniqueOrThrow({ where: { serviceId: id } })).host;
+        const facts: Record<string, unknown> = {};
+        const look = async (name: string, want: Partial<Visit>, ...request: Parameters<typeof visit>) => {
+          const got = await visit(...request);
+          facts[name] = { status: got.status, robots: got.robots ?? 'none' };
+          for (const [key, value] of Object.entries(want)) assert.equal(got[key as keyof Visit], value, `${name}: ${JSON.stringify(got)}`);
+          return got;
+        };
+        const hello = { status: 200, body: 'hello from the lab\n' };
+
+        await look('private', { status: 401 });
+        await control.setVisibility(door, id, { visibility: 'public', publicMinutes: 7 * 24 * 60 });
+        await look('public for 7 days', { ...hello, robots: NOINDEX });
+        ahead = 8 * DAY;
+        await look('the same after 8 days', { status: 401 });
+        ahead = 0;
+
+        await control.setVisibility(door, id, { visibility: 'public', untilTurnedOff: true });
+        await look('public until turned off', { ...hello, robots: undefined });
+        ahead = 8 * DAY;
+        await look('the same after 8 days, permanent', { ...hello, robots: undefined });
+        ahead = 0;
+        assert.match((await look('a browser’s first visit', { status: 200, robots: NOINDEX }, '/', browser)).body, /not affiliated with Orbit/);
+        await look('after Continue', { ...hello, robots: undefined }, '/', pressed);
+
+        await admin.revokeRoute(administrator, (await admin.publicRoutes()).routes[0].id);
+        await look('revoked by an administrator', { status: 401 });
+        await assert.rejects(control.setVisibility(door, id, { visibility: 'public', untilTurnedOff: true }), /revoked public access/);
+        await look('after the owner tried again', { status: 401 });
+        await admin.allowRoute(administrator, (await admin.publicRoutes()).routes[0].id);
+        await look('allowed again, not yet published', { status: 401 });
+        await control.setVisibility(door, id, { visibility: 'public', untilTurnedOff: true });
+        await look('published again', hello);
+
+        // A request that began before the owner turned it off, and the ones after.
+        let offAt = 0;
+        let lastByteAt = 0;
+        let begun!: () => void;
+        const streaming = new Promise<void>((started) => { begun = started; });
+        const open = visit('/cgi-bin/slow', {}, () => { lastByteAt = Date.now(); begun(); });
+        await streaming;
+        await control.setVisibility(door, id, { visibility: 'owner' });
+        offAt = Date.now();
+        await look('the next request after the owner turned it off', { status: 401 });
+        facts.refusedAfterMs = Date.now() - offAt;
+        const answer = await open;
+        facts.openResponseWentOnForMs = Math.max(0, lastByteAt - offAt);
+        facts.openResponseLines = answer.body.trim().split('\n').length;
+        say('public until turned off', facts);
+      });
+
+      await part('how much one site may serve today', async () => {
+        await control.setVisibility(door, id, { visibility: 'public', untilTurnedOff: true });
+        await sleep(61_000); // the apiserver's minute starts empty
+        const statuses: number[] = [];
+        const from = Date.now();
+        for (let i = 0; i < 160; i += 1) {
+          statuses.push((await visit()).status);
+          await sleep(60);
+        }
+        const count = (status: number) => statuses.filter((each) => each === status).length;
+        say('one visitor, 160 requests', { seconds: Math.round((Date.now() - from) / 1000), ok: count(200), tooMany: count(429), firstRefused: statuses.indexOf(429) + 1 });
+        await control.setVisibility(door, id, { visibility: 'owner' });
+      });
     }
 
     if (PARTS.has('delete')) {

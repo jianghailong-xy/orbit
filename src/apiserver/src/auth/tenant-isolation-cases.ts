@@ -1083,6 +1083,8 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     'an administrator revoking any route is the route\'s purpose, and only an ADMIN reaches it through AdminRoleGuard; the id is written by primary key and a member is refused before the handler (managed-runners/sandbox-admin.controller.ts:25)',
   'POST /admin/services/routes/:id/revoke':
     'an administrator revoking any hosted service route is the route\'s purpose, and only an ADMIN reaches it through AdminRoleGuard; the id is written by primary key + serviceId not null and a member is refused before the handler (managed-runners/service-admin.controller.ts:18)',
+  'POST /admin/services/routes/:id/allow':
+    'an administrator revoking any hosted service route is the route\'s purpose, and only an ADMIN reaches it through AdminRoleGuard; the id is written by primary key + serviceId not null and a member is refused before the handler (managed-runners/service-admin.controller.ts:18)',
   'POST /admin/sandboxes/accounts/:userId/previews/revoke':
     'an administrator revoking another account\'s routes is the route\'s purpose, and only an ADMIN reaches it through AdminRoleGuard; a member is refused before the named account is read (managed-runners/sandbox-admin.controller.ts:25)',
   'POST /sandboxes/:id/wake':

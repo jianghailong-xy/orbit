@@ -114,7 +114,7 @@ test('preview HTTP routes: owner credential, auth_request responses, callback an
   });
 
   await t.test('auth_request 200 carries the signed target and sanitized Cookie; a challenge is 401 with nonce cookie and redirect location', async () => {
-    authorization = { kind: 'ALLOW', target: 'signed.target', cookie: 'tenant=one; other=two' };
+    authorization = { kind: 'ALLOW', target: 'signed.target', cookie: 'tenant=one; other=two', indexable: false };
     const allowed = await call('GET', '/api/preview/authorize', {
       headers: {
         accept: '*/*',
@@ -128,7 +128,10 @@ test('preview HTTP routes: owner credential, auth_request responses, callback an
     assert.equal(allowed.headers.get('x-orbit-preview-target'), 'signed.target');
     assert.equal(allowed.headers.get('cookie'), 'tenant=one; other=two');
     assert.equal(allowed.headers.get('cache-control'), 'no-store');
-    assert.deepEqual(authorizeInputs.at(-1), {
+    assert.equal(allowed.headers.get('x-orbit-preview-indexable'), null);
+    authorization = { ...authorization, indexable: true };
+    assert.equal((await call('GET', '/api/preview/authorize')).headers.get('x-orbit-preview-indexable'), '1');
+    assert.deepEqual(authorizeInputs.at(-2), {
       host: HOST, method: 'POST', accept: '*/*', cookie: 'ignored by the fake', upgrade: undefined, origin: undefined, rt: '/app?a=1&b=2', ip: '203.0.113.9',
     });
 

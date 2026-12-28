@@ -88,11 +88,11 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | --- | --- |
 | `public` | 51 |
 | `user` | 676 |
-| `admin` | 60 |
+| `admin` | 61 |
 | `runner` | 310 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1101** |
+| **Total** | **1102** |
 
 ## Public routes
 
@@ -873,6 +873,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/admin/services` | — | `ServiceAdminController.settings` |
 | `PUT` | `/api/admin/services` | body `SetServiceAdminDto` | `ServiceAdminController.set` |
 | `GET` | `/api/admin/services/routes` | — | `ServiceAdminController.publicRoutes` |
+| `POST` | `/api/admin/services/routes/:id/allow` | path `id` | `ServiceAdminController.allowRoute` |
 | `POST` | `/api/admin/services/routes/:id/revoke` | path `id` | `ServiceAdminController.revokeRoute` |
 | `GET` | `/api/admin/sign-in/google` | — | `AdminSignInController.google` |
 | `PUT` | `/api/admin/sign-in/google` | body `UpdateGoogleSignInDto` | `AdminSignInController.updateGoogle` |

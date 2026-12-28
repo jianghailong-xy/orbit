@@ -67,7 +67,8 @@ export interface PreviewGrantInput {
 
 export type PreviewAuthorization =
   | { kind: 'RETRY'; retryAfter: number }
-  | { kind: 'ALLOW'; target: string; cookie: string }
+  /** `indexable`: a search engine may keep the answer, as only an app that is public until turned off lets it. */
+  | { kind: 'ALLOW'; target: string; cookie: string; indexable: boolean }
   | { kind: 'CHALLENGE'; location: string; cookie: string }
   | { kind: 'PUBLIC_WARNING'; html: string }
   | { kind: 'STOPPED'; html: string; sessionUrl: string; navigation: boolean };
@@ -209,12 +210,12 @@ export class PreviewService {
     }
     if (!podIP || !route.peerPublicKey) throw notReady();
     const targetSeconds = Math.floor(now.getTime() / 1000) + PREVIEW_TARGET_SECONDS;
-    const exp = isPublic ? Math.min(targetSeconds, Math.floor(route.publicUntil!.getTime() / 1000)) : targetSeconds;
+    const exp = isPublic && !route.publicUntilTurnedOff ? Math.min(targetSeconds, Math.floor(route.publicUntil!.getTime() / 1000)) : targetSeconds;
     const target = signPreviewTarget(key, {
       namespace: kube.namespace, podIP, port: route.port, peerPubKey: route.peerPublicKey,
       routeId: route.id, exp, auth: isPublic ? 'public' : 'owner',
     });
-    return { kind: 'ALLOW', target, cookie: sanitizedPreviewCookie(input.cookie) };
+    return { kind: 'ALLOW', target, cookie: sanitizedPreviewCookie(input.cookie), indexable: isPublic && route.publicUntilTurnedOff };
   }
 
   /** Consume only once, after the browser proves the nonce bound into the code. */

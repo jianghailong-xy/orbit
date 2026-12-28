@@ -32,6 +32,7 @@ import type { OwnerRequestsService, OwnerRequestView } from '../owner-requests/o
 import { ownerSecretValueError } from '../owner-requests/owner-secrets.service';
 import {
   checkedPublicPreviewMinutes,
+  NOT_PUBLIC,
   PREVIEW_PUBLIC_OFF,
   PUBLIC_PREVIEW_MAX_MINUTES,
   publicPreviewActive,
@@ -157,7 +158,11 @@ export class ServicePutSecretDto {
 export class ServiceVisibilityDto {
   @IsIn(['owner', 'public']) visibility!: 'owner' | 'public';
   @IsOptional() @IsInt() @Min(1) @Max(PUBLIC_PREVIEW_MAX_MINUTES) publicMinutes?: number;
+  /** Public with no end, instead of `publicMinutes`. */
+  @IsOptional() @IsBoolean() untilTurnedOff?: boolean;
 }
+
+export const PUBLIC_ACCESS_BLOCKED = 'PUBLIC_ACCESS_BLOCKED';
 
 export interface ServiceCaller {
   accountId: string;
@@ -220,6 +225,10 @@ export interface ServiceView {
   port: number;
   visibility: 'owner' | 'public';
   publicUntil: string | null;
+  /** Public until the owner turns it off: `publicUntil` is null. */
+  publicUntilTurnedOff: boolean;
+  /** An administrator revoked public access: the owner cannot make the app public until one allows it again. */
+  publicBlocked: boolean;
   pendingPublicApproval: boolean;
   sourceKind: ManagedService['sourceKind'];
   sourceSandboxId: string | null;
@@ -633,17 +642,27 @@ export class ServiceControl {
       if (!(await publicPreviewsEnabled(this.prisma))) {
         throw new ForbiddenException({ code: PREVIEW_PUBLIC_OFF, message: 'Public previews and services are off on this Orbit server.' });
       }
-      const minutes = checkedPublicPreviewMinutes(dto.publicMinutes);
-      const publicUntil = new Date(lifecycle.now().getTime() + minutes * 60_000);
-      const updated = await this.prisma.managedSandboxRoute.update({
-        where: { id: route.id },
-        data: { visibility: 'PUBLIC', publicUntil, pendingPublicApproval: false },
+      const forever = dto.untilTurnedOff === true;
+      if (forever && dto.publicMinutes !== undefined) throw new BadRequestException('Give either publicMinutes or untilTurnedOff.');
+      // An app nobody has to look at again must not be the only copy of its data (docs/cloud-services-design.md §9).
+      if (forever) this.requireBackups();
+      const publicUntil = forever ? null : new Date(lifecycle.now().getTime() + checkedPublicPreviewMinutes(dto.publicMinutes) * 60_000);
+      // The condition is in the write, so an administrator's revoke that lands meanwhile is not undone.
+      const { count } = await this.prisma.managedSandboxRoute.updateMany({
+        where: { id: route.id, publicBlockedAt: null },
+        data: { visibility: 'PUBLIC', publicUntil, publicUntilTurnedOff: forever, pendingPublicApproval: false },
       });
-      return this.buildView(row, updated);
+      if (count !== 1) {
+        throw new ForbiddenException({
+          code: PUBLIC_ACCESS_BLOCKED,
+          message: 'An administrator of this Orbit server revoked public access to this app. It stays private until an administrator allows it again.',
+        });
+      }
+      return this.viewFor(row);
     }
     const updated = await this.prisma.managedSandboxRoute.update({
       where: { id: route.id },
-      data: { visibility: 'OWNER', publicUntil: null, pendingPublicApproval: false },
+      data: NOT_PUBLIC,
     });
     return this.buildView(row, updated);
   }
@@ -700,6 +719,8 @@ export class ServiceControl {
       port: row.port,
       visibility: isPublic ? 'public' : 'owner',
       publicUntil: isPublic && route?.publicUntil ? route.publicUntil.toISOString() : null,
+      publicUntilTurnedOff: isPublic && route!.publicUntilTurnedOff,
+      publicBlocked: Boolean(route?.publicBlockedAt),
       pendingPublicApproval: route?.pendingPublicApproval ?? false,
       sourceKind: row.sourceKind,
       sourceSandboxId: row.sourceSandboxId,

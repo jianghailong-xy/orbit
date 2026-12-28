@@ -142,6 +142,7 @@ http.createServer((req, res) => {
     res.writeHead(200, {
       'x-orbit-preview-target': `signed-target:${req.headers['x-orbit-original-method'] ?? ''}:${req.headers['x-orbit-original-uri'] ?? ''}`,
       cookie: sanitized,
+      ...(mode === 'permanent' ? { 'x-orbit-preview-indexable': '1' } : {}),
     });
     res.end();
     return;
@@ -156,7 +157,7 @@ import http from 'node:http';
 http.createServer((req, res) => {
   res.writeHead(200, {
     'content-type': 'application/json',
-    'x-robots-tag': 'all',
+    ...(req.url.startsWith('/plain') ? {} : { 'x-robots-tag': req.url.startsWith('/private') ? 'noindex' : 'all' }),
     'set-cookie': [
       'tenant_a=1; Domain=preview.test; Path=/; HttpOnly',
       'tenant_b=2; Domain=.preview.test; Path=/',
@@ -261,6 +262,21 @@ if grep -qi '^x-robots-tag: noindex, nofollow, noarchive' "$work/edge.hdr" && ! 
 else
   fail "X-Robots-Tag headers: $(grep -i x-robots-tag "$work/edge.hdr" || true)"
 fi
+
+robots_of() { # mode, path
+  curl -sS -o /dev/null -D - -H 'Host: s-abc.preview.test' -H "X-Test-Mode: $1" \
+    -H 'Cookie: __Host-orbit_preview=secret_preview_tok' "$gw$2" | tr -d '\r' | grep -i '^x-robots-tag:' || true
+}
+[ -z "$(robots_of permanent /plain)" ] && ok "an app public until turned off has no X-Robots-Tag" \
+  || fail "a permanent app got: $(robots_of permanent /plain)"
+[ "$(robots_of permanent /private)" = "X-Robots-Tag: noindex" ] && ok "its own X-Robots-Tag is kept" \
+  || fail "a permanent app's own header became: $(robots_of permanent /private)"
+[ "$(robots_of preview /plain)" = "X-Robots-Tag: noindex, nofollow, noarchive" ] && ok "a preview keeps noindex" \
+  || fail "a preview got: $(robots_of preview /plain)"
+case "$(robots_of permanent /.orbit/auth?code=x)" in
+  *noindex*) ok "Orbit's own pages on a permanent app keep noindex" ;;
+  *) fail "/.orbit/ of a permanent app lost noindex" ;;
+esac
 
 if grep -qiE '^set-cookie: tenant_a=1; Domain=p-3000-abc\.preview\.test;' "$work/edge.hdr" \
   && grep -qiE '^set-cookie: tenant_b=2; Domain=\.?p-3000-abc\.preview\.test;' "$work/edge.hdr" \

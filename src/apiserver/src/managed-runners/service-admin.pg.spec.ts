@@ -7,7 +7,8 @@
  *   (1) migration 2447's table, GET/PUT /admin/services persistence and validation, and
  *       ServiceLifecycle.create honouring the stored maxServicesPerAccount / largestCpu caps;
  *   (2) GET /admin/services/routes lists PUBLIC service routes, and POST .../revoke demotes
- *       visibility to OWNER without setting revokedAt, so the owner can still open and republish;
+ *       visibility to OWNER without setting revokedAt, so the owner can still open the app but not
+ *       republish it until POST .../allow; a sandbox preview cannot be public until turned off;
  *   (3) GET /services/usage counts only the caller's hosted-service runs;
  *   (4) GET /share-links?kind=SERVICE, POST /share-links/turn-off and DELETE /share-links/:id
  *       demote the caller's PUBLIC SERVICE route and refuse another account's.
@@ -348,16 +349,26 @@ test('S5a admin services, usage, revoke, and SERVICE share-link turn-off', {
     assert.equal(after.revokedAt, null, 'admin revoke must not brick owner access');
 
     const remaining = await as('admin', 'GET', '/admin/services/routes');
-    assert.deepEqual((remaining.json.routes as Json[]).map((row) => row.id), [pub(theirs.route.id)]);
+    const blockedOf = (json: Json) => Object.fromEntries((json.routes as Json[]).map((row) => [row.id, row.blockedAt !== null]));
+    assert.deepEqual(blockedOf(remaining.json), { [pub(mine.route.id)]: true, [pub(theirs.route.id)]: false });
 
     const ownerView = await control.get({ accountId: owner.id, runnerId: null }, mine.service.id);
     assert.equal(ownerView.visibility, 'owner');
-    const republished = await control.setVisibility(
+    const republish = () => control.setVisibility(
       { accountId: owner.id, runnerId: null },
       mine.service.id,
       { visibility: 'public', publicMinutes: 30 },
     );
-    assert.equal(republished.visibility, 'public');
+    await assert.rejects(republish(), (error) => errCode(error) === 'PUBLIC_ACCESS_BLOCKED');
+    assert.equal((await as('owner', 'POST', `/admin/services/routes/${pub(mine.route.id)}/allow`)).status, 403);
+    const allowed = await as('admin', 'POST', `/admin/services/routes/${pub(mine.route.id)}/allow`);
+    assert.equal(allowed.status, 200, allowed.text);
+    assert.equal((await db.managedSandboxRoute.findUniqueOrThrow({ where: { id: mine.route.id } })).visibility, 'OWNER');
+    assert.equal((await republish()).visibility, 'public');
+    await assert.rejects(
+      db.managedSandboxRoute.updateMany({ where: { sandboxId: sandbox.id }, data: { publicUntilTurnedOff: true } }),
+      /managed_sandbox_route_until_turned_off_chk/,
+    );
     const ownerRoute = await db.managedSandboxRoute.findFirst({
       where: {
         host: mine.route.host,
@@ -405,6 +416,9 @@ test('S5a admin services, usage, revoke, and SERVICE share-link turn-off', {
   await t.test('(4) Shared links lists and turns off the caller\'s PUBLIC SERVICE routes', async () => {
     const mine = await publicService(owner.id, 'share-mine');
     const batch = await publicService(owner.id, 'share-batch');
+    await db.managedSandboxRoute.update({ where: { id: mine.route.id }, data: { publicUntil: null, publicUntilTurnedOff: true } });
+    const unmarked = await publicService(owner.id, 'share-null');
+    await db.managedSandboxRoute.update({ where: { id: unmarked.route.id }, data: { publicUntil: null } });
     const theirs = await publicService(other.id, 'share-theirs');
 
     const hidden = await as('owner', 'GET', '/share-links');
@@ -417,6 +431,7 @@ test('S5a admin services, usage, revoke, and SERVICE share-link turn-off', {
     assert.equal(listedIds.includes(pub(mine.route.id)), true, listed.text);
     assert.equal(listedIds.includes(pub(batch.route.id)), true, listed.text);
     assert.equal(listedIds.includes(pub(theirs.route.id)), false);
+    assert.equal(listedIds.includes(pub(unmarked.route.id)), false, 'a null publicUntil alone is not public');
 
     assert.equal((await as('other', 'DELETE', `/share-links/${pub(mine.route.id)}`)).status, 404);
     const refused = await as('other', 'POST', '/share-links/turn-off', { shareLinkIds: [pub(mine.route.id)] });
@@ -428,6 +443,7 @@ test('S5a admin services, usage, revoke, and SERVICE share-link turn-off', {
     const turnedOff = await db.managedSandboxRoute.findUniqueOrThrow({ where: { id: mine.route.id } });
     assert.equal(turnedOff.visibility, 'OWNER');
     assert.equal(turnedOff.publicUntil, null);
+    assert.equal(turnedOff.publicUntilTurnedOff, false);
     assert.equal(turnedOff.revokedAt, null);
     assert.equal((await as('owner', 'DELETE', `/share-links/${pub(mine.route.id)}`)).status, 404);
 

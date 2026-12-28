@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Hosted services on the lab, as deploy/managed-runner/services sets them up in production, and the drills of safe deploys,
-# off-cluster backups, components, databases and disks (docs/cloud-services-design.md §9.7 to §9.11) on them. Run create.sh first.
+# off-cluster backups, components, databases, disks and public access (docs/cloud-services-design.md §9.7 to §9.12) on them. Run create.sh first.
 #   services.sh up                gVisor in the guest, the supervisor image of this checkout, the namespace with its quota,
 #                                 RBAC, egress policy and webhooks, and a kubeconfig of the service manager
+#   services.sh edge              the preview edge of this checkout in orbit-cloud-ingress, with keys of its own; after up
 #   services.sh drill [PARTS]     src/apiserver/src/managed-runners/service-deploy.it.ts, compiled, against the lab.
 #                                 COORDINATOR_PG_URL names a migrated, disposable PostgreSQL. PARTS: deploy,return,chain,delete;
 #                                 or backup,delete, with the ORBIT_SERVICE_BACKUP_S3_* settings of a bucket on a public address
 #                                 or components,delete, with ORBIT_SERVICES_LAB_CLI naming an orbit built from src/runner-go
 #                                 or database,delete, with the settings of the bucket; power, before delete, kills the VM
 #                                 or disk,delete, with ORBIT_SERVICES_LAB_CLI, and the settings of the bucket to restore too
+#                                 or public,delete, after services.sh edge: an App on the internet's side of the gateway
 # The webhooks call the drill itself, on 127.0.0.1:LAB_SERVICES_WEBHOOK_PORT of the host: while no drill runs, they
 # refuse every Pod in the namespace, as in production with no apiserver.
 set -euo pipefail
@@ -86,6 +88,31 @@ JSON
   say "ready: services.sh drill"
 }
 
+edge() {
+  local keys=$S/edge
+  [ -s "$S/base-image" ] || die "run services.sh up first"
+  say "the preview edge of $(git -C "$REPO" rev-parse --short HEAD)"
+  docker build -q -t orbit-preview-edge:lab "$REPO/src/preview-edge" >/dev/null
+  docker save orbit-preview-edge:lab | lab_ssh 'cat > /tmp/edge.tar && sudo k3s ctr -n k8s.io images import /tmp/edge.tar >/dev/null && rm /tmp/edge.tar'
+  if [ ! -s "$keys/public" ]; then
+    install -d -m 0700 "$keys"
+    openssl rand -hex 32 > "$keys/hmac.key"
+    openssl genpkey -algorithm ED25519 -out "$keys/ed25519.key"
+    openssl pkey -in "$keys/ed25519.key" -pubout -outform DER | tail -c 32 | od -An -v -tx1 | tr -d ' \n' > "$keys/public"
+  fi
+  lab_kubectl apply -f "$KIT/preview/namespace.json"
+  jq -n --rawfile hmac "$keys/hmac.key" --rawfile key "$keys/ed25519.key" '{apiVersion: "v1", kind: "Secret",
+      metadata: {name: "orbit-preview-edge-keys", namespace: "orbit-cloud-ingress"}, stringData: {"hmac.key": $hmac, "ed25519.key": $key}}' \
+    | lab_kubectl apply -f -
+  sed -e "s|__GATEWAY_HOST_CIDR__|$LAB_LINK_IP/32|" "$KIT/preview/network-policy.template.json" | lab_kubectl apply -f -
+  sed -e "s|__EDGE_NODE_HOSTNAME__|$LAB_NAME|; s|__PREVIEW_EDGE_IMAGE__|docker.io/library/orbit-preview-edge:lab|" \
+      -e "s|__POD_CIDRS__|10.42.0.0/16|; s|__ALLOWED_NAMESPACES__|orbit-cloud-services|" \
+    "$KIT/preview/deployment.template.json" | lab_kubectl apply -f -
+  lab_kubectl apply -f "$KIT/preview/service.template.json"
+  lab_kubectl -n orbit-cloud-ingress rollout restart deployment/orbit-preview-edge
+  lab_kubectl -n orbit-cloud-ingress rollout status deployment/orbit-preview-edge --timeout=180s
+}
+
 drill() {
   [ -s "$S/base-image" ] || die "run services.sh up first"
   export ORBIT_SERVICES_LAB="$S" ORBIT_SERVICES_LAB_PORT="$PORT" ORBIT_SERVICES_LAB_SSH="$LAB_SCRIPTS/services.sh" ORBIT_SERVICES_LAB_PARTS="${1:-}"
@@ -96,7 +123,9 @@ drill() {
 
 case "${1:-}" in
   up) up ;;
+  edge) edge ;;
   drill) drill "${2:-}" ;;
   guest) shift; lab_ssh sudo "$@" ;;  # for the drill: reads volumes and Ceph from outside the app
-  *) die "usage: services.sh up | drill [PARTS]" ;;
+  tunnel) lab_ssh -N -o ExitOnForwardFailure=yes -L "$2:$LAB_LINK_IP:30742" ;;  # for the drill: ADDRESS:PORT to the edge
+  *) die "usage: services.sh up | edge | drill [PARTS]" ;;
 esac
