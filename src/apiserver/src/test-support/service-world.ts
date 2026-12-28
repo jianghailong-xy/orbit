@@ -266,7 +266,7 @@ export async function serviceWorld(t: TestContext) {
         return { ...POSTGRES, digest: digestOf(ref), env: env ?? POSTGRES.env, workingDir: workingDir ?? POSTGRES.workingDir, user: user ?? null, volumes };
       },
     }, {
-      enabled: true, now: () => world.clock.now, allowlist: new Set(['owner@example.invalid']),
+      enabled: true, now: () => world.clock.now,
       notify: async (_accountId, notice) => { notices.push(notice); },
     });
     return { life, lifecycle, sweep: new ServiceSweep(lifecycle) };

@@ -107,7 +107,7 @@ function labProfile(): ManagedRunnerProfile {
 function lifecycleOf(db: PrismaClient, profile: ManagedRunnerProfile, notify?: (notice: ServiceNotice) => void): ServiceLifecycle {
   const kube = serviceKubeClientFromProfile(profile);
   return new ServiceLifecycle(db, kube, kube, profile.sandbox!, profile.environmentId, new RegistryImageResolver(), {
-    enabled: true, backups: BACKUPS !== null, allowlist: new Set([OWNER]), notify: async (_accountId, notice) => notify?.(notice),
+    enabled: true, backups: BACKUPS !== null, notify: async (_accountId, notice) => notify?.(notice),
   });
 }
 

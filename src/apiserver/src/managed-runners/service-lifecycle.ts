@@ -102,7 +102,6 @@ type CreateInput = ComponentsInput & {
 };
 type Options = {
   enabled: boolean;
-  allowlist?: ReadonlySet<string>;
   now?: () => Date;
   notify?: (accountId: string, notice: ServiceNotice) => Promise<void>;
   /** Copies are made outside the cluster (service-backups.ts). */
@@ -728,13 +727,13 @@ export class ServiceLifecycle {
   private async step(id: string): Promise<void> {
     const row = await this.db.managedService.findUnique({
       where: { id, deploymentId: this.deploymentId, deletedAt: null },
-      include: { account: { select: { disabledAt: true, preferences: true, role: true, email: true } } },
+      include: { account: { select: { disabledAt: true, preferences: true } } },
     });
     if (!row) return;
     if (row.stopReason === 'ACCOUNT_DELETED' || row.stopReason === 'ACCOUNT_DISABLED' || row.state === 'DELETED') return this.finishStop(row);
     if (row.account.disabledAt) return this.requestStop(row, 'ACCOUNT_DISABLED');
     if (row.state === 'STOPPING') return this.finishStop(row);
-    if (!this.enabled || !accountServicesEnabled(row.account) || !this.allowed(row.account)) {
+    if (!this.enabled || !accountServicesEnabled(row.account)) {
       if (TERMINAL_STATES.includes(row.state)) return;
       return this.requestStop(row, this.enabled && !accountServicesEnabled(row.account) ? 'TURNED_OFF_IN_SETTINGS' : 'SWITCHED_OFF');
     }
@@ -1473,19 +1472,15 @@ export class ServiceLifecycle {
     return row;
   }
 
-  /** Whether this account may create or operate hosted services (admin or allowlisted, services enabled in settings). */
+  /** Whether this account may create or operate hosted services (any account that is not disabled and has not turned them off in Settings). */
   async isAccountEligible(accountId: string): Promise<boolean> {
-    const account = await this.db.user.findUnique({ where: { id: accountId }, select: { role: true, email: true, disabledAt: true, preferences: true } });
-    return Boolean(this.enabled && this.sandbox.preview && account && !account.disabledAt && this.allowed(account) && accountServicesEnabled(account));
-  }
-
-  private allowed(account: { role: string; email: string }): boolean {
-    return account.role === 'ADMIN' || !!this.options.allowlist?.has(account.email.toLowerCase());
+    const account = await this.db.user.findUnique({ where: { id: accountId }, select: { disabledAt: true, preferences: true } });
+    return Boolean(this.enabled && this.sandbox.preview && account && !account.disabledAt && accountServicesEnabled(account));
   }
 
   async requireEligible(db: Pick<PrismaClient, 'user'>, accountId: string): Promise<void> {
-    const account = await db.user.findUnique({ where: { id: accountId }, select: { role: true, email: true, disabledAt: true, preferences: true } });
-    if (!this.enabled || !this.sandbox.preview || !account || account.disabledAt || !this.allowed(account) || !accountServicesEnabled(account)) {
+    const account = await db.user.findUnique({ where: { id: accountId }, select: { disabledAt: true, preferences: true } });
+    if (!this.enabled || !this.sandbox.preview || !account || account.disabledAt || !accountServicesEnabled(account)) {
       throw new ForbiddenException('Hosted services are unavailable for this account.');
     }
   }

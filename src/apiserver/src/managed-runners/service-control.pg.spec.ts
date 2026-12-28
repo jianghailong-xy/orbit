@@ -133,7 +133,7 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
     profile.sandbox!,
     profile.environmentId,
     { resolve: async () => POSTGRES },
-    { enabled: true, now: () => world.clock.now, allowlist: new Set(['owner-s4@example.invalid', 'other-s4@example.invalid']) },
+    { enabled: true, now: () => world.clock.now },
   );
 
   await db.sandboxDeploymentSetting.upsert({

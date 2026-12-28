@@ -318,7 +318,7 @@ export async function backupWorld(t: TestContext, email: string) {
       // `app:declares` has a VOLUME.
       resolve: async (ref) => ({ ...POSTGRES, digest: `sha256:${sha256(ref)}`, volumes: ref === 'app:declares' ? ['/var/lib/app'] : [] }),
     }, {
-      enabled: true, backups: true, now, allowlist: new Set([email]),
+      enabled: true, backups: true, now,
       notify: async (_accountId, notice) => { notices.push(notice); },
     });
     const backups = new ServiceBackups(lifecycle, bucket, 1);

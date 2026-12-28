@@ -1187,9 +1187,9 @@ Conventions below add `V="$K --namespace orbit-cloud-services"`.
      ```
 
    - Check the profile with `parseManagedRunnerProfile` ([Before switching on](#before-switching-on)).
-   - Back up `.env`, set `ORBIT_MANAGED_RUNNER_SERVICES_ENABLED=true`, and set `ORBIT_MANAGED_RUNNER_SERVICES_ALLOWLIST`
-     to a comma-separated list of non-admin account emails (or leave it unset/empty for administrators only under O3's
-     `ADMIN_AND_ALLOWLIST` policy).
+   - Back up `.env` and set `ORBIT_MANAGED_RUNNER_SERVICES_ENABLED=true`. Every account can then create services,
+     within the per-account cap and the namespace's `service-budget`, which all accounts share. An
+     `ORBIT_MANAGED_RUNNER_SERVICES_ALLOWLIST` line left from an earlier release is ignored and can be removed.
    - Recreate `apiserver` (`docker compose up -d --wait --no-deps --no-build --force-recreate apiserver`) and confirm
      `https://<ORBIT_HOST>/api/health` and the Linux `sandbox readiness` log lines pass.
 
@@ -1370,7 +1370,7 @@ shred -u set.key
   account in **Admin → Users**). Active services stop (`TURNED_OFF_IN_SETTINGS` / `ACCOUNT_DISABLED`) and their
   `expose-<id>` policies are removed.
 - **Public service links:** toggle **Admin → Sandboxes → Public previews** off (demotes all public previews and services
-  to owner-only immediately) or click **Revoke** on a single service in **Admin → Services** (demotes that service's
+  to owner-only immediately) or click **Revoke** on a single service in **Admin → Apps** (demotes that service's
   route back to owner-only without revoking its host permanently).
 - **Deployment-wide:** set `ORBIT_MANAGED_RUNNER_SERVICES_ENABLED=false` (or remove it) in `.env` and recreate
   `apiserver`. Service routes answer `404`, tools are omitted from new sessions, and the sweep stops running services

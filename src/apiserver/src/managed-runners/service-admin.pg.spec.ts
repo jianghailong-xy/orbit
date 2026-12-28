@@ -134,7 +134,7 @@ test('S5a admin services, usage, revoke, and SERVICE share-link turn-off', {
     world.profile.sandbox!,
     world.profile.environmentId,
     { resolve: async () => POSTGRES },
-    { enabled: true, now: () => world.clock.now, allowlist: new Set([ownerEmail, otherEmail, adminEmail]) },
+    { enabled: true, now: () => world.clock.now },
   );
   const control = new ServiceControl(prisma, lifecycle);
   const settingsService = new ServiceAdminSettingsService(prisma);
