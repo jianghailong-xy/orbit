@@ -372,7 +372,7 @@ final class ProjectsWiringTests: XCTestCase {
                                        + "\n        #else\n        SectionSidebar("),
                       "the iPad seats the drawer; macOS keeps its source list")
         let fold = try slice(main, from: "private func closeSidebarOverPortrait() {", to: "\n    }\n")
-        XCTAssertTrue(fold.contains("guard portrait, columnVisibility == .all else { return }\n        folded = true\n        columnVisibility = .doubleColumn"),
+        XCTAssertTrue(fold.contains("guard portrait else { return }\n        temporarySidebar = nil\n        columnVisibility = .doubleColumn"),
                       "a drawer tap folds the sidebar only in portrait, as a shell fold that landscape brings back")
         // Not the first block: MainView also imports AppKit under its own `#if os(macOS)`.
         let macOS = macOSOnlyBlocks(main).first { $0.contains("struct SectionSidebar: View {") } ?? ""
