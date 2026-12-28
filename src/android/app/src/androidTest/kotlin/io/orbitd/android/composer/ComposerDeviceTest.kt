@@ -495,7 +495,7 @@ class ComposerDeviceTest {
         SystemClock.sleep(1500)
         shot("sent")
     }
-    /** From Drive: files picked in a folder and by going back up to another join the draft as their mount paths, and Send uploads nothing. */
+    /** From Drive: files picked in a folder and by going back up to another join the draft as their mount paths, in the order picked, and Send uploads nothing. */
     @Test fun fromDriveAddsPickedPathsAndSendsThem() = journey("from-drive") {
         login()
         compose.runOnIdle { model.edit("Compare these:", 14, 14) }
@@ -518,23 +518,23 @@ class ComposerDeviceTest {
         compose.onNodeWithTag("drive-picker-folder:Receipts 2026").performClick()
         awaitTag("drive-picker-file:2026 totals.xlsx")
         compose.onNodeWithTag("drive-picker-file:2026 totals.xlsx").performClick()
+        awaitText("Add 2"); compose.waitForIdle()
         capture("from-drive-picked")
         compose.onNodeWithTag("drive-picker-add").performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithTag("drive-picker").fetchSemanticsNodes().isEmpty() }
         val paths = listOf("/home/orbit/Drive/Scans/lease-2026.pdf", "/home/orbit/Drive/Receipts 2026/2026 totals.xlsx")
         val draft = model.state.value.draft
-        assertTrue(draft.text, draft.text.startsWith("Compare these: /") && draft.text.endsWith(" "))
-        paths.forEach { assertTrue("$it in ${draft.text}", it in draft.text) }
-        assertFalse(draft.text, "scan 12.pdf" in draft.text)
+        assertEquals("Compare these: ${paths.joinToString(" ")} ", draft.text)
         assertTrue(draft.attachments.isEmpty())
         capture("from-drive-draft")
         ready()
         clickSendWhenEnabled()
         compose.waitUntil(10000) { stats()["uniqueTurns"]!!.jsonPrimitive.int == 1 }
         val sent = stats()["turns"]!!.jsonObject.values.single().jsonObject["request"]!!.jsonObject["content"]!!.jsonPrimitive.content
-        paths.forEach { assertTrue("$it in $sent", it in sent) }
+        assertEquals("Compare these: ${paths.joinToString(" ")}", sent)
         assertTrue(stats()["attachments"]!!.jsonObject.isEmpty())
-        SystemClock.sleep(1500)
+        compose.waitUntil(10000) { model.state.value.draft.pending == null && model.state.value.draft.text.isEmpty() }
+        SystemClock.sleep(1500); compose.waitForIdle()
         capture("from-drive-sent")
     }
     /**
