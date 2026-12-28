@@ -120,7 +120,21 @@ test('the 0150/0172 gate triggers and 0141 verdict functions are not touched by 
 });
 
 test('the ledger stays append-only, and every later migration is accounted for', () => {
-  const dirs = readdirSync(MIGRATIONS).filter((dir) => /^\d{4}_/.test(dir)).sort();
+  const all = readdirSync(MIGRATIONS).filter((dir) => /^\d{4}_/.test(dir)).sort();
+  // The migrations of the Apps project line, stated here rather than at the end of the list below: main appends to
+  // that end about every hour, and each append would conflict with these. Each was read against the claims in this
+  // file like the ones below, and each must exist.
+  const APPS_LINE = [
+    // 2470 creates three enum types and three tables for the copies of a hosted service, and adds eleven columns to
+    // `managed_service`. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+    '2470_service_backups',
+    // 2471 adds six columns to the hosted service tables, and widens the unique index of `managed_service_secret` by the
+    // component. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+    '2471_service_components',
+  ];
+  assert.deepEqual(all.filter((dir) => APPS_LINE.includes(dir)), APPS_LINE,
+    'a migration of the Apps project line is missing');
+  const dirs = all.filter((dir) => !APPS_LINE.includes(dir));
   // 0228 is no longer the newest, and each later migration below was read against the claims in
   // this file before being added to the list. Anything ADDED after it is one that has not been,
   // which is what this assertion is for.
@@ -4200,12 +4214,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2458 adds a nullable column to dingtalk_app and widens two CHECKs of the dingtalk_ tables. No row is written, and no task,
       // preserved relation, trigger, function or DONE fence is named.
       '2458_dingtalk_make_group',
-      // 2459 creates three enum types and three tables for the copies of a hosted service, and adds eleven columns to
-      // `managed_service`. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
-      '2459_service_backups',
-      // 2460 adds six columns to the hosted service tables, and widens the unique index of `managed_service_secret` by the
-      // component. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
-      '2460_service_components'],
+      // 2459 resolves the open SOURCE_UNRESOLVED rows of "project_blocker", as 0266 did for its kind. No task row is written,
+      // and no preserved relation, trigger, function or DONE fence is named.
+      '2459_resolve_source_unresolved_blockers'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

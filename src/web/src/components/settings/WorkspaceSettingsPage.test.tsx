@@ -605,11 +605,8 @@ describe('New workspace: the machine first, then the setup card (docs/mocks/new-
   it('picks the machine, then makes a folder in its home and opens the new workspace’s conversation', async () => {
     const { sent } = await mount('/settings/workspaces/new');
     expect(text(document.querySelector('.settings-header-title'))).toBe('Create workspace');
-    const machine = document.querySelector('select')!;
-    await act(async () => {
-      machine.value = OTHER_RUNNER_ID;
-      machine.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    await press(document.querySelector('.msc-machine-trigger')!);
+    await press($$('.msc-machine-menu [role="menuitemcheckbox"]').find((item) => text(item).startsWith('studio-mac'))!);
     // The machine page's card, without the head this page's own header stands in for.
     expect(document.querySelector('.workspace-new .msc')).not.toBeNull();
     expect(document.querySelector('.msc-head')).toBeNull();
@@ -684,15 +681,15 @@ describe('New workspace: the machine first, then the setup card (docs/mocks/new-
   it('opens on Orbit Cloud wherever the machine list has it, unless a machine was asked for', async () => {
     const runners = [RUNNER, OTHER, { ...RUNNER, id: CLOUD_ID, displayName: null, managed: true }];
     await mount('/settings/workspaces/new', undefined, { runners });
-    expect(document.querySelector('select')?.value).toBe(CLOUD_ID);
+    expect(text(document.querySelector('.msc-machine-trigger'))).toContain('Orbit Cloud · ');
     act(() => root!.unmount());
     host!.remove();
     await mount(`/settings/workspaces/new?machine=${RUNNER_ID}`, undefined, { runners });
-    expect(document.querySelector('select')?.value).toBe(RUNNER_ID);
+    expect(text(document.querySelector('.msc-machine-trigger'))).toContain(`${RUNNER.displayName ?? RUNNER.name} · `);
   });
 
   it('keeps a machine-specific entry on its chosen machine', async () => {
     await mount(`/settings/workspaces/new?machine=${RUNNER_ID}`);
-    expect(document.querySelector('select')?.value).toBe(RUNNER_ID);
+    expect(text(document.querySelector('.msc-machine-trigger'))).toContain(`${RUNNER.displayName ?? RUNNER.name} · `);
   });
 });

@@ -1,5 +1,6 @@
 package io.orbitd.android.reader
 
+import io.orbitd.android.directory.SessionChat
 import io.orbitd.android.directory.QueuedCapacity
 import io.orbitd.android.directory.RunningOverLimit
 import io.orbitd.android.management.int
@@ -1330,6 +1331,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         Column(Modifier.fillMaxSize()) {
             val session = state.session
             val detail = session?.snapshot?.detail
+            val chatBadge = SessionChat.badge(detail?.text("chatOrigin"), SessionChat.parse(detail?.get("chatPlace")), l10n)
             var renamedWorkspaceName by remember(handle, route.id) { mutableStateOf<String?>(null) }
             // When the detail the created line draws from was read: a clone frame heard before it is older news than its cloneState.
             val madeReadAt = remember(worktreeState.detail ?: detail) { System.currentTimeMillis() }
@@ -1526,6 +1528,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                             )
                         }
                     }
+                    // Opened from Feishu or DingTalk: the badge starts the conversation, as a phone's header has no title row for it.
+                    if (chatBadge != null && !displayedWindow.hasOlder) rowItem(key = "chat-badge") { SessionChatBadge(chatBadge) }
                     // Pre-window live cards follow the older-page boundary; records wait for their page.
                     headCardsIndex[0] = itemIdx
                     if (hasHeadDecisionCards) {
@@ -2038,6 +2042,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         app.realtime.state.value.directory?.sessions?.values?.asSequence()?.flatten()
                             ?.firstOrNull { ObjectId.same(it.string("id"), route.id) }
                     }
+                    if (handoff?.locksComposer != true) SessionChat.parse(detail?.get("answersTo"))?.let { SessionAnswersToLine(it) }
                     Box(Modifier.typingFold(findState.isOpen).heightIn(max = composerHeight).then(if (composerHeight == 0.dp) Modifier.clipToBounds() else Modifier)) { SessionComposer(app, handle, route.id!!, state.session,
                     seedDetail = worktreeState.detail ?: seedDetail,
                     focusRequest = composeFocus, inputFocusChanged = { composerFocused = it },

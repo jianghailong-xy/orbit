@@ -1,4 +1,4 @@
--- 2460 — Hosted services: several components in one App (docs/cloud-services-design.md §9.9).
+-- 2471 — Hosted services: several components in one App (docs/cloud-services-design.md §9.9).
 -- A release without a list is an App with one component, `web`: every service from before this, with its secrets and
 -- its kept folders where they are. Nothing is rewritten.
 

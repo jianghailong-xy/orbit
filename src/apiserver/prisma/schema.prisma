@@ -12985,7 +12985,7 @@ model ManagedService {
   retiredPvcNames      String[]                   @default([]) @map("retired_pvc_names")
   /// The failed release Orbit returned from, until the owner is told.
   returnedFromReleaseId String?                   @map("returned_from_release_id") @db.Uuid
-  /// Off-cluster copies (migration 2459, §9.8): when the next one is due, and when the owner is told there was none.
+  /// Off-cluster copies (migration 2470, §9.8): when the next one is due, and when the owner is told there was none.
   backupDueAt          DateTime?                  @map("backup_due_at") @db.Timestamptz(3)
   backupLateAt         DateTime?                  @map("backup_late_at") @db.Timestamptz(3)
   backupLateNoticeAt   DateTime?                  @map("backup_late_notice_at") @db.Timestamptz(3)
@@ -13007,7 +13007,7 @@ model ManagedService {
   health               ManagedServiceHealth?
   healthDetail         String?                    @map("health_detail")
   healthCheckedAt      DateTime?                  @map("health_checked_at") @db.Timestamptz(3)
-  /// What the supervisor last said of each component (migration 2460): { name: { health, detail } }.
+  /// What the supervisor last said of each component (migration 2471): { name: { health, detail } }.
   componentHealth      Json?                      @map("component_health")
   /// What the Pod `podUid` was started with: each component's variables, and when each of its secrets was last set.
   appliedConfig        Json?                      @map("applied_config")
@@ -13060,7 +13060,7 @@ model ManagedServiceRelease {
   port               Int
   healthPath         String?                    @map("health_path")
   folders            Json                       @default("[]")
-  /// The App's components (service-components.ts, migration 2460). Null is one component, `web`, from the columns above,
+  /// The App's components (service-components.ts, migration 2471). Null is one component, `web`, from the columns above,
   /// which otherwise repeat the component with the URL.
   components         Json?
   /// Its root filesystem, relative to the volume. A return to the previous version uses that release's.
@@ -13092,7 +13092,7 @@ model ManagedServiceSecret {
   service   ManagedService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
   ownerId   String         @map("owner_id") @db.Uuid
   owner     User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  /// The one component that gets it (migration 2460).
+  /// The one component that gets it (migration 2471).
   component String         @default("web")
   name      String
   valueEnc  String         @map("value_enc")
@@ -13144,7 +13144,7 @@ enum ManagedServiceJobState {
 }
 
 /// One encrypted restic repository outside the cluster, with up to 7 days of a service's copies
-/// (docs/cloud-services-design.md §9.8; migration 2459). It is deleted whole, never in part. No foreign key to the
+/// (docs/cloud-services-design.md §9.8; migration 2470). It is deleted whole, never in part. No foreign key to the
 /// service or its owner: the copies outlive both, by up to 30 days.
 model ManagedServiceBackupSet {
   id           String                 @id @default(uuid(7)) @db.Uuid
@@ -13164,7 +13164,7 @@ model ManagedServiceBackupSet {
   @@map("managed_service_backup_set")
 }
 
-/// One copy of a service's data area and of the release that ran (migration 2459).
+/// One copy of a service's data area and of the release that ran (migration 2470).
 model ManagedServiceBackup {
   id         String                   @id @default(uuid(7)) @db.Uuid
   setId      String                   @map("set_id") @db.Uuid
@@ -13176,7 +13176,7 @@ model ManagedServiceBackup {
   dataAt     DateTime                 @map("data_at") @db.Timestamptz(3)
   releaseId  String                   @map("release_id") @db.Uuid
   rootDir    String                   @map("root_dir")
-  /// Every root filesystem in it. Empty in a copy from before migration 2460, which has the one above.
+  /// Every root filesystem in it. Empty in a copy from before migration 2471, which has the one above.
   rootDirs   String[]                 @default([]) @map("root_dirs")
   snapshot   String?
   /// [{ name, files, bytes, sha256? }]
@@ -13193,7 +13193,7 @@ model ManagedServiceBackup {
   @@map("managed_service_backup")
 }
 
-/// A copy brought back: onto the app, or for the weekly test onto a volume that is then deleted (migration 2459).
+/// A copy brought back: onto the app, or for the weekly test onto a volume that is then deleted (migration 2470).
 model ManagedServiceRestore {
   id           String                    @id @default(uuid(7)) @db.Uuid
   serviceId    String                    @map("service_id") @db.Uuid

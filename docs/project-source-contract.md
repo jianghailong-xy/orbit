@@ -465,11 +465,11 @@ A work folder that cannot supply a git checkout is refused as `SOURCE_WORK_DIR_N
 
 前者是"问到了，那条 ref 不在"，是**配置错误**，重试一万次都是同样结果，`fixAction` 是改 ref。`SOURCE_REMOTE_MISSING` 是"本机 checkout 根本没有这个 git remote"，同样不会因重试而改变，`fixAction` 是 `FIX_WORKSPACE_REMOTE`（补上 remote、换一台机器，或标记任务不需要代码）。`SOURCE_AUTHORITY_UNREACHABLE` 才是"有这个 remote 但没问到"（网络故障或凭据被拒）。合成一个码会让重试策略和用户提示两处都失去依据 —— 这正是 PAC §12 E2 禁止的同义码的反面：三个码的谓词互斥且结论不同，因此必须分开。
 
-### 10.3 落到 `project_blocker`
+### 10.3 交给协调会话
 
-**SR50（一个 kind，精确码在 payload）**：闸门的八个码中除 `CHECKOUT_FAILED` 外的七个，与派发路径的一个码，全部落成 `project_blocker.kind = 'SOURCE_UNRESOLVED'`，精确 `code` 与 `fixAction` 放在该 blocker 的结构化 detail 中。`CHECKOUT_FAILED` 是唯一的例外：它是单机环境问题（磁盘满、路径残留、检出恢复失败），没有一条线要人改，机器有空间后重试即可成功，所以只记在任务的 `dispatch_refusal` 上，不在项目页开"这条线无法解析"的待办——为一块满磁盘把一个项目挂上 CRITICAL，等于对所有无关的读者谎报项目停了。
+**SR50（拒绝交给协调会话，不上项目页）**：一次被拒的开工只有两处落点：任务的 `dispatch_refusal`（精确 `code` 与 `fixAction`，连同时间线上的评论），与投递给项目常驻协调会话的 TASK_DISPATCH_REFUSED 事实。由协调会话处理；只有需要 owner 本人才能做的事（例如某台机器的凭据）时，它用 `ask_owner` 去问。项目页不为此开任何待办，八个码一视同仁。投递走 `CoordinatorDeliveryService.queue`：会话正忙或还有未读消息时排队，不拒绝，因为之后没有任何东西会重新推导这件事。
 
-理由：`project_blocker.kind` 是一套**路由词汇** —— 它回答"谁来修、UI 给哪个按钮"。这八个码路由到**同一个结论**："必须有人改配置或先把前置合进去，重试不会有帮助"。把不改变路由决策的粒度放进封闭集合，只会让 `project_blocker_kind_chk` 每加一个错误码就要改一次；放进 payload 则粒度不丢（UI 仍按 `code` 显示不同的修复按钮，靠 `fixAction`）。
+> 修订（2026-12-28）：此前除 `CHECKOUT_FAILED` 外的码都另开一条 `project_blocker.kind = 'SOURCE_UNRESOLVED'`，归 owner、CRITICAL，而且没有任何代码会结束它：在一台机器上被拒、几分钟后在另一台上跑完的任务，让已完成的项目一直挂着 Needs you。写入方已删除，迁移 2459 结清遗留的行；kind 留在封闭集合里，只为历史行。上文 2026-10-07 与 2026-12-20 实现记里关于写 blocker 的部分以本条为准。
 
 **SR51（恰好一条已声明的落地位置）**：`SOURCE_UNRESOLVED` 的落地位置**有且只有一条**：数据模型任务 `34D2Afu5EbYy5pjIhTeyA` 的迁移 `0231_project_codebase_session_source` 中，一条 `ALTER TABLE "project_blocker" DROP/ADD CONSTRAINT "project_blocker_kind_chk"` 步骤，把它加进本迁移之前**当前生效**的封闭集合（`0201_completion_ack_canonical_obligation` 留下的 26 个值，其中 `COMPLETION_ACK_STALE` 是 `0220_completion_ack_removal` 明确保留的），0231 之后是 27 个；`0272_drop_project_action` 随 `project_action` 退役了只有已删的 verdict-apply 重试才会发的那一个，此后共 26 个 kind。契约自检断言：本契约声称的 blocker kind 集合恰好等于当前封闭集合里的新增项，且这条声明在全文只出现一次 —— 第二处落地声明就是第二个会漂移的真相。
 
@@ -645,7 +645,7 @@ v1 冻结时这一条读作"尚未落地"，自检那时断言的是它的**缺�
 
 1. **一个 Task 一个主 codebase**。`slot` 列留着，`@@unique([projectId, slot])` 让第二条绑定在数据模型上已经可表达，但 v1 的解析器只读 `'primary'`。多仓库任务的 SOURCE 是一个**集合**，闸门 G5 的包含判定要跨仓库做，那是另一份契约。
 2. **解析在 runner 上做，不在 apiserver 上做**。apiserver 没有 checkout，加一个服务端裸镜像会引入一个必须自己维护新鲜度、凭据和磁盘的新组件。代价是多一次往返（§6.3），换来的是 apiserver 不碰 git。
-3. **一个 blocker kind，精确码在 payload**（SR50）。代价是 SQL 层看不到细分；换来的是错误码表可以增长而不必每次改 CHECK 约束。
+3. **拒绝交给协调会话，不上项目页**（SR50）。代价是没有协调会话的项目只在任务上看得到它；换来的是 owner 不会被要求处理一件协调会话已经处理完的事。
 4. **`sourceBaseSha` 与 `session.baseSha` 是两列**（SR13）。代价是两列语义相近容易被"顺手合并"；换来的是一个不可变事实不被一个会自愈的展示值污染。SR14 是这条取舍的守卫。
 5. **不定义 freshness 时间窗**（SR39）。代价是每次解析都要 fetch；换来的是"新鲜"这个词只有一个含义。
 6. **`REFUSED` 是终态**（SR34）。代价是用户修好配置后要重跑一次；换来的是"selector 在 create 冻结"没有例外条款。

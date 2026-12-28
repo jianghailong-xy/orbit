@@ -68,6 +68,7 @@ export * from './wikiRepoOps';
 export * from './wikiSystemModel';
 export * from './wikiChat';
 export * from './driveChat';
+export * from './session-chat';
 export * from './driveActivity';
 export * from './dingtalk';
 export * from './feishu';
