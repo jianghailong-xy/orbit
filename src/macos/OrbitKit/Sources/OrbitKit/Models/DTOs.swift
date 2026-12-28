@@ -948,12 +948,18 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         get { storage.fields.scheduleRunId }
         set { ensureUnique(); storage.fields.scheduleRunId = newValue }
     }
-    /// The chat door that opened this session (`chatOrigin`: `WIKI_CHAT`, `DRIVE_CHAT`, `SCHEDULE_CHAT`), nil for every
+    /// The chat door that opened this session (`chatOrigin`: `WIKI_CHAT`, `DRIVE_CHAT`, `SCHEDULE_CHAT`, `FEISHU`, `DINGTALK`), nil for every
     /// other session and from an older server. A Scheduled page chat's row is tagged From Scheduled.
     public var chatOrigin: String? {
         get { storage.fields.chatOrigin }
         set { ensureUnique(); storage.fields.chatOrigin = newValue }
     }
+    /// Where a session opened from Feishu or DingTalk was started, when others read there; the detail read's alone.
+    public var chatPlace: SessionChatPlace? { storage.fields.chatPlace }
+    /// Who besides the owner is sent the answer to a message written here; the detail read's alone.
+    public var answersTo: SessionChatPlace? { storage.fields.answersTo }
+    /// Whether the read said `answersTo` at all: a list row does not, and its silence is no "nobody".
+    public var saysAnswersTo: Bool { storage.fields.saysAnswersTo ?? false }
     /// The Project this Session coordinates, projected from the Project-owned pointer. Both are
     /// nil for ordinary Sessions and when talking to an older server.
     public var projectId: String? { storage.fields.projectId }
@@ -1402,6 +1408,9 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         var runSource: String? = nil
         var scheduleRunId: String? = nil
         var chatOrigin: String? = nil
+        var chatPlace: SessionChatPlace? = nil
+        var answersTo: SessionChatPlace? = nil
+        var saysAnswersTo: Bool? = nil
         var projectId: String? = nil
         var projectTitle: String? = nil
         var projectMembership: SessionProjectMembership? = nil
@@ -1535,6 +1544,9 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
             runSource = try values.decodeIfPresent(String.self, forKey: .runSource)
             scheduleRunId = try? values.decodeIfPresent(String.self, forKey: .scheduleRunId)
             chatOrigin = try? values.decodeIfPresent(String.self, forKey: .chatOrigin)
+            chatPlace = try? values.decodeIfPresent(SessionChatPlace.self, forKey: .chatPlace)
+            answersTo = try? values.decodeIfPresent(SessionChatPlace.self, forKey: .answersTo)
+            saysAnswersTo = values.contains(.answersTo)
             projectId = try values.decodeIfPresent(String.self, forKey: .projectId)
             projectTitle = try values.decodeIfPresent(String.self, forKey: .projectTitle)
             projectMembership = try values.decodeIfPresent(SessionProjectMembership.self, forKey: .projectMembership)
