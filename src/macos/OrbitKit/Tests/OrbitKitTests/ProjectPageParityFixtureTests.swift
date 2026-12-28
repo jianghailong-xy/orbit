@@ -45,13 +45,15 @@ final class ProjectPageParityFixtureTests: XCTestCase {
 
     /// Web's page blocks, top to bottom, and the Apple row each is. Web draws three blocks the Apple
     /// page carries elsewhere: the promotion card and the coordinator's questions are answered in the
-    /// coordinator conversation, and the chain strip is part of the task graph's own section.
+    /// coordinator conversation, and the chain strip is part of the task graph's own section. The latest
+    /// landing is on web alone so far.
     private static let webBlockToRow: [String: ProjectPageListRow?] = [
         "goal": .goal,
         "overview": .overview,
         "coordinator": .coordinator,
         "open-items": .openItems,
         "promotion": nil,
+        "latest-landing": nil,
         "coordinator-questions": nil,
         "blockers": .blockers,
         "crossings": .crossings,
