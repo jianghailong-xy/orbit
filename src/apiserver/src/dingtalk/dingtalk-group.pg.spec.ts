@@ -412,10 +412,20 @@ test('DingTalk: a connected group starts and continues sessions, within what its
       await answers(both, answer, id);
     };
     const before = chat.sentToGroup(GROUP).length;
+    const group = { source: 'DINGTALK', kind: 'GROUP', name: 'Release train' };
+    const places = async () => {
+      const { chatOrigin, chatPlace, answersTo } = (await chat.api(alice, 'GET', `/api/sessions/${uuidToBase62(both)}`)).json;
+      return { chatOrigin, chatPlace, answersTo };
+    };
     await resent(mine, 'Still not.', GROUP);
+    assert.deepEqual(await places(), { chatOrigin: 'DINGTALK', chatPlace: group, answersTo: group }, 'the group spoke last');
+    await change({ enabled: false });
+    assert.deepEqual(await places(), { chatOrigin: 'DINGTALK', chatPlace: group, answersTo: null }, 'a group switched off is sent nothing');
+    await change({ enabled: true });
     assert.ok(chat.sent().at(-1)!.includes('Still not.'));
     assert.equal(chat.sentToGroup(GROUP).length, before);
     await resent(bobs, 'Very soon.', alice.chat);
+    assert.deepEqual(await places(), { chatOrigin: 'DINGTALK', chatPlace: group, answersTo: null }, 'the owner’s own chat spoke last');
     assert.ok(chat.sentToGroup(GROUP).at(-1)!.endsWith('Very soon.'));
     await allIdle();
   });

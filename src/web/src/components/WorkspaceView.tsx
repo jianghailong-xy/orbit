@@ -374,7 +374,7 @@ import { startHistoryImport } from '../lib/claudeHistoryImport';
 import { ManagedRunnerNotice } from './ManagedRunnerNotice';
 import { useNewAccount } from './WelcomeCard';
 import type { LoginEngine } from '@orbit/shared';
-import { sessionOriginTag } from '@orbit/shared';
+import { isChatAppOrigin, sessionAnswersToLine, sessionChatBadge, sessionOriginTag, type SessionChatPlace } from '@orbit/shared';
 import { useDriveEnabled } from '../lib/driveSwitch';
 import { managedRowOf, managedRunnerStatusQuery, useManagedRunnerId, type ManagedRunner } from '../lib/managedRunner';
 import {
@@ -1918,8 +1918,8 @@ export function SessionTitleRow({
   return (
     <div className="session-title-row">
       <div className={`session-title${completed ? ' is-completed' : ''}`}>{s.title}</div>
-      {s.chatOrigin === 'SCHEDULE_CHAT' && (
-        <span className="session-origin-tag" data-origin="SCHEDULE_CHAT">{sessionOriginTag(s.chatOrigin, t)}</span>
+      {(s.chatOrigin === 'SCHEDULE_CHAT' || isChatAppOrigin(s.chatOrigin)) && (
+        <span className="session-origin-tag" data-origin={s.chatOrigin}>{sessionOriginTag(s.chatOrigin, t)}</span>
       )}
       {completed && (
         <span className="session-completed-mark">
@@ -1956,6 +1956,23 @@ export function SessionTitleRow({
       )}
       <span className="session-time">{sessionRowTime(s, t, resolved)}</span>
       <CoordinatorBadge projectId={s.projectId} />
+    </div>
+  );
+}
+
+/** The line above the message box while a group or somebody else is sent the next answer too, its name in bold
+ *  (docs/mocks/session-chat-origin). */
+export function SessionAnswersTo({ place }: { place: SessionChatPlace | null | undefined }) {
+  const { t } = useLocale();
+  const line = sessionAnswersToLine(place, t);
+  if (!line) return null;
+  const at = place?.name ? line.lastIndexOf(place.name) : -1;
+  return (
+    <div className="session-answers-to">
+      <span aria-hidden>↗</span>
+      <span>
+        {at < 0 || !place?.name ? line : <>{line.slice(0, at)}<b>{place.name}</b>{line.slice(at + place.name.length)}</>}
+      </span>
     </div>
   );
 }
@@ -4567,6 +4584,7 @@ export function WorkspaceView({
     },
   });
   const detailForSelected = sessionDetailQ.data?.id === selectedId ? sessionDetailQ.data : null;
+  const chatBadge = sessionChatBadge(detailForSelected?.chatOrigin, detailForSelected?.chatPlace, t);
   // A wiki chat's full page draws the same cards as its panel (contract `chat.drafts.toolResult`, `chat.binding.read`).
   const wikiChatCards = useWikiChatSessionCards(
     selectedId ?? null,
@@ -14890,6 +14908,7 @@ export function WorkspaceView({
                   </button>
                 </Tooltip>
               )}
+              {!isMobile && !composing && chatBadge && <span className="session-chat-badge" title={chatBadge}>{chatBadge}</span>}
               {/* docs/mocks/session-header-compact: a wide window says Shared on the Share button beside ⋯. */}
               {isMobile && !composing && selected && selectedShared && (
                 <Tooltip content={t('sessions.consoleSharedSettings')} side="bottom">
@@ -15347,6 +15366,8 @@ export function WorkspaceView({
                   onOpenPrevious={() => navigate(sessionPath(coordinatorHandoffReceived.handoffFromSessionId))}
                 />
               )}
+              {/* A phone's header is the title's row alone, so the badge tops the conversation there. */}
+              {isMobile && chatBadge && <div><span className="session-chat-badge">{chatBadge}</span></div>}
               {/* The transcript, in the contexts its cards read (SessionConversation). */}
               <MainCheckoutCtx.Provider value={mainCheckout.host}>
               <TurnStatusFootCtx.Provider value={turnFoot}>
@@ -16098,6 +16119,7 @@ export function WorkspaceView({
             || runConflict.conflict.kind === 'CONFIRM_SWITCH') && (
           <TaskRunHandoffNotice conflict={runConflict.conflict} onAction={answerRunConflict} />
         )}
+        {!composing && !selectedTrashed && <SessionAnswersTo place={detailForSelected?.answersTo} />}
         {composerProviderNote && (
           <div className="composer-provider-note" role="status">
             {composerProviderNote}
