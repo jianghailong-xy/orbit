@@ -945,17 +945,20 @@ describe('opening a folder in place', { timeout: 60_000 }, () => {
 });
 
 describe('scoping a folder’s page', { timeout: 60_000 }, () => {
-  it('keeps the scope menu at the page’s head, without New Folder…', async () => {
+  it('lays its head out as the workspace’s list does, and scopes without New Folder…', async () => {
     await mountOnLoose();
     await click(folderRow('Release'), 'the Release folder row');
     await until(() => expect(mounted().querySelector('.session-folder-title')?.textContent).toBe('Release'));
 
     const head = mounted().querySelector('.session-folder-head')!;
-    expect(head.querySelector('.session-scope-menu')?.textContent).toBe('Open');
+    const searchRow = mounted().querySelector('.session-search-row')!;
+    expect(head.querySelector('button.session-new')?.textContent).toContain('New session');
+    expect(mounted().querySelectorAll('.session-new')).toHaveLength(1);
+    expect(searchRow.querySelector('.session-scope-menu')?.textContent).toBe('Open');
     expect(head.querySelector('.session-folder-head-more'), 'Rename… and Delete Folder… stay in ⋯').not.toBeNull();
     expect(mounted().querySelector('.session-search')?.textContent).toContain('Search in Release');
 
-    await click(head.querySelector('.session-scope-menu'), 'the scope menu');
+    await click(searchRow.querySelector('.session-scope-menu'), 'the scope menu');
     await until(() => expect(menuItem('Completed')).toBeTruthy());
     expect(menuItem('New Folder…'), 'no folder is made inside a folder').toBeUndefined();
   });

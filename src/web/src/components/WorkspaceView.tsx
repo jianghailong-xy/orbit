@@ -13854,8 +13854,8 @@ export function WorkspaceView({
       </button>
     </span>
   );
-  // Folders need room for navigation, and bulk actions replace the search row.
-  const compactHeader = !isMobile && !openFolder && pickedIds.length === 0;
+  // The workspace's list and a folder's page share this layout. Bulk actions replace the search row.
+  const compactHeader = !isMobile && pickedIds.length === 0;
   const newSessionButton = (
     <button
       type="button"
@@ -14559,7 +14559,7 @@ export function WorkspaceView({
             </span>
             {waitingChip}
             {isMobile ? folderEdit?.id !== openFolder.id && phoneBarActions : <>
-            {scopeMenu}
+            {compactHeader ? newSessionButton : scopeMenu}
             <Menu
               side="bottom"
               align="end"
@@ -14681,7 +14681,7 @@ export function WorkspaceView({
           </div>
         )}
         {/* A folder's page names its tag filter under the field too, with one click to clear it: the
-            page's narrow head has no room to spell the tag out in the trigger. */}
+            trigger names only the view. */}
         {openFolder && activeTag && (
           <div className="session-tag-chips">
             <Tooltip content={folderWords.clearTag(activeTag.name)} side="bottom" align="start">
