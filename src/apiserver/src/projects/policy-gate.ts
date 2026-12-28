@@ -586,6 +586,7 @@ function renderPlanningPrompt(
     ...renderStepPlacementSection(bundle.shellSandbox ?? null, bundle.shellHost ?? null),
     ...FAILING_STEP_JUDGING_SECTION,
     ...TARGET_MOVED_SECTION,
+    ...VISIBLE_CHANGE_SECTION,
     '',
     '## Candidate Metadata',
     `baseSha: ${bundle.diff.baseSha ?? '(none)'}`,
@@ -675,6 +676,13 @@ export const TARGET_MOVED_SECTION: readonly string[] = [
   '## If the target moves before this lands',
   '- A move that touches nothing the changed files depend on, by `.orbit/landing-scopes.json` at the base, does not come back to you: the checked change is carried onto the new target and lands on this plan\'s results.',
   '- Set `scopeWidenedToAll: true` when what this plan proves depends on more than that file says, such as a check over the whole repository. Every move then sends the candidate through its checks again. It can only add checks, never take one away.',
+];
+
+/** The owner looks at these pictures after the landing (docs/mocks/landed-result-return): fixed lines, never cut. */
+export const VISIBLE_CHANGE_SECTION: readonly string[] = [
+  '',
+  '## If the diff changes what a person sees on screen',
+  '- Plan an AGENT_CHECK whose `expectedEvidence` asks for screenshots of the changed screens; the owner sees them after the landing. If none can be taken, say why in `explicitlySkipped`.',
 ];
 
 const SANDBOX_KIND_FACTS: Record<ManagedSandboxKind, string> = {

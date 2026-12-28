@@ -6694,6 +6694,13 @@ export interface LandingCandidateOwnerActions {
   clearInjection: boolean;
 }
 
+/** The pictures one check of a landed candidate took: what the check found, and the image files, best first. */
+export interface ProjectLandingEvidencePicturesDto {
+  summary: string | null;
+  /** `label` is what the uploader said the picture shows. */
+  files: Array<{ id: string; label: string | null }>;
+}
+
 /** Persisted landing candidate row (`project_landing_candidate`, §10.1). */
 export interface ProjectLandingCandidateDto {
   currentJobId?: string | null;
@@ -6707,6 +6714,11 @@ export interface ProjectLandingCandidateDto {
   policyRevision: number;
   upstreamRef: string;
   sourceTaskIds: string[];
+  /** On a LANDED candidate: the titles of `sourceTaskIds`, in their order, without tasks deleted since. Missing in every other state and from an older server. */
+  sourceTaskTitles?: string[];
+  /** On a LANDED candidate: the pictures to show for it, folders opened, at most 12, those of an earlier attempt when
+   *  its change was the same and this one took none. Missing in every other state and from an older server. */
+  evidencePictures?: ProjectLandingEvidencePicturesDto[];
   sourceCommits: Array<{ taskId?: string; sha: string; ref?: string }>;
   baseSha: string | null;
   candidateCommitSha: string | null;

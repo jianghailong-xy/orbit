@@ -185,6 +185,8 @@ const headerKeys = (projectUuid: string) => {
     ['project', id, 'open-items'],
     ['project', id, 'promotion'],
     ['project-landings', id, 'active'],
+    // The landings that reached main: the Latest landing block and the details' Landings list share one read.
+    ['project-landings', id, 'landed'],
     // Crossings: a thing a person answers, with the owner's decisions.
     ['project', id, 'crossings'],
     // The chain strip under the plan's graph, right after the criteria, reads what blocks the chain.

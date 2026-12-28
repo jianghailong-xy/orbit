@@ -25,6 +25,7 @@ import { TaskSignInHoldNote } from '../components/TaskSignInHold';
 import { TaskAccountHoldLine } from '../components/TaskAccountHold';
 import type { TaskAccountHold } from '../lib/accountHealth';
 import { LazyBoundary } from '../components/ErrorBoundary';
+import { ProjectLandingsButton, ProjectLatestLanding } from '../components/ProjectLandings';
 import { ProjectPromotionSlot } from '../components/ProjectMergeStrip';
 import { ProjectReadyToRun } from '../components/ProjectReadyToRun';
 import { ProjectChainProgress } from '../components/ProjectChainProgress';
@@ -1425,6 +1426,12 @@ export function ProjectDetailPage() {
             <ProjectPromotionSlot projectId={id} />
           </ProjectPageBlock>
 
+          {/* What the newest landing put on main, for an owner who comes back after it finished: the
+              card above leaves the page as soon as its candidate settles. */}
+          <ProjectPageBlock name="latest-landing">
+            <ProjectLatestLanding projectId={id!} />
+          </ProjectPageBlock>
+
           {/* The questions among those items, as the cards that answer them (mock 5). The rows
               above link here rather than drawing a second copy: one question, answered in one
               place, whichever of the two the reader came through. */}
@@ -1483,6 +1490,7 @@ export function ProjectDetailPage() {
           <nav className="project-details-nav" aria-label={t('projects.projectDetailsNav')}>
             <span className="project-details-title">{t('projects.projectDetails')}</span>
             <a href="#project-tasks">{t('projects.projectTasks')}</a>
+            <ProjectLandingsButton projectId={id!} />
             {started !== false ? <a href="#project-how-it-runs">{t('projects.projectHowItRuns')}</a> : null}
             <a href="#project-instructions">{t('projects.projectInstructions')}</a>
           </nav>
