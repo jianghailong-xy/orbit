@@ -773,8 +773,17 @@ export async function readOwnerDecisionsBySession(
   ownerId: string,
   scope?: { sessionIds?: readonly string[] },
 ): Promise<Map<string, OwnerDecisionsOnSession>> {
+  return ownerDecisionsBySession(await readOwnerDecisionSignals(tx, ownerId, scope));
+}
+
+/**
+ * That fold, over signals already read. A signal is about its own conversation alone, so one read of every
+ * conversation answers for any of them: looked up by session it says what a read scoped to that session would
+ * (`sessions/session-listing-shared.pg.spec.ts`).
+ */
+export function ownerDecisionsBySession(signals: readonly OwnerDecisionSignal[]): Map<string, OwnerDecisionsOnSession> {
   const folded = new Map<string, OwnerDecisionsOnSession & { kinds: Set<OwnerDecisionKind> }>();
-  for (const signal of await readOwnerDecisionSignals(tx, ownerId, scope)) {
+  for (const signal of signals) {
     const entry = folded.get(signal.sessionId)
       ?? { count: 0, kinds: new Set<OwnerDecisionKind>(), ownerItems: [], ownerRequests: [], taskMoves: [] };
     entry.count += signal.count;
