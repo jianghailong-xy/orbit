@@ -92,7 +92,12 @@ const listed = (alias: string): Prisma.Sql => {
  * - when a session running a task moved, for the workspace of the session that created the task (rule 5):
  *   that row counts its created tasks that are running and queued (`readCreatedTasksActive`). The pairs are
  *   the runs that carry a task now and those that did at the previous tick, so the write that ends a run's
- *   carry, after which this tick no longer reads its pair, still names the creator's workspace.
+ *   carry, after which this tick no longer reads its pair, still names the creator's workspace;
+ * - when a session in Trash that filed an evidence task in no project moved, for the workspace of the task's run
+ *   (rule 6): the owner's card is on the run's row while that session is there (`ownerEvidenceCard`). Kept over one
+ *   tick as rule 5's pairs are, so the restore that ends the pair still names the run's workspace. Only a run not
+ *   yet released has a pair: a released one is in no index this statement could read it from every second, and its
+ *   list hears of the card at the next hint that names its workspace or none.
  * Every other stream is told exactly what it was before: `{ version }`, whenever the token moved.
  *
  * What a stream was told is kept per stream, not per account. A new stream is told the current
@@ -260,7 +265,8 @@ export class OpenListHints {
  * `session` total each account's were read at; an account not in it was never read), the workspaces holding an
  * Open queued row (rule 4), through session_owner_held_task_idx, marked by an `r` row with the `session`
  * total they were read at; and the workspaces of each session carrying a task and of the session that created
- * the task (rule 5), over the carriers alone. No branch scans an account's sessions.
+ * the task (rule 5), over the carriers alone; and those of each unreleased run of an open evidence task in no project and
+ * of the session that filed it, while that one is in Trash (rule 6), on the same index. No branch scans an account's sessions.
  */
 export function openListTickStatement(ids: readonly string[], held: ReadonlyArray<readonly [string, string]>): Prisma.Sql {
   return Prisma.sql`
@@ -299,6 +305,19 @@ export function openListTickStatement(ids: readonly string[], held: ReadonlyArra
         JOIN task k ON k.id = c.task_id
         JOIN session cr ON cr.id = k.creator_session_id
        WHERE c.owner_id = ANY(${[...ids]}::uuid[]) AND c.task_id IS NOT NULL AND ${Prisma.raw(sessionCarriesTaskSql('c'))}
+         AND c.workspace_id IS NOT NULL AND cr.workspace_id IS NOT NULL
+      UNION ALL
+      SELECT DISTINCT 't', c.owner_id::text, c.workspace_id::text, cr.workspace_id::text
+        FROM session c
+        -- OFFSET 0: each held run's task by its key. Left to choose, the planner starts from the account's open tasks.
+        CROSS JOIN LATERAL (
+          SELECT k.creator_session_id FROM task k
+           WHERE k.id = c.task_id AND k.project_id IS NULL AND k.completion_criterion = 'EVIDENCE_JUDGMENT'
+             AND k.status IN ('OPEN', 'IN_PROGRESS')
+          OFFSET 0) k
+        JOIN session cr ON cr.id = k.creator_session_id
+       WHERE c.owner_id = ANY(${[...ids]}::uuid[]) AND c.task_id IS NOT NULL AND c.finished_at IS NULL
+         AND cr.deleted_at IS NOT NULL
          AND c.workspace_id IS NOT NULL AND cr.workspace_id IS NOT NULL
       UNION ALL
       SELECT DISTINCT 'a', x.owner_id::text, x.workspace_id::text, NULL::text
