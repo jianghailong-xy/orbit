@@ -9,7 +9,7 @@
  *   (2) ManagedService, ManagedServiceRelease, ManagedServiceSecret and ManagedServiceRun round-trip with defaults;
  *   (3) a route host can target a hosted service as well as a sandbox, never neither and never both, and
  *       hostnames are globally unique across sandboxes and services;
- *   (4) ManagedServiceSecret enforces `^[A-Z][A-Z0-9_]{0,63}$` at the database level and uniqueness per (service, name);
+ *   (4) ManagedServiceSecret enforces `^[A-Z][A-Z0-9_]{0,63}$` at the database level and uniqueness per (service, component, name);
  *   (5) active service names are unique per account while deleted services free their name; deleting an account
  *       with services is RESTRICTed, and deleting a service cascades to releases, secrets, runs and routes;
  *   (6) migration 2445 is idempotent when re-applied.
@@ -70,20 +70,21 @@ test('the hosted service tables and generalized route target (migration 2445)', 
     )).rows;
     const of = (table: string) => columns.filter((c) => c.table_name === table).map((c) => c.column_name).sort();
     assert.deepEqual(of('managed_service'), [
-      'account_id', 'command', 'cpu', 'crash_count', 'crash_loops', 'crash_window_started_at', 'created_at', 'created_by_session_id',
+      'account_id', 'applied_config', 'component_health', 'backup_claim_count', 'backup_claims', 'backup_due_at', 'backup_late_at', 'backup_late_notice_at', 'backup_lease_id',
+      'backup_lease_until', 'backup_pod_claim', 'backup_pod_writes', 'restore_id', 'restore_test_due_at', 'command', 'cpu', 'crash_count', 'crash_loops', 'crash_window_started_at', 'created_at', 'created_by_session_id',
       'current_release_id', 'deleted_at', 'deployment_id', 'disk_gib', 'failure', 'folders', 'previous_release_id', 'retired_pvc_names',
       'returned_from_release_id', 'snapshot_pvc_name', 'snapshot_ready_at', 'target_release_id', 'health', 'health_checked_at', 'health_detail', 'health_path', 'id', 'image_digest',
-      'image_ref', 'last_healthy_at', 'memory_mib', 'name', 'next_retry_at', 'pod_failure_times', 'pod_ip', 'pod_name', 'pod_uid', 'port', 'purpose', 'pvc_name',
+      'image_ref', 'last_healthy_at', 'log_due_at', 'log_late_notice_at', 'memory_mib', 'name', 'next_retry_at', 'pod_failure_times', 'pod_ip', 'pod_name', 'pod_uid', 'port', 'purpose', 'pvc_name',
       'queued_at', 'queued_from', 'required_secrets', 'reserved_attachments', 'reserved_cpu', 'reserved_disk_gib',
       'reserved_ephemeral_mib', 'reserved_memory_mib', 'reserved_pods', 'retry_attempt', 'run_started_at', 'source_kind',
       'source_sandbox_id', 'state', 'state_deadline_at', 'stop_notice_at', 'stop_reason', 'stopped_at', 'unhealthy_notice_at', 'unhealthy_since', 'updated_at',
     ].sort());
     assert.deepEqual(of('managed_service_release'), [
-      'code_from_id', 'command', 'created_at', 'created_by_session_id', 'ended_at', 'failure', 'filesystem_ready_at', 'folders', 'root_dir', 'health_path', 'id', 'image_digest',
+      'code_from_id', 'command', 'components', 'created_at', 'created_by_session_id', 'ended_at', 'failure', 'filesystem_ready_at', 'folders', 'root_dir', 'health_path', 'id', 'image_digest',
       'image_ref', 'live_at', 'port', 'sequence', 'service_id', 'source_kind', 'source_sandbox_id', 'started_at', 'state',
     ].sort());
     assert.deepEqual(of('managed_service_secret'), [
-      'created_at', 'id', 'name', 'owner_id', 'service_id', 'updated_at', 'value_enc',
+      'component', 'created_at', 'id', 'managed', 'name', 'owner_id', 'service_id', 'updated_at', 'value_enc',
     ].sort());
     assert.deepEqual(of('managed_service_run'), ['cpu', 'ended_at', 'id', 'service_id', 'started_at']);
 
@@ -190,6 +191,7 @@ test('the hosted service tables and generalized route target (migration 2445)', 
       db.managedServiceSecret.create({ data: { serviceId: service.id, ownerId: accountId, name: 'A', valueEnc: 'iv:tag:ct2' } }),
       /Unique constraint|managed_service_secret_name_key/,
     );
+    await db.managedServiceSecret.create({ data: { serviceId: service.id, ownerId: accountId, component: 'db', name: 'A', valueEnc: 'iv:tag:ct' } });
 
     for (const bad of ['', 'lowercase', '1STARTS_DIGIT', '_UNDERSCORE', 'HAS-DASH', 'HAS SPACE', 'A' + '0'.repeat(64)]) {
       await assert.rejects(

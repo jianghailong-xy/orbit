@@ -288,10 +288,11 @@ test('the owner channel refuses a personal access token door by door and field b
       accountId: userId, deploymentId: SERVICE_DEPLOYMENT, name: `service ${RUN}`, pvcName: `svc-${randomUUID()}`, state: 'STOPPED',
       sourceKind: 'IMAGE', imageRef: 'registry.invalid/web:latest', command: 'node server.js', port: 8080, cpu: 250, memoryMiB: 1024, diskGiB: 4,
       routes: { create: { port: 8080, host: `svc-${RUN}.preview.invalid`, visibility: 'PUBLIC', publicUntil: new Date(Date.now() + 60 * 60_000) } },
+      releases: { create: { sequence: 1, sourceKind: 'IMAGE', command: 'node server.js', port: 8080 } },
       secrets: { create: { ownerId: userId, name: 'TO_DELETE', valueEnc: 'not:a:secret' } },
     },
   });
-  const serviceSecret = (name: string) => db.managedServiceSecret.findUnique({ where: { serviceId_name: { serviceId: service.id, name } } });
+  const serviceSecret = (name: string) => db.managedServiceSecret.findUnique({ where: { serviceId_component_name: { serviceId: service.id, component: 'web', name } } });
 
   // Two other accounts: one to invite through the guest door, one already invited for the remove door to take out.
   const guestEmail = `owner-channel-guest-${RUN}@personal-access-token.invalid`;

@@ -63,6 +63,7 @@ var cliParityParamAlias = map[string]string{
 	"blocksTaskIds":   "--blocks-task-id",
 	"from":            "--from-image",
 	"requiredSecrets": "--secret",
+	"environment":     "--env",
 	"names":           "--name",
 	// Singular at a terminal: --folder carries one NAME=PATH and repeats.
 	"folders": "--folder",
