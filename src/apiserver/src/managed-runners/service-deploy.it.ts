@@ -650,7 +650,7 @@ END
           await until('the database after the machine', answers);
           recovered.push(Date.now() - from);
           // Their connections went with the machine, and nothing tells them: what they printed is all here by now.
-          await guestScript("pkill -f 'curl -sN --max-time 900'");
+          await guestScript("pkill -f '^curl -sN --max-time 900'");
           await writers;
         }
         const lost = await missing();
