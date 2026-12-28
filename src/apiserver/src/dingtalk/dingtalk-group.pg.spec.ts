@@ -12,7 +12,7 @@
  *   (6) rule 6: every turn says who sent it, unless the owner did; the owner sees that, and switches the group off;
  *   (7) only the people the owner allowed, inside the owner's organization, start or continue anything;
  *   (8) a quote continues the quoted message's session, known by its id alone; any other quote reaches nothing;
- *   (9) an answer goes to the chat that asked;
+ *   (9) an answer goes to the chat that asked, one to a message sent again after a failure too;
  *   (10) a group the bot is gone from is switched off by the send that finds out, and only `connect` brings it back;
  *   (11) a message handled twice does everything once, and one whose answer a ban holds back does not hold up the group;
  *   (12) nothing reaches another account's group, and no log line has a ticket or a message's words.
@@ -375,7 +375,7 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     await allIdle();
   });
 
-  await t.test('(9) an answer goes to the chat that asked', async () => {
+  await t.test('(9) an answer goes to the chat that asked, one to a message sent again after a failure too', async () => {
     const both = await starts('Shared work', BOB);
     // The opening is answered in the group although the owner has spoken to the session directly since.
     const opening = await chat.firstTurn(both);
@@ -394,6 +394,24 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     assert.equal(chat.sentToGroup(GROUP).length, inTheGroup, 'the group never reads it, though it spoke last');
     await answers(both, 'Soon.', bobs.id);
     assert.ok(chat.sentToGroup(GROUP).at(-1)!.endsWith('Soon.'));
+
+    // A message sent again after its turn failed is a new turn that no message names: the owner's is still not for the group.
+    const resent = async (from: typeof mine, answer: string, spokeLast: string) => {
+      await db.dingTalkThread.updateMany({ where: { sessionId: both }, data: { lastSpokenAt: new Date(0) } });
+      await db.dingTalkThread.updateMany({ where: { sessionId: both, conversationId: spokeLast }, data: { lastSpokenAt: new Date() } });
+      const { _max } = await db.conversationTurn.aggregate({ where: { sessionId: both }, _max: { seq: true } });
+      const { id } = await db.conversationTurn.create({ data: {
+        sessionId: both, seq: _max.seq! + 1, clientTurnId: `auto-retry:${randomUUID()}`, kind: 'message', content: from.content,
+        externalSenderSource: from.externalSenderSource, externalSenderId: from.externalSenderId, externalSenderName: from.externalSenderName,
+      } });
+      await answers(both, answer, id);
+    };
+    const before = chat.sentToGroup(GROUP).length;
+    await resent(mine, 'Still not.', GROUP);
+    assert.ok(chat.sent().at(-1)!.includes('Still not.'));
+    assert.equal(chat.sentToGroup(GROUP).length, before);
+    await resent(bobs, 'Very soon.', alice.chat);
+    assert.ok(chat.sentToGroup(GROUP).at(-1)!.endsWith('Very soon.'));
     await allIdle();
   });
 

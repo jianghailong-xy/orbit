@@ -163,7 +163,8 @@ its text. A group has no current session: an unquoted mention always starts one.
   when something is refused. None of the bot's own words names Orbit. Approvals and questions go to the owner alone, when their alerts
   are on; an approval's card says who started the session and in which group.
 - **Which chat an answer goes to.** A session of a group can be continued by its owner directly too, by quoting its card. An answer goes to
-  the chat whose message it answers, and one that answers no chat's message (written in Orbit) to the chat that spoke last.
+  the chat whose message it answers, and one that answers no chat's message (written in Orbit) to the chat that spoke last. A message sent
+  again after a failure names no chat: the owner's is answered in their own chat when the session has one, anyone else's in the group.
 - **Who sent it.** A turn from anyone but the owner has `external_sender_source = DINGTALK`, their staff id and their `senderNick`. Clients
   draw "From DingTalk · <name>", and the runner tells the agent that the message is not the owner's.
 - **The bot is gone.** DingTalk has no event for that. When a send answers `resource.not.found` (what a removed bot really gets, §7.1),
