@@ -10,7 +10,8 @@ import { AUTO_RETRY_TURN_KEY_PREFIX } from '../sessions/watch-turn-key';
  * writes nothing when there is no such chat or no text. One session can be spoken to in a group and by its owner directly:
  * the answer goes to the chat whose message the turn is, which for the opening is where the session was started, and else to
  * the chat that spoke last. A message sent again after a failure is a new turn that names no chat: the owner's goes to their
- * own chat when the session has one, and anyone else's to the group. `turn_id` is unique, so a completion posted again
+ * own chat when the session has one, and anyone else's to the group. Any other turn of a session that a group follows is
+ * answered in that group; a group that follows one session reads no other's answers. `turn_id` is unique, so a completion posted again
  * writes nothing more.
  *
  * It never throws, and nothing here talks to DingTalk: DingTalkOutboxService (dingtalk-outbox.ts) does, on any replica.
@@ -28,6 +29,10 @@ export async function registerDingTalkReply(
         SELECT c."app_id", c."session_id", c."conversation_id", c."staff_id"
         FROM "dingtalk_thread" AS c JOIN "dingtalk_app" AS a ON a."id" = c."app_id"
         WHERE c."session_id" = ${turn.sessionId}::uuid AND a."owner_id" = ${turn.ownerId}::uuid
+          AND NOT EXISTS (
+            SELECT 1 FROM "dingtalk_chat_route" AS r
+            WHERE r."app_id" = c."app_id" AND r."conversation_id" = c."conversation_id" AND r."session_id" <> c."session_id"
+          )
         ORDER BY
           EXISTS (
             SELECT 1 FROM "dingtalk_inbound_event" AS i
@@ -40,6 +45,10 @@ export async function registerDingTalkReply(
             SELECT c."is_group" = (o."external_sender_source" IS NOT NULL) FROM "conversation_turn" AS o
             WHERE o."id" = ${turn.turnId}::uuid AND starts_with(o."client_turn_id", ${AUTO_RETRY_TURN_KEY_PREFIX})
           ) DESC NULLS LAST,
+          EXISTS (
+            SELECT 1 FROM "dingtalk_chat_route" AS r
+            WHERE r."app_id" = c."app_id" AND r."conversation_id" = c."conversation_id" AND r."session_id" = c."session_id" AND r."enabled"
+          ) DESC,
           c."last_spoken_at" DESC NULLS LAST, c."conversation_id"
         LIMIT 1
       ) AS t

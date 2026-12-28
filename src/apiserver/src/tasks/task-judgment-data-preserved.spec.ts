@@ -4191,9 +4191,18 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // sender and "session"'s copy of it; 2455 validates them. No row is written, and no task, preserved relation,
       // trigger, function or DONE fence is named.
       '2454_dingtalk_groups', '2455_dingtalk_external_sender_validate',
-      // 2456 creates three enum types and three tables for the copies of a hosted service, and adds eleven columns to
+      // 2456 adds a nullable column to dingtalk_chat_route. No row is written, and no task, preserved relation, trigger, function or
+      // DONE fence is named: its session_id is only a pointer.
+      '2456_dingtalk_group_follows',
+      // 2457 creates dingtalk_setup_session with its indexes and a foreign key to "user". No row is written, and no task,
+      // preserved relation, trigger, function or DONE fence is named.
+      '2457_dingtalk_setup_session',
+      // 2458 adds a nullable column to dingtalk_app and widens two CHECKs of the dingtalk_ tables. No row is written, and no task,
+      // preserved relation, trigger, function or DONE fence is named.
+      '2458_dingtalk_make_group',
+      // 2459 creates three enum types and three tables for the copies of a hosted service, and adds eleven columns to
       // `managed_service`. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
-      '2456_service_backups'],
+      '2459_service_backups'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

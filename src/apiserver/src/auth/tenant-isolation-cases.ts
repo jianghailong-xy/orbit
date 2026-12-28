@@ -38,6 +38,7 @@ export interface Tenant {
   /** An `orbit login` request this account approved. */
   cliLoginUserCode: string;
   feishuSetupUserCode: string;
+  dingtalkSetupUserCode: string;
   /** A phone registered for the account's pushes: its token, and the key its registration answered. */
   deviceToken: string;
   deviceRegistrationId: string;
@@ -338,6 +339,12 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
     request: (of) => ({ params: { userCode: of.feishuSetupUserCode }, body: { appSecret: 'census-secret' } }),
   },
   'POST /integrations/feishu/setup-sessions/:userCode/deny': { request: (of) => ({ params: { userCode: of.feishuSetupUserCode } }) },
+  // A DingTalk one likewise (docs/design/dingtalk-bot.md §10).
+  'GET /integrations/dingtalk/setup-sessions/:userCode': { request: (of) => ({ params: { userCode: of.dingtalkSetupUserCode } }) },
+  'POST /integrations/dingtalk/setup-sessions/:userCode/approve': {
+    request: (of) => ({ params: { userCode: of.dingtalkSetupUserCode }, body: { clientSecret: 'census-secret' } }),
+  },
+  'POST /integrations/dingtalk/setup-sessions/:userCode/deny': { request: (of) => ({ params: { userCode: of.dingtalkSetupUserCode } }) },
   'PATCH /admin/providers/:id': { request: (of) => ({ params: { id: of.adminProviderId }, body: { label: 'renamed by the census' } }) },
   // The wiki's support routes (contract `plan.jobs.rebuild.support`): the member's spaces read, and the administrator's
   // own space's build asked for — answered WIKI_RUNNER_EXECUTES under the census's default executor, and refused 403
@@ -1494,6 +1501,10 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
       params: {},
       body: { ticket: 'census-ticket', workspaceId: of.workspaceId, permissionMode: 'default', allowedStaffIds: [], maxConcurrentSessions: 2, sessionsPerDay: 20 },
     }),
+  },
+  // One that follows a session: A's is answered as one that names nothing, before the ticket is looked at.
+  'POST /integrations/dingtalk/chats/confirm body sessionId': {
+    request: (of) => ({ params: {}, body: { ticket: 'census-ticket', sessionId: of.sessionId, allowedStaffIds: [] } }),
   },
   'POST /projects body workspaceId': { request: (of) => ({ params: {}, body: { title: 'census project', workspaceId: of.workspaceId } }) },
   'POST /projects body coordinatorAgentId': {

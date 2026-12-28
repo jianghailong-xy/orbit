@@ -36,6 +36,10 @@
   line-height: 1.55;
   color: var(--text, #111827);
   white-space: pre-wrap;
+  /* Ten lines, as the editor shows; a longer policy scrolls here instead of stretching the page. */
+  max-height: 15.5em;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
 }
 
 .landing-policy-bullets {

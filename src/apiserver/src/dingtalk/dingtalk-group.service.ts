@@ -1,18 +1,24 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { DINGTALK_CHAT_TICKET_TTL_MINUTES, DINGTALK_CONNECT_GROUP_PATH, type DingTalkChatPerson } from '@orbit/shared';
+import { DINGTALK_CHAT_TICKET_TTL_MINUTES, DINGTALK_CONNECT_GROUP_PATH, PermissionMode, type DingTalkChatPerson } from '@orbit/shared';
 import { chatTicketFor, feishuGroupReplies, hashChatTicket } from '../feishu/feishu-chat-route.service';
 import { feishuGroupWorkReplies } from '../feishu/feishu-group.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ExternalTurnSender } from '../sessions/session-message';
 import { sessionTurnStateSql } from '../sessions/session-turn-state';
+import { feishuDerivedUuid as derivedUuid } from '../feishu/feishu-derived-uuid';
+import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import { readableSecret } from './dingtalk-app.service';
 import { DingTalkClient, describeFailure, mayHaveArrived } from './dingtalk-client';
 import type { DingTalkDirectApp, DingTalkDirectMessage, DingTalkPlan } from './dingtalk-direct.service';
-import { renderMessage } from './dingtalk-outbox';
+import { renderGroupMessage, renderMessage } from './dingtalk-outbox';
+import { GROUP_NAME_MAX, TEMPLATE_GROUP_NAME_MAX } from './dingtalk-protocol';
 
 /** `/new`, alone or with what to start the session with. */
 export const NEW_SESSION = /^\/new(?:\s+([\s\S]+))?$/i;
+
+/** `/group`, alone or with the group's name. */
+export const NEW_GROUP = /^\/group(?:\s+([\s\S]+))?$/i;
 
 const { notConnected, switchedOff, strangerConnect } = feishuGroupReplies('en');
 const { notAllowed, empty, busy, dailyLimit, gone } = feishuGroupWorkReplies('en');
@@ -38,6 +44,29 @@ export const DINGTALK_GROUP_REPLIES = {
   newUsage: 'Write your message after /new, for example: @bot /new Check why the build is slow.',
   unknownQuote:
     "I can't tell which work the quoted message belongs to, so nothing was sent. Quote one of this bot's replies in this group, or mention the bot without a quote to start something new.",
+  /** `/new`, and a quote of another session's message, in a group that follows one session. */
+  followsOne: 'This group follows one piece of work, so nothing new was started. Mention the bot with your message to continue that work.',
+  followsAnother: 'The quoted message belongs to other work than this group follows, so nothing was sent.',
+  /** Under the session's title, once the group follows it. */
+  following: 'This group now follows this work. Mention the bot to continue it.',
+} as const;
+
+/** What `/group` is answered in the owner's direct chat. */
+export const DINGTALK_MAKE_GROUP_REPLIES = {
+  which: "I can't tell which session the group is for, so no group was made. Quote one of this bot's replies and send /group again.",
+  gone: 'No group was made: this session is no longer in Orbit.',
+  has: (name: string) => `This session already has the group “${name}”. To make another, first remove that one in Orbit (Settings → Integrations → DingTalk).`,
+  waiting: (name: string) =>
+    `This session already has the group “${name}”, but I'm not in it yet. Add this bot in the group's settings, then mention it there. To make another group instead, first remove that one in Orbit (Settings → Integrations → DingTalk).`,
+  made: (name: string) =>
+    `I made the group “${name}” for this session. Mention the bot there to continue. Only you can give it work; to let others, send "@bot connect" in the group.`,
+  madeWithoutBot: (name: string) =>
+    `I made the group “${name}” for this session, but I'm not in it yet. Add this bot in the group's settings, then mention it there to continue. Until then I answer here.`,
+  notMade: (why: string) => `No group was made. ${why}.`,
+  /** After it, when DingTalk refused: what is most often missing. */
+  permission: 'Check that the app has the permission qyapi_chat_manage and that a version with it is published.',
+  /** Kept on the message before DingTalk is asked, and all that is said when what became of it is not known. */
+  unsure: 'The group may or may not have been made, so I did not try again. If you see it in DingTalk, add this bot to it and send "@bot connect" there; if not, send /group again.',
 } as const;
 
 /** How long a slot is held for a session that never came: the process died while it was being started. */
@@ -62,6 +91,8 @@ const isOwner = (app: DingTalkDirectApp, message: DingTalkDirectMessage): boolea
  *   - In a connected group, a mention from the owner or someone the owner allowed starts a session in the group's workspace and
  *     permission mode, within its limits; one that quotes a message of the bot's continues that message's session. Only
  *     the quoted message's id is used, never its text.
+ *   - In a group that follows one session, a mention from any of them continues that session, whatever it quotes but another
+ *     session's message, and starts nothing.
  *   - Everything else is answered with one line and starts nothing.
  */
 @Injectable()
@@ -90,21 +121,29 @@ export class DingTalkGroupService {
     const route = await tx.dingTalkChatRoute.findUnique({ where: { appId_conversationId: { appId: app.id, conversationId } } });
     // DingTalk said the bot was gone, and it is back: only the owner connects it again.
     if (!route?.confirmedAt || route.disabledReason === 'BOT_REMOVED') return answer(DINGTALK_GROUP_REPLIES.notConnected);
-    if (!route.enabled) return answer(DINGTALK_GROUP_REPLIES.switchedOff);
+    const pending = route.disabledReason === 'BOT_PENDING';
+    if (!route.enabled && !pending) return answer(DINGTALK_GROUP_REPLIES.switchedOff);
     const allowed = allowedSendersOf(route.allowedSenders);
     if (!isOwner(app, message) && !(inside(app, message) && (allowed === null || allowed.some((person) => person.staffId === message.staffId)))) {
       return answer(DINGTALK_GROUP_REPLIES.notAllowed);
     }
+    // The bot was added to the group it made.
+    if (pending) await this.open(tx, app, conversationId, route.sessionId!);
     if (text === null) return answer(DINGTALK_GROUP_REPLIES.unsupported);
     if (text === '') return answer(DINGTALK_GROUP_REPLIES.empty);
 
     const fresh = NEW_SESSION.exec(text);
+    if (route.sessionId !== null) {
+      if (fresh) return answer(DINGTALK_GROUP_REPLIES.followsOne);
+      const quoted = await this.quotedSession(tx, app, message, conversationId);
+      return quoted !== null && quoted !== route.sessionId
+        ? answer(DINGTALK_GROUP_REPLIES.followsAnother)
+        : { decision: 'CURRENT', sessionId: route.sessionId, answer: null };
+    }
     if (fresh && !fresh[1]?.trim()) return answer(DINGTALK_GROUP_REPLIES.newUsage);
     if (message.quote && !fresh) {
-      const quoted = message.quote.key === null ? null : await tx.dingTalkMessage.findFirst({
-        where: { appId: app.id, conversationId, messageKey: message.quote.key }, select: { sessionId: true },
-      });
-      return quoted ? { decision: 'QUOTED', sessionId: quoted.sessionId, answer: null } : answer(DINGTALK_GROUP_REPLIES.unknownQuote);
+      const quoted = await this.quotedSession(tx, app, message, conversationId);
+      return quoted ? { decision: 'QUOTED', sessionId: quoted, answer: null } : answer(DINGTALK_GROUP_REPLIES.unknownQuote);
     }
 
     const held = await this.slotsHeld(tx, app, conversationId);
@@ -113,6 +152,17 @@ export class DingTalkGroupService {
     // The slot. It is given back when the session is refused (DingTalkDirectService.start).
     await tx.dingTalkThread.createMany({ data: [{ appId: app.id, conversationId, sessionId, staffId: message.staffId!, isGroup: true }], skipDuplicates: true });
     return { decision: 'START', sessionId, answer: null };
+  }
+
+  /** The session whose message in this group the message quotes; null when it quotes none that Orbit knows. */
+  private async quotedSession(
+    tx: Prisma.TransactionClient, app: DingTalkDirectApp, message: DingTalkDirectMessage, conversationId: string,
+  ): Promise<string | null> {
+    if (!message.quote?.key) return null;
+    const quoted = await tx.dingTalkMessage.findFirst({
+      where: { appId: app.id, conversationId, messageKey: message.quote.key }, select: { sessionId: true },
+    });
+    return quoted?.sessionId ?? null;
   }
 
   /**
@@ -160,6 +210,82 @@ export class DingTalkGroupService {
       create: { appId: app.id, conversationId, chatName: message.chatName, ...ticket },
       update: { ...ticket, ...(message.chatName === null ? {} : { chatName: message.chatName }) },
     });
+  }
+
+  /** What `/group` in the owner's direct chat comes to, for the session it names. */
+  async planNew(tx: Prisma.TransactionClient, app: DingTalkDirectApp, sessionId: string | null): Promise<DingTalkPlan> {
+    const answer = (words: string): DingTalkPlan => ({ decision: 'ANSWER', sessionId: null, answer: words });
+    if (sessionId === null) return answer(DINGTALK_MAKE_GROUP_REPLIES.which);
+    const route = await tx.dingTalkChatRoute.findFirst({
+      where: { appId: app.id, sessionId, OR: [{ enabled: true }, { disabledReason: 'BOT_PENDING' }] }, select: { chatName: true, enabled: true },
+    });
+    if (!route) return { decision: 'GROUP', sessionId, answer: null };
+    return answer(DINGTALK_MAKE_GROUP_REPLIES[route.enabled ? 'has' : 'waiting'](route.chatName ?? 'unnamed'));
+  }
+
+  /**
+   * Make the group and answer what became of it. DingTalk makes a second one when asked twice, so the message is first given
+   * the answer that nobody knows: handled again after this process died, it says that and asks for nothing. The group is off
+   * until the bot is known to be in it, which a line it takes shows, or else the first message from there (`plan`).
+   */
+  async make(app: DingTalkDirectApp, message: DingTalkDirectMessage, sessionId: string): Promise<string | null> {
+    const { made, gone, madeWithoutBot, notMade, permission, unsure } = DINGTALK_MAKE_GROUP_REPLIES;
+    const [session, row] = await Promise.all([
+      this.prisma.session.findFirst({
+        where: { id: sessionId, ownerId: app.ownerId, deletedAt: null, workspace: { is: VISIBLE_WORKSPACE } }, select: { title: true, workspaceId: true, permissionMode: true },
+      }),
+      this.prisma.dingTalkApp.findUnique({ where: { id: app.id }, select: { clientSecretEnc: true, groupTemplateId: true } }),
+    ]);
+    if (!session) return gone;
+    const clientSecret = row && readableSecret(row.clientSecretEnc);
+    if (!row || !clientSecret) return notMade('The saved Client Secret can no longer be decrypted');
+    const words = (NEW_GROUP.exec(message.text!)?.[1] ?? session.title).replace(/\s+/g, ' ').trim() || 'Follow-up';
+    const name = [...words].slice(0, row.groupTemplateId === null ? GROUP_NAME_MAX : TEMPLATE_GROUP_NAME_MAX).join('').trim();
+
+    const claimed = await this.prisma.$executeRaw`
+      UPDATE "dingtalk_inbound_event" SET "answer" = ${unsure} WHERE "id" = ${message.id}::uuid AND "answer" IS NULL`;
+    if (claimed === 0) return null;
+    const settled = async (answer: string): Promise<string> => {
+      await this.prisma.$executeRaw`UPDATE "dingtalk_inbound_event" SET "answer" = ${answer} WHERE "id" = ${message.id}::uuid`;
+      return answer;
+    };
+    const group = await this.client.createGroup(
+      { clientId: app.clientId, clientSecret }, { name, staffId: message.staffId!, templateId: row.groupTemplateId, uuid: derivedUuid('dingtalk-group', app.id, message.msgId) },
+    );
+    if (!group.ok) {
+      this.logger.warn(`dingtalk app ${app.clientId}: a group was not made (${describeFailure(group)})`);
+      if (mayHaveArrived(group)) return unsure;
+      return settled(group.kind === 'refused' ? `${notMade(describeFailure(group))} ${permission}` : notMade(describeFailure(group)));
+    }
+    const { conversationId } = group;
+    await this.prisma.dingTalkChatRoute.create({
+      data: {
+        appId: app.id, conversationId, chatName: name, sessionId, workspaceId: session.workspaceId!, permissionMode: session.permissionMode ?? PermissionMode.DEFAULT,
+        allowedSenders: [], confirmedAt: new Date(), enabled: false, disabledReason: 'BOT_PENDING',
+      },
+    });
+    const joined = await this.announce(app.id, conversationId, session.title);
+    if (joined) await this.open(this.prisma, app, conversationId, sessionId);
+    this.logger.log(`dingtalk app ${app.clientId}: made a group for session ${sessionId}${joined ? '' : '; the bot is still to be added to it'}`);
+    return settled(joined ? made(name) : madeWithoutBot(name));
+  }
+
+  /** The bot is in the group it made: the session is the group's from now on. */
+  private async open(tx: Prisma.TransactionClient, app: DingTalkDirectApp, conversationId: string, sessionId: string): Promise<void> {
+    await tx.dingTalkChatRoute.updateMany({ where: { appId: app.id, conversationId, disabledReason: 'BOT_PENDING' }, data: { enabled: true, disabledReason: null } });
+    await tx.dingTalkThread.createMany({ data: [{ appId: app.id, conversationId, sessionId, staffId: app.ownerStaffId!, isGroup: true }], skipDuplicates: true });
+  }
+
+  /** Tell a group which session it follows from now on, and answer whether it took it. One that does not arrive is logged and not sent again. */
+  async announce(appId: string, conversationId: string, title: string): Promise<boolean> {
+    const app = await this.prisma.dingTalkApp.findUnique({ where: { id: appId }, select: { clientId: true, clientSecretEnc: true, robotCode: true } });
+    const clientSecret = app && readableSecret(app.clientSecretEnc);
+    if (!app || !clientSecret) return false;
+    const result = await this.client.sendToGroup(
+      { clientId: app.clientId, clientSecret, robotCode: app.robotCode }, conversationId, renderGroupMessage(title, DINGTALK_GROUP_REPLIES.following),
+    );
+    if (!result.ok) this.logger.warn(`dingtalk app ${app.clientId}: a group was not told which session it follows (${describeFailure(result)})`);
+    return result.ok;
   }
 
   /**
