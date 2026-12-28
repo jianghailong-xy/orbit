@@ -1274,6 +1274,51 @@ The apiserver now tells the supervisor which folders only the image declares, wi
 
 `service-budget` limits the sum of all disks and their copies: 128 GiB of storage has room for one App of 64 GiB, or for two of 32.
 
+### Updating permanent public request limits
+
+A deploy of the permanent public request limits must render or set all of these again; updating only the apiserver leaves the
+old gateway limits in front of the App:
+
+1. **Render `preview.conf` from this release.** Replace `gateway/preview-listener/http/preview.conf` using the domain and
+   edge NodePort, then validate it before reload:
+
+   ```bash
+   sed -e 's/__PREVIEW_DOMAIN__/orbitd.app/g' \
+       -e 's/__PREVIEW_EDGE_UPSTREAM__/10.66.0.3:30742/g' \
+       gateway/preview-listener/http/preview.conf.example > gateway/preview-listener/http/preview.conf
+   docker exec orbit-gateway nginx -t
+   ```
+
+   The rendered file contains the loopback-only second listener on port 18081, the request budgets, and the
+   64-open-stream cap for each App at the edge. Port 8081 remains the gateway's `stub_status` listener. Before
+   authorization, every host has a 200-request-a-second ceiling with a burst of 400 and every visitor has 50 with a
+   burst of 200. The visitor zone is checked first, so an over-limit visitor spends none of the host budget; many
+   addresses together can still fill it, as intended. Timed Apps and previews
+   keep 30 a second per host with a burst of 60 and 20 per visitor with a burst of 40. Permanent public Apps get 200 a
+   second per host with a burst of 400 and 50 per visitor with a burst of 200. A timed request refused at the second hop
+   has already cost one apiserver authorization and one timed counter hit. Both preview hops allow request bodies up to
+   100 MB; the original listener's 1 MiB default returned 413 for a tested 2 MiB upload.
+2. **Set the same Cloudflare ranges at both hops.** Run `scripts/update-cloudflare-ranges.sh`; it fetches and validates
+   <https://www.cloudflare.com/ips-v4/> and <https://www.cloudflare.com/ips-v6/>, rewrites the single source file
+   `gateway/preview-listener/trusted-proxies/cloudflare.conf.example`, and prints the matching `TRUSTED_PROXIES` value.
+   Copy the example to `trusted-proxies/cloudflare.conf` and put the printed value in `.env`. Re-run those steps for a
+   Cloudflare range change. With no `cloudflare.conf` and an empty `TRUSTED_PROXIES`, visitor headers are ignored and
+   addresses are counted from the connecting proxy, as before.
+3. **Recreate both services** so the apiserver reads `TRUSTED_PROXIES` and the gateway reads the two rendered files:
+
+   ```bash
+   docker compose up -d --wait --no-deps --no-build --force-recreate apiserver gateway
+   ```
+
+An old gateway ignores the new permanent-App authorization header and keeps its own limits. A new gateway with an old
+apiserver receives no such header and selects the old limits, so either order keeps serving during a rolling deploy.
+`scripts/runner-link/gateway-preview-check.sh` checks both directions, loads the configuration with and without trusted
+ranges, checks a forged header from an untrusted peer, and measures 160 permanent-App requests in about 12 seconds.
+The full lab check is `scripts/managed-runner/lab/services.sh drill public,delete` after `up` and `edge`.
+
+The lab uses a stand-in for the Cloudflare hop. The real Cloudflare-to-gateway address restoration and request rates
+still need a production-side check during rollout; no production setting was changed by this work.
+
 ### Off-cluster backups
 
 What is copied, how often, and what limits a delete: [cloud-services-design.md §9.8](cloud-services-design.md#98-off-cluster-backups-step-3).
