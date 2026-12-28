@@ -1292,6 +1292,16 @@ Windows runner 也能从 Orbit 用 Google 登录 Antigravity，凭据模型与 L
 
 runner 的做法：有套餐时按一次回车，取 agy 选中的第一项；没有套餐或激活失败就立刻结束，报 `Google sign-in failed — Antigravity answered: <原因>`（原因截到第一个以冒号结尾的标签行，不读上面的 `Signed in as`；下面的链接可能是个人的，只随失败上报的 `url` 给登录卡片，不进日志）。交码后 20 秒没有任何输出，说明 agy 停在 relay 不认识的页面上：同样立刻结束，把页面文字和链接给登录卡片，日志只记一句固定的话。登录完成后把新文件改回旧文件名，会话复制、登出和账号槽位都不用改。真实 Google 账号走完整流程【未实测】。
 
+### 16.15 刷新后的统一凭据会盖过会话的账号（agy 1.6.4，2026-12-28）
+
+【实测，Linux，官方 agy 1.6.4 的 `agy acp`；Google 一侧是本机假服务，凭据全是占位。】§16.14 说「过期时也不会写出新文件名」，只对没有 `"unified":true` 的旧式凭据成立，这里更正：
+
+- 选择套餐页登录得到的凭据带 `"unified":true`。把它放在旧文件名 `antigravity-oauth-token` 下，过期后刷新成功，agy 会**另写** `antigravity-oauth-token-unified` 和空的 `antigravity-oauth-token-unified-session`，旧文件原样留着。
+- 两者都在时，agy 先读 `-unified`，不看旧文件名。只删旧文件名再放入另一个账号的凭据，agy 仍跑在前一个账号上，之后每次启动都是如此。没有过期、没有刷新时不会写出新文件，换账号正常。
+- 线上现象（2026-12-28）：会话记录在有额度的账号上，每次却报前一个账号的额度用尽和重置时间，恢复会话也没有用。
+
+runner 的做法：凡是删除凭据的地方（agy 退出后、下一次 spawn 前、runner 启动时、Default 登出）三个文件一起删（`removeAntigravityTokenFiles`）；重新登录前先把刷新过的凭据并回旧文件名再移开。
+
 ## 17. agy 1.4.3（2026-10-20）
 
 runner 上的 `/root/.local/bin/agy` 在 2026-10-20 从 1.4.2 自升级到 1.4.3（两个二进制的 `--version` 与 sha512 见 `results/agy-binary.txt`），
