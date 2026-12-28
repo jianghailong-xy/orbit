@@ -9,16 +9,16 @@ export async function loadUiTranslator(language: UiLanguage) {
 
 export const UI_LANGUAGE_STORAGE_KEY = 'orbit-ui-language';
 
-export function isUiLanguagePreference(value: unknown): value is UiLanguagePreference {
-  return value === 'system' || value === 'en' || value === 'zh-Hans';
+export function uiLanguagePreference(value: unknown): UiLanguagePreference {
+  if (value === 'system' || value === 'en' || value === 'zh-Hans') return value;
+  return typeof location !== 'undefined' && location.hostname === 'orbitd.work' ? 'zh-Hans' : 'system';
 }
 
 export function readStoredPreference(): UiLanguagePreference {
   try {
-    const raw = localStorage.getItem(UI_LANGUAGE_STORAGE_KEY);
-    return isUiLanguagePreference(raw) ? raw : 'system';
+    return uiLanguagePreference(localStorage.getItem(UI_LANGUAGE_STORAGE_KEY));
   } catch {
-    return inMemoryPreference;
+    return uiLanguagePreference(inMemoryPreference);
   }
 }
 
@@ -33,7 +33,7 @@ export function resolveUiLanguage(preference: UiLanguagePreference, candidates: 
 }
 
 
-let inMemoryPreference: UiLanguagePreference = 'system';
+let inMemoryPreference: UiLanguagePreference | undefined;
 
 export function storeUiPreference(preference: UiLanguagePreference) {
   inMemoryPreference = preference;
