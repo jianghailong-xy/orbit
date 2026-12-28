@@ -70,5 +70,7 @@ export function noAnswersOwed() {
     ownerRequest: { findMany: async () => [], groupBy: async () => [] },
     projectHandoffApproval: { findMany: async () => [] },
     scheduleChangeRequest: { findMany: async () => [] },
+    // No DingTalk chat follows it (sessions/session-chat-place.ts).
+    dingTalkThread: { findMany: async () => [] },
   };
 }

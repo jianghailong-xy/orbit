@@ -122,6 +122,8 @@ test('UI list and detail payloads include the same derived capabilities', async 
     ownerRequest: { findMany: async () => [] },
     // No sandbox waiting for room (managed-runners/sandbox-queue.ts#sandboxQueuedSessions).
     managedSandbox: { findMany: async () => [] },
+    // No DingTalk chat follows it (session-chat-place.ts).
+    dingTalkThread: { findMany: async () => [] },
     projectHandoffApproval: { findMany: async () => [] },
     scheduleChangeRequest: { findMany: async () => [] },
     projectOpenItem: { findMany: async () => [] },
@@ -201,6 +203,8 @@ test('the session list and detail carry the SOURCE snapshot the never-started ca
     ownerRequest: { findMany: async () => [] },
     // No sandbox waiting for room (managed-runners/sandbox-queue.ts#sandboxQueuedSessions).
     managedSandbox: { findMany: async () => [] },
+    // No DingTalk chat follows it (session-chat-place.ts).
+    dingTalkThread: { findMany: async () => [] },
     projectHandoffApproval: { findMany: async () => [] },
     scheduleChangeRequest: { findMany: async () => [] },
     projectOpenItem: { findMany: async () => [] },
@@ -258,6 +262,8 @@ test('a session that resolves no SOURCE reports UNBOUND with null refusal keys',
     ownerRequest: { findMany: async () => [] },
     // No sandbox waiting for room (managed-runners/sandbox-queue.ts#sandboxQueuedSessions).
     managedSandbox: { findMany: async () => [] },
+    // No DingTalk chat follows it (session-chat-place.ts).
+    dingTalkThread: { findMany: async () => [] },
     projectHandoffApproval: { findMany: async () => [] },
     scheduleChangeRequest: { findMany: async () => [] },
     projectOpenItem: { findMany: async () => [] },
