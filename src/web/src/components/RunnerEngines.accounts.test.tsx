@@ -141,16 +141,35 @@ const loginPosts = () =>
     .map(([, options]) => options?.body);
 
 describe('a Claude account Anthropic has on hold (docs/mocks/claude-account-on-hold A2)', () => {
-  const draw = async (auth: 'yes' | 'no') => {
-    const held = runner({}, { engines: [health({ engine: 'claude', auth, accounts: [{ id: 'default', home: '/root/.claude', auth }] })], planUsage: undefined });
-    mount([held], [{
+  const CLAUDE_DEFAULT: RunnerEngineAccount = { id: 'default', home: '/root/.claude', auth: 'yes' };
+  const OTHER: RunnerEngineAccount = { id: 'b2', name: 'Other', home: '/root/.orbit/claude-accounts/b2', auth: 'yes' };
+  /** Default is the one on hold. */
+  const drawAccounts = async (accounts: RunnerEngineAccount[]) => {
+    mount([runner({}, { engines: [health({ engine: 'claude', auth: accounts[0].auth, accounts })], planUsage: undefined })], [{
       id: 'B', runnerId: RUNNER_ID, engine: 'claude', account: 'default', scopeModel: '', kind: 'ACCOUNT_ACTION_REQUIRED',
       said: "Your account is on hold and can't use Claude Code.", trips: 1, since: '2026-12-11T09:20:00', nextTrialAt: null,
       trialRunning: false, line: '',
     }]);
     await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
-    return host!.querySelector('[data-engine="claude"]')!;
+    return host!.querySelector<HTMLElement>('[data-engine="claude"]')!;
   };
+  const draw = (auth: 'yes' | 'no') => drawAccounts([{ ...CLAUDE_DEFAULT, auth }]);
+  const available = (head: HTMLElement) => head.querySelector('.re-meta b')?.textContent;
+  const nextRows = () => [...host!.querySelectorAll('.re-acct')].filter((row) => row.querySelector('.re-chip')).map((row) => row.querySelector('.re-name')!.textContent);
+
+  it('is not counted as available, and Next goes to the account that can run', async () => {
+    const head = await drawAccounts([CLAUDE_DEFAULT, OTHER]);
+    expect(available(head)).toBe('1 of 2 accounts available');
+    expect(nextRows()).toEqual([expect.stringContaining('Other')]);
+  });
+
+  it('leaves nothing next when the other account is signed out, and the folded head says On hold', async () => {
+    const head = await drawAccounts([CLAUDE_DEFAULT, { ...OTHER, auth: 'no' }]);
+    expect(available(head)).toBe('0 of 2 accounts available');
+    expect(nextRows()).toEqual([]);
+    act(() => head.querySelector<HTMLElement>('.re-grp-toggle')!.click());
+    expect(head.querySelector('.re-status')!.textContent).toBe('On hold');
+  });
 
   it('reads On hold where it read Signed in', async () => {
     const row = await draw('yes');

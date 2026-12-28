@@ -26,7 +26,7 @@ import { api } from '../api';
 import { agentFixView, engineNotUpdatingFixTarget, installFixTarget } from '../lib/agentFix';
 import { AgentFixButton, AgentFixLine } from './AgentFix';
 import { accountIsPaused, usePauseClock } from '../lib/accountPause';
-import { AccountHealthLine, useClaudeHold } from './AccountHealthLine';
+import { AccountHealthLine, useClaudeHolds } from './AccountHealthLine';
 import { AccountPauseActions, AccountPauseStatus, type AccountPauseControls } from './AccountPause';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
@@ -689,6 +689,7 @@ function FoldedAccounts({
   health,
   accounts,
   next,
+  held,
   usage,
   now,
 }: {
@@ -698,6 +699,8 @@ function FoldedAccounts({
   /** The group's accounts, less any on its way out. */
   accounts: RunnerEngineAccount[];
   next?: string | null;
+  /** One of them is on hold: what the head says when none is next. */
+  held: boolean;
   usage: PlanUsage | null;
   now: number;
 }) {
@@ -714,7 +717,11 @@ function FoldedAccounts({
   const binding = bindingPlanUsageRow(quota.windows);
   return (
     <>
-      {signedOut > 0 ? (
+      {held && !account ? (
+        <div className="re-status">
+          <Badge tone="orange">{heldStatus(t).label}</Badge>
+        </div>
+      ) : signedOut > 0 ? (
         <div className="re-status">
           <Badge tone="orange">{t('projects.runnerAccountsSignedOut', { signedOut: String(signedOut) })}</Badge>
         </div>
@@ -850,7 +857,8 @@ function EngineRow({
   // What the head says for its group: how many of its accounts could take a session now, out of
   // those staying — one being removed is counted as gone already.
   const kept = accounts.filter((account) => !beingRemoved(runner, engine, account.id));
-  const held = useClaudeHold(runner.id, engine, single?.id ?? 'default') && kind === 'in';
+  const onHold = useClaudeHolds(runner.id);
+  const held = onHold(engine, single);
   // A group's head counts its paused accounts out, and folded there are no account rows to keep
   // time for them: it keeps the earliest pause's itself.
   const now = usePauseClock(
@@ -864,7 +872,7 @@ function EngineRow({
     const own = runsOnEnvKey(health, account) ? 'in' : accountKindOf(account);
     // An account's quota is its engine's to read, and only an engine with a sign-in has accounts.
     const accountQuota = loginEngine === null ? null : accountPlanUsage(usage, loginEngine, account.id);
-    return !accountIsPaused(account.pausedUntil, now) && available(own, quotaOf(own, accountQuota, !!runner.online, now, engine, t, resolved));
+    return !accountIsPaused(account.pausedUntil, now) && !onHold(engine, account) && available(own, quotaOf(own, accountQuota, !!runner.online, now, engine, t, resolved));
   }).length;
   // The accounts whose sign-in check got no answer. The head counts them out of "available" and
   // names them after it, because "0 of N accounts available" reads as "nothing is logged in" — a
@@ -1111,7 +1119,7 @@ function EngineRow({
         </>
       )}
       {folded && !regionBlocked && loginEngine !== null && (
-        <FoldedAccounts runner={runner} engine={loginEngine} health={health} accounts={kept} next={next} usage={usage} now={now} />
+        <FoldedAccounts runner={runner} engine={loginEngine} health={health} accounts={kept} next={next} held={kept.some((account) => onHold(engine, account))} usage={usage} now={now} />
       )}
       <div className="re-act">
         {regionBlocked && (
@@ -1558,7 +1566,7 @@ function AccountRow({
       : swapping || setDefault.isPending
         ? t('settings.runnerAccountSetDefaultBusy')
         : null;
-  const held = useClaudeHold(runner.id, engine, account.id) && kind === 'in';
+  const held = useClaudeHolds(runner.id)(engine, account);
   // Each account's quota is its own: the runner reads every account in that account's CODEX_HOME,
   // and an account it has not read shows none rather than borrowing another's limit.
   const now = usePauseClock(account.pausedUntil);
@@ -2040,6 +2048,7 @@ export function MachineEngines({
   fleet?: readonly CursorRunnerFacts[];
 }) {
   const { t } = useLocale();
+  const onHold = useClaudeHolds(runner.id);
   const engines = runner.engines ?? null;
   if (!engines) {
     // Never three rows of "Unknown": this runner hasn't told us anything, which is a
@@ -2069,11 +2078,13 @@ export function MachineEngines({
         // group of one, as a removed Default can leave, answers with that one.
         // No session starts on any of them on a machine blocked for its Claude region.
         const blockedForRegion = engine === 'claude' && claudeRegionBlocked(runner);
+        // An account on hold is passed over, as the server passes it over: the one left is next if it is not signed out.
+        const startable = accounts.filter((account) => !onHold(engine, account));
         const next =
-          accountEngine && accounts.length > 0 && !blockedForRegion
-            ? accounts.length === 1
-              ? accounts[0].id
-              : accountToStartOn(accountEngine, accounts, withEnginePlanUsage(runner.planUsage, runner.engines), new Date())
+          accountEngine && startable.length > 0 && !blockedForRegion
+            ? startable.length === 1
+              ? accounts.length === 1 || startable[0].auth !== 'no' ? startable[0].id : null
+              : accountToStartOn(accountEngine, startable, withEnginePlanUsage(runner.planUsage, runner.engines), new Date())
             : null;
         const open = openAccounts.includes(accountsGroup(runner.id, engine));
         // A Default removed from Orbit ends its engine's group (RemovedDefault).

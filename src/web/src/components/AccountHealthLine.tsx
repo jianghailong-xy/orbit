@@ -63,10 +63,12 @@ export function AccountHealthLine({ runnerId, engine, account }: { runnerId: str
   return block ? <AccountHealthBlockLine block={block} /> : null;
 }
 
-/** Whether Anthropic has this runner sign-in on hold: its row's status says so instead of Signed in or Available. */
-export function useClaudeHold(runnerId: string, engine: string, account: string): boolean {
+/** Which of this runner's sign-ins Anthropic has on hold: signed in, and refused, so neither available nor next. One
+ *  whose login is gone reads Signed out instead. */
+export function useClaudeHolds(runnerId: string): (engine: string, account: { id: string; auth: string } | undefined) => boolean {
   const { data } = useQuery(accountHealthQuery);
-  return isClaudeHold(runnerAccountBlock(data?.blocks, runnerId, engine, account)?.said);
+  return (engine, account) =>
+    account?.auth === 'yes' && isClaudeHold(runnerAccountBlock(data?.blocks, runnerId, engine, account.id)?.said);
 }
 
 /** The line for a key (or a Claude pool member, which is a key): `provider:<id>`, drawn only while it is blocked. */
