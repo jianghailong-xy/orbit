@@ -108,6 +108,12 @@ export interface FakeSupervisorStatus {
   previewStartPolls?: number;
   /** Optional hook fired on each `ctl status` poll of a configured service (`poll` is 1-based for the current release). */
   onServiceStatusPoll?: (poll: number, release: string) => void;
+  /** Artificial delay in ms inside `ctl configure-service` (e.g. >5 s `serviceStopGrace` when stopping an old app ignoring SIGTERM). */
+  configureDelayMs?: number;
+  /** Optional hook fired when `ctl configure-service` begins after stdin is received; may delay or fail this call. */
+  onConfigureService?: (info: { release: string; generation?: number; command: string; port: number }) => Promise<void> | void;
+  /** Simulates a pre-`preview-app-v1` base image: omits `service.release` from `ctl status`, ignores `generation`, and refuses `unexpose --release` with exit 2. */
+  legacyPreviewSupervisor?: boolean;
 }
 
 export interface SandboxWorldOptions {
@@ -194,15 +200,21 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
   /** Every `ctl unmount` the manager ran, in order. */
   const unmounts: Array<{ pod: string; mountId: string }> = [];
   /** The ports and supervised service each run Pod's preview forwarder holds, by the Pod's uid: a new run has none. */
-  const forwarders = new Map<string, { ports: Set<number>; service: FakePreviewService | null; serviceStarts: number; pollsLeft: number; pollsSeen: number }>();
+  const forwarders = new Map<string, { ports: Set<number>; service: FakePreviewService | null; serviceStarts: number; pollsLeft: number; pollsSeen: number; maxGeneration: number }>();
   const forwarderOf = (pod: string) => {
     const uid = cluster.object<Pod>('pods', pod)?.metadata.uid ?? pod;
-    if (!forwarders.has(uid)) forwarders.set(uid, { ports: new Set(), service: null, serviceStarts: 0, pollsLeft: 0, pollsSeen: 0 });
+    if (!forwarders.has(uid)) forwarders.set(uid, { ports: new Set(), service: null, serviceStarts: 0, pollsLeft: 0, pollsSeen: 0, maxGeneration: 0 });
     const entry = forwarders.get(uid)!;
     // The supervisor's key is its run's own.
     return {
       ports: entry.ports,
       pubKey: createHash('sha256').update(uid).digest('hex'),
+      get maxGeneration(): number {
+        return entry.maxGeneration;
+      },
+      set maxGeneration(value: number) {
+        entry.maxGeneration = value;
+      },
       get service(): FakePreviewService | null {
         return entry.service;
       },
@@ -235,10 +247,23 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
     cluster.onExec = (exec) => {
       if (exec.command[2] === 'expose' || exec.command[2] === 'unexpose') {
         const [init, ctl, verb, port, ...rest] = exec.command;
-        assert.deepEqual([init, ctl, ...rest], ['/.orbit/init', 'ctl', ...(verb === 'expose' ? ['--edge-key', sandbox.preview!.edgePublicKey] : [])]);
         const forwarder = forwarderOf(exec.pod);
         const { ports, pubKey } = forwarder;
-        const refusal = supervisors.get(exec.pod)?.exposeRefusal;
+        const played = supervisors.get(exec.pod);
+        let expectedRelease: string | undefined;
+        if (verb === 'expose') {
+          assert.deepEqual([init, ctl, ...rest], ['/.orbit/init', 'ctl', '--edge-key', sandbox.preview!.edgePublicKey]);
+        } else if (rest.length === 2 && rest[0] === '--release') {
+          assert.deepEqual([init, ctl], ['/.orbit/init', 'ctl']);
+          if (played?.legacyPreviewSupervisor) {
+            exec.stderr('usage: init ctl unexpose PORT');
+            return exec.exit(2);
+          }
+          expectedRelease = rest[1];
+        } else {
+          assert.deepEqual([init, ctl, ...rest], ['/.orbit/init', 'ctl']);
+        }
+        const refusal = played?.exposeRefusal;
         if (refusal) {
           exec.stderr(refusal.stderr);
           return exec.exit(refusal.exitCode);
@@ -246,7 +271,7 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
         const portNum = Number(port);
         if (verb === 'expose') {
           ports.add(portNum);
-        } else {
+        } else if (expectedRelease === undefined || forwarder.service?.release === expectedRelease) {
           ports.delete(portNum);
           if (forwarder.service?.port === portNum) forwarder.service = null;
         }
@@ -265,6 +290,7 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
           }
           const cfg = JSON.parse(Buffer.concat(exec.stdin).toString('utf8')) as {
             release: string;
+            generation?: number;
             edgeKey: string;
             public: string;
             components: Array<{ name: string; command: string[]; cwd: string; port: number; env: string[] }>;
@@ -272,7 +298,33 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
           assert.equal(cfg.edgeKey, sandbox.preview!.edgePublicKey);
           const web = cfg.components.find((c) => c.name === cfg.public) ?? cfg.components[0];
           assert.ok(web, 'configure-service public component');
+          const hook = supervisors.get(exec.pod);
+          if (hook?.onConfigureService) {
+            try {
+              await hook.onConfigureService({
+                release: cfg.release,
+                generation: cfg.generation,
+                command: web.command.at(-1) ?? '',
+                port: web.port,
+              });
+            } catch (err) {
+              exec.stderr((err as Error).message);
+              return exec.exit(125);
+            }
+          }
+          if (hook?.configureDelayMs && hook.configureDelayMs > 0) {
+            await new Promise((resolve) => setTimeout(resolve, hook.configureDelayMs));
+          }
+          if (exec.closed) return;
           const forwarder = forwarderOf(exec.pod);
+          const legacy = supervisors.get(exec.pod)?.legacyPreviewSupervisor === true;
+          if (!legacy && cfg.generation && forwarder.maxGeneration > cfg.generation) {
+            exec.stderr('orbit-sandbox-init: superseded by a newer service configuration');
+            return exec.exit(125);
+          }
+          if (!legacy && cfg.generation && cfg.generation > forwarder.maxGeneration) {
+            forwarder.maxGeneration = cfg.generation;
+          }
           const alreadyConfigured = cfg.release !== '' && forwarder.service?.release === cfg.release;
           if (!alreadyConfigured) {
             if (forwarder.service && forwarder.service.port !== web.port) forwarder.ports.delete(forwarder.service.port);
@@ -351,6 +403,9 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
         previewStartFailure: _previewStartFailure,
         previewStartPolls: _previewStartPolls,
         onServiceStatusPoll,
+        configureDelayMs: _configureDelayMs,
+        onConfigureService: _onConfigureService,
+        legacyPreviewSupervisor,
         ...status
       }: FakeSupervisorStatus = {
         state: 'confined', breaches: [], commandsRunning: 0, commands: [], ...supervisors.get(exec.pod),
@@ -370,6 +425,7 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
       const serviceSnapshot = service ? {
         service: {
           configured: true,
+          ...(!legacyPreviewSupervisor && service.release ? { release: service.release } : {}),
           state: service.state,
           port: service.port,
           health: service.health,

@@ -779,4 +779,202 @@ test('sandbox preview routes', { skip: !URL, concurrency: 1, timeout: 900_000 },
       assert.equal((await viewOf(w, slowSandbox))[0].state, 'LIVE');
     }
   });
+
+  await t.test('(13) transaction-free supervisor execs: >5s configure-service replacement, infra-error claim release, and out-of-order configure-service', async () => {
+    // (a) configure-service taking longer than 5 s while replacing a running app ends LIVE with one start of the new
+    //     command, and another sandbox call of the same account completes meanwhile without waiting on the account lock.
+    {
+      const w = await world();
+      const accountId = await w.account();
+      const { id } = await w.running(accountId, null);
+      const pod = sandboxRunPodName(id);
+
+      const first = await w.lifecycle.previews.expose({
+        accountId,
+        sandboxId: id,
+        sessionId: null,
+        port: 3000,
+        command: 'node sigterm-ignoring-v1.js',
+      });
+      assert.equal(first.state, 'LIVE');
+      const startsBefore = w.forwarderOf(pod).serviceStarts;
+
+      let enteredConfigure!: () => void;
+      const configureStarted = new Promise<void>((resolve) => {
+        enteredConfigure = resolve;
+      });
+      w.supervisors.set(pod, {
+        configureDelayMs: 5_400,
+        onConfigureService: () => {
+          enteredConfigure();
+        },
+      });
+
+      const replacePromise = w.lifecycle.previews.expose({
+        accountId,
+        sandboxId: id,
+        sessionId: null,
+        port: 3000,
+        command: 'node replaced-v2.js',
+      });
+
+      await configureStarted;
+      const siblingStart = Date.now();
+      const sibling = await w.lifecycle.create({
+        accountId,
+        createdBySessionId: null,
+        runsForSessionId: null,
+        createdByRunnerId: null,
+        imageRef: 'postgres:17',
+        purpose: 'sibling create during >5s preview configure-service',
+      });
+      const siblingElapsedMs = Date.now() - siblingStart;
+      assert.ok(sibling.id, 'sibling sandbox created');
+      assert.ok(siblingElapsedMs < 2_000, `same-account sandbox call completed in ${siblingElapsedMs}ms (< 2000ms) while configure-service took >5s`);
+
+      const replaced = await replacePromise;
+      assert.deepEqual([replaced.state, replaced.command, replaced.failure], ['LIVE', 'node replaced-v2.js', null]);
+      assert.equal(w.forwarderOf(pod).serviceStarts - startsBefore, 1, 'new command started exactly once');
+      assert.equal(w.forwarderOf(pod).service?.command.at(-1), 'node replaced-v2.js');
+      await openFor(w, id, [3000]);
+    }
+
+    // (b) After an infrastructure error, the start releases its own claim (and only its own), so an immediate expose
+    //     of the same command starts it right away instead of joining a dead claim — for both new and existing routes.
+    {
+      const w = await world();
+      w.lifecycle.previews.startTimeoutMs = 1_500;
+      w.lifecycle.previews.startPollMs = 20;
+      const accountId = await w.account();
+      const { id } = await w.running(accountId, null);
+      const pod = sandboxRunPodName(id);
+
+      // Brand-new route hits a cluster policy infrastructure refusal (503), then immediate retry with the same command succeeds.
+      const admission = w.cluster.policyAdmission;
+      w.cluster.policyAdmission = async () => ({ allowed: false, message: 'transient webhook outage' });
+      await refused(
+        w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId: null, port: 3000, command: 'node app-retry.js' }),
+        503,
+        'PREVIEW_EXPOSE_FAILED',
+      );
+      w.cluster.policyAdmission = admission;
+      const afterNewInfra = await w.lifecycle.previews.expose({
+        accountId,
+        sandboxId: id,
+        sessionId: null,
+        port: 3000,
+        command: 'node app-retry.js',
+      });
+      assert.deepEqual([afterNewInfra.state, afterNewInfra.command], ['LIVE', 'node app-retry.js']);
+      await openFor(w, id, [3000]);
+
+      // Existing route (after stop + wake where restore hit a transient exec error, and on a re-expose infra error):
+      // immediate expose of the SAME command starts fresh in milliseconds instead of joining a dead 75 s lease.
+      await stop(w, accountId, id);
+      w.later(MINUTE);
+      let failNextExec = true;
+      const realExec = w.kube.exec;
+      w.kube.exec = async (targetPod, options) => {
+        if (failNextExec && targetPod === pod && options.command[2] === 'configure-service') {
+          failNextExec = false;
+          throw new Error('apiserver-to-kubelet stream reset');
+        }
+        return realExec(targetPod, options);
+      };
+      await wake(w, accountId, id);
+      const startsBeforeRetry = w.forwarderOf(pod).serviceStarts;
+      const retryT0 = Date.now();
+      const afterExistingInfra = await w.lifecycle.previews.expose({
+        accountId,
+        sandboxId: id,
+        sessionId: null,
+        port: 3000,
+        command: 'node app-retry.js',
+      });
+      assert.ok(Date.now() - retryT0 < 1_000, 'immediate retry started right away without waiting on a dead claim');
+      assert.deepEqual([afterExistingInfra.state, afterExistingInfra.command], ['LIVE', 'node app-retry.js']);
+      assert.equal(w.forwarderOf(pod).serviceStarts - startsBeforeRetry, 1, 'retry started the command fresh');
+      w.kube.exec = realExec;
+      await openFor(w, id, [3000]);
+    }
+
+    // (c) An older caller's configure-service arriving after the newer one still ends with the newer command running and LIVE.
+    {
+      const w = await world();
+      w.lifecycle.previews.startTimeoutMs = 1_500;
+      w.lifecycle.previews.startPollMs = 20;
+      const accountId = await w.account();
+      const { id } = await w.running(accountId, null);
+      const pod = sandboxRunPodName(id);
+
+      let releaseOldConfigure!: () => void;
+      let oldArrived!: () => void;
+      const oldConfigurePaused = new Promise<void>((resolve) => {
+        oldArrived = resolve;
+      });
+      const allowOldToProceed = new Promise<void>((resolve) => {
+        releaseOldConfigure = resolve;
+      });
+
+      w.supervisors.set(pod, {
+        previewStartPolls: 2,
+        onConfigureService: async ({ command }) => {
+          if (command === 'node stale-v1.js') {
+            oldArrived();
+            await allowOldToProceed;
+          }
+        },
+      });
+
+      const olderExpose = w.lifecycle.previews.expose({
+        accountId,
+        sandboxId: id,
+        sessionId: null,
+        port: 3000,
+        command: 'node stale-v1.js',
+      });
+      await oldConfigurePaused;
+
+      // Newer expose commits its claim, runs configure-service FIRST, and becomes LIVE before older configure-service lands.
+      const newerExpose = await w.lifecycle.previews.expose({
+        accountId,
+        sandboxId: id,
+        sessionId: null,
+        port: 3000,
+        command: 'node winning-v2.js',
+      });
+      assert.deepEqual([newerExpose.state, newerExpose.command], ['LIVE', 'node winning-v2.js']);
+
+      // Now let the older caller's delayed configure-service arrive at the supervisor after the newer one finished.
+      releaseOldConfigure();
+      await refused(olderExpose, 409, 'PREVIEW_EXPOSE_FAILED', /reconfigured by a newer expose request/);
+
+      assert.equal(w.forwarderOf(pod).service?.command.at(-1), 'node winning-v2.js', 'newer command stays running');
+      await openFor(w, id, [3000]);
+      const [finalView] = await viewOf(w, id);
+      assert.deepEqual([finalView.state, finalView.command, finalView.failure], ['LIVE', 'node winning-v2.js', null]);
+
+      // Pre-`preview-app-v1` base image (`ctl status` omits `service.release`, `unexpose --release` exits 2):
+      // single-start DB leasing and safe `ctl unexpose` fallback still work for both failing and healthy starts.
+      const { id: legacyId } = await w.running(accountId, null);
+      const legacyPod = sandboxRunPodName(legacyId);
+      w.supervisors.set(legacyPod, { legacyPreviewSupervisor: true, previewStartFailure: { exitCode: 1, logs: 'bad port' } });
+      await refused(
+        w.lifecycle.previews.expose({ accountId, sandboxId: legacyId, sessionId: null, port: 4000, command: 'node legacy-bad.js' }),
+        409,
+        'PREVIEW_START_FAILED',
+      );
+      await openFor(w, legacyId, []);
+      w.supervisors.set(legacyPod, { legacyPreviewSupervisor: true, previewStartPolls: 2 });
+      const legacyLive = await w.lifecycle.previews.expose({
+        accountId,
+        sandboxId: legacyId,
+        sessionId: null,
+        port: 4000,
+        command: 'node legacy-ok.js',
+      });
+      assert.deepEqual([legacyLive.state, legacyLive.command], ['LIVE', 'node legacy-ok.js']);
+      await openFor(w, legacyId, [4000]);
+    }
+  });
 });
