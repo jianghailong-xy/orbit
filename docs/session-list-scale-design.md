@@ -73,9 +73,34 @@ GET /sessions/listing?workspaceId=<id>&view=open|completed[&folderId=<id>][&limi
 
 ### 3.3 新鲜度
 
-- 首页和每一页都是普通 GET，带版本 ETag；版本没动回 304，不构建（`open-list-version.ts` 现有机制，scope 加上 `folderId`）。
+- 首页和每一页都是普通 GET，带版本 ETag；版本没动回 304，不构建（`open-list-version.ts` 现有机制，scope 加上 `folderId` 和本 workspace 有哪些文件夹：新建一个空文件夹不动版本，却是一行）。
 - 流在线时只在 `sessions.list_changed` 提示或 60 s 兜底读时重读已加载的页（wiki「Web reads only on sessions.list_changed hint or 60s fallback」），断流走现有退避。
 - 乐观编辑（置顶、改名、移动、Complete）照旧改缓存，随后的读纠正。移动到文件夹后，该会话从顶层页消失、文件夹行计数 +1：乐观改两处，读回为准。
+
+### 3.4 构建：一个状态只建一次
+
+一次读分两步（`SessionsService.sessionListing`）：
+
+1. **`listingScope`：跟文件夹、页、limit 无关的部分。** 整个 workspace 视图的会话（窄列，无 LIMIT）、每个会话的列表行事实（Open / All）、项目的协调者、文件夹计数和项目活动、等 owner 决定的事。
+2. **切页。** 用上一步的结果在内存里排序、按 `folderId` / `after` / `limit` 切出一页，只为这一页的会话和协调者建整行（`listRows`）。
+
+第一步由同一状态下的所有读共享（`sharedBuild`，与平的 Open 列表同一套）：在途时到的读等它，建完后 5 秒（`OPEN_LIST_BUILD_KEEP_MS`）内的读直接用它，失败的构建不留。一次变更提示会让一个标签页同时读列表和每个打开的文件夹，它们现在只建一次。
+
+- **键**：owner、数据版本、workspace、视图、token 的 `confinedTo`、文件夹的 id 和名字。文件夹单列，是因为新建、改名都不动版本；名字在键里，是因为文件夹行按名字排。版本先于构建读出，所以共享的结果只会比读者要的版本新，不会旧。
+- **共享的部分只读**：发给读者的每个对象都是第二步为它新建的，因为响应拦截器会原地改写 id。
+- **owner 决定每次构建只读一次**：整个账号读一遍（`readOwnerDecisionSignals`，约 30 条语句），行事实、计数（照旧去掉 `START_REQUEST`）和这一页的整行都按会话 id 从中取。以前一次读跑三遍，占这个读 120 条语句里的 82 条。
+- **已知限制**：版本不覆盖的来源（例如 `managed_sandbox` 的排队状态）变了，5 秒内的共享结果里看不到；带 ETag 的读本来就会因此得到 304，平的 Open 列表也一样。
+
+主线程 CPU（2026-12-28，`session-listing-cpu.pg.e2e.ts`，8 个文件夹、6 个有协调者的项目，12 轮的中位数；"提示一轮" = 列表加 8 个文件夹同时到）：
+
+| Open 会话 | 读 | 改前 | 改后 |
+|---|---|---|---|
+| 1300 | 列表 | 48 ms，120 条语句 | 29 ms，57 条 |
+| 1300 | 提示一轮 | 324 ms，1015 条 | 89 ms，141 条 |
+| 3000 | 列表 | 58 ms，120 条 | 43 ms，57 条 |
+| 3000 | 提示一轮 | 457 ms，1018 条 | 109 ms，144 条 |
+
+改前的 CPU profile 说明代价主要在语句条数（Prisma 编译和解析、pg 收发），不在扫描：会话从 1300 到 3000，一次列表读只贵了约五分之一。
 
 ## 4. C：只画看得见的行
 
