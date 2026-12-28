@@ -11336,6 +11336,8 @@ model DingTalkApp {
   /// Where a direct message starts a session; null is the account's only workspace, when it has one.
   defaultWorkspaceId String?    @map("default_workspace_id") @db.Uuid
   defaultWorkspace   Workspace? @relation(fields: [defaultWorkspaceId], references: [id], onDelete: SetNull, map: "dingtalk_app_default_workspace_id_fkey")
+  /// The DingTalk template `/group` makes a group from (migration 2458); null makes it without one.
+  groupTemplateId String?   @map("group_template_id")
   lastConnectedAt DateTime? @map("last_connected_at") @db.Timestamptz(3)
   lastMessageAt   DateTime? @map("last_message_at") @db.Timestamptz(3)
   /// DingTalk's error code and message, never a credential.
@@ -11392,7 +11394,7 @@ model DingTalkChatRoute {
   sessionsPerDay        Int         @default(20) @map("sessions_per_day")
   enabled               Boolean     @default(false)
   confirmedAt           DateTime?   @map("confirmed_at") @db.Timestamptz(3)
-  /// `BOT_REMOVED` | `OWNER`, while switched off after being confirmed.
+  /// `BOT_REMOVED` | `BOT_PENDING` (the bot is still to be added, migration 2458) | `OWNER`, while switched off after being confirmed.
   disabledReason        String?     @map("disabled_reason")
   /// The live one-time ticket: its SHA-256, the owner it was made for, and until when it works.
   ticketHash            String?     @unique(map: "dingtalk_chat_route_ticket_hash_key") @map("ticket_hash")
@@ -11875,7 +11877,7 @@ model DingTalkSetupSession {
   status            String    @default("PENDING")
   decidedById       String?   @map("decided_by_id") @db.Uuid
   decidedBy         User?     @relation(fields: [decidedById], references: [id], onDelete: Cascade, map: "dingtalk_setup_session_decided_by_id_fkey")
-  /// The account it was decided in. NULL before 2459, when that was its decider's own.
+  /// The account it was decided in. NULL before 2461, when that was its decider's own.
   accountId         String?   @map("account_id") @db.Uuid
   decidedAt         DateTime? @map("decided_at") @db.Timestamptz(3)
   approvalExpiresAt DateTime  @map("approval_expires_at") @db.Timestamptz(3)

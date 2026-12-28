@@ -122,7 +122,7 @@ internal class StickyQuestions(rows: List<TranscriptRow>) {
     init {
         val list = ArrayList<TranscriptRow?>(rows.size + 1)
         var last: TranscriptRow? = null
-        listOf(TOP_LINE, "loading", "older", "empty").forEach { position[it] = 0 }
+        listOf(TOP_LINE, "loading", "older", "chat-badge", "empty").forEach { position[it] = 0 }
         rows.forEachIndexed { index, row ->
             position.putIfAbsent(row.key, index)
             list += last

@@ -3,8 +3,8 @@ import type { ReactNode } from 'react';
 /**
  * The project page's blocks, in the order ProjectDetailPage draws them, and which of them a public
  * link keeps (docs/share-links-design.md §7; mock 04's table). A public project page is the app's
- * page with ten of its seventeen blocks taken out and nothing moved: the seven it keeps are the
- * project's work as a visitor can read it, the ten it drops are the owner's — what they have to
+ * page with eleven of its eighteen blocks taken out and nothing moved: the seven it keeps are the
+ * project's work as a visitor can read it, the eleven it drops are the owner's — what they have to
  * answer, merge, run, set or tell their agents.
  *
  * Both pages mark each block they draw with `data-project-block` (ProjectPageBlock, or the attribute
@@ -18,6 +18,7 @@ export const PROJECT_PAGE_BLOCKS = [
   { key: 'coordinator', label: 'Coordinator', public: false },
   { key: 'open-items', label: 'Open items', public: false },
   { key: 'promotion', label: 'Promotion card', public: false },
+  { key: 'latest-landing', label: 'Latest landing', public: false },
   { key: 'coordinator-questions', label: 'Coordinator questions', public: false },
   { key: 'blockers', label: 'Blockers', public: false },
   { key: 'crossings', label: 'Crossings', public: false },

@@ -235,6 +235,9 @@ struct ConsoleView: View {
                 macHeaderTitle(session)
                 if let session { SessionAudienceButton(session: session) { audience = $0 } }
                 if let session { SessionCoordinatorBadge(session: session) }
+                if let console = registry.peek(sessionID), let badge = SessionChat.badge(console.chatOrigin, place: console.chatPlace, l10n: l10n) {
+                    SessionChatBadgeView(badge: badge)
+                }
                 if let session, session.taskId != nil, session.effectiveLifecycleState != .trash {
                     macTaskBadge(session)
                 }
@@ -705,6 +708,10 @@ struct ConsoleView: View {
             } else if let team = appModel.accounts.team, team.role == .viewer {
                 ViewerComposer(team: team)
             } else {
+                // Said before the message is sent: a group, or somebody else, reads the answer too.
+                if let place = console.answersTo, handoffSession?.effectiveLifecycleState != .trash {
+                    SessionAnswersToLine(place: place)
+                }
                 ComposerView(console: console)
             }
             // What the provider pick standing in the composer will do, and WHEN — the
@@ -1012,6 +1019,9 @@ struct ConsoleView: View {
                     .accessibilityAddTraits(.isHeader)
                 if let session { SessionAudienceButton(session: session) { audience = $0 } }
                 if let session { SessionCoordinatorBadge(session: session) }
+                if let console = registry.peek(sessionID), let badge = SessionChat.badge(console.chatOrigin, place: console.chatPlace, l10n: l10n) {
+                    SessionChatBadgeView(badge: badge)
+                }
                 if let session, session.taskId != nil, session.effectiveLifecycleState != .trash {
                     iPadTaskBadge(session)
                 }
@@ -1387,6 +1397,7 @@ private final class TranscriptRowsMemo {
         let createdWorkspace: CreatedWorkspaceLine?
         let scheduleChangeOpening: ScheduleChangeOpening?
         let scheduleRunStripID: String?
+        let chatBadge: String?
         let chatCards: [TranscriptChatCard]
         let watches: [String: WatchSessionSummary]
         let settledFoldSignature: [String: SettledExceptionFold.Standing]
@@ -2212,6 +2223,7 @@ struct TranscriptView: View {
             createdWorkspace: console.createdWorkspaceLine,
             scheduleChangeOpening: console.scheduleChangeOpening,
             scheduleRunStripID: console.scheduleRun?.run.id,
+            chatBadge: phoneChatBadge,
             chatCards: chatCards?.cards ?? [],
             watches: app.watches?.summaries ?? [:],
             settledFoldSignature: console.settledFoldSignature,
@@ -2231,6 +2243,16 @@ struct TranscriptView: View {
         }
     }
 
+    /// A phone has no title row to carry the badge, so it opens the conversation there.
+    private var phoneChatBadge: String? {
+        #if os(iOS)
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return nil }
+        return SessionChat.badge(console.chatOrigin, place: console.chatPlace, l10n: l10n)
+        #else
+        return nil
+        #endif
+    }
+
     private var builtRows: [TranscriptRow] {
         TranscriptRows.build(state: console.state,
                              statusCards: console.localStatusCards,
@@ -2247,6 +2269,7 @@ struct TranscriptView: View {
                              createdWorkspace: console.createdWorkspaceLine,
                              scheduleChangeOpening: console.scheduleChangeOpening != nil,
                              scheduleRunStripID: console.scheduleRun?.run.id,
+                             chatBadge: phoneChatBadge,
                              undeliveredRetry: console.undeliveredRetryBubble,
                              replacedAcceptedID: console.undeliveredPlaceholderID,
                              chatCards: chatCards?.cards ?? [])
@@ -2370,6 +2393,8 @@ struct TranscriptView: View {
     private func transcriptRow(_ row: TranscriptRow,
                                folds: [String: SettledExceptionFold.Run] = [:]) -> some View {
         switch row {
+        case .chatBadge(let badge):
+            SessionChatBadgeView(badge: badge).frame(maxWidth: .infinity, alignment: .leading)
         case .createdWorkspace(let line):
             // No `AnchorRow`: what the conversation made is no "Your question".
             CreatedWorkspaceLineView(line: line, console: console)

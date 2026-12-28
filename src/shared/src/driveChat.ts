@@ -111,10 +111,10 @@ export function driveChatEngineSupported(engine: string | null | undefined): boo
 
 /**
  * The session origins a session header and a session list row tag, and what the tag reads: a Wiki chat, a Drive chat,
- * and the Scheduled page's chat (`session.schedule_chat_at`, docs/scheduled-chat-design.md §4.3). Read as `chatOrigin`
- * on a session's detail and on its list row; null on every other session.
+ * the Scheduled page's chat (`session.schedule_chat_at`, docs/scheduled-chat-design.md §4.3), and a message to the
+ * account's Feishu or DingTalk bot (docs/mocks/session-chat-origin). Read as `chatOrigin` on a session's detail and on its list row; null on every other session.
  */
-export type SessionChatOrigin = 'WIKI_CHAT' | 'DRIVE_CHAT' | 'SCHEDULE_CHAT';
+export type SessionChatOrigin = 'WIKI_CHAT' | 'DRIVE_CHAT' | 'SCHEDULE_CHAT' | 'FEISHU' | 'DINGTALK';
 
 /**
  * The session header's origin tag (board ①): one table, so a chat opened from Drive reads "From Drive" wherever a Wiki
@@ -124,6 +124,8 @@ export const SESSION_ORIGIN_TAGS: Readonly<Record<SessionChatOrigin, string>> = 
   WIKI_CHAT: WIKI_CHAT_COPY.panel.fromWiki,
   DRIVE_CHAT: DRIVE_CHAT_COPY.fromDrive,
   SCHEDULE_CHAT: englishT(SCHEDULE_PAGE_CHAT_COPY.fromScheduled),
+  FEISHU: englishT('sessions.chatFeishu'),
+  DINGTALK: englishT('sessions.chatDingTalk'),
 };
 
 /** The tag a session's header shows, or null for a session no chat door opened. */
@@ -134,6 +136,8 @@ export function sessionOriginTag(
   if (origin === 'SCHEDULE_CHAT') return t(SCHEDULE_PAGE_CHAT_COPY.fromScheduled);
   if (origin === 'DRIVE_CHAT') return t('drive.chatFromDrive');
   if (origin === 'WIKI_CHAT') return t('wiki.chatFromWiki');
+  if (origin === 'FEISHU') return t('sessions.chatFeishu');
+  if (origin === 'DINGTALK') return t('sessions.chatDingTalk');
   return null;
 }
 

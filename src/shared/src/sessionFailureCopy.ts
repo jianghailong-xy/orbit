@@ -268,7 +268,19 @@ function setupBody(code: string | null, machine: string, engine: string, error: 
   }
 }
 
-/** The card for one failure. An unknown class, or none, draws "This run failed" with the engine's or runner's words. */
+// Localize known provider summaries without changing the stored error, class or retry policy.
+function genericBody(error: string | null, t: TranslateFn): string {
+  if (!error) return t('sessions.failureGenericNoReason');
+  const message = error.replace(/^(?:AI_APICallError|AI\.Error|Upstream request failed): /, '');
+  if (/^Free usage limit reached(?:\.|$)/.test(message)) {
+    return t(message.includes('OpenCode Go') ? 'sessions.failureOpenCodeFreeLimit' : 'sessions.failureFreeLimit');
+  }
+  if (/^Model \S+ has been deprecated(?:\.|$)/.test(message)) return t('sessions.failureModelDeprecated');
+  if (/^Model is unavailable(?:\.|$)/.test(message)) return t('sessions.failureModelUnavailable');
+  if (/^Unexpected server error(?:\.|$)/.test(message)) return t('sessions.failureUnexpectedServer');
+  return error;
+}
+
 export function sessionFailureCard(input: SessionFailureCopyInput, t: TranslateFn = englishT): SessionFailureCard {
   const cls = knownFailureClass(input.reason?.class);
   const code = input.reason?.code ?? null;
@@ -386,7 +398,7 @@ export function sessionFailureCard(input: SessionFailureCopyInput, t: TranslateF
     default:
       return {
         title: t('sessions.failureGenericTitle'),
-        body: `${error ?? t('sessions.failureGenericNoReason')}${retry}`,
+        body: `${genericBody(error, t)}${retry}`,
         tone: armed ? 'grey' : 'red',
         actions: or('TRY_AGAIN', 'CHAT_ABOUT_THIS'),
       };

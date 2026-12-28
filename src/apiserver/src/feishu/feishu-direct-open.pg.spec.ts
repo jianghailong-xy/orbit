@@ -45,6 +45,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { encryptSecret } from '../providers/provider-crypto';
 import '../test-support/daemon-routes-over-http';
+import { sessionChatPlaces } from '../sessions/session-chat-place';
 import { feishuDerivedUuid, feishuTurnKey } from './feishu-direct.service';
 import { FEISHU_TEST_OPEN_PLATFORM_ENV } from './feishu-open-platform';
 import { feishuDedupeUuid } from './feishu-outbound';
@@ -301,6 +302,8 @@ test('Feishu open access: someone in the availability scope direct-messages the 
     assert.equal(thread.openAccessOpenId, CAROL, 'the chain counts toward the open limits');
     assert.ok(thread.lastSpokenAt.getTime() > 0, 'the reservation was stamped once the session was made');
     assert.equal(await db.feishuChatRoute.count({ where: { appId: X.appId, chatId: chatOf(CAROL) } }), 0, 'a direct chat: no route');
+    const person = { source: 'FEISHU', kind: 'PERSON', name: 'Carol Wu' };
+    assert.deepEqual(await sessionChatPlaces(db, ownerId, session), { chatPlace: person, answersTo: person }, 'Carol reads the answers');
     const made = await activities('feishu.open.session.created', sent.messageId);
     assert.equal(made.length, 1, 'one activity');
     assert.equal(made[0]!.actorId, ownerId);
@@ -514,6 +517,7 @@ test('Feishu open access: someone in the availability scope direct-messages the 
     assert.deepEqual(mine.replies, [`Started · ${session.title}`]);
     const thread = await db.feishuThread.findFirstOrThrow({ where: { sessionId } });
     assert.equal(thread.openAccessOpenId, null, 'the owner\'s chain counts toward no limit');
+    assert.deepEqual(await sessionChatPlaces(db, ownerId, session), { chatPlace: null, answersTo: null }, 'only the owner reads it');
     const turn = await db.conversationTurn.findFirst({ where: { sessionId }, orderBy: { seq: 'asc' } });
     assert.equal(turn?.externalSenderSource ?? null, null, 'the owner\'s words are the owner\'s');
 

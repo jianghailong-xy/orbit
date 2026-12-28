@@ -24,7 +24,12 @@
  *       that does not exist;
  *  (10) an image alone opens a session with the image as its first message; the same event handled again keeps one file;
  *  (11) a file sent as a reply, and rich text with an image, are turns carrying them; a replay adds nothing;
- *  (12) a file the app may not download, or one over 25 MB, starts nothing, keeps nothing and is answered with why.
+ *  (12) a file the app may not download, or one over 25 MB, starts nothing, keeps nothing and is answered with why;
+ *  (13) with Settings › Translation on, a slash command and an image alone start a session as written, as does everything
+ *       with it off, and the translator is not asked;
+ *  (14) with it on, a message that starts a session, with or without an image, reaches the agent in the agent's language
+ *       with the owner's words kept beside it; handled twice it is one session, one opening turn and one translation;
+ *  (15) one that cannot be translated is refused in the chat, and leaves no session, turn or file.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/feishu/feishu-direct.pg.spec.ts
  */
@@ -43,11 +48,13 @@ import { uuidToBase62 } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { call, startApiserver, type Apiserver } from '../auth/pat-test-apiserver';
-import { hashPassword } from '../common/crypto.util';
+import { hashPassword, sha256 } from '../common/crypto.util';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { encryptSecret } from '../providers/provider-crypto';
 import { feishuDerivedUuid, feishuTurnKey } from './feishu-direct.service';
+import '../test-support/daemon-routes-over-http';
+import { startDeepSeekStub } from '../test-support/deepseek-stub';
 import { FEISHU_TEST_OPEN_PLATFORM_ENV } from './feishu-open-platform';
 import { FakeOpenPlatform, type FakeConnection, type FakeRequest } from './test-support/fake-open-platform';
 import { turnStateOfWord } from '../sessions/session-turn-state';
@@ -89,9 +96,18 @@ test('Feishu: the owner replies to a session and starts one from their direct me
   const db: PrismaClient = prismaClientFor(url);
   const fake = new FakeOpenPlatform();
   const filesDir = await mkdtemp(path.join(tmpdir(), 'feishu-direct-'));
+  // The translator, for (13) to (15): what it answers a message with, or the status it fails with. Nothing else is answered.
+  const translations = new Map<string, string>();
+  const translator = await startDeepSeekStub(({ body }) => {
+    const [system, message] = body.messages ?? [];
+    const text = message?.content.replace(/^<source_text>\n([\s\S]*)\n<\/source_text>$/, '$1') ?? '';
+    return system?.content.startsWith('You are a translator.') ? translations.get(text) ?? 400 : 500;
+  });
+  const translatorCalls = () => translator.calls.filter((c) => c.body.messages?.[0].content.startsWith('You are a translator.')).length;
   let server: Apiserver | undefined;
   t.after(async () => {
     await server?.stop();
+    await translator.stop();
     await fake.stop();
     await rm(filesDir, { recursive: true, force: true });
     await db.$disconnect().catch(() => undefined);
@@ -122,7 +138,7 @@ test('Feishu: the owner replies to a session and starts one from their direct me
   });
 
   const jwtSecret = `feishu-direct-${randomUUID()}`;
-  server = await startApiserver(url, jwtSecret, { [FEISHU_TEST_OPEN_PLATFORM_ENV]: fakeUrl, ORBIT_DRIVE_DIR: filesDir });
+  server = await startApiserver(url, jwtSecret, { [FEISHU_TEST_OPEN_PLATFORM_ENV]: fakeUrl, ORBIT_DRIVE_DIR: filesDir, DEEPSEEK_API_KEY: 'stub-key', DEEPSEEK_BASE_URL: translator.url });
   const connection: FakeConnection = await until('X connected', () => fake.openConnections(X.appId)[0]).catch((error) => {
     throw new Error(`${(error as Error).message}; the apiserver said:\n${server!.output().slice(-4000)}`);
   });
@@ -444,5 +460,93 @@ test('Feishu: the owner replies to a session and starts one from their direct me
     assert.deepEqual(textsTo(big.messageId), ["Orbit didn't start a session: a file is larger than 25 MB, the most that can be sent here."]);
     assert.deepEqual([await db.session.count({ where: { ownerId } }), (await attachmentsOf({})).length, await db.conversationTurn.count()], before);
     assert.deepEqual(await readdir(path.join(filesDir, 'tmp')), [], 'no temporary file is left');
+  });
+
+  // (13) to (15) start sessions in a workspace of their own, on a runner that claims nothing else.
+  const translation = (translationEnabled: boolean) => db.user.update({
+    where: { id: ownerId },
+    data: { preferences: { defaultPermissionMode: ACCOUNT_MODE, uiLanguage: 'en', translationEnabled, translationLanguage: 'zh-Hans' } },
+  });
+  const token = `feishu-direct-translation-${randomUUID()}`;
+  const translating = await db.runner.create({ data: { ownerId, name: 'translation', tokenHash: sha256(token), maxConcurrent: 20 } });
+  const translated = await workspace(ownerId, `translation ${RUN}`, translating.id);
+  const runner = async (method: string, route: string, body?: unknown) => {
+    const reply = await call(server!, method, `/api/runner/sessions/${route}`, token, body);
+    assert.equal(reply.status, 200, reply.text);
+    return reply.json;
+  };
+  /** What the runner is handed for the session's first turn, by the real claim and inbox. */
+  const handed = async (sessionId: string): Promise<string> => {
+    const id = uuidToBase62(sessionId);
+    assert.equal((await runner('GET', 'claim')).sessionId, sessionId);
+    const leaseOwner = randomUUID();
+    const leaseGeneration = randomUUID();
+    await runner('POST', `${id}/takeover-leases`, { leaseOwner, expectedLeaseOwner: null });
+    await runner('POST', `${id}/activate-leases`, { leaseOwner, leaseGeneration });
+    return (await runner('GET', `${id}/inbox?leaseGeneration=${leaseGeneration}`)).content;
+  };
+  const opening = async (sessionId: string) => (await db.conversationTurn.findMany({ where: { sessionId } }))
+    .map((x) => [x.clientTurnId, x.content, x.displayPrompt, x.translationState, x.translationLang]);
+  /** All a message can leave behind, and how often the translator was asked. */
+  const written = async () => ({
+    sessions: await db.session.count({ where: { ownerId } }),
+    turns: await db.conversationTurn.count(),
+    threads: await db.feishuThread.count(),
+    activities: (await feishuActivity()).length,
+    files: (await attachmentsOf({})).length,
+    translatorCalls: translatorCalls(),
+  });
+  const withImage = (text: string) => ({ type: 'post', content: { title: '', content: [[{ tag: 'text', text }], [{ tag: 'img', image_key: 'img_shot' }]] } });
+
+  await t.test('(13) a slash command, an image alone, and a message with Translation off go as written', async () => {
+    await db.feishuApp.update({ where: { appId: X.appId }, data: { defaultWorkspaceId: translated.id } });
+    await translation(true);
+    const calls = translatorCalls();
+    const command = await dm({ text: '/review 修复导出的错误' });
+    const image = await dm({ type: 'image', content: { image_key: 'img_shot' } });
+    await translation(false);
+    const off = await dm({ text: '修复导出的错误' });
+    for (const [m, words] of [[command, '/review 修复导出的错误'], [image, ''], [off, '修复导出的错误']] as const) {
+      const sessionId = feishuDerivedUuid('feishu-session', X.appId, m.messageId);
+      assert.equal((await db.session.findUniqueOrThrow({ where: { id: sessionId } })).prompt, words);
+      assert.ok((await handed(sessionId)).includes(words));
+      assert.deepEqual(await opening(sessionId), [[`initial-${sessionId}`, words, null, null, null]]);
+    }
+    assert.equal(translatorCalls(), calls, 'the translator is not asked');
+  });
+
+  await t.test('(14) Translation on: a message that starts a session reaches the agent translated, the owner\'s words kept', async () => {
+    await translation(true);
+    translations.set('修复导出的错误', 'Fix the export bug, translated');
+    translations.set('看看这张图', 'Look at this picture, translated');
+    for (const [content, words, files] of [[{ text: '修复导出的错误' }, '修复导出的错误', 0], [withImage('看看这张图'), '看看这张图', 1]] as const) {
+      const m = await dm(content);
+      const sessionId = feishuDerivedUuid('feishu-session', X.appId, m.messageId);
+      const session = await db.session.findUniqueOrThrow({ where: { id: sessionId } });
+      assert.equal(session.prompt, words, "the owner's own words");
+      assert.deepEqual(textsTo(m.messageId), [`Started · ${session.title}`]);
+      assert.deepEqual(await opening(sessionId), [[`initial-${sessionId}`, translations.get(words), words, 'DONE', 'zh-Hans']]);
+      const turn = await db.conversationTurn.findFirstOrThrow({ where: { sessionId }, include: { attachments: true } });
+      assert.equal(turn.attachments.length, files, 'the image goes with the opening message');
+
+      const once = await written();
+      await again(m.eventId);
+      assert.deepEqual(await written(), once, 'handled twice: one session, one turn, and not translated again');
+      assert.equal(textsTo(m.messageId).length, 1);
+
+      const received = await handed(sessionId);
+      assert.ok(received.includes(translations.get(words)!), received);
+      assert.ok(!received.includes(words), 'the agent is not handed the untranslated words');
+      assert.equal((await opening(sessionId)).length, 1, 'the claim lays no second opening down');
+    }
+  });
+
+  await t.test('(15) Translation on: a message that cannot be translated is refused in the chat and starts nothing', async () => {
+    for (const content of [{ text: '翻译不了这一条' }, withImage('翻译不了这一条')]) {
+      const before = await written();
+      const m = await dm(content);
+      assert.deepEqual(textsTo(m.messageId), ["Orbit didn't start a session: Couldn't translate, so it wasn't sent."]);
+      assert.deepEqual(await written(), { ...before, translatorCalls: before.translatorCalls + 1 }, 'nothing is left for an agent');
+    }
   });
 });

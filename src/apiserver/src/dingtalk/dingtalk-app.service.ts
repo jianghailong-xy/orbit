@@ -66,6 +66,7 @@ function settingsOf(row: DingTalkApp & { link: DingTalkLink | null }, undelivere
     ownerStaffId: row.ownerStaffId,
     ownerName: row.ownerName,
     defaultWorkspaceId: row.defaultWorkspaceId,
+    groupTemplateId: row.groupTemplateId,
     alertsInDingTalk: row.alertsInDingTalk,
     approvalsInDingTalk: row.approvalsInDingTalk,
     connection: (link?.state as DingTalkConnectionState | undefined) ?? 'DISCONNECTED',
@@ -186,7 +187,7 @@ export class DingTalkAppService {
   /**
    * Write a checked app as the account's, under a per-account advisory lock, so two saves of one account run one after
    * the other. The same Client ID keeps its row and takes the new secret. Another one replaces the row, since a person's
-   * userId, the inbox and the status belong to the old app; only the switches and the default workspace carry over.
+   * userId, the group template, the inbox and the status belong to the old app; only the switches and the default workspace carry over.
    */
   private async save(ownerId: string, app: { clientId: string; clientSecretEnc: string }): Promise<void> {
     const lockKey = parseInt(createHash('sha256').update(ownerId).digest('hex').slice(0, 8), 16) & 0x7fffffff;
@@ -204,7 +205,7 @@ export class DingTalkAppService {
   }
 
   /**
-   * `PATCH /integrations/dingtalk`: the app's own switch, the default workspace, and the switches for alerts and approvals. 404 while the account has no app, and
+   * `PATCH /integrations/dingtalk`: the app's own switch, the default workspace, the group template, and the switches for alerts and approvals. 404 while the account has no app, and
    * for a workspace that is not the account's own.
    */
   async change(ownerId: string, change: DingTalkAppChange): Promise<DingTalkIntegration> {
@@ -215,7 +216,8 @@ export class DingTalkAppService {
       if (!workspace) throw new NotFoundException('workspace not found');
     }
     const { enabled, defaultWorkspaceId, alertsInDingTalk, approvalsInDingTalk } = change;
-    const { count } = await this.prisma.dingTalkApp.updateMany({ where: { ownerId }, data: { enabled, defaultWorkspaceId, alertsInDingTalk, approvalsInDingTalk } });
+    const groupTemplateId = change.groupTemplateId === undefined ? undefined : change.groupTemplateId?.trim() || null;
+    const { count } = await this.prisma.dingTalkApp.updateMany({ where: { ownerId }, data: { enabled, defaultWorkspaceId, groupTemplateId, alertsInDingTalk, approvalsInDingTalk } });
     if (count === 0) throw new NotFoundException(DINGTALK_NO_APP_MESSAGE);
     return this.integration(ownerId);
   }

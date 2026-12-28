@@ -82,6 +82,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   if (root) await act(async () => root!.unmount());
+  vi.unstubAllGlobals();
   root = null;
   client?.clear();
   client = null;
@@ -147,6 +148,25 @@ describe('LocaleProvider and settingValueLabel', () => {
     });
     await settle();
     expect(container!.querySelector('[data-testid="pref"]')?.textContent).toBe('system');
+  });
+
+  it('defaults to Chinese before sign-in on orbitd.work', async () => {
+    vi.stubGlobal('location', new URL('https://orbitd.work/login'));
+    localStorage.removeItem('orbit_token');
+    await mount();
+    expect(document.documentElement.lang).toBe('zh-Hans');
+    expect(localStorage.getItem(UI_LANGUAGE_STORAGE_KEY)).toBe('zh-Hans');
+  });
+
+  it.each([
+    [undefined, 'zh-Hans'],
+    ['en', 'en'],
+    ['system', 'system'],
+  ] as const)('uses the orbitd.work default unless the account specifies %s', async (choice, expected) => {
+    vi.stubGlobal('location', new URL('https://orbitd.work/'));
+    await mount(me(choice));
+    expect(container!.querySelector('[data-testid="pref"]')?.textContent).toBe(expected);
+    expect(document.documentElement.lang).toBe(expected === 'system' ? 'en' : expected);
   });
 
   it('formats uiLanguage values on SETTINGS_CHANGE cards', () => {

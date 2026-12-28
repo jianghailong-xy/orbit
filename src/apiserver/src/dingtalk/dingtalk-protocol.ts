@@ -15,12 +15,29 @@ export function dingtalkApiOrigin(): string {
   return fake ? fake.replace(/\/+$/, '') : 'https://api.dingtalk.com';
 }
 
+/** The old API's address, which only making a group without a template needs; the fake answers for it too. */
+export function dingtalkOldApiOrigin(): string {
+  const origin = dingtalkApiOrigin();
+  return origin === 'https://api.dingtalk.com' ? 'https://oapi.dingtalk.com' : origin;
+}
+
 export const TOKEN_PATH = '/v1.0/oauth2/accessToken';
 export const OPEN_CONNECTION_PATH = '/v1.0/gateway/connections/open';
 export const SEND_TO_USERS_PATH = '/v1.0/robot/oToMessages/batchSend';
 export const SEND_TO_GROUP_PATH = '/v1.0/robot/groupMessages/send';
 export const CREATE_CARD_PATH = '/v1.0/card/ai/instances/createAndDeliver';
 export const UPDATE_CARD_PATH = '/v1.0/card/ai/instances/update';
+/** Make a group from a template (`development/create-a-scene-group`), and without one: the old API's, which takes the token in the URL. */
+export const CREATE_TEMPLATE_GROUP_PATH = '/v1.0/im/sceneGroup/create';
+export const CREATE_GROUP_PATH = '/chat/create';
+/**
+ * Add a bot to a group. DingTalk's own SDK has it (im_1.0, AddRobotToConversation) and its documentation does not, so what it
+ * needs is not known and a refusal is expected.
+ */
+export const ADD_BOT_PATH = '/v1.0/im/conversations/robots';
+/** The longest name each gives a group. */
+export const TEMPLATE_GROUP_NAME_MAX = 30;
+export const GROUP_NAME_MAX = 20;
 
 /** The Stream topics Orbit subscribes to: a message to the bot, and a click on a card of it. */
 export const BOT_MESSAGE_TOPIC = '/v1.0/im/bot/messages/get';
@@ -209,6 +226,11 @@ function webhookUrl(value: unknown): string | null {
 export function undeliveredTo(body: Json): { invalid: string[]; flowControlled: string[] } {
   const ids = (v: unknown) => (Array.isArray(v) ? v.map(text).filter((id) => id !== '') : []);
   return { invalid: ids(body.invalidStaffIdList), flowControlled: ids(body.flowControlledStaffIdList) };
+}
+
+/** The id of a group just made, as its messages will name it. The two APIs spell the field differently. */
+export function readNewGroup(body: Json): string | null {
+  return text(body.open_conversation_id) || text(body.openConversationId) || null;
 }
 
 /** Whether DingTalk took a card for the one person it was for: `success` on top does not say so (§7.1, answer 4). */

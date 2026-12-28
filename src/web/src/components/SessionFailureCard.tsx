@@ -9,6 +9,7 @@ import {
 } from '@orbit/shared';
 import { useEffect, useState } from 'react';
 import { useLocale } from '../lib/locale';
+import { CLAUDE_HOLD_URL, isClaudeHold } from '../lib/claudeHold';
 import type { SessionStateSource } from '../lib/sessionState';
 import { FailureCardFrame, type FailureCardFacts, type FailureCardPresses } from './FailureCardFrame';
 import { RunNeverStartedCard } from './RunNeverStartedCard';
@@ -145,6 +146,30 @@ export function SessionFailureCard({
     code: reason?.code ?? null,
     sessionId,
   };
+  // Read off the words too, for a runner too old to classify them. Nothing here runs again until Anthropic lifts it.
+  if (isClaudeHold(reason?.said ?? error)) {
+    return (
+      <FailureCardFrame
+        facts={{
+          ...facts,
+          copy: { ...facts.copy, title: t('sessions.failureClaudeHoldTitle'), body: t('sessions.failureClaudeHoldBody'), tone: 'amber' },
+        }}
+        presses={presses}
+        instead={
+          <div className="chat-quota-actions">
+            <a className="chat-quota-retry" data-primary="true" href={CLAUDE_HOLD_URL} target="_blank" rel="noreferrer">
+              {t('sessions.failureClaudeHoldAppeal')} ↗
+            </a>
+            {presses.useAnotherProvider && (
+              <button type="button" className="chat-quota-retry" onClick={presses.useAnotherProvider}>
+                {t('settings.claudeRegionUseAnotherProvider')}
+              </button>
+            )}
+          </div>
+        }
+      />
+    );
+  }
   switch (cls) {
     case 'PROVIDER_LIMIT':
     case 'PROVIDER_UNAVAILABLE':

@@ -5,6 +5,7 @@ import {
   DINGTALK_CHAT_SESSIONS_PER_DAY_LIMIT,
   DINGTALK_CLIENT_ID_MAX_LENGTH,
   DINGTALK_CLIENT_SECRET_MAX_LENGTH,
+  DINGTALK_GROUP_TEMPLATE_ID_MAX_LENGTH,
   PermissionMode,
   type DingTalkAdminChange,
   type DingTalkAppChange,
@@ -38,6 +39,13 @@ export class ChangeDingTalkAppDto implements DingTalkAppChange {
   @ValidateIf((_, value) => value !== null)
   @IsPublicId()
   defaultWorkspaceId?: string | null;
+
+  /** DingTalk's own id, not one of Orbit's. Null clears it. */
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsString()
+  @MaxLength(DINGTALK_GROUP_TEMPLATE_ID_MAX_LENGTH)
+  groupTemplateId?: string | null;
 
   /** "Send alerts to DingTalk". */
   @IsOptional()

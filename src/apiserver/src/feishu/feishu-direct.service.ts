@@ -5,7 +5,7 @@ import { localizeErrorPayload } from '../common/human-error';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { uiTranslator } from '../common/ui-language';
 import { PrismaService } from '../prisma/prisma.service';
-import { ownerRequestDisplayTitle, taskMovesRowWord, type UiLanguage } from '@orbit/shared';
+import { ownerRequestDisplayTitle, taskMovesRowWord, type TranslationLanguage, type UiLanguage } from '@orbit/shared';
 import { readOwnerDecisionsBySession } from '../projects/owner-decision-signal';
 import { orbitUrl } from '../push/feishu-transport';
 import { PushService } from '../push/push.service';
@@ -439,16 +439,13 @@ export class FeishuDirectService {
       return;
     }
     try {
-      // Settings › Translation: the owner's reply reaches the session in the agent language. One that cannot be
-      // translated is refused (422 TRANSLATION_FAILED, answered below in the chat) and nothing is written.
-      const langs = await translationLanguages(this.prisma, actor.actorId);
-      const translation = text === '' || isSlashCommand(text) ? null : await ownerWordsForAgent(text, langs);
+      const translated = await this.translated(actor, text);
       const quotedMessage = await this.quotedMessage(app, message, sessionId);
       const attachmentIds = await this.attachments.keep(app, message, sessionId);
       const turn = { clientTurnId: feishuTurnKey(app.appId, eventId), content: text, attachmentIds };
       await this.sendOrRevive(app.ownerId, sessionId, turn, {
         ...(quotedMessage ? { quotedMessage } : {}),
-        ...(translation && langs ? { translated: { content: translation.text, from: langs.owner } } : {}),
+        ...translated,
         sentById: actor.actorId,
         senderClient: { client: 'feishu' },
         // A person's message, as at the owner's own doors: the row moves to the top of the list.
@@ -467,6 +464,17 @@ export class FeishuDirectService {
       return;
     }
     this.logger.log(`feishu app ${app.appId}: a reply went to session ${sessionId} as a turn`);
+  }
+
+  /**
+   * Settings › Translation, for the owner's opening message and reply alike: the words in the agent language, or nothing
+   * when they go as written. Words that cannot be translated are refused (422 TRANSLATION_FAILED, answered in the chat
+   * by the caller), before anything is written.
+   */
+  private async translated(actor: FeishuActor, text: string): Promise<{ translated?: { content: string; from: TranslationLanguage } }> {
+    const langs = await translationLanguages(this.prisma, actor.actorId);
+    const translation = text === '' || isSlashCommand(text) ? null : await ownerWordsForAgent(text, langs);
+    return translation && langs ? { translated: { content: translation.text, from: langs.owner } } : {};
   }
 
   /**
@@ -524,9 +532,10 @@ export class FeishuDirectService {
     let session = await this.prisma.session.findFirst({ where: { id: sessionId, ownerId: app.ownerId }, select: { id: true, title: true } });
     if (!session) {
       try {
+        const translated = await this.translated(actor, text);
         // No permissionMode: the account's default applies (§7.2).
         const attachmentIds = await this.attachments.keep(app, message, null);
-        const made = await this.sessions.create(app.ownerId, { workspaceId: workspace.id, prompt: text, attachmentIds }, { id: sessionId, requestedById: actor.actorId, credential: actor.credential, openedBy: 'FEISHU', openingSenderClient: { client: 'feishu' } });
+        const made = await this.sessions.create(app.ownerId, { workspaceId: workspace.id, prompt: text, attachmentIds }, { id: sessionId, requestedById: actor.actorId, credential: actor.credential, openedBy: 'FEISHU', openingSenderClient: { client: 'feishu' }, ...translated });
         session = { id: made.id, title: made.title };
       } catch (error) {
         // Written by another worker handling the same event: its key is taken, or its files are already the session's.
