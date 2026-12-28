@@ -68,7 +68,7 @@ final class IPadProjectColumnShotsTests: XCTestCase {
         row["lastAssistantText"] = line
         for key in ["createdAt", "updatedAt", "lastTurnAt"] { row[key] = at }
         if let role {
-            row["projectId"] = Self.projectID
+            if role == "COORDINATOR" { row["projectId"] = Self.projectID }
             row["projectMembership"] = ["projectId": Self.projectID, "projectTitle": Self.projectTitle,
                                         "projectStatus": "OPEN", "role": role]
             if role == "TASK" { row["taskId"] = "ipc-shots-task-\(id)" }
