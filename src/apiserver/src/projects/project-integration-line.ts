@@ -265,8 +265,12 @@ export async function readProjectListBindings(
       ...LINE_COLUMNS,
       projectId: true,
       // An observation is not an integration attempt (§10.6, A-Q23): it is not counted here.
+      // Nor is a DONE project's staging, which is being ended (`settled-project-staging.ts`).
       _count: { select: { integrationJobs: {
-        where: { state: { in: [...IN_FLIGHT_JOB_STATES] }, kind: { not: 'OBSERVE_LANDING' } },
+        where: {
+          state: { in: [...IN_FLIGHT_JOB_STATES] }, kind: { not: 'OBSERVE_LANDING' },
+          OR: [{ kind: { not: 'STAGE_TASK' } }, { project: { status: { not: 'DONE' } } }],
+        },
       } } },
     },
   });
@@ -1261,7 +1265,12 @@ async function readInFlightJobsForProjects(
       ) lock_holder ON true
      WHERE j."project_id" IN (${ids})
        AND j."state" IN ${IN_FLIGHT_JOB_STATES_SQL}
-       ${observations === 'EXCLUDE' ? Prisma.sql`AND j."kind" <> 'OBSERVE_LANDING'` : Prisma.empty}
+       ${observations === 'EXCLUDE' ? Prisma.sql`AND j."kind" <> 'OBSERVE_LANDING'
+         -- A DONE project stages nothing: what it has left is being ended (settled-project-staging.ts), and is no
+         -- landing for a page to draw as queued, running or blocked. The queue's own readers still see it.
+         AND NOT (j."kind" = 'STAGE_TASK' AND EXISTS (
+           SELECT 1 FROM "project" owner_project
+            WHERE owner_project."id" = j."project_id" AND owner_project."status" = 'DONE'))` : Prisma.empty}
        ${jobId ? Prisma.sql`AND j."id" = ${jobId}::uuid` : Prisma.empty}
     ),
     uncovered_candidates AS (

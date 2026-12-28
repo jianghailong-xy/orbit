@@ -364,9 +364,13 @@ test('the sidebar reads queued and running integration work once for the whole p
         assert.deepEqual(args.where, { projectId: { in: ids }, slot: 'primary' });
         // An observation is not an integration attempt (§10.6, A-Q23): it is not counted as in flight. A landing
         // waiting on its pull request is (docs/design/protected-branch-landing.md §4.2).
+        // A DONE project's staging is being ended, and is not (`settled-project-staging.ts`).
         assert.deepEqual(args.select._count, {
           select: { integrationJobs: {
-            where: { state: { in: [...IN_FLIGHT_JOB_STATES] }, kind: { not: 'OBSERVE_LANDING' } },
+            where: {
+              state: { in: [...IN_FLIGHT_JOB_STATES] }, kind: { not: 'OBSERVE_LANDING' },
+              OR: [{ kind: { not: 'STAGE_TASK' } }, { project: { status: { not: 'DONE' } } }],
+            },
           } },
         });
         return [{ projectId: ids[0], upstreamRef: 'main', integrationRef: 'refs/heads/project/bg',

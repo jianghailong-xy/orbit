@@ -325,8 +325,8 @@ export async function readProjectSidebarRollups(
 /**
  * The reader's projects that are no longer OPEN (recorded done, cancelled) while a landing of theirs
  * is still in flight: a landing candidate in a non-terminal state, or an integration job queued,
- * running or waiting on its pull request (an observation is not one, as `readProjectListBindings`
- * counts). The rail lists them beside the OPEN projects so a project recorded done while its work is
+ * running or waiting on its pull request (an observation is not one, nor is a DONE project's staging,
+ * as `readProjectListBindings` counts). The rail lists them beside the OPEN projects so a project recorded done while its work is
  * still landing keeps its landing line instead of reading as a bare DONE.
  *
  * Starts from the work in flight, which is a handful of rows, never from the owner's closed
@@ -347,6 +347,9 @@ export async function readClosedProjectsLanding(
           WHERE j."owner_id" = ${ownerId}::uuid
             AND j."state" IN (${Prisma.join([...IN_FLIGHT_JOB_STATES])})
             AND j."kind" <> 'OBSERVE_LANDING'
+            AND NOT (j."kind" = 'STAGE_TASK' AND EXISTS (
+              SELECT 1 FROM "project" owner_project
+               WHERE owner_project."id" = j."project_id" AND owner_project."status" = 'DONE'))
          UNION
          SELECT c."project_id"
            FROM "project_landing_candidate" c
