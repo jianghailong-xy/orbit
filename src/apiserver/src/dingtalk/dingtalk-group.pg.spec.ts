@@ -412,10 +412,20 @@ test('DingTalk: a connected group starts and continues sessions, within what its
       await answers(both, answer, id);
     };
     const before = chat.sentToGroup(GROUP).length;
+    const group = { source: 'DINGTALK', kind: 'GROUP', name: 'Release train' };
+    const places = async () => {
+      const { chatOrigin, chatPlace, answersTo } = (await chat.api(alice, 'GET', `/api/sessions/${uuidToBase62(both)}`)).json;
+      return { chatOrigin, chatPlace, answersTo };
+    };
     await resent(mine, 'Still not.', GROUP);
+    assert.deepEqual(await places(), { chatOrigin: 'DINGTALK', chatPlace: group, answersTo: group }, 'the group spoke last');
+    await change({ enabled: false });
+    assert.deepEqual(await places(), { chatOrigin: 'DINGTALK', chatPlace: group, answersTo: null }, 'a group switched off is sent nothing');
+    await change({ enabled: true });
     assert.ok(chat.sent().at(-1)!.includes('Still not.'));
     assert.equal(chat.sentToGroup(GROUP).length, before);
     await resent(bobs, 'Very soon.', alice.chat);
+    assert.deepEqual(await places(), { chatOrigin: 'DINGTALK', chatPlace: group, answersTo: null }, 'the owner’s own chat spoke last');
     assert.ok(chat.sentToGroup(GROUP).at(-1)!.endsWith('Very soon.'));
     await allIdle();
   });
@@ -510,6 +520,17 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     };
     const key = await inOrbit('Any news?', 'Half way.');
     assert.ok(chat.sentToGroup(F).at(-1)!.endsWith('Half way.'));
+    // Its detail says so above the message box, wherever the session was started.
+    const says = async (id: string) => {
+      const { chatOrigin, chatPlace, answersTo } = (await chat.api(alice, 'GET', `/api/sessions/${uuidToBase62(id)}`)).json;
+      return { chatOrigin, chatPlace, answersTo };
+    };
+    const follower = { source: 'DINGTALK', kind: 'GROUP', name: 'Export bug' };
+    assert.deepEqual(await says(s), { chatOrigin: 'DINGTALK', chatPlace: null, answersTo: follower });
+    const { openedBy } = await db.session.findUniqueOrThrow({ where: { id: s } });
+    await db.session.update({ where: { id: s }, data: { openedBy: 'PERSON' } });
+    assert.deepEqual(await says(s), { chatOrigin: null, chatPlace: null, answersTo: follower }, 'a session started in Orbit');
+    await db.session.update({ where: { id: s }, data: { openedBy } });
 
     // Every message goes to it, quoting it, a colleague or nothing.
     const said = [];
@@ -539,6 +560,7 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     await answers(s, 'Only for you.', (await chat.turns(s)).at(-1)!.id);
     assert.ok(chat.sent().at(-1)!.includes('Only for you.'));
     assert.equal(chat.sentToGroup(F).length, inGroupBefore);
+    assert.deepEqual((await says(s)).answersTo, follower, 'the owner’s own chat spoke last, and the group still follows');
     await chat.age(alice, 60);
     assert.equal((await dm(alice, 'Unrelated again')).decision, 'START');
 
@@ -557,6 +579,7 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     await inOrbit('And now?', 'All done.');
     assert.equal(chat.sentToGroup(F).length, told);
     assert.ok(chat.sent().at(-1)!.includes('All done.'));
+    assert.deepEqual([(await says(s)).answersTo, (await says(next)).answersTo], [null, follower]);
     assert.deepEqual([(await here('Bob here', BOB)).sessionId, (await chat.turns(next)).at(-1)!.externalSenderName], [next, 'Bob Builder']);
 
     // Off, it is the owner's direct session again.

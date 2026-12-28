@@ -753,6 +753,8 @@ export function buildCoordinatorDeliveryMessage(
       + `Next step: ${dispatchRefusalNextStep({
         fixAction: detail.fixAction ?? 'not recorded', ref: detail.ref ?? null,
       })}\n\n`
+      + 'This is yours to handle: the project page does not show it to the account owner. If it needs '
+      + 'something only they can do, ask with ask_owner.\n\n'
       + `The refusal is recorded on the task: dispatchRefusal in task_get (taskId: ${taskId}) holds the code, `
       + 'the fixAction, the time, which run, the ref the start used, the commit it was pinned to (none for a '
       + 'start refused while resolving) and the missing commits; the task’s comments hold the runner’s own '

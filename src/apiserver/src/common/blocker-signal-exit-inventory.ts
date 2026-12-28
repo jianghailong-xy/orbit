@@ -184,7 +184,7 @@ export const BLOCKER_SIGNAL_EXIT_INVENTORY = [
     family: 'PROJECT_BLOCKER',
     type: 'SOURCE_UNRESOLVED',
     resolveWhen:
-      'A later SOURCE resolution for the same subject reaches SELECTED — because the codebase binding was created or repointed, the ref exists again at its authority, or the prerequisite the closure needed landed — and no later dispatch repeats the refusal; or the affected task ceases to be live work. Retrying alone never ends it: all eight refusal codes routed here (the precise one is in the blocker detail) say a person must change configuration or land something first.',
+      'Nothing raises this kind any more: a refused start is recorded on its task and delivered to the project coordinator (TASK_DISPATCH_REFUSED). Migration 2459 resolved the rows left open; the kind stays in the closed set for that history.',
   },
   {
     family: 'PROJECT_BLOCKER',
