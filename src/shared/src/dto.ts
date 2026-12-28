@@ -6707,6 +6707,8 @@ export interface ProjectLandingCandidateDto {
   policyRevision: number;
   upstreamRef: string;
   sourceTaskIds: string[];
+  /** On a LANDED candidate: the titles of `sourceTaskIds`, in their order, without tasks deleted since. Missing in every other state and from an older server. */
+  sourceTaskTitles?: string[];
   sourceCommits: Array<{ taskId?: string; sha: string; ref?: string }>;
   baseSha: string | null;
   candidateCommitSha: string | null;

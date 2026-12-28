@@ -5076,5 +5076,14 @@
   "briefCheckedSecondsAgo": "{seconds} 秒前检查",
   "briefCheckedAgo": "{age}前检查",
   "briefLastChecked": "上次检查：{clock}",
-  "briefBanner": "无法刷新。当前显示的是 {clock} 时的状态。"
+  "briefBanner": "无法刷新。当前显示的是 {clock} 时的状态。",
+  "landedLatest": "最近一次合入 · {time}",
+  "landedTasksOn": "{count, plural, one {# 个任务} other {# 个任务}}已在 {branch} 上",
+  "landedMore": "另有 {count} 项",
+  "landedChecksPassed": "{total} 项检查中 {passed} 项通过",
+  "landedDetails": "详情",
+  "landedShowMore": "显示更多",
+  "landedLandings": "合入记录",
+  "landedLandingsCount": "合入记录 · {count}",
+  "landedEnlarge": "放大 {name}"
 }

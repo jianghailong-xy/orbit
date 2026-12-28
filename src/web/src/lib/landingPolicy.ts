@@ -1042,6 +1042,16 @@ export function projectActiveLandingsQuery(projectId: string) {
   };
 }
 
+/** The project's landings that reached main (the server sends the newest 50). */
+export function projectLandedQuery(projectId: string) {
+  return {
+    queryKey: ['project-landings', projectId, 'landed'] as const,
+    meta: { entities: ['project'] as const },
+    queryFn: () => api<ProjectLandingsResponse>(`/projects/${encodeURIComponent(projectId)}/landings?state=LANDED`),
+    retry: false,
+  };
+}
+
 /** 4s polling interval ONLY while integration jobs or an active landing candidate exist; event-driven otherwise. */
 export function activeLandingsPollInterval(
   integration: {

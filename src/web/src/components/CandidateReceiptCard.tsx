@@ -103,25 +103,28 @@ export interface EvidenceThumbnailItem {
 /** What one evidence file turned out to be: a picture with its stored name, or nothing to draw. */
 type LoadedEvidence = { kind: 'image'; url: string; name: string } | { kind: 'none' };
 
-/**
- * Renders authenticated evidence image thumbnails with a click-to-zoom `ImagePreview` lightbox. A card is
- * drawn only once one of its files has loaded and is an image: a name with no stored file, or a file that
- * is not a picture, draws nothing (no grey tile with a made-up file name).
- */
-export function EvidenceThumbnailStrip({
-  items,
-}: {
-  items: readonly EvidenceThumbnailItem[];
-}): JSX.Element | null {
-  const { t } = useLocale();
-  const screenshot = t('projects.landingCardScreenshot');
+/** One evidence item with the images among its files. */
+export interface EvidenceImageCard {
+  item: EvidenceThumbnailItem;
+  images: Array<Extract<LoadedEvidence, { kind: 'image' }>>;
+}
+
+/** Loads the items' files and keeps the images. `settled` is false while any file is still loading. */
+export function useEvidenceImages(items: readonly EvidenceThumbnailItem[]): { cards: EvidenceImageCard[]; settled: boolean } {
   const [loaded, setLoaded] = useState<ReadonlyMap<string, LoadedEvidence>>(() => new Map());
-  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const held = useRef<Set<string>>(new Set());
   const asked = useRef<Set<string>>(new Set());
 
+  // Kept across a change of `items`: a file asked for once is not asked for again, so its answer must still count.
+  const mounted = useRef(false);
   useEffect(() => {
-    let active = true;
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
     const settle = (fileId: string, value: LoadedEvidence) =>
       setLoaded((prev) => new Map(prev).set(fileId, value));
     for (const item of items) {
@@ -131,11 +134,11 @@ export function EvidenceThumbnailStrip({
         fetchAttachment(fileId)
           .then(async ({ blob, mime, fileName }) => {
             if (!mime.startsWith('image/')) {
-              if (active) settle(fileId, { kind: 'none' });
+              if (mounted.current) settle(fileId, { kind: 'none' });
               return;
             }
             const url = await userFileUrl(blob);
-            if (!active) {
+            if (!mounted.current) {
               if (typeof URL !== 'undefined' && URL.revokeObjectURL) URL.revokeObjectURL(url);
               return;
             }
@@ -144,13 +147,10 @@ export function EvidenceThumbnailStrip({
           })
           .catch(() => {
             // No stored file (or offline): nothing is drawn for it.
-            if (active) settle(fileId, { kind: 'none' });
+            if (mounted.current) settle(fileId, { kind: 'none' });
           });
       }
     }
-    return () => {
-      active = false;
-    };
   }, [items]);
 
   useEffect(() => () => {
@@ -168,6 +168,23 @@ export function EvidenceThumbnailStrip({
         .filter((l): l is Extract<LoadedEvidence, { kind: 'image' }> => l?.kind === 'image'),
     }))
     .filter((card) => card.images.length > 0);
+  return { cards, settled: items.every((item) => item.fileIds.every((id) => !id || loaded.has(id))) };
+}
+
+/**
+ * Renders authenticated evidence image thumbnails with a click-to-zoom `ImagePreview` lightbox. A card is
+ * drawn only once one of its files has loaded and is an image: a name with no stored file, or a file that
+ * is not a picture, draws nothing (no grey tile with a made-up file name).
+ */
+export function EvidenceThumbnailStrip({
+  items,
+}: {
+  items: readonly EvidenceThumbnailItem[];
+}): JSX.Element | null {
+  const { t } = useLocale();
+  const screenshot = t('projects.landingCardScreenshot');
+  const { cards } = useEvidenceImages(items);
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   if (cards.length === 0) return null;
   const pictures = cards.flatMap((card) => card.images.map((image) => ({ image, caption: card.item.caption })));
 
@@ -266,7 +283,7 @@ function SessionLinkAction({
  * carry the same text draw once. A step the coordinator handles (`stepLeftToCoordinator`) draws none: its
  * verifier note is not evidence for the owner.
  */
-function candidateEvidenceItems(
+export function candidateEvidenceItems(
   candidate: ProjectLandingCandidateDto,
   leftToCoordinator: (step: ProjectLandingPlanStepDto) => boolean,
   t: TranslateFn,

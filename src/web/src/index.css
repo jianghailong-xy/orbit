@@ -25959,15 +25959,19 @@ a.evidence-decision-receipt-title:hover {
   font-weight: 600;
   color: var(--text-2);
 }
-.project-details-nav a {
+.project-details-nav a,
+.project-details-nav button {
   padding: 3px 10px;
   border: 1px solid var(--border-subtle);
   border-radius: 7px;
   background: var(--bg-raised);
   color: var(--text-2);
+  font: inherit;
   text-decoration: none;
+  cursor: pointer;
 }
-.project-details-nav a:hover {
+.project-details-nav a:hover,
+.project-details-nav button:hover {
   color: var(--text-1);
 }
 .project-details-anchor {
