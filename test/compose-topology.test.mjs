@@ -697,6 +697,14 @@ const APPROVED_APISERVER_BLOCKS = [
     '      ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED: "${ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED:-false}"',
     '      ORBIT_MANAGED_RUNNER_SERVICES_ENABLED: "${ORBIT_MANAGED_RUNNER_SERVICES_ENABLED:-false}"',
     '      ORBIT_MANAGED_RUNNER_SERVICES_ALLOWLIST: "${ORBIT_MANAGED_RUNNER_SERVICES_ALLOWLIST:-}"',
+    // Approved by the coordinator of project 35M2mydzMslw5dnXLkLLd on 2026-12-28 for task 35M2oALx31UOuSOVVaYtM: the bucket
+    // the hosted services' backups go to, each empty unless the host's .env sets it. Off unless all five are set. It does
+    // not approve turning them on in production.
+    '      ORBIT_SERVICE_BACKUP_S3_ENDPOINT: "${ORBIT_SERVICE_BACKUP_S3_ENDPOINT:-}"',
+    '      ORBIT_SERVICE_BACKUP_S3_BUCKET: "${ORBIT_SERVICE_BACKUP_S3_BUCKET:-}"',
+    '      ORBIT_SERVICE_BACKUP_S3_REGION: "${ORBIT_SERVICE_BACKUP_S3_REGION:-}"',
+    '      ORBIT_SERVICE_BACKUP_S3_ACCESS_KEY_ID: "${ORBIT_SERVICE_BACKUP_S3_ACCESS_KEY_ID:-}"',
+    '      ORBIT_SERVICE_BACKUP_S3_SECRET_ACCESS_KEY: "${ORBIT_SERVICE_BACKUP_S3_SECRET_ACCESS_KEY:-}"',
     '      ORBIT_OPENCODE_FREE_TRIAL_CLOUD: "${ORBIT_OPENCODE_FREE_TRIAL_CLOUD:-false}"',
     '      ORBIT_MANAGED_RUNNERS_PROFILE: /var/lib/orbit-cloud-runners/profile.json',
     '    volumes:',
