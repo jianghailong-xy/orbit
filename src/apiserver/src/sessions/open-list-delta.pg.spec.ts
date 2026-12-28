@@ -18,6 +18,7 @@ import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '.
 import { RealtimeService } from '../realtime/realtime.service';
 import { SessionTagsService } from '../session-tags/session-tags.service';
 import { seedCrossingDeadlines, seedFiledEvidence } from '../test-support/passed-deadlines';
+import { EVIDENCE_REVIEW_WINDOW_SECONDS, evidenceReviewRetryTurnId, evidenceReviewTurnId } from '../tasks/evidence-review';
 import { AutoRetryService } from './auto-retry.service';
 import { MergeReceiptService } from './merge-receipt.service';
 import { SessionsController } from './sessions.controller';
@@ -280,6 +281,97 @@ test('the filer of an evidence task deleted for good leaves the card on the run\
   const held = delta(await o.since(trashed.cursor));
   assert.deepEqual([held.upserts, held.removedIds], [[], []]);
   assert.deepEqual(delta(await o.since(o.cursor)).upserts, [carded]);
+});
+
+/** The list a client holds after a delta: its rows replaced by the upserts, the removed ones gone, in the order sent. */
+function applied(held: Row[], answer: Extract<Delta, { full: false }>): Row[] {
+  const rows = new Map([...held, ...answer.upserts].map((row) => [row.id, row]));
+  for (const id of answer.removedIds) rows.delete(id);
+  return (answer.order ?? held.map((row) => row.id).filter((id) => rows.has(id))).map((id) => rows.get(id)!);
+}
+
+test('the filer restored between one read\'s probe and its overlay, then trashed again: the next read sends the card', { skip }, async () => {
+  const o = await filedEvidence();
+  await o.h.sessions.remove(o.ownerId, o.filer);
+  const service = o.h.sessions as unknown as { listOverlay: (...args: unknown[]) => Promise<unknown> };
+  const listOverlay = service.listOverlay.bind(o.h.sessions);
+  let restored = 0;
+  service.listOverlay = async (...args) => {
+    if (restored++ === 0) await o.h.sessions.restore(o.ownerId, o.filer);
+    return listOverlay(...args);
+  };
+  let crossed: Extract<Delta, { full: false }>;
+  try {
+    crossed = delta(await o.since(o.cursor));
+  } finally {
+    service.listOverlay = listOverlay;
+  }
+  assert.ok(restored > 0, 'the read read no overlay (the case proves nothing)');
+  // It rebuilt the run's row with no card, as the client holds it, so it sends nothing of it.
+  assert.deepEqual([crossed.upserts, crossed.removedIds], [[], [uuidToBase62(o.filer)]], 'the read did not see the restore (the case proves nothing)');
+  // What the client holds now: the whole list but for the filer, which that read left out.
+  const held = (await o.read('/sessions?view=open') as Row[]).filter((row) => row.id !== uuidToBase62(o.filer));
+  await o.h.sessions.remove(o.ownerId, o.filer);
+  assert.equal((await o.fresh()).pendingApprovals, 1, 'the card is not on the run\'s row (the case proves nothing)');
+  assert.deepEqual(applied(held, delta(await o.since(crossed.cursor))), await o.read('/sessions?view=open'));
+});
+
+for (const [field, waits] of [
+  ['runningOverLimit', async (db: PrismaClient, id: string) => {
+    const turn = await db.conversationTurn.create({
+      data: { sessionId: id, seq: 1, clientTurnId: randomUUID(), kind: 'message', status: 'IN_FLIGHT', deliveredAt: new Date() },
+    });
+    await db.session.update({ where: { id }, data: { overCapacityTurnId: turn.id } });
+  }],
+  ['slotWait', (db: PrismaClient, id: string) => db.session.update({ where: { id }, data: { enginePhase: 'waiting_for_slot' } })],
+] as const) {
+  test(`${field} counts the runner's other sessions: one of them ending sends the row`, { skip }, async () => {
+    const o = await owner();
+    const { id: assignedRunnerId } = await o.h.db.runner.create({
+      data: {
+        ownerId: o.ownerId, name: `delta-${randomUUID()}`, tokenHash: randomUUID(), status: 'ONLINE', maxConcurrent: 1,
+        lastHeartbeatAt: new Date(Date.now() + 3_600_000),
+      },
+    });
+    const running = { assignedRunnerId, startedAt: new Date(), turnState: 'IN_FLIGHT' };
+    const [row, other] = [await o.session('row', running), await o.session('other', running)];
+    await waits(o.h.db, row);
+    const { cursor } = await o.since('');
+    const held = await o.read('/sessions?view=open') as Row[];
+    const shown = (rows: Row[]) => (rows as Array<Row & Record<typeof field, { active: number } | null>>)
+      .find((r) => r.id === uuidToBase62(row))?.[field]?.active;
+    const before = shown(held);
+    await o.h.db.session.update({ where: { id: other }, data: { turnState: null, finishedAt: new Date(), endReason: 'TASK_DONE' } });
+    const now = await o.read('/sessions?view=open') as Row[];
+    assert.equal(shown(now), before! - 1, 'the count did not fall (the case proves nothing)');
+    assert.deepEqual(applied(held, delta(await o.since(cursor))), now);
+  });
+}
+
+test('the queued retry of a review turn withdrawn while another turn runs: the card comes back on the filer\'s row', { skip }, async () => {
+  const o = await owner();
+  const [filer, run, bystander] = [
+    await o.session('filer', { startedAt: new Date(), turnState: 'IN_FLIGHT' }), await o.session('run'), await o.session('bystander'),
+  ];
+  const { evidenceId } = await seedFiledEvidence(o.h.db, {
+    ownerId: o.ownerId, filer, run, deliveredAt: new Date(Date.now() - EVIDENCE_REVIEW_WINDOW_SECONDS * 1_000 - 60_000),
+  });
+  await o.h.db.conversationTurn.create({
+    data: { sessionId: filer, seq: 2, clientTurnId: randomUUID(), kind: 'message', status: 'IN_FLIGHT', deliveredAt: new Date() },
+  });
+  const retry = await o.h.db.conversationTurn.create({
+    data: { sessionId: filer, seq: 3, clientTurnId: evidenceReviewRetryTurnId(evidenceReviewTurnId(evidenceId), randomUUID())!, kind: 'message' },
+  });
+  const first = await o.since('');
+  await o.h.db.session.update({ where: { id: bystander }, data: { title: 'bystander, renamed' } });
+  const { cursor } = delta(await o.since(first.cursor));
+  const held = await o.read('/sessions?view=open') as Waiting[];
+  const cardOf = (rows: Waiting[]) => rows.find((row) => row.id === uuidToBase62(filer))?.pendingApprovals;
+  assert.equal(cardOf(held), 0, 'the queued retry does not hold the evidence (the case proves nothing)');
+  await o.h.sessions.cancelQueuedTurn(o.ownerId, filer, retry.id);
+  const now = await o.read('/sessions?view=open') as Waiting[];
+  assert.equal(cardOf(now), 1, 'the card did not come back (the case proves nothing)');
+  assert.deepEqual(applied(held, delta(await o.since(cursor))), now);
 });
 
 test('a cursor the server does not hold asks for the whole list', { skip }, async () => {
