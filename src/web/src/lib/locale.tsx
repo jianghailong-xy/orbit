@@ -8,7 +8,7 @@ import {
 import { api, getToken } from '../api';
 import { currentLanguage, currentTranslator, englishTranslator, setActiveTranslator, type Translator } from './localeState';
 import { meQuery, type Me } from './queries';
-import { isUiLanguagePreference, loadUiTranslator, readStoredPreference, resolveUiLanguage, storeUiPreference, UI_LANGUAGE_STORAGE_KEY } from './uiLanguage';
+import { uiLanguagePreference, loadUiTranslator, readStoredPreference, resolveUiLanguage, storeUiPreference, UI_LANGUAGE_STORAGE_KEY } from './uiLanguage';
 import { updateWebPushLocale } from './webPush';
 
 export { UI_LANGUAGE_STORAGE_KEY, resolveUiLanguage } from './uiLanguage';
@@ -58,13 +58,12 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
   });
 
   const me = useQuery({ ...meQuery(), enabled: !!getToken() });
-  const serverUiLanguage = me.data ? me.data.preferences?.uiLanguage ?? 'system' : undefined;
+  const serverUiLanguage = me.data ? uiLanguagePreference(me.data.preferences?.uiLanguage) : undefined;
 
   // Adopt the account language when it arrives (sign-in, or a change synced via preferences.changed).
   useLayoutEffect(() => {
     if (serverUiLanguage === undefined) return;
-    const next = isUiLanguagePreference(serverUiLanguage) ? serverUiLanguage : 'system';
-    setPreferenceState((cur) => (next !== cur ? next : cur));
+    setPreferenceState(serverUiLanguage);
   }, [serverUiLanguage]);
 
   useLayoutEffect(() => {
@@ -86,8 +85,7 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       if (event.key !== UI_LANGUAGE_STORAGE_KEY) return;
-      const next = isUiLanguagePreference(event.newValue) ? event.newValue : 'system';
-      setPreferenceState((cur) => (next !== cur ? next : cur));
+      setPreferenceState(uiLanguagePreference(event.newValue));
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);

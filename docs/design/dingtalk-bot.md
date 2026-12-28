@@ -38,8 +38,8 @@ Official docs are at `https://open.dingtalk.com/document/<path>.md`. "SDK" is `d
 
 **First release:** connect an app, bind the owner, start and continue sessions by direct message, alerts, allow / deny on a card.
 **Second:** group dispatch.
-**Not planned here:** answering agent questions on cards, streaming output, attachments, access for the whole org, agent-first
-setup, template cards, HTTP callbacks.
+**Not planned here:** answering agent questions on cards, streaming output, attachments, access for the whole org,
+template cards, HTTP callbacks. Agent-first setup was on this list and came later (§10).
 
 ## 3. Architecture
 
@@ -171,6 +171,41 @@ its text. A group has no current session: an unquoted mention always starts one.
 - **The bot is gone.** DingTalk has no event for that. When a send answers `resource.not.found` (what a removed bot really gets, §7.1),
   `group.disbanded`, `bot.stopped`, `resource.unavailable` or `invalid.openConversationId`, the group is switched off and Settings says
   why. Only another `@bot connect` brings it back.
+
+### 5.2 A group that follows one session
+
+For work that runs for days, or that others should see (added 2026-12-28 at the owner's request). The owner makes the group, adds the bot,
+sends `@bot connect`, and on the page chooses "Follow one session" and one of the sessions they wrote to last
+(`dingtalk_chat_route.session_id`, migration 2456). The bot then says so in the group.
+
+- Every mention goes to that session, whatever it quotes; one that has ended runs again. `/new`, and a quote of another session's message,
+  are refused: one group, one session. The limits of §5.1 do not apply, since nothing is started.
+- Nobody but the owner may give instructions unless the owner allows them: the work was the owner's before the group could read it.
+- The session keeps its own workspace and permission mode. The page says what the mode allows.
+- A turn that no chat's message wrote (written in Orbit, or the session's own) is answered in the group. What the owner asks in the direct
+  chat, by quoting, is answered there. The group reads no other session's answers, also after it was connected to another one.
+- In the owner's direct chat the session is not the current one while the group is on: an unquoted message there starts another (§5, rule 5).
+- Trash or a deleted session: the group is told that nothing was sent. It never turns into a group that starts sessions.
+- The mention is still needed: DingTalk delivers no other message of a group to a bot.
+
+### 5.3 The bot makes the group
+
+`/group [name]` in the owner's direct chat makes a group for one session and has it follow that session (§5.2), added 2026-12-28 at the
+owner's request. The session is the quoted one, or the chat's current one when there is no doubt which that is (§5, rule 4); else the bot
+asks for a quote. The name is the session's title unless given, cut to what DingTalk takes. The owner is its owner and only member.
+
+- **With a template** (Settings → Integrations → DingTalk, `dingtalk_app.group_template_id`): `POST /v1.0/im/sceneGroup/create`, names up to 30
+  characters. The bots of the template join with the group.
+- **Without one**, the default: the old API's `POST https://oapi.dingtalk.com/chat/create`, names up to 20 characters. DingTalk documents no way for it to
+  add a bot, so the owner adds it by hand.
+- Both need `qyapi_chat_manage`. A refusal is answered with DingTalk's own words.
+- **Once.** The old API makes a second group when asked again, so the message is given the answer "may or may not have been made" before the
+  call and the real one after it. Handled again after a crash, it asks for nothing.
+- **Whether the bot is in it** is tried, not assumed: it posts what the group follows. Refused, the group is off as `BOT_PENDING`, the session
+  stays in the direct chat, and the first message in the group from someone allowed switches it on.
+- A session with a group that is on or waiting gets no second one.
+
+Not tried on a real organization yet: whether the old API takes a group of one member, and whether this app's bot can be in a template.
 
 ## 6. Sending
 
@@ -383,3 +418,23 @@ Both reviewers read revision 1 against the code and DingTalk's docs on 2026-12-2
 | If JSON cards fail | Link to Orbit | Carbon proposed template cards, then agreed with Fable on the link |
 | PushService seam | First step, "17 call sites" | Both: there are 26, the proposed methods were Feishu's, and it belongs just before alerts |
 | IP ban | Named, not handled | Both: a limiter and a breaker for the whole deployment |
+
+## 10. Agent-first setup
+
+Asked for by the owner on 2026-12-28, as Feishu has it: `docs/design/feishu-agent-setup.md` holds the design and its decisions, and this
+section only what is DingTalk's own. Web only, as all of DingTalk's settings are.
+
+- **The hand-off is Feishu's.** Settings has a prompt for a coding agent, which follows `/dingtalk-setup.md` (`src/web/public/`). The agent
+  prepares the app in DingTalk's console, stages its Client ID at `POST /integrations/dingtalk/setup-sessions` without signing in, and gives
+  the owner a link with a code. The owner, signed in, checks both and enters the Client Secret in Orbit, so the agent never has it. The
+  agent's poll token then shows the connection, the last error, the quota and whether the owner is bound, and nothing of another app.
+- **Its own table,** `dingtalk_setup_session` (§3.1). The deadlines and limits are Feishu's: 10 minutes to approve, 30 to poll, five
+  requests waiting per network. Staging asks DingTalk nothing, so it costs neither quota nor calls against the IP limit.
+- **The console order differs.** Feishu's console saves the long connection only once Orbit is connected. DingTalk's takes Stream mode at
+  any time, so the agent finishes the robot and the permissions before the owner is asked for anything, and only publishing comes after.
+- **The Client ID and the Client Secret are on one console page,** so the runbook forbids a screenshot or a dump of that page.
+- **Another app is replaced only after the owner ticks that they mean it,** since its groups and its owner go with it.
+- **"Set up with Orbit agent"** starts the session on the account's Cloud Browser runner, and is offered only while that can run. With an
+  app connected already the session is told to work on that one.
+
+Not tried on a real tenant: the runbook's console steps, as an agent carries them out.

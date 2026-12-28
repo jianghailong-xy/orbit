@@ -87,6 +87,19 @@ describe('public/theme-boot.js', () => {
     document.body.innerHTML = '';
   });
 
+  it.each([
+    ['orbitd.work', null, 'zh-Hans'],
+    ['orbitd.work', 'en', 'en'],
+    ['orbitd.work', 'system', 'en'],
+    ['www.orbitd.work', null, 'en'],
+  ])('paints %s with language preference %s', (host, choice, expected) => {
+    vi.stubGlobal('location', new URL(`https://${host}/login`));
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en-US']);
+    if (choice) localStorage.setItem('orbit-ui-language', choice);
+    run();
+    expect(document.documentElement.lang).toBe(expected);
+  });
+
   it('leaves the page to the app when storage is refused', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new DOMException('denied', 'SecurityError');

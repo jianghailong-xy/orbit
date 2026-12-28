@@ -3907,7 +3907,6 @@ export function WorkspaceView({
   } | null>(null);
   const [folderMenuOpenId, setFolderMenuOpenId] = useState<string | null>(null);
   // The folder page's ⋯, where focus goes back to when Delete Folder…'s confirmation closes.
-  const folderHeadMore = useRef<HTMLSpanElement>(null);
   // The field's latest state for its handlers: a blur fired as Return or Esc unmounts the field
   // reads it closed and saves nothing, and a second Return can't race the first save.
   const folderEditRef = useRef(folderEdit);
@@ -13812,13 +13811,17 @@ export function WorkspaceView({
         ]
       : []),
   ];
+  // A folder's page keeps the folder's own actions under the view menu, as iOS does.
+  const headMenuItems: MenuItem[] = openFolder
+    ? [...scopeItems, { key: 'folder-actions-divider', type: 'separator' as const }, ...folderMenuItems(openFolder, scopeTrigger)]
+    : scopeItems;
   // What narrows the list, for a phone's bar: its filter icon does not name the view as the text trigger does.
   const shownScope = [
     shownView === 'open' ? null : t(SESSION_VIEWS.find((v) => v.value === shownView)!.label),
     activeTag?.name,
   ].filter(Boolean).join(' · ');
   // A phone's list has one bar (board docs/mocks/mobile-web-session-list ⑦): search, filter and New session are
-  // icons at its end. A folder's page keeps the folder's own actions under the filter, as iOS does.
+  // icons at its end.
   const phoneBarActions = (
     <span className="session-phone-actions">
       <button
@@ -13834,9 +13837,7 @@ export function WorkspaceView({
         align="end"
         nativeButton={false}
         popupClassName="session-scope-popup"
-        items={openFolder
-          ? [...scopeItems, { key: 'folder-actions-divider', type: 'separator' as const }, ...folderMenuItems(openFolder, scopeTrigger)]
-          : scopeItems}
+        items={headMenuItems}
         trigger={
           <span
             ref={scopeTrigger}
@@ -13854,8 +13855,8 @@ export function WorkspaceView({
       </button>
     </span>
   );
-  // Folders need room for navigation, and bulk actions replace the search row.
-  const compactHeader = !isMobile && !openFolder && pickedIds.length === 0;
+  // The workspace's list and a folder's page share this layout. Bulk actions replace the search row.
+  const compactHeader = !isMobile && pickedIds.length === 0;
   const newSessionButton = (
     <button
       type="button"
@@ -13876,7 +13877,7 @@ export function WorkspaceView({
       align="end"
       nativeButton={false}
       popupClassName="session-scope-popup"
-      items={scopeItems}
+      items={headMenuItems}
       tooltip={t('sessions.listViewHelp')}
       trigger={
         <span
@@ -14520,8 +14521,8 @@ export function WorkspaceView({
           isMobile && (storedProjectPage?.drawer || projectDrawerNav) && openMobileNav ? t('common.openMenu') : folderWords.back(headWorkspaceName),
           isMobile && (storedProjectPage?.drawer || projectDrawerNav) && openMobileNav ? <MenuOutlined /> : <LeftOutlined />,
         ) : openFolder ? (
-          // A folder's page: back to the workspace's list, the folder (and the workspace it is in),
-          // and the folder's own two entries. It lists the view it was opened from.
+          // A folder's page: back to the workspace's list, and the folder (and the workspace it is in).
+          // The folder's own entries are in the view menu. It lists the view it was opened from.
           // A row dragged onto the head — the back control or the title — leaves the folder (No Folder).
           <div
             className={`session-col-head session-folder-head${isMobile ? ' session-phone-bar' : ''}${dropHover === null ? ' drop-target' : ''}`}
@@ -14558,20 +14559,8 @@ export function WorkspaceView({
               </span>
             </span>
             {waitingChip}
-            {isMobile ? folderEdit?.id !== openFolder.id && phoneBarActions : <>
-            {scopeMenu}
-            <Menu
-              side="bottom"
-              align="end"
-              nativeButton={false}
-              items={folderMenuItems(openFolder, folderHeadMore)}
-              trigger={
-                <span ref={folderHeadMore} className="session-kebab session-folder-head-more" role="button" aria-label={folderWords.more}>
-                  <MoreOutlined />
-                </span>
-              }
-            />
-            </>}
+            {isMobile ? folderEdit?.id !== openFolder.id && phoneBarActions
+              : compactHeader ? newSessionButton : scopeMenu}
           </div>
         ) : (
           <div className={`session-col-head${isMobile ? ' session-phone-bar' : ''}`}>
@@ -14681,7 +14670,7 @@ export function WorkspaceView({
           </div>
         )}
         {/* A folder's page names its tag filter under the field too, with one click to clear it: the
-            page's narrow head has no room to spell the tag out in the trigger. */}
+            trigger names only the view. */}
         {openFolder && activeTag && (
           <div className="session-tag-chips">
             <Tooltip content={folderWords.clearTag(activeTag.name)} side="bottom" align="start">
