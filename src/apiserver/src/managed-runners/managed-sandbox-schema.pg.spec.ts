@@ -66,7 +66,7 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
       'queue_empty_refused_at', 'queued_at', 'queued_from', 'queued_ms', 'requested_at',
       // Why a queued sandbox waits (2223, §16.11).
       'queue_cause',
-      // The folders of its image, for an App made from it (2472).
+      // The folders of its image, for an App made from it (2473).
       'image_volumes',
     ].sort());
     assert.deepEqual(of('managed_sandbox_exec'), [

@@ -5361,6 +5361,11 @@ export const STATEMENT_UNITS: readonly StatementUnit[] = [
   { at: 'managed-runners/service-backups.ts#makeClaim', class: 'ONE_ROW_BY_KEY', statements: 1, note: "Under the service advisory lock, record the name of a volume before it is created, so that it is deleted whatever happens." },
   { at: 'managed-runners/service-backups.ts#startPod', class: 'ONE_ROW_BY_KEY', statements: 1, note: "Under the service advisory lock, record which volume the backup Pod may mount before it is created. Admission reads it." },
   { at: 'managed-runners/service-backups.ts#stopPod', class: 'ONE_ROW_BY_KEY', statements: 1, note: "Under the service advisory lock, withdraw that volume once the Pod is gone." },
+  { at: 'managed-runners/service-backups.ts#collectLogs', class: 'ONE_ROW_CAS', statements: 1, note: "Take one visit to a database's log by moving its log_due_at, compared with the value read, so one apiserver makes it. One that ends without a word is made up for when that time comes." },
+  { at: 'managed-runners/service-backups.ts#collectLog', class: 'ONE_ROW_BY_KEY', statements: 1, note: "After a visit, when the next one is due." },
+  { at: 'managed-runners/service-backups.ts#visit', class: 'ONE_ROW_BY_KEY', statements: 3, note: "Record what a visit said of the one log it was for: why it failed, or how far the log is complete and its last segment; then, where a log began or has a hole, that a copy is due. Two visits at once store the same segments, and either record is true." },
+  { at: 'managed-runners/service-backups.ts#tellLog', class: 'ONE_ROW_CAS', statements: 1, note: "Record that the owner is told that the log is late, or no longer, before the push is sent: one updateMany by (id, the log_late_notice_at that was read), so one apiserver sends it, once." },
+  { at: 'managed-runners/service-backups.ts#openLog', class: 'INSERT', statements: 1, note: "Under the service advisory lock, begin the log of a volume that has none, with a key of its own. Unique by (service, volume)." },
   { at: 'managed-runners/service-backups.ts#tellLate', class: 'ONE_ROW_CAS', statements: 3, note: "Record that the owner is told of missing copies before the push is sent: one updateMany by (id, backup_late_notice_at IS NULL), so one apiserver sends it, once. The others set the time from which copies are late, where there is none, and clear it for an app that keeps no folder." },
   { at: 'managed-runners/service-backups.ts#purge', class: 'ONE_ROW_CAS', statements: 3, note: "Claim one set whose time is over by moving its purge_at, compared with the value read. After its objects are deleted its row goes too, or, when the storage still refuses, purge_at moves by a day." },
   { at: 'managed-runners/service-lifecycle.ts#halt', class: 'ONE_ROW_BY_KEY', statements: 2, note: "Under the service advisory lock, clear the address of a run that a restore ended, and its routes, after its Pod is gone. A replay finds nothing left to clear." },
@@ -6425,6 +6430,10 @@ export const EXCLUDED_SOURCES: readonly ExcludedSource[] = [
   {
     path: 'test-support/service-world.ts',
     why: 'A PostgreSQL-spec fixture helper for the hosted service specs: the owner and the cluster the services of a spec run on, in that spec\'s own database. Imported by those specs alone, never by an application module or reachable from an HTTP route.',
+  },
+  {
+    path: 'test-support/service-backup-world.ts',
+    why: 'A PostgreSQL-spec fixture helper for the specs of the copies a hosted service has outside the cluster: the owner of the services, in that spec\'s own database. Imported by those specs alone, never by an application module or reachable from an HTTP route.',
   },
   {
     path: 'test-support/managed-runner-world.ts',

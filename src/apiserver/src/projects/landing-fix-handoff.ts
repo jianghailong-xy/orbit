@@ -256,7 +256,7 @@ export function attributeCandidateFailure(input: {
   return { attributedTaskId: null, failureMode };
 }
 
-function tryNormalizeUuid(raw: string): string | null {
+export function tryNormalizeUuid(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
   if (UUID_RE.test(trimmed)) return trimmed.toLowerCase();

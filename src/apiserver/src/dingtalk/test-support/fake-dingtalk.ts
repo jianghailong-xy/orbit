@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import http from 'node:http';
 import { connect, type AddressInfo, type Socket } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { BOT_MESSAGE_TOPIC, CARD_CLICK_TOPIC, CREATE_CARD_PATH, CREATE_GROUP_PATH, CREATE_TEMPLATE_GROUP_PATH, OPEN_CONNECTION_PATH, SEND_TO_GROUP_PATH, SEND_TO_USERS_PATH, TOKEN_PATH, UPDATE_CARD_PATH } from '../dingtalk-protocol';
+import { ADD_BOT_PATH, BOT_MESSAGE_TOPIC, CARD_CLICK_TOPIC, CREATE_CARD_PATH, CREATE_GROUP_PATH, CREATE_TEMPLATE_GROUP_PATH, OPEN_CONNECTION_PATH, SEND_TO_GROUP_PATH, SEND_TO_USERS_PATH, TOKEN_PATH, UPDATE_CARD_PATH } from '../dingtalk-protocol';
 
 /** `ws` as the fake uses it. Required rather than imported because the apiserver carries no typings for it. */
 interface WsSocket {
@@ -101,6 +101,8 @@ export class FakeDingTalk {
   readonly nextGroupSends: (FakeAnswer | null)[] = [];
   /** The same for making a group, with a template or without. */
   readonly nextGroups: (FakeAnswer | null)[] = [];
+  /** The same for adding the bot to one. */
+  readonly nextBots: (FakeAnswer | null)[] = [];
   /** The same for creating a card, and for updating one. */
   readonly nextCards: (FakeAnswer | null)[] = [];
   readonly nextUpdates: (FakeAnswer | null)[] = [];
@@ -304,6 +306,10 @@ export class FakeDingTalk {
       if (this.nextGroups.length > 0) return this.nextGroups.shift()!;
       const id = `cid-${randomBytes(8).toString('hex')}==`;
       return old === null ? json(200, { open_conversation_id: id, chat_id: `chat-${id}` }) : json(200, { errcode: 0, errmsg: 'ok', openConversationId: id, chatid: `chat-${id}` });
+    }
+    if (path === ADD_BOT_PATH) {
+      if (!token || !this.tokens.has(token)) return json(400, { code: 'InvalidAuthentication', message: 'the access token is not valid' });
+      return this.nextBots.length > 0 ? this.nextBots.shift()! : json(200, { chatBotUserId: 'bot-user' });
     }
     if ((path === CREATE_CARD_PATH && method === 'POST') || (path === UPDATE_CARD_PATH && method === 'PUT')) {
       if (!token || !this.tokens.has(token)) return json(400, { code: 'InvalidAuthentication', message: 'the access token is not valid' });

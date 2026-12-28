@@ -112,7 +112,7 @@ type Options = {
 export type ServiceNotice = {
   serviceId: string;
   kind: 'UNHEALTHY' | 'RECOVERED' | 'STOPPED' | 'RETURNED' | 'DISK_LOW'
-    | 'BACKUPS_STOPPED' | 'BACKUPS_BACK' | 'RESTORED' | 'RESTORE_FAILED' | 'RESTORE_TEST_FAILED';
+    | 'BACKUPS_STOPPED' | 'BACKUPS_BACK' | 'DATABASE_LOG_STOPPED' | 'DATABASE_LOG_BACK' | 'RESTORED' | 'RESTORE_FAILED' | 'RESTORE_TEST_FAILED';
   title: string;
   message: string;
 };
@@ -1296,6 +1296,7 @@ export class ServiceLifecycle {
           // A new release is copied at once, and the data of an app that was stopped within the hour, like any other.
           backupDueAt: row.currentReleaseId === release.id ? earlier(row.backupDueAt, now, BACKUP_EVERY_MS) : now,
           backupLateAt: earlier(row.backupLateAt, now, BACKUP_LATE_MS),
+          logDueAt: now,
         } : {}),
         // A new release works: the one before it can be returned to while its files are there, and the clone goes.
         ...(replaced ? { previousReleaseId: componentsOf(replaced, row).every(({ rootDir }) => supervisor.roots.includes(rootDir)) ? replaced.id : null } : {}),

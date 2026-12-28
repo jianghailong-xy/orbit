@@ -4318,7 +4318,16 @@ export function WorkspaceView({
   // Unfolded on demand by the title bar's button while the window is too narrow: the column then lies
   // over the conversation's right edge instead of squeezing it, until it is folded or the window widens.
   const [projectColumnOnDemand, setProjectColumnOnDemand] = useState(false);
+  // Closed along with a preview or a task that was drawn over it (their ✕ empties the whole slot). Not a hand
+  // fold: it lasts only while this conversation stays open, so the column is back on switching away and back.
+  const [projectColumnEvicted, setProjectColumnEvicted] = useState(false);
+  useLayoutEffect(() => setProjectColumnEvicted(false), [selectedId]);
+  const evictProjectColumn = (): void => {
+    setProjectColumnEvicted(true);
+    setProjectColumnOnDemand(false);
+  };
   const foldProjectColumn = (folded: boolean): void => {
+    setProjectColumnEvicted(false);
     setProjectColumnFolded(folded);
     setProjectColumnOnDemand(!folded && projectColumnCrowds);
     localStorage.setItem(PROJECT_COLUMN_FOLDED_KEY, folded ? '1' : '0');
@@ -5429,7 +5438,7 @@ export function WorkspaceView({
   // Folded by hand, the column hides and its project page stays, so the title bar's button brings it back.
   // Too narrow, it is folded by itself unless the button asked for it; that fold is not a hand fold, so
   // the column comes back once the window is wide enough.
-  const projectColumnOpen = showProjectColumn && !projectColumnFolded && (!projectColumnCrowds || projectColumnOnDemand);
+  const projectColumnOpen = showProjectColumn && !projectColumnFolded && !projectColumnEvicted && (!projectColumnCrowds || projectColumnOnDemand);
   useEffect(() => {
     if (!projectColumnCrowds || !showProjectColumn) setProjectColumnOnDemand(false);
   }, [projectColumnCrowds, showProjectColumn]);
@@ -5453,7 +5462,7 @@ export function WorkspaceView({
     titleBarPromotionQ.data,
   );
   const [slotHost, setSlotHost] = useState<HTMLDivElement | null>(null);
-  useSlotOccupant('project', projectColumnOpen, () => foldProjectColumn(true), pageProjectTitle, slotHost ?? undefined);
+  useSlotOccupant('project', projectColumnOpen, evictProjectColumn, pageProjectTitle, slotHost ?? undefined);
   // Whether the address named the column's project together with, or after, the conversation now open
   // (a project row, a member's mark, a link), rather than the selection having moved on under a column
   // already open. Read by the effect below, so it is written first. It starts from what the console
@@ -5526,6 +5535,17 @@ export function WorkspaceView({
     if (columnProjectId !== selectedCoordinatedProjectId) setProjectPage(selectedCoordinatedProjectId, false, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- foldProjectColumn and setProjectPage are rebuilt each render
   }, [selectedId, selectedCoordinatedProjectId, isMobile]);
+  // Switching to a project's coordinator by any way that names no column (browser Back, a link in a
+  // conversation) opens its column, as its row's click does; a hand fold still holds. The conversation the
+  // console mounted on is left as its address says: a copied /sessions/<id> opens with no column.
+  const mountedSelection = useRef(selectedId);
+  useEffect(() => {
+    if (mountedSelection.current === selectedId) return;
+    mountedSelection.current = null;
+    if (isMobile || !selectedId || columnProjectId || !selectedCoordinatedProjectId) return;
+    setProjectPage(selectedCoordinatedProjectId, false, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- setProjectPage is rebuilt each render
+  }, [selectedId, selectedCoordinatedProjectId, columnProjectId, isMobile]);
 
   // The rows in the order they're actually on screen. Sectioning can reorder relative to the
   // server sort — Completed arrives ordered by completion time but buckets by last activity,

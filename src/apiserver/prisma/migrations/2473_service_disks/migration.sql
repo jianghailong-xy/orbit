@@ -1,5 +1,5 @@
--- 2472 — Hosted services: the folders an image declares, a disk of a chosen size, and its free space
--- (docs/cloud-services-design.md §9.10). Every existing app keeps its disk and its folders as they are.
+-- 2473 — Hosted services: the folders an image declares, a disk of a chosen size, and its free space
+-- (docs/cloud-services-design.md §9.11). Every existing app keeps its disk and its folders as they are.
 
 -- The largest disk one app may have, in GiB. Null: no limit.
 ALTER TABLE "service_deployment_setting"

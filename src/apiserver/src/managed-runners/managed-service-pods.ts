@@ -54,11 +54,15 @@ export const SERVICE_RUN_CONTAINER = 'service';
 /** Reads one job from stdin, and asks over the same stream for a signed URL for each object (src/sandbox-init/service_backup.go). */
 export const SERVICE_BACKUP_COMMAND: readonly string[] = Object.freeze([SANDBOX_INIT, 'service-backup']);
 
+/** The same for the database's log, in the run Pod (src/sandbox-init/service_wal.go). */
+export const SERVICE_LOG_COLLECT_COMMAND: readonly string[] = Object.freeze([SANDBOX_INIT, 'service-wal']);
+
 /**
  * The `pods/exec` commands admitted into a hosted service run Pod (docs/cloud-services-design.md §3.4, §4.2):
  *   - `/.orbit/init ctl configure-service`: streams the start spec and decrypted secrets over stdin into RAM.
  *   - `/.orbit/init ctl service-logs ...`: reads bounded, redacted log segments from the supervisor ring buffer.
  *   - `/.orbit/init ctl status`: reads the supervisor's state, the health of the service process included.
+ *   - `/.orbit/init service-wal`: sends the database's log to the backups. It reads one job from stdin.
  */
 export const SERVICE_CONFIGURE_COMMAND: readonly string[] = Object.freeze([
   SANDBOX_INIT,

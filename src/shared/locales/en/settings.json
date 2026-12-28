@@ -2370,7 +2370,7 @@
   "dingtalkOwnerHint": "Orbit only takes direct messages from this DingTalk account, and sends its sessions’ replies there. Whoever sends the bot a code you generate here becomes the owner, so keep the code to yourself.",
   "dingtalkDefaultWorkspaceHint": "A direct message that starts a session starts it here. With none chosen, Orbit uses your only workspace, or asks you to choose when you have several.",
   "dingtalkGroupTemplate": "Group template ID (optional)",
-  "dingtalkGroupTemplateHint": "Send /group in your direct chat with the bot, and it makes a group for that session. With a template whose bots include this one, the bot joins on its own. Without a template, you add the bot to the group yourself.",
+  "dingtalkGroupTemplateHint": "Send /group in your direct chat with the bot, and it makes a group for that session. With a template whose bots include this one, the bot joins on its own. Without a template, the bot asks DingTalk to let it join; if DingTalk refuses, you add it yourself.",
   "dingtalkGroupTemplateSaved": "Group template saved",
   "dingtalkGroupTemplateCleared": "Groups are made without a template now",
   "dingtalkBadgeNeedsSecret": "Needs its Client Secret",

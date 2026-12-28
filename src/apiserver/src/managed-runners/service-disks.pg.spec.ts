@@ -1,6 +1,6 @@
 /**
  * The folders an image declares, the size of an App's disk, its growth and its free space (docs/cloud-services-design.md
- * §9.10), over a real PostgreSQL migrated from empty and the services namespace of test-support/service-world.ts, whose
+ * §9.11), over a real PostgreSQL migrated from empty and the services namespace of test-support/service-world.ts, whose
  * API server enforces a quota and sends every Pod and exec through the admission:
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/managed-runners/service-disks.pg.spec.ts

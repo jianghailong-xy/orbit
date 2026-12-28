@@ -44,6 +44,7 @@ import {
   serviceImportCommand,
   SERVICE_RUN_CONTAINER,
   SERVICE_BACKUP_COMMAND,
+  SERVICE_LOG_COLLECT_COMMAND,
   buildServiceBackupPod,
   buildServiceExposePolicy,
   buildServiceRunPod,
@@ -625,6 +626,18 @@ test('a backup Pod is admitted only on the volume its job names, and execs only 
   }, on, { services, deploymentId: profile.environmentId, enabled: true });
   assert.deepEqual(exec(), admitted);
   refusedWith(exec({}, { ...execRow, backupPodClaim: null }), 'SERVICE_EXEC_REFUSED', 'no job');
+  // The database's log is collected in the run Pod, with the job on stdin and nothing beside it.
+  const runRow: ServiceExecRow = { ...execRow, state: 'RUNNING', podName: serviceRunPodName(ID), backupPodClaim: null };
+  const collect = (over: Record<string, unknown> = {}, on: ServiceExecRow = runRow, name = serviceRunPodName(ID)) => decideServiceExecAdmission({
+    uid: 'exec', operation: 'CONNECT', subResource: 'exec', namespace: NS, name, userInfo: { username: MANAGER },
+    object: { container: SERVICE_RUN_CONTAINER, stdin: true, stdout: true, stderr: true, tty: false, command: [...SERVICE_LOG_COLLECT_COMMAND], ...over } as unknown as Pod,
+  }, on, { services, deploymentId: profile.environmentId, enabled: true });
+  assert.deepEqual(collect(), admitted);
+  for (const over of [{ command: [...SERVICE_LOG_COLLECT_COMMAND, 'x'] }, { command: [...SERVICE_BACKUP_COMMAND] }, { tty: true }, { stdin: false }]) {
+    refusedWith(collect(over), 'SERVICE_EXEC_REFUSED', JSON.stringify(over));
+  }
+  refusedWith(collect({}, { ...runRow, state: 'STOPPED' }), 'SERVICE_EXEC_REFUSED', 'a stopped app');
+  refusedWith(collect({ container: SERVICE_COPY_CONTAINER }, execRow, serviceBackupPodName(ID)), 'SERVICE_EXEC_REFUSED', 'the backup Pod');
   for (const over of [{ command: ['/.orbit/restic', 'forget'] }, { command: [...SERVICE_BACKUP_COMMAND, 'x'] }, { tty: true }, { stdin: false }]) {
     refusedWith(exec(over), 'SERVICE_EXEC_REFUSED', JSON.stringify(over));
   }

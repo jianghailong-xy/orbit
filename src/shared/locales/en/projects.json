@@ -5076,5 +5076,14 @@
   "briefCheckedSecondsAgo": "Checked {seconds}s ago",
   "briefCheckedAgo": "Checked {age} ago",
   "briefLastChecked": "Last checked {clock}",
-  "briefBanner": "Couldn't refresh. Showing what was true at {clock}."
+  "briefBanner": "Couldn't refresh. Showing what was true at {clock}.",
+  "landedLatest": "Latest landing · {time}",
+  "landedTasksOn": "{count, plural, one {# task is} other {# tasks are}} on {branch}",
+  "landedMore": "and {count} more",
+  "landedChecksPassed": "{passed} of {total} checks passed",
+  "landedDetails": "Details",
+  "landedShowMore": "Show more",
+  "landedLandings": "Landings",
+  "landedLandingsCount": "Landings · {count}",
+  "landedEnlarge": "Enlarge {name}"
 }

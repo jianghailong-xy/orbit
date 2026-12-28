@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// What each kept folder uses of a hosted service's disk (docs/cloud-services-design.md §9.10). The folders share the
+// What each kept folder uses of a hosted service's disk (docs/cloud-services-design.md §9.11). The folders share the
 // disk, so only a walk over their files tells them apart. One runs in the background when a status asks for it and the
 // last one is old, or the disk has changed since.
 

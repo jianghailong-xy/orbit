@@ -3178,6 +3178,11 @@ object Sessions {
     const val failureTaskCheckBodyDefault = "sessions.failureTaskCheckBodyDefault"
     const val failurePolicyGateTitle = "sessions.failurePolicyGateTitle"
     const val failurePolicyGateBody = "sessions.failurePolicyGateBody"
+    const val failureOpenCodeFreeLimit = "sessions.failureOpenCodeFreeLimit"
+    const val failureFreeLimit = "sessions.failureFreeLimit"
+    const val failureModelDeprecated = "sessions.failureModelDeprecated"
+    const val failureModelUnavailable = "sessions.failureModelUnavailable"
+    const val failureUnexpectedServer = "sessions.failureUnexpectedServer"
     const val failureGenericTitle = "sessions.failureGenericTitle"
     const val failureGenericNoReason = "sessions.failureGenericNoReason"
     const val failureAlertPrefix = "sessions.failureAlertPrefix"
@@ -6486,6 +6491,11 @@ private fun putSessionsEn31(m: MutableMap<String, List<Node>>) {
     m["sessions.failureTaskCheckBodyDefault"] = listOf(Node.Text("The command didn't exit the way the task expects."))
     m["sessions.failurePolicyGateTitle"] = listOf(Node.Text("Waiting for a prerequisite"))
     m["sessions.failurePolicyGateBody"] = listOf(Node.Arg("branch"), Node.Text(" doesn't have the work this task depends on yet. Orbit stopped the run before it started."))
+    m["sessions.failureOpenCodeFreeLimit"] = listOf(Node.Text("Free usage limit reached. Connect a provider, subscribe to OpenCode Go, or switch models to continue."))
+    m["sessions.failureFreeLimit"] = listOf(Node.Text("Free usage limit reached. Switch models to continue."))
+    m["sessions.failureModelDeprecated"] = listOf(Node.Text("This model has been retired. Switch to another model."))
+    m["sessions.failureModelUnavailable"] = listOf(Node.Text("This model is unavailable. Try again later or switch models."))
+    m["sessions.failureUnexpectedServer"] = listOf(Node.Text("The server encountered an unexpected error. Try again later."))
     m["sessions.failureGenericTitle"] = listOf(Node.Text("This run failed"))
     m["sessions.failureGenericNoReason"] = listOf(Node.Text("No reason was recorded."))
     m["sessions.failureAlertPrefix"] = listOf(Node.Text("Failed · "), Node.Arg("title"))
@@ -6507,14 +6517,14 @@ private fun putSessionsEn31(m: MutableMap<String, List<Node>>) {
     m["sessions.timelineMarkerKindCrossing"] = listOf(Node.Text("Cross-project handoff"))
     m["sessions.timelineMarkerKindSchedule"] = listOf(Node.Text("Schedule"))
     m["sessions.timelineMarkerKindScheduledRun"] = listOf(Node.Text("Scheduled run"))
+}
+
+private fun putSessionsEn32(m: MutableMap<String, List<Node>>) {
     m["sessions.timelineMarkerKindDefault"] = listOf(Node.Text("Timeline"))
     m["sessions.timelineOutcomeApproved"] = listOf(Node.Text("Approved"))
     m["sessions.timelineOutcomeRejected"] = listOf(Node.Text("Rejected"))
     m["sessions.timelineOutcomeConfirmed"] = listOf(Node.Text("Confirmed"))
     m["sessions.timelineOutcomeSentBack"] = listOf(Node.Text("Sent back"))
-}
-
-private fun putSessionsEn32(m: MutableMap<String, List<Node>>) {
     m["sessions.timelineOutcomeMerged"] = listOf(Node.Text("Merged"))
     m["sessions.timelineOutcomeBlocked"] = listOf(Node.Text("Blocked"))
     m["sessions.timelineOutcomeAnswered"] = listOf(Node.Text("Answered"))
@@ -6529,7 +6539,7 @@ private fun putSessionsEn32(m: MutableMap<String, List<Node>>) {
     m["sessions.transcriptEarlierWaiting"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Earlier · still waiting on you")), "other" to listOf(Node.Text("Earlier · "), Node.Arg("count"), Node.Text(" still waiting on you")))))
 }
 
-internal val sessionsEn: Map<String, List<Node>> = buildMap(3212) {
+internal val sessionsEn: Map<String, List<Node>> = buildMap(3217) {
     putSessionsEn0(this)
     putSessionsEn1(this)
     putSessionsEn2(this)
@@ -9833,6 +9843,11 @@ private fun putSessionsZhHans31(m: MutableMap<String, List<Node>>) {
     m["sessions.failureTaskCheckBodyDefault"] = listOf(Node.Text("命令未按任务预期的方式退出。"))
     m["sessions.failurePolicyGateTitle"] = listOf(Node.Text("等待前置任务"))
     m["sessions.failurePolicyGateBody"] = listOf(Node.Arg("branch"), Node.Text(" 尚未包含此任务依赖的改动。Orbit 在运行启动前已将其阻止。"))
+    m["sessions.failureOpenCodeFreeLimit"] = listOf(Node.Text("免费额度已用尽。请连接服务商、订阅 OpenCode Go 或切换模型后继续。"))
+    m["sessions.failureFreeLimit"] = listOf(Node.Text("免费额度已用尽。请切换模型后继续。"))
+    m["sessions.failureModelDeprecated"] = listOf(Node.Text("此模型已下线。请切换到其他模型。"))
+    m["sessions.failureModelUnavailable"] = listOf(Node.Text("此模型暂不可用。请稍后重试或切换模型。"))
+    m["sessions.failureUnexpectedServer"] = listOf(Node.Text("服务器发生意外错误。请稍后重试。"))
     m["sessions.failureGenericTitle"] = listOf(Node.Text("本次运行失败"))
     m["sessions.failureGenericNoReason"] = listOf(Node.Text("未记录原因。"))
     m["sessions.failureAlertPrefix"] = listOf(Node.Text("失败 · "), Node.Arg("title"))
@@ -9854,14 +9869,14 @@ private fun putSessionsZhHans31(m: MutableMap<String, List<Node>>) {
     m["sessions.timelineMarkerKindCrossing"] = listOf(Node.Text("跨项目交接"))
     m["sessions.timelineMarkerKindSchedule"] = listOf(Node.Text("定时任务"))
     m["sessions.timelineMarkerKindScheduledRun"] = listOf(Node.Text("定时运行"))
+}
+
+private fun putSessionsZhHans32(m: MutableMap<String, List<Node>>) {
     m["sessions.timelineMarkerKindDefault"] = listOf(Node.Text("时间线"))
     m["sessions.timelineOutcomeApproved"] = listOf(Node.Text("已批准"))
     m["sessions.timelineOutcomeRejected"] = listOf(Node.Text("已拒绝"))
     m["sessions.timelineOutcomeConfirmed"] = listOf(Node.Text("已确认"))
     m["sessions.timelineOutcomeSentBack"] = listOf(Node.Text("已退回"))
-}
-
-private fun putSessionsZhHans32(m: MutableMap<String, List<Node>>) {
     m["sessions.timelineOutcomeMerged"] = listOf(Node.Text("已合并"))
     m["sessions.timelineOutcomeBlocked"] = listOf(Node.Text("已阻塞"))
     m["sessions.timelineOutcomeAnswered"] = listOf(Node.Text("已回答"))
@@ -9876,7 +9891,7 @@ private fun putSessionsZhHans32(m: MutableMap<String, List<Node>>) {
     m["sessions.transcriptEarlierWaiting"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("较早 · 仍在等你处理")), "other" to listOf(Node.Text("较早 · "), Node.Arg("count"), Node.Text(" 项仍在等你处理")))))
 }
 
-internal val sessionsZhHans: Map<String, List<Node>> = buildMap(3212) {
+internal val sessionsZhHans: Map<String, List<Node>> = buildMap(3217) {
     putSessionsZhHans0(this)
     putSessionsZhHans1(this)
     putSessionsZhHans2(this)

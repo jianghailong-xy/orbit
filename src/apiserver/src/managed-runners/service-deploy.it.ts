@@ -16,6 +16,9 @@
  *
  * Neither is `components` (§9.9): an App of a web server and the Postgres preset, made by the `orbit service create` of
  * ORBIT_SERVICES_LAB_CLI through the runner's own routes and one card.
+ *
+ * Nor are `database` (§9.10), the loss of an App's volume and a restore to a chosen minute, which needs the bucket as well,
+ * and `power`, which kills the lab's virtual machine with SIGKILL while the database writes and boots it again.
  */
 
 import assert from 'node:assert/strict';
@@ -139,18 +142,18 @@ else {
 
     const said: string[] = [];
     let server: ChildProcess;
-    const boot = () => {
+    const boot = (over: Record<string, string> = {}) => {
       server = spawn(process.execPath, [__filename], {
-        env: { ...process.env, NODE_TEST_CONTEXT: undefined, ORBIT_SERVICES_LAB_ROLE: 'apiserver' }, stdio: ['ignore', 'pipe', 'inherit'],
+        env: { ...process.env, NODE_TEST_CONTEXT: undefined, ORBIT_SERVICES_LAB_ROLE: 'apiserver', ...over }, stdio: ['ignore', 'pipe', 'inherit'],
       });
       server.stdout!.on('data', (chunk: Buffer) => said.push(...chunk.toString('utf8').split('\n').filter(Boolean)));
     };
-    const crash = async () => {
+    const crash = async (over?: Record<string, string>) => {
       const gone = new Promise((resolve) => server.once('exit', resolve));
       server.kill('SIGKILL');
       await gone;
       await sleep(3_000);
-      boot();
+      boot(over);
     };
     boot();
     t.after(async () => { server.kill('SIGKILL'); await db.$disconnect(); });
@@ -228,7 +231,7 @@ else {
     });
 
     let id = '';
-    const existing = await db.managedService.findFirst({ where: { accountId: owner.id, name: { in: ['shop', 'drill'] }, deletedAt: null } });
+    const existing = await db.managedService.findFirst({ where: { accountId: owner.id, name: { in: ['shop', 'drill', 'ledger'] }, deletedAt: null } });
     if (existing) id = existing.id;
 
     if (PARTS.has('deploy')) {
@@ -416,7 +419,7 @@ else {
         const ageMs = Date.now() - newest.dataAt.getTime();
         assert.ok(ageMs <= 3_600_000, `${ageMs}`);
         const from = Date.now();
-        await backups.restore(caller, id, newest.id, false);
+        await backups.restore(caller, id, { backupId: newest.id }, false);
         const { downMs } = await settle(id, from);
         const after = await folderSums(id);
         assert.deepEqual(after, sums[1]);
@@ -427,14 +430,14 @@ else {
 
       await part('the oldest copy is restored in place, and that is undone', async () => {
         let from = Date.now();
-        await backups.restore(caller, id, first.id, false);
+        await backups.restore(caller, id, { backupId: first.id }, false);
         const back = await settle(id, from);
         const oldest = await folderSums(id);
         assert.deepEqual(oldest, sums[0]);
         const { undoBackupId } = await db.managedServiceRestore.findFirstOrThrow({ where: { serviceId: id, kind: 'RESTORE' }, orderBy: { startedAt: 'desc' } });
         await oneClaim(id);
         from = Date.now();
-        await backups.restore(caller, id, undoBackupId!, false);
+        await backups.restore(caller, id, { backupId: undoBackupId! }, false);
         const undone = await settle(id, from);
         const after = await folderSums(id);
         assert.deepEqual(after, sums[1]);
@@ -695,6 +698,233 @@ END
         await oneClaim(id);
         assert.equal(podName, (await read(id)).podName);
         say('deploys', { data: before, webDownMs: one.downMs, databaseDownMs: two.downMs, returnedMs: bad.downMs, failure: failed.failure });
+      });
+    }
+
+    if (PARTS.has('database') || PARTS.has('power')) {
+      const backups = createServiceBackups(lifecycle, BACKUPS)!;
+      // As in `components`: answers its health check, and runs what the drill asks of it.
+      const WEB = String.raw`exec perl -MIO::Socket::INET -e '
+$SIG{CHLD} = "IGNORE";
+my $s = IO::Socket::INET->new(LocalAddr => "0.0.0.0", LocalPort => 8080, Listen => 50, ReuseAddr => 1) or die;
+while (1) {
+  my $c = $s->accept or next;
+  if (fork) { close $c; next }
+  my ($path) = <$c> =~ /^GET (\S+)/;
+  while (<$c>) { last if /^\r?$/ }
+  syswrite $c, "HTTP/1.0 200 OK\r\n\r\n";
+  open STDOUT, ">&", $c; open STDERR, ">&", $c;
+  if ($path =~ s/^\/sh\?//) { $path =~ s/%(..)/chr hex $1/ge; exec "bash", "-c", $path }
+  print "ok"; exit;
+}'`;
+      const request = async (script: string, seconds: number) => {
+        const ip = (await kube.pods.get((await read(id)).podName!))!.status!.podIP;
+        const query = encodeURIComponent(script).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`);
+        return `curl -sN --max-time ${seconds} "http://${ip}:8080/sh?${query}"`;
+      };
+      const inWeb = async (script: string, seconds = 60) => guest(`${await request(script, seconds)} || true`);
+      const sql = (statement: string, seconds?: number) => inWeb(`psql "$DATABASE_URL" -qAtX -v ON_ERROR_STOP=1 -c "${statement}"`, seconds);
+      const until = async <T>(what: string, look: () => Promise<T | null | undefined | false>, ms = 15 * 60_000): Promise<T> => {
+        for (const from = Date.now(); ; await sleep(1_000)) {
+          const found = await look().catch(() => false as const);
+          if (found) return found;
+          assert.ok(Date.now() - from < ms, `never: ${what}`);
+        }
+      };
+      const answers = () => until('the database', async () => await sql('select 1', 5) === '1');
+      const log = async () => db.managedServiceDatabaseLog.findFirstOrThrow({ where: { serviceId: id, pvcName: (await read(id)).pvcName } });
+      const notices = (kind: string) => said.filter((line) => line.startsWith('NOTICE') && line.includes(`"${kind}"`)).map((line) => JSON.parse(line.slice(7)) as ServiceNotice);
+      const iso = (ms: number) => new Date(ms).toISOString();
+
+      /**
+       * A client that writes one row after another. What the database acknowledged is kept here, outside the app: the id of
+       * each row and its time by the clock of the database, printed once the commit has returned.
+       */
+      const writer = async (perSecond: number) => {
+        const statements = `while :; do echo "insert into ledger(data) values (md5(random()::text)) returning id, (extract(epoch from at) * 1000)::bigint;"; echo "select pg_sleep(${1 / perSecond});"; done`
+          + ' | psql "$DATABASE_URL" -qAtX -F , -v ON_ERROR_STOP=1 2>/dev/null';
+        const child = spawn(process.env.ORBIT_SERVICES_LAB_SSH!, ['guest', 'sh', '-c', `'${await request(statements, 3_600)}'`], { stdio: ['ignore', 'pipe', 'ignore'] });
+        // It also ends by itself, with the Pod or the machine.
+        const gone = new Promise((resolve) => child.once('close', resolve));
+        const acks: { id: number; at: number }[] = [];
+        let rest = '';
+        child.stdout.on('data', (chunk: Buffer) => {
+          const lines = (rest + chunk.toString('utf8')).split('\n');
+          rest = lines.pop()!;
+          for (const line of lines) {
+            const [, row, at] = /^(\d+),(\d+)$/.exec(line) ?? [];
+            if (row) acks.push({ id: Number(row), at: Number(at) });
+          }
+        });
+        await until('the first acknowledged write', async () => acks.length > 0, 60_000);
+        return {
+          acks,
+          stop: async () => {
+            await guestScript("pkill -f '^curl -sN --max-time 3600'; true").catch(() => undefined);
+            child.kill();
+            await gone;
+          },
+        };
+      };
+      const stored = async () => new Set((await inWeb('psql "$DATABASE_URL" -qAtXc "select id from ledger"', 120)).split('\n').filter(Boolean).map(Number));
+
+      if (!id) await part('an app with the Postgres preset, whose log is collected as soon as it runs', async () => {
+        const from = Date.now();
+        id = (await lifecycle.create(caller, { name: 'ledger', components: [
+          { name: 'db', preset: 'postgres' },
+          { name: 'web', from: { image: 'postgres:17.12-bookworm' }, command: WEB, port: 8080, healthPath: '/health', folders: [{ name: 'uploads', path: '/srv/uploads' }] },
+        ] })).id;
+        const { downMs } = await settle(id, from);
+        await answers();
+        await sql('create table ledger(id bigserial primary key, at timestamptz not null default clock_timestamp(), data text)');
+        await inWeb('echo first > /srv/uploads/note; sync');
+        say('create', { ms: downMs });
+      });
+
+      if (PARTS.has('database')) {
+        let minute = 0;
+        let row = 0;
+        await part('a row is deleted by mistake, and the drill keeps the minute before it', async () => {
+          // The first copy begins as soon as the app runs, so it may be from before the note: a second one has it.
+          const copy = (dataAt: Prisma.DateTimeFilter) => until('a copy that its log goes on from', () =>
+            db.managedServiceBackup.findFirst({ where: { serviceId: id, state: 'DONE', databaseLogId: { not: null }, dataAt } }));
+          await copy({});
+          const noted = new Date();
+          await db.managedService.update({ where: { id }, data: { backupDueAt: noted } });
+          await copy({ gte: noted });
+          const client = await writer(50);
+          await sleep(75_000);
+          row = client.acks[10].id;
+          minute = Number(await sql('select (extract(epoch from clock_timestamp()) * 1000)::bigint'));
+          await sleep(5_000);
+          await sql(`delete from ledger where id = ${row}`);
+          await inWeb('echo later > /srv/uploads/note; sync');
+          await sleep(5_000);
+          await client.stop();
+          assert.equal(await sql(`select count(*) from ledger where id = ${row}`), '0');
+          say('a row is deleted', { row, minuteBefore: iso(minute) });
+        });
+
+        await part('a storage that refuses is told of before the volume is full, and the log is sent once it answers', async () => {
+          await until('a complete log', async () => (await log()).completeUntil!.getTime() > minute);
+          const space = async () => {
+            const [size, used] = (await guest(`df -B1 --output=size,used ${await mount(id)} | tail -1`)).split(/\s+/).map(Number);
+            return { usedPercent: Math.round(used / size * 100), spool: Number(await guest(`ls ${await mount(id)}/data/db-data/archive | grep -c gz || true`)) };
+          };
+          const before = await space();
+          await crash({ ORBIT_SERVICE_BACKUP_S3_SECRET_ACCESS_KEY: 'wrong' });
+          const from = Date.now();
+          await sql('create table if not exists churn(id int primary key, data text)');
+          // Text that gzip can hardly make smaller, written over and over: the log grows, and the table does not.
+          let busy = true;
+          let refused = '';
+          const churn = (async () => {
+            while (busy && !refused) {
+              refused = await sql("insert into churn select i, (select string_agg(md5(random()::text || i || g), '') from generate_series(1, 200) g) from generate_series(1, 5000) i "
+                + 'on conflict (id) do update set data = excluded.data', 60);
+            }
+          })();
+          const [notice] = await until('the notice', async () => { const all = notices('DATABASE_LOG_STOPPED'); return all.length ? all : null; });
+          const toldAfterMs = Date.now() - from;
+          const at = await space();
+          busy = false;
+          await churn;
+          assert.equal(refused, '');
+          const fullest = await space();
+          assert.ok(at.usedPercent > before.usedPercent && fullest.usedPercent < 100, JSON.stringify({ before, at, fullest }));
+          await answers();
+          assert.equal((await read(id)).state, 'RUNNING');
+          await crash();
+          await until('the end of the alert', async () => notices('DATABASE_LOG_BACK').length === 1);
+          await until('an empty spool', async () => (await space()).spool <= 1);
+          assert.equal(notices('DATABASE_LOG_STOPPED').length, 1);
+          say('a blocked archive', { before, whenTold: at, toldAfterMs, notice, fullest, after: await space() });
+        });
+
+        await part('the weekly test restores the copy and replays the log after it, from the storage alone', async () => {
+          const test = await until('the restore test', () => db.managedServiceRestore.findFirst({ where: { serviceId: id, kind: 'TEST', state: { not: 'RUNNING' } } }), 25 * 60_000);
+          assert.equal(test.state, 'DONE', test.failure ?? '');
+          assert.ok((test.database as { segments: number }).segments > 0, JSON.stringify(test.database));
+          say('weekly test', { state: test.state, tookMs: test.endedAt!.getTime() - test.startedAt.getTime(), database: test.database, folders: test.folders });
+        });
+
+        await part('the volume is lost while a client writes, and comes back from outside the cluster', async () => {
+          const client = await writer(50);
+          await sleep(200_000);
+          const gone = await read(id);
+          const lostAt = Date.now();
+          await guest(`k3s kubectl -n orbit-cloud-services delete pvc ${gone.pvcName} --wait=false; k3s kubectl -n orbit-cloud-services delete pod ${gone.podName} --grace-period=0 --force --wait=false`);
+          await until('the end of the volume', async () => {
+            const images = await guest('cephadm shell -- rbd ls orbit-mr-rbd 2>/dev/null; cephadm shell -- rbd trash ls orbit-mr-rbd 2>/dev/null');
+            return !(await claims()).includes(`persistentvolumeclaim/${gone.pvcName}`) && !images;
+          });
+          await client.stop();
+          await until('the app without its volume', async () => (await read(id)).healthDetail === 'The hosted service volume is missing.');
+          const from = Date.now();
+          await backups.restore(caller, id, { at: new Date() }, false);
+          const { downMs } = await settle(id, from);
+          await answers();
+          const kept = await stored();
+          const acknowledged = client.acks.at(-1)!;
+          const restored = client.acks.filter((ack) => kept.has(ack.id)).at(-1)!;
+          // One client, so its rows were committed in order: what is missing is the end alone.
+          assert.deepEqual(client.acks.filter((ack) => ack.id <= restored.id && !kept.has(ack.id)), []);
+          const lostMs = acknowledged.at - restored.at;
+          assert.ok(lostMs <= 5 * 60_000, `${lostMs}`);
+          const done = await db.managedServiceRestore.findFirstOrThrow({ where: { serviceId: id, kind: 'RESTORE' }, orderBy: { startedAt: 'desc' } });
+          say('restore after the loss', {
+            lostAt: iso(lostAt), acknowledgedWrites: client.acks.length, lastAcknowledged: iso(acknowledged.at), lastRestored: iso(restored.at),
+            lostSeconds: lostMs / 1000, restoreMs: downMs, database: done.database, notice: notices('RESTORED').at(-1)!.message,
+          });
+        });
+
+        await part('a restore to the chosen minute brings the deleted row back, and is undone', async () => {
+          await oneClaim(id);
+          const last = await sql('select max(id) from ledger');
+          let from = Date.now();
+          await backups.restore(caller, id, { at: new Date(minute) }, false);
+          const { downMs } = await settle(id, from);
+          await answers();
+          assert.equal(await sql(`select count(*) from ledger where id = ${row}`), '1');
+          assert.equal(await sql(`select count(*) from ledger where at > to_timestamp(${minute} / 1000.0)`), '0');
+          assert.equal(await inWeb('cat /srv/uploads/note'), 'first');
+          const { undoBackupId, database } = await db.managedServiceRestore.findFirstOrThrow({ where: { serviceId: id, kind: 'RESTORE' }, orderBy: { startedAt: 'desc' } });
+          const newest = await sql('select max(at) from ledger');
+          await oneClaim(id);
+          from = Date.now();
+          await backups.restore(caller, id, { backupId: undoBackupId! }, false);
+          const undone = await settle(id, from);
+          await answers();
+          assert.equal(await sql('select max(id) from ledger'), last);
+          assert.equal(await sql(`select count(*) from ledger where id = ${row}`), '0');
+          say('restore to a minute', { asked: iso(minute), row, newestRow: newest, database, downMs, undoDownMs: undone.downMs });
+        });
+      }
+
+      if (PARTS.has('power')) await part('the power of the machine is cut while the database writes', async () => {
+        const cuts: Record<string, unknown>[] = [];
+        const acks: number[] = [];
+        for (let round = 0; round < Number(process.env.ORBIT_SERVICES_LAB_CUTS ?? 5); round += 1) {
+          const client = await writer(1_000);
+          await sleep(8_000 + Math.random() * 25_000);
+          await run('systemctl', ['kill', '--signal=SIGKILL', 'orbit-mr-lab.service']);
+          const from = Date.now();
+          await until('the end of the machine', () => run('systemctl', ['is-active', 'orbit-mr-lab.service']).then(() => false, () => true), 60_000);
+          await client.stop();
+          acks.push(...client.acks.map((ack) => ack.id));
+          await run(join(process.env.ORBIT_SERVICES_LAB_SSH!, '../start.sh'), [], { maxBuffer: 1 << 24 });
+          const bootedMs = Date.now() - from;
+          await until('the app', async () => (await read(id)).state === 'RUNNING' && await sql('select 1', 5) === '1');
+          const kept = await stored();
+          const lost = acks.filter((ack) => !kept.has(ack));
+          cuts.push({ acknowledged: client.acks.length, lost: lost.length, bootedMs, backMs: Date.now() - from });
+          say('power cut', cuts.at(-1)!);
+          assert.deepEqual(lost, []);
+        }
+        const collected = Date.now();
+        await until('a complete log after the cuts', async () => (await log()).completeUntil!.getTime() > collected);
+        assert.equal((await log()).failure, null);
+        say('power cuts', { cuts: cuts.length, acknowledged: acks.length, lost: 0 });
       });
     }
 
