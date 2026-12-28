@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 import { Prisma, PrismaClient, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
-import type { IntegrationJobCommand, IntegrationJobResultRequest } from '@orbit/shared';
+import { RunStatus, type IntegrationJobCommand, type IntegrationJobResultRequest } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { prismaClientFor } from '../prisma/prisma-client';
@@ -11,6 +11,9 @@ import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '.
 import { criteriaFromDefinitions } from '../projects/project-acceptance';
 import { ProjectAcceptanceService } from '../projects/project-acceptance.service';
 import { IN_FLIGHT_JOB_STATES_SQL } from '../projects/in-flight-job-states';
+import { LandingCandidateService } from '../projects/landing-candidate.service';
+import { LandingVerifierService } from '../projects/landing-verifier.service';
+import { PolicyGateService } from '../projects/policy-gate.service';
 import { enqueueForDoneTask, INTEGRATION_JOB_CLAIM } from '../projects/project-integration-job';
 import { configureProjectIntegration } from '../projects/project-integration-line';
 import { ProjectOpenItemService } from '../projects/project-open-item.service';
@@ -38,6 +41,7 @@ export interface StagingStack {
   projects: ProjectsService;
   receipts: MergeReceiptService;
   openItems: ProjectOpenItemService;
+  candidates: LandingCandidateService;
   jobs: IntegrationJobRelay;
   api: RunnerApiController;
 }
@@ -62,13 +66,16 @@ export async function connectStaging(url: string): Promise<StagingStack> {
   const tasks = new TasksService(prisma, sessions, realtime);
   const jobs = new IntegrationJobRelay(prisma, openItems);
   const push = new Proxy({}, { get: () => async () => undefined }) as never;
+  const verifiers = new LandingVerifierService(prisma, sessions);
+  const gate = new PolicyGateService(prisma, verifiers, sessions, openItems, realtime, push);
+  const candidates = new LandingCandidateService(prisma, gate, verifiers, sessions, openItems, realtime, undefined, push);
   const api = new RunnerApiController(
     prisma, queue, realtime, push, {} as never,
     { expand: async (_ownerId: string, content?: string) => content } as never,
     { appendFor: async (_tx: unknown, _sessionId: string, content?: string) => content } as never,
-    undefined, undefined, tasks, undefined, undefined, openItems, jobs,
+    undefined, undefined, tasks, undefined, sessions, openItems, jobs,
   );
-  return { db, prisma, sessions, tasks, acceptance, projects, receipts: new MergeReceiptService(prisma), openItems, jobs, api };
+  return { db, prisma, sessions, tasks, acceptance, projects, receipts: new MergeReceiptService(prisma), openItems, candidates, jobs, api };
 }
 
 export interface StagingWorld {
@@ -212,6 +219,61 @@ export const STAGED: Omit<IntegrationJobResultRequest, 'claimGeneration' | 'leas
   testedSha: 'd'.repeat(40), testedTreeSha: 'e'.repeat(40), landedSha: 'd'.repeat(40), landedTreeSha: 'e'.repeat(40),
   aheadOfUpstream: 1,
 };
+
+/**
+ * A candidate of `task`'s staged work that conflicts with main: its item is handed to the task's own finished session,
+ * which is revived to fix it (§8.1 W7). Answers the candidate's item.
+ */
+export async function conflictedCandidate(stack: StagingStack, w: StagingWorld, task: StagedTask): Promise<string> {
+  const { deliveredSha } = await stack.db.task.findUniqueOrThrow({ where: { id: task.taskId }, select: { deliveredSha: true } });
+  await stack.db.session.update({ where: { id: task.sessionId }, data: {
+    endReason: 'task_done', cancelRequestedAt: new Date(), numTurns: 1, branchSha: deliveredSha,
+    runtimeSessionId: `runtime-${task.sessionId}`,
+  } });
+  await stack.db.conversationTurn.create({ data: {
+    sessionId: task.sessionId, seq: 1, clientTurnId: SessionsService.initialTurnClientId(task.sessionId), kind: 'message',
+    content: 'work', status: 'ANSWERED',
+  } });
+  const codebase = await stack.db.projectCodebase.findFirstOrThrow({ where: { projectId: w.projectId } });
+  const { candidateId, landingId } = await stack.candidates.createCandidate({
+    ownerId: w.ownerId, projectId: w.projectId, codebaseId: codebase.id, sourceTaskIds: [task.taskId],
+    sourceCommits: [{ taskId: task.taskId, sha: deliveredSha!, ref: codebase.integrationRef }],
+  });
+  await stack.db.projectIntegrationJob.updateMany({
+    where: { landingId, kind: 'PREPARE_CANDIDATE' }, data: { state: 'CONFLICT', finishedAt: new Date() },
+  });
+  const failed = await stack.candidates.onPrepareCompleted({
+    ownerId: w.ownerId, candidateId, outcome: 'CONFLICT', conflicts: ['docs/ledger.txt'],
+  });
+  const item = await stack.db.projectOpenItem.findUniqueOrThrow({ where: { id: failed.openItemId! } });
+  assert.equal(item.workSessionId, task.sessionId, 'CONTROL: the author has the item');
+  return item.id;
+}
+
+/** The revived author commits a fix and its session finishes, through the runner's own door. */
+export async function finishFix(stack: StagingStack, w: StagingWorld, task: StagedTask): Promise<void> {
+  const { db } = stack;
+  const turn = await db.conversationTurn.findFirstOrThrow({ where: { sessionId: task.sessionId, status: 'PENDING' } });
+  const now = new Date();
+  const leaseOwner = randomUUID();
+  const generation = randomUUID();
+  await db.conversationTurn.update({
+    where: { id: turn.id }, data: { status: 'ANSWERED', outcome: 'ANSWERED', deliveredAt: now, answeredAt: now },
+  });
+  await db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('orbit.claim_reads_session_engine', '1', true)`;
+    await tx.session.update({ where: { id: task.sessionId }, data: {
+      turnState: null, inboxLeaseOwner: leaseOwner, inboxLeaseGeneration: generation, cancelRequestedAt: now,
+      endReason: 'task_done', lastAssistantText: 'Fixed.',
+    } });
+    await tx.inboxLeaseGeneration.updateMany({ where: { sessionId: task.sessionId, retiredAt: null }, data: { retiredAt: now } });
+    await tx.inboxLeaseGeneration.create({ data: { generation, sessionId: task.sessionId, leaseOwner } });
+  });
+  await stack.api.finalize({ id: w.runnerId } as never, task.sessionId, {
+    status: RunStatus.SUCCEEDED, isolationStatus: 'worktree', branch: task.branch, branchSha: nextSha(),
+    baseSha: 'b'.repeat(40), leaseOwner,
+  } as never);
+}
 
 export function stageJobs(stack: StagingStack, taskId: string) {
   return stack.db.projectIntegrationJob.findMany({

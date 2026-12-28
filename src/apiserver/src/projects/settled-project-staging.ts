@@ -9,6 +9,7 @@ import { branchName, taskLandingSql } from './project-criterion-landing';
 import { PROJECT_DONE_CAUSE, stagingEndedReason } from './project-integration-event';
 import { queueLandingRetry } from './project-integration-job';
 import { stopInFlightJob } from './project-integration-line';
+import { resolveCandidateItemsOnMain, settledStagingSql } from './settled-staging-scope';
 
 /**
  * Staging and a project's end. A `STAGE_TASK` puts a finished task's commit on the project branch, where a landing
@@ -27,9 +28,10 @@ import { stopInFlightJob } from './project-integration-line';
  *    them. It is what finishes a DONE write whose process died before its staging was ended, and what clears what was
  *    left before this existed.
  *
- * Only `STAGE_TASK` is ended. A v1 landing, a promotion and a candidate with its jobs carry work to main, and a
- * task-level item is about that task's own work: a DONE project keeps all of them as they are. No commit, branch or
- * receipt is touched, and the reason on each ended job says whether its task's work is known to be on main.
+ * Only `STAGE_TASK` is ended. A v1 landing, a promotion, a candidate with its jobs, and the staging of a failed
+ * candidate's fix (`settled-staging-scope.ts`) carry work to main, and a task-level item is about that task's own work:
+ * a DONE project keeps all of them as they are. No commit, branch or receipt is touched, and the reason on each ended
+ * job says whether its task's work is known to be on main.
  */
 const logger = new Logger('SettledProjectStaging');
 
@@ -68,8 +70,8 @@ export async function endStagingOfDoneProject(
              COALESCE((${Prisma.raw(taskLandingSql('t'))}) = 'ON_UPSTREAM', false) AS "onMain"
         FROM "project_integration_job" j
         LEFT JOIN "task" t ON t."id" = j."task_id"
-       WHERE j."project_id" = ${projectId}::uuid AND j."kind" = 'STAGE_TASK'
-         AND j."state" IN ${IN_FLIGHT_JOB_STATES_SQL}
+       WHERE j."project_id" = ${projectId}::uuid
+         AND j."state" IN ${IN_FLIGHT_JOB_STATES_SQL} AND ${settledStagingSql('j')}
        ORDER BY j."id"`);
     let jobs = 0;
     for (const job of staging) {
@@ -82,6 +84,7 @@ export async function endStagingOfDoneProject(
         reason: stagingEndedReason({ mainBranch, sourceRef: job.sourceRef, onMain: job.onMain }),
       });
       if (stopped.outcome === 'CANCELLED' || stopped.outcome === 'ENDED') jobs += 1;
+      if (job.onMain) await resolveCandidateItemsOnMain(tx, { jobId: job.id }, now);
     }
     // A line-sync item another kind of job still waits for stays: that job carries work to main.
     const items = await tx.$executeRaw(Prisma.sql`
@@ -105,7 +108,8 @@ function stagingOnlySyncItemSql(alias: string): Prisma.Sql {
          AND ${item}."dedupe_key" = 'IMS:' || staging."serial_key")
     AND NOT EXISTS (
       SELECT 1 FROM "project_integration_job" waiting
-       WHERE waiting."project_id" = ${item}."project_id" AND waiting."kind" NOT IN ('STAGE_TASK', 'OBSERVE_LANDING')
+       WHERE waiting."project_id" = ${item}."project_id" AND waiting."kind" <> 'OBSERVE_LANDING'
+         AND NOT ${settledStagingSql('waiting')}
          AND waiting."state" IN ${IN_FLIGHT_JOB_STATES_SQL}
          AND ${item}."dedupe_key" = 'IMS:' || waiting."serial_key")`;
 }
@@ -170,7 +174,7 @@ export async function runSettledStagingPass(
     SELECT p."id" FROM "project" p
      WHERE p."status" = 'DONE' AND (
        EXISTS (SELECT 1 FROM "project_integration_job" j
-                WHERE j."project_id" = p."id" AND j."kind" = 'STAGE_TASK'
+                WHERE j."project_id" = p."id" AND ${settledStagingSql('j')}
                   AND j."state" IN ${IN_FLIGHT_JOB_STATES_SQL})
        OR EXISTS (SELECT 1 FROM "project_open_item" item
                    WHERE item."project_id" = p."id" AND ${stagingOnlySyncItemSql('item')}))

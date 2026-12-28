@@ -46,6 +46,7 @@ import { queueLandingObservationIfPending } from './landing-observation';
 // sets a candidate is written with, and `project-promotion.ts` needs the shape a check reports.
 import type { PromotionSourceKind, PromotionState } from './project-promotion';
 import { IN_FLIGHT_JOB_STATES } from './in-flight-job-states';
+import { answersCandidateItem, resolveCandidateItemsOnMain, taskOnMain } from './settled-staging-scope';
 
 /**
  * Integration jobs: the platform's own git work (`docs/project-integration-line-contract.md` §2).
@@ -1328,6 +1329,9 @@ export async function queueLandingRetry(
     cause?: EnqueueCause;
     /** Force check-free `STAGE_TASK` (Phase 2 W7 candidate re-entry even if policy confirmation or ref differs). */
     forceStageTask?: boolean;
+    /** The items this generation answers, which the caller marks once it is queued: a failed candidate's fix is staged
+     *  in a DONE project too (`settled-staging-scope.ts`). */
+    answersItemIds?: readonly string[];
   },
 ): Promise<{ jobId: string; generation: number; sourceRef: string; landingSessionId: string } | null> {
   const task = await tx.task.findFirst({
@@ -1352,6 +1356,7 @@ export async function queueLandingRetry(
         session: { id: work.id, branch: work.branch, runnerId: work.assignedRunnerId },
         retry: input.retry,
         cause: input.cause ?? (input.retry ? 'RETRY' : 'DONE'),
+        answersItemIds: input.answersItemIds,
       })
     : await queueLandTask(tx, {
         ownerId: input.ownerId,
@@ -1555,6 +1560,7 @@ async function landAgainAfterLandingFix(
       taskId: input.taskId,
       retry,
       forceStageTask: true,
+      answersItemIds: [held.id],
     });
     if (queued) await markOpenItemsHandling(tx, [held.id], { ...handling, jobId: queued.jobId });
     return true;
@@ -2841,7 +2847,8 @@ async function projectIsDone(tx: Prisma.TransactionClient, projectId: string): P
  *
  * A DONE project queues none, whichever door asked: null, like every other "nothing queued". The generation is still
  * recorded, already ended by the project's DONE, so its timeline says why nothing runs and a reopen knows the task
- * is owed one (`settled-project-staging.ts`).
+ * is owed one (`settled-project-staging.ts`). The fix of a failed candidate is queued as in an OPEN project, unless
+ * its work is on main (`settled-staging-scope.ts`).
  */
 async function queueStageTask(
   tx: Prisma.TransactionClient,
@@ -2855,6 +2862,7 @@ async function queueStageTask(
     idempotencyKey?: string;
     retry?: LandingRetryRequest;
     cause?: EnqueueCause;
+    answersItemIds?: readonly string[];
   },
 ): Promise<{ jobId: string; landingSessionId: string } | null> {
   const inflight = await tx.projectIntegrationJob.count({
@@ -2887,7 +2895,9 @@ async function queueStageTask(
   await tx.$queryRaw(Prisma.sql`
     SELECT "id" FROM "project_codebase" WHERE "id" = ${input.codebase.id}::uuid FOR KEY SHARE`);
   const projectDone = await projectIsDone(tx, input.projectId);
-  const targetRef = input.targetRef ?? (projectDone ? input.codebase.integrationRef : await resolveStageTaskTargetRef(tx, {
+  const onMain = projectDone && await taskOnMain(tx, input.taskId);
+  const refused = projectDone && (onMain || !await answersCandidateItem(tx, input.answersItemIds ?? []));
+  const targetRef = input.targetRef ?? (refused ? input.codebase.integrationRef : await resolveStageTaskTargetRef(tx, {
     projectId: input.projectId,
     taskId: input.taskId,
     codebase: input.codebase,
@@ -2898,7 +2908,8 @@ async function queueStageTask(
   });
   const sourceSha = deliveredCommitOffered(delivered, input.session);
 
-  const landing = await openTaskLanding(tx, {
+  // A refused generation is no attempt: it opens no landing, which nothing would settle.
+  const landing = refused ? null : await openTaskLanding(tx, {
     ownerId: input.ownerId,
     projectId: input.projectId,
     codebaseId: input.codebase.id,
@@ -2914,10 +2925,10 @@ async function queueStageTask(
       ownerId: input.ownerId,
       codebaseId: input.codebase.id,
       kind: 'STAGE_TASK' satisfies IntegrationJobKind,
-      ...(projectDone ? { state: 'CANCELLED', cancelRequestedAt: now, finishedAt: now } : {}),
+      ...(refused ? { state: 'CANCELLED', cancelRequestedAt: now, finishedAt: now } : {}),
       generation,
       taskId: input.taskId,
-      landingId: landing.id,
+      landingId: landing?.id ?? null,
       sessionId: input.session.id,
       serialKey: integrationSerialKey({
         kind: 'STAGE_TASK',
@@ -2945,12 +2956,10 @@ async function queueStageTask(
     select: { id: true },
   });
   if (!created[0]?.id) {
-    await discardOpenedLanding(tx, landing);
+    if (landing) await discardOpenedLanding(tx, landing);
     return null;
   }
-  if (projectDone) {
-    const [work] = await tx.$queryRaw<Array<{ landing: string }>>(Prisma.sql`
-      SELECT (${Prisma.raw(taskLandingSql('t'))}) AS "landing" FROM "task" t WHERE t."id" = ${input.taskId}::uuid`);
+  if (!landing) {
     await appendIntegrationJobEvent(tx, {
       jobId: created[0].id,
       key: 'cancelled',
@@ -2960,12 +2969,13 @@ async function queueStageTask(
       reason: stagingEndedReason({
         mainBranch: shortBranchName(input.codebase.upstreamRef),
         sourceRef: `refs/heads/${input.session.branch}`,
-        onMain: work?.landing === 'ON_UPSTREAM',
+        onMain,
       }),
       data: { cause: PROJECT_DONE_CAUSE, state: 'CANCELLED' },
       text: 'Not staged · the project is done',
       at: now,
     });
+    if (onMain) await resolveCandidateItemsOnMain(tx, { itemIds: input.answersItemIds ?? [] }, now);
     return null;
   }
   const cause = input.cause ?? 'DONE';

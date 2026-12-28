@@ -7,6 +7,7 @@ import { everyPrerequisiteDoneOrRetiredSql } from '../tasks/task-dependencies';
 import type { ProjectPanoramaBuckets } from './project-panorama';
 import { IN_FLIGHT_JOB_STATES } from './in-flight-job-states';
 import { projectTaskWorkStateSql } from './project-task-work-state';
+import { settledStagingSql } from './settled-staging-scope';
 
 /** One project-index row's exhaustive task lanes and most recent task activity. */
 export interface ProjectListRollup {
@@ -325,9 +326,9 @@ export async function readProjectSidebarRollups(
 /**
  * The reader's projects that are no longer OPEN (recorded done, cancelled) while a landing of theirs
  * is still in flight: a landing candidate in a non-terminal state, or an integration job queued,
- * running or waiting on its pull request (an observation is not one, nor is a DONE project's staging,
- * as `readProjectListBindings` counts). The rail lists them beside the OPEN projects so a project recorded done while its work is
- * still landing keeps its landing line instead of reading as a bare DONE.
+ * running or waiting on its pull request (an observation is not one, nor is the staging that ends with a
+ * DONE project, as `readProjectListBindings` counts). The rail lists them beside the OPEN projects so a
+ * project recorded done while its work is still landing keeps its landing line instead of reading as a bare DONE.
  *
  * Starts from the work in flight, which is a handful of rows, never from the owner's closed
  * projects, which only grow: this runs on the rail's 15-second poll.
@@ -347,9 +348,7 @@ export async function readClosedProjectsLanding(
           WHERE j."owner_id" = ${ownerId}::uuid
             AND j."state" IN (${Prisma.join([...IN_FLIGHT_JOB_STATES])})
             AND j."kind" <> 'OBSERVE_LANDING'
-            AND NOT (j."kind" = 'STAGE_TASK' AND EXISTS (
-              SELECT 1 FROM "project" owner_project
-               WHERE owner_project."id" = j."project_id" AND owner_project."status" = 'DONE'))
+            AND NOT ${settledStagingSql('j')}
          UNION
          SELECT c."project_id"
            FROM "project_landing_candidate" c

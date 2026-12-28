@@ -63,12 +63,12 @@ import {
   readProjectLandTaskViews,
 } from './project-task-integration';
 import {
-  IN_FLIGHT_JOB_STATES,
   IN_FLIGHT_JOB_STATES_SQL,
   LIVE_CANDIDATE_STATES_SQL,
   MOVING_CANDIDATE_STATES_SQL,
 } from './in-flight-job-states';
 import { computeCandidateQuiet, isPolicySessionEnded } from './landing-candidate';
+import { settledStagingSql } from './settled-staging-scope';
 import { pullRequestBlockingCode, pullRequestViewOf, pullRequestWaitSummary } from './pull-request-landing';
 
 // SR36 and §1.1's repository condition live beside their SQL spellings, in the landing module; they
@@ -264,14 +264,6 @@ export async function readProjectListBindings(
     select: {
       ...LINE_COLUMNS,
       projectId: true,
-      // An observation is not an integration attempt (§10.6, A-Q23): it is not counted here.
-      // Nor is a DONE project's staging, which is being ended (`settled-project-staging.ts`).
-      _count: { select: { integrationJobs: {
-        where: {
-          state: { in: [...IN_FLIGHT_JOB_STATES] }, kind: { not: 'OBSERVE_LANDING' },
-          OR: [{ kind: { not: 'STAGE_TASK' } }, { project: { status: { not: 'DONE' } } }],
-        },
-      } } },
     },
   });
   // The line's job is the one the integration view describes, read through that view's own function
@@ -291,12 +283,13 @@ export async function readProjectListBindings(
       ? (row.integrationRef === row.upstreamRef ? 'MAIN' : 'PROJECT_BRANCH')
       : null);
     if (!line) continue;
-    const lead = inFlight.get(row.projectId)?.[0];
+    const jobs = inFlight.get(row.projectId) ?? [];
+    const lead = jobs[0];
     const inFlightView = lead ? inFlightOf(lead) : undefined;
     binding.integration = {
       line,
       ref: branchName(row.integrationRef),
-      activeJobCount: row._count.integrationJobs + extraCandidates,
+      activeJobCount: jobs.length + extraCandidates,
       ...(inFlightView ? { inFlight: inFlightView } : {}),
       ...(overlay ? { activeCandidate: overlay.activeCandidate } : {}),
     };
@@ -1266,11 +1259,9 @@ async function readInFlightJobsForProjects(
      WHERE j."project_id" IN (${ids})
        AND j."state" IN ${IN_FLIGHT_JOB_STATES_SQL}
        ${observations === 'EXCLUDE' ? Prisma.sql`AND j."kind" <> 'OBSERVE_LANDING'
-         -- A DONE project stages nothing: what it has left is being ended (settled-project-staging.ts), and is no
-         -- landing for a page to draw as queued, running or blocked. The queue's own readers still see it.
-         AND NOT (j."kind" = 'STAGE_TASK' AND EXISTS (
-           SELECT 1 FROM "project" owner_project
-            WHERE owner_project."id" = j."project_id" AND owner_project."status" = 'DONE'))` : Prisma.empty}
+         -- A DONE project's staging is being ended (settled-project-staging.ts), and is no landing for a page to draw
+         -- as queued, running or blocked. The queue's own readers still see it.
+         AND NOT ${settledStagingSql('j')}` : Prisma.empty}
        ${jobId ? Prisma.sql`AND j."id" = ${jobId}::uuid` : Prisma.empty}
     ),
     uncovered_candidates AS (
