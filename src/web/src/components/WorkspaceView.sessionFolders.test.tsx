@@ -492,6 +492,12 @@ describe('the session list on a phone (docs/mocks/mobile-web-session-list)', { t
 });
 
 describe('folders in the session list', { timeout: 60_000 }, () => {
+  it('pairs New session with the workspace and the view menu with search on desktop', async () => {
+    await mountOnLoose();
+    expect(mounted().querySelector('.session-col-head button.session-new')?.textContent).toContain('New session');
+    expect(mounted().querySelector('.session-search')?.parentElement?.querySelector('.session-scope-menu')?.textContent).toBe('Open');
+  });
+
   it('draws the workspace’s folders above the list, reporting for the sessions filed in them', async () => {
     await mountOnLoose();
 
