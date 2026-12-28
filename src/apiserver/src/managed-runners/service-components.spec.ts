@@ -79,8 +79,8 @@ test('an app has a limit on each thing, and all of them together fit the start c
   const image: ComponentImage = { env: [`A=${'x'.repeat(24 * 1024 - 20)}`], user: null, workingDir: `/${'w'.repeat(4095)}` };
   const full = app(...many(SERVICE_COMPONENTS_MAX).map((component, i) => ({ ...component, command: '\n'.padEnd(4096, '\n').replace(/^./s, 'x'), environment: i ? {} : variables(5, '\n'.repeat(16 * 1024)) })));
   const components = await resolveComponents(full.components, async () => ({ digest: null, image }));
-  // A secret's value is JSON too: six bytes for each of its bytes at the very most, and its limit is on the JSON.
-  assert.ok(Buffer.byteLength(JSON.stringify(componentsJson(components))) + APP_SECRETS_MAX_BYTES < 1024 * 1024);
+  // Secrets of nothing but line breaks take twice their size.
+  assert.ok(Buffer.byteLength(JSON.stringify(componentsJson(components))) + 2 * APP_SECRETS_MAX_BYTES < 1024 * 1024);
   await assert.rejects(resolveComponents(full.components, async () => ({ digest: null, image: { ...image, env: ['A='.padEnd(25 * 1024, 'x')] } })), /The image of c0 sets more than 24 KiB/);
 });
 

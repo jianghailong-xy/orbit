@@ -13,17 +13,24 @@
  *
  * The part `backup` is not one of the default ones: it needs the five ORBIT_SERVICE_BACKUP_S3_* settings of a bucket that a
  * Pod can reach, which is one on a public address.
+ *
+ * Neither is `components` (§9.9): an App of a web server and the Postgres preset, made by the `orbit service create` of
+ * ORBIT_SERVICES_LAB_CLI through the runner's own routes and one card.
  */
 
 import assert from 'node:assert/strict';
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
 import https from 'node:https';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual, promisify } from 'node:util';
 
-import type { ManagedService, PrismaClient } from '@prisma/client';
+import type { ModuleRef } from '@nestjs/core';
+import { type ManagedService, Prisma, type PrismaClient, type Runner } from '@prisma/client';
 
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -34,8 +41,13 @@ import { ManagedRunnerAdmissionController } from './managed-runner-admission.con
 import type { ManagedRunnerProfile } from './managed-runner-profile';
 import type { ManagedRunnerRuntime } from './managed-runner-runtime';
 import { RegistryImageResolver } from './sandbox-registry';
+import { SERVICE_CREATE_APPROVAL_TOOL_NAME, serviceCardInput } from './service-approval';
 import { serviceBackupConfig } from './service-backup-bucket';
+import { componentsOf } from './service-components';
+import { ServiceControl } from './service-control';
+import { RunnerServiceController } from './service.controller';
 import { ServiceLifecycle, type ServiceNotice } from './service-lifecycle';
+import { ServiceSecretStore } from './service-secret-store';
 import { createServiceBackups, ServiceSweep } from './service-sweep';
 
 const run = promisify(execFile);
@@ -102,6 +114,13 @@ async function apiserver(): Promise<void> {
 
 const guest = async (script: string): Promise<string> =>
   (await run(process.env.ORBIT_SERVICES_LAB_SSH!, ['guest', 'sh', '-c', `'${script}'`], { maxBuffer: 1 << 24 })).stdout.trim();
+
+/** The same for a script with quotes of its own, which goes in on standard input. */
+const guestScript = async (script: string): Promise<string> => {
+  const running = run(process.env.ORBIT_SERVICES_LAB_SSH!, ['guest', 'sh', '-s']);
+  running.child.stdin!.end(script);
+  return (await running).stdout.trim();
+};
 
 if (process.env.ORBIT_SERVICES_LAB_ROLE === 'apiserver') void apiserver();
 else {
@@ -209,7 +228,7 @@ else {
     });
 
     let id = '';
-    const existing = await db.managedService.findFirst({ where: { accountId: owner.id, name: 'drill', deletedAt: null } });
+    const existing = await db.managedService.findFirst({ where: { accountId: owner.id, name: PARTS.has('components') ? 'shop' : 'drill', deletedAt: null } });
     if (existing) id = existing.id;
 
     if (PARTS.has('deploy')) {
@@ -218,7 +237,7 @@ else {
         const row = await lifecycle.create(caller, { ...release('v1'), port: 8080, name: 'drill' });
         id = row.id;
         // What a service made by the old code has: its root filesystem in rootfs/.
-        await db.managedServiceRelease.updateMany({ where: { serviceId: id }, data: { rootDir: 'rootfs' } });
+        await db.managedServiceRelease.updateMany({ where: { serviceId: id }, data: { rootDir: 'rootfs', components: Prisma.DbNull } });
         const made = await settle(id, from);
         assert.equal(await guest(`ls ${await mount(id)}`), 'data\norbit\nreleases\nrootfs');
         say('create', { ms: made.downMs });
@@ -421,6 +440,261 @@ else {
         assert.deepEqual(after, sums[1]);
         await oneClaim(id);
         say('restore the oldest, and undo', { oldest, after, downMs: back.downMs, undoDownMs: undone.downMs });
+      });
+    }
+
+    if (PARTS.has('components')) {
+      // Answers its health check, and runs what the drill asks of it as its own user: the drill's hands inside web.
+      const WEB = String.raw`echo "the address is $DATABASE_URL and the key $API_KEY"
+exec perl -MIO::Socket::INET -e '
+$SIG{CHLD} = "IGNORE";
+my $s = IO::Socket::INET->new(LocalAddr => "0.0.0.0", LocalPort => 8080, Listen => 50, ReuseAddr => 1) or die;
+while (1) {
+  my $c = $s->accept or next;
+  if (fork) { close $c; next }
+  my ($path) = <$c> =~ /^GET (\S+)/;
+  while (<$c>) { last if /^\r?$/ }
+  syswrite $c, "HTTP/1.0 200 OK\r\n\r\n";
+  open STDOUT, ">&", $c; open STDERR, ">&", $c;
+  if ($path =~ s/^\/sh\?//) { $path =~ s/%(..)/chr hex $1/ge; exec "bash", "-c", $path }
+  print "ok"; exit;
+}'`;
+      // Debian with psql, bash and Perl. As web it is any image: it says nothing of a user, so Orbit gives it one.
+      const image = 'postgres:17.12-bookworm';
+      const web = (command = WEB) => ({ name: 'web', from: { image }, command });
+      const KEY = 'only-web-has-this-key';
+      const control = new ServiceControl(db as unknown as PrismaService, lifecycle);
+      const at = async (port = 8080) => `${(await kube.pods.get((await read(id)).podName!))!.status!.podIP}:${port}`;
+      /** Runs a command in web, as web's own user. It ends with web, or with the connection. */
+      const inWeb = async (script: string, seconds = 60) => {
+        const query = encodeURIComponent(script).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`);
+        return guest(`curl -sN --max-time ${seconds} "http://${await at()}/sh?${query}" || true`);
+      };
+      const sql = (statement: string, seconds?: number) => inWeb(`psql "$DATABASE_URL" -qAtX -v ON_ERROR_STOP=1 -c "${statement}"`, seconds);
+      const tables = () => sql("select 'rows='||count(*)||' ids='||md5(string_agg(id::text, ',' order by id)) from acks");
+      const until = async (what: string, look: () => Promise<boolean>, ms = 5 * 60_000) => {
+        const from = Date.now();
+        while (!await look().catch(() => false)) {
+          assert.ok(Date.now() - from < ms, `never: ${what}`);
+          await sleep(250);
+        }
+        return Date.now() - from;
+      };
+      const answers = async () => await sql('select 1', 5) === '1';
+      const secrets = async (row: ManagedService) => new ServiceSecretStore(db).decryptForSupervisor({ serviceId: row.id, ownerId: row.accountId });
+
+      if (!id) await part('one card, asked for with orbit service create, makes the whole app', async () => {
+        const runner = await db.runner.create({ data: { ownerId: owner.id, name: 'drill', tokenHash: `drill-${Date.now()}`, status: 'ONLINE' } });
+        const workspace = await db.workspace.create({ data: { ownerId: owner.id, runnerId: runner.id, name: 'drill', workDir: '/tmp' } });
+        const session = await db.session.create({ data: {
+          ownerId: owner.id, creatorId: owner.id, workspaceId: workspace.id, assignedRunnerId: runner.id, title: 'drill', prompt: 'drill',
+          permissionMode: 'auto', actualPermissionMode: 'auto',
+        } });
+        const routes = new RunnerServiceController(control, { get: () => null } as unknown as ModuleRef);
+        const cards: Record<string, unknown>[] = [];
+        // The three routes the command calls, as the runner's API answers them. The owner says yes to whatever card there is.
+        const api = http.createServer((request, response) => {
+          const body: Buffer[] = [];
+          request.on('data', (chunk: Buffer) => body.push(chunk));
+          request.on('end', () => void (async () => {
+            const sent = body.length ? JSON.parse(Buffer.concat(body).toString('utf8')) as { toolName: string; input: Record<string, unknown> } : null;
+            const path = request.url!.replace(/^\/api\/runner/, '');
+            if (request.method === 'POST' && path === '/services') return routes.create(runner as Runner, session.id, sent as never);
+            if (request.method === 'POST' && path.endsWith('/approvals')) {
+              const input = await serviceCardInput(db as unknown as PrismaService, lifecycle, { ownerId: owner.id, runnerId: runner.id, sessionId: session.id }, sent!.toolName, sent!.input);
+              cards.push(input!);
+              return db.approval.create({ data: { sessionId: session.id, toolName: sent!.toolName, input: input as object, status: 'PENDING' }, select: { id: true, status: true } });
+            }
+            const card = path.match(/\/approvals\/([0-9a-f-]{36})$/)?.[1];
+            assert.ok(card, `${request.method} ${path}`);
+            return db.approval.update({ where: { id: card }, data: { status: 'ALLOWED', decidedById: owner.id, decidedAt: new Date() }, select: { id: true, status: true, decidedById: true } });
+          })().then((answer) => response.setHeader('content-type', 'application/json').end(JSON.stringify(answer)), (error: Error) => {
+            response.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ message: error.message }));
+          }));
+        });
+        await new Promise<void>((resolve) => { api.listen(0, '127.0.0.1', resolve); });
+        const home = mkdtempSync(join(tmpdir(), 'orbit-drill-'));
+        const { port } = api.address() as { port: number };
+        writeFileSync(join(home, 'config.json'), JSON.stringify({ serverUrl: `http://127.0.0.1:${port}`, runnerId: runner.id, runnerToken: 'drill' }), { mode: 0o600 });
+        const components = [
+          { name: 'db', preset: 'postgres' },
+          { ...web(), port: 8080, healthPath: '/health', environment: { GREETING: 'hello' }, requiredSecrets: ['API_KEY'], folders: [{ name: 'uploads', path: '/srv/uploads' }] },
+        ];
+        writeFileSync(join(home, 'app.json'), JSON.stringify(components));
+        const from = Date.now();
+        const { stdout } = await run(process.env.ORBIT_SERVICES_LAB_CLI!, ['service', 'create', '--name', 'shop', '--cpu', '0.5', '--components', join(home, 'app.json'), '--json'],
+          { env: { PATH: process.env.PATH, HOME: home, ORBIT_HOME: home, ORBIT_SESSION_ID: session.id, ORBIT_SERVICES: 'on' } });
+        api.close();
+        id = (JSON.parse(stdout) as { id: string }).id;
+        assert.deepEqual(await db.approval.groupBy({ by: ['toolName'], where: { sessionId: session.id }, _count: true }), [{ toolName: SERVICE_CREATE_APPROVAL_TOOL_NAME, _count: 1 }]);
+        await control.putSecret({ accountId: owner.id, runnerId: null }, id, 'web', 'API_KEY', KEY);
+        const { downMs } = await settle(id, from);
+        await until('the database by its name', answers);
+        const { writeSalt: _salt, writeDigest: _digest, ...card } = cards[0];
+        say('one card', { card, ms: downMs });
+      });
+
+      await part('web reaches the database by name, and nothing else of it; no route leads to its port', async () => {
+        const facts: Record<string, string> = {};
+        const look = async (name: string, script: string, want: RegExp | string) => {
+          facts[name] = await inWeb(script);
+          if (typeof want === 'string') assert.equal(facts[name], want, name); else assert.match(facts[name], want, name);
+        };
+        await look('web asks db', 'getent hosts db; psql "$DATABASE_URL" -AtXc "select current_user, usesuper, inet_server_port() from pg_user where usename = current_user"', /^127\.0\.0\.1\s+db\napp\|f\|5432$/);
+        await look('web is', 'id; grep -E "CapEff|NoNewPrivs" /proc/self/status', /^uid=20001 gid=20001[^\n]*\nCapEff:\s+0{16}\nNoNewPrivs:\s+1$/);
+        await look('web may become root', 'setpriv --reuid=0 id 2>&1', /not permitted/);
+        await look('the names web is given', 'tr "\\0" "\\n" < /proc/$PPID/environ | cut -d= -f1 | grep -E "KEY|URL|PASS|GREET" | sort | tr "\\n" " "', /^API_KEY DATABASE_URL GREETING ?$/);
+        await look('web has', 'printf %s "$API_KEY $GREETING"', `${KEY} hello`);
+        const pid = 'for p in /proc/[0-9]*; do [ "$(cat $p/comm)" = postgres ] && break; done; ';
+        await look('web finds Postgres', `${pid}stat -c %u $p`, '999');
+        await look('the environment of Postgres', `${pid}cat $p/environ 2>&1`, /Permission denied/);
+        await look('the files of Postgres, through its process', `${pid}ls $p/root/ $p/cwd/ 2>&1`, /Permission denied/);
+        await look('web kills Postgres', `${pid}kill -9 \${p#/proc/} 2>&1`, /not permitted/);
+        await look('the database folder, in web', 'ls -A /var/lib/postgresql/data; ls -d /.orbit 2>&1; find / -xdev -name PG_VERSION 2>/dev/null | wc -l', /No such file or directory\n0$/);
+        await look('a superuser of the database', 'psql -h db -U postgres -wc "select 1" 2>&1; psql -h /tmp -U postgres -wc "select 1" 2>&1', /no password supplied[^]*No such file or directory/);
+        assert.equal(await answers(), true);
+
+        // From outside the app: the node, which no policy stops, and a Pod of another namespace.
+        const listening = async (port: number) => guest(`curl -s -o /dev/null --max-time 4 telnet://${await at(port)} < /dev/null; echo $?`);
+        facts['the node to web'] = await guest(`curl -s ${`http://${await at()}/health`}`);
+        assert.equal(facts['the node to web'], 'ok');
+        facts['the node to the database port (curl: 7 is refused)'] = await listening(5432);
+        assert.equal(facts['the node to the database port (curl: 7 is refused)'], '7');
+        const ip = (await at()).split(':')[0];
+        facts['another Pod to 5432, 8080, 7421 and, to compare, the cluster API'] = await guest(`k3s kubectl run probe-${Date.now()} --image=busybox:1.37 --restart=Never --rm -i --quiet -- `
+          + `sh -c "for a in ${ip}:5432 ${ip}:8080 ${ip}:7421 10.43.0.1:443; do nc -z -w 3 \\\${a%:*} \\\${a#*:} && echo open || echo closed; done" < /dev/null`);
+        assert.equal(facts['another Pod to 5432, 8080, 7421 and, to compare, the cluster API'], 'closed\nclosed\nclosed\nopen');
+        facts['ports the edge may reach'] = await guest(`k3s kubectl -n orbit-cloud-services get networkpolicy expose-${id} -o jsonpath={.spec.ingress[*].ports[*].port}`);
+        assert.equal(facts['ports the edge may reach'], '7421');
+        const routes = await db.managedSandboxRoute.findMany({ where: { serviceId: id }, select: { port: true, visibility: true } });
+        assert.deepEqual(routes, [{ port: 8080, visibility: 'OWNER' }]);
+
+        // No secret is where anyone can read it: the Pod, the logs, the files outside the database's own, the API.
+        const row = await read(id);
+        const known = Object.values(await secrets(row)).flatMap((values) => Object.values(values));
+        assert.equal(known.length, 2, 'the key and the password, which the address has too');
+        const logs = await Promise.all(['web', 'db'].map((component) => control.logs({ accountId: owner.id, runnerId: null }, id, { component })));
+        assert.match(logs[0].data, /the address is \[redacted\]/i);
+        const files = await guest(`grep -raE "${known.map((value) => value.replace(/[^\w-]/g, '.')).join('|')}" ${await mount(id)}/orbit ${await mount(id)}/releases ${await mount(id)}/data/uploads | wc -l`);
+        assert.equal(files, '0');
+        const seen = JSON.stringify([await kube.pods.get(row.podName!), logs, await control.get({ accountId: owner.id, runnerId: null }, id), said, results]);
+        for (const value of known) assert.equal(seen.includes(value), false, 'a secret is readable');
+        const supervisor = JSON.parse(await guest(`k3s kubectl -n orbit-cloud-services exec ${row.podName} -- /.orbit/init ctl status`)) as { service: { components: unknown } };
+        say('isolation', { ...facts, routes, components: supervisor.service.components });
+      });
+
+      await part('a parallel query fits the 64 MB of /dev/shm', async () => {
+        await sql('create table big as select i, md5(i::text) t from generate_series(1, 2000000) i; analyze big; create table acks(id bigserial primary key, w int, data text)', 180);
+        const answer = await sql("set max_parallel_workers_per_gather = 4; set min_parallel_table_scan_size = 0; set parallel_setup_cost = 0; set parallel_tuple_cost = 0; set work_mem = '64MB'; "
+          + 'select count(*) from big a join big b using (t)', 180);
+        assert.equal(answer, '2000000');
+        const plan = await sql("set max_parallel_workers_per_gather = 4; set parallel_setup_cost = 0; set parallel_tuple_cost = 0; set work_mem = '64MB'; explain select count(*) from big a join big b using (t)");
+        assert.match(plan, /Parallel Hash/);
+        say('parallel join', { rows: answer, shm: await inWeb('df -h /dev/shm | tail -1') });
+      });
+
+      /** Four writers, each printing an id once its commit has returned. What they print is kept here, outside the app. */
+      const acknowledged: number[] = [];
+      const writing = () => {
+        const statements = (w: number) => `for ((i=0;i<1000000;i++)); do echo "insert into acks(w, data) values (${w}, repeat(md5(random()::text), 20)) returning id;"; done | psql "$DATABASE_URL" -qAtX -v ON_ERROR_STOP=1 2>/dev/null`;
+        return Promise.all([1, 2, 3, 4].map((w) => inWeb(statements(w), 900))).then((said) => {
+          // A last line cut short is not an acknowledgement anyone read.
+          for (const lines of said) acknowledged.push(...lines.split('\n').slice(0, -1).filter((line) => /^\d+$/.test(line)).map(Number));
+        });
+      };
+      const missing = async () => {
+        const stored = new Set((await inWeb('psql "$DATABASE_URL" -qAtXc "select id from acks"', 120)).split('\n').map(Number));
+        return acknowledged.filter((ack) => !stored.has(ack));
+      };
+      const sound = () => sql("select (select count(*) from acks) = (select count(data) from acks) and (select count(*) from big) = 2000000");
+
+      await part('Postgres killed while four clients write loses nothing it acknowledged, and web never stops', async () => {
+        const root = componentsOf(await db.managedServiceRelease.findFirstOrThrow({ where: { serviceId: id, state: 'LIVE' } }), await read(id)).find(({ name }) => name === 'web')!.rootDir;
+        const { podUid, podName } = await read(id);
+        // The operator's way in, outside every component: the supervisor's own image has no shell, so it borrows the one of web.
+        const usr = `/.orbit/vol/${root}/usr`;
+        const kill = `k3s kubectl -n orbit-cloud-services exec -i ${podName} -- ${usr}/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 --library-path ${usr}/lib/x86_64-linux-gnu ${usr}/bin/bash -s <<'END'
+n=0
+for p in /proc/[0-9]*; do read -r c < $p/comm; if [ "$c" = postgres ]; then kill -9 \${p#/proc/} && n=$((n+1)); fi; done 2>/dev/null
+[ $n -gt 5 ] && echo killed
+END
+`;
+        const recovered: number[] = [];
+        const started = await inWeb('echo $PPID; cat /proc/$PPID/stat | cut -d" " -f22');
+        for (let round = 0; round < Number(process.env.ORBIT_SERVICES_LAB_KILLS ?? 15); round += 1) {
+          const writers = writing();
+          await sleep(1_500 + Math.random() * 1_500);
+          assert.equal(await guestScript(kill), 'killed');
+          await writers;
+          // With the supervisor's own wait before each start, which doubles up to a minute.
+          recovered.push(await until('the database after a kill', answers));
+        }
+        const lost = await missing();
+        assert.deepEqual(lost, []);
+        assert.equal(await sound(), 't');
+        assert.equal((await read(id)).podUid, podUid, 'the Pod is the same one');
+        assert.equal((await inWeb('echo $PPID; cat /proc/$PPID/stat | cut -d" " -f22')).split('\n')[1], started.split('\n')[1], 'web is the same process');
+        say('Postgres killed', { times: recovered.length, acknowledged: acknowledged.length, missing: lost.length, backInMs: recovered });
+      });
+
+      await part('the whole machine killed while clients write loses nothing either, and the secrets are there again', async () => {
+        const recovered: number[] = [];
+        const before = acknowledged.length;
+        for (let round = 0; round < 3; round += 1) {
+          const { podUid, podName } = await read(id);
+          const writers = writing();
+          await sleep(3_000);
+          const from = Date.now();
+          assert.equal(await guestScript(`p=$(k3s crictl pods --name ${podName} --state ready -q); [ -n "$p" ] && pkill -9 -f "runsc-sandbox.*$p" && echo killed`), 'killed');
+          await until('a new Pod', async () => { const row = await read(id); return row.state === 'RUNNING' && row.podUid !== podUid; }, 10 * 60_000);
+          await until('the database after the machine', answers);
+          recovered.push(Date.now() - from);
+          // Their connections went with the machine, and nothing tells them: what they printed is all here by now.
+          await guestScript("pkill -f 'curl -sN --max-time 900'");
+          await writers;
+        }
+        const lost = await missing();
+        assert.deepEqual(lost, []);
+        assert.equal(await sound(), 't');
+        assert.equal(await inWeb('printf %s "$API_KEY $GREETING"'), `${KEY} hello`);
+        say('the machine killed', { times: recovered.length, acknowledged: acknowledged.length - before, missing: lost.length, backInMs: recovered });
+      });
+
+      await part('the database survives a deploy of web, a deploy of its own, and a deploy that spoils it and fails', async () => {
+        const before = await tables();
+        const { podName } = await read(id);
+        const rootOf = async (name: string) => (await lifecycle.app(await read(id))).components.find((component) => component.name === name)!.rootDir;
+        const dbRoot = await rootOf('db');
+        let from = Date.now();
+        await lifecycle.deploy(caller, id, { components: [{ ...web(`echo version two; ${WEB}`), environment: { GREETING: 'changed' } }] });
+        const one = await settle(id, from);
+        await until('the database after the deploy', answers);
+        assert.equal(await tables(), before);
+        assert.equal(await inWeb('printf %s "$GREETING"'), 'changed');
+        assert.equal(await rootOf('db'), dbRoot);
+        from = Date.now();
+        await lifecycle.deploy(caller, id, { components: [{ name: 'db', preset: 'postgres' }] });
+        const two = await settle(id, from);
+        await until('the database after its own deploy', answers);
+        assert.equal(await tables(), before);
+        assert.notEqual(await rootOf('db'), dbRoot);
+
+        from = Date.now();
+        await lifecycle.deploy(caller, id, { components: [web('until psql "$DATABASE_URL" -c "delete from acks where id % 2 = 0"; do sleep 1; done; echo spoilt the data; sleep 100000')] });
+        const bad = await settle(id, from);
+        await until('the database after the return', answers);
+        assert.equal(await tables(), before);
+        assert.equal(await sound(), 't');
+        const failed = await db.managedServiceRelease.findFirstOrThrow({ where: { serviceId: id, state: 'FAILED' } });
+
+        from = Date.now();
+        await lifecycle.rollback(caller, id);
+        await settle(id, from);
+        await until('the database after going back by hand', answers);
+        assert.equal(await tables(), before);
+        await oneClaim(id);
+        assert.equal(podName, (await read(id)).podName);
+        say('deploys', { data: before, webDownMs: one.downMs, databaseDownMs: two.downMs, returnedMs: bad.downMs, failure: failed.failure });
       });
     }
 
