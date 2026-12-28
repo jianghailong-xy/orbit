@@ -189,6 +189,11 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   'GET /integrations/feishu/setup-sessions/:userCode',
   'POST /integrations/feishu/setup-sessions/:userCode/approve',
   'POST /integrations/feishu/setup-sessions/:userCode/deny',
+  // And the DingTalk ones (docs/design/dingtalk-bot.md §10).
+  'POST /integrations/dingtalk/agent-setup',
+  'GET /integrations/dingtalk/setup-sessions/:userCode',
+  'POST /integrations/dingtalk/setup-sessions/:userCode/approve',
+  'POST /integrations/dingtalk/setup-sessions/:userCode/deny',
   // A scheduled task's two cards (docs/scheduled-tasks-design.md §4, §9.1): Create on a create card writes the schedule
   // and its envelope, Allow on an envelope card grows what it may do; Not now and Decline answer them. Each also refuses
   // a request carrying an acting session, SCHEDULE_DECISION_OWNER_CHANNEL_ONLY.

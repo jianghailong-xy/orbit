@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { SessionsService } from '../sessions/sessions.service';
-import { DINGTALK_ACTIONS, DINGTALK_ALLOWED_ACTIONS, DINGTALK_INFRASTRUCTURE } from './dingtalk-actions';
+import { DINGTALK_ACTIONS, DINGTALK_ALLOWED_ACTIONS, DINGTALK_INFRASTRUCTURE, DINGTALK_OWNER_ROUTE_SOURCES } from './dingtalk-actions';
 
 // The census of what a DingTalk message may call (docs/design/dingtalk-bot.md §3.3), as feishu-actions.spec.ts is Feishu's:
 //
@@ -49,7 +49,8 @@ test('(1) every listed method exists on its service, and is listed once', () => 
 
 test('(2) the module calls nothing outside its own machinery that the list does not name, and the list nothing unused', () => {
   const infrastructure = new Set<string>(DINGTALK_INFRASTRUCTURE);
-  const outside = sources.flatMap(({ text }) => serviceCalls(text)).filter((call) => !infrastructure.has(call.split('.')[0]));
+  const outside = sources.filter(({ file }) => !DINGTALK_OWNER_ROUTE_SOURCES.includes(file))
+    .flatMap(({ text }) => serviceCalls(text)).filter((call) => !infrastructure.has(call.split('.')[0]));
   assert.deepEqual(unique(outside), [...listed].sort());
 });
 

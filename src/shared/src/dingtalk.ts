@@ -84,6 +84,8 @@ export interface DingTalkIntegration {
   pausedUntil: string | null;
   /** The account's app; null while it has none. */
   app: DingTalkAppSettings | null;
+  /** On `GET`, whether "Set up with Orbit agent" has a Cloud Browser runner of the account's to run on (§10). */
+  agentSetupReady?: boolean;
 }
 
 /** `PUT /api/integrations/dingtalk`: connect an app, or replace the one connected. */
@@ -266,3 +268,75 @@ export const DINGTALK_CHAT_BOT_REMOVED = 'DINGTALK_CHAT_BOT_REMOVED';
 export const DINGTALK_CHAT_BOT_REMOVED_MESSAGE =
   'The bot is no longer in this group. Add it back and send "@bot connect" in the group to connect it again.';
 export const DINGTALK_CHAT_NOT_FOUND_MESSAGE = 'No such connected group.';
+
+/**
+ * Agent-first setup (§10): an agent stages a Client ID without any Orbit credential, and the signed-in owner checks it and
+ * enters the Client Secret in Orbit. EXPIRED is a request nobody decided in time, and one whose poll window is over.
+ */
+export type DingTalkSetupStatus = 'PENDING' | 'APPROVED' | 'DENIED' | 'EXPIRED';
+
+/** The 403 the owner's routes answer to a request that acts for a session. */
+export const DINGTALK_SETUP_OWNER_CHANNEL_ONLY = 'DINGTALK_SETUP_OWNER_CHANNEL_ONLY';
+/** The 409 an approval answers when it would replace another app and does not say so. */
+export const DINGTALK_SETUP_REPLACE_CONFIRM_REQUIRED = 'DINGTALK_SETUP_REPLACE_CONFIRM_REQUIRED';
+/** The 409 `POST /api/integrations/dingtalk/agent-setup` answers while no Cloud Browser runner can take the session. */
+export const DINGTALK_AGENT_SETUP_UNAVAILABLE = 'DINGTALK_AGENT_SETUP_UNAVAILABLE';
+
+/** `POST /api/integrations/dingtalk/setup-sessions`. */
+export interface DingTalkSetupStartRequest {
+  clientId: string;
+}
+
+export interface DingTalkSetupStartResponse {
+  userCode: string;
+  approveUrl: string;
+  pollToken: string;
+  pollIntervalSeconds: number;
+  approvalExpiresAt: string;
+  pollExpiresAt: string;
+}
+
+/** `POST /api/integrations/dingtalk/setup-sessions/poll`; all but `status` only while it is APPROVED. */
+export interface DingTalkSetupPollResponse {
+  /** REPLACED: approved, and the account has another app or none by now. */
+  status: DingTalkSetupStatus | 'REPLACED';
+  clientId?: string;
+  connection?: DingTalkConnectionState;
+  lastMessageAt?: string | null;
+  ownerBound?: boolean;
+  lastError?: string | null;
+  quotaExceededAt?: string | null;
+  pollExpiresAt?: string;
+}
+
+/** The app the account has already, when an approval would save over it. */
+export interface DingTalkSetupExistingApp {
+  clientId: string;
+  isSameApp: boolean;
+  connectedGroupCount: number;
+}
+
+/** `GET /api/integrations/dingtalk/setup-sessions/:userCode`. */
+export interface DingTalkSetupLookupResponse {
+  userCode: string;
+  clientId: string;
+  requesterIp: string | null;
+  sameNetworkAsBrowser: boolean;
+  status: DingTalkSetupStatus;
+  approvalExpiresAt: string;
+  existingApp: DingTalkSetupExistingApp | null;
+}
+
+/** `POST /api/integrations/dingtalk/setup-sessions/:userCode/approve`. */
+export interface DingTalkSetupApproveRequest {
+  clientSecret: string;
+  confirmReplace?: boolean;
+}
+
+/** `POST /api/integrations/dingtalk/agent-setup`. */
+export interface DingTalkAgentSetupResponse {
+  sessionId: string;
+  workspaceId: string;
+  workspaceName: string;
+  title: string;
+}
