@@ -10281,7 +10281,8 @@ export function WorkspaceView({
     },
   });
   // Change a LIVE session's model / mode / effort / fast mode / provider, mid-turn included.
-  // Optimistically patch the cached session so the pill updates instantly; server-side the runner
+  // Optimistically patch the cached session so the pill updates instantly: its list row, and its detail, which is
+  // all the console draws from when the loaded list does not hold the session. Server-side the runner
   // tells the running engine, or re-spawns claude --resume with the new flag when it is a provider
   // or fast mode (or a runtime with no control channel). Revert + surface the error on failure.
   // Keyed on effectiveView to match the (view-scoped) sessions query that renders the list.
@@ -10309,11 +10310,16 @@ export function WorkspaceView({
         qc.setQueryData(listingKey, patchListingRows(prevListing, (row) =>
           (row.id === selected!.id ? { ...row, ...cfg } as typeof row : row)) as typeof prevListing);
       }
-      return { prev, prevListing, listingKey };
+      const detailKey = ['session', selected!.id];
+      await qc.cancelQueries({ queryKey: detailKey, exact: true });
+      const prevDetail = qc.getQueryData<any>(detailKey);
+      qc.setQueryData<any>(detailKey, (old: any) => (old ? { ...old, ...cfg } : old));
+      return { prev, prevListing, listingKey, prevDetail, detailKey };
     },
     onError: (e: Error, cfg, ctx) => {
       if (ctx?.prev) qc.setQueryData(sessionsKey, ctx.prev);
       if (ctx?.prevListing) qc.setQueryData(ctx.listingKey, ctx.prevListing);
+      if (ctx?.prevDetail) qc.setQueryData(ctx.detailKey, ctx.prevDetail);
       // Named by what was picked: a provider switch carries the model, mode and effort that follow
       // it, and a model switch its mode and effort.
       message.error(
@@ -10329,7 +10335,10 @@ export function WorkspaceView({
         e.message,
       );
     },
-    onSettled: () => refreshSessionLists(),
+    onSettled: (_data, _error, _cfg, ctx) => {
+      refreshSessionLists();
+      if (ctx) void qc.invalidateQueries({ queryKey: ctx.detailKey, exact: true });
+    },
   });
   // Move a session to another of its runner's accounts, or back onto Automatic (switchAccount). The
   // gauge, its popover and the menu read the session's detail, so that is re-read with the list.
