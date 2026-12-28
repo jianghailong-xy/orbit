@@ -69,6 +69,7 @@ import {
 } from './project-done-request';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { settleRegatedLandings, type RegateResult } from './landing-owner-reach';
+import { endStagingAfterDone } from './settled-project-staging';
 
 /** One stated criterion, as every read surface reports it. */
 export interface AcceptanceCriterionStanding {
@@ -547,6 +548,7 @@ export class ProjectAcceptanceService {
         requestId,
       };
     }, loggedRetry(this.logger, 'projectAcceptance.recordProjectDone'));
+    await endStagingAfterDone(this.prisma, projectId);
     this.projectDonePush()?.scheduleBadgeSync(ownerId);
     return recorded;
   }

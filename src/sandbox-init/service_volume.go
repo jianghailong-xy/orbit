@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,14 +14,14 @@ import (
 
 // A hosted service's volume (docs/cloud-services-design.md §9.7):
 //
-//	releases/<id>/  one release's root filesystem: the one that runs, and the one before it
+//	releases/<id>/  one component's root filesystem: the ones that run, and the ones of the release before
 //	rootfs/         the same, for a release from before this layout; it stays where it is until it is no longer kept
 //	data/<name>/    one folder the App keeps, bind-mounted at the path the App gives it
 //	orbit/          the supervisor's own files
 //
 // A deploy adds a release and removes the ones no longer kept. It never writes to or removes anything under data/ but
-// to fill a folder that is not there yet. Folders are named across the App and each has an owner of its own, so that
-// folders of more components can be added beside these.
+// to fill a folder that is not there yet. Folders are named across the App and each has an owner of its own, and
+// belongs to one component: no other mounts it.
 
 const dataDir = "data"
 
@@ -34,16 +35,73 @@ var errFolderRefused = errors.New("FOLDER_REFUSED")
 
 type keptFolder struct{ name, path string }
 
+// serviceVolume is one component's part of the App's volume.
 type serviceVolume struct {
-	vol      string
-	root     string // the release's root filesystem, relative to vol
-	previous string // the root filesystem of the release it replaces, or ""
-	drop     bool   // remove the previous root before unpacking, because both do not fit
-	folders  []keptFolder
+	vol       string
+	component string
+	root      string   // the component's root filesystem, relative to vol
+	previous  string   // its root filesystem in the release this one replaces, or ""
+	keep      []string // the roots of the App's other components, and of the previous release
+	drop      bool     // remove the previous root before unpacking, because both do not fit
+	folders   []keptFolder
 }
 
-// parseServiceVolume reads --root ROOT [--previous-root ROOT [--drop-previous]] [--folder NAME=PATH]... and returns
-// the other arguments.
+// parseServiceComponents reads what the run Pod mounts: for each component, --component NAME followed by its
+// --root and --folder. Without --component it is the form from before components, one root at the front.
+func parseServiceComponents(vol string, args []string) ([]*serviceVolume, []string, error) {
+	var parts [][]string
+	rest := args
+	for i := len(args) - 1; i >= 0; i-- {
+		if args[i] == "--component" {
+			parts = append([][]string{rest[i+1:]}, parts...)
+			rest = rest[:i]
+		}
+	}
+	legacy, rest, err := parseServiceVolume(vol, rest)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(parts) == 0 {
+		if legacy.root == "" {
+			return nil, rest, nil
+		}
+		legacy.component = legacyServiceComponent
+		return []*serviceVolume{legacy}, rest, nil
+	}
+	if legacy.root != "" {
+		return nil, nil, errors.New("--root belongs after its --component")
+	}
+	seen := map[string]bool{}
+	var all []*serviceVolume
+	for _, part := range parts {
+		if len(part) == 0 || !serviceComponentRe.MatchString(part[0]) {
+			return nil, nil, errors.New("--component needs a component's name")
+		}
+		v, left, err := parseServiceVolume(vol, part[1:])
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(left) > 0 || v.root == "" || v.previous != "" {
+			return nil, nil, fmt.Errorf("component %s needs one --root and its --folder arguments only", part[0])
+		}
+		v.component = part[0]
+		names := []string{"component " + v.component, v.root}
+		for _, f := range v.folders {
+			names = append(names, "folder "+f.name)
+		}
+		for _, name := range names {
+			if seen[name] {
+				return nil, nil, fmt.Errorf("%s is named twice", name)
+			}
+			seen[name] = true
+		}
+		all = append(all, v)
+	}
+	return all, rest, nil
+}
+
+// parseServiceVolume reads --root ROOT [--previous-root ROOT [--drop-previous]] [--keep-root ROOT]...
+// [--folder NAME=PATH]... and returns the other arguments.
 func parseServiceVolume(vol string, args []string) (*serviceVolume, []string, error) {
 	v := &serviceVolume{vol: vol}
 	var rest []string
@@ -52,7 +110,7 @@ func parseServiceVolume(vol string, args []string) (*serviceVolume, []string, er
 			v.drop = true
 			continue
 		}
-		if (args[i] != "--root" && args[i] != "--previous-root" && args[i] != "--folder") || i+1 == len(args) {
+		if (args[i] != "--root" && args[i] != "--previous-root" && args[i] != "--keep-root" && args[i] != "--folder") || i+1 == len(args) {
 			rest = append(rest, args[i])
 			continue
 		}
@@ -69,16 +127,19 @@ func parseServiceVolume(vol string, args []string) (*serviceVolume, []string, er
 		if !serviceRootRe.MatchString(value) {
 			return nil, nil, fmt.Errorf("%s is not a release's root", value)
 		}
-		if flag == "--root" {
+		switch flag {
+		case "--root":
 			v.root = value
-		} else {
+		case "--previous-root":
 			v.previous = value
+		default:
+			v.keep = append(v.keep, value)
 		}
 	}
 	if v.drop && v.previous == "" {
 		return nil, nil, errors.New("--drop-previous needs --previous-root")
 	}
-	if v.root == "" && (v.previous != "" || len(v.folders) > 0) {
+	if v.root == "" && (v.previous != "" || len(v.keep) > 0 || len(v.folders) > 0) {
 		return nil, nil, errors.New("--root is required")
 	}
 	return v, rest, nil
@@ -140,9 +201,12 @@ func (v *serviceVolume) populate(unpack func(to string) error) error {
 	return nil
 }
 
-// prune removes every root filesystem but the release's own and the one it replaces.
+// prune removes every root filesystem but the component's own, the one it replaces and the ones it was told to keep.
 func (v *serviceVolume) prune() error {
 	kept := map[string]bool{v.root: true, v.previous: true}
+	for _, root := range v.keep {
+		kept[root] = true
+	}
 	roots := []string{"rootfs", "rootfs.unpacking"}
 	ents, err := os.ReadDir(filepath.Join(v.vol, "releases"))
 	if err != nil {
@@ -239,6 +303,96 @@ func folderIn(root string, f keptFolder, create bool) (string, error) {
 	return cur, nil
 }
 
+// setupServiceMounts makes each component's root ready, with its own kept folders and every component's name in its
+// /etc/hosts. The components share the Pod's network, so each name is this Pod's loopback address.
+func setupServiceMounts(volumes []*serviceVolume) error {
+	if err := os.MkdirAll(serviceRunDir, 0o700); err != nil {
+		return err
+	}
+	if err := unix.Mount("tmpfs", serviceRunDir, "tmpfs", unix.MS_NOSUID|unix.MS_NODEV|unix.MS_NOEXEC, "mode=700"); err != nil {
+		return fmt.Errorf("mounting %s: %w", serviceRunDir, err)
+	}
+	hosts, err := os.ReadFile("/etc/hosts")
+	if err != nil {
+		return err
+	}
+	hostsFile := filepath.Join(serviceRunDir, "hosts")
+	if err := os.WriteFile(hostsFile, componentHosts(hosts, volumes), 0o644); err != nil {
+		return err
+	}
+	for _, v := range volumes {
+		dirs := runDirs(v.rootfs())
+		if err := setupMounts(v.rootfs(), hostsFile); err != nil {
+			return err
+		}
+		if err := makeRunDirs(v.rootfs(), dirs); err != nil {
+			return err
+		}
+		if len(volumes) > 1 {
+			// /dev is the Pod's. Shared memory is each component's own.
+			shm := filepath.Join(v.rootfs(), "dev/shm")
+			if err := unix.Mount("tmpfs", shm, "tmpfs", unix.MS_NOSUID|unix.MS_NODEV|unix.MS_NOEXEC, "mode=1777,size=64m"); err != nil {
+				return fmt.Errorf("mounting %s: %w", shm, err)
+			}
+		}
+		if err := v.mountFolders(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func componentHosts(hosts []byte, volumes []*serviceVolume) []byte {
+	out := strings.TrimRight(string(hosts), "\n") + "\n"
+	for _, v := range volumes {
+		out += "127.0.0.1\t" + v.component + "\n"
+	}
+	return []byte(out)
+}
+
+type runDir struct {
+	path string // below /run
+	st   unix.Stat_t
+}
+
+// runDirs lists the folders an image has in /run. The tmpfs mounted there starts with the same ones: a program that
+// does not run as root cannot make /run/postgresql itself.
+func runDirs(root string) []runDir {
+	var dirs []runDir
+	base := filepath.Join(root, "run")
+	_ = filepath.WalkDir(base, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || len(dirs) == 256 {
+			return fs.SkipAll
+		}
+		if path == base || !d.IsDir() {
+			return nil
+		}
+		dir := runDir{path: path[len(base)+1:]}
+		if err := unix.Lstat(path, &dir.st); err != nil {
+			return fs.SkipAll
+		}
+		dirs = append(dirs, dir)
+		return nil
+	})
+	return dirs
+}
+
+func makeRunDirs(root string, dirs []runDir) error {
+	for _, d := range dirs {
+		path := filepath.Join(root, "run", d.path)
+		if err := os.Mkdir(path, 0o755); err != nil {
+			return err
+		}
+		if err := os.Lchown(path, int(d.st.Uid), int(d.st.Gid)); err != nil {
+			return err
+		}
+		if err := unix.Chmod(path, d.st.Mode&0o7777); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // mountFolders binds each kept folder at its path. A folder missing from the data area is refused: starting the App
 // on an empty one would look like lost data.
 func (v *serviceVolume) mountFolders() error {
@@ -273,7 +427,7 @@ func (v *serviceVolume) roots() []string {
 	return found
 }
 
-const serviceVolumeUsage = "--root ROOT [--previous-root ROOT [--drop-previous]] [--folder NAME=PATH]..."
+const serviceVolumeUsage = "--root ROOT [--previous-root ROOT [--drop-previous]] [--keep-root ROOT]... [--folder NAME=PATH]..."
 
 // unpackReleaseMain is a service's unpack Pod: the image's filesystem becomes the release's root. When it does not fit
 // beside the previous one, the previous one gives way; the clone made before the deploy still has it.

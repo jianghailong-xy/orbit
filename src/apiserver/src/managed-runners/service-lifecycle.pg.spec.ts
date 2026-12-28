@@ -135,7 +135,7 @@ test('hosted services reconcile across cutover, Pod loss and account deletion', 
     await sweep.sweep();
     assert.equal((await read(image.id)).state, 'AWAITING_SECRETS');
     assert.equal(await kube.persistentVolumeClaims.get(image.pvcName), null);
-    await lifecycle.secrets.putSecret({ serviceId: image.id, ownerId: owner.id, name: 'PASSWORD', plaintext: SECRET });
+    await lifecycle.secrets.putSecret({ serviceId: image.id, ownerId: owner.id, component: 'web', name: 'PASSWORD', plaintext: SECRET });
     await step(image.id);
     const unpack = await kube.pods.get(serviceUnpackPodName(image.id));
     const containers = unpack?.spec.containers as { image: string }[];
@@ -145,7 +145,7 @@ test('hosted services reconcile across cutover, Pod loss and account deletion', 
     const pod = await kube.pods.get(serviceRunPodName(image.id));
     assert.equal(pod?.spec.runtimeClassName, 'gvisor');
     assert.equal(JSON.stringify(pod).includes(SECRET), false);
-    assert.deepEqual(JSON.parse(Buffer.concat(cluster.execs.at(-1)!.stdin).toString()).secrets, { PASSWORD: SECRET });
+    assert.deepEqual(JSON.parse(Buffer.concat(cluster.execs.at(-1)!.stdin).toString()).components[0].secrets, { PASSWORD: SECRET });
     assert.equal((await kube.networkPolicies.get(`expose-${image.id}`))?.metadata.ownerReferences?.[0].uid, image.podUid);
     claimUid = (await kube.persistentVolumeClaims.get(image.pvcName))?.metadata.uid;
     const route = await db.managedSandboxRoute.findUniqueOrThrow({ where: { serviceId: image.id } });

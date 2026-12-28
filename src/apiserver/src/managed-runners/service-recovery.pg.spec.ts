@@ -140,7 +140,7 @@ async function serviceWorld(t: TestContext) {
   const running = async (name: string, over: { requiredSecrets?: string[] } = {}) => {
     const made = await lifecycle.create(caller, { from: { image: 'postgres:17' }, command: 'serve', port: 8080, healthPath: '/health', name, ...over });
     for (const secret of over.requiredSecrets ?? []) {
-      await lifecycle.secrets.putSecret({ serviceId: made.id, ownerId: owner.id, name: secret, plaintext: 'secret-value' });
+      await lifecycle.secrets.putSecret({ serviceId: made.id, ownerId: owner.id, component: 'web', name: secret, plaintext: 'secret-value' });
     }
     return until(made.id, 'RUNNING');
   };
@@ -369,7 +369,7 @@ test('a hosted service recovers by itself, and its owner hears of every spell an
       { name: 'administrator', stop: (id) => w.lifecycle.stop(w.caller, id, 'ADMIN'), message: /administrator stopped it/ },
       {
         name: 'removed secret', message: /A secret it needs was removed/,
-        stop: (id) => w.lifecycle.secrets.deleteSecret({ serviceId: id, ownerId: w.owner.id, name: 'TOKEN' }),
+        stop: (id) => w.lifecycle.secrets.deleteSecret({ serviceId: id, ownerId: w.owner.id, component: 'web', name: 'TOKEN' }),
       },
       {
         name: 'settings', message: /turned off in Settings/,

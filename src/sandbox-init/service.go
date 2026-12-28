@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -20,13 +21,15 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Hosted service supervisor (docs/cloud-services-design.md §3.4, §4.2, Milestone S2).
+// Hosted service supervisor (docs/cloud-services-design.md §3.4, §4.2, §9.9).
 //
-// After proveEgress succeeds, ctl configure-service streams a serviceConfig (command, port,
-// healthPath, environment, secrets, optional edgeKey) over stdin into PID 1. Secrets live
-// strictly in PID 1's non-dumpable memory and the child's environment — they are never written
-// to the volume or Pod spec, and child stdout/stderr are scrubbed by streamRedactor before
-// hitting the 64 MiB rotated ring files outside the chroot.
+// After proveEgress succeeds, ctl configure-service streams a serviceConfig (the App's components, each with its
+// command, port, health check, environment and secrets) over stdin into PID 1. Secrets live strictly in PID 1's
+// non-dumpable memory and the child's environment: they are never written to the volume or Pod spec, and child
+// stdout/stderr are scrubbed by streamRedactor before hitting the rotated ring files outside the chroots.
+//
+// Each component is one process tree with its own root filesystem, user, environment and log. It starts once every
+// component it depends on has been healthy, is restarted on its own, and stops before the ones it depends on.
 
 const (
 	maxServiceConfigBytes     = 1 << 20 // 1 MiB max stdin spec for configure-service
@@ -36,24 +39,58 @@ const (
 	serviceHealthInterval     = 1 * time.Second
 	serviceHealthTimeout      = 1 * time.Second
 	serviceStopGrace          = 5 * time.Second
+	serviceLastStopGrace      = 15 * time.Second // for a component that others depend on, such as a database
 	serviceKillWait           = 5 * time.Second
 	serviceOutputDrainTimeout = time.Second
+
+	// The Pod has 30 s to stop. A component that depends on another leaves the rest of the time to it.
+	serviceDependentStopLimit = 8 * time.Second
+	serviceStopLimit          = 20 * time.Second
+
+	maxServiceComponents   = 8
+	legacyServiceComponent = "web" // the one component of a service from before components
+	healthPostgres         = "postgres"
 )
 
-type serviceConfig struct {
-	Release     string            `json:"release,omitempty"`
-	Command     []string          `json:"command"`
-	Cwd         string            `json:"cwd,omitempty"`
-	Port        int               `json:"port"`
-	HealthPath  string            `json:"healthPath,omitempty"`
-	Environment map[string]string `json:"environment,omitempty"`
+var serviceComponentRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
+
+// serviceStopSignals are the signals a component may ask to be stopped with.
+var serviceStopSignals = map[string]unix.Signal{
+	"SIGTERM": unix.SIGTERM, "SIGINT": unix.SIGINT, "SIGQUIT": unix.SIGQUIT,
+	"SIGHUP": unix.SIGHUP, "SIGUSR1": unix.SIGUSR1, "SIGUSR2": unix.SIGUSR2, "SIGWINCH": unix.SIGWINCH,
+}
+
+type componentConfig struct {
+	Name string `json:"name,omitempty"`
+	// User is NAME[:GROUP] or UID[:GID], looked up in the component's own root. Empty is root.
+	User       string   `json:"user,omitempty"`
+	Command    []string `json:"command,omitempty"`
+	Cwd        string   `json:"cwd,omitempty"`
+	Port       int      `json:"port,omitempty"`
+	HealthPath string   `json:"healthPath,omitempty"`
+	// Health is "postgres" for a server that speaks its protocol. Otherwise it is HTTP with HealthPath, or TCP.
+	Health string `json:"health,omitempty"`
+	// StopSignal goes to the main process only. Without one, SIGTERM goes to every process of the component.
+	StopSignal string   `json:"stopSignal,omitempty"`
+	DependsOn  []string `json:"dependsOn,omitempty"`
+	// Env is the image's environment, Environment the App's variables. Later wins: Env, Environment, Secrets.
 	Env         []string          `json:"env,omitempty"`
+	Environment map[string]string `json:"environment,omitempty"`
 	Secrets     map[string]string `json:"secrets,omitempty"`
-	EdgeKey     string            `json:"edgeKey,omitempty"`
+}
+
+type serviceConfig struct {
+	Release string `json:"release,omitempty"`
+	EdgeKey string `json:"edgeKey,omitempty"`
+	// Public names the component the ingress may reach. Without one, no port is reachable from outside the Pod.
+	Public     string            `json:"public,omitempty"`
+	Components []componentConfig `json:"components,omitempty"`
+	// The form from before components: one, at the top level.
+	componentConfig
 }
 
 type configureServiceResult struct {
-	Port       int           `json:"port"`
+	Port       int           `json:"port,omitempty"`
 	HealthPath string        `json:"healthPath,omitempty"`
 	State      string        `json:"state"`
 	Ingress    *exposeResult `json:"ingress,omitempty"`
@@ -67,9 +104,8 @@ type serviceExit struct {
 	At     string `json:"at"`
 }
 
-type serviceStatus struct {
-	Configured          bool         `json:"configured"`
-	State               string       `json:"state"` // starting, running, backoff, stopped
+type processStatus struct {
+	State               string       `json:"state"` // waiting, starting, running, backoff, stopped
 	Pid                 int          `json:"pid,omitempty"`
 	Port                int          `json:"port"`
 	HealthPath          string       `json:"healthPath,omitempty"`
@@ -88,6 +124,19 @@ type serviceStatus struct {
 	LogEndOffset        int64        `json:"logEndOffset"`
 }
 
+type componentStatus struct {
+	Name string `json:"name"`
+	processStatus
+}
+
+// serviceStatus is the App's: the process fields are the public component's (or the first one's), and health is
+// healthy only when every component is.
+type serviceStatus struct {
+	Configured bool `json:"configured"`
+	processStatus
+	Components []componentStatus `json:"components,omitempty"`
+}
+
 type serviceManager struct {
 	sup    *supervisor
 	logDir string
@@ -101,20 +150,44 @@ type serviceManager struct {
 	healthInterval    time.Duration
 	healthTimeout     time.Duration
 	stopGrace         time.Duration
+	lastStopGrace     time.Duration
 	drainTimeout      time.Duration
 	now               func() time.Time
 	onBackoff         func(delay time.Duration) // optional test observer
 
 	opMu sync.Mutex // serializes configure/close transitions
 
+	mu         sync.Mutex
+	release    string
+	closed     bool
+	publicPort int
+	components []*serviceComponent        // the public one first, then as configured
+	rings      map[string]*serviceLogRing // by component
+}
+
+// serviceComponent supervises one component's process.
+type serviceComponent struct {
+	m    *serviceManager
+	cfg  componentConfig
+	root string
+	user processUser
+	env  []string
+
+	volume     *serviceVolume // nil outside a hosted service's Pod
+	dependsOn  []*serviceComponent
+	dependents []*serviceComponent
+	matcher    *secretMatcher
+	ring       *serviceLogRing
+
+	wasHealthy  chan struct{} // closed at the first healthy probe
+	healthyOnce sync.Once
+	cancel      context.CancelFunc
+	loopEnd     chan struct{}
+	stopBy      time.Time // set before cancel
+
 	mu                  sync.Mutex
-	release             string
-	configured          bool
-	closed              bool
 	state               string
 	pid                 int
-	port                int
-	healthPath          string
 	health              string
 	healthDetail        string
 	lastHealthCheckAt   time.Time
@@ -125,10 +198,6 @@ type serviceManager struct {
 	backoffMs           int64
 	nextRestartAt       time.Time
 	lastExit            *serviceExit
-
-	cancel  context.CancelFunc
-	loopEnd chan struct{}
-	ring    *serviceLogRing
 }
 
 func newServiceManager(sup *supervisor) *serviceManager {
@@ -142,12 +211,80 @@ func newServiceManager(sup *supervisor) *serviceManager {
 		healthInterval:    serviceHealthInterval,
 		healthTimeout:     serviceHealthTimeout,
 		stopGrace:         serviceStopGrace,
+		lastStopGrace:     serviceLastStopGrace,
 		drainTimeout:      serviceOutputDrainTimeout,
 		now:               time.Now,
+		rings:             map[string]*serviceLogRing{},
 	}
 }
 
-func validateServiceConfig(cfg *serviceConfig) error {
+// normalize turns the form from before components into one component, and checks what holds across components.
+func (cfg *serviceConfig) normalize() error {
+	if len(cfg.Components) == 0 {
+		one := cfg.componentConfig
+		if one.Name == "" {
+			one.Name = legacyServiceComponent
+		}
+		cfg.Components, cfg.Public = []componentConfig{one}, one.Name
+	}
+	if len(cfg.Components) > maxServiceComponents {
+		return fmt.Errorf("an App has at most %d components", maxServiceComponents)
+	}
+	byName, ports := map[string]*componentConfig{}, map[int]string{}
+	for i := range cfg.Components {
+		c := &cfg.Components[i]
+		if !serviceComponentRe.MatchString(c.Name) || c.Name == "localhost" {
+			return fmt.Errorf("%q cannot be a component's name", c.Name)
+		}
+		if byName[c.Name] != nil {
+			return fmt.Errorf("two components are named %s", c.Name)
+		}
+		byName[c.Name] = c
+		if err := validateComponentConfig(c); err != nil {
+			if len(cfg.Components) > 1 {
+				return fmt.Errorf("component %s: %w", c.Name, err)
+			}
+			return err
+		}
+		if other := ports[c.Port]; other != "" {
+			return fmt.Errorf("components %s and %s both use port %d", other, c.Name, c.Port)
+		}
+		ports[c.Port] = c.Name
+	}
+	if cfg.Public != "" && byName[cfg.Public] == nil {
+		return fmt.Errorf("no component is named %s", cfg.Public)
+	}
+	// Depth first; a component met again while its own dependencies are being followed closes a circle.
+	seen := map[string]int{}
+	var follow func(name string) error
+	follow = func(name string) error {
+		if seen[name] == 1 {
+			return fmt.Errorf("component %s depends on itself", name)
+		}
+		if seen[name] == 2 {
+			return nil
+		}
+		seen[name] = 1
+		for _, on := range byName[name].DependsOn {
+			if byName[on] == nil {
+				return fmt.Errorf("component %s depends on %s, which is not a component", name, on)
+			}
+			if err := follow(on); err != nil {
+				return err
+			}
+		}
+		seen[name] = 2
+		return nil
+	}
+	for name := range byName {
+		if err := follow(name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateComponentConfig(cfg *componentConfig) error {
 	if len(cfg.Command) == 0 || strings.TrimSpace(cfg.Command[0]) == "" {
 		return errors.New("configure-service needs a command")
 	}
@@ -168,6 +305,12 @@ func validateServiceConfig(cfg *serviceConfig) error {
 			return errors.New("healthPath must not contain whitespace")
 		}
 	}
+	if cfg.Health != "" && cfg.Health != healthPostgres {
+		return fmt.Errorf("unknown health check %q", cfg.Health)
+	}
+	if cfg.StopSignal != "" && serviceStopSignals[cfg.StopSignal] == 0 {
+		return fmt.Errorf("unknown stop signal %q", cfg.StopSignal)
+	}
 	for _, kv := range cfg.Env {
 		k, v, ok := strings.Cut(kv, "=")
 		if !ok || k == "" || strings.ContainsRune(k, '\x00') || strings.ContainsRune(v, '\x00') {
@@ -187,10 +330,11 @@ func validateServiceConfig(cfg *serviceConfig) error {
 	return nil
 }
 
-// buildServiceEnv merges image Env, service Environment, and in-memory Secrets with
-// Secrets taking highest precedence, then applies commandEnv for HOME and default PATH.
-func buildServiceEnv(envList []string, environment, secrets map[string]string) []string {
-	merged := map[string]string{}
+// buildServiceEnv merges image Env, the component's Environment, and in-memory Secrets with
+// Secrets taking highest precedence. home and a default PATH are used where none of them says.
+func buildServiceEnv(envList []string, environment, secrets map[string]string, home string) []string {
+
+	merged := map[string]string{"HOME": home, "PATH": defaultPath}
 	for _, kv := range envList {
 		if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
 			merged[k] = v
@@ -211,7 +355,7 @@ func buildServiceEnv(envList []string, environment, secrets map[string]string) [
 	for _, k := range keys {
 		out = append(out, k+"="+merged[k])
 	}
-	return commandEnv(out)
+	return out
 }
 
 func nextBackoffDelay(prev, initial, max time.Duration) time.Duration {
@@ -230,23 +374,101 @@ func nextBackoffDelay(prev, initial, max time.Duration) time.Duration {
 	return prev * 2
 }
 
-func (m *serviceManager) ensureRingLocked() (*serviceLogRing, error) {
-	if m.ring != nil {
-		return m.ring, nil
+// ringLocked opens one component's log. The components share the App's log space.
+func (m *serviceManager) ringLocked(name string, share int) (*serviceLogRing, error) {
+	if ring := m.rings[name]; ring != nil {
+		return ring, nil
 	}
-	ring, err := openServiceLogRing(m.logDir, m.logCap, m.logSegSize)
+	ring, err := openServiceLogRing(filepath.Join(m.logDir, name), m.logCap/int64(share), m.logSegSize)
 	if err != nil {
 		return nil, err
 	}
-	m.ring = ring
+	m.rings[name] = ring
 	return ring, nil
+}
+
+// adoptLegacyLog moves the log of a service from before components under its one component.
+func (m *serviceManager) adoptLegacyLog(name string) error {
+	old, err := filepath.Glob(filepath.Join(m.logDir, "*.log"))
+	if err != nil || len(old) == 0 {
+		return err
+	}
+	dir := filepath.Join(m.logDir, name)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	for _, path := range old {
+		if err := os.Rename(path, filepath.Join(dir, filepath.Base(path))); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// newComponents resolves each component's root, user and environment. Nothing has started yet, so a configuration
+// that cannot run is refused as a whole.
+func (m *serviceManager) newComponents(cfg *serviceConfig) ([]*serviceComponent, error) {
+	values := map[string]string{}
+	for _, c := range cfg.Components {
+		for k, v := range c.Secrets {
+			values[c.Name+"/"+k] = v
+		}
+	}
+	// Every component's output is scrubbed of every component's secrets.
+	matcher := newSecretMatcher(values)
+	volumes := map[string]*serviceVolume{}
+	for _, v := range m.sup.volumes {
+		volumes[v.component] = v
+	}
+	byName, uids := map[string]*serviceComponent{}, map[int]string{}
+	var all []*serviceComponent
+	for _, cc := range cfg.Components {
+		c := &serviceComponent{
+			m: m, cfg: cc, root: m.sup.rootfs, matcher: matcher, volume: volumes[cc.Name],
+			wasHealthy: make(chan struct{}), loopEnd: make(chan struct{}),
+			state: "starting", health: "starting",
+		}
+		if len(volumes) > 0 {
+			if c.volume == nil {
+				return nil, fmt.Errorf("this Pod has no root filesystem for component %s", cc.Name)
+			}
+			c.root = c.volume.rootfs()
+		}
+		user, err := resolveUser(c.root, cc.User)
+		if err != nil {
+			return nil, fmt.Errorf("component %s: %w", cc.Name, err)
+		}
+		if len(cfg.Components) > 1 {
+			if user.uid == 0 {
+				return nil, fmt.Errorf("component %s runs as root. In an App with more than one component each needs a user of its own", cc.Name)
+			}
+			if other := uids[user.uid]; other != "" {
+				return nil, fmt.Errorf("components %s and %s both run as user %d. Each needs a user of its own", other, cc.Name, user.uid)
+			}
+			uids[user.uid] = cc.Name
+		}
+		c.user, c.env = user, buildServiceEnv(cc.Env, cc.Environment, cc.Secrets, user.home)
+		if len(cc.DependsOn) > 0 {
+			c.state = "waiting"
+		}
+		byName[cc.Name] = c
+		all = append(all, c)
+	}
+	for _, c := range all {
+		for _, on := range c.cfg.DependsOn {
+			c.dependsOn = append(c.dependsOn, byName[on])
+			byName[on].dependents = append(byName[on].dependents, c)
+		}
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].cfg.Name == cfg.Public && all[j].cfg.Name != cfg.Public })
+	return all, nil
 }
 
 func (m *serviceManager) configure(cfg serviceConfig) (*configureServiceResult, error) {
 	if err := m.sup.acceptingCommands(); err != nil {
 		return nil, err
 	}
-	if err := validateServiceConfig(&cfg); err != nil {
+	if err := cfg.normalize(); err != nil {
 		return nil, err
 	}
 	// Keep PID 1 non-dumpable before storing any secrets in memory.
@@ -266,98 +488,103 @@ func (m *serviceManager) configure(cfg serviceConfig) (*configureServiceResult, 
 		return nil, errors.New("the sandbox is stopping")
 	}
 	alreadyConfigured := cfg.Release != "" && m.release == cfg.Release
-	oldPort := m.port
+	oldPort := m.publicPort
 	m.mu.Unlock()
 
-	// Allow the TCP 7421 ingress forwarder for the service port before launching.
-	var ingressRes *exposeResult
-	if m.sup.ingress != nil {
-		if strings.TrimSpace(cfg.EdgeKey) != "" || m.sup.ingress.hasEdgeKey() {
-			res, err := m.sup.ingress.expose(cfg.Port, cfg.EdgeKey)
-			if err != nil {
-				return nil, err
-			}
-			ingressRes = res
-		} else {
-			if err := m.sup.ingress.allowPort(cfg.Port); err != nil {
-				return nil, err
-			}
+	var components []*serviceComponent
+	if !alreadyConfigured {
+		var err error
+		if components, err = m.newComponents(&cfg); err != nil {
+			return nil, err
+		}
+	}
+	result := &configureServiceResult{State: "starting"}
+	for _, c := range cfg.Components {
+		if c.Name == cfg.Public {
+			result.Port, result.HealthPath = c.Port, c.HealthPath
 		}
 	}
 
+	// Allow the TCP 7421 ingress forwarder for the public component's port before launching, and no other port.
+	if m.sup.ingress != nil && result.Port != 0 {
+		if strings.TrimSpace(cfg.EdgeKey) != "" || m.sup.ingress.hasEdgeKey() {
+			res, err := m.sup.ingress.expose(result.Port, cfg.EdgeKey)
+			if err != nil {
+				return nil, err
+			}
+			result.Ingress = res
+		} else if err := m.sup.ingress.allowPort(result.Port); err != nil {
+			return nil, err
+		}
+	}
 	if alreadyConfigured {
-		return &configureServiceResult{Port: cfg.Port, HealthPath: cfg.HealthPath, State: "starting", Ingress: ingressRes}, nil
+		return result, nil
 	}
 
-	// Open the rotated ring log directory outside the chroot.
-	m.mu.Lock()
-	ring, err := m.ensureRingLocked()
-	m.mu.Unlock()
-	if err != nil {
-		return nil, err
-	}
-
-	// Stop any previously configured service loop before starting the new one.
-	m.stopLoopLocked()
-
-	if oldPort != 0 && oldPort != cfg.Port && m.sup.ingress != nil {
+	// Stop what ran before, then open the rotated logs outside the chroots.
+	m.stopComponents()
+	if oldPort != 0 && oldPort != result.Port && m.sup.ingress != nil {
 		_, _ = m.sup.ingress.unexpose(oldPort)
 	}
 
-	cwd := cfg.Cwd
-	if cwd == "" {
-		cwd = "/"
-	}
-	argv := append([]string(nil), cfg.Command...)
-	env := buildServiceEnv(cfg.Env, cfg.Environment, cfg.Secrets)
-	matcher := newSecretMatcher(cfg.Secrets)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	loopEnd := make(chan struct{})
-
 	m.mu.Lock()
-	m.release = cfg.Release
-	m.configured = true
-	m.state = "starting"
-	m.pid = 0
-	m.port = cfg.Port
-	m.healthPath = cfg.HealthPath
-	m.health = "starting"
-	m.healthDetail = ""
-	m.lastHealthCheckAt = time.Time{}
-	m.healthySince = time.Time{}
-	m.startedAt = time.Time{}
-	m.restarts = 0
-	m.consecutiveFailures = 0
-	m.backoffMs = 0
-	m.nextRestartAt = time.Time{}
-	m.lastExit = nil
-	m.cancel = cancel
-	m.loopEnd = loopEnd
-	m.mu.Unlock()
-
-	go m.runLoop(ctx, loopEnd, argv, cwd, cfg.Port, cfg.HealthPath, env, matcher, ring)
-
-	return &configureServiceResult{
-		Port:       cfg.Port,
-		HealthPath: cfg.HealthPath,
-		State:      "starting",
-		Ingress:    ingressRes,
-	}, nil
+	defer m.mu.Unlock()
+	m.closeRingsLocked()
+	for _, c := range components {
+		if c.cfg.Name == legacyServiceComponent {
+			if err := m.adoptLegacyLog(c.cfg.Name); err != nil {
+				return nil, fmt.Errorf("keeping the App's earlier log: %w", err)
+			}
+		}
+		ring, err := m.ringLocked(c.cfg.Name, len(components))
+		if err != nil {
+			return nil, err
+		}
+		c.ring = ring
+	}
+	m.release, m.publicPort, m.components = cfg.Release, result.Port, components
+	for _, c := range components {
+		ctx, cancel := context.WithCancel(context.Background())
+		c.cancel = cancel
+		go c.runLoop(ctx)
+	}
+	return result, nil
 }
 
-func (m *serviceManager) stopLoopLocked() {
+// stopComponents stops each component once every one that depends on it has stopped.
+func (m *serviceManager) stopComponents() {
 	m.mu.Lock()
-	cancel := m.cancel
-	loopEnd := m.loopEnd
-	m.cancel = nil
-	m.loopEnd = nil
+	components := m.components
+	m.components, m.release = nil, ""
 	m.mu.Unlock()
-	if cancel != nil {
-		cancel()
+	start := time.Now()
+	var stopping sync.WaitGroup
+	for _, c := range components {
+		stopping.Go(func() {
+			for _, d := range c.dependents {
+				<-d.loopEnd
+			}
+			grace, limit := m.stopGrace, serviceStopLimit
+			if len(c.dependsOn) > 0 {
+				limit = serviceDependentStopLimit
+			} else if len(c.dependents) > 0 {
+				grace = m.lastStopGrace
+			}
+			c.stopBy = start.Add(limit)
+			if by := time.Now().Add(grace); by.Before(c.stopBy) {
+				c.stopBy = by
+			}
+			c.cancel()
+			<-c.loopEnd
+		})
 	}
-	if loopEnd != nil {
-		<-loopEnd
+	stopping.Wait()
+}
+
+func (m *serviceManager) closeRingsLocked() {
+	for name, ring := range m.rings {
+		_ = ring.Close()
+		delete(m.rings, name)
 	}
 }
 
@@ -369,136 +596,185 @@ func (m *serviceManager) close() {
 	m.closed = true
 	m.mu.Unlock()
 
-	m.stopLoopLocked()
+	m.stopComponents()
 
 	m.mu.Lock()
-	ring := m.ring
-	m.ring = nil
+	m.closeRingsLocked()
 	m.mu.Unlock()
-	if ring != nil {
-		_ = ring.Close()
-	}
 }
 
 func (m *serviceManager) snapshot() *serviceStatus {
 	m.mu.Lock()
-	if !m.configured {
-		m.mu.Unlock()
+	components := m.components
+	m.mu.Unlock()
+	if len(components) == 0 {
 		return nil
 	}
-	st := &serviceStatus{
-		Configured:          true,
-		State:               m.state,
-		Pid:                 m.pid,
-		Port:                m.port,
-		HealthPath:          m.healthPath,
-		Health:              m.health,
-		HealthDetail:        m.healthDetail,
-		Restarts:            m.restarts,
-		ConsecutiveFailures: m.consecutiveFailures,
-		BackoffMs:           m.backoffMs,
-	}
-	if !m.lastHealthCheckAt.IsZero() {
-		st.LastHealthCheckAt = m.lastHealthCheckAt.UTC().Format(time.RFC3339Nano)
-	}
-	if !m.healthySince.IsZero() {
-		st.HealthySince = m.healthySince.UTC().Format(time.RFC3339Nano)
-	}
-	if !m.startedAt.IsZero() {
-		st.StartedAt = m.startedAt.UTC().Format(time.RFC3339Nano)
-	}
-	if !m.nextRestartAt.IsZero() {
-		st.NextRestartAt = m.nextRestartAt.UTC().Format(time.RFC3339Nano)
-	}
-	if m.lastExit != nil {
-		cp := *m.lastExit
-		if m.lastExit.Code != nil {
-			code := *m.lastExit.Code
-			cp.Code = &code
+	st := &serviceStatus{Configured: true}
+	for i, c := range components {
+		one := c.snapshot()
+		if i == 0 {
+			st.processStatus = one
+		} else {
+			if one.Health != "healthy" && (st.Health == "healthy" || (st.Health == "starting" && one.Health == "unhealthy")) {
+				st.Health, st.HealthDetail = one.Health, c.cfg.Name+": "+one.HealthDetail
+			}
+			if one.HealthySince > st.HealthySince {
+				st.HealthySince = one.HealthySince
+			}
 		}
-		st.LastExit = &cp
+		st.Components = append(st.Components, componentStatus{Name: c.cfg.Name, processStatus: one})
 	}
-	ring := m.ring
-	m.mu.Unlock()
-
-	if ring != nil {
-		st.LogBytes, st.LogOldestOffset, st.LogEndOffset = ring.stats()
+	if st.Health != "healthy" {
+		st.HealthySince = ""
 	}
 	return st
 }
 
+func (c *serviceComponent) snapshot() processStatus {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	st := processStatus{
+		State:               c.state,
+		Pid:                 c.pid,
+		Port:                c.cfg.Port,
+		HealthPath:          c.cfg.HealthPath,
+		Health:              c.health,
+		HealthDetail:        c.healthDetail,
+		Restarts:            c.restarts,
+		ConsecutiveFailures: c.consecutiveFailures,
+		BackoffMs:           c.backoffMs,
+	}
+	if !c.lastHealthCheckAt.IsZero() {
+		st.LastHealthCheckAt = c.lastHealthCheckAt.UTC().Format(time.RFC3339Nano)
+	}
+	if !c.healthySince.IsZero() {
+		st.HealthySince = c.healthySince.UTC().Format(time.RFC3339Nano)
+	}
+	if !c.startedAt.IsZero() {
+		st.StartedAt = c.startedAt.UTC().Format(time.RFC3339Nano)
+	}
+	if !c.nextRestartAt.IsZero() {
+		st.NextRestartAt = c.nextRestartAt.UTC().Format(time.RFC3339Nano)
+	}
+	if c.lastExit != nil {
+		cp := *c.lastExit
+		st.LastExit = &cp
+	}
+	st.LogBytes, st.LogOldestOffset, st.LogEndOffset = c.ring.stats()
+	return st
+}
+
+// readLogs reads one component's log: the named one, or the public one (the first, where none is public).
 func (m *serviceManager) readLogs(req serviceLogsRequest) ([]byte, serviceLogsResult, error) {
 	m.mu.Lock()
-	ring := m.ring
-	m.mu.Unlock()
+	name, share := req.Component, max(len(m.components), len(m.sup.volumes), 1)
+	if name == "" {
+		switch {
+		case len(m.components) > 0:
+			name = m.components[0].cfg.Name
+		case len(m.sup.volumes) > 0:
+			name = m.sup.volumes[0].component
+		default:
+			name = legacyServiceComponent
+		}
+	}
+	ring := m.rings[name]
+	var err error
 	if ring == nil {
-		// If no service has been configured yet in this run, check whether rotated files
-		// already exist on disk (e.g. from an earlier run) without creating an empty dir.
-		if _, err := os.Stat(m.logDir); os.IsNotExist(err) {
-			return nil, serviceLogsResult{}, nil
+		if !serviceComponentRe.MatchString(name) {
+			err = fmt.Errorf("%q cannot be a component's name", name)
+		} else if len(m.components) > 0 {
+			err = fmt.Errorf("this App has no component named %s", name)
+		} else {
+			// Nothing was configured yet in this run. Read what an earlier run left, without creating an empty dir.
+			if name == legacyServiceComponent {
+				err = m.adoptLegacyLog(name)
+			}
+			if _, serr := os.Stat(filepath.Join(m.logDir, name)); err == nil && os.IsNotExist(serr) {
+				m.mu.Unlock()
+				return nil, serviceLogsResult{}, nil
+			}
+			if err == nil {
+				ring, err = m.ringLocked(name, share)
+			}
 		}
-		m.mu.Lock()
-		var err error
-		ring, err = m.ensureRingLocked()
-		m.mu.Unlock()
-		if err != nil {
-			return nil, serviceLogsResult{}, err
-		}
+	}
+	m.mu.Unlock()
+	if err != nil {
+		return nil, serviceLogsResult{}, err
 	}
 	return ring.Read(req)
 }
 
-func (m *serviceManager) runLoop(
-	ctx context.Context,
-	loopEnd chan struct{},
-	argv []string,
-	cwd string,
-	port int,
-	healthPath string,
-	env []string,
-	matcher *secretMatcher,
-	ring *serviceLogRing,
-) {
-	defer close(loopEnd)
+func (c *serviceComponent) runLoop(ctx context.Context) {
+	defer close(c.loopEnd)
+	m := c.m
+
+	for _, on := range c.dependsOn {
+		c.setHealthDetail("waiting for " + on.cfg.Name)
+		select {
+		case <-on.wasHealthy:
+		case <-ctx.Done():
+			c.markStopped("service stopped")
+			return
+		}
+	}
+	c.mu.Lock()
+	c.state, c.healthDetail = "starting", ""
+	c.mu.Unlock()
 
 	backoff := m.backoffInitial
 	if backoff <= 0 {
 		backoff = serviceBackoffInitial
 	}
+	owned := false
 
 	for {
 		if ctx.Err() != nil {
-			m.markStopped("service stopped")
+			c.markStopped("service stopped")
 			return
 		}
 
 		spawnAt := m.now().UTC()
-		pid, exitCh, readers, err := m.spawnChild(argv, cwd, env)
+		var pid int
+		var exitCh chan unix.WaitStatus
+		var readers []*os.File
+		var err error
+		if !owned && c.volume != nil {
+			if err = c.volume.ownFolders(c.user); err != nil {
+				err = fmt.Errorf("giving the kept folders to the component's user: %w", err)
+			}
+		}
+		if err == nil {
+			owned = true
+			pid, exitCh, readers, err = c.spawnChild()
+		}
 		if err != nil {
 			if ctx.Err() != nil {
-				m.markStopped("service stopped")
+				c.markStopped("service stopped")
 				return
 			}
 			delay := backoff
 			backoff = nextBackoffDelay(backoff, m.backoffInitial, m.backoffMax)
-			m.recordBackoff(nil, delay, "spawn failed: "+err.Error())
-			if !m.waitBackoff(ctx, delay) {
-				m.markStopped("service stopped")
+			c.recordBackoff(nil, delay, "spawn failed: "+err.Error())
+			if !c.waitBackoff(ctx, delay) {
+				c.markStopped("service stopped")
 				return
 			}
 			continue
 		}
 
-		m.mu.Lock()
-		m.state = "running"
-		m.pid = pid
-		m.startedAt = spawnAt
-		m.health = "starting"
-		m.healthDetail = ""
-		m.healthySince = time.Time{}
-		m.backoffMs = 0
-		m.nextRestartAt = time.Time{}
-		m.mu.Unlock()
+		c.mu.Lock()
+		c.state = "running"
+		c.pid = pid
+		c.startedAt = spawnAt
+		c.health = "starting"
+		c.healthDetail = ""
+		c.healthySince = time.Time{}
+		c.backoffMs = 0
+		c.nextRestartAt = time.Time{}
+		c.mu.Unlock()
 
 		// Stream stdout and stderr independently through exact-value redactors into the ring.
 		var pumps sync.WaitGroup
@@ -506,7 +782,7 @@ func (m *serviceManager) runLoop(
 			pumps.Add(1)
 			go func(pipeR *os.File) {
 				defer pumps.Done()
-				red := newStreamRedactor(matcher, ring)
+				red := newStreamRedactor(c.matcher, c.ring)
 				buf := make([]byte, maxChunk)
 				for {
 					n, rerr := pipeR.Read(buf)
@@ -527,7 +803,7 @@ func (m *serviceManager) runLoop(
 		probeWg.Add(1)
 		go func() {
 			defer probeWg.Done()
-			m.probeLoop(probeCtx, port, healthPath)
+			c.probeLoop(probeCtx)
 		}()
 
 		var ws unix.WaitStatus
@@ -538,12 +814,12 @@ func (m *serviceManager) runLoop(
 			probeWg.Wait()
 			// Kill any orphaned descendants left in the child's process group so they cannot
 			// keep holding the service port or log pipes across the restart.
-			m.killGroup(pid)
+			c.killGroup(pid)
 		case <-ctx.Done():
 			stoppedByCtx = true
 			probeCancel()
 			probeWg.Wait()
-			ws = m.terminateChild(pid, exitCh)
+			ws = c.terminateChild(pid, exitCh)
 		}
 
 		// Drain remaining bytes from the pipes and flush both redactors.
@@ -552,7 +828,7 @@ func (m *serviceManager) runLoop(
 			pumps.Wait()
 			close(drained)
 		}()
-		drainWait := m.drainTimeout
+		drainWait := c.m.drainTimeout
 		if drainWait <= 0 {
 			drainWait = serviceOutputDrainTimeout
 		}
@@ -565,44 +841,44 @@ func (m *serviceManager) runLoop(
 		}
 		<-drained
 
-		ex := buildServiceExit(ws, m.now().UTC())
+		ex := buildServiceExit(ws, c.m.now().UTC())
 		if stoppedByCtx || ctx.Err() != nil {
-			m.mu.Lock()
-			m.lastExit = ex
-			m.mu.Unlock()
-			m.markStopped("service stopped")
+			c.mu.Lock()
+			c.lastExit = ex
+			c.mu.Unlock()
+			c.markStopped("service stopped")
 			return
 		}
 
-		uptime := m.now().UTC().Sub(spawnAt)
-		resetAfter := m.backoffResetAfter
+		uptime := c.m.now().UTC().Sub(spawnAt)
+		resetAfter := c.m.backoffResetAfter
 		if resetAfter <= 0 {
 			resetAfter = serviceBackoffResetAfter
 		}
 		var delay time.Duration
 		if uptime >= resetAfter {
-			m.mu.Lock()
-			m.consecutiveFailures = 0
-			m.mu.Unlock()
-			delay = m.backoffInitial
+			c.mu.Lock()
+			c.consecutiveFailures = 0
+			c.mu.Unlock()
+			delay = c.m.backoffInitial
 			if delay <= 0 {
 				delay = serviceBackoffInitial
 			}
-			backoff = nextBackoffDelay(delay, m.backoffInitial, m.backoffMax)
+			backoff = nextBackoffDelay(delay, c.m.backoffInitial, c.m.backoffMax)
 		} else {
 			delay = backoff
-			backoff = nextBackoffDelay(backoff, m.backoffInitial, m.backoffMax)
+			backoff = nextBackoffDelay(backoff, c.m.backoffInitial, c.m.backoffMax)
 		}
 
-		m.recordBackoff(ex, delay, "process exited")
-		if !m.waitBackoff(ctx, delay) {
-			m.markStopped("service stopped")
+		c.recordBackoff(ex, delay, "process exited")
+		if !c.waitBackoff(ctx, delay) {
+			c.markStopped("service stopped")
 			return
 		}
 	}
 }
 
-func (m *serviceManager) spawnChild(argv []string, cwd string, env []string) (int, chan unix.WaitStatus, []*os.File, error) {
+func (c *serviceComponent) spawnChild() (int, chan unix.WaitStatus, []*os.File, error) {
 	devNull, err := os.OpenFile(os.DevNull, os.O_RDONLY, 0)
 	if err != nil {
 		return 0, nil, nil, err
@@ -620,21 +896,31 @@ func (m *serviceManager) spawnChild(argv []string, cwd string, env []string) (in
 		return 0, nil, nil, err
 	}
 
-	path, execArgv, dir := m.sup.exe, append([]string{"orbit-sandbox-init", execHelperArg, m.sup.rootfs, cwd, "--"}, argv...), ""
-	if m.sup.direct {
-		path, execArgv, dir = "/usr/bin/env", append([]string{"env", "--"}, argv...), cwd
+	cwd := c.cfg.Cwd
+	if cwd == "" {
+		cwd = "/"
+	}
+	if c.user.uid != 0 {
+		// So that a program may open /dev/stdout by name, as many images set up for their logs.
+		_ = outW.Chown(c.user.uid, c.user.gid)
+		_ = errW.Chown(c.user.uid, c.user.gid)
+	}
+	path, dir := c.m.sup.exe, ""
+	execArgv := append([]string{"orbit-sandbox-init", execHelperArg, c.root, cwd, c.user.ids(), "--"}, c.cfg.Command...)
+	if c.m.sup.direct {
+		path, execArgv, dir = "/usr/bin/env", append([]string{"env", "--"}, c.cfg.Command...), cwd
 	}
 
 	done := make(chan unix.WaitStatus, 1)
-	m.sup.mu.Lock()
+	c.m.sup.mu.Lock()
 	pid, err := syscall.ForkExec(path, execArgv, &syscall.ProcAttr{
 		Dir:   dir,
-		Env:   env,
+		Env:   c.env,
 		Files: []uintptr{devNull.Fd(), outW.Fd(), errW.Fd()},
 		Sys:   &syscall.SysProcAttr{Setpgid: true},
 	})
 	if err != nil {
-		m.sup.mu.Unlock()
+		c.m.sup.mu.Unlock()
 		_ = devNull.Close()
 		_ = outR.Close()
 		_ = outW.Close()
@@ -642,8 +928,8 @@ func (m *serviceManager) spawnChild(argv []string, cwd string, env []string) (in
 		_ = errW.Close()
 		return 0, nil, nil, err
 	}
-	m.sup.running[pid] = done
-	m.sup.mu.Unlock()
+	c.m.sup.running[pid] = done
+	c.m.sup.mu.Unlock()
 
 	_ = devNull.Close()
 	_ = outW.Close()
@@ -651,22 +937,22 @@ func (m *serviceManager) spawnChild(argv []string, cwd string, env []string) (in
 	return pid, done, []*os.File{outR, errR}, nil
 }
 
-func (m *serviceManager) terminateChild(pid int, exitCh chan unix.WaitStatus) unix.WaitStatus {
-	_ = unix.Kill(-pid, unix.SIGTERM)
-	for _, p := range groupAndDescendants(pid) {
-		_ = unix.Kill(p, unix.SIGTERM)
-	}
-	grace := m.stopGrace
-	if grace <= 0 {
-		grace = serviceStopGrace
+func (c *serviceComponent) terminateChild(pid int, exitCh chan unix.WaitStatus) unix.WaitStatus {
+	if sig := serviceStopSignals[c.cfg.StopSignal]; sig != 0 {
+		_ = unix.Kill(pid, sig)
+	} else {
+		_ = unix.Kill(-pid, unix.SIGTERM)
+		for _, p := range groupAndDescendants(pid) {
+			_ = unix.Kill(p, unix.SIGTERM)
+		}
 	}
 	select {
 	case ws := <-exitCh:
-		m.killGroup(pid)
+		c.killGroup(pid)
 		return ws
-	case <-time.After(grace):
+	case <-time.After(time.Until(c.stopBy)):
 	}
-	m.killGroup(pid)
+	c.killGroup(pid)
 	select {
 	case ws := <-exitCh:
 		return ws
@@ -675,13 +961,17 @@ func (m *serviceManager) terminateChild(pid int, exitCh chan unix.WaitStatus) un
 	}
 }
 
-func (m *serviceManager) killGroup(pgid int) {
+func (c *serviceComponent) killGroup(pgid int) {
 	if pgid <= 0 {
 		return
 	}
 	deadline := time.Now().Add(serviceKillWait)
 	for {
 		targets := groupAndDescendants(pgid)
+		if c.user.uid != 0 && !c.m.sup.direct {
+			// The user is the component's alone, so what left its process group is found by it.
+			targets = append(targets, processesOf(c.user.uid)...)
+		}
 		if len(targets) == 0 {
 			return
 		}
@@ -708,27 +998,27 @@ func buildServiceExit(ws unix.WaitStatus, at time.Time) *serviceExit {
 	return ex
 }
 
-func (m *serviceManager) recordBackoff(ex *serviceExit, delay time.Duration, detail string) {
-	now := m.now().UTC()
-	m.mu.Lock()
-	m.state = "backoff"
-	m.pid = 0
-	m.health = "unhealthy"
-	m.healthDetail = detail
-	m.healthySince = time.Time{}
-	m.restarts++
-	m.consecutiveFailures++
-	m.backoffMs = delay.Milliseconds()
-	m.nextRestartAt = now.Add(delay)
+func (c *serviceComponent) recordBackoff(ex *serviceExit, delay time.Duration, detail string) {
+	now := c.m.now().UTC()
+	c.mu.Lock()
+	c.state = "backoff"
+	c.pid = 0
+	c.health = "unhealthy"
+	c.healthDetail = detail
+	c.healthySince = time.Time{}
+	c.restarts++
+	c.consecutiveFailures++
+	c.backoffMs = delay.Milliseconds()
+	c.nextRestartAt = now.Add(delay)
 	if ex != nil {
-		m.lastExit = ex
+		c.lastExit = ex
 	}
-	m.mu.Unlock()
+	c.mu.Unlock()
 }
 
-func (m *serviceManager) waitBackoff(ctx context.Context, delay time.Duration) bool {
-	if m.onBackoff != nil {
-		m.onBackoff(delay)
+func (c *serviceComponent) waitBackoff(ctx context.Context, delay time.Duration) bool {
+	if c.m.onBackoff != nil {
+		c.m.onBackoff(delay)
 	}
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
@@ -740,24 +1030,30 @@ func (m *serviceManager) waitBackoff(ctx context.Context, delay time.Duration) b
 	}
 }
 
-func (m *serviceManager) markStopped(detail string) {
-	m.mu.Lock()
-	m.state = "stopped"
-	m.pid = 0
-	m.health = "unhealthy"
-	m.healthDetail = detail
-	m.healthySince = time.Time{}
-	m.backoffMs = 0
-	m.nextRestartAt = time.Time{}
-	m.mu.Unlock()
+func (c *serviceComponent) setHealthDetail(detail string) {
+	c.mu.Lock()
+	c.healthDetail = detail
+	c.mu.Unlock()
 }
 
-func (m *serviceManager) probeLoop(ctx context.Context, port int, healthPath string) {
-	interval := m.healthInterval
+func (c *serviceComponent) markStopped(detail string) {
+	c.mu.Lock()
+	c.state = "stopped"
+	c.pid = 0
+	c.health = "unhealthy"
+	c.healthDetail = detail
+	c.healthySince = time.Time{}
+	c.backoffMs = 0
+	c.nextRestartAt = time.Time{}
+	c.mu.Unlock()
+}
+
+func (c *serviceComponent) probeLoop(ctx context.Context) {
+	interval := c.m.healthInterval
 	if interval <= 0 {
 		interval = serviceHealthInterval
 	}
-	timeout := m.healthTimeout
+	timeout := c.m.healthTimeout
 	if timeout <= 0 {
 		timeout = serviceHealthTimeout
 	}
@@ -777,25 +1073,26 @@ func (m *serviceManager) probeLoop(ctx context.Context, port int, healthPath str
 		if ctx.Err() != nil {
 			return
 		}
-		ok, detail := probeServiceOnce(ctx, client, port, healthPath, timeout)
+		ok, detail := probeServiceOnce(ctx, client, c.cfg, timeout)
 		if ctx.Err() != nil {
 			return
 		}
-		now := m.now().UTC()
-		m.mu.Lock()
-		m.lastHealthCheckAt = now
+		now := c.m.now().UTC()
+		c.mu.Lock()
+		c.lastHealthCheckAt = now
 		if ok {
-			if m.health != "healthy" {
-				m.healthySince = now
+			if c.health != "healthy" {
+				c.healthySince = now
 			}
-			m.health = "healthy"
-			m.healthDetail = detail
+			c.health = "healthy"
+			c.healthDetail = detail
+			c.healthyOnce.Do(func() { close(c.wasHealthy) })
 		} else {
-			m.health = "unhealthy"
-			m.healthDetail = detail
-			m.healthySince = time.Time{}
+			c.health = "unhealthy"
+			c.healthDetail = detail
+			c.healthySince = time.Time{}
 		}
-		m.mu.Unlock()
+		c.mu.Unlock()
 	}
 
 	runOne()
@@ -811,8 +1108,12 @@ func (m *serviceManager) probeLoop(ctx context.Context, port int, healthPath str
 	}
 }
 
-func probeServiceOnce(ctx context.Context, client *http.Client, port int, healthPath string, timeout time.Duration) (bool, string) {
+func probeServiceOnce(ctx context.Context, client *http.Client, cfg componentConfig, timeout time.Duration) (bool, string) {
+	port, healthPath := cfg.Port, cfg.HealthPath
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	if cfg.Health == healthPostgres {
+		return probePostgres(ctx, addr, timeout)
+	}
 	if healthPath == "" {
 		d := net.Dialer{Timeout: timeout}
 		c, err := d.DialContext(ctx, "tcp", addr)
@@ -891,8 +1192,8 @@ func (s *supervisor) handleConfigureService(c *net.UnixConn, req ctlRequest) {
 		send(c, control{Error: err.Error()})
 		return
 	}
-	if s.volume != nil {
-		res.Roots = s.volume.roots()
+	if len(s.volumes) > 0 {
+		res.Roots = s.volumes[0].roots()
 	}
 	if cfg.Release != "" {
 		// A retry of the same release polls the same process, including after an ambiguous exec result.

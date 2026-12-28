@@ -1,13 +1,18 @@
 import { BadRequestException } from '@nestjs/common';
-import type { ManagedServiceRelease, Prisma, PrismaClient } from '@prisma/client';
+import type { ManagedService, ManagedServiceRelease, Prisma, PrismaClient } from '@prisma/client';
+
+/** The one component of an App made without a list of them. */
+export const WEB_COMPONENT = 'web';
 
 /**
  * The folders an App keeps across deploys (docs/cloud-services-design.md §9.7): each a name, unique in the App, and the
- * absolute path it is mounted at. Everything else on the App's disk is replaced by a deploy.
+ * absolute path it is mounted at in the one component it belongs to. Everything else on the App's disk is replaced by a
+ * deploy.
  */
 export interface ServiceFolder {
   name: string;
   path: string;
+  component: string;
 }
 
 export const SERVICE_FOLDERS_MAX = 16;
@@ -20,12 +25,12 @@ const SYSTEM_PATHS = ['/etc', '/etc/hosts', '/etc/hostname', '/etc/resolv.conf',
 const inside = (path: string, parent: string) => path === parent || path.startsWith(`${parent}/`);
 const overlap = (a: string, b: string) => inside(a, b) || inside(b, a);
 
-/** The list as asked for, checked and in order of name. A symbolic link in a path is refused by the supervisor. */
-export function parseServiceFolders(raw: unknown): ServiceFolder[] {
+/** One component's list as asked for, checked and in order of name. A symbolic link in a path is refused by the supervisor. */
+export function parseServiceFolders(raw: unknown): Omit<ServiceFolder, 'component'>[] {
   if (raw === undefined || raw === null) return [];
   if (!Array.isArray(raw)) throw new BadRequestException('folders must be a list of { name, path }.');
   if (raw.length > SERVICE_FOLDERS_MAX) throw new BadRequestException(`An app keeps at most ${SERVICE_FOLDERS_MAX} folders.`);
-  const folders = raw.map((item: unknown): ServiceFolder => {
+  const folders = raw.map((item: unknown) => {
     const { name, path } = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
     if (typeof name !== 'string' || !NAME.test(name)) {
       throw new BadRequestException('A folder name is 1 to 31 lowercase letters, digits and hyphens, and starts with a letter.');
@@ -50,7 +55,7 @@ export function parseServiceFolders(raw: unknown): ServiceFolder[] {
   return folders;
 }
 
-/** Refuses a new name over a folder mounted now: its data would stay under the old name, and look lost. */
+/** Refuses a new name over a folder this component has now: its data would stay under the old name, and look lost. */
 export function refuseRenamedFolder(mounted: ServiceFolder[], next: ServiceFolder[]): void {
   for (const folder of next) {
     if (mounted.some(({ name }) => name === folder.name)) continue;
@@ -64,46 +69,38 @@ export function refuseRenamedFolder(mounted: ServiceFolder[], next: ServiceFolde
   }
 }
 
-/** Reads a stored list. Only parseServiceFolders' answers are ever written. */
+/** Reads a stored list. Only checked ones are ever written. One from before components belongs to `web`. */
 export function storedFolders(json: Prisma.JsonValue): ServiceFolder[] {
-  return (json as unknown as ServiceFolder[]).map(({ name, path }) => ({ name, path }));
+  return (json as unknown as (Omit<ServiceFolder, 'component'> & { component?: string })[])
+    .map(({ name, path, component }) => ({ name, path, component: component ?? WEB_COMPONENT }));
+}
+
+/** Every folder in the data area: those mounted now, and those a later deploy left out, whose data stays on the disk. */
+export function keptFolders(
+  row: Pick<ManagedService, 'folders'>, releases: Pick<ManagedServiceRelease, 'folders' | 'liveAt'>[],
+): (ServiceFolder & { mounted: boolean })[] {
+  const folders = new Map(storedFolders(row.folders).map((folder) => [folder.name, { ...folder, mounted: true }]));
+  for (const release of releases) {
+    if (!release.liveAt) continue;
+    for (const folder of storedFolders(release.folders)) {
+      if (!folders.has(folder.name)) folders.set(folder.name, { ...folder, mounted: false });
+    }
+  }
+  return [...folders.values()];
 }
 
 /** What a deploy keeps, in words for the owner. */
-export function keptSentence(folders: ServiceFolder[]): string {
+export function keptSentence(folders: Omit<ServiceFolder, 'component'>[]): string {
   return folders.length
     ? `Kept after a deploy: ${folders.map(({ name, path }) => `${name} (${path})`).join(', ')}. Everything else is replaced.`
     : 'Nothing is kept after a deploy.';
 }
 
-/** Where a service's Pods find its files: the volume, the release's root on it, the one it replaces, and its folders. */
-export interface ServiceVolume {
-  pvcName: string;
-  rootDir: string;
-  previousRootDir: string | null;
-  folders: ServiceFolder[];
-}
-
-type VolumeRow = {
-  id: string; pvcName: string; folders: Prisma.JsonValue; targetReleaseId: string | null; currentReleaseId: string | null;
-};
-
 /** The release a service runs or is being brought to. */
 export function targetRelease(
-  db: Pick<PrismaClient, 'managedServiceRelease'>, row: Pick<VolumeRow, 'id' | 'targetReleaseId'>,
+  db: Pick<PrismaClient, 'managedServiceRelease'>, row: Pick<ManagedService, 'id' | 'targetReleaseId'>,
 ): Promise<ManagedServiceRelease> {
   return db.managedServiceRelease.findFirstOrThrow({
     where: { serviceId: row.id, ...(row.targetReleaseId ? { id: row.targetReleaseId } : {}) }, orderBy: { sequence: 'desc' },
   });
-}
-
-/** The lifecycle builds a service's Pods from this, and admission builds them again from this to compare. */
-export async function serviceVolume(db: Pick<PrismaClient, 'managedServiceRelease'>, row: VolumeRow): Promise<ServiceVolume> {
-  const target = await targetRelease(db, row);
-  const current = row.currentReleaseId && row.currentReleaseId !== target.id
-    ? await db.managedServiceRelease.findUnique({ where: { id: row.currentReleaseId } }) : null;
-  return {
-    pvcName: row.pvcName, rootDir: target.rootDir, folders: storedFolders(row.folders),
-    previousRootDir: current && current.rootDir !== target.rootDir ? current.rootDir : null,
-  };
 }

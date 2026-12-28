@@ -30,12 +30,21 @@ const (
 )
 
 func execHelperMain(args []string) int {
+	// ROOT CWD [UID:GID] -- ARGV: a hosted service's component names its user, a sandbox's command runs as root.
+	user := "0:0"
+	if len(args) > 4 && args[3] == "--" {
+		user, args = args[2], append(args[:2:2], args[3:]...)
+	}
 	if len(args) < 4 || args[2] != "--" {
 		fmt.Fprintln(os.Stderr, "orbit-sandbox-init: internal: bad command helper arguments")
 		return 126
 	}
 	root, cwd, argv := args[0], args[1], args[3:]
-	if err := enterSandbox(root, cwd); err != nil {
+	err := enterSandbox(root, cwd)
+	if err == nil {
+		err = becomeUser(user)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "orbit-sandbox-init: "+err.Error())
 		return 126
 	}
@@ -119,6 +128,8 @@ func dropPrivileges() error {
 	return nil
 }
 
+const defaultPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
 // commandEnv is the environment a command starts with: the image's environment as the caller sent it, with
 // HOME=/root, and a PATH if it has none.
 func commandEnv(env []string) []string {
@@ -134,7 +145,7 @@ func commandEnv(env []string) []string {
 		out = append(out, kv)
 	}
 	if !hasPath {
-		out = append(out, "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+		out = append(out, "PATH="+defaultPath)
 	}
 	return append(out, "HOME=/root")
 }

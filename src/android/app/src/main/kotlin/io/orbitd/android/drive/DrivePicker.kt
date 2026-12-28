@@ -43,7 +43,8 @@ fun DrivePickerSheet(store: DriveStore, projectTitle: String?, onDismiss: () -> 
     var error by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     var found by remember { mutableStateOf<List<DriveEntry>?>(null) }
-    val picked = remember { mutableStateMapOf<String, String>() }
+    // In the order they were picked, which is the order the message names them in.
+    var picked by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     // The project's folder is looked for by its name, and with the short suffix a clash adds; none found: the root.
     LaunchedEffect(Unit) {
         val root = runCatching { store.api.folder(null) }.getOrNull()
@@ -101,9 +102,9 @@ fun DrivePickerSheet(store: DriveStore, projectTitle: String?, onDismiss: () -> 
                         else AnnotatedString(DriveLogic.fileLine(store.writerName(entry.lastWriter, l10n), entry, l10n = l10n))
                     DriveRow(entry.name, line, Modifier.testTag("drive-picker-file:${entry.name}"), leading = { EntryIcon(DriveLogic.icon(entry)) },
                         selected = chosen, onClick = {
-                            if (chosen) picked.remove(entry.id)
-                            else picked[entry.id] = if (found != null) "$DRIVE_MOUNT${entry.folderPath?.takeIf { it != "/" }.orEmpty()}/${entry.name}"
-                                else "$folderPath/${entry.name}"
+                            picked = if (chosen) picked - entry.id
+                                else picked + (entry.id to if (found != null) "$DRIVE_MOUNT${entry.folderPath?.takeIf { it != "/" }.orEmpty()}/${entry.name}"
+                                    else "$folderPath/${entry.name}")
                         }, end = if (chosen) ({ Icon(painterResource(R.drawable.ic_check), null, Modifier.padding(end = 12.dp), tint = MaterialTheme.colorScheme.primary) }) else null)
                 }
             }

@@ -1,4 +1,4 @@
-import type { ManagedSandbox, ManagedSandboxState, Prisma } from '@prisma/client';
+import { type ManagedSandbox, ManagedSandboxState, type Prisma } from '@prisma/client';
 
 import { KubeApiError, type Pod, type SandboxKubeClient } from './kube-client';
 import { quantityUnits } from './managed-runner-capacity';
@@ -203,8 +203,12 @@ export async function queuedAheadNoLarger(
   return found !== null;
 }
 
-/** States a sandbox no longer runs or waits in: what a session's list row leaves out (sandboxQueuedSessions). */
-const SANDBOX_AT_REST: ManagedSandboxState[] = ['STOPPED', 'CANCELLED', 'FAILED', 'PURGED'];
+/** States a sandbox no longer runs or waits in: what a session's list row leaves out (sandboxQueuedSessions). Migration
+ *  2473's `open_list_sandbox_shown` names them too, so the Open list's version moves when one is entered or left. */
+export const SANDBOX_AT_REST: ManagedSandboxState[] = ['STOPPED', 'CANCELLED', 'FAILED', 'PURGED'];
+/** Every other state. Naming these reads an account's few live sandboxes through its (account_id, state) index; leaving
+ *  out the ones at rest reads every sandbox it ever had, as a purged row is kept. */
+export const SANDBOX_NOT_AT_REST = Object.values(ManagedSandboxState).filter((state) => !SANDBOX_AT_REST.includes(state));
 
 /**
  * The sessions, of `sessionIds`, whose sandboxes that run or wait are all waiting for room: their list row reads

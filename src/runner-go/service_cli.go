@@ -18,19 +18,20 @@ import (
 const serviceHelp = `orbit service — Orbit Cloud persistent hosted services
 
 Usage:
-  orbit service create --name NAME --command CMD --port PORT (--from-sandbox ID | --from-image REF) [--purpose TEXT] [--cpu N] [--health-path PATH] [--visibility owner|public] [--public-minutes N] [--secret NAME]... [--folder NAME=PATH]... [--json]
-  orbit service deploy <id> (--from-sandbox ID | --from-image REF) [--command CMD] [--health-path PATH] [[--folder NAME=PATH]... | --no-folders] [--json]
+  orbit service create --name NAME (--components FILE | --command CMD --port PORT (--from-sandbox ID | --from-image REF)) [--purpose TEXT] [--cpu N] [--health-path PATH] [--visibility owner|public] [--public-minutes N] [--user USER] [--stop-signal SIGNAL] [--env NAME=VALUE]... [--secret NAME]... [--folder NAME=PATH]... [--json]
+  orbit service deploy <id> (--components FILE | --from-sandbox ID | --from-image REF) [--command CMD] [--health-path PATH] [--user USER] [--stop-signal SIGNAL] [--env NAME=VALUE]... [--secret NAME]... [[--folder NAME=PATH]... | --no-folders] [--json]
   orbit service rollback <id> [--json]
   orbit service list [--json]
   orbit service get <id> [--json]
-  orbit service logs <id> [--tail N | --offset N | --tail-bytes N] [--limit N] [--json]
+  orbit service logs <id> [--component NAME] [--tail N | --offset N | --tail-bytes N] [--limit N] [--json]
   orbit service restart <id> [--json]
   orbit service stop <id> [--json]
   orbit service start <id> [--json]
   orbit service delete <id> [--json]
-  orbit service secret-request <id> --why TEXT --name NAME [--name NAME]... [--json]
+  orbit service secret-request <id> [--component NAME] --why TEXT --name NAME [--name NAME]... [--json]
 
 A deploy keeps only the folders listed with --folder; with none listed, nothing is kept after a deploy.
+--components takes a JSON file, or - for standard input, with the list the service_create tool takes, for an app of several programs.
 
 Beta limits: single node, no backups, shared egress address; max 3 services per account; 0.25 to 2 CPU cores
 metered in core-hours. There is no exec or cp into a hosted service — use ` + "`orbit service logs`" + ` for
@@ -43,21 +44,26 @@ var serviceActionHelp = map[string]string{
 	"create": `orbit service create — create a persistent hosted service (always requires an owner confirmation card)
 
 Usage:
-  orbit service create --name NAME --command CMD --port PORT (--from-sandbox ID | --from-image REF) [--purpose TEXT] [--cpu N] [--health-path PATH] [--visibility owner|public] [--public-minutes N] [--secret NAME]... [--folder NAME=PATH]... [--json]
+  orbit service create --name NAME (--components FILE | --command CMD --port PORT (--from-sandbox ID | --from-image REF)) [--purpose TEXT] [--cpu N] [--health-path PATH] [--visibility owner|public] [--public-minutes N] [--user USER] [--stop-signal SIGNAL] [--env NAME=VALUE]... [--secret NAME]... [--folder NAME=PATH]... [--json]
 
 --folder names a folder a deploy keeps, for example --folder uploads=/app/uploads. Without one, nothing is kept after a deploy.
+--env gives a plain variable that everyone who reads the app sees; a credential is a --secret.
+--components takes a JSON file, or - for standard input, with every program of the app, for example:
+  [{"name": "db", "preset": "postgres"},
+   {"name": "web", "from": {"image": "ghcr.io/example/photos:1"}, "command": "node server.js", "port": 8080}]
 Refused in Plan and Don't Ask modes. Public visibility files the Phase 1 owner confirmation card.
 `,
 	"deploy": `orbit service deploy — deploy a new release, or return to the previous one with its data if it does not become healthy
 
 Usage:
-  orbit service deploy <id> (--from-sandbox ID | --from-image REF) [--command CMD] [--health-path PATH] [[--folder NAME=PATH]... | --no-folders] [--json]
+  orbit service deploy <id> (--components FILE | --from-sandbox ID | --from-image REF) [--command CMD] [--health-path PATH] [--user USER] [--stop-signal SIGNAL] [--env NAME=VALUE]... [--secret NAME]... [[--folder NAME=PATH]... | --no-folders] [--json]
 
 --folder lists every folder the app keeps from now on, and replaces the current list; without it the list stays as it is.
 --no-folders empties the list. A folder left out is no longer mounted, and its data stays on the disk.
+--env replaces every variable. --components takes a JSON file, or - for standard input, with only the components that change, by name.
 Requires an owner card in Default and Accept Edits modes; runs directly in Auto and Bypass; refused in Plan and Don't Ask.
 `,
-	"rollback": `orbit service rollback — run the previous version again (changes the code only; the app keeps the data it has now)
+	"rollback": `orbit service rollback — run the previous version again, with its variables (the app keeps the data and the secrets it has now)
 
 Usage:
   orbit service rollback <id> [--json]
@@ -77,7 +83,7 @@ Usage:
 	"logs": `orbit service logs — read bounded, secret-redacted service logs (read-only)
 
 Usage:
-  orbit service logs <id> [--tail N | --offset N | --tail-bytes N] [--limit N] [--json]
+  orbit service logs <id> [--component NAME] [--tail N | --offset N | --tail-bytes N] [--limit N] [--json]
 `,
 	"restart": `orbit service restart — restart a hosted service on a fresh Pod
 
@@ -110,7 +116,7 @@ Refused in Plan and Don't Ask modes.
 	"secret-request": `orbit service secret-request — file a write-only SECRET owner card storing values in ManagedServiceSecret
 
 Usage:
-  orbit service secret-request <id> --why TEXT --name NAME [--name NAME]... [--json]
+  orbit service secret-request <id> [--component NAME] --why TEXT --name NAME [--name NAME]... [--json]
 
 Agents see secret names and set/missing status only; values are never returned. Refused in Plan and Don't Ask modes.
 `,
@@ -120,11 +126,12 @@ var serviceCLICapabilities = []cliCapabilitySpec{
 	{
 		Tool:  "service_create",
 		Argv:  []string{"orbit", "service", "create"},
-		Usage: "orbit service create --name NAME --command CMD --port PORT (--from-sandbox ID | --from-image REF) [--purpose TEXT] [--cpu N] [--health-path PATH] [--visibility owner|public] [--public-minutes N] [--secret NAME]... [--folder NAME=PATH]... [--json]",
+		Usage: "orbit service create --name NAME (--components FILE | --command CMD --port PORT (--from-sandbox ID | --from-image REF)) [--purpose TEXT] [--cpu N] [--health-path PATH] [--visibility owner|public] [--public-minutes N] [--user USER] [--stop-signal SIGNAL] [--env NAME=VALUE]... [--secret NAME]... [--folder NAME=PATH]... [--json]",
 		Arguments: []string{
 			"--name <name> (required)",
-			"--command <cmd> (required)",
-			"--port <1024-65535> (required)",
+			"--components <file|-> (components, a JSON list; replaces the fields of a single program)",
+			"--command <cmd> (needed without --components)",
+			"--port <1024-65535> (needed without --components)",
 			"--from-sandbox <sandboxId> (from.sandboxId; mutually exclusive with --from-image)",
 			"--from-image <imageRef> (from.image; mutually exclusive with --from-sandbox)",
 			"--purpose <text>",
@@ -132,6 +139,9 @@ var serviceCLICapabilities = []cliCapabilitySpec{
 			"--health-path </path>",
 			"--visibility owner|public (--public)",
 			"--public-minutes <n> (--minutes)",
+			"--user <name|number> (user; the image's own when left out)",
+			"--stop-signal <SIGNAL> (stopSignal)",
+			"--env <NAME=VALUE> (environment; repeatable, plain values and never a credential)",
 			"--secret <NAME> (requiredSecrets; repeatable, required secret names only)",
 			"--folder <NAME=PATH> (folders; repeatable, a folder kept across deploys)",
 			"--json",
@@ -141,13 +151,18 @@ var serviceCLICapabilities = []cliCapabilitySpec{
 	{
 		Tool:  "service_deploy",
 		Argv:  []string{"orbit", "service", "deploy"},
-		Usage: "orbit service deploy <id> (--from-sandbox ID | --from-image REF) [--command CMD] [--health-path PATH] [[--folder NAME=PATH]... | --no-folders] [--json]",
+		Usage: "orbit service deploy <id> (--components FILE | --from-sandbox ID | --from-image REF) [--command CMD] [--health-path PATH] [--user USER] [--stop-signal SIGNAL] [--env NAME=VALUE]... [--secret NAME]... [[--folder NAME=PATH]... | --no-folders] [--json]",
 		Arguments: []string{
 			"[id] (required)",
+			"--components <file|-> (components, a JSON list of those that change)",
 			"--from-sandbox <sandboxId> (from.sandboxId; mutually exclusive with --from-image)",
 			"--from-image <imageRef> (from.image; mutually exclusive with --from-sandbox)",
 			"--command <cmd>",
 			"--health-path </path>",
+			"--user <name|number> (user)",
+			"--stop-signal <SIGNAL> (stopSignal)",
+			"--env <NAME=VALUE> (environment; repeatable, replaces every variable)",
+			"--secret <NAME> (requiredSecrets; repeatable, replaces the list)",
 			"--folder <NAME=PATH> (folders; repeatable, replaces the list)",
 			"--no-folders (folders, empty: nothing is kept)",
 			"--json",
@@ -176,9 +191,10 @@ var serviceCLICapabilities = []cliCapabilitySpec{
 	{
 		Tool:  "service_logs",
 		Argv:  []string{"orbit", "service", "logs"},
-		Usage: "orbit service logs <id> [--tail N | --offset N | --tail-bytes N] [--limit N] [--json]",
+		Usage: "orbit service logs <id> [--component NAME] [--tail N | --offset N | --tail-bytes N] [--limit N] [--json]",
 		Arguments: []string{
 			"[id] (required)",
+			"--component <name> (the one with the URL when left out)",
 			"--tail <lines>",
 			"--offset <bytes>",
 			"--tail-bytes <bytes>",
@@ -217,9 +233,10 @@ var serviceCLICapabilities = []cliCapabilitySpec{
 	{
 		Tool:  "service_secret_request",
 		Argv:  []string{"orbit", "service", "secret-request"},
-		Usage: "orbit service secret-request <id> --why TEXT --name NAME [--name NAME]... [--json]",
+		Usage: "orbit service secret-request <id> [--component NAME] --why TEXT --name NAME [--name NAME]... [--json]",
 		Arguments: []string{
 			"[id] (required)",
+			"--component <name> (the one with the URL when left out)",
 			"--why <text> (required)",
 			"--name <NAME> (names; required, repeatable, up to 8 names)",
 			"--json",
@@ -234,6 +251,13 @@ func (r *repeatableStrings) String() string { return strings.Join(*r, ",") }
 func (r *repeatableStrings) Set(v string) error {
 	*r = append(*r, v)
 	return nil
+}
+func (r repeatableStrings) list() []interface{} {
+	out := make([]interface{}, 0, len(r))
+	for _, v := range r {
+		out = append(out, v)
+	}
+	return out
 }
 
 // cmdServiceCLI handles `orbit service <command>`.
@@ -282,6 +306,11 @@ func cmdServiceCLI(args []string, out io.Writer) error {
 		purpose := fs.String("purpose", "", "")
 		fromSandbox := fs.String("from-sandbox", "", "")
 		fromImage := fs.String("from-image", "", "")
+		components := fs.String("components", "", "")
+		var environment repeatableStrings
+		fs.Var(&environment, "env", "")
+		user := fs.String("user", "", "")
+		stopSignal := fs.String("stop-signal", "", "")
 		command := fs.String("command", "", "")
 		port := fs.Int("port", 0, "")
 		cpu := fs.Float64("cpu", 0, "")
@@ -308,20 +337,44 @@ func cmdServiceCLI(args []string, out io.Writer) error {
 		if strings.TrimSpace(*name) == "" {
 			return errors.New("orbit service create: --name is required")
 		}
-		if strings.TrimSpace(*command) == "" {
+		toolArgs["name"] = strings.TrimSpace(*name)
+		if *components != "" {
+			list, err := cliServiceComponents(*components)
+			if err != nil {
+				return fmt.Errorf("orbit service create: %w", err)
+			}
+			toolArgs["components"] = list
+		}
+		if *components == "" || *fromSandbox != "" || *fromImage != "" {
+			from, err := cliServiceSource(*fromSandbox, *fromImage)
+			if err != nil {
+				return fmt.Errorf("orbit service create: %w", err)
+			}
+			toolArgs["from"] = from
+		}
+		if strings.TrimSpace(*command) != "" {
+			toolArgs["command"] = *command
+		} else if *components == "" {
 			return errors.New("orbit service create: --command is required")
 		}
-		if *port == 0 {
+		if *port != 0 {
+			toolArgs["port"] = *port
+		} else if *components == "" {
 			return errors.New("orbit service create: --port is required")
 		}
-		from, err := cliServiceSource(*fromSandbox, *fromImage)
-		if err != nil {
-			return fmt.Errorf("orbit service create: %w", err)
+		if len(environment) > 0 {
+			variables, err := cliServiceEnvironment(environment)
+			if err != nil {
+				return fmt.Errorf("orbit service create: %w", err)
+			}
+			toolArgs["environment"] = variables
 		}
-		toolArgs["name"] = strings.TrimSpace(*name)
-		toolArgs["from"] = from
-		toolArgs["command"] = *command
-		toolArgs["port"] = *port
+		if *user != "" {
+			toolArgs["user"] = *user
+		}
+		if *stopSignal != "" {
+			toolArgs["stopSignal"] = *stopSignal
+		}
 		if strings.TrimSpace(*purpose) != "" {
 			toolArgs["purpose"] = strings.TrimSpace(*purpose)
 		}
@@ -338,11 +391,7 @@ func cmdServiceCLI(args []string, out io.Writer) error {
 			toolArgs["publicMinutes"] = *publicMinutes
 		}
 		if len(secrets) > 0 {
-			arr := make([]interface{}, 0, len(secrets))
-			for _, s := range secrets {
-				arr = append(arr, s)
-			}
-			toolArgs["requiredSecrets"] = arr
+			toolArgs["requiredSecrets"] = secrets.list()
 		}
 		if len(folders) > 0 {
 			list, err := cliServiceFolders(folders)
@@ -358,8 +407,15 @@ func cmdServiceCLI(args []string, out io.Writer) error {
 		fs.SetOutput(io.Discard)
 		fromSandbox := fs.String("from-sandbox", "", "")
 		fromImage := fs.String("from-image", "", "")
+		components := fs.String("components", "", "")
+		var environment repeatableStrings
+		fs.Var(&environment, "env", "")
+		user := fs.String("user", "", "")
+		stopSignal := fs.String("stop-signal", "", "")
 		command := fs.String("command", "", "")
 		healthPath := fs.String("health-path", "", "")
+		var secrets repeatableStrings
+		fs.Var(&secrets, "secret", "")
 		var folders repeatableStrings
 		fs.Var(&folders, "folder", "")
 		noFolders := fs.Bool("no-folders", false, "")
@@ -369,17 +425,42 @@ func cmdServiceCLI(args []string, out io.Writer) error {
 			return err
 		}
 		asJSON = *jsonOut
-		from, err := cliServiceSource(*fromSandbox, *fromImage)
-		if err != nil {
-			return fmt.Errorf("orbit service deploy: %w", err)
-		}
 		toolArgs["id"] = id
-		toolArgs["from"] = from
+		if *components != "" {
+			list, err := cliServiceComponents(*components)
+			if err != nil {
+				return fmt.Errorf("orbit service deploy: %w", err)
+			}
+			toolArgs["components"] = list
+		}
+		if *components == "" || *fromSandbox != "" || *fromImage != "" {
+			from, err := cliServiceSource(*fromSandbox, *fromImage)
+			if err != nil {
+				return fmt.Errorf("orbit service deploy: %w", err)
+			}
+			toolArgs["from"] = from
+		}
+		if len(environment) > 0 {
+			variables, err := cliServiceEnvironment(environment)
+			if err != nil {
+				return fmt.Errorf("orbit service deploy: %w", err)
+			}
+			toolArgs["environment"] = variables
+		}
+		if *user != "" {
+			toolArgs["user"] = *user
+		}
+		if *stopSignal != "" {
+			toolArgs["stopSignal"] = *stopSignal
+		}
 		if strings.TrimSpace(*command) != "" {
 			toolArgs["command"] = *command
 		}
 		if strings.TrimSpace(*healthPath) != "" {
 			toolArgs["healthPath"] = strings.TrimSpace(*healthPath)
+		}
+		if len(secrets) > 0 {
+			toolArgs["requiredSecrets"] = secrets.list()
 		}
 		if *noFolders && len(folders) > 0 {
 			return errors.New("orbit service deploy: --folder and --no-folders exclude each other")
@@ -418,6 +499,7 @@ func cmdServiceCLI(args []string, out io.Writer) error {
 		toolName = "service_logs"
 		fs := flag.NewFlagSet("service logs", flag.ContinueOnError)
 		fs.SetOutput(io.Discard)
+		component := fs.String("component", "", "")
 		tail := fs.Int("tail", 0, "")
 		offset := fs.String("offset", "", "")
 		tailBytes := fs.Int("tail-bytes", 0, "")
@@ -429,6 +511,9 @@ func cmdServiceCLI(args []string, out io.Writer) error {
 		}
 		asJSON = *jsonOut
 		toolArgs["id"] = id
+		if *component != "" {
+			toolArgs["component"] = *component
+		}
 		if *tail > 0 {
 			toolArgs["tail"] = *tail
 		}
@@ -450,6 +535,7 @@ func cmdServiceCLI(args []string, out io.Writer) error {
 		toolName = "service_secret_request"
 		fs := flag.NewFlagSet("service secret-request", flag.ContinueOnError)
 		fs.SetOutput(io.Discard)
+		component := fs.String("component", "", "")
 		why := fs.String("why", "", "")
 		var names repeatableStrings
 		fs.Var(&names, "name", "")
@@ -465,12 +551,11 @@ func cmdServiceCLI(args []string, out io.Writer) error {
 		if strings.TrimSpace(*why) == "" {
 			return errors.New("orbit service secret-request: --why is required")
 		}
-		arr := make([]interface{}, 0, len(names))
-		for _, n := range names {
-			arr = append(arr, n)
-		}
 		toolArgs["id"] = id
-		toolArgs["names"] = arr
+		toolArgs["names"] = names.list()
+		if *component != "" {
+			toolArgs["component"] = *component
+		}
 		toolArgs["why"] = strings.TrimSpace(*why)
 	}
 
@@ -515,6 +600,38 @@ func cliServiceSource(sandboxID, imageRef string) (map[string]interface{}, error
 		return map[string]interface{}{"sandboxId": sb}, nil
 	}
 	return map[string]interface{}{"image": img}, nil
+}
+
+// cliServiceComponents reads the list of components from a JSON file, or from standard input. The server checks it.
+func cliServiceComponents(path string) ([]interface{}, error) {
+	var raw []byte
+	var err error
+	if path == "-" {
+		raw, err = io.ReadAll(os.Stdin)
+	} else {
+		raw, err = os.ReadFile(path)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("--components: %w", err)
+	}
+	var list []interface{}
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return nil, fmt.Errorf("--components takes a JSON list of components: %w", err)
+	}
+	return list, nil
+}
+
+// cliServiceEnvironment reads each --env NAME=VALUE.
+func cliServiceEnvironment(raw []string) (map[string]interface{}, error) {
+	variables := map[string]interface{}{}
+	for _, variable := range raw {
+		name, value, ok := strings.Cut(variable, "=")
+		if !ok || name == "" {
+			return nil, fmt.Errorf("--env takes NAME=VALUE, not %q", name)
+		}
+		variables[name] = value
+	}
+	return variables, nil
 }
 
 // cliServiceFolders reads each --folder NAME=PATH. The server checks the names and the paths.
