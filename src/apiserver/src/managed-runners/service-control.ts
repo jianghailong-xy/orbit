@@ -8,7 +8,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import type { ManagedSandboxRoute, ManagedService } from '@prisma/client';
+import type { ManagedSandboxRoute, ManagedService, ManagedServiceRelease } from '@prisma/client';
 import { toUuid } from '@orbit/shared';
 import {
   ArrayMaxSize,
@@ -252,10 +252,14 @@ export interface ServiceView {
   folders: { name: string; path: string; component: string; mounted: boolean; fromImage: boolean; usedBytes: number | null }[];
   /** The copies outside the cluster, of the data in every folder above. */
   backup: ServiceBackupView;
+  /** The version that is live, or was before the app stopped. `changed`: the components it brought new code or a new command for. */
+  currentRelease: { sequence: number; liveAt: string | null; changed: string[] } | null;
+  /** The version being deployed: null at a start, a restart or a restore, which keep the version. */
+  nextRelease: { sequence: number } | null;
   /** The version a return goes to, or null when none is kept. A return changes the code, never the data. */
-  previousRelease: { sequence: number; imageRef: string | null; sourceSandboxId: string | null; command: string; liveAt: string | null } | null;
+  previousRelease: { sequence: number; imageRef: string | null; sourceSandboxId: string | null; command: string; liveAt: string | null; changed: string[] } | null;
   /** The last deploy, when it failed and Orbit returned the version before it with its data. */
-  lastDeployFailure: { sequence: number; failure: string | null; at: string | null } | null;
+  lastDeployFailure: { sequence: number; failure: string | null; at: string | null; changed: string[] } | null;
   crashCount: number;
   /** Whether the app answers its health check; null while it is not meant to be up. */
   health: ManagedService['health'];
@@ -681,10 +685,18 @@ export class ServiceControl {
       name, path, component, mounted, fromImage: fromImage ?? false, usedBytes: usage?.folders?.[name] ?? null,
     }));
     const previous = releases.find(({ id }) => id === row.previousReleaseId);
+    const current = releases.find(({ id }) => id === row.currentReleaseId);
     const last = releases[0];
     const target = releases.find(({ id }) => id === row.targetReleaseId) ?? last;
     const components = componentsOf(target, row);
     const primary = primaryOf(components);
+    const changed = (release: ManagedServiceRelease): string[] => {
+      const before = releases.find(({ sequence, liveAt }) => liveAt && sequence < release.sequence);
+      const old = before ? componentsOf(before, row) : [];
+      return componentsOf(release, row)
+        .filter(({ name, rootDir, command }) => !old.some((one) => one.name === name && one.rootDir === rootDir && one.command === command))
+        .map(({ name }) => name);
+    };
     // A secret of a component the app does not have yet waits here for the deploy that adds it.
     const secretsOf = (component: string, requiredSecrets: string[]): ServiceComponentView['secrets'] => {
       const set = stored.filter((secret) => secret.component === component).map(({ name }) => name);
@@ -740,12 +752,14 @@ export class ServiceControl {
       currentReleaseId: row.currentReleaseId,
       folders,
       backup: await backupView(this.prisma, row, folders.length > 0, this.backups !== null, now),
+      currentRelease: current ? { sequence: current.sequence, liveAt: current.liveAt?.toISOString() ?? null, changed: changed(current) } : null,
+      nextRelease: ['PROVISIONING', 'DEPLOYING', 'QUEUED'].includes(row.state) && target.id !== row.currentReleaseId ? { sequence: target.sequence } : null,
       previousRelease: previous ? {
         sequence: previous.sequence, imageRef: previous.imageRef, sourceSandboxId: previous.sourceSandboxId,
-        command: previous.command, liveAt: previous.liveAt?.toISOString() ?? null,
+        command: previous.command, liveAt: previous.liveAt?.toISOString() ?? null, changed: changed(previous),
       } : null,
       lastDeployFailure: last?.state === 'FAILED' && last.id !== row.targetReleaseId
-        ? { sequence: last.sequence, failure: last.failure, at: last.endedAt?.toISOString() ?? null } : null,
+        ? { sequence: last.sequence, failure: last.failure, at: last.endedAt?.toISOString() ?? null, changed: changed(last) } : null,
       crashCount: row.crashCount,
       health: row.health,
       healthDetail: row.healthDetail,

@@ -269,6 +269,7 @@ export async function serviceCardInput(
       publicAccess: !hasUrl ? 'None: the app has no URL.'
         : target.visibility === 'public' ? 'Asked for. It opens once you confirm a second card.' : 'None: only you can open the URL.',
       afterDeploy: keptSentence(plan.folders),
+      backups: lifecycle.makesBackups && plan.folders.length > 0,
       notice: 'The components share the cores, memory and disk above. Metered in core-hours until the app is stopped or deleted. '
         + 'Beta: single node, shared egress address.',
       writeSalt,

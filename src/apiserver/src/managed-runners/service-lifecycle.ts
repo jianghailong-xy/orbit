@@ -153,6 +153,8 @@ const doubled = (first: number, attempt: number, max: number): number => Math.mi
 export class ServiceLifecycle {
   readonly secrets: ServiceSecretStore;
   readonly enabled: boolean;
+  /** Whether this server copies the apps' data outside the cluster. */
+  readonly makesBackups: boolean;
   readonly now: () => Date;
 
   constructor(
@@ -166,6 +168,7 @@ export class ServiceLifecycle {
   ) {
     this.secrets = new ServiceSecretStore(db);
     this.enabled = options.enabled;
+    this.makesBackups = options.backups === true;
     this.now = options.now ?? (() => new Date());
   }
 
