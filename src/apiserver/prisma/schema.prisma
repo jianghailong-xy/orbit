@@ -12846,6 +12846,8 @@ model ManagedSandboxRoute {
   startCommand          String?                        @map("start_command")
   startCwd              String?                        @map("start_cwd")
   startFailure          String?                        @map("start_failure")
+  startClaimId          String?                        @map("start_claim_id")
+  startClaimUntil       DateTime?                      @map("start_claim_until") @db.Timestamptz(3)
   createdAt             DateTime                       @default(now()) @map("created_at") @db.Timestamptz(3)
   authCodes             ManagedSandboxRouteAuthCode[]
 

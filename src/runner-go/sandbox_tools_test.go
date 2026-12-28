@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 var sandboxToolList = []string{"sandbox_create", "sandbox_wake", "sandbox_list", "sandbox_extend", "sandbox_stop", "sandbox_delete", "sandbox_mount", "sandbox_unmount"}
@@ -919,5 +920,8 @@ func TestSandboxExposeAndUnexposeRequestsAndReceipts(t *testing.T) {
 	oldRes := oldMCP.callTool("sandbox_expose", map[string]interface{}{"id": "sb1", "port": 3000})
 	if oldRes["isError"] != true || !strings.Contains(sandboxResultText(oldRes), "PREVIEW_BASE_IMAGE_TOO_OLD") || !strings.Contains(sandboxResultText(oldRes), "Stop and wake it") {
 		t.Errorf("old base image refusal = %s", sandboxResultText(oldRes))
+	}
+	if sandboxExposeTimeout <= taskOpTimeout || sandboxExposeTimeout < 90*time.Second {
+		t.Errorf("sandboxExposeTimeout = %s, must give clear headroom above server preview startup budget (45s) and taskOpTimeout (%s)", sandboxExposeTimeout, taskOpTimeout)
 	}
 }
