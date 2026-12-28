@@ -22,12 +22,13 @@ export const adminServiceRoutesQuery = () =>
   });
 
 export const LARGEST_SERVICE_CPU_LABEL = 'Largest app CPU';
+export const LARGEST_SERVICE_DISK_LABEL = 'Largest app disk (GiB)';
 export const MAX_SERVICES_PER_ACCOUNT_LABEL = 'Max apps per account';
 
 const cores = (cpu: number): string => (cpu === 1 ? '1 core' : `${cpu} cores`);
 
 export function largestServiceText(largestCpu: number | null, memoryGiBPerCore: number, diskGiBPerCore: number): string {
-  const ratio = `Memory follows CPU at ${memoryGiBPerCore} GiB per core, and disk at ${diskGiBPerCore} GiB per core`;
+  const ratio = `Memory follows CPU at ${memoryGiBPerCore} GiB per core, and disk at ${diskGiBPerCore} GiB per core unless the app asks for another size`;
   if (largestCpu === null) {
     return `No limit: a hosted app may ask for as much CPU as the cluster's quota has room for. ${ratio}.`;
   }
@@ -40,6 +41,7 @@ export function largestServiceText(largestCpu: number | null, memoryGiBPerCore: 
 /**
  * Admin → Apps (docs/cloud-services-design.md §6):
  * - Largest app CPU
+ * - Largest app disk
  * - Max apps per account
  * - Active public routes table with Revoke
  */
@@ -49,8 +51,10 @@ export function AdminServicesPage() {
   const settings = useQuery(serviceAdminQuery());
   const routesQ = useQuery({ ...adminServiceRoutesQuery(), enabled: settings.isSuccess });
   const cpuFieldId = useId();
+  const diskFieldId = useId();
   const capFieldId = useId();
   const [cpuDraft, setCpuDraft] = useState<number | null | undefined>(undefined);
+  const [diskDraft, setDiskDraft] = useState<number | null | undefined>(undefined);
   const [capDraft, setCapDraft] = useState<number | null | undefined>(undefined);
 
   const save = useMutation({
@@ -59,6 +63,7 @@ export function AdminServicesPage() {
     onSuccess: (saved) => {
       qc.setQueryData(serviceAdminQuery().queryKey, saved);
       setCpuDraft(undefined);
+      setDiskDraft(undefined);
       setCapDraft(undefined);
       message.success('App settings saved');
     },
@@ -90,16 +95,19 @@ export function AdminServicesPage() {
   }
 
   const largestCpu = cpuDraft === undefined ? settings.data.largestCpu : cpuDraft;
+  const largestDiskGiB = diskDraft === undefined ? settings.data.largestDiskGiB : diskDraft;
   const maxServicesPerAccount = capDraft === undefined ? settings.data.maxServicesPerAccount : capDraft;
   const cpuChanged = largestCpu !== settings.data.largestCpu;
+  const diskChanged = largestDiskGiB !== settings.data.largestDiskGiB;
   const capChanged = maxServicesPerAccount !== settings.data.maxServicesPerAccount;
-  const changed = cpuChanged || capChanged;
+  const changed = cpuChanged || diskChanged || capChanged;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!changed) return;
     const body: ServiceAdminChange = {};
     if (cpuChanged) body.largestCpu = largestCpu;
+    if (diskChanged) body.largestDiskGiB = largestDiskGiB;
     if (capChanged) body.maxServicesPerAccount = maxServicesPerAccount;
     save.mutate(body);
   };
@@ -123,6 +131,21 @@ export function AdminServicesPage() {
                 placeholder="No limit"
                 style={{ width: 120 }}
                 onValueChange={setCpuDraft}
+              />
+            }
+          />
+          <SettingsRow
+            title={<label htmlFor={diskFieldId}>{LARGEST_SERVICE_DISK_LABEL}</label>}
+            description="The largest disk one hosted app may ask for or grow to, from 4 GiB. Each deploy and backup makes a copy of it, so an app needs twice its disk in the cluster's quota. Leave empty for no limit."
+            control={
+              <NumberInput
+                id={diskFieldId}
+                value={largestDiskGiB}
+                min={4}
+                step={1}
+                placeholder="No limit"
+                style={{ width: 120 }}
+                onValueChange={setDiskDraft}
               />
             }
           />

@@ -72,7 +72,7 @@ func TestServicesEnvInEngineSpawn(t *testing.T) {
 	}
 }
 
-func TestServiceCreateAndDeleteAlwaysFileCardBeforeWriting(t *testing.T) {
+func TestServiceCreateDeleteAndGrowDiskAlwaysFileCardBeforeWriting(t *testing.T) {
 	for _, tc := range []struct {
 		tool         string
 		args         map[string]interface{}
@@ -93,6 +93,12 @@ func TestServiceCreateAndDeleteAlwaysFileCardBeforeWriting(t *testing.T) {
 			args:         map[string]interface{}{"id": "svc-1"},
 			wantCardTool: serviceDeleteApprovalToolName,
 			wantRoute:    "DELETE /api/runner/services/svc-1",
+		},
+		{
+			tool:         "service_grow_disk",
+			args:         map[string]interface{}{"id": "svc-1", "diskGiB": 16},
+			wantCardTool: serviceGrowDiskApprovalToolName,
+			wantRoute:    "POST /api/runner/services/svc-1/disk",
 		},
 	} {
 		t.Run(tc.tool+"_allowed", func(t *testing.T) {
@@ -334,6 +340,69 @@ func TestServiceFoldersReachTheCardAndTheWrite(t *testing.T) {
 	}
 }
 
+// The size of the disk reaches the card and the write alike, from the tool and from the command line, and a growth
+// without one is refused before the owner is asked.
+func TestServiceDiskReachesTheCardAndTheWrite(t *testing.T) {
+	var card, body map[string]interface{}
+	var path string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.Path, "/approvals/"):
+			_, _ = w.Write([]byte(`{"id":"ap-1","status":"ALLOWED","decidedById":"owner-1"}`))
+		case strings.HasSuffix(r.URL.Path, "/approvals"):
+			card = nil
+			_ = json.NewDecoder(r.Body).Decode(&card)
+			_, _ = w.Write([]byte(`{"id":"ap-1","status":"PENDING"}`))
+		default:
+			path, body = r.URL.Path, nil
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			_, _ = w.Write([]byte(`{"id":"svc-1","name":"app","state":"DEPLOYING"}`))
+		}
+	}))
+	defer srv.Close()
+	configureCLITestRunner(t, srv.URL)
+	t.Setenv("ORBIT_SESSION_ID", "sess-1")
+	t.Setenv(envServices, "on")
+	mcp := &mcpServer{t: NewTransport(srv.URL, "tok"), sessionID: "sess-1", servicesOn: true}
+	image := map[string]interface{}{"image": "example/app:2"}
+	for tool, tc := range map[string]struct {
+		args map[string]interface{}
+		cli  []string
+		path string
+	}{
+		"service_create": {map[string]interface{}{"name": "app", "from": image, "command": "serve", "port": 8080, "diskGiB": 12},
+			[]string{"create", "--name", "app", "--from-image", "example/app:2", "--command", "serve", "--port", "8080", "--disk", "12"}, "/api/runner/services"},
+		"service_grow_disk": {map[string]interface{}{"id": "svc-1", "diskGiB": 12}, []string{"grow-disk", "svc-1", "--disk", "12"}, "/api/runner/services/svc-1/disk"},
+	} {
+		for how, call := range map[string]func() error{
+			"mcp": func() error {
+				if res := mcp.callTool(tool, tc.args); res["isError"] == true {
+					return fmt.Errorf("%v", res["content"])
+				}
+				return nil
+			},
+			"cli": func() error { return cmdServiceCLI(tc.cli, io.Discard) },
+		} {
+			if err := call(); err != nil {
+				t.Fatalf("%s %s: %v", tool, how, err)
+			}
+			input, _ := card["input"].(map[string]interface{})
+			if input["diskGiB"] != 12.0 || body["diskGiB"] != 12.0 || body["approvalId"] != "ap-1" || path != tc.path {
+				t.Errorf("%s %s: the card has %#v, and %s got %#v", tool, how, input, path, body)
+			}
+		}
+	}
+	card = nil
+	for _, args := range []map[string]interface{}{{"id": "svc-1"}, {"id": "svc-1", "diskGiB": 4.5}} {
+		if res := mcp.callTool("service_grow_disk", args); res["isError"] != true || card != nil {
+			t.Errorf("%v: %v, and the card %v", args, res["content"], card)
+		}
+	}
+	if err := cmdServiceCLI([]string{"grow-disk", "svc-1"}, io.Discard); err == nil {
+		t.Error("grow-disk without --disk was accepted")
+	}
+}
+
 // What a deploy keeps, and what a return leaves alone, are said where an agent decides them.
 func TestServiceToolsSayWhatADeployKeeps(t *testing.T) {
 	said := map[string]string{}
@@ -342,10 +411,11 @@ func TestServiceToolsSayWhatADeployKeeps(t *testing.T) {
 		said[name], _ = tool["description"].(string)
 	}
 	for tool, want := range map[string]string{
-		"service_create":   "nothing is kept after a deploy",
-		"service_deploy":   "Orbit returns the previous release and its data",
-		"service_rollback": "the app keeps the data and the secrets it has now",
-		"service_delete":   "with the data in every folder it keeps",
+		"service_create":    "It keeps by itself every folder the image declares with VOLUME",
+		"service_deploy":    "Orbit returns the previous release and its data",
+		"service_rollback":  "the app keeps the data and the secrets it has now",
+		"service_delete":    "with the data in every folder it keeps",
+		"service_grow_disk": "A disk can never shrink",
 	} {
 		if !strings.Contains(said[tool], want) {
 			t.Errorf("%s does not say %q: %s", tool, want, said[tool])

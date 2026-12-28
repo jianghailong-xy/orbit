@@ -37,9 +37,10 @@ const under = (files: Files, path: string): Files => Object.fromEntries(
 
 export function volumeArgs(command: string[]) {
   const all = (flag: string) => command.flatMap((part, i) => (part === flag ? [command[i + 1]] : []));
+  const folder = (value: string) => ({ name: value.split('=')[0], path: value.split('=')[1] });
   return {
     root: all('--root')[0], previous: all('--previous-root')[0], keep: all('--keep-root'), drop: command.includes('--drop-previous'),
-    folders: all('--folder').map((folder) => ({ name: folder.split('=')[0], path: folder.split('=')[1] })),
+    folders: all('--folder').map(folder), imageFolders: all('--image-folder').map(folder),
   };
 }
 
@@ -49,9 +50,11 @@ function componentArgs(command: string[]): Map<string, string[]> {
   return new Map(starts.map((at, i) => [command[at + 1], command.slice(at + 2, starts[i + 1])]));
 }
 
-/** What unpack-release and import-release do (service_volume.go, populate). */
-function populate(volume: Volume, command: string[], image: Files): void {
-  const { root, previous, keep, drop, folders } = volumeArgs(command);
+/** What unpack-release and import-release do (service_volume.go, populate). `links`: paths that are symbolic links. */
+function populate(volume: Volume, command: string[], image: Files, links: string[] = []): string {
+  const { root, previous, keep, drop, ...args } = volumeArgs(command);
+  const skipped = args.imageFolders.filter(({ name, path }) => links.includes(path) && !volume.data[name]);
+  const folders = [...args.folders, ...args.imageFolders.filter((folder) => !skipped.includes(folder))];
   for (const name of Object.keys(volume.roots)) if (![root, previous, ...keep].includes(name)) delete volume.roots[name];
   const fill = (from: string, last: boolean) => {
     for (const { name, path } of folders) {
@@ -65,6 +68,7 @@ function populate(volume: Volume, command: string[], image: Files): void {
   if (previous && drop) delete volume.roots[previous];
   volume.roots[root] ??= { ...image };
   fill(root, true);
+  return skipped.map(({ name, path }) => `FOLDER_SKIPPED: ${name} (${path}): ${path} is a symbolic link. List the folder it leads to`).join('\n');
 }
 
 class Crash extends Error {}
@@ -98,7 +102,7 @@ export async function serviceWorld(t: TestContext) {
 
   const volumes = new Map<string, Volume>();
   /** The images that can be deployed, and what each does to its files when it starts; `healthy` false never answers. */
-  const images: Record<string, { files: Files; env?: string[]; user?: string; workingDir?: string; run?: (write: (path: string, content: string) => void) => void; healthy?: boolean }> = {};
+  const images: Record<string, { files: Files; env?: string[]; user?: string; workingDir?: string; volumes?: string[]; links?: string[]; run?: (write: (path: string, content: string) => void) => void; healthy?: boolean }> = {};
   const claimOf = (name: string) => cluster.object<PersistentVolumeClaim>('persistentvolumeclaims', name);
   const volumeOf = (name: string): Volume => {
     const claim = claimOf(name);
@@ -111,6 +115,8 @@ export async function serviceWorld(t: TestContext) {
     const claim = claimOf(name);
     if (!claim || volumes.has(claim.metadata.uid!)) return;
     const source = claim.spec.dataSource?.name;
+    const gib = (name: string) => Number.parseInt(claimOf(name)!.spec.resources!.requests!.storage!, 10);
+    if (source) assert.ok(gib(name) >= gib(source), 'a clone is never smaller than its source, which the storage refuses');
     if (source) assert.deepEqual(usedBy(source).map((pod) => pod.metadata.name), [], 'the app is stopped before its volume is cloned');
     volumes.set(claim.metadata.uid!, source ? structuredClone(volumeOf(source)) : { roots: {}, data: {} });
   };
@@ -134,8 +140,10 @@ export async function serviceWorld(t: TestContext) {
     },
   };
 
-  const podVolume = (pod: Pod) => volumeOf((pod.spec.volumes as { persistentVolumeClaim?: { claimName: string } }[])
-    .find((v) => v.persistentVolumeClaim)!.persistentVolumeClaim!.claimName);
+  const claimNameOf = (pod: Pod) => (pod.spec.volumes as { persistentVolumeClaim?: { claimName: string } }[])
+    .find((v) => v.persistentVolumeClaim)!.persistentVolumeClaim!.claimName;
+  const claimFor = (pod: Pod) => claimOf(claimNameOf(pod))!;
+  const podVolume = (pod: Pod) => volumeOf(claimNameOf(pod));
   const commandOf = (pod: Pod) => (pod.spec.containers as { command: string[] }[])[0].command;
   /** The app's own view: its root with each folder over it. */
   const seen = (volume: Volume, command: string[]): Files => {
@@ -154,6 +162,8 @@ export async function serviceWorld(t: TestContext) {
   const configured: (Configuration & { podUid: string })[] = [];
   /** What the supervisor says of each component, when not that it is well. */
   const unwell = new Map<string, string>();
+  /** What it says of the disk, when it says anything: the part that is used, and by which folders. */
+  const disk: { used: number | null; folders?: Record<string, number> } = { used: null };
   const logCommands: string[][] = [];
   const started = new Set<string>();
   cluster.onExec = (exec: FakeExec) => {
@@ -173,7 +183,12 @@ export async function serviceWorld(t: TestContext) {
         name, health: unwell.has(name) ? 'unhealthy' : 'healthy', healthDetail: unwell.get(name) ?? '',
       }));
       const ill = components.find(({ health }) => health === 'unhealthy');
-      exec.stdout(JSON.stringify({ service: { health: ill ? 'unhealthy' : 'healthy', healthDetail: ill && `${ill.name}: ${ill.healthDetail}`, components } }));
+      const totalBytes = Number.parseInt(claimFor(pod).spec.resources!.requests!.storage!, 10) * 2 ** 30;
+      const usage = disk.used === null ? {} : {
+        disk: { totalBytes, usedBytes: Math.round(totalBytes * disk.used) },
+        ...(disk.folders ? { folders: Object.entries(disk.folders).map(([name, bytes]) => ({ name, bytes })) } : {}),
+      };
+      exec.stdout(JSON.stringify({ ...usage, service: { health: ill ? 'unhealthy' : 'healthy', healthDetail: ill && `${ill.name}: ${ill.healthDetail}`, components } }));
       return exec.exit(0);
     }
     if (exec.command[2] === 'service-logs') {
@@ -241,14 +256,14 @@ export async function serviceWorld(t: TestContext) {
     };
     const dying: SandboxKubeClient = {
       ...serviceKube, pods: wrap(serviceKube.pods), persistentVolumeClaims: wrap(serviceKube.persistentVolumeClaims),
-      networkPolicies: wrap(serviceKube.networkPolicies), 
+      networkPolicies: wrap(serviceKube.networkPolicies), growPersistentVolumeClaim: change(serviceKube.growPersistentVolumeClaim),
       // A release that is never healthy is asked again and again: the first three times are enough.
       exec: (...args) => (life.execs++ < 3 ? change : read)(serviceKube.exec)(...args), listVolumeAttachments: read(serviceKube.listVolumeAttachments),
     };
     const lifecycle = new ServiceLifecycle(mine, dying, world.lifecycle.kube, profile.sandbox!, profile.environmentId, {
       resolve: async (ref) => {
-        const { env, workingDir, user } = images[ref] ?? {};
-        return { ...POSTGRES, digest: digestOf(ref), env: env ?? POSTGRES.env, workingDir: workingDir ?? POSTGRES.workingDir, user: user ?? null };
+        const { env, workingDir, user, volumes } = images[ref] ?? {};
+        return { ...POSTGRES, digest: digestOf(ref), env: env ?? POSTGRES.env, workingDir: workingDir ?? POSTGRES.workingDir, user: user ?? null, volumes };
       },
     }, {
       enabled: true, now: () => world.clock.now, allowlist: new Set(['owner@example.invalid']),
@@ -273,8 +288,10 @@ export async function serviceWorld(t: TestContext) {
           cluster.mutate<Pod>('pods', name, (p) => { p.status!.containerStatuses![0].state!.terminated!.message = message; });
         } else {
           const digest = (pod.spec.containers as { image: string }[])[0].image.split('@')[1];
-          populate(podVolume(pod), commandOf(pod), Object.entries(images).find(([ref]) => digestOf(ref) === digest)![1].files);
+          const image = Object.entries(images).find(([ref]) => digestOf(ref) === digest)![1];
+          const message = populate(podVolume(pod), commandOf(pod), image.files, image.links);
           cluster.stopPod(name);
+          if (message) cluster.mutate<Pod>('pods', name, (p) => { p.status!.containerStatuses![0].state!.terminated!.message = message; });
         }
       } else if (!pod.status.podIP) {
         cluster.mutate<Pod>('pods', name, (p) => {
@@ -344,7 +361,7 @@ export async function serviceWorld(t: TestContext) {
     assert.deepEqual(cluster.all<PersistentVolumeClaim>('persistentvolumeclaims').filter((c) => c.metadata.name!.startsWith(servicePvcName(id))), []);
   };
   return {
-    db, world, cluster, volumes, volumeOf, images, imports, importCommands, notices, owner, caller, read, pass, until, settled, deployed, deployedApp, deploy, configured, unwell, logCommands, partOf, prisma, appFiles, write, view, drop,
+    db, world, cluster, volumes, volumeOf, images, imports, importCommands, notices, owner, caller, read, pass, until, settled, deployed, deployedApp, deploy, configured, unwell, disk, logCommands, partOf, prisma, appFiles, write, view, drop,
     lifecycle: () => server.lifecycle,
     /** The next apiserver process: a new one, with a crash of its own when given. */
     restart: (dieAt?: Parameters<typeof apiserver>[0]) => { server = apiserver(dieAt); return server.life; },

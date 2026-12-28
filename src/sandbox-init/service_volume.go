@@ -33,7 +33,11 @@ var (
 // errFolderRefused marks a folder that cannot be kept at its path. Its text is shown to the App's owner.
 var errFolderRefused = errors.New("FOLDER_REFUSED")
 
-type keptFolder struct{ name, path string }
+type keptFolder struct {
+	name, path string
+	// image: the image declares it and nobody listed it. One that cannot be kept is then left out and reported.
+	image bool
+}
 
 // serviceVolume is one component's part of the App's volume.
 type serviceVolume struct {
@@ -44,6 +48,7 @@ type serviceVolume struct {
 	keep      []string // the roots of the App's other components, and of the previous release
 	drop      bool     // remove the previous root before unpacking, because both do not fit
 	folders   []keptFolder
+	skipped   []string // why each folder of the image's own was left out
 }
 
 // parseServiceComponents reads what the run Pod mounts: for each component, --component NAME followed by its
@@ -101,7 +106,7 @@ func parseServiceComponents(vol string, args []string) ([]*serviceVolume, []stri
 }
 
 // parseServiceVolume reads --root ROOT [--previous-root ROOT [--drop-previous]] [--keep-root ROOT]...
-// [--folder NAME=PATH]... and returns the other arguments.
+// [--folder NAME=PATH]... [--image-folder NAME=PATH]... and returns the other arguments.
 func parseServiceVolume(vol string, args []string) (*serviceVolume, []string, error) {
 	v := &serviceVolume{vol: vol}
 	var rest []string
@@ -110,18 +115,18 @@ func parseServiceVolume(vol string, args []string) (*serviceVolume, []string, er
 			v.drop = true
 			continue
 		}
-		if (args[i] != "--root" && args[i] != "--previous-root" && args[i] != "--keep-root" && args[i] != "--folder") || i+1 == len(args) {
+		if (args[i] != "--root" && args[i] != "--previous-root" && args[i] != "--keep-root" && args[i] != "--folder" && args[i] != "--image-folder") || i+1 == len(args) {
 			rest = append(rest, args[i])
 			continue
 		}
 		flag, value := args[i], args[i+1]
 		i++
-		if flag == "--folder" {
+		if flag == "--folder" || flag == "--image-folder" {
 			name, path, _ := strings.Cut(value, "=")
 			if !serviceFolderRe.MatchString(name) || !keepablePath(path) {
 				return nil, nil, fmt.Errorf("%s cannot be a kept folder", value)
 			}
-			v.folders = append(v.folders, keptFolder{name, path})
+			v.folders = append(v.folders, keptFolder{name, path, flag == "--image-folder"})
 			continue
 		}
 		if !serviceRootRe.MatchString(value) {
@@ -194,6 +199,9 @@ func (v *serviceVolume) populate(unpack func(to string) error) error {
 		return err
 	}
 	for _, f := range v.folders {
+		if _, err := os.Lstat(v.data(f)); os.IsNotExist(err) {
+			continue // left out by fill
+		}
 		if _, err := folderIn(to, f, true); err != nil {
 			return err
 		}
@@ -242,7 +250,8 @@ func (v *serviceVolume) removeRoot(root string) error {
 }
 
 // fill moves root's files at each folder's path into the data area, for the folders that are not there yet. An empty
-// folder in the previous release counts as none; last also makes the folders no release has files for.
+// folder in the previous release counts as none; last also makes the folders no release has files for. A folder that
+// only the image declares, and that has no data yet, is left out where it cannot be kept.
 func (v *serviceVolume) fill(root string, last bool) error {
 	for _, f := range v.folders {
 		data := v.data(f)
@@ -252,6 +261,12 @@ func (v *serviceVolume) fill(root string, last bool) error {
 			return err
 		}
 		src, err := folderIn(root, f, false)
+		if f.image && errors.Is(err, errFolderRefused) {
+			if last {
+				v.skipped = append(v.skipped, strings.TrimPrefix(err.Error(), errFolderRefused.Error()+": "))
+			}
+			continue
+		}
 		if err != nil {
 			return err
 		}
@@ -427,7 +442,7 @@ func (v *serviceVolume) roots() []string {
 	return found
 }
 
-const serviceVolumeUsage = "--root ROOT [--previous-root ROOT [--drop-previous]] [--keep-root ROOT]... [--folder NAME=PATH]..."
+const serviceVolumeUsage = "--root ROOT [--previous-root ROOT [--drop-previous]] [--keep-root ROOT]... [--folder NAME=PATH]... [--image-folder NAME=PATH]..."
 
 // unpackReleaseMain is a service's unpack Pod: the image's filesystem becomes the release's root. When it does not fit
 // beside the previous one, the previous one gives way; the clone made before the deploy still has it.
@@ -445,7 +460,7 @@ func unpackReleaseMain(args []string) int {
 		_, err := unpack(unpackOptions{src: "/", to: to, mountinfo: "/proc/self/mountinfo", exe: exe})
 		return err
 	}
-	return releaseExit(v.populate(func(to string) error {
+	code := releaseExit(v.populate(func(to string) error {
 		err := copyImage(to)
 		if errors.Is(err, errImageTooLarge) && v.previous != "" {
 			if err := v.removeRoot(v.previous); err != nil {
@@ -455,6 +470,22 @@ func unpackReleaseMain(args []string) int {
 		}
 		return err
 	}))
+	if code == 0 {
+		v.reportSkipped()
+	}
+	return code
+}
+
+// reportSkipped names the image's folders that were left out, a line for each, where a refusal would be. A Pod's
+// termination message holds 4 KiB, and every one of 16 folders must be named in it.
+func (v *serviceVolume) reportSkipped() {
+	lines := make([]string, 0, len(v.skipped))
+	for _, why := range v.skipped {
+		lines = append(lines, "FOLDER_SKIPPED: "+why[:min(len(why), 220)])
+	}
+	if len(lines) > 0 {
+		fatal(0, strings.Join(lines, "\n"))
+	}
 }
 
 // releaseExit reports how a release's filesystem was made: 3 says it did not fit, 4 that a folder was refused.

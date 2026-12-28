@@ -19,6 +19,9 @@
  *
  * Nor are `database` (§9.10), the loss of an App's volume and a restore to a chosen minute, which needs the bucket as well,
  * and `power`, which kills the lab's virtual machine with SIGKILL while the database writes and boots it again.
+ *
+ * Nor is `disk` (§9.11): an App with one listed folder and one its image declares, made, deployed and grown by the tools of
+ * `orbit mcp`, which ORBIT_SERVICES_LAB_CLI has. With the bucket's settings it also loses its volume and is restored.
  */
 
 import assert from 'node:assert/strict';
@@ -40,6 +43,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated } from '../projects/coordinator-pg-test-safety';
 import { testManagedRunnerProfile } from '../test-support/managed-runner-profile.fixture';
 import { serviceKubeClientFromProfile } from './kube-http-client';
+import { serviceRunPodName } from './managed-service-pods';
 import { ManagedRunnerAdmissionController } from './managed-runner-admission.controller';
 import type { ManagedRunnerProfile } from './managed-runner-profile';
 import type { ManagedRunnerRuntime } from './managed-runner-runtime';
@@ -220,7 +224,75 @@ else {
     const busybox = { image: 'busybox:1.37' };
     const release = (version: string, extra?: string) => ({ from: busybox, command: app(version, extra), healthPath: '/health' });
     const versionRunning = async (id: string) =>
-      [...(await lifecycle.logs(caller, id, { tail: 5 })).data.matchAll(/version (\S+)/g)].at(-1)?.[1];
+      [...(await lifecycle.logs(caller, id, { tail: 50 })).data.matchAll(/version (\S+)/g)].at(-1)?.[1];
+
+    /** A session whose agent uses orbit itself, against the runner's own routes. */
+    const agentSession = async (control: ServiceControl) => {
+      const runner = await db.runner.create({ data: { ownerId: owner.id, name: 'drill', tokenHash: `drill-${Date.now()}`, status: 'ONLINE' } });
+      const workspace = await db.workspace.create({ data: { ownerId: owner.id, runnerId: runner.id, name: 'drill', workDir: '/tmp' } });
+      const session = await db.session.create({ data: {
+        ownerId: owner.id, creatorId: owner.id, workspaceId: workspace.id, assignedRunnerId: runner.id, title: 'drill', prompt: 'drill',
+        permissionMode: 'auto', actualPermissionMode: 'auto',
+      } });
+      const routes = new RunnerServiceController(control, { get: () => null } as unknown as ModuleRef);
+      const cards: Record<string, unknown>[] = [];
+      // The routes the commands and tools call, as the runner's API answers them. The owner says yes to whatever card there is.
+      const api = http.createServer((request, response) => {
+        const body: Buffer[] = [];
+        request.on('data', (chunk: Buffer) => body.push(chunk));
+        request.on('end', () => void (async () => {
+          const sent = body.length ? JSON.parse(Buffer.concat(body).toString('utf8')) as { toolName: string; input: Record<string, unknown> } : null;
+          const path = request.url!.replace(/^\/api\/runner/, '');
+          if (request.method === 'POST' && path === '/services') return routes.create(runner as Runner, session.id, sent as never);
+          const change = request.method === 'POST' ? path.match(/^\/services\/([^/]+)\/(deploy|disk)$/) : null;
+          if (change?.[2] === 'deploy') return routes.deploy(runner as Runner, session.id, change[1], sent as never);
+          if (change) return routes.growDisk(runner as Runner, session.id, change[1], sent as never);
+          if (request.method === 'POST' && path.endsWith('/approvals')) {
+            const input = await serviceCardInput(db as unknown as PrismaService, lifecycle, { ownerId: owner.id, runnerId: runner.id, sessionId: session.id }, sent!.toolName, sent!.input);
+            cards.push(input!);
+            return db.approval.create({ data: { sessionId: session.id, toolName: sent!.toolName, input: input as object, status: 'PENDING' }, select: { id: true, status: true } });
+          }
+          const card = path.match(/\/approvals\/([0-9a-f-]{36})$/)?.[1];
+          assert.ok(card, `${request.method} ${path}`);
+          return db.approval.update({ where: { id: card }, data: { status: 'ALLOWED', decidedById: owner.id, decidedAt: new Date() }, select: { id: true, status: true, decidedById: true } });
+        })().then((answer) => response.setHeader('content-type', 'application/json').end(JSON.stringify(answer)), (error: Error) => {
+          response.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ message: error.message }));
+        }));
+      });
+      await new Promise<void>((resolve) => { api.listen(0, '127.0.0.1', resolve); });
+      const home = mkdtempSync(join(tmpdir(), 'orbit-drill-'));
+      const { port } = api.address() as { port: number };
+      writeFileSync(join(home, 'config.json'), JSON.stringify({ serverUrl: `http://127.0.0.1:${port}`, runnerId: runner.id, runnerToken: 'drill' }), { mode: 0o600 });
+      const env = { PATH: process.env.PATH, HOME: home, ORBIT_HOME: home, ORBIT_SESSION_ID: session.id, ORBIT_SERVICES: 'on' };
+      return {
+        home, cards, session, close: () => api.close(),
+        orbit: async (...args: string[]) => (await run(process.env.ORBIT_SERVICES_LAB_CLI!, args, { env })).stdout,
+        /** One call of a tool, as an engine makes it: over the stdio of `orbit mcp`. */
+        tool: async (name: string, input: Record<string, unknown>) => {
+          const mcp = spawn(process.env.ORBIT_SERVICES_LAB_CLI!, ['mcp'], { env, stdio: ['pipe', 'pipe', 'inherit'] });
+          let answers = '';
+          const answer = new Promise<{ isError?: boolean; content: { text: string }[] }>((resolve, reject) => {
+            mcp.once('close', () => reject(new Error(`orbit mcp ended: ${answers.slice(-500)}`)));
+            mcp.stdout.on('data', (chunk: Buffer) => {
+              answers += chunk.toString('utf8');
+              for (const line of answers.split('\n').slice(0, -1)) {
+                const message = JSON.parse(line) as { id?: number; result?: never; error?: { message: string } };
+                if (message.id === 2) { if (message.error) reject(new Error(message.error.message)); else resolve(message.result!); }
+              }
+            });
+          });
+          for (const message of [
+            { id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'drill', version: '1' } } },
+            { method: 'notifications/initialized' },
+            { id: 2, method: 'tools/call', params: { name, arguments: input } },
+          ]) mcp.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+          try {
+            const { isError, content } = await answer;
+            return { refused: isError === true, text: content[0].text };
+          } finally { mcp.kill(); }
+        },
+      };
+    };
 
     /** Each part goes on from the one before it, so a part that fails ends the drill. */
     let failed = false;
@@ -231,7 +303,7 @@ else {
     });
 
     let id = '';
-    const existing = await db.managedService.findFirst({ where: { accountId: owner.id, name: { in: ['shop', 'drill', 'ledger'] }, deletedAt: null } });
+    const existing = await db.managedService.findFirst({ where: { accountId: owner.id, name: { in: ['shop', 'drill', 'ledger', 'notes'] }, deletedAt: null } });
     if (existing) id = existing.id;
 
     if (PARTS.has('deploy')) {
@@ -487,53 +559,21 @@ while (1) {
       const secrets = async (row: ManagedService) => new ServiceSecretStore(db).decryptForSupervisor({ serviceId: row.id, ownerId: row.accountId });
 
       if (!id) await part('one card, asked for with orbit service create, makes the whole app', async () => {
-        const runner = await db.runner.create({ data: { ownerId: owner.id, name: 'drill', tokenHash: `drill-${Date.now()}`, status: 'ONLINE' } });
-        const workspace = await db.workspace.create({ data: { ownerId: owner.id, runnerId: runner.id, name: 'drill', workDir: '/tmp' } });
-        const session = await db.session.create({ data: {
-          ownerId: owner.id, creatorId: owner.id, workspaceId: workspace.id, assignedRunnerId: runner.id, title: 'drill', prompt: 'drill',
-          permissionMode: 'auto', actualPermissionMode: 'auto',
-        } });
-        const routes = new RunnerServiceController(control, { get: () => null } as unknown as ModuleRef);
-        const cards: Record<string, unknown>[] = [];
-        // The three routes the command calls, as the runner's API answers them. The owner says yes to whatever card there is.
-        const api = http.createServer((request, response) => {
-          const body: Buffer[] = [];
-          request.on('data', (chunk: Buffer) => body.push(chunk));
-          request.on('end', () => void (async () => {
-            const sent = body.length ? JSON.parse(Buffer.concat(body).toString('utf8')) as { toolName: string; input: Record<string, unknown> } : null;
-            const path = request.url!.replace(/^\/api\/runner/, '');
-            if (request.method === 'POST' && path === '/services') return routes.create(runner as Runner, session.id, sent as never);
-            if (request.method === 'POST' && path.endsWith('/approvals')) {
-              const input = await serviceCardInput(db as unknown as PrismaService, lifecycle, { ownerId: owner.id, runnerId: runner.id, sessionId: session.id }, sent!.toolName, sent!.input);
-              cards.push(input!);
-              return db.approval.create({ data: { sessionId: session.id, toolName: sent!.toolName, input: input as object, status: 'PENDING' }, select: { id: true, status: true } });
-            }
-            const card = path.match(/\/approvals\/([0-9a-f-]{36})$/)?.[1];
-            assert.ok(card, `${request.method} ${path}`);
-            return db.approval.update({ where: { id: card }, data: { status: 'ALLOWED', decidedById: owner.id, decidedAt: new Date() }, select: { id: true, status: true, decidedById: true } });
-          })().then((answer) => response.setHeader('content-type', 'application/json').end(JSON.stringify(answer)), (error: Error) => {
-            response.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ message: error.message }));
-          }));
-        });
-        await new Promise<void>((resolve) => { api.listen(0, '127.0.0.1', resolve); });
-        const home = mkdtempSync(join(tmpdir(), 'orbit-drill-'));
-        const { port } = api.address() as { port: number };
-        writeFileSync(join(home, 'config.json'), JSON.stringify({ serverUrl: `http://127.0.0.1:${port}`, runnerId: runner.id, runnerToken: 'drill' }), { mode: 0o600 });
+        const agent = await agentSession(control);
         const components = [
           { name: 'db', preset: 'postgres' },
           { ...web(), port: 8080, healthPath: '/health', environment: { GREETING: 'hello' }, requiredSecrets: ['API_KEY'], folders: [{ name: 'uploads', path: '/srv/uploads' }] },
         ];
-        writeFileSync(join(home, 'app.json'), JSON.stringify(components));
+        writeFileSync(join(agent.home, 'app.json'), JSON.stringify(components));
         const from = Date.now();
-        const { stdout } = await run(process.env.ORBIT_SERVICES_LAB_CLI!, ['service', 'create', '--name', 'shop', '--cpu', '0.5', '--components', join(home, 'app.json'), '--json'],
-          { env: { PATH: process.env.PATH, HOME: home, ORBIT_HOME: home, ORBIT_SESSION_ID: session.id, ORBIT_SERVICES: 'on' } });
-        api.close();
+        const stdout = await agent.orbit('service', 'create', '--name', 'shop', '--cpu', '0.5', '--components', join(agent.home, 'app.json'), '--json');
+        agent.close();
         id = (JSON.parse(stdout) as { id: string }).id;
-        assert.deepEqual(await db.approval.groupBy({ by: ['toolName'], where: { sessionId: session.id }, _count: true }), [{ toolName: SERVICE_CREATE_APPROVAL_TOOL_NAME, _count: 1 }]);
+        assert.deepEqual(await db.approval.groupBy({ by: ['toolName'], where: { sessionId: agent.session.id }, _count: true }), [{ toolName: SERVICE_CREATE_APPROVAL_TOOL_NAME, _count: 1 }]);
         await control.putSecret({ accountId: owner.id, runnerId: null }, id, 'web', 'API_KEY', KEY);
         const { downMs } = await settle(id, from);
         await until('the database by its name', answers);
-        const { writeSalt: _salt, writeDigest: _digest, ...card } = cards[0];
+        const { writeSalt: _salt, writeDigest: _digest, ...card } = agent.cards[0];
         say('one card', { card, ms: downMs });
       });
 
@@ -926,6 +966,141 @@ while (1) {
         assert.equal((await log()).failure, null);
         say('power cuts', { cuts: cuts.length, acknowledged: acks.length, lost: 0 });
       });
+    }
+
+    if (PARTS.has('disk')) {
+      const control = new ServiceControl(db as unknown as PrismaService, lifecycle);
+      const me = { accountId: owner.id, runnerId: null };
+      const until = async <T>(what: string, look: () => Promise<T | null | undefined | false>): Promise<T> => {
+        for (const from = Date.now(); ; await sleep(2_000)) {
+          const found = await look();
+          if (found) return found;
+          assert.ok(Date.now() - from < 10 * 60_000, `never: ${what}`);
+        }
+      };
+      // Redis declares /data as a VOLUME. The command fills it and the listed folder once, and runs the server.
+      const start = (version: string, extra = ':') => [
+        'mkdir -p /app/uploads',
+        'for d in /app/uploads /data; do [ -e $d/seeded ] || { i=0; while [ $i -lt 200 ]; do head -c 20000 /dev/urandom > $d/f$i; i=$((i+1)); done; '
+        + 'head -c 30000000 /dev/urandom > $d/big; ln -s f1 $d/link; chmod 640 $d/f2; touch $d/seeded; }; done',
+        extra, `echo version ${version}`, 'sync', 'exec redis-server --port 8080 --save "" --protected-mode no',
+      ].join('\n');
+      const sums = async () => {
+        const data = `${await mount(id)}/data`;
+        assert.equal(await guest(`ls ${data}`), 'data\nuploads');
+        return { listed: await checksum(`${data}/uploads`), fromImage: await checksum(`${data}/data`) };
+      };
+      const sizes = async () => ({
+        claim: (await kube.persistentVolumeClaims.get((await read(id)).pvcName))!.spec.resources!.requests!.storage,
+        filesystemGiB: Math.round(Number(await guest(`df -B1 --output=size ${await mount(id)} | tail -1`)) / 2 ** 30 * 10) / 10,
+      });
+      const agent = await agentSession(control);
+      const cardsOf = async () => (await db.approval.findMany({ where: { sessionId: agent.session.id }, orderBy: { createdAt: 'asc' } })).map(({ toolName }) => toolName);
+      const done = async (name: string, input: Record<string, unknown>) => {
+        const { refused, text } = await agent.tool(name, input);
+        assert.equal(refused, false, text);
+        return JSON.parse(text) as { id: string; diskGiB: number };
+      };
+      let before: Awaited<ReturnType<typeof sums>>;
+
+      await part('the agent makes an app that keeps a listed folder and one its image declares, on one card', async () => {
+        const from = Date.now();
+        const made = await done('service_create', {
+          name: 'notes', from: { image: 'redis:7.2-alpine' }, command: start('one'), port: 8080, diskGiB: 5, folders: [UPLOADS],
+        });
+        id = (await db.managedService.findFirstOrThrow({ where: { accountId: owner.id, name: 'notes', deletedAt: null } })).id;
+        assert.equal(made.diskGiB, 5);
+        const { downMs } = await settle(id, from);
+        before = await sums();
+        const { writeSalt: _salt, writeDigest: _digest, ...card } = agent.cards[0];
+        assert.deepEqual((card.components as { keptFolders: string[] }[])[0].keptFolders, ['data (/data, declared by the image)', 'uploads (/app/uploads)']);
+        assert.deepEqual(await cardsOf(), [SERVICE_CREATE_APPROVAL_TOOL_NAME]);
+        say('made', { ms: downMs, card, sums: before, ...await sizes() });
+      });
+
+      await part('both folders survive a deploy of another image, and a deploy that spoils them and fails', async () => {
+        let from = Date.now();
+        await done('service_deploy', { id, from: { image: 'redis:7.4-alpine' }, command: start('two') });
+        const good = await settle(id, from);
+        assert.equal(await versionRunning(id), 'two');
+        assert.deepEqual(await sums(), before);
+        from = Date.now();
+        await done('service_deploy', { id, from: { image: 'redis:7.2-alpine' }, command: start('bad', 'rm /data/f1 /app/uploads/f1; echo spoilt >> /data/big; sync; exit 1') });
+        const bad = await settle(id, from);
+        assert.equal(await versionRunning(id), 'two');
+        assert.deepEqual(await sums(), before);
+        await oneClaim(id);
+        const lost = await db.managedServiceRelease.findFirstOrThrow({ where: { serviceId: id, state: 'FAILED' } });
+        say('deploys', { sums: before, downMs: good.downMs, returnedMs: bad.downMs, failure: lost.failure });
+      });
+
+      await part('the agent grows the disk with one more card, and what cannot be done is refused without one', async () => {
+        const refusals: Record<string, string> = {};
+        const refuse = async (what: string, diskGiB: number, want: RegExp) => {
+          const { refused, text } = await agent.tool('service_grow_disk', { id, diskGiB });
+          assert.ok(refused, text);
+          assert.match(text, want);
+          refusals[what] = text;
+        };
+        const quota = (storage: string) => guestScript(`k3s kubectl -n orbit-cloud-services patch resourcequota service-budget --type merge -p '{"spec":{"hard":{"requests.storage":"${storage}"}}}'`);
+        await refuse('smaller', 4, /can grow and never shrink/);
+        await refuse('above the limit', 33, /from 4 to 32/);
+        await quota('15Gi');
+        try { await refuse('no room', 8, /no room on the cluster to grow this disk from 5 to 8 GiB\. It needs 11 GiB/); } finally { await quota('128Gi'); }
+        assert.deepEqual(await cardsOf(), [SERVICE_CREATE_APPROVAL_TOOL_NAME]);
+        const [old, { podUid }] = [await sizes(), await read(id)];
+        const from = Date.now();
+        assert.equal((await done('service_grow_disk', { id, diskGiB: 8 })).diskGiB, 8);
+        const { row, downMs } = await settle(id, from);
+        assert.deepEqual(await cardsOf(), [SERVICE_CREATE_APPROVAL_TOOL_NAME, 'orbit_service_grow_disk']);
+        assert.notEqual(row.podUid, podUid);
+        assert.deepEqual(await sums(), before);
+        const now = await sizes();
+        assert.equal(now.claim, '8Gi');
+        assert.ok(now.filesystemGiB > 7.5, `${now.filesystemGiB}`);
+        say('grown', { sums: await sums(), downMs, old, now, refusals });
+      });
+
+      await part('the free space is in the API, and the owner is told once before the disk is full', async () => {
+        const notices = () => said.filter((line) => line.startsWith('NOTICE') && line.includes('DISK_LOW'));
+        const calm = await until('a reading', async () => { const { disk } = await control.get(me, id); return disk && disk.totalBytes > 7.5 * 2 ** 30 && disk; });
+        assert.equal(calm.low, false);
+        // From inside the App: gVisor keeps a file that the node deletes open, and its room with it.
+        const inApp = (command: string) => guest(`k3s kubectl -n orbit-cloud-services exec ${serviceRunPodName(id)} -- /.orbit/init ctl run -- ${command}`);
+        await inApp('fallocate -l 7G /app/uploads/filler');
+        await until('the alert', async () => notices().length > 0);
+        const full = await control.get(me, id);
+        assert.deepEqual([full.disk!.low, full.disk!.largestFolder], [true, 'uploads']);
+        await sleep(30_000);
+        assert.equal(notices().length, 1);
+        await inApp('rm /app/uploads/filler');
+        await until('room again', async () => (await control.get(me, id)).disk!.low === false);
+        assert.equal(notices().length, 1);
+        assert.deepEqual(await sums(), before);
+        say('nearly full', { calm, full: full.disk, folders: full.folders, notice: notices()[0] });
+      });
+
+      if (BACKUPS) await part('a copy has both folders, and a lost volume comes back from it at its new size', async () => {
+        const backups = createServiceBackups(lifecycle, BACKUPS)!;
+        const from = Date.now();
+        await done('service_deploy', { id, from: { image: 'redis:7.4-alpine' }, command: start('three') });
+        await settle(id, from);
+        const copy = await until('a copy', () => db.managedServiceBackup.findFirst({ where: { serviceId: id, state: 'DONE', dataAt: { gte: new Date(from) } } }));
+        assert.deepEqual((copy.folders as { name: string }[]).map(({ name }) => name).sort(), ['data', 'uploads']);
+        await oneClaim(id);
+        const row = await read(id);
+        await guest(`k3s kubectl -n orbit-cloud-services delete pvc ${row.pvcName} --wait=false; k3s kubectl -n orbit-cloud-services delete pod ${row.podName} --wait=false`);
+        await until('the end of the volume', async () => !(await claims()).length);
+        await until('the app without its volume', async () => (await read(id)).healthDetail === 'The hosted service volume is missing.');
+        const asked = Date.now();
+        await backups.restore(caller, id, { backupId: copy.id }, false);
+        const { downMs } = await settle(id, asked);
+        assert.deepEqual(await sums(), before);
+        assert.equal((await sizes()).claim, '8Gi');
+        await oneClaim(id);
+        say('restored', { sums: await sums(), folders: copy.folders, restoreMs: downMs, ...await sizes() });
+      });
+      agent.close();
     }
 
     if (PARTS.has('delete')) {
