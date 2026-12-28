@@ -196,8 +196,10 @@ asks for a quote. The name is the session's title unless given, cut to what Ding
 
 - **With a template** (Settings → Integrations → DingTalk, `dingtalk_app.group_template_id`): `POST /v1.0/im/sceneGroup/create`, names up to 30
   characters. The bots of the template join with the group.
-- **Without one**, the default: the old API's `POST https://oapi.dingtalk.com/chat/create`, names up to 20 characters. DingTalk documents no way for it to
-  add a bot, so the owner adds it by hand.
+- **Without one**, the default: the old API's `POST https://oapi.dingtalk.com/chat/create`, names up to 20 characters. It was seen to take
+  a group of one member (2026-12-28), and the bot is not in it.
+- **Adding the bot.** When it is not in the group, `POST /v1.0/im/conversations/robots` is asked to add it. DingTalk's SDK has that call and its documentation
+  does not, so whether an internal app may use it is not known. Refused, the owner is told why and adds the bot by hand.
 - Both need `qyapi_chat_manage`. A refusal is answered with DingTalk's own words.
 - **Once.** The old API makes a second group when asked again, so the message is given the answer "may or may not have been made" before the
   call and the real one after it. Handled again after a crash, it asks for nothing.
@@ -205,7 +207,7 @@ asks for a quote. The name is the session's title unless given, cut to what Ding
   stays in the direct chat, and the first message in the group from someone allowed switches it on.
 - A session with a group that is on or waiting gets no second one.
 
-Not tried on a real organization yet: whether the old API takes a group of one member, and whether this app's bot can be in a template.
+Not tried on a real organization yet: adding the bot, and whether this app's bot can be in a template.
 
 ## 6. Sending
 

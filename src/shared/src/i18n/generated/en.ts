@@ -2806,7 +2806,7 @@ export const messages: Messages = {
   "settings.dingtalkOwnerHint": [["text","Orbit only takes direct messages from this DingTalk account, and sends its sessions’ replies there. Whoever sends the bot a code you generate here becomes the owner, so keep the code to yourself."]],
   "settings.dingtalkDefaultWorkspaceHint": [["text","A direct message that starts a session starts it here. With none chosen, Orbit uses your only workspace, or asks you to choose when you have several."]],
   "settings.dingtalkGroupTemplate": [["text","Group template ID (optional)"]],
-  "settings.dingtalkGroupTemplateHint": [["text","Send /group in your direct chat with the bot, and it makes a group for that session. With a template whose bots include this one, the bot joins on its own. Without a template, you add the bot to the group yourself."]],
+  "settings.dingtalkGroupTemplateHint": [["text","Send /group in your direct chat with the bot, and it makes a group for that session. With a template whose bots include this one, the bot joins on its own. Without a template, the bot asks DingTalk to let it join; if DingTalk refuses, you add it yourself."]],
   "settings.dingtalkGroupTemplateSaved": [["text","Group template saved"]],
   "settings.dingtalkGroupTemplateCleared": [["text","Groups are made without a template now"]],
   "settings.dingtalkBadgeNeedsSecret": [["text","Needs its Client Secret"]],

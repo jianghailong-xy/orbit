@@ -2806,7 +2806,7 @@ export const messages: Messages = {
   "settings.dingtalkOwnerHint": [["text","Orbit 仅接收此钉钉账号发送的私聊消息，并将对应会话的回复发回此处。向机器人发送此处生成的绑定码的人将成为所有者，请妥善保管绑定码。"]],
   "settings.dingtalkDefaultWorkspaceHint": [["text","通过私聊发起的新会话将在此工作区启动。未选择时，Orbit 会使用你唯一的工作区；若有多个工作区，则会请你在对话中选择。"]],
   "settings.dingtalkGroupTemplate": [["text","群模板 ID（可选）"]],
-  "settings.dingtalkGroupTemplateHint": [["text","在与机器人的私聊中发送 /group，机器人就会为该会话创建一个群。如果模板中包含此机器人，它会自动入群；不使用模板时，需要你自己把机器人添加到群中。"]],
+  "settings.dingtalkGroupTemplateHint": [["text","在与机器人的私聊中发送 /group，机器人就会为该会话创建一个群。如果模板中包含此机器人，它会自动入群；不使用模板时，机器人会请求钉钉让它入群；如果钉钉拒绝，需要你自己添加。"]],
   "settings.dingtalkGroupTemplateSaved": [["text","群模板已保存"]],
   "settings.dingtalkGroupTemplateCleared": [["text","现在创建群时不使用模板"]],
   "settings.dingtalkBadgeNeedsSecret": [["text","需要重新输入 Client Secret"]],
