@@ -1705,6 +1705,8 @@
   "messageOpenRequest": "打开该请求 ↗",
   "messageHandedBack": "由 Orbit 转交，不是你输入的",
   "messageNeverSeen": "该会话从未看到这个请求。",
+  "messageFromDingTalk": "来自钉钉",
+  "messageFromDingTalkNamed": "来自钉钉 · {name}",
   "messageFromFeishu": "来自飞书",
   "messageFromFeishuNamed": "来自飞书 · {name}",
   "messageFromNamed": "来自 {name}",

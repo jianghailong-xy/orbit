@@ -18,6 +18,7 @@ export function dingtalkApiOrigin(): string {
 export const TOKEN_PATH = '/v1.0/oauth2/accessToken';
 export const OPEN_CONNECTION_PATH = '/v1.0/gateway/connections/open';
 export const SEND_TO_USERS_PATH = '/v1.0/robot/oToMessages/batchSend';
+export const SEND_TO_GROUP_PATH = '/v1.0/robot/groupMessages/send';
 export const CREATE_CARD_PATH = '/v1.0/card/ai/instances/createAndDeliver';
 export const UPDATE_CARD_PATH = '/v1.0/card/ai/instances/update';
 
@@ -61,6 +62,14 @@ const THROTTLE_CODES: ReadonlySet<string> = new Set([
   'Forbidden.AccessDenied.QpsLimitForAppkeyAndApi', '90018', 'Forbidden.AccessDenied.QpsLimitForApi', '90002',
 ]);
 const TOKEN_CODES: ReadonlySet<string> = new Set(['InvalidAuthentication', '40014']);
+/**
+ * What `development/the-robot-sends-a-group-message` answers when the group is gone or the bot is no longer in it. Nothing
+ * else says so: DingTalk has no event for a bot that was removed. The first is what a removed bot was really answered; the
+ * document does not list it.
+ */
+export const GROUP_GONE_CODES: ReadonlySet<string> = new Set([
+  'resource.not.found', 'group.disbanded', 'bot.stopped', 'resource.unavailable', 'invalid.openConversationId',
+]);
 
 /**
  * Read an HTTP answer. The ban is documented both as an HTML page and as `{"status":1111,…}`, with no HTTP status given,
@@ -142,6 +151,8 @@ export interface InboundQuote {
 /** What the router reads of a message, beyond what `readInbound` keeps on the app. */
 export interface InboundMessage {
   conversationId: string | null;
+  /** The group's name; a direct message has none. */
+  chatName: string | null;
   /** The sender's userId in the app's organization. Empty until the app is published and for people outside it (F11). */
   staffId: string | null;
   corpId: string | null;
@@ -174,6 +185,7 @@ export function readMessage(data: unknown, now: Date = new Date()): InboundMessa
   const usable = !Number.isFinite(expires) || expires > now.getTime();
   return {
     conversationId: field(d.conversationId),
+    chatName: field(d.conversationTitle, 200),
     staffId: field(d.senderStaffId, 200),
     corpId: field(d.senderCorpId, 200),
     nick: field(d.senderNick, 200),

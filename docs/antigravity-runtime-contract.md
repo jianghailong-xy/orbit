@@ -1260,7 +1260,7 @@ macOS runner 也能用 Google 登录 Antigravity，凭据模型和 Linux 相同�
 
 - 登录 PTY 在 macOS 上用 `/dev/ptmx` + `TIOCPTYGRANT`/`TIOCPTYUNLK`/`TIOCPTYGNAME` 打开（`antigravity_google_pty_darwin.go`），其余（agy 做会话首进程、4096 列、取消时杀进程组）与 Linux 共用（`antigravity_google_pty_unix.go`）。
 - macOS 上每个 Google 模式的 agy——登录、`/usage` 探测、模型目录、审批闸门检查和会话本身——都带 `SSH_CONNECTION=127.0.0.1 1 127.0.0.1 2`（`antigravityTokenFileOnlyEnv`），只用自己 Gemini 目录里的 token 文件。否则 Mac 用户自己手动登录过的 agy（钥匙串条目 `gemini`/`antigravity`，整台机器一份）会顶替会话所在账号，刷新也会写回钥匙串。代价和 Linux 的不可达 D-Bus 一样：agent 在 Google 模式会话里跑的命令也继承这个变量。Linux 不加，行为不变。
-- 所以 Default 和「+ Account」加的账号在 macOS 上的做法与 Linux 完全相同，没有只能用一个账号的限制。
+- 所以 Default 和「+ Account」加的账号在 macOS 上的做法与 Linux 完全相同，没有只能用一个账号的限制。（agy 1.6.4 起只靠 `SSH_CONNECTION` 不够，见 §16.16。）
 - 能力：`antigravity-google-login-macos/v1`。macOS runner 不声明它（旧 runner），控制面报 `needs_update`（「Update this runner to sign in with Google.」），不再说 macOS 不支持。（`unsupported_platform` 这个状态在 §16.13 之后已经取消。）
 
 ### 16.13 Windows runner（agy 1.5.23，2026-12-03）
@@ -1301,6 +1301,23 @@ runner 的做法：有套餐时按一次回车，取 agy 选中的第一项；�
 - 线上现象（2026-12-28）：会话记录在有额度的账号上，每次却报前一个账号的额度用尽和重置时间，恢复会话也没有用。
 
 runner 的做法：凡是删除凭据的地方（agy 退出后、下一次 spawn 前、runner 启动时、Default 登出）三个文件一起删（`removeAntigravityTokenFiles`）；重新登录前先把刷新过的凭据并回旧文件名再移开。
+
+### 16.16 agy 1.6.4 在 SSH 会话里也读未锁定的钥匙串（2026-12-28）
+
+【实测，macOS 27.3，官方 agy 1.6.4；临时 HOME 加一次性钥匙串，凭据全是占位，代理指向没人监听的端口。钥匙串里放过期凭据，`--gemini_dir` 的 token 文件放未过期凭据，看 `keyringAuth: loaded … expired=` 读到哪一份。普通和 `"unified":true` 两种凭据、`--print` 和 `agy acp` 结果都相同。】§16.12 的「设了 `SSH_CONNECTION` 钥匙串完全不碰」只对 1.5.16 成立：
+
+| 环境 | 登录钥匙串 | 用的凭据 |
+|---|---|---|
+| `SSH_CONNECTION` | 未锁定 | **钥匙串** |
+| `SSH_CONNECTION` | 锁定 | token 文件（`… because SSH session detected`） |
+| 都不设 | 未锁定 | 钥匙串 |
+| `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`，有没有 `SSH_CONNECTION` 都一样 | 未锁定 | token 文件（`… because AGY_CLI_FORCE_FILE_TOKEN_STORAGE is set`） |
+
+- unified 凭据在钥匙串里的账号名是 `antigravity-unified`（service 仍是 `gemini`）。
+- 线上现象：Mac 上的会话选了有额度的账号，每次却报钥匙串里那个账号的额度用尽。`/usage` 探测用临时 HOME，够不到登录钥匙串，所以各账号显示的用量是对的，只有会话跑错账号。
+- `AGY_CLI_FORCE_FILE_TOKEN_STORAGE` 是 agy 自己的开关，只认 `1` 或 `true`，从哪个版本开始有没有查。
+
+runner 的做法：macOS 和 Windows 上每个 Google 模式的 agy 除 `SSH_CONNECTION` 外再带 `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`（`antigravityTokenFileOnlyEnv`）。`SSH_CONNECTION` 留着：旧版 agy 靠它，登录时也靠它不打开浏览器。Windows 上 1.6.4 的行为【未实测】。
 
 ## 17. agy 1.4.3（2026-10-20）
 

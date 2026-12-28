@@ -16529,6 +16529,8 @@ export interface AssistantSessionComposerProps {
   text: string;
   setText: Dispatch<SetStateAction<string>>;
   taRef: RefObject<HTMLTextAreaElement | null>;
+  onSelectionChange?: (selection: { start: number; end: number; direction: 'forward' | 'backward' | 'none' }) => void;
+  onFocus?: () => void;
   /** The optional context chip (current page, article or failed object) at the top of the card. */
   attachmentsBefore?: ReactNode;
   composerPlaceholder: string;
@@ -16575,6 +16577,8 @@ export function SessionComposer(
   const { t, resolved } = useLocale();
   const isGuest = props.role === 'guest';
   const isAssistant = props.role === 'assistant';
+  const onAssistantSelectionChange = props.role === 'assistant' ? props.onSelectionChange : undefined;
+  const onAssistantFocus = props.role === 'assistant' ? props.onFocus : undefined;
   const owner = isGuest || isAssistant ? null : props;
   const {
     text,
@@ -17374,6 +17378,10 @@ export function SessionComposer(
       <ComposerMirror text={text} refs={composerRefs} scrollTop={composerScroll} anchorAt={menuAnchorAt} />
       <Textarea
         ref={taRef}
+        onFocus={onAssistantFocus}
+        onSelect={onAssistantSelectionChange ? (e) => onAssistantSelectionChange({ start: e.currentTarget.selectionStart, end: e.currentTarget.selectionEnd, direction: e.currentTarget.selectionDirection }) : undefined}
+        onKeyUp={onAssistantSelectionChange ? (e) => onAssistantSelectionChange({ start: e.currentTarget.selectionStart, end: e.currentTarget.selectionEnd, direction: e.currentTarget.selectionDirection }) : undefined}
+        onMouseUp={onAssistantSelectionChange ? (e) => onAssistantSelectionChange({ start: e.currentTarget.selectionStart, end: e.currentTarget.selectionEnd, direction: e.currentTarget.selectionDirection }) : undefined}
         onScroll={(e) => setComposerScroll(e.currentTarget.scrollTop)}
         onTouchEnd={onComposerTouchEnd}
         className={shellMode ? 'composer-shell' : undefined}
@@ -17396,6 +17404,7 @@ export function SessionComposer(
         onChange={(e) => {
           const raw = e.target.value;
           setText(isAssistant && raw.length > maxLength ? raw.slice(0, maxLength) : raw);
+          onAssistantSelectionChange?.({ start: e.currentTarget.selectionStart, end: e.currentTarget.selectionEnd, direction: e.currentTarget.selectionDirection });
           if (histIdx !== -1) setHistIdx(-1);
         }}
         // Paste a file straight from the clipboard — a screenshot, or a file copied in the

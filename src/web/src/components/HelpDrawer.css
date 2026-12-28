@@ -287,7 +287,7 @@
 /* Between a phone and the desktop, the column starts under the app's fixed top bar, on the pages that show it
    (.app-topbar in index.css). */
 @media (min-width: 768px) and (max-width: 960px) {
-  .app-shell:not(:has(.workspace-split.show-conversation, .session-project-page)) > :is(.help-drawer, .guide-panel) {
+  .app-shell:not(:has(.workspace-split.show-conversation, .session-project-page, .session-phone-bar)) > :is(.help-drawer, .guide-panel) {
     height: auto;
     margin-top: 48px;
   }
