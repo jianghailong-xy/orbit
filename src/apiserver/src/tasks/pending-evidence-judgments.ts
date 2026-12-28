@@ -312,8 +312,9 @@ function ageSeconds(readAt: Date, submittedAt: Date): number {
  * read by one query so the two cannot come to disagree about it. `projectIds` narrows it to those
  * projects, and `outsideProjects` to the tasks in none — further, when it names `creatorSessionIds`,
  * to tasks the given conversations could draw a card for (`countEvidenceCardsOutsideProjects`).
- * `inMemorySessionIds` applies that same scope after the broad read and before the hold checks: a live dispatching
- * conversation owns the card; otherwise its latest submission's run does (`ownerEvidenceCard`).
+ * `inMemorySessionIds` applies that same scope in two passes before the hold checks: first read only ids and card
+ * addresses, then read the JSON of just those tasks. A live dispatching conversation owns the card; otherwise its
+ * latest submission's run does (`ownerEvidenceCard`).
  *
  * A row in no project also carries its dispatching session, if it still has one, whether that
  * session holds it (`reviewerHolds`), and where the owner's card for it is drawn and in whose name it
@@ -332,17 +333,53 @@ async function unansweredLatestEvidence(
     };
   } = {},
 ) {
-  const narrowed = scope.outsideProjects?.creatorSessionIds !== undefined;
+  const inMemorySessionIds = scope.outsideProjects?.inMemorySessionIds;
+  let effectiveScope = scope;
+  if (inMemorySessionIds) {
+    const candidates = await tx.task.findMany({
+      where: {
+        ownerId,
+        projectId: null,
+        completionCriterion: 'EVIDENCE_JUDGMENT',
+        status: { in: [...UNSETTLED] },
+        completionEvidence: { some: {} },
+      },
+      select: {
+        id: true,
+        creatorSession: { select: { id: true, deletedAt: true } },
+        completionEvidence: {
+          orderBy: { revision: 'desc' },
+          take: 1,
+          select: { sourceSessionId: true, decisions: { select: { id: true }, take: 1 } },
+        },
+      },
+    });
+    const taskIds = candidates.flatMap((task) => {
+      const [latest] = task.completionEvidence;
+      if (!latest || latest.decisions.length > 0) return [];
+      const dispatching = task.creatorSession;
+      const included = dispatching?.deletedAt === null
+        ? inMemorySessionIds.has(dispatching.id)
+        : inMemorySessionIds.has(latest.sourceSessionId);
+      return included ? [task.id] : [];
+    });
+    if (taskIds.length === 0) return [];
+    effectiveScope = {
+      ...scope,
+      outsideProjects: { creatorSessionIds: [], taskIds, inMemorySessionIds },
+    };
+  }
+  const narrowed = effectiveScope.outsideProjects?.creatorSessionIds !== undefined;
   const tasks = await tx.task.findMany({
     where: {
       ownerId,
-      ...(scope.projectIds ? { projectId: { in: [...scope.projectIds] } } : {}),
-      ...(scope.outsideProjects ? { projectId: null } : {}),
+      ...(effectiveScope.projectIds ? { projectId: { in: [...effectiveScope.projectIds] } } : {}),
+      ...(effectiveScope.outsideProjects ? { projectId: null } : {}),
       ...(narrowed
         ? {
           OR: [
-            { creatorSessionId: { in: [...scope.outsideProjects!.creatorSessionIds!] } },
-            { id: { in: [...(scope.outsideProjects!.taskIds ?? [])] } },
+            { creatorSessionId: { in: [...effectiveScope.outsideProjects!.creatorSessionIds!] } },
+            { id: { in: [...(effectiveScope.outsideProjects!.taskIds ?? [])] } },
           ],
         }
         : {}),
@@ -381,7 +418,6 @@ async function unansweredLatestEvidence(
       },
     },
   });
-  const inMemorySessionIds = scope.outsideProjects?.inMemorySessionIds;
   const unanswered = tasks.flatMap((task) => {
     const [latest] = task.completionEvidence;
     return latest && latest.decisions.length === 0 ? [{ task, latest }] : [];

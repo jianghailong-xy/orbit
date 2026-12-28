@@ -409,6 +409,22 @@ test('a folder\'s page without projects reads no tallies, and no read asks about
   }
 });
 
+test('a long folder read still does no per-project work for another workspace', { skip }, async () => {
+  const s = await seed();
+  const home = await s.workspace('long home');
+  const folderId = (await s.db.sessionFolder.create({ data: { ownerId: s.ownerId, workspaceId: home, name: 'Long' } })).id;
+  for (let i = 0; i < 260; i += 1) await s.session(`long ${i}`, { workspaceId: home, folderId });
+  const measure = async () => {
+    const { sessions, count } = await service();
+    const sent = await statements(() => read(sessions, s.ownerId, { workspaceId: home, folderId }));
+    assert.equal(count.decisions, 1);
+    return sent;
+  };
+  const before = await measure();
+  for (const title of ['settled 1', 'settled 2', 'settled 3']) await settledProject(s, title);
+  assert.equal(await measure(), before, 'the long in-memory scope is applied before per-project work');
+});
+
 test('over HTTP, the list and a folder read at one version make one build', { skip }, async () => {
   const s = await seed();
   const { sessions, count } = await service();

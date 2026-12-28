@@ -19,7 +19,8 @@
  * workspaces of the account hold 0, 5 and 60 open projects whose work is settled (LISTING_CPU_SETTLED): what a
  * folder's own page asks for, a further page, the same folder in Completed, and the list. LISTING_CPU_SETTLED_HERE
  * puts those projects in the listed workspace instead and measures the list; set LISTING_CPU_SIZES and
- * LISTING_CPU_SETTLED empty to run only that scenario.
+ * LISTING_CPU_SETTLED empty to run only that scenario. LISTING_CPU_OUTSIDE_EVIDENCE seeds that many evidence tasks
+ * with large JSON payloads in the other workspace, to measure what a long scoped decision read leaves unread.
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -56,6 +57,7 @@ const SIZES = (process.env.LISTING_CPU_SIZES ?? '1300,3000').split(',').filter(B
 const ROUNDS = Number(process.env.LISTING_CPU_ROUNDS ?? 12);
 const SETTLED = (process.env.LISTING_CPU_SETTLED ?? '0,5,60').split(',').filter(Boolean).map(Number);
 const SETTLED_HERE = (process.env.LISTING_CPU_SETTLED_HERE ?? '').split(',').filter(Boolean).map(Number);
+const OUTSIDE_EVIDENCE = Number(process.env.LISTING_CPU_OUTSIDE_EVIDENCE ?? 0);
 const PROFILE_DIR = process.env.LISTING_CPU_PROFILE_DIR;
 const PROFILE_ROUNDS = 6;
 const FOLDERS = 8;
@@ -162,6 +164,8 @@ async function seed(db: PrismaClient, size: number) {
     });
   }
   for (let i = 0; i < 200; i += 1) session({ workspaceId: other });
+  const outsideDispatcher = OUTSIDE_EVIDENCE > 0 ? session({ workspaceId: other }) : null;
+  const outsideRun = OUTSIDE_EVIDENCE > 0 ? session({ workspaceId: other }) : null;
   await db.session.createMany({ data: rows });
   for (const { id, coordinatorSessionId } of coordinated) {
     await db.$executeRaw`UPDATE project SET coordinator_session_id = ${coordinatorSessionId}::uuid WHERE id = ${id}::uuid`;
@@ -175,6 +179,26 @@ async function seed(db: PrismaClient, size: number) {
       options: [{ label: 'A' }, { label: 'B' }], createdAt: at,
     })),
   });
+  if (outsideDispatcher && outsideRun) {
+    const digest = (label: string) => createHash('sha256').update(label).digest('hex');
+    await db.task.createMany({
+      data: Array.from({ length: OUTSIDE_EVIDENCE }, (_, i) => ({
+        id: idOf(`${tag} outside evidence task ${i}`), ownerId, creatorType: 'USER' as const, creatorId: ownerId,
+        title: `Outside evidence ${i}`, creatorSessionId: outsideDispatcher, completionCriterion: 'EVIDENCE_JUDGMENT' as const,
+        status: 'IN_PROGRESS' as const, acceptanceCriteria: 'The work holds.',
+      })),
+    });
+    await db.taskCompletionEvidence.createMany({
+      data: Array.from({ length: OUTSIDE_EVIDENCE }, (_, i) => ({
+        id: idOf(`${tag} outside evidence revision ${i}`), taskId: idOf(`${tag} outside evidence task ${i}`), ownerId,
+        actorType: 'AGENT' as const, actorId: outsideRun, sourceSessionId: outsideRun,
+        criterionRevision: digest(`${tag} criterion`), criterion: { text: 'The work holds.' },
+        evidence: { claim: 'Outside evidence '.padEnd(4_000, 'x'), gaps: [], checks: [] },
+        translation: { lang: 'zh-Hans', claim: '范围外证据'.padEnd(4_000, 'x') },
+        evidenceDigest: digest(`${tag} evidence ${i}`), revision: 1,
+      })),
+    });
+  }
   return { size, ownerId, bearer, workspaceId, folders, nudge: rows[rows.length - 1].id! };
 }
 
@@ -410,6 +434,7 @@ async function measure() {
       const digest = (answers: Answer[]) => createHash('sha256').update(answers.map((answer) => answer.digest).join()).digest('hex').slice(0, 16);
       console.log(`LISTING_CPU ${JSON.stringify({
         openSessions: a.size,
+        outsideEvidenceTasks: OUTSIDE_EVIDENCE,
         rounds: ROUNDS,
         ...Object.fromEntries(names.map((name) => [name, {
           cpuMs: tenths(median(measured[name].cpuMs)), minCpuMs: tenths(Math.min(...measured[name].cpuMs)),

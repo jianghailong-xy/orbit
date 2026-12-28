@@ -547,6 +547,7 @@ suite('outside a project the dispatching session settles the evidence, and the o
         assert.equal(card.independence.independent, true, 'decided as the dispatching session, which did no work');
         assert.equal(await waitingOn(moved.run), 1);
         assert.equal(await waitingOn(trashed), 0);
+        await assertOwnerDecisionLongListMatchesShort(db, ownerId, [moved.run], ['EVIDENCE_DECISION']);
 
         // The door is unchanged: in the run's own name it is refused …
         let refused: { code?: string } | null = null;
@@ -715,6 +716,7 @@ suite('outside a project the dispatching session settles the evidence, and the o
         assert.equal(card.independence.independent, true);
         assert.deepEqual(await anywhere(taskId, [bystander]), [], 'and in no other conversation');
         assert.equal(await waitingOn(run), 1, 'counted where it is drawn');
+        await assertOwnerDecisionLongListMatchesShort(db, ownerId, [run], ['EVIDENCE_DECISION']);
 
         // Only the owner's own press is taken from the run: not an agent's, and not one carrying a
         // session header.
@@ -752,6 +754,7 @@ suite('outside a project the dispatching session settles the evidence, and the o
         assert.equal(await waitingOn(orphan.run), 1, 'counted in needs-you where it is drawn');
         const signals = await readOwnerDecisionSignals(db, ownerId, { sessionIds: [orphan.run] });
         assert.deepEqual(signals, [{ sessionId: orphan.run, projectId: null, count: 1, kind: 'EVIDENCE_DECISION' }]);
+        await assertOwnerDecisionLongListMatchesShort(db, ownerId, [orphan.run], ['EVIDENCE_DECISION']);
 
         // The press: the owner's, from the app, in the run — taken; the run's own, refused.
         await refusedAsTheRun(orphan.taskId, orphan.run);

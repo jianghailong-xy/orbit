@@ -23,8 +23,8 @@ export async function assertOwnerDecisionLongListMatchesShort(
   for (const kind of expectedKinds) assert.ok(short.some((signal) => signal.kind === kind), `${kind} is in the short read`);
   const long = await readOwnerDecisionSignals(tx, ownerId, {
     sessionIds: [
-      ...sessionIds,
       ...Array.from({ length: OWNER_DECISION_SQL_SESSION_ID_LIMIT }, () => randomUUID()),
+      ...sessionIds,
     ],
   });
   const folded = (signals: OwnerDecisionSignal[]) => new Map(
