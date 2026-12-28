@@ -317,6 +317,8 @@ var claudeFailureRules = []failureRule{
 	{Prefix: "You've hit your Fable limit", Kind: failureUsageLimit, Scope: failureScopeModel},
 	// Any other model's own allowance ("You've hit your Opus 5.5 limit · resets …"): the same, scoped to its model.
 	{Prefix: "You've hit your ", AndContains: " limit · resets", Kind: failureUsageLimit, Scope: failureScopeModel},
+	// Anthropic put the account on hold: signed in, and refused until a person settles it with Anthropic.
+	{Prefix: "Your account is on hold", Kind: failureAccountAction},
 	{Prefix: "Failed to authenticate", AndContains: "ECONNRESET", Kind: failureTransport},
 	{Prefix: "Failed to authenticate", AndContains: "Attention Required! | Cloudflare", Kind: failureTransport},
 	{Prefix: "Failed to authenticate", Kind: failureCredentialRefused},
