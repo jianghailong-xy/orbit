@@ -415,11 +415,14 @@ func TestServiceComponentsReachTheCardAndTheWrite(t *testing.T) {
 		}
 	}
 
-	if err := cmdServiceCLI([]string{"deploy", "svc-1", "--from-image", "x", "--env", "A=1=2", "--env", "EMPTY="}, io.Discard); err != nil {
+	if err := cmdServiceCLI([]string{"deploy", "svc-1", "--from-image", "x", "--env", "A=1=2", "--env", "EMPTY=", "--user", "node", "--stop-signal", "SIGINT", "--secret", "KEY"}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if got := map[string]interface{}{"A": "1=2", "EMPTY": ""}; !reflect.DeepEqual(body["environment"], got) {
 		t.Errorf("--env sent %#v, want %#v", body["environment"], got)
+	}
+	if body["user"] != "node" || body["stopSignal"] != "SIGINT" || !reflect.DeepEqual(body["requiredSecrets"], []interface{}{"KEY"}) {
+		t.Errorf("the deploy sent %#v", body)
 	}
 	if err := cmdServiceCLI([]string{"logs", "svc-1", "--component", "db"}, io.Discard); err != nil {
 		t.Fatal(err)
