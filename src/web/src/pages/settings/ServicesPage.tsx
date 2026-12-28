@@ -8,6 +8,7 @@ import {
   listServices,
   putServiceSecret,
   restartService,
+  rollbackService,
   serviceUsage,
   setServiceVisibility,
   startService,
@@ -39,7 +40,8 @@ const LIVE_LOG_STATES = new Set<ServiceState>(['PROVISIONING', 'DEPLOYING', 'RUN
 
 export type ServiceBadgeTone = 'healthy' | 'deploying' | 'warning' | 'danger' | 'stopped';
 
-export function serviceStateInfo(state: ServiceState): { label: string; tone: ServiceBadgeTone } {
+export function serviceStateInfo(state: ServiceState, health?: ServiceView['health']): { label: string; tone: ServiceBadgeTone } {
+  if (health === 'UNHEALTHY') return { label: 'Unhealthy', tone: 'danger' };
   switch (state) {
     case 'RUNNING':
       return { label: 'Healthy', tone: 'healthy' };
@@ -68,8 +70,29 @@ export function serviceRunningNowLine(runningCount: number, cores: number): stri
   return `${noun} running (${coreWord})`;
 }
 
-function ServiceStateBadge({ state }: { state: ServiceState }) {
-  const { label, tone } = serviceStateInfo(state);
+/** What is wrong with an app and what Orbit does about it, or null when there is nothing to say. */
+export function serviceProblem(service: ServiceView): string | null {
+  if (service.failure) return service.failure;
+  if (service.health === 'UNHEALTHY') {
+    const since = service.unhealthySince ? ` since ${formatPublicUntil(service.unhealthySince)}` : '';
+    return `Unhealthy${since}. ${service.healthDetail ?? ''}`.trim();
+  }
+  if (service.state === 'CRASH_LOOP' && service.nextRetryAt) {
+    return `It keeps failing. Orbit tries again at ${formatPublicUntil(service.nextRetryAt)}.`;
+  }
+  return null;
+}
+
+/** Why the last deploy is not what runs, or null when it is. */
+export function serviceDeployFailure(service: ServiceView): string | null {
+  const last = service.lastDeployFailure;
+  if (!last) return null;
+  const at = last.at ? ` at ${formatPublicUntil(last.at)}` : '';
+  return `The last deploy failed${at}, and the app went back to the version before it. ${last.failure ?? ''}`.trim();
+}
+
+function ServiceStateBadge({ state, health }: Pick<ServiceView, 'state' | 'health'>) {
+  const { label, tone } = serviceStateInfo(state, health);
   return (
     <span className="service-state-badge" data-tone={tone} data-service-state={state}>
       {label}
@@ -288,7 +311,7 @@ export function ServicesSettingsPage({ initialSelectedId = null }: { initialSele
                   <div className="settings-row-text">
                     <div className="settings-row-title service-row-title">
                       <span>{service.name}</span>
-                      <ServiceStateBadge state={service.state} />
+                      <ServiceStateBadge state={service.state} health={service.health} />
                     </div>
                     <div className="settings-row-description">
                       {[
@@ -297,7 +320,7 @@ export function ServicesSettingsPage({ initialSelectedId = null }: { initialSele
                         `${cpuCores} ${cpuCores === 1 ? 'core' : 'cores'} · ${Math.round(service.memoryMiB / 1024)} GiB`,
                       ].join(' · ')}
                     </div>
-                    {service.failure && <div className="service-row-failure">{service.failure}</div>}
+                    {serviceProblem(service) && <div className="service-row-failure">{serviceProblem(service)}</div>}
                   </div>
                   <div className="service-row-usage">
                     <span className="service-row-hours">{coreHoursLine(share)}</span>
@@ -337,6 +360,8 @@ function ServiceDetailDrawer({
   const toast = useToast();
   const deleteRef = useRef<HTMLDivElement>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const rollbackRef = useRef<HTMLDivElement>(null);
+  const [confirmRollback, setConfirmRollback] = useState(false);
   const [newSecretName, setNewSecretName] = useState('');
   const [newSecretValue, setNewSecretValue] = useState('');
   const [replacingSecret, setReplacingSecret] = useState<string | null>(null);
@@ -350,11 +375,12 @@ function ServiceDetailDrawer({
   });
 
   const action = useMutation({
-    mutationFn: async (kind: 'start' | 'stop' | 'restart' | 'delete') => {
+    mutationFn: async (kind: 'start' | 'stop' | 'restart' | 'rollback' | 'delete') => {
       if (!service) return;
       if (kind === 'start') return startService(service.id);
       if (kind === 'stop') return stopService(service.id);
       if (kind === 'restart') return restartService(service.id);
+      if (kind === 'rollback') return rollbackService(service.id);
       return deleteService(service.id);
     },
     onSuccess: (_res, kind) => {
@@ -364,7 +390,13 @@ function ServiceDetailDrawer({
         return;
       }
       toast.success(
-        kind === 'start' ? 'App starting' : kind === 'stop' ? 'App stopping' : 'App restarting',
+        kind === 'start'
+          ? 'App starting'
+          : kind === 'stop'
+            ? 'App stopping'
+            : kind === 'rollback'
+              ? 'Returning to the previous version'
+              : 'App restarting',
       );
       onChanged();
     },
@@ -407,8 +439,12 @@ function ServiceDetailDrawer({
   const canStart = ['STOPPED', 'FAILED', 'CRASH_LOOP', 'AWAITING_SECRETS'].includes(service.state);
   const canStop = ['RUNNING', 'DEPLOYING', 'PROVISIONING', 'QUEUED', 'CRASH_LOOP'].includes(service.state);
   const canRestart = ['RUNNING', 'DEPLOYING', 'CRASH_LOOP'].includes(service.state);
+  const canRollback = ['RUNNING', 'STOPPED', 'FAILED', 'CRASH_LOOP'].includes(service.state);
   const isBusy = action.isPending || service.state === 'STOPPING';
   const isPublic = service.visibility === 'public';
+  const deployFailure = serviceDeployFailure(service);
+  const mounted = service.folders.filter((folder) => folder.mounted);
+  const previous = service.previousRelease;
 
   const handleAddSecret = (event: FormEvent) => {
     event.preventDefault();
@@ -432,15 +468,20 @@ function ServiceDetailDrawer({
       title={
         <span className="service-drawer-title">
           <span>{service.name}</span>
-          <ServiceStateBadge state={service.state} />
+          <ServiceStateBadge state={service.state} health={service.health} />
         </span>
       }
     >
       <div className="service-drawer-body" data-service-id={service.id}>
         {service.purpose && <p className="service-drawer-purpose">{service.purpose}</p>}
-        {service.failure && (
+        {serviceProblem(service) && (
           <div className="service-drawer-error" role="alert">
-            {service.failure}
+            {serviceProblem(service)}
+          </div>
+        )}
+        {deployFailure && deployFailure !== serviceProblem(service) && (
+          <div className="service-drawer-error" role="status">
+            {deployFailure}
           </div>
         )}
 
@@ -529,7 +570,7 @@ function ServiceDetailDrawer({
             open={confirmDelete}
             onOpenChange={setConfirmDelete}
             title={`Delete ${service.name}?`}
-            description="This permanently removes the hosted app, its storage volume, and its secrets."
+            description="This permanently removes the hosted app, the data in every folder it keeps, and its secrets."
             confirmText="Delete"
             danger
             side="bottom"
@@ -537,6 +578,63 @@ function ServiceDetailDrawer({
             onConfirm={() => action.mutateAsync('delete')}
           />
         </section>
+
+        <section className="service-drawer-section">
+          <div className="service-drawer-heading">Kept after a deploy</div>
+          <p className="service-drawer-muted">
+            {mounted.length > 0
+              ? 'A deploy replaces everything else in the app.'
+              : 'Nothing is kept after a deploy. Ask an agent to list the folders the app keeps its data in.'}
+          </p>
+          {service.folders.length > 0 && (
+            <ul className="service-secrets-list">
+              {service.folders.map((folder) => (
+                <li key={folder.name} className="service-secret-row" data-folder-name={folder.name}>
+                  <div className="service-secret-meta">
+                    <code className="service-secret-name">{folder.path}</code>
+                    <span className="service-secret-status" data-set={folder.mounted || undefined}>
+                      {folder.mounted ? folder.name : `${folder.name} · Not mounted, data still on the disk`}
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {previous && (
+          <section className="service-drawer-section">
+            <div className="service-drawer-heading">Previous version</div>
+            <div className="service-drawer-vis-row">
+              <span>
+                Version {previous.sequence}
+                {previous.imageRef ? ` · ${previous.imageRef}` : ''}
+                {previous.liveAt ? ` · deployed ${formatPublicUntil(previous.liveAt)}` : ''}
+              </span>
+              <div ref={rollbackRef}>
+                <Button
+                  size="small"
+                  disabled={!canRollback || isBusy}
+                  loading={action.isPending && action.variables === 'rollback'}
+                  onClick={() => setConfirmRollback(true)}
+                >
+                  Return to this version
+                </Button>
+              </div>
+            </div>
+            <Popconfirm
+              anchor={rollbackRef}
+              open={confirmRollback}
+              onOpenChange={setConfirmRollback}
+              title={`Return to version ${previous.sequence}?`}
+              description="This changes the code only. The data in the app's folders stays as it is now, and the app is down while the version starts."
+              confirmText="Return"
+              side="bottom"
+              align="end"
+              onConfirm={() => action.mutateAsync('rollback')}
+            />
+          </section>
+        )}
 
         <section className="service-drawer-section">
           <div className="service-drawer-heading-row">

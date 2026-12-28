@@ -35,8 +35,9 @@ import {
 import { sizedProfile } from './managed-runner-size';
 import {
   SERVICE_CONFIGURE_COMMAND,
+  SERVICE_STATUS_COMMAND,
   SERVICE_COPY_CONTAINER,
-  SERVICE_IMPORT_COMMAND,
+  serviceImportCommand,
   buildServiceCopyPod,
   SERVICE_RUN_CONTAINER,
   buildServiceExposePolicy,
@@ -45,11 +46,12 @@ import {
   isValidServiceLogsCommand,
   serviceOfExposePolicy,
   servicePodOfName,
-  servicePvcName,
+  isServicePvcName,
   type ServicePodRow,
 } from './managed-service-pods';
 import { policyDifference, type PolicyAdmissionRequest } from './sandbox-mount-direct';
 import { buildExposePolicy, sandboxOfExposePolicy } from './sandbox-preview';
+import type { ServiceVolume } from './service-folders';
 import { windowsProfiles } from './windows-sandbox-profile';
 
 /**
@@ -899,7 +901,6 @@ export interface ServiceAdmissionRow extends ServicePodRow {
   sourceKind?: 'SANDBOX' | 'IMAGE';
   state: ManagedServiceState;
   queuedFrom?: ManagedServiceState | null;
-  pvcName: string;
   reservedPods: number;
 }
 
@@ -986,7 +987,7 @@ export function decideServicePodAdmission(
   if (!named) return deny('NOT_A_SERVICE_POD_NAME', `${JSON.stringify(name ?? '')} is not the name of a hosted service Pod`);
   if (!row || row.id !== named.id) return deny('NO_SUCH_SERVICE', `no hosted service ${named.id} expects this Pod`);
   if (row.deploymentId !== policy.deploymentId) return deny('NOT_THIS_DEPLOYMENT', `service ${row.id} belongs to another deployment`);
-  if (row.pvcName !== servicePvcName(row.id)) return deny('NOT_THE_VOLUME', `service ${row.id} has no volume of the service shape`);
+  if (!isServicePvcName(row.id, row.pvcName)) return deny('NOT_THE_VOLUME', `service ${row.id} has no volume of the service shape`);
   const effectiveState = row.state === 'QUEUED' && row.queuedFrom ? row.queuedFrom : row.state;
   if (!SERVICE_POD_CREATED_IN[named.kind].includes(effectiveState)) {
     const queued = row.state === 'QUEUED' ? ` (queued from ${row.queuedFrom ?? 'no state'})` : '';
@@ -1025,6 +1026,8 @@ export interface ServiceExecRow {
   deploymentId: string;
   state: ManagedServiceState;
   podName: string | null;
+  /** What the copier is told; read for a copier alone. */
+  volume?: ServiceVolume;
 }
 
 /**
@@ -1035,8 +1038,9 @@ export interface ServiceExecRow {
  *   - refuses `pods/attach` and `pods/portforward` everywhere;
  *   - refuses any namespace outside `orbit-cloud-services`;
  *   - admits `/.orbit/init ctl configure-service` on the active run Pod and
- *     `/.orbit/init service-import` on the sandbox promotion copier;
- *   - both commands require the exact argv, their designated container, stdin, stdout, stderr and no TTY.
+ *     `/.orbit/init import-release`, with the release and folders of the row, on the sandbox promotion copier;
+ *   - both commands require the exact argv, their designated container, stdin, stdout, stderr and no TTY;
+ *   - admits the reads `/.orbit/init ctl service-logs` and `/.orbit/init ctl status` on the active run Pod, without stdin.
  */
 export function decideServiceExecAdmission(
   request: PodAdmissionRequest,
@@ -1075,9 +1079,9 @@ export function decideServiceExecAdmission(
     return deny('SERVICE_EXEC_REFUSED', 'the copier only accepts a sandbox promotion during deployment');
   }
   if (copier) {
-    const exactImport = Array.isArray(argv)
-      && argv.length === SERVICE_IMPORT_COMMAND.length
-      && SERVICE_IMPORT_COMMAND.every((part, i) => argv[i] === part);
+    const volume = row.volume;
+    const exactImport = volume !== undefined && [false, true].some((dropPrevious) =>
+      (!dropPrevious || volume.previousRootDir !== null) && sameJson(argv, serviceImportCommand(volume, dropPrevious)));
     if (
       options?.container !== SERVICE_COPY_CONTAINER
       || options.tty === true
@@ -1097,18 +1101,21 @@ export function decideServiceExecAdmission(
     && argv.length === SERVICE_CONFIGURE_COMMAND.length
     && SERVICE_CONFIGURE_COMMAND.every((part, i) => argv[i] === part);
   const validLogs = isValidServiceLogsCommand(argv);
+  const exactStatus = Array.isArray(argv)
+    && argv.length === SERVICE_STATUS_COMMAND.length
+    && SERVICE_STATUS_COMMAND.every((part, i) => argv[i] === part);
   const validConfigureOpts = exactConfigure && options?.stdin === true;
-  const validLogsOpts = validLogs && options?.stdin !== true;
+  const validReadOpts = (validLogs || exactStatus) && options?.stdin !== true;
   if (
     options?.container !== SERVICE_RUN_CONTAINER
     || options.tty === true
     || options.stdout !== true
     || options.stderr !== true
-    || (!validConfigureOpts && !validLogsOpts)
+    || (!validConfigureOpts && !validReadOpts)
   ) {
     return deny(
       'SERVICE_EXEC_REFUSED',
-      'the service manager must use an admitted Pod command (configure-service or service-logs) without a TTY',
+      'the service manager must use an admitted Pod command (configure-service, service-logs or status) without a TTY',
     );
   }
   return { allowed: true, reason: 'AUTHORIZED' };

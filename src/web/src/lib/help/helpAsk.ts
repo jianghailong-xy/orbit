@@ -14,6 +14,9 @@ import { helpArticleLink, ORBIT_LINK_PREFIX } from './helpContent';
 /** How often an Ask being answered is read again. */
 export const HELP_ASK_POLL_MS = 1_000;
 
+/** Maximum length of one question sent to the Assistant (matches `apiserver/src/help/help-ask.ts`). */
+export const HELP_ASK_QUESTION_CHARS = 4_000;
+
 /** GET /api/help/ask/:id: one Ask, read again while the server is answering it. */
 export const helpAskQuery = (id: string) =>
   queryOptions({

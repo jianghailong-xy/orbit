@@ -306,7 +306,9 @@ test('DingTalk connections: the leader holds each app’s one, and each message 
     }
     await sleep(TIMING.reconcileMs * 6);
     assert.equal(fake.connections.length, 2, 'two apps on two apiservers: two connections ever');
-    assert.deepEqual(fake.connections[0].subscriptions, [{ type: 'CALLBACK', topic: '/v1.0/im/bot/messages/get' }]);
+    assert.deepEqual(fake.connections[0].subscriptions, [
+      { type: 'CALLBACK', topic: '/v1.0/im/bot/messages/get' }, { type: 'CALLBACK', topic: '/v1.0/card/instances/callback' },
+    ]);
     assert.equal(servers.filter((s) => s.output().includes('[DingTalkLink]')).length, 1, 'the other process never tried');
   });
 

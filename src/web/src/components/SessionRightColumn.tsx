@@ -74,19 +74,19 @@ export function SessionRightColumn({ html, settings, project, setDetailHost }: S
         mode={overlay ? 'over' : 'docked'}
         onClose={showingHtml ? html.onClose : undefined}
         resize={html.expanded ? undefined : sessionResize(html, 'Resize HTML preview')}
-        className={`session-col session-project-column session-html-column${overlay ? ' session-project-column-over' : ''}${html.expanded ? ' is-expanded' : ''}`}
+        className={`session-col session-project-column session-html-column${overlay ? ' session-project-column-over' : ''}${html.expanded ? ' is-expanded' : ''}${showingHtml ? '' : ' is-task-host'}`}
         width={html.expanded ? undefined : html.width}
-        label={html.file.name}
+        label={showingHtml ? html.file.name : undefined}
       >
-        {showingHtml ? preview : <div ref={setDetailHost} style={{ flex: 1, minHeight: 0 }} />}
+        {showingHtml ? preview : <div className="session-project-task-host" ref={setDetailHost} />}
       </SidePanel>
     );
   }
 
   if (suspended === 'settings') {
     return <SidePanel mode={settings.crowds ? 'over' : 'docked'} width={settingsWidth}
-      className="session-col" resize={settingsResize}>
-      <div ref={setDetailHost} style={{ flex: 1, minHeight: 0 }} />
+      className="session-col is-task-host" resize={settingsResize}>
+      <div className="session-project-task-host" ref={setDetailHost} />
     </SidePanel>;
   }
   if (active === 'settings' && settings.props) {

@@ -31,13 +31,10 @@ export function createServiceLifecycle(
       profile.sandbox, profile.environmentId, new RegistryImageResolver(), {
         enabled: enabled && !!profile.sandbox.preview,
         allowlist: new Set((allowlist ?? '').split(',').map((email) => email.trim().toLowerCase()).filter(Boolean)),
-        notifyCrashLoop: async (row) => {
+        notify: async (accountId, { serviceId, kind, title, message }) => {
           const { PushService } = await import('../push/push.service.js');
-          await moduleRef.get(PushService, { strict: false }).notifyOwner(row.accountId, {
-            title: 'Hosted service stopped',
-            message: `${row.name} stopped after five Pod failures in ten minutes.`,
-            priority: 'normal',
-          });
+          const sent = await moduleRef.get(PushService, { strict: false }).notifyOwner(accountId, { title, message, priority: 'normal' });
+          if (!sent.delivered) log.warn(`The ${kind} notice of hosted service ${serviceId} reached no device: ${sent.reason}.`);
         },
       });
   } catch {
@@ -46,7 +43,7 @@ export function createServiceLifecycle(
   }
 }
 
-/** No session, idle or TTL sweep. Each pass visits live Pods, incomplete work and disabled accounts. */
+/** No session, idle or TTL sweep. Each pass visits live Pods, incomplete work, crash loops due a retry, stops not yet told, volumes to delete and disabled accounts. */
 export class ServiceSweep {
   constructor(private readonly lifecycle: ServiceLifecycle) {}
 
@@ -57,6 +54,9 @@ export class ServiceSweep {
       deletedAt: null,
       OR: [
         { state: { notIn: ['STOPPED', 'FAILED', 'CRASH_LOOP'] } },
+        { state: 'CRASH_LOOP', nextRetryAt: { lte: this.lifecycle.now() } },
+        { state: { in: ['STOPPED', 'FAILED', 'CRASH_LOOP'] }, stopNoticeAt: null },
+        { retiredPvcNames: { isEmpty: false } },
         { account: { disabledAt: { not: null } } },
         { stopReason: { in: ['ACCOUNT_DISABLED', 'ACCOUNT_DELETED'] } },
       ],

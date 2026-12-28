@@ -12,28 +12,35 @@ import (
 )
 
 // Orbit Cloud hosted service tools (docs/cloud-services-design.md §5.2, milestone S4):
-// service_create, service_deploy, service_list, service_get, service_logs, service_restart,
+// service_create, service_deploy, service_rollback, service_list, service_get, service_logs, service_restart,
 // service_stop, service_start, service_delete, and service_secret_request.
 //
 // Gated behind ORBIT_SERVICES (from ClaimedSession.ServicesEnabled, managed-runner-services-gate.ts):
-// when off, all ten tools are omitted from tools/list and orbit capabilities, and stray calls are
+// when off, all eleven tools are omitted from tools/list and orbit capabilities, and stray calls are
 // refused with servicesOffMessage.
 const envServices = "ORBIT_SERVICES"
 
 const servicesOffMessage = "This Orbit server has no hosted services."
 
 const (
-	serviceCreateApprovalToolName  = "orbit_service_create"
-	serviceDeployApprovalToolName  = "orbit_service_deploy"
-	serviceRestartApprovalToolName = "orbit_service_restart"
-	serviceStopApprovalToolName    = "orbit_service_stop"
-	serviceStartApprovalToolName   = "orbit_service_start"
-	serviceDeleteApprovalToolName  = "orbit_service_delete"
+	serviceCreateApprovalToolName   = "orbit_service_create"
+	serviceDeployApprovalToolName   = "orbit_service_deploy"
+	serviceRollbackApprovalToolName = "orbit_service_rollback"
+	serviceRestartApprovalToolName  = "orbit_service_restart"
+	serviceStopApprovalToolName     = "orbit_service_stop"
+	serviceStartApprovalToolName    = "orbit_service_start"
+	serviceDeleteApprovalToolName   = "orbit_service_delete"
 )
 
 const serviceBetaNotice = "Beta hosted service limits: runs on a single node with no backups and a shared egress address; " +
 	"max 3 services per account; 0.25 to 2 CPU cores in 0.25 steps, metered in core-hours until stopped or deleted; " +
 	"no exec or cp into a service."
+
+// serviceFoldersRule tells an agent to find out what the app writes before it is lost to a deploy.
+const serviceFoldersRule = "A deploy replaces everything on the service's disk except the folders it keeps. " +
+	"List every folder the app writes data to in `folders` (uploads, a SQLite file's folder, a database's data directory): each a name and an absolute path, for example uploads at /app/uploads. " +
+	"No folder is kept by default, /data included: with none listed, nothing is kept after a deploy. " +
+	"Read the app's code or image documentation to find those folders before you create or deploy it."
 
 // serviceHostInstructionLine is the always-on line for a session served service_create (the service.host unit).
 const serviceHostInstructionLine = "Orbit Cloud can also host a persistent HTTPS service that outlives sessions, with write-only owner secrets " +
@@ -72,6 +79,7 @@ var serviceToolNames = map[string]bool{
 	"service_list":           true,
 	"service_get":            true,
 	"service_logs":           true,
+	"service_rollback":       true,
 	"service_restart":        true,
 	"service_stop":           true,
 	"service_start":          true,
@@ -100,28 +108,40 @@ func serviceToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 	})
 	fromProp["description"] = "Source filesystem: set exactly one of sandboxId (running Linux sandbox) or image (public OCI image)."
 
+	folderObj := map[string]interface{}{
+		"name": map[string]interface{}{"type": "string", "description": "1 to 31 lowercase letters, digits and hyphens, starting with a letter. It names the data, so keep it the same across deploys."},
+		"path": map[string]interface{}{"type": "string", "description": "Absolute path in the app, reached without symbolic links. Refused: /, /proc, /sys, /dev, /run, /.orbit, system folders such as /etc and /usr themselves, and folders inside one another."},
+	}
+	foldersProp := func(description string) map[string]interface{} {
+		return map[string]interface{}{"type": "array", "maxItems": 16, "items": obj(folderObj, "name", "path"), "description": description}
+	}
+
 	secretStatusObj := obj(map[string]interface{}{
 		"name": str,
 		"set":  map[string]interface{}{"type": "boolean"},
 	}, "name", "set")
 
 	serviceView := obj(map[string]interface{}{
-		"id":                      str,
-		"name":                    str,
-		"purpose":                 map[string]interface{}{"type": []string{"string", "null"}},
-		"state":                   str,
-		"url":                     map[string]interface{}{"type": []string{"string", "null"}},
-		"port":                    map[string]interface{}{"type": "integer"},
-		"visibility":              map[string]interface{}{"type": "string", "enum": []string{"owner", "public"}},
-		"publicUntil":             map[string]interface{}{"type": []string{"string", "null"}},
-		"pendingPublicApproval":   map[string]interface{}{"type": "boolean"},
-		"command":                 str,
-		"healthPath":              map[string]interface{}{"type": []string{"string", "null"}},
-		"cpuMillis":               map[string]interface{}{"type": "integer"},
-		"memoryMiB":               map[string]interface{}{"type": "integer"},
-		"diskGiB":                 map[string]interface{}{"type": "integer"},
-		"secrets":                 map[string]interface{}{"type": "array", "items": secretStatusObj, "description": "Write-only secret status (names and set/missing only; values are never returned)."},
-		"failure":                 map[string]interface{}{"type": []string{"string", "null"}},
+		"id":                    str,
+		"name":                  str,
+		"purpose":               map[string]interface{}{"type": []string{"string", "null"}},
+		"state":                 str,
+		"url":                   map[string]interface{}{"type": []string{"string", "null"}},
+		"port":                  map[string]interface{}{"type": "integer"},
+		"visibility":            map[string]interface{}{"type": "string", "enum": []string{"owner", "public"}},
+		"publicUntil":           map[string]interface{}{"type": []string{"string", "null"}},
+		"pendingPublicApproval": map[string]interface{}{"type": "boolean"},
+		"command":               str,
+		"healthPath":            map[string]interface{}{"type": []string{"string", "null"}},
+		"cpuMillis":             map[string]interface{}{"type": "integer"},
+		"memoryMiB":             map[string]interface{}{"type": "integer"},
+		"diskGiB":               map[string]interface{}{"type": "integer"},
+		"secrets":               map[string]interface{}{"type": "array", "items": secretStatusObj, "description": "Write-only secret status (names and set/missing only; values are never returned)."},
+		"failure":               map[string]interface{}{"type": []string{"string", "null"}},
+		"folders": map[string]interface{}{"type": "array", "description": "The folders a deploy keeps. mounted false: left out of a later deploy, its data still on the disk.",
+			"items": obj(map[string]interface{}{"name": str, "path": str, "mounted": map[string]interface{}{"type": "boolean"}}, "name", "path", "mounted")},
+		"previousRelease":         map[string]interface{}{"type": []string{"object", "null"}, "description": "The version service_rollback returns to; null when none is kept."},
+		"lastDeployFailure":       map[string]interface{}{"type": []string{"object", "null"}, "description": "Set when the last deploy failed and Orbit returned the version before it with its data: sequence, failure and at."},
 		"publicApprovalRequestId": str,
 	}, "id", "name", "state")
 
@@ -149,7 +169,7 @@ func serviceToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 			"description": "Create a persistent Orbit Cloud hosted service with its own HTTPS URL and single chrooted volume. " +
 				"Always puts an owner confirmation card in front of the owner in every permission mode (standing compute cost); refused in Plan and Don't Ask. " +
 				"Public visibility never activates directly — it files the Phase 1 owner confirmation card. " +
-				"Required secrets start the service in AWAITING_SECRETS until provided via service_secret_request. " + serviceBetaNotice,
+				"Required secrets start the service in AWAITING_SECRETS until provided via service_secret_request. " + serviceFoldersRule + " " + serviceBetaNotice,
 			"inputSchema": obj(map[string]interface{}{
 				"name":            map[string]interface{}{"type": "string", "description": "Unique service name for this account (1-63 characters)."},
 				"purpose":         map[string]interface{}{"type": "string", "description": "Short sentence describing what this hosted service does."},
@@ -161,20 +181,34 @@ func serviceToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				"visibility":      map[string]interface{}{"type": "string", "enum": []string{"owner", "public"}, "description": "owner (default) or public (files an owner confirmation card; stays owner-only until confirmed)."},
 				"publicMinutes":   map[string]interface{}{"type": "integer", "description": "Optional public grant lifetime in minutes when visibility is public (default 1440, max 10080)."},
 				"requiredSecrets": map[string]interface{}{"type": "array", "items": str, "description": "Secret env var names (^[A-Z][A-Z0-9_]{0,63}$) required before startup. Names only, never values."},
+				"folders":         foldersProp("The folders the app keeps across deploys. Omit only for an app that writes nothing it needs again: then nothing is kept after a deploy."),
 			}, "name", "from", "command", "port"),
 			"outputSchema": serviceView,
 			"annotations":  map[string]interface{}{"readOnlyHint": false, "destructiveHint": false},
 		},
 		{
 			"name": "service_deploy",
-			"description": "Deploy a new release to an existing hosted service using single-PVC recreate cutover (brief 503 + Retry-After during swap). " +
+			"description": "Deploy a new release to an existing hosted service. The app stops, its volume is cloned, and the new release starts (503 + Retry-After meanwhile). " +
+				"If the release does not become healthy within 5 minutes, Orbit returns the previous release and its data from the clone, and service_get shows why in lastDeployFailure. " +
+				serviceFoldersRule + " " +
 				"Requires an owner confirmation card in Default and Accept Edits modes, runs directly in Auto and Bypass, and is refused in Plan and Don't Ask.",
 			"inputSchema": obj(map[string]interface{}{
 				"id":         idProp,
 				"from":       fromProp,
 				"command":    map[string]interface{}{"type": "string", "description": "Optional replacement start command; omit to keep the current command."},
 				"healthPath": map[string]interface{}{"type": "string", "description": "Optional replacement health check path starting with /; omit to keep current."},
+				"folders": foldersProp("Replaces the list of folders the app keeps; omit to keep the current list. A folder listed for the first time takes the files the running release has there, or else the new release's own. " +
+					"A folder left out is no longer mounted, and its data stays on the disk."),
 			}, "id", "from"),
+			"outputSchema": serviceView,
+			"annotations":  map[string]interface{}{"readOnlyHint": false, "destructiveHint": false},
+		},
+		{
+			"name": "service_rollback",
+			"description": "Return a hosted service to its previous version (previousRelease in service_get). It changes the code only: the app keeps the data it has now, and nothing written since the last deploy is undone. " +
+				"Refused when no previous version is kept. " +
+				"Requires an owner confirmation card in Default and Accept Edits modes, runs directly in Auto and Bypass, and is refused in Plan and Don't Ask.",
+			"inputSchema":  obj(map[string]interface{}{"id": idProp}, "id"),
 			"outputSchema": serviceView,
 			"annotations":  map[string]interface{}{"readOnlyHint": false, "destructiveHint": false},
 		},
@@ -232,7 +266,7 @@ func serviceToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		},
 		{
 			"name": "service_delete",
-			"description": "Permanently delete a hosted service, its storage volume, its route, and all stored secrets. " +
+			"description": "Permanently delete a hosted service, its storage volume with the data in every folder it keeps, its route, and all stored secrets. " +
 				"Always puts an owner confirmation card in front of the owner in every permission mode; refused in Plan and Don't Ask.",
 			"inputSchema":  obj(map[string]interface{}{"id": idProp}, "id"),
 			"outputSchema": serviceView,
@@ -362,7 +396,7 @@ func runServiceTool(t *Transport, sessionID, name string, args map[string]interf
 		if sessionID == "" {
 			return nil, "", errors.New("service_create requires an owner confirmation card in a live Orbit session (ORBIT_SESSION_ID is unset); nothing was created")
 		}
-		body := pick("name", "purpose", "from", "command", "port", "cpu", "healthPath", "visibility", "publicMinutes", "requiredSecrets")
+		body := pick("name", "purpose", "from", "command", "port", "cpu", "healthPath", "visibility", "publicMinutes", "requiredSecrets", "folders")
 		dec, err := askCreateCard(t, sessionID, serviceCreateApprovalToolName, body, nil)
 		if err != nil {
 			return nil, "", formatServiceError(err)
@@ -395,18 +429,19 @@ func runServiceTool(t *Transport, sessionID, name string, args map[string]interf
 		}
 		return out, "", nil
 
-	case "service_deploy", "service_restart", "service_stop", "service_start":
+	case "service_deploy", "service_rollback", "service_restart", "service_stop", "service_start":
 		action := strings.TrimPrefix(name, "service_")
 		approvalTool := map[string]string{
-			"deploy":  serviceDeployApprovalToolName,
-			"restart": serviceRestartApprovalToolName,
-			"stop":    serviceStopApprovalToolName,
-			"start":   serviceStartApprovalToolName,
+			"deploy":   serviceDeployApprovalToolName,
+			"rollback": serviceRollbackApprovalToolName,
+			"restart":  serviceRestartApprovalToolName,
+			"stop":     serviceStopApprovalToolName,
+			"start":    serviceStartApprovalToolName,
 		}[action]
 		body := map[string]interface{}{}
 		cardInput := map[string]interface{}{"serviceId": id}
 		if name == "service_deploy" {
-			body = pick("from", "command", "healthPath")
+			body = pick("from", "command", "healthPath", "folders")
 			for k, v := range body {
 				cardInput[k] = v
 			}

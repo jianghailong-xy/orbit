@@ -32,7 +32,7 @@ const {
 const SECRET = 'dingtalk-secret-never-shown-again';
 const saved = (over: Partial<DingTalkAppSettings> = {}): DingTalkAppSettings => ({
   clientId: 'ding-x', hasSecret: true, secretUnreadable: false, enabled: true, ownerStaffId: null, ownerName: null, connection: 'CONNECTED',
-  defaultWorkspaceId: null, undelivered: [], nextAttemptAt: null, lastConnectedAt: '2026-12-23T08:00:00.000Z', lastMessageAt: null, lastError: null, quotaExceededAt: null,
+  defaultWorkspaceId: null, alertsInDingTalk: false, approvalsInDingTalk: false, undelivered: [], nextAttemptAt: null, lastConnectedAt: '2026-12-23T08:00:00.000Z', lastMessageAt: null, lastError: null, quotaExceededAt: null,
   createdAt: '2026-12-23T07:00:00.000Z', updatedAt: '2026-12-23T07:00:00.000Z', ...over,
 });
 
@@ -222,26 +222,44 @@ describe('Settings → Integrations → DingTalk', () => {
     expect(writes().at(-1)?.body).toEqual({ defaultWorkspaceId: null });
   });
 
-  it('lists the replies that may not have arrived, each with its session, and nothing when there are none', async () => {
+  it('lists the messages that may not have arrived, each with its session, and nothing when there are none', async () => {
     server.app = saved();
     await open();
-    expect(card('Replies that may not have arrived')).toBeUndefined();
+    expect(card('Messages that may not have arrived')).toBeUndefined();
     await act(async () => root!.unmount());
     root = null;
     container!.remove();
     server.app = saved({
       undelivered: [
-        { sessionId: 's-1', sessionTitle: 'Fix the export bug', state: 'UNKNOWN', error: 'no answer within 10s', at: '2026-12-24T08:00:00.000Z' },
-        { sessionId: 's-2', sessionTitle: null, state: 'GAVE_UP', error: null, at: '2026-12-24T07:00:00.000Z' },
+        { sessionId: 's-1', title: 'Fix the export bug', state: 'UNKNOWN', error: 'no answer within 10s', at: '2026-12-24T08:00:00.000Z' },
+        { sessionId: 's-2', title: null, state: 'GAVE_UP', error: null, at: '2026-12-24T07:00:00.000Z' },
+        { sessionId: null, title: 'A runner is offline', state: 'UNKNOWN', error: null, at: '2026-12-24T06:00:00.000Z' },
       ],
     });
     await open();
-    const rows = [...card('Replies that may not have arrived')!.querySelectorAll('li')];
+    const rows = [...card('Messages that may not have arrived')!.querySelectorAll('li')];
     expect(rows[0].querySelector('a')?.getAttribute('href')).toBe('/sessions/s-1');
     expect(rows[0].textContent).toContain('Delivery unknown');
     expect(rows[0].textContent).toContain('no answer within 10s');
     expect(rows[1].textContent).toContain('A deleted session');
     expect(rows[1].textContent).toContain('Not delivered');
+    expect(rows[2].textContent).toContain('A runner is offline');
+    expect(rows[2].querySelector('a')).toBeNull();
+  });
+
+  it('has alerts off until they are turned on, and offers approvals in DingTalk only with them', async () => {
+    server.app = saved();
+    await open();
+    const toggle = (label: string) => {
+      const row = [...container!.querySelectorAll('.admin-signin-row')].find((r) => r.querySelector('.admin-signin-label')?.textContent === label);
+      return row?.querySelector('[role="switch"]');
+    };
+    expect(toggle('Send alerts to DingTalk')?.getAttribute('aria-checked')).toBe('false');
+    expect(toggle('Answer approvals in DingTalk')).toBeUndefined();
+    await click(toggle('Send alerts to DingTalk'), 'Send alerts to DingTalk');
+    expect(toggle('Answer approvals in DingTalk')?.getAttribute('aria-checked')).toBe('false');
+    await click(toggle('Answer approvals in DingTalk'), 'Answer approvals in DingTalk');
+    expect(writes().map((r) => r.body)).toEqual([{ alertsInDingTalk: true }, { approvalsInDingTalk: true }]);
   });
 
   it('switches the app off, replaces its credentials, and removes it after a question', async () => {
@@ -283,19 +301,19 @@ describe('Settings → Integrations → DingTalk', () => {
     expect(button('Replace credentials')?.disabled).toBe(true);
   });
 
-  it('lists the console steps in order, with the permission copyable and a link to the console', async () => {
+  it('lists the console steps in order, with the permissions copyable and a link to the console', async () => {
     await open();
     const steps = [...card('Set up the app in DingTalk')!.querySelectorAll('ol > li > .admin-signin-label')].map((s) => s.textContent);
     expect(steps).toEqual([
       'Create an internal app',
       'Add a robot that receives messages in Stream mode',
-      'Grant it this permission',
+      'Grant it these permissions',
       'Enter its Client ID and Client Secret in Orbit',
       'Publish the app',
       'Connect your DingTalk account',
     ]);
     expect(container!.querySelector(`a[href="${DINGTALK_CONSOLE_URL}"]`)).toBeTruthy();
-    await click(container!.querySelector(`[aria-label="Copy ${DINGTALK_APP_PERMISSIONS[0]}"]`), 'Copy');
+    for (const name of DINGTALK_APP_PERMISSIONS) await click(container!.querySelector(`[aria-label="Copy ${name}"]`), `Copy ${name}`);
     expect(copied).toEqual([...DINGTALK_APP_PERMISSIONS]);
     expect(container!.textContent).toContain(ONE_CONSUMER_NOTE);
   });

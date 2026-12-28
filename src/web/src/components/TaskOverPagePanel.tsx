@@ -64,7 +64,7 @@ export function TaskOverPagePanel({ taskId }: { taskId: string }) {
   useSlotOccupant('task', hereSessionId !== null, closePanel, t('sessions.ownerRequestTask'), helpHost ?? undefined);
   if (hereSessionId && slot.top?.id !== 'task') {
     if (docked && slot.below?.id === 'task' && (!slot.top?.host || slot.top.host === helpHost)) {
-      return <div ref={setHelpHost} style={{ width: 420, flex: 'none' }} />;
+      return <div ref={setHelpHost} className="project-task-slot" style={{ width: 420, flex: 'none' }} />;
     }
     return null;
   }

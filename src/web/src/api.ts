@@ -641,7 +641,19 @@ export interface ServiceView {
   requiredSecrets: string[];
   secrets: ServiceSecretStatus[];
   currentReleaseId: string | null;
+  /** What a deploy keeps. One not mounted was left out of a later deploy: its data stays on the disk. */
+  folders: { name: string; path: string; mounted: boolean }[];
+  /** The version a person can return to: its code, over the data as it is now. */
+  previousRelease: { sequence: number; imageRef: string | null; sourceSandboxId: string | null; command: string; liveAt: string | null } | null;
+  /** Set when the last deploy failed and the app went back to the release before it. */
+  lastDeployFailure: { sequence: number; failure: string | null; at: string | null } | null;
   crashCount: number;
+  /** Whether the app answers its health check; null while it is not meant to be up. */
+  health: 'HEALTHY' | 'UNHEALTHY' | null;
+  healthDetail: string | null;
+  unhealthySince: string | null;
+  /** When Orbit next tries by itself to start an app that keeps failing. */
+  nextRetryAt: string | null;
   stopReason: string | null;
   failure: string | null;
   createdBySessionId: string | null;
@@ -688,6 +700,9 @@ export const stopService = (id: string): Promise<ServiceView> =>
 
 export const restartService = (id: string): Promise<ServiceView> =>
   api<ServiceView>(`/services/${encodeURIComponent(id)}/restart`, { method: 'POST', body: '{}' });
+
+export const rollbackService = (id: string): Promise<ServiceView> =>
+  api<ServiceView>(`/services/${encodeURIComponent(id)}/rollback`, { method: 'POST', body: '{}' });
 
 export const deleteService = (id: string): Promise<ServiceView> =>
   api<ServiceView>(`/services/${encodeURIComponent(id)}`, { method: 'DELETE' });

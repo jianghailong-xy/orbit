@@ -40,7 +40,7 @@
 .first-run-thread .help-ask-pane { height: auto; margin-top: auto; padding-top: 16px; }
 .first-run-thread .help-ask-scroll { padding: 0; overflow: visible; }
 .first-run-thread .help-ask-head { padding-left: 0; padding-right: 0; }
-.first-run-thread .help-ask-composer { margin-left: 0; margin-right: 0; }
+.first-run-thread .help-ask-pane > .composer-box { margin-left: 0; margin-right: 0; }
 .first-run-thread .help-ask-suggestions { flex-direction: row; flex-wrap: wrap; gap: 6px; }
 .first-run-thread .help-ask-suggestion {
   padding: 3px 10px; border: 1px solid var(--guide-border); border-radius: 14px;

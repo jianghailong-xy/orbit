@@ -45,11 +45,13 @@ import {
   SERVICE_DELETE_APPROVAL_TOOL_NAME,
   SERVICE_DEPLOY_APPROVAL_TOOL_NAME,
   SERVICE_RESTART_APPROVAL_TOOL_NAME,
+  SERVICE_ROLLBACK_APPROVAL_TOOL_NAME,
   SERVICE_SESSION_REFUSED,
   SERVICE_START_APPROVAL_TOOL_NAME,
   SERVICE_STOP_APPROVAL_TOOL_NAME,
   SERVICES_UNAVAILABLE,
 } from './service-approval';
+import { SERVICE_FOLDERS_MAX, type ServiceFolder, storedFolders } from './service-folders';
 import {
   type ServiceLifecycle,
   type ServiceLogsOptions,
@@ -84,6 +86,7 @@ export class ServiceCreateDto {
   @IsOptional() @IsArray() @ArrayMaxSize(16) @IsString({ each: true }) requiredSecrets?: string[];
   /** Approval card id for runner-authenticated calls (always required). */
   @IsOptional() @IsString() approvalId?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(SERVICE_FOLDERS_MAX) folders?: ServiceFolder[];
 }
 
 export class ServiceDeployDto {
@@ -91,6 +94,7 @@ export class ServiceDeployDto {
   @IsOptional() @IsString() @MaxLength(4096) command?: string;
   @IsOptional() @IsString() @MaxLength(256) healthPath?: string | null;
   @IsOptional() @IsString() approvalId?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(SERVICE_FOLDERS_MAX) folders?: ServiceFolder[];
 }
 
 export class ServiceActionApprovalDto {
@@ -142,7 +146,19 @@ export interface ServiceView {
   /** Write-only secret status: names and set/missing only, never values. */
   secrets: ServiceSecretStatus[];
   currentReleaseId: string | null;
+  /** What a deploy keeps. One not mounted was left out of a later deploy: its data stays on the disk. */
+  folders: (ServiceFolder & { mounted: boolean })[];
+  /** The version a return goes to, or null when none is kept. A return changes the code, never the data. */
+  previousRelease: { sequence: number; imageRef: string | null; sourceSandboxId: string | null; command: string; liveAt: string | null } | null;
+  /** The last deploy, when it failed and Orbit returned the version before it with its data. */
+  lastDeployFailure: { sequence: number; failure: string | null; at: string | null } | null;
   crashCount: number;
+  /** Whether the app answers its health check; null while it is not meant to be up. */
+  health: ManagedService['health'];
+  healthDetail: string | null;
+  unhealthySince: string | null;
+  /** When Orbit next tries by itself to start an app that keeps failing. */
+  nextRetryAt: string | null;
   stopReason: ManagedService['stopReason'];
   failure: string | null;
   createdBySessionId: string | null;
@@ -245,6 +261,7 @@ export class ServiceControl {
       visibility: dto.visibility,
       publicMinutes: dto.publicMinutes,
       requiredSecrets: dto.requiredSecrets,
+      folders: dto.folders,
     };
     const canonical = canonicalServiceCreateTarget(raw);
 
@@ -266,6 +283,7 @@ export class ServiceControl {
         cpuMillis: Math.round(canonical.cpu * 1000),
         healthPath: canonical.healthPath,
         requiredSecrets: canonical.requiredSecrets,
+        folders: canonical.folders,
         visibility: canonical.visibility === 'public' ? 'PUBLIC' : 'OWNER',
         // Runner routes NEVER write PUBLIC directly: ownerDirectPublic is allowed only on the owner LOGIN door.
         ownerDirectPublic: caller.runnerId === null && Boolean(options.ownerDirectPublic),
@@ -328,7 +346,7 @@ export class ServiceControl {
   async deploy(caller: ServiceCaller, id: string, dto: ServiceDeployDto): Promise<ServiceView> {
     const lifecycle = this.requireLifecycle();
     let sessionId: string | undefined;
-    const raw: Record<string, unknown> = { from: dto.from, command: dto.command, healthPath: dto.healthPath };
+    const raw: Record<string, unknown> = { from: dto.from, command: dto.command, healthPath: dto.healthPath, folders: dto.folders };
     const canonical = canonicalServiceDeployTarget(id, raw);
 
     if (caller.runnerId !== null) {
@@ -344,7 +362,23 @@ export class ServiceControl {
       from: normalizeServiceSource(dto.from),
       command: dto.command,
       healthPath: dto.healthPath,
+      folders: canonical.folders,
     });
+    return this.viewFor(row);
+  }
+
+  async rollback(caller: ServiceCaller, id: string, approvalId?: string): Promise<ServiceView> {
+    const lifecycle = this.requireLifecycle();
+    let sessionId: string | undefined;
+    if (caller.runnerId !== null) {
+      const session = await this.requireRunnerSession(caller);
+      const gate = refuseServiceWriteInMode(session, session.owner, 'be returned to its previous version');
+      if (gate.decision === 'CARD') {
+        await claimServiceApproval(this.prisma, session.id, approvalId, SERVICE_ROLLBACK_APPROVAL_TOOL_NAME, { serviceId: id });
+      }
+      sessionId = session.id;
+    }
+    const row = await lifecycle.rollback({ accountId: caller.accountId, sessionId }, id);
     return this.viewFor(row);
   }
 
@@ -366,15 +400,17 @@ export class ServiceControl {
   async stop(caller: ServiceCaller, id: string, approvalId?: string): Promise<ServiceView> {
     const lifecycle = this.requireLifecycle();
     let sessionId: string | undefined;
+    let ownerAsked = true;
     if (caller.runnerId !== null) {
       const session = await this.requireRunnerSession(caller);
       const gate = refuseServiceWriteInMode(session, session.owner, 'be stopped');
+      ownerAsked = gate.decision === 'CARD';
       if (gate.decision === 'CARD') {
         await claimServiceApproval(this.prisma, session.id, approvalId, SERVICE_STOP_APPROVAL_TOOL_NAME, { serviceId: id });
       }
       sessionId = session.id;
     }
-    const row = await lifecycle.stop({ accountId: caller.accountId, sessionId }, id, caller.runnerId ? 'AGENT' : 'OWNER');
+    const row = await lifecycle.stop({ accountId: caller.accountId, sessionId }, id, caller.runnerId ? 'AGENT' : 'OWNER', ownerAsked);
     return this.viewFor(row);
   }
 
@@ -510,6 +546,17 @@ export class ServiceControl {
     const present = new Set(stored.map((s) => s.name));
     const names = [...new Set([...row.requiredSecrets, ...stored.map((s) => s.name)])].sort();
     const secrets: ServiceSecretStatus[] = names.map((name) => ({ name, set: present.has(name) }));
+    const releases = await this.prisma.managedServiceRelease.findMany({ where: { serviceId: row.id }, orderBy: { sequence: 'desc' } });
+    const mounted = storedFolders(row.folders);
+    const folders = new Map(mounted.map((folder) => [folder.name, { ...folder, mounted: true }]));
+    for (const release of releases) {
+      if (!release.liveAt) continue;
+      for (const folder of storedFolders(release.folders)) {
+        if (!folders.has(folder.name)) folders.set(folder.name, { ...folder, mounted: false });
+      }
+    }
+    const previous = releases.find(({ id }) => id === row.previousReleaseId);
+    const last = releases[0];
     const now = lifecycle.now();
     const isPublic = route ? publicPreviewActive(route, now) : false;
     return {
@@ -534,7 +581,18 @@ export class ServiceControl {
       requiredSecrets: row.requiredSecrets,
       secrets,
       currentReleaseId: row.currentReleaseId,
+      folders: [...folders.values()],
+      previousRelease: previous ? {
+        sequence: previous.sequence, imageRef: previous.imageRef, sourceSandboxId: previous.sourceSandboxId,
+        command: previous.command, liveAt: previous.liveAt?.toISOString() ?? null,
+      } : null,
+      lastDeployFailure: last?.state === 'FAILED' && last.id !== row.targetReleaseId
+        ? { sequence: last.sequence, failure: last.failure, at: last.endedAt?.toISOString() ?? null } : null,
       crashCount: row.crashCount,
+      health: row.health,
+      healthDetail: row.healthDetail,
+      unhealthySince: row.health === 'UNHEALTHY' ? (row.unhealthySince?.toISOString() ?? null) : null,
+      nextRetryAt: row.nextRetryAt?.toISOString() ?? null,
       stopReason: row.stopReason,
       failure: row.failure,
       createdBySessionId: row.createdBySessionId,
