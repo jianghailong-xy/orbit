@@ -397,6 +397,44 @@ describe('the composer model control', { timeout: 60_000 }, () => {
     expect(configCalls()).toHaveLength(1);
   });
 
+  // A session the loaded list has no row for (past its page, or filed where the list does not draw it) is drawn
+  // from its detail alone, so a pick has to reach that cache too.
+  const serveUnlisted = () => {
+    const served = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation((p, options) =>
+      p.startsWith('/sessions') && !p.startsWith(`/sessions/${SESSION}`) ? (Promise.resolve([]) as Promise<never>) : served(p, options));
+  };
+
+  it('shows the picked model at once on a session the list does not hold, and re-reads its detail', async () => {
+    serveUnlisted();
+    await mount();
+    await open();
+    // The write is still out: what the button says is the pick, not the server's answer.
+    let answer!: () => void;
+    vi.mocked(updateSessionConfig).mockImplementation(() => new Promise((resolve) => { answer = () => resolve({} as never); }));
+    await click(row('Sonnet 5'), 'another model');
+    await settle();
+    expect(configCalls()).toEqual([expect.objectContaining({ model: 'claude-sonnet-5' })]);
+    expect(chip()?.querySelector('.composer-model-name')?.textContent).toBe('Sonnet 5');
+    const reads = vi.mocked(getSession).mock.calls.length;
+    vi.mocked(getSession).mockImplementation(async () => ({ ...DETAIL, model: 'claude-sonnet-5' }) as never);
+    await act(async () => answer());
+    await settle();
+    expect(vi.mocked(getSession).mock.calls.length).toBeGreaterThan(reads);
+    expect(chip()?.querySelector('.composer-model-name')?.textContent).toBe('Sonnet 5');
+  });
+
+  it('puts the model back when the server refuses the pick on a session the list does not hold', async () => {
+    serveUnlisted();
+    await mount();
+    await open();
+    vi.mocked(updateSessionConfig).mockRejectedValue(new Error('refused'));
+    await click(row('Sonnet 5'), 'another model');
+    await settle();
+    expect(configCalls()).toHaveLength(1);
+    expect(chip()?.querySelector('.composer-model-name')?.textContent).toBe('Opus 5.5');
+  });
+
   it('writes the model and its effort as one control, with the provider and the effort a level down', async () => {
     await mount();
     expect(chip()?.querySelector('.composer-model-name')?.textContent).toBe('Opus 5.5');

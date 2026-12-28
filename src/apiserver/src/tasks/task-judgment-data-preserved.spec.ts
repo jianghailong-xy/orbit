@@ -4219,7 +4219,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2458_dingtalk_make_group',
       // 2459 resolves the open SOURCE_UNRESOLVED rows of "project_blocker", as 0266 did for its kind. No task row is written,
       // and no preserved relation, trigger, function or DONE fence is named.
-      '2459_resolve_source_unresolved_blockers'],
+      '2459_resolve_source_unresolved_blockers',
+      // 2473 adds statement triggers on project_landing_candidate and managed_sandbox and the three functions they need, so the
+      // Open list's version moves when either changes a row; they write `open_list_epoch` alone. No row is written at apply time,
+      // and no preserved relation, trigger, function or DONE fence is named.
+      '2473_open_list_landing_and_sandbox'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
