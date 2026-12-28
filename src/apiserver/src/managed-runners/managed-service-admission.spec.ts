@@ -43,9 +43,13 @@ import {
   SERVICE_COPY_CONTAINER,
   serviceImportCommand,
   SERVICE_RUN_CONTAINER,
+  SERVICE_BACKUP_COMMAND,
+  buildServiceBackupPod,
   buildServiceExposePolicy,
   buildServiceRunPod,
   buildServiceUnpackPod,
+  serviceBackupPodName,
+  serviceBackupPvcName,
   serviceCopyPodName,
   serviceOfExposePolicy,
   servicePodOfName,
@@ -553,4 +557,43 @@ test('ManagedRunnerAdmissionController routes service Pods, exec, and NetworkPol
   });
   assert.equal(closedRes.response.allowed, false);
   assert.match(closedRes.response.status?.message ?? '', /NO_SERVICES/);
+});
+
+test('a backup Pod is admitted only on the volume its job names, and execs only the backup command', () => {
+  const clone = serviceBackupPvcName(ID, 3);
+  const row = (over: Partial<ServiceAdmissionRow> = {}) => serviceRow('RUNNING', { backupPodClaim: clone, backupPodWrites: false, ...over });
+  const pod = (backupPodClaim = clone, backupPodWrites = false) =>
+    withApiDefaults(buildServiceBackupPod({ id: ID, deploymentId: profile.environmentId, backupPodClaim, backupPodWrites }, sandbox, NS));
+  const decide = (object: Pod, on = row()) => decideServicePodAdmission({
+    uid: 'backup', operation: 'CREATE', namespace: NS, resource: { group: '', version: 'v1', resource: 'pods' },
+    name: serviceBackupPodName(ID), userInfo: { username: MANAGER }, object,
+  }, on, podPolicy);
+
+  const admitted = { allowed: true, reason: 'AUTHORIZED' };
+  assert.deepEqual(decide(pod()), admitted);
+  // Beside an app that is down as well, and with no compute reserved for the app.
+  assert.deepEqual(decide(pod(), { ...row(), state: 'STOPPED', reservedPods: 0 }), admitted);
+  assert.deepEqual(decide(pod(clone, true), row({ backupPodWrites: true })), admitted);
+  assert.deepEqual(decide(pod(servicePvcName(ID)), row({ backupPodClaim: servicePvcName(ID) })), admitted);
+
+  refusedWith(decide(pod(), row({ backupPodClaim: null })), 'NOT_EXPECTED_NOW', 'no job');
+  refusedWith(decide(pod(), { ...row(), state: 'DELETED' }), 'NOT_EXPECTED_NOW', 'a deleted app');
+  refusedWith(decide(pod(serviceBackupPvcName(ID, 4))), 'NOT_THE_SERVICE_SHAPE', 'another volume of the app');
+  refusedWith(decide(pod(clone, true)), 'NOT_THE_SERVICE_SHAPE', 'writes to a volume it may only read');
+  refusedWith(decide(pod(servicePvcName(ID), true), row({ backupPodClaim: servicePvcName(ID), backupPodWrites: true })), 'NOT_THE_VOLUME', 'writes to the app’s own volume');
+  refusedWith(decide(pod(servicePvcName(OTHER_ID)), row({ backupPodClaim: servicePvcName(OTHER_ID) })), 'NOT_THE_VOLUME', 'another app’s volume');
+  const withEnv = pod();
+  (withEnv.spec.containers as Record<string, unknown>[])[0].env = [{ name: 'AWS_SECRET_ACCESS_KEY', value: 'x' }];
+  refusedWith(decide(withEnv), 'NOT_THE_SERVICE_SHAPE', 'a key in the Pod');
+
+  const execRow = { deploymentId: profile.environmentId, state: 'STOPPED' as const, podName: null, backupPodClaim: clone };
+  const exec = (over: Record<string, unknown> = {}, on: ServiceExecRow = execRow) => decideServiceExecAdmission({
+    uid: 'exec', operation: 'CONNECT', subResource: 'exec', namespace: NS, name: serviceBackupPodName(ID), userInfo: { username: MANAGER },
+    object: { container: SERVICE_COPY_CONTAINER, stdin: true, stdout: true, stderr: true, tty: false, command: [...SERVICE_BACKUP_COMMAND], ...over } as unknown as Pod,
+  }, on, { services, deploymentId: profile.environmentId, enabled: true });
+  assert.deepEqual(exec(), admitted);
+  refusedWith(exec({}, { ...execRow, backupPodClaim: null }), 'SERVICE_EXEC_REFUSED', 'no job');
+  for (const over of [{ command: ['/.orbit/restic', 'forget'] }, { command: [...SERVICE_BACKUP_COMMAND, 'x'] }, { tty: true }, { stdin: false }]) {
+    refusedWith(exec(over), 'SERVICE_EXEC_REFUSED', JSON.stringify(over));
+  }
 });

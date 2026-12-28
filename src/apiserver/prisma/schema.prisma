@@ -12884,6 +12884,22 @@ model ManagedService {
   retiredPvcNames      String[]                   @default([]) @map("retired_pvc_names")
   /// The failed release Orbit returned from, until the owner is told.
   returnedFromReleaseId String?                   @map("returned_from_release_id") @db.Uuid
+  /// Off-cluster copies (migration 2456, §9.8): when the next one is due, and when the owner is told there was none.
+  backupDueAt          DateTime?                  @map("backup_due_at") @db.Timestamptz(3)
+  backupLateAt         DateTime?                  @map("backup_late_at") @db.Timestamptz(3)
+  backupLateNoticeAt   DateTime?                  @map("backup_late_notice_at") @db.Timestamptz(3)
+  restoreTestDueAt     DateTime?                  @map("restore_test_due_at") @db.Timestamptz(3)
+  /// The one backup or restore job at work, and until when it is taken to be alive.
+  backupLeaseId        String?                    @map("backup_lease_id") @db.Uuid
+  backupLeaseUntil     DateTime?                  @map("backup_lease_until") @db.Timestamptz(3)
+  /// The volume that job's Pod may mount now, and whether it may write to it. Admission reads both.
+  backupPodClaim       String?                    @map("backup_pod_claim")
+  backupPodWrites      Boolean                    @default(false) @map("backup_pod_writes")
+  /// Volumes made for backup jobs, until each is deleted or becomes the working one. The count names the next.
+  backupClaims         String[]                   @default([]) @map("backup_claims")
+  backupClaimCount     Int                        @default(0) @map("backup_claim_count")
+  /// The restore under way. The app is down until it ends.
+  restoreId            String?                    @map("restore_id") @db.Uuid
   runStartedAt         DateTime?                  @map("run_started_at") @db.Timestamptz(3)
   lastHealthyAt        DateTime?                  @map("last_healthy_at") @db.Timestamptz(3)
   /// What the supervisor last reported, or UNHEALTHY while a release that was live is being brought back.
@@ -12916,6 +12932,7 @@ model ManagedService {
   secrets              ManagedServiceSecret[]
   runs                 ManagedServiceRun[]
   routes               ManagedSandboxRoute[]
+  restores             ManagedServiceRestore[]
 
   @@unique([deploymentId, pvcName], map: "managed_service_pvc_key")
   @@index([accountId, state])
@@ -12990,4 +13007,97 @@ model ManagedServiceRun {
 
   @@index([serviceId, startedAt])
   @@map("managed_service_run")
+}
+
+enum ManagedServiceBackupKind {
+  HOURLY
+  BEFORE_RESTORE
+
+  @@map("managed_service_backup_kind")
+}
+
+enum ManagedServiceRestoreKind {
+  RESTORE
+  TEST
+
+  @@map("managed_service_restore_kind")
+}
+
+enum ManagedServiceJobState {
+  RUNNING
+  DONE
+  FAILED
+
+  @@map("managed_service_job_state")
+}
+
+/// One encrypted restic repository outside the cluster, with up to 7 days of a service's copies
+/// (docs/cloud-services-design.md §9.8; migration 2456). It is deleted whole, never in part. No foreign key to the
+/// service or its owner: the copies outlive both, by up to 30 days.
+model ManagedServiceBackupSet {
+  id           String                 @id @default(uuid(7)) @db.Uuid
+  deploymentId String                 @map("deployment_id")
+  serviceId    String                 @map("service_id") @db.Uuid
+  ownerId      String                 @map("owner_id") @db.Uuid
+  /// The repository's key, sealed like a service secret. Null once the owner's account is deleted: nothing opens it then.
+  passwordEnc  String?                @map("password_enc")
+  createdAt    DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// A later set has a good copy, so this one takes no more.
+  closedAt     DateTime?              @map("closed_at") @db.Timestamptz(3)
+  purgeAt      DateTime?              @map("purge_at") @db.Timestamptz(3)
+  backups      ManagedServiceBackup[]
+
+  @@index([serviceId, createdAt])
+  @@index([purgeAt])
+  @@map("managed_service_backup_set")
+}
+
+/// One copy of a service's data area and of the release that ran (migration 2456).
+model ManagedServiceBackup {
+  id         String                   @id @default(uuid(7)) @db.Uuid
+  setId      String                   @map("set_id") @db.Uuid
+  set        ManagedServiceBackupSet  @relation(fields: [setId], references: [id], onDelete: Cascade)
+  serviceId  String                   @map("service_id") @db.Uuid
+  kind       ManagedServiceBackupKind
+  state      ManagedServiceJobState   @default(RUNNING)
+  /// The app's data as it was at this moment.
+  dataAt     DateTime                 @map("data_at") @db.Timestamptz(3)
+  releaseId  String                   @map("release_id") @db.Uuid
+  rootDir    String                   @map("root_dir")
+  snapshot   String?
+  /// [{ name, files, bytes, sha256? }]
+  folders    Json                     @default("[]")
+  /// Each folder has a checksum.
+  checksums  Boolean                  @default(false)
+  addedBytes BigInt?                  @map("added_bytes")
+  failure    String?
+  startedAt  DateTime                 @default(now()) @map("started_at") @db.Timestamptz(3)
+  endedAt    DateTime?                @map("ended_at") @db.Timestamptz(3)
+
+  @@index([serviceId, state, dataAt])
+  @@index([setId])
+  @@map("managed_service_backup")
+}
+
+/// A copy brought back: onto the app, or for the weekly test onto a volume that is then deleted (migration 2456).
+model ManagedServiceRestore {
+  id           String                    @id @default(uuid(7)) @db.Uuid
+  serviceId    String                    @map("service_id") @db.Uuid
+  service      ManagedService            @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  kind         ManagedServiceRestoreKind
+  state        ManagedServiceJobState    @default(RUNNING)
+  backupId     String                    @map("backup_id") @db.Uuid
+  /// The data the app had before: restoring this copy is the undo.
+  undoBackupId String?                   @map("undo_backup_id") @db.Uuid
+  /// The owner chose not to save the current data first.
+  withoutUndo  Boolean                   @default(false) @map("without_undo")
+  attempts     Int                       @default(0)
+  /// [{ name, files, bytes, sha256? }] as they were read back.
+  folders      Json                      @default("[]")
+  failure      String?
+  startedAt    DateTime                  @default(now()) @map("started_at") @db.Timestamptz(3)
+  endedAt      DateTime?                 @map("ended_at") @db.Timestamptz(3)
+
+  @@index([serviceId, startedAt])
+  @@map("managed_service_restore")
 }

@@ -360,6 +360,8 @@ export async function reviewServicePodAdmission(
         reservedMemoryMiB: true,
         reservedEphemeralMiB: true,
         reservedPods: true,
+        backupPodClaim: true,
+        backupPodWrites: true,
       },
     })
     : null;
@@ -387,7 +389,7 @@ export async function reviewServiceExecAdmission(
       where: { id: named.id },
       select: {
         id: true, deploymentId: true, state: true, podName: true, sourceKind: true,
-        pvcName: true, folders: true, targetReleaseId: true, currentReleaseId: true,
+        pvcName: true, folders: true, targetReleaseId: true, currentReleaseId: true, backupPodClaim: true,
       },
     })
     : null;

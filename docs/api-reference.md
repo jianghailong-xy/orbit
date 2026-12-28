@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 49 |
-| `user` | 664 |
+| `user` | 666 |
 | `admin` | 60 |
 | `runner` | 309 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1086** |
+| **Total** | **1088** |
 
 ## Public routes
 
@@ -562,9 +562,11 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/services` | body `ServiceCreateDto` | `OwnerServiceController.create` |
 | `DELETE` | `/api/services/:id` | path `id` | `OwnerServiceController.delete` |
 | `GET` | `/api/services/:id` | path `id` | `OwnerServiceController.get` |
+| `GET` | `/api/services/:id/backups` | path `id` | `OwnerServiceController.listBackups` |
 | `POST` | `/api/services/:id/deploy` | body `ServiceDeployDto`; path `id` | `OwnerServiceController.deploy` |
 | `GET` | `/api/services/:id/logs` | path `id`; query `limit`, `offset`, `tail`, `tailBytes` | `OwnerServiceController.logs` |
 | `POST` | `/api/services/:id/restart` | path `id` | `OwnerServiceController.restart` |
+| `POST` | `/api/services/:id/restore` | body `ServiceRestoreDto`; path `id` | `OwnerServiceController.restore` |
 | `POST` | `/api/services/:id/rollback` | path `id` | `OwnerServiceController.rollback` |
 | `GET` | `/api/services/:id/secrets` | path `id` | `OwnerServiceController.listSecrets` |
 | `DELETE` | `/api/services/:id/secrets/:name` | path `id`, `name` | `OwnerServiceController.deleteSecret` |

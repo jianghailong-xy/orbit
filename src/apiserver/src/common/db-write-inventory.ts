@@ -103,6 +103,46 @@ export interface TransactionUnit {
  */
 export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
+    at: 'managed-runners/service-backups.ts#restore', shape: 'TX_BARE', isolation: '', attempts: 1,
+    locks: "Under the outer service advisory lock: inserts the restore, then updates the service, fenced on its state and stop reason.",
+    identity: "The one restore under way that restore_id names; a service that has one is refused before the unit.",
+    replay: "The restore and the closed app commit together or not at all.",
+    effects: "A dry-run clone asks the quota before it. The Pod of a copy being made is deleted after it.",
+    answer: "A copy that is not the service's is 404, and a service already changing is 409, with nothing written.",
+  },
+  {
+    at: 'managed-runners/service-backups.ts#copy', shape: 'TX_BARE', isolation: '', attempts: 1,
+    locks: "The first write, under the outer service advisory lock and only while the row has this job's lease, inserts the copy. The unit then updates that copy, fenced on RUNNING, and closes the service's older sets. No lock is held while the data moves.",
+    identity: "The copy row this job inserted.",
+    replay: "The end of a copy and the close of the older sets commit together. Without it the copy stays RUNNING, and the next sweep that finds the lease over records it as failed and makes another.",
+    effects: "The Pod has stored the copy before the unit. A snapshot no row names is deleted with its set.",
+    answer: "The job ends, and the next sweep retries.",
+  },
+  {
+    at: 'managed-runners/service-backups.ts#restoreApp', shape: 'TX_BARE', isolation: '', attempts: 1,
+    locks: "Under the outer service advisory lock, and only while the row has this job's lease: updates the restore, then the service.",
+    identity: "The restore that restore_id names.",
+    replay: "Both rows or neither. Until it commits the restore is still under way, and the next lease starts it again, three times at most.",
+    effects: "The owner is told after it commits.",
+    answer: "The next sweep takes the restore up again.",
+  },
+  {
+    at: 'managed-runners/service-backups.ts#replaceVolume', shape: 'TX_BARE', isolation: '', attempts: 1,
+    locks: "Under the outer service advisory lock, and only while the row has this job's lease: updates the restore, then the service, whose working volume becomes the restored one. Before it, one update by key records the copy an undo needs.",
+    identity: "The restore that restore_id names, and the volume this job filled.",
+    replay: "Both rows or neither. The volume from before is only read until this commits, and is deleted by the lifecycle after it.",
+    effects: "The volume was filled and its Pod deleted before the unit.",
+    answer: "The next sweep starts the restore again from its first step.",
+  },
+  {
+    at: 'managed-runners/service-backups.ts#test', shape: 'TX_BARE', isolation: '', attempts: 1,
+    locks: "Inserts the test, on its own. Later, under the outer service advisory lock, and only while the row has this job's lease: updates that test, then the service's next test time.",
+    identity: "The test row this job inserted.",
+    replay: "Both rows or neither. Without it the test stays RUNNING until its lease is over, and is then recorded as interrupted.",
+    effects: "The owner is told of a failed test after it commits.",
+    answer: "The next sweep retries.",
+  },
+  {
     at: 'managed-runners/service-lifecycle.ts#create', shape: 'TX_RETRIED', isolation: '', attempts: 4,
     locks: "The sandbox account advisory lock, then inserts the service, initial release and route, with foreign keys to the user and optional attribution session.",
     identity: "The generated service ID and account name, under the account cap lock.",
@@ -5308,6 +5348,18 @@ export interface StatementUnit {
  * whose writes are not atomic with each other.
  */
 export const STATEMENT_UNITS: readonly StatementUnit[] = [
+  { at: 'managed-runners/service-backups.ts#take', class: 'ONE_ROW_BY_KEY', statements: 1, note: "Under the service advisory lock, take the lease of a service that has none." },
+  { at: 'managed-runners/service-backups.ts#choose', class: 'ONE_ROW_BY_KEY', statements: 2, note: "Under the service advisory lock, count one more try of a restore, or put off the next copy of an app that keeps no folder." },
+  { at: 'managed-runners/service-backups.ts#perform', class: 'ONE_ROW_CAS', statements: 1, note: "Heartbeat: one updateMany by (id, backup_lease_id) that extends the lease. A lease taken by another job matches nothing." },
+  { at: 'managed-runners/service-backups.ts#clean', class: 'ONE_ROW_BY_KEY', statements: 4, note: "Under the service advisory lock, and only while the row has the lease that ended: record what it left RUNNING as interrupted, give up the lease, then forget its Pod and volumes once each is gone. Any later sweep goes on from what is recorded." },
+  { at: 'managed-runners/service-backups.ts#hourly', class: 'ONE_ROW_BY_KEY', statements: 2, note: "Under the service advisory lock, and only while the row has this lease: when the next copy is due, after a good one or a failed one." },
+  { at: 'managed-runners/service-backups.ts#openSet', class: 'INSERT', statements: 1, note: "Under the service advisory lock, begin a set of copies with a key of its own. One with no good copy yet is used by the next try." },
+  { at: 'managed-runners/service-backups.ts#makeClaim', class: 'ONE_ROW_BY_KEY', statements: 1, note: "Under the service advisory lock, record the name of a volume before it is created, so that it is deleted whatever happens." },
+  { at: 'managed-runners/service-backups.ts#startPod', class: 'ONE_ROW_BY_KEY', statements: 1, note: "Under the service advisory lock, record which volume the backup Pod may mount before it is created. Admission reads it." },
+  { at: 'managed-runners/service-backups.ts#stopPod', class: 'ONE_ROW_BY_KEY', statements: 1, note: "Under the service advisory lock, withdraw that volume once the Pod is gone." },
+  { at: 'managed-runners/service-backups.ts#tellLate', class: 'ONE_ROW_CAS', statements: 3, note: "Record that the owner is told of missing copies before the push is sent: one updateMany by (id, backup_late_notice_at IS NULL), so one apiserver sends it, once. The others set the time from which copies are late, where there is none, and clear it for an app that keeps no folder." },
+  { at: 'managed-runners/service-backups.ts#purge', class: 'ONE_ROW_CAS', statements: 3, note: "Claim one set whose time is over by moving its purge_at, compared with the value read. After its objects are deleted its row goes too, or, when the storage still refuses, purge_at moves by a day." },
+  { at: 'managed-runners/service-lifecycle.ts#halt', class: 'ONE_ROW_BY_KEY', statements: 2, note: "Under the service advisory lock, clear the address of a run that a restore ended, and its routes, after its Pod is gone. A replay finds nothing left to clear." },
   { at: 'managed-runners/service-lifecycle.ts#cloneVolume', class: 'ONE_ROW_BY_KEY', statements: 2, note: 'Under the service advisory lock, record the name of the clone before it is created, then that it is complete. A lost create is found again by that name.' },
   { at: 'managed-runners/service-lifecycle.ts#removeRetired', class: 'ONE_ROW_BY_KEY', statements: 1, note: 'Under the service advisory lock, forget a volume no longer used once it is gone. The list is read again first; until the write, the next sweep finds it gone and forgets it then.' },
   { at: 'managed-runners/service-lifecycle.ts#retryLater', class: 'ONE_ROW_BY_KEY', statements: 1, note: 'Under the service advisory lock, record when a release that was live is next tried and why it is not back.' },

@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import type { ManagedServiceRelease, Prisma, PrismaClient } from '@prisma/client';
+import type { ManagedService, ManagedServiceRelease, Prisma, PrismaClient } from '@prisma/client';
 
 /**
  * The folders an App keeps across deploys (docs/cloud-services-design.md §9.7): each a name, unique in the App, and the
@@ -67,6 +67,20 @@ export function refuseRenamedFolder(mounted: ServiceFolder[], next: ServiceFolde
 /** Reads a stored list. Only parseServiceFolders' answers are ever written. */
 export function storedFolders(json: Prisma.JsonValue): ServiceFolder[] {
   return (json as unknown as ServiceFolder[]).map(({ name, path }) => ({ name, path }));
+}
+
+/** Every folder in the data area: those mounted now, and those a later deploy left out, whose data stays on the disk. */
+export function keptFolders(
+  row: Pick<ManagedService, 'folders'>, releases: Pick<ManagedServiceRelease, 'folders' | 'liveAt'>[],
+): (ServiceFolder & { mounted: boolean })[] {
+  const folders = new Map(storedFolders(row.folders).map((folder) => [folder.name, { ...folder, mounted: true }]));
+  for (const release of releases) {
+    if (!release.liveAt) continue;
+    for (const folder of storedFolders(release.folders)) {
+      if (!folders.has(folder.name)) folders.set(folder.name, { ...folder, mounted: false });
+    }
+  }
+  return [...folders.values()];
 }
 
 /** What a deploy keeps, in words for the owner. */

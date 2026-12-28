@@ -70,7 +70,8 @@ test('the hosted service tables and generalized route target (migration 2445)', 
     )).rows;
     const of = (table: string) => columns.filter((c) => c.table_name === table).map((c) => c.column_name).sort();
     assert.deepEqual(of('managed_service'), [
-      'account_id', 'command', 'cpu', 'crash_count', 'crash_loops', 'crash_window_started_at', 'created_at', 'created_by_session_id',
+      'account_id', 'backup_claim_count', 'backup_claims', 'backup_due_at', 'backup_late_at', 'backup_late_notice_at', 'backup_lease_id',
+      'backup_lease_until', 'backup_pod_claim', 'backup_pod_writes', 'restore_id', 'restore_test_due_at', 'command', 'cpu', 'crash_count', 'crash_loops', 'crash_window_started_at', 'created_at', 'created_by_session_id',
       'current_release_id', 'deleted_at', 'deployment_id', 'disk_gib', 'failure', 'folders', 'previous_release_id', 'retired_pvc_names',
       'returned_from_release_id', 'snapshot_pvc_name', 'snapshot_ready_at', 'target_release_id', 'health', 'health_checked_at', 'health_detail', 'health_path', 'id', 'image_digest',
       'image_ref', 'last_healthy_at', 'memory_mib', 'name', 'next_retry_at', 'pod_failure_times', 'pod_ip', 'pod_name', 'pod_uid', 'port', 'purpose', 'pvc_name',

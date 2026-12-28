@@ -31,6 +31,7 @@ import {
   ServiceCreateDto,
   ServiceDeployDto,
   ServicePutSecretDto,
+  ServiceRestoreDto,
   ServiceSecretRequestDto,
   ServicesAvailableGuard,
   ServiceVisibilityDto,
@@ -38,6 +39,7 @@ import {
   type ServiceSecretRequestReceipt,
   type ServiceView,
 } from './service-control';
+import type { ServiceBackupList } from './service-backups';
 import type { ServiceLogsResult } from './service-lifecycle';
 import type { ServiceSecretMetadata } from './service-secret-store';
 
@@ -268,6 +270,18 @@ export class OwnerServiceController {
   @HttpCode(202)
   rollback(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<ServiceView> {
     return this.control.rollback(this.serviceCaller(user), id);
+  }
+
+  @Get(':id/backups')
+  listBackups(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<ServiceBackupList> {
+    return this.control.listBackups(this.serviceCaller(user), id);
+  }
+
+  /** Changes the data only: the code stays as it is now. */
+  @Post(':id/restore')
+  @HttpCode(202)
+  restore(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: ServiceRestoreDto): Promise<ServiceView> {
+    return this.control.restore(this.serviceCaller(user), id, dto);
   }
 
   @Post(':id/restart')

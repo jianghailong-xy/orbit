@@ -26,11 +26,15 @@ import { sandboxSizes, scaledCpuMillis, scaledMemoryMiB } from './sandbox-sizes'
  * profile, and rebuilt inside `decideServicePodAdmission` (`managed-runner-admission.ts`) so the
  * manager and admission webhook can never disagree.
  *
- *   PVC   svc-<id>          single chrooted PVC per service (C6); svc-<id>-r<n> is its clone from before release n
+ *   PVC   svc-<id>          single chrooted PVC per service (C6); svc-<id>-r<n> is its clone from before release n, and
+ *                           svc-<id>-b<n> one made for a backup, a restore test or a restore
  *   Pod   svc-<id>-unpack   copies a public OCI image by digest onto the PVC (no image entrypoint runs)
  *   Pod   svc-<id>-run      runs `orbit-sandbox-base` (`/.orbit/init serve`) under gVisor with no secrets
  *                           in `spec.containers[].env`, `envFrom`, or `volumes`; secrets arrive only in
  *                           supervisor RAM over `pods/exec` (`/.orbit/init ctl configure-service`) stdin.
+ *
+ *   Pod   svc-<id>-backup   copies a clone of the volume to the storage outside the cluster, or a copy back (§9.8). It
+ *                           runs none of the app's code, and holds no key of the storage
  *
  * Every run Pod carries `orbit.dev/sandbox-pod: run` alongside `orbit.dev/service-pod: run` so
  * `orbit-preview-edge-lockdown` (§3.3) dials TCP 7421 using the same Pod selector in both namespaces.
@@ -38,7 +42,7 @@ import { sandboxSizes, scaledCpuMillis, scaledMemoryMiB } from './sandbox-sizes'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-export type ServicePodKind = 'unpack' | 'copy' | 'run';
+export type ServicePodKind = 'unpack' | 'copy' | 'run' | 'backup';
 
 export const SERVICE_APP_LABEL_VALUE = 'orbit-service';
 export const SERVICE_ID_LABEL = 'orbit.dev/service';
@@ -46,6 +50,8 @@ export const SERVICE_POD_LABEL = 'orbit.dev/service-pod';
 export const SERVICE_COPY_CONTAINER = 'copier';
 export const SERVICE_EXPORT_COMMAND = [SANDBOX_INIT, 'service-export'] as const;
 export const SERVICE_RUN_CONTAINER = 'service';
+/** Reads one job from stdin, and asks over the same stream for a signed URL for each object (src/sandbox-init/service_backup.go). */
+export const SERVICE_BACKUP_COMMAND: readonly string[] = Object.freeze([SANDBOX_INIT, 'service-backup']);
 
 /**
  * The `pods/exec` commands admitted into a hosted service run Pod (docs/cloud-services-design.md §3.4, §4.2):
@@ -114,9 +120,14 @@ export function serviceSnapshotPvcName(serviceId: string, sequence: number): str
   return `${servicePvcName(serviceId)}-r${sequence}`;
 }
 
+/** A volume made for a backup job. A restore makes it the working volume. */
+export function serviceBackupPvcName(serviceId: string, count: number): string {
+  return `${servicePvcName(serviceId)}-b${count}`;
+}
+
 export function isServicePvcName(serviceId: string, name: string): boolean {
   const own = servicePvcName(serviceId);
-  return name === own || (name.startsWith(own) && /^-r[1-9]\d{0,8}$/.test(name.slice(own.length)));
+  return name === own || (name.startsWith(own) && /^-[rb][1-9]\d{0,8}$/.test(name.slice(own.length)));
 }
 
 /** What tells the supervisor which release this is, which one it replaces, and which folders to keep. */
@@ -145,9 +156,13 @@ export function serviceRunPodName(serviceId: string): string {
   return `svc-${serviceId}-run`;
 }
 
+export function serviceBackupPodName(serviceId: string): string {
+  return `svc-${serviceId}-backup`;
+}
+
 /** Which service Pod a name is, or null for any name no service Pod has. */
 export function servicePodOfName(name: string | undefined): { kind: ServicePodKind; id: string } | null {
-  const match = /^svc-([0-9a-f-]{36})-(unpack|copy|run)$/.exec(name ?? '');
+  const match = /^svc-([0-9a-f-]{36})-(unpack|copy|run|backup)$/.exec(name ?? '');
   if (!match || !UUID.test(match[1])) return null;
   return { kind: match[2] as ServicePodKind, id: match[1] };
 }
@@ -281,6 +296,41 @@ export function buildServiceCopyPod(
       volumeMounts: [{ name: 'data', mountPath: SANDBOX_UNPACK_VOLUME_MOUNT }],
     })],
     volumes: [{ name: 'data', persistentVolumeClaim: { claimName: row.pvcName } }],
+  });
+}
+
+export interface ServiceBackupPodRow {
+  id: string;
+  deploymentId: string;
+  backupPodClaim: string;
+  backupPodWrites: boolean;
+}
+
+/** The same for an app of any size: restic reads and sends the data in small parts. */
+const BACKUP_RESOURCES: RequestsAndLimits = {
+  requests: { cpu: '250m', memory: '1Gi', 'ephemeral-storage': '1Gi' },
+  limits: { cpu: '1', memory: '1Gi', 'ephemeral-storage': '1Gi' },
+};
+
+/** The backup Pod. It can write to its volume only when that is one a restore fills. */
+export function buildServiceBackupPod(
+  row: ServiceBackupPodRow,
+  sandbox: ManagedRunnerSandboxProfile,
+  namespace: string = SERVICE_NAMESPACE,
+): Pod {
+  return pod(serviceBackupPodName(row.id), namespace, labels(row.deploymentId, 'backup', row.id), {
+    ...commonSpec(sandbox),
+    containers: [container(SERVICE_COPY_CONTAINER, sandbox.baseImage, [SANDBOX_INIT, 'service-copy-wait'], BACKUP_RESOURCES, {
+      securityContext: { runAsUser: 0, runAsGroup: 0, privileged: false, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true },
+      volumeMounts: [
+        { name: 'data', mountPath: SANDBOX_UNPACK_VOLUME_MOUNT, ...(row.backupPodWrites ? {} : { readOnly: true }) },
+        { name: 'tmp', mountPath: '/tmp' },
+      ],
+    })],
+    volumes: [
+      { name: 'data', persistentVolumeClaim: { claimName: row.backupPodClaim } },
+      { name: 'tmp', emptyDir: { sizeLimit: '1Gi' } },
+    ],
   });
 }
 

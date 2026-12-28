@@ -14,6 +14,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsNumber,
@@ -51,7 +52,10 @@ import {
   SERVICE_STOP_APPROVAL_TOOL_NAME,
   SERVICES_UNAVAILABLE,
 } from './service-approval';
-import { SERVICE_FOLDERS_MAX, type ServiceFolder, storedFolders } from './service-folders';
+import {
+  backupView, SERVICE_BACKUPS, type ServiceBackupList, type ServiceBackups, type ServiceBackupView,
+} from './service-backups';
+import { keptFolders, SERVICE_FOLDERS_MAX, type ServiceFolder } from './service-folders';
 import {
   type ServiceLifecycle,
   type ServiceLogsOptions,
@@ -95,6 +99,12 @@ export class ServiceDeployDto {
   @IsOptional() @IsString() @MaxLength(256) healthPath?: string | null;
   @IsOptional() @IsString() approvalId?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(SERVICE_FOLDERS_MAX) folders?: ServiceFolder[];
+}
+
+export class ServiceRestoreDto {
+  @IsString() backupId!: string;
+  /** Replaces the app's data without copying it first, so that it cannot be undone: for a volume that cannot be read. */
+  @IsOptional() @IsBoolean() withoutUndo?: boolean;
 }
 
 export class ServiceActionApprovalDto {
@@ -148,6 +158,8 @@ export interface ServiceView {
   currentReleaseId: string | null;
   /** What a deploy keeps. One not mounted was left out of a later deploy: its data stays on the disk. */
   folders: (ServiceFolder & { mounted: boolean })[];
+  /** The copies outside the cluster, of the data in every folder above. */
+  backup: ServiceBackupView;
   /** The version a return goes to, or null when none is kept. A return changes the code, never the data. */
   previousRelease: { sequence: number; imageRef: string | null; sourceSandboxId: string | null; command: string; liveAt: string | null } | null;
   /** The last deploy, when it failed and Orbit returned the version before it with its data. */
@@ -191,6 +203,7 @@ export class ServiceControl {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() @Inject(SERVICE_LIFECYCLE) private readonly lifecycle: ServiceLifecycle | null,
+    @Optional() @Inject(SERVICE_BACKUPS) private readonly backups: ServiceBackups | null = null,
   ) {}
 
   get available(): boolean {
@@ -382,6 +395,29 @@ export class ServiceControl {
     return this.viewFor(row);
   }
 
+  async listBackups(caller: ServiceCaller, id: string): Promise<ServiceBackupList> {
+    return this.requireBackups().list({ accountId: caller.accountId }, id);
+  }
+
+  /** The owner's door alone: it replaces the app's data. */
+  async restore(caller: ServiceCaller, id: string, dto: ServiceRestoreDto): Promise<ServiceView> {
+    let backupId: string;
+    try {
+      backupId = toUuid(dto.backupId);
+    } catch {
+      throw new BadRequestException('backupId is not the id of a copy.');
+    }
+    return this.viewFor(await this.requireBackups().restore({ accountId: caller.accountId }, id, backupId, dto.withoutUndo ?? false));
+  }
+
+  private requireBackups(): ServiceBackups {
+    this.requireLifecycle();
+    if (!this.backups) {
+      throw new NotFoundException({ code: 'SERVICE_BACKUPS_OFF', message: 'This Orbit server makes no backups of hosted services.' });
+    }
+    return this.backups;
+  }
+
   async restart(caller: ServiceCaller, id: string, approvalId?: string): Promise<ServiceView> {
     const lifecycle = this.requireLifecycle();
     let sessionId: string | undefined;
@@ -547,14 +583,7 @@ export class ServiceControl {
     const names = [...new Set([...row.requiredSecrets, ...stored.map((s) => s.name)])].sort();
     const secrets: ServiceSecretStatus[] = names.map((name) => ({ name, set: present.has(name) }));
     const releases = await this.prisma.managedServiceRelease.findMany({ where: { serviceId: row.id }, orderBy: { sequence: 'desc' } });
-    const mounted = storedFolders(row.folders);
-    const folders = new Map(mounted.map((folder) => [folder.name, { ...folder, mounted: true }]));
-    for (const release of releases) {
-      if (!release.liveAt) continue;
-      for (const folder of storedFolders(release.folders)) {
-        if (!folders.has(folder.name)) folders.set(folder.name, { ...folder, mounted: false });
-      }
-    }
+    const folders = keptFolders(row, releases);
     const previous = releases.find(({ id }) => id === row.previousReleaseId);
     const last = releases[0];
     const now = lifecycle.now();
@@ -581,7 +610,8 @@ export class ServiceControl {
       requiredSecrets: row.requiredSecrets,
       secrets,
       currentReleaseId: row.currentReleaseId,
-      folders: [...folders.values()],
+      folders,
+      backup: await backupView(this.prisma, row, folders.length > 0, this.backups !== null, now),
       previousRelease: previous ? {
         sequence: previous.sequence, imageRef: previous.imageRef, sourceSandboxId: previous.sourceSandboxId,
         command: previous.command, liveAt: previous.liveAt?.toISOString() ?? null,
