@@ -153,6 +153,20 @@
   color: var(--text-2);
 }
 
+.team-delete-lead {
+  margin: 0 0 12px;
+}
+
+.team-delete-what {
+  margin: 0 0 16px;
+  padding-left: 20px;
+  color: var(--text-2);
+}
+
+.team-delete-what li + li {
+  margin-top: 4px;
+}
+
 /* The team's pages in Settings. */
 .team-person,
 .team-person-controls,
