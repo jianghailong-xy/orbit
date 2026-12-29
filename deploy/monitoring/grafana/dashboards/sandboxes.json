@@ -1,0 +1,1097 @@
+{
+  "uid": "orbit-sandboxes",
+  "title": "Orbit sandboxes",
+  "description": "Why a sandbox waits: the quota of Orbit Cloud's sandboxes, the queue for room, and the Pods that hold it.",
+  "tags": [
+    "orbit"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "refresh": "30s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [
+    {
+      "title": "Overview",
+      "type": "link",
+      "url": "/d/orbit-overview"
+    },
+    {
+      "title": "Runners & sessions",
+      "type": "link",
+      "url": "/d/orbit-runners"
+    },
+    {
+      "title": "Database",
+      "type": "link",
+      "url": "/d/orbit-database"
+    },
+    {
+      "title": "Host",
+      "type": "link",
+      "url": "/d/orbit-host"
+    },
+    {
+      "title": "Ceph",
+      "type": "link",
+      "url": "/d/orbit-ceph"
+    },
+    {
+      "title": "Capacity",
+      "type": "link",
+      "url": "/d/orbit-capacity"
+    },
+    {
+      "title": "Sandboxes",
+      "type": "link",
+      "url": "/d/orbit-sandboxes"
+    },
+    {
+      "title": "Kubernetes",
+      "type": "link",
+      "url": "/d/orbit-kubernetes"
+    },
+    {
+      "title": "Edge",
+      "type": "link",
+      "url": "/d/orbit-edge"
+    }
+  ],
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Sandboxes running",
+      "description": "Sandboxes in the running state, over every account.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "max(orbit_sandboxes{state=\"running\"})",
+          "legendFormat": "",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+      },
+      "id": 1,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Queued for room",
+      "description": "Creates and wakes waiting for room, whatever they wait for.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "sum(max by (kind, cause) (orbit_sandbox_queue_length))",
+          "legendFormat": "",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+      },
+      "id": 2,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 4,
+        "y": 0
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Oldest wait",
+      "description": "How long ago the earliest queued request was asked for; 0 with none queued. Above 20 minutes is the sign that the quota is too small.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "max(orbit_sandbox_queue_oldest_wait_seconds)",
+          "legendFormat": "",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 600
+              },
+              {
+                "color": "red",
+                "value": 1200
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+      },
+      "id": 3,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 8,
+        "y": 0
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Pod slots free",
+      "description": "Pods the quota still admits. At 0 nothing starts, however much CPU and memory is left.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "max(kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=\"hard\",resource=\"pods\"}) - max(kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=\"used\",resource=\"pods\"})",
+          "legendFormat": "",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+      },
+      "id": 4,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 12,
+        "y": 0
+      }
+    },
+    {
+      "type": "stat",
+      "title": "CPU request free",
+      "description": "Cores of CPU request the quota still admits. A sandbox requests a part of its size (the profile's cpuRequestFactor), so a sandbox larger than this figure can still fit.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "max(kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=\"hard\",resource=\"requests.cpu\"}) - max(kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=\"used\",resource=\"requests.cpu\"})",
+          "legendFormat": "",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: cores",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+      },
+      "id": 5,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 16,
+        "y": 0
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Memory limit free",
+      "description": "Memory the quota still admits, by the Pods' limits. A sandbox's limit is its whole memory, so one that asks for more than this waits.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "max(kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=\"hard\",resource=\"limits.memory\"}) - max(kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=\"used\",resource=\"limits.memory\"})",
+          "legendFormat": "",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 4294967296
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+      },
+      "id": 6,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 0
+      }
+    },
+    {
+      "type": "bargauge",
+      "title": "Quota used",
+      "description": "Used quota as a percentage of the hard limit of sandbox-budget, for each resource. The first to reach 100% is what holds the queue. Volume claims stay at 100% by design: a new sandbox recycles the oldest stopped one.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "max by (resource) (kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=\"used\",resource=~\"pods|persistentvolumeclaims|requests[.]cpu|requests[.]memory|limits[.]memory|requests[.]ephemeral-storage|requests[.]storage\"}) / max by (resource) (kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=\"hard\",resource=~\"pods|persistentvolumeclaims|requests[.]cpu|requests[.]memory|limits[.]memory|requests[.]ephemeral-storage|requests[.]storage\"})",
+          "legendFormat": "{{resource}}",
+          "refId": "A",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 0.9
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true
+      },
+      "id": 7,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 4
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Quota used over time",
+      "description": "Used quota as a percentage of the hard limit of sandbox-budget, for each resource. The first to reach 100% is what holds the queue. Volume claims stay at 100% by design: a new sandbox recycles the oldest stopped one.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "max by (resource) (kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=\"used\",resource=~\"pods|persistentvolumeclaims|requests[.]cpu|requests[.]memory|limits[.]memory|requests[.]ephemeral-storage|requests[.]storage\"}) / max by (resource) (kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=\"hard\",resource=~\"pods|persistentvolumeclaims|requests[.]cpu|requests[.]memory|limits[.]memory|requests[.]ephemeral-storage|requests[.]storage\"})",
+          "legendFormat": "{{resource}}",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          },
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 8,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 4
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Sandboxes by state",
+      "description": "Purged sandboxes are left out. Empty with sandboxes off.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "max by (state) (orbit_sandboxes{state!=\"purged\"})",
+          "legendFormat": "{{state}}",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          },
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 9,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 12
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Queue length by cause",
+      "description": "Sandboxes waiting for room, creates and wakes, by why they wait: quota (the namespace's quota refused them), scheduler (the quota admitted their Pod but no node had room for it), behind (queued behind an earlier request with no refusal of their own). A queued sandbox holds no compute in the cluster.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "max by (kind, cause) (orbit_sandbox_queue_length)",
+          "legendFormat": "{{kind}}s queued ({{cause}})",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          },
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 10,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 12
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Oldest wait over time",
+      "description": "How long ago the earliest queued request was asked for. A request waits until room frees or it is stopped: there is no limit. An oldest wait that stays above 20 minutes is the sign of too little room: with cause quota, the quota is too small; with cause scheduler, the node is fuller than the quota allows for, so free the node, lower the quota to what it holds, or lower the largest sandbox when one request waits that the node can never hold.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "max(orbit_sandbox_queue_oldest_wait_seconds)",
+          "legendFormat": "oldest wait",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 11,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 12
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Wait before running",
+      "description": "The queued-to-running wait of the requests that started in the last 24 hours: its median and its 95th percentile. Empty while none started.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "histogram_quantile(0.5, increase(max by (le) (orbit_sandbox_queue_wait_seconds_bucket)[24h:5m]))",
+          "legendFormat": "p50",
+          "refId": "A",
+          "range": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "histogram_quantile(0.95, increase(max by (le) (orbit_sandbox_queue_wait_seconds_bucket)[24h:5m]))",
+          "legendFormat": "p95",
+          "refId": "B",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 12,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 20
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Requests that left the queue, an hour",
+      "description": "Requests that left the queue in the last hour, by how: started, cancelled by a stop, a delete or its session's end, or cannot_fit. timed_out counts only requests that reached the 30-minute limit before it was removed on 2026-12-05.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "increase(max by (outcome) (orbit_sandbox_queue_ended_total)[1h:1m])",
+          "legendFormat": "{{outcome}}",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 13,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 20
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "CPU waiting against CPU reserved",
+      "description": "The cores the queued sandboxes ask for together, beside the cores the sandboxes that hold compute have reserved. The reserved figure leaves queued sandboxes out, so it is the one to set against the quota's.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "max(orbit_sandbox_queue_requested{resource=\"cpu\"})",
+          "legendFormat": "cores waiting",
+          "refId": "A",
+          "range": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "max(orbit_sandbox_reserved{resource=\"cpu\"})",
+          "legendFormat": "cores reserved",
+          "refId": "B",
+          "range": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "max(orbit_sandbox_queue_requested{resource=\"memory\"}) / 1073741824",
+          "legendFormat": "GiB of memory waiting",
+          "refId": "C",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 14,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 20
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Sandbox Pods by node",
+      "description": "Running and Pending sandbox Pods on each node. The scheduler chooses by requests, so a node busy with work outside the cluster still looks free to it.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "count by (node) (kube_pod_info{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",node!=\"\"} * on (namespace, pod) group_left () max by (namespace, pod) (kube_pod_status_phase{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",phase=~\"Running|Pending\"} == 1))",
+          "legendFormat": "{{node}}",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          },
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 15,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 28
+      }
+    },
+    {
+      "type": "table",
+      "title": "Sandbox Pods now",
+      "description": "Each Running or Pending sandbox Pod: its node, what it reserves (request), what it may use at most (limit) and its age. The name holds the sandbox's id. Figures are reservations, not measured use.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "sum by (pod, node) (kube_pod_container_resource_requests{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resource=\"cpu\",node!=\"\"} * on (namespace, pod) group_left () max by (namespace, pod) (kube_pod_status_phase{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",phase=~\"Running|Pending\"} == 1))",
+          "legendFormat": "",
+          "refId": "A",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "sum by (pod, node) (kube_pod_container_resource_limits{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resource=\"cpu\",node!=\"\"} * on (namespace, pod) group_left () max by (namespace, pod) (kube_pod_status_phase{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",phase=~\"Running|Pending\"} == 1))",
+          "legendFormat": "",
+          "refId": "B",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "sum by (pod, node) (kube_pod_container_resource_limits{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resource=\"memory\",node!=\"\"} * on (namespace, pod) group_left () max by (namespace, pod) (kube_pod_status_phase{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",phase=~\"Running|Pending\"} == 1))",
+          "legendFormat": "",
+          "refId": "C",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "time() - max by (pod, node) (kube_pod_created{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\"} * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",node!=\"\"}))",
+          "legendFormat": "",
+          "refId": "D",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No Pods",
+          "custom": {
+            "minWidth": 100
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CPU request"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: cores"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CPU limit"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: cores"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Memory limit"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Age"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Pod"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 410
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "CPU request",
+            "desc": true
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "pod": "Pod",
+              "node": "Node",
+              "Value #A": "CPU request",
+              "Value #B": "CPU limit",
+              "Value #C": "Memory limit",
+              "Value #D": "Age"
+            }
+          }
+        }
+      ],
+      "id": 16,
+      "gridPos": {
+        "h": 8,
+        "w": 16,
+        "x": 8,
+        "y": 28
+      }
+    }
+  ]
+}

@@ -52,6 +52,11 @@
       "url": "/d/orbit-capacity"
     },
     {
+      "title": "Sandboxes",
+      "type": "link",
+      "url": "/d/orbit-sandboxes"
+    },
+    {
       "title": "Kubernetes",
       "type": "link",
       "url": "/d/orbit-kubernetes"

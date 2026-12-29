@@ -114,6 +114,24 @@ test('the Capacity dashboard shows sandbox storage and volume claims against the
   assert.equal(new Set(ids).size, ids.length, 'panel ids repeat');
 });
 
+test('the Sandboxes dashboard shows the whole sandbox quota, the queue and the Pods that hold it', () => {
+  const sandboxes = JSON.parse(read('deploy/monitoring/grafana/dashboards/sandboxes.json'));
+  assert.equal(sandboxes.uid, 'orbit-sandboxes');
+  const ids = sandboxes.panels.map((p) => p.id);
+  assert.equal(new Set(ids).size, ids.length, 'panel ids repeat');
+  const exprs = sandboxes.panels.flatMap((panel) => panel.targets.map((target) => target.expr));
+  for (const expr of exprs) assert.deepEqual(outsideMax(expr), [], expr);
+  for (const panel of sandboxes.panels) assert.equal(panel.datasource.uid, 'orbit-prometheus', panel.title);
+  // The memory limit and the Pod count hold the queue as often as the CPU does.
+  const quota = sandboxes.panels.find((p) => p.title === 'Quota used').targets[0].expr;
+  for (const resource of ['pods', 'persistentvolumeclaims', 'requests[.]cpu', 'requests[.]memory', 'limits[.]memory', 'requests[.]storage']) {
+    assert.ok(quota.includes(resource), resource);
+  }
+  for (const family of ['orbit_sandboxes', 'orbit_sandbox_queue_length', 'orbit_sandbox_queue_oldest_wait_seconds', 'kube_pod_info']) {
+    assert.match(exprs.join('\n'), new RegExp(`\\b${family}\\b`), `no panel reads ${family}`);
+  }
+});
+
 // Each Ceph rule by its uid: how long it waits, what it queries and the threshold. A deployment with no ceph target has no
 // data for any of them, which must never alert; the target rule reads up{job="ceph"}, which exists only for a configured one.
 // The others read the last value of 5 minutes, so one missed scrape does not send a rule back to Normal mid-wait.
@@ -215,10 +233,10 @@ test("the standby's exporter on k3s runs the pinned image, on the node's WireGua
   assert.match(manifest, /nodePort: 30187/);
 });
 
-test('the Ceph, Capacity, Kubernetes and Edge dashboards sit beside the others, each linking to all eight', () => {
+test('the Ceph, Capacity, Sandboxes, Kubernetes and Edge dashboards sit beside the others, each linking to all nine', () => {
   const dashboards = 'deploy/monitoring/grafana/dashboards';
   const all = Object.fromEntries(readdirSync(path.join(repo, dashboards)).map((file) => [file, JSON.parse(read(`${dashboards}/${file}`))]));
-  assert.deepEqual(Object.keys(all).sort(), ['capacity.json', 'ceph.json', 'database.json', 'edge.json', 'host.json', 'kubernetes.json', 'overview.json', 'runners-sessions.json']);
+  assert.deepEqual(Object.keys(all).sort(), ['capacity.json', 'ceph.json', 'database.json', 'edge.json', 'host.json', 'kubernetes.json', 'overview.json', 'runners-sessions.json', 'sandboxes.json']);
   const uids = Object.values(all).map((dashboard) => dashboard.uid).sort();
   for (const [file, dashboard] of Object.entries(all)) {
     assert.deepEqual(dashboard.links.map((link) => link.url.replace('/d/', '')).sort(), uids, file);
