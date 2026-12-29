@@ -4232,7 +4232,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2473_open_list_landing_and_sandbox',
       // 2475 creates `run_event_ping_sweep`, the saved position of the sweep that deletes run_event's stored progress
       // pings: at most one row, no foreign key. No existing table, row, trigger, function or DONE fence is touched.
-      '2475_run_event_ping_sweep'],
+      '2475_run_event_ping_sweep',
+      // 2482 adds help_ask_conversation.draft, nullable with no default. No task or judgment data changes, and it creates
+      // or replaces no function.
+      '2482_help_ask_draft'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

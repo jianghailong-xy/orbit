@@ -23,6 +23,7 @@ import {
   followUpHelpAsk,
   helpAskQuery,
   parseAnswer,
+  parseDraft,
   suggestedQuestions,
   type AskExchange,
   type AskSource,
@@ -297,10 +298,16 @@ export function AskConversation({
     if (!field || field.ownerDocument.activeElement !== field) return;
     field.setSelectionRange(Math.min(selection.start, field.value.length), Math.min(selection.end, field.value.length), selection.direction);
   };
-  // Down to the newest words, and once more when the answer ends and "Did this answer it?" appears under it.
+  const draft = working ? data?.draft : undefined;
+  // Whether the person is at the end of the conversation: the answer is followed as it is written only then.
+  const atEnd = useRef(true);
   useEffect(() => {
     bottom.current?.scrollIntoView?.({ block: 'end' });
-  }, [exchanges.length, working, checks.length]);
+  }, [exchanges.length, checks.length]);
+  // Down to the newest words, and once more when the answer ends and "Did this answer it?" appears under it.
+  useEffect(() => {
+    if (atEnd.current) bottom.current?.scrollIntoView?.({ block: 'end' });
+  }, [working, draft]);
   const followUp = async () => {
     const sentText = text;
     const words = text.trim();
@@ -329,13 +336,17 @@ export function AskConversation({
           )}
         </div>
       </div>
-      <div className="help-ask-scroll help-ask-thread">
+      <div
+        className="help-ask-scroll help-ask-thread"
+        onScroll={({ currentTarget: el }) => { atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}
+      >
         {exchanges.map((ex, i) => (
           <Exchange
             key={ex.index}
             askId={askId}
             exchange={ex}
             working={i === exchanges.length - 1 && working}
+            draft={i === exchanges.length - 1 ? draft : undefined}
             last={i === exchanges.length - 1}
             checks={checksUnder(checks, exchanges, i)}
             action={actionUnder(data?.actions ?? [], ex)}
@@ -384,6 +395,7 @@ function Exchange({
   askId,
   exchange,
   working,
+  draft,
   last,
   checks,
   action,
@@ -394,6 +406,8 @@ function Exchange({
   askId: string;
   exchange: AskExchange;
   working: boolean;
+  /** The answer as far as it is written, while `working`. */
+  draft: string | undefined;
   last: boolean;
   /** The machine checks collected after this question, drawn under its answer. */
   checks: readonly GuideCheck[];
@@ -407,11 +421,11 @@ function Exchange({
   const { t } = useLocale();
   const { vote: verdict, choose: setVerdict } = useHelpVote('answer', askAnswerId(askId, exchange.index));
   const text = exchange.answer;
-  const parsed = useMemo(() => parseAnswer(text), [text]);
+  const parsed = useMemo(() => (draft ? parseDraft(draft) : parseAnswer(text)), [draft, text]);
   return (
     <div className="help-ask-exchange">
       <div className="help-ask-question">{exchange.question}</div>
-      {text ? (
+      {text || (draft && parsed.body) ? (
         <AskAnswer parsed={parsed} onOpenArticle={onOpenArticle} />
       ) : working ? (
         <div className="help-ask-working">{t('common.helpAskLooking')}</div>

@@ -12190,6 +12190,8 @@ model HelpAskConversation {
   stuckGithub   Int       @default(0) @map("stuck_github")
   stuckAdmin    Int       @default(0) @map("stuck_admin")
   messages      Json      @default("[]")
+  /// The answer being written, while `status` is working (migration 2482).
+  draft         String?
   status        String
   adminId       String?   @map("admin_id") @db.Uuid
   admin         User?     @relation("HelpAskConversationAdmin", fields: [adminId], references: [id], onDelete: SetNull)
