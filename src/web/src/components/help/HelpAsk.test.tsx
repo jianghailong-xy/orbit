@@ -69,7 +69,6 @@ let doors: (url: string, init?: RequestInit) => [number, unknown] | null = () =>
 const STUCK: HelpAskStuck = {
   admin: { name: 'Alex Li' },
   sentToAdmin: null,
-  report: { repository: 'jianghailong-xy/orbit', privateNames: ['payments-api'] },
 };
 let stuck: HelpAskStuck = STUCK;
 let posts: Array<{ url: string; body: unknown }> = [];
@@ -426,15 +425,15 @@ describe('Still stuck (board 02 ② right frame, side note 5)', () => {
     expect(stuckCard()).not.toBeNull();
   }
 
-  it('offers the three ways out, in the board\'s words', async () => {
+  it('offers the two ways out, in the board\'s words', async () => {
     await answeredNo();
     expect(stuckCard()!.textContent).toContain('Still stuck?');
     expect(stuckCard()!.textContent).toContain("Say what's still wrong and the assistant tries again, or hand it to a person.");
     expect(row('retry')!.textContent).toContain("Tell it what's still wrong");
     expect(row('admin')!.textContent).toContain('Ask your admin');
     expect(row('admin')!.textContent).toContain('Alex Li · sends this chat as a task');
-    expect(row('github')!.textContent).toContain('Report on GitHub');
-    expect(row('github')!.textContent).toContain('Opens a prefilled issue. You review it first.');
+    expect(stuckCard()!.querySelectorAll('[data-help-stuck]')).toHaveLength(2);
+    expect(stuckCard()!.textContent).not.toContain('GitHub');
   });
 
   it("Tell it what's still wrong puts the cursor in this Ask's composer, and the follow-up is the same Ask's next question", async () => {
@@ -466,7 +465,6 @@ describe('Still stuck (board 02 ② right frame, side note 5)', () => {
     stuck = { ...STUCK, admin: null };
     await answeredNo();
     expect(row('retry')).not.toBeNull();
-    expect(row('github')).not.toBeNull();
     expect(row('admin')).toBeNull();
     expect(stuckCard()!.textContent).not.toContain('Ask your admin');
   });
@@ -488,31 +486,6 @@ describe('Still stuck (board 02 ② right frame, side note 5)', () => {
     await answeredNo();
     expect(row('admin')!.textContent).toContain('Sent to Alex Li.');
     expect(row('admin')!.disabled).toBe(true);
-  });
-
-  it('Report on GitHub shows exactly what the report carries first, then opens it prefilled on the release repository', async () => {
-    const opened: string[] = [];
-    vi.stubGlobal('open', (url: string) => { opened.push(url); return null; });
-    await answeredNo();
-    await click(row('github')!);
-    expect(posts).toEqual([{ url: '/api/help/ask/s-ask/stuck', body: { choice: 'github' } }]);
-    expect(opened).toEqual([]);
-    const shown = pane().querySelector('[data-help-report-body]')!.textContent!;
-    expect(pane().querySelector('[data-help-report]')!.textContent).toContain('What a report includes');
-    expect(pane().querySelector('[data-help-report]')!.textContent).toContain('Not included: repository names, file contents, keys');
-    expect(shown).toMatch(/^Orbit \S+ · web$/mu);
-    expect(shown).not.toContain('Machine:');
-    expect(shown).toContain('Why is [name removed] offline?');
-    expect(shown).toContain('mia-macbook went to sleep [1].');
-    expect(shown).not.toContain('payments-api');
-    expect(shown).not.toContain('sk-proj-');
-
-    await click(button('Open on GitHub')!);
-    expect(opened).toHaveLength(1);
-    const url = new URL(opened[0]);
-    expect(`${url.origin}${url.pathname}`).toBe('https://github.com/jianghailong-xy/orbit/issues/new');
-    expect(url.searchParams.get('body')).toBe(shown);
-    expect(url.searchParams.get('title')).toBe('Help: Why is [name removed] offline?');
   });
 });
 

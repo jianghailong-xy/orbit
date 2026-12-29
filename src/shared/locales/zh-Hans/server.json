@@ -444,7 +444,7 @@
   "errHelpAskSessionId": "无效的会话 ID。",
   "errHelpAskCollection": "没有此收集记录",
   "errGuideOwnerChannel": "只有已登录的账号所有者可以执行此操作，会话代表发出的请求无法执行。",
-  "errHelpAskStuckChoice": "请选择 GitHub 或重试。",
+  "errHelpAskStuckChoice": "请选择重试。",
   "helpAskFailureQuestion": "为什么这个 {kind} 失败了？",
   "helpAskChecksQuestion": "这是 {machine} 收集的检查结果。它们说明了什么？",
   "helpAskFailureUnknown": "Orbit 无法识别这次失败的原因。你可以追问或选择“仍然无法解决”。",

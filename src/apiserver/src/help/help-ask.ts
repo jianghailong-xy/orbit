@@ -2,7 +2,6 @@ import { HttpException, HttpStatus, ConflictException, ForbiddenException, Injec
 import { CreatorType, Prisma } from '@prisma/client';
 import {
   guideObjectLabel, runFailureKind, toUuid,
-  ORBIT_RELEASE_REPOSITORY_DEFAULT,
   uuidToBase62,
   type GuideCard,
   type HelpAskAdminResult,
@@ -502,27 +501,24 @@ export class HelpAsk {
   }
 
   /** Count choices, never reads of the Still stuck panel. Leave updated_at (the answer clock) alone. */
-  async recordStuck(ownerId: string, id: string, choice: 'retry' | 'github' | 'admin'): Promise<void> {
+  async recordStuck(ownerId: string, id: string, choice: 'retry' | 'admin'): Promise<void> {
     const written = await this.prisma.$executeRaw`
       UPDATE help_ask_conversation
          SET stuck_retry = stuck_retry + (${choice} = 'retry')::int,
-             stuck_github = stuck_github + (${choice} = 'github')::int,
              stuck_admin = stuck_admin + (${choice} = 'admin')::int
        WHERE id = ${id}::uuid AND owner_id = ${ownerId}::uuid`;
     if (!written) throw new NotFoundException(humanErrorBody('no such question', 'server.errHelpAskNotFound'));
   }
 
-  /** GET /api/help/ask/:id/stuck: who Ask your admin sends to, whether it was sent, and what a report carries. */
+  /** GET /api/help/ask/:id/stuck: who Ask your admin sends to, and whether it was sent. */
   async stuck(ownerId: string, id: string): Promise<HelpAskStuck> {
-    const [row, admin, workspaces] = await Promise.all([
+    const [row, admin] = await Promise.all([
       this.own(ownerId, id),
       this.adminFor(ownerId),
-      this.prisma.workspace.findMany({ where: { ownerId }, select: { name: true, repoUrl: true, machines: { where: { deletedAt: null }, select: { workDir: true } } } }),
     ]);
     return {
       admin: admin ? { name: admin.name } : null,
       sentToAdmin: row.sentToAdminAt ? { adminName: row.admin?.name ?? 'your admin', at: row.sentToAdminAt.toISOString() } : null,
-      report: { repository: releaseRepository(), privateNames: privateNamesOf(workspaces) },
     };
   }
 
@@ -614,38 +610,6 @@ export function adminTaskDescription(input: {
   return lines.join('\n');
 }
 
-/** `owner/repo` on GitHub the instance's release came from: ORBIT_RELEASE_REPOSITORY, else Orbit's own. */
-export function releaseRepository(env: NodeJS.ProcessEnv = process.env): string {
-  const named = env.ORBIT_RELEASE_REPOSITORY?.trim().replace(/^https:\/\/github\.com\//u, '').replace(/\.git$|\/+$/gu, '');
-  return named && /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/u.test(named) ? named : ORBIT_RELEASE_REPOSITORY_DEFAULT;
-}
-
 function publicOrigin(): string {
   return (process.env.PUBLIC_ORIGIN?.trim() || 'http://localhost:2086').replace(/\/+$/u, '');
-}
-
-/**
- * The words that name the person's code, for a GitHub report to leave out: each workspace's name, its machine directories and their folder names,
- * and its repository as `owner/repo` and `repo`. Shorter than three characters is not a name a report could be
- * told by, and would cut ordinary words.
- */
-export function privateNamesOf(workspaces: { name: string; machines: { workDir: string }[]; repoUrl: string | null }[]): string[] {
-  const names = new Set<string>();
-  const add = (value: string | null | undefined) => {
-    const v = value?.trim();
-    if (v && v.length >= 3) names.add(v);
-  };
-  for (const ws of workspaces) {
-    add(ws.name);
-    for (const { workDir } of ws.machines) {
-      add(workDir);
-      add(workDir.replace(/[\\/]+$/u, '').split(/[\\/]/u).pop());
-    }
-    const repo = ws.repoUrl?.trim().replace(/\.git$/u, '').match(/[:/]([^/:]+)\/([^/:]+)$/u);
-    if (repo) {
-      add(`${repo[1]}/${repo[2]}`);
-      add(repo[2]);
-    }
-  }
-  return [...names].sort((a, b) => b.length - a.length);
 }

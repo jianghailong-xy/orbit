@@ -176,7 +176,7 @@ export class HelpAskController {
     return this.ask.get(user.userId, id, explicitRequestLocale(request));
   }
 
-  /** Still stuck (board 02 ② right frame): who Ask your admin sends to, and what a GitHub report carries. */
+  /** Still stuck (board 02 ② right frame): who Ask your admin sends to. */
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get(':id/stuck')
   stuck(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<HelpAskStuck> {
@@ -188,7 +188,7 @@ export class HelpAskController {
   // Typed, and carrying no id: the choice is checked by hand all the same, as a client may send anything.
   recordStuck(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() body: HelpAskStuckBody): Promise<void> {
     const choice = (body as Partial<HelpAskStuckBody> | null)?.choice;
-    if (choice !== 'github' && choice !== 'retry') throw new BadRequestException(humanErrorBody('Choose github or retry.', 'server.errHelpAskStuckChoice'));
+    if (choice !== 'retry') throw new BadRequestException(humanErrorBody('Choose retry.', 'server.errHelpAskStuckChoice'));
     return this.ask.recordStuck(user.userId, id, choice);
   }
 

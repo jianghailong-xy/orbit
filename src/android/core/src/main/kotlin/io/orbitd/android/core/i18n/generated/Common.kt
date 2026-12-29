@@ -349,11 +349,6 @@ object Common {
     const val helpStuckSendingToAdmin = "common.helpStuckSendingToAdmin"
     const val helpStuckAdminHint = "common.helpStuckAdminHint"
     const val helpStuckAdminError = "common.helpStuckAdminError"
-    const val helpStuckReportGithub = "common.helpStuckReportGithub"
-    const val helpStuckReportGithubHint = "common.helpStuckReportGithubHint"
-    const val helpStuckReportHeading = "common.helpStuckReportHeading"
-    const val helpStuckReportNotIncluded = "common.helpStuckReportNotIncluded"
-    const val helpStuckOpenGithub = "common.helpStuckOpenGithub"
     const val publicLiveNote = "common.publicLiveNote"
     const val publicLiveBadge = "common.publicLiveBadge"
     const val publicReadOnly = "common.publicReadOnly"
@@ -794,11 +789,6 @@ private fun putCommonEn3(m: MutableMap<String, List<Node>>) {
     m["common.helpStuckSendingToAdmin"] = listOf(Node.Text("Sending to "), Node.Arg("name"), Node.Text("…"))
     m["common.helpStuckAdminHint"] = listOf(Node.Arg("name"), Node.Text(" · sends this chat as a task"))
     m["common.helpStuckAdminError"] = listOf(Node.Text("The question could not be sent to your admin."))
-    m["common.helpStuckReportGithub"] = listOf(Node.Text("Report on GitHub"))
-    m["common.helpStuckReportGithubHint"] = listOf(Node.Text("Opens a prefilled issue. You review it first."))
-    m["common.helpStuckReportHeading"] = listOf(Node.Text("What a report includes"))
-    m["common.helpStuckReportNotIncluded"] = listOf(Node.Text("Not included: repository names, file contents, keys"))
-    m["common.helpStuckOpenGithub"] = listOf(Node.Text("Open on GitHub"))
     m["common.publicLiveNote"] = listOf(Node.Text("Live — viewers see changes as they happen"))
     m["common.publicLiveBadge"] = listOf(Node.Text("Live"))
     m["common.publicReadOnly"] = listOf(Node.Text("Read-only"))
@@ -849,14 +839,14 @@ private fun putCommonEn3(m: MutableMap<String, List<Node>>) {
     m["common.guideCopyCommand"] = listOf(Node.Text("Copy command"))
     m["common.guideApproveError"] = listOf(Node.Text("The card could not be approved."))
     m["common.guideDismissError"] = listOf(Node.Text("The card could not be dismissed."))
-}
-
-private fun putCommonEn4(m: MutableMap<String, List<Node>>) {
     m["common.guideChanged"] = listOf(Node.Text("✓ Changed"))
     m["common.guideSentAgain"] = listOf(Node.Text("✓ Sent again"))
     m["common.guideChangeSetting"] = listOf(Node.Text("Change a setting"))
     m["common.guideResendLast"] = listOf(Node.Text("Re-send the last message"))
     m["common.guideProposed"] = listOf(Node.Text("Proposed by the assistant"))
+}
+
+private fun putCommonEn4(m: MutableMap<String, List<Node>>) {
     m["common.guideReason"] = listOf(Node.Text("The assistant's reason: "), Node.Arg("reason"))
     m["common.guideResend"] = listOf(Node.Text("Re-send"))
     m["common.guideDismissed"] = listOf(Node.Text("Dismissed. Nothing was changed."))
@@ -887,7 +877,7 @@ private fun putCommonEn4(m: MutableMap<String, List<Node>>) {
     m["common.guideSendChecks"] = listOf(Node.Text("Send to the assistant"))
 }
 
-internal val commonEn: Map<String, List<Node>> = buildMap(433) {
+internal val commonEn: Map<String, List<Node>> = buildMap(428) {
     putCommonEn0(this)
     putCommonEn1(this)
     putCommonEn2(this)
@@ -1250,11 +1240,6 @@ private fun putCommonZhHans3(m: MutableMap<String, List<Node>>) {
     m["common.helpStuckSendingToAdmin"] = listOf(Node.Text("正在发送给 "), Node.Arg("name"), Node.Text("…"))
     m["common.helpStuckAdminHint"] = listOf(Node.Arg("name"), Node.Text(" · 将此对话作为任务发给对方"))
     m["common.helpStuckAdminError"] = listOf(Node.Text("无法将此问题发送给管理员。"))
-    m["common.helpStuckReportGithub"] = listOf(Node.Text("在 GitHub 上反馈"))
-    m["common.helpStuckReportGithubHint"] = listOf(Node.Text("打开预填内容的 issue，提交前可先审阅。"))
-    m["common.helpStuckReportHeading"] = listOf(Node.Text("反馈报告包含的内容"))
-    m["common.helpStuckReportNotIncluded"] = listOf(Node.Text("不包含：仓库名、文件内容、密钥"))
-    m["common.helpStuckOpenGithub"] = listOf(Node.Text("在 GitHub 上打开"))
     m["common.publicLiveNote"] = listOf(Node.Text("实时更新 — 访问者可实时看到最新变化"))
     m["common.publicLiveBadge"] = listOf(Node.Text("实时"))
     m["common.publicReadOnly"] = listOf(Node.Text("只读"))
@@ -1305,14 +1290,14 @@ private fun putCommonZhHans3(m: MutableMap<String, List<Node>>) {
     m["common.guideCopyCommand"] = listOf(Node.Text("复制命令"))
     m["common.guideApproveError"] = listOf(Node.Text("无法批准此卡片。"))
     m["common.guideDismissError"] = listOf(Node.Text("无法关闭此卡片。"))
-}
-
-private fun putCommonZhHans4(m: MutableMap<String, List<Node>>) {
     m["common.guideChanged"] = listOf(Node.Text("✓ 已更改"))
     m["common.guideSentAgain"] = listOf(Node.Text("✓ 已重新发送"))
     m["common.guideChangeSetting"] = listOf(Node.Text("更改设置"))
     m["common.guideResendLast"] = listOf(Node.Text("重新发送上一条消息"))
     m["common.guideProposed"] = listOf(Node.Text("助手提出的建议"))
+}
+
+private fun putCommonZhHans4(m: MutableMap<String, List<Node>>) {
     m["common.guideReason"] = listOf(Node.Text("助手的理由："), Node.Arg("reason"))
     m["common.guideResend"] = listOf(Node.Text("重新发送"))
     m["common.guideDismissed"] = listOf(Node.Text("已关闭。未进行任何更改。"))
@@ -1343,7 +1328,7 @@ private fun putCommonZhHans4(m: MutableMap<String, List<Node>>) {
     m["common.guideSendChecks"] = listOf(Node.Text("发送给助手"))
 }
 
-internal val commonZhHans: Map<String, List<Node>> = buildMap(433) {
+internal val commonZhHans: Map<String, List<Node>> = buildMap(428) {
     putCommonZhHans0(this)
     putCommonZhHans1(this)
     putCommonZhHans2(this)

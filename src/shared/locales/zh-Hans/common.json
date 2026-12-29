@@ -344,11 +344,6 @@
   "helpStuckSendingToAdmin": "正在发送给 {name}…",
   "helpStuckAdminHint": "{name} · 将此对话作为任务发给对方",
   "helpStuckAdminError": "无法将此问题发送给管理员。",
-  "helpStuckReportGithub": "在 GitHub 上反馈",
-  "helpStuckReportGithubHint": "打开预填内容的 issue，提交前可先审阅。",
-  "helpStuckReportHeading": "反馈报告包含的内容",
-  "helpStuckReportNotIncluded": "不包含：仓库名、文件内容、密钥",
-  "helpStuckOpenGithub": "在 GitHub 上打开",
 
   "publicLiveNote": "实时更新 — 访问者可实时看到最新变化",
   "publicLiveBadge": "实时",

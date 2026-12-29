@@ -238,12 +238,12 @@ export interface HelpAskList {
 
 // ── Still stuck (board 02 ② right frame, side note 5) ───────────────────────────────────────────────────────────
 
-/** Where the release this instance runs came from, when the server is not told otherwise (ORBIT_RELEASE_REPOSITORY). */
+/** Orbit's own repository on GitHub, as `owner/repo`. */
 export const ORBIT_RELEASE_REPOSITORY_DEFAULT = 'jianghailong-xy/orbit';
 
 /** POST /api/help/ask/:id/stuck: which way out of Still stuck the person took. */
 export interface HelpAskStuckBody {
-  choice: 'github' | 'retry';
+  choice: 'retry';
 }
 
 /** GET /api/help/ask/:id/stuck: what the Still stuck card offers for this Ask. */
@@ -252,15 +252,6 @@ export interface HelpAskStuck {
   admin: { name: string } | null;
   /** Already sent: to whom, and when. */
   sentToAdmin: { adminName: string; at: string } | null;
-  report: {
-    /** `owner/repo` on GitHub: where the instance's release came from. */
-    repository: string;
-    /**
-     * Words a report must not carry because they name the person's code: their workspaces' names, folders and
-     * repositories. Never shown; the report builder takes them out.
-     */
-    privateNames: string[];
-  };
 }
 
 /** POST /api/help/ask/:id/admin: the conversation, as the person saw it. */

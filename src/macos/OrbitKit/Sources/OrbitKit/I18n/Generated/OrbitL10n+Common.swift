@@ -346,11 +346,6 @@ extension OrbitL10n {
         public static let helpStuckSendingToAdmin = "common.helpStuckSendingToAdmin"
         public static let helpStuckAdminHint = "common.helpStuckAdminHint"
         public static let helpStuckAdminError = "common.helpStuckAdminError"
-        public static let helpStuckReportGithub = "common.helpStuckReportGithub"
-        public static let helpStuckReportGithubHint = "common.helpStuckReportGithubHint"
-        public static let helpStuckReportHeading = "common.helpStuckReportHeading"
-        public static let helpStuckReportNotIncluded = "common.helpStuckReportNotIncluded"
-        public static let helpStuckOpenGithub = "common.helpStuckOpenGithub"
         public static let publicLiveNote = "common.publicLiveNote"
         public static let publicLiveBadge = "common.publicLiveBadge"
         public static let publicReadOnly = "common.publicReadOnly"
@@ -437,7 +432,7 @@ extension OrbitL10n {
     }
 
     static let commonEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 433)
+        var m = [String: [Node]](minimumCapacity: 428)
         fillCommonEn0(&m)
         fillCommonEn1(&m)
         fillCommonEn2(&m)
@@ -801,11 +796,6 @@ extension OrbitL10n {
         m["common.helpStuckSendingToAdmin"] = [.text("Sending to "), .arg("name"), .text("…")]
         m["common.helpStuckAdminHint"] = [.arg("name"), .text(" · sends this chat as a task")]
         m["common.helpStuckAdminError"] = [.text("The question could not be sent to your admin.")]
-        m["common.helpStuckReportGithub"] = [.text("Report on GitHub")]
-        m["common.helpStuckReportGithubHint"] = [.text("Opens a prefilled issue. You review it first.")]
-        m["common.helpStuckReportHeading"] = [.text("What a report includes")]
-        m["common.helpStuckReportNotIncluded"] = [.text("Not included: repository names, file contents, keys")]
-        m["common.helpStuckOpenGithub"] = [.text("Open on GitHub")]
         m["common.publicLiveNote"] = [.text("Live — viewers see changes as they happen")]
         m["common.publicLiveBadge"] = [.text("Live")]
         m["common.publicReadOnly"] = [.text("Read-only")]
@@ -856,14 +846,14 @@ extension OrbitL10n {
         m["common.guideCopyCommand"] = [.text("Copy command")]
         m["common.guideApproveError"] = [.text("The card could not be approved.")]
         m["common.guideDismissError"] = [.text("The card could not be dismissed.")]
-    }
-
-    private static func fillCommonEn4(_ m: inout [String: [Node]]) {
         m["common.guideChanged"] = [.text("✓ Changed")]
         m["common.guideSentAgain"] = [.text("✓ Sent again")]
         m["common.guideChangeSetting"] = [.text("Change a setting")]
         m["common.guideResendLast"] = [.text("Re-send the last message")]
         m["common.guideProposed"] = [.text("Proposed by the assistant")]
+    }
+
+    private static func fillCommonEn4(_ m: inout [String: [Node]]) {
         m["common.guideReason"] = [.text("The assistant's reason: "), .arg("reason")]
         m["common.guideResend"] = [.text("Re-send")]
         m["common.guideDismissed"] = [.text("Dismissed. Nothing was changed.")]
@@ -895,7 +885,7 @@ extension OrbitL10n {
     }
 
     static let commonZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 433)
+        var m = [String: [Node]](minimumCapacity: 428)
         fillCommonZhHans0(&m)
         fillCommonZhHans1(&m)
         fillCommonZhHans2(&m)
@@ -1259,11 +1249,6 @@ extension OrbitL10n {
         m["common.helpStuckSendingToAdmin"] = [.text("正在发送给 "), .arg("name"), .text("…")]
         m["common.helpStuckAdminHint"] = [.arg("name"), .text(" · 将此对话作为任务发给对方")]
         m["common.helpStuckAdminError"] = [.text("无法将此问题发送给管理员。")]
-        m["common.helpStuckReportGithub"] = [.text("在 GitHub 上反馈")]
-        m["common.helpStuckReportGithubHint"] = [.text("打开预填内容的 issue，提交前可先审阅。")]
-        m["common.helpStuckReportHeading"] = [.text("反馈报告包含的内容")]
-        m["common.helpStuckReportNotIncluded"] = [.text("不包含：仓库名、文件内容、密钥")]
-        m["common.helpStuckOpenGithub"] = [.text("在 GitHub 上打开")]
         m["common.publicLiveNote"] = [.text("实时更新 — 访问者可实时看到最新变化")]
         m["common.publicLiveBadge"] = [.text("实时")]
         m["common.publicReadOnly"] = [.text("只读")]
@@ -1314,14 +1299,14 @@ extension OrbitL10n {
         m["common.guideCopyCommand"] = [.text("复制命令")]
         m["common.guideApproveError"] = [.text("无法批准此卡片。")]
         m["common.guideDismissError"] = [.text("无法关闭此卡片。")]
-    }
-
-    private static func fillCommonZhHans4(_ m: inout [String: [Node]]) {
         m["common.guideChanged"] = [.text("✓ 已更改")]
         m["common.guideSentAgain"] = [.text("✓ 已重新发送")]
         m["common.guideChangeSetting"] = [.text("更改设置")]
         m["common.guideResendLast"] = [.text("重新发送上一条消息")]
         m["common.guideProposed"] = [.text("助手提出的建议")]
+    }
+
+    private static func fillCommonZhHans4(_ m: inout [String: [Node]]) {
         m["common.guideReason"] = [.text("助手的理由："), .arg("reason")]
         m["common.guideResend"] = [.text("重新发送")]
         m["common.guideDismissed"] = [.text("已关闭。未进行任何更改。")]

@@ -348,11 +348,6 @@ export interface MessageParams {
   "common.helpStuckSendingToAdmin": { name: string };
   "common.helpStuckAdminHint": { name: string };
   "common.helpStuckAdminError": undefined;
-  "common.helpStuckReportGithub": undefined;
-  "common.helpStuckReportGithubHint": undefined;
-  "common.helpStuckReportHeading": undefined;
-  "common.helpStuckReportNotIncluded": undefined;
-  "common.helpStuckOpenGithub": undefined;
   "common.publicLiveNote": undefined;
   "common.publicLiveBadge": undefined;
   "common.publicReadOnly": undefined;

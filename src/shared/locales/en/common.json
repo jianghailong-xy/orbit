@@ -344,11 +344,6 @@
   "helpStuckSendingToAdmin": "Sending to {name}…",
   "helpStuckAdminHint": "{name} · sends this chat as a task",
   "helpStuckAdminError": "The question could not be sent to your admin.",
-  "helpStuckReportGithub": "Report on GitHub",
-  "helpStuckReportGithubHint": "Opens a prefilled issue. You review it first.",
-  "helpStuckReportHeading": "What a report includes",
-  "helpStuckReportNotIncluded": "Not included: repository names, file contents, keys",
-  "helpStuckOpenGithub": "Open on GitHub",
 
   "publicLiveNote": "Live — viewers see changes as they happen",
   "publicLiveBadge": "Live",

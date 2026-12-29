@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { CheckOutlined, CloseOutlined, EditOutlined, ExportOutlined, FileTextOutlined, GithubOutlined, RightOutlined } from '@ant-design/icons';
+import { CheckOutlined, CloseOutlined, EditOutlined, FileTextOutlined, RightOutlined } from '@ant-design/icons';
 import { guideObjectLabel, type GuideActionCard, type GuideCheck, type HelpAskPage } from '@orbit/shared';
 import Markdown from '../Markdown';
 import { SessionComposer } from '../WorkspaceView';
@@ -33,10 +33,6 @@ import {
   askYourAdmin,
   helpAskStuckQuery,
   recordStuck,
-  REPORT_NOT_INCLUDED,
-  reportBody,
-  reportIssueUrl,
-  reportTitle,
 } from '../../lib/help/stillStuck';
 import { useVisibleHelpErrors } from '../../lib/help/useVisibleHelpErrors';
 import { useLocale } from '../../lib/locale';
@@ -355,7 +351,6 @@ export function AskConversation({
             stillStuck={
               <StillStuck
                 askId={askId}
-                exchanges={exchanges}
                 onTellIt={() => composer.current?.focus()}
               />
             }
@@ -453,8 +448,6 @@ function Exchange({
   );
 }
 
-declare const __APP_VERSION__: string;
-
 /** Two letters for the admin's mark: "Alex Li" → "AL". */
 const initialsOf = (name: string) =>
   name.trim().split(/\s+/u).slice(0, 2).map((w) => w.charAt(0).toUpperCase()).join('') || '?';
@@ -462,16 +455,13 @@ const initialsOf = (name: string) =>
 /**
  * Still stuck (board 02 ② right frame, side note 5): under an answer the person said No to. Tell it what's still
  * wrong puts the cursor in this Ask's own composer; Ask your admin — to a person who is not an admin — has the server
- * send the conversation to an admin as a task in their list; Report on GitHub shows exactly what a report carries, then opens
- * a new issue with it on the repository this Orbit was released from.
+ * send the conversation to an admin as a task in their list.
  */
 function StillStuck({
   askId,
-  exchanges,
   onTellIt,
 }: {
   askId: string;
-  exchanges: readonly AskExchange[];
   onTellIt: () => void;
 }) {
   const { t } = useLocale();
@@ -480,18 +470,8 @@ function StillStuck({
   const toast = useToast();
   const [sent, setSent] = useState<{ adminName: string } | null>(null);
   const [sending, setSending] = useState(false);
-  const [reviewing, setReviewing] = useState(false);
   const data = stuck.data;
   const withAdmin = sent ?? data?.sentToAdmin ?? null;
-  const conversation = exchanges.map((ex) => ({ question: ex.question, answer: ex.answer }));
-  const body = data
-    ? reportBody({
-        orbitVersion: __APP_VERSION__,
-        client: 'web',
-        exchanges: conversation,
-        privateNames: data.report.privateNames,
-      })
-    : '';
   const sendToAdmin = async () => {
     if (sending || withAdmin) return;
     setSending(true);
@@ -505,11 +485,6 @@ function StillStuck({
     } finally {
       setSending(false);
     }
-  };
-  const openIssue = () => {
-    if (!data) return;
-    const url = reportIssueUrl(data.report.repository, reportTitle(exchanges[0]?.question ?? 'Ask', data.report.privateNames), body);
-    window.open(url, '_blank', 'noopener,noreferrer');
   };
   return (
     <div className="help-ask-still-stuck" data-help-still-stuck>
@@ -549,38 +524,7 @@ function StillStuck({
             {withAdmin ? <CheckOutlined className="help-ask-stuck-chevron" /> : <RightOutlined className="help-ask-stuck-chevron" />}
           </button>
         )}
-        <button
-          type="button"
-          className="help-ask-stuck-row"
-          data-row-focus=""
-          data-help-stuck="github"
-          aria-expanded={reviewing}
-          disabled={!data}
-          onClick={() => {
-            if (!reviewing) recordStuck(askId, 'github');
-            setReviewing(!reviewing);
-          }}
-        >
-          <span className="help-ask-stuck-icon is-github" aria-hidden><GithubOutlined /></span>
-          <span className="help-ask-stuck-text">
-            <span>{t('common.helpStuckReportGithub')}</span>
-            <span className="help-ask-stuck-note">{t('common.helpStuckReportGithubHint')}</span>
-          </span>
-          <ExportOutlined className="help-ask-stuck-chevron" />
-        </button>
       </div>
-      {reviewing && data && (
-        <div className="help-ask-report" data-help-report>
-          <div className="help-ask-report-heading">{t('common.helpStuckReportHeading')}</div>
-          <pre className="help-ask-report-body" data-help-report-body>{body}</pre>
-          <div className="help-ask-report-foot">
-            <span>{t('common.helpStuckReportNotIncluded')}.</span>
-            <button type="button" className="help-ask-primary" onClick={openIssue}>
-              {t('common.helpStuckOpenGithub')} <ExportOutlined />
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

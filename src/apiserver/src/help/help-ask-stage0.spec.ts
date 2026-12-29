@@ -46,15 +46,15 @@ test('Ask admission and measurements on migrated PostgreSQL (PGlite)', async (t)
       assert.equal(before.stuckRetry + before.stuckGithub + before.stuckAdmin, 0);
       await assert.rejects(ask.recordStuck(other, id, 'retry'), { status: 404 });
       const user = { userId: owner } as Parameters<typeof controller.recordStuck>[0];
-      await controller.recordStuck(user, id, { choice: 'github' });
       await controller.recordStuck(user, id, { choice: 'retry' });
       await controller.recordStuck(user, id, { choice: 'retry' });
+      assert.throws(() => controller.recordStuck(user, id, { choice: 'github' } as unknown as HelpAskStuckBody), { status: 400 });
       assert.throws(() => controller.recordStuck(user, id, { choice: 'admin' } as unknown as HelpAskStuckBody), { status: 400 });
       // Simulate a repeat hand-off, so there is no task to create.
       await prisma.$executeRaw`UPDATE help_ask_conversation SET sent_to_admin_at = now() WHERE id = ${id}::uuid`;
       await ask.askAdmin(owner, id);
       const after = await row();
-      assert.deepEqual([after.stuckRetry, after.stuckGithub, after.stuckAdmin], [2, 1, 1]);
+      assert.deepEqual([after.stuckRetry, after.stuckGithub, after.stuckAdmin], [2, 0, 1]);
       assert.deepEqual(after.updatedAt, before.updatedAt);
     });
 
