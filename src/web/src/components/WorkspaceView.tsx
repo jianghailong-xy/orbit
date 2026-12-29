@@ -381,6 +381,7 @@ import {
   currentEngineChoice,
   draftFallback,
   currentProviderChoice,
+  accountChoices,
   blockEngineChoices,
   engineChoices,
   engineTitleFor,
@@ -11416,15 +11417,19 @@ export function WorkspaceView({
   // entirely — the common case, one Claude sign-in and no keys. The one row that is not among them is
   // the session's own provider when its engine no longer lists it (a key turned off or deleted, the
   // legacy built-in `dsh`): it has no natural position, so it leads.
-  const providerSwitchChoices = useMemo(
-    (): ProviderChoice[] =>
-      !(live || resumable || !selected)
-        ? []
-        : shownProviderListed
-          ? shownEngineProviders
-          : [currentProviderChoice(shownEngine, shownProvider, shownEngineProviders, choiceSources), ...shownEngineProviders],
-    [live, resumable, selected, shownProviderListed, shownEngineProviders, shownEngine, shownProvider, choiceSources],
-  );
+  // The sign-in's accounts say the quota the shown model spends: another model group's stops nothing here.
+  const providerSwitchChoices = useMemo((): ProviderChoice[] => {
+    if (!(live || resumable || !selected)) return [];
+    const health = runner.engines?.find((entry) => entry.engine === shownEngine);
+    const listed = shownEngineProviders.map((choice) =>
+      choice.accounts
+        ? { ...choice, accounts: accountChoices(shownEngine, health, withEnginePlanUsage(runner.planUsage, runner.engines), t, shownModel) }
+        : choice,
+    );
+    return shownProviderListed
+      ? listed
+      : [currentProviderChoice(shownEngine, shownProvider, shownEngineProviders, choiceSources), ...listed];
+  }, [live, resumable, selected, shownProviderListed, shownEngineProviders, shownEngine, shownProvider, choiceSources, runner, shownModel, t]);
   const { tokens: contextTokens, window: reportedContextWindow } = lastContextReading(events);
   // Remedy + retry for a sign-in failure card in the transcript. Retry is offered only when
   // there's actually a message to re-send and the session can take one — a trashed/missing

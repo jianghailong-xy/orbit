@@ -351,6 +351,22 @@ final class AntigravityAccountsTests: XCTestCase {
         ], "it runs, on the key: not an account that is signed out")
     }
 
+    /// A session on a Gemini model is not told of a spent third-party week: each account's row weighs
+    /// only the buckets the model spends.
+    func testThePickerWeighsOnlyTheBucketsTheModelSpends() throws {
+        let spent = buckets([0.98, 0.94, 0, 1], weekly: "2026-10-10T17:31:00Z", fiveHour: "2026-10-06T14:28:00Z")
+        let hpc = try runner(engine(accounts: [("default", nil, "yes"), (work, "Work", "yes")],
+                                    defaultBuckets: spent, others: [work: workBuckets]))
+        let health = try XCTUnwrap(hpc.engines?.first { $0.engine == "antigravity" })
+        let usage = CodexAccounts.usage("antigravity", planUsage: nil, engines: hpc.engines)
+        func quotas(_ model: String?) -> [String?]? {
+            SessionProviderChoices.accountChoices(health, usage: usage, now: now, model: model)?.map(\.quota)
+        }
+        XCTAssertEqual(quotas("gemini-4-neon"), ["gemini-5h 6%", "gemini-5h 96%"])
+        XCTAssertEqual(quotas("claude-opus-5-5"), ["3p-weekly 100%", "3p-weekly 0%"])
+        XCTAssertEqual(quotas(nil), ["3p-weekly 100%", "gemini-5h 96%"])
+    }
+
     // MARK: Needs Attention
 
     /// A nearly spent Antigravity quota is weighed by what it has used, as every other engine's is:

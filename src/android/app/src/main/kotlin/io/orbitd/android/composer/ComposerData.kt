@@ -18,6 +18,7 @@ import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.management.UsageRow
 import io.orbitd.android.management.accountSnapshot
 import io.orbitd.android.management.accountSnapshotReported
+import io.orbitd.android.management.antigravityModelBuckets
 import io.orbitd.android.management.bindingRow
 import io.orbitd.android.management.cursorUsageLimit
 import io.orbitd.android.management.usageRows
@@ -648,8 +649,9 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
     /** Whether a session here moves to another of the runner's [provider] accounts (EngineAccounts.moveCapability). */
     fun movesAccounts(provider: String) = EngineAccounts.moveCapability(provider) in runner.strings("capabilities")
     /** SessionProviderChoices.accountChoices: the runner's accounts of [provider] as rows, each with its own quota;
-     *  one signed out on this runner is not one it can run, so it gets no row. */
-    fun accountChoices(provider: String): List<AccountChoice> {
+     *  one signed out on this runner is not one it can run, so it gets no row. On Antigravity the windows weighed are those a
+     *  session on [model] spends ([antigravityModelBuckets]); every one when no model is named. */
+    fun accountChoices(provider: String, model: String? = null): List<AccountChoice> {
         val health = runner.objects("engines").firstOrNull { it.text("engine") == provider } ?: return emptyList()
         val accounts = accounts(provider)
         val usage = EngineAccounts.usage(provider, runner)
@@ -664,9 +666,11 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
                 return@map AccountChoice(id, label, CursorRuntime.SPENT, nearLimit = true)
             }
             val own = if (account.text("auth") == "yes") accountSnapshot(usage, id) else null
-            val rows = own?.let(::usageRows).orEmpty()
+            val spends = if (own != null && provider == ProviderEngines.ANTIGRAVITY)
+                antigravityModelBuckets(own.objects("buckets"), model).map { it.text("id") }.toSet() else null
+            val rows = own?.let(::usageRows).orEmpty().filter { spends == null || it.key in spends }
             // The window closest to its limit; a row that counts what is left has its tightest in the binding one.
-            val row = if (rows.any { it.remaining }) own?.let { bindingRow(it, System.currentTimeMillis()) } else rows.maxByOrNull { it.percent }
+            val row = if (rows.any { it.remaining }) own?.let { bindingRow(it, System.currentTimeMillis(), model) } else rows.maxByOrNull { it.percent }
             AccountChoice(id, label, row?.let { quotaText(it, provider) }, (row?.utilization ?: 0.0) >= 90)
         }
     }

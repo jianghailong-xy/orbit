@@ -1631,7 +1631,7 @@ final class ConsoleModel {
     var accountChoices: [AccountChoice] {
         guard accountRowsOffered, let engine = accountEngine else { return [] }
         return SessionProviderChoices.accountChoices(runnerEngines?.first(where: { $0.engine == engine }),
-                                                     usage: engineUsage(engine)) ?? []
+                                                     usage: engineUsage(engine), model: modelID) ?? []
     }
     /// The runner's other accounts of this live session's engine, a line each in the Plan usage
     /// popover (web `planUsageOthers`). Listed even where the runner can't carry the conversation
@@ -1693,7 +1693,8 @@ final class ConsoleModel {
               !accountsRegionBlocked(engine) else { return [] }
         guard accountsMove(engine) else { return [] }
         return SessionProviderChoices.accountChoices(runnerEngines?.first(where: { $0.engine == engine }),
-                                                     usage: engineUsage(engine)) ?? []
+                                                     usage: engineUsage(engine),
+                                                     model: engine == self.engine ? modelID : nil) ?? []
     }
     private(set) var modelCatalog: RunnerModelCatalog?
     private var runtimeDefaultModels: [String: String]?

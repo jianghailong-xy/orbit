@@ -457,7 +457,7 @@ private fun ProviderSubmenuContent(
         own.forEach { option ->
             val here = option.id == provider
             val accounts = if (option.kind != CredentialKind.LOGIN || option.unavailable != null && !here || option.regionBlocked) emptyList()
-            else catalog.accountChoices(engine).takeIf {
+            else catalog.accountChoices(engine, detail.text("model")).takeIf {
                 it.size >= 2 && (draft || here && (catalog.movesAccounts(engine) || engine == CursorRuntime.ENGINE))
             }.orEmpty()
             if (accounts.isEmpty()) {
