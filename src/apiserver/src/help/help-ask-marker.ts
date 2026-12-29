@@ -44,6 +44,15 @@ export function readHelpAskPage(value: unknown): HelpAskPage | null {
   return { route, label: label.trim(), errors: list as string[] };
 }
 
+/** A stored page, or null when it no longer reads as one. */
+export function readPageOrNull(value: unknown): ReturnType<typeof readHelpAskPage> {
+  try {
+    return readHelpAskPage(value);
+  } catch {
+    return null;
+  }
+}
+
 /** The first question as a title: one line, at most TITLE_CHARS. */
 export function helpAskTitle(content: string): string {
   const line = content.trim().replace(/\s+/gu, ' ');
@@ -60,4 +69,3 @@ export function helpAskOutcome(
   if (turn === 'QUEUED' || turn === 'IN_FLIGHT' || isSessionGenerating(session)) return 'working';
   return 'answered';
 }
-

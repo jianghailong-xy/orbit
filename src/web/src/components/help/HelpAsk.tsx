@@ -3,8 +3,8 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { CheckOutlined, CloseOutlined, EditOutlined, ExportOutlined, FileTextOutlined, GithubOutlined, RightOutlined } from '@ant-design/icons';
-import { guideObjectLabel, type GuideActionCard, type GuideCheck, type HelpAskPage } from '@orbit/shared';
+import { CheckOutlined, CloseOutlined, EditOutlined, FileTextOutlined, RightOutlined } from '@ant-design/icons';
+import { guideObjectLabel, type GuideActionCard, type GuideCheck, type GuideFeedbackCard, type HelpAskPage } from '@orbit/shared';
 import Markdown from '../Markdown';
 import { SessionComposer } from '../WorkspaceView';
 import { forThisPage, routeLabel } from '../../lib/help/drawerArticles';
@@ -20,6 +20,7 @@ import {
   checksUnder,
   citationOf,
   createHelpAsk,
+  feedbackUnder,
   followUpHelpAsk,
   helpAskQuery,
   parseAnswer,
@@ -33,10 +34,6 @@ import {
   askYourAdmin,
   helpAskStuckQuery,
   recordStuck,
-  REPORT_NOT_INCLUDED,
-  reportBody,
-  reportIssueUrl,
-  reportTitle,
 } from '../../lib/help/stillStuck';
 import { useVisibleHelpErrors } from '../../lib/help/useVisibleHelpErrors';
 import { useLocale } from '../../lib/locale';
@@ -45,6 +42,7 @@ import { runnerIsOffline, type AttentionRunner } from '../../lib/runnerAttention
 import { useToast } from '../../lib/toast';
 import { GuideActionView, GuideCommandCard } from './GuideActions';
 import { GuideCheckOfferCard, GuideCheckView } from './GuideChecks';
+import { GuideFeedbackView } from './GuideFeedback';
 import './HelpAsk.css';
 
 type ComposerSelection = { start: number; end: number; direction: 'forward' | 'backward' | 'none' };
@@ -350,12 +348,13 @@ export function AskConversation({
             last={i === exchanges.length - 1}
             checks={checksUnder(checks, exchanges, i)}
             action={actionUnder(data?.actions ?? [], ex)}
+            feedback={feedbackUnder(data?.feedback ?? [], ex)}
+            pageLabel={data?.page?.label ?? null}
             onOpenArticle={onOpenArticle}
             unknownCause={!!data?.failure && !data.failure.failureKind && i === 0}
             stillStuck={
               <StillStuck
                 askId={askId}
-                exchanges={exchanges}
                 onTellIt={() => composer.current?.focus()}
               />
             }
@@ -399,6 +398,8 @@ function Exchange({
   last,
   checks,
   action,
+  feedback,
+  pageLabel,
   unknownCause,
   onOpenArticle,
   stillStuck,
@@ -413,6 +414,10 @@ function Exchange({
   checks: readonly GuideCheck[];
   /** The card this answer proposed that waits for, or had, the owner's decision. */
   action: GuideActionCard | null;
+  /** The Send feedback card this answer offered. */
+  feedback: GuideFeedbackCard | null;
+  /** What the page this Ask was opened from is called, for the card to name. */
+  pageLabel: string | null;
   unknownCause: boolean;
   onOpenArticle: (slug: string, path: string) => void;
   /** The Still stuck card, shown under the last answer once it is answered No. */
@@ -441,6 +446,7 @@ function Exchange({
       ))}
       {exchange.card?.kind === 'copy-command' && <GuideCommandCard card={exchange.card} />}
       {action && <GuideActionView askId={askId} action={action} />}
+      {feedback && <GuideFeedbackView key={feedback.id} askId={askId} card={feedback} pageLabel={pageLabel} />}
       {last && !working && text && (
         <div className="help-ask-verdict">
           <span>{t('common.helpAskDidThisAnswer')}</span>
@@ -453,8 +459,6 @@ function Exchange({
   );
 }
 
-declare const __APP_VERSION__: string;
-
 /** Two letters for the admin's mark: "Alex Li" → "AL". */
 const initialsOf = (name: string) =>
   name.trim().split(/\s+/u).slice(0, 2).map((w) => w.charAt(0).toUpperCase()).join('') || '?';
@@ -462,16 +466,13 @@ const initialsOf = (name: string) =>
 /**
  * Still stuck (board 02 ② right frame, side note 5): under an answer the person said No to. Tell it what's still
  * wrong puts the cursor in this Ask's own composer; Ask your admin — to a person who is not an admin — has the server
- * send the conversation to an admin as a task in their list; Report on GitHub shows exactly what a report carries, then opens
- * a new issue with it on the repository this Orbit was released from.
+ * send the conversation to an admin as a task in their list.
  */
 function StillStuck({
   askId,
-  exchanges,
   onTellIt,
 }: {
   askId: string;
-  exchanges: readonly AskExchange[];
   onTellIt: () => void;
 }) {
   const { t } = useLocale();
@@ -480,18 +481,8 @@ function StillStuck({
   const toast = useToast();
   const [sent, setSent] = useState<{ adminName: string } | null>(null);
   const [sending, setSending] = useState(false);
-  const [reviewing, setReviewing] = useState(false);
   const data = stuck.data;
   const withAdmin = sent ?? data?.sentToAdmin ?? null;
-  const conversation = exchanges.map((ex) => ({ question: ex.question, answer: ex.answer }));
-  const body = data
-    ? reportBody({
-        orbitVersion: __APP_VERSION__,
-        client: 'web',
-        exchanges: conversation,
-        privateNames: data.report.privateNames,
-      })
-    : '';
   const sendToAdmin = async () => {
     if (sending || withAdmin) return;
     setSending(true);
@@ -505,11 +496,6 @@ function StillStuck({
     } finally {
       setSending(false);
     }
-  };
-  const openIssue = () => {
-    if (!data) return;
-    const url = reportIssueUrl(data.report.repository, reportTitle(exchanges[0]?.question ?? 'Ask', data.report.privateNames), body);
-    window.open(url, '_blank', 'noopener,noreferrer');
   };
   return (
     <div className="help-ask-still-stuck" data-help-still-stuck>
@@ -549,38 +535,7 @@ function StillStuck({
             {withAdmin ? <CheckOutlined className="help-ask-stuck-chevron" /> : <RightOutlined className="help-ask-stuck-chevron" />}
           </button>
         )}
-        <button
-          type="button"
-          className="help-ask-stuck-row"
-          data-row-focus=""
-          data-help-stuck="github"
-          aria-expanded={reviewing}
-          disabled={!data}
-          onClick={() => {
-            if (!reviewing) recordStuck(askId, 'github');
-            setReviewing(!reviewing);
-          }}
-        >
-          <span className="help-ask-stuck-icon is-github" aria-hidden><GithubOutlined /></span>
-          <span className="help-ask-stuck-text">
-            <span>{t('common.helpStuckReportGithub')}</span>
-            <span className="help-ask-stuck-note">{t('common.helpStuckReportGithubHint')}</span>
-          </span>
-          <ExportOutlined className="help-ask-stuck-chevron" />
-        </button>
       </div>
-      {reviewing && data && (
-        <div className="help-ask-report" data-help-report>
-          <div className="help-ask-report-heading">{t('common.helpStuckReportHeading')}</div>
-          <pre className="help-ask-report-body" data-help-report-body>{body}</pre>
-          <div className="help-ask-report-foot">
-            <span>{t('common.helpStuckReportNotIncluded')}.</span>
-            <button type="button" className="help-ask-primary" onClick={openIssue}>
-              {t('common.helpStuckOpenGithub')} <ExportOutlined />
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

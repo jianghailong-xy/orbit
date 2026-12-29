@@ -212,6 +212,17 @@ data:
       $K set env deploy/registry "$1" && $K rollout status deploy/registry --timeout=300s
     }
     is_readonly() { $K set env deploy/registry --list | grep -q "^$READONLY="; }
+    # Whether the registry says no to an upload. Just after a restart the cluster can still send a connection to the Pod
+    # that is gone, where it hangs for 2 minutes: so a short wait for each answer, and another try when there is none.
+    refuses_uploads() {
+      local code
+      for _ in $(seq 30); do
+        code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST "$R/v2/orbit-registry-prune/blobs/uploads/")
+        [ "$code" = 000 ] || break
+        sleep 2
+      done
+      [ "$code" = 405 ]
+    }
     accept_uploads() {
       set_registry "$READONLY-" && ! is_readonly && return 0
       log "the registry may still refuse uploads: kubectl -n orbit-registry set env deploy/registry $READONLY-"
@@ -447,18 +458,18 @@ data:
         trap accept_uploads EXIT
         gc=""
         trap '[ -z "$gc" ] || kill "$gc"; exit 1' TERM INT
-        if set_registry "$READONLY={\"enabled\":true}" \
-          && [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$R/v2/orbit-registry-prune/blobs/uploads/")" = 405 ]; then
+        outcome="GC deferred"
+        if set_registry "$READONLY={\"enabled\":true}" && refuses_uploads; then
           log "GC start (deleted $deleted manifests), uploads refused"
           $K exec deploy/registry -- registry garbage-collect /etc/docker/registry/config.yml >> "$STATE/prune.log" 2>&1 &
           gc=$!
-          wait "$gc" || log "GC failed"
+          if wait "$gc"; then outcome="GC done"; else outcome="GC failed"; fi
         else
-          log "the registry does not refuse uploads; deferring GC"
+          log "the registry does not refuse uploads"
         fi
         trap - EXIT
         accept_uploads || exit 1
-        log "GC done, uploads accepted again"
+        log "$outcome, uploads accepted again"
       fi
     elif [ "$DRY" = 1 ]; then
       log "DRY run done"

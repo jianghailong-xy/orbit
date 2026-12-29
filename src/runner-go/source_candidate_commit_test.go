@@ -301,3 +301,65 @@ func TestCheckMutatedTreeEnforcesCleanCandidateCheckout(t *testing.T) {
 		}
 	})
 }
+
+// A candidate session at rest whose checkout is not on disk gets none: 200 cancelled Verify sessions attached at once
+// each had one made only to be removed (2026-12-29). Ending it then is no CHECK_MUTATED_TREE, and a claim that comes
+// instead makes the checkout, after which the check is as strict as ever.
+func TestACandidateSessionAtRestGetsItsCheckoutAtItsClaim(t *testing.T) {
+	repo, sha := initCheckoutTestRepo(t, map[string]string{"app.go": "package app\n"})
+	t.Setenv("ORBIT_HOME", t.TempDir())
+	atRest := func(pool *sessionPool, id string) (*ClaimedSession, string) {
+		job := candidateRestJob(id, repo, sha)
+		dir := pool.setupSupervisorCheckout(job, repo, false)
+		if dir == "" || job.SourceRefusal != nil || job.Detached == nil || job.WT != nil {
+			t.Fatalf("execDir %q, refusal %+v, Detached %+v, WT %+v", dir, job.SourceRefusal, job.Detached, job.WT)
+		}
+		if !checkoutAbsent(dir) {
+			t.Fatalf("a session at rest had its checkout made at %s", dir)
+		}
+		return job, dir
+	}
+
+	t.Run("ended before a claim", func(t *testing.T) {
+		job, _ := atRest(newSessionPool(2), "sess-rest-ended")
+		fin := RunFinalizeRequest{Status: stCancelled}
+		if v := finalizeCandidateCheckout(job, &fin); v != nil || fin.Status != stCancelled || fin.WorktreeDirty || fin.CaptureErrorCode != "" {
+			t.Fatalf("violation %v, finalize %+v, want a clean CANCELLED", v, fin)
+		}
+		if _, err := git(repo, "rev-parse", "--verify", "--quiet", absentRefName(job.SessionID)); err == nil {
+			t.Fatal("the ended session's absent mark was left behind")
+		}
+	})
+
+	t.Run("claimed", func(t *testing.T) {
+		pool := newSessionPool(2)
+		job, dir := atRest(pool, "sess-rest-claimed")
+		pool.register(job, func() {}, false)
+		if pool.canStartSynchronously(job.SessionID) {
+			t.Fatal("a claim that has a checkout to make would make it on the claim loop")
+		}
+		claim := candidateRestJob(job.SessionID, repo, sha)
+		restoreAbsentCheckout(pool, claim)
+		if claim.SourceRefusal != nil || mustGit(t, dir, "rev-parse", "HEAD") != sha {
+			t.Fatalf("the claim did not bring the checkout back: refusal %+v", claim.SourceRefusal)
+		}
+		if !pool.canStartSynchronously(job.SessionID) {
+			t.Fatal("a session whose checkout is back still counts as absent")
+		}
+		// Made, and gone since: that is not the mark's to excuse.
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+		fin := RunFinalizeRequest{Status: stSucceeded}
+		if v := finalizeCandidateCheckout(job, &fin); v == nil || fin.CaptureErrorCode != checkMutatedTreeCode {
+			t.Fatalf("violation %v, finalize %+v, want CHECK_MUTATED_TREE for a checkout that went away", v, fin)
+		}
+	})
+}
+
+func candidateRestJob(id, repo, sha string) *ClaimedSession {
+	return &ClaimedSession{SessionID: id, OpenedBy: openedByLandingVerifier, WorkDir: repo, Source: &SessionSource{
+		State: sourceStatePinned, Kind: sourceKindCandidateCommit, Ref: "refs/heads/orbit/candidate/cand-rest",
+		RevisionSha: sha, BaseSha: sha, RefAuthority: refAuthorityRunnerLocal,
+	}}
+}
