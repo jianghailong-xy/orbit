@@ -157,6 +157,22 @@ describe('CandidateReceiptCard Sandbox badge (agent-first-landing.md §6.4.1)', 
     vi.unstubAllGlobals();
   });
 
+  it('says how long a check has been quiet once on a details line', () => {
+    const step = shellStep('box', { status: 'RUNNING', finishedAt: null, quiet: true, quietSeconds: 1860, sandbox: {} });
+    const host = document.createElement('div');
+    host.innerHTML = renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <CandidateReceiptCard
+            candidate={candidate([step], { currentJobId: 'job-box', currentJobState: 'RUNNING' })}
+            projectId="P" variant="inline" now={NOW} details
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(host.querySelector('.candidate-step-line [data-quiet="true"]')?.textContent).toBe('Quiet for 31m');
+  });
+
   it('titles a STEP_SANDBOX_FAILED candidate by the sandbox, not as a failed shell check', () => {
     const failed = shellStep('box', {
       status: 'FAILED',

@@ -675,8 +675,8 @@
   white-space: nowrap;
 }
 
-/* A check's one line names only "Sandbox", whole: the image and CPU are in the opened check. */
-.candidate-step-line > .candidate-sandbox-badge { flex: none; }
+/* A check's one line keeps every badge whole; only the check's name is cut short. */
+.candidate-step-line > :is([class*='-badge'], .candidate-decision-chip) { flex: none; white-space: nowrap; }
 
 .candidate-sandbox-badge svg {
   flex: none;

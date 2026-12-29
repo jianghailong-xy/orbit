@@ -985,7 +985,7 @@ export function CandidateReceiptCard({
         ) : null}
         {step.quiet && (step.kind === 'AGENT_CHECK' || hasActiveJob) ? (
           <span className="candidate-quiet-badge" data-quiet="true">
-            {`${COPY.QUIET_BADGE} · ${quietLivenessLabel(step.quietSeconds, t)}`}
+            {details ? quietLivenessLabel(step.quietSeconds, t) : `${COPY.QUIET_BADGE} · ${quietLivenessLabel(step.quietSeconds, t)}`}
           </span>
         ) : null}
       </>
