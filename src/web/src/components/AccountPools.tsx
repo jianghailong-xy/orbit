@@ -717,7 +717,7 @@ function PoolCard({
   usePauseClock(pool.members.flatMap((member) => accountIsPaused(member.pausedUntil) ? [member.pausedUntil!] : []).sort()[0]);
   const { shared } = pool;
   const member = readByMember(pool);
-  const people = !!shared && hasPeople(shared);
+  const people = !!shared && (hasPeople(shared) || !!shared.team);
   return (
     <div className={`re-card pool-card${collapsed ? ' collapsed' : ''}`} data-pool={pool.id}>
       {/* As a runner card's head: a press anywhere on it — the space after the name, the gauge —
