@@ -40,6 +40,7 @@ func serviceCopyMain(mode string, args []string) int {
 		}
 		code := releaseExit(v.populate(importServiceTree))
 		if code == 0 {
+			v.reportSkipped()
 			// A copy already made reads nothing. Its sender still ends normally.
 			_, _ = io.Copy(io.Discard, os.Stdin)
 		}

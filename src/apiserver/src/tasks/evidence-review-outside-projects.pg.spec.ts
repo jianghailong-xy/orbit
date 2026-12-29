@@ -62,13 +62,14 @@ import {
   isConfirmationReviewContentTurn,
   queuedConfirmationReviewContent,
 } from './owner-confirmation-review-turn';
-import { readPendingEvidenceJudgments, type PendingEvidenceJudgment } from './pending-evidence-judgments';
+import { evidenceCardsOutsideProjects, readPendingEvidenceJudgments, type PendingEvidenceJudgment } from './pending-evidence-judgments';
 import { TaskCompletionEvidenceService } from './task-completion-evidence.service';
 import { TasksService } from './tasks.service';
 import '../test-support/dequeue-under-lease';
 import { turnStateOfWord } from '../sessions/session-turn-state';
 import type { SessionFixture } from '../test-support/session-word';
 import { seedToolCalls } from '../test-support/tool-call-events';
+import { OWNER_DECISION_SQL_SESSION_ID_LIMIT } from '../projects/owner-decision-scope';
 import { assertOwnerDecisionLongListMatchesShort } from '../test-support/owner-decision-scope';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -764,6 +765,71 @@ suite('outside a project the dispatching session settles the evidence, and the o
         assert.equal(await status(orphan.taskId), TaskStatus.DONE, 'the owner’s press settled it');
         assert.equal(await waitingOn(orphan.run), 0, 'and the row goes dark');
       });
+
+    /** A read by more sessions than the statements bind (`ownerDecisionSessionScope`): `asked`, and strangers. */
+    const longList = (asked: readonly string[]) =>
+      [...Array.from({ length: OWNER_DECISION_SQL_SESSION_ID_LIMIT }, () => randomUUID()), ...asked];
+
+    await t.test('a long list of sessions draws each card where the account-wide read draws it, and nowhere else', async () => {
+      const mine = new Set<string>();
+      const sessionsOf: string[] = [];
+      const waiting = async (title: string, dispatcher: string) => {
+        const work = await dispatched(title, dispatcher);
+        await submit(work, 'done');
+        // Read by its reviewer longer ago than the window, so the owner is asked.
+        await db.conversationTurn.updateMany({
+          where: { sessionId: dispatcher, clientTurnId: { startsWith: PREFIX } }, data: { deliveredAt: new Date(Date.now() - 2 * WINDOW_MS) },
+        });
+        mine.add(work.taskId);
+        sessionsOf.push(dispatcher, work.run);
+        return work;
+      };
+      const live = await conversation('placement: live');
+      const filed = await waiting('placement, open', live);
+      const started = await waiting('placement, in progress', live);
+      await db.task.update({ where: { id: started.taskId }, data: { status: TaskStatus.IN_PROGRESS } });
+      const trashed = await conversation('placement: to Trash');
+      const moved = await waiting('placement, dispatcher in Trash', trashed);
+      await db.session.update({ where: { id: trashed }, data: { deletedAt: new Date() } });
+      const gone = await conversation('placement: deleted for good');
+      const orphan = await waiting('placement, no dispatcher', gone);
+      await db.session.update({ where: { id: gone }, data: { deletedAt: new Date() } });
+      await sessions.purge(ownerId, gone);
+
+      const now = new Date();
+      const of = (cards: Awaited<ReturnType<typeof evidenceCardsOutsideProjects>>) =>
+        cards.filter((card) => mine.has(card.taskId)).sort((a, b) => a.taskId.localeCompare(b.taskId));
+      // No ids: every card of the account, placed by `ownerEvidenceCard` alone.
+      const account = of(await evidenceCardsOutsideProjects(db, ownerId, now));
+      assert.deepEqual(new Map(account.map((card) => [card.taskId, card.sessionId])), new Map([
+        [filed.taskId, live], [started.taskId, live], [moved.taskId, moved.run], [orphan.taskId, orphan.run],
+      ].sort(([a], [b]) => a.localeCompare(b)) as Array<[string, string]>));
+      assert.deepEqual(of(await evidenceCardsOutsideProjects(db, ownerId, now, longList(sessionsOf))), account);
+      for (const each of sessionsOf) {
+        assert.deepEqual(await evidenceCardsOutsideProjects(db, ownerId, now, longList([each])),
+          account.filter((card) => card.sessionId === each), 'one of them: its own cards, and no other');
+      }
+
+      // A card that moves while a long list is read: the dispatcher goes to Trash between the two statements.
+      const during = (write: () => Promise<unknown>) => new Proxy(db, {
+        get(target, key) {
+          const value = Reflect.get(target, key) as unknown;
+          if (key !== '$queryRaw') return typeof value === 'function' ? value.bind(target) : value;
+          return async (...args: unknown[]) => {
+            const rows = await (value as (...a: unknown[]) => Promise<unknown>).apply(target, args);
+            await write();
+            return rows;
+          };
+        },
+      });
+      const trash = (deletedAt: Date | null) => () => db.session.update({ where: { id: live }, data: { deletedAt } });
+      const moving = (asked: string[]) => evidenceCardsOutsideProjects(during(trash(now)), ownerId, now, longList(asked));
+      assert.deepEqual(await moving([live]), [], 'it is not reported for the run, which was not asked about');
+      await trash(null)();
+      assert.deepEqual((await moving([live, filed.run])).map((card) => [card.taskId, card.sessionId]), [[filed.taskId, filed.run]],
+        'asked about both, it is in the run');
+      await trash(null)();
+    });
 
     // (11) ----------------------------------------------------------------------------------------
     await t.test('(11) a dispatching session running a turn is handed the revision inside it, as a steer',

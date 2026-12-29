@@ -270,7 +270,7 @@ func (b *backupRun) recover(ctx context.Context, storage *resticServer) (*recove
 	}
 	// Nothing can be mounted here, so the folder is moved to where the server looks for it.
 	home := filepath.Join(b.vol, dataDir, b.job.Folder)
-	at, err := folderIn(root, keptFolder{b.job.Folder, postgresData}, true)
+	at, err := folderIn(root, keptFolder{name: b.job.Folder, path: postgresData}, true)
 	if err != nil {
 		return nil, err
 	}

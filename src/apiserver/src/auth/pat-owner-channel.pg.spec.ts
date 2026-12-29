@@ -98,7 +98,7 @@ Module._load = function (request) {
     exported.createServiceLifecycle = (prisma) => {
       const { ServiceLifecycle } = require(process.env.SPEC_BUILD_DIR + '/managed-runners/service-lifecycle.js');
       const none = new Proxy({}, { get: (_t, key) => { throw new Error('no cluster in this spec: ' + String(key)); } });
-      return new ServiceLifecycle(prisma, none, none, {}, process.env.SPEC_SERVICE_DEPLOYMENT, none, { enabled: true, allowlist: new Set() });
+      return new ServiceLifecycle(prisma, none, none, {}, process.env.SPEC_SERVICE_DEPLOYMENT, none, { enabled: true });
     };
   }
   return exported;

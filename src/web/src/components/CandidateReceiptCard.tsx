@@ -53,6 +53,7 @@ import {
   stepNeverRan,
   stepWaitsUpstream,
 } from '../lib/landingPolicy';
+import { copyText } from '../lib/clipboard';
 import { streamPoll } from '../lib/listBudget';
 import { useLocale } from '../lib/locale';
 import { projectOpenItemsQuery } from '../lib/queries';
@@ -612,6 +613,7 @@ export function CandidateReceiptCard({
   now = Date.now(),
   defaultExpanded,
   compact = false,
+  details = false,
 }: {
   candidate: ProjectLandingCandidateDto;
   projectId: string;
@@ -622,6 +624,8 @@ export function CandidateReceiptCard({
   defaultExpanded?: boolean;
   /** The conversation's card: always small, with its details in a popup. */
   compact?: boolean;
+  /** Inside the details popup (board `docs/mocks/landing-details-dialog`): checks first, the rest folded. */
+  details?: boolean;
 }): JSX.Element {
   const { t, resolved } = useLocale();
   const COPY = inlineLandingCopy(t);
@@ -646,6 +650,18 @@ export function CandidateReceiptCard({
   const [reviewerFoldOpen, setReviewerFoldOpen] = useState(false);
   const [declinedChecksOpen, setDeclinedChecksOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  // What the reader opened or closed in the details popup: a check's id, a group, or the review.
+  const [toggled, setToggled] = useState<ReadonlySet<string>>(() => new Set());
+  const toggle = (key: string) =>
+    setToggled((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  const [copiedStep, setCopiedStep] = useState<string | null>(null);
+  const copyCommand = async (stepId: string, command: string) => {
+    if (await copyText(command)) setCopiedStep(stepId);
+  };
 
   const prevStateRef = useRef(candidate.state);
   useEffect(() => {
@@ -910,6 +926,104 @@ export function CandidateReceiptCard({
     const stepFailed = step.status === 'FAILED';
     const needsDecision = stepNeedsDecision(step) && !handedOver;
     const sandbox = shellStepSandboxBadge(step, t);
+    const glyph = waits ? (
+      <span className="candidate-step-glyph is-waiting" role="img" aria-label={waitText}>○</span>
+    ) : handedOver ? (
+      <span className="candidate-step-glyph is-waiting" role="img" aria-label={REVIEW.NO_RESULT}>◇</span>
+    ) : !hasActiveJob && step.kind === 'SHELL' && step.status === 'RUNNING' ? (
+      <span className="candidate-step-glyph" aria-label={COPY.NO_ACTIVE_JOB}>○</span>
+    ) : (
+      <StepStatusGlyph status={step.status} />
+    );
+    const badges = (
+      <>
+        {needsDecision ? <span className="candidate-decision-chip">{REVIEW.NEEDS_A_DECISION}</span> : null}
+        {sandbox ? (
+          <span className="candidate-sandbox-badge" title={sandbox.title} data-step-sandbox="true">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
+              <path d="M8 1.75 13.5 4.75v6.5L8 14.25 2.5 11.25v-6.5z" />
+              <path d="M2.5 4.75 8 7.75l5.5-3M8 7.75v6.5" />
+            </svg>
+            <span>{COPY.SANDBOX_BADGE}</span>
+            {sandbox.detail ? <span className="candidate-sandbox-image">{`· ${sandbox.detail}`}</span> : null}
+          </span>
+        ) : null}
+        {step.status === 'REUSED' ? (
+          <span className="candidate-reused-badge">{COPY.REUSED_BADGE}</span>
+        ) : null}
+        {step.status === 'FAST_CARRIED' ? (
+          <span className="candidate-fast-carried-badge" data-fast-carried-step="true">{COPY.FAST_CARRIED_BADGE}</span>
+        ) : null}
+        {preexisting ? (
+          <span className="candidate-on-main-badge" data-on-main="true">{REVIEW.ON_MAIN_BADGE}</span>
+        ) : null}
+        {step.quiet && (step.kind === 'AGENT_CHECK' || hasActiveJob) ? (
+          <span className="candidate-quiet-badge" data-quiet="true">
+            {`${COPY.QUIET_BADGE} · ${quietLivenessLabel(step.quietSeconds, t)}`}
+          </span>
+        ) : null}
+      </>
+    );
+    const note = handedOver && step.summary ? (
+      <details className="candidate-step-note" data-verifier-note="true">
+        <summary>{REVIEW.VERIFIER_NOTE}</summary>
+        <div className="candidate-step-note-body">{step.summary}</div>
+      </details>
+    ) : null;
+    const link = step.kind === 'AGENT_CHECK' && step.verifierSessionId ? (
+      <SessionLinkAction
+        sessionId={step.verifierSessionId}
+        label={`${step.status === 'RUNNING' ? COPY.WATCH : stepFailed ? COPY.SCREENSHOT : COPY.REPORT} ›`}
+        onOpenSession={onOpenSession}
+      />
+    ) : null;
+    if (details) {
+      // One line per check. What stopped it stays in view; why it was planned and what it ran open on a press.
+      const attention = stepFailed || stepNeedsDecision(step) || preexisting || step.baseline?.outcome === 'RUNNING';
+      const open = toggled.has(step.id);
+      const command = step.spec.kind === 'SHELL' ? step.spec.command : '';
+      const said = step.spec.kind === 'AGENT_CHECK' ? (!attention && step.summary) || step.spec.instructions : '';
+      return (
+        <div
+          key={step.id}
+          className={`candidate-step-row is-line${stepFailed ? ' is-failed' : ''}${needsDecision ? ' is-needs-decision' : ''}${preexisting ? ' is-preexisting' : ''}`}
+          data-step-kind={step.kind}
+          data-step-status={step.status}
+        >
+          <div className="candidate-step-line">
+            {glyph}
+            <button type="button" className="candidate-step-toggle" aria-expanded={open} onClick={() => toggle(step.id)}>
+              {step.name}
+            </button>
+            {step.kind === 'AGENT_CHECK' ? <span className="candidate-step-kind is-agent">{COPY.AGENT_BADGE}</span> : null}
+            {badges}
+            <span className="candidate-step-right">
+              {stepDur ? <span>{stepDur}</span> : null}
+              {link}
+              <span className="candidate-step-chevron" aria-hidden="true">{open ? '▾' : '▸'}</span>
+            </span>
+          </div>
+          {attention && sub ? (
+            <div className={`candidate-step-body candidate-step-sub${sub.error ? ' is-error' : ''}${sub.error && command ? ' is-mono' : ''}`}>{sub.text}</div>
+          ) : null}
+          {note ? <div className="candidate-step-body">{note}</div> : null}
+          {open ? (
+            <div className="candidate-step-body" data-step-opened={step.id}>
+              {step.why ? <div className="candidate-step-sub">{t('projects.landingDetailsWhy', { why: step.why })}</div> : null}
+              {said ? <div className="candidate-step-said">{said}</div> : null}
+              {command ? (
+                <>
+                  <pre className="candidate-step-command" tabIndex={0}>{command}</pre>
+                  <button type="button" className="candidate-link-btn" onClick={() => void copyCommand(step.id, command)}>
+                    {copiedStep === step.id ? t('common.guideCopied') : t('common.guideCopyCommand')}
+                  </button>
+                </>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      );
+    }
     return (
       <div
         key={step.id}
@@ -917,68 +1031,25 @@ export function CandidateReceiptCard({
         data-step-kind={step.kind}
         data-step-status={step.status}
       >
-        {waits ? (
-          <span className="candidate-step-glyph is-waiting" role="img" aria-label={waitText}>○</span>
-        ) : handedOver ? (
-          <span className="candidate-step-glyph is-waiting" role="img" aria-label={REVIEW.NO_RESULT}>◇</span>
-        ) : !hasActiveJob && step.kind === 'SHELL' && step.status === 'RUNNING' ? (
-          <span className="candidate-step-glyph" aria-label={COPY.NO_ACTIVE_JOB}>○</span>
-        ) : (
-          <StepStatusGlyph status={step.status} />
-        )}
+        {glyph}
         <span className={`candidate-step-kind ${step.kind === 'SHELL' ? 'is-shell' : 'is-agent'}`}>
           {step.kind === 'SHELL' ? COPY.SHELL_BADGE : COPY.AGENT_BADGE}
         </span>
         <div className="candidate-step-main">
           <div className="candidate-step-name">
             <span>{step.name}</span>
-            {needsDecision ? <span className="candidate-decision-chip">{REVIEW.NEEDS_A_DECISION}</span> : null}
-            {sandbox ? (
-              <span className="candidate-sandbox-badge" title={sandbox.title} data-step-sandbox="true">
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M8 1.75 13.5 4.75v6.5L8 14.25 2.5 11.25v-6.5z" />
-                  <path d="M2.5 4.75 8 7.75l5.5-3M8 7.75v6.5" />
-                </svg>
-                <span>{COPY.SANDBOX_BADGE}</span>
-                {sandbox.detail ? <span className="candidate-sandbox-image">{`· ${sandbox.detail}`}</span> : null}
-              </span>
-            ) : null}
-            {step.status === 'REUSED' ? (
-              <span className="candidate-reused-badge">{COPY.REUSED_BADGE}</span>
-            ) : null}
-            {step.status === 'FAST_CARRIED' ? (
-              <span className="candidate-fast-carried-badge" data-fast-carried-step="true">{COPY.FAST_CARRIED_BADGE}</span>
-            ) : null}
-            {preexisting ? (
-              <span className="candidate-on-main-badge" data-on-main="true">{REVIEW.ON_MAIN_BADGE}</span>
-            ) : null}
-            {step.quiet && (step.kind === 'AGENT_CHECK' || hasActiveJob) ? (
-              <span className="candidate-quiet-badge" data-quiet="true">
-                {`${COPY.QUIET_BADGE} · ${quietLivenessLabel(step.quietSeconds, t)}`}
-              </span>
-            ) : null}
+            {badges}
           </div>
           {sub ? (
             <div className={`candidate-step-sub${sub.mono ? ' is-mono' : ''}${sub.error ? ' is-error' : ''}`}>
               {sub.text}
             </div>
           ) : null}
-          {handedOver && step.summary ? (
-            <details className="candidate-step-note" data-verifier-note="true">
-              <summary>{REVIEW.VERIFIER_NOTE}</summary>
-              <div className="candidate-step-note-body">{step.summary}</div>
-            </details>
-          ) : null}
+          {note}
         </div>
         <div className="candidate-step-right">
           {stepDur ? <span>{stepDur}</span> : null}
-          {step.kind === 'AGENT_CHECK' && step.verifierSessionId ? (
-            <SessionLinkAction
-              sessionId={step.verifierSessionId}
-              label={`${step.status === 'RUNNING' ? COPY.WATCH : stepFailed ? COPY.SCREENSHOT : COPY.REPORT} ›`}
-              onOpenSession={onOpenSession}
-            />
-          ) : null}
+          {link}
         </div>
       </div>
     );
@@ -995,7 +1066,31 @@ export function CandidateReceiptCard({
     return Number.isFinite(start) && Number.isFinite(end) ? sum + (end - start) / 1000 : sum;
   }, 0);
 
-  const stepsList = steps.length > 0 || candidate.pullRequest ? (
+  const pullRequestRow = candidate.pullRequest ? (
+    <div className="candidate-step-row" data-step-kind="GITHUB">
+      <CheckCircleFilled className="candidate-step-glyph is-ok" aria-hidden="true" />
+      <span className="candidate-step-kind is-github">{COPY.GITHUB_BADGE}</span>
+      <div className="candidate-step-main">
+        <div className="candidate-step-name">
+          {t('projects.landingCardPrChecks', { number: String(candidate.pullRequest.number) })}
+        </div>
+      </div>
+      <div className="candidate-step-right">
+        {candidate.pullRequest.url ? (
+          <a
+            className="candidate-link-btn"
+            href={candidate.pullRequest.url}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {`${COPY.PR} ›`}
+          </a>
+        ) : null}
+      </div>
+    </div>
+  ) : null;
+
+  const fullStepsList = steps.length > 0 || candidate.pullRequest ? (
     <div className="candidate-steps-list" data-candidate-steps="true">
       {foldShell ? (
         <>
@@ -1019,34 +1114,94 @@ export function CandidateReceiptCard({
       ) : (
         steps.map(stepRow)
       )}
-      {candidate.pullRequest ? (
-        <div className="candidate-step-row" data-step-kind="GITHUB">
-          <CheckCircleFilled className="candidate-step-glyph is-ok" aria-hidden="true" />
-          <span className="candidate-step-kind is-github">{COPY.GITHUB_BADGE}</span>
-          <div className="candidate-step-main">
-            <div className="candidate-step-name">
-              {t('projects.landingCardPrChecks', { number: String(candidate.pullRequest.number) })}
-            </div>
-          </div>
-          <div className="candidate-step-right">
-            {candidate.pullRequest.url ? (
-              <a
-                className="candidate-link-btn"
-                href={candidate.pullRequest.url}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {`${COPY.PR} ›`}
-              </a>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
+      {pullRequestRow}
     </div>
   ) : null;
 
+  // ── The details popup's checks: what needs someone, then what runs, then the folded rest ─────────
+  const passed = (s: ProjectLandingPlanStepDto) => s.status === 'PASSED' || s.status === 'REUSED' || s.status === 'FAST_CARRIED';
+  const settledChecks = terminal || isAwaiting;
+  const groups = [
+    { key: 'failed', label: 'projects.landingDetailsFailed', fold: false, steps: steps.filter((s) => s.status === 'FAILED') },
+    { key: 'decision', label: 'projects.landingDetailsDecision', fold: false, steps: steps.filter(stepNeedsDecision) },
+    { key: 'running', label: 'projects.landingDetailsRunning', fold: false, steps: steps.filter((s) => s.status === 'RUNNING') },
+    {
+      key: 'waiting',
+      label: settledChecks ? 'projects.landingDetailsNeverRan' : 'projects.landingDetailsWaiting',
+      fold: true,
+      steps: steps.filter(stepNeverRan),
+    },
+    { key: 'on-main', label: 'projects.landingDetailsOnMain', fold: false, steps: steps.filter((s) => s.status === 'PREEXISTING') },
+    { key: 'passed', label: 'projects.landingDetailsPassed', fold: true, steps: steps.filter(passed) },
+  ] as const;
+  const shownGroups = groups.filter((group) => group.steps.length > 0);
+  const groupWords = (group: (typeof groups)[number]) =>
+    group.key === 'decision'
+      ? t('projects.landingDetailsDecision', { count: group.steps.length })
+      : t(group.label as 'projects.landingDetailsPassed', { count: String(group.steps.length) });
+  const detailsStepsList = steps.length > 0 || candidate.pullRequest ? (
+    <div className="candidate-checks" data-details-checks="true">
+      {steps.length > 0 ? (
+        <>
+          <div className="candidate-section-head">
+            <strong>{t('projects.landingDetailsChecks')}</strong>
+            <span>{shownGroups.map(groupWords).join(' · ')}</span>
+          </div>
+          <div className="candidate-checks-bar" aria-hidden="true">
+            {[...shownGroups].sort((a, b) => Number(b.key === 'passed') - Number(a.key === 'passed'))
+              .flatMap((group) => group.steps.map((s) => <i key={s.id} className={`is-${group.key}`} />))}
+          </div>
+        </>
+      ) : null}
+      <div className="candidate-steps-list" data-candidate-steps="true">
+        {shownGroups.map((group) => {
+          // A group folds only to make room for another: the checks of a landing where all passed are listed.
+          if (!group.fold || group.steps.length < 2 || shownGroups.length < 2) return group.steps.map(stepRow);
+          const open = toggled.has(group.key);
+          // A check being read when it passes stays in view under its folded group; closing the group closes its checks.
+          const shown = open ? group.steps : group.steps.filter((s) => toggled.has(s.id));
+          const toggleGroup = () => {
+            if (open) setToggled((prev) => new Set([...prev].filter((key) => !group.steps.some((s) => s.id === key))));
+            toggle(group.key);
+          };
+          return (
+            <Fragment key={group.key}>
+              <div className="candidate-step-row is-line is-group" data-check-group={group.key}>
+                <div className="candidate-step-line">
+                  <StepStatusGlyph status={group.key === 'passed' ? 'PASSED' : 'PENDING'} />
+                  <button type="button" className="candidate-step-toggle" aria-expanded={open} onClick={toggleGroup}>
+                    {groupWords(group)}
+                  </button>
+                  <span className="candidate-group-names">
+                    {open ? null : group.steps.map((s) => s.name).join(t('projects.landingDiffComma'))}
+                  </span>
+                  <span className="candidate-step-right">
+                    <span className="candidate-step-chevron" aria-hidden="true">{open ? '▾' : '▸'}</span>
+                  </span>
+                </div>
+              </div>
+              {shown.length > 0 ? <div className="candidate-group-steps">{shown.map(stepRow)}</div> : null}
+            </Fragment>
+          );
+        })}
+        {pullRequestRow}
+      </div>
+    </div>
+  ) : null;
+  const stepsList = details ? detailsStepsList : fullStepsList;
+
   const amendedSteps = amendedPlanSteps(candidate);
-  const policyBoxes = (
+  const amendedList = amendedSteps.length > 0 ? (
+    <ul className="candidate-policy-findings" data-amended-steps="true">
+      {amendedSteps.map(({ step, replacedBy }) => (
+        <li key={step.id} data-amended-step={step.id}>
+          <s>{step.name}</s>
+          {` — ${replacedBy ? REVIEW.REPLACED_BY_STEP(replacedBy) : REVIEW.REPLACED_BY_REVIEWER}`}
+        </li>
+      ))}
+    </ul>
+  ) : null;
+  const fullPolicyBoxes = (
     <>
       {candidate.plan ? (
         <div className="candidate-policy-box" data-policy-turn="1">
@@ -1081,16 +1236,7 @@ export function CandidateReceiptCard({
               ))}
             </ul>
           ) : null}
-          {amendedSteps.length > 0 ? (
-            <ul className="candidate-policy-findings" data-amended-steps="true">
-              {amendedSteps.map(({ step, replacedBy }) => (
-                <li key={step.id} data-amended-step={step.id}>
-                  <s>{step.name}</s>
-                  {` — ${replacedBy ? REVIEW.REPLACED_BY_STEP(replacedBy) : REVIEW.REPLACED_BY_REVIEWER}`}
-                </li>
-              ))}
-            </ul>
-          ) : null}
+          {amendedList}
         </div>
       ) : null}
 
@@ -1120,8 +1266,51 @@ export function CandidateReceiptCard({
     firstSentence(candidate.plan?.rationale),
     candidate.gateVerdict ? t('projects.landingCardVerdictClause', { verdict: candidate.gateVerdict }) : null,
   ].filter(Boolean).join(' · ');
+  // The details popup's review: its newest words in two lines, everything it wrote behind one press.
+  const findings = candidate.plan?.staticDiffFindings ?? [];
+  const rationale = candidate.plan?.rationale?.trim() ?? '';
+  const signOff = candidate.gateSummary?.trim() ?? '';
+  const reviewOpen = toggled.has('review');
+  const reviewFolds = findings.length > 0 || amendedSteps.length > 0 || Boolean(signOff && rationale) || (signOff || rationale).length > 160;
+  const reviewFacts = [
+    isHighRisk ? t('projects.landingDetailsEscalatedDepth') : null,
+    isHighRisk && hasVerifiedWiki ? COPY.WIKI_TRAP_MATCHED : null,
+    candidate.gateVerdict ? t('projects.landingCardVerdictLabel', { verdict: candidate.gateVerdict }) : null,
+  ].filter(Boolean).join(' · ');
+  const detailsReview = (
+    <div className="candidate-review" data-details-review="true">
+      <div className="candidate-section-head">
+        <strong>{t('projects.landingDetailsReviewer')}</strong>
+        <span>{reviewFacts}</span>
+        {candidate.policySessionId ? (
+          <SessionLinkAction sessionId={candidate.policySessionId} label={`${COPY.TRANSCRIPT} ›`} onOpenSession={onOpenSession} />
+        ) : null}
+      </div>
+      {signOff ? <p className={reviewOpen ? undefined : 'is-clamped'} data-policy-turn="2">{signOff}</p> : null}
+      {rationale && (reviewOpen || !signOff) ? <p className={reviewOpen ? undefined : 'is-clamped'} data-policy-turn="1">{rationale}</p> : null}
+      {reviewFolds ? (
+        <button type="button" className="candidate-link-btn" aria-expanded={reviewOpen} onClick={() => toggle('review')}>
+          {reviewOpen
+            ? t('common.showLess')
+            : findings.length > 0
+              ? t('projects.landingDetailsShowReviewFindings', { count: findings.length })
+              : t('projects.landingDetailsShowReview')}
+        </button>
+      ) : null}
+      {reviewOpen && findings.length > 0 ? (
+        <ul className="candidate-review-findings">
+          {findings.map((finding, idx) => {
+            const lead = /^[^:.]{2,40}:(?=\s)/.exec(finding)?.[0] ?? '';
+            return <li key={idx}>{lead ? <strong>{lead}</strong> : null}{finding.slice(lead.length)}</li>;
+          })}
+        </ul>
+      ) : null}
+      {reviewOpen ? amendedList : null}
+    </div>
+  );
   const hasReviewer = Boolean(candidate.plan || candidate.gateVerdict || candidate.gateSummary);
-  const reviewerFold = hasReviewer ? (
+  const policyBoxes = details ? (hasReviewer ? detailsReview : null) : fullPolicyBoxes;
+  const reviewerFold = details ? policyBoxes : hasReviewer ? (
     <>
       <div className="candidate-reviewer-fold" data-reviewer-fold="true">
         <span className="candidate-reviewer-fold-title">{`✦ ${REVIEW.REVIEWER_PLAN_AND_SIGN_OFF}`}</span>
@@ -1498,6 +1687,7 @@ export function CandidateReceiptCard({
             candidate={candidate}
             projectId={projectId}
             variant="window"
+            details
             onOpenSession={onOpenSession ? (id) => { setDetailsOpen(false); onOpenSession(id); } : undefined}
             onSettled={onSettled}
             now={now}
@@ -1579,9 +1769,10 @@ export function CandidateReceiptCard({
           <span className={`candidate-status-pill ${approvalQueued ? 'is-landed' : urgent ? 'is-review-urgent' : 'is-review'}`}>
             {approvalQueued ? REVIEW.APPROVED : mode === 'coordinator' ? REVIEW.COORDINATOR_HANDLING : REVIEW.NEEDS_YOU}
           </span>
+          {details ? stageStrip(ownerReviewStagePills(candidate, mode, t)) : null}
         </div>
 
-        {stageStrip(ownerReviewStagePills(candidate, mode, t))}
+        {details ? null : stageStrip(ownerReviewStagePills(candidate, mode, t))}
 
         {mode === 'untrusted' ? (
           <div className="candidate-problem is-urgent" data-untrusted-banner="true">
@@ -1748,9 +1939,10 @@ export function CandidateReceiptCard({
           </div>
         </div>
         <span className={`candidate-status-pill ${pillClass}`} data-queue-position={isQueuedToLand ? (candidate.queuePosition ?? undefined) : undefined}>{pillText}</span>
+        {details ? stageStrip(candidateStagePills(candidate, t)) : null}
       </div>
 
-      {stageStrip(candidateStagePills(candidate, t))}
+      {details ? null : stageStrip(candidateStagePills(candidate, t))}
 
       {fastCarriedLabel ? (
         <div className="candidate-fast-carried-banner" data-fast-carried="true">
@@ -1783,9 +1975,9 @@ export function CandidateReceiptCard({
         </div>
       ) : null}
 
-      {policyBoxes}
+      {details ? stepsList : policyBoxes}
 
-      {stepsList}
+      {details ? policyBoxes : stepsList}
 
       {candidate.plan && candidate.plan.explicitlySkipped.length > 0 ? (
         <div className="candidate-skipped-box" data-explicitly-skipped="true">
@@ -1841,6 +2033,8 @@ export function CandidateReceiptCard({
                 <span className="candidate-quiet-badge" data-quiet="true">
                   {`${COPY.QUIET_BADGE} · ${quietLivenessLabel(candidate.quietSeconds, t)}`}
                 </span>
+              ) : details && candidate.state !== 'LANDING' ? (
+                t('projects.landingDetailsNothingPushed', { branch })
               ) : variant === 'window' ? (
                 COPY.LIVENESS_HEALTHY_FULL
               ) : (

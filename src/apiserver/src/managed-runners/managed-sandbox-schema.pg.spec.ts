@@ -66,6 +66,8 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
       'queue_empty_refused_at', 'queued_at', 'queued_from', 'queued_ms', 'requested_at',
       // Why a queued sandbox waits (2223, §16.11), and team allowance holds and run actor attribution (2433).
       'allowance_hold', 'queue_cause', 'run_actor_id',
+      // The folders of its image, for an App made from it (2480).
+      'image_volumes',
     ].sort());
     assert.deepEqual(of('managed_sandbox_exec'), [
       'attached_count', 'command_id', 'ended_at', 'exit_code', 'heartbeat_at', 'id', 'mount_end_reason', 'mount_holder', 'mount_memory_budget_bytes',
