@@ -11423,6 +11423,8 @@ export const messages: Messages = {
   "projects.landingDetailsShowReview": [["text","Show full review"]],
   "projects.landingDetailsShowReviewFindings": [["plural","count",{"one":[["text","Show full review · "],["arg","count"],["text"," finding"]],"other":[["text","Show full review · "],["arg","count"],["text"," findings"]]}]],
   "projects.landingDetailsNothingPushed": [["text","Nothing pushed to "],["arg","branch"]],
+  "projects.landingCancelConfirmTitle": [["text","Cancel this landing?"]],
+  "projects.landingCancelConfirmLead": [["text","Its checks stop and nothing is pushed to "],["arg","branch"],["text",". The tasks keep their work and can be submitted again."]],
   "wiki.aNewEntry": [["text","A new entry"]],
   "wiki.acceptNote": [["text","Accepting makes it Confirmed"]],
   "wiki.actionCopyLink": [["text","Copy link"]],

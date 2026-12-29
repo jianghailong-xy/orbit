@@ -99,28 +99,26 @@ docker exec -i orbit-apiserver node -e '
 
 ## Choosing the totals
 
-A sandbox holds its whole CPU and memory as requests, running or idle, so the quota's `requests.cpu` and memory are
+A running or idle Linux sandbox requests half its CPU and half its memory (`cpuRequestFactor` and
+`memoryRequestFactor`, [the largest sandbox](#the-largest-sandbox)); Android and Windows Pods request what their sections
+below say. The quota counts those requests, so its `requests.cpu` and `requests.memory` are
 what all running sandboxes, of every account, may hold at once. A sandbox's memory follows its CPU at 4 GiB per core
 (owner, 2026-12-04), so the two totals fill together when they are in that ratio, and otherwise the smaller one binds.
 
-`.3`'s memory is **32 GiB** (owner, 2026-12-04; 24 GiB from 2026-12-02; the runners keep 16 GiB), and its CPU is
-**4 cores of requests**, which the owner left as it is. A full TypeScript build of this repository needs 8 GiB, which
-is a 2-core sandbox. `.3` has 62 GiB, with 37–46 GiB free beside its runners when 24 GiB was chosen. Before raising
-the memory, count the node's free memory, and the 45–75 MiB per running sandbox that its `rbd-nbd` and shim take
-outside the request.
+The object is the only place the totals exist: `$S get resourcequota sandbox-budget -o jsonpath='{.status}'` prints them
+and what is used. Before raising CPU or memory, count what the nodes have free beside their other work, and the
+45–75 MiB per running sandbox that its `rbd-nbd` and shim take outside the request.
 
-**With `.3`'s 4 CPU of requests, a 4-core sandbox fits only when nothing else runs.** It takes the whole CPU total, so
-it is refused `SANDBOX_NO_CAPACITY` while any other sandbox of any account runs, or at the moment a readiness canary
-(0.1 CPU) does, and while it runs every other create and wake is refused the same way. Two 2-core sandboxes fill it
-too. Sandboxes that fill the 4 cores hold 16 GiB, so the 32 GiB is not reached by sandboxes sized this way: only a
-sandbox made before 2026-12-04 that kept 8 GiB on 1 core, woken with no new `cpu`, holds more than 4 GiB per core.
-The administrator's limit (16 cores by default) does not help here: a sandbox of 5 cores or more passes it and is
-refused by the quota. To let larger sandboxes run, raise `requests.cpu`, and the memory with it at 4 GiB per core.
+**A sandbox with no room waits; it is not refused.** When the quota refuses its Pod, or no node can place it, the create
+or wake is `QUEUED` until room frees, with no time limit, and its session is told when it starts
+([design §16](sandbox-design.md#164-limit-and-cancelling)). Only one that the quota refuses twice, at least 30 s apart,
+while no other sandbox or canary Pod is in the namespace ends as `SANDBOX_NO_CAPACITY`: it is larger than the whole
+quota. The administrator's limit ([the largest sandbox](#the-largest-sandbox)) should refuse such a size first.
+One the quota admits but no node can hold waits until it is stopped.
 
-The readiness canary counts in the same quota (0.1 CPU, 128 MiB, 64 MiB ephemeral, one Pod). Where sandboxes can fill
-a total exactly, as one of 4 cores or two of 2 fill `.3`'s 4 CPU, the next canary is refused: creates and wakes then
-answer `SANDBOX_NETWORK_UNPROVEN` rather than `SANDBOX_NO_CAPACITY`, until a canary passes after room appears.
-Running sandboxes are not affected. (Read from the code; not observed on `.3`.)
+The readiness canary counts in the same quota (0.1 CPU, 128 MiB, 64 MiB ephemeral, one Pod). When there is no room for it,
+it waits, which is not a failure: a network already proven stays proven, and requests queue
+([design §16.6](sandbox-design.md#166-the-canary)). Running sandboxes are not affected.
 
 ## Enable
 
@@ -166,7 +164,7 @@ After switching on, and after any change to the node, the policy or the profile:
   | `SANDBOX_RUNTIME_MISSING` | The profile's RuntimeClass is not in the cluster, or could not be read | Apply `runtimeclass.json`; check the manager's kubeconfig |
   | `SANDBOX_STORAGE_MISSING` | The same for the StorageClass | Apply `storageclass.json` |
   | `SANDBOX_NETWORK_UNPROVEN` | No canary has passed since this apiserver started, the last one failed, or a running sandbox reached a probe target since the last pass | Read the reason in the refusal or the log. Check the NetworkPolicy, the policy controller, the webhook and the quota's room |
-  | `SANDBOX_NO_CAPACITY` | The ResourceQuota has no room (the refusal names no figure) | `$S describe resourcequota sandbox-budget`; stop or delete a sandbox, or raise the total |
+  | `SANDBOX_NO_CAPACITY` | The sandbox is larger than the whole ResourceQuota (the refusal names no figure). One that only has to wait is `QUEUED` instead | Ask for less `cpu`, or compare `$S describe resourcequota sandbox-budget` with its size and raise the total |
   | `SANDBOX_OVER_LARGEST` (400): "The largest sandbox here is 16 cores (set by an administrator)." | The `cpu` asked for is above Admin → Sandboxes' "Largest sandbox (CPU cores)" | An administrator raises or clears it ([the largest sandbox](#the-largest-sandbox)), or the agent asks for less |
   | `SANDBOX_CPU_INVALID` (400) | `cpu` is not a positive number of cores in steps of 0.5 | Nothing for the operator |
   | `SANDBOX_MEMORY_FOLLOWS_CPU` (400): "Memory follows CPU at 4 GiB per core; set cpu instead." | A runner from before 2026-12-04 sent a `memoryGiB` that is not what its `cpu` gives | The agent sets `cpu`; upgrading the runner removes the input |
@@ -335,12 +333,17 @@ deployment.
 - **A volume Kubernetes did not delete at once** is logged as an error (`its volume was not deleted after it was
   recycled and is tried again`). The create has succeeded all the same, and the manager's next pass deletes the
   volume; until then the row is `PURGED` and still holds its disk (`reserved_disk_gib > 0`).
-- **The quota is reached first.** The kept limit bounds one account. The namespace's ResourceQuota bounds every
-  account together, and a create it has no room for still ends `SANDBOX_NO_CAPACITY`, with nothing recycled to make
-  room. Stopped sandboxes hold their volumes for 30 days, so they count in the quota's `persistentvolumeclaims` and
-  `requests.storage` all that time. With `.3`'s totals (100 PVCs and 1 TiB, for all accounts) the quota is full long
-  before one account keeps 1000. When creates answer `SANDBOX_NO_CAPACITY` while `$S describe resourcequota
-  sandbox-budget` shows the PVCs or the storage used up, raise those two totals, or have stopped sandboxes deleted.
+- **The quota is reached first, and makes its own room for a volume.** The kept limit bounds one account; the namespace's
+  ResourceQuota bounds every account together, and usually fills long before one account keeps 1000. When it
+  refuses a new sandbox's volume on `persistentvolumeclaims` or `requests.storage` alone, the deployment's oldest stopped Linux sandboxes, of any
+  account, are deleted until the volume fits (owner, 2026-12-15; [design §16.13](sandbox-design.md#1613-a-full-storage-budget-deletes-the-oldest-stopped-sandboxes-2026-12-15)).
+  Each is `PURGED` with the reason `RECYCLED` and logged as a warning; the new sandbox waits `QUEUED` for a few seconds
+  meanwhile. Running, queued and waking sandboxes are never deleted. If deleting every stopped one would not be enough,
+  none is, and the new one waits.
+- **So a stopped sandbox is kept for 30 days at most,** not always. A PVC count at its total is normal and needs no
+  action. For how long they are really kept, look at the age of the oldest claim (`$S get pvc
+  --sort-by=.metadata.creationTimestamp`). To keep them longer, raise `persistentvolumeclaims`,
+  and `requests.storage` if that is what fills. A refused Pod (CPU, memory, Pods) deletes nothing.
 - **Metrics.** `orbit_sandbox_account_limit{kind="kept"}` is 1000, and `orbit_sandbox_accounts_at_limit{kind="kept"}`
   counts the accounts at it: for each of those, every create recycles one sandbox.
 
@@ -359,8 +362,8 @@ ceiling (owner, 2026-12-04;
 - **It holds from the next create and the next wake,** with no restart: admission reads it each time. A `cpu` above it
   is refused `400 SANDBOX_OVER_LARGEST`, saying the limit, and so is a wake of a sandbox that is already larger than a
   lowered limit. Lowering it stops nothing that runs.
-- **With no limit, the quota is the only bound:** a sandbox the namespace has no room for ends
-  `SANDBOX_NO_CAPACITY`, as any other ([choosing the totals](#choosing-the-totals)).
+- **With no limit, the quota is the only bound:** a sandbox larger than the whole quota ends
+  `SANDBOX_NO_CAPACITY`, and any other waits for room ([choosing the totals](#choosing-the-totals)).
 - **Where it is kept.** `sandbox_deployment_setting`, one row (migration 2202); no row is the default.
   `largest_cpu_millis` is NULL for no limit:
 
@@ -401,7 +404,8 @@ need to.
 - **A report of "my agent cannot create a sandbox":** read the refusal's code first. `SANDBOXES_TURNED_OFF` is the
   account's own switch, and the owner turns it on in Settings. A 404 ("This Orbit server has no sandboxes") is the
   deployment's switch. `SANDBOX_RUNTIME_MISSING`, `SANDBOX_STORAGE_MISSING` and `SANDBOX_NETWORK_UNPROVEN` are the
-  readiness checks above. `SANDBOX_NO_CAPACITY` is the namespace's ResourceQuota. `SANDBOX_KEPT_LIMIT` means all
+  readiness checks above. `SANDBOX_NO_CAPACITY` means it is larger than the namespace's
+  whole ResourceQuota; one that waits for room is `QUEUED`, not refused. `SANDBOX_KEPT_LIMIT` means all
   1000 kept sandboxes are running or queued so none can be recycled
   ([an account's limits](#an-accounts-limits-and-recycling)).
 - **Which accounts have it off:**
@@ -459,8 +463,8 @@ PVC. They are enabled independently of Linux gVisor sandboxes through the profil
    `yes`, while `list nodes` and `get secrets` print `no`.
 4. **ResourceQuota headroom.** Each Android Pod has a fixed size of `2000m` CPU request (`4000m` limit), `8192 MiB`
    memory (request = limit), `2048 MiB` ephemeral storage (request = limit), `1` KVM device, and `0` PVCs. Verify
-   `$S describe resourcequota sandbox-budget` fits the target concurrency (on `.3`, `4` CPU / `32Gi` memory / `40Gi`
-   ephemeral / `8` Pods fits two concurrent Android devices; the ephemeral total was `8Gi` until Windows, 2026-12-13).
+   `$S describe resourcequota sandbox-budget` fits the target concurrency and that the KVM node has as
+   much free ([choosing the totals](#choosing-the-totals)).
 
 ### Publishing images, provisioning ADB Secrets, and pre-pulling
 
@@ -1393,7 +1397,7 @@ full disk, and a console that locks while a sandbox runs. Their words are from t
 
 
 The gVisor install of step 1 under [Before switching on](#before-switching-on) was not repeated from these words: the
-files are `.3`'s as read. The effect of a full quota on the canary is read from the code, not tried. That a 4-core
-sandbox fits `.3`'s 4 CPU of requests only when nothing else runs is the quota's arithmetic, not a run on `.3`.
+files are `.3`'s as read. That a sandbox larger than the whole quota ends
+`SANDBOX_NO_CAPACITY` is from the code and its tests, not a run on `.3`.
 
 What `.3` proved, and how, is in T19's evidence report on Orbit task "T19 Roll sandboxes out on .3".

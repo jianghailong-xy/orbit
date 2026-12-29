@@ -11423,6 +11423,8 @@ export const messages: Messages = {
   "projects.landingDetailsShowReview": [["text","显示完整审阅"]],
   "projects.landingDetailsShowReviewFindings": [["plural","count",{"one":[["text","显示完整审阅 · "],["arg","count"],["text"," 项发现"]],"other":[["text","显示完整审阅 · "],["arg","count"],["text"," 项发现"]]}]],
   "projects.landingDetailsNothingPushed": [["text","未向 "],["arg","branch"],["text"," 推送任何内容"]],
+  "projects.landingCancelConfirmTitle": [["text","取消这次合入？"]],
+  "projects.landingCancelConfirmLead": [["text","检查会停止，不会向 "],["arg","branch"],["text"," 推送任何内容。任务的工作会保留，可以重新提交。"]],
   "wiki.aNewEntry": [["text","新条目"]],
   "wiki.acceptNote": [["text","接受后状态将变为已确认"]],
   "wiki.actionCopyLink": [["text","复制链接"]],

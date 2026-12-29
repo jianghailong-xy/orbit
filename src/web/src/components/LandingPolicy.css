@@ -1105,16 +1105,6 @@
   color: var(--text-1);
 }
 
-[data-theme='dark'] .candidate-details-dialog .candidate-status-pill.is-running,
-[data-theme='dark'] .candidate-details-dialog .candidate-stage-pill.is-active { color: var(--brand-strong); }
-[data-theme='dark'] .candidate-details-dialog .candidate-status-pill.is-landed,
-[data-theme='dark'] .candidate-details-dialog .candidate-stage-pill.is-done,
-[data-theme='dark'] .candidate-details-dialog .candidate-tree-seal { color: var(--success); }
-[data-theme='dark'] .candidate-details-dialog .candidate-status-pill.is-failed,
-[data-theme='dark'] .candidate-details-dialog .candidate-stage-pill.is-failed,
-[data-theme='dark'] .candidate-details-dialog .candidate-step-sub.is-error { color: var(--error); }
-[data-theme='dark'] .candidate-details-dialog .candidate-step-kind.is-agent { color: var(--guide-strong); }
-
 @media (max-width: 767px) {
   .orbit-dialog-viewport:has(> .candidate-details-dialog) { padding: 0; }
   .candidate-details-dialog.orbit-overlay:not([hidden]) { max-height: calc(100dvh - 16px); }
@@ -1679,3 +1669,45 @@
     overflow-x: auto;
   }
 }
+
+/* ── The landing card in dark: every state, on the page and in the details popup. The names it reads that the app's
+   tokens do not define, then the text drawn in a fixed light-theme colour ── */
+[data-theme='dark'] .candidate-receipt-card {
+  --surface: var(--bg-raised);
+  --surface-2: var(--bg-subtle);
+  --fill-2: var(--fill-muted);
+  --text: var(--text-1);
+  --accent: var(--brand-strong);
+}
+
+[data-theme='dark'] .candidate-receipt-card.is-agents-fixing { border-color: var(--border); }
+
+[data-theme='dark'] .candidate-receipt-card :is(
+  .candidate-status-pill.is-running, .candidate-status-pill.is-queued, .candidate-stage-pill.is-active,
+  .candidate-step-kind.is-github, .candidate-question-recommended
+) { color: var(--brand-strong); }
+
+[data-theme='dark'] .candidate-receipt-card :is(
+  .candidate-status-pill.is-landed, .candidate-stage-pill.is-done, .candidate-tree-seal, .candidate-reused-badge,
+  .candidate-fast-carried-badge, .candidate-fast-carried-banner, .candidate-approval-carried-chip
+) { color: var(--success); }
+
+[data-theme='dark'] .candidate-receipt-card :is(
+  .candidate-status-pill.is-failed, .candidate-status-pill.is-review-urgent, .candidate-stage-pill.is-failed,
+  .candidate-stage-pill.is-decision-urgent, .candidate-step-sub.is-error, .candidate-compact-line .is-error
+) { color: var(--error); }
+
+[data-theme='dark'] .candidate-receipt-card :is(
+  .candidate-status-pill.is-high-risk, .candidate-quiet-badge, .candidate-handling-glyph, .candidate-title-diamond,
+  .candidate-step-glyph.is-decision
+) { color: var(--warning); }
+
+[data-theme='dark'] .candidate-receipt-card .candidate-title-diamond.is-urgent { color: var(--error); }
+
+[data-theme='dark'] .candidate-receipt-card :is(
+  .candidate-status-pill.is-awaiting, .candidate-stage-pill.is-awaiting, .candidate-step-kind.is-agent,
+  .candidate-policy-box-head, .candidate-reviewer-fold-title, .candidate-coordinator-mark
+) { color: var(--guide-strong); }
+
+[data-theme='dark'] .candidate-receipt-card :is(.candidate-step-kind.is-shell, .candidate-queue-banner) { color: var(--text-2); }
+[data-theme='dark'] .candidate-receipt-card .candidate-sandbox-badge { color: #67e8f9; }
