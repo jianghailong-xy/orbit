@@ -34,8 +34,8 @@ export function AppConfiguration({ service, onChanged, onRestart, restarting }: 
   const others = [...new Set(service.secrets.map(({ component }) => component))]
     .filter((name) => !service.components.some((component) => component.name === name));
   return (
-    <section className="service-drawer-section" data-section="configuration">
-      <div className="service-drawer-heading">Configuration</div>
+    <section className="app-panel-section" data-section="configuration">
+      <div className="app-panel-heading">Configuration</div>
       {pending.length > 0 && (
         <Alert
           type="warning"
@@ -44,12 +44,12 @@ export function AppConfiguration({ service, onChanged, onRestart, restarting }: 
           action={<Button size="small" loading={restarting} onClick={onRestart}>Restart app</Button>}
         />
       )}
-      {service.state !== 'RUNNING' && <p className="service-drawer-muted">Changes apply when the app next starts.</p>}
+      {service.state !== 'RUNNING' && <p className="app-panel-muted">Changes apply when the app next starts.</p>}
       {service.components.map((component) => (
         <div key={component.name} className="app-config" data-component={component.name}>
           <div className="app-config-name">{component.name}</div>
           {component.preset ? (
-            <p className="service-drawer-muted">Orbit sets the variables and secrets of {component.name} itself, its password included.</p>
+            <p className="app-panel-muted">Orbit sets the variables and secrets of {component.name} itself, its password included.</p>
           ) : (
             <>
               <VariableGroup service={service} component={component} onChanged={onChanged} />
@@ -61,7 +61,7 @@ export function AppConfiguration({ service, onChanged, onRestart, restarting }: 
       {others.map((name) => (
         <div key={name} className="app-config" data-component={name}>
           <div className="app-config-name">{name}</div>
-          <p className="service-drawer-muted">The app has no component {name} now. These secrets are kept for one of that name.</p>
+          <p className="app-panel-muted">The app has no component {name} now. These secrets are kept for one of that name.</p>
           <ul className="app-facts">
             {service.secrets.filter(({ component }) => component === name).map((secret) => (
               <SecretRow key={secret.name} service={service} component={name} secret={{ ...secret, required: false }} onChanged={onChanged} />
@@ -78,11 +78,11 @@ function Group({ title, note, adding, onAdd, addLabel, children }: {
 }) {
   return (
     <div className="app-config-group" role="group" aria-label={title}>
-      <div className="service-drawer-heading-row">
+      <div className="app-panel-heading-row">
         <span className="app-config-title">{title}</span>
         {!adding && <Button size="small" onClick={onAdd} aria-label={addLabel}>Add</Button>}
       </div>
-      <p className="service-drawer-muted">{note}</p>
+      <p className="app-panel-muted">{note}</p>
       {children}
     </div>
   );
@@ -111,7 +111,7 @@ function VariableGroup({ service, component, onChanged }: GroupProps) {
         <ul className="app-facts">
           {entries.map(([name, value]) => <VariableRow key={name} component={component.name} name={name} value={value} save={save} />)}
         </ul>
-      ) : !adding && <div className="service-drawer-muted">No environment variables.</div>}
+      ) : !adding && <div className="app-panel-muted">No environment variables.</div>}
       {adding && (
         <VariableForm
           taken={(name) => Object.hasOwn(component.environment, name)
@@ -207,7 +207,7 @@ function SecretGroup({ service, component, onChanged }: GroupProps) {
             <SecretRow key={secret.name} service={service} component={component.name} secret={secret} onChanged={onChanged} />
           ))}
         </ul>
-      ) : !adding && <div className="service-drawer-muted">No secrets.</div>}
+      ) : !adding && <div className="app-panel-muted">No secrets.</div>}
       {adding && (
         <SecretForm
           taken={(name) => component.setByOrbit.includes(name) ? `Orbit sets ${name} itself. Use another name.`

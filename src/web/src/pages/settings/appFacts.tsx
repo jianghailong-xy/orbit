@@ -10,7 +10,7 @@ export function Fact({ title, detail, children, ...data }: {
     <div className="app-fact" {...data}>
       <div className="app-fact-main">
         <div className="app-fact-title">{title}</div>
-        {detail != null && <div className="service-drawer-muted">{detail}</div>}
+        {detail != null && <div className="app-panel-muted">{detail}</div>}
       </div>
       {children}
     </div>
