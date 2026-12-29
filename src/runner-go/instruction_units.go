@@ -452,7 +452,7 @@ var instructionUnits = []instructionUnit{
 	{id: "sandbox.cloud-localhost", owner: "sandbox previews on an Orbit Cloud runner: sandbox_expose", kind: kindEnvironment,
 		appliesTo: func(s SessionShape) bool { return orbitSession(s) && s.ManagedRunner && s.Tools["sandbox_expose"] },
 		channels:  []instructionChannel{channelSystem}, core: cloudLocalhostInstructionLine, tools: []string{"sandbox_expose"},
-		detail: "guide topic sandbox", guardedBy: []string{"I13-cloud-web-app"}},
+		detail: "guide topic sandbox", guardedBy: []string{"I13-cloud-web-app", "I14-live-edit"}},
 	{id: "service.host", owner: "hosted services: service_create, service_deploy", kind: kindDisposition,
 		appliesTo: func(s SessionShape) bool { return orbitSession(s) && s.Tools["service_create"] }, channels: []instructionChannel{channelSystem},
 		core: serviceHostInstructionLine, tools: []string{"service_create"}, detail: "guide topic service",
