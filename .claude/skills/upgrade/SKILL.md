@@ -679,9 +679,9 @@ the checkout's files named in step 4. Stop and report at the first step that fai
      deploy/monitoring scripts/pg-monitor-role.sh
    must print nothing; if it prints anything, stop: the deployed files are not the commit's. Any other file it lists
    without that pathspec only lags behind the commit (a CI script, client sources), and is no reason to stop.
-   Bring the rest up to the commit:
+   Bring the rest up to the commit (`--no-renames`, or a moved file's old copy, which the deploy leaves, is not listed):
    git diff --name-only -z | xargs -0 -r git checkout --
-   git diff --name-only -z --diff-filter=D "$old" <commit> | xargs -0 -r rm -f --
+   git diff --no-renames --name-only -z --diff-filter=D "$old" <commit> | xargs -0 -r rm -f --
    `git status --porcelain --untracked-files=no` must then print nothing.
 5. Hand back: the history line, `docker compose ps`, the release tag and the /dl count, and `git -C /root/orbit log -1 --format='%H %s'`.
 ```
