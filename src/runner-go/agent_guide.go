@@ -80,7 +80,8 @@ var guideRules = []string{
 	"R5: An engine plan/todo is private scratch; never call it an Orbit record, never claim a task without its id, never refuse to record work because a private plan covers it.",
 }
 
-// The two ways to show the user a web app from a sandbox. Neither seeds the checkout, which can carry a .env.
+// The ways to show the user a web app from a sandbox. None seeds the checkout, which can carry a .env: the first two copy
+// what a finished result needs, and live edits mount the worktree with its secret files left out.
 const (
 	staticPreviewRecipe = "Static app (plain files, or a build that outputs them): build it on this machine; sandbox_create with no seed; once it is RUNNING, copy only the build output, " +
 		"such as `orbit sandbox cp dist <id>:/work`; then sandbox_expose with port 8080 and command `python3 -m http.server 8080 --directory /work/dist`. " +
@@ -89,6 +90,15 @@ const (
 		"such as `mkdir -p /tmp/app && tar -c --exclude='.env*' --exclude=.git --exclude=node_modules . | tar -x -C /tmp/app`, and copy it with `orbit sandbox cp /tmp/app <id>:/work`; " +
 		"install and build inside the sandbox with bg_run {sandbox}; write one start script there that starts the database, then runs the server in the foreground, and that can run again after a wake " +
 		"(Postgres does not run as root: start it as the postgres user); then sandbox_expose with the server's port and that script as the command, such as `bash /work/app/start.sh`."
+	liveEditRecipe = "Live edits, when the user wants to see changes as they are made (for a finished result use the recipes above): " +
+		"first look for secret files (not source code), ignored ones too: `find . -name node_modules -prune -o -type f -print | grep -iE '\\.env|secret|credential|token|npmrc|\\.(pem|key|p12)$'`. " +
+		"sandbox_create with no seed; sandbox_mount with readOnly true, local [`APP/node_modules`] and exclude [`.env`, `.env.*`, `*.pem`, `*.key`] plus every other secret file found, by name; " +
+		"install with bg_run {sandbox}: `cd /mnt/worktree/APP && npm ci`; sandbox_expose with port 5173, cwd `/mnt/worktree/APP` and command " +
+		"`exec env CHOKIDAR_USEPOLLING=1 CHOKIDAR_INTERVAL=300 __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=.orbitd.app node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173 --strictPort`. " +
+		"No file events reach a mount, so the dev server must poll (interval 1000 for a large app). The allowed host and flags are Vite's: give another dev server its own polling and allowed-host settings, " +
+		"and put its build folder in local too. For a plain page, install vite in /work/tools and run it from there, with a --config file there that sets cacheDir to /work/vite-cache. Never run `python3 -m http.server` on a mount: it serves every file."
+	liveEditRecovery = "Live edits end when the sandbox stops, a run fails for good or the session ends. To recover: sandbox_wake if stopped, then the same sandbox_mount and sandbox_expose; no reinstall, same link. " +
+		"Tell the user so in one sentence: \"Your edits show up here until the sandbox stops or this session ends; then ask me to start it again.\""
 )
 
 // guideStep is one step of a recipe: a catalogued operation, why it is there, and the arguments that make
@@ -382,7 +392,7 @@ var guideTopics = []guideTopic{
 	},
 	{
 		ID:     "sandbox",
-		Asks:   []string{"Run the database tests as root on a clean Linux machine.", "Check this on a machine with Postgres.", "Build me a web app I can open on my phone."},
+		Asks:   []string{"Run the database tests as root on a clean Linux machine.", "Check this on a machine with Postgres.", "Build me a web app I can open on my phone.", "I want to see my changes as I edit."},
 		Intent: "Run a check on cloud computing resources in an isolated Orbit Cloud sandbox, apart from this machine: untrusted code, root, another OS, a service such as Postgres, or a heavy check such as a full test suite. Cite the job. Or show the user a web app at a link they can open.",
 		Steps: []guideStep{
 			{Op: "sandbox_list", Optional: true, Why: "A sandbox you already made may be running, or stopped and wakeable: read before creating another."},
@@ -390,7 +400,7 @@ var guideTopics = []guideTopic{
 			{Op: "sandbox_wake", Optional: true, Why: "Bring a stopped sandbox back as it was; the wake does not reseed /work and does not restart its services."},
 			{Op: "sandbox_mount", Optional: true, Why: "Expose this session's worktree at /mnt/worktree for the run. Choose readOnly, or use bg_run with mount for one command."},
 			{Op: "bg_run", Why: "Run the check in it with the sandbox argument; the job is recorded like any other and is what evidence cites as a TOOL_CALL."},
-			{Op: "sandbox_expose", Optional: true, Why: "Show the user a web app: expose a port (1024-65535) of a running Linux sandbox on an HTTPS preview URL, with the command that starts the app. The two recipes are in the rules.",
+			{Op: "sandbox_expose", Optional: true, Why: "Show the user a web app: expose a port (1024-65535) of a running Linux sandbox on an HTTPS preview URL, with the command that starts the app. The recipes are in the rules.",
 				Example: map[string]interface{}{"id": "sbx_1", "port": 8080, "command": "python3 -m http.server 8080 --directory /work/dist"}},
 			{Op: "sandbox_unexpose", Optional: true, Why: "Close an exposed preview port and tear down its active connections."},
 			{Op: "sandbox_extend", Optional: true, Why: "A long run needs more time than its TTL (default 120 minutes), up to 8 hours per run."},
@@ -403,18 +413,20 @@ var guideTopics = []guideTopic{
 			sandboxMacosGuide,
 			"seed checkout copies whatever the checkout holds, a .env included, into the sandbox, and it stays there for up to 30 days after the sandbox stops. Seed only a checkout you would put there.",
 			"A wake does not reseed: /work is as the sandbox left it, so copy newer changes in with `orbit sandbox cp`, and start its services again (Postgres included).",
-			sandboxMemoryAdvice,
+			sandboxMemoryGuide,
 			"Run services as root or on high ports: file capabilities are not kept.",
 			staticPreviewRecipe,
 			serverPreviewRecipe,
-			"In both recipes bind any address including 127.0.0.1 and use a port 1024-65535 (not 7420 or 7421). Pass the command to sandbox_expose rather than starting the app with bg_run, which is stopped 10 minutes after its last client detaches: " +
+			liveEditRecipe,
+			liveEditRecovery,
+			"In every recipe bind any address including 127.0.0.1 and use a port 1024-65535 (not 7420 or 7421). Pass the command to sandbox_expose rather than starting the app with bg_run, which is stopped 10 minutes after its last client detaches: " +
 				"Orbit keeps the exposed command running and starts it again after each wake. state LIVE says the app answers on its port; FAILED or PREVIEW_START_FAILED says why it does not. " +
 				"To look inside, run `orbit sandbox exec <id> -- curl localhost:<port>`. " + previewCommandSecretAdvice,
 			"Give the user the URL sandbox_expose returned, never a localhost link to an Orbit Cloud runner or a sandbox, and say who can open it: \"" + previewWhoCanOpen + "\" The link is owner-only. " + previewPublicAdvice,
 			"sandbox_create and sandbox_wake are refused in Plan and Don't Ask modes. Where the tools are absent, this server has no sandboxes.",
 			"The account's owner can turn sandboxes off in Settings. Then sandbox_create and sandbox_wake are refused SANDBOXES_TURNED_OFF, and a sandbox that was running stopped with the reason TURNED_OFF_IN_SETTINGS, its files kept as after any stop. Only the owner turns them on again, at [Sandboxes](orbit-settings:sandboxesEnabled): say so and do not retry. settings_propose can ask to turn them off, never on.",
-			sandboxQueueAdvice + " A receipt that says QUEUED gives its position; it waits until room frees unless it is stopped, and nothing is stopped to make room. One too large for Orbit Cloud even with nothing else running says SANDBOX_NO_CAPACITY: a create ends FAILED with nothing kept, and a wake leaves it STOPPED with its files. Ask for less cpu.",
-			sandboxLimitsAdvice,
+			sandboxQueueAdvice + " A receipt that says QUEUED gives its position; nothing is stopped to make room. One too large for Orbit Cloud even with nothing else running says SANDBOX_NO_CAPACITY: a create ends FAILED with nothing kept, and a wake leaves it STOPPED with its files. Ask for less cpu.",
+			sandboxKeptLimitNote,
 			mountAvailability + " Mounts expose the session's worktree at `/mnt/worktree` (read-only or read-write); keep bulk writes, caches and binaries in `/work`, `$HOME`, `$TMPDIR` or `mountLocal` directories. See `sandbox_mount` for the full mount contract.",
 		},
 		Done:    "bg_run returned a job id for the check inside the sandbox, and the sandbox is stopped. For a web app: sandbox_expose returned a url with state LIVE, the user has that url, and the sandbox is left running.",

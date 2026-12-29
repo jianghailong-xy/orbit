@@ -207,6 +207,9 @@ func newEvalSession(sc *evalScenario, provider string) (*evalSession, error) {
 		Agent: AgentExecConfig{Provider: provider, PermissionMode: sc.Turns[0].Mode,
 			Env: map[string]string{evalCLIEnv: "1"}},
 	}
+	if sc.Setup.Worktree {
+		s.job.WT = &Worktree{Path: s.work, RepoDir: s.work, Branch: "main", Session: sessionUUID}
+	}
 	// The session's uploads directory, under this run's ORBIT_HOME, as the runner makes it before an engine starts.
 	s.world.UploadsDir = uploadsDir(s.job.SessionID)
 	if err := os.MkdirAll(s.world.UploadsDir, 0o755); err != nil {

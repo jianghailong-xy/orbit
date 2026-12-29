@@ -139,7 +139,7 @@ const previewWhoCanOpen = "Only you can open this link, signed in to Orbit."
 // sandbox_expose (the sandbox.cloud-localhost unit).
 const cloudLocalhostInstructionLine = "This session runs on an Orbit Cloud runner: the user cannot open this machine's localhost, so never give them a localhost link. " +
 	"To show them a web app, run it in a sandbox, give the URL sandbox_expose returns and say: \"" + previewWhoCanOpen + "\" " +
-	"Leave that sandbox running: stopping it stops the link."
+	"Leave that sandbox running: stopping it stops the link. To let them see changes as they edit, follow the live-edit recipe in guide topic sandbox."
 
 // previewCommandSecretAdvice says where an app's secrets go, in every text that offers a preview's start command.
 const previewCommandSecretAdvice = "The command is stored as plain text and shown to the owner: keep secrets out of it, in a file inside the sandbox that the app reads."
@@ -148,18 +148,14 @@ const previewCommandSecretAdvice = "The command is stored as plain text and show
 const previewPublicAdvice = "Call a link public only when a tool result says its visibility is public. The server may refuse public access altogether (PREVIEW_PUBLIC_OFF); " +
 	"where it is allowed, a public request reports pendingPublicApproval and the link stays owner-only until the owner confirms a card."
 
-// sandboxLimitsAdvice is the limit an account's sandboxes are held to (docs/sandbox-design.md §5): there is no
-// per-account running cap, and the kept limit recycles instead (the owner's decisions of 2026-12-04 and 2026-12-06).
-const sandboxLimitsAdvice = "An account keeps at most 1000 sandboxes, running and stopped, and no create is refused while any stopped one can be recycled: " +
-	"at 1000 kept, sandbox_create deletes the account's oldest stopped sandbox (by its last stop) with its files to make room, " +
-	"never a running or queued one, and sandbox_wake deletes nothing. So a stopped sandbox is kept for its 30 days only while the account stays under 1000."
-
 // sandboxQueueAdvice is what a caller is told about the no-room queue (docs/sandbox-design.md §16.5): in both tools'
 // descriptions and the guide's sandbox topic.
 const sandboxQueueAdvice = "When Orbit Cloud is full, a create or a wake is queued until room frees, and you are told when it starts. " +
 	"Do not create a duplicate while you wait; stop a queued sandbox if you no longer need it."
 
-// sandboxKeptLimitNote is the same, in one sentence, in sandbox_create's description.
+// sandboxKeptLimitNote is the limit an account's sandboxes are held to (docs/sandbox-design.md §5), in sandbox_create's
+// description and the guide's sandbox topic: there is no per-account running cap, and the kept limit recycles instead
+// (the owner's decisions of 2026-12-04 and 2026-12-06).
 const sandboxKeptLimitNote = "An account keeps at most 1000 sandboxes: at that limit a create deletes the account's oldest stopped one to make room, never a running one."
 
 // sandboxPurposeAdvice is what sandbox_create's required purpose is, in the tool's description, its input's and the
@@ -206,6 +202,12 @@ var sandboxActiveStates = map[string]bool{
 	"RESOLVING": true, "PROVISIONING": true, "UNPACKING": true, "STARTING": true,
 	"SEEDING": true, "RUNNING": true, "STOPPING": true, "WAKING": true, "QUEUED": true,
 }
+
+// sandboxMemoryGuide is sandboxMemoryAdvice in short, for the sandbox guide topic's graded-answer budget.
+const sandboxMemoryGuide = "A sandbox's size is its cpu, in steps of 0.5 cores: memory follows cpu at 4 GiB per core and disk at 8 GiB per core. " +
+	"A wake with more cpu grows the disk to what that cpu gives; one with less never shrinks the disk. " +
+	"The administrator sets the largest (16 cores unless they changed it). A sandbox over its memory limit stops whole, its files kept, and can be woken with more cpu. " +
+	"For this repository's apiserver pg specs, see sandbox_create's description."
 
 // sandboxMemoryAdvice is how a sandbox is sized and what a size costs (docs/sandbox-design.md §4.3, §5; the owner's
 // decisions of 2026-12-04 and 2026-12-05): cpu is the one size chosen, memory and disk follow it, and the largest
