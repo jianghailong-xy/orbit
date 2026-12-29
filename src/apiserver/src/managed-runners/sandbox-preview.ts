@@ -6,6 +6,7 @@ import type { ManagedSandbox, ManagedSandboxRoute, Prisma, PrismaClient } from '
 
 export type { SandboxPreviewView } from '@orbit/shared';
 
+import { accountPreviewHost } from '../preview/preview-domain';
 import type { KubeExec, NetworkPolicy, SandboxKubeClient } from './kube-client';
 import type { ManagedRunnerSandboxProfile } from './managed-runner-profile';
 import { inSandboxAccount, isSandboxUnkept, SANDBOX_NO_COMPUTE_STATES, SANDBOX_NOT_WAKEABLE, SANDBOX_UNKEPT_WHERE } from './managed-sandbox-capacity';
@@ -209,14 +210,14 @@ export function previewStartInProgress(
     && route.startClaimUntil.getTime() > now.getTime();
 }
 
-export function previewView(route: ManagedSandboxRoute, sandbox: RunOf, now = new Date()): SandboxPreviewView {
+export function previewView(route: ManagedSandboxRoute, sandbox: RunOf, now = new Date(), signupSite: string | null = null): SandboxPreviewView {
   const stopped = sandbox.state === 'STOPPING' || SANDBOX_NO_COMPUTE_STATES.includes(sandbox.state);
   const isPublic = publicPreviewActive(route, now);
   const failed = previewIsFailed(route, sandbox);
   return {
     id: route.id,
     sandboxId: route.sandboxId ?? '',
-    url: `https://${route.host}`,
+    url: `https://${accountPreviewHost(route.host, signupSite)}`,
     port: route.port,
     visibility: isPublic ? 'public' : 'owner',
     state: route.revokedAt ? 'REVOKED' : previewIsLive(route, sandbox) ? 'LIVE' : failed ? 'FAILED' : stopped ? 'STOPPED' : 'STARTING',
@@ -289,8 +290,8 @@ export interface ExposeRequest {
 
 type Db = Pick<PrismaClient, '$transaction' | 'managedSandbox' | 'managedSandboxRoute' | 'sandboxDeploymentSetting'>;
 
-const WITH_ROUTES = { routes: true, account: { select: { preferences: true } } } as const;
-type SandboxWithRoutes = ManagedSandbox & { routes: ManagedSandboxRoute[]; account: { preferences: unknown } };
+const WITH_ROUTES = { routes: true, account: { select: { preferences: true, signupSite: true } } } as const;
+type SandboxWithRoutes = ManagedSandbox & { routes: ManagedSandboxRoute[]; account: { preferences: unknown; signupSite: string | null } };
 
 export class SandboxPreviews {
   /** The administrators' "Public previews" switch (§3.2), read on every request and off when no setting row exists. */
@@ -436,13 +437,13 @@ export class SandboxPreviews {
         : { startCommand: nextCommand, startCwd: nextCwd };
       return { row, route: await tx.managedSandboxRoute.update({ where, data: { host, ...change, ...resetStart } }), created: false, restartCommand, claimId, joinClaimId: null };
     });
-    if (row.state !== 'RUNNING') return previewView(route, row, this.now());
+    if (row.state !== 'RUNNING') return previewView(route, row, this.now(), found.account.signupSite);
     if (joinClaimId) return this.awaitJoinedStart(row, route, joinClaimId);
     if (!created && !restartCommand && route.startCommand !== null && previewIsLive(route, row)) {
-      return previewView(route, row, this.now());
+      return previewView(route, row, this.now(), found.account.signupSite);
     }
     try {
-      return previewView(await this.open(row, route, claimId ?? undefined), row, this.now());
+      return previewView(await this.open(row, route, claimId ?? undefined), row, this.now(), found.account.signupSite);
     } catch (error) {
       // A failed start keeps the route in FAILED state so the caller and owner both see why it is not live;
       // a superseded start belongs to the newer caller; infrastructure refusals on a brand-new route leave nothing behind.
@@ -468,11 +469,16 @@ export class SandboxPreviews {
   /** The previews of the sandboxes given, by sandbox, oldest first: what the lists show. */
   async viewsOf(rows: ManagedSandbox[]): Promise<Map<string, SandboxPreviewView[]>> {
     const byId = new Map(rows.map((row) => [row.id, row]));
-    const routes = byId.size === 0 ? [] : await this.prisma.managedSandboxRoute.findMany({ where: { sandboxId: { in: [...byId.keys()] } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+    const routes = byId.size === 0 ? [] : await this.prisma.managedSandboxRoute.findMany({
+      where: { sandboxId: { in: [...byId.keys()] } },
+      include: { sandbox: { select: { account: { select: { signupSite: true } } } } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
     const views = new Map<string, SandboxPreviewView[]>();
     for (const route of routes) {
       if (!route.sandboxId) continue;
-      views.set(route.sandboxId, [...(views.get(route.sandboxId) ?? []), previewView(route, byId.get(route.sandboxId)!)]);
+      const view = previewView(route, byId.get(route.sandboxId)!, this.now(), route.sandbox?.account.signupSite);
+      views.set(route.sandboxId, [...(views.get(route.sandboxId) ?? []), view]);
     }
     return views;
   }
@@ -673,9 +679,9 @@ export class SandboxPreviews {
         });
       }
       if (current.state !== 'RUNNING' || current.runStartedAt?.getTime() !== row.runStartedAt?.getTime() || found.revokedAt !== null) {
-        return previewView(found, current, this.now());
+        return previewView(found, current, this.now(), current.account.signupSite);
       }
-      if (previewIsLive(found, current)) return previewView(found, current, this.now());
+      if (previewIsLive(found, current)) return previewView(found, current, this.now(), current.account.signupSite);
       if (previewIsFailed(found, current)) {
         throw new ConflictException({ code: PREVIEW_START_FAILED, message: found.startFailure! });
       }

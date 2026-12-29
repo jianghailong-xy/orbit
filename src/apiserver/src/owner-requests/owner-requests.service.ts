@@ -11,6 +11,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { accountPreviewHost } from '../preview/preview-domain';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { FILED_BY_A_SESSION, filedBySession } from './owner-request-origin';
@@ -1268,8 +1269,8 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         id: true,
         host: true,
         port: true,
-        sandbox: { select: { account: { select: { disabledAt: true } } } },
-        service: { select: { name: true, account: { select: { disabledAt: true } } } },
+        sandbox: { select: { account: { select: { disabledAt: true, signupSite: true } } } },
+        service: { select: { name: true, account: { select: { disabledAt: true, signupSite: true } } } },
       },
     });
     const ownerAccount = route?.sandbox?.account ?? route?.service?.account ?? null;
@@ -1286,14 +1287,15 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
 
     const now = new Date();
     const isService = Boolean(route.service);
+    const host = accountPreviewHost(route.host, ownerAccount.signupSite);
     const data = {
       ownerId,
       askedBySessionId: askingSessionId,
       kind: PUBLIC_PREVIEW,
       state: 'PENDING',
       title: isService ? `Make service ${route.service!.name} public?` : `Make preview port ${route.port} public?`,
-      why: `A session asked to let anyone with https://${route.host} open it for ${minutes} minutes. The content is user-hosted and can change after approval.`,
-      payload: { routeId: route.id, host: route.host, publicMinutes: minutes } as Prisma.InputJsonValue,
+      why: `A session asked to let anyone with https://${host} open it for ${minutes} minutes. The content is user-hosted and can change after approval.`,
+      payload: { routeId: route.id, host, publicMinutes: minutes } as Prisma.InputJsonValue,
       expiresAt: new Date(now.getTime() + 24 * 60 * 60_000),
     } satisfies Prisma.OwnerRequestCreateManyInput;
     const [created] = (await this.prisma.ownerRequest.createManyAndReturn({

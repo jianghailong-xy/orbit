@@ -3,7 +3,7 @@ import type { Request, Response } from 'express';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { resolveRequestLocale } from '../common/server-locale';
 import { visitorAddress } from '../shared/public-surface.guard';
-import { GoogleExchangeDto, GoogleLinkDto } from './dto';
+import { GoogleExchangeDto, GoogleLinkDto, GoogleSetPasswordDto } from './dto';
 import { type GoogleCallbackOutcome, type GoogleIntent, GoogleLoginService, isGoogleClientState } from './google-login.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { PatForbidden } from './pat-scope.decorator';
@@ -14,11 +14,14 @@ export type GoogleClient = 'web' | 'native';
 
 /**
  * Where a Google sign-in that ended in `code` sends the browser (docs/google-sign-in-design.md
- * §4.2): the Web login page — or, for a link, the profile page — by a relative path, or the native
+ * §4.2): the Web login page — or, for a link or a first password, the profile page — by a relative path, or the native
  * apps' one fixed address with the `client_state` they started with. Never an address the request names.
  */
 export function googleFailureRedirect(client: GoogleClient, code: string, clientState?: string, intent: GoogleIntent = 'LOGIN'): string {
-  if (client === 'web') return `${intent === 'LINK' ? '/settings/profile' : '/login'}?google_error=${encodeURIComponent(code)}`;
+  if (client === 'web') {
+    if (intent === 'PASSWORD') return `/settings/profile?google_password_error=${encodeURIComponent(code)}`;
+    return `${intent === 'LINK' ? '/settings/profile' : '/login'}?google_error=${encodeURIComponent(code)}`;
+  }
   const state = clientState === undefined ? '' : `&state=${encodeURIComponent(clientState)}`;
   return `orbit://auth/google?error=${encodeURIComponent(code)}${state}`;
 }
@@ -26,6 +29,7 @@ export function googleFailureRedirect(client: GoogleClient, code: string, client
 /** Where one that succeeded sends it, with the ticket the client exchanges (§4.2): the same fixed set. */
 export function googleSuccessRedirect(client: GoogleClient, ticket: string, clientState?: string, intent: GoogleIntent = 'LOGIN'): string {
   if (client === 'web') {
+    if (intent === 'PASSWORD') return `/settings/profile?google_password_ticket=${encodeURIComponent(ticket)}`;
     return intent === 'LINK'
       ? `/settings/profile?google_link_ticket=${encodeURIComponent(ticket)}`
       : `/login?google_ticket=${encodeURIComponent(ticket)}`;
@@ -69,7 +73,8 @@ function returnTo(outcome: GoogleCallbackOutcome): string {
  * — no client saved, or saved and switched off (§7.1) — no flow starts: /start sends the browser back
  * to the client that asked, with GOOGLE_NOT_CONFIGURED, and the exchange is refused.
  *
- * And linking Google to the account signed in, and unlinking it (§5.3): behind JwtAuthGuard, and —
+ * And linking Google to the account signed in, unlinking it (§5.3), and setting the first password of
+ * an account that has none (§5.4): behind JwtAuthGuard, and —
  * the class being refused to every access token — for a login only. Refused GOOGLE_NOT_CONFIGURED
  * while Google sign-in is off, as the sign-in routes are.
  */
@@ -127,6 +132,7 @@ export class GoogleAuthController {
       ticket: dto.ticket,
       codeVerifier: dto.codeVerifier,
       visitor: visitorAddress(req),
+      host: req.headers.host,
       locale: resolveRequestLocale(req.headers),
     });
   }
@@ -154,6 +160,35 @@ export class GoogleAuthController {
   @Post('link/confirm')
   confirmLink(@CurrentUser() user: AuthUser, @Body() dto: GoogleExchangeDto) {
     return this.flows.confirmLink({ userId: user.userId, ticket: dto.ticket, codeVerifier: dto.codeVerifier });
+  }
+
+  /**
+   * §5.4: `{codeChallenge}` from the profile page of an account without a password. Opens a PASSWORD flow
+   * as `link` opens its own; the callback returns the browser to /settings/profile with the ticket.
+   */
+  @UseGuards(JwtAuthGuard)
+  @Post('password')
+  async password(
+    @CurrentUser() user: AuthUser,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Body() dto: GoogleLinkDto,
+  ) {
+    const started = await this.flows.startPassword({ userId: user.userId, codeChallenge: dto.codeChallenge, visitor: visitorAddress(req) });
+    res.setHeader('Set-Cookie', bindingCookie(started.binding));
+    return { authorizationUrl: started.authorizationUrl };
+  }
+
+  /** §5.4: `{ticket, codeVerifier, newPassword}`. Sets the account's first password; answers its `signInMethods`. */
+  @UseGuards(JwtAuthGuard)
+  @Post('password/confirm')
+  setPassword(@CurrentUser() user: AuthUser, @Body() dto: GoogleSetPasswordDto) {
+    return this.flows.setPassword({
+      userId: user.userId,
+      ticket: dto.ticket,
+      codeVerifier: dto.codeVerifier,
+      newPassword: dto.newPassword,
+    });
   }
 
   /** §5.3: the account signed in unlinks its Google account. Answers its `signInMethods`. */
