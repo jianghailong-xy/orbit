@@ -98,7 +98,7 @@ import type { Me } from './lib/queries';
 import { compatibleUuid as uuid } from './lib/uuid';
 import type { AgentToolsReport } from './lib/agentTools';
 import { trackApiCall } from './lib/analytics';
-import { accountHeaders, accountQuery } from './lib/accounts';
+import { ACCOUNT_HEADER, accountHeaders, accountQuery, noteTeamRefusal } from './lib/accounts';
 import type { WorkAccess } from './lib/teamAccount';
 
 const TOKEN_KEY = 'orbit_token';
@@ -341,6 +341,7 @@ export async function authedFetch(input: string, init: RequestInit = {}): Promis
     // stored session found dead under one (the theme's read of the account) is cleared, and the reader stays.
     if (!readSignedOut(location.pathname)) location.href = '/login';
   }
+  void noteTeamRefusal(res, { ...account, ...(init.headers as Record<string, string> | undefined) }[ACCOUNT_HEADER]);
   return res;
 }
 

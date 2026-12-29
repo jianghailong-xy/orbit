@@ -70,6 +70,9 @@ const subscribe = (listener: () => void) => {
   };
 };
 
+/** Hear the accounts change: a read of them landed, or this tab went to another. Returns the unsubscribe. */
+export const onAccountsChange = subscribe;
+
 export const accountsNow = (): Account[] | null => state.accounts;
 export const setAccounts = (accounts: Account[] | null): void => set({ accounts });
 export const enterAccount = (account: Account | null): void =>
@@ -86,6 +89,22 @@ export const accountHeaders = (): Record<string, string> => (state.teamId ? { [A
 
 /** The same for a stream, which can set no header: appended to an address that already has a query. */
 export const accountQuery = (): string => (state.teamId ? `&account=${encodeURIComponent(state.teamId)}` : '');
+
+const refusalListeners = new Set<() => void>();
+/** Hear the server refuse the team this tab is in, as it does once this person is not in it. Returns the unsubscribe. */
+export function onTeamRefused(listener: () => void): () => void {
+  refusalListeners.add(listener);
+  return () => {
+    refusalListeners.delete(listener);
+  };
+}
+
+/** Looks at an answer for that refusal, which names itself: a 404 of anything else is only something not found. */
+export async function noteTeamRefusal(res: Response, accountId: string | undefined): Promise<void> {
+  if (res.status !== 404 || !accountId || accountId !== state.teamId) return;
+  const body = (await res.clone().json().catch(() => null)) as { code?: unknown } | null;
+  if (body?.code === 'ACCOUNT_NOT_FOUND' && accountId === state.teamId) refusalListeners.forEach((listener) => listener());
+}
 
 /** A page of the current account as a whole URL, for Copy link. */
 export const appUrl = (path: string): string => `${window.location.origin}${inAccount(path)}`;
