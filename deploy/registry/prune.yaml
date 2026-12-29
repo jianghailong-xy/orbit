@@ -39,8 +39,9 @@
 #
 # What production pulled is read from the registry Pod's log. A restart starts a new Pod and that log goes with it,
 # so every run writes what it read to a pull record on the registry's own volume (orbit-prune/prod-pulls, lines of
-# "<epoch> <repository> <tag or digest>", folded to 7 days) and protects from the record. The run reads 2 hours of
-# log, so an hourly run overlaps the last. Its own log is orbit-prune/prune.log on the same volume.
+# "<epoch> <repository> <tag or digest>", folded to 7 days) and protects from the record. A run reads the log
+# from an hour before the last run, however long ago that was, and once more after a collection, just before the restart
+# that ends it: a release deployed meanwhile is in no later log. Its own log is orbit-prune/prune.log on the same volume.
 #
 # The Service keeps clients' addresses (externalTrafficPolicy: Local in registry.yaml): without it the log would show
 # the node's address for every pull, and nothing would be protected. The run itself asks the registry from inside
@@ -185,6 +186,7 @@ data:
     }
 
     mkdir -p "$STATE"
+    last=$(stat -c %Y "$RECORD" 2>/dev/null || echo 0)
     touch "$RECORD"
     log() { echo "$(date -Is) $*" | tee -a "$STATE/prune.log"; }
 
@@ -249,16 +251,22 @@ data:
     fi
 
     # 1. What production pulled, into the record; then the record folded to its newest line per reference, 7 days.
+    record_pulls() { # seconds of log
+      local pulls
+      pulls=$($K logs deploy/registry --since="$1s" 2>/dev/null) || return 1
+      printf '%s\n' "$pulls" \
+        | grep -oE "^${PROD//./\\.} - - \[[^]]*\] \"GET /v2/[^ ]+/manifests/[^ \"]+ " \
+        | sed -E 's#.*"GET /v2/(.+)/manifests/([^ ]+) $#\1 \2#' \
+        | grep -v ' sha256-' \
+        | awk -v now="$(date +%s)" '{print now, $1, $2}' >> "$RECORD"
+      return 0
+    }
     now=$(date +%s)
-    if ! pulls=$($K logs deploy/registry --since=2h 2>/dev/null); then
+    if ! record_pulls $((now - last + 3600)); then
+      touch -d "@$last" "$RECORD"
       log "could not read the registry's log; skip"
       exit 0
     fi
-    printf '%s\n' "$pulls" \
-      | grep -oE "^${PROD//./\\.} - - \[[^]]*\] \"GET /v2/[^ ]+/manifests/[^ \"]+ " \
-      | sed -E 's#.*"GET /v2/(.+)/manifests/([^ ]+) $#\1 \2#' \
-      | grep -v ' sha256-' \
-      | awk -v now="$now" '{print now, $1, $2}' >> "$RECORD"
     awk -v cut=$((now - WINDOW)) '$1 >= cut { k = $2 " " $3; if (!(k in t) || $1 > t[k]) t[k] = $1 }
       END { for (k in t) print t[k], k }' "$RECORD" | sort -n > "$RECORD.new" && mv "$RECORD.new" "$RECORD"
 
@@ -407,6 +415,7 @@ data:
       else
         log "GC start (deleted $deleted manifests)"
         $K exec deploy/registry -- registry garbage-collect /etc/docker/registry/config.yml >> "$STATE/prune.log" 2>&1
+        record_pulls $(($(date +%s) - now + 60)) || log "could not read the registry's log before the restart"
         $K rollout restart deploy/registry
         $K rollout status deploy/registry --timeout=300s
         log "GC done, registry restarted"
