@@ -19,7 +19,7 @@ final class TeamOwnerRequestCardsTests: XCTestCase {
 
     override func tearDown() async throws { AccountReader.userID = nil }
 
-    private struct Node { let text: String; let button: Bool; let enabled: Bool }
+    private struct Node { let text: String; let button: Bool; let enabled: Bool; let frame: CGRect }
 
     private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
         try JSONDecoder().decode(type, from: Data(json.utf8))
@@ -105,6 +105,41 @@ final class TeamOwnerRequestCardsTests: XCTestCase {
         }
     }
 
+    #if os(macOS)
+    /// The narrowest a conversation draws a card on the Mac: a 320pt chat panel less its two 14pt gutters.
+    private static let narrowest: CGFloat = 292
+
+    /// A long name goes under the title and outcome where it does not fit beside them; a short one stays at the right.
+    func testALongNameLeavesTheTitleReadable() async throws {
+        defer { MembersURLProtocol.mei = MembersURLProtocol.named("Mei") }
+        AccountReader.userID = Self.me
+        let title = "Confirm the DNS change for the staging load balancer"
+        for (name, member) in [("Mei", MembersURLProtocol.named("Mei")),
+                               ("Christopher Anderson", MembersURLProtocol.named("Christopher Anderson")),
+                               ("Alexandria Montgomery-Fitzgerald", MembersURLProtocol.named("Alexandria Montgomery-Fitzgerald")),
+                               ("christopher.anderson@example.com", #""email":"christopher.anderson@example.com""#)] {
+            MembersURLProtocol.mei = member
+            let app = try await app(reader: Self.me)
+            let request = try request("d3", "CONFIRM", title, "null", answered("DONE") + #","resolvedClient":"macos""#)
+            for width in [Self.narrowest, 688] {
+                let nodes = try await draw(request, in: app, name: "long-name-\(name)-\(Int(width))", width: width + 32)
+                let asked = try XCTUnwrap(nodes.first { $0.text == title }, "\(nodes)").frame
+                let by = try XCTUnwrap(nodes.first { $0.text.hasPrefix("by \(name) · ") }, "\(nodes)").frame
+                let told = "\(name) at \(width): title \(asked), by \(by)"
+                XCTAssertFalse(asked.intersects(by), told)
+                if name == "Mei" || width > Self.narrowest {
+                    XCTAssertGreaterThanOrEqual(asked.width, 90, told)
+                    XCTAssertGreaterThanOrEqual(by.minX, asked.maxX, told)
+                } else {
+                    XCTAssertGreaterThanOrEqual(asked.width, width * 0.6, told)
+                    XCTAssertEqual(by.minX, asked.minX, accuracy: 1, told)
+                    XCTAssertLessThanOrEqual(by.width, width - 28, told)
+                }
+            }
+        }
+    }
+    #endif
+
     // MARK: drawing and reading
 
     private func enabled(_ button: String, _ nodes: [Node]) -> [Bool] {
@@ -112,7 +147,7 @@ final class TeamOwnerRequestCardsTests: XCTestCase {
     }
 
     /// The card as a conversation draws it, with its picture attached to the result.
-    private func draw(_ request: OwnerRequest, in app: AppModel, name: String) async throws -> [Node] {
+    private func draw(_ request: OwnerRequest, in app: AppModel, name: String, width: CGFloat = 640) async throws -> [Node] {
         let model = OwnerRequestsModel(baseURL: URL(string: "http://127.0.0.1:9")!, tokenStore: InMemoryTokenStore())
         let root = OwnerRequestContent(model: model, request: request).environment(app)
             .fixedSize(horizontal: false, vertical: true).padding(16)
@@ -133,7 +168,7 @@ final class TeamOwnerRequestCardsTests: XCTestCase {
         #else
         _ = NSApplication.shared.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"),
                                          with: kCFBooleanTrue, with: "AXEnhancedUserInterface")
-        let host = NSHostingView(rootView: root.frame(width: 640).background(Color(nsColor: .windowBackgroundColor)))
+        let host = NSHostingView(rootView: root.frame(width: width).background(Color(nsColor: .windowBackgroundColor)))
         host.frame.size = host.fittingSize
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -173,7 +208,8 @@ final class TeamOwnerRequestCardsTests: XCTestCase {
             guard seen.insert(ObjectIdentifier(element)).inserted else { continue }
             if element.isAccessibilityElement, let label = element.accessibilityLabel {
                 let traits = element.accessibilityTraits
-                nodes.append(Node(text: label, button: traits.contains(.button), enabled: !traits.contains(.notEnabled)))
+                nodes.append(Node(text: label, button: traits.contains(.button), enabled: !traits.contains(.notEnabled),
+                                  frame: element.accessibilityFrame))
             }
             queue += (element.accessibilityElements ?? []).compactMap { $0 as? NSObject }
             if let view = element as? UIView { queue += view.subviews }
@@ -193,7 +229,8 @@ final class TeamOwnerRequestCardsTests: XCTestCase {
                                     next.responds(to: value) ? next.perform(value)?.takeUnretainedValue() as? String : nil]
             if let text = texts.compactMap({ $0 }).first(where: { !$0.isEmpty }) {
                 let role: NSAccessibility.Role? = element.accessibilityRole?()
-                nodes.append(Node(text: text, button: role == .button, enabled: element.isAccessibilityEnabled?() ?? false))
+                nodes.append(Node(text: text, button: role == .button, enabled: element.isAccessibilityEnabled?() ?? false,
+                                  frame: element.accessibilityFrame?() ?? .zero))
             }
             let children: [Any]? = element.accessibilityChildren?()
             queue += (children ?? []).compactMap { $0 as? NSObject }
@@ -205,13 +242,17 @@ final class TeamOwnerRequestCardsTests: XCTestCase {
 
 /// Answers `GET /account/members` with the reader and Mei, and nothing else.
 private final class MembersURLProtocol: URLProtocol, @unchecked Sendable {
+    static func named(_ name: String) -> String { #""name":"\#(name)""# }
+    /// What the team's list says Mei is called.
+    nonisolated(unsafe) static var mei = named("Mei")
+
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         let members = request.url?.path.hasSuffix("/account/members") == true
         let body = """
         {"members":[{"userId":"0190a000-0000-7000-8000-000000000001","role":"MEMBER","name":"Hailong"},
-         {"userId":"0190a000-0000-7000-8000-000000000002","role":"MEMBER","name":"Mei"}],"invites":[]}
+         {"userId":"0190a000-0000-7000-8000-000000000002","role":"MEMBER",\(Self.mei)}],"invites":[]}
         """
         let response = HTTPURLResponse(url: request.url!, statusCode: members ? 200 : 404, httpVersion: nil,
                                        headerFields: ["Content-Type": "application/json"])!
