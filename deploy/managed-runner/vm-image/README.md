@@ -42,7 +42,7 @@ deploy/managed-runner/vm-image/test/test-boot.sh        /mnt/tmp/orbit-vm-image/
 deploy/managed-runner/vm-image/test/test-fsync-kill.sh  /mnt/tmp/orbit-vm-image/kernel/vmlinux
 deploy/managed-runner/vm-image/test/test-init.py        /mnt/tmp/orbit-vm-image/kernel/vmlinux \
                                                         /mnt/tmp/orbit-vm-image/rootfs/rootfs.erofs
-deploy/managed-runner/vm-image/test/test-launcher.py    orbit-vm-runner:<inputs-digest>
+deploy/managed-runner/vm-image/test/test-launcher.py    /mnt/tmp/orbit-vm-image/vm-image-manifest.json  # or orbit-vm-runner:<inputs-digest>
 ```
 
 `build-vm-image.sh` leaves the image on the build host and writes
