@@ -32,12 +32,11 @@ final class MacComposerParityWiringTests: XCTestCase {
         let composer = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/ComposerView.swift")
         let tokens = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/OrbitTokens.swift")
 
-        let cssBox = try slice(css, from: ".composer-box {", to: ".composer-box-shell,")
+        let cssBox = try slice(css, from: ".composer-box {", to: ".composer-box-shell {")
         XCTAssertTrue(cssBox.contains("border: 1px solid var(--border-subtle);"))
         XCTAssertTrue(cssBox.contains("border-radius: 24px;"))
         XCTAssertTrue(cssBox.contains("background: var(--bg-raised);"))
         XCTAssertTrue(cssBox.contains("box-shadow: var(--panel-shadow);"))
-        XCTAssertTrue(cssBox.contains("border-color: color-mix(in srgb, var(--text-1) 28%, var(--border));"))
 
         let surface = try slice(composer, from: "composerCardSurface(", to: "#if os(iOS)\n/// Whether the composer card's glass")
         XCTAssertTrue(surface.contains("shape.fill(OrbitTokens.Palette.bgRaised)"),
@@ -46,7 +45,7 @@ final class MacComposerParityWiringTests: XCTestCase {
                       "macOS composer uses web --panel-shadow instead of a heavy focus-growing drop shadow")
 
         XCTAssertTrue(composer.contains("boxFocused ? OrbitTokens.Palette.composerBorderFocused"),
-                      "macOS composer border deepens to web's focused border color")
+                      "macOS composer border deepens on focus, which web's no longer does")
         XCTAssertTrue(composer.contains(": OrbitTokens.Palette.borderSubtle"),
                       "macOS composer border rests on web --border-subtle")
         XCTAssertTrue(tokens.contains("static let composerBorderFocused = Color(light: OrbitTokens.hex(0xA9ABAF), dark: OrbitTokens.hex(0x68696E))"))

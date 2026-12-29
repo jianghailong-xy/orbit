@@ -52,6 +52,7 @@ import { checkOnlyCommandRules, checkOnlyRuleRefusal, runAccessLevel, runTrigger
 import { settleUnrunWakeTurns } from '../runner-api/wake-turn-withdraw';
 import { linkNotFound } from '../share-links/share-link';
 import { freshRunningBgJobs } from './background-job-activity';
+import { runModelOn } from '../common/runtime-model';
 import {
   bgJobsStalled,
   movingBgJobs,
@@ -1135,11 +1136,12 @@ function automaticAccountOnSwitch(
   },
   engine: AccountEngine,
   now: Date,
+  model: string | null | undefined,
 ): string | null {
   const runner = session.assignedRunner;
   if (!runner) return null;
   if (session.numTurns > 0 && !runnerCarriesAccounts(runner, engine)) return null;
-  return automaticAccount(engine, session.workspace, runner, now);
+  return automaticAccount(engine, session.workspace, runner, now, model);
 }
 
 /** Whether `runner` carries a conversation from one of its `engine` accounts to another. */
@@ -9072,7 +9074,7 @@ export class SessionsService {
     if (!engine || !isBuiltinProvider(session.provider, session.providerBuiltin)) return null;
     const runner = await tx.runner.findUnique({
       where: { id: session.assignedRunnerId },
-      select: { engines: true, accountNames: true, accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true },
+      select: { engines: true, accountNames: true, accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true, runtimeDefaultModels: true, modelCatalog: true },
     });
     if (!runner || (!runnerCarriesAccounts(runner, engine) && !defaultRemovedOn(engine, runner))) return null;
     const workspace = session.workspaceId
@@ -9093,6 +9095,7 @@ export class SessionsService {
       // An account that account health takes out is left as a paused one is (§7.6).
       await withAccountHealth(this.prisma, session.ownerId, session.assignedRunnerId, runner, now, session.id),
       now,
+      runModelOn(engine, session.model, runner),
     );
     if (!move || (!move.defaultRemoved && !runnerCarriesAccounts(runner, engine))) return null;
     await this.insertTurnLocked(tx, session.id, {
@@ -13935,6 +13938,7 @@ export class SessionsService {
       select: {
         ownerId: true,
         assignedRunnerId: true,
+        model: true,
         numTurns: true,
         codexAccountPinned: true,
         claudeAccountPinned: true,
@@ -13946,7 +13950,7 @@ export class SessionsService {
             env: true, codexAccount: true, claudeAccount: true, antigravityAccount: true, kimiAccount: true, cursorAccount: true,
           },
         },
-        assignedRunner: { select: { engines: true, accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true } },
+        assignedRunner: { select: { engines: true, accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true, runtimeDefaultModels: true, modelCatalog: true } },
       },
     });
     const write = (to: string, pinned: boolean): AccountSwitchWrite =>
@@ -13961,7 +13965,9 @@ export class SessionsService {
       const now = new Date();
       // Automatic's pick passes over an account that account health takes out (§7.6).
       const assignedRunner = runner && await withAccountHealth(this.prisma, session.ownerId, session.assignedRunnerId, runner, now);
-      const to = automaticAccountOnSwitch({ ...session, assignedRunner }, engine, now);
+      const to = automaticAccountOnSwitch(
+        { ...session, assignedRunner }, engine, now, runModelOn(engine, next.model ?? (next.keepsModel ? session.model : null), runner),
+      );
       if (to) return write(to, false);
       // Asked for by name, Automatic unpins even when it has nowhere to move the session yet.
       if (account === AUTOMATIC_ACCOUNT) return { [ACCOUNT_PINNED[engine]]: false };
@@ -14482,14 +14488,15 @@ export class SessionsService {
         // What account health says of the runner's accounts: Automatic passes over one it takes out as it
         // passes over a paused one, and leaves one it is on (§7.6).
         const healthy = await withAccountHealth(this.prisma, ownerId, session.assignedRunnerId, runner, now);
+        const model = session.model ?? session.workspace?.model;
         // Off a Default its owner removed from Orbit, to the account Automatic picks among those left.
-        const offDefault = current === DEFAULT_ACCOUNT ? remainingAccount(engine, healthy, now) : null;
+        const offDefault = current === DEFAULT_ACCOUNT ? remainingAccount(engine, healthy, now, model) : null;
         const paused = runnerAccountPausedUntil(runner.accountPauses, engine, current, now) !== null;
         const block = paused ? null : accountBlockOn(engine, healthy, current, now);
         const spent = paused || block !== null
-          || planUsageBlockedUntil(usage, engine, now, current, session.model ?? session.workspace?.model) != null;
+          || planUsageBlockedUntil(usage, engine, now, current, model) != null;
         // Each with its pause, and an account health takes out read as paused (accountsOn).
-        const roomier = !offDefault && spent ? accountToMoveTo(engine, accountsOn(engine, healthy, now), usage, now, current) : null;
+        const roomier = !offDefault && spent ? accountToMoveTo(engine, accountsOn(engine, healthy, now), usage, now, current, { model }) : null;
         if (offDefault) {
           to = offDefault.id;
           notice = accountSwitchNotice(engine, { from: current, to, defaultRemoved: true }, runner);
@@ -14579,6 +14586,7 @@ export class SessionsService {
             retryAt: true,
             numTurns: true,
             runtimeSessionId: true,
+            model: true,
             engineTurnActive: true,
             poolSwitchNotice: true,
             ownerId: true,
@@ -14613,7 +14621,7 @@ export class SessionsService {
         }
         const now = new Date();
         // Automatic's ranking, with an account that account health takes out passed over as a paused one is (§7.6).
-        const to = accountInPlaceOf(engine, await withAccountHealth(this.prisma, session.ownerId, runnerId, runner, now), account, now);
+        const to = accountInPlaceOf(engine, await withAccountHealth(this.prisma, session.ownerId, runnerId, runner, now), account, now, session.model);
         if (!to) return 'stuck' as const;
         if (engine === AgentProvider.CURSOR ? cursorMoveRefusal(session, runner) : !runnerCarriesAccounts(runner, engine)) {
           return 'stuck' as const;
