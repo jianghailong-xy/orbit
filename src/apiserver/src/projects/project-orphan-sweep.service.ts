@@ -10,6 +10,7 @@ import {
 import { Prisma, ProjectStatus, TaskStatus } from '@prisma/client';
 import { type ProjectPauseReason, RunEventType, type UiLanguage, uuidToBase62 } from '@orbit/shared';
 
+import { preferencesHolderOf, WORK_PREFERENCES } from '../auth/work-people';
 import { serverTranslator } from '../common/server-locale';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
@@ -523,7 +524,7 @@ export class ProjectOrphanSweepService {
         title: true,
         status: true,
         pausedAt: true,
-        owner: { select: { preferences: true } },
+        ...WORK_PREFERENCES,
         coordinatorSession: { select: { id: true, ...COORDINATOR_PAUSE_SELECT } },
       },
     });
@@ -548,7 +549,7 @@ export class ProjectOrphanSweepService {
     });
     if (!turn?.deliveredAt) return [];
 
-    const windowSeconds = coordinatorLivenessWindowSecondsOf(project.owner?.preferences);
+    const windowSeconds = coordinatorLivenessWindowSecondsOf(preferencesHolderOf(project)?.preferences);
     const n = evidenceReminderDue(turn.deliveredAt, windowSeconds, readAt);
     if (n === null) return [];
     const orphanKey = landingWorkReadyReminderKey(wake.id, n);

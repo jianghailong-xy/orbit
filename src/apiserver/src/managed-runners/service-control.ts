@@ -27,6 +27,7 @@ import {
   Min,
 } from 'class-validator';
 
+import { preferencesHolderOf, WORK_PREFERENCES } from '../auth/work-people';
 import { PrismaService } from '../prisma/prisma.service';
 import type { OwnerRequestsService, OwnerRequestView } from '../owner-requests/owner-requests.service';
 import { ownerSecretValueError } from '../owner-requests/owner-secrets.service';
@@ -319,7 +320,8 @@ export class ServiceControl {
     id: string;
     permissionMode: string | null;
     actualPermissionMode: string | null;
-    owner: { preferences: unknown };
+    responsible: { preferences: unknown } | null;
+    owner: { user: { preferences: unknown } | null };
   } | null> {
     const named = caller.sessionHeader?.trim();
     if (!named) return null;
@@ -337,7 +339,7 @@ export class ServiceControl {
     }
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId: caller.accountId, assignedRunnerId: caller.runnerId, deletedAt: null, completedAt: null },
-      select: { id: true, permissionMode: true, actualPermissionMode: true, owner: { select: { preferences: true } } },
+      select: { id: true, permissionMode: true, actualPermissionMode: true, ...WORK_PREFERENCES },
     });
     if (!session) throw refused();
     return session;
@@ -365,7 +367,7 @@ export class ServiceControl {
 
     if (caller.runnerId !== null) {
       const session = await this.requireRunnerSession(caller);
-      refuseServiceWriteInMode(session, session.owner, 'be created');
+      refuseServiceWriteInMode(session, preferencesHolderOf(session), 'be created');
       await claimServiceApproval(this.prisma, session.id, dto.approvalId, SERVICE_CREATE_APPROVAL_TOOL_NAME, canonical);
       sessionId = session.id;
     }
@@ -445,7 +447,7 @@ export class ServiceControl {
 
     if (caller.runnerId !== null) {
       const session = await this.requireRunnerSession(caller);
-      const gate = refuseServiceWriteInMode(session, session.owner, 'be deployed');
+      const gate = refuseServiceWriteInMode(session, preferencesHolderOf(session), 'be deployed');
       if (gate.decision === 'CARD') {
         await claimServiceApproval(this.prisma, session.id, dto.approvalId, SERVICE_DEPLOY_APPROVAL_TOOL_NAME, canonical);
       }
@@ -467,7 +469,7 @@ export class ServiceControl {
     let sessionId: string | undefined;
     if (caller.runnerId !== null) {
       const session = await this.requireRunnerSession(caller);
-      const gate = refuseServiceWriteInMode(session, session.owner, 'be returned to its previous version');
+      const gate = refuseServiceWriteInMode(session, preferencesHolderOf(session), 'be returned to its previous version');
       if (gate.decision === 'CARD') {
         await claimServiceApproval(this.prisma, session.id, approvalId, SERVICE_ROLLBACK_APPROVAL_TOOL_NAME, { serviceId: id });
       }
@@ -507,7 +509,7 @@ export class ServiceControl {
     let sessionId: string | undefined;
     if (caller.runnerId !== null) {
       const session = await this.requireRunnerSession(caller);
-      const gate = refuseServiceWriteInMode(session, session.owner, 'be restarted');
+      const gate = refuseServiceWriteInMode(session, preferencesHolderOf(session), 'be restarted');
       if (gate.decision === 'CARD') {
         await claimServiceApproval(this.prisma, session.id, approvalId, SERVICE_RESTART_APPROVAL_TOOL_NAME, { serviceId: id });
       }
@@ -524,7 +526,7 @@ export class ServiceControl {
     let sessionId: string | undefined;
     if (caller.runnerId !== null) {
       const session = await this.requireRunnerSession(caller);
-      refuseServiceWriteInMode(session, session.owner, 'get a larger disk');
+      refuseServiceWriteInMode(session, preferencesHolderOf(session), 'get a larger disk');
       await lifecycle.requireGrowth(await lifecycle.owned({ accountId: caller.accountId }, id), canonical.diskGiB);
       await claimServiceApproval(this.prisma, session.id, dto.approvalId, SERVICE_GROW_DISK_APPROVAL_TOOL_NAME, canonical);
       sessionId = session.id;
@@ -538,7 +540,7 @@ export class ServiceControl {
     let ownerAsked = true;
     if (caller.runnerId !== null) {
       const session = await this.requireRunnerSession(caller);
-      const gate = refuseServiceWriteInMode(session, session.owner, 'be stopped');
+      const gate = refuseServiceWriteInMode(session, preferencesHolderOf(session), 'be stopped');
       ownerAsked = gate.decision === 'CARD';
       if (gate.decision === 'CARD') {
         await claimServiceApproval(this.prisma, session.id, approvalId, SERVICE_STOP_APPROVAL_TOOL_NAME, { serviceId: id });
@@ -554,7 +556,7 @@ export class ServiceControl {
     let sessionId: string | undefined;
     if (caller.runnerId !== null) {
       const session = await this.requireRunnerSession(caller);
-      const gate = refuseServiceWriteInMode(session, session.owner, 'be started');
+      const gate = refuseServiceWriteInMode(session, preferencesHolderOf(session), 'be started');
       if (gate.decision === 'CARD') {
         await claimServiceApproval(this.prisma, session.id, approvalId, SERVICE_START_APPROVAL_TOOL_NAME, { serviceId: id });
       }
@@ -569,7 +571,7 @@ export class ServiceControl {
     let sessionId: string | undefined;
     if (caller.runnerId !== null) {
       const session = await this.requireRunnerSession(caller);
-      refuseServiceWriteInMode(session, session.owner, 'be deleted');
+      refuseServiceWriteInMode(session, preferencesHolderOf(session), 'be deleted');
       await claimServiceApproval(this.prisma, session.id, approvalId, SERVICE_DELETE_APPROVAL_TOOL_NAME, { serviceId: id });
       sessionId = session.id;
     }
@@ -585,7 +587,7 @@ export class ServiceControl {
   ): Promise<ServiceSecretRequestReceipt> {
     const lifecycle = this.requireLifecycle();
     const session = await this.requireRunnerSession(caller);
-    refuseServiceWriteInMode(session, session.owner, 'request secrets');
+    refuseServiceWriteInMode(session, preferencesHolderOf(session), 'request secrets');
     const row = await lifecycle.owned({ accountId: caller.accountId }, id);
     const names = [...new Set(dto.names.map((n) => n.trim()))];
     let component = '';
