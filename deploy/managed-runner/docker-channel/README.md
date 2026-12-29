@@ -35,7 +35,7 @@ Docker backend" and "Implementation record: new deployments"; operating it is in
 | `GET /v1/resources` | Every volume, container and kept credential of this instance (credentials without their token). |
 | `PUT /v1/volumes/mr-data-<runner>` | Create the runner's data volume once (`ownerId`, `runnerId`, `limitBytes`); an existing one of this instance is returned as it is. |
 | `GET /v1/volumes/mr-data-<runner>` | The volume, if it is this instance's. |
-| `DELETE /v1/volumes/mr-data-<runner>?uid=` | Off unless an operator turns it on (`allowVolumeRemoval`): `403 REMOVAL_REFUSED`, and nothing is looked up. On, it removes the volume by its UID, only while no container refers to it. The manager never asks this. |
+| `DELETE /v1/volumes/mr-data-<runner>?uid=` | Off unless an operator turns it on (`allowVolumeRemoval`): `403 REMOVAL_REFUSED`, and nothing is looked up. On, it removes the volume by its UID, only while no container refers to it. The manager asks this only to purge a closed account or a deleted team. |
 | `GET /v1/volumes/mr-data-<runner>/holders` | Every container that refers to the volume, in any state, labelled or not (others only counted). |
 | `PUT/GET/DELETE /v1/credentials/<runner>` | The runner credential of one generation, kept in the state directory (0700/0600) until its container starts; removed by UID. |
 | `POST /v1/containers` | Create the runner's container from the template and start it (create once), unless this instance already has `maxContainers` containers (`429 CONTAINER_LIMIT`). `dryRun: true` checks the request only. |
