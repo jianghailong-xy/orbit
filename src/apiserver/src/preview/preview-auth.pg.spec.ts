@@ -161,13 +161,7 @@ test('owner-only preview authorization and cross-origin handshake', { skip: !PG_
     assert.equal(await db.managedSandboxRouteAuthCode.count({ where: { codeHash: sha256(granted.code), consumedAt: { not: null } } }), 1);
   });
 
-  await t.test('a work account gets the same route through the alias with independent browser credentials', async (t) => {
-    const previous = process.env.ORBIT_CN_PREVIEW_ENABLED;
-    t.after(() => {
-      if (previous === undefined) delete process.env.ORBIT_CN_PREVIEW_ENABLED;
-      else process.env.ORBIT_CN_PREVIEW_ENABLED = previous;
-    });
-    process.env.ORBIT_CN_PREVIEW_ENABLED = 'true';
+  await t.test('a work account gets the same route through the alias with independent browser credentials', async () => {
     const f = await fixture(true);
     const alias = previewHost(f.sandbox.id, 3000, 'orbitd.cn');
     assert.equal(f.view.url, `https://${alias}`);

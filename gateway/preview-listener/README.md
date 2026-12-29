@@ -75,12 +75,11 @@ configured OAuth callback returns the browser to the intended site. Unknown host
        gateway/preview-listener/http/preview.conf.example > gateway/preview-listener/http/preview.conf
    ```
 
-3. Validate with `nginx -t` and reload the gateway. Set `ORBIT_CN_PREVIEW_ENABLED=true` on every API
-   replica and recreate them. This makes **all** existing Orbit routes available on both hosts under
-   the same visibility policy. Only `orbitd.work` accounts receive the alias by default.
+3. Validate with `nginx -t` and reload the gateway. The API accepts both hosts automatically under
+   the same visibility policy. It returns `.cn` links for `orbitd.work` accounts and keeps existing
+   `.app` links working.
 4. Check an owner-only preview on both domains. The alias should challenge through `https://orbitd.work`,
    and each hostname must require its own grant. Verify a public service and WebSocket upgrades as well.
-   To roll back, disable the flag and recreate the APIs. Existing `.app` links keep working.
 
 ## Behind a Cloudflare tunnel
 

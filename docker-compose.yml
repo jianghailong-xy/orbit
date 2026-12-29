@@ -382,7 +382,6 @@ services:
       # Orbit Cloud sandboxes, off unless the host's .env says true (docs/sandbox-design.md §3).
       ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED: "${ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED:-false}"
       # Orbit Cloud sandbox preview URLs, off unless the host's .env says true (docs/cloud-services-design.md).
-      ORBIT_CN_PREVIEW_ENABLED: "${ORBIT_CN_PREVIEW_ENABLED:-false}"
       ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED: "${ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED:-false}"
       # Orbit Cloud persistent hosted services, off unless the host's .env says true (docs/cloud-services-design.md).
       ORBIT_MANAGED_RUNNER_SERVICES_ENABLED: "${ORBIT_MANAGED_RUNNER_SERVICES_ENABLED:-false}"
