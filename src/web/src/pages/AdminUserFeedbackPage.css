@@ -1,0 +1,29 @@
+/* Admin → User feedback (docs/mocks/guide-in-ask board 09). */
+.user-feedback-filter { margin-bottom: 14px; max-width: 100%; overflow-x: auto; }
+.user-feedback-count { margin-left: 5px; color: var(--text-3); font-weight: 400; }
+.user-feedback-empty { margin: 0; padding: 28px 16px; color: var(--text-3); text-align: center; }
+.user-feedback-row { display: flex; align-items: center; gap: 14px; margin: 0 -16px; padding: 13px 16px; color: var(--text-1); text-decoration: none; }
+.user-feedback-row + .user-feedback-row { border-top: 1px solid var(--border-subtle); }
+.user-feedback-row:hover { background: var(--bg-hover); color: var(--text-1); }
+.user-feedback-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.user-feedback-row-title { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.user-feedback-row-meta { color: var(--text-3); font-size: 12.5px; overflow-wrap: anywhere; }
+.user-feedback-chevron { flex: none; color: var(--text-3); font-size: 11px; }
+.user-feedback-more { margin-top: 14px; }
+.user-feedback-kind { display: inline-block; margin-right: 8px; padding: 1px 7px; border-radius: 5px; background: var(--error-bg); color: var(--error); font-size: 11.5px; font-weight: 400; line-height: 1.5; vertical-align: 1px; white-space: nowrap; }
+.settings-header-title .user-feedback-kind { vertical-align: 4px; }
+.user-feedback-kind[data-kind='request'] { background: var(--brand-tint); color: var(--brand); }
+.user-feedback-back { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 10px; color: var(--text-2); font-size: 13px; text-decoration: none; }
+.user-feedback-columns { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; align-items: start; }
+.user-feedback-column { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.user-feedback-card { padding: 15px 17px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-base); font-size: 13px; }
+.user-feedback-card h2 { margin: 0 0 9px; font-size: 13px; font-weight: 600; }
+.user-feedback-card p { margin: 8px 0; color: var(--text-3); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.user-feedback-statuses.orbit-radio-group { display: flex; flex-direction: column; gap: 7px; margin-bottom: 10px; }
+.user-feedback-save { display: flex; margin-left: auto; }
+.user-feedback-images { display: flex; flex-wrap: wrap; gap: 10px; }
+.user-feedback-card dl { display: flex; flex-direction: column; gap: 5px; margin: 0; }
+.user-feedback-card dl > div { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 6px; }
+.user-feedback-card dt { color: var(--text-3); }
+.user-feedback-card dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 900px) { .user-feedback-columns { grid-template-columns: minmax(0, 1fr); } }

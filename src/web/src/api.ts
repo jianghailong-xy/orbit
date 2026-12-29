@@ -1230,6 +1230,12 @@ export const fetchAttachmentObjectUrl = async (id: string): Promise<string> => {
   return userFileUrl(await attachmentBlob(res, id));
 };
 
+/** One screenshot of a report in Admin → User feedback, as `fetchAttachmentObjectUrl` hands one back. */
+export const fetchUserFeedbackImageUrl = async (feedbackId: string, id: string): Promise<string> => {
+  const res = await authedFetch(`/api/admin/user-feedback/${encodeURIComponent(feedbackId)}/images/${encodeURIComponent(id)}`);
+  return userFileUrl(await attachmentBlob(res, id));
+};
+
 /** A folder bundle a link opens (`GET /attachments/:id/folder`): its files by path, ids public. */
 export interface AttachmentFolder {
   id: string;

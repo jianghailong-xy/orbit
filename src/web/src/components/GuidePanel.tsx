@@ -13,6 +13,7 @@ import { useGuideAvailable } from '../lib/guideSwitch';
 import { useHelpDrawer } from '../lib/helpDrawer';
 import { HELP_ASK_QUESTION_CHARS, helpAskListQuery } from '../lib/help/helpAsk';
 import { AskConversation, NewAsk, isCoarsePointer, type ComposerAutoFocus } from './help/HelpAsk';
+import type { ComposerImage } from './WorkspaceView';
 import { QuestionRow } from '../pages/help/HelpQuestionsPage';
 import { Spinner } from './ui/Spinner';
 import { Tooltip } from './ui/Tooltip';
@@ -63,6 +64,12 @@ function OpenGuidePanel() {
           selectionEnd: Math.min(previous.selectionEnd, text.length),
         },
       };
+    });
+  }, [draftKey, initialText]);
+  const setDraftImages = useCallback<Dispatch<SetStateAction<ComposerImage[]>>>((next) => {
+    setDrafts((current) => {
+      const previous = current[draftKey] ?? emptyGuideAskDraft(initialText);
+      return { ...current, [draftKey]: { ...previous, images: typeof next === 'function' ? next(previous.images) : next } };
     });
   }, [draftKey, initialText]);
   const updateDraft = useCallback((update: Partial<GuideAskDraft>) => {
@@ -169,6 +176,8 @@ function OpenGuidePanel() {
             onOpenArticle={openArticle}
             draftText={draftText}
             onDraftTextChange={setDraftText}
+            draftImages={draft.images}
+            onDraftImagesChange={setDraftImages}
             draftSelection={{ start: draft.selectionStart, end: draft.selectionEnd, direction: draft.selectionDirection }}
             onDraftSelectionChange={(selection) => updateDraft({ selectionStart: selection.start, selectionEnd: selection.end, selectionDirection: selection.direction })}
             sending={draft.sending}
@@ -192,6 +201,8 @@ function OpenGuidePanel() {
             article={guide.article}
             draftText={draftText}
             onDraftTextChange={setDraftText}
+            draftImages={draft.images}
+            onDraftImagesChange={setDraftImages}
             draftSelection={{ start: draft.selectionStart, end: draft.selectionEnd, direction: draft.selectionDirection }}
             onDraftSelectionChange={(selection) => updateDraft({ selectionStart: selection.start, selectionEnd: selection.end, selectionDirection: selection.direction })}
             chipRemoved={draft.chipRemoved}
@@ -215,6 +226,7 @@ function OpenGuidePanel() {
 
 interface GuideAskDraft {
   text: string;
+  images: ComposerImage[];
   chipRemoved: boolean;
   selectionStart: number;
   selectionEnd: number;
@@ -223,7 +235,7 @@ interface GuideAskDraft {
 }
 
 function emptyGuideAskDraft(text: string): GuideAskDraft {
-  return { text, chipRemoved: false, selectionStart: text.length, selectionEnd: text.length, selectionDirection: 'none', sending: false };
+  return { text, images: [], chipRemoved: false, selectionStart: text.length, selectionEnd: text.length, selectionDirection: 'none', sending: false };
 }
 
 /** ◷ past conversations (board 04 ④ ①): the account's earlier ones, newest first; one picked continues in the panel. */

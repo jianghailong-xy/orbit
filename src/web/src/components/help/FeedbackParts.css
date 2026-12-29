@@ -1,0 +1,9 @@
+/* What the sender's feedback card and Admin → User feedback share. */
+.guide-feedback-report { display: flex; flex-direction: column; color: var(--text-1); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.guide-feedback-report span { white-space: pre-wrap; }
+.guide-feedback-report span:empty { height: 6px; }
+.guide-feedback-report b { color: var(--text-2); font-size: 12px; font-weight: 600; }
+.feedback-status { flex: none; padding: 2px 10px; border-radius: 10px; background: var(--brand-tint); color: var(--brand); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.feedback-status[data-status='planned'] { background: var(--warning-bg); color: var(--warning); }
+.feedback-status[data-status='resolved'] { background: var(--success-bg); color: var(--success); }
+.feedback-status[data-status='declined'] { background: var(--bg-hover); color: var(--text-2); }

@@ -1,0 +1,131 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { UserFeedbackDetail, UserFeedbackRow } from '@orbit/shared';
+
+vi.mock('../api', async (original) => ({
+  ...(await original<typeof import('../api')>()), api: vi.fn(), fetchUserFeedbackImageUrl: vi.fn(async () => 'blob:shot'),
+}));
+const { api, fetchUserFeedbackImageUrl } = await import('../api');
+const apiMock = vi.mocked(api);
+const { AdminUserFeedbackDetailPage, AdminUserFeedbackPage } = await import('./AdminUserFeedbackPage');
+
+/** Admin → User feedback (docs/mocks/guide-in-ask board 09 parts 1 and 2). */
+
+const ROW: UserFeedbackRow = {
+  id: 'f1', feedback: 'bug', title: 'Pasting an image does nothing', status: 'new', sender: { name: 'Mia Chen', email: 'mia@example.com' },
+  page: 'Sessions', images: 2, sentAt: '2026-12-28T10:00:00.000Z', task: null,
+};
+let detail: UserFeedbackDetail;
+let calls: Array<{ path: string; method?: string; body?: unknown }>;
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  calls = [];
+  detail = {
+    ...ROW, report: '**What happened**\nNothing was pasted.', attachmentIds: ['i1', 'i2'], client: 'web/0.2.5',
+    answer: { status: 'new', note: null, by: null, at: null },
+  };
+  apiMock.mockImplementation((async (path: string, opts?: { method?: string; body?: unknown }) => {
+    calls.push({ path, method: opts?.method, body: opts?.body });
+    if (path === '/admin/user-feedback/f1/task') return (detail = { ...detail, task: { id: 't1', title: 'Bug: Pasting', ownerName: 'Alex Li', mine: true } });
+    if (path === '/admin/user-feedback/f1') {
+      if (opts?.method === 'PATCH') {
+        const { status, note } = opts.body as { status: 'planned'; note: string };
+        detail = { ...detail, status, answer: { status, note, by: 'Alex Li', at: '2026-12-29T10:00:00.000Z' } };
+      }
+      return detail;
+    }
+    const query = new URLSearchParams(path.split('?')[1]);
+    const rows = query.get('after') ? [{ ...ROW, id: 'f2', title: 'An older one' }] : query.get('status') === 'declined' ? [] : [ROW];
+    return { rows, counts: { new: 2, planned: 1, resolved: 0, declined: 0 }, next: query.get('status') === 'new' && !query.get('after') ? 'f1' : null };
+  }) as typeof api);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  apiMock.mockReset();
+});
+
+async function settle() {
+  for (let i = 0; i < 5; i += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+}
+async function open(at: string) {
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(async () => root.render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={[at]}>
+        <Routes>
+          <Route path="/admin/user-feedback" element={<AdminUserFeedbackPage />} />
+          <Route path="/admin/user-feedback/:id" element={<AdminUserFeedbackDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  ));
+  await settle();
+}
+async function press(element: Element | null | undefined) {
+  await act(async () => (element as HTMLElement).click());
+  await settle();
+}
+const button = (name: string) => [...container.querySelectorAll('button')].find((b) => b.textContent === name);
+
+describe('Admin → User feedback', () => {
+  it('opens on New, counts each status, and says who sent what from where', async () => {
+    await open('/admin/user-feedback');
+    expect(calls[0].path).toBe('/admin/user-feedback?status=new');
+    expect(container.querySelector('.user-feedback-filter')?.textContent).toBe('New2Planned1Resolved0Declined0All3');
+    const row = container.querySelector('.user-feedback-row')!;
+    expect(row.getAttribute('href')).toBe('/admin/user-feedback/f1');
+    for (const words of ['Bug', 'Pasting an image does nothing', 'Mia Chen', 'Sessions', '2 screenshots']) expect(row.textContent).toContain(words);
+  });
+
+  it('reads on past the first page, and says when a status has none', async () => {
+    await open('/admin/user-feedback');
+    await press(container.querySelector('.user-feedback-more'));
+    expect([...container.querySelectorAll('.user-feedback-row')]).toHaveLength(2);
+    expect(container.querySelector('.user-feedback-more')).toBeNull();
+    await act(async () => root.unmount());
+    container.remove();
+    await open('/admin/user-feedback?status=declined');
+    expect(container.querySelector('.user-feedback-row')).toBeNull();
+    expect(container.querySelector('.user-feedback-empty')).not.toBeNull();
+  });
+
+  it('shows the report with its screenshots and who sent it', async () => {
+    await open('/admin/user-feedback/f1');
+    for (const words of ['Nothing was pasted.', 'mia@example.com', 'web/0.2.5', 'Sessions']) expect(container.textContent).toContain(words);
+    expect(vi.mocked(fetchUserFeedbackImageUrl).mock.calls).toEqual(expect.arrayContaining([['f1', 'i1'], ['f1', 'i2']]));
+  });
+
+  it('answers with a status and a note, and then says who did', async () => {
+    await open('/admin/user-feedback/f1');
+    expect(button('Save')!.disabled).toBe(true);
+    await press([...container.querySelectorAll('[role="radio"]')][1]);
+    const note = container.querySelector('textarea')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(note, 'In the next update.');
+      note.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await press(button('Save'));
+    expect(calls.find((call) => call.method === 'PATCH')).toEqual({ path: '/admin/user-feedback/f1', method: 'PATCH', body: { status: 'planned', note: 'In the next update.' } });
+    expect(container.textContent).toContain('Alex Li');
+    expect(button('Save')!.disabled).toBe(true);
+  });
+
+  it('makes one task of it, which it then opens', async () => {
+    await open('/admin/user-feedback/f1');
+    await press(button('Create task'));
+    expect(calls.filter((call) => call.method === 'POST')).toEqual([{ path: '/admin/user-feedback/f1/task', method: 'POST', body: undefined }]);
+    expect(button('Create task')).toBeUndefined();
+    expect(container.querySelector('a[href="/tasks/t1"]')?.textContent).toBe('Open task');
+  });
+});

@@ -16666,8 +16666,8 @@ export interface GuestSessionComposerProps {
 /**
  * The Assistant's limited role of `SessionComposer` (docs/guide-in-ask-design.md §4.8; board
  * docs/mocks/guide-in-ask/07 part 5): text, the optional context chip in the attachment row, the
- * read-only line in the toolbar, and Send — no model, mode, effort, attachments (picker, paste or
- * drop), `!` shell, `/` commands, `@`/`#` references, ✦ Optimize, Stop, queue/steer or usage meters.
+ * read-only line in the toolbar, images pasted or dropped on it (board 09 part 3), and Send — no model, mode, effort,
+ * attachment picker, `!` shell, `/` commands, `@`/`#` references, ✦ Optimize, Stop, queue/steer or usage meters.
  */
 export interface AssistantSessionComposerProps {
   role: 'assistant';
@@ -16678,11 +16678,14 @@ export interface AssistantSessionComposerProps {
   onFocus?: () => void;
   /** The optional context chip (current page, article or failed object) at the top of the card. */
   attachmentsBefore?: ReactNode;
+  images: ComposerImage[];
+  addImage: (file: File) => Promise<void>;
+  removeImage: (uid: string) => void;
   composerPlaceholder: string;
   composerDisabled: boolean;
   /** The Assistant's 4,000-character question cap (`HELP_ASK_QUESTION_CHARS`). */
   maxLength: number;
-  /** The read-only notice beside Send ("Reads only · asks before changing"). */
+  /** The notice beside Send: "Reads only · asks before changing", or that it cannot see the images staged. */
   readOnlyLine: string;
   canSend: boolean;
   sending: boolean;
@@ -16690,7 +16693,6 @@ export interface AssistantSessionComposerProps {
 }
 
 const EMPTY_COMPOSER_REFS: ReferenceMap = {};
-const EMPTY_COMPOSER_IMAGES: ComposerImage[] = [];
 const EMPTY_HISTORY = (): readonly string[] => [];
 const EMPTY_SLASH_ITEMS: ComposerSlashItem[] = [];
 const EMPTY_WORKSPACES: ReadonlyArray<{ id: string; name: string }> = [];
@@ -16701,7 +16703,6 @@ const GUEST_RUNNER_STUB: Pick<Runner, 'online' | 'runsAsRoot' | 'modelCatalog'> 
   modelCatalog: undefined,
 };
 const NOOP = () => {};
-const NOOP_ADD_IMAGE = async () => {};
 const NOOP_CONFIG_MUT = { mutate: NOOP };
 
 /** The title a link preview answers with, or null when the object cannot be shown. */
@@ -16741,9 +16742,7 @@ export function SessionComposer(
   const setHistDraft = isAssistant ? NOOP : props.setHistDraft;
   const selectedId = isAssistant ? null : props.selectedId;
   const recallHistory = isAssistant ? EMPTY_HISTORY : props.recallHistory;
-  const images = isAssistant ? EMPTY_COMPOSER_IMAGES : props.images;
-  const addImage = isAssistant ? NOOP_ADD_IMAGE : props.addImage;
-  const removeImage = isAssistant ? NOOP : props.removeImage;
+  const { images, addImage, removeImage } = props;
   const replyTo = isAssistant ? undefined : props.replyTo;
   const queueOffered = isAssistant ? false : props.queueOffered;
   const defaultSendIntent: SessionTurnIntent = isAssistant ? 'NEXT_TURN' : props.defaultSendIntent;
@@ -17354,12 +17353,13 @@ export function SessionComposer(
       onDragOver={isAssistant ? (e) => {
         if (Array.from(e.dataTransfer?.types ?? []).includes('Files')) {
           e.preventDefault();
-          e.dataTransfer.dropEffect = 'none';
+          e.dataTransfer.dropEffect = composerDisabled ? 'none' : 'copy';
         }
       } : undefined}
       onDrop={isAssistant ? (e) => {
         if (e.dataTransfer?.files?.length || Array.from(e.dataTransfer?.types ?? []).includes('Files')) {
           e.preventDefault();
+          if (!composerDisabled) Array.from(e.dataTransfer.files ?? []).forEach((f) => void addImage(f));
         }
       } : undefined}
     >
@@ -17556,10 +17556,9 @@ export function SessionComposer(
         // OS file manager (best-effort: only where the browser exposes it as a clipboard
         // file). Only swallow the paste when it carries files, so pasting text is untouched.
         onPaste={(e) => {
-          if (isAssistant) return;
           // A pasted session, project or task link becomes its chip once its title is read (owner role only).
           const pastedText = typeof e.clipboardData?.getData === 'function' ? e.clipboardData.getData('text/plain') : '';
-          if (!isGuest && pastedText) chipPastedUrl(pastedText);
+          if (!isGuest && !isAssistant && pastedText) chipPastedUrl(pastedText);
           const files = Array.from(e.clipboardData?.items ?? [])
             .filter((it) => it.kind === 'file')
             .map((it) => it.getAsFile())
