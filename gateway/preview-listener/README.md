@@ -10,7 +10,9 @@ it via one glob (`include /etc/nginx/preview-listener/http/*.conf;`), which matc
 | File | What it is |
 | --- | --- |
 | `http/preview.conf.example` | The `limit_req_zone`s, WebSocket upgrade map, and `*.PREVIEW_DOMAIN` server blocks. Render to `http/preview.conf`. |
-| `trusted-proxies/cloudflare.conf.example` | Optional Cloudflare ranges and `real_ip_header`, also the source for the apiserver's `TRUSTED_PROXIES`. Copy to `trusted-proxies/cloudflare.conf` only behind Cloudflare. |
+| `trusted-proxies/cloudflare.conf.example` | Optional Cloudflare ranges and `real_ip_header`, also the source for the apiserver's `TRUSTED_PROXIES`. Copy to `trusted-proxies/cloudflare.conf` only where Cloudflare connects to the gateway's published port. |
+| `trusted-proxies/tunnel.conf.example` | The same for a Cloudflare tunnel: trusts cloudflared's one fixed address. Copy to the same `trusted-proxies/cloudflare.conf` instead ([Behind a Cloudflare tunnel](#behind-a-cloudflare-tunnel)). |
+| `tunnel.compose.yml` | The Compose file that fixes that address, on a network only cloudflared and the gateway share. |
 | `server/listen.conf.example` | Optional TLS listener (`listen 443 ssl;`) included inside the preview server block. Render to `server/listen.conf` if terminating TLS for `*.PREVIEW_DOMAIN` on the gateway. |
 
 ## Switching it on
@@ -23,7 +25,7 @@ sed -e 's/__PREVIEW_DOMAIN__/orbitd.app/g' \
     gateway/preview-listener/http/preview.conf.example > gateway/preview-listener/http/preview.conf
 ```
 
-Behind Cloudflare, refresh and enable the one trusted-range list, then put the printed `TRUSTED_PROXIES` value in the
+Where Cloudflare connects to the gateway's published port, refresh and enable the one trusted-range list, then put the printed `TRUSTED_PROXIES` value in the
 apiserver's `.env` and recreate the apiserver:
 
 ```sh
@@ -49,6 +51,131 @@ Then validate and recreate the gateway:
 
 ```sh
 docker exec orbit-gateway nginx -t && docker compose up -d --wait --no-deps gateway
+```
+
+## Behind a Cloudflare tunnel
+
+Where `*.PREVIEW_DOMAIN` reaches the gateway through a tunnel (`http://gateway:80` in the tunnel's configuration), the
+address that connects is the cloudflared container's, which no published range covers. Every visitor is then that one
+address, and shares one visitor's budget. `tunnel.compose.yml` and `trusted-proxies/tunnel.conf.example` fix it:
+
+- A second network, `tunnel` (10.251.7.0/29), has two members: the gateway at 10.251.7.2 and cloudflared at 10.251.7.3.
+  The preview listener takes `CF-Connecting-IP` from 10.251.7.3 and from nothing else.
+- Both stay on the default network too. The new one is `internal`, so cloudflared still reaches the internet and Grafana,
+  and the gateway's published port still arrives, over the default one.
+- `gateway` is a name on both networks. `extra_hosts` gives cloudflared the fixed address for it, so the tunnel's
+  configuration at Cloudflare does not change.
+
+Why not something simpler:
+
+- **The default network's range** (such as 172.18.0.0/16) also covers its bridge's own address, from which Docker relays
+  IPv6 connections to the published port. A direct visitor could then write `CF-Connecting-IP`; the rehearsal shows it.
+  It would trust every other container as well.
+- **A fixed address on the default network**: some Docker versions refuse it where the network has no configured subnet,
+  and giving it one means recreating the network, with everything on it. Where Docker does accept it, another container
+  can be given that address while cloudflared is away.
+- **A gateway port of the tunnel's own** needs a change at Cloudflare, and any container on the network could use it.
+
+`trusted-proxies/cloudflare.conf` is one file, for one of the two arrangements. Copying the ranges over it again returns
+every visitor to one address; it opens nothing.
+
+`TRUSTED_PROXIES` does not change, and must not list 10.251.7.3 or any other private address
+([why](../internal-listener/README.md#what-it-changes-for-the-apiserver)). The gateway already sends the visitor's own
+address as `X-Real-IP`, and the apiserver takes it as it is.
+
+`scripts/runner-link/gateway-tunnel-check.sh` rehearses this section on stand-ins, the steps below included.
+
+### Switching it on for a running deployment
+
+What it interrupts:
+
+| | Interruption |
+| --- | --- |
+| The main Orbit host | None in the steps: the gateway is reloaded, not recreated. |
+| Apps, previews and whatever else uses the tunnel (Grafana) | While cloudflared is recreated in step 5: allow 20 seconds. Docker waits up to 10 for open requests, then the tunnel reconnects. The rehearsal's stand-in took 1 to 6; the real one was not timed. |
+| Later, once | The next deploy recreates the gateway, whose Compose configuration changed (its plan says `recreate`): about 18 seconds for everything behind it, as at any gateway recreation. |
+
+In the deployment's directory, with the project named `orbit`. The two new files have to be there first: they arrive with
+the first release that has them, which changes nothing by itself.
+
+1. Check that nothing uses the range, and that Compose knows the tunnel's service:
+
+   ```sh
+   ls gateway/preview-listener/tunnel.compose.yml gateway/preview-listener/trusted-proxies/tunnel.conf.example
+   ip route get 10.251.7.3                      # the default route, no other interface
+   docker compose config --services | grep -x cloudflared
+   grep '^COMPOSE_FILE=' .env
+   ```
+
+   If `cloudflared` is not listed, its own Compose file is not in `COMPOSE_FILE`: stop, and add that file first. If the
+   range is taken, choose another in both files.
+
+2. Append `:gateway/preview-listener/tunnel.compose.yml` to `COMPOSE_FILE` in `.env`, after the file with cloudflared.
+   Where `.env` has no `COMPOSE_FILE`, write it out: `docker-compose.yml:docker-compose.override.yml:` and then this.
+
+   ```sh
+   cp -p .env .env.before-tunnel
+   # edit .env
+   docker compose config -q
+   ```
+
+3. Create the network and put the running gateway on it. Neither container is recreated:
+
+   ```sh
+   docker compose create --no-recreate cloudflared
+   docker network connect --ip 10.251.7.2 orbit_tunnel orbit-gateway
+   ```
+
+4. Trust the tunnel's address in place of Cloudflare's ranges, and reload. Apps keep answering, counted as before:
+
+   ```sh
+   cd gateway/preview-listener/trusted-proxies
+   mv cloudflare.conf cloudflare.conf.before-tunnel
+   cp tunnel.conf.example cloudflare.conf
+   cd -
+   docker exec orbit-gateway nginx -t && docker exec orbit-gateway nginx -s reload
+   ```
+
+   If `nginx -t` fails, put `cloudflare.conf.before-tunnel` back before anything else: a gateway that is recreated with a
+   configuration nginx refuses does not start.
+
+5. Recreate cloudflared alone. This is the interruption:
+
+   ```sh
+   docker compose up -d --no-deps cloudflared
+   ```
+
+### Checking it
+
+```sh
+docker inspect -f '{{json .NetworkSettings.Networks}}' orbit-cloudflared-1   # 10.251.7.3 on orbit_tunnel
+curl -sS -o /dev/null -w '%{http_code}\n' https://<main host>/api/health       # 200
+curl -sS -o /dev/null -w '%{http_code}\n' "https://<an App's host>/?tunnel-check"
+docker logs --since 1m orbit-gateway 2>&1 | grep tunnel-check                 # starts with your own public address
+```
+
+Then the control: from another machine, straight to the published port. The logged address must be that machine's own (or
+the default network's bridge address, over IPv6), never 203.0.113.66:
+
+```sh
+curl -sS -o /dev/null -H "Host: <an App's host>" -H 'CF-Connecting-IP: 203.0.113.66' "http://<server address>:2086/?forged-check"
+docker logs --since 1m orbit-gateway 2>&1 | grep forged-check
+```
+
+### Undoing it
+
+The same interruption as step 5, and the main Orbit host is not interrupted. If the gateway has been recreated since, the
+next deploy recreates it once more.
+
+```sh
+mv gateway/preview-listener/trusted-proxies/cloudflare.conf.before-tunnel \
+   gateway/preview-listener/trusted-proxies/cloudflare.conf
+docker exec orbit-gateway nginx -t && docker exec orbit-gateway nginx -s reload
+# take :gateway/preview-listener/tunnel.compose.yml out of COMPOSE_FILE in .env again
+docker compose config -q
+docker compose up -d --no-deps cloudflared
+docker network disconnect orbit_tunnel orbit-gateway
+docker network rm orbit_tunnel
 ```
 
 ## Security & log hygiene
