@@ -484,7 +484,14 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
                 }
             }
         }
-        // Machines, between Personal and Integrations: each machine as the Machines & models page draws it, one tap from here, then Add
+        // No header over Providers: its one row says its name (SettingsHome.header).
+        SettingsGroup(null) {
+            // Only once both pool lists have answered, and only what needs you: the pools have no count of their own to show.
+            val poolsNeedYou = if (machinesAndModels.poolsSettled)
+                settingsNeedsYouValue(machinesAndModels.attention(runners.orEmpty(), workspaces, now).count { !it.isMachine }, l10n) else null
+            SettingsLink(l10n.t(Settings.groupProviders), R.drawable.ic_cloud, poolsNeedYou, valueColor = Ink.amber) { page("providers") }
+        }
+        // Machines, between Providers and Integrations: each machine as the Machines & models page draws it, one tap from here, then Add
         // machine. What needs a person is said in amber on the header.
         val needsYou = machinesAndModels.attention(machines.runners, workspaces, now, managedRow?.let { managedRunnerId },
             team = accounts.team != null, readerId = accounts.user?.id).count { it.isMachine }
@@ -516,18 +523,11 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
                 leadingContent = { Icon(painterResource(R.drawable.ic_plus), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary) },
                 modifier = Modifier.clickable(role = Role.Button) { adding = true })
         }
-        // Integrations → GitHub, between Machines and Providers as the web's settings nav groups it (docs/github-workspace-design.md §8).
+        // Integrations → GitHub, after Machines as on iOS (docs/github-workspace-design.md §8).
         SettingsGroup(l10n.t(Settings.groupIntegrations), footer = GithubCopy.rowHint(l10n)) {
             SettingsLink(l10n.t(Settings.pageGithub), R.drawable.ic_github) { page("github") }
         }
-        // No header over Providers: its one row says its name (SettingsHome.header).
-        SettingsGroup(null) {
-            // Only once both pool lists have answered, and only what needs you: the pools have no count of their own to show.
-            val poolsNeedYou = if (machinesAndModels.poolsSettled)
-                settingsNeedsYouValue(machinesAndModels.attention(runners.orEmpty(), workspaces, now).count { !it.isMachine }, l10n) else null
-            SettingsLink(l10n.t(Settings.groupProviders), R.drawable.ic_cloud, poolsNeedYou, valueColor = Ink.amber) { page("providers") }
-        }
-        // Workspaces, after Providers as on web, macOS, and iOS (docs/mocks/mobile-workspace-settings): every workspace
+        // Workspaces, last as on iOS (docs/mocks/mobile-workspace-settings): every workspace
         // ordered by recent use with no fold, then New workspace when at least one machine exists.
         val orderedWorkspaces = settingsWorkspacesByRecentUse(workspaces)
         val newWorkspaceMachines = if (machines.loaded && manages) MachineSetup.newWorkspaceMachines(machines.runners, workspaces, now, managedStatus) else emptyList()

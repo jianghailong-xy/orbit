@@ -43,20 +43,21 @@ public enum SettingsPage: String, Hashable, Sendable, CaseIterable {
 ///
 /// The groups and rows are the web Settings nav's (`SettingsLayout.tsx`, `settingsIndex.ts`):
 /// Personal — General, Notifications, Appearance, Profile, Shared links, Access tokens — then
-/// Resources — Storage, Sandboxes — then Machines, then Integrations' GitHub
-/// (docs/github-workspace-design.md §8), then Providers, then Workspaces.
-/// Machines comes up to third (owner, 2026-11-25): a machine is what a person opens Settings for
-/// most, so the group lists the machines themselves, each opening its own page, and ends in Add
-/// machine — as the web nav lists them; it holds no fixed rows, and the view draws it from the
-/// machines. Providers stays one row opening its page. Workspaces lists every workspace (most
-/// recently used first, no fold), each opening its own Settings page, and ends in New workspace
-/// (docs/mocks/mobile-workspace-settings). The web's page the app has no page for yet (Feishu) is
-/// left out. Storage is listed only while the server has Drive on, as on the web; it is Drive's
-/// Storage page, and Drive's Trash opens from it (docs/mocks/drive-ios-files-native ⑥).
+/// Resources — Storage, Sandboxes — then Providers, then Machines, then Integrations' GitHub
+/// (docs/github-workspace-design.md §8), then Workspaces.
+/// Providers comes before Machines (owner, 2026-12-29), and Machines before Integrations (owner,
+/// 2026-11-25): a machine is what a person opens Settings for most, so the group lists the machines
+/// themselves, each opening its own page, and ends in Add machine — as the web nav lists them; it
+/// holds no fixed rows, and the view draws it from the machines. Providers stays one row opening its
+/// page. Workspaces lists every workspace (most recently used first, no fold), each opening its own
+/// Settings page, and ends in New workspace (docs/mocks/mobile-workspace-settings). The web's page
+/// the app has no page for yet (Feishu) is left out. Storage is listed only while the server has
+/// Drive on, as on the web; it is Drive's Storage page, and Drive's Trash opens from it
+/// (docs/mocks/drive-ios-files-native ⑥).
 public enum SettingsHome {
     public enum Group: String, CaseIterable, Sendable {
         /// `team` is drawn only in a team, headed by its name; its Personal is then headed You.
-        case personal, team, resources, machines, integrations, providers, workspaces
+        case personal, team, resources, providers, machines, integrations, workspaces
     }
 
     public enum Row: String, CaseIterable, Sendable {
