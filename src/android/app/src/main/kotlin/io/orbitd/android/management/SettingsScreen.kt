@@ -59,6 +59,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import io.orbitd.android.core.teams.TeamAccounts
 import io.orbitd.android.navigation.*
 import io.orbitd.android.teams.LocalAccounts
+import io.orbitd.android.core.teams.AccountRole
 import io.orbitd.android.teams.TEAM_MEMBERS
 import io.orbitd.android.teams.TEAM_PUSHING
 import io.orbitd.android.teams.TEAM_VISIBILITY
@@ -96,11 +97,12 @@ private fun SettingsPages(api: ManagementApi, route: OrbitRoute, revision: Long,
         TEAM_MEMBERS, TEAM_VISIBILITY, TEAM_PUSHING -> TeamSettingsPage(route.id)
         "machines-and-models" -> {
             val page = @Composable { MachinesAndModelsSettings(api, revision, route.recordId, open, back, newSession) }
-            if (route.recordId != null) TeamAdminOnly(page) else page()
+            // A member puts a key or an account of their own in a team's pool; everything else here is an admin's to change.
+            if (route.recordId != null) TeamAdminOnly(if (route.recordId.startsWith("shared:")) AccountRole.MEMBER else AccountRole.ADMIN, content = page) else page()
         }
         // No Settings row opens it now (the list holds the machines); a task's Open account and an orbit://settings/machines link still do.
         "machines" -> MachinesAndModelsPage(api, revision, open, MachinesAndModelsPart.MACHINES)
-        "providers" -> TeamAdminOnly { MachinesAndModelsPage(api, revision, open, MachinesAndModelsPart.PROVIDERS) }
+        "providers" -> TeamAdminOnly(opens = AccountRole.MEMBER) { MachinesAndModelsPage(api, revision, open, MachinesAndModelsPart.PROVIDERS) }
         "model-routing" -> TeamAdminOnly { ModelRoutingPage(api, revision) }
         "appearance" -> AppearanceSettingsPage(api, revision)
         "sessions" -> SessionSettingsPage(api, revision)
