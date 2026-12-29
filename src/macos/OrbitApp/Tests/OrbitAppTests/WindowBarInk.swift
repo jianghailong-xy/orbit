@@ -165,6 +165,8 @@ func windowBarRender(_ content: some View, dark: Bool, margin: CGFloat = 10) thr
     let host = NSHostingView(rootView: content
         .fixedSize()
         .padding(margin)
+        // The canvas fills the whole picture: a transparent edge pixel would read as black, which is ink in light mode.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(OrbitTokens.Palette.canvas))
     let size = host.fittingSize
     host.frame = NSRect(origin: .zero, size: size)
@@ -224,7 +226,8 @@ func windowBarHead(_ ref: WindowBarReference, in picture: WindowBarPicture, wind
         if icon != .none && extra >= 3 {
             let x0 = icon == .trailing ? run.minX : run.maxX - ref.ink.width - 0.5
             let x1 = icon == .trailing ? run.minX + ref.ink.width + 0.5 : run.maxX
-            guard let bounds = picture.inkBounds(minX: x0, maxX: x1, top: top, bottom: bottom, background: bar,
+            // Only the run's own line: other lines of text can stand above or below it in the searched rows.
+            guard let bounds = picture.inkBounds(minX: x0, maxX: x1, top: run.minY, bottom: run.maxY, background: bar,
                                                  threshold: threshold) else { continue }
             text = bounds
         }
