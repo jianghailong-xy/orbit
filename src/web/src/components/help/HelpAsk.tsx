@@ -446,7 +446,7 @@ function Exchange({
       ))}
       {exchange.card?.kind === 'copy-command' && <GuideCommandCard card={exchange.card} />}
       {action && <GuideActionView askId={askId} action={action} />}
-      {feedback && <GuideFeedbackView askId={askId} card={feedback} pageLabel={pageLabel} />}
+      {feedback && <GuideFeedbackView key={feedback.id} askId={askId} card={feedback} pageLabel={pageLabel} />}
       {last && !working && text && (
         <div className="help-ask-verdict">
           <span>{t('common.helpAskDidThisAnswer')}</span>

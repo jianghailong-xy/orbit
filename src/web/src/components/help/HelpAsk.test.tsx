@@ -606,7 +606,9 @@ describe('the Send feedback card (guide-in-ask board 08)', () => {
     await mount('/', { askSession: 's-ask' });
     await press('Edit');
     await type(field('Report'), '  ');
-    expect([...feedback()!.querySelectorAll('button')].find((b) => b.textContent === 'Confirm and send')!.disabled).toBe(true);
+    for (const name of ['Done', 'Confirm and send']) {
+      expect([...feedback()!.querySelectorAll('button')].find((b) => b.textContent === name)!.disabled).toBe(true);
+    }
     await press('Dismiss');
     expect(feedback()).toBeNull();
     expect(posts).toEqual([]);

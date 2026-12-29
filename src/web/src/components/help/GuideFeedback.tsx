@@ -64,6 +64,7 @@ export function GuideFeedbackView({ askId, card, pageLabel }: { askId: string; c
   const saved = card.state === 'saved';
   const words = saved ? card : draft;
   const editing = draft.editing && !saved;
+  const empty = !words.title.trim() || !words.report.trim();
   const headings = new Set<string>(HEADINGS.map((key) => t(key)));
   const send = async () => {
     if (sending) return;
@@ -140,12 +141,12 @@ export function GuideFeedbackView({ askId, card, pageLabel }: { askId: string; c
       <div className="guide-card-foot">
         <button type="button" className="guide-card-text" disabled={sending} onClick={() => edit({ closed: true })}>{t('common.dismiss')}</button>
         {!saved && (
-          <button type="button" className="guide-card-text" disabled={sending} onClick={() => edit({ editing: !editing })}>{t(editing ? 'common.done' : 'common.edit')}</button>
+          <button type="button" className="guide-card-text" disabled={sending || (editing && empty)} onClick={() => edit({ editing: !editing })}>{t(editing ? 'common.done' : 'common.edit')}</button>
         )}
         <button
           type="button"
           className="guide-card-primary"
-          disabled={sending || !card.to || !words.title.trim() || !words.report.trim()}
+          disabled={sending || !card.to || empty}
           onClick={() => void send()}
         >
           {t(problem ? 'common.feedbackTryAgain' : 'common.feedbackSend')}

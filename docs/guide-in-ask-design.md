@@ -503,7 +503,7 @@ feedback.
 **The proposal.** One more kind in `GUIDE_ACTION_KINDS`, with short named fields and no composed report:
 `{"kind":"send-feedback","feedback":"bug","title":"…","did":"…","happened":"…","expected":"…","where":"…","often":"…"}`,
 or `"feedback":"request"` with `title`, `difficulty` and `wish`. The server caps each field, writes "Not given" for an
-empty one, and assembles the text the box opens with. This is an exception to §4.3, where the model writes no part of
+empty one, and assembles the report the card shows. This is an exception to §4.3, where the model writes no part of
 a card: the text changes nothing in Orbit, and the person reads and can edit it first. The card shows it as plain
 text.
 
@@ -519,13 +519,13 @@ be interviewed. They say to ask for missing details, to take what the person say
 a fact to cite, and to say so when the Ask has no room for another question. The line "Never write a card's title"
 gets this one exception, and rule 2 of `helpAskRules` ("say you don't know") yields to `<orbit_actions>` where that is
 present. The server tells the model how many questions the Ask has left. Earlier answers are replayed without their
-proposal, so the server adds a note to them ("A Send feedback card was offered", "was sent"); otherwise the model
-offers the same report twice.
+proposal, so `proposalRules` lists the cards already offered and whether each was sent; otherwise the model offers the
+same report twice. When no admin can receive feedback it says that too, and no report is collected.
 
 **Sending.** `POST /help/ask/:id/feedback/:feedbackId` with the kind, the title, the text and whether to include
-the page; the page itself comes from the Ask, and the client's version from its header. It is the person's own press:
-`OWNER_INTERACTIVE`, and refused to an acting session, like `approve`. The press is the decision; there is no owner
-request. The server checks that this Ask holds that card, caps the title and the
+the page; the page's name comes from the Ask, without its address, and the client's version from its header. It is the
+person's own press: `OWNER_INTERACTIVE`, and refused to an acting session, like `approve`. The press is the decision;
+there is no owner request. The server checks that this Ask holds that card, caps the title and the
 text, refuses an empty one, and takes out keys and tokens with `common/secret-redaction.ts`: removing the GitHub report
 removes the only scrubbing Ask has. The sent card shows the text as it was sent.
 
