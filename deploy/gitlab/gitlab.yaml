@@ -120,7 +120,7 @@ spec:
             failureThreshold: 5
           resources:
             requests:
-              cpu: 1000m
+              cpu: 100m
               memory: 4Gi
             limits:
               memory: 8Gi
