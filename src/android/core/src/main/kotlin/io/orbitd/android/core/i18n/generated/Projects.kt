@@ -5105,6 +5105,8 @@ object Projects {
     const val landingDetailsShowReview = "projects.landingDetailsShowReview"
     const val landingDetailsShowReviewFindings = "projects.landingDetailsShowReviewFindings"
     const val landingDetailsNothingPushed = "projects.landingDetailsNothingPushed"
+    const val landingCancelConfirmTitle = "projects.landingCancelConfirmTitle"
+    const val landingCancelConfirmLead = "projects.landingCancelConfirmLead"
 }
 
 private fun putProjectsEn0(m: MutableMap<String, List<Node>>) {
@@ -10362,9 +10364,11 @@ private fun putProjectsEn50(m: MutableMap<String, List<Node>>) {
 
 private fun putProjectsEn51(m: MutableMap<String, List<Node>>) {
     m["projects.landingDetailsNothingPushed"] = listOf(Node.Text("Nothing pushed to "), Node.Arg("branch"))
+    m["projects.landingCancelConfirmTitle"] = listOf(Node.Text("Cancel this landing?"))
+    m["projects.landingCancelConfirmLead"] = listOf(Node.Text("Its checks stop and nothing is pushed to "), Node.Arg("branch"), Node.Text(". The tasks keep their work and can be submitted again."))
 }
 
-internal val projectsEn: Map<String, List<Node>> = buildMap(5101) {
+internal val projectsEn: Map<String, List<Node>> = buildMap(5103) {
     putProjectsEn0(this)
     putProjectsEn1(this)
     putProjectsEn2(this)
@@ -15674,9 +15678,11 @@ private fun putProjectsZhHans50(m: MutableMap<String, List<Node>>) {
 
 private fun putProjectsZhHans51(m: MutableMap<String, List<Node>>) {
     m["projects.landingDetailsNothingPushed"] = listOf(Node.Text("未向 "), Node.Arg("branch"), Node.Text(" 推送任何内容"))
+    m["projects.landingCancelConfirmTitle"] = listOf(Node.Text("取消这次合入？"))
+    m["projects.landingCancelConfirmLead"] = listOf(Node.Text("检查会停止，不会向 "), Node.Arg("branch"), Node.Text(" 推送任何内容。任务的工作会保留，可以重新提交。"))
 }
 
-internal val projectsZhHans: Map<String, List<Node>> = buildMap(5101) {
+internal val projectsZhHans: Map<String, List<Node>> = buildMap(5103) {
     putProjectsZhHans0(this)
     putProjectsZhHans1(this)
     putProjectsZhHans2(this)
