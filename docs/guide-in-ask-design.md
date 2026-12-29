@@ -469,7 +469,9 @@ The Max Concurrent card's own check ships with it in step 1.
 
 ### 4.9 Bug reports and feature requests, sent to an admin
 
-**Built for the web, 2026-12-29.** Board 08. The test-set conversations have not been run. The owner decided that feedback given to the assistant arrives inside Orbit, as a
+**Built for the web, 2026-12-29.** Board 08. Tried on 2026-12-29
+with DeepSeek, nine made-up conversations three times each: a card came for every bug and request, and none for a how-to
+question, an offline machine or a refused token. Known: an answer sometimes asks a question and offers the card at once. The owner decided that feedback given to the assistant arrives inside Orbit, as a
 task for an admin, and not as a GitHub issue.
 
 **Today.** "I want to report a bug" is answered like any question: the rules let the assistant answer only from the
