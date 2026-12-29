@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { CheckOutlined, CloseOutlined, EditOutlined, FileTextOutlined, RightOutlined } from '@ant-design/icons';
-import { guideObjectLabel, type GuideActionCard, type GuideCheck, type HelpAskPage } from '@orbit/shared';
+import { guideObjectLabel, type GuideActionCard, type GuideCheck, type GuideFeedbackCard, type HelpAskPage } from '@orbit/shared';
 import Markdown from '../Markdown';
 import { SessionComposer } from '../WorkspaceView';
 import { forThisPage, routeLabel } from '../../lib/help/drawerArticles';
@@ -20,6 +20,7 @@ import {
   checksUnder,
   citationOf,
   createHelpAsk,
+  feedbackUnder,
   followUpHelpAsk,
   helpAskQuery,
   parseAnswer,
@@ -41,6 +42,7 @@ import { runnerIsOffline, type AttentionRunner } from '../../lib/runnerAttention
 import { useToast } from '../../lib/toast';
 import { GuideActionView, GuideCommandCard } from './GuideActions';
 import { GuideCheckOfferCard, GuideCheckView } from './GuideChecks';
+import { GuideFeedbackView } from './GuideFeedback';
 import './HelpAsk.css';
 
 type ComposerSelection = { start: number; end: number; direction: 'forward' | 'backward' | 'none' };
@@ -346,6 +348,8 @@ export function AskConversation({
             last={i === exchanges.length - 1}
             checks={checksUnder(checks, exchanges, i)}
             action={actionUnder(data?.actions ?? [], ex)}
+            feedback={feedbackUnder(data?.feedback ?? [], ex)}
+            pageLabel={data?.page?.label ?? null}
             onOpenArticle={onOpenArticle}
             unknownCause={!!data?.failure && !data.failure.failureKind && i === 0}
             stillStuck={
@@ -394,6 +398,8 @@ function Exchange({
   last,
   checks,
   action,
+  feedback,
+  pageLabel,
   unknownCause,
   onOpenArticle,
   stillStuck,
@@ -408,6 +414,10 @@ function Exchange({
   checks: readonly GuideCheck[];
   /** The card this answer proposed that waits for, or had, the owner's decision. */
   action: GuideActionCard | null;
+  /** The Send feedback card this answer offered. */
+  feedback: GuideFeedbackCard | null;
+  /** What the page this Ask was opened from is called, for the card to name. */
+  pageLabel: string | null;
   unknownCause: boolean;
   onOpenArticle: (slug: string, path: string) => void;
   /** The Still stuck card, shown under the last answer once it is answered No. */
@@ -436,6 +446,7 @@ function Exchange({
       ))}
       {exchange.card?.kind === 'copy-command' && <GuideCommandCard card={exchange.card} />}
       {action && <GuideActionView askId={askId} action={action} />}
+      {feedback && <GuideFeedbackView askId={askId} card={feedback} pageLabel={pageLabel} />}
       {last && !working && text && (
         <div className="help-ask-verdict">
           <span>{t('common.helpAskDidThisAnswer')}</span>

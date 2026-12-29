@@ -1,0 +1,123 @@
+import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { GUIDE_FEEDBACK_KINDS, GUIDE_FEEDBACK_REPORT_CHARS, GUIDE_FEEDBACK_TITLE_CHARS, type GuideFeedbackCard } from '@orbit/shared';
+import { helpAskQuery, sendGuideFeedback } from '../../lib/help/helpAsk';
+import { useLocale } from '../../lib/locale';
+import { AppLink } from '../AppLink';
+
+// The guide's Send feedback card in its panel (docs/mocks/guide-in-ask board 08; docs/guide-in-ask-design.md §4.9): a
+// bug report or a feature request the guide drafted from the conversation. The person edits it, reads who gets it and
+// what goes with it, and nothing is sent until they press Send.
+
+/** Tall enough for the whole draft, up to a height that still leaves the buttons in view. */
+const rowsFor = (report: string) => Math.min(16, Math.max(4, report.split('\n').length + 1));
+
+export function GuideFeedbackView({ askId, card, pageLabel }: { askId: string; card: GuideFeedbackCard; pageLabel: string | null }) {
+  const { t, resolved } = useLocale();
+  const qc = useQueryClient();
+  const [draft, setDraft] = useState({ feedback: card.feedback, title: card.title, report: card.report });
+  const [includePage, setIncludePage] = useState(true);
+  const [closed, setClosed] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [shown, setShown] = useState(false);
+  const kindName = (kind: GuideFeedbackCard['feedback']) => t(kind === 'bug' ? 'common.feedbackBug' : 'common.feedbackRequest');
+
+  if (card.state === 'sent') {
+    return (
+      <div className="guide-card" data-guide-feedback="sent">
+        <div className="guide-card-head">
+          <span className="guide-feedback-sent">{card.to?.self ? t('common.feedbackSentSelf') : t('common.feedbackSentTo', { name: card.to?.name ?? '' })}</span>
+        </div>
+        <div className="guide-card-title">{t('common.feedbackSentLine', { kind: kindName(card.feedback), title: card.title })}</div>
+        <div className="guide-card-note">
+          {t('common.feedbackSentAt', { time: card.sentAt ? new Date(card.sentAt).toLocaleTimeString(resolved, { hour: '2-digit', minute: '2-digit' }) : '' })}
+          {' · '}
+          <button type="button" className="guide-card-link" aria-expanded={shown} onClick={() => setShown(!shown)}>
+            {t(shown ? 'common.feedbackHideSent' : 'common.feedbackShowSent')}
+          </button>
+          {card.taskId && <>{' · '}<AppLink className="guide-card-link" to={`/tasks/${encodeURIComponent(card.taskId)}`}>{t('common.feedbackOpenTask')}</AppLink></>}
+        </div>
+        {shown && <pre className="guide-check-lines">{card.report}</pre>}
+      </div>
+    );
+  }
+  if (closed) return null;
+
+  // Once the server kept the report, trying again sends those words: they are shown, and no longer edited.
+  const saved = card.state === 'saved';
+  const words = saved ? card : draft;
+  const send = async () => {
+    if (sending) return;
+    setSending(true);
+    setError(null);
+    const key = helpAskQuery(askId).queryKey;
+    try {
+      qc.setQueryData(key, await sendGuideFeedback(askId, card.id, { feedback: words.feedback, title: words.title, report: words.report, includePage: includePage && !!pageLabel }));
+    } catch (e) {
+      setError((e as Error).message || t('common.feedbackSendError'));
+      // The report may have been kept before this failed; the card then says so.
+      await qc.invalidateQueries({ queryKey: key });
+    } finally {
+      setSending(false);
+    }
+  };
+  const problem = saved && !sending ? t('common.feedbackSaved') : error;
+  return (
+    <div className="guide-card" data-guide-feedback={card.state}>
+      <div className="guide-card-head">
+        <span>{t('common.feedbackHead')}</span>
+        <span className="guide-card-tag">{t('common.feedbackDrafted')}</span>
+      </div>
+      <div className="guide-feedback-kinds" role="group" aria-label={t('common.feedbackKindAria')}>
+        {GUIDE_FEEDBACK_KINDS.map((kind) => (
+          <button key={kind} type="button" aria-pressed={words.feedback === kind} disabled={saved || sending} onClick={() => setDraft({ ...draft, feedback: kind })}>
+            {kindName(kind)}
+          </button>
+        ))}
+      </div>
+      <input
+        className="guide-feedback-field"
+        aria-label={t('common.feedbackTitleAria')}
+        value={words.title}
+        maxLength={GUIDE_FEEDBACK_TITLE_CHARS}
+        readOnly={saved || sending}
+        onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+      />
+      <textarea
+        className="guide-feedback-field"
+        aria-label={t('common.feedbackReportAria')}
+        value={words.report}
+        rows={rowsFor(words.report)}
+        maxLength={GUIDE_FEEDBACK_REPORT_CHARS}
+        readOnly={saved || sending}
+        onChange={(e) => setDraft({ ...draft, report: e.target.value })}
+      />
+      <div className="guide-feedback-sends">
+        <span className="guide-card-title">
+          {!card.to ? t('common.feedbackNoAdmin') : card.to.self ? t('common.feedbackGoesToSelf') : t('common.feedbackGoesTo', { name: card.to.name })}
+        </span>
+        <span className="guide-card-note">{t('common.feedbackSendsYou')}</span>
+        {pageLabel && !saved && (
+          <label className="guide-card-note">
+            <input type="checkbox" checked={includePage} disabled={sending} onChange={(e) => setIncludePage(e.target.checked)} />
+            {t('common.feedbackSendsPage', { page: pageLabel })}
+          </label>
+        )}
+        <span className="guide-card-note">{t('common.feedbackSendsOnly')}</span>
+      </div>
+      {problem && <div className="guide-feedback-error" role="alert">{problem}</div>}
+      <div className="guide-card-foot">
+        <button type="button" className="guide-card-text" disabled={sending} onClick={() => setClosed(true)}>{t('common.dismiss')}</button>
+        <button
+          type="button"
+          className="guide-card-primary"
+          disabled={sending || !card.to || !words.title.trim() || !words.report.trim()}
+          onClick={() => void send()}
+        >
+          {t(problem ? 'common.feedbackTryAgain' : 'common.feedbackSend')}
+        </button>
+      </div>
+    </div>
+  );
+}
