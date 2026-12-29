@@ -5104,10 +5104,11 @@ extension OrbitL10n {
         public static let landingDetailsNothingPushed = "projects.landingDetailsNothingPushed"
         public static let landingCancelConfirmTitle = "projects.landingCancelConfirmTitle"
         public static let landingCancelConfirmLead = "projects.landingCancelConfirmLead"
+        public static let landingDetailsTasks = "projects.landingDetailsTasks"
     }
 
     static let projectsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 5103)
+        var m = [String: [Node]](minimumCapacity: 5104)
         fillProjectsEn0(&m)
         fillProjectsEn1(&m)
         fillProjectsEn2(&m)
@@ -10420,10 +10421,11 @@ extension OrbitL10n {
         m["projects.landingDetailsNothingPushed"] = [.text("Nothing pushed to "), .arg("branch")]
         m["projects.landingCancelConfirmTitle"] = [.text("Cancel this landing?")]
         m["projects.landingCancelConfirmLead"] = [.text("Its checks stop and nothing is pushed to "), .arg("branch"), .text(". The tasks keep their work and can be submitted again.")]
+        m["projects.landingDetailsTasks"] = [.text("Tasks")]
     }
 
     static let projectsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 5103)
+        var m = [String: [Node]](minimumCapacity: 5104)
         fillProjectsZhHans0(&m)
         fillProjectsZhHans1(&m)
         fillProjectsZhHans2(&m)
@@ -15736,5 +15738,6 @@ extension OrbitL10n {
         m["projects.landingDetailsNothingPushed"] = [.text("未向 "), .arg("branch"), .text(" 推送任何内容")]
         m["projects.landingCancelConfirmTitle"] = [.text("取消这次合入？")]
         m["projects.landingCancelConfirmLead"] = [.text("检查会停止，不会向 "), .arg("branch"), .text(" 推送任何内容。任务的工作会保留，可以重新提交。")]
+        m["projects.landingDetailsTasks"] = [.text("任务")]
     }
 }

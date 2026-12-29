@@ -71,6 +71,9 @@ import './LandingPolicy.css';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
+/** How many of a landing's tasks its details list before "and N more". */
+const TASKS_SHOWN = 5;
+
 /** The pill of a candidate on its way, by its state. */
 const STATE_WORDS = {
   PREPARING: 'projects.landingStatePreparing',
@@ -616,6 +619,7 @@ export function CandidateReceiptCard({
   defaultExpanded,
   compact = false,
   details = false,
+  onLeave,
 }: {
   candidate: ProjectLandingCandidateDto;
   projectId: string;
@@ -628,6 +632,8 @@ export function CandidateReceiptCard({
   compact?: boolean;
   /** Inside the details popup (board `docs/mocks/landing-details-dialog`): checks first, the rest folded. */
   details?: boolean;
+  /** Closes the details popup when one of its task links opens the task, which would otherwise lie behind it. */
+  onLeave?: () => void;
 }): JSX.Element {
   const { t, resolved } = useLocale();
   const COPY = inlineLandingCopy(t);
@@ -661,6 +667,19 @@ export function CandidateReceiptCard({
       if (!next.delete(key)) next.add(key);
       return next;
     });
+  // The page opens a pressed task link from a capture listener on the document that stops the event (lib/taskInPlace),
+  // so no React handler hears it: listen before it, and close once the press has been handled.
+  const leave = useRef(onLeave);
+  useEffect(() => { leave.current = onLeave; });
+  useEffect(() => {
+    if (!details) return;
+    const onClick = (event: globalThis.MouseEvent) => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if ((event.target as Element | null)?.closest?.('[data-landing-task]')) setTimeout(() => leave.current?.(), 0);
+    };
+    window.addEventListener('click', onClick, true);
+    return () => window.removeEventListener('click', onClick, true);
+  }, [details]);
   const [copiedStep, setCopiedStep] = useState<string | null>(null);
   const copyCommand = async (stepId: string, command: string) => {
     if (await copyText(command)) setCopiedStep(stepId);
@@ -1199,6 +1218,26 @@ export function CandidateReceiptCard({
   ) : null;
   const stepsList = details ? detailsStepsList : fullStepsList;
 
+  const sourceTasks = candidate.sourceTasks ?? [];
+  const allTasks = toggled.has('tasks');
+  const tasksList = details && sourceTasks.length > 0 ? (
+    <div className="candidate-tasks" data-details-tasks="true">
+      <div className="candidate-section-head"><strong>{t('projects.landingDetailsTasks')}</strong><span>{sourceTasks.length}</span></div>
+      <ul>
+        {(allTasks ? sourceTasks : sourceTasks.slice(0, TASKS_SHOWN)).map((task) => (
+          <li key={task.id}>
+            <AppLink data-landing-task={task.id} to={`/tasks/${encodeId(task.id)}`}>{task.title}</AppLink>
+          </li>
+        ))}
+      </ul>
+      {sourceTasks.length > TASKS_SHOWN ? (
+        <button type="button" className="candidate-link-btn" aria-expanded={allTasks} onClick={() => toggle('tasks')}>
+          {allTasks ? t('common.showLess') : t('projects.landedMore', { count: String(sourceTasks.length - TASKS_SHOWN) })}
+        </button>
+      ) : null}
+    </div>
+  ) : null;
+
   const amendedSteps = amendedPlanSteps(candidate);
   const amendedList = amendedSteps.length > 0 ? (
     <ul className="candidate-policy-findings" data-amended-steps="true">
@@ -1713,6 +1752,7 @@ export function CandidateReceiptCard({
             projectId={projectId}
             variant="window"
             details
+            onLeave={() => setDetailsOpen(false)}
             onOpenSession={onOpenSession ? (id) => { setDetailsOpen(false); onOpenSession(id); } : undefined}
             onSettled={onSettled}
             now={now}
@@ -1753,6 +1793,7 @@ export function CandidateReceiptCard({
             {reviewerFold}
           </>
         ) : null}
+        {tasksList}
         <div className="candidate-receipt-foot">
           <span className="candidate-declined-tree">
             {treeSha7 ? REVIEW.TREE_NOTHING_PUSHED(treeSha7, branch) : COPY.NOTHING_PUSHED(branch)}
@@ -1840,6 +1881,7 @@ export function CandidateReceiptCard({
         {briefBlock}
 
         {stepsList}
+        {tasksList}
         {reviewerFold}
         {evidenceItems.length > 0 ? <EvidenceThumbnailStrip items={evidenceItems} /> : null}
         {errorAlert}
@@ -1920,6 +1962,7 @@ export function CandidateReceiptCard({
           ) : null}
         </div>
         {stepsList}
+        {tasksList}
         {reviewerFold}
         <div className="candidate-receipt-foot">
           <span className="candidate-foot-quiet">{REVIEW.NOTHING_FOR_YOU_NOT_IN_NEEDS_YOU}</span>
@@ -2001,6 +2044,7 @@ export function CandidateReceiptCard({
       ) : null}
 
       {details ? stepsList : policyBoxes}
+      {tasksList}
 
       {details ? policyBoxes : stepsList}
 

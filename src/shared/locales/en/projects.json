@@ -5101,5 +5101,6 @@
   "landingDetailsShowReviewFindings": "{count, plural, one {Show full review · # finding} other {Show full review · # findings}}",
   "landingDetailsNothingPushed": "Nothing pushed to {branch}",
   "landingCancelConfirmTitle": "Cancel this landing?",
-  "landingCancelConfirmLead": "Its checks stop and nothing is pushed to {branch}. The tasks keep their work and can be submitted again."
+  "landingCancelConfirmLead": "Its checks stop and nothing is pushed to {branch}. The tasks keep their work and can be submitted again.",
+  "landingDetailsTasks": "Tasks"
 }
