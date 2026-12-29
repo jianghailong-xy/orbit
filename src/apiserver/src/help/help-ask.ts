@@ -30,6 +30,7 @@ import {
   helpAskLibraryPrompt,
 } from './help-ask-answer';
 import { HelpAskActions } from './help-ask-actions';
+import { HelpAskFeedbacks, helpAdminFor } from './help-ask-feedback';
 import { HelpAskProbes } from './help-ask-probes';
 import { draftText, proposalRules, splitProposal, type GuideProposal } from './help-ask-proposals';
 import { readMachines, readQuota, readSessions, readTasks } from './help-ask-reads';
@@ -159,6 +160,8 @@ export class HelpAsk {
     @Optional() private readonly probes?: HelpAskProbes,
     /** Optional for the same reason: an Ask built without it proposes and lists no action card. */
     @Optional() private readonly actions?: HelpAskActions,
+    /** Optional for the same reason: an Ask built without it offers no Send feedback card. */
+    @Optional() private readonly feedback?: HelpAskFeedbacks,
   ) {}
 
   // Serialize admission and the question write across replicas. Only user messages consume
@@ -316,6 +319,7 @@ export class HelpAsk {
       createdAt: row.createdAt.toISOString(),
       checks: (await this.probes?.list(row.id)) ?? [],
       actions: (await this.actions?.list(row.id)) ?? [],
+      feedback: (await this.feedback?.list(ownerId, row.id, messages)) ?? [],
     };
   }
 
@@ -384,6 +388,8 @@ export class HelpAsk {
       // The question being answered says whether its answer may carry a card (Q3: never for an access token).
       const asked = messagesOf(row.messages).filter((m) => m.role === 'user').pop();
       const cards = !asked?.noCards;
+      const earlier = messagesOf(row.messages);
+      const offered = cards ? (await this.feedback?.list(ownerId, id, earlier)) ?? [] : [];
       const settings = settingsView((user?.preferences ?? {}) as Record<string, unknown>).map(({ key, title, value }) => ({ key, title, value }));
       const answered = await askDeepSeek({
         library: helpAskLibraryPrompt(articles, language),
@@ -392,14 +398,21 @@ export class HelpAsk {
           page: readPageOrNull(row.page),
           now: new Date(),
           checks,
-          ...(cards ? { proposals: proposalRules(settings) } : {}),
+          ...(cards ? { proposals: proposalRules(settings, {
+            feedback: offered.map(({ feedback, title, state }) => ({ feedback, title, sent: state === 'sent' })),
+            // After this answer, a question is taken while appendQuestion finds room for it and its own answer.
+            questionsLeft: Math.max(0, Math.floor((HELP_ASK_MAX_MESSAGES - 1 - earlier.length) / 2)),
+          }) } : {}),
         }),
         messages: messagesOf(row.messages),
         language,
       }, process.env, draft.write);
       // A proposal line is taken out of every answer; it becomes a card only where cards are allowed.
-      const { text, proposal } = splitProposal(answered);
-      const card = cards && proposal ? await this.cardFor(ownerId, id, proposal) : null;
+      const { text: said, proposal, brokenFeedback } = splitProposal(answered);
+      const card = cards && proposal ? await this.cardFor(ownerId, id, proposal, language) : null;
+      // The person answered questions for a report: one that could not be drafted says so.
+      const lost = cards && !card && (brokenFeedback || proposal?.kind === 'send-feedback');
+      const text = lost ? `${said}\n\n${uiTranslator(language).t('server.helpAskFeedbackDraftFailed')}`.trim() : said;
       reply = { role: 'assistant', text, classifiedContext: true, at: new Date().toISOString(), ...(card ? { card } : {}) };
     } catch (error) {
       if (!(error instanceof HelpAskAnswerFailed)) this.logger.error(`Ask ${id}: ${(error as Error).message}`);
@@ -464,12 +477,13 @@ export class HelpAsk {
    * The card a proposal becomes, written by the server from the object it names, or null when the object is not the
    * person's or the action does not apply: the answer then stands without a card. A failure here never costs the answer.
    */
-  private async cardFor(ownerId: string, askId: string, proposal: GuideProposal): Promise<GuideCard | null> {
+  private async cardFor(ownerId: string, askId: string, proposal: GuideProposal, language: UiLanguage): Promise<GuideCard | null> {
     try {
       if (proposal.kind === 'check-machine') {
         const offer = typeof proposal.fields.machineId === 'string' ? await this.probes?.offer(ownerId, proposal.fields.machineId) : null;
         return offer ? { kind: 'check-machine', offer } : null;
       }
+      if (proposal.kind === 'send-feedback') return (await this.feedback?.offer(ownerId, proposal.fields, language)) ?? null;
       return (await this.actions?.propose(ownerId, askId, proposal)) ?? null;
     } catch (error) {
       this.logger.warn(`a ${proposal.kind} proposal made no card: ${(error as Error).message}`);
@@ -491,13 +505,8 @@ export class HelpAsk {
    * none when the caller is an administrator (they are who a question goes to), or when there is no other.
    */
   private async adminFor(ownerId: string): Promise<{ id: string; name: string } | null> {
-    const caller = await this.prisma.user.findUnique({ where: { id: ownerId }, select: { role: true } });
-    if (!caller || caller.role === 'ADMIN') return null;
-    return this.prisma.user.findFirst({
-      where: { role: 'ADMIN', disabledAt: null, id: { not: ownerId } },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      select: { id: true, name: true },
-    });
+    const admin = await helpAdminFor(this.prisma, ownerId);
+    return admin && !admin.self ? { id: admin.id, name: admin.name } : null;
   }
 
   /** Count choices, never reads of the Still stuck panel. Leave updated_at (the answer clock) alone. */

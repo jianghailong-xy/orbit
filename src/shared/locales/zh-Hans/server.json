@@ -449,5 +449,19 @@
   "helpAskChecksQuestion": "这是 {machine} 收集的检查结果。它们说明了什么？",
   "helpAskFailureUnknown": "Orbit 无法识别这次失败的原因。你可以追问或选择“仍然无法解决”。",
   "helpAskFailureRetry": "Orbit 已安排在 {when} 重试。",
-  "helpAskNoModel": "未使用任何模型。"
+  "helpAskNoModel": "未使用任何模型。",
+  "helpAskFeedbackDraftFailed": "无法起草报告。请再问一次。",
+  "feedbackDid": "我做了什么",
+  "feedbackHappened": "发生了什么",
+  "feedbackExpected": "我期望的结果",
+  "feedbackWhere": "在哪里",
+  "feedbackOften": "多久出现一次",
+  "feedbackDifficulty": "目前的困难",
+  "feedbackWish": "我想要的",
+  "feedbackNotGiven": "未提供",
+  "errFeedbackNotFound": "没有这张反馈卡片",
+  "errFeedbackBody": "反馈需要类型、最多 {title} 个字符的标题，以及最多 {report} 个字符的报告。",
+  "errFeedbackNoAdmin": "此 Orbit 上没有可以接收反馈的管理员。",
+  "errFeedbackSenderLimit": "每天最多可发送 {count} 份报告。请明天再试。",
+  "errFeedbackAdminLimit": "{name} 今天收到的报告过多。请明天再试。"
 }

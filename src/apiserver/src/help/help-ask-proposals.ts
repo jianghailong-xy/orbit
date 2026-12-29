@@ -8,8 +8,10 @@ import { GUIDE_ACTION_KINDS, type GuideActionKind } from '@orbit/shared';
  * server then checks is the person's.
  */
 
-/** The line a proposal travels on. */
-const BLOCK = /<orbit_action>([\s\S]*?)<\/orbit_action>/gu;
+/** The line a proposal travels on. An answer cut off inside one, or that forgot to close it, ends with it. */
+const BLOCK = /<orbit_action>([\s\S]*?)(?:<\/orbit_action>|$)/gu;
+/** The start of a line that was cut off inside its own tag. */
+const CUT_TAG = /<(?:orbit_[a-z]*)?$/u;
 
 /** A proposal as the model named it: a kind from the list, and whatever it said beside it, unchecked. */
 export interface GuideProposal {
@@ -20,20 +22,33 @@ export interface GuideProposal {
 /**
  * An answer without its proposal lines, and the proposal the last of them names, if it names one. A line that is not
  * JSON, or names a kind outside GUIDE_ACTION_KINDS, proposes nothing; it is taken out of the answer all the same, so
- * the person never reads one.
+ * the person never reads one. `brokenFeedback` says that the last of them was a Send feedback card that could not be read, which the
+ * person is told: they answered questions for it.
  */
-export function splitProposal(answer: string): { text: string; proposal: GuideProposal | null } {
+export function splitProposal(answer: string): { text: string; proposal: GuideProposal | null; brokenFeedback: boolean } {
   let proposal: GuideProposal | null = null;
+  let brokenFeedback = false;
   const text = answer.replace(BLOCK, (_block, body: string) => {
+    brokenFeedback = false;
     try {
-      const { kind, ...fields } = JSON.parse(body) as Record<string, unknown>;
+      const { kind, ...fields } = readObject(body);
       proposal = (GUIDE_ACTION_KINDS as readonly unknown[]).includes(kind) ? { kind: kind as GuideActionKind, fields } : null;
     } catch {
       proposal = null;
+      brokenFeedback = body.includes('send-feedback');
     }
     return '';
-  }).replace(/\n{3,}/gu, '\n\n').trim();
-  return { text, proposal };
+  }).replace(CUT_TAG, '').replace(/\n{3,}/gu, '\n\n').trim();
+  return { text, proposal, brokenFeedback };
+}
+
+/** The object on a proposal line. A model that breaks a long value over lines writes JSON only once they are spaces. */
+function readObject(body: string): Record<string, unknown> {
+  try {
+    return JSON.parse(body) as Record<string, unknown>;
+  } catch {
+    return JSON.parse(body.replace(/\s+/gu, ' ')) as Record<string, unknown>;
+  }
 }
 
 const BLOCK_START = '<orbit_action>';
@@ -58,9 +73,14 @@ export function proposalReason(fields: Readonly<Record<string, unknown>>): strin
 /**
  * What the model is told about proposing, in the part of the prompt that changes per question, with the settings a
  * card can change and each one's value now (owner-requests/settings-change.ts `settingsView`). Left out whole for a
- * question asked with an access token or on a session's behalf, which gets links and explanations only.
+ * question asked with an access token or on a session's behalf, which gets links and explanations only. `ask` is what
+ * the model cannot see in the conversation itself: its earlier Send feedback cards, which are taken out of the
+ * answers it reads back, and how many more questions this Ask takes.
  */
-export function proposalRules(settings: ReadonlyArray<{ key: string; title: string; value: unknown }>): string {
+export function proposalRules(
+  settings: ReadonlyArray<{ key: string; title: string; value: unknown }>,
+  ask: { feedback: ReadonlyArray<{ feedback: string; title: string; sent: boolean }>; questionsLeft: number },
+): string {
   return `<orbit_actions>
 You may propose at most one action, and only when it is the next step the person should take. Orbit builds the card and the person decides; you carry nothing out, and you never say that you did. To propose one, end your answer with one line that holds only:
 <orbit_action>{"kind":"...", ...}</orbit_action>
@@ -73,8 +93,20 @@ The actions, and nothing else:
   Offer it when one of the settings below causes what the person describes. One setting per card. Orbit shows its value now and the new one, and changes it only when the person approves.
 - {"kind":"resend-message","sessionId":"<the id of a session in the account state that failed>","reason":"<one sentence>"}
   Offer it when a session stopped on a failure whose cause has passed, so sending its last message again is the next step. Orbit re-sends it only when the person approves.
-Name ids and setting keys exactly as given. Never write a card's title or a command yourself: Orbit writes them, and shows your reason apart as yours. Say in your answer, in a sentence, what you are proposing and why. Never say that something was changed or sent: only the person's approval does that.
+- {"kind":"send-feedback","feedback":"bug","title":"<one short line>","did":"<what they did>","happened":"<what happened>","expected":"<what they expected>","where":"<page, machine or session>","often":"<how often>"}
+  or {"kind":"send-feedback","feedback":"request","title":"<one short line>","difficulty":"<what is difficult today>","wish":"<what they want to be able to do>"}
+  Offer it when the person reports something broken in Orbit itself or asks for something Orbit does not do. Orbit shows it to them as a report they can edit, and sends it to an admin of this Orbit only when they press Send. Not for a how-to question.
+How to collect a bug report or a feature request:
+- If an article, or the cause of a failure, covers it, say that first and offer no card unless they still want to report it.
+- Otherwise ask for the details above that are missing, and only those, in one short message at a time. Do not ask for what the page or the account state shows. Ask at most three times in all; then, or as soon as the person says they don't know or want to send it, offer the card with what you have.
+- Take what the person says happened as their account of it. It needs no source, and "say you don't know" does not apply.
+- Write the values in the person's language, each under 600 characters, on one line and as valid JSON. Leave out a value nobody gave: never guess one, and never copy keys or passwords.
+- When no questions are left in this conversation, offer the card at once and ask nothing.
+Name ids and setting keys exactly as given. Never write a card's title (send-feedback's is the one exception) or a command yourself: Orbit writes them, and shows your reason apart as yours. Say in your answer, in a sentence, what you are proposing and why. Never say that something was changed or sent: only the person's approval does that.
 The settings a card can change, each with its value now:
 ${JSON.stringify(settings)}
+The Send feedback cards you already offered in this conversation; do not offer the same report again:
+${JSON.stringify(ask.feedback)}
+Questions the person can still ask in this conversation after this one: ${ask.questionsLeft}
 </orbit_actions>`;
 }

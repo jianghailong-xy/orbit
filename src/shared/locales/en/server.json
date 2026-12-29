@@ -449,5 +449,19 @@
   "helpAskChecksQuestion": "Here are the checks {machine} collected. What do they show?",
   "helpAskFailureUnknown": "Orbit could not classify this failure. You can ask a follow-up or choose Still stuck.",
   "helpAskFailureRetry": "Orbit scheduled a retry for {when}.",
-  "helpAskNoModel": "No model was used."
+  "helpAskNoModel": "No model was used.",
+  "helpAskFeedbackDraftFailed": "The report could not be drafted. Ask again to retry.",
+  "feedbackDid": "What I did",
+  "feedbackHappened": "What happened",
+  "feedbackExpected": "What I expected",
+  "feedbackWhere": "Where",
+  "feedbackOften": "How often",
+  "feedbackDifficulty": "What is difficult today",
+  "feedbackWish": "What I want",
+  "feedbackNotGiven": "Not given",
+  "errFeedbackNotFound": "no such feedback card",
+  "errFeedbackBody": "Feedback needs a kind, a title of at most {title} characters and a report of at most {report}.",
+  "errFeedbackNoAdmin": "There is no admin on this Orbit to send it to.",
+  "errFeedbackSenderLimit": "You can send {count} reports a day. Try again tomorrow.",
+  "errFeedbackAdminLimit": "{name} has received too many reports today. Try again tomorrow."
 }
