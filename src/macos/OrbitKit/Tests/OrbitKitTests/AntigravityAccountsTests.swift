@@ -273,6 +273,17 @@ final class AntigravityAccountsTests: XCTestCase {
         XCTAssertTrue(CodexAccounts.nearlySpent(try XCTUnwrap(CodexAccounts.snapshot(usage, account: work)), now: now))
     }
 
+    /// A session on a Gemini model is not kept off an account whose third-party week is spent.
+    func testAutomaticWeighsOnlyTheBucketsTheModelSpends() throws {
+        let accounts = [RunnerEngineAccount(id: "default", auth: "yes"), RunnerEngineAccount(id: work, name: "Work", auth: "yes")]
+        let theirs = buckets([0.98, 0.94, 0, 1], weekly: "2026-10-10T00:05:00Z", fiveHour: "2026-10-06T11:40:00Z")
+        let usage = try XCTUnwrap(try agy(try runner(engine(accounts: [("default", nil, "yes"), (work, "Work", "yes")],
+                                                          defaultBuckets: defaultBuckets, others: [work: theirs]))).planUsage)
+        XCTAssertEqual(CodexAccounts.toStartOn(accounts, usage: usage, now: now, model: "gemini-4-neon"), work)
+        XCTAssertEqual(CodexAccounts.toStartOn(accounts, usage: usage, now: now, model: "claude-opus-5-5"), "default")
+        XCTAssertEqual(CodexAccounts.toStartOn(accounts, usage: usage, now: now), "default")
+    }
+
     /// A new session with no account picked starts where quota would go to waste first — but not on
     /// an account whose 5 hours are 80% used, nor on one signed out (shared `accountToStartOn`).
     func testAutomaticWeighsGoogleAccountsAsItWeighsEveryOther() throws {
@@ -349,6 +360,22 @@ final class AntigravityAccountsTests: XCTestCase {
             AccountChoice(id: "default", label: "Default", quota: "env key"),
             AccountChoice(id: work, label: "Work", quota: "gemini-5h 96%", nearLimit: true),
         ], "it runs, on the key: not an account that is signed out")
+    }
+
+    /// A session on a Gemini model is not told of a spent third-party week: each account's row weighs
+    /// only the buckets the model spends.
+    func testThePickerWeighsOnlyTheBucketsTheModelSpends() throws {
+        let spent = buckets([0.98, 0.94, 0, 1], weekly: "2026-10-10T17:31:00Z", fiveHour: "2026-10-06T14:28:00Z")
+        let hpc = try runner(engine(accounts: [("default", nil, "yes"), (work, "Work", "yes")],
+                                    defaultBuckets: spent, others: [work: workBuckets]))
+        let health = try XCTUnwrap(hpc.engines?.first { $0.engine == "antigravity" })
+        let usage = CodexAccounts.usage("antigravity", planUsage: nil, engines: hpc.engines)
+        func quotas(_ model: String?) -> [String?]? {
+            SessionProviderChoices.accountChoices(health, usage: usage, now: now, model: model)?.map(\.quota)
+        }
+        XCTAssertEqual(quotas("gemini-4-neon"), ["gemini-5h 6%", "gemini-5h 96%"])
+        XCTAssertEqual(quotas("claude-opus-5-5"), ["3p-weekly 100%", "3p-weekly 0%"])
+        XCTAssertEqual(quotas(nil), ["3p-weekly 100%", "gemini-5h 96%"])
     }
 
     // MARK: Needs Attention

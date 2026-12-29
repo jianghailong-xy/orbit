@@ -27,7 +27,6 @@ import {
   PREVIEW_COOKIE_SECONDS,
   PREVIEW_NONCE_SECONDS,
   PREVIEW_NONCE_COOKIE,
-  PREVIEW_PUBLIC_ACK_COOKIE,
   PREVIEW_TARGET_SECONDS,
   isPreviewHtmlNavigation,
   isPreviewWebSocket,
@@ -35,12 +34,10 @@ import {
   previewCookieMatches,
   previewCookieValues,
   previewNonceCookie,
-  previewPublicAckCookie,
   previewReportHtml,
   previewReportReceivedHtml,
   previewReturnPath,
   previewSessionCookie,
-  publicPreviewWarningHtml,
   readPreviewState,
   sanitizedPreviewCookie,
   signPreviewCookie,
@@ -70,7 +67,6 @@ export type PreviewAuthorization =
   /** `indexable` permits indexing; `permanent` selects the gateway's permanent-App request budgets. */
   | { kind: 'ALLOW'; target: string; cookie: string; indexable: boolean; permanent: boolean }
   | { kind: 'CHALLENGE'; location: string; cookie: string }
-  | { kind: 'PUBLIC_WARNING'; html: string }
   | { kind: 'STOPPED'; html: string; sessionUrl: string; navigation: boolean };
 
 export type PreviewRedemption =
@@ -172,10 +168,6 @@ export class PreviewService {
     const isPublic = publicPreviewActive(route, now) && await publicPreviewsEnabled(this.prisma);
     if (isPublic) {
       this.limits.take(host, typeof input.ip === 'string' ? input.ip : '', route.publicUntilTurnedOff, now.getTime());
-      const acknowledged = previewCookieValues(input.cookie, PREVIEW_PUBLIC_ACK_COOKIE);
-      if (navigation && (acknowledged.length !== 1 || acknowledged[0] !== '1')) {
-        return { kind: 'PUBLIC_WARNING', html: publicPreviewWarningHtml(previewReturnPath(input.rt)) };
-      }
     } else {
       const cookies = previewCookieValues(input.cookie, PREVIEW_COOKIE);
       const authenticated = cookies.length === 1 && previewCookieMatches(key, cookies[0], {
@@ -258,15 +250,6 @@ export class PreviewService {
     return { kind: 'OPEN', location: state.rt, cookie: previewSessionCookie(cookie), clearNonce: previewNonceCookie(null) };
   }
 
-  async publicAck(hostInput: unknown, rt: unknown): Promise<{ location: string; cookie: string }> {
-    this.environment();
-    const host = normalizePreviewHost(hostInput);
-    const route = host ? await this.route(host) : null;
-    if (!route || !(route.sandbox ? !route.sandbox.account.disabledAt : this.serviceRouteEnabled(route)) || !publicPreviewActive(route, this.now())
-      || !(await publicPreviewsEnabled(this.prisma))) throw notFound();
-    return { location: previewReturnPath(rt), cookie: previewPublicAckCookie(route.publicUntilTurnedOff) };
-  }
-
   async reportPage(hostInput: unknown): Promise<{ html: string }> {
     this.environment();
     const host = normalizePreviewHost(hostInput);
@@ -311,16 +294,6 @@ export class PreviewService {
       : this.serviceRouteEnabled(route) && ['STOPPED', 'FAILED', 'CRASH_LOOP', 'STOPPING'].includes(route.service!.state);
     if (!stopped) throw notFound();
     return this.stopped(route, true);
-  }
-
-  /** The gateway's first-visit public warning page is resolved by Host and validated return path. */
-  async publicWarningPage(hostInput: unknown, rt: unknown): Promise<{ html: string }> {
-    this.environment();
-    const host = normalizePreviewHost(hostInput);
-    const route = host ? await this.route(host) : null;
-    if (!route || !(route.sandbox ? !route.sandbox.account.disabledAt : this.serviceRouteEnabled(route)) || !publicPreviewActive(route, this.now())
-      || !(await publicPreviewsEnabled(this.prisma))) throw notFound();
-    return { html: publicPreviewWarningHtml(previewReturnPath(rt)) };
   }
 
   private serviceRouteEnabled(route: RouteRow): boolean {

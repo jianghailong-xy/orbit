@@ -43,7 +43,8 @@ test('the first explanation uses the stored session kind; only the follow-up rea
     },
     $transaction: async (fn: (tx: unknown) => unknown) => fn(db),
     $queryRaw: async () => [{ count: 0 }],
-    $executeRaw: async (_sql: unknown, message: string) => {
+    $executeRaw: async (sql: readonly string[], message: string) => {
+      if (!sql.join('').includes('jsonb_build_array')) return 1;
       rows[0].messages.push(JSON.parse(message));
       return 1;
     },
@@ -54,7 +55,7 @@ test('the first explanation uses the stored session kind; only the follow-up rea
   const requests: string[] = [];
   t.mock.method(globalThis, 'fetch', async (_url: unknown, init: RequestInit) => {
     requests.push(String(init.body));
-    return Response.json({ choices: [{ message: { content: 'Follow-up answer' } }] });
+    return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: 'Follow-up answer' } }] })}\n\ndata: [DONE]\n\n`);
   });
   const service = new HelpAsk(db as unknown as PrismaService, null!, library);
   await service.create('owner', { surface: 'failure-card', failure, content: upstream, page: { errors: [upstream] } });

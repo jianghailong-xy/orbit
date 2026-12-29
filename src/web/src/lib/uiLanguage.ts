@@ -1,9 +1,35 @@
 import { createTranslator, englishMessages, matchUiLanguage, type UiLanguagePreference, type UiLanguage } from '@orbit/shared';
 
+type Messages = typeof englishMessages;
+
+/** Whether `message` can be formatted with what this build passes for `english`; the formatter throws otherwise. */
+function takesSameParams(message: unknown, english: unknown): boolean {
+  const params = (value: unknown) => [...JSON.stringify(value).matchAll(/\["(arg|plural)","(\w+)"/gu)];
+  const known = params(english);
+  return params(message).every(([, kind, name]) => known.some((k) => k[2] === name && (kind === 'arg' || k[1] === 'plural')));
+}
+
+/**
+ * The Chinese catalog of the build now deployed, at the one address every build serves it from (vite.config.ts). A tab
+ * opened before the last deploy reads it here, since the chunk its own build named is gone. A message that build
+ * dropped, or gave other params, stays English.
+ */
+async function deployedChineseMessages(): Promise<Messages> {
+  const response = await fetch('/i18n/zh-Hans.json');
+  if (!response.ok) throw new Error(`zh-Hans catalog: ${response.status}`);
+  const deployed = (await response.json()) as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.entries(englishMessages).map(([key, english]) => [
+      key,
+      deployed[key] && takesSameParams(deployed[key], english) ? deployed[key] : english,
+    ]),
+  ) as unknown as Messages;
+}
+
 /** Resolve the English catalog immediately and fetch the Chinese catalog only on demand. */
 export async function loadUiTranslator(language: UiLanguage) {
   if (language === 'en') return createTranslator(language, englishMessages);
-  const { messages } = await import('@orbit/shared/i18n/zh-Hans');
+  const messages = await import('@orbit/shared/i18n/zh-Hans').then((catalog) => catalog.messages, deployedChineseMessages);
   return createTranslator(language, messages);
 }
 

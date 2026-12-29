@@ -360,6 +360,36 @@ describe('an answer (board 02 ②)', () => {
     expect(button('Yes')).toBeUndefined();
   });
 
+  it('the answer shows as it is written, with no verdict until it is whole, and is followed only from the end', async () => {
+    const scrolls = vi.spyOn(Element.prototype, 'scrollIntoView');
+    const write = async (draft: string) => {
+      conversation = { ...conversation, draft };
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
+    };
+    ask([said('user', 'Why is build-box offline?')], 'working');
+    await mount('/', { askSession: 's-ask' });
+    await write('It sleeps [1]. [Open bu');
+    expect(pane().querySelector('.help-ask-answer-body')!.textContent!.trim()).toBe('It sleeps 1.');
+    expect(pane().querySelector('.help-ask-working')).toBeNull();
+    expect(button('Yes')).toBeUndefined();
+    expect(button('Send')!.disabled).toBe(true);
+
+    // Scrolled up to read: the next words do not pull the page down.
+    const thread = pane().querySelector('.help-ask-thread')!;
+    Object.defineProperties(thread, { scrollHeight: { value: 900 }, clientHeight: { value: 300 } });
+    act(() => { thread.dispatchEvent(new Event('scroll')); });
+    scrolls.mockClear();
+    await write('It sleeps [1]. Wake it.');
+    expect(pane().querySelector('.help-ask-answer-body')!.textContent).toContain('Wake it.');
+    expect(scrolls).not.toHaveBeenCalled();
+
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'It sleeps. Wake it up.')]);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
+    expect(pane().querySelector('.help-ask-answer-body')!.textContent).toContain('Wake it up.');
+    expect(button('Yes')).toBeDefined();
+    scrolls.mockRestore();
+  });
+
   it('an answer that did not come says why, and the question can be asked again', async () => {
     ask([said('user', 'Why is build-box offline?'), said('assistant', '', 'DeepSeek answered 503. Ask again in a moment.')], 'failed');
     await mount('/', { askSession: 's-ask' });

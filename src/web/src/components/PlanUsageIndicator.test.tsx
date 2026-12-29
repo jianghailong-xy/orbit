@@ -501,6 +501,23 @@ describe("the pill's one number", () => {
     expect(pill().classList.contains('spent')).toBe(true);
   });
 
+  it("weighs another Antigravity account by the buckets the session's model spends", async () => {
+    const bucket = (id: string, remainingFraction: number) => ({ id, window: id.endsWith('5h') ? '5h' : 'weekly', remainingFraction });
+    const own = { provider: 'antigravity', buckets: [bucket('gemini-5h', 0.21), bucket('3p-weekly', 1)] };
+    const theirs = { provider: 'antigravity', buckets: [bucket('gemini-5h', 0.94), bucket('3p-weekly', 0)] };
+    const runner = { ...resetRunner(new Date()), planUsage: { codex: own } } as CodexResetRunner;
+    const others = { accounts: [{ id: 'paul', label: 'paul', usage: theirs }], onSwitch: vi.fn() } as PlanUsageOtherAccounts;
+    await mount(runner, false, undefined, 'gemini-4-neon', undefined, others);
+    await openUsage();
+    expect(usagePanel()!.querySelector('.cu-acct-use')?.textContent).toBe('5h 6%');
+    expect(button('Switch to paul')!.disabled).toBe(false);
+    await unmount();
+    await mount(runner, false, undefined, 'claude-opus-5-5', undefined, others);
+    await openUsage();
+    expect(usagePanel()!.querySelector('.cu-acct-use')?.textContent).toBe('Weekly 100%');
+    expect(button('Switch to paul')!.disabled).toBe(true);
+  });
+
   it('reads a window past its reset as the fresh one it now is, on the pill and in the popover', async () => {
     await mount(usage(new Date(), { utilization: 100, hours: -1 }, { utilization: 59, hours: 66 }), false);
     expect(pill().getAttribute('aria-label')).toBe('Plan usage 59%');

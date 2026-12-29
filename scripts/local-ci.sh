@@ -103,8 +103,10 @@ run() { # run [--own-progress] <job> <command...>
         size=$(stat -c %s "$mine"); [ "$size" -gt "$seen" ] || continue
         seen=$size; next=$((now + every))
         echo "    $job $((now - start))s: $(tail -c 4096 "$mine" | tr '\r' '\n' |
-          sed -E 's/\x1b\[[0-9;?]*[ -\/]*[@-~]//g; s/[[:cntrl:]]//g; s/^[[:space:]]+//; s/[[:space:]]+$//' |
-          grep -v '^$' | tail -n 1 | cut -c 1-200)"
+          tr -d '\000-\010\013-\032\034-\037\177' | # Everything a terminal acts on but colours, which the reader draws.
+          sed -E 's/\x1b\[[0-9;?]*[ABCDEFGHJKhl]//g; s/^[[:space:]]+//; s/[[:space:]]+$//' |
+          grep -vE $'^(\x1b\\[[0-9;]*m|[[:space:]])*$' | tail -n 1 | cut -c 1-200 |
+          sed -E 's/\x1b(\[[0-9;]*)?$//; /\x1b/s/$/\x1b[0m/')"
       done ) 2>/dev/null {out}>&- 3>&- & mon=$!
   fi
   "$@" >&"$out" 2>&1 {out}>&-; rc=$?

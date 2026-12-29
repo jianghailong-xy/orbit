@@ -15,7 +15,8 @@
  *   2. while the card waits, nothing but the owner's own press carries it out: a personal access token, a request on
  *      a session's behalf, a runner's credential and another account are refused at both of its doors, and the
  *      session cards' doors (the owner's and the runner's) do not find it. The setting still has its value;
- *   3. the owner's Approve writes the setting, once: a second press, and two at once, write nothing more;
+ *   3. the owner's Approve writes the setting, once: a second press, and two at once, write nothing more. Their
+ *      other tabs and devices are told of it (`preferences.changed`), as they are of the owner's own PATCH;
  *   4. Dismiss carries nothing out, then or later, and the guide does not file that change again in that Ask;
  *   5. a card whose setting moved before it was approved writes nothing and reads stale, and a newer proposal
  *      replaces the card that was waiting;
@@ -27,6 +28,7 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import http from 'node:http';
 import { test } from 'node:test';
 
 import { SETTING_ROWS, settingValueInForce, toUuid, uuidToBase62 } from '@orbit/shared';
@@ -58,6 +60,26 @@ const plain = ({ publicId: _p, ...card }: Json): Json => ({
   ...(card.resend ? { resend: { sessionId: toUuid(card.resend.sessionId), sessionTitle: card.resend.sessionTitle, text: card.resend.text } } : {}),
 });
 const propose = (action: Json) => `Here is what I would do next.\n<orbit_action>${JSON.stringify(action)}</orbit_action>`;
+
+/** `GET /api/events` for one account, open once it has answered: `heard` waits until it has carried `name`. */
+function listen(port: number, bearer: string): Promise<{ heard(name: string, ms: number): Promise<boolean>; close(): void }> {
+  return new Promise((resolve, reject) => {
+    let text = '';
+    const req = http.get({ host: '127.0.0.1', port, path: '/api/events', headers: { authorization: `Bearer ${bearer}` } }, (res) => {
+      res.setEncoding('utf8');
+      res.on('data', (chunk: string) => { text += chunk; });
+      res.on('error', () => undefined);
+      resolve({
+        async heard(name, ms) {
+          for (const end = Date.now() + ms; Date.now() < end && !text.includes(name);) await new Promise((r) => setTimeout(r, 50));
+          return text.includes(name);
+        },
+        close: () => req.destroy(),
+      });
+    });
+    req.on('error', reject);
+  });
+}
 
 test('the guide\'s action cards: nothing is carried out without the owner\'s approval', {
   skip: !URL_, concurrency: 1, timeout: 900_000,
@@ -303,8 +325,11 @@ test('the guide\'s action cards: nothing is carried out without the owner\'s app
 
   await t.test('3. the owner\'s Approve writes the setting, once', async () => {
     await newHour();
+    const elsewhere = await listen(server!.port, ownerToken);
     const approved = await press(askId, cardId, 'approve');
     assert.equal(approved.status, 200, approved.text);
+    assert.equal(await elsewhere.heard('preferences.changed', 10_000), true, 'the owner\'s other devices are told');
+    elsewhere.close();
     const [card] = approved.json.actions as Json[];
     assert.deepEqual([card.state, typeof card.decidedAt], ['approved', 'string']);
     assert.equal(await inForce(RECAPS), false, 'now it is written');

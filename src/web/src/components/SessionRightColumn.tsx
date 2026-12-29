@@ -56,7 +56,7 @@ function sessionResize(panel: { handleProps: ComponentProps<'div'>; resizing: bo
  * (which also hosts a docked task panel via portal).
  */
 export function SessionRightColumn({ html, settings, project, setDetailHost }: SessionRightColumnProps) {
-  const { top, below } = useRightSlot();
+  const { top, below, returnedFrom, back } = useRightSlot();
   const active = top?.id;
   const showingHtml = active === 'html';
   const suspended = below?.id;
@@ -106,14 +106,14 @@ export function SessionRightColumn({ html, settings, project, setDetailHost }: S
     return (
       <SidePanel
         mode={project.onDemand ? 'over' : 'docked'}
-        onClose={hosting ? undefined : project.onClose}
+        onClose={active === 'landing' ? back : hosting ? undefined : project.onClose}
         resize={sessionResize(project, 'Resize project column')}
-        className={`session-col session-project-column${project.onDemand ? ' session-project-column-over' : ''}${hosting && !showingHtml ? ' is-task-host' : ''}`}
+        className={`session-col session-project-column${project.onDemand ? ' session-project-column-over' : ''}${hosting && !showingHtml ? ' is-task-host' : ''}${!hosting && (returnedFrom === 'landing' || returnedFrom === 'task') ? ' is-back-to-list' : ''}`}
         width={project.width}
         label={hosting ? undefined : project.label}
       >
-        {/* A task docked beside the conversation draws here, in the project column's place (TaskOverPagePanel
-            portals into it): the column stays, its width and its divider with it, and its head leads back. */}
+        {/* A task docked beside the conversation, or a landing's details, draws here, in the project column's
+            place (TaskOverPagePanel and LandingDetailsPanel portal into it): the column stays, its width and its divider with it, and its head leads back. */}
         {showingHtml ? preview : hosting ? (
           <div className="session-project-task-host" ref={project.setSlotHost} />
         ) : (

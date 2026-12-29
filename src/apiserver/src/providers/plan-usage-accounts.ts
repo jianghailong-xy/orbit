@@ -203,16 +203,18 @@ export type AccountWorkspace = { env?: unknown } & WorkspaceAccountChoices;
  * question of a task that is about to get one. While the owner has removed Default from Orbit, the pick
  * is among the accounts that remain (automaticPick), and there is one even when one remains. A runner
  * read with its account health (AccountRunner.blockedAccounts) has its blocked accounts passed over as
- * paused ones are (§7.6), unless every account is blocked.
+ * paused ones are (§7.6), unless every account is blocked. `model` is the one the session will run: an
+ * Antigravity account is weighed only by the quota it spends.
  */
 export function automaticAccount(
   engine: AccountEngine,
   workspace: AccountWorkspace | null | undefined,
   runner: AccountRunner | null | undefined,
   now: Date,
+  model?: string | null,
 ): string | null {
   if (!workspaceLeavesAccountToOrbit(engine, workspace, runner)) return null;
-  return automaticPick(engine, runner, now);
+  return automaticPick(engine, runner, now, model);
 }
 
 /** {@link automaticAccount} for Codex. */
@@ -255,6 +257,7 @@ function removedDefaultMove(
   workspace: AccountWorkspace | null | undefined,
   runner: AccountRunner | null | undefined,
   now: Date,
+  model?: string | null,
 ): AccountMove | null {
   if (!defaultRemovedOn(engine, runner)) return null;
   // The session's own column, else its workspace's choice: a session that follows its workspace is on
@@ -262,7 +265,7 @@ function removedDefaultMove(
   const column = ACCOUNT_CHOICE[engine];
   const from = reportedRunAccount(engine, workspace?.env, { [column]: account ?? workspace?.[column] }, runner?.engines);
   if (from !== DEFAULT_ACCOUNT) return null;
-  const to = remainingAccount(engine, runner, now);
+  const to = remainingAccount(engine, runner, now, model);
   return to ? { from, to: to.id, defaultRemoved: true } : null;
 }
 
@@ -302,7 +305,7 @@ export function accountBeforeDispatch(
   now: Date,
   model?: string | null,
 ): AccountMove | null {
-  const removed = removedDefaultMove(engine, session.account, workspace, runner, now);
+  const removed = removedDefaultMove(engine, session.account, workspace, runner, now, model);
   if (removed) return removed;
   if (session.pinned || !workspaceLeavesAccountToOrbit(engine, workspace, runner)) return null;
   const from = runAccount(engine, workspace?.env, { [ACCOUNT_CHOICE[engine]]: session.account }, runner, now);
@@ -327,7 +330,7 @@ export function accountAfterUsageLimit(
   now: Date,
   model?: string | null,
 ): AccountMove | null {
-  const removed = removedDefaultMove(engine, session.account, workspace, runner, now);
+  const removed = removedDefaultMove(engine, session.account, workspace, runner, now, model);
   if (removed) return removed;
   if (session.pinned || !workspaceLeavesAccountToOrbit(engine, workspace, runner)) return null;
   const from = runAccount(engine, workspace?.env, { [ACCOUNT_CHOICE[engine]]: session.account }, runner, now);
@@ -351,8 +354,9 @@ export function accountAfterSignOut(
   workspace: AccountWorkspace | null | undefined,
   runner: AccountRunner | null | undefined,
   now: Date,
+  model?: string | null,
 ): AccountMove | null {
-  const move = accountAfterUsageLimit(engine, session, workspace, runner, now);
+  const move = accountAfterUsageLimit(engine, session, workspace, runner, now, model);
   return move && !move.defaultRemoved ? { ...move, signedOut: true } : move;
 }
 

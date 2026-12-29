@@ -331,7 +331,7 @@ func (h *lcHarness) prepare(ctx context.Context, job *ClaimedSession, execDir st
 		return DshLaunchSpec{}, err
 	}
 	spec.Args = []string{"-test.run=^TestDshLifecycleHelperProcess$"}
-	spec.Env = append(append(spec.Env, "DSH_LC_HELPER=1", "DSH_LC_RECORD="+h.record, "DSH_LC_EFFECTS="+h.effects,
+	spec.Env = append(append(spec.Env, suiteSessionClearedEnv+"=1", "DSH_LC_HELPER=1", "DSH_LC_RECORD="+h.record, "DSH_LC_EFFECTS="+h.effects,
 		"DSH_LC_CHILD="+filepath.Join(h.dir, "child")), h.extraEnv...)
 	return spec, nil
 }

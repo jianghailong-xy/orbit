@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -46,14 +47,71 @@ func TestOrbitLandingScopesNameFilesThatExist(t *testing.T) {
 	}
 }
 
+// unmappedTopLevelSrcDirs returns every top-level src/<dir> present in tracked paths that has at least one path no
+// declared scope covers.
+func unmappedTopLevelSrcDirs(scopes *landingScopes, tracked []string) []string {
+	missing := map[string]bool{}
+	for _, path := range tracked {
+		rest, ok := strings.CutPrefix(path, "src/")
+		if !ok {
+			continue
+		}
+		dir, _, hasFile := strings.Cut(rest, "/")
+		if !hasFile || dir == "" {
+			continue
+		}
+		if _, refusal := scopes.scopesOf("tracked", []string{path}); refusal != nil {
+			missing["src/"+dir] = true
+		}
+	}
+	dirs := make([]string, 0, len(missing))
+	for dir := range missing {
+		dirs = append(dirs, dir)
+	}
+	slices.Sort(dirs)
+	return dirs
+}
+
+// Every top-level src/* directory must match a declared scope so landing fast-carry never fails with UNMAPPED_PATH
+// when a new package or daemon is added under src/.
+func TestOrbitLandingScopesCoverAllSrcDirectories(t *testing.T) {
+	t.Parallel()
+	_, scopes := orbitLandingScopes(t)
+	tracked := strings.Split(strings.TrimSuffix(mustGit(t, "../..", "ls-files", "-z"), "\x00"), "\x00")
+
+	t.Run("every tracked src/* directory is mapped", func(t *testing.T) {
+		t.Parallel()
+		if missing := unmappedTopLevelSrcDirs(scopes, tracked); len(missing) > 0 {
+			t.Fatalf("%s leaves top-level src/* directories unmapped: %v", landingScopesFile, missing)
+		}
+	})
+
+	t.Run("unmapped src/<dir>/file fails the guard", func(t *testing.T) {
+		t.Parallel()
+		const synthetic = "src/unmapped-drift-guard/main.go"
+		got := unmappedTopLevelSrcDirs(scopes, append(append([]string(nil), tracked...), synthetic))
+		if !slices.Equal(got, []string{"src/unmapped-drift-guard"}) {
+			t.Fatalf("unmappedTopLevelSrcDirs() = %v, want [src/unmapped-drift-guard]", got)
+		}
+		if _, _, refusal := scopes.compare([]string{synthetic}, []string{"docs/design/plan.md"}); refusal == nil || refusal.Code != fastCarryUnmappedPath {
+			t.Fatalf("compare(%s) = %+v, want %s", synthetic, refusal, fastCarryUnmappedPath)
+		}
+	})
+}
+
 func TestOrbitLandingScopesDecideWhatIsDisjoint(t *testing.T) {
 	t.Parallel()
 	_, scopes := orbitLandingScopes(t)
 	const (
-		orbitKit = "src/macos/OrbitKit/Sources/OrbitKit/Cards/LandingCard.swift"
-		server   = "src/apiserver/src/tasks/tasks.service.ts"
-		runner   = "src/runner-go/integrate.go"
-		page     = "src/web/src/pages/SettingsPage.tsx"
+		orbitKit    = "src/macos/OrbitKit/Sources/OrbitKit/Cards/LandingCard.swift"
+		server      = "src/apiserver/src/tasks/tasks.service.ts"
+		runner      = "src/runner-go/integrate.go"
+		page        = "src/web/src/pages/SettingsPage.tsx"
+		android     = "src/android/core/src/main/kotlin/A.kt"
+		shared      = "src/shared/src/enums.ts"
+		vmInitMac   = "src/vm-init/cmd/orbit-mac-agent/serve.go"
+		vmInitWin   = "src/vm-init/cmd/orbit-win-init/bake.go"
+		sandboxInit = "src/sandbox-init/ingress_test.go"
 	)
 	for _, tc := range []struct {
 		candidate, upstream string
@@ -67,21 +125,61 @@ func TestOrbitLandingScopesDecideWhatIsDisjoint(t *testing.T) {
 		{"docs/mocks/x/board.html", server, ""},
 		{"docs/design/plan.md", server, ""},
 		{"docs/design/plan.md", "docs/mocks/x/board.html", ""},
+		// Independent src/* scopes are disjoint from unrelated client, docs, deploy and shared changes.
+		{page, "src/drive-mount/main.go", ""},
+		{page, "src/emu-init/main.go", ""},
+		{page, "src/mac-netfilter/policy.go", ""},
+		{page, "src/preview-edge/relay.go", ""},
+		{vmInitMac, page, ""},
+		{vmInitWin, orbitKit, ""},
+		{vmInitMac, android, ""},
+		{vmInitMac, "docs/self-hosting.md", ""},
+		{vmInitMac, "docs/design/plan.md", ""},
+		{vmInitMac, "deploy/compose/app.yml", ""},
+		{sandboxInit, page, ""},
+		{sandboxInit, orbitKit, ""},
+		{sandboxInit, android, ""},
+		{sandboxInit, "docs/self-hosting.md", ""},
+		{sandboxInit, "docs/design/plan.md", ""},
+		{sandboxInit, "deploy/compose/app.yml", ""},
+		// src/shared/** is disjoint from independent scopes (docs, deploy, vm-init, sandbox-init, drive-mount, emu-init, mac-netfilter, preview-edge).
+		{shared, "docs/self-hosting.md", ""},
+		{shared, "docs/design/plan.md", ""},
+		{shared, "deploy/compose/app.yml", ""},
+		{shared, vmInitMac, ""},
+		{shared, sandboxInit, ""},
+		{shared, "src/drive-mount/main.go", ""},
+		{shared, "src/emu-init/main.go", ""},
+		{shared, "src/mac-netfilter/policy.go", ""},
+		{shared, "src/preview-edge/relay.go", ""},
 		// The same tree, and the trees whose tests read each other.
 		{page, "src/web/src/components/Other.tsx", fastCarryScopeOverlap},
 		{server, runner, fastCarryScopeOverlap},
 		{runner, "docs/evidence/cursor-cli/usage.json", fastCarryScopeOverlap},
 		{server, "docs/help/projects/landing.md", fastCarryScopeOverlap},
+		{server, "docs/api-reference.md", fastCarryScopeOverlap},
+		{server, "deploy/managed-runner/sandbox/network-policy.template.json", fastCarryScopeOverlap},
+		{runner, "deploy/managed-runner/image/Dockerfile", fastCarryScopeOverlap},
+		{runner, "src/sandbox-init/mount_fuse.go", fastCarryScopeOverlap},
+		{sandboxInit, "src/apiserver/src/managed-runners/managed-sandbox-admission.fixture.json", fastCarryScopeOverlap},
+		{vmInitMac, "src/mac-netfilter/policy.go", fastCarryScopeOverlap},
+		{vmInitMac, "deploy/managed-runner/mac-channel/channel.example.json", fastCarryScopeOverlap},
 		{"deploy/compose/app.yml", "docs/self-hosting.md", fastCarryScopeOverlap},
 		{"docs/design/plan.md", "docs/README.md", fastCarryScopeOverlap},
 		// OrbitKit's tests read the web client, the boards and the evidence.
 		{orbitKit, "src/macos/OrbitApp/Sources/OrbitApp/Views/Other.swift", fastCarryScopeOverlap},
 		{orbitKit, "src/ios/Sources/OrbitApp.swift", fastCarryScopeOverlap},
 		{orbitKit, page, fastCarryScopeOverlap},
-		{orbitKit, "src/android/core/src/main/kotlin/A.kt", fastCarryScopeOverlap},
+		{orbitKit, android, fastCarryScopeOverlap},
 		{orbitKit, "docs/mocks/wiki/41-home-setup.html", fastCarryScopeOverlap},
 		{orbitKit, "docs/evidence/antigravity-google-login/frames.json", fastCarryScopeOverlap},
-		{orbitKit, "src/shared/src/enums.ts", fastCarryGlobalInvalidator},
+		// src/shared/** invalidates apiserver, runner-go, web, orbitkit and android via dependsOn.
+		{server, shared, fastCarryScopeOverlap},
+		{runner, shared, fastCarryScopeOverlap},
+		{page, shared, fastCarryScopeOverlap},
+		{orbitKit, shared, fastCarryScopeOverlap},
+		{android, shared, fastCarryScopeOverlap},
+		{shared, "docs/wiki-contract.md", fastCarryScopeOverlap},
 		{orbitKit, "contracts/wiki.contract.json", fastCarryGlobalInvalidator},
 		// A file another tree's test opens by name, and two files only a third tree reads together.
 		{orbitKit, "src/apiserver/src/sessions/turn-cards.ts", fastCarryScopeOverlap},
@@ -102,7 +200,6 @@ func TestOrbitLandingScopesDecideWhatIsDisjoint(t *testing.T) {
 		// Paths nobody has said anything about.
 		{runner, ".github/workflows/ci.yml", fastCarryUnmappedPath},
 		{page, "README.md", fastCarryUnmappedPath},
-		{page, "src/drive-mount/main.rs", fastCarryUnmappedPath},
 	} {
 		// Which side is the candidate never matters.
 		for _, sides := range [][2]string{{tc.candidate, tc.upstream}, {tc.upstream, tc.candidate}} {

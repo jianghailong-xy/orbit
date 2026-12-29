@@ -85,7 +85,10 @@ afterEach(() => {
   localStorage.clear();
 });
 
-/** Mounts it in Chinese, and waits for the catalog's own chunk to have drawn `words`. */
+/**
+ * Mounts it in Chinese, and waits for the catalog's own chunk to have drawn `words`. On a loaded host
+ * the first card's first draw alone can outlast `waitFor`'s default second, before `words` is looked for.
+ */
 async function mountZh(element: ReactElement, words: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   await act(async () => {
@@ -98,7 +101,7 @@ async function mountZh(element: ReactElement, words: string) {
   await vi.waitFor(async () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
     expect(document.body.textContent).toContain(words);
-  });
+  }, { timeout: 20_000, interval: 20 });
 }
 
 /** Two or more English words in a row, in what is drawn or spoken. */

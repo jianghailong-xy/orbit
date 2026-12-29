@@ -53,6 +53,7 @@ final class TaskMovesTests: XCTestCase {
             ("MANUAL_STEP", "Steps for you"),
             ("CONFIRM", "Confirm for you"),
             ("WIKI_CREATE", "Create wiki"),
+            ("PUBLIC_PREVIEW", "Public preview"),
         ]
         for (kind, word) in cases {
             let row = try decodeSession("""

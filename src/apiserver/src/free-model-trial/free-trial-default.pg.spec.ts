@@ -12,7 +12,8 @@
  *      credential in the workspace's environment, and with a sign-in on another of the owner's runners only;
  *   3. an earlier session that was no trial keeps its say while its credential is still a real one, and loses it when
  *      it is not;
- *   4. the walk past the trials reads migration 0670's partial index.
+ *   4. the walk past the trials reads migration 0670's partial index;
+ *   5. a trial session moved to the owner's own key is no trial any more; moved to another free model, it still is.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/free-model-trial/free-trial-default.pg.spec.ts
  *
@@ -235,5 +236,23 @@ test('a new session that names no provider: the free-model trial only while the 
       COMMIT;`);
     const text = JSON.stringify((plan as unknown as Array<{ rows: unknown[] }>).flatMap((r) => r.rows));
     assert.match(text, /session_workspace_person_opened_idx/);
+  });
+
+  await t.test("5. a trial session moved to the owner's own key is no trial any more, and the workspace follows it", async () => {
+    const a = await owner('switched');
+    const { id } = await create(a, { freeTrial: true, freeTrialConsent: true });
+    const start = async () => (await sql.query(
+      `SELECT "provider", "model", "free_trial" AS "freeTrial" FROM "session" WHERE "id" = $1::uuid`, [id],
+    )).rows[0];
+    const patch = async (body: Record<string, unknown>) => {
+      const reply = await call(server!, 'PATCH', `/api/sessions/${id}/config`, a.login, body);
+      assert.equal(reply.status, 200, reply.text.slice(0, 600));
+    };
+    await patch({ model: 'opencode/hy4-flash-free' });
+    assert.deepEqual(await start(), { provider: 'opencode', model: 'opencode/hy4-flash-free', freeTrial: true }, 'another free model: still the trial');
+    const slug = await key(a);
+    await patch({ provider: slug, model: 'test-model' });
+    assert.deepEqual(await start(), { provider: slug, model: 'test-model', freeTrial: false });
+    assert.deepEqual(await lastProvider(a), ['opencode', slug, 'test-model']);
   });
 });

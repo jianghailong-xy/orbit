@@ -81,7 +81,7 @@ test('each pool alerts at 80% and 95% for 15 minutes, Drive accounts at their qu
 });
 
 test('the Capacity dashboard reads every capacity family, each combined across apiservers with max', () => {
-  const capacity = JSON.parse(read('deploy/monitoring/grafana/dashboards/capacity.json'));
+  const capacity = JSON.parse(read('deploy/monitoring/grafana/dashboards/orbit/capacity.json'));
   assert.equal(capacity.title, 'Orbit capacity');
   assert.equal(capacity.uid, 'orbit-capacity');
   const exprs = capacity.panels.flatMap((panel) => panel.targets.map((target) => target.expr));
@@ -97,7 +97,7 @@ test('the Capacity dashboard reads every capacity family, each combined across a
 });
 
 test('the Capacity dashboard shows sandbox storage and volume claims against the quota, and the sandboxes queued for room', () => {
-  const capacity = JSON.parse(read('deploy/monitoring/grafana/dashboards/capacity.json'));
+  const capacity = JSON.parse(read('deploy/monitoring/grafana/dashboards/orbit/capacity.json'));
   const exprOf = (title) => {
     const panel = capacity.panels.find((p) => p.title === title);
     assert.ok(panel, title);
@@ -114,11 +114,79 @@ test('the Capacity dashboard shows sandbox storage and volume claims against the
   assert.equal(new Set(ids).size, ids.length, 'panel ids repeat');
 });
 
+test('the Sandboxes dashboard shows the whole sandbox quota, the queue and the Pods that hold it', () => {
+  const sandboxes = JSON.parse(read('deploy/monitoring/grafana/dashboards/orbit/sandboxes.json'));
+  assert.equal(sandboxes.uid, 'orbit-sandboxes');
+  const ids = sandboxes.panels.map((p) => p.id);
+  assert.equal(new Set(ids).size, ids.length, 'panel ids repeat');
+  const exprs = sandboxes.panels.flatMap((panel) => panel.targets.map((target) => target.expr));
+  for (const expr of exprs) assert.deepEqual(outsideMax(expr), [], expr);
+  for (const panel of sandboxes.panels) assert.equal(panel.datasource.uid, 'orbit-prometheus', panel.title);
+  // The memory limit and the Pod count hold the queue as often as the CPU does.
+  const quota = sandboxes.panels.find((p) => p.title === 'Quota used').targets[0].expr;
+  for (const resource of ['pods', 'persistentvolumeclaims', 'requests[.]cpu', 'requests[.]memory', 'limits[.]memory', 'requests[.]storage']) {
+    assert.ok(quota.includes(resource), resource);
+  }
+  for (const family of ['orbit_sandboxes', 'orbit_sandbox_queue_length', 'orbit_sandbox_queue_oldest_wait_seconds', 'kube_pod_info']) {
+    assert.match(exprs.join('\n'), new RegExp(`\\b${family}\\b`), `no panel reads ${family}`);
+  }
+});
+
+test('the Cloud runners dashboard sets what runners use beside what they reserve', () => {
+  const runners = JSON.parse(read('deploy/monitoring/grafana/dashboards/orbit/cloud-runners.json'));
+  assert.equal(runners.uid, 'orbit-cloud-runners');
+  const ids = runners.panels.map((p) => p.id);
+  assert.equal(new Set(ids).size, ids.length, 'panel ids repeat');
+  const exprs = runners.panels.flatMap((panel) => panel.targets.map((target) => target.expr));
+  for (const expr of exprs) assert.deepEqual(outsideMax(expr), [], expr);
+  for (const panel of runners.panels) assert.equal(panel.datasource.uid, 'orbit-prometheus', panel.title);
+  for (const family of ['orbit_managed_runner_pool_limit', 'orbit_managed_runner_pool_reserved', 'orbit_managed_runner_storage_volumes', 'pod_cpu_usage_seconds_total', 'pod_memory_working_set_bytes', 'kubelet_volume_stats_available_bytes']) {
+    assert.match(exprs.join('\n'), new RegExp(`\\b${family}\\b`), `no panel reads ${family}`);
+  }
+});
+
+test('the Hosted apps and Drive dashboards read the families that answer for them', () => {
+  for (const [file, uid, families] of [
+    ['hosted-apps.json', 'orbit-hosted-apps', ['kube_resourcequota', 'kube_pod_status_ready', 'pod_memory_working_set_bytes', 'kubelet_volume_stats_available_bytes']],
+    ['drive.json', 'orbit-drive', ['orbit_drive_store_used_bytes', 'orbit_drive_store_quota_bytes', 'orbit_drive_accounts_at_quota', 'orbit_drive_account_max_usage_ratio', 'orbit_drive_direct_probe_passed', 'orbit_http_request_duration_seconds_bucket']],
+  ]) {
+    const dashboard = JSON.parse(read(`deploy/monitoring/grafana/dashboards/orbit/${file}`));
+    assert.equal(dashboard.uid, uid);
+    const ids = dashboard.panels.map((p) => p.id);
+    assert.equal(new Set(ids).size, ids.length, 'panel ids repeat');
+    const exprs = dashboard.panels.flatMap((panel) => panel.targets.map((target) => target.expr));
+    // The probe is each apiserver's own, not a capacity gauge read from shared rows.
+    for (const expr of exprs) assert.deepEqual(outsideMax(expr).filter((name) => !name.startsWith('orbit_drive_direct_probe')), [], expr);
+    for (const panel of dashboard.panels) assert.equal(panel.datasource.uid, 'orbit-prometheus', panel.title);
+    for (const family of families) assert.match(exprs.join('\n'), new RegExp(`\\b${family}\\b`), `${file} does not read ${family}`);
+  }
+});
+
+// The Watch and wiki gauges are read from the database by every apiserver, so a sum over them counts each twice.
+test('the Watches, Wiki and Runner link dashboards read their families, the database gauges with max', () => {
+  for (const [file, uid, families] of [
+    ['watches.json', 'orbit-watches', ['orbit_watch_delivery_lag_seconds', 'orbit_watch_evaluation_lag_seconds', 'orbit_watch_dead_letter_backlog', 'orbit_watch_alert_firing', 'orbit_watch_reconcile_repairs_total']],
+    ['wiki.json', 'orbit-wiki', ['orbit_wiki_worker_heartbeat_age_seconds', 'orbit_wiki_model_state', 'orbit_wiki_model_queue_depth', 'orbit_wiki_model_calls_total', 'orbit_wiki_model_request_tokens_total']],
+    ['runner-link.json', 'orbit-runner-link', ['link_connections', 'link_rtt_seconds_bucket', 'orbit_link_heartbeat_outcomes_total', 'orbit_nats_hints_dropped_total', 'orbit_background_loop_failed_ticks_total']],
+  ]) {
+    const dashboard = JSON.parse(read(`deploy/monitoring/grafana/dashboards/orbit/${file}`));
+    assert.equal(dashboard.uid, uid);
+    const ids = dashboard.panels.map((p) => p.id);
+    assert.equal(new Set(ids).size, ids.length, 'panel ids repeat');
+    const exprs = dashboard.panels.flatMap((panel) => panel.targets.map((target) => target.expr));
+    for (const family of families) assert.match(exprs.join('\n'), new RegExp(`\\b${family}\\b`), `${file} does not read ${family}`);
+    for (const expr of exprs) {
+      const bare = expr.replace(/max(?: by \([^)]*\))? \(?[^()]*\)|max\([^()]*\)/g, '');
+      assert.doesNotMatch(bare, /orbit_wiki_|orbit_watch_(?:watches|deliveries|dead_letter_backlog|dead_letters_recent|ended_recent|\w+_lag_seconds|alert_firing)/, expr);
+    }
+  }
+});
+
 // Each Ceph rule by its uid: how long it waits, what it queries and the threshold. A deployment with no ceph target has no
 // data for any of them, which must never alert; the target rule reads up{job="ceph"}, which exists only for a configured one.
 // The others read the last value of 5 minutes, so one missed scrape does not send a rule back to Normal mid-wait.
 test('the Capacity dashboard shows every resource of the hosted apps quota, used against its hard limit', () => {
-  const capacity = JSON.parse(read('deploy/monitoring/grafana/dashboards/capacity.json'));
+  const capacity = JSON.parse(read('deploy/monitoring/grafana/dashboards/orbit/capacity.json'));
   const panels = capacity.panels.filter((p) => p.title.startsWith('Hosted apps quota'));
   assert.equal(panels.length, 4);
   for (const panel of panels) {
@@ -187,7 +255,7 @@ test('the standby rules wait as long as they say, and stay quiet on a deployment
 // A standby's exporter serves the same pg_* names as the primary's, so whatever reads PostgreSQL names its job.
 test('every query of PostgreSQL series says whether it reads the primary or the standby', () => {
   const exprs = [...read(`${dir}/rules.yml`).matchAll(/expr: '(.*)', instant/g)].map((m) => m[1]);
-  const database = JSON.parse(read('deploy/monitoring/grafana/dashboards/database.json'));
+  const database = JSON.parse(read('deploy/monitoring/grafana/dashboards/infrastructure/database.json'));
   exprs.push(...database.panels.flatMap((panel) => panel.targets.map((target) => target.expr)));
   for (const expr of exprs) {
     for (const [series] of expr.replace(/__name__=~"[^"]*"/g, '').matchAll(/\bpg_\w+(\{[^}]*\})?/g)) assert.match(series, /\{.*\bjob="postgres(-standby)?"/, expr);
@@ -215,10 +283,18 @@ test("the standby's exporter on k3s runs the pinned image, on the node's WireGua
   assert.match(manifest, /nodePort: 30187/);
 });
 
-test('the Ceph, Capacity, Kubernetes and Edge dashboards sit beside the others, each linking to all eight', () => {
+test('what Orbit runs on is in the Infrastructure folder and the rest in Orbit, each dashboard linking to all fifteen', () => {
   const dashboards = 'deploy/monitoring/grafana/dashboards';
-  const all = Object.fromEntries(readdirSync(path.join(repo, dashboards)).map((file) => [file, JSON.parse(read(`${dashboards}/${file}`))]));
-  assert.deepEqual(Object.keys(all).sort(), ['capacity.json', 'ceph.json', 'database.json', 'edge.json', 'host.json', 'kubernetes.json', 'overview.json', 'runners-sessions.json']);
+  const provisioning = read('deploy/monitoring/grafana/provisioning/dashboards/orbit.yml');
+  const folders = [...provisioning.matchAll(/^    folder: (.+)\n    options:\n      path: \/var\/lib\/grafana\/dashboards\/(.+)$/gm)].map((m) => [m[2], m[1]]);
+  assert.deepEqual(Object.fromEntries(folders), { orbit: 'Orbit', infrastructure: 'Infrastructure' });
+  // A file outside the two directories is loaded by neither provider.
+  assert.deepEqual(readdirSync(path.join(repo, dashboards)).sort(), ['infrastructure', 'orbit']);
+  const list = (directory) => readdirSync(path.join(repo, dashboards, directory)).sort();
+  assert.deepEqual(list('infrastructure'), ['ceph.json', 'database.json', 'edge.json', 'host.json', 'kubernetes.json']);
+  assert.deepEqual(list('orbit'), ['capacity.json', 'cloud-runners.json', 'drive.json', 'hosted-apps.json', 'overview.json', 'runner-link.json', 'runners-sessions.json', 'sandboxes.json', 'watches.json', 'wiki.json']);
+  const all = Object.fromEntries(['infrastructure', 'orbit'].flatMap((directory) => list(directory)
+    .map((file) => [file, JSON.parse(read(`${dashboards}/${directory}/${file}`))])));
   const uids = Object.values(all).map((dashboard) => dashboard.uid).sort();
   for (const [file, dashboard] of Object.entries(all)) {
     assert.deepEqual(dashboard.links.map((link) => link.url.replace('/d/', '')).sort(), uids, file);
@@ -314,7 +390,7 @@ test('Prometheus reads a Kubernetes cluster from targets directories that instal
 });
 
 test('the Kubernetes dashboard reads what the rules read, and CPU and memory by namespace', () => {
-  const dashboard = JSON.parse(read('deploy/monitoring/grafana/dashboards/kubernetes.json'));
+  const dashboard = JSON.parse(read('deploy/monitoring/grafana/dashboards/infrastructure/kubernetes.json'));
   assert.equal(dashboard.title, 'Kubernetes');
   assert.equal(dashboard.uid, 'orbit-kubernetes');
   const queries = dashboard.panels.flatMap((panel) => panel.targets.map((target) => target.expr)).join('\n');
@@ -411,7 +487,7 @@ test('the gateway, NATS and database proxy rules wait as long as they say, and s
   assert.match(gateway, /evaluator: \{type: gt, params: \[0\.05\]\}/);
   // The pattern the rule counts reads the status and size that follow the request line in the gateway's log format.
   assert.match(read('gateway/nginx.conf'), /"\$logged_request" '\n\s+'\$status \$body_bytes_sent "/);
-  const edge = JSON.parse(read('deploy/monitoring/grafana/dashboards/edge.json'));
+  const edge = JSON.parse(read('deploy/monitoring/grafana/dashboards/infrastructure/edge.json'));
   assert.equal(edge.uid, 'orbit-edge');
   const queries = edge.panels.flatMap((panel) => panel.targets.map((target) => target.expr)).join('\n');
   for (const family of ['nginx_up', 'nginx_http_requests_total', 'nginx_connections_active', 'gnatsd_varz_connections',
@@ -457,7 +533,7 @@ test('Prometheus reads the registry from a targets directory that install and up
   for (const script of ['scripts/install-server.sh', '.claude/skills/upgrade/upgrade.sh', '.agents/skills/upgrade/scripts/upgrade.sh', 'deploy/two-stage/deploy-stage.sh']) {
     assert.match(read(script), /mkdir -p [^\n)]*data\/monitoring\/targets\/registry/, script);
   }
-  const edge = JSON.parse(read('deploy/monitoring/grafana/dashboards/edge.json'));
+  const edge = JSON.parse(read('deploy/monitoring/grafana/dashboards/infrastructure/edge.json'));
   const from = edge.panels.findIndex((panel) => panel.type === 'row' && panel.title === 'Registry');
   assert.ok(from >= 0, 'no Registry row');
   const queries = edge.panels.slice(from + 1).flatMap((panel) => panel.targets.map((target) => target.expr)).join('\n');
@@ -587,7 +663,7 @@ test('alerts about targets that do not answer are grouped by address for both co
 });
 
 test('the Host dashboard has a Machines row: up per machine and when each was last scraped', () => {
-  const host = JSON.parse(read('deploy/monitoring/grafana/dashboards/host.json'));
+  const host = JSON.parse(read('deploy/monitoring/grafana/dashboards/infrastructure/host.json'));
   const row = host.panels.findIndex((panel) => panel.type === 'row' && panel.title === 'Machines');
   assert.ok(row >= 0, 'no Machines row');
   // Everything above the row is about the machine Orbit runs on: without the job, a node-extra target would be averaged

@@ -354,7 +354,7 @@ struct SessionProjectListRow: View {
                 leadingFullSwipe: SessionProjectRow.allowsFullSwipe,
                 draggable: navigation == .selection && SessionFolderDrag.draggable(
                     projectCoordinator: coordinator, view: view, dropTargets: dropTargets),
-                drag: drag, dragTitle: row.title,
+                drag: drag, dragTitle: row.title, lit: lit,
                 hoverMenuItems: { _ in
                     #if os(macOS)
                     SessionProjectListRow.menuNodes(row: row, view: view, agentID: agentID, app: app, l10n: l10n, onMove: onMove)
@@ -364,14 +364,6 @@ struct SessionProjectListRow: View {
                 },
                 content: { SessionProjectRowView(row: row).equatable() },
                 menu: { menu(pin: SessionRowAction.pin(coordinator, in: app)) })
-            #if os(iOS)
-            // The row is a button, which the list does not draw as selected, so it draws the
-            // list's own selection (the accent fill, its text on a prominent background) while its
-            // coordinator or any member is the open conversation (web's `active`, the Mac's
-            // `MacSessionRowHighlight`).
-            .listRowBackground(holdsOpenConversation ? Color.accentColor : nil)
-            .environment(\.backgroundProminence, holdsOpenConversation ? .increased : .standard)
-            #endif
         } else {
             // No session to back a shell row, a swipe or a drag: the same content in a plain button,
             // with the ways into the project (Complete still applies to a finished one, §4.3).
@@ -381,6 +373,16 @@ struct SessionProjectListRow: View {
             .buttonStyle(.plain)
             .contextMenu { menu(pin: nil) }
         }
+    }
+
+    /// The iPad's row lights while its coordinator or any member is the open conversation (web's
+    /// `active`); the Mac's reads that itself (`MacSessionRowHighlight`).
+    private var lit: Bool {
+        #if os(iOS)
+        holdsOpenConversation
+        #else
+        false
+        #endif
     }
 
     #if os(iOS)
@@ -587,9 +589,9 @@ struct SessionProjectPage: View {
     /// Set while the page is that sheet: closes it, then runs what a press of the page opens, so
     /// the page it opens lands on the conversation's stack rather than under the sheet.
     var leaveSheet: ((@escaping () -> Void) -> Void)? = nil
-    /// Set on macOS while the right-hand column floats over a narrow conversation, where it covers the
-    /// title bar's button: folds the column (`✕`, web `Hide project sessions`). The docked column has
-    /// no ✕ (owner 2026-12-15).
+    /// Folds the right-hand column (`✕`, web `Hide project sessions`). The iPad's column always has it
+    /// (owner 2026-12-28, docs/mocks/ipad-right-sidebar); the Mac's only while it floats over a narrow
+    /// conversation, where it covers the title bar's button (owner 2026-12-15).
     var onClose: (() -> Void)? = nil
 
     #if os(iOS)
@@ -598,6 +600,8 @@ struct SessionProjectPage: View {
     /// the Mac's): it draws its own header in place of a navigation bar, and a member it opens
     /// switches only the conversation. A phone's page is pushed, or a sheet.
     private var rightColumn: Bool { rowNavigation == .selection }
+    /// The column's text: the web's smaller sizes, still following the reader's own.
+    private var listTypeSize: DynamicTypeSize { rightColumn ? dynamicTypeSize.sidebar : dynamicTypeSize }
     #endif
     @State private var movingSession: Session?
     @State private var taggingSession: Session?
@@ -705,10 +709,19 @@ struct SessionProjectPage: View {
             Text(SessionSectionL10n.title(section.title, l10n)).textCase(nil)
         }
         #else
-        Section {
-            ForEach(section.sessions) { session in sessionRow(session) }
-        } header: {
-            Text(SessionSectionL10n.title(section.title, l10n)).textCase(nil)
+        if rightColumn {
+            // The heading is the section's first row, as in `TitledListSection`: a plain list's own
+            // header stands 38pt under the rows above it.
+            Section {
+                Text(SessionSectionL10n.title(section.title, l10n)).projectColumnHeading()
+                ForEach(section.sessions) { session in sessionRow(session) }
+            }
+        } else {
+            Section {
+                ForEach(section.sessions) { session in sessionRow(session) }
+            } header: {
+                Text(SessionSectionL10n.title(section.title, l10n)).textCase(nil)
+            }
         }
         #endif
     }
@@ -746,7 +759,12 @@ struct SessionProjectPage: View {
             }
             if let coordinator {
                 #if os(iOS)
-                Section(SessionProjectCopy.Words(l10n).coordinatorSection) { sessionRow(coordinator) }
+                // In the column the row is titled Coordinator itself (`SessionProjectColumn.title`).
+                if rightColumn {
+                    sessionRow(coordinator)
+                } else {
+                    Section(SessionProjectCopy.Words(l10n).coordinatorSection) { sessionRow(coordinator) }
+                }
                 #else
                 TitledListSection {
                     sessionRow(coordinator)
@@ -779,6 +797,10 @@ struct SessionProjectPage: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             if rightColumn { iPadColumnHeader }
         }
+        .environment(\.inProjectColumn, rightColumn)
+        .transformEnvironment(\.defaultMinListRowHeight) { if rightColumn { $0 = 0 } }
+        // Before the sheets below, which keep the reader's own size.
+        .dynamicTypeSize(listTypeSize)
         #endif
         .refreshable {
             await withTaskGroup(of: Void.self) { group in
@@ -958,7 +980,58 @@ struct SessionProjectPage: View {
     /// The progress line and the start under it. The landing left this card on 2026-10-11: what the
     /// platform is doing with work that is already done is a card of its own below it, and a project
     /// none of whose work is in flight keeps this card exactly as it was.
-    private var progressCard: some View {
+    @ViewBuilder private var progressCard: some View {
+        #if os(iOS)
+        if rightColumn { columnProgress } else { progressBox }
+        #else
+        progressBox
+        #endif
+    }
+
+    #if os(iOS)
+    /// The iPad column's progress, under the header's rule with no card of its own: the bar across the
+    /// column, then the tally with its failures named, and the session count.
+    private var columnProgress: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            if let counts = project?.taskCounts {
+                SessionProjectProgressBar(counts: counts, running: runningCount)
+            }
+            HStack(spacing: 8) {
+                columnTally.lineLimit(1)
+                Spacer(minLength: 0)
+                if let count = app.projectSessionCount(address.projectID) {
+                    Text(l10n.t(OrbitL10n.Sessions.folderSessions, ["count": .text("\(count)")]))
+                        .fixedSize()
+                }
+            }
+            .font(.orbitListSubtitle)
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+            if startRow != nil {
+                startLine
+                    .padding(.top, 12)
+                    .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+            }
+        }
+        .padding(.top, 6)
+        .padding(.bottom, 2)
+    }
+
+    private var columnTally: Text {
+        guard let counts = project?.taskCounts else {
+            return Text((project?.status ?? sessions.first?.projectMembership?.projectStatus)?.localizedLabel(l10n)
+                        ?? l10n.t(OrbitL10n.Sessions.projectProject))
+        }
+        if notStarted { return Text(SessionProjectCopy.pageNotStarted(tasks: counts.total, l10n: l10n)) }
+        let progress = SessionProjectColumn.progress(counts, running: runningCount, l10n: l10n)
+        var tally = Text(progress.done)
+        if let running = progress.running { tally = Text("\(tally) · \(running)") }
+        if let failed = progress.failed { tally = Text("\(tally) · \(Text(failed).foregroundStyle(.red))") }
+        return tally
+    }
+    #endif
+
+    private var progressBox: some View {
         VStack(spacing: 0) {
             progressLine
             startLine
@@ -1183,36 +1256,35 @@ struct SessionProjectPage: View {
     }
 
     #if os(iOS)
-    /// The iPad's right-hand column header, as the Mac's (`macColumnHeader`) and web's
-    /// `.session-project-page-header`: title and session count, Open project, then ✕ (Hide project
-    /// sessions) while the column floats over a narrow conversation.
+    /// The iPad's right-hand column header, on the conversation header's line and height (`iPadHeader`,
+    /// 52pt and its rule): the project's name, which opens the project, then ✕ (Hide project sessions).
     private var iPadColumnHeader: some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(titleText)
-                        .font(.headline)
-                        .lineLimit(1)
-                    Text(app.projectSessionCount(address.projectID).map { SessionProjectCopy.pageSubtitle(sessions: $0, l10n: l10n) }
-                         ?? SessionProjectCopy.Words(l10n).pageSubtitleLoading)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                Button { openProject() } label: {
+                    HStack(spacing: 5) {
+                        Text(titleText).font(.body.weight(.semibold)).lineLimit(1)
+                        Image(systemName: "chevron.right")
+                            .font(.orbitMeta.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .accessibilityElement(children: .combine)
+                .buttonStyle(.plain)
+                .accessibilityLabel(titleText)
+                .accessibilityHint(SessionProjectCopy.Words(l10n).openProject)
                 .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
-                openProjectButton
-                    .frame(width: 32, height: 32)
                 if let onClose {
-                    Button(action: onClose) { Image(systemName: "xmark") }
-                        .frame(width: 32, height: 32)
-                        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.projectHideSessions))
+                    Button(action: onClose) {
+                        Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(l10n.t(OrbitL10n.Sessions.projectHideSessions))
                 }
             }
-            .tint(.primary)
-            .padding(.leading, 16)
-            .padding(.trailing, 10)
+            .padding(.leading, ProjectColumnLayout.gutter)
+            .padding(.trailing, 4)
             .frame(height: 52)
             Divider()
         }
@@ -1773,10 +1845,42 @@ private extension View {
             .padding(.trailing, OrbitTokens.Space.listRowPaneTrailing)
             .listRowInsets(EdgeInsets())
         #else
-        self
+        modifier(ProjectColumnCardRow())
         #endif
     }
+
+    #if os(iOS)
+    /// A recency heading in the iPad's column: small and close to its rows.
+    func projectColumnHeading() -> some View {
+        font(.orbitListSubtitle.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .listRowInsets(EdgeInsets(top: 14, leading: ProjectColumnLayout.gutter,
+                                      bottom: 4, trailing: ProjectColumnLayout.gutter))
+            .listRowSeparator(.hidden)
+            .selectionDisabled()
+            .accessibilityAddTraits(.isHeader)
+    }
+    #endif
 }
+
+#if os(iOS)
+/// The iPad's right-hand project column (docs/mocks/ipad-right-sidebar, option A).
+enum ProjectColumnLayout {
+    /// Every line of text in the column starts and ends here, its header's included.
+    static let gutter: CGFloat = 14
+}
+
+private struct ProjectColumnCardRow: ViewModifier {
+    @Environment(\.inProjectColumn) private var inProjectColumn
+
+    func body(content: Content) -> some View {
+        content.listRowInsets(inProjectColumn
+            ? EdgeInsets(top: 4, leading: ProjectColumnLayout.gutter, bottom: 6, trailing: ProjectColumnLayout.gutter)
+            : nil)
+    }
+}
+#endif
 
 #if os(macOS)
 private struct MacProjectColumnHeaderIconButton: View {

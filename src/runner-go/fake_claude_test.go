@@ -183,6 +183,7 @@ func TestMain(m *testing.M) {
 		main()
 		os.Exit(0)
 	}
+	leaveHost := standOffTheHost()
 	clearCallingSession()
 	// The suite's many create fixtures predate D3 and say nothing of autoRunWhenReady; the processes above, which the
 	// eval's engines run as `orbit`, keep the refusal, and task_create_autorun_test.go turns it on where it is the subject.
@@ -203,7 +204,38 @@ func TestMain(m *testing.M) {
 	if tmp, err := filepath.EvalSymlinks(os.TempDir()); err == nil {
 		_ = os.Setenv("TMPDIR", tmp)
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	leaveHost()
+	os.Exit(code)
+}
+
+// suiteOrbitHome is the ORBIT_HOME a test that sets none of its own runs with, "" in a child a test re-executes.
+var suiteOrbitHome string
+
+// standOffTheHost keeps the suite off the machine it runs on: on a runner's host the ORBIT_HOME it inherits, or
+// ~/.orbit without one, holds real sessions' checkouts, and the sweeps under test remove checkouts. It also has them
+// read a process table of the suite's own processes (isolateProcessTable), not of every process on the machine. A
+// child a test re-executes keeps the home its test gave it. The function returned removes what this made.
+func standOffTheHost() func() {
+	if os.Getenv(suiteSessionClearedEnv) != "" {
+		return func() {}
+	}
+	dir, err := os.MkdirTemp("", "orbit-suite-")
+	if err != nil {
+		panic(err)
+	}
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real // as TestMain names TMPDIR
+	}
+	suiteOrbitHome = filepath.Join(dir, "home")
+	if err := os.Setenv("ORBIT_HOME", suiteOrbitHome); err != nil {
+		panic(err)
+	}
+	if err := os.Mkdir(suiteOrbitHome, 0o700); err != nil {
+		panic(err)
+	}
+	isolateProcessTable(filepath.Join(dir, "proc"))
+	return func() { _ = os.RemoveAll(dir) }
 }
 
 // callingSessionEnv is the session context the runner exports into everything a session runs
