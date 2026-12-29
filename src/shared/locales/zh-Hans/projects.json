@@ -5103,5 +5103,9 @@
   "landingDetailsNothingPushed": "未向 {branch} 推送任何内容",
   "landingCancelConfirmTitle": "取消这次合入？",
   "landingCancelConfirmLead": "检查会停止，不会向 {branch} 推送任何内容。任务的工作会保留，可以重新提交。",
-  "landingDetailsTasks": "任务"
+  "landingDetailsTasks": "任务",
+  "landingDetailsLive": "实时",
+  "landingDetailsLastLine": "实时 · 最后一行在 {span}前",
+  "landingDetailsFailureLines": "{count, plural, one {# 行失败信息} other {# 行失败信息}}",
+  "landingDetailsCopyOutput": "复制输出"
 }

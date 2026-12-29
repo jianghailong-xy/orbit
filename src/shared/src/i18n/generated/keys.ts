@@ -11428,6 +11428,10 @@ export interface MessageParams {
   "projects.landingCancelConfirmTitle": undefined;
   "projects.landingCancelConfirmLead": { branch: string };
   "projects.landingDetailsTasks": undefined;
+  "projects.landingDetailsLive": undefined;
+  "projects.landingDetailsLastLine": { span: string };
+  "projects.landingDetailsFailureLines": { count: number };
+  "projects.landingDetailsCopyOutput": undefined;
   "wiki.aNewEntry": undefined;
   "wiki.acceptNote": undefined;
   "wiki.actionCopyLink": undefined;
