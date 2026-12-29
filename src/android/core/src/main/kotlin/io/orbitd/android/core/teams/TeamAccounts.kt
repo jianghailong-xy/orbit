@@ -81,9 +81,12 @@ object TeamAccounts {
 
     /** Whether what this work asks for is asked of somebody else: the team lists a shared row for everybody, and only the one in charge
      * is asked. */
-    fun waitsOnAnother(standing: WorkStanding?, reader: Reader?): Boolean =
-        standing != null && reader != null && standing.responsibleId != null && standing.handedOverToOwners != true &&
-            !reader.isYou(standing.responsibleId)
+    fun waitsOnAnother(standing: WorkStanding?, reader: Reader?): Boolean = when {
+        standing == null || reader == null -> false
+        // Its person left: the owners answer, which the reader's own row among the members says they are or are not.
+        standing.handedOverToOwners == true -> reader.members?.member(reader.userId)?.let { it.role != AccountRole.OWNER } ?: false
+        else -> standing.responsibleId != null && !reader.isYou(standing.responsibleId)
+    }
 
     /** The Mine list says who sees the row and who asked for it; the Team list says who is in charge. [status] is the row's own word
      * ("Running", "Draft") and [waiting] what it needs ("Needs your confirmation"), which is the reader's to give only on what they are
@@ -115,9 +118,6 @@ object TeamAccounts {
     }
 
     const val NEEDS_YOUR_CONFIRMATION = "Needs your confirmation"
-
-    /** A list the team has nothing in yet. */
-    fun nothingShared(noun: String, team: String): String = "Nobody has shared a $noun in $team yet."
     /** How a task its person confirms is judged: in a team by whoever is in charge of it, whoever owns the team. */
     const val JUDGED_BY_PERSON_IN_CHARGE = "Judged by · the person in charge"
 
@@ -125,6 +125,9 @@ object TeamAccounts {
     fun moveRequestTitle(request: MoveRequest, reader: Reader?, team: String): String =
         "${reader?.members?.member(request.requestedById)?.shownName ?: "A former member"} asks to move a ${request.kind} out of $team"
     const val MOVE_REQUEST_BODY = "It would leave the team for their own account. What is in it is not shown here."
+
+    /** A list the team has nothing in yet. */
+    fun nothingShared(noun: String, team: String): String = "Nobody has shared a $noun in $team yet."
 
     private fun samePerson(a: String?, b: String?) = a == b || sameId(a, b)
 
@@ -165,6 +168,14 @@ object TeamAccounts {
     /** The head of a card that waits for somebody else, in place of "Waiting on you". */
     fun waitingOn(decider: CardDecider, reader: Reader?): String =
         "Waiting on ${if (decider.admins) "an admin" else decider.userId?.let { reader?.name(it) } ?: "nobody yet"}"
+
+    /** Whom a piece of work waits on, said in place of what it would ask of the reader; null where the reader is the one who answers. */
+    fun waitingOnAnother(standing: WorkStanding?, role: AccountRole, reader: Reader?): String? {
+        val decider = decider(standing, role, reader) ?: return null
+        if (decider.you) return null
+        return "Waiting on ${if (standing?.handedOverToOwners == true) "the owners"
+            else decider.userId?.let { reader?.person(it) ?: "another member" } ?: "nobody yet"}"
+    }
 
     /** Whether this reader may put somebody else in charge: the one who is, an Admin of work the team shares, an Owner of what somebody
      * left behind. */
@@ -242,6 +253,7 @@ object TeamAccounts {
     const val ONLY_ME = "Only me"
     const val ONLY_ME_DETAIL = "You, and whoever you put in charge"
     const val WHO_CAN_SEE_SESSION = "Who can see this session"
+    const val WHO_CAN_SEE_TASK = "Who can see this task"
     const val ONLY_IN_CHARGE_SHARES = "Only the person in charge can change who sees it."
 
     /** "6 members will see all 42 messages"; without a count, "6 members will see every message". */
@@ -250,13 +262,16 @@ object TeamAccounts {
         return "${count(members, "member")} will see $all"
     }
 
-    /** What goes with the session: it is seen by whoever sees the work it goes by. */
-    fun sharingNote(work: WorkRef): String =
-        (if (work.kind == WorkKind.SESSION || work.title.isEmpty()) "" else "Sharing includes its ${work.kind.wire} “${work.title}”. ") +
+    /** The same of a task, whose sessions and comments are seen by whoever sees it. */
+    fun teamSeesTask(members: Int): String = "${count(members, "member")} will see its sessions and comments"
+
+    /** What goes with the session, or the task where that is the [page]: it is seen by whoever sees the work it goes by. */
+    fun sharingNote(work: WorkRef, page: WorkKind = WorkKind.SESSION): String =
+        (if (work.kind == page || work.kind == WorkKind.SESSION || work.title.isEmpty()) "" else "Sharing includes its ${work.kind.wire} “${work.title}”. ") +
             "You stay in charge, and you can make it private again."
     /** The way back says what it cannot undo. */
-    fun privateNote(work: WorkRef, team: String): String {
-        val with = if (work.kind == WorkKind.SESSION || work.title.isEmpty()) "" else " and its ${work.kind.wire} “${work.title}”"
+    fun privateNote(work: WorkRef, team: String, page: WorkKind = WorkKind.SESSION): String {
+        val with = if (work.kind == page || work.kind == WorkKind.SESSION || work.title.isEmpty()) "" else " and its ${work.kind.wire} “${work.title}”"
         return "The rest of $team stops seeing it$with. What members have already read, they have read."
     }
 

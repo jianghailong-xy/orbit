@@ -54,6 +54,11 @@ class TeamAccountsShellTest {
     /** Every request with the account it was asked in, `-` for the person's own. */
     private val asked = CopyOnWriteArrayList<String>()
     @Volatile private var shared = false
+    private val myTask = "34A05cTaskTeamMine0001"
+    private val herTask = "34A05cTaskTeamHers0001"
+    private val move = "34A05cMoveRequest00001"
+    @Volatile private var taskShared = false
+    @Volatile private var moves = false
 
     @Before fun start() { NavShell.reset() }
 
@@ -66,6 +71,22 @@ class TeamAccountsShellTest {
         openDrawer()
         compose.onAllNodesWithTag("team-color-line").assertCountEquals(0)
         compose.onNodeWithTag("account-row", useUnmergedTree = true).assertExists()
+    }
+
+    /** Nor on a task's page: its run still waits for them, in the words it always had. */
+    @Test fun somebodyInNoTeamSeesTheTaskPageAsItWas() {
+        NavShell.inAccount = { _, api ->
+            val path = api.path.joinToString("/") { if (ObjectId.same(it, myTask)) myTask else it }
+            if (path == "accounts") ok("[${own()}]") else taskAnswer(path, "")
+        }
+        signIn()
+        await { app().accounts.state.value.all.size == 1 }
+        compose.runOnIdle { app().accounts.openIn("u1", "orbit-task:$myTask") }
+        await { exists(hasTestTag("task-owner-waiting")) }
+        compose.onNodeWithText("Waiting for your confirmation", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Judged by · the account owner", substring = true, useUnmergedTree = true).assertExists()
+        for (tag in listOf("session-audience", "account-chip", "team-row-line")) compose.onAllNodesWithTag(tag, useUnmergedTree = true).assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("Account: Owner", useUnmergedTree = true).assertCountEquals(0)
     }
 
     @Test fun theAccountRowSwitchesAndTheTeamsListSaysWhoseWorkItIs() {
@@ -126,6 +147,61 @@ class TeamAccountsShellTest {
         assertEquals("""PATCH account/work/session/$mine/visibility $acme {"visibility":"TEAM"}""", asked.single { it.startsWith("PATCH") })
     }
 
+    /** The task page has the session's control: the person in charge shares their task, and makes it private again. */
+    @Test fun aTasksTitleOpensWhoCanSeeIt() {
+        NavShell.inAccount = ::answer
+        signIn()
+        await { app().accounts.state.value.all.size == 3 }
+        compose.runOnIdle { app().accounts.openIn(acme, "orbit-task:$myTask") }
+        await { exists(hasContentDescription("Rename the job, only you see it")) }
+        compose.onNodeWithContentDescription("Account: Acme").assertExists()
+        compose.onNodeWithText("Waiting for your confirmation", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Judged by · the person in charge", substring = true, useUnmergedTree = true).assertExists()
+        for ((says, sent) in listOf("shared with the team" to "TEAM", "only you see it" to "PRIVATE")) {
+            compose.onNodeWithTag("session-audience").performClick()
+            await { exists(hasTestTag("session-audience-change")) }
+            compose.onNodeWithText("Who can see this task").assertExists()
+            compose.onNodeWithTag("session-audience-change").performScrollTo().performClick()
+            await { exists(hasContentDescription("Rename the job, $says")) && !exists(hasTestTag("session-audience-sheet")) }
+            assertEquals("""PATCH account/work/task/$myTask/visibility $acme {"visibility":"$sent"}""", asked.last { it.startsWith("PATCH") })
+        }
+    }
+
+    /** A colleague's task names whom it waits on, and says who sees it with nothing to change that. */
+    @Test fun aColleaguesTaskWaitsOnThem() {
+        NavShell.inAccount = ::answer
+        signIn()
+        await { app().accounts.state.value.all.size == 3 }
+        compose.runOnIdle { app().accounts.openIn(acme, "orbit-task:$herTask") }
+        await { exists(hasText("Waiting on Mei"), true) }
+        compose.onAllNodesWithText("Waiting for your confirmation", useUnmergedTree = true).assertCountEquals(0)
+        compose.onNodeWithText("Shared with Acme · in charge: Mei", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("session-audience").performClick()
+        await { exists(hasText("Only the person in charge can change who sees it."), true) }
+        compose.onAllNodesWithTag("session-audience-change").assertCountEquals(0)
+    }
+
+    /** An Admin answers a member's request to take a task out of the team, in Waiting on you. */
+    @Test fun anAdminAnswersARequestToTakeATaskOut() {
+        moves = true
+        NavShell.inAccount = ::answer
+        signIn()
+        await { app().accounts.state.value.all.size == 3 }
+        compose.runOnIdle { app().accounts.switchTo(app().accounts.state.value.all.first { it.name == "Acme" }) }
+        await { app().accounts.state.value.moveRequests.size == 1 }
+        openDrawer()
+        compose.onNodeWithTag("account-row").performClick()
+        await { exists(hasText("Waiting on you") and hasClickAction()) }
+        compose.onNode(hasText("Waiting on you") and hasClickAction()).performClick()
+        await { exists(hasTestTag("move-request:$move")) }
+        compose.onNodeWithText("Mei asks to move a task out of Acme").assertExists()
+        compose.onNodeWithText("Decline").assertExists()
+        compose.onNodeWithText("Approve").performClick()
+        await { asked.any { it.startsWith("POST account/move-requests/$move/approve $acme") } && !exists(hasTestTag("move-request:$move")) }
+        // A Member is not asked, and their app does not read what only an Admin may.
+        assertTrue("$asked", asked.none { "move-requests" in it && lab in it })
+    }
+
     /** ⑬: a notification of another account opens that account, and its item in it. */
     @Test fun aNotificationOpensItsOwnAccount() {
         NavShell.inAccount = ::answer
@@ -151,7 +227,7 @@ class TeamAccountsShellTest {
         else ""","visibility":"${if (id == mine && !shared) "PRIVATE" else "TEAM"}","requestedById":"u1","responsibleId":"u1","handedOverToOwners":false"""
 
     private fun answer(account: String?, api: ApiRequest): ApiResponse? {
-        fun spelled(part: String) = listOf(acme, lab, mei, mine, hers, inLab).firstOrNull { ObjectId.same(it, part) } ?: part
+        fun spelled(part: String) = listOf(acme, lab, mei, mine, hers, inLab, myTask, herTask, move).firstOrNull { ObjectId.same(it, part) } ?: part
         val path = api.path.joinToString("/", transform = ::spelled)
         val team = account?.let(::spelled)
         val scope = api.query.firstOrNull { it.first == "scope" }?.let { "?scope=${it.second}" }.orEmpty()
@@ -160,12 +236,17 @@ class TeamAccountsShellTest {
             {"id":"$lab","kind":"TEAM","name":"Lab","slug":"lab","role":"MEMBER","memberCount":2,"waitingCount":3}]""")
         if (team == null) return null
         val view = api.query.firstOrNull { it.first == "view" }?.second
+        taskAnswer(path, if (path.startsWith("tasks/$herTask")) standing(hers)
+            else ""","visibility":"${if (taskShared) "TEAM" else "PRIVATE"}","requestedById":"u1","responsibleId":"u1","handedOverToOwners":false""")?.let { return it }
         return when {
             path == "account/members" -> ok("""{"members":[{"userId":"u1","role":"${if (team == acme) "ADMIN" else "MEMBER"}","name":"Owner"},
                 {"userId":"$mei","role":"MEMBER","name":"Mei"}],"invites":[]}""")
             path == "account/push-as-me" -> ok("""{"answer":"ALLOWED","ask":false}""")
             path == "account/approvals" -> ok("[]")
             path == "account/work/session/$mine/visibility" -> { shared = true; ok("""{"visibility":"TEAM"}""") }
+            path == "account/work/task/$myTask/visibility" -> { taskShared = "TEAM" in api.body!!.decodeToString(); ok("{}") }
+            path == "account/move-requests" -> ok(if (moves) """[{"id":"$move","kind":"task","requestedById":"$mei","createdAt":"2026-10-09T01:00:00Z","state":"PENDING"}]""" else "[]")
+            path.startsWith("account/move-requests/") -> { moves = false; ok("{}") }
             path.startsWith("account/work/") -> ok("{}")
             path == "sessions" && view == "open" -> ok(when {
                 team == lab -> "[${NavShell.row(inLab, "Lab keys", fields = standing(inLab))}]"
@@ -179,6 +260,20 @@ class TeamAccountsShellTest {
                 "input":{"title":"Write the parser tests","description":"Cover the empty file."},"createdAt":"2026-10-09T01:00:00Z",
                 "decider":{"userId":"$mei","admins":false,"you":false}}]""")
             path.endsWith("/page") -> ok("""{"events":[],"hasMore":false,"lastSeq":0,"latestSeq":0}""")
+            else -> null
+        }
+    }
+
+    /** Two tasks, each with a run that waits for its person's confirmation. */
+    private fun taskAnswer(path: String, standing: String): ApiResponse? {
+        val id = listOf(myTask, herTask).firstOrNull { path.startsWith("tasks/$it") } ?: return null
+        val run = if (id == myTask) mine else hers
+        return when (path.removePrefix("tasks/$id")) {
+            "" -> ok("""{"id":"$id","title":"${if (id == myTask) "Rename the job" else "Yearly prices"}","status":"IN_PROGRESS","completionCriterion":"OWNER_CONFIRMED",
+                "createdAt":"2026-10-08T08:00:00Z","updatedAt":"2026-10-09T01:00:00Z","dependsOn":[],"dependedOnBy":[],"comments":[],
+                "sessions":[{"id":"$run","title":"Run","status":"AWAITING_INPUT","runState":"AWAITING_INPUT","createdAt":"2026-10-09T01:00:00Z"}]$standing}""")
+            "/owner-confirmation" -> ok("""{"taskId":"$id","status":"IN_PROGRESS","completionCriterion":"OWNER_CONFIRMED",
+                "waiting":{"requestId":"34A05cRequest000000001","sessionId":"$run"}}""")
             else -> null
         }
     }

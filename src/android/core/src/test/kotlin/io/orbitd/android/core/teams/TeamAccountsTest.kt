@@ -168,6 +168,53 @@ class TeamAccountsTest {
             TeamAccounts.sharingNote(WorkRef(WorkKind.TASK, "t", "T", WorkStanding(WorkVisibility.ONLY_ME))))
     }
 
+    @Test fun theWorkATaskGoesBy() {
+        fun work(more: String) = WorkRef.ofTask(json("""{"id":"t","title":"T","status":"OPEN"$more}"""))
+        val shared = ""","visibility":"TEAM""""
+        assertNull("a personal account's task has none", work(""))
+        val alone = work(shared)!!
+        assertEquals(listOf("task", "t", "T"), listOf(alone.kind.wire, alone.id, alone.title))
+        val inProject = work("""$shared,"projectId":"p","project":{"id":"p","title":"P"}""")!!
+        assertEquals(listOf("project", "p", "P"), listOf(inProject.kind.wire, inProject.id, inProject.title))
+        // On the task's own page the task is not something that comes with it.
+        assertEquals("You stay in charge, and you can make it private again.", TeamAccounts.sharingNote(alone, WorkKind.TASK))
+        assertEquals("Sharing includes its project “P”. You stay in charge, and you can make it private again.", TeamAccounts.sharingNote(inProject, WorkKind.TASK))
+        assertEquals("The rest of Acme stops seeing it. What members have already read, they have read.", TeamAccounts.privateNote(alone, "Acme", WorkKind.TASK))
+        assertEquals("6 members will see its sessions and comments", TeamAccounts.teamSeesTask(6))
+    }
+
+    @Test fun aTaskSaysWhomItWaitsOn() {
+        fun waits(standing: WorkStanding?, role: AccountRole = AccountRole.ADMIN, by: TeamAccounts.Reader? = reader) = TeamAccounts.waitingOnAnother(standing, role, by)
+        assertNull(waits(null))
+        assertNull(waits(WorkStanding(WorkVisibility.TEAM, responsibleId = me)))
+        assertEquals("Waiting on Mei", waits(WorkStanding(WorkVisibility.TEAM, responsibleId = mei)))
+        assertEquals("Waiting on another member", waits(WorkStanding(WorkVisibility.TEAM, responsibleId = mei), by = TeamAccounts.Reader(me, "Acme")))
+        assertEquals("Waiting on nobody yet", waits(WorkStanding(WorkVisibility.TEAM)))
+        // What somebody left behind waits on the owners, and is asked of nobody else.
+        val left = WorkStanding(WorkVisibility.TEAM, mei, handedOverToOwners = true)
+        assertEquals("Waiting on the owners", waits(left))
+        assertNull(waits(left, AccountRole.OWNER))
+        assertEquals(RowLine("Waiting on the owners"), TeamAccounts.rowLine(left, WorkScope.TEAM, reader, null, TeamAccounts.NEEDS_YOUR_CONFIRMATION))
+        val owner = TeamAccounts.Reader(me, "Acme", AccountMembers(listOf(AccountMember(me, AccountRole.OWNER))))
+        assertEquals(TeamAccounts.NEEDS_YOUR_CONFIRMATION, TeamAccounts.rowLine(left, WorkScope.TEAM, owner, null, TeamAccounts.NEEDS_YOUR_CONFIRMATION).waitsOnYou)
+    }
+
+    @Test fun aColleaguesTasksRunsAskTheReaderNothing() {
+        fun task(person: String) = json("""{"id":"t","visibility":"TEAM","responsibleId":"$person","sessions":[{"id":"s","pendingApprovals":1,"waitingOn":"PERSON"}]}""")
+        val own = task(me)
+        assertSame(own, AccountReader.taskForReader(own, me))
+        val run = (AccountReader.taskForReader(task(mei), me)["sessions"] as kotlinx.serialization.json.JsonArray).single().jsonObject
+        assertEquals(JsonPrimitive(0), run["pendingApprovals"])
+        assertEquals(kotlinx.serialization.json.JsonNull, run["waitingOn"])
+        val personal = json("""{"id":"t","sessions":[{"id":"s","pendingApprovals":1}]}""")
+        assertSame(personal, AccountReader.taskForReader(personal, me))
+    }
+
+    @Test fun aRequestToTakeATaskOutNamesWhoAsks() {
+        assertEquals("Mei asks to move a task out of Acme", TeamAccounts.moveRequestTitle(MoveRequest("r", "task", mei), reader, "Acme"))
+        assertEquals("A former member asks to move a task out of Acme", TeamAccounts.moveRequestTitle(MoveRequest("r", "task", "gone"), reader, "Acme"))
+    }
+
     @Test fun whereWhatACardCreatesGoes() {
         val acme = AccountSummary(team, AccountKind.TEAM, "Acme")
         val own = AccountSummary(me, AccountKind.PERSONAL, "Hailong")

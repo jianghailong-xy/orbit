@@ -67,7 +67,7 @@ internal class TaskRunCardActions(
 @Composable
 internal fun TaskRunCardList(
     task: JsonObject, here: JsonObject, data: TaskDetailData, owner: OwnerPanelAction?, enabled: Boolean, canStart: Boolean,
-    runsWithLine: String, actions: TaskRunCardActions, open: (OrbitRoute) -> Unit, link: (String) -> Unit, menu: @Composable () -> Unit,
+    waitsOn: String?, runsWithLine: String, actions: TaskRunCardActions, open: (OrbitRoute) -> Unit, link: (String) -> Unit, menu: @Composable () -> Unit,
     banners: @Composable () -> Unit, now: @Composable (JsonObject) -> Unit, activityRow: @Composable (TaskActivityItem) -> Unit,
 ) {
     val l10n = LocalOrbitL10n.current
@@ -105,7 +105,7 @@ internal fun TaskRunCardList(
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
                             itemVerticalAlignment = Alignment.CenterVertically) {
-                            TaskStatusPill(TaskRunCardLogic.pill(task, state, here, data.evidence.lastOrNull()?.let(::evidenceRevision), l10n = l10n),
+                            TaskStatusPill(TaskRunCardLogic.pill(task, state, here, data.evidence.lastOrNull()?.let(::evidenceRevision), waitsOn = waitsOn, l10n = l10n),
                                 Modifier.testTag("task-card-pill"))
                             if (state == TaskRunCardState.DONE && landing != null) {
                                 val tone = cardTone(landing.tone)
