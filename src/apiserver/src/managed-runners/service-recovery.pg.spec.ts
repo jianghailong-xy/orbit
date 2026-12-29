@@ -95,7 +95,7 @@ async function serviceWorld(t: TestContext) {
   const lifecycleOf = (over: { enabled?: boolean } = {}) => new ServiceLifecycle(db, serviceKube, world.lifecycle.kube, profile.sandbox!, profile.environmentId, {
     resolve: async () => POSTGRES,
   }, {
-    enabled: over.enabled ?? true, now: () => world.clock.now, allowlist: new Set(['owner@example.invalid']),
+    enabled: over.enabled ?? true, now: () => world.clock.now,
     notify: async (accountId, notice) => { notices.push({ accountId, ...notice }); },
   });
   const lifecycle = lifecycleOf();
@@ -378,11 +378,6 @@ test('a hosted service recovers by itself, and its owner hears of every spell an
         stop: () => db.user.update({ where: { id: w.owner.id }, data: { preferences: { servicesEnabled: false } } }),
         undo: () => db.user.update({ where: { id: w.owner.id }, data: { preferences: {} } }),
       },
-      {
-        name: 'allowlist', message: /no longer available to your account/,
-        stop: () => db.user.update({ where: { id: w.owner.id }, data: { email: 'moved@example.invalid' } }),
-        undo: () => db.user.update({ where: { id: w.owner.id }, data: { email: 'owner@example.invalid' } }),
-      },
     ];
     for (const { name, stop, message, undo } of stops) {
       const live = await running(name, { requiredSecrets: ['TOKEN'] });
@@ -420,7 +415,17 @@ test('a hosted service recovers by itself, and its owner hears of every spell an
     w.apiDown();
     const calls = kubeCalls();
     await assert.rejects(authorize(live.id, visitor), /available only to its owner/);
+    // The administrators' Public previews switch governs an ordinary member's app: off refuses, and closes one already public.
+    assert.equal((await db.user.findUniqueOrThrow({ where: { id: w.owner.id } })).role, 'MEMBER');
+    const publicPreviews = (on: boolean) => db.sandboxDeploymentSetting.update({ where: { id: 1 }, data: { publicPreviews: on } });
+    await publicPreviews(false);
+    await assert.rejects(control.setVisibility(owner, live.id, { visibility: 'public' }), /Public previews and services are off/);
+    await publicPreviews(true);
     await control.setVisibility(owner, live.id, { visibility: 'public' });
+    assert.equal((await authorize(live.id, visitor)).kind, 'ALLOW');
+    await publicPreviews(false);
+    await assert.rejects(authorize(live.id, visitor), /available only to its owner/);
+    await publicPreviews(true);
     assert.equal((await authorize(live.id, visitor)).kind, 'ALLOW');
     await control.setVisibility(owner, live.id, { visibility: 'owner' });
     await assert.rejects(authorize(live.id, visitor), /available only to its owner/);

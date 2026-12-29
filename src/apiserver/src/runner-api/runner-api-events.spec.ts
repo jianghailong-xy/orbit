@@ -1521,7 +1521,7 @@ const at = (minute: number) => `2026-09-18T10:${String(minute).padStart(2, '0')}
  * What ingress stores, and what it refuses to. The noise rows are the per-token `thinking_tokens`
  * pings — 97.8% of this table's rows on 2026-09-18, 98.3% of them from one provider — so this is
  * the write-side half of the retention change; the read paths still filter the same predicate
- * (notNoiseSql) for the rows already archived.
+ * (notNoiseSql) for the ping rows stored before ingress stopped storing them.
  */
 test('ingress stores no system progress ping, and stores everything else whole', async () => {
   const table: RunEventRow[] = [];

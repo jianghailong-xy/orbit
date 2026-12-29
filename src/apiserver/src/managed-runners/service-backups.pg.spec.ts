@@ -140,8 +140,7 @@ test('an app’s folders are copied outside the cluster, and come back from ther
     const stranger = { accountId: (await w.db.user.create({ data: { email: 'stranger@example.invalid', name: 'S' } })).id, runnerId: null };
     const control = w.server().control;
     await assert.rejects(() => control.listBackups(stranger, id), { status: 404 });
-    // Not one of the accounts hosted services are for, which is said first.
-    await assert.rejects(() => control.restore(stranger, id, { backupId: copy.id }), { status: 403 });
+    await assert.rejects(() => control.restore(stranger, id, { backupId: copy.id }), { status: 404 });
     const other = await w.db.managedServiceBackup.findFirstOrThrow({ where: { serviceId: { not: id }, state: 'DONE' } });
     await assert.rejects(() => restore(id, other.id), { status: 404 });
     await assert.rejects(() => restore(id, 'nonsense'), { status: 404 });

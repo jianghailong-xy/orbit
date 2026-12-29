@@ -1743,6 +1743,242 @@
         "x": 12,
         "y": 60
       }
+    },
+    {
+      "type": "bargauge",
+      "title": "Hosted apps quota used",
+      "description": "Used quota as a percentage of the hard limit for each resource of Orbit Cloud hosted apps. The memory limit usually fills first: 1 GiB for each 0.25 core of an app. The operator sets the ResourceQuota with kubectl edit resourcequota service-budget -n orbit-cloud-services; all accounts share it. An app, a deploy or a backup that would pass it cannot start. The alert ResourceQuota over 90% covers every resource of it.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "max by (resource) (kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-services\",resourcequota=\"service-budget\",type=\"used\",resource=~\"requests[.]cpu|requests[.]memory|limits[.]memory|pods|requests[.]storage|persistentvolumeclaims\"}) / max by (resource) (kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-services\",resourcequota=\"service-budget\",type=\"hard\",resource=~\"requests[.]cpu|requests[.]memory|limits[.]memory|pods|requests[.]storage|persistentvolumeclaims\"})",
+          "legendFormat": "{{resource}}",
+          "refId": "A",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 0.9
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true
+      },
+      "id": 29,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 68
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Hosted apps quota: CPU and memory",
+      "description": "CPU cores and memory bytes the hosted apps reserve, their memory limits, and the hard limits, over time. The operator sets the ResourceQuota with kubectl edit resourcequota service-budget -n orbit-cloud-services; all accounts share it. An app, a deploy or a backup that would pass it cannot start. The alert ResourceQuota over 90% covers every resource of it.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "max by (resource, type) (kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-services\",resourcequota=\"service-budget\",type=~\"used|hard\",resource=~\"requests[.]cpu|requests[.]memory|limits[.]memory\"})",
+          "legendFormat": "{{resource}} {{type}}",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "cores",
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^(requests|limits)[.]memory /"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 30,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 68
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Hosted apps quota: storage",
+      "description": "Bytes of volume storage the hosted apps' claims request, used and the hard limit, over time. A new app needs free room for twice its disk. The volumes are thin Ceph RBD images in the pool kubernetes, so read it beside the Ceph pool's use. The operator sets the ResourceQuota with kubectl edit resourcequota service-budget -n orbit-cloud-services; all accounts share it. An app, a deploy or a backup that would pass it cannot start. The alert ResourceQuota over 90% covers every resource of it.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "max by (type) (kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-services\",resourcequota=\"service-budget\",type=~\"used|hard\",resource=\"requests.storage\"})",
+          "legendFormat": "storage {{type}}",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 31,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 76
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Hosted apps quota: Pods and volume claims",
+      "description": "Pods and PersistentVolumeClaims the hosted apps hold, copies for deploys and backups included, used and the hard limit, over time. The operator sets the ResourceQuota with kubectl edit resourcequota service-budget -n orbit-cloud-services; all accounts share it. An app, a deploy or a backup that would pass it cannot start. The alert ResourceQuota over 90% covers every resource of it.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "max by (resource, type) (kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-services\",resourcequota=\"service-budget\",type=~\"used|hard\",resource=~\"pods|persistentvolumeclaims\"})",
+          "legendFormat": "{{resource}} {{type}}",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          },
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 32,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 76
+      }
     }
   ]
 }

@@ -95,7 +95,7 @@ async function open(initialSelectedId: string | null = null): Promise<void> {
   root = createRoot(container);
   await act(async () => {
     root!.render(
-      <MemoryRouter initialEntries={['/settings/services']}>
+      <MemoryRouter initialEntries={['/settings/apps']}>
         <QueryClientProvider client={client}>
           <main className="settings-shell"><ServicesSettingsPage initialSelectedId={initialSelectedId} /></main>
         </QueryClientProvider>
@@ -697,13 +697,13 @@ describe('Settings → Apps: the side panel', () => {
     root = createRoot(container);
     await act(async () => {
       root!.render(
-        <MemoryRouter initialEntries={['/settings/services']}>
+        <MemoryRouter initialEntries={['/settings/apps']}>
           <QueryClientProvider client={client}>
             <HelpDrawerProvider>
               <GuideProvider>
                 <GuideKey />
                 <Routes>
-                  <Route path="/settings" element={<SettingsLayout />}><Route path="services" element={<ServicesSettingsPage />} /></Route>
+                  <Route path="/settings" element={<SettingsLayout />}><Route path="apps" element={<ServicesSettingsPage />} /></Route>
                   <Route path="*" element={<p>Left Settings</p>} />
                 </Routes>
               </GuideProvider>

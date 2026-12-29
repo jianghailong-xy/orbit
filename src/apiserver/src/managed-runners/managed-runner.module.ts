@@ -123,7 +123,7 @@ import type { SandboxRuntime } from './sandbox-worker';
       ],
       useFactory: (prisma: PrismaService, runtime: ManagedRunnerRuntime | null, sandboxes: SandboxRuntime | null,
         config: ConfigService, moduleRef: ModuleRef, gate?: ManagedRunnerServicesGate) =>
-        createServiceLifecycle(prisma, runtime, sandboxes, gate?.enabled ?? false, config.get<string>('ORBIT_MANAGED_RUNNER_SERVICES_ALLOWLIST'), moduleRef,
+        createServiceLifecycle(prisma, runtime, sandboxes, gate?.enabled ?? false, moduleRef,
           serviceBackupConfig((name) => config.get<string>(name), () => undefined) !== null),
     },
     {

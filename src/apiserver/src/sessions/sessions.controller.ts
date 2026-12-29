@@ -1323,8 +1323,8 @@ export class SessionsController {
         // only the newest SSE_REPLAY_CAP, fetched seq desc so the LIMIT keeps the newest rows, then
         // reversed back to seq asc below — see SSE_REPLAY_CAP.
         // `replayableEventSql` skips the `system` progress pings no client renders and any
-        // live-only events an older API accidentally persisted (they stay in the table; this is
-        // the wire). It matches what the live broadcast/modern ingress already drops, so replay
+        // live-only events an older API accidentally persisted (whatever of them is still in the
+        // table; this is the wire). It matches what the live broadcast/modern ingress already drops, so replay
         // carries only durable history — and makes SSE_REPLAY_CAP count renderable events rather
         // than being spent on pings or foreground-shell snapshots.
         const capped = !seqFilter;
