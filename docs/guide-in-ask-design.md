@@ -117,8 +117,8 @@ Server: `src/apiserver/src/help/help-ask*.ts`. Web: `src/web/src/components/help
   It never sees a repository, a file, a transcript or a key.
 - It suggests questions from the page's visible error slugs (§2.6) and from an offline machine.
 - Answers cite articles as `[n]`. An in-app `orbit:/…` link that is not an article becomes a button under the answer.
-- **Still stuck** hands the conversation to an admin as a task, or opens a GitHub report. Only the GitHub report has
-  private names and keys removed (`privateNamesOf`, `stillStuck.ts`); the admin hand-off carries the answers as they are.
+- **Still stuck** hands the conversation to an admin as a task, with the answers as they are. It could also open a
+  GitHub report until 2026-12-29 (§4.9).
 - **Why it is read-only:** the current Ask has no tools at all. `HELP_ASK_READ_ONLY` is a different thing: the fence
   of the earlier, session-based Ask (`session.help_ask`, migration 0850, `src/runner-go/help_ask.go`). That Ask ran
   Claude Code in a scratch folder with only Read, Grep and Glob. The fence only refuses `/runner/*` calls that
@@ -469,13 +469,13 @@ The Max Concurrent card's own check ships with it in step 1.
 
 ### 4.9 Bug reports and feature requests, sent to an admin
 
-**Draft, 2026-12-29; not built.** The owner decided that feedback given to the assistant arrives inside Orbit, as a
+**Draft, 2026-12-29.** Board 08. Report on GitHub is already removed; the rest is not built. The owner decided that feedback given to the assistant arrives inside Orbit, as a
 task for an admin, and not as a GitHub issue.
 
 **Today.** "I want to report a bug" is answered like any question: the rules let the assistant answer only from the
 articles and the account. The one way to a person is **Still stuck**, after a **No** or an unclassified failure. It
 frames everything as an unanswered question, can be sent once per Ask, and offers an administrator no admin to send to
-(`HelpAsk.adminFor`), so an admin can only report on GitHub.
+(`HelpAsk.adminFor`), so an admin has no way to report anything.
 
 **What the person sees.**
 
