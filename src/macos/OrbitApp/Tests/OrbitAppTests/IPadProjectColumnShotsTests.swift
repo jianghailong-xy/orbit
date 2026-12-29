@@ -185,7 +185,8 @@ final class IPadProjectColumnShotsTests: XCTestCase {
         try await pump(1)
 
         app.openProjectSessions(Self.projectID, inColumn: true)
-        try await pump(4)
+        for _ in 0..<40 where app.projectSessionCount(Self.projectID) == nil { try await pump(0.25) }
+        try await pump(1.5)
         XCTAssertEqual(app.selectedAgentSessionID, Self.coordinatorID)
         XCTAssertTrue(app.isIPadProjectColumnShowing(Self.projectID), "docked beside the conversation")
         XCTAssertFalse(app.iPadProjectColumnVisibility.overlay)

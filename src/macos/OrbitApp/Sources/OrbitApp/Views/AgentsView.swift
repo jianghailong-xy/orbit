@@ -2791,23 +2791,27 @@ private struct IPadSidebarDivider: View {
     @State private var dragStart: Double?
 
     var body: some View {
-        Divider()
-            .ignoresSafeArea()
-            .overlay {
-                Capsule()
-                    .fill(dragStart == nil ? Color(uiColor: .tertiaryLabel) : Color.accentColor)
-                    .frame(width: 5, height: 36)
-            }
-            .overlay {
-                Color.clear
-                    .frame(width: 24)
-                    .contentShape(Rectangle())
-                    .hoverEffect(.highlight)
-                    .gesture(drag)
-            }
-            // Over both neighbours, whose own touches would otherwise take the strip's halves.
-            .zIndex(1)
-            .accessibilityHidden(true)
+        HStack(spacing: 0) {
+            Divider().ignoresSafeArea()
+        }
+        .overlay {
+            Capsule()
+                .fill(dragStart == nil ? Color(uiColor: .tertiaryLabel) : Color.accentColor)
+                .frame(width: 5, height: 36)
+        }
+        .overlay {
+            Color.clear
+                .frame(width: 24)
+                .contentShape(Rectangle())
+                .hoverEffect(.highlight)
+                .gesture(drag)
+                // Clear the 52pt conversation header so the trailing ⋯ button stays tappable
+                // to its right edge.
+                .padding(.top, 52)
+        }
+        // Over both neighbours, whose own touches would otherwise take the strip's halves.
+        .zIndex(1)
+        .accessibilityHidden(true)
     }
 
     private var drag: some Gesture {
