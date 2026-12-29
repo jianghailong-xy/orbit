@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
 import type { ExecutionContext } from '@nestjs/common';
@@ -603,5 +604,113 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
     assert.equal(await kube.persistentVolumeClaims.get(`svc-${serviceId}`), null);
     assert.equal(await kube.pods.get(serviceRunPodName(serviceId)), null);
     assert.deepEqual(await runnerCtrl.list(runner as Runner, sAuto.id), []);
+  });
+
+  await t.test('unnamed-mode sessions read defaultPermissionMode from the person in personal and team accounts', async () => {
+    const modePayload = {
+      name: 'mode-svc',
+      purpose: 'Mode test',
+      from: { image: 'postgres:17' },
+      command: 'serve --port 8080',
+      port: 8080,
+      cpu: 0.25,
+      healthPath: '/health',
+    };
+    const createCard = await approveCard(sAuto.id, SERVICE_CREATE_APPROVAL_TOOL_NAME, modePayload);
+    const modeSvc = await runnerCtrl.create(runner as Runner, sAuto.id, { ...modePayload, approvalId: createCard.id });
+    await stepTo(modeSvc.id, 'RUNNING');
+
+    const sUnnamed = await db.session.create({
+      data: {
+        ownerId: owner.id,
+        creatorId: owner.id,
+        workspaceId: workspace.id,
+        assignedRunnerId: runner.id,
+        title: 's-unnamed',
+        prompt: 'test',
+        permissionMode: null,
+        actualPermissionMode: null,
+      },
+    });
+
+    const teamId = randomUUID();
+    await db.account.create({
+      data: {
+        id: teamId,
+        kind: 'TEAM',
+        plan: 'TEAM',
+        name: 'Service Mode Team',
+        slug: `svc-mode-${teamId.slice(0, 8)}`,
+        members: { create: [{ userId: owner.id, role: 'OWNER' }, { userId: other.id, role: 'MEMBER' }] },
+      },
+    });
+    const teamRunner = await db.runner.create({
+      data: { ownerId: teamId, name: 'ws-s4-team', tokenHash: `h-s4-team-${teamId}`, status: 'ONLINE' },
+    });
+    const teamWorkspace = await db.workspace.create({
+      data: { ownerId: teamId, runnerId: teamRunner.id, name: 'ws-s4-team-a', workDir: '/tmp/ws-s4-team' },
+    });
+    const sTeam = await db.session.create({
+      data: {
+        ownerId: teamId,
+        creatorId: owner.id,
+        requestedById: owner.id,
+        responsibleId: owner.id,
+        workspaceId: teamWorkspace.id,
+        assignedRunnerId: teamRunner.id,
+        title: 's-team-unnamed',
+        prompt: 'test',
+        permissionMode: null,
+        actualPermissionMode: null,
+      },
+    });
+
+    try {
+      await db.user.update({ where: { id: owner.id }, data: { preferences: { defaultPermissionMode: 'plan' } } });
+      await assert.rejects(
+        serviceCardInput(prisma, lifecycle, { ownerId: owner.id, runnerId: runner.id, sessionId: sUnnamed.id }, SERVICE_STOP_APPROVAL_TOOL_NAME, { serviceId: modeSvc.id }),
+        (e) => errCode(e) === SERVICE_REFUSED_IN_MODE,
+      );
+      await assert.rejects(
+        runnerCtrl.stop(runner as Runner, sUnnamed.id, modeSvc.id, {}),
+        (e) => errCode(e) === SERVICE_REFUSED_IN_MODE,
+      );
+
+      await db.user.update({ where: { id: owner.id }, data: { preferences: { defaultPermissionMode: 'default' } } });
+      await assert.rejects(
+        runnerCtrl.stop(runner as Runner, sUnnamed.id, modeSvc.id, {}),
+        (e) => errCode(e) === SERVICE_APPROVAL_REQUIRED,
+      );
+      const stopCardInput = await serviceCardInput(
+        prisma,
+        lifecycle,
+        { ownerId: owner.id, runnerId: runner.id, sessionId: sUnnamed.id },
+        SERVICE_STOP_APPROVAL_TOOL_NAME,
+        { serviceId: modeSvc.id },
+      );
+      assert.ok(stopCardInput, 'default mode allows filing a stop card');
+
+      await db.user.update({ where: { id: owner.id }, data: { preferences: { defaultPermissionMode: 'auto' } } });
+      assert.equal((await runnerCtrl.stop(runner as Runner, sUnnamed.id, modeSvc.id, {})).state, 'STOPPED');
+
+      await db.user.update({ where: { id: owner.id }, data: { preferences: { defaultPermissionMode: 'plan' } } });
+      await db.user.update({ where: { id: other.id }, data: { preferences: { defaultPermissionMode: 'default' } } });
+      await assert.rejects(
+        serviceCardInput(prisma, lifecycle, { ownerId: teamId, runnerId: teamRunner.id, sessionId: sTeam.id }, SERVICE_CREATE_APPROVAL_TOOL_NAME, modePayload),
+        (e) => errCode(e) === SERVICE_REFUSED_IN_MODE,
+      );
+      await db.session.update({ where: { id: sTeam.id }, data: { responsibleId: other.id } });
+      const teamCardInput = await serviceCardInput(
+        prisma,
+        lifecycle,
+        { ownerId: teamId, runnerId: teamRunner.id, sessionId: sTeam.id },
+        SERVICE_CREATE_APPROVAL_TOOL_NAME,
+        modePayload,
+      );
+      assert.equal(teamCardInput?.action, 'create');
+    } finally {
+      await db.user.update({ where: { id: owner.id }, data: { preferences: {} } });
+      await db.user.update({ where: { id: other.id }, data: { preferences: {} } });
+    }
   });
 });

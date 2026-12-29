@@ -11978,6 +11978,7 @@ export class RunnerApiController {
             workspace,
             signInRunner,
             new Date(),
+            current.model,
           )
         : null;
       const signInRetryAt = signInMove && !filed ? new Date() : null;

@@ -1,4 +1,5 @@
 import { Fragment, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { ansiSpans } from '../lib/ansi';
 import { foldRuns } from '../lib/jobOutput';
 import { useLocale } from '../lib/locale';
 import { ExportCtx } from './ToolBlocks';
@@ -71,7 +72,9 @@ export function JobOutput({ lines, counts, empty, note, earlier, tall }: {
               </div>
             )}
             <div className="job-out-line">
-              {line.text}
+              {ansiSpans(line.text).map((span, n) => (
+                span.className ? <span key={n} className={span.className}>{span.text}</span> : <Fragment key={n}>{span.text}</Fragment>
+              ))}
               {line.hidden > 0 && !line.openable && (
                 <span className="job-out-alike">{t('sessions.jobOutputAlikeNotShown', { count: String(line.hidden) })}</span>
               )}

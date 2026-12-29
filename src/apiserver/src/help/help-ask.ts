@@ -33,7 +33,7 @@ import {
 } from './help-ask-answer';
 import { HelpAskActions } from './help-ask-actions';
 import { HelpAskProbes } from './help-ask-probes';
-import { proposalRules, splitProposal, type GuideProposal } from './help-ask-proposals';
+import { draftText, proposalRules, splitProposal, type GuideProposal } from './help-ask-proposals';
 import { readMachines, readQuota, readSessions, readTasks } from './help-ask-reads';
 import { helpAskTitle, readHelpAskPage } from './help-ask-marker';
 import { fixedFailureAnswer, isFailureOrigin, readGuideFailure } from './help-failure-answer';
@@ -71,12 +71,16 @@ export const HELP_ASK_MAX_MESSAGES = 40;
 /** A working Ask not written to for this long lost its answer: the process that was waiting on it ended. */
 export const HELP_ASK_STALE_MS = HELP_ASK_ANSWER_TIMEOUT_MS + 30_000;
 
+/** How often the answer being written is saved for the person to read. */
+export const HELP_ASK_DRAFT_MS = 300;
+
 const CONVERSATION_SELECT = {
   id: true,
   title: true,
   origin: true,
   page: true,
   messages: true,
+  draft: true,
   status: true,
   createdAt: true,
   updatedAt: true,
@@ -281,6 +285,7 @@ export class HelpAsk {
     return tx.$executeRaw`
       UPDATE "help_ask_conversation"
          SET "messages" = "messages" || jsonb_build_array(${JSON.stringify(message)}::jsonb),
+             "draft" = NULL,
              "status" = 'working',
              "updated_at" = CURRENT_TIMESTAMP
        WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid
@@ -314,6 +319,7 @@ export class HelpAsk {
       page: readPageOrNull(row.page),
       status,
       messages,
+      ...(status === 'working' && row.draft ? { draft: row.draft } : {}),
       createdAt: row.createdAt.toISOString(),
       checks: (await this.probes?.list(row.id)) ?? [],
       actions: (await this.actions?.list(row.id)) ?? [],
@@ -368,6 +374,7 @@ export class HelpAsk {
     ]);
     if (!row) return;
     let reply: HelpAskMessage;
+    const draft = this.draftWriter(id);
     try {
       const admin = user?.role === 'ADMIN';
       const articles = this.library
@@ -400,7 +407,7 @@ export class HelpAsk {
         }),
         messages: messagesOf(row.messages),
         language,
-      });
+      }, process.env, draft.write);
       // A proposal line is taken out of every answer; it becomes a card only where cards are allowed.
       const { text, proposal } = splitProposal(answered);
       const card = cards && proposal ? await this.cardFor(ownerId, id, proposal, account) : null;
@@ -410,11 +417,57 @@ export class HelpAsk {
       const words = error instanceof HelpAskAnswerFailed ? error.message : uiTranslator(language).t('server.helpAskGenericFailed');
       reply = { role: 'assistant', text: '', at: new Date().toISOString(), error: words };
     }
+    await draft.stop();
     await this.prisma.$executeRaw`
       UPDATE "help_ask_conversation"
          SET "messages" = "messages" || jsonb_build_array(${JSON.stringify(reply)}::jsonb),
+             "draft" = NULL,
              "status" = ${reply.error ? 'failed' : 'answered'},
              "updated_at" = CURRENT_TIMESTAMP
+       WHERE "id" = ${id}::uuid AND "status" = 'working'`;
+  }
+
+  /**
+   * Saves an answer as it is written, at most once every HELP_ASK_DRAFT_MS and one save at a time. A save that fails is
+   * left to the next one: the whole answer is written either way. After `stop`, none is running and none will start.
+   */
+  private draftWriter(id: string): { write: (answer: string) => void; stop: () => Promise<void> } {
+    let latest = '';
+    let saved = '';
+    let timer: NodeJS.Timeout | null = null;
+    let stopped = false;
+    let saving: Promise<void> = Promise.resolve();
+    const save = async () => {
+      const text = draftText(latest);
+      if (text !== saved) {
+        saved = text;
+        await this.saveDraft(id, text).catch((error: unknown) => {
+          this.logger.warn(`Ask ${id}: its draft could not be saved: ${(error as Error).message}`);
+        });
+      }
+      timer = null;
+      if (!stopped && draftText(latest) !== saved) schedule();
+    };
+    const schedule = () => {
+      timer = setTimeout(() => { saving = save(); }, HELP_ASK_DRAFT_MS);
+    };
+    return {
+      write: (answer) => {
+        latest = answer;
+        if (!timer && !stopped) schedule();
+      },
+      stop: async () => {
+        stopped = true;
+        if (timer) clearTimeout(timer);
+        await saving;
+      },
+    };
+  }
+
+  /** The answer so far. `updated_at` stays: it is when the wait for this answer began (HELP_ASK_STALE_MS). */
+  private async saveDraft(id: string, text: string): Promise<void> {
+    await this.prisma.$executeRaw`
+      UPDATE "help_ask_conversation" SET "draft" = ${text}
        WHERE "id" = ${id}::uuid AND "status" = 'working'`;
   }
 

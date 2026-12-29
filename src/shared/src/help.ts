@@ -206,6 +206,8 @@ export interface HelpAskConversation {
   page: HelpAskPage | null;
   status: HelpAskStatus;
   messages: HelpAskMessage[];
+  /** While `working`: the answer's Markdown as far as it is written. Absent before its first words. */
+  draft?: string;
   createdAt: string;
   /** The machine checks collected in this Ask, oldest first; a discarded one keeps no output. */
   checks: GuideCheck[];

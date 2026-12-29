@@ -13594,7 +13594,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       // that is the quota it waits on — and with Default removed from Orbit, the account dispatch runs it
       // on instead (runAccount).
       const engine = isAccountEngine(assignee.provider) ? assignee.provider : null;
-      const automatic = engine ? automaticAccount(engine, workspace, runner, now) : null;
+      const model = t.model ?? workspace?.model ?? sanitizeRuntimeDefaultModels(reported?.runtimeDefaultModels)?.antigravity ?? null;
+      const automatic = engine ? automaticAccount(engine, workspace, runner, now, model) : null;
       const account = runAccount(
         assignee.provider,
         workspace?.env,
@@ -13603,7 +13604,6 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         now,
       );
       if (!planUsageReported(usage, assignee.provider, account)) blind.add(t.id);
-      const model = t.model ?? workspace?.model ?? sanitizeRuntimeDefaultModels(reported?.runtimeDefaultModels)?.antigravity ?? null;
       const until = planUsageBlockedUntil(usage, assignee.provider, now, account, model);
       if (until) blocked.set(t.id, until);
     }

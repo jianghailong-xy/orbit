@@ -336,6 +336,16 @@ class AntigravityAccountsTest {
         assertTrue(EngineAccounts.nearlySpent(accountSnapshot(usage, work)!!, now))
     }
 
+    /** A session on a Gemini model is not kept off an account whose third-party week is spent. */
+    @Test fun automaticWeighsOnlyTheBucketsTheModelSpends() {
+        val accounts = listOf(json("""{"id":"default","auth":"yes"}"""), json("""{"id":"$work","name":"Work","auth":"yes"}"""))
+        val usage = agy(runner(engine(accounts = listOf(Triple("default", null, "yes"), Triple(work, "Work", "yes")), defaultBuckets = defaultBuckets,
+            others = mapOf(work to buckets(listOf(0.98, 0.94, 0.0, 1.0), "2026-10-10T00:05:00Z", "2026-10-06T11:40:00Z"))))).obj("planUsage")
+        assertEquals(work, EngineAccounts.toStartOn(accounts, usage, now, model = "gemini-4-neon"))
+        assertEquals("default", EngineAccounts.toStartOn(accounts, usage, now, model = "claude-opus-5-5"))
+        assertEquals("default", EngineAccounts.toStartOn(accounts, usage, now))
+    }
+
     /** A new session with none picked starts where quota would go to waste first — not on an account whose 5 hours are 80%
      * used, nor on one signed out; read from the engine health, never the runner's own report. */
     @Test fun automaticWeighsGoogleAccountsAsItWeighsEveryOther() {

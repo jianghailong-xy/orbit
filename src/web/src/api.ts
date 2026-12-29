@@ -2654,8 +2654,8 @@ export interface TaskRunRoute {
  *  per-session git worktree result (null until the runner reports completion). */
 export interface SessionDetail extends WorkAccess {
   id: string;
-  /** A free-model trial session (POST /sessions `freeTrial`, migration 2144): its model pill says "Free trial" for
-   *  the whole session. Optional, because an older server does not send it. */
+  /** A free-model trial session (POST /sessions `freeTrial`, migration 2144): its model pill says "Free trial"
+   *  while it runs a free model. Optional, because an older server does not send it. */
   freeTrial?: boolean;
   /** What drives the session (contract §2.9 LS6): `LANDING` is platform work with no engine.
    *  Optional, because a server that predates the column does not send it. */

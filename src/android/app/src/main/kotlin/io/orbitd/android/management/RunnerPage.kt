@@ -584,14 +584,19 @@ internal object EngineAccounts {
      * With [defaultRemoved] — the owner removed this engine's Default from Orbit (shared accountToStartOn's option) — Default is no
      * candidate, and the choice is among the accounts that remain, the only one included; with every one of them signed out, the first
      * by id, whose sign-in the session waits on. Null only when none remains.
+     *
+     * With [model], an Antigravity account is weighed only by the buckets that model spends.
      */
-    fun toStartOn(accounts: List<JsonObject>, usage: JsonObject?, nowMs: Long, defaultRemoved: Boolean = false): String? {
+    fun toStartOn(accounts: List<JsonObject>, usage: JsonObject?, nowMs: Long, defaultRemoved: Boolean = false, model: String? = null): String? {
         val pool = if (defaultRemoved) accounts.filter { it.str("id") != DEFAULT } else accounts
         if (pool.size < (if (defaultRemoved) 1 else 2)) return null
         class Candidate(val id: String, val nearLimit: Boolean, val expiresAt: Double, val tightest: Double, val spentUntil: Double?,
             val activeSessions: Int?)
         val candidates = pool.filter { it.str("auth") != "no" }.map { account ->
-            val own = accountSnapshot(usage, account.text("id"))
+            val own = accountSnapshot(usage, account.text("id"))?.let { snapshot ->
+                if (snapshot.str("provider") != "antigravity" || "buckets" !in snapshot || model.isNullOrBlank()) snapshot
+                else JsonObject(snapshot + ("buckets" to JsonArray(RunnerPage.antigravitySpentBuckets(snapshot.list("buckets"), model))))
+            }
             val windows = own?.let(::windows).orEmpty()
             val spent = own?.let(::spendingWindows).orEmpty().filter { window -> resetMs(window)?.let { it <= nowMs } != true && used(window) >= 100 }
             var spentUntil = spent.maxOfOrNull { resetMs(it)?.toDouble() ?: Double.POSITIVE_INFINITY }
@@ -1126,7 +1131,7 @@ internal object RunnerPage {
 
     /** Strict Antigravity bucket matching for a model (shared `antigravitySpentBuckets`): empty when no bucket for
      *  that model's group was reported. */
-    private fun antigravitySpentBuckets(buckets: List<JsonObject>, model: String): List<JsonObject> {
+    fun antigravitySpentBuckets(buckets: List<JsonObject>, model: String): List<JsonObject> {
         val name = model.trim().lowercase(Locale.US)
         if (name.isEmpty()) return buckets
         val family = if (name.startsWith("gemini-")) "gemini" else "3p"

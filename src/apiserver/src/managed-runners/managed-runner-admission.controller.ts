@@ -302,7 +302,7 @@ export async function reviewExposePolicyAdmission(
       where: { id: sandboxId, deploymentId },
       select: {
         deploymentId: true, kind: true, state: true,
-        account: { select: { preferences: true } },
+        account: { select: { preferences: true, user: { select: { preferences: true } } } },
         _count: { select: { routes: { where: { revokedAt: null } } } },
       },
     })

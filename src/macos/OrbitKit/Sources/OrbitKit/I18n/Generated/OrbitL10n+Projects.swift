@@ -5096,6 +5096,7 @@ extension OrbitL10n {
         public static let landingDetailsNeverRan = "projects.landingDetailsNeverRan"
         public static let landingDetailsOnMain = "projects.landingDetailsOnMain"
         public static let landingDetailsPassed = "projects.landingDetailsPassed"
+        public static let landingDetailsPictures = "projects.landingDetailsPictures"
         public static let landingDetailsWhy = "projects.landingDetailsWhy"
         public static let landingDetailsReviewer = "projects.landingDetailsReviewer"
         public static let landingDetailsEscalatedDepth = "projects.landingDetailsEscalatedDepth"
@@ -5104,10 +5105,11 @@ extension OrbitL10n {
         public static let landingDetailsNothingPushed = "projects.landingDetailsNothingPushed"
         public static let landingCancelConfirmTitle = "projects.landingCancelConfirmTitle"
         public static let landingCancelConfirmLead = "projects.landingCancelConfirmLead"
+        public static let landingDetailsTasks = "projects.landingDetailsTasks"
     }
 
     static let projectsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 5103)
+        var m = [String: [Node]](minimumCapacity: 5105)
         fillProjectsEn0(&m)
         fillProjectsEn1(&m)
         fillProjectsEn2(&m)
@@ -10409,21 +10411,23 @@ extension OrbitL10n {
         m["projects.landingDetailsNeverRan"] = [.arg("count"), .text(" never ran")]
         m["projects.landingDetailsOnMain"] = [.arg("count"), .text(" already failing on main")]
         m["projects.landingDetailsPassed"] = [.arg("count"), .text(" passed")]
+        m["projects.landingDetailsPictures"] = [.text("Pictures")]
         m["projects.landingDetailsWhy"] = [.text("Why: "), .arg("why")]
         m["projects.landingDetailsReviewer"] = [.text("Reviewer")]
         m["projects.landingDetailsEscalatedDepth"] = [.text("Escalated depth")]
         m["projects.landingDetailsShowReview"] = [.text("Show full review")]
-        m["projects.landingDetailsShowReviewFindings"] = [.plural("count", ["one": [.text("Show full review · "), .arg("count"), .text(" finding")], "other": [.text("Show full review · "), .arg("count"), .text(" findings")]])]
     }
 
     private static func fillProjectsEn51(_ m: inout [String: [Node]]) {
+        m["projects.landingDetailsShowReviewFindings"] = [.plural("count", ["one": [.text("Show full review · "), .arg("count"), .text(" finding")], "other": [.text("Show full review · "), .arg("count"), .text(" findings")]])]
         m["projects.landingDetailsNothingPushed"] = [.text("Nothing pushed to "), .arg("branch")]
         m["projects.landingCancelConfirmTitle"] = [.text("Cancel this landing?")]
         m["projects.landingCancelConfirmLead"] = [.text("Its checks stop and nothing is pushed to "), .arg("branch"), .text(". The tasks keep their work and can be submitted again.")]
+        m["projects.landingDetailsTasks"] = [.text("Tasks")]
     }
 
     static let projectsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 5103)
+        var m = [String: [Node]](minimumCapacity: 5105)
         fillProjectsZhHans0(&m)
         fillProjectsZhHans1(&m)
         fillProjectsZhHans2(&m)
@@ -15725,16 +15729,18 @@ extension OrbitL10n {
         m["projects.landingDetailsNeverRan"] = [.arg("count"), .text(" 个未运行")]
         m["projects.landingDetailsOnMain"] = [.arg("count"), .text(" 个在主分支上已失败")]
         m["projects.landingDetailsPassed"] = [.arg("count"), .text(" 个已通过")]
+        m["projects.landingDetailsPictures"] = [.text("图片")]
         m["projects.landingDetailsWhy"] = [.text("原因："), .arg("why")]
         m["projects.landingDetailsReviewer"] = [.text("审阅者")]
         m["projects.landingDetailsEscalatedDepth"] = [.text("加深审查")]
         m["projects.landingDetailsShowReview"] = [.text("显示完整审阅")]
-        m["projects.landingDetailsShowReviewFindings"] = [.plural("count", ["one": [.text("显示完整审阅 · "), .arg("count"), .text(" 项发现")], "other": [.text("显示完整审阅 · "), .arg("count"), .text(" 项发现")]])]
     }
 
     private static func fillProjectsZhHans51(_ m: inout [String: [Node]]) {
+        m["projects.landingDetailsShowReviewFindings"] = [.plural("count", ["one": [.text("显示完整审阅 · "), .arg("count"), .text(" 项发现")], "other": [.text("显示完整审阅 · "), .arg("count"), .text(" 项发现")]])]
         m["projects.landingDetailsNothingPushed"] = [.text("未向 "), .arg("branch"), .text(" 推送任何内容")]
         m["projects.landingCancelConfirmTitle"] = [.text("取消这次合入？")]
         m["projects.landingCancelConfirmLead"] = [.text("检查会停止，不会向 "), .arg("branch"), .text(" 推送任何内容。任务的工作会保留，可以重新提交。")]
+        m["projects.landingDetailsTasks"] = [.text("任务")]
     }
 }

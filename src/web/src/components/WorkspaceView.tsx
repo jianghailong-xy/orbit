@@ -381,6 +381,7 @@ import {
   currentEngineChoice,
   draftFallback,
   currentProviderChoice,
+  accountChoices,
   blockEngineChoices,
   engineChoices,
   engineTitleFor,
@@ -705,6 +706,7 @@ import {
   accountOfEnv,
   accountToStartOn,
   AgentProvider,
+  isOpenCodeFreeModelId,
   CONTINUE_MESSAGE,
   ENGINE_CLI_NAMES,
   isEngine,
@@ -11348,8 +11350,11 @@ export function WorkspaceView({
   const claudeAutoAccount = claudeAutoOffered
     ? accountToStartOn('claude', accountsOf(runner, 'claude'), runner.planUsage, new Date())
     : null;
+  // Automatic weighs an Antigravity account by the quota the model spends, as the server does (runModelOn).
+  const antigravityRunModel =
+    shownModel || runner.runtimeDefaultModels?.antigravity || runner.modelCatalog?.antigravity?.[0]?.value;
   const antigravityAutoAccount = antigravityAutoOffered
-    ? accountToStartOn('antigravity', accountsOf(runner, 'antigravity'), runnerUsage, new Date())
+    ? accountToStartOn('antigravity', accountsOf(runner, 'antigravity'), runnerUsage, new Date(), { model: antigravityRunModel })
     : null;
   const kimiAutoAccount = kimiAutoOffered
     ? accountToStartOn('kimi', accountsOf(runner, 'kimi'), runnerUsage, new Date())
@@ -11367,7 +11372,7 @@ export function WorkspaceView({
     if (pinned && pendingResumeAccount !== AUTOMATIC_ACCOUNT) return own;
     const workspace = workspacesForRunner.find((w) => w.id === selected?.workspace?.id);
     return automaticOfferedOn(engine, workspace)
-      ? accountToStartOn(engine, accountsOf(runner, engine), runnerUsage, new Date())
+      ? accountToStartOn(engine, accountsOf(runner, engine), runnerUsage, new Date(), { model: antigravityRunModel })
       : (own ?? detailForSelected?.workspace?.[ACCOUNT_FIELD[engine]]);
   };
   const shownCodexAccount = accountOnThisRunner(
@@ -11472,15 +11477,19 @@ export function WorkspaceView({
   // entirely — the common case, one Claude sign-in and no keys. The one row that is not among them is
   // the session's own provider when its engine no longer lists it (a key turned off or deleted, the
   // legacy built-in `dsh`): it has no natural position, so it leads.
-  const providerSwitchChoices = useMemo(
-    (): ProviderChoice[] =>
-      !(live || resumable || !selected)
-        ? []
-        : shownProviderListed
-          ? shownEngineProviders
-          : [currentProviderChoice(shownEngine, shownProvider, shownEngineProviders, choiceSources), ...shownEngineProviders],
-    [live, resumable, selected, shownProviderListed, shownEngineProviders, shownEngine, shownProvider, choiceSources],
-  );
+  // The sign-in's accounts say the quota the shown model spends: another model group's stops nothing here.
+  const providerSwitchChoices = useMemo((): ProviderChoice[] => {
+    if (!(live || resumable || !selected)) return [];
+    const health = runner.engines?.find((entry) => entry.engine === shownEngine);
+    const listed = shownEngineProviders.map((choice) =>
+      choice.accounts
+        ? { ...choice, accounts: accountChoices(shownEngine, health, withEnginePlanUsage(runner.planUsage, runner.engines), t, shownModel) }
+        : choice,
+    );
+    return shownProviderListed
+      ? listed
+      : [currentProviderChoice(shownEngine, shownProvider, shownEngineProviders, choiceSources), ...listed];
+  }, [live, resumable, selected, shownProviderListed, shownEngineProviders, shownEngine, shownProvider, choiceSources, runner, shownModel, t]);
   const { tokens: contextTokens, window: reportedContextWindow } = lastContextReading(events);
   // Remedy + retry for a sign-in failure card in the transcript. Retry is offered only when
   // there's actually a message to re-send and the session can take one — a trashed/missing
@@ -16357,7 +16366,7 @@ export function WorkspaceView({
           onConnectModel={() => setConnectModelOpen(true)}
           smartRoute={smartRoute}
           shownModelLabel={shownModelLabel}
-          freeTrialLabel={selectedSession?.freeTrial ? freeTrialPillLabel(shownModel, shownModelLabel) : null}
+          freeTrialLabel={selectedSession?.freeTrial && isOpenCodeFreeModelId(shownModel) ? freeTrialPillLabel(shownModel, shownModelLabel) : null}
           shownEffortLabel={shownEffortLabel}
           cursorAuto={cursorAuto}
           fastModeUsable={fastModeUsable}
@@ -16582,7 +16591,7 @@ export interface SessionComposerProps {
   /** A task run's smart-selection pick, while the chip still shows it: the chip carries its ✦. */
   smartRoute: object | null;
   shownModelLabel: string;
-  /** A free-trial session's pill, "<label> · Free trial", for the whole session (board free-model-trial/01 ③). */
+  /** A free-trial session's pill, "<label> · Free trial", while it runs a free model (board free-model-trial/01 ③). */
   freeTrialLabel?: string | null;
   shownEffortLabel: string;
   cursorAuto: boolean;

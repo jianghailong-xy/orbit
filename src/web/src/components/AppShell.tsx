@@ -27,6 +27,7 @@ import {
   useOpenHtmlFile,
   useShellHtmlFilePanelActive,
 } from '../lib/htmlFilePanel';
+import { useOpenLanding } from '../lib/landingPanel';
 import { useIsMobile } from '../lib/useMediaQuery';
 
 // A task open over the page its link was pressed on (lib/taskInPlace). Lazy, like the project
@@ -34,6 +35,12 @@ import { useIsMobile } from '../lib/useMediaQuery';
 const LazyTaskOverPagePanel = lazy(async () => {
   const module = await import('./TaskOverPagePanel');
   return { default: module.TaskOverPagePanel };
+});
+
+// A landing's details, opened from its card (lib/landingPanel).
+const LazyLandingDetailsPanel = lazy(async () => {
+  const module = await import('./LandingDetailsPanel');
+  return { default: module.LandingDetailsPanel };
 });
 
 // Fallback right-hand file preview panel for pages that do not mount their own column (such as
@@ -80,6 +87,7 @@ export function AppShell() {
   useTaskLinksOpenInPlace();
   const taskParam = useTaskOverPage();
   const overPage = taskParam && !isTaskHome(loc.pathname) ? taskParam : null;
+  const landing = useOpenLanding();
   return (
     // ControlPlaneProvider opens the one per-tab control-plane SSE and exposes its liveness, so the
     // session lists below can stop polling while it's connected (see useControlPlane). Mounted here,
@@ -130,6 +138,11 @@ export function AppShell() {
       {overPage && (
         <LazyBoundary fallback={null}>
           <LazyTaskOverPagePanel taskId={overPage} />
+        </LazyBoundary>
+      )}
+      {landing && (
+        <LazyBoundary fallback={null}>
+          <LazyLandingDetailsPanel landing={landing} />
         </LazyBoundary>
       )}
     </div>

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 
 export interface SlotEntry {
-  id: 'help' | 'chat' | 'project' | 'task' | 'html' | 'settings' | 'guide' | 'app';
+  id: 'help' | 'chat' | 'project' | 'task' | 'landing' | 'html' | 'settings' | 'guide' | 'app';
   backLabel?: string;
   onEvict: () => void;
   host?: HTMLElement;

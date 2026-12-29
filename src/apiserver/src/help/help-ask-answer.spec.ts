@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { draftText } from './help-ask-proposals';
 import { startDeepSeekStub } from '../test-support/deepseek-stub';
 import { askDeepSeek, HelpAskAnswerFailed, helpAskLibraryPrompt, helpAskRules } from './help-ask-answer';
 
@@ -58,4 +59,29 @@ test('askDeepSeek localizes HelpAskAnswerFailed errors in en and zh-Hans', async
     ),
     (err: unknown) => err instanceof HelpAskAnswerFailed && err.message === 'DeepSeek answered 503. Ask again in a moment.',
   );
+});
+
+test('askDeepSeek hears the answer as it grows; one cut off part-way is no answer', async (t) => {
+  let cut = false;
+  const stub = await startDeepSeekStub(() => (async function* () {
+    yield 'Bonjour ';
+    yield 'é, 你好';
+    if (cut) throw new Error('dropped');
+  })());
+  t.after(() => stub.stop());
+  const env = { DEEPSEEK_API_KEY: 'k', DEEPSEEK_BASE_URL: stub.url };
+  const input = { library: 'sys', context: 'ctx', messages: [{ role: 'user' as const, text: 'hi', at: '2026-12-21T00:00:00Z' }] };
+  const heard: string[] = [];
+  assert.equal(await askDeepSeek(input, env, (text) => heard.push(text)), 'Bonjour é, 你好');
+  assert.deepEqual(heard, ['Bonjour ', 'Bonjour é, 你好']);
+  assert.equal(stub.calls[0].body.stream, true);
+  cut = true;
+  await assert.rejects(() => askDeepSeek(input, env), HelpAskAnswerFailed);
+});
+
+test('a draft never shows a proposal line, whole or begun', () => {
+  const line = '<orbit_action>{"kind":"copy-command"}</orbit_action>';
+  const answer = `Run this.\n\n${line}`;
+  for (let end = 'Run this.'.length; end <= answer.length; end += 1) assert.equal(draftText(answer.slice(0, end)), 'Run this.');
+  assert.equal(draftText('keep a < b'), 'keep a < b');
 });

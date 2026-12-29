@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PermissionMode, toUuid } from '@orbit/shared';
 
+import { preferencesHolderOf, WORK_PREFERENCES } from '../auth/work-people';
 import { accountDefaultPermissionMode, DEFAULT_PERMISSION_MODE } from '../common/permission-mode';
 import type { PrismaService } from '../prisma/prisma.service';
 import { canonicalJson } from '../projects/canonical-json';
@@ -235,13 +236,13 @@ export async function serviceCardInput(
   }
   const session = await prisma.session.findFirst({
     where: { id: caller.sessionId, ownerId: caller.ownerId, deletedAt: null, completedAt: null },
-    select: { permissionMode: true, actualPermissionMode: true, owner: { select: { preferences: true } } },
+    select: { permissionMode: true, actualPermissionMode: true, ...WORK_PREFERENCES },
   });
   if (!session) {
     throw new ForbiddenException({ code: SERVICE_SESSION_REFUSED, message: 'No live session found for this approval.' });
   }
   const actionLabel = toolName.replace('orbit_service_', '').replace(/_/g, ' ');
-  refuseServiceWriteInMode(session, session.owner, actionLabel);
+  refuseServiceWriteInMode(session, preferencesHolderOf(session), actionLabel);
 
   const writeSalt = randomBytes(16).toString('hex');
 

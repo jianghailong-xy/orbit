@@ -328,6 +328,14 @@ test('owner-only preview authorization and cross-origin handshake', { skip: !PG_
     assert.deepEqual([payload.routeId, payload.host, payload.reason, payload.details, payload.reporterIpHash], [f.route.id, f.host, 'phishing', 'asks for Orbit credentials', sha256('203.0.113.4')]);
     assert.match(f.service.reportReceivedPage().html, /Report received/);
   });
+
+  await t.test('grant answers 404 while the person has previewsEnabled turned off in Settings', async () => {
+    const f = await fixture();
+    await db.user.update({ where: { id: f.ownerId }, data: { preferences: { previewsEnabled: false } } });
+    await refused(f.service.grant(f.ownerId, { host: f.host }), 404);
+    await db.user.update({ where: { id: f.ownerId }, data: { preferences: {} } });
+    assert.ok((await f.service.grant(f.ownerId, { host: f.host })).authorizationUrl);
+  });
 });
 
 function serviceFor(w: SandboxWorld, limits = new PreviewRateLimiter()): PreviewService {

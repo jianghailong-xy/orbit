@@ -4,7 +4,7 @@ import type { ManagedSandbox, ManagedSandboxRoute, Prisma, PrismaClient } from '
 
 import type { KubeExec, NetworkPolicy, SandboxKubeClient } from './kube-client';
 import type { ManagedRunnerSandboxProfile } from './managed-runner-profile';
-import { inSandboxAccount, isSandboxUnkept, SANDBOX_NO_COMPUTE_STATES, SANDBOX_NOT_WAKEABLE, SANDBOX_UNKEPT_WHERE } from './managed-sandbox-capacity';
+import { inSandboxAccount, isSandboxUnkept, SANDBOX_NO_COMPUTE_STATES, SANDBOX_NOT_WAKEABLE, SANDBOX_SWITCH, SANDBOX_UNKEPT_WHERE } from './managed-sandbox-capacity';
 import { SANDBOX_APP_LABEL_VALUE, SANDBOX_DEPLOYMENT_LABEL, SANDBOX_ID_LABEL, SANDBOX_INIT, SANDBOX_POD_LABEL, sandboxRunPodName } from './managed-sandbox-pods';
 import { MOUNT_DIRECT_PORT, writeMountPeerPolicy } from './sandbox-mount-direct';
 
@@ -107,8 +107,10 @@ export function buildExposePolicy(peer: ExposePeer): NetworkPolicy {
 // ---- the route ---------------------------------------------------------------------------------------------------
 
 /** The account's own switch (Settings → Sandboxes, `previewsEnabled`): on unless its owner turned it off. */
-export function accountPreviewsEnabled(account: { preferences: unknown } | null): boolean {
-  const prefs = (account?.preferences ?? {}) as { previewsEnabled?: unknown };
+export function accountPreviewsEnabled(
+  account: { preferences: unknown; user?: { preferences: unknown } | null } | null,
+): boolean {
+  const prefs = ((account?.user ?? account)?.preferences ?? {}) as { previewsEnabled?: unknown };
   return prefs.previewsEnabled !== false;
 }
 
@@ -207,8 +209,11 @@ export interface ExposeRequest {
 
 type Db = Pick<PrismaClient, '$transaction' | 'managedSandbox' | 'managedSandboxRoute' | 'sandboxDeploymentSetting'>;
 
-const WITH_ROUTES = { routes: true, account: { select: { preferences: true } } } as const;
-type SandboxWithRoutes = ManagedSandbox & { routes: ManagedSandboxRoute[]; account: { preferences: unknown } };
+const WITH_ROUTES = { routes: true, account: { select: SANDBOX_SWITCH } } as const;
+type SandboxWithRoutes = ManagedSandbox & {
+  routes: ManagedSandboxRoute[];
+  account: { preferences: unknown; user: { preferences: unknown } | null };
+};
 
 export class SandboxPreviews {
   /** The administrators' "Public previews" switch (§3.2), read on every request and off when no setting row exists. */
