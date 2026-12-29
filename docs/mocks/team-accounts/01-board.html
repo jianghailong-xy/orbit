@@ -173,6 +173,18 @@
   .phone .back { font-size:24px; line-height:18px; color:var(--blue); width:22px; }
   .sheet .note { font-size:14px; color:var(--ink2); margin:8px 8px 14px; }
   .sheet .wide { display:block; text-align:center; background:#1f2329; color:#fff; border-radius:12px; padding:13px; font-weight:600; font-size:16px; margin:0 6px; }
+
+  /* team machines and sign-ins */
+  .tag .no { display:inline-block; min-width:16px; height:16px; border:1.2px solid currentColor; border-radius:8px; font:600 9.5px/16px Inter; text-align:center; margin-right:5px; vertical-align:1px; }
+  .it.two { line-height:1.25; } .it.two span { display:block; font-size:11.5px; font-weight:400; color:var(--ink3); }
+  .navnote { margin:2px 8px 8px; padding:7px 9px; border-radius:7px; background:#fff; border:1px solid var(--line); font-size:12px; line-height:1.4; color:var(--ink2); }
+  .fx { margin:10px 0 12px; padding-left:20px; color:var(--ink2); font-size:13px; } .fx li { margin:0 0 3px; }
+  .phone .fx { font-size:14.5px; margin:10px 8px 14px 10px; }
+  .opt.s { padding:6px 10px; margin-bottom:5px; align-items:center; } .opt.s .rd { margin-top:0; } .opt.s span { margin-left:auto; }
+  .err { color:#c4282d; font-size:13px; margin:0 0 10px; } .phone .err { font-size:14.5px; margin:0 8px 12px; }
+  .hint { font-size:12px; color:var(--ink3); margin:6px 0 0; line-height:1.4; } .phone .hint { font-size:13.5px; }
+  .sub { padding-left:18px; } .phone .sub { padding-left:20px; }
+  .ok { background:#e5f6ea; color:#1a7f3c; } .warn { background:var(--amberbg); color:var(--amber); }
 </style>
 </head>
 <body>
@@ -979,6 +991,141 @@
     <li><i>33</i><span>A row names what the runner does for that team. Tapping it opens the card.</span></li>
     <li><i>34</i><span><b>Take back</b> is on the same card, at any time and whatever your role in the team is now. "Add…" puts the runner back.</span></li>
     <li><i>35</i><span>The team sees which runners members added, whose they are and whether they are open. Nobody but its person changes that, Admins included. The server answers this list (<code>GET /runners/added</code>); no client draws it yet.</span></li>
+  </ul>
+</section>
+
+<!-- ================= BOARD 9: whose a Cloud Machine is ================= -->
+<section class="board" id="b9">
+  <h2>Whose a team's Cloud Machine is</h2>
+  <p class="lead"><code>docs/team-design.md</code> §6.1. A team has one Cloud Machine for each seat. Each belongs to the team and is assigned to one member,
+    whose sessions start there, or to nobody. Everybody sees whose each is; an owner or admin assigns it. A personal account looks as before.</p>
+  <div class="row">
+    <div class="col">
+      <span class="tag new"><span class="no">39</span>As its member</span>
+      <div class="win" style="height:400px"><div class="side team" style="width:170px;flex-basis:170px"><div class="grp">Acme</div><div class="nav"><div class="it">Members</div></div><div class="grp">Machines</div><div class="nav"><div class="it two on"><div>Cloud Machine 1<span>Hailong</span></div></div><div class="it two"><div>Cloud Machine 2<span>Mei</span></div></div><div class="it two"><div>Cloud Machine 3<span>Nobody yet</span></div></div><div class="it two"><div>acme-build</div></div></div></div><div class="main"><div class="hdr"><span style="white-space:nowrap">Cloud Machine 1</span> <span class="vis ok">Ready</span></div><div class="body" style="padding-top:12px"><div class="grp" style="padding:0px 0 4px">Assigned to</div><div class="tr "><span class="tt">Hailong<span>Your Cloud Machine. Your sessions start here.</span></span></div><div class="grp" style="padding:14px 0 4px">Engines</div><div class="tr "><span class="tt">Claude Code<span>1 of 1 account available</span></span><span class="vis ok">Signed in</span></div><div class="grp" style="padding:14px 0 4px">Browser</div><div class="tr "><span class="tt">Browser<span>Your saved logins</span></span><span class="btn">Open browser</span></div></div></div></div>
+      <span class="mk" style="left:-10px;top:196px">36</span><span class="mk" style="left:380px;top:96px">37</span>
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">40</span>As another member</span>
+      <div class="win" style="height:400px"><div class="side team" style="width:170px;flex-basis:170px"><div class="grp">Acme</div><div class="nav"><div class="it">Members</div></div><div class="grp">Machines</div><div class="nav"><div class="it two"><div>Cloud Machine 1<span>Hailong</span></div></div><div class="it two on"><div>Cloud Machine 2<span>Mei</span></div></div><div class="it two"><div>Cloud Machine 3<span>Nobody yet</span></div></div><div class="it two"><div>acme-build</div></div></div></div><div class="main"><div class="hdr"><span style="white-space:nowrap">Cloud Machine 2</span> <span class="vis ok">Online</span></div><div class="body" style="padding-top:12px"><div class="grp" style="padding:0px 0 4px">Assigned to</div><div class="tr "><span class="tt">Mei<span>Their sessions start here.</span></span></div><div class="grp" style="padding:14px 0 4px">Engines</div><div class="tr "><span class="tt">Claude Code<span>2.1.287</span></span><span class="btn p">Sign in</span></div><p class="hint">Your sign-ins here are used only for sessions you ask for.</p></div></div></div>
+      <span class="mk" style="left:380px;top:96px">38</span>
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">41</span>As an ADMIN</span>
+      <div class="win" style="height:400px"><div class="side team" style="width:170px;flex-basis:170px"><div class="grp">Acme</div><div class="nav"><div class="it">Members</div></div><div class="grp">Machines</div><div class="nav"><div class="it two"><div>Cloud Machine 1<span>Hailong</span></div></div><div class="it two"><div>Cloud Machine 2<span>Mei</span></div></div><div class="it two on"><div>Cloud Machine 3<span>Nobody yet</span></div></div><div class="it two"><div>acme-build</div></div></div></div><div class="main"><div class="hdr"><span style="white-space:nowrap">Cloud Machine 3</span> <span class="vis ok">Online</span></div><div class="body" style="padding-top:12px"><div class="grp" style="padding:0px 0 4px">Assigned to</div><div class="tr "><span class="tt">Nobody yet<span>An admin can assign it to a member.</span></span><span class="btn">Assign…</span></div><div class="grp" style="padding:14px 0 4px">Engines</div><div class="tr "><span class="tt">Claude Code<span>2.1.287</span></span><span class="btn p">Sign in</span></div><p class="hint">Your sign-ins here are used only for sessions you ask for.</p></div></div></div>
+      <span class="mk" style="left:380px;top:96px">39</span>
+    </div>
+  </div>
+  <div class="row" style="margin-top:26px">
+    <div class="col">
+      <span class="tag new"><span class="no">42</span>Assigning it: who, and what happens</span>
+      <div class="win" style="height:420px;background:#f0f1f4"><div class="body" style="padding:16px 40px"><div class="card" style="box-shadow:0 10px 30px rgba(20,30,50,.16)"><div class="t" style="font-size:15px;margin-bottom:10px">Assign Cloud Machine 2</div><div class="opt s"><i class="rd"></i><b>Mei</b><span>Has it now</span></div><div class="opt s on"><i class="rd"></i><b>Jun</b></div><div class="opt s"><i class="rd"></i><b>Hailong</b><span>Admin</span></div><div class="opt s"><i class="rd"></i><b>Nobody</b></div><ul class="fx"><li>Jun's next sessions start on this machine.</li><li>What runs here now goes on.</li><li>The disk stays as it is.</li><li>Mei's sign-ins stay theirs.</li><li>The machine's browser is cleared.</li></ul><div class="btns"><span class="btn">Cancel</span><span class="btn p">Assign</span></div></div></div></div>
+      <span class="mk" style="left:28px;top:280px">40</span>
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">43</span>Every seat is taken</span>
+      <div class="win" style="height:420px"><div class="side team" style="width:210px;flex-basis:210px"><div class="grp">Acme</div><div class="nav"><div class="it">Members</div></div><div class="grp">Machines</div><div class="navnote">Every seat of this team has its Cloud Machine already. An admin can assign one of them to you.</div><div class="nav"><div class="it two"><div>Cloud Machine 1<span>Mei</span></div></div><div class="it two"><div>Cloud Machine 2<span>Jun</span></div></div><div class="it two on"><div>Cloud Machine 3<span>Nobody yet</span></div></div></div></div><div class="main"><div class="hdr"><span style="white-space:nowrap">Cloud Machine 3</span> <span class="vis ok">Online</span></div><div class="body" style="padding-top:12px"><div class="grp" style="padding:0px 0 4px">Assigned to</div><div class="tr "><span class="tt">Nobody yet<span>An admin can assign it to a member.</span></span></div><div class="grp" style="padding:14px 0 4px">Engines</div><div class="tr "><span class="tt">Claude Code<span>2.1.287</span></span><span class="btn p">Sign in</span></div></div></div></div>
+      <span class="mk" style="left:-10px;top:160px">41</span>
+    </div>
+  </div>
+  <div class="row ph4" style="gap:12px;margin-top:26px">
+    <div class="col">
+      <span class="tag new"><span class="no">44</span>iPhone: the list, as a member</span>
+      <div class="phone"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">Machines &amp; models</span><span style="width:22px"></span></div><div class="ph-body"><div class="grp" style="padding:0px 0 4px">Machines</div><div class="tr "><span class="tt">Cloud Machine 1<span>Assigned to Hailong<br>0 of 4 running</span></span><span class="st" style="color:#1a7f3c">Ready</span></div><div class="tr "><span class="tt">Cloud Machine 2<span>Assigned to Mei<br>1 of 4 running</span></span><span class="st">›</span></div><div class="tr "><span class="tt">Cloud Machine 3<span>Assigned to nobody yet<br>0 of 4 running</span></span><span class="st">›</span></div><div class="tr "><span class="tt">acme-build<span>2 of 8 running</span></span><span class="st">›</span></div></div></div>
+      
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">45</span>iPhone: its page, for its member</span>
+      <div class="phone"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">Cloud Machine 1</span><span style="width:22px"></span></div><div class="ph-body"><div style="font-size:20px;font-weight:700">Cloud Machine 1</div><div style="color:#1a7f3c;font-size:14px">Ready</div><div class="grp" style="padding:20px 0 4px">Assigned to</div><div class="tr "><span class="tt">Hailong<span>Your Cloud Machine. Your sessions start here.</span></span></div><div class="grp" style="padding:20px 0 4px">Engines</div><div class="tr "><span class="tt">Claude Code<span>1 of 1 account available</span></span><span class="st">›</span></div><div class="tr "><span class="tt">Codex<span>Signed out</span></span><span class="st">›</span></div><p class="hint">Your sign-ins here are used only for sessions you ask for.</p></div></div>
+      
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">46</span>iPhone: an ADMIN assigns it</span>
+      <div class="phone"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">Cloud Machine 2</span><span style="width:22px"></span></div><div class="ph-body"><div class="grp" style="padding:0px 0 4px">Assigned to</div><div class="tr "><span class="tt">Mei<span>Their sessions start here.</span></span></div><div class="tr "><span class="tt"><b style="color:var(--blue);font-weight:400">Assign…</b></span></div></div><div class="scrim"></div><div class="sheet"><div class="grab"></div><h3>Assign Cloud Machine 2</h3><div class="mi"><span class="nm">Mei<span>Has it now</span></span></div><div class="mi on"><span class="nm">Jun</span><span class="ck">✓</span></div><div class="mi"><span class="nm">Hailong<span>Admin</span></span></div><div class="mi"><span class="nm">Nobody</span></div><ul class="fx"><li>Jun's next sessions start on this machine.</li><li>What runs here now goes on.</li><li>The disk stays as it is.</li><li>Mei's sign-ins stay theirs.</li><li>The machine's browser is cleared.</li></ul><span class="wide">Assign</span></div></div>
+      
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">47</span>iPhone: every seat is taken</span>
+      <div class="phone"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">Machines &amp; models</span><span style="width:22px"></span></div><div class="ph-body"><div class="where pv" style="font-size:14.5px;margin-top:0">Every seat of this team has its Cloud Machine already. An admin can assign one of them to you.</div><div class="grp" style="padding:20px 0 4px">Machines</div><div class="tr "><span class="tt">Cloud Machine 1<span>Assigned to Mei<br>1 of 4 running</span></span><span class="st">›</span></div><div class="tr "><span class="tt">Cloud Machine 2<span>Assigned to Jun<br>0 of 4 running</span></span><span class="st">›</span></div><div class="tr "><span class="tt">Cloud Machine 3<span>Assigned to nobody yet<br>0 of 4 running</span></span><span class="st">›</span></div></div></div>
+      
+    </div>
+  </div>
+  <div class="row ph4" style="gap:12px;margin-top:26px">
+    <div class="col">
+      <span class="tag new"><span class="no">48</span>iPhone: as another member</span>
+      <div class="phone"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">Cloud Machine 2</span><span style="width:22px"></span></div><div class="ph-body"><div style="font-size:20px;font-weight:700">Cloud Machine 2</div><div style="color:var(--ink2);font-size:14px">Online · 1 of 4 running</div><div class="grp" style="padding:20px 0 4px">Assigned to</div><div class="tr "><span class="tt">Mei<span>Their sessions start here.</span></span></div><div class="grp" style="padding:20px 0 4px">Engines</div><div class="tr "><span class="tt">Claude Code<span>Signed out</span></span><span class="st">›</span></div><p class="hint">Your sign-ins here are used only for sessions you ask for.</p></div></div>
+      
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">49</span>iPhone: as an ADMIN</span>
+      <div class="phone"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">Cloud Machine 3</span><span style="width:22px"></span></div><div class="ph-body"><div style="font-size:20px;font-weight:700">Cloud Machine 3</div><div style="color:var(--ink2);font-size:14px">Online · 0 of 4 running</div><div class="grp" style="padding:20px 0 4px">Assigned to</div><div class="tr "><span class="tt">Nobody yet<span>An admin can assign it to a member.</span></span></div><div class="tr "><span class="tt"><b style="color:var(--blue);font-weight:400">Assign…</b></span></div><div class="grp" style="padding:20px 0 4px">Engines</div><div class="tr "><span class="tt">Claude Code<span>Signed out</span></span><span class="st">›</span></div><p class="hint">Your sign-ins here are used only for sessions you ask for.</p></div></div>
+      
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">50</span>iPhone: a refusal</span>
+      <div class="phone"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">Cloud Machine 2</span><span style="width:22px"></span></div><div class="ph-body"></div><div class="scrim"></div><div class="sheet"><div class="grab"></div><h3>Assign Cloud Machine 2</h3><div class="mi"><span class="nm">Mei<span>Has it now</span></span></div><div class="mi"><span class="nm">Jun</span></div><div class="mi on"><span class="nm">Hailong<span>Admin</span></span><span class="ck">✓</span></div><div class="mi"><span class="nm">Nobody</span></div><ul class="fx"><li>Hailong's next sessions start on this machine.</li><li>What runs here now goes on.</li><li>The disk stays as it is.</li><li>Mei's sign-ins stay theirs.</li><li>The machine's browser is cleared.</li></ul><p class="err">Hailong has Cloud Machine 1 already, and a member has one Cloud Machine.</p><span class="wide">Assign</span></div></div>
+      
+    </div>
+  </div>
+  <ul class="notes">
+    <li><i>36</i><span><b>Every list of machines</b> in a team says whose each Cloud Machine is, or that it is nobody's yet. Your own comes first. A runner the team connected itself names nobody.</span></li>
+    <li><i>37</i><span><b>"Your Cloud Machine"</b> is only ever the one assigned to you. Its state, Retry, Update Now and its browser are yours to use, whatever your role, and appear on no other machine.</span></li>
+    <li><i>38</i><span>On another member's machine you read whose it is. It has no controls of its member's, and its browser is not offered.</span></li>
+    <li><i>39</i><span><b>Assign…</b> is for owners and admins. Nobody else sees it.</span></li>
+    <li><i>40</i><span>The card lists the team's members and Nobody, and says what happens before you confirm. A refusal stays on the card in the server's words, such as "Hailong has Cloud Machine 1 already, and a member has one Cloud Machine."</span></li>
+    <li><i>41</i><span><b>Every seat taken:</b> the server's sentence stands where "Set up" would be. A viewer sees neither.</span></li>
+  </ul>
+</section>
+
+<!-- ================= BOARD 10: members' own sign-ins ================= -->
+<section class="board" id="b10">
+  <h2>Members' own sign-ins on a team's runner</h2>
+  <p class="lead"><code>docs/team-design.md</code> §6.2. Each member signs in for themselves on a team's runner, and a session runs only on a sign-in of the member who asked for it.
+    Admins see that a sign-in exists and whose it is, and nothing more.</p>
+  <div class="row">
+    <div class="col">
+      <span class="tag new"><span class="no">51</span>As a MEMBER</span>
+      <div class="win" style="height:460px"><div class="main"><div class="hdr"><span style="white-space:nowrap">acme-build</span> <span class="vis ok">Online</span></div><div class="body" style="padding-top:12px"><div class="grp" style="padding:0px 0 4px">Engines</div><p class="hint" style="margin:0 0 4px">Your sign-ins here are used only for sessions you ask for.</p><div class="tr "><span class="tt">Claude Code<span>2.1.287 · 1 of 1 account available</span></span><span class="btn">Add account</span></div><div class="tr sub"><span class="tt">Hailong<span>~/.orbit/accounts/3f9a1c2e</span></span><span class="vis ok">Signed in</span><span class="st">⋯</span></div><div class="tr "><span class="tt">Codex<span>0.98.0</span></span><span class="btn p">Sign in</span></div><div class="menu" style="left:auto;right:24px;top:212px;width:170px"><div class="act">Rename</div><div class="act">Re-sign in</div><div class="act">Pause account…</div><hr><div class="act" style="color:var(--red)">Remove account</div></div><p class="err" style="margin-top:150px">Another member is signing in on this runner. Try again when they are done.</p></div></div></div>
+      <span class="mk" style="left:-10px;top:160px">42</span><span class="mk" style="left:200px;top:236px">43</span>
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">52</span>As an ADMIN</span>
+      <div class="win" style="height:460px"><div class="main"><div class="hdr"><span style="white-space:nowrap">acme-build</span> <span class="vis ok">Online</span></div><div class="body" style="padding-top:12px"><div class="grp" style="padding:0px 0 4px">Engines</div><p class="hint" style="margin:0 0 4px">Your sign-ins here are used only for sessions you ask for.</p><div class="tr "><span class="tt">Claude Code<span>2.1.287 · 1 of 1 account available</span></span><span class="btn">Add account</span></div><div class="tr sub"><span class="tt">Hailong<span>~/.orbit/accounts/3f9a1c2e</span></span><span class="vis ok">Signed in</span><span class="st">⋯</span></div><div class="tr "><span class="tt">Codex<span>0.98.0</span></span><span class="btn p">Sign in</span></div><div class="grp" style="padding:16px 0 4px">Members' sign-ins</div><div class="tr "><span class="tt">Mei<span>Claude Code · Since Dec 3, 2026</span></span></div><div class="tr "><span class="tt">Hailong<span>Claude Code · Since Dec 8, 2026</span></span></div><div class="tr "><span class="tt">Somebody who left the team<span>Codex · Since Dec 9, 2026 · Still to be signed out</span></span></div><p class="hint">Only the member who signed in can change a sign-in.</p></div></div></div>
+      <span class="mk" style="left:-10px;top:330px">44</span>
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">53</span>A session waiting for its requester to sign in</span>
+      <div class="win" style="height:460px"><div class="main"><div class="hdr"><span style="white-space:nowrap">Fix the login redirect</span> <span class="chip"><span class="mini">A</span>Acme</span></div><div class="body" style="padding-top:12px"><div class="grp" style="padding:0px 0 4px">For the one who asked</div><div class="card" style="margin-bottom:14px"><div class="t">Waiting for a sign-in</div><div class="ln">Not signed in to Claude Code on this runner. A session runs only on a login of the member who asked for it, never on another member's. It starts once they sign in on the runner's page, or with one of the team's keys.</div><div class="btns" style="justify-content:flex-start;margin-top:10px"><span class="btn p">Open the runner</span></div></div><div class="grp" style="padding:8px 0 4px">For everybody else</div><div class="card" style="margin-bottom:14px"><div class="t">Waiting for a sign-in</div><div class="ln">Not signed in to Claude Code on this runner. A session runs only on a login of the member who asked for it, never on another member's. It starts once they sign in on the runner's page, or with one of the team's keys.</div></div></div></div></div>
+      <span class="mk" style="left:-10px;top:250px">45</span>
+    </div>
+  </div>
+  <div class="row ph4" style="gap:12px;margin-top:26px">
+    <div class="col">
+      <span class="tag new"><span class="no">54</span>iPhone: a MEMBER on the engine page</span>
+      <div class="phone"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">Claude Code</span><span style="width:22px"></span></div><div class="ph-body"><div class="grp" style="padding:0px 0 4px">Accounts</div><div class="tr "><span class="tt">Hailong<span>Signed in</span></span><span class="st" style="color:var(--blue)">⋯</span></div><div class="tr "><span class="tt"><span style="color:var(--blue);font-size:16px">Add account</span></span></div><p class="hint">Your sign-ins here are used only for sessions you ask for.</p><div class="menu" style="left:auto;right:16px;top:250px;width:220px;font-size:16px"><div class="act" style="padding:10px">Rename</div><div class="act" style="padding:10px">Pause…</div><hr><div class="act" style="padding:10px;color:var(--red)">Remove</div></div></div></div>
+      
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">55</span>iPhone: an ADMIN on the runner's page</span>
+      <div class="phone"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">acme-build</span><span style="width:22px"></span></div><div class="ph-body"><div class="grp" style="padding:0px 0 4px">Engines</div><div class="tr "><span class="tt">Claude Code<span>1 of 1 account available</span></span><span class="st">›</span></div><div class="tr "><span class="tt">Codex<span>Signed out</span></span><span class="st">›</span></div><p class="hint">Your sign-ins here are used only for sessions you ask for.</p><div class="grp" style="padding:24px 0 4px">Members' sign-ins</div><div class="tr "><span class="tt">Mei<span>Claude Code · Since Dec 3, 2026</span></span></div><div class="tr "><span class="tt">Hailong<span>Claude Code · Since Dec 8, 2026</span></span></div><div class="tr "><span class="tt">Somebody who left the team<span>Codex · Since Dec 9, 2026 · Still to be signed out</span></span></div><p class="hint">Only the member who signed in can change a sign-in.</p></div></div>
+      
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">56</span>iPhone: waiting, for the one who asked</span>
+      <div class="phone"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">Fix the login redirect</span><span style="width:22px"></span></div><div class="ph-body"><div class="u">Look into why login loops.</div><div class="card" style="margin-bottom:14px"><div class="t">Waiting for a sign-in</div><div class="ln">Not signed in to Claude Code on this runner. A session runs only on a login of the member who asked for it, never on another member's. It starts once they sign in on the runner's page, or with one of the team's keys.</div><div class="btns" style="justify-content:flex-start;margin-top:10px"><span class="btn p">Open the runner</span></div></div></div><div class="ph-comp"><span class="sp">Message</span><span class="send"></span></div></div>
+      
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">57</span>iPhone: the same for everybody else</span>
+      <div class="phone"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">Fix the login redirect</span><span style="width:22px"></span></div><div class="ph-body"><div class="u">Look into why login loops.</div><div class="card" style="margin-bottom:14px"><div class="t">Waiting for a sign-in</div><div class="ln">Not signed in to Claude Code on this runner. A session runs only on a login of the member who asked for it, never on another member's. It starts once they sign in on the runner's page, or with one of the team's keys.</div></div></div><div class="ph-comp"><span class="sp">Message</span><span class="send"></span></div></div>
+      
+    </div>
+  </div>
+  <ul class="notes">
+    <li><i>42</i><span><b>Every member signs in for themselves</b> on a team's runner. The first sign-in to an engine makes an account named after them. The rest of the machine's settings stay an admin's.</span></li>
+    <li><i>43</i><span>A member sees, renames, pauses and removes only their own accounts. There is no "Set as default" and no Default, the machine's own login. Refusals are shown in the server's words.</span></li>
+    <li><i>44</i><span><b>Members' sign-ins</b> is for owners and admins: whose each is, its engine and since when. Nothing on it can be pressed. One of somebody who left is listed until the runner has signed it out.</span></li>
+    <li><i>45</i><span>A session that waits for its requester's sign-in says why in the server's words. Only the one who asked gets to the runner's page from there.</span></li>
   </ul>
 </section>
 
