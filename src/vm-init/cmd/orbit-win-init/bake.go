@@ -31,6 +31,10 @@ import (
 //	bake capture PROFILE MACHINE CPU
 //	    A cold boot of that disk, timed to the agent's hello, the checks, the capture of clean with mapped-ram, and
 //	    /work/base: the compressed backing disk, clean.state, vars.fd, tpm/, toolchain.json and vm.json.
+//	bake size PROFILE CORES
+//	    In a published image, whose base is the 2-core size's: that machine restored and shut down, a cold boot of its
+//	    disk at the other size, the same checks and capture, and /work/base: that size's clean.state, vars.fd, tpm/ and
+//	    vm.json, and a disk.qcow2 of only what changed, backed by the image's own.
 //
 // Progress goes to stderr, the guest's output to stdout, and screenshots of the install to /work/shots.
 
@@ -98,8 +102,11 @@ type baker struct {
 }
 
 func bakeMain(args []string) int {
+	if len(args) == 3 && args[0] == "size" {
+		return bakeSizeMain(args[1], args[2])
+	}
 	if len(args) != 4 || (args[0] != "install" && args[0] != "capture") {
-		fmt.Fprintln(os.Stderr, "Expected bake install|capture PROFILE MACHINE CPU.")
+		fmt.Fprintln(os.Stderr, "Expected bake install|capture PROFILE MACHINE CPU, or bake size PROFILE CORES.")
 		return 2
 	}
 	prof, ok := profiles[args[1]]
@@ -107,16 +114,34 @@ func bakeMain(args []string) int {
 		fmt.Fprintf(os.Stderr, "Unknown profile %q.\n", args[1])
 		return 2
 	}
+	b := newBaker(image{Profile: args[1], Machine: args[2], CPU: args[3], CPUs: guestCPUs, MemoryMiB: guestMemoryMiB}, prof)
+	if args[0] == "capture" {
+		return b.main(b.capture)
+	}
+	return b.main(b.install)
+}
+
+func bakeSizeMain(profileName, cores string) int {
+	from := paths{base: baseDir, scratch: "/work"}
+	size, ok := otherSizes[cores]
+	img, prof, err := readImage(from)
+	if err != nil || !ok || img.Profile != profileName {
+		fmt.Fprintf(os.Stderr, "Expected a size besides 2 in an image of %s; got %q in one of %q (%v).\n", profileName, cores, img.Profile, err)
+		return 2
+	}
+	b := newBaker(img, prof)
+	return b.main(func(ctx context.Context) error { return b.captureSize(ctx, from, size) })
+}
+
+func newBaker(img image, prof profile) *baker {
+	return &baker{img: img, prof: prof, p: paths{base: "/work/base", scratch: "/work"}, iso: "/iso", r: newReaper(),
+		log: log.New(os.Stderr, "bake: ", log.LstdFlags|log.LUTC), out: os.Stdout, settle: settleTime}
+}
+
+func (b *baker) main(run func(context.Context) error) int {
 	syscall.Umask(0o022) // the image build and the Pod's user read base/
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
-	b := &baker{img: image{Profile: args[1], Machine: args[2], CPU: args[3], CPUs: guestCPUs, MemoryMiB: guestMemoryMiB},
-		prof: prof, p: paths{base: "/work/base", scratch: "/work"}, iso: "/iso", r: newReaper(),
-		log: log.New(os.Stderr, "bake: ", log.LstdFlags|log.LUTC), out: os.Stdout, settle: settleTime}
-	run := b.install
-	if args[0] == "capture" {
-		run = b.capture
-	}
 	if err := run(ctx); err != nil {
 		b.log.Printf("failed: %v", err)
 		return 1
@@ -230,6 +255,58 @@ func (b *baker) capture(ctx context.Context) error {
 	if b.prof.secureBoot && !exists(p.tpm()) {
 		return errors.New("the work directory has no TPM state")
 	}
+	if err := b.snapshot(ctx); err != nil {
+		return err
+	}
+	if err := b.convert(); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(p.base, "toolchain.json"), toolchain, 0o644); err != nil {
+		return err
+	}
+	return b.finish()
+}
+
+// captureSize captures another size of the machine in from, over its disk.
+func (b *baker) captureSize(ctx context.Context, from paths, size guestSize) error {
+	// The 2-core disk was taken from a running guest. Windows shuts that guest down itself, so that the new size
+	// starts from a clean disk and not from one that lost its power.
+	if err := prepareScratch(b.r, from, b.prof); err != nil {
+		return err
+	}
+	if err := b.shutDownRestored(ctx, from); err != nil {
+		return fmt.Errorf("shutting down the 2-core guest: %w", err)
+	}
+	b.img.CPUs, b.img.MemoryMiB = size.cpus, size.memoryMiB
+	if err := b.snapshot(ctx); err != nil {
+		return err
+	}
+	if err := b.convert("-F", "qcow2", "-B", from.baseDisk()); err != nil {
+		return err
+	}
+	return b.finish()
+}
+
+func (b *baker) shutDownRestored(ctx context.Context, from paths) error {
+	m, err := startMachine(ctx, b.r, machineSpec{img: b.img, prof: b.prof, p: from, disk: from.overlay(), vars: from.vars(), incoming: true}, newSession())
+	if err != nil {
+		return err
+	}
+	defer m.stop()
+	rctx, cancel := context.WithTimeout(ctx, bootLimit)
+	defer cancel()
+	if err := m.restore(rctx, from.baseState()); err != nil {
+		return err
+	}
+	if _, err := m.link.Greet(rctx, b.img.Profile, true); err != nil {
+		return err
+	}
+	return b.powerOff(ctx, m)
+}
+
+// snapshot boots the work disk cold at the baker's size, checks the guest and captures it into a new base/.
+func (b *baker) snapshot(ctx context.Context) error {
+	p := b.p
 	if err := os.RemoveAll(p.base); err != nil {
 		return err
 	}
@@ -282,12 +359,21 @@ func (b *baker) capture(ctx context.Context) error {
 	}
 	b.img.CapturedAt = time.Now().UTC().Format(time.RFC3339)
 	b.log.Printf("captured in %s with %d bytes free on C:; converting the disk", time.Since(start).Round(time.Millisecond), b.img.BakedFreeBytes)
-	m.stop()
-	// Out-of-order writes let the 8 requests compress in parallel; W1b's in-order convert took 36 minutes.
-	if err := b.r.run("qemu-img", []string{qemuImgBin, "convert", "-m", "8", "-W", "-c", "-O", "qcow2",
-		"-o", "compression_type=zstd,cluster_size=65536", p.overlay(), p.baseDisk()}, p.log("qemu-img"), convertLimit); err != nil {
-		return err
-	}
+	return nil
+}
+
+// convert compresses the stopped machine's disk into base/; backing are qemu-img's options for a disk that holds only
+// what differs from another. Out-of-order writes let the 8 requests compress in parallel; W1b's in-order convert took
+// 36 minutes.
+func (b *baker) convert(backing ...string) error {
+	argv := []string{qemuImgBin, "convert", "-m", "8", "-W", "-c", "-O", "qcow2", "-o", "compression_type=zstd,cluster_size=65536"}
+	argv = append(append(argv, backing...), b.p.overlay(), b.p.baseDisk())
+	return b.r.run("qemu-img", argv, b.p.log("qemu-img"), convertLimit)
+}
+
+// finish completes base/ with the captured machine's UEFI variables, TPM state and vm.json.
+func (b *baker) finish() error {
+	p := b.p
 	if err := copyFile(p.vars(), p.baseVars()); err != nil {
 		return err
 	}
@@ -295,9 +381,6 @@ func (b *baker) capture(ctx context.Context) error {
 		if err := copyDir(p.tpm(), p.baseTPM()); err != nil {
 			return err
 		}
-	}
-	if err := os.WriteFile(filepath.Join(p.base, "toolchain.json"), toolchain, 0o644); err != nil {
-		return err
 	}
 	vm, err := json.MarshalIndent(b.img, "", "  ")
 	if err != nil {

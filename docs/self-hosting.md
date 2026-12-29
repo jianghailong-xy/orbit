@@ -800,10 +800,13 @@ runs as `nobody`, with every capability dropped, and the socket belongs to root 
 
 #### Grafana
 
-Grafana shows what Prometheus collects, in eight dashboards that ship in the repository
+Grafana shows what Prometheus collects, in fifteen dashboards that ship in the repository
 (`deploy/monitoring/grafana/dashboards/`) and load by themselves. Prometheus and [Loki](#logs) are its data sources,
 provisioned (`deploy/monitoring/grafana/provisioning/`); none of these can be changed or deleted from Grafana's UI. To change a dashboard,
-edit its file: Grafana picks the change up within a minute.
+edit its file: Grafana picks the change up within a minute. Those in `infrastructure/` (Ceph, Kubernetes, the database, the host and
+the edge) are in Grafana's Infrastructure folder, and those in `orbit/` in its Orbit folder, with the alert rules. Which
+directory goes in which folder is provisioning, which Grafana reads only as it starts:
+`docker compose restart grafana` applies a change to it.
 
 **It is never on the Orbit origin.** Grafana is published as `127.0.0.1:3030` (`GRAFANA_PORT`) and nowhere else, and
 neither the web gateway nor `gateway/nginx.conf` has a location for it. That is on purpose: the web app keeps its login
@@ -843,6 +846,13 @@ docker compose exec grafana grafana cli admin reset-admin-password "$GRAFANA_ADM
 | Ceph | Health and the active health checks; OSDs up and in; raw and per-pool usage and what each pool can still take; client throughput and operations; OSD apply and commit latency. Empty without a [ceph target](#ceph). |
 | Kubernetes | Are the cluster's metrics targets up and its nodes Ready; Pods by phase and namespace; container restarts; how full each mounted volume claim is; each ResourceQuota against its limit; node conditions; CPU and memory by namespace. Empty without [Kubernetes targets](#kubernetes). |
 | Orbit capacity | How full each limit is ([the capacity gauges](#capacity-metrics)): the managed runner pool by resource, the runners' storage pool and volumes, sandboxes by state and what they hold, the sandbox quota `sandbox-budget` (storage and volume claims used against their hard limits over time) and the sandboxes queued for room, the files and Drive store against its quota, and the Drive accounts near or at their quota. A panel is empty where the deployment has no such limit. |
+| Orbit Cloud runners | [Managed runners](#managed-runners) on Kubernetes: how many are awake and asleep; what the budget still admits; the CPU and memory they use against what they reserve, together and by runner; how full each awake runner's volume is, and the storage pool. Its budget panels are empty without managed runners, the others without [Kubernetes targets](#kubernetes). |
+| Orbit sandboxes | Why a sandbox waits: every resource of the sandbox quota `sandbox-budget` against its hard limit, and what it still admits; sandboxes by state; the queue by cause, its oldest wait and how requests leave it; the sandbox Pods by node, with what each reserves. It shows reservations, not measured use. Empty without [Kubernetes targets](#kubernetes) or sandboxes. |
+| Orbit Hosted apps | Which hosted apps run and are ready, their CPU, memory and volumes, their quota `service-budget`, and the edge that serves them. The apps' own traffic is not measured. Empty without [Kubernetes targets](#kubernetes). |
+| Orbit Drive | The files and Drive store against its capacity; accounts near their quota; Drive requests by status, latency and route; the direct transfer probe; the object store's throughput, with a [ceph target](#ceph); the plugin that mounts Drive in cloud runners, with [Kubernetes targets](#kubernetes). |
+| Orbit watches | How late [watches](watch-operations.md) are evaluated and delivered; watches and deliveries by state; dead letters by cause; evaluations, attempts, wakes, refusals and repairs an hour. |
+| Orbit wiki | The wiki worker's heartbeat and the System model's state; the model queue; how long calls wait and run; calls by outcome and HTTP status; tokens. |
+| Orbit runner link | Runners connected through the [runner link](#runner-link), disconnects, refused handshakes, round trips and request times; the event queue; heartbeats by answer; hints and NATS reconnects; the apiservers' background loops. The link's own panels are empty without the runner link. |
 
 The runner, session, task and capacity gauges are read from the database by every apiserver, so their panels combine them with
 `max`; counters and histograms that each apiserver keeps for its own requests are combined with `sum`. Query the
@@ -874,6 +884,7 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | High p95 latency | The p95 of the last 5 minutes is over 2.5 s. The merge routes, the provider key checks and the runners' Drive change feed, which hold a request open on purpose, are left out. | 10 min |
 | Work queued with no runner online | Sessions are queued, no runner is `online`, and the gauges could be read. | 10 min |
 | Disk over 85% | A filesystem on any monitored machine (tmpfs, overlay and the like left out) is over 85% full and has less than 50 GiB free, so a very large disk with room to spare does not alert. Each machine and mount point alerts on its own. | 5 min |
+| Cluster database disk below 200 GiB free | A filesystem mounted at `/mnt/develop`, where the k3s server keeps its datastore ([K3s deployment](managed-runner-k3s-xfs-deployment.md)), has less than 200 GiB free. No machine with that mount means no data, which is OK. | 5 min |
 | Base backup older than its interval | The newest base backup is older than `ORBIT_BASE_BACKUP_INTERVAL` plus an hour. | 10 min |
 | WAL archiving failing | `pg_stat_archiver`'s last failure is newer than its last success. | 5 min |
 | Off-host backup mirror failing | A poll's off-host copy failed in the last hour. | at once |

@@ -12,7 +12,7 @@
  *   (e) The DTO carries `ownerActions` and `verification` (docs/landing-agent-first-design.md §2.3, 2307):
  *       a drawn Merge is accepted by the approve door, an undrawn one is refused by it, and the 2307
  *       columns read back with their defaults and CHECKs.
- *   (f) A LANDED candidate's DTO carries `sourceTaskTitles`, its tasks' titles in order.
+ *   (f) Every candidate's DTO carries `sourceTasks`, its tasks in order; a LANDED one's also `sourceTaskTitles`.
  *   (g) A LANDED candidate's DTO carries `evidencePictures`: a folder is opened, a reused check brings its original's,
  *       and an earlier attempt's are used only when it passed with the same change.
  *
@@ -666,15 +666,19 @@ test('Landing review fields: needsOwnerReason, decline reason, replacement, boun
   });
 
   // ── (f) sourceTaskTitles ─────────────────────────────────────────────────────────────────────
-  await t.test('(f) only a LANDED DTO carries its tasks\' titles, in order, without a task that is gone', async () => {
+  await t.test('(f) a DTO names its tasks in order in every state, without a task that is gone; only a LANDED one has sourceTaskTitles', async () => {
     const p = await makeProject('titles');
     const [first, second] = p.tasks;
     const landed = await seedCandidate(p, {
       state: 'LANDED', gateVerdict: 'PASS', sourceTaskIds: [second!.id, randomUUID(), first!.id],
     });
     assert.deepEqual((await dtoOf(p.projectId, landed.candidateId)).sourceTaskTitles, ['titles task 2', 'titles task 1']);
-    const failed = await seedCandidate(p, { state: 'FAILED' });
-    assert.equal((await dtoOf(p.projectId, failed.candidateId)).sourceTaskTitles, undefined);
+    const failed = await seedCandidate(p, { state: 'FAILED', sourceTaskIds: [second!.id, randomUUID(), first!.id] });
+    const failedDto = await dtoOf(p.projectId, failed.candidateId);
+    assert.equal(failedDto.sourceTaskTitles, undefined);
+    for (const dto of [failedDto, await dtoOf(p.projectId, landed.candidateId)]) {
+      assert.deepEqual(dto.sourceTasks, [{ id: second!.id, title: 'titles task 2' }, { id: first!.id, title: 'titles task 1' }]);
+    }
   });
 
   // ── (g) evidencePictures ─────────────────────────────────────────────────────────────────────

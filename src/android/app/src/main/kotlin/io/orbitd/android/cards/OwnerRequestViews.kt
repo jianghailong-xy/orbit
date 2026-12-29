@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -39,6 +40,7 @@ import io.orbitd.android.core.cards.ChangeCopy
 import io.orbitd.android.core.cards.GitIdentityRequest
 import io.orbitd.android.core.cards.OwnerCardTranslation
 import io.orbitd.android.core.cards.OwnerRequest
+import io.orbitd.android.core.cards.OwnerRequestOption
 import io.orbitd.android.core.cards.OwnerRequestSecretGrant
 import io.orbitd.android.core.cards.OwnerRequestSecretKey
 import io.orbitd.android.core.cards.OwnerRequestStep
@@ -79,7 +81,7 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
     if (asked.kind == OwnerRequests.PROJECT_REOPEN) { ProjectReopenCard(asked, store, discuss); return }
     if (asked.kind == OwnerRequests.LANDING_POLICY_CHANGE) { LandingPolicyChangeCard(asked, store, discuss); return }
     if (asked.kind == OwnerRequests.SETTINGS_CHANGE && asked.pending) { SettingsChangeCard(asked, store); return }
-    if (!asked.pending) { OwnerRequestResolved(asked, store, runner, now); return }
+    if (!asked.pending) { OwnerRequestResolved(asked, store, runner, open, now); return }
     val l10n = LocalOrbitL10n.current
     // The agent's words in the owner's language (Settings › Translation), flipped whole to its own words by the foot; the doors
     // take the request's id and option indexes, which a translation does not change.
@@ -160,6 +162,7 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
                 press { if (saved != null) provideSaved(request.id, saved) else provide(request.id, typed, name) }
             }
             OwnerRequests.CHANGE -> { val n = maxValue; press { applyChange(request.id, n) } }
+            OwnerRequests.PUBLIC_PREVIEW -> press { confirmPublicPreview(request.id) }
             OwnerRequests.GIT_IDENTITY -> { val name = gitName; val email = gitEmail; press { answerGitIdentity(request.id, name, email) } }
             OwnerRequests.DECISION -> { val words = text.trim().takeIf { it.isNotEmpty() }; pressWords { asWritten -> { done(request.id, chosen, words, asWritten) } } }
             else -> press { done(request.id) }
@@ -192,32 +195,8 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
             Text(OwnerRequests.kindTag(request.kind, l10n), Modifier.background(tone.copy(alpha = 0.16f), RoundedCornerShape(50))
                 .padding(horizontal = 8.dp, vertical = 2.dp).testTag("$tag:kind"), style = MaterialTheme.typography.labelSmall, color = tone)
         }
-        if (request.kind == OwnerRequests.BROWSER_SIGN_IN) {
-            // The agent's reason, quoted as its own words; the session that asked; what signing in there means.
-            if (request.why.isNotBlank()) Text(l10n.t(Sessions.ownerRequestQuoted, mapOf("text" to request.why)), Modifier.testTag("$tag:why"), style = MaterialTheme.typography.bodyMedium)
-            request.askedBySessionTitle?.trim()?.takeIf { it.isNotEmpty() }?.let {
-                Text(OwnerRequests.fromSession(it, l10n), Modifier.testTag("$tag:from-session"), style = MaterialTheme.typography.bodySmall, color = secondary)
-            }
-            Text(l10n.t(Sessions.ownerRequestSignInNote), Modifier.testTag("$tag:notice"), style = MaterialTheme.typography.bodySmall, color = secondary)
-        } else if (request.why.isNotBlank()) MarkdownText(request.why, Modifier.testTag("$tag:why"), open)
-        if (request.blocksTaskIds.isNotEmpty() || request.secretSpec != null) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (request.blocksTaskIds.isNotEmpty()) Fact(l10n.t(Sessions.ownerRequestHoldingUp), "$tag:holding") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    request.blocksTaskIds.forEach { id ->
-                        Text(state.taskTitles[id] ?: l10n.t(Sessions.ownerRequestTask), Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(50))
-                            .clickable(role = Role.Button) { open("orbit-task:$id") }.padding(horizontal = 8.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    }
-                }
-            }
-            request.secretSpec?.let { spec ->
-                Fact(l10n.t(Sessions.ownerRequestDeliveredTo), "$tag:delivered-to") {
-                    Text(keys?.let { OwnerRequests.keysDestination(it, runnerName, l10n) } ?: OwnerRequests.destination(spec, runnerName, l10n),
-                        style = MaterialTheme.typography.bodySmall)
-                }
-                Fact(l10n.t(Sessions.ownerRequestRemoved), "$tag:removed") { Text(OwnerRequests.removedFact(request, l10n), style = MaterialTheme.typography.bodySmall) }
-            }
-        }
+        RequestWhy(request, tag, open)
+        RequestFacts(request, store, runnerName, tag, open)
 
         if (request.kind == OwnerRequests.WIKI_CREATE) WikiCreateFacts(request, store, tag)
         if (request.kind == OwnerRequests.CHANGE) request.changeSpec?.let { spec ->
@@ -312,14 +291,7 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
                 Row(Modifier.fillMaxWidth().selectable(chosen == index, role = Role.RadioButton) { chosen = if (chosen == index) null else index }
                     .testTag("$tag:option:$index"), verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(chosen == index, null)
-                    Column(Modifier.weight(1f)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(option.label, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
-                            if (request.recommendedOption == index) Text(l10n.t(Sessions.ownerRequestRecommended), style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary)
-                        }
-                        option.description?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = secondary) }
-                    }
+                    Column(Modifier.weight(1f)) { OptionWords(option, request.recommendedOption == index) }
                 }
             }
             OutlinedTextField(text, { text = it.take(4000) }, Modifier.fillMaxWidth().focusRequester(focus).testTag("$tag:answer"), enabled = !busy && !closed,
@@ -378,6 +350,103 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
                 style = MaterialTheme.typography.bodySmall, color = secondary)
         }
     }
+}
+
+/** The agent's reason. A sign-in's is quoted as its own words, with the session that asked and what signing in there means. */
+@Composable
+private fun RequestWhy(request: OwnerRequest, tag: String, open: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    if (request.kind == OwnerRequests.BROWSER_SIGN_IN) {
+        // The agent's reason, quoted as its own words; the session that asked; what signing in there means.
+        if (request.why.isNotBlank()) Text(l10n.t(Sessions.ownerRequestQuoted, mapOf("text" to request.why)), Modifier.testTag("$tag:why"), style = MaterialTheme.typography.bodyMedium)
+        request.askedBySessionTitle?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            Text(OwnerRequests.fromSession(it, l10n), Modifier.testTag("$tag:from-session"), style = MaterialTheme.typography.bodySmall, color = secondary)
+        }
+        Text(l10n.t(Sessions.ownerRequestSignInNote), Modifier.testTag("$tag:notice"), style = MaterialTheme.typography.bodySmall, color = secondary)
+    } else if (request.why.isNotBlank()) MarkdownText(request.why, Modifier.testTag("$tag:why"), open)
+}
+
+/** What the request holds up, and where a key goes and when it is removed. */
+@Composable
+private fun RequestFacts(request: OwnerRequest, store: OwnerRequestStore, runnerName: String, tag: String, open: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    val state by store.state.collectAsState()
+    val keys = OwnerRequests.multiSecretKeys(request)
+    if (request.blocksTaskIds.isNotEmpty() || request.secretSpec != null) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (request.blocksTaskIds.isNotEmpty()) Fact(l10n.t(Sessions.ownerRequestHoldingUp), "$tag:holding") {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                request.blocksTaskIds.forEach { id ->
+                    Text(state.taskTitles[id] ?: l10n.t(Sessions.ownerRequestTask), Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(50))
+                        .clickable(role = Role.Button) { open("orbit-task:$id") }.padding(horizontal = 8.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+        request.secretSpec?.let { spec ->
+            Fact(l10n.t(Sessions.ownerRequestDeliveredTo), "$tag:delivered-to") {
+                Text(keys?.let { OwnerRequests.keysDestination(it, runnerName, l10n) } ?: OwnerRequests.destination(spec, runnerName, l10n),
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            Fact(l10n.t(Sessions.ownerRequestRemoved), "$tag:removed") { Text(OwnerRequests.removedFact(request, l10n), style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
+/** What an ended request asked, folded under its row and composed only once opened (web `OwnerRequestDetails`): answering a card must
+ * not be the moment its content becomes unreadable. */
+@Composable
+internal fun OwnerRequestDetails(tag: String, content: @Composable ColumnScope.() -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    var shown by remember(tag) { mutableStateOf(false) }
+    Text(l10n.t(if (shown) Sessions.approvalCoordinatorHideDetails else Sessions.approvalCoordinatorViewDetails) + if (shown) " ▴" else " ▾",
+        Modifier.testTag("$tag:details-toggle").clickable(role = Role.Button) { shown = !shown }.padding(vertical = 4.dp),
+        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+    if (shown) Column(Modifier.fillMaxWidth().testTag("$tag:details").padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+}
+
+/** An ended request's own parts to read again (web `RequestAsked`): nothing left to press but a step's Copy and Open. */
+@Composable
+private fun RequestAsked(asked: OwnerRequest, store: OwnerRequestStore, runnerName: String, tag: String, open: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    var showOriginal by remember(asked.id) { mutableStateOf(false) }
+    val owner = LocalTranslation.current.cardLanguage
+    val translated = remember(asked, owner) { OwnerCardTranslation.ownerRequest(asked, owner) }
+    val request = if (translated != null && !showOriginal) translated else asked
+    if (request.kind == OwnerRequests.LANDING_POLICY_CHANGE) LandingPolicyChangeAsked(request, tag) else RequestWhy(request, tag, open)
+    if (request.kind == OwnerRequests.CHANGE) request.changeSpec?.let {
+        Text("${ChangeCopy.setting(runnerName, l10n)}: ${it.before} → ${it.requested}", Modifier.testTag("$tag:change"), style = MaterialTheme.typography.bodySmall)
+    }
+    if (request.kind == OwnerRequests.GIT_IDENTITY) GitIdentityRequest.of(request)?.let {
+        Text(it.whereSaved(l10n), style = MaterialTheme.typography.bodySmall, color = secondary)
+    }
+    RequestFacts(request, store, runnerName, tag, open)
+    if (request.kind == OwnerRequests.WIKI_CREATE) WikiCreateFacts(request, store, tag)
+    if (!request.steps.isNullOrEmpty()) Steps(request.steps.orEmpty(), tag, open)
+    val picked = request.answer?.option
+    request.options.orEmpty().forEachIndexed { index, option ->
+        Row(Modifier.testTag("$tag:option:$index").semantics { selected = picked == index }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(18.dp).padding(top = 2.dp)) {
+                if (picked == index) Icon(painterResource(R.drawable.ic_check_circle), null, tint = LocalOrbitColors.current.success)
+            }
+            Column(Modifier.weight(1f)) { OptionWords(option, request.recommendedOption == index) }
+        }
+    }
+    request.verifyHint?.let { Text(l10n.t(Sessions.ownerRequestHowToCheck, mapOf("hint" to it)), style = MaterialTheme.typography.bodySmall, color = secondary) }
+    request.ifUnanswered?.let { Text(l10n.t(Sessions.ownerRequestIfNobodyAnswers) + " " + it, Modifier.testTag("$tag:if-unanswered"), style = MaterialTheme.typography.bodySmall, color = secondary) }
+    if (translated != null) CardTranslationFoot(showOriginal, { showOriginal = !showOriginal }, Modifier.testTag("$tag:translation-foot"))
+}
+
+/** An option's label, the recommendation marked, and its description. */
+@Composable
+private fun OptionWords(option: OwnerRequestOption, recommended: Boolean) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(option.label, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+        if (recommended) Text(LocalOrbitL10n.current.t(Sessions.ownerRequestRecommended), style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary)
+    }
+    option.description?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
 /** The red box of a multi-key delivery that failed: which key did not reach the runner, then the reason and what to do. */
@@ -601,9 +670,10 @@ private fun StepValue(value: String, action: String?, onAction: () -> Unit) {
     }
 }
 
-/** A request that has ended, as one row (web `OwnerRequestResolved`): how, who, when, and from which device. */
+/** A request that has ended, as one row (web `OwnerRequestResolved`): how, who, when, and from which device, with what it asked
+ * folded under it. */
 @Composable
-fun OwnerRequestResolved(request: OwnerRequest, store: OwnerRequestStore, runner: (String?) -> String, now: Instant = Instant.now()) {
+fun OwnerRequestResolved(request: OwnerRequest, store: OwnerRequestStore, runner: (String?) -> String, open: (String) -> Unit, now: Instant = Instant.now()) {
     if (request.kind == OwnerRequests.PROJECT_REOPEN && request.state in setOf("DONE", "DECLINED")) { ProjectReopenCard(request, store); return }
     if (request.kind == OwnerRequests.SETTINGS_CHANGE && request.state in setOf("DONE", "DECLINED")) { SettingsChangeFolded(request, store); return }
     val l10n = LocalOrbitL10n.current
@@ -621,40 +691,42 @@ fun OwnerRequestResolved(request: OwnerRequest, store: OwnerRequestStore, runner
         "EXPIRED" -> R.drawable.ic_clock to secondary
         else -> R.drawable.ic_refresh to secondary
     }
-    Row(Modifier.fillMaxWidth().testTag("$tag:resolved").background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-        .padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(painterResource(icon), null, Modifier.size(18.dp).padding(top = 2.dp), tint = tint)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(OwnerRequests.displayTitle(request, l10n), Modifier.testTag("$tag:resolved-title"), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(OwnerRequests.outcomeLine(request, runnerName, l10n), Modifier.testTag("$tag:outcome"), style = MaterialTheme.typography.bodySmall, color = secondary)
-            grant?.let { OwnerRequests.grantLine(it, runnerName, now, l10n = l10n) }?.let {
-                Text(it, Modifier.testTag("$tag:grant"), style = MaterialTheme.typography.bodySmall, color = secondary)
+    Column(Modifier.fillMaxWidth().testTag("$tag:resolved").background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+        .padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(painterResource(icon), null, Modifier.size(18.dp).padding(top = 2.dp), tint = tint)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(OwnerRequests.displayTitle(request, l10n), Modifier.testTag("$tag:resolved-title"), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                Text(OwnerRequests.outcomeLine(request, runnerName, l10n), Modifier.testTag("$tag:outcome"), style = MaterialTheme.typography.bodySmall, color = secondary)
+                grant?.let { OwnerRequests.grantLine(it, runnerName, now, l10n = l10n) }?.let {
+                    Text(it, Modifier.testTag("$tag:grant"), style = MaterialTheme.typography.bodySmall, color = secondary)
+                }
+                failure?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             }
-            failure?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            // With the turn's progress under it, the device leaves the line (web: into the tip), so the column stays two lines.
-            val progress = LocalResolutionTurns.current[key(request.id)]
-            Text(if (progress == null) OwnerRequests.byLine(request, now, l10n = l10n)
-                else OwnerRequests.byLine(request.copy(resolvedClient = null), now, l10n = l10n),
-                Modifier.testTag("$tag:by"), style = MaterialTheme.typography.labelSmall, color = secondary)
-            progress?.let { shown ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(shown.line(l10n) { OwnerReview.receiptTime(it, now) }, Modifier.testTag("$tag:progress"),
-                        style = MaterialTheme.typography.labelSmall, color = secondary)
-                    (shown as? ResolutionProgress.Queued)?.sendNow?.let { send ->
-                        Text(" · ", style = MaterialTheme.typography.labelSmall, color = secondary)
-                        Text(l10n.t(Sessions.ownerRequestProgressSendNow), Modifier.testTag("$tag:send-now").clickable(role = Role.Button, onClick = send),
-                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            Column(horizontalAlignment = Alignment.End) {
+                // With the turn's progress under it, the device leaves the line (web: into the tip), so the column stays two lines.
+                val progress = LocalResolutionTurns.current[key(request.id)]
+                Text(if (progress == null) OwnerRequests.byLine(request, now, l10n = l10n)
+                    else OwnerRequests.byLine(request.copy(resolvedClient = null), now, l10n = l10n),
+                    Modifier.testTag("$tag:by"), style = MaterialTheme.typography.labelSmall, color = secondary)
+                progress?.let { shown ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(shown.line(l10n) { OwnerReview.receiptTime(it, now) }, Modifier.testTag("$tag:progress"),
+                            style = MaterialTheme.typography.labelSmall, color = secondary)
+                        (shown as? ResolutionProgress.Queued)?.sendNow?.let { send ->
+                            Text(" · ", style = MaterialTheme.typography.labelSmall, color = secondary)
+                            Text(l10n.t(Sessions.ownerRequestProgressSendNow), Modifier.testTag("$tag:send-now").clickable(role = Role.Button, onClick = send),
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        }
                     }
                 }
+                if (grant?.state == "ACTIVE") TextButton(onClick = {
+                    busy = true; failure = null
+                    scope.launch { failure = store.act(l10n) { revokeSecret(request.id) }; busy = false }
+                }, enabled = !busy, modifier = Modifier.testTag("$tag:revoke")) { Text(l10n.t(Sessions.ownerRequestRevoke)) }
             }
-            if (grant?.state == "ACTIVE") TextButton(onClick = {
-                busy = true; failure = null
-                scope.launch { failure = store.act(l10n) { revokeSecret(request.id) }; busy = false }
-            }, enabled = !busy, modifier = Modifier.testTag("$tag:revoke")) { Text(l10n.t(Sessions.ownerRequestRevoke)) }
         }
+        Column(Modifier.padding(start = 26.dp)) { OwnerRequestDetails(tag) { RequestAsked(request, store, runnerName, tag, open) } }
     }
 }
 
@@ -699,7 +771,7 @@ fun OwnerRequestInConversation(request: OwnerRequest, store: OwnerRequestStore, 
     val until = snoozes[OwnerRequests.key(request.id)] ?: 0
     if (until > now.toEpochMilli()) LaunchedEffect(until, due) { delay(until - System.currentTimeMillis()); due++ }
     when {
-        !request.pending -> OwnerRequestResolved(request, store, runner, now)
+        !request.pending -> OwnerRequestResolved(request, store, runner, open, now)
         until > now.toEpochMilli() -> OwnerRequestSnoozed(request, until, now)
         else -> OwnerRequestCard(request, store, runner, open, now, focusInput = focused, discuss = discuss)
     }

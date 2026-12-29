@@ -25,7 +25,6 @@ import {
   PREVIEW_COOKIE,
   PREVIEW_COOKIE_SECONDS,
   PREVIEW_NONCE_COOKIE,
-  PREVIEW_PUBLIC_ACK_COOKIE,
   signPreviewCookie,
 } from './preview-auth';
 import { PreviewService } from './preview.service';
@@ -234,20 +233,11 @@ test('owner-only preview authorization and cross-origin handshake', { skip: !PG_
     await refused(f.service.authorize({ host: f.host, method: 'GET', accept: '*/*', cookie: opened.cookie.split(';')[0] }), 503, 'PREVIEW_NOT_READY');
   });
 
-  await t.test('public HTML first visits warn, acknowledgement lasts 24 hours, and webhook POST and JSON requests pass', async () => {
+  await t.test('a public preview opens at once for a browser, a webhook POST and a JSON request', async () => {
     const f = await fixture();
     await makePublic(f);
-    const warning = await f.service.authorize({ host: f.host, method: 'GET', accept: 'text/html', cookie: undefined, rt: '/welcome?x=1' });
-    if (warning.kind !== 'PUBLIC_WARNING') assert.fail(`expected a public warning, got ${warning.kind}`);
-    assert.match(warning.html, /User-hosted content on Orbit Cloud — not affiliated with Orbit\. Never enter your Orbit credentials here\./);
-    assert.match(warning.html, /Continue/);
-    assert.match(warning.html, /\/.orbit\/report/);
-
-    const ack = await f.service.publicAck(f.host, '/welcome?x=1');
-    assert.equal(ack.location, '/welcome?x=1');
-    assert.match(ack.cookie, new RegExp(`^${PREVIEW_PUBLIC_ACK_COOKIE}=1; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=86400$`));
     const opened = await f.service.authorize({
-      host: f.host, method: 'GET', accept: 'text/html', cookie: `tenant=one; ${ack.cookie.split(';')[0]}`,
+      host: f.host, method: 'GET', accept: 'text/html', cookie: 'tenant=one; __Host-orbit_public_ack=1',
     });
     if (opened.kind !== 'ALLOW') assert.fail(`expected a public target, got ${opened.kind}`);
     assert.equal(opened.cookie, 'tenant=one');
@@ -255,6 +245,7 @@ test('owner-only preview authorization and cross-origin handshake', { skip: !PG_
     assert.equal(target.auth, 'public');
 
     for (const input of [
+      { method: 'GET', accept: 'text/html', cookie: undefined },
       { method: 'POST', accept: 'text/html', cookie: undefined },
       { method: 'POST', accept: 'application/json', cookie: undefined },
       { method: 'GET', accept: 'application/json', cookie: undefined },

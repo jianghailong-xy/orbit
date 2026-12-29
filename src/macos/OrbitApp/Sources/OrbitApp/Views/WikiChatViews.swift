@@ -247,16 +247,10 @@ struct WikiChatSideCard: View {
     var width: CGFloat? = nil
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    private var smaller: DynamicTypeSize {
-        let sizes = DynamicTypeSize.allCases
-        let index = sizes.firstIndex(of: typeSize) ?? 0
-        return sizes[max(0, index - 3)]
-    }
-
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         WikiChatPanel(chat: chat, scope: scope, compact: false)
-            .dynamicTypeSize(smaller)
+            .dynamicTypeSize(typeSize.sidebar)
             .clipShape(shape)
             .overlay(shape.strokeBorder(WikiChatInk.borderSubtle))
             .frame(width: width)

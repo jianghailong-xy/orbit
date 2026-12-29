@@ -36,6 +36,20 @@ export function splitProposal(answer: string): { text: string; proposal: GuidePr
   return { text, proposal };
 }
 
+const BLOCK_START = '<orbit_action>';
+
+/**
+ * An answer still being written, as the person may read it: without its proposal lines, and without the start of one,
+ * down to a last `<` that may yet become one.
+ */
+export function draftText(answer: string): string {
+  const { text } = splitProposal(answer);
+  const open = text.indexOf(BLOCK_START);
+  if (open >= 0) return text.slice(0, open).trimEnd();
+  const last = text.lastIndexOf('<');
+  return last >= 0 && BLOCK_START.startsWith(text.slice(last)) ? text.slice(0, last).trimEnd() : text;
+}
+
 /** The reason the model gave, as a card shows it under "The assistant's reason": one line, cut short. */
 export function proposalReason(fields: Readonly<Record<string, unknown>>): string {
   return typeof fields.reason === 'string' ? fields.reason.replace(/\s+/gu, ' ').trim().slice(0, 300) : '';

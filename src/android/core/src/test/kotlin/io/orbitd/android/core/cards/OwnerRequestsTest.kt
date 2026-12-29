@@ -92,6 +92,19 @@ class OwnerRequestsTest {
             OwnerRequests.outcomeLine(made.copy(state = "DECLINED", answer = null, resolutionNote = "Not for this repository"), "mini"))
     }
 
+    /** PUBLIC_PREVIEW: the card, its push and its ended line say what the web's say. */
+    @Test fun aPublicPreviewCardSaysWhatTheWebSays() {
+        val asked = request("""{"id":"p1","kind":"PUBLIC_PREVIEW","state":"PENDING","title":"Make preview port 3000 public?","why":"w",
+            "payload":{"routeId":"rt1","host":"demo.preview.test","publicMinutes":60},"createdAt":"2026-12-29T00:00:00Z"}""")
+        assertTrue(asked.kind in OwnerRequests.kinds)
+        assertEquals(listOf("PUBLIC PREVIEW", "Make public", "Review"),
+            listOf(OwnerRequests.kindTag(asked.kind), OwnerRequests.primary(asked.kind), OwnerRequests.pushAction(asked.kind)))
+        assertEquals("Make preview port 3000 public?", OwnerRequests.displayTitle(asked, OrbitL10n(UiLanguage.EN)))
+        val done = request("""{"id":"p1","kind":"PUBLIC_PREVIEW","state":"DONE","title":"t",
+            "answer":{"publicUntil":"2026-12-29T01:00:00.000Z"},"createdAt":"2026-12-29T00:00:00Z"}""")
+        assertEquals("Public preview approved", OwnerRequests.outcomeLine(done, "mini"))
+    }
+
     private val change = request("""{"id":"c1","kind":"CHANGE","state":"PENDING","title":"Raise Max Concurrent on mini","why":"Queue is long",
         "changeSpec":{"runnerId":"r1","field":"maxConcurrent","requested":6,"before":4},"answer":null,"createdAt":"2026-11-10T07:58:00Z"}""")
 

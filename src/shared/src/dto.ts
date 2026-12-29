@@ -6607,6 +6607,11 @@ export interface InspectionPlan {
     checkName: string;
     reason: string;
   }>;
+  /**
+   * Fresh-review escalation forcing AWAITING_OWNER, blocking durable approval carry-over, and
+   * bypassing coordinator-first routing. Leave unset for routine ASK_OWNER summaries (which belong
+   * in Turn 2 `ownerBrief`).
+   */
   requiresOwnerReview?: {
     reason: string;
   };
@@ -6683,6 +6688,10 @@ export interface ProjectLandingPlanDto {
   staticDiffFindings: string[];
   wikiSourcesUsed: Array<{ wikiId: string; title: string; verified: boolean }>;
   explicitlySkipped: Array<{ checkName: string; reason: string }>;
+  /**
+   * Fresh-review escalation note (explicit `requiresOwnerReview`, unverified-wiki skip note, or
+   * custom sandbox image note). Null for routine ASK_OWNER summaries, which live in `ownerBrief`.
+   */
   requiresOwnerNote: string | null;
   /** Raised by one with each reviewer amendment (2307); 1 for an unamended plan. */
   revision?: number;
@@ -6727,6 +6736,8 @@ export interface ProjectLandingCandidateDto {
   policyRevision: number;
   upstreamRef: string;
   sourceTaskIds: string[];
+  /** The tasks of `sourceTaskIds` with their titles, in their order, without tasks deleted since. Missing from an older server. */
+  sourceTasks?: Array<{ id: string; title: string }>;
   /** On a LANDED candidate: the titles of `sourceTaskIds`, in their order, without tasks deleted since. Missing in every other state and from an older server. */
   sourceTaskTitles?: string[];
   /** On a LANDED candidate: the pictures to show for it, folders opened, at most 12, those of an earlier attempt when

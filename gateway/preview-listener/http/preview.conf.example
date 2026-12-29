@@ -133,6 +133,7 @@ server {
         if ($orbit_preview_action = "stopped-json") {
             rewrite ^ /.orbit/stopped?format=json last;
         }
+        # Only an apiserver from before the warning page was removed answers this: a handover or a rollback.
         if ($orbit_preview_action = "public-warning") {
             rewrite ^ /.orbit/public-warning last;
         }

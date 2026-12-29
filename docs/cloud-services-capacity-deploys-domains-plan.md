@@ -149,6 +149,8 @@ Using **Cloudflare for SaaS (Custom Hostnames)** on `orbitd.app`:
 
 ### 3.4 Warning Page on a Verified Domain (§9.12)
 
+> **Superseded 2026-12-29:** the owner removed the warning page everywhere, so custom domains need no `PUBLIC_WARNING` exception.
+
 - **Yes, the warning page goes away on a verified custom domain** (as §9.12 item 5 already anticipates).
 - `PUBLIC_WARNING` in `src/apiserver/src/preview/preview.service.ts` (*"User-hosted content on Orbit Cloud — not affiliated with Orbit"*) protects `orbitd.app`'s shared domain reputation. On a verified custom domain, the App's owner answers for that domain's reputation, so `authorize()` should skip `PUBLIC_WARNING`, letting visitors, OAuth callbacks, and search engines reach the App directly.
 - Keep `PUBLIC_WARNING` on `*.orbitd.app` (and if custom domain verification is pending or revoked).

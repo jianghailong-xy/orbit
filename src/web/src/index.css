@@ -3617,6 +3617,17 @@ button.toast--pill:focus-visible {
      list never scrolls sideways (titles/previews already ellipsize). */
   overflow-x: hidden;
 }
+/* Where the scrollbar takes its 8px (the ::-webkit-scrollbar rules at the top), it stands in the column's
+   right gutter rather than in the rows, so the rows end where the head's buttons do. The room is kept on a
+   list too short to scroll as well, or its rows would run past them. */
+@media (hover: hover) and (pointer: fine) {
+  @supports selector(::-webkit-scrollbar) {
+    .session-col > .session-col-list {
+      margin-right: -8px;
+      scrollbar-gutter: stable;
+    }
+  }
+}
 /* Recency ("Today", "2–7 days ago", …) / tag section headings over the rows below them.
    Sticky so the heading of the group being scrolled through stays legible, and light enough
    that the rows — not the headings — carry the list's weight. */
@@ -4213,6 +4224,12 @@ button.toast--pill:focus-visible {
   max-height: 480px;
 }
 .job-out-line {
+  --ansi-1: var(--error);
+  --ansi-2: var(--success);
+  --ansi-3: var(--warning);
+  --ansi-4: var(--brand-strong);
+  --ansi-5: #8a3ffc;
+  --ansi-6: #0b7285;
   min-height: 17.6px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -4220,6 +4237,28 @@ button.toast--pill:focus-visible {
 .job-out-line:last-child {
   color: var(--text-1);
 }
+/* The colours a program printed (lib/ansi.ts): the terminal's eight, and grey, in this theme's own. */
+[data-theme='dark'] .job-out-line {
+  --ansi-5: #c39bff;
+  --ansi-6: #4fc3d9;
+}
+.ansi-fg-0, .ansi-fg-7 { color: var(--text-1); }
+.ansi-fg-1 { color: var(--ansi-1); }
+.ansi-fg-2 { color: var(--ansi-2); }
+.ansi-fg-3 { color: var(--ansi-3); }
+.ansi-fg-4 { color: var(--ansi-4); }
+.ansi-fg-5 { color: var(--ansi-5); }
+.ansi-fg-6 { color: var(--ansi-6); }
+.ansi-fg-8 { color: var(--text-3); }
+[class*='ansi-bg-'] { border-radius: 3px; background: var(--text-2); color: var(--bg-raised); }
+.ansi-bg-1 { background: var(--ansi-1); }
+.ansi-bg-2 { background: var(--ansi-2); }
+.ansi-bg-3 { background: var(--ansi-3); }
+.ansi-bg-4 { background: var(--ansi-4); }
+.ansi-bg-5 { background: var(--ansi-5); }
+.ansi-bg-6 { background: var(--ansi-6); }
+.ansi-bold { font-weight: 600; }
+.ansi-dim { opacity: 0.7; }
 .job-out-note,
 .job-out-alike,
 .job-out-fold {
@@ -8280,8 +8319,9 @@ button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
    row of controls pinned to its foot (`.composer-toolbar`), so the text grows upward and never
    moves the `+` or Send. 24px corners, and 24px is also where everything inside starts: the
    corner's curve meets the straight edge 24px in, and the thumbnails, the text and the `+`'s left
-   arm all begin on that line (see `.composer-field` and `.composer-toolbar`). Focus deepens
-   the rim instead of turning it blue: the only coloured rim a composer has is shell mode's.
+   arm all begin on that line (see `.composer-field` and `.composer-toolbar`). Focus leaves
+   the rim as it is, so two composers side by side (a session's and the Assistant's) always match:
+   the caret says where typing goes, and the only rim that differs is shell mode's.
    Its edge is the panels' (docs/mocks/composer-shadow, option 3): the subtle rim and the panel
    elevation, which is no shadow below the drawer breakpoint, where `--panel-shadow` is unset. */
 .composer-box {
@@ -8294,19 +8334,10 @@ button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
   box-shadow: var(--panel-shadow);
   transition: border-color 0.15s;
 }
-.composer-box:focus-within,
-/* Its `+`, its model control or one of its pickers open: focus is in that control's popup, still the
-   box's own, so the box keeps the rim it had when the control was pressed. */
-.composer-box:has(.composer-attach-btn[data-popup-open], .composer-model-chip[data-popup-open], .orbit-select[data-open]) {
-  border-color: color-mix(in srgb, var(--text-1) 28%, var(--border));
-}
-/* `!cmd` shell mode: the whole box reads as a command line, not a message box. Unlike the
-   focus rim above this holds whether or not the composer is focused — the mode is a property
-   of the draft, so clicking away and back must not make it look like an ordinary message
-   again. Listed after :focus-within (equal specificity) so it wins over the focused rim. */
-.composer-box-shell,
-.composer-box-shell:focus-within,
-.composer-box-shell:has(.composer-model-chip[data-popup-open], .orbit-select[data-open]) {
+/* `!cmd` shell mode: the whole box reads as a command line, not a message box. This holds whether
+   or not the composer is focused — the mode is a property of the draft, so clicking away and back
+   must not make it look like an ordinary message again. */
+.composer-box-shell {
   border-color: var(--error);
 }
 /* The messages nothing has read yet (PendingTray), one row each (docs/mocks/steer-tray): the band's
@@ -8693,8 +8724,8 @@ button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
   -webkit-text-fill-color: var(--text-1);
 }
 /* A borderless textarea has its own brand-coloured `:focus-visible` outline. Inside the composer
-   that paints a second blue ring around the textarea, nested inside the box's own `:focus-within`
-   border — one focus affordance, drawn twice. The box border stays; this one goes. */
+   that paints a blue ring around the textarea, nested inside the box's own border. The composer
+   shows focus by its caret alone, so this one goes. */
 .composer-field textarea.orbit-textarea:focus-visible {
   outline: none;
 }
@@ -9323,8 +9354,8 @@ button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
 .composer-model-chip.is-smart .composer-model-name {
   color: var(--brand-strong);
 }
-/* A free-model trial session (board free-model-trial/01 ③): "<label> · Free trial" on a green ground, for the
-   whole session, so weaker results are understood. */
+/* A free-model trial session (board free-model-trial/01 ③): "<label> · Free trial" on a green ground, while
+   it runs a free model, so weaker results are understood. */
 .composer-model-chip.is-free-trial {
   border: 1px solid var(--success-border);
   background: var(--success-bg);
@@ -35916,13 +35947,13 @@ td > .routing-report-tier + .model-routing-flag {
   .app-shell > .task-detail-panel.panel,
   .app-shell > .project-task-slot,
   .settings-shell:not(.settings-shell--narrow) > .settings-main,
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel, .app-panel),
   .app-shell > .app-html-column {
     margin: var(--panel-gap) var(--panel-gap) var(--panel-gap) 0;
   }
   .app-shell > .task-detail-panel.panel,
   .app-shell > .project-task-slot,
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel, .app-panel),
   .app-shell > .app-html-column {
     height: auto;
   }
@@ -35931,7 +35962,7 @@ td > .routing-report-tier + .model-routing-flag {
     min-height: 0;
   }
   .app-shell :is(.help-drawer, .guide-panel),
-  .settings-shell:not(.settings-shell--narrow) > :is(.help-drawer, .guide-panel),
+  .settings-shell:not(.settings-shell--narrow) > :is(.help-drawer, .guide-panel, .app-panel),
   .app-shell > .app-html-column {
     overflow: hidden;
   }
@@ -35988,6 +36019,7 @@ td > .routing-report-tier + .model-routing-flag {
     background: none;
     box-shadow: none;
   }
+  .settings-shell .app-panel.is-task-host > .session-project-task-host > :is(.help-drawer, .guide-panel),
   .app-shell :is(.session-col, .app-html-column).is-task-host.panel--float > .session-project-task-host > :is(.help-drawer, .guide-panel) {
     border: 0;
     border-radius: 0;
@@ -36006,11 +36038,27 @@ td > .routing-report-tier + .model-routing-flag {
   }
 }
 
+/* In the project column the column itself stays, so a landing's details, or a task the reader pressed, slide into its
+   list's place, and "‹" slides the list back in from the other side. A task the page shows by itself (its own run's
+   conversation) does not move: it would on every switch of conversation. */
+@media (min-width: 961px) and (prefers-reduced-motion: no-preference) {
+  .app-shell .project-task-panel.is-docked.is-in-column > .landing-details-panel,
+  .app-shell .project-task-panel.is-docked.is-in-column.is-pressed-open > .task-detail-panel {
+    animation: tdp-slide-in 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .app-shell .session-project-column.is-back-to-list > * {
+    animation: column-list-return 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+}
+@keyframes column-list-return {
+  from { transform: translateX(-24px); opacity: 0; }
+}
+
 .app-shell :is(.session-col, .app-html-column).is-task-host {
   padding: 0;
   overflow: hidden;
 }
-.app-shell .session-project-task-host {
+:is(.app-shell, .settings-shell) .session-project-task-host {
   display: flex;
   flex: 1;
   min-height: 0;

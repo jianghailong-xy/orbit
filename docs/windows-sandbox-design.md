@@ -13,8 +13,8 @@ ephemeral lifecycle of Android. [Linux sandbox design](sandbox-design.md) · [An
 | Decision | v1 contract |
 | --- | --- |
 | D1 · Lifetime | One ephemeral Pod per machine. Restore the image's `clean` RAM checkpoint into a thin writable overlay on local NVMe. Reset the live machine in place. Stop discards its state. Windows has no Ceph PVC, kept storage or `sandbox_wake`. |
-| D2 · Profiles | Offer exactly one profile, `win11-dev`, the default for Windows. It selects an Orbit image pinned by digest. Users choose a profile, never a version, an image or a size. |
-| D3 · Size and quota | The profile requests **2 CPU, 8 GiB memory, 16 GiB ephemeral storage and one KVM slot**. CPU may burst to 4 cores. Memory and ephemeral limits equal the requests. The guest has 4 vCPU and 6 GiB. There is no limit on how many an account runs: a create with no room queues under S29. |
+| D2 · Profiles | Offer exactly one profile, `win11-dev`, the default for Windows. It selects an Orbit image pinned by digest. Users choose a profile and a size (D3), never a version or an image. |
+| D3 · Size and quota | **4 cores (the default) or 2**, by the create's `cpu` (owner, 2026-12-29; until then 2 alone). Memory is 4 GiB a core, as on Linux, 2 GiB of it outside the guest. 4 cores: a 16 GiB Pod, a guest of 8 vCPU and 14 GiB, a burst to 8 cores. 2 cores: an 8 GiB Pod, a guest of 4 vCPU and 6 GiB, a burst to 4. Either requests **2 CPU, all its memory, 16 GiB ephemeral storage and one KVM slot**. Memory is requested whole, unlike Linux's half, because a guest keeps the RAM it has touched. The disk is the same for both. 6 and 8 cores wait for a node with more cores. There is no limit on how many an account runs: a create with no room queues under S29. |
 | D4 · Node | Ship on **workstation (.3)**, sharing its two KVM slots with Android. Raise `sandbox-budget` ephemeral storage **from 8 GiB to 40 GiB**. CPU and memory stay at 4 / 32 GiB. This change is required: at 8 GiB, quota refuses every Windows Pod. |
 | D5 · Interaction | Use the Linux exec operations (`run`, `attach`, `kill`, `tar-in`, `tar-out`) in PowerShell 7, plus Android's one-shot PNG capture and reset. `--seed checkout` places the checkout in `C:\work`. A live viewer, VNC and RDP are deferred to v1.1. |
 | D6 · Licensing | **Owner-only.** The image is built from Microsoft's evaluation media and rebuilt monthly. No other account gets Windows until the owner settles production licensing. See §9. |
@@ -83,12 +83,12 @@ Linux and Android are unaffected.
 | `enabled` | Boolean. |
 | `nodeSelector` | Exact map. On .3: `kubernetes.io/hostname=workstation`, `kubernetes.io/os=linux`, `kubernetes.io/arch=amd64`. |
 | `kvmResourceName`, `kvmGid` | `devices.kubevirt.io/kvm` and the numeric group of `/dev/kvm` on the node (**105** on .3). |
-| `profiles` | Map keyed by the D2 identifier, `win11-dev`. Its entry: `image` (trusted registry/repository plus `@sha256:` and 64 hex digits), `cpuMillis: 2000`, `cpuLimitMillis: 4000`, `memoryMiB: 8192`, `ephemeralMiB: 16384`, `guestCpus: 4`, `guestMemoryMiB: 6144`, `tpm: true`, `secureBoot: true`. |
+| `profiles` | Map keyed by the D2 identifier, `win11-dev`. Its entry: `image` (trusted registry/repository plus `@sha256:` and 64 hex digits), `cpuMillis: 2000`, `cpuLimitMillis: 4000`, `memoryMiB: 8192`, `ephemeralMiB: 16384`, `guestCpus: 4`, `guestMemoryMiB: 6144`, `tpm: true`, `secureBoot: true`: the 2-core size. `cores: [2, 4]` when the image has the 4-core checkpoint too. Without it the image has 2 cores alone, and that is the default. |
 | `canary` | Defaults `intervalSeconds: 600`, `deadlineSeconds: 180`, `bootTimeoutSeconds: 60`. Positive whole seconds, with the deadline above the boot timeout. 60 s is five times the slowest cold-NVMe restore. |
 
 There is **no key Secret field**. The guest exposes no network service, and the control channel is a private
 virtio-serial port. Reject missing values, unknown profiles, floating tags, unqualified device names, an empty
-selector or probe set, and sizes outside D3. These are operator inputs. A create can select only a profile.
+selector or probe set, and sizes outside D3. These are operator inputs. A create can select only a profile and one of its sizes: another `cpu` is `400 WINDOWS_SIZE_UNKNOWN`.
 
 | Profile | Guest | Extra outer-Pod pieces | Evaluation window |
 | --- | --- | --- | --- |
@@ -120,11 +120,19 @@ Then compact the disk (`sdelete -z`, TRIM), boot cold on .3 and capture `clean` 
 
 A change to QEMU, OVMF, the machine type, the CPU model, swtpm or the guest requires a new image. Cold boot is a build step only.
 
+**Sizes.** A checkpoint restores only at the vCPUs and memory it was captured with, so each size has its own. The 2-core
+machine is the base. The 4-core one is captured over it, in the published 2-core image: that machine is restored and
+shut down by Windows, its disk boots cold with 8 vCPU and 14 GiB, and the same checks and capture run. No second
+Windows Setup is needed. `ORBIT_WINDOWS_CORES=4` on a Pod makes PID 1 restore it; without it PID 1 restores the base. The
+readiness canary is the default size's Pod. The 2-core checkpoint has no canary of its own while 4 cores is the default:
+its network confinement is the same, and every start proves itself before it is ready (§5).
+
 **Disk layout.** The image carries, read-only under `/opt/orbit/base`:
 - the compressed qcow2 backing disk;
 - the RAM file `clean.state` (6.04 GiB logical, 2.85–3.29 GiB allocated);
 - `vars.fd`;
-- for `win11-dev`, the TPM state.
+- for `win11-dev`, the TPM state;
+- `4/`: the same files for 4 cores, where `disk.qcow2` holds only what differs from the base's and is backed by it.
 
 PID 1 creates a thin qcow2 overlay, a VARS copy and a TPM-state copy under `/scratch`. Backing files always resolve inside the pinned image, which containerd keeps on `/` (NVMe).
 No seed extraction or full-disk copy occurs on create. Disable automatic snapshot saves. A restore failure ends startup with its reason.

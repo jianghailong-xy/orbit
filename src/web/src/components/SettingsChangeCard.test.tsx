@@ -197,7 +197,7 @@ describe('the SETTINGS_CHANGE card', () => {
     await press(button('Save changes'));
     expect(writes).toEqual([{ path: `/owner-requests/${REQUEST_ID}/apply-settings`, method: 'POST', body: undefined }]);
     const folded = host.querySelector('.settings-change-folded.is-done')!;
-    expect(words(folded)).toBe('✓ Changed 2 settings · Undo');
+    expect(words(folded)).toBe('✓ Changed 2 settings · Undo View details');
     expect(host.querySelector('.approval-card')).toBeNull();
 
     await press(button('Undo'));
@@ -206,7 +206,7 @@ describe('the SETTINGS_CHANGE card', () => {
       method: 'PATCH',
       body: { translationEnabled: false, translationLanguage: 'en' },
     });
-    expect(words(host.querySelector('.settings-change-folded'))).toBe('✓ Changed 2 settings · Undone');
+    expect(words(host.querySelector('.settings-change-folded'))).toBe('✓ Changed 2 settings · Undone View details');
   });
 
   it('Enter saves the card', async () => {
@@ -233,7 +233,7 @@ describe('the SETTINGS_CHANGE card', () => {
       method: 'POST',
       body: { reason: 'Only the replies, not my messages.' },
     }]);
-    expect(words(host.querySelector('.settings-change-folded.is-declined'))).toBe('Declined');
+    expect(words(host.querySelector('.settings-change-folded.is-declined'))).toBe('Declined View details');
   });
 
   it('a 409 SETTINGS_STALE folds the card to "This setting changed since it was proposed."', async () => {
@@ -260,14 +260,23 @@ describe('the SETTINGS_CHANGE card', () => {
       </>,
     );
     expect([...host.querySelectorAll('.settings-change-folded')].map(words)).toEqual([
-      '✓ Changed 2 settings · Undo',
-      'Declined',
+      '✓ Changed 2 settings · Undo View details',
+      'Declined View details',
     ]);
   });
 
   it('a saved card offers no Undo once the owner has changed those settings again', async () => {
     me = { ...me, changedBy: {} };
     await mount(<OwnerRequestCard request={settingsRequest({ state: 'DONE' })} now={NOW} />);
-    expect(words(host.querySelector('.settings-change-folded'))).toBe('✓ Changed 2 settings');
+    expect(words(host.querySelector('.settings-change-folded'))).toBe('✓ Changed 2 settings View details');
+  });
+
+  it.each(['DONE', 'DECLINED'] as const)('a %s card still says which settings and why, once opened', async (state) => {
+    await mount(<OwnerRequestCard request={settingsRequest({ state })} now={NOW} />);
+    expect(host.querySelector('[data-setting-key]')).toBeNull();
+    await press(button('View details'));
+    expect([...host.querySelectorAll('[data-setting-key]')].map((row) => row.getAttribute('data-setting-key')))
+      .toEqual(['translationEnabled', 'translationLanguage']);
+    expect(host.textContent).toContain('you asked to read replies in Chinese.');
   });
 });

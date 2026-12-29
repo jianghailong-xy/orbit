@@ -171,6 +171,12 @@ final class OwnerRequestsModel {
         adopt(try await api.applyOwnerRequestLandingPolicy(request.id))
     }
 
+    /// A PUBLIC_PREVIEW card's Make public: the server opens the preview to anyone with its link and answers with the
+    /// card, DONE.
+    func confirmPublicPreview(_ request: OwnerRequest) async throws {
+        adopt(try await api.confirmOwnerRequestPublicPreview(request.id))
+    }
+
     func decline(_ request: OwnerRequest, reason: String, sendAsWritten: Bool = false) async throws {
         adopt(try await api.declineOwnerRequest(request.id, reason: reason, sendAsWritten: sendAsWritten))
     }

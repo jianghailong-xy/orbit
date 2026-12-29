@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, type JSX } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OwnerRequest } from '../lib/ownerRequests';
 import { LANDING_POLICY_CHANGE_COPY as COPY } from '../lib/landingPolicy';
-import { LandingPolicyChangeCard } from './LandingPolicyChangeCard';
+import { OwnerRequestResolved } from './OwnerRequestCard';
+import { LandingPolicyChangeCard, LandingPolicyChangeFolded } from './LandingPolicyChangeCard';
 
 /**
  * The LANDING_POLICY_CHANGE card's policy section (docs/mocks/landing-policy-diff, Codex's option): the summary line
@@ -52,13 +53,13 @@ function request(payload: Record<string, unknown>): OwnerRequest {
 let root: Root | null = null;
 let host: HTMLElement;
 
-async function mount(req: OwnerRequest) {
+async function mount(req: OwnerRequest, Card: (props: { request: OwnerRequest }) => JSX.Element = LandingPolicyChangeCard) {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
   const qc = new QueryClient();
   await act(async () => {
-    root!.render(<QueryClientProvider client={qc}><LandingPolicyChangeCard request={req} /></QueryClientProvider>);
+    root!.render(<QueryClientProvider client={qc}><Card request={req} /></QueryClientProvider>);
   });
 }
 
@@ -134,5 +135,19 @@ describe('LandingPolicyChangeCard policy section', () => {
     await pick(COPY.VIEW_PROPOSED);
     expect(host.querySelectorAll('.landing-policy-change-fold')).toHaveLength(0);
     expect(host.querySelector('.is-folded, .landing-policy-change-reason-folded')).toBeNull();
+  });
+
+  // The first is what the press leaves, the second what the conversation draws once the request is read back.
+  it.each([['folded', LandingPolicyChangeFolded], ['resolved', OwnerRequestResolved]] as const)('an answered card (%s) still shows the change and the reason, once opened', async (_, Card) => {
+    for (const state of ['DONE', 'DECLINED'] as const) {
+      await mount({ ...request({ previousPolicyText: PREVIOUS, proposedPolicyText: PROPOSED }), state }, Card);
+      expect(box()).toBeNull();
+      const open = [...host.querySelectorAll('button')].find((b) => b.textContent === 'View details')!;
+      await act(async () => { open.click(); });
+      expect(box()?.textContent).toBe('(2) unit tests pass, excluding a.spec.ts, b.spec.ts;');
+      expect(host.textContent).toContain('b.spec.ts already fails on main.');
+      act(() => root?.unmount());
+      host.remove();
+    }
   });
 });

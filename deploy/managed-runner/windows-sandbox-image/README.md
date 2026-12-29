@@ -40,7 +40,9 @@ captured with.
 
    It builds and pushes `orbit-windows-baker:<commit>`, bakes the profile unless the registry has its image, builds the
    device image over the bake, pushes `orbit-windows-<profile>:<commit>`, then deletes the local image and the build's
-   cache. Finally it reads the image back from the registry, checks its labels against the commit, and prints its
+   cache. Before that last build it captures the 4-core
+   machine in a Pod of the 2-core image, which it pushes as `orbit-windows-<profile>-2core:<commit>` (see
+   [The 4-core size](#the-4-core-size)). Finally it reads the image back from the registry, checks its labels against the commit, and prints its
    `sandbox.windows.profiles` entry.
 3. Pre-pull the digest on .3 before the profile names it (§9). Keep at most two revisions.
 4. Delete `/var/lib/orbit-windows-bake/<commit>` (about 20 GiB) once no rewrap of that bake is planned.
@@ -52,6 +54,18 @@ Running it again is safe. An image already in the registry is kept, and a bake r
 The guest, its agent and the checkpoint stay as they were. The publisher refuses if `image.lock` changed in between.
 Once the bake's directory is gone, `ORBIT_WINDOWS_REWRAP=<registry>/orbit-windows-<profile>@sha256:…` does the same from
 that published image (the `rewrap` target): its layers are reused, so the node pulls only the new PID 1's layers, a few MB.
+
+## The 4-core size
+
+`bake.sh PROFILE IMAGE COMMIT 4` captures the 4-core machine over a published 2-core image, named by digest, in one Pod of
+that image (16 GiB of memory, up to 8 CPU), and leaves it in `/var/lib/orbit-windows-bake/<commit>/<profile>-4/base`. The
+publisher runs it and adds the result as `/opt/orbit/base/4`. It needs 30 GiB on `/` under 85 %, where the kubelet starts
+to delete images. It does not install Windows: with `ORBIT_WINDOWS_REWRAP` set to the image in production, the publisher
+adds 4 cores to that image, and the 2-core checkpoint stays byte for byte as it was. The evaluation must still have 60
+days left at the capture, so an older image needs a new bake first.
+
+A profile offers 4 cores only when its entry says `"cores": [2, 4]`, as the publisher prints it. **Order:** deploy the
+apiserver first, then pre-pull the image, then change the image and `cores` in the profile together.
 
 ## Restore-time tasks
 

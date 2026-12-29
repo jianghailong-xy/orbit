@@ -405,7 +405,7 @@ build_stage() {
   fi
   for image in "${absent[@]}"; do
     echo "==> Pushing $image"
-    docker push "$image"
+    push_image "$image"
   done
   if [ "$PRUNE" -eq 1 ]; then
     echo "==> Pruning dangling images on $(hostname)"

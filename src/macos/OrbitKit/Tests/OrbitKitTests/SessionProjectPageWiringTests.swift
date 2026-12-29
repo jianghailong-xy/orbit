@@ -538,10 +538,12 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let agents = code(try appSource("Views/AgentsView.swift"))
         let detail = try slice(agents, from: "struct AgentConsoleDetail: View {", to: "private var detailContent: some View {")
         XCTAssertTrue(detail.contains("app.iPadProjectColumnAddress"))
-        XCTAssertTrue(detail.contains("SessionProjectPage(address: address, rowNavigation: .selection)"),
-                      "docked beside the conversation")
-        XCTAssertTrue(detail.contains("onClose: { app.setIPadProjectColumnFolded(true) })"),
-                      "floating over a narrow conversation, with ✕")
+        XCTAssertEqual(detail.components(separatedBy: "onClose: { app.setIPadProjectColumnFolded(true) })").count - 1, 2,
+                       "docked beside the conversation or floating over it, with ✕ (owner 2026-12-28)")
+        XCTAssertEqual(detail.components(separatedBy: "IPadSidebarDivider(stored: $").count - 1, 2,
+                       "the docked column and the docked task are each dragged to a width of their own")
+        XCTAssertFalse(detail.contains("systemGroupedBackground"),
+                       "the project's column and a docked task are white to the top, as the conversation is")
         XCTAssertTrue(detail.contains("app.updateIPadProjectColumnLayout(detailWidth: width)"))
 
         let app = code(try appSource("AppModel.swift"))
@@ -561,10 +563,12 @@ final class SessionProjectPageWiringTests: XCTestCase {
 
         let page = code(try appSource("Views/SessionProjectPage.swift"))
         let projectRow = try slice(page, from: "struct SessionProjectListRow: View {", to: "\n}\n")
-        XCTAssertTrue(projectRow.contains(".listRowBackground(holdsOpenConversation ? Color.accentColor : nil)"),
-                      "the project row lights as the list's own selection while its coordinator or a member is open")
-        XCTAssertTrue(projectRow.contains(".environment(\\.backgroundProminence, holdsOpenConversation ? .increased : .standard)"),
-                      "its text reads as a selected row's")
+        XCTAssertTrue(projectRow.contains("lit: lit"),
+                      "the project row lights while its coordinator or a member is open")
+        let shell = code(try appSource("Views/SessionListRow.swift"))
+        XCTAssertTrue(shell.contains(".listRowBackground(selected ? SessionRowSelectionFill() : nil)"),
+                      "both of the iPad's lists light the open row with the same soft fill")
+        XCTAssertTrue(shell.contains("navigation == .selection && (lit || app.isHighlightedRow("), "never on a phone")
         let showing = try slice(app, from: "func isIPadProjectColumnShowing(_ projectID: String) -> Bool {", to: "\n    }")
         XCTAssertTrue(showing.contains("guard taskOverPageID == nil else { return false }"),
                       "the button is not lit while a task holds the right-hand slot")
@@ -649,7 +653,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertFalse(first.contains("landingCard"), "the legacy project-header Landing card is removed")
         XCTAssertTrue(first.contains("ProjectNotDoneCard(subject: subject, confirmedAt: app.projectSessionsConfirmedAt, onReopen: {"),
                       "a done project's ending still takes its place")
-        let card = try slice(page, from: "private var progressCard: some View {", to: "\n    }")
+        let card = try slice(page, from: "private var progressBox: some View {", to: "\n    }")
         XCTAssertFalse(card.contains("landingLine"), "the landing is no longer a row inside the progress card")
         XCTAssertFalse(page.contains("ProjectLandingCardView"), "the legacy Landing card is removed")
         XCTAssertFalse(page.contains("ProjectLandingJobsSheet"), "the legacy Landing jobs sheet is removed")
@@ -915,7 +919,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let raw = try appSource("Views/SessionProjectPage.swift")
         let source = code(raw)
         let page = try slice(source, from: "struct SessionProjectPage: View {", to: "\n}\n")
-        let card = try slice(page, from: "private var progressCard: some View {", to: "\n    }")
+        let card = try slice(page, from: "private var progressBox: some View {", to: "\n    }")
         let order = try ["progressLine", "startLine"].map {
             try XCTUnwrap(card.range(of: $0)?.lowerBound)
         }

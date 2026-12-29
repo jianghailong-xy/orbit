@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { AgentProvider } from '@orbit/shared';
+import { AgentProvider, t as englishT } from '@orbit/shared';
 import {
+  accountChoices,
   brandForProvider,
   CODEX_POOL_ON_CLAUDE_NOTICE,
   currentEngineChoice,
@@ -556,6 +557,25 @@ describe('the runner’s Antigravity (Google) accounts, on Antigravity’s own s
     ]);
     // The Provider menu may still say how the engine signs in.
     expect(row?.labelDetail).toBe('Google account');
+  });
+
+  it('weighs only the buckets a session on the model spends', () => {
+    const spentThirdParty = {
+      antigravity: {
+        provider: 'antigravity',
+        buckets: [bucket('gemini-weekly', 'weekly', 0.98), bucket('gemini-5h', '5h', 0.94), bucket('3p-weekly', 'weekly', 0), bucket('3p-5h', '5h', 1)],
+        accounts: { '5c2e91a0': { provider: 'antigravity', buckets: [bucket('gemini-5h', '5h', 0.21), bucket('3p-weekly', 'weekly', 1)] } },
+      },
+    } as never;
+    const [, health] = engines([{ id: 'default', auth: 'yes' }, { id: '5c2e91a0', name: 'Work', auth: 'yes' }]);
+    const on = (model?: string) => accountChoices(ANTIGRAVITY, health, spentThirdParty, englishT, model);
+    expect(on('gemini-4-neon')).toEqual([
+      { id: 'default', label: 'Default', quota: 'gemini-5h 6%' },
+      { id: '5c2e91a0', label: 'Work', quota: 'gemini-5h 79%' },
+    ]);
+    const spent = { id: 'default', label: 'Default', quota: '3p-weekly 100%', nearLimit: true };
+    expect(on('claude-opus-5-5')).toEqual([spent, { id: '5c2e91a0', label: 'Work', quota: '3p-weekly 0%' }]);
+    expect(on()?.[0]).toEqual(spent);
   });
 
   it('lists none for one account, or for a sign-in that cannot run', () => {

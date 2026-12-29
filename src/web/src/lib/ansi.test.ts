@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { stripAnsi } from './ansi';
+import { ansiSpans, stripAnsi } from './ansi';
 
 const ESC = String.fromCharCode(27);
 
@@ -25,5 +25,19 @@ describe('stripAnsi', () => {
 
   it('strips cursor/erase CSI sequences too, not just colours', () => {
     expect(stripAnsi(`loading${ESC}[2K${ESC}[Gdone`)).toBe('loadingdone');
+  });
+});
+
+describe('ansiSpans', () => {
+  it('splits a line by its colours, drops other codes, and ends a cut one', () => {
+    expect(ansiSpans('a \x1b[33m\x1b[2m✓\x1b[22m\x1b[39m b\x1b[2K\x1b[3')).toEqual([
+      { text: 'a ', className: '' }, { text: '✓', className: 'ansi-fg-3 ansi-dim' }, { text: ' b', className: '' },
+    ]);
+  });
+  it('draws an inverse colour behind the text, and reads past colours it does not draw', () => {
+    expect(ansiSpans('\x1b[1;7;31m FAIL \x1b[0m x \x1b[38;5;196my\x1b[90mz')).toEqual([
+      { text: ' FAIL ', className: 'ansi-bg-1 ansi-bold' }, { text: ' x ', className: '' },
+      { text: 'y', className: '' }, { text: 'z', className: 'ansi-fg-8' },
+    ]);
   });
 });

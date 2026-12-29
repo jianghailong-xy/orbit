@@ -27,21 +27,30 @@ type paths struct {
 	scratch string // the emptyDir
 }
 
-func (p paths) run() string            { return filepath.Join(p.scratch, "run") }
-func (p paths) control() string        { return filepath.Join(p.run(), "control.sock") }
-func (p paths) qmp() string            { return filepath.Join(p.run(), "qmp.sock") }
-func (p paths) agent() string          { return filepath.Join(p.run(), "agent.sock") }
-func (p paths) passt() string          { return filepath.Join(p.run(), "passt.sock") }
-func (p paths) swtpm() string          { return filepath.Join(p.run(), "swtpm.sock") }
-func (p paths) tpm() string            { return filepath.Join(p.run(), "tpm") }
-func (p paths) serial() string         { return filepath.Join(p.run(), "serial.log") }
-func (p paths) overlay() string        { return filepath.Join(p.scratch, "disk.qcow2") }
-func (p paths) vars() string           { return filepath.Join(p.scratch, "vars.fd") }
-func (p paths) baseDisk() string       { return filepath.Join(p.base, "disk.qcow2") }
-func (p paths) baseState() string      { return filepath.Join(p.base, "clean.state") }
-func (p paths) baseVars() string       { return filepath.Join(p.base, "vars.fd") }
-func (p paths) baseTPM() string        { return filepath.Join(p.base, "tpm") }
-func (p paths) imageConfig() string    { return filepath.Join(p.base, "vm.json") }
+func (p paths) run() string         { return filepath.Join(p.scratch, "run") }
+func (p paths) control() string     { return filepath.Join(p.run(), "control.sock") }
+func (p paths) qmp() string         { return filepath.Join(p.run(), "qmp.sock") }
+func (p paths) agent() string       { return filepath.Join(p.run(), "agent.sock") }
+func (p paths) passt() string       { return filepath.Join(p.run(), "passt.sock") }
+func (p paths) swtpm() string       { return filepath.Join(p.run(), "swtpm.sock") }
+func (p paths) tpm() string         { return filepath.Join(p.run(), "tpm") }
+func (p paths) serial() string      { return filepath.Join(p.run(), "serial.log") }
+func (p paths) overlay() string     { return filepath.Join(p.scratch, "disk.qcow2") }
+func (p paths) vars() string        { return filepath.Join(p.scratch, "vars.fd") }
+func (p paths) baseDisk() string    { return filepath.Join(p.base, "disk.qcow2") }
+func (p paths) baseState() string   { return filepath.Join(p.base, "clean.state") }
+func (p paths) baseVars() string    { return filepath.Join(p.base, "vars.fd") }
+func (p paths) baseTPM() string     { return filepath.Join(p.base, "tpm") }
+func (p paths) imageConfig() string { return filepath.Join(p.base, "vm.json") }
+
+// ofSize is where a size's machine is: 2 cores' at the base itself, any other's in the directory its cores name,
+// whose disk.qcow2 is what that capture changed on the 2-core disk.
+func (p paths) ofSize(cores string) paths {
+	if cores != "" {
+		p.base = filepath.Join(p.base, cores)
+	}
+	return p
+}
 func (p paths) log(name string) string { return filepath.Join(p.run(), name+".log") }
 
 // image is what the bake recorded about the machine it captured (vm.json). The restore must use the same machine
@@ -68,6 +77,12 @@ type profile struct {
 var profiles = map[string]profile{
 	"win11-dev": {secureBoot: true, ovmfCode: "/usr/share/OVMF/OVMF_CODE_4M.secboot.fd", ovmfVars: "/usr/share/OVMF/OVMF_VARS_4M.ms.fd"},
 }
+
+// guestSize is a machine's vCPUs and memory.
+type guestSize struct{ cpus, memoryMiB int }
+
+// otherSizes are D3's sizes besides 2 cores, by the cores a create asks for (§2; windows-sandbox-profile.ts).
+var otherSizes = map[string]guestSize{"4": {8, 14336}}
 
 const (
 	guestCPUs      = 4
@@ -103,6 +118,7 @@ func readImage(p paths) (image, profile, error) {
 type settings struct {
 	network   probe.Network
 	bootLimit time.Duration
+	cores     string // a size besides 2 cores, a key of otherSizes; empty is 2
 	// clockOffset is a lab's stand-in for an image's age: set-time puts the guest this far ahead of the Pod's clock,
 	// and the skew is measured against that, so a restore sees the jump a month-old checkpoint would. Production's
 	// Pods never set it: admission accepts only the exact Windows template.
@@ -121,6 +137,12 @@ func readSettings(getenv func(string) string) (settings, error) {
 			return settings{}, errors.New("ORBIT_WINDOWS_BOOT_TIMEOUT_SECONDS must be whole seconds from 1 to 3600")
 		}
 		s.bootLimit = time.Duration(secs) * time.Second
+	}
+	if raw := getenv("ORBIT_WINDOWS_CORES"); raw != "" {
+		if _, ok := otherSizes[raw]; !ok {
+			return settings{}, errors.New("ORBIT_WINDOWS_CORES must be 4, or unset for 2")
+		}
+		s.cores = raw
 	}
 	if raw := getenv("ORBIT_WINDOWS_CLOCK_OFFSET_SECONDS"); raw != "" {
 		secs, err := strconv.Atoi(raw)
