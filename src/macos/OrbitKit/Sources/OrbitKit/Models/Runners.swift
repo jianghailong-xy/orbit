@@ -1159,7 +1159,7 @@ public struct PlanUsageSnapshot: Codable, Equatable, Sendable {
     /// account id, each as its own windows: this snapshot's windows (or buckets) are Default's (web
     /// `codexAccountSnapshot`).
     public var accounts: [String: PlanUsageSnapshot]? = nil
-    public let buckets: [PlanUsageBucket]?
+    public var buckets: [PlanUsageBucket]?
     /// Antigravity only: why the account's latest `/usage` read gave no buckets (shared
     /// `PlanUsageReadError`). Never beside `buckets`; nil from older runners.
     public var readError: PlanUsageReadError? = nil

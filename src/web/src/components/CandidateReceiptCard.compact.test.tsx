@@ -62,6 +62,7 @@ async function mount(candidate: ProjectLandingCandidateDto, needsYou: ProjectOpe
   apiMock.mockImplementation(async (path: string) => {
     if (path === '/projects/P/open-items') return openItems;
     if (path === '/projects/P') return project;
+    if (path.includes('/landing/log')) return { jobId: null, entries: [], nextCursor: null };
     return candidate;
   });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -231,7 +232,8 @@ describe('the compact card in the conversation', () => {
     }, []));
     const receipt = host.querySelector('.candidate-receipt-card')!;
     expect(receipt.getAttribute('data-help-error')).toBe(slug);
-    expect(receipt.querySelector('[data-help-article="when-a-merge-fails"]')).not.toBeNull();
+    // Beside the title, as on the full card; not a line of its own above it.
+    expect(receipt.querySelector('.candidate-receipt-title [data-help-article="when-a-merge-fails"]')).not.toBeNull();
   });
 
   it('renders landing.checks-failed and names the check that failed', async () => {
@@ -291,6 +293,21 @@ describe('the compact card in the conversation', () => {
     await click(opened.querySelector('button'));
     expect(vi.mocked(copyText)).toHaveBeenCalledWith(command);
     expect(opened.querySelector('button')?.textContent).toBe('Copied');
+  });
+
+  it('details: an opened shell check shows what it printed, and one that has not started does not', async () => {
+    const candidate = verifying({ landingSessionId: '35LandingSession0001' });
+    candidate.plan!.steps[5] = { ...candidate.plan!.steps[5]!, status: 'PENDING', startedAt: null, integrationJobId: null };
+    await mount(candidate);
+    await click(hostButton(`${COPY.DETAILS} ›`));
+    const dialog = popup()!;
+    await click(toggleIn(dialog, WIKOVA_SHELL_STEPS[4]!.name));
+    expect(dialog.querySelector('[data-step-opened="s5"] [data-step-output="job-s5"]')).not.toBeNull();
+    expect(apiMock.mock.calls.map(([path]) => path)).toContain('/sessions/35LandingSession0001/landing/log?jobId=job-s5');
+    await click(toggleIn(dialog, '2 waiting'));
+    await click(toggleIn(dialog, WIKOVA_SHELL_STEPS[5]!.name));
+    expect(dialog.querySelector('[data-step-opened="s6"]')).not.toBeNull();
+    expect(dialog.querySelector('[data-step-opened="s6"] [data-step-output]')).toBeNull();
   });
 
   it('details: a check open when it passes stays open under the folded group, and closing the group closes it', async () => {

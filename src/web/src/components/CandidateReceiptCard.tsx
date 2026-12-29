@@ -59,6 +59,7 @@ import { useLocale } from '../lib/locale';
 import { projectOpenItemsQuery } from '../lib/queries';
 import { dateLocales } from '../lib/timeWords';
 import { AppLink } from './AppLink';
+import { LandingStepOutput } from './LandingStepOutput';
 import { Alert } from './ui/Alert';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { Button } from './ui/Button';
@@ -1020,6 +1021,13 @@ export function CandidateReceiptCard({
                   </button>
                 </>
               ) : null}
+              {step.kind === 'SHELL' && step.integrationJobId && candidate.landingSessionId && step.startedAt ? (
+                <LandingStepOutput
+                  sessionId={candidate.landingSessionId}
+                  jobId={step.integrationJobId}
+                  running={step.status === 'RUNNING'}
+                />
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -1649,12 +1657,12 @@ export function CandidateReceiptCard({
         data-collapsed="true"
         onClick={openFromCard}
       >
-        <HelpForError object={{ objectKind: 'candidate', objectId: candidate.id }} error={helpError} />
         <div className="candidate-receipt-head">
           <div>
             <div className="candidate-receipt-title">
               {glyph}
               <span>{title}</span>
+              <HelpForError object={{ objectKind: 'candidate', objectId: candidate.id }} error={helpError} />
             </div>
             {isDeclined || isLanded || !(agentsFixing || compactMetaLine) ? null : <div className="candidate-receipt-meta">{agentsFixing ? agentsFixingMeta : compactMetaLine}</div>}
           </div>
