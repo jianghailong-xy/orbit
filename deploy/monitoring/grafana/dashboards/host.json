@@ -79,9 +79,24 @@
       "url": "/d/orbit-capacity"
     },
     {
+      "title": "Cloud runners",
+      "type": "link",
+      "url": "/d/orbit-cloud-runners"
+    },
+    {
       "title": "Sandboxes",
       "type": "link",
       "url": "/d/orbit-sandboxes"
+    },
+    {
+      "title": "Hosted apps",
+      "type": "link",
+      "url": "/d/orbit-hosted-apps"
+    },
+    {
+      "title": "Drive",
+      "type": "link",
+      "url": "/d/orbit-drive"
     },
     {
       "title": "Kubernetes",

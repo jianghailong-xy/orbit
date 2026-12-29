@@ -132,6 +132,36 @@ test('the Sandboxes dashboard shows the whole sandbox quota, the queue and the P
   }
 });
 
+test('the Cloud runners dashboard sets what runners use beside what they reserve', () => {
+  const runners = JSON.parse(read('deploy/monitoring/grafana/dashboards/cloud-runners.json'));
+  assert.equal(runners.uid, 'orbit-cloud-runners');
+  const ids = runners.panels.map((p) => p.id);
+  assert.equal(new Set(ids).size, ids.length, 'panel ids repeat');
+  const exprs = runners.panels.flatMap((panel) => panel.targets.map((target) => target.expr));
+  for (const expr of exprs) assert.deepEqual(outsideMax(expr), [], expr);
+  for (const panel of runners.panels) assert.equal(panel.datasource.uid, 'orbit-prometheus', panel.title);
+  for (const family of ['orbit_managed_runner_pool_limit', 'orbit_managed_runner_pool_reserved', 'orbit_managed_runner_storage_volumes', 'pod_cpu_usage_seconds_total', 'pod_memory_working_set_bytes', 'kubelet_volume_stats_available_bytes']) {
+    assert.match(exprs.join('\n'), new RegExp(`\\b${family}\\b`), `no panel reads ${family}`);
+  }
+});
+
+test('the Hosted apps and Drive dashboards read the families that answer for them', () => {
+  for (const [file, uid, families] of [
+    ['hosted-apps.json', 'orbit-hosted-apps', ['kube_resourcequota', 'kube_pod_status_ready', 'pod_memory_working_set_bytes', 'kubelet_volume_stats_available_bytes']],
+    ['drive.json', 'orbit-drive', ['orbit_drive_store_used_bytes', 'orbit_drive_store_quota_bytes', 'orbit_drive_accounts_at_quota', 'orbit_drive_account_max_usage_ratio', 'orbit_drive_direct_probe_passed', 'orbit_http_request_duration_seconds_bucket']],
+  ]) {
+    const dashboard = JSON.parse(read(`deploy/monitoring/grafana/dashboards/${file}`));
+    assert.equal(dashboard.uid, uid);
+    const ids = dashboard.panels.map((p) => p.id);
+    assert.equal(new Set(ids).size, ids.length, 'panel ids repeat');
+    const exprs = dashboard.panels.flatMap((panel) => panel.targets.map((target) => target.expr));
+    // The probe is each apiserver's own, not a capacity gauge read from shared rows.
+    for (const expr of exprs) assert.deepEqual(outsideMax(expr).filter((name) => !name.startsWith('orbit_drive_direct_probe')), [], expr);
+    for (const panel of dashboard.panels) assert.equal(panel.datasource.uid, 'orbit-prometheus', panel.title);
+    for (const family of families) assert.match(exprs.join('\n'), new RegExp(`\\b${family}\\b`), `${file} does not read ${family}`);
+  }
+});
+
 // Each Ceph rule by its uid: how long it waits, what it queries and the threshold. A deployment with no ceph target has no
 // data for any of them, which must never alert; the target rule reads up{job="ceph"}, which exists only for a configured one.
 // The others read the last value of 5 minutes, so one missed scrape does not send a rule back to Normal mid-wait.
@@ -233,10 +263,10 @@ test("the standby's exporter on k3s runs the pinned image, on the node's WireGua
   assert.match(manifest, /nodePort: 30187/);
 });
 
-test('the Ceph, Capacity, Sandboxes, Kubernetes and Edge dashboards sit beside the others, each linking to all nine', () => {
+test('the Ceph, Capacity, Cloud runners, Sandboxes, Hosted apps, Drive, Kubernetes and Edge dashboards sit beside the others, each linking to all twelve', () => {
   const dashboards = 'deploy/monitoring/grafana/dashboards';
   const all = Object.fromEntries(readdirSync(path.join(repo, dashboards)).map((file) => [file, JSON.parse(read(`${dashboards}/${file}`))]));
-  assert.deepEqual(Object.keys(all).sort(), ['capacity.json', 'ceph.json', 'database.json', 'edge.json', 'host.json', 'kubernetes.json', 'overview.json', 'runners-sessions.json', 'sandboxes.json']);
+  assert.deepEqual(Object.keys(all).sort(), ['capacity.json', 'ceph.json', 'cloud-runners.json', 'database.json', 'drive.json', 'edge.json', 'host.json', 'hosted-apps.json', 'kubernetes.json', 'overview.json', 'runners-sessions.json', 'sandboxes.json']);
   const uids = Object.values(all).map((dashboard) => dashboard.uid).sort();
   for (const [file, dashboard] of Object.entries(all)) {
     assert.deepEqual(dashboard.links.map((link) => link.url.replace('/d/', '')).sort(), uids, file);
