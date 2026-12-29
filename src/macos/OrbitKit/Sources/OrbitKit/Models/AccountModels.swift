@@ -208,6 +208,16 @@ public struct WorkRef: Equatable, Sendable, Identifiable {
             self.init(kind: .session, id: session.id, title: session.title ?? "", standing: standing)
         }
     }
+
+    /// The work a task goes by; nil in a personal account.
+    public init?(_ task: TaskItem) {
+        guard let standing = task.standing else { return nil }
+        if let project = task.projectId {
+            self.init(kind: .project, id: project, title: task.project?.title ?? "", standing: standing)
+        } else {
+            self.init(kind: .task, id: task.id, title: task.title, standing: standing)
+        }
+    }
 }
 
 /// Who answers a waiting card in a team.
@@ -243,6 +253,13 @@ public struct WaitingApproval: Decodable, Equatable, Sendable, Identifiable {
         sessionTitle = try c.decodeIfPresent(String.self, forKey: .sessionTitle)
         requestedById = try c.decodeIfPresent(String.self, forKey: .requestedById)
     }
+}
+
+/// One of `GET /account/move-requests`: work its person asks to take out of the team, as an admin sees it.
+public struct MoveRequest: Decodable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let kind: String
+    public let requestedById: String
 }
 
 public enum PushAsMeAnswer: String, Codable, Sendable {

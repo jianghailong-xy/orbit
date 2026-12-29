@@ -386,7 +386,7 @@ private struct CreateTeamForm: View {
 }
 
 /// What waits on the person that has no conversation of theirs to be answered in: may the team push under their name,
-/// and the cards of work they answer for and do not see. Under them, the other accounts with something waiting
+/// the cards of work they answer for and do not see, and the requests to take work out of the team. Under them, the other accounts with something waiting
 /// (boards ⑩ and ㉗).
 struct WaitingOnYouView: View {
     @Environment(AppModel.self) private var model
@@ -410,6 +410,7 @@ struct WaitingOnYouView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     if let team = accounts.team, accounts.pushAsMe?.ask == true { PushAsMeCard(team: team) }
                     ForEach(accounts.waitingOutOfSight) { WaitingApprovalCard(card: $0) }
+                    ForEach(accounts.moveRequests) { MoveRequestCard(request: $0) }
                     if accounts.waitingCount == 0 {
                         Text("Nothing here\(accounts.current.map { " in \($0.name)" } ?? "") outside your conversations")
                             .font(.orbitSubtext).foregroundStyle(.secondary)
@@ -522,6 +523,41 @@ private struct WaitingApprovalCard: View {
         PlatformHaptics.tap()
         Task {
             failure = await model.accounts.decide(card, ApprovalDecisionRequest(behavior: behavior))
+            busy = false
+        }
+    }
+}
+
+/// Taking a task out of the team: an Owner or Admin sees who asks and not what is in it (board ⑥, note 9).
+private struct MoveRequestCard: View {
+    @Environment(AppModel.self) private var model
+    let request: MoveRequest
+    @State private var busy = false
+    @State private var failure: String?
+
+    var body: some View {
+        if let reader = model.accounts.reader(model.user) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(TeamAccounts.asksToMoveOut(request, reader: reader)).font(.headline).fixedSize(horizontal: false, vertical: true)
+                Text(TeamAccounts.moveOutDetail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if let failure { Text(failure).foregroundStyle(.red) }
+                HStack(spacing: 10) {
+                    Spacer()
+                    Button("Decline") { decide(approve: false) }.buttonStyle(.bordered)
+                    Button("Approve") { decide(approve: true) }.buttonStyle(.borderedProminent)
+                }
+                .disabled(busy)
+            }
+            .font(.orbitSubtext)
+            .teamCard()
+        }
+    }
+
+    private func decide(approve: Bool) {
+        busy = true
+        PlatformHaptics.tap()
+        Task {
+            failure = await model.accounts.decide(request, approve: approve)
             busy = false
         }
     }

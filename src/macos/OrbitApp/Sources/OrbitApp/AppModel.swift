@@ -513,6 +513,8 @@ final class AppModel {
         }
         await reloadSessionLists()
         await tasks?.refresh()
+        // Over another page the task on screen is not the Tasks section's to refresh.
+        if let tasks, !tasks.sectionActive, let id = tasks.selectedDetailID { _ = await tasks.loadDetail(id) }
         await projects?.load()
         await scheduled?.load()
         await ownerRequests?.load()

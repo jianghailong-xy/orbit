@@ -136,6 +136,9 @@ public enum TaskJudgment {
     /// the same kind of guess this whole surface exists to stop making.
     public static func chip(_ task: TaskItem, l10n: OrbitL10n = OrbitL10n(.en)) -> TaskJudgmentChip? {
         if isGateRow(task) { return TaskJudgmentChip(isGate: true, text: l10n.taskJudgment.gateChip) }
+        if task.standing != nil, task.completionCriterion == OwnerConfirmations.ownerConfirmedCriterion {
+            return TaskJudgmentChip(isGate: false, text: TeamAccounts.judgedByInCharge)
+        }
         guard let key = TaskJudgmentCopy.completionCriterionChipKey[task.completionCriterion ?? ""] else {
             return nil
         }

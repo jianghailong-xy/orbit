@@ -1067,6 +1067,13 @@ public final class APIClient: @unchecked Sendable {
         _ = try await postRaw("account/approvals/\(id)/decision", body: req)
     }
 
+    /// The requests to take work out of the team. An Owner's or Admin's to read and answer.
+    public func moveRequests() async throws -> [MoveRequest] { try await get("account/move-requests") }
+
+    public func decideMoveRequest(_ id: String, approve: Bool) async throws {
+        _ = try await postRaw("account/move-requests/\(id)/\(approve ? "approve" : "decline")", body: Optional<Empty>.none)
+    }
+
     // MARK: approvals
 
     public func approvals(sessionID: String, status: String = "PENDING") async throws -> [ApprovalInfo] {

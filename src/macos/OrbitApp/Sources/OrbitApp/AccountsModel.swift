@@ -17,6 +17,8 @@ final class AccountsModel {
     private(set) var pushAsMe: PushAsMe?
     /// Every approval waiting on the reader in this team, the ones in conversations they do not see among them.
     private(set) var waiting: [WaitingApproval] = []
+    /// The requests to take work out of the team, for an Owner or Admin to answer.
+    private(set) var moveRequests: [MoveRequest] = []
     /// The switch sheet (a phone and an iPad); the Mac's is a menu on the row.
     var switching = false
     /// Whose sessions the workspaces' lists show, in a team. Every list opens on Mine.
@@ -44,10 +46,10 @@ final class AccountsModel {
     /// The cards that have nowhere else to be answered: the reader does not see their conversation.
     var waitingOutOfSight: [WaitingApproval] { waiting.filter { $0.sessionTitle == nil } }
     /// What Waiting on you holds in a team. A viewer decides nothing, so nothing waits on them.
-    var waitingCount: Int { (pushAsMe?.ask == true ? 1 : 0) + waitingOutOfSight.count }
+    var waitingCount: Int { (pushAsMe?.ask == true ? 1 : 0) + waitingOutOfSight.count + moveRequests.count }
 
     func reader(_ user: User?) -> TeamAccounts.Reader? {
-        team.map { TeamAccounts.Reader(userID: user?.id, teamName: $0.name, members: members) }
+        team.map { TeamAccounts.Reader(userID: user?.id, teamName: $0.name, members: members, role: $0.role) }
     }
 
     /// Point at the account `api` acts in. What was read of the last one goes; the accounts themselves stay.
@@ -58,6 +60,7 @@ final class AccountsModel {
         visibilityDefault = nil
         pushAsMe = nil
         waiting = []
+        moveRequests = []
         sessionScope = .mine
         readNotBefore = .distantPast
     }
@@ -71,6 +74,7 @@ final class AccountsModel {
         visibilityDefault = nil
         pushAsMe = nil
         waiting = []
+        moveRequests = []
         sessionScope = .mine
         api = nil
     }
@@ -109,7 +113,9 @@ final class AccountsModel {
         guard role > .viewer else { return }
         let push = try? await api.pushAsMe()
         let cards = try? await api.approvalsWaitingOnYou()
+        let moves = manages ? try? await api.moveRequests() : []
         guard self.api === api else { return }
+        if let moves, moves != moveRequests { moveRequests = moves }
         if let push, push != pushAsMe { pushAsMe = push }
         if let cards, cards != waiting { waiting = cards }
     }
@@ -144,6 +150,12 @@ final class AccountsModel {
 
     func decide(_ card: WaitingApproval, _ request: ApprovalDecisionRequest) async -> String? {
         let failure = await write { try await $0.decideWaitingApproval(card.id, request) }
+        await loadTeam()
+        return failure
+    }
+
+    func decide(_ request: MoveRequest, approve: Bool) async -> String? {
+        let failure = await write { try await $0.decideMoveRequest(request.id, approve: approve) }
         await loadTeam()
         return failure
     }
