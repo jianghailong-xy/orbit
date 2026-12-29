@@ -1,4 +1,4 @@
-import { useRef, useState, type TouchEvent } from 'react';
+import { useCallback, useRef, useState, type TouchEvent } from 'react';
 import { LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { listServices, serviceUsage, type ServiceState, type ServiceView } from '../../api';
@@ -6,8 +6,9 @@ import { SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from '../.
 import { Popconfirm } from '../../components/ui/Popconfirm';
 import { Spinner } from '../../components/ui/Spinner';
 import { Switch } from '../../components/ui/Switch';
+import { rightSlot } from '../../lib/rightSlot';
 import { coreHoursLine, coreHoursNumber, monthLabel, shiftMonth } from '../../lib/sandboxRows';
-import { AppDrawer } from './AppDrawer';
+import { AppPanel } from './AppPanel';
 import { appProblem, publicLabel, AppStateBadge, backupNote, coresText, PartIcon, partLabel, serviceRunningNowLine } from './appStatus';
 import { usePreferences } from './preferences';
 import { PERSONAL_SETTINGS as S } from './settingsIndex';
@@ -22,7 +23,7 @@ const RUNNING_STATES = new Set<ServiceState>(['RUNNING']);
  * Settings → Apps (docs/cloud-services-design.md §6):
  * - per-account `servicesEnabled` switch
  * - core-hour hero figure and daily chart, shared with SandboxesPage.tsx
- * - the apps, each with its components, backup age and health, and a drawer for everything else (AppDrawer.tsx)
+ * - the apps, each with its components, backup age and health, and a side panel for everything else (AppPanel.tsx)
  */
 export function ServicesSettingsPage({ initialSelectedId = null }: { initialSelectedId?: string | null }) {
   const { prefs, save } = usePreferences();
@@ -32,6 +33,12 @@ export function ServicesSettingsPage({ initialSelectedId = null }: { initialSele
   const [askingOff, setAskingOff] = useState(false);
   const [monthsBack, setMonthsBack] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId);
+  const page = useRef<HTMLDivElement | null>(null);
+  const [shell, setShell] = useState<HTMLElement | null>(null);
+  const attach = useCallback((el: HTMLDivElement | null) => {
+    page.current = el;
+    setShell(el?.closest<HTMLElement>('.settings-shell') ?? null);
+  }, []);
   const enabled = prefs.servicesEnabled ?? true;
 
   const servicesQ = useQuery({
@@ -86,8 +93,18 @@ export function ServicesSettingsPage({ initialSelectedId = null }: { initialSele
     await client.invalidateQueries({ queryKey: [QUERY_KEY] });
   };
 
+  const openApp = (id: string) => {
+    // Under Help or the guide, the panel comes back to the front.
+    rightSlot.resume('app');
+    setSelectedId(id);
+  };
+  const closeApp = () => {
+    setSelectedId(null);
+    page.current?.querySelector<HTMLElement>(`.service-list-row[data-service-id="${selectedId}"]`)?.focus();
+  };
+
   return (
-    <div className="settings-page sandboxes-page services-page">
+    <div ref={attach} className="settings-page sandboxes-page services-page">
       <SettingsHeader
         title="Apps"
         description="Long-lived Orbit Cloud apps your agents deploy and manage, with stable HTTPS URLs, write-only secrets, and redacted logs."
@@ -224,7 +241,7 @@ export function ServicesSettingsPage({ initialSelectedId = null }: { initialSele
                   className="settings-row sandbox-account-row service-list-row"
                   data-service-id={service.id}
                   data-service-state={service.state}
-                  onClick={() => setSelectedId(service.id)}
+                  onClick={() => openApp(service.id)}
                 >
                   <div className="settings-row-text">
                     <div className="settings-row-title service-row-title">
@@ -257,11 +274,13 @@ export function ServicesSettingsPage({ initialSelectedId = null }: { initialSele
         </SettingsCard>
       </SettingsSection>
 
-      {selected && (
-        <AppDrawer
+      {selected && shell && (
+        <AppPanel
           key={selected.id}
           service={selected}
-          onClose={() => setSelectedId(null)}
+          shell={shell}
+          onClose={closeApp}
+          onEvict={() => setSelectedId(null)}
           onChanged={refresh}
           onDeleted={() => {
             setSelectedId(null);

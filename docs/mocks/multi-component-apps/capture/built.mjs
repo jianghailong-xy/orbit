@@ -77,7 +77,7 @@ const CARD = {
 
 const openApp = async (p) => {
   await p.locator('[data-service-id="wikids"]').first().click();
-  await p.locator('.orbit-drawer').waitFor();
+  await p.locator('.app-panel').waitFor();
   await p.locator('.service-log-tail', { hasText: 'Migrations' }).or(p.locator('.service-log-tail', { hasText: 'log' })).first().waitFor();
 };
 const press = async (p, label) => { await openApp(p); await p.getByRole('button', { name: label, exact: true }).click(); };

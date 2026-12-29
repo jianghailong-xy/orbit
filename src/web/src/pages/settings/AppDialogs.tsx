@@ -78,7 +78,7 @@ function RestoreForm({ service, list, onClose, onDone }: {
                   <Input type="datetime-local" aria-label="Go back to" value={minute} invalid={!reachable} onChange={(e) => setMinute(e.target.value)}
                     min={localMinute(new Date(moments[moments.length - 1].from))} max={localMinute(new Date(moments[0].to))} />
                 </label>
-                <p className={reachable ? 'service-drawer-muted' : 'app-form-error'}>
+                <p className={reachable ? 'app-panel-muted' : 'app-form-error'}>
                   {reachable ? 'Any minute' : 'The database can be brought back to any minute'} from {moments.map(({ from, to: end }) => `${when(from)} to ${when(end)}`).join(', or from ')}.
                 </p>
               </>
