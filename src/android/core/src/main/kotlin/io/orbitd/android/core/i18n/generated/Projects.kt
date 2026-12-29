@@ -10372,7 +10372,7 @@ private fun putProjectsEn51(m: MutableMap<String, List<Node>>) {
     m["projects.landingDetailsTasks"] = listOf(Node.Text("Tasks"))
 }
 
-internal val projectsEn: Map<String, List<Node>> = buildMap(5104) {
+internal val projectsEn: Map<String, List<Node>> = buildMap(5105) {
     putProjectsEn0(this)
     putProjectsEn1(this)
     putProjectsEn2(this)
@@ -15688,7 +15688,7 @@ private fun putProjectsZhHans51(m: MutableMap<String, List<Node>>) {
     m["projects.landingDetailsTasks"] = listOf(Node.Text("任务"))
 }
 
-internal val projectsZhHans: Map<String, List<Node>> = buildMap(5104) {
+internal val projectsZhHans: Map<String, List<Node>> = buildMap(5105) {
     putProjectsZhHans0(this)
     putProjectsZhHans1(this)
     putProjectsZhHans2(this)
