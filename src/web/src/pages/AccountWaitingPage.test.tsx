@@ -89,6 +89,21 @@ describe('Waiting on you, for a person in several accounts', () => {
     expect(document.querySelector('.waiting-approval')).toBeNull();
   });
 
+  it('says on a create card who will see what it makes, as the card in its conversation does', async () => {
+    approvals = [approval('a1'), approval('a2'), approval('a3')];
+    sessions = [
+      { id: 's-a1', title: 'Talk of a1', visibility: 'PRIVATE', responsibleId: ME },
+      { id: 's-a2', title: 'Talk of a2', visibility: 'TEAM', responsibleId: ME },
+    ];
+    await draw(acme(), acme());
+    expect([...document.querySelectorAll('.card-where')].map((each) => each.textContent)).toEqual([
+      "AAcmeOnly you see it · answers to you · runs on Acme's runner",
+      "AAcmeEveryone in Acme sees it · answers to you · runs on Acme's runner",
+      // Asked in a conversation that is not in the reader's list: nothing is guessed.
+      "AAcmeanswers to you · runs on Acme's runner",
+    ]);
+  });
+
   it('reads the list again when the card is somebody else’s by now', async () => {
     approvals = [approval('a1')];
     refuse = new ApiError('not yours', 403, 'NOT_IN_CHARGE');

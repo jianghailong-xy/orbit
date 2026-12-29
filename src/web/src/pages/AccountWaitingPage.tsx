@@ -1,7 +1,7 @@
 import { useEffect, useState, type ComponentProps, type JSX, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { api, ApiError, decideWaitingApproval, type ApprovalInfo } from '../api';
+import { api, ApiError, decideWaitingApproval, type ApprovalInfo, type SessionListItem } from '../api';
 import { AccountChip, PageAccountChip } from '../components/accounts/AccountMark';
 import { WAITING_PATH } from '../components/accounts/AccountSwitcher';
 import { PushAsMeCard } from '../components/accounts/PushAsMe';
@@ -71,7 +71,9 @@ function Waiting({ account, others }: { account: Account; others: Account[] }) {
       ) : null}
       <PushAsMeCard />
       {asked.map((request) => <OwnerRequestCard key={request.id} request={request} />)}
-      {cards.map((approval) => <WaitingApproval key={approval.id} approval={approval} />)}
+      {cards.map((approval) => (
+        <WaitingApproval key={approval.id} approval={approval} session={sessions.data?.find((session) => session.id === approval.sessionId)} />
+      ))}
       {moving.map((request) => <MoveRequestCard key={request.id} request={request} />)}
       {conversations.length > 0 && (
         <section className="waiting-card" aria-labelledby="waiting-conversations">
@@ -89,7 +91,7 @@ function Waiting({ account, others }: { account: Account; others: Account[] }) {
 }
 
 /** An approval by its own id. The conversation it was asked in is a link only where this person sees it. */
-function WaitingApproval({ approval }: { approval: ApprovalInfo }) {
+function WaitingApproval({ approval, session }: { approval: ApprovalInfo; session?: SessionListItem }) {
   const client = useQueryClient();
   const message = useToast();
   const navigate = useNavigate();
@@ -114,6 +116,10 @@ function WaitingApproval({ approval }: { approval: ApprovalInfo }) {
   // Talking about it takes the conversation it is in, where the card is too.
   const talk = approval.sessionTitle != null ? () => navigate(`/sessions/${approval.sessionId}`) : undefined;
   const asker = nameOf(approval.requestedById);
+  // Who sees the conversation sees what its card creates, which the card says as it does there.
+  const work = session?.visibility
+    ? { kind: 'session' as const, id: session.id, title: session.title ?? '', visibility: session.visibility, responsibleId: session.responsibleId }
+    : null;
   return (
     <div className="waiting-approval">
       <p className="waiting-from">
@@ -121,7 +127,7 @@ function WaitingApproval({ approval }: { approval: ApprovalInfo }) {
           ? <>In <Link to={`/sessions/${approval.sessionId}`}>{approval.sessionTitle || 'Untitled session'}</Link></>
           : `Asked in a private conversation${asker ? ` of ${asker}’s` : ''}`}
       </p>
-      <ApprovalPanel approval={approval} onDecide={decide} untranslated={held} rememberable={false} onChatAbout={talk} onDecline={talk} talkable={!!talk} />
+      <ApprovalPanel approval={approval} work={work} onDecide={decide} untranslated={held} rememberable={false} onChatAbout={talk} onDecline={talk} talkable={!!talk} />
     </div>
   );
 }
