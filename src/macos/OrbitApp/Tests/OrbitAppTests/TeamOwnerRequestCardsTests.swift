@@ -70,7 +70,8 @@ final class TeamOwnerRequestCardsTests: XCTestCase {
         for (request, buttons) in [(try reopen(pending(you: false)), ["Reopen", "💬 Chat about this"]),
                                    (try settings(pending(you: false)), ["Save changes", "💬 Chat about this"])] {
             let nodes = try await draw(request, in: app, name: "another-member-\(request.kind.rawValue)")
-            XCTAssertEqual(nodes.filter { $0.text == Self.answersToMei }.count, 1, "\(nodes)")
+            // The strip is one element, and Mei's mark in it reads first: "M, Answers to Mei. …".
+            XCTAssertEqual(nodes.filter { $0.text == Self.answersToMei || $0.text == "M, \(Self.answersToMei)" }.count, 1, "\(nodes)")
             for button in buttons { XCTAssertEqual(enabled(button, nodes), [false], "\(button): \(nodes)") }
         }
     }
@@ -180,16 +181,22 @@ final class TeamOwnerRequestCardsTests: XCTestCase {
         return nodes
     }
     #else
+    /// SwiftUI's elements answer these selectors without conforming to `NSAccessibilityProtocol`, so they are asked by name.
     private func read(_ root: NSObject) -> [Node] {
         var nodes: [Node] = [], queue = [root], seen = Set<ObjectIdentifier>()
+        let value = NSSelectorFromString("accessibilityValue")
         while !queue.isEmpty {
             let next = queue.removeFirst()
-            guard seen.insert(ObjectIdentifier(next)).inserted, let element = next as? NSAccessibilityProtocol else { continue }
-            let texts = [element.accessibilityLabel(), element.accessibilityTitle(), element.accessibilityValue() as? String]
+            guard seen.insert(ObjectIdentifier(next)).inserted else { continue }
+            let element: AnyObject = next
+            let texts: [String?] = [element.accessibilityLabel?(), element.accessibilityTitle?(),
+                                    next.responds(to: value) ? next.perform(value)?.takeUnretainedValue() as? String : nil]
             if let text = texts.compactMap({ $0 }).first(where: { !$0.isEmpty }) {
-                nodes.append(Node(text: text, button: element.accessibilityRole() == .button, enabled: element.isAccessibilityEnabled()))
+                let role: NSAccessibility.Role? = element.accessibilityRole?()
+                nodes.append(Node(text: text, button: role == .button, enabled: element.isAccessibilityEnabled?() ?? false))
             }
-            queue += (element.accessibilityChildren() ?? []).compactMap { $0 as? NSObject }
+            let children: [Any]? = element.accessibilityChildren?()
+            queue += (children ?? []).compactMap { $0 as? NSObject }
         }
         return nodes
     }
