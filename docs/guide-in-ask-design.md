@@ -467,6 +467,57 @@ starts.
 
 The Max Concurrent card's own check ships with it in step 1.
 
+### 4.9 Bug reports and feature requests, sent to an admin
+
+**Draft, 2026-12-29; not built.** The owner decided that feedback given to the assistant arrives inside Orbit, as a
+task for an admin, and not as a GitHub issue.
+
+**Today.** "I want to report a bug" is answered like any question: the rules let the assistant answer only from the
+articles and the account. The one way to a person is **Still stuck**, after a **No** or an unclassified failure. It
+frames everything as an unanswered question, can be sent once per Ask, and offers an administrator no admin to send to
+(`HelpAsk.adminFor`), so on an instance with one admin that person can record nothing.
+
+**What the person sees.**
+
+1. They write what is wrong or what they want, in their own words.
+2. The assistant answers. If a known cause or an existing feature covers it, it says so. Either way it can add one card.
+3. The card, **Send feedback**, has: a choice of **Bug** or **Feature request**, set to what the assistant picked; a
+   text box holding the person's own last message, which they can edit; who receives it; and a list of what is sent.
+4. **Send** creates the task. The card then reads "Sent to Alex". Nothing is sent before that press.
+
+**The proposal.** One more kind in `GUIDE_ACTION_KINDS`: `{"kind":"send-feedback","feedback":"bug" | "request"}`.
+The model picks only that value. It writes no title and no text, as in §4.3. It is offered when the person reports
+something broken in Orbit or asks for something Orbit does not do, not when they ask how to do something.
+
+**Sending.** `POST /help/ask/:id/feedback` with `{ messageIndex, feedback, text }`. It is the person's own press:
+`OWNER_INTERACTIVE`, and refused to an acting session, like `approve`. The card is not an owner request: like
+`check-machine`, it is an offer, and the press itself is the decision.
+
+- **To whom:** the caller when they are an admin; otherwise the admin **Ask your admin** already picks.
+- **The task:** made through `TasksService.create`, as `askAdmin` does, with `autoRunWhenReady: false` and
+  `OWNER_CONFIRMED`. Its title is `Bug: ` or `Feature request: ` and the first line of the text. Its description has
+  the sender, the page's label and route, Orbit's version, and the text, marked as the sender's words and not
+  instructions.
+- **The conversation is not sent.** The card says so. A person who wants to send all of it still has Ask your admin.
+- **Once per card:** a table `help_ask_feedback` (`ask_id`, `message_index`, `owner_id`, `kind`, `admin_id`,
+  `task_id`, `created_at`), unique on `(ask_id, message_index)`; the task's idempotency key is made from the same pair.
+  One Ask can therefore send several pieces of feedback.
+- **Limit:** 20 a day per account.
+
+**Not in this version:** screenshots, telling the sender when the task is done, finding duplicates, choosing among
+admins, a GitHub copy, native clients (they have no Ask).
+
+**What proves it.** A pg spec: a member's feedback becomes one task in the admin's list; an admin's lands in their
+own; a second press makes no second task; a token and an acting session are refused; no task starts by itself. Web
+tests for the card's states. Test-set questions (§4.1): bugs, requests, and how-to questions that must not get a card.
+
+**Open:**
+
+| # | Question | Options |
+|---|---|---|
+| Q15 | Is there a way in that does not depend on the model? | **A (recommended):** yes, a **Send feedback** link in the panel's foot opens the same card, so it also works without `DEEPSEEK_API_KEY`. It needs a route with no Ask. **B:** no, only the assistant's card. |
+| Q16 | What happens to **Report on GitHub** in Still stuck? | **A (recommended):** it stays as it is. **B:** Send feedback replaces it. |
+
 ## 5. Order and what proves each stage
 
 ```
