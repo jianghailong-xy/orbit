@@ -521,6 +521,8 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     await w.drive(again.id, 'RUNNING');
     for (let i = 0; i < 50 && w.told.length === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 20));
     assert.deepEqual(w.told.map((n) => [n.sessionId, /is running/.test(n.text)]), [[agent, true]]);
+    await w.lifecycle.stop(again.accountId, again.id, 'OWNER');
+    await w.drive(again.id, 'STOPPED');
 
     // A session deliberately ended would stop it again: the list says so, and the wake is refused with nothing changed.
     for (const [how, ending] of Object.entries(PREVIEW_ENDS_WITH)) {

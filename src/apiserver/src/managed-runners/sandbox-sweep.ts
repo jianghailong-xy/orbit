@@ -14,6 +14,7 @@ import { SANDBOX_DEPLOYMENT_LABEL, SANDBOX_TERMINATION_GRACE_SECONDS, WINDOWS_SC
 import { SANDBOX_TTL_MAX_MINUTES, UNREQUESTED_STOPS, type SandboxEvent, type SandboxLifecycle } from './sandbox-lifecycle';
 import { isLandingShellStepSandbox } from './sandbox-control';
 import { ctlUnmount, endMount, noteMountMemory } from './sandbox-mount-records';
+import { wokenByOwner } from './sandbox-history';
 import { LIVE_ROUTE, SESSION_END_SELECT, sessionStopsSandbox } from './sandbox-session-end';
 import { sandboxSizes } from './sandbox-sizes';
 import { queuedNotice, spokenWait } from './sandbox-queue';
@@ -338,12 +339,12 @@ export class SandboxSweep {
       report.stopped.push({ id: row.id, reason });
       this.log.log(after.state === 'CANCELLED' ? `sandbox ${row.id} was cancelled (${reason})` : `sandbox ${row.id} is stopping (${reason})`);
     }
-    if (after.stopReason === reason && UNREQUESTED_STOPS.includes(reason)) await this.tellEvent(after, 'STOPPED');
+    if (after.stopReason === reason && UNREQUESTED_STOPS.includes(reason) && !(await wokenByOwner(this.prisma, after))) await this.tellEvent(after, 'STOPPED');
   }
 
   /** §6: five minutes before a TTL or an idle stop, the session it runs for is told, once for each stop time. */
   private async warn(row: ManagedSandbox, lastActiveAt: Date, now: Date): Promise<void> {
-    if (!row.runsForSessionId) return;
+    if (!row.runsForSessionId || await wokenByOwner(this.prisma, row)) return;
     const ephemeral = isEphemeralSandbox(row.kind);
     const retention = row.kind === 'ANDROID' ? 'The device is discarded on stop.' : ephemeral ? 'The machine is discarded on stop.' : 'Its files are kept.';
     const idleStop = new Date(lastActiveAt.getTime() + SANDBOX_IDLE_MS);
@@ -402,23 +403,11 @@ export class SandboxSweep {
     const key = `sandbox:${row.id}:${what}`;
     if (!this.notifier || !row.runsForSessionId || this.told.has(key)) return;
     try {
-      if (await this.wokenByOwner(row.id)) return;
       await this.notifier.tell(row.accountId, row.runsForSessionId, key, text);
       this.told.add(key);
     } catch (error) {
       this.log.warn(`sandbox ${row.id}: its session was not told (${what}), tried again next minute: ${(error as Error).message}`);
     }
-  }
-
-  /**
-   * Whether the sandbox's present run is one its owner woke, by no session's request. A notice is a turn, so it would
-   * start the agent the owner did without; the owner reads the sandbox's state on its row.
-   */
-  private async wokenByOwner(sandboxId: string): Promise<boolean> {
-    const woken = await this.prisma.managedSandboxEvent.findFirst({
-      where: { sandboxId, kind: 'WOKEN' }, orderBy: [{ at: 'desc' }, { id: 'desc' }], select: { sessionId: true },
-    });
-    return woken !== null && woken.sessionId === null;
   }
 
   /**
