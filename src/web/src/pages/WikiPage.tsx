@@ -378,7 +378,10 @@ function WikiFrame({
             </h1>
           </div>
         ) : (
-          <h1 className="page-title">{currentTranslator().t('wiki.title')}<PageAccountChip /></h1>
+          <div className="tasks-title-row">
+            <h1 className="page-title">{currentTranslator().t('wiki.title')}</h1>
+            <PageAccountChip />
+          </div>
         )}
         <div className="wk-actions">
           {space && at && <WikiContentsButton />}
