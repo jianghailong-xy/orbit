@@ -1,4 +1,5 @@
 import { Fragment, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   CheckCircleFilled,
@@ -8,6 +9,7 @@ import {
   WarningFilled,
 } from '@ant-design/icons';
 import { api, ApiError } from '../api';
+import { useTeam } from '../lib/accounts';
 import { encodeId } from '../lib/idCodec';
 import { renderSegments, useLocale } from '../lib/locale';
 import {
@@ -17,6 +19,7 @@ import {
   personColor,
   personShare,
   poolOwner,
+  runsTeamPool,
   SHARED_POOLS_BASE,
   type SharedPool,
   type SharedPoolKey,
@@ -127,10 +130,18 @@ export function WhoCanUseItCard({
   const { t } = useLocale();
   const [confirm, confirmation] = useConfirm();
   const mine = ownsPool(pool);
-  const people = hasPeople(pool);
+  // A team's pool names its people even while there is one: they are the team's members, which nothing here changes.
+  const team = useTeam();
+  const people = hasPeople(pool) || !!pool.team;
   // Everybody in it but its owner: the people they added.
   const added = pool.people.filter((person) => !person.creator);
   const [sharing, setSharing] = useState(false);
+  const keysRule = pool.team
+    ? { title: 'Members can add their own API keys', hint: 'Off: only the team’s admins put keys in. A key a member adds runs everyone’s sessions here, theirs first.' }
+    : { title: t('settings.poolRuleKeysTitle'), hint: t('settings.poolRuleKeysHint') };
+  const accountsRule = pool.team
+    ? { title: 'Members can add their own ChatGPT accounts', hint: 'Off: only the team’s admins sign ChatGPT accounts in. An account a member signs in runs everyone’s sessions here too, and only they can sign it in again.' }
+    : { title: t('settings.poolRuleAccountsTitle'), hint: t('settings.poolRuleAccountsHint') };
   const save = usePoolWrite(
     t('settings.poolChangeSettingFailed'),
     (rules: { membersCanAdd?: boolean; membersCanAddAccounts?: boolean }) =>
@@ -159,7 +170,7 @@ export function WhoCanUseItCard({
         <span className="re-head-sp" />
         {people && (
           <span className="pool-head-note">
-            {mine
+            {mine || pool.team
               ? t('settings.poolShareNote')
               : t('settings.poolSetByShareNote', { owner: poolOwner(pool)?.name ?? '' })}
           </span>
@@ -191,34 +202,42 @@ export function WhoCanUseItCard({
         </div>
       )}
       {people && pool.people.map((person) => <PersonRow key={person.userId} pool={pool} person={person} accounts={accounts} />)}
-      {mine && people && (
+      {pool.team && (
+        <div className="who-foot">
+          <span>
+            These are the members of {team?.name ?? 'the team'}. People join and leave the pool with the team.{' '}
+            <Link to="/settings/team/members">Team members</Link>
+          </span>
+        </div>
+      )}
+      {((mine && people) || runsTeamPool(pool)) && (
         <>
           <div className="pool-rule">
             <div>
-              <div className="pool-rule-t">{t('settings.poolRuleKeysTitle')}</div>
+              <div className="pool-rule-t">{keysRule.title}</div>
               <div className="pool-rule-h">
-                {t('settings.poolRuleKeysHint')}
+                {keysRule.hint}
               </div>
             </div>
             <Switch
               checked={pool.membersCanAdd}
               loading={save.isPending}
               onCheckedChange={(on) => save.mutate({ membersCanAdd: on })}
-              aria-label={t('settings.poolRuleKeysTitle')}
+              aria-label={keysRule.title}
             />
           </div>
           <div className="pool-rule">
             <div>
-              <div className="pool-rule-t">{t('settings.poolRuleAccountsTitle')}</div>
+              <div className="pool-rule-t">{accountsRule.title}</div>
               <div className="pool-rule-h">
-                {t('settings.poolRuleAccountsHint')}
+                {accountsRule.hint}
               </div>
             </div>
             <Switch
               checked={pool.membersCanAddAccounts}
               loading={save.isPending}
               onCheckedChange={(on) => save.mutate({ membersCanAddAccounts: on })}
-              aria-label={t('settings.poolRuleAccountsTitle')}
+              aria-label={accountsRule.title}
             />
           </div>
         </>

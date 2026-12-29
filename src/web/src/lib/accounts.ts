@@ -125,6 +125,11 @@ export function useMayWork(): boolean {
   const team = useTeam();
   return !team || roleAtLeast(team.role, 'MEMBER');
 }
+/** Whether this person may change what is the account's own, its keys and pools: a team's owners and admins, and anybody at home. */
+export function useManagesAccount(): boolean {
+  const team = useTeam();
+  return !team || roleAtLeast(team.role, 'ADMIN');
+}
 export const ROLE_LABEL: Record<AccountRole, string> = { OWNER: 'Owner', ADMIN: 'Admin', MEMBER: 'Member', VIEWER: 'Viewer' };
 
 // ── kept on this device ─────────────────────────────────────────────────────────────────────────

@@ -70,6 +70,7 @@ import { wikisByName } from '../WikiSettingsPage';
 import { WikiTrashDialog } from '../WikiTrashDialog';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../../lib/providerAdmin';
 import { providerPoolsQuery } from '../../lib/providerPools';
+import { sharedPoolsQuery } from '../../lib/sharedPools';
 import {
   latestRunnerVersion,
   runnerAttention,
@@ -290,6 +291,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
     queryFn: () => api<ProviderRow[]>(PROVIDERS_BASE),
   });
   const pools = useQuery(providerPoolsQuery());
+  const sharedPools = useQuery({ ...sharedPoolsQuery(), enabled: !!team });
   // The account's managed runner (docs/managed-runner-existing-account-entry-design.md): an entry while the
   // server offers one, then its own machine row in the shared state words. Nothing is read with the feature off.
   const { managed } = useManagedRunner();
@@ -344,7 +346,8 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
   });
 
   const keyCount = providers.data?.length ?? 0;
-  const poolCount = pools.data?.length ?? 0;
+  // A team's Codex pools are all shared ones.
+  const poolCount = (pools.data?.length ?? 0) + (team ? sharedPools.data?.length ?? 0 : 0);
 
   const machineOf = (workspace: SettingsWorkspace): string | null => {
     const runner = runners.find((r) => r.id === workspace.runnerId) ?? workspace.runner;
@@ -463,9 +466,9 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
         <NavGroup
           title={t('settings.groupProviders')}
           add={manages ? { label: t('settings.connectProvider'), onClick: () => navigate('/settings/providers/new') } : undefined}
-          empty={keyCount === 0 && poolCount === 0}
+          empty={keyCount === 0 && poolCount === 0 && manages}
         >
-          {keyCount === 0 && poolCount === 0 ? (
+          {keyCount === 0 && poolCount === 0 && manages ? (
             // With no key and no pool at all, the group is the one way to connect a provider.
             <>
               <NavRow to="/settings/providers/new" icon={<PlusOutlined />} label={t('settings.connectProvider')} />
