@@ -7,6 +7,8 @@ import type { ProjectLandingCandidateDto, ProjectLandingPlanStepDto } from '@orb
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, fetchAttachment } from '../api';
 import { WIKOVA_SHELL_STEPS, wikovaAgentStep, wikovaCandidate } from '../test/landingCandidateFixtures';
+import { closeLandingPanel } from '../lib/landingPanel';
+import { LandingPanelHost } from '../test/LandingPanelHost';
 import { ProjectLandingsButton, ProjectLatestLanding } from './ProjectLandings';
 
 /** What an owner who comes back after a landing finds on the project page (docs/mocks/landed-result-return). */
@@ -41,6 +43,7 @@ async function mount(candidates: ProjectLandingCandidateDto[]): Promise<void> {
         <MemoryRouter>
           <ProjectLatestLanding projectId="P" />
           <nav><ProjectLandingsButton projectId="P" /></nav>
+          <LandingPanelHost />
         </MemoryRouter>
       </QueryClientProvider>,
     );
@@ -69,7 +72,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  act(() => root?.unmount());
+  act(() => { closeLandingPanel(); root?.unmount(); });
   root = null;
   document.body.innerHTML = '';
 });
@@ -123,6 +126,16 @@ describe('the latest landing', () => {
     expect(document.querySelector('[data-landing-row] img')).not.toBeNull();
   });
 
+  it('its details draw every picture of a check, and say the check\'s summary once', async () => {
+    const evidencePictures = [{ summary: 'The Brief matches the board', files: [{ id: 'a', label: 'Dark' }, { id: 'b', label: 'Phone' }] }];
+    await mount([landed('l', '2026-12-25T00:00:00Z', [], { evidencePictures })]);
+    await press(block()!.querySelector('.latest-landing-foot button'));
+    await settle();
+    const panel = document.querySelector('.landing-details-panel')!;
+    expect(panel.textContent).toContain('Pictures');
+    expect([...panel.querySelectorAll('.candidate-evidence-tile')].map((tile) => tile.textContent)).toEqual(['DarkThe Brief matches the board', 'Phone']);
+  });
+
   it('names the passed checks when the landing has no picture', async () => {
     await mount([landed('l', '2026-12-25T00:00:00Z', ['log1', 'gone'])]);
     expect(block()!.querySelector('.latest-landing-pictures')).toBeNull();
@@ -166,6 +179,8 @@ describe('the Landings list', () => {
     await press([...document.querySelectorAll('button')].find((b) => b.textContent === 'Show more'));
     expect(rows()).toHaveLength(12);
     await press(rows()[0]!.querySelector('button'));
-    expect(document.querySelector('[data-candidate-id="l11"]')?.textContent).toContain('Landed into main');
+    expect(document.querySelector('.landing-details-panel [data-candidate-id="l11"]')?.textContent).toContain('Landed into main');
+    // The panel is beside the page, so the list over it is gone.
+    expect(rows()).toHaveLength(0);
   });
 });

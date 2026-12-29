@@ -6824,6 +6824,8 @@ export interface ProjectLandingCandidateDto {
   policyRevision: number;
   upstreamRef: string;
   sourceTaskIds: string[];
+  /** The tasks of `sourceTaskIds` with their titles, in their order, without tasks deleted since. Missing from an older server. */
+  sourceTasks?: Array<{ id: string; title: string }>;
   /** On a LANDED candidate: the titles of `sourceTaskIds`, in their order, without tasks deleted since. Missing in every other state and from an older server. */
   sourceTaskTitles?: string[];
   /** On a LANDED candidate: the pictures to show for it, folders opened, at most 12, those of an earlier attempt when

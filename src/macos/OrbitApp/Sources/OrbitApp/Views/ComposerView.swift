@@ -874,17 +874,16 @@ struct ComposerView: View {
             #endif
             // Elevated, softly-rounded surface so the card reads as a premium floating surface rather
             // than a hairline box: a `.continuous` (squircle) curve, an own fill, and a soft drop
-            // shadow. Focus deepens the border toward the accent and lifts the shadow a touch instead
-            // of flipping to a hard blue outline. The corner is `cardRadius` because the toolbar's two
-            // round ends sit 8pt in from the edges with their centres 24pt from both — on the
-            // corner's own centre. On iOS 26 the surface is glass instead (`composerCardSurface`).
+            // shadow. On iOS focus deepens the border and lifts the shadow a touch instead of flipping
+            // to a hard blue outline; on macOS, as on the web, focus leaves both as they are. The
+            // corner is `cardRadius` because the toolbar's two round ends sit 8pt in from the edges
+            // with their centres 24pt from both — on the corner's own centre. On iOS 26 the surface is
+            // glass instead (`composerCardSurface`).
             .composerCardSurface(cornerRadius: Self.cardRadius, focused: boxFocused)
             .overlay {
                 #if os(macOS)
                 RoundedRectangle(cornerRadius: Self.cardRadius, style: .continuous)
-                    .strokeBorder(boxFocused ? OrbitTokens.Palette.composerBorderFocused
-                                             : OrbitTokens.Palette.borderSubtle,
-                                  lineWidth: 1)
+                    .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1)
                 #else
                 RoundedRectangle(cornerRadius: Self.cardRadius, style: .continuous)
                     .strokeBorder(Color.primary.opacity(boxFocused ? 0.22 : 0.10), lineWidth: 1)

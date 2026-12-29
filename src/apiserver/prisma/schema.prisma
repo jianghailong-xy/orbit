@@ -2802,6 +2802,7 @@ model Session {
   openingSenderClient  String?   @map("opening_sender_client")
   // A free-model trial session (migration 2144, POST /sessions `freeTrial`): OpenCode's built-in provider on a pinned
   // free model (OPENCODE_FREE_MODELS), opened by an owner with no real model. Clients label it "<model> · Free trial".
+  // Cleared when the session moves to a model that is not a free one.
   freeTrial            Boolean   @default(false) @map("free_trial")
   cancelRequestedAt    DateTime? @map("cancel_requested_at")
   startedAt            DateTime? @map("started_at")
@@ -12551,6 +12552,8 @@ model HelpAskConversation {
   stuckGithub   Int       @default(0) @map("stuck_github")
   stuckAdmin    Int       @default(0) @map("stuck_admin")
   messages      Json      @default("[]")
+  /// The answer being written, while `status` is working (migration 2482).
+  draft         String?
   status        String
   adminId       String?   @map("admin_id") @db.Uuid
   admin         User?     @relation("HelpAskConversationAdmin", fields: [adminId], references: [id], onDelete: SetNull)

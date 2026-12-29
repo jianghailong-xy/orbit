@@ -706,6 +706,7 @@ import {
   accountOfEnv,
   accountToStartOn,
   AgentProvider,
+  isOpenCodeFreeModelId,
   CONTINUE_MESSAGE,
   ENGINE_CLI_NAMES,
   isEngine,
@@ -16275,7 +16276,7 @@ export function WorkspaceView({
           onConnectModel={() => setConnectModelOpen(true)}
           smartRoute={smartRoute}
           shownModelLabel={shownModelLabel}
-          freeTrialLabel={selectedSession?.freeTrial ? freeTrialPillLabel(shownModel, shownModelLabel) : null}
+          freeTrialLabel={selectedSession?.freeTrial && isOpenCodeFreeModelId(shownModel) ? freeTrialPillLabel(shownModel, shownModelLabel) : null}
           shownEffortLabel={shownEffortLabel}
           cursorAuto={cursorAuto}
           fastModeUsable={fastModeUsable}
@@ -16497,7 +16498,7 @@ export interface SessionComposerProps {
   /** A task run's smart-selection pick, while the chip still shows it: the chip carries its ✦. */
   smartRoute: object | null;
   shownModelLabel: string;
-  /** A free-trial session's pill, "<label> · Free trial", for the whole session (board free-model-trial/01 ③). */
+  /** A free-trial session's pill, "<label> · Free trial", while it runs a free model (board free-model-trial/01 ③). */
   freeTrialLabel?: string | null;
   shownEffortLabel: string;
   cursorAuto: boolean;

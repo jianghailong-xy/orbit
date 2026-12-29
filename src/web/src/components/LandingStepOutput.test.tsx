@@ -17,9 +17,14 @@ const entry = (seq: number, text: string, over: Partial<ProjectIntegrationLogEnt
 });
 
 describe('landingStepLines', () => {
-  it('joins chunks cut mid-line, drops colours, and keeps what a progress line last said', () => {
+  it('joins chunks cut mid-line, keeps colours, and keeps what a progress line last said', () => {
     expect(landingStepLines([entry(0, '==> gate'), entry(1, 'way\r\n\x1b[32mok\x1b[0m\n10%\r90%\n')]))
-      .toEqual({ lines: ['==> gateway', 'ok', '90%'], earlier: false });
+      .toEqual({ lines: ['==> gateway', '\x1b[32mok\x1b[0m', '90%'], earlier: false });
+  });
+
+  it('puts back the escape local-ci dropped from its progress lines, and leaves other brackets alone', () => {
+    expect(landingStepLines([entry(0, '    javascript 60s: [32m✓[39m a[0] rate(x[5m])\n')]).lines)
+      .toEqual(['    javascript 60s: \x1b[32m✓\x1b[39m a[0] rate(x[5m])']);
   });
 
   it('starts after a dropped middle, and says earlier lines are missing', () => {
@@ -57,13 +62,15 @@ describe('LandingStepOutput', () => {
   });
 
   it('reads every page, follows from the last one, and stops when the check ends', async () => {
-    let tail = [entry(1, 'two\n')];
+    let tail = [entry(1, '\x1b[33mtwo\x1b[39m\n')];
     apiMock.mockImplementation(async (path: string) => (path.includes('cursor=c1')
       ? { jobId: 'J', entries: tail, nextCursor: null }
       : { jobId: 'J', entries: [entry(0, 'one\n')], nextCursor: 'c1' }));
     await draw(true);
     await settle(10);
     expect([...host.querySelectorAll('.job-out-line')].map((l) => l.textContent)).toEqual(['one', 'two']);
+    expect(host.querySelector('.ansi-fg-3')?.textContent).toBe('two');
+    expect(host.textContent).not.toContain('checked every');
     expect(apiMock.mock.calls.map(([path]) => path)).toEqual([
       '/sessions/S/landing/log?jobId=J', '/sessions/S/landing/log?jobId=J&cursor=c1',
     ]);

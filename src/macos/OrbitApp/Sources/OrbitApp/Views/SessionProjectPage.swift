@@ -365,12 +365,10 @@ struct SessionProjectListRow: View {
                 content: { SessionProjectRowView(row: row).equatable() },
                 menu: { menu(pin: SessionRowAction.pin(coordinator, in: app)) })
             #if os(iOS)
-            // The row is a button, which the list does not draw as selected, so it draws the
-            // list's own selection (the accent fill, its text on a prominent background) while its
-            // coordinator or any member is the open conversation (web's `active`, the Mac's
-            // `MacSessionRowHighlight`).
-            .listRowBackground(holdsOpenConversation ? Color.accentColor : nil)
-            .environment(\.backgroundProminence, holdsOpenConversation ? .increased : .standard)
+            // The row is a button, which the list does not draw as selected, so it draws a light
+            // brand tint, on which its own text colours stay readable, while its coordinator or any
+            // member is the open conversation (web's `active`, the Mac's `MacSessionRowHighlight`).
+            .listRowBackground(holdsOpenConversation ? Color.accentColor.opacity(0.12) : nil)
             #endif
         } else {
             // No session to back a shell row, a swipe or a drag: the same content in a plain button,

@@ -178,7 +178,7 @@ async function httpError(response: Response, endpoint: WikiModelEndpoint, partia
  * event, `data:` lines are joined with newlines, a blank line dispatches, a line starting `:` is a comment.
  * A CR at the end of one chunk is held back, since its LF may be the first byte of the next.
  */
-class EventStream {
+export class EventStream {
   private buffer = '';
   private name = '';
   private data: string[] = [];
