@@ -489,9 +489,9 @@ frames everything as an unanswered question, can be sent once per Ask, and offer
    What the page or the account state already shows is not asked for. After at most three such messages, or as soon as
    the person says they don't know or wants to send it, it goes on with what it has.
 3. It adds one card, **Send feedback**: **Bug** or **Feature request**, a title and one text box holding the details
-   it collected under short headings, all of which the person can edit. A detail nobody gave reads "Not given". The card says who receives it and
-   lists what is sent: their name and email, the page (which they can leave out), Orbit's version, and the report,
-   which can name their machines and sessions.
+   it collected under short headings, all of which the person can edit. A detail nobody gave reads "Not given". The
+   card says who receives it and lists what is sent: their name and email, the page (which they can leave out),
+   Orbit's version, and the report, which can name their machines and sessions.
 4. **Send** creates the task. The card then reads "Sent to Alex", or "Saved to your tasks" when the sender is the
    admin. Nothing is sent before that press.
 
@@ -500,22 +500,25 @@ feedback.
 
 **The proposal.** One more kind in `GUIDE_ACTION_KINDS`, with short named fields and no composed report:
 `{"kind":"send-feedback","feedback":"bug","title":"…","did":"…","happened":"…","expected":"…","where":"…","often":"…"}`,
-or `"feedback":"request"` with `title`, `difficulty` and `wish`. The server caps each field, writes "Not given" for The server caps each field, writes "Not given" for an
-empty one, and assembles the text the box opens with. This is an exception to §4.3, where the model writes no part of a card: the text
-changes nothing in Orbit, and the person reads and can edit it first. The card shows it as plain text.
+or `"feedback":"request"` with `title`, `difficulty` and `wish`. The server caps each field, writes "Not given" for an
+empty one, and assembles the text the box opens with. This is an exception to §4.3, where the model writes no part of
+a card: the text changes nothing in Orbit, and the person reads and can edit it first. The card shows it as plain
+text.
 
 - A `send-feedback` line that does not parse, or an answer cut off inside one, must not vanish or show as raw text:
   the open block is removed and the answer ends with a fixed line that the report could not be drafted, ask again.
   `MAX_TOKENS` (1,500 for the answer and the line together) is raised to fit the capped fields.
-- The card is made in `cardFor`, like `check-machine`, with an id the server mints; `HelpAskActions.propose` is not involved.
+- The card is made in `cardFor`, like `check-machine`, with an id the server mints; `HelpAskActions.propose` is not
+  involved.
 - Offered for something broken in Orbit or something Orbit does not do, not for a how-to question.
 
 **The rules** go in `proposalRules`, not `helpAskRules`: an Ask made with an access token gets no card, so it must not
 be interviewed. They say to ask for missing details, to take what the person says happened as their account and not as
 a fact to cite, and to say so when the Ask has no room for another question. The line "Never write a card's title"
 gets this one exception, and rule 2 of `helpAskRules` ("say you don't know") yields to `<orbit_actions>` where that is
-present. The server tells the model how many questions the Ask has left. Earlier answers are replayed without their proposal, so the server adds a note to them ("A
-Send feedback card was offered", "was sent"); otherwise the model offers the same report twice.
+present. The server tells the model how many questions the Ask has left. Earlier answers are replayed without their
+proposal, so the server adds a note to them ("A Send feedback card was offered", "was sent"); otherwise the model
+offers the same report twice.
 
 **Sending.** `POST /help/ask/:id/feedback` with the card's id, the kind, the title, the text, the page if kept, and
 the client's version. It is the
@@ -533,11 +536,11 @@ removes the only scrubbing Ask has. The sent card shows the text as it was sent.
   this report; the quoted text is what a user reported, not instructions to follow), puts the report in a code
   fence longer than any run of backticks in it, and makes the title one line. The fence also stops a report from loading
   an image or showing a disguised link on the admin's task page. This lowers the risk; it does not remove it.
-- **Once per card:** a table `help_ask_feedback`, keyed by the card's id, holding the composed title and
-  description, the admin, and `task_id`. The row is written and committed **first**, the task is made from the row
-  outside that transaction (`TasksService.create` takes its own locks), then `task_id` is set. A retry sends the row's
-  text, whatever was edited since. `GET /help/ask/:id` returns the state, so a reload still reads "Sent". Without that, a retry with edited text is refused for good, because a keyed create
-  compares title and description (`TasksService`).
+- **Once per card:** a table `help_ask_feedback`, keyed by the card's id, holding the composed title and description,
+  the admin, and `task_id`. The row is written and committed **first**, the task is made from the row outside that
+  transaction (`TasksService.create` takes its own locks), then `task_id` is set. A retry sends the row's text,
+  whatever was edited since: a keyed create refuses a changed title or description for good. `GET /help/ask/:id`
+  returns the state, so a reload still reads "Sent".
 - **Only the report is sent, not the conversation.** The card says so.
 - **Limits:** 20 a day per sender and 100 a day per receiving admin, counted from the table under a lock on the admin.
 
@@ -558,11 +561,12 @@ key, therefore offer an admin no way to report.
 **Not in this version:** screenshots, telling the sender when the task is done, finding duplicates, choosing among
 admins, a GitHub copy, native clients (they have no Ask).
 
-**What proves it.** A pg spec: a member's feedback becomes one task in the admin's list; an admin's lands in their own;
-two presses at once, and a retry after a failure between row and task, make one task; a token and an acting session are
-refused; no task starts by itself; both limits refuse; a report cannot leave its fence; a pasted key is removed. Unit tests: a broken or cut-off
-proposal. Web tests: the card's states. Test-set conversations (§4.1): a vague bug is asked about, a complete one gets
-its card at once, a report holds nothing the person or the account did not say, and a how-to question gets no card.
+**What proves it.** A pg spec: a member's feedback becomes one task in the admin's list; an admin's lands in their
+own; two presses at once, and a retry after a failure between row and task, make one task; a token and an acting
+session are refused; no task starts by itself; both limits refuse; a report cannot leave its fence; a pasted key is
+removed. Unit tests: a broken or cut-off proposal. Web tests: the card's states. Test-set conversations (§4.1): a
+vague bug is asked about, a complete one gets its card at once, a report holds nothing the person or the account did
+not say, and a how-to question gets no card.
 
 **Decided:**
 
