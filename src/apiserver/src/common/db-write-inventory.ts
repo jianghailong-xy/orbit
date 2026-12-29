@@ -286,6 +286,15 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: 'Typed 503 after retry exhaustion, with the card PENDING and no setting written.',
   },
   {
+    at: 'help/help-ask-feedback.ts#claim', shape: 'TX_RETRIED',
+    locks: 'The receiving admin\'s advisory transaction lock, then the INSERT, whose foreign keys take the Ask and the two users FOR KEY SHARE.',
+    identity: 'The card\'s id, minted when it was offered and held to the caller\'s Ask before the transaction, with the words the person sent.',
+    isolation: '', attempts: 4,
+    replay: 'Rollback writes no row. Each retry takes the lock, finds the card\'s row if another press wrote it and answers with that one, and otherwise counts both daily limits again and inserts.',
+    effects: 'The admin\'s task is made only after commit, from the row, by tasks/tasks.service.ts#create (its own unit, under the caller key `help-feedback:<card>`).',
+    answer: 'Typed 503 after retry exhaustion, with no row and no task.',
+  },
+  {
     at: 'users/users.controller.ts#updatePreferences', shape: 'TX_RETRIED',
     locks: 'The authenticated user row FOR NO KEY UPDATE, then its preference UPDATE. A changed default permission mode appends one activity row, which has no foreign key or trigger.',
     identity: 'The user id and validated preference patch. An unchanged default permission mode needs no audit row.',
@@ -6699,6 +6708,7 @@ export const STATEMENT_UNITS: readonly StatementUnit[] = [
   { at: 'help/help-ask-probes.ts#discard', class: 'ONE_ROW_CAS', statements: 1, note: "The person's Discard of a machine's checks (2329): one UPDATE of the help_ask_probe row by (id, ask, owner), only while it is not sent, that sets it DISCARDED and clears what was collected. A second press matches nothing and reads the row as already discarded; one that raced a Send matches nothing and answers that it was sent." },
   { at: 'help/help-ask-probes.ts#drain', class: 'ONE_ROW_CAS', statements: 1, note: "The heartbeat's hand-over of a collection (2329): one UPDATE … RETURNING of the runner's PENDING help_ask_probe row to COLLECTING. The partial unique index keeps one open collection per runner, so it matches at most one row, and of two replicas draining at once one gets it. A hand-over the runner never answers stays COLLECTING until the person collects again, which discards it." },
   { at: 'help/help-ask-probes.ts#store', class: 'ONE_ROW_CAS', statements: 1, note: "A runner's answer to a collection (2329): one UPDATE of the help_ask_probe row by (id, runner), only while COLLECTING, writing the re-read outputs and COLLECTED. An answer from another runner, a second answer, or one that arrives after the person discarded the collection matches nothing and is dropped." },
+  { at: 'help/help-ask-feedback.ts#send', class: 'ONE_ROW_CAS', statements: 1, note: "A sent feedback card (2483): one UPDATE of its help_ask_feedback row by id, only while sent_at is null, writing the admin's task and the time, after tasks/tasks.service.ts#create made that task from the row under the caller key `help-feedback:<card>`. A second press that raced the first finds the same task by its key and matches nothing. A crash between the two leaves the task and an unsent row, and the next press finds the task and writes it." },
   { at: 'help/help-ask.ts#recordStuck', class: 'ONE_ROW_CAS', statements: 1, note: "One atomic increment on a single Ask by id and owner_id. Concurrent presses each count once and leave the answer clock unchanged." },
   { at: 'help/help-ask.ts#askAdmin', class: 'ONE_ROW_CAS', statements: 1, note: "Still stuck → Ask your admin (1668): one UPDATE of the caller's own help_ask_conversation row by (id, owner_id), only while sent_to_admin_at is null, writing the admin, the admin's task and the time, after the admin's task was made by tasks/tasks.service.ts#create (its own unit, under the caller key `help-ask-admin:<Ask>`, so a retry finds the same task). A second press that raced the first matches nothing; the row it then reads is the first one's. A crash between the two leaves the admin's task and an unsent Ask, and the next press finds that task by its key and writes the row." },
   { at: 'wiki/wiki-chat.ts#create', class: 'ONE_ROW_BY_KEY', statements: 1, note: "The workspace a space's chats run in, remembered once a chat was made in another (contract `chat.create.rules`): one UPDATE predicated on the space and its owner that merges the `chat` key over the settings in SQL (`settings || $patch`), so a concurrent write of any other key survives it. After the session's own transaction (sessions.writeChat) committed, so a refused chat remembers nothing; a crash between the two leaves a chat whose workspace the next create names again." },

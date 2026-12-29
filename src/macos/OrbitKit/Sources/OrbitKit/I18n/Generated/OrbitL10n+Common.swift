@@ -346,11 +346,6 @@ extension OrbitL10n {
         public static let helpStuckSendingToAdmin = "common.helpStuckSendingToAdmin"
         public static let helpStuckAdminHint = "common.helpStuckAdminHint"
         public static let helpStuckAdminError = "common.helpStuckAdminError"
-        public static let helpStuckReportGithub = "common.helpStuckReportGithub"
-        public static let helpStuckReportGithubHint = "common.helpStuckReportGithubHint"
-        public static let helpStuckReportHeading = "common.helpStuckReportHeading"
-        public static let helpStuckReportNotIncluded = "common.helpStuckReportNotIncluded"
-        public static let helpStuckOpenGithub = "common.helpStuckOpenGithub"
         public static let publicLiveNote = "common.publicLiveNote"
         public static let publicLiveBadge = "common.publicLiveBadge"
         public static let publicReadOnly = "common.publicReadOnly"
@@ -434,10 +429,34 @@ extension OrbitL10n {
         public static let guideChecksCollected = "common.guideChecksCollected"
         public static let guideDiscard = "common.guideDiscard"
         public static let guideSendChecks = "common.guideSendChecks"
+        public static let feedbackHead = "common.feedbackHead"
+        public static let feedbackDrafted = "common.feedbackDrafted"
+        public static let feedbackKindAria = "common.feedbackKindAria"
+        public static let feedbackBug = "common.feedbackBug"
+        public static let feedbackRequest = "common.feedbackRequest"
+        public static let feedbackTitleAria = "common.feedbackTitleAria"
+        public static let feedbackReportAria = "common.feedbackReportAria"
+        public static let feedbackGoesTo = "common.feedbackGoesTo"
+        public static let feedbackGoesToSelf = "common.feedbackGoesToSelf"
+        public static let feedbackNoAdmin = "common.feedbackNoAdmin"
+        public static let feedbackSendsYou = "common.feedbackSendsYou"
+        public static let feedbackSendsPage = "common.feedbackSendsPage"
+        public static let feedbackSendsOnly = "common.feedbackSendsOnly"
+        public static let feedbackSend = "common.feedbackSend"
+        public static let feedbackTryAgain = "common.feedbackTryAgain"
+        public static let feedbackSaved = "common.feedbackSaved"
+        public static let feedbackSendError = "common.feedbackSendError"
+        public static let feedbackSentTo = "common.feedbackSentTo"
+        public static let feedbackSentSelf = "common.feedbackSentSelf"
+        public static let feedbackSentLine = "common.feedbackSentLine"
+        public static let feedbackSentAt = "common.feedbackSentAt"
+        public static let feedbackShowSent = "common.feedbackShowSent"
+        public static let feedbackHideSent = "common.feedbackHideSent"
+        public static let feedbackOpenTask = "common.feedbackOpenTask"
     }
 
     static let commonEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 433)
+        var m = [String: [Node]](minimumCapacity: 452)
         fillCommonEn0(&m)
         fillCommonEn1(&m)
         fillCommonEn2(&m)
@@ -801,11 +820,6 @@ extension OrbitL10n {
         m["common.helpStuckSendingToAdmin"] = [.text("Sending to "), .arg("name"), .text("…")]
         m["common.helpStuckAdminHint"] = [.arg("name"), .text(" · sends this chat as a task")]
         m["common.helpStuckAdminError"] = [.text("The question could not be sent to your admin.")]
-        m["common.helpStuckReportGithub"] = [.text("Report on GitHub")]
-        m["common.helpStuckReportGithubHint"] = [.text("Opens a prefilled issue. You review it first.")]
-        m["common.helpStuckReportHeading"] = [.text("What a report includes")]
-        m["common.helpStuckReportNotIncluded"] = [.text("Not included: repository names, file contents, keys")]
-        m["common.helpStuckOpenGithub"] = [.text("Open on GitHub")]
         m["common.publicLiveNote"] = [.text("Live — viewers see changes as they happen")]
         m["common.publicLiveBadge"] = [.text("Live")]
         m["common.publicReadOnly"] = [.text("Read-only")]
@@ -856,14 +870,14 @@ extension OrbitL10n {
         m["common.guideCopyCommand"] = [.text("Copy command")]
         m["common.guideApproveError"] = [.text("The card could not be approved.")]
         m["common.guideDismissError"] = [.text("The card could not be dismissed.")]
-    }
-
-    private static func fillCommonEn4(_ m: inout [String: [Node]]) {
         m["common.guideChanged"] = [.text("✓ Changed")]
         m["common.guideSentAgain"] = [.text("✓ Sent again")]
         m["common.guideChangeSetting"] = [.text("Change a setting")]
         m["common.guideResendLast"] = [.text("Re-send the last message")]
         m["common.guideProposed"] = [.text("Proposed by the assistant")]
+    }
+
+    private static func fillCommonEn4(_ m: inout [String: [Node]]) {
         m["common.guideReason"] = [.text("The assistant's reason: "), .arg("reason")]
         m["common.guideResend"] = [.text("Re-send")]
         m["common.guideDismissed"] = [.text("Dismissed. Nothing was changed.")]
@@ -892,10 +906,34 @@ extension OrbitL10n {
         m["common.guideChecksCollected"] = [.text("Collected from "), .arg("machine"), .text(" · "), .arg("time")]
         m["common.guideDiscard"] = [.text("Discard")]
         m["common.guideSendChecks"] = [.text("Send to the assistant")]
+        m["common.feedbackHead"] = [.text("Send feedback")]
+        m["common.feedbackDrafted"] = [.text("Drafted by the assistant")]
+        m["common.feedbackKindAria"] = [.text("Kind of feedback")]
+        m["common.feedbackBug"] = [.text("Bug")]
+        m["common.feedbackRequest"] = [.text("Feature request")]
+        m["common.feedbackTitleAria"] = [.text("Title")]
+        m["common.feedbackReportAria"] = [.text("Report")]
+        m["common.feedbackGoesTo"] = [.text("Goes to "), .arg("name"), .text(", as a task")]
+        m["common.feedbackGoesToSelf"] = [.text("Goes to your own tasks")]
+        m["common.feedbackNoAdmin"] = [.text("There is no admin on this Orbit to send it to.")]
+        m["common.feedbackSendsYou"] = [.text("Your name and email, and Orbit's version")]
+        m["common.feedbackSendsPage"] = [.text("The page: "), .arg("page")]
+        m["common.feedbackSendsOnly"] = [.text("Only this report, not the conversation")]
+        m["common.feedbackSend"] = [.text("Confirm and send")]
+        m["common.feedbackTryAgain"] = [.text("Try again")]
+        m["common.feedbackSaved"] = [.text("Couldn't send it. Your report is saved; try again.")]
+        m["common.feedbackSendError"] = [.text("Couldn't send it. Try again.")]
+        m["common.feedbackSentTo"] = [.text("✓ Sent to "), .arg("name")]
+        m["common.feedbackSentSelf"] = [.text("✓ Saved to your tasks")]
+        m["common.feedbackSentLine"] = [.arg("kind"), .text(": "), .arg("title")]
+        m["common.feedbackSentAt"] = [.text("Sent by you · "), .arg("time")]
+        m["common.feedbackShowSent"] = [.text("Show what was sent")]
+        m["common.feedbackHideSent"] = [.text("Hide what was sent")]
+        m["common.feedbackOpenTask"] = [.text("Open task")]
     }
 
     static let commonZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 433)
+        var m = [String: [Node]](minimumCapacity: 452)
         fillCommonZhHans0(&m)
         fillCommonZhHans1(&m)
         fillCommonZhHans2(&m)
@@ -1259,11 +1297,6 @@ extension OrbitL10n {
         m["common.helpStuckSendingToAdmin"] = [.text("正在发送给 "), .arg("name"), .text("…")]
         m["common.helpStuckAdminHint"] = [.arg("name"), .text(" · 将此对话作为任务发给对方")]
         m["common.helpStuckAdminError"] = [.text("无法将此问题发送给管理员。")]
-        m["common.helpStuckReportGithub"] = [.text("在 GitHub 上反馈")]
-        m["common.helpStuckReportGithubHint"] = [.text("打开预填内容的 issue，提交前可先审阅。")]
-        m["common.helpStuckReportHeading"] = [.text("反馈报告包含的内容")]
-        m["common.helpStuckReportNotIncluded"] = [.text("不包含：仓库名、文件内容、密钥")]
-        m["common.helpStuckOpenGithub"] = [.text("在 GitHub 上打开")]
         m["common.publicLiveNote"] = [.text("实时更新 — 访问者可实时看到最新变化")]
         m["common.publicLiveBadge"] = [.text("实时")]
         m["common.publicReadOnly"] = [.text("只读")]
@@ -1314,14 +1347,14 @@ extension OrbitL10n {
         m["common.guideCopyCommand"] = [.text("复制命令")]
         m["common.guideApproveError"] = [.text("无法批准此卡片。")]
         m["common.guideDismissError"] = [.text("无法关闭此卡片。")]
-    }
-
-    private static func fillCommonZhHans4(_ m: inout [String: [Node]]) {
         m["common.guideChanged"] = [.text("✓ 已更改")]
         m["common.guideSentAgain"] = [.text("✓ 已重新发送")]
         m["common.guideChangeSetting"] = [.text("更改设置")]
         m["common.guideResendLast"] = [.text("重新发送上一条消息")]
         m["common.guideProposed"] = [.text("助手提出的建议")]
+    }
+
+    private static func fillCommonZhHans4(_ m: inout [String: [Node]]) {
         m["common.guideReason"] = [.text("助手的理由："), .arg("reason")]
         m["common.guideResend"] = [.text("重新发送")]
         m["common.guideDismissed"] = [.text("已关闭。未进行任何更改。")]
@@ -1350,5 +1383,29 @@ extension OrbitL10n {
         m["common.guideChecksCollected"] = [.text("已从 "), .arg("machine"), .text(" 收集 · "), .arg("time")]
         m["common.guideDiscard"] = [.text("丢弃")]
         m["common.guideSendChecks"] = [.text("发送给助手")]
+        m["common.feedbackHead"] = [.text("发送反馈")]
+        m["common.feedbackDrafted"] = [.text("由助手起草")]
+        m["common.feedbackKindAria"] = [.text("反馈类型")]
+        m["common.feedbackBug"] = [.text("问题")]
+        m["common.feedbackRequest"] = [.text("功能需求")]
+        m["common.feedbackTitleAria"] = [.text("标题")]
+        m["common.feedbackReportAria"] = [.text("报告")]
+        m["common.feedbackGoesTo"] = [.text("作为任务发送给 "), .arg("name")]
+        m["common.feedbackGoesToSelf"] = [.text("加入你自己的任务")]
+        m["common.feedbackNoAdmin"] = [.text("此 Orbit 上没有可以接收反馈的管理员。")]
+        m["common.feedbackSendsYou"] = [.text("你的姓名和邮箱，以及 Orbit 版本")]
+        m["common.feedbackSendsPage"] = [.text("所在页面："), .arg("page")]
+        m["common.feedbackSendsOnly"] = [.text("只发送这份报告，不包含对话")]
+        m["common.feedbackSend"] = [.text("确认提交")]
+        m["common.feedbackTryAgain"] = [.text("重试")]
+        m["common.feedbackSaved"] = [.text("发送失败。报告已保存，请重试。")]
+        m["common.feedbackSendError"] = [.text("发送失败，请重试。")]
+        m["common.feedbackSentTo"] = [.text("✓ 已发送给 "), .arg("name")]
+        m["common.feedbackSentSelf"] = [.text("✓ 已加入你的任务")]
+        m["common.feedbackSentLine"] = [.arg("kind"), .text("："), .arg("title")]
+        m["common.feedbackSentAt"] = [.text("由你发送 · "), .arg("time")]
+        m["common.feedbackShowSent"] = [.text("查看发送的内容")]
+        m["common.feedbackHideSent"] = [.text("收起发送的内容")]
+        m["common.feedbackOpenTask"] = [.text("打开任务")]
     }
 }

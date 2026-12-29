@@ -2,7 +2,6 @@ import { HttpException, HttpStatus, ConflictException, ForbiddenException, Injec
 import { CreatorType, Prisma } from '@prisma/client';
 import {
   guideObjectLabel, runFailureKind, toUuid,
-  ORBIT_RELEASE_REPOSITORY_DEFAULT,
   uuidToBase62,
   type GuideCard,
   type HelpAskAdminResult,
@@ -32,10 +31,11 @@ import {
   helpAskLibraryPrompt,
 } from './help-ask-answer';
 import { HelpAskActions } from './help-ask-actions';
+import { HelpAskFeedbacks, helpAdminFor } from './help-ask-feedback';
 import { HelpAskProbes } from './help-ask-probes';
 import { draftText, proposalRules, splitProposal, type GuideProposal } from './help-ask-proposals';
 import { readMachines, readQuota, readSessions, readTasks } from './help-ask-reads';
-import { helpAskTitle, readHelpAskPage } from './help-ask-marker';
+import { helpAskTitle, readHelpAskPage, readPageOrNull } from './help-ask-marker';
 import { fixedFailureAnswer, isFailureOrigin, readGuideFailure } from './help-failure-answer';
 import { HelpLibrary } from './help-library';
 
@@ -165,6 +165,8 @@ export class HelpAsk {
     @Optional() private readonly probes?: HelpAskProbes,
     /** Optional for the same reason: an Ask built without it proposes and lists no action card. */
     @Optional() private readonly actions?: HelpAskActions,
+    /** Optional for the same reason: an Ask built without it offers no Send feedback card. */
+    @Optional() private readonly feedback?: HelpAskFeedbacks,
   ) {}
 
   // Serialize admission and the question write across replicas. Only user messages consume
@@ -323,6 +325,7 @@ export class HelpAsk {
       createdAt: row.createdAt.toISOString(),
       checks: (await this.probes?.list(row.id)) ?? [],
       actions: (await this.actions?.list(row.id)) ?? [],
+      feedback: (await this.feedback?.list(ownerId, row.id, messages)) ?? [],
     };
   }
 
@@ -396,6 +399,9 @@ export class HelpAsk {
       const settings = ask.ownerId === ownerId
         ? settingsView((user?.preferences ?? {}) as Record<string, unknown>).map(({ key, title, value }) => ({ key, title, value }))
         : [];
+      const earlier = messagesOf(row.messages);
+      const offered = cards ? (await this.feedback?.list(ownerId, id, earlier)) ?? [] : [];
+      const receiver = cards && !!this.feedback && (await helpAdminFor(this.prisma, ownerId)) !== null;
       const answered = await askDeepSeek({
         library: helpAskLibraryPrompt(articles, language),
         context: helpAskContextPrompt({
@@ -403,14 +409,22 @@ export class HelpAsk {
           page: readPageOrNull(row.page),
           now: new Date(),
           checks,
-          ...(cards ? { proposals: proposalRules(settings) } : {}),
+          ...(cards ? { proposals: proposalRules(settings, {
+            feedback: offered.map(({ feedback, title, state }) => ({ feedback, title, sent: state === 'sent' })),
+            receiver,
+            // After this answer, a question is taken while appendQuestion finds room for it and its own answer.
+            questionsLeft: Math.max(0, Math.floor((HELP_ASK_MAX_MESSAGES - 1 - earlier.length) / 2)),
+          }) } : {}),
         }),
         messages: messagesOf(row.messages),
         language,
       }, process.env, draft.write);
       // A proposal line is taken out of every answer; it becomes a card only where cards are allowed.
-      const { text, proposal } = splitProposal(answered);
-      const card = cards && proposal ? await this.cardFor(ownerId, id, proposal, account) : null;
+      const { text: said, proposal, brokenFeedback } = splitProposal(answered);
+      const card = cards && proposal ? await this.cardFor(ownerId, id, proposal, language, account) : null;
+      // The person answered questions for a report: one that could not be drafted says so.
+      const lost = cards && !card && (brokenFeedback || proposal?.kind === 'send-feedback');
+      const text = lost ? `${said}\n\n${uiTranslator(language).t('server.helpAskFeedbackDraftFailed')}`.trim() : said;
       reply = { role: 'assistant', text, classifiedContext: true, at: new Date().toISOString(), ...(card ? { card } : {}) };
     } catch (error) {
       if (!(error instanceof HelpAskAnswerFailed)) this.logger.error(`Ask ${id}: ${(error as Error).message}`);
@@ -475,12 +489,13 @@ export class HelpAsk {
    * The card a proposal becomes, written by the server from the object it names, or null when the object is not the
    * person's or the action does not apply: the answer then stands without a card. A failure here never costs the answer.
    */
-  private async cardFor(ownerId: string, askId: string, proposal: GuideProposal, account: WorkReader): Promise<GuideCard | null> {
+  private async cardFor(ownerId: string, askId: string, proposal: GuideProposal, language: UiLanguage, account: WorkReader): Promise<GuideCard | null> {
     try {
       if (proposal.kind === 'check-machine') {
         const offer = typeof proposal.fields.machineId === 'string' ? await this.probes?.offer(viewerFrom(account).ownerId, proposal.fields.machineId) : null;
         return offer ? { kind: 'check-machine', offer } : null;
       }
+      if (proposal.kind === 'send-feedback') return (await this.feedback?.offer(ownerId, proposal.fields, language)) ?? null;
       return (await this.actions?.propose(ownerId, askId, proposal, account)) ?? null;
     } catch (error) {
       this.logger.warn(`a ${proposal.kind} proposal made no card: ${(error as Error).message}`);
@@ -502,41 +517,29 @@ export class HelpAsk {
    * none when the caller is an administrator (they are who a question goes to), or when there is no other.
    */
   private async adminFor(ownerId: string): Promise<{ id: string; name: string } | null> {
-    const caller = await this.prisma.user.findUnique({ where: { id: ownerId }, select: { role: true } });
-    if (!caller || caller.role === 'ADMIN') return null;
-    return this.prisma.user.findFirst({
-      where: { role: 'ADMIN', disabledAt: null, id: { not: ownerId } },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      select: { id: true, name: true },
-    });
+    const admin = await helpAdminFor(this.prisma, ownerId);
+    return admin && !admin.self ? { id: admin.id, name: admin.name } : null;
   }
 
   /** Count choices, never reads of the Still stuck panel. Leave updated_at (the answer clock) alone. */
-  async recordStuck(ownerId: string, id: string, choice: 'retry' | 'github' | 'admin'): Promise<void> {
+  async recordStuck(ownerId: string, id: string, choice: 'retry' | 'admin'): Promise<void> {
     const written = await this.prisma.$executeRaw`
       UPDATE help_ask_conversation
          SET stuck_retry = stuck_retry + (${choice} = 'retry')::int,
-             stuck_github = stuck_github + (${choice} = 'github')::int,
              stuck_admin = stuck_admin + (${choice} = 'admin')::int
        WHERE id = ${id}::uuid AND owner_id = ${ownerId}::uuid`;
     if (!written) throw new NotFoundException(humanErrorBody('no such question', 'server.errHelpAskNotFound'));
   }
 
-  /** GET /api/help/ask/:id/stuck: who Ask your admin sends to, whether it was sent, and what a report carries. */
+  /** GET /api/help/ask/:id/stuck: who Ask your admin sends to, and whether it was sent. */
   async stuck(ownerId: string, id: string): Promise<HelpAskStuck> {
-    const [row, admin, workspaces] = await Promise.all([
+    const [row, admin] = await Promise.all([
       this.own(ownerId, id),
       this.adminFor(ownerId),
-      // Of every account the person is in: the Ask may have been made in any of them.
-      this.prisma.workspace.findMany({
-        where: { owner: { members: { some: { userId: ownerId, removedAt: null } } } },
-        select: { name: true, repoUrl: true, machines: { where: { deletedAt: null }, select: { workDir: true } } },
-      }),
     ]);
     return {
       admin: admin ? { name: admin.name } : null,
       sentToAdmin: row.sentToAdminAt ? { adminName: row.admin?.name ?? 'your admin', at: row.sentToAdminAt.toISOString() } : null,
-      report: { repository: releaseRepository(), privateNames: privateNamesOf(workspaces) },
     };
   }
 
@@ -588,14 +591,6 @@ export class HelpAsk {
   }
 }
 
-function readPageOrNull(value: Prisma.JsonValue | null): ReturnType<typeof readHelpAskPage> {
-  try {
-    return readHelpAskPage(value);
-  } catch {
-    return null;
-  }
-}
-
 /** How many exchanges, and how many characters of each, an admin's task carries. */
 const ADMIN_EXCHANGES = 20;
 const ADMIN_ANSWER_CHARS = 8_000;
@@ -628,38 +623,6 @@ export function adminTaskDescription(input: {
   return lines.join('\n');
 }
 
-/** `owner/repo` on GitHub the instance's release came from: ORBIT_RELEASE_REPOSITORY, else Orbit's own. */
-export function releaseRepository(env: NodeJS.ProcessEnv = process.env): string {
-  const named = env.ORBIT_RELEASE_REPOSITORY?.trim().replace(/^https:\/\/github\.com\//u, '').replace(/\.git$|\/+$/gu, '');
-  return named && /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/u.test(named) ? named : ORBIT_RELEASE_REPOSITORY_DEFAULT;
-}
-
 function publicOrigin(): string {
   return (process.env.PUBLIC_ORIGIN?.trim() || 'http://localhost:2086').replace(/\/+$/u, '');
-}
-
-/**
- * The words that name the person's code, for a GitHub report to leave out: each workspace's name, its machine directories and their folder names,
- * and its repository as `owner/repo` and `repo`. Shorter than three characters is not a name a report could be
- * told by, and would cut ordinary words.
- */
-export function privateNamesOf(workspaces: { name: string; machines: { workDir: string }[]; repoUrl: string | null }[]): string[] {
-  const names = new Set<string>();
-  const add = (value: string | null | undefined) => {
-    const v = value?.trim();
-    if (v && v.length >= 3) names.add(v);
-  };
-  for (const ws of workspaces) {
-    add(ws.name);
-    for (const { workDir } of ws.machines) {
-      add(workDir);
-      add(workDir.replace(/[\\/]+$/u, '').split(/[\\/]/u).pop());
-    }
-    const repo = ws.repoUrl?.trim().replace(/\.git$/u, '').match(/[:/]([^/:]+)\/([^/:]+)$/u);
-    if (repo) {
-      add(`${repo[1]}/${repo[2]}`);
-      add(repo[2]);
-    }
-  }
-  return [...names].sort((a, b) => b.length - a.length);
 }

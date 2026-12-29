@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, HttpStatus, Param, Post, Req, UseGuards } from '@nestjs/common';
 import type {
-  GuideCheck, GuideCheckCollectBody, HelpAskAdminResult, HelpAskConversation, HelpAskCreateBody, HelpAskFollowUpBody, HelpAskList, HelpAskStuck, HelpAskStuckBody, UiLanguage,
+  GuideCheck, GuideCheckCollectBody, GuideFeedbackSendBody, HelpAskAdminResult, HelpAskConversation, HelpAskCreateBody, HelpAskFollowUpBody, HelpAskList, HelpAskStuck, HelpAskStuckBody, UiLanguage,
 } from '@orbit/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden, PatScope } from '../auth/pat-scope.decorator';
@@ -14,6 +14,7 @@ import { TeamRole } from '../auth/team-role';
 import { Reads } from '../auth/owner-actor-reads.decorator';
 import { viewerOf } from '../auth/work-visibility';
 import { HelpAskActions } from './help-ask-actions';
+import { HelpAskFeedbacks } from './help-ask-feedback';
 import { HelpAskProbes } from './help-ask-probes';
 
 type Headers = Record<string, string | string[] | undefined>;
@@ -62,7 +63,7 @@ function explicitRequestLocale(headers: Record<string, unknown> | undefined): Ui
 @UseGuards(JwtAuthGuard)
 @Controller('help/ask')
 export class HelpAskController {
-  constructor(private readonly ask: HelpAsk, private readonly probes: HelpAskProbes, private readonly actions: HelpAskActions) {}
+  constructor(private readonly ask: HelpAsk, private readonly probes: HelpAskProbes, private readonly actions: HelpAskActions, private readonly feedback: HelpAskFeedbacks) {}
 
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Post()
@@ -191,7 +192,27 @@ export class HelpAskController {
     return this.ask.get(user.actorId, id, explicitRequestLocale(request?.headers));
   }
 
-  /** Still stuck (board 02 ② right frame): who Ask your admin sends to, and what a GitHub report carries. */
+  // ── The Send feedback card (docs/guide-in-ask-design.md §4.9, board 08) ─────────────────────────────────────────
+
+  /** Send: the report, as the person edited it, becomes a task of an admin's, once. Their own press, as above. */
+  @PatForbidden('OWNER_INTERACTIVE')
+  @TeamRole('MEMBER')
+  @Post(':id/feedback/:feedbackId')
+  @HttpCode(HttpStatus.OK)
+  @Reads('actorId')
+  async sendFeedback(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('feedbackId', PublicIdPipe) feedbackId: string,
+    @Body() body: GuideFeedbackSendBody,
+    @Req() request: { headers: Headers },
+  ): Promise<HelpAskConversation> {
+    refuseActingSession(request.headers);
+    await this.feedback.send(user.actorId, id, feedbackId, body, request.headers['x-orbit-client']);
+    return this.ask.get(user.actorId, id, explicitRequestLocale(request?.headers));
+  }
+
+  /** Still stuck (board 02 ② right frame): who Ask your admin sends to. */
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get(':id/stuck')
   @Reads('actorId')
@@ -206,7 +227,7 @@ export class HelpAskController {
   @Reads('actorId')
   recordStuck(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() body: HelpAskStuckBody): Promise<void> {
     const choice = (body as Partial<HelpAskStuckBody> | null)?.choice;
-    if (choice !== 'github' && choice !== 'retry') throw new BadRequestException(humanErrorBody('Choose github or retry.', 'server.errHelpAskStuckChoice'));
+    if (choice !== 'retry') throw new BadRequestException(humanErrorBody('Choose retry.', 'server.errHelpAskStuckChoice'));
     return this.ask.recordStuck(user.actorId, id, choice);
   }
 

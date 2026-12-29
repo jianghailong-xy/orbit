@@ -1,4 +1,4 @@
--- 2483 — A team an owner deleted (docs/team-design.md §4.1). The team is closed at once and erased by the account purge
+-- 2484 — A team an owner deleted (docs/team-design.md §4.1). The team is closed at once and erased by the account purge
 -- (users/account-purge.ts), which finds it by this column as it finds a person by "user"."closed_at". A person's own
 -- account never has it: their close is on their `user` row, which a team has none of.
 --

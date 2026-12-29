@@ -452,10 +452,24 @@ extension OrbitL10n {
         public static let helpAskFailureUnknown = "server.helpAskFailureUnknown"
         public static let helpAskFailureRetry = "server.helpAskFailureRetry"
         public static let helpAskNoModel = "server.helpAskNoModel"
+        public static let helpAskFeedbackDraftFailed = "server.helpAskFeedbackDraftFailed"
+        public static let feedbackDid = "server.feedbackDid"
+        public static let feedbackHappened = "server.feedbackHappened"
+        public static let feedbackExpected = "server.feedbackExpected"
+        public static let feedbackWhere = "server.feedbackWhere"
+        public static let feedbackOften = "server.feedbackOften"
+        public static let feedbackDifficulty = "server.feedbackDifficulty"
+        public static let feedbackWish = "server.feedbackWish"
+        public static let feedbackNotGiven = "server.feedbackNotGiven"
+        public static let errFeedbackNotFound = "server.errFeedbackNotFound"
+        public static let errFeedbackBody = "server.errFeedbackBody"
+        public static let errFeedbackNoAdmin = "server.errFeedbackNoAdmin"
+        public static let errFeedbackSenderLimit = "server.errFeedbackSenderLimit"
+        public static let errFeedbackAdminLimit = "server.errFeedbackAdminLimit"
     }
 
     static let serverEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 451)
+        var m = [String: [Node]](minimumCapacity: 465)
         fillServerEn0(&m)
         fillServerEn1(&m)
         fillServerEn2(&m)
@@ -922,16 +936,30 @@ extension OrbitL10n {
         m["server.errHelpAskSessionId"] = [.text("Invalid session id.")]
         m["server.errHelpAskCollection"] = [.text("no such collection")]
         m["server.errGuideOwnerChannel"] = [.text("Only the account owner, signed in, can do this; a request on a session's behalf cannot.")]
-        m["server.errHelpAskStuckChoice"] = [.text("Choose github or retry.")]
+        m["server.errHelpAskStuckChoice"] = [.text("Choose retry.")]
         m["server.helpAskFailureQuestion"] = [.text("Why did this "), .arg("kind"), .text(" fail?")]
         m["server.helpAskChecksQuestion"] = [.text("Here are the checks "), .arg("machine"), .text(" collected. What do they show?")]
         m["server.helpAskFailureUnknown"] = [.text("Orbit could not classify this failure. You can ask a follow-up or choose Still stuck.")]
         m["server.helpAskFailureRetry"] = [.text("Orbit scheduled a retry for "), .arg("when"), .text(".")]
         m["server.helpAskNoModel"] = [.text("No model was used.")]
+        m["server.helpAskFeedbackDraftFailed"] = [.text("The report could not be drafted. Ask again to retry.")]
+        m["server.feedbackDid"] = [.text("What I did")]
+        m["server.feedbackHappened"] = [.text("What happened")]
+        m["server.feedbackExpected"] = [.text("What I expected")]
+        m["server.feedbackWhere"] = [.text("Where")]
+        m["server.feedbackOften"] = [.text("How often")]
+        m["server.feedbackDifficulty"] = [.text("What is difficult today")]
+        m["server.feedbackWish"] = [.text("What I want")]
+        m["server.feedbackNotGiven"] = [.text("Not given")]
+        m["server.errFeedbackNotFound"] = [.text("no such feedback card")]
+        m["server.errFeedbackBody"] = [.text("Feedback needs a kind, a title of at most "), .arg("title"), .text(" characters and a report of at most "), .arg("report"), .text(".")]
+        m["server.errFeedbackNoAdmin"] = [.text("There is no admin on this Orbit to send it to.")]
+        m["server.errFeedbackSenderLimit"] = [.text("You can send "), .arg("count"), .text(" reports a day. Try again tomorrow.")]
+        m["server.errFeedbackAdminLimit"] = [.arg("name"), .text(" has received too many reports today. Try again tomorrow.")]
     }
 
     static let serverZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 451)
+        var m = [String: [Node]](minimumCapacity: 465)
         fillServerZhHans0(&m)
         fillServerZhHans1(&m)
         fillServerZhHans2(&m)
@@ -1398,11 +1426,25 @@ extension OrbitL10n {
         m["server.errHelpAskSessionId"] = [.text("无效的会话 ID。")]
         m["server.errHelpAskCollection"] = [.text("没有此收集记录")]
         m["server.errGuideOwnerChannel"] = [.text("只有已登录的账号所有者可以执行此操作，会话代表发出的请求无法执行。")]
-        m["server.errHelpAskStuckChoice"] = [.text("请选择 GitHub 或重试。")]
+        m["server.errHelpAskStuckChoice"] = [.text("请选择重试。")]
         m["server.helpAskFailureQuestion"] = [.text("为什么这个 "), .arg("kind"), .text(" 失败了？")]
         m["server.helpAskChecksQuestion"] = [.text("这是 "), .arg("machine"), .text(" 收集的检查结果。它们说明了什么？")]
         m["server.helpAskFailureUnknown"] = [.text("Orbit 无法识别这次失败的原因。你可以追问或选择“仍然无法解决”。")]
         m["server.helpAskFailureRetry"] = [.text("Orbit 已安排在 "), .arg("when"), .text(" 重试。")]
         m["server.helpAskNoModel"] = [.text("未使用任何模型。")]
+        m["server.helpAskFeedbackDraftFailed"] = [.text("无法起草报告。请再问一次。")]
+        m["server.feedbackDid"] = [.text("我做了什么")]
+        m["server.feedbackHappened"] = [.text("发生了什么")]
+        m["server.feedbackExpected"] = [.text("我期望的结果")]
+        m["server.feedbackWhere"] = [.text("在哪里")]
+        m["server.feedbackOften"] = [.text("多久出现一次")]
+        m["server.feedbackDifficulty"] = [.text("目前的困难")]
+        m["server.feedbackWish"] = [.text("我想要的")]
+        m["server.feedbackNotGiven"] = [.text("未提供")]
+        m["server.errFeedbackNotFound"] = [.text("没有这张反馈卡片")]
+        m["server.errFeedbackBody"] = [.text("反馈需要类型、最多 "), .arg("title"), .text(" 个字符的标题，以及最多 "), .arg("report"), .text(" 个字符的报告。")]
+        m["server.errFeedbackNoAdmin"] = [.text("此 Orbit 上没有可以接收反馈的管理员。")]
+        m["server.errFeedbackSenderLimit"] = [.text("每天最多可发送 "), .arg("count"), .text(" 份报告。请明天再试。")]
+        m["server.errFeedbackAdminLimit"] = [.arg("name"), .text(" 今天收到的报告过多。请明天再试。")]
     }
 }

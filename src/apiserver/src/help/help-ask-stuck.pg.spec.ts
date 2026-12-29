@@ -6,10 +6,9 @@
  *   bash scripts/run-pg-spec.sh src/apiserver/src/help/help-ask-stuck.pg.spec.ts
  *
  * Accounts: `admin` (ADMIN, the instance's longest-standing), `member` and `stranger` (MEMBER). The member and the
- * admin each ask, answered by a DeepSeek stub. Against one server, started with ORBIT_RELEASE_REPOSITORY set:
+ * admin each ask, answered by a DeepSeek stub. Against one server:
  *
- *   1. what Still stuck offers a member: the admin by name, the release repository, and the member's own workspace
- *      and repository names for a report to leave out;
+ *   1. what Still stuck offers a member: the admin by name, and nothing about their workspaces;
  *   2. an admin is offered no Ask your admin, and is refused one: nothing is written;
  *   3. another account's Ask is the 404 of one that is not there, on both routes: no task, the Ask not marked sent;
  *   4. Ask your admin makes an ordinary task in the admin's own task list — theirs, in no workspace, not started —
@@ -38,7 +37,6 @@ const URL_ = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
 const QUESTION = 'Why is build-box offline?';
 const ANSWER = 'build-box went to sleep [1]. Wake it, then turn off sleep while plugged in.';
-const REPOSITORY = 'acme/orbit-fork';
 
 /** Everything `GET /api/events` sends one account for `ms`, as text. */
 function listen(port: number, bearer: string, ms: number): Promise<string> {
@@ -53,7 +51,7 @@ function listen(port: number, bearer: string, ms: number): Promise<string> {
   });
 }
 
-test('Still stuck: Ask your admin is a task in an admin\'s list, and a report carries no names', {
+test('Still stuck: Ask your admin is a task in an admin\'s list', {
   skip: !URL_, concurrency: 1, timeout: 600_000,
 }, async (t) => {
   const url = URL_!;
@@ -85,7 +83,6 @@ test('Still stuck: Ask your admin is a task in an admin\'s list, and a report ca
   const stranger = await account('stranger', 'MEMBER');
 
   server = await startApiserver(url, `help-stuck-${randomUUID()}`, {
-    ORBIT_RELEASE_REPOSITORY: `https://github.com/${REPOSITORY}.git`,
     DEEPSEEK_API_KEY: 'test-deepseek-key',
     DEEPSEEK_BASE_URL: deepSeek.url,
   });
@@ -114,26 +111,6 @@ test('Still stuck: Ask your admin is a task in an admin\'s list, and a report ca
   };
   const memberAsk = await ask(memberToken);
   const adminAsk = await ask(adminToken);
-  // The member's code, by the names a report must leave out.
-  const workspaceId = randomUUID();
-  await sql.query(
-    `INSERT INTO "workspace" (id, name, owner_id, work_dir, repo_url) VALUES ($1, $2, $3, $4, $5)`,
-    [workspaceId, `payments-${RUN}`, member.id, `/srv/billing-worker-${RUN}`, `git@github.com:acme-corp/payments-api-${RUN}.git`],
-  );
-
-  const workDirs = [`/srv/billing-worker-${RUN}`, `/other/payments-build-${RUN}`];
-  for (const [position, workDir] of workDirs.entries()) {
-    const runnerId = randomUUID();
-    await sql.query(
-      'INSERT INTO runner (id, owner_id, name, token_hash) VALUES ($1, $2, $3, $4)',
-      [runnerId, member.id, `report-machine-${position}-${RUN}`, runnerId],
-    );
-    await sql.query(
-      'INSERT INTO workspace_machine (id, workspace_id, owner_id, runner_id, position, work_dir) VALUES ($1, $2, $3, $4, $5, $6)',
-      [randomUUID(), workspaceId, member.id, runnerId, position, workDir],
-    );
-  }
-
   const tasksOf = async (ownerId: string) =>
     (await sql.query(`SELECT * FROM "task" WHERE "owner_id" = $1::uuid ORDER BY created_at`, [ownerId])).rows;
   /** The Asks marked sent to an admin. */
@@ -146,17 +123,10 @@ test('Still stuck: Ask your admin is a task in an admin\'s list, and a report ca
   const ownerRequests = async (ownerId: string) =>
     Number((await sql.query(`SELECT count(*) AS n FROM "owner_request" WHERE "owner_id" = $1::uuid`, [ownerId])).rows[0].n);
 
-  await t.test('1. a member is offered the admin by name, and a report the names to leave out', async () => {
+  await t.test('1. a member is offered the admin by name, and nothing else', async () => {
     const reply = await api('GET', `/api/help/ask/${uuidToBase62(memberAsk)}/stuck`, memberToken);
     assert.equal(reply.status, 200, reply.text);
-    assert.deepEqual(reply.json.admin, { name: admin.name });
-    assert.equal(reply.json.sentToAdmin, null);
-    assert.equal(reply.json.report.repository, REPOSITORY, 'the release repository as ORBIT_RELEASE_REPOSITORY names it');
-    assert.equal('machine' in reply.json.report, false, 'no machine answered it');
-    const names = reply.json.report.privateNames as string[];
-    for (const name of [`payments-${RUN}`, ...workDirs, ...workDirs.map((dir) => dir.split('/').pop()!), `acme-corp/payments-api-${RUN}`, `payments-api-${RUN}`]) {
-      assert.ok(names.includes(name), `${name} in ${JSON.stringify(names)}`);
-    }
+    assert.deepEqual(reply.json, { admin: { name: admin.name }, sentToAdmin: null });
   });
 
   await t.test('2. an admin is offered no Ask your admin, and is refused one with nothing written', async () => {

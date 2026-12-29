@@ -43,6 +43,8 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   // its message, and Dismiss declines it. Both also refuse an acting session, GUIDE_OWNER_CHANNEL_ONLY.
   'POST /help/ask/:id/actions/:actionId/approve',
   'POST /help/ask/:id/actions/:actionId/dismiss',
+  // The Send feedback card (design §4.9): Send is the person's own press, and also refuses an acting session.
+  'POST /help/ask/:id/feedback/:feedbackId',
   'GET /account-secrets',
   'POST /account-secrets',
   'GET /account-secrets/grants',
