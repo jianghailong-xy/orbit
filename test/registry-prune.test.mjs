@@ -20,7 +20,7 @@
 // pulled by digest in the last 7 days, and does nothing while an upload is in flight. In orbit-apiserver and orbit-web, which
 // production names by tag alone, the pull record keeps an index it holds and no manifest left on its own.
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir, userInfo } from 'node:os';
@@ -65,8 +65,19 @@ if [ "$*" = "get pods -A -o json" ]; then [ -n "$PODS" ] || exit 1; printf "%s\\
 shift 2
 case "$1 $2" in
   "logs deploy/registry") echo "$3" >> "${root}/since"; docker logs ${name} 2>&1; cat "${root}/late" 2>/dev/null || true ;;
-  "exec deploy/registry") shift 3; docker exec ${name} "$@" || exit 1; [ -z "$LATE" ] || printf '%s\\n' "$LATE" > "${root}/late" ;;
-  "rollout restart") docker restart ${name} >/dev/null ;;
+  "exec deploy/registry")
+    [ -z "$PUSH_DURING_GC" ] || curl -s -o /dev/null -w '%{http_code}' -X POST "$REGISTRY_URL/v2/late/blobs/uploads/" > "${root}/refused"
+    [ -z "$SLOW_GC" ] || { touch "${root}/collecting"; sleep "$SLOW_GC"; }
+    shift 3; docker exec ${name} "$@" || exit 1; [ -z "$LATE" ] || printf '%s\\n' "$LATE" > "${root}/late" ;;
+  "set env")
+    was=$(cat "${root}/env" 2>/dev/null)
+    case "$4" in
+      --list) echo "$was"; exit 0 ;;
+      *-) now= ;;
+      *) now=$4 ;;
+    esac
+    [ "$now" != "$was" ] || exit 0
+    echo "$now" > "${root}/env"; docker rm -f ${name} >/dev/null; "${root}/bin/run-registry" "$now" >/dev/null ;;
   "rollout status") for _ in $(seq 100); do curl -sf "$REGISTRY_URL/v2/" >/dev/null && exit 0; sleep 0.2; done; exit 1 ;;
   *) echo "kubectl stand-in: unexpected $*" >&2; exit 1 ;;
 esac
@@ -85,8 +96,12 @@ esac
   });
   host = `127.0.0.1:${port}`;
   url = `http://${host}`;
-  docker('run', '-d', '--name', name, '--user', `${uid}:${gid}`, '-p', `${host}:5000`,
-    '-v', `${data}:/var/lib/registry`, '-v', `${path.join(root, 'config.yml')}:/etc/docker/registry/config.yml:ro`, image);
+  // The registry's container, with the one environment variable the prune gives it and takes away.
+  writeFileSync(path.join(root, 'bin/run-registry'), `#!/bin/bash
+docker run -d --name ${name} --user ${uid}:${gid} -p ${host}:5000 -v "${data}:/var/lib/registry" \\
+  -v "${path.join(root, 'config.yml')}:/etc/docker/registry/config.yml:ro" \${1:+-e "$1"} ${image}
+`, { mode: 0o755 });
+  execFileSync(path.join(root, 'bin/run-registry'), { stdio: 'ignore' });
   for (let i = 0; ; i += 1) {
     if (await fetch(`${url}/v2/`).then((res) => res.ok, () => false)) break;
     assert.ok(i < 100, 'the registry answers');
@@ -154,10 +169,11 @@ const aged = (image) => readdirSync(revisionsDir(image)).forEach((hex) => {
 // The cluster's Pods as kubectl lists them, one per image.
 const podList = (...images) => JSON.stringify({ items: images.map((image) => ({ spec: { containers: [{ image }] }, status: {} })) });
 
+const pruneEnv = (env = {}) => ({ ...process.env, PATH: `${path.join(root, 'bin')}:${process.env.PATH}`, REGISTRY_URL: url, REGISTRY_DATA: data, PODS: podList('docker.io/library/registry:3'), ...env });
 const prune = (env = {}) => {
   const run = spawnSync('bash', [path.join(root, 'prune.sh')], {
     encoding: 'utf8',
-    env: { ...process.env, PATH: `${path.join(root, 'bin')}:${process.env.PATH}`, REGISTRY_URL: url, REGISTRY_DATA: data, PODS: podList('docker.io/library/registry:3'), ...env },
+    env: pruneEnv(env),
   });
   assert.equal(run.status, 0, run.stdout + run.stderr);
   return run.stdout;
@@ -214,8 +230,8 @@ test('a pruned release goes whole, and what a kept one or production\'s pulls re
   // The run deletes exactly those, collects and restarts.
   const log = prune();
   assert.deepEqual(named(log, 'deleted'), expected);
-  assert.match(log, /GC start \(deleted 9 manifests\)/);
-  assert.match(log, /GC done, registry restarted/);
+  assert.match(log, /GC start \(deleted 9 manifests\), uploads refused/);
+  assert.match(log, /GC done, uploads accepted again/);
   assert.deepEqual(revisions('app'), kept, 'the repository links what is kept and nothing else');
   for (const tag of ['r1', 'r2']) assert.equal(await manifest('app', tag), null, `${tag} is gone`);
   // Every kept tag still resolves, each platform's config and layers with it.
@@ -283,6 +299,40 @@ test('the pull record misses neither a pull during a collection nor the hours no
   pushedInOrder('late', ['l1', 'l2', 'l3', 'l4', 'l5']);
   assert.deepEqual(named(prune(), 'deleted').filter((line) => line.startsWith('late@') && !line.includes('(under ')).map((line) => line.split(' ')[1]), ['(l2)']);
   await resolved('late', 'l1');
+});
+
+test('the registry refuses uploads while a collection runs, and takes them again after it, or after a killed run', { timeout: 600_000 }, async () => {
+  const uploads = async () => (await ask('gc/blobs/uploads/', { method: 'POST' })).status;
+  const tags = ['g0', 'g1', 'g2', 'g3', 'g4', 'g5'];
+  for (const tag of tags.slice(0, 4)) push('gc', tag);
+  pushedInOrder('gc', tags.slice(0, 4));
+  const log = prune({ PUSH_DURING_GC: '1' });
+  assert.match(log, /GC start \(deleted \d+ manifests\), uploads refused/);
+  assert.equal(readFileSync(path.join(root, 'refused'), 'utf8'), '405');
+  // The push that was refused goes through now, whole.
+  push('gc', 'g4');
+  await resolved('gc', 'g4');
+
+  // Stopped at its deadline while it collects, a run puts the registry back on its way out.
+  pushedInOrder('gc', tags.slice(1, 5));
+  const run = spawn('bash', [path.join(root, 'prune.sh')], { stdio: 'ignore', env: pruneEnv({ SLOW_GC: '20' }) });
+  const ended = new Promise((resolve) => run.on('exit', (code) => resolve(code)));
+  while (!existsSync(path.join(root, 'collecting'))) await new Promise((resolve) => setTimeout(resolve, 100));
+  const stopped = Date.now();
+  run.kill('SIGTERM');
+  assert.equal(await ended, 1);
+  assert.ok(Date.now() - stopped < 15_000, 'without waiting for the collection');
+  push('gc', 'g5');
+
+  // Killed outright, it cannot: the next run does. A dry run changes nothing.
+  execFileSync(path.join(root, 'bin/kubectl'), ['-n', 'orbit-registry', 'set', 'env', 'deploy/registry', 'REGISTRY_STORAGE_MAINTENANCE_READONLY={"enabled":true}'], { env: pruneEnv() });
+  await restarted();
+  assert.equal(await uploads(), 405);
+  prune({ DRY_RUN: '1' });
+  assert.equal(await uploads(), 405);
+  assert.match(prune(), /left read-only by an earlier run; accepting uploads again/);
+  push('gc', 'g6');
+  await resolved('gc', 'g6');
 });
 
 test('a pruned Docker manifest list goes whole, and the tag with it', { timeout: 600_000 }, async () => {
@@ -376,7 +426,7 @@ test('a sweep deletes what no kept manifest reaches, once it is old enough and n
   assert.deepEqual(revisions('swept'), everything);
   const log = prune({ SWEEP: '1' });
   assert.deepEqual(named(log, 'deleted'), expected);
-  assert.match(log, /GC done, registry restarted/);
+  assert.match(log, /GC done, uploads accepted again/);
   assert.deepEqual(revisions('swept'), kept);
   for (const tag of ['a', 'c']) await resolved('swept', tag);
   assert.deepEqual(named(prune({ SWEEP: '1' }), 'deleted'), [], 'a second sweep finds nothing');

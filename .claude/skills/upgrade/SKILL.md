@@ -277,7 +277,8 @@ says how to retire the pin). For each other image that is not there yet:
    passed as `PREVIOUS_RELEASE_IMAGE`. Before the target serves any, this host's own `orbit-web` is.
 2. `scripts/image-boot-check.sh` boots the apiserver and web images, as CI does, before either is pushed.
 3. The link gateway: `docker build --provenance=false`, as a single host builds it.
-4. `docker push` of each.
+4. `docker push` of each, tried again for about 5 minutes: the registry refuses uploads while its hourly prune collects
+   garbage (`deploy/registry/prune.yaml`).
 
 **Publishing the hosted runners' image of a release tag**, on this host (/release does it right after it pushes the
 tag; docs/release-process.md, "Orbit Cloud runner image comes from the release tag"):
