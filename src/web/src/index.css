@@ -4224,6 +4224,12 @@ button.toast--pill:focus-visible {
   max-height: 480px;
 }
 .job-out-line {
+  --ansi-1: var(--error);
+  --ansi-2: var(--success);
+  --ansi-3: var(--warning);
+  --ansi-4: var(--brand-strong);
+  --ansi-5: #8a3ffc;
+  --ansi-6: #0b7285;
   min-height: 17.6px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -4231,6 +4237,28 @@ button.toast--pill:focus-visible {
 .job-out-line:last-child {
   color: var(--text-1);
 }
+/* The colours a program printed (lib/ansi.ts): the terminal's eight, and grey, in this theme's own. */
+[data-theme='dark'] .job-out-line {
+  --ansi-5: #c39bff;
+  --ansi-6: #4fc3d9;
+}
+.ansi-fg-0, .ansi-fg-7 { color: var(--text-1); }
+.ansi-fg-1 { color: var(--ansi-1); }
+.ansi-fg-2 { color: var(--ansi-2); }
+.ansi-fg-3 { color: var(--ansi-3); }
+.ansi-fg-4 { color: var(--ansi-4); }
+.ansi-fg-5 { color: var(--ansi-5); }
+.ansi-fg-6 { color: var(--ansi-6); }
+.ansi-fg-8 { color: var(--text-3); }
+[class*='ansi-bg-'] { border-radius: 3px; background: var(--text-2); color: var(--bg-raised); }
+.ansi-bg-1 { background: var(--ansi-1); }
+.ansi-bg-2 { background: var(--ansi-2); }
+.ansi-bg-3 { background: var(--ansi-3); }
+.ansi-bg-4 { background: var(--ansi-4); }
+.ansi-bg-5 { background: var(--ansi-5); }
+.ansi-bg-6 { background: var(--ansi-6); }
+.ansi-bold { font-weight: 600; }
+.ansi-dim { opacity: 0.7; }
 .job-out-note,
 .job-out-alike,
 .job-out-fold {

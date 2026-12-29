@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { keepPreviousData, queryOptions, useQuery } from '@tanstack/react-query';
 import type { ProjectIntegrationLogEntry, ProjectIntegrationLogPage } from '@orbit/shared';
 import { api } from '../api';
-import { stripAnsi } from '../lib/ansi';
+import { restoreAnsiEscapes, stripAnsi } from '../lib/ansi';
 import { useLocale } from '../lib/locale';
 import { JobOutput, JobOutputFoot } from './JobOutput';
 
@@ -16,10 +16,10 @@ export function landingStepLines(entries: readonly ProjectIntegrationLogEntry[])
   const run = entries.filter((e) => e.claim === last.claim && e.round === last.round && e.check.index === last.check.index);
   let from = run.length - 1;
   while (from > 0 && run[from - 1]!.seq + 1 === run[from]!.seq) from -= 1;
-  const text = stripAnsi(run.slice(from).map((entry) => entry.text).join(''));
+  const text = restoreAnsiEscapes(run.slice(from).map((entry) => entry.text).join(''));
   // A progress line redraws itself after a carriage return: what it last said is what a terminal shows.
   const lines = text.replace(/\r+\n/g, '\n').replace(/\n$/, '').split('\n').map((line) => line.slice(line.lastIndexOf('\r') + 1));
-  if (text.trim() === '') return { lines: [], earlier: false };
+  if (stripAnsi(text).trim() === '') return { lines: [], earlier: false };
   return { lines: lines.slice(-MAX_LINES), earlier: from > 0 || lines.length > MAX_LINES };
 }
 
@@ -73,13 +73,11 @@ export function LandingStepOutput({ sessionId, jobId, running }: {
   const empty = log.isPending
     ? t('sessions.jobOutputReading')
     : log.isError ? t('sessions.jobOutputError') : running ? t('sessions.jobOutputNoneYet') : t('sessions.jobOutputNone');
-  const foot = lines.length === 0 ? null
-    : log.isError ? t('sessions.jobOutputError') : running ? t('sessions.jobOutputLive') : null;
   return (
     <div className="candidate-step-output" data-step-output={jobId}>
       <div className="candidate-step-sub">{t('sessions.jobOutputLabel')}</div>
       <JobOutput lines={lines} empty={empty} earlier={earlier} tall />
-      <JobOutputFoot text={foot} warn={log.isError} />
+      <JobOutputFoot text={lines.length > 0 && log.isError ? t('sessions.jobOutputError') : null} warn />
     </div>
   );
 }
