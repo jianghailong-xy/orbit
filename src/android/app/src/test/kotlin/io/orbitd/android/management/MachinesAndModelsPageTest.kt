@@ -201,10 +201,10 @@ class MachinesAndModelsPageTest {
         // ...and iOS's disclosure chevron in their place.
         compose.onAllNodesWithTag("runner-chevron:${fixture.RUNNER}").assertCountEquals(1)
         val machine = compose.onNode(machineRow()).fetchSemanticsNode().positionInRoot.y
-        assertTrue("Personal, then Machines, its machine, Add machine, Integrations, then Providers",
-            top(SETTINGS_PERSONAL) < top(MachinesAndModels.MACHINES) &&
+        assertTrue("Personal, then Providers, Machines, its machine, Add machine, then Integrations",
+            top(SETTINGS_PERSONAL) < top(SETTINGS_PROVIDERS) && top(SETTINGS_PROVIDERS) < top(MachinesAndModels.MACHINES) &&
             top(MachinesAndModels.MACHINES) < machine && machine < top(MachinesAndModels.ADD_MACHINE) &&
-            top(MachinesAndModels.ADD_MACHINE) < top(GithubCopy.INTEGRATIONS) && top(GithubCopy.INTEGRATIONS) < top(SETTINGS_PROVIDERS))
+            top(MachinesAndModels.ADD_MACHINE) < top(GithubCopy.INTEGRATIONS))
         // A machine offline is the Machines header's to count, and not the Providers row's.
         fixture.secondRunner = true; fixture.runnerTwoOnline = false
         revision++

@@ -13,13 +13,13 @@ final class SettingsHomeTests: XCTestCase {
     // MARK: - The list
 
     /// The web Settings nav's groups and rows (`settingsIndex.ts`, `SettingsLayout.tsx`): Personal, then
-    /// Resources (Storage and Sandboxes), then Machines, then Integrations, then Providers, then
+    /// Resources (Storage and Sandboxes), then Providers, then Machines, then Integrations, then
     /// Workspaces; the pages the app has no page for left out.
     func testTheGroupsReadAsTheWebsNavDoes() {
-        XCTAssertEqual(SettingsHome.Group.allCases, [.personal, .team, .resources, .machines, .integrations, .providers, .workspaces])
+        XCTAssertEqual(SettingsHome.Group.allCases, [.personal, .team, .resources, .providers, .machines, .integrations, .workspaces])
         // Providers has no header: its one row says that name. Machines' and Workspaces' rows are dynamic.
         XCTAssertEqual(SettingsHome.Group.allCases.map(SettingsHome.header),
-                       ["Personal", nil, "Resources", "Machines", "Integrations", nil, "Workspaces"])
+                       ["Personal", nil, "Resources", nil, "Machines", "Integrations", "Workspaces"])
         // The team's own part, in a team only: the view heads it with the team's name.
         XCTAssertEqual(SettingsHome.rows(.team), [.teamMembers, .teamVisibility, .teamPushing])
         XCTAssertEqual(SettingsHome.rows(.personal),
