@@ -3,6 +3,7 @@
 # kernel boot (PVH).
 #
 #   build-kernel.sh [--resolve] [OUT]        (default OUT=/mnt/tmp/orbit-vm-image/kernel)
+#   build-kernel.sh --inputs                 (print the digest of what a kernel built now is made from)
 #
 # The tarball is checked against kernel.org's signed sha256sums.asc (pinned autosigner
 # fingerprint, and the pinned sha256 of the tarball must be in the signed list). The build uses
@@ -10,7 +11,7 @@
 # check-config.sh must find every option of guest-kernel.fragment in it. Every patch
 # in patches/ is applied; each says at its top why it is there. The compile runs in the pinned
 # Debian container from pins.env, with apt pinned to the snapshot date there. The result is OUT/vmlinux with
-# OUT/vmlinux.sha256 beside it.
+# OUT/vmlinux.sha256 beside it, and in OUT/vmlinux.inputs the digest of what it was made from.
 #
 # --resolve is the deliberate way to re-derive the pinned config, used only when taking a new
 # 6.12.y kernel (README.md, "Taking a new 6.12.y kernel"): the config is resolved from
@@ -21,6 +22,13 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=../pins.env
 . "$HERE/../pins.env"
 
+# As build-rootfs.sh's: one digest of everything here that goes into the kernel.
+inputs() {
+  { (cd "$HERE" && sha256sum build-kernel.sh check-config.sh guest-kernel.fragment guest-6.12.config patches/*.patch)
+    echo "$KERNEL_VERSION $KERNEL_SHA256 $KERNEL_AUTOSIGNER $DEBIAN_SNAPSHOT $BUILDER_IMAGE"; } | sha256sum | cut -d' ' -f1
+}
+if [ "${1:-}" = --inputs ]; then inputs; exit; fi
+
 RESOLVE=0
 if [ "${1:-}" = --resolve ]; then RESOLVE=1; shift; fi
 OUT=${1:-/mnt/tmp/orbit-vm-image/kernel}
@@ -30,6 +38,8 @@ KSHA=$KERNEL_SHA256
 AUTOSIGNER=$KERNEL_AUTOSIGNER
 PINNED="$HERE/guest-6.12.config"
 mkdir -p "$OUT/src"
+rm -f "$OUT/vmlinux.inputs"
+built_from=$(inputs)
 
 if [ "$RESOLVE" = 0 ] && [ ! -s "$PINNED" ]; then
   echo "guest-6.12.config is missing or empty; resolve and commit it first (build-kernel.sh --resolve)" >&2
@@ -112,3 +122,6 @@ docker run --rm --memory "${KERNEL_BUILD_MEMORY:-16g}" \
   '
 sha256sum "$OUT/vmlinux" | tee "$OUT/vmlinux.sha256"
 ls -l "$OUT/vmlinux"
+# --resolve has just rewritten the pinned config, so what it was made from is read again.
+[ "$RESOLVE" = 0 ] || built_from=$(inputs)
+echo "$built_from" > "$OUT/vmlinux.inputs"
