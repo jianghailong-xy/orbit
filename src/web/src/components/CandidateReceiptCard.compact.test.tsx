@@ -325,6 +325,49 @@ describe('the compact card in the conversation', () => {
     expect(rows(dialog)).toEqual(['s6 RUNNING', 'a7 PENDING']);
   });
 
+  const tasks = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `00000000-0000-4000-8000-00000000000${i}`, title: `Task ${i + 1}` }));
+  const taskLinks = () => [...popup()!.querySelectorAll<HTMLAnchorElement>('[data-landing-task]')];
+
+  it('details: names the tasks between the checks and the review, five and then the rest', async () => {
+    await mount(verifying({ sourceTasks: tasks(7) }));
+    await click(hostButton(`${COPY.DETAILS} ›`));
+    expect(taskLinks().map((a) => a.textContent)).toEqual(['Task 1', 'Task 2', 'Task 3', 'Task 4', 'Task 5']);
+    expect(taskLinks()[0]!.getAttribute('href')).toMatch(/^\/tasks\/\w+$/);
+    const [checks, list, review] = ['details-checks', 'details-tasks', 'details-review'].map((k) => popup()!.querySelector(`[data-${k}]`)!);
+    expect(checks!.compareDocumentPosition(list!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(list!.compareDocumentPosition(review!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await click(toggleIn(popup()!, 'and 2 more'));
+    expect(taskLinks().length).toBe(7);
+  });
+
+  it('details: a pressed task closes the popup though the page takes the press first; one for a new tab does not', async () => {
+    // As lib/taskInPlace does: the press never reaches React.
+    const page = (event: Event) => { event.preventDefault(); event.stopPropagation(); };
+    document.addEventListener('click', page, true);
+    try {
+      await mount(verifying({ sourceTasks: tasks(1) }));
+      document.removeEventListener('click', page, true);
+      await click(hostButton(`${COPY.DETAILS} ›`));
+      document.addEventListener('click', page, true);
+      const press = (init: MouseEventInit) => act(async () => {
+        taskLinks()[0]!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...init }));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      await press({ ctrlKey: true });
+      expect(popup()).not.toBeNull();
+      await press({});
+      expect(popup()).toBeNull();
+    } finally {
+      document.removeEventListener('click', page, true);
+    }
+  });
+
+  it('details: an older server that names no tasks draws no list', async () => {
+    await mount(verifying());
+    await click(hostButton(`${COPY.DETAILS} ›`));
+    expect(popup()!.querySelector('[data-details-tasks]')).toBeNull();
+  });
+
   it('details: the findings stay folded behind their count, and open whole with their lead in bold', async () => {
     const candidate = verifying();
     candidate.plan!.staticDiffFindings = ['LOCK SAFETY, for the deploy: a plain CREATE INDEX.', 'Nothing else changed.'];

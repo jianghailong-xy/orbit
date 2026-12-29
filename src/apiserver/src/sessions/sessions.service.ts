@@ -134,6 +134,7 @@ import {
   ApprovalInfo,
   ApprovalStatus,
   AgentProvider,
+  isOpenCodeFreeModelId,
   openCodeKeyOf,
   type BgShell,
   CLAUDE_HISTORY_MAX_TRANSCRIPTS,
@@ -13579,6 +13580,10 @@ export class SessionsService {
             : next.keepsModel
               ? {}
               : { model: null }),
+          // As a live switch (updateConfig): off the free models, it is no trial any more.
+          ...(current.freeTrial && !isOpenCodeFreeModelId(next.model ?? (next.keepsModel ? current.model : null))
+            ? { freeTrial: false }
+            : {}),
           ...(dto.permissionMode !== undefined ? { permissionMode: dto.permissionMode } : {}),
           ...(dto.effort !== undefined ? { effort: normalizedEffort } : {}),
           ...(normalizedFastMode !== undefined ? { fastMode: normalizedFastMode } : {}),
@@ -14238,6 +14243,8 @@ export class SessionsService {
           // before, but a model with no Auto never writes Default over it. What the engine runs in is
           // session.actualPermissionMode, recorded when the engine takes the change.
           model: exec.model,
+          // Moved off the free models, onto the owner's own: no trial any more, and the workspace default follows it.
+          ...(session.freeTrial && !isOpenCodeFreeModelId(exec.model) ? { freeTrial: false } : {}),
           permissionMode: requestedPermissionMode,
           ...(dto.effort !== undefined ? { effort: normalizedEffort } : {}),
           ...(normalizedFastMode !== undefined ? { fastMode: normalizedFastMode } : {}),

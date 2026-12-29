@@ -1111,6 +1111,18 @@
   background-clip: content-box;
 }
 
+.candidate-tasks > ul {
+  margin: 6px 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.candidate-tasks li { padding: 2px 0; overflow-wrap: anywhere; }
+.candidate-tasks a { color: var(--text-1); text-decoration: none; }
+.candidate-tasks a:hover { color: var(--accent); text-decoration: underline; }
+
 .candidate-review > p {
   margin: 6px 0;
   font-size: 13px;

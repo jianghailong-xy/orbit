@@ -69,7 +69,7 @@ function LandingDetails({ candidate, projectId, open, onClose }: {
   const { t } = useLocale();
   return (
     <Dialog open={open} onClose={onClose} title={inlineLandingCopy(t).LANDING_DETAILS} width={760} className="candidate-details-dialog">
-      <CandidateReceiptCard candidate={candidate} projectId={projectId} variant="window" details />
+      <CandidateReceiptCard candidate={candidate} projectId={projectId} variant="window" details onLeave={onClose} />
     </Dialog>
   );
 }

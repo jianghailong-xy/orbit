@@ -11426,6 +11426,7 @@ export interface MessageParams {
   "projects.landingDetailsNothingPushed": { branch: string };
   "projects.landingCancelConfirmTitle": undefined;
   "projects.landingCancelConfirmLead": { branch: string };
+  "projects.landingDetailsTasks": undefined;
   "wiki.aNewEntry": undefined;
   "wiki.acceptNote": undefined;
   "wiki.actionCopyLink": undefined;

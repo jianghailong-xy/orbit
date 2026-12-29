@@ -5101,5 +5101,6 @@
   "landingDetailsShowReviewFindings": "{count, plural, one {显示完整审阅 · # 项发现} other {显示完整审阅 · # 项发现}}",
   "landingDetailsNothingPushed": "未向 {branch} 推送任何内容",
   "landingCancelConfirmTitle": "取消这次合入？",
-  "landingCancelConfirmLead": "检查会停止，不会向 {branch} 推送任何内容。任务的工作会保留，可以重新提交。"
+  "landingCancelConfirmLead": "检查会停止，不会向 {branch} 推送任何内容。任务的工作会保留，可以重新提交。",
+  "landingDetailsTasks": "任务"
 }

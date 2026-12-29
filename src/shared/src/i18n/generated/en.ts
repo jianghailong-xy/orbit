@@ -11425,6 +11425,7 @@ export const messages: Messages = {
   "projects.landingDetailsNothingPushed": [["text","Nothing pushed to "],["arg","branch"]],
   "projects.landingCancelConfirmTitle": [["text","Cancel this landing?"]],
   "projects.landingCancelConfirmLead": [["text","Its checks stop and nothing is pushed to "],["arg","branch"],["text",". The tasks keep their work and can be submitted again."]],
+  "projects.landingDetailsTasks": [["text","Tasks"]],
   "wiki.aNewEntry": [["text","A new entry"]],
   "wiki.acceptNote": [["text","Accepting makes it Confirmed"]],
   "wiki.actionCopyLink": [["text","Copy link"]],

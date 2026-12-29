@@ -11425,6 +11425,7 @@ export const messages: Messages = {
   "projects.landingDetailsNothingPushed": [["text","未向 "],["arg","branch"],["text"," 推送任何内容"]],
   "projects.landingCancelConfirmTitle": [["text","取消这次合入？"]],
   "projects.landingCancelConfirmLead": [["text","检查会停止，不会向 "],["arg","branch"],["text"," 推送任何内容。任务的工作会保留，可以重新提交。"]],
+  "projects.landingDetailsTasks": [["text","任务"]],
   "wiki.aNewEntry": [["text","新条目"]],
   "wiki.acceptNote": [["text","接受后状态将变为已确认"]],
   "wiki.actionCopyLink": [["text","复制链接"]],
