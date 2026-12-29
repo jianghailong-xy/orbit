@@ -6,6 +6,7 @@ import {
 } from '../lib/freeModelTrial';
 import { ENGINE_NAME, RunnerSignIn } from './RunnerSignIn';
 import { Button } from './ui/Button';
+import { inAccount } from '../lib/accounts';
 import './FreeModelCard.css';
 
 /**
@@ -90,7 +91,7 @@ export function FreeModelCard({
             </button>
           ))}
           {/* In a tab of its own, so the held message stays here; it runs once the key is seen. */}
-          <a className="fmc-option" href="/settings/providers/new" target="_blank" rel="noopener">
+          <a className="fmc-option" href={inAccount('/settings/providers/new')} target="_blank" rel="noopener">
             <span>{t('sessions.freeTrialAddKey')}</span>
             <span className="fmc-option-meta">{t('sessions.freeTrialAddKeyMeta')}</span>
           </a>

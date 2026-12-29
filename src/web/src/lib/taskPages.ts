@@ -1,3 +1,5 @@
+import type { ListScope } from './listScope';
+
 export interface TaskCounts {
   total: number;
   open: number;
@@ -45,6 +47,8 @@ export interface TaskPageParams {
    * `'none'` drops both, which is all paging needs. Omitted asks for everything.
    */
   counts?: 'none' | 'total';
+  /** Whose tasks, in a team: the reader's unless they ask for what its members shared. */
+  scope?: ListScope;
 }
 
 export function taskPagePath(params: TaskPageParams = {}): string {
@@ -59,6 +63,7 @@ export function taskPagePath(params: TaskPageParams = {}): string {
   if (params.creatorSessionId) search.set('creatorSessionId', params.creatorSessionId);
   if (params.projectId) search.set('projectId', params.projectId);
   if (params.counts) search.set('counts', params.counts);
+  if (params.scope === 'team') search.set('scope', 'team');
   const suffix = search.toString();
   return `/tasks/page${suffix ? `?${suffix}` : ''}`;
 }
@@ -81,8 +86,9 @@ export interface LabelSummary {
   truncated: boolean;
 }
 
-export function labelSummaryPath(listId?: string, projectId?: string): string {
+export function labelSummaryPath(listId?: string, projectId?: string, scope?: ListScope): string {
   const search = new URLSearchParams();
+  if (scope === 'team') search.set('scope', 'team');
   if (listId) search.set('listId', listId);
   if (projectId) search.set('projectId', projectId);
   const suffix = search.toString();
@@ -101,8 +107,9 @@ export interface ActiveTasks<T = any> {
   truncated: boolean;
 }
 
-export function activeTasksPath(listId?: string, projectId?: string): string {
+export function activeTasksPath(listId?: string, projectId?: string, scope?: ListScope): string {
   const search = new URLSearchParams();
+  if (scope === 'team') search.set('scope', 'team');
   if (listId) search.set('listId', listId);
   if (projectId) search.set('projectId', projectId);
   const suffix = search.toString();

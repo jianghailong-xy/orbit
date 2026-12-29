@@ -78,6 +78,12 @@ import {
 import type { SessionReach } from '../lib/sessionReach';
 import { ownerRequestsQuery } from '../lib/queries';
 import { useLocale } from '../lib/locale';
+import { useMayWork, useTeam } from '../lib/accounts';
+import { useListScope } from '../lib/listScope';
+import type { WorkAccess } from '../lib/teamAccount';
+import { PageAccountChip } from '../components/accounts/AccountMark';
+import { WorkAccessMenu } from '../components/accounts/WorkInCharge';
+import { MineTeam, WorkMark } from '../components/accounts/WorkVisibility';
 import { sameResourceId } from '../lib/watches';
 import { isTypingTarget } from '../lib/helpDrawer';
 import { OwnerRequestCard } from '../components/OwnerRequestCard';
@@ -242,7 +248,7 @@ function Row({ row, onMenu }: { row: RowView; onMenu?: (event: ReactMouseEvent, 
       ) : <Circle view={row.circle} />}
       <span className="sched-row-body">
         <span className="sched-row-text">
-          <span className="sched-row-title">{row.title}</span>
+          <span className="sched-row-title">{row.title}{row.schedule && <WorkMark work={row.schedule as WorkAccess} />}</span>
           <RowLine repeats={row.repeats} text={row.line} end={row.end} />
           {row.last ? <LastRunLine line={row.last} /> : null}
         </span>
@@ -282,9 +288,12 @@ export function ScheduledPage(): JSX.Element {
   const timezone = viewerTimezone();
   const workspaceFilter = params.get('workspace');
   const selection = selectionOf(params);
+  const team = useTeam();
+  const [whose, setWhose] = useListScope('scheduled');
+  const mayWork = useMayWork();
 
-  const list = useQuery(schedulesQuery(workspaceFilter));
-  const drafts = useQuery(scheduleDraftsQuery());
+  const list = useQuery(schedulesQuery(workspaceFilter, undefined, whose));
+  const drafts = useQuery(scheduleDraftsQuery(whose));
   const workspaces = useQuery({
     queryKey: ['workspaces'],
     meta: { entities: ['workspace', 'checkout'] },
@@ -692,7 +701,7 @@ export function ScheduledPage(): JSX.Element {
       data-schedule-chat=""
     />
   );
-  const quickAdd = (
+  const quickAdd = mayWork && (
     <QuickAdd
       text={quickText}
       onText={setQuickText}
@@ -733,12 +742,14 @@ export function ScheduledPage(): JSX.Element {
           <header className="sched-head">
             <div className="sched-head-title">
               <h1>{t(C.page.title)}</h1>
+              <PageAccountChip />
               <span className="sched-total" data-schedule-total="">{schedules.length + waitingTasks.length}</span>
             </div>
             {chatButton}
           </header>
-          {(!empty || workspaceFilter) && (
+          {(!empty || workspaceFilter || team) && (
             <div className="sched-tools">
+              <MineTeam scope={whose} onChange={(next) => { select(null); setWhose(next); }} />
               <Menu
                 trigger={<button type="button" className="sched-chip" data-schedule-filter="">{`${filterLabel} ▾`}</button>}
                 items={[
@@ -755,7 +766,9 @@ export function ScheduledPage(): JSX.Element {
           )}
         </div>
         <div className="sched-list-body" ref={pull.pane}>
-          {empty && !workspaceFilter ? (
+          {empty && whose === 'team' ? (
+            <p className="sched-lead">{`Nobody has shared a scheduled task in ${team?.name} yet.`}</p>
+          ) : empty && !workspaceFilter ? (
             <>
               <p className="sched-lead">{t(C.empty.lead)}</p>
               {quickAdd}
@@ -795,7 +808,7 @@ export function ScheduledPage(): JSX.Element {
                     <section className="sched-group" data-group={section.key}>
                       <h2>{section.title}{section.subtitle ? <small>{section.subtitle}</small> : null}</h2>
                       {section.rows.map((row) => (
-                        <Row key={row.key} row={row} onMenu={row.schedule?.state === 'ENDED' ? undefined : openRowMenu} />
+                        <Row key={row.key} row={row} onMenu={row.schedule?.state === 'ENDED' || !mayWork ? undefined : openRowMenu} />
                       ))}
                     </section>
                     {section.gap ? <p className="sched-past-gap">{section.gap}</p> : null}
@@ -803,7 +816,7 @@ export function ScheduledPage(): JSX.Element {
                 ))}
               </div>
               <div ref={pull.now}>
-              {scheduleItems.length > 0 ? (
+              {whose === 'mine' && scheduleItems.length > 0 ? (
                 <div className="sched-waiting-list" data-schedule-waiting="">
                   {scheduleItems.map((request) => <OwnerRequestCard key={request.id} request={request} now={now.getTime()} />)}
                 </div>
@@ -815,7 +828,7 @@ export function ScheduledPage(): JSX.Element {
                     <Row
                       key={row.key}
                       row={flash && row.schedule && sameResourceId(row.schedule.id, flash.id) ? { ...row, flash: true } : row}
-                      onMenu={openRowMenu}
+                      onMenu={mayWork ? openRowMenu : undefined}
                     />
                   ))}
                 </section>
@@ -1207,6 +1220,7 @@ function NotStartedPane({ schedule, run, onSchedule, onOpenRun, onRan }: {
           <b data-tone={tone}>{state}</b>
           {[s.workspaceName, engine].filter(Boolean).map((part) => `${SCHEDULE_SEPARATOR}${part}`).join('')}
         </div>
+        <WorkAccessMenu work={{ ...(s as WorkAccess), kind: 'schedule', id: s.id, title: s.title }} />
       </div>
       {sessionId ? (
         <SessionChat
@@ -1377,6 +1391,7 @@ function ScheduleInspector({ schedule, ask, onAsked, onOpenRun }: {
   const navigate = useNavigate();
   const timezone = viewerTimezone();
   const now = new Date();
+  const mayWork = useMayWork();
   const detailQ = useQuery(scheduleDetailQuery(schedule.id));
   const detail = detailQ.data;
   const s = detail?.schedule ?? schedule;
@@ -1507,6 +1522,7 @@ function ScheduleInspector({ schedule, ask, onAsked, onOpenRun }: {
         {scheduleRuleRepeats(s.rule) ? <span className="sched-repeat" aria-hidden="true">{REPEAT}</span> : null}
         {meta}
       </div>
+      <WorkAccessMenu work={{ ...(s as WorkAccess), kind: 'schedule', id: s.id, title: s.title }} />
       {endLine ? (
         <div className="sched-block" data-inspector-block="end">
           <span className="sched-label">{t(C.end.endLabel)}</span>
@@ -1542,7 +1558,7 @@ function ScheduleInspector({ schedule, ask, onAsked, onOpenRun }: {
           </div>
         ) : null}
       </div>
-      <div className="sched-buttons" data-inspector-block="doors">
+      {mayWork && <div className="sched-buttons" data-inspector-block="doors">
         <Button size="small" variant="primary" disabled={control.isPending} onClick={() => control.mutate('run')}>
           {t(C.actions.runNow)}
         </Button>
@@ -1561,7 +1577,7 @@ function ScheduleInspector({ schedule, ask, onAsked, onOpenRun }: {
             { key: 'delete', label: t(C.actions.delete), danger: true, onSelect: askDelete },
           ]}
         />
-      </div>
+      </div>}
       {confirmation}
       {error ? <div className="sched-error" role="alert">{error}</div> : null}
 

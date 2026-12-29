@@ -42,6 +42,8 @@ import {
   SearchOutlined,
   SettingOutlined,
   SunOutlined,
+  EyeOutlined,
+  TeamOutlined,
   PieChartOutlined,
   UserOutlined,
 } from '@ant-design/icons';
@@ -88,6 +90,7 @@ import {
   PROFILE_PAGE,
   RESOURCE_PAGES,
   TEAM_AUDIT_PAGE,
+  TEAM_PAGES,
 } from '../../pages/settings/settingsIndex';
 import { ControlPlaneProvider } from '../../lib/useControlPlane';
 import { CloudAppIcon } from '../CloudAppIcon';
@@ -95,6 +98,9 @@ import { ImpersonationBanner } from '../ImpersonationBanner';
 import { HelpDrawer } from '../HelpDrawer';
 import { GuidePanel } from '../GuidePanel';
 
+import { roleAtLeast, useTeam } from '../../lib/accounts';
+import { teamVars } from '../accounts/AccountMark';
+import { TeamAdminOnly } from '../accounts/TeamAdminOnly';
 import type { Runner } from '../TasksSidePanel';
 import { SettingChangedLine, SettingChangedLineSlot } from './SettingChangedLine';
 import { around, searchSettings, type SettingsHit, type SettingsHitGroup } from './settingsSearch';
@@ -123,6 +129,13 @@ const INTEGRATION_ICONS: Record<(typeof INTEGRATION_PAGES)[number]['path'], Reac
   '/settings/integrations/feishu': <ApiOutlined />,
   '/settings/integrations/dingtalk': <ApiOutlined />,
   '/settings/integrations/github': <GithubOutlined />,
+};
+
+/** The team's rows' icons. */
+const TEAM_ICONS: Record<(typeof TEAM_PAGES)[number]['path'], ReactNode> = {
+  '/settings/team/members': <TeamOutlined />,
+  '/settings/team/visibility': <EyeOutlined />,
+  '/settings/team/github': <GithubOutlined />,
 };
 
 /** Below this width (board-6) the nav is a page of its own at /settings, and each page opens full width. */
@@ -208,7 +221,7 @@ export function SettingsLayout() {
                 </button>
               )}
               <SettingChangedLineSlot.Provider value={SettingChangedLine}>
-                <Outlet />
+                <TeamAdminOnly><Outlet /></TeamAdminOnly>
               </SettingChangedLineSlot.Provider>
             </div>
           </main>
@@ -260,6 +273,9 @@ function useFoundRowFlash(): void {
 function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: string) => void }) {
   const { t } = useI18n();
   const navigate = useNavigate();
+  const team = useTeam();
+  // The team's machines, keys and workspaces are its owners' and admins' to change.
+  const manages = !team || roleAtLeast(team.role, 'ADMIN');
   const runners = (useQuery(runnersQuery()).data ?? []) as Runner[];
   // The Team group is there for somebody who runs a team, and nobody else.
   const audited = (useQuery(auditedTeamsQuery()).data ?? []).length > 0;
@@ -339,7 +355,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
   const addWorkspace = () => navigate(runners.length > 0 ? '/settings/workspaces/new' : '/settings/machines/new');
 
   return (
-    <nav className="settings-nav autohide-scrollbar" aria-label={t('settings.title')} style={sidebarWidthStyle()}>
+    <nav className="settings-nav autohide-scrollbar" aria-label={t('settings.title')} data-team={team ? '' : undefined} style={{ ...sidebarWidthStyle(), ...teamVars(team) }}>
       <button type="button" className="settings-back" onClick={() => navigate(settingsReturnPath())}>
         <LeftOutlined />
         <span>{t('settings.backToOrbit')}</span>
@@ -357,6 +373,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
           drive,
           sandboxes,
           audited,
+          team: team ? { name: team.name, manages } : null,
           services,
           wikis: wikis.map(({ space, name }) => ({ slug: space.slug, name, repository: space.repoUrlNorm })),
         }, t)}
@@ -381,17 +398,26 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
           </span>
         </NavLink>
 
-        <NavGroup title={t('settings.groupPersonal')}>
+        <NavGroup title={team ? 'You' : t('settings.groupPersonal')}>
           {PERSONAL_PAGES.map((page) => (
             <NavRow key={page.path} to={page.path} icon={PERSONAL_ICONS[page.path]} label={t(page.labelKey)} />
           ))}
         </NavGroup>
 
-        {audited && (
+        {team ? (
+          <NavGroup title={team.name}>
+            {TEAM_PAGES.map((page) => (
+              <NavRow key={page.path} to={page.path} icon={TEAM_ICONS[page.path]} label={page.label} />
+            ))}
+            {manages && (
+              <NavRow to={TEAM_AUDIT_PAGE.path} icon={<HistoryOutlined />} label={TEAM_AUDIT_PAGE.label} />
+            )}
+          </NavGroup>
+        ) : audited ? (
           <NavGroup title="Team">
             <NavRow to={TEAM_AUDIT_PAGE.path} icon={<HistoryOutlined />} label={TEAM_AUDIT_PAGE.label} />
           </NavGroup>
-        )}
+        ) : null}
 
         {resourcePages.length > 0 && (
           <NavGroup title={t('settings.groupResources')}>
@@ -409,7 +435,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
 
         <NavGroup
           title={t('settings.groupMachines')}
-          add={{ label: t('settings.addMachine'), onClick: () => navigate('/settings/machines/new') }}
+          add={manages ? { label: t('settings.addMachine'), onClick: () => navigate('/settings/machines/new') } : undefined}
           empty={runners.length === 0 && !managed?.display.ensure}
         >
           {managed?.display.ensure && (
@@ -436,7 +462,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
 
         <NavGroup
           title={t('settings.groupProviders')}
-          add={{ label: t('settings.connectProvider'), onClick: () => navigate('/settings/providers/new') }}
+          add={manages ? { label: t('settings.connectProvider'), onClick: () => navigate('/settings/providers/new') } : undefined}
           empty={keyCount === 0 && poolCount === 0}
         >
           {keyCount === 0 && poolCount === 0 ? (
@@ -470,7 +496,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
           )}
         </NavGroup>
 
-        <NavGroup title={t('settings.groupWorkspaces')} add={{ label: t('settings.newWorkspace'), onClick: addWorkspace }} empty={workspaces.length === 0}>
+        <NavGroup title={t('settings.groupWorkspaces')} add={manages ? { label: t('settings.newWorkspace'), onClick: addWorkspace } : undefined} empty={workspaces.length === 0}>
           <WorkspaceRows workspaces={workspaces} machineOf={machineOf} />
         </NavGroup>
 

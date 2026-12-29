@@ -15,6 +15,7 @@ import {
 } from '../lib/settingsChange';
 import type { createTranslator } from '@orbit/shared';
 import { sameResourceId } from '../lib/watches';
+import { AnsweredBy, useAnswersToAnother } from './accounts/WorkInCharge';
 import { CardActionButton, CardActions } from './CardAction';
 import { ENTER_HINT, useDecisionCardKeys } from './CardHotkey';
 import { OwnerRequestDetails } from './OwnerRequestDetails';
@@ -32,10 +33,15 @@ type TranslateFn = ReturnType<typeof createTranslator>['t'];
  * Always allow: every change to Settings asks (§2, Q3).
  */
 export function SettingsChangeCard({ request }: { request: OwnerRequest }): JSX.Element {
+  return <AnsweredBy decider={request.decider}><SettingsChangeBody request={request} /></AnsweredBy>;
+}
+
+function SettingsChangeBody({ request }: { request: OwnerRequest }): JSX.Element {
   const { t } = useLocale();
   const COPY = useMemo(() => settingsChangeCopy(t), [t]);
   const qc = useQueryClient();
   const anchor = useRef<HTMLDivElement>(null);
+  const theirs = useAnswersToAnother();
   const changes = settingsChangesOf(request.payload);
   const [stale, setStale] = useState(false);
   const [declining, setDeclining] = useState(false);
@@ -69,7 +75,7 @@ export function SettingsChangeCard({ request }: { request: OwnerRequest }): JSX.
         <button
           type="button"
           className="owner-request-link"
-          disabled={decline.isPending}
+          disabled={decline.isPending || theirs}
           // The reason is read by the agent that asked, so it goes in English whatever the UI is in.
           onClick={() => decline.mutate(SETTINGS_CHANGE_COPY.stale)}
         >
@@ -94,6 +100,7 @@ export function SettingsChangeCard({ request }: { request: OwnerRequest }): JSX.
             value={reason}
             maxLength={2000}
             autoSize={{ minRows: 2, maxRows: 6 }}
+            disabled={theirs}
             placeholder={COPY.declinePlaceholder}
             aria-label={COPY.declineReason}
             onChange={(event) => setReason(event.target.value)}
