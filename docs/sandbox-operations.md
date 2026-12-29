@@ -1149,10 +1149,11 @@ Conventions below add `V="$K --namespace orbit-cloud-services"`.
    - `namespace.json` (`orbit-cloud-services`).
    - `network-policy.template.json` (`orbit-cloud-services/sandbox-egress`), rendered with the exact same
      `sandboxBlockedCidrs` as `orbit-cloud-sandboxes/sandbox-egress` so both namespaces have byte-identical `.spec`.
-   - `resource-quota.template.json` (`service-budget`), rendered with the owner's totals (O3 ruling on `.3`: `requests.cpu`
-     `2`, `requests.memory` `12Gi`, `limits.memory` `12Gi`, `requests.ephemeral-storage` `16Gi`, `limits.ephemeral-storage`
-     `16Gi`, `requests.storage` `128Gi`, `sandbox-data-xfs.storageclass.storage.k8s.io/requests.storage` `128Gi`, `pods` `16`,
-     `persistentvolumeclaims` `32`).
+   - `resource-quota.template.json` (`service-budget`), rendered with the owner's totals (raised on 2026-12-29 from the O3 values:
+     `requests.cpu` `6`, `requests.memory` `24Gi`, `limits.memory` `40Gi`, `requests.ephemeral-storage` `24Gi`,
+     `limits.ephemeral-storage` `24Gi`, `requests.storage` `512Gi`,
+     `sandbox-data-xfs.storageclass.storage.k8s.io/requests.storage` `512Gi`, `pods` `24`, `persistentvolumeclaims` `48`).
+     The Orbit capacity dashboard in Grafana shows its use, and the alert **ResourceQuota over 90%** covers it.
    - `manager-rbac.json` (ServiceAccount, Role, RoleBinding, ClusterRole, ClusterRoleBinding `orbit-service-manager` — no
      `secrets` or `resourcequotas` access) plus a long-lived `kubernetes.io/service-account-token` Secret
      (`orbit-service-manager-token`).
@@ -1189,9 +1190,9 @@ Conventions below add `V="$K --namespace orbit-cloud-services"`.
      ```
 
    - Check the profile with `parseManagedRunnerProfile` ([Before switching on](#before-switching-on)).
-   - Back up `.env`, set `ORBIT_MANAGED_RUNNER_SERVICES_ENABLED=true`, and set `ORBIT_MANAGED_RUNNER_SERVICES_ALLOWLIST`
-     to a comma-separated list of non-admin account emails (or leave it unset/empty for administrators only under O3's
-     `ADMIN_AND_ALLOWLIST` policy).
+   - Back up `.env` and set `ORBIT_MANAGED_RUNNER_SERVICES_ENABLED=true`. Every account can then create services,
+     within the per-account cap and the namespace's `service-budget`, which all accounts share. An
+     `ORBIT_MANAGED_RUNNER_SERVICES_ALLOWLIST` line left from an earlier release is ignored and can be removed.
    - Recreate `apiserver` (`docker compose up -d --wait --no-deps --no-build --force-recreate apiserver`) and confirm
      `https://<ORBIT_HOST>/api/health` and the Linux `sandbox readiness` log lines pass.
 
@@ -1261,6 +1262,67 @@ The apiserver now describes an App to the supervisor as a list of components, wh
 
 Going back to the old apiserver after an App with several components was made is not possible for that App: delete it first.
 
+### Updating to an image's own folders and disk sizes (`service-v4`)
+
+The apiserver now tells the supervisor which folders only the image declares, with an option a `service-v3` image does not have
+([cloud-services-design.md §9.11](cloud-services-design.md#911-an-images-own-folders-and-the-size-of-the-disk-as-built)).
+
+1. Publish the new `orbit-sandbox-base`, pull it on the nodes, and confirm its label contains `service-v4`.
+2. Set `sandbox.baseImage` to that digest in the same change that deploys the new apiserver. With the new apiserver on an old
+   image, a deploy of an image that declares a `VOLUME` fails and returns to the release that ran.
+3. No cluster manifest changes. Migration `2480` only adds columns. The service manager's role may already grow a PVC, and
+   `sandbox-data-xfs` has `allowVolumeExpansion`.
+4. An App that runs keeps its folders and its disk. The folders its image declares are kept from its next deploy on, with what
+   it wrote there until then. Its free space is shown from its next start on.
+
+`service-budget` limits the sum of all disks and their copies: 512 GiB of storage has room for 15 Apps of 32 GiB, since a new App
+needs free room for twice its disk.
+
+### Updating permanent public request limits
+
+A deploy of the permanent public request limits must render or set all of these again; updating only the apiserver leaves the
+old gateway limits in front of the App:
+
+1. **Render `preview.conf` from this release.** Replace `gateway/preview-listener/http/preview.conf` using the domain and
+   edge NodePort, then validate it before reload:
+
+   ```bash
+   sed -e 's/__PREVIEW_DOMAIN__/orbitd.app/g' \
+       -e 's/__PREVIEW_EDGE_UPSTREAM__/10.66.0.3:30742/g' \
+       gateway/preview-listener/http/preview.conf.example > gateway/preview-listener/http/preview.conf
+   docker exec orbit-gateway nginx -t
+   ```
+
+   The rendered file contains the loopback-only second listener on port 18081, the request budgets, and the
+   64-open-stream cap for each App at the edge. Port 8081 remains the gateway's `stub_status` listener. Before
+   authorization, every host has a 200-request-a-second ceiling with a burst of 400 and every visitor has 50 with a
+   burst of 200. The visitor zone is checked first, so an over-limit visitor spends none of the host budget; many
+   addresses together can still fill it, as intended. Timed Apps and previews
+   keep 30 a second per host with a burst of 60 and 20 per visitor with a burst of 40. Permanent public Apps get 200 a
+   second per host with a burst of 400 and 50 per visitor with a burst of 200. A timed request refused at the second hop
+   has already cost one apiserver authorization and one timed counter hit. Both preview hops allow request bodies up to
+   100 MB; the original listener's 1 MiB default returned 413 for a tested 2 MiB upload.
+2. **Set the same Cloudflare ranges at both hops.** Run `scripts/update-cloudflare-ranges.sh`; it fetches and validates
+   <https://www.cloudflare.com/ips-v4/> and <https://www.cloudflare.com/ips-v6/>, rewrites the single source file
+   `gateway/preview-listener/trusted-proxies/cloudflare.conf.example`, and prints the matching `TRUSTED_PROXIES` value.
+   Copy the example to `trusted-proxies/cloudflare.conf` and put the printed value in `.env`. Re-run those steps for a
+   Cloudflare range change. With no `cloudflare.conf` and an empty `TRUSTED_PROXIES`, visitor headers are ignored and
+   addresses are counted from the connecting proxy, as before.
+3. **Recreate both services** so the apiserver reads `TRUSTED_PROXIES` and the gateway reads the two rendered files:
+
+   ```bash
+   docker compose up -d --wait --no-deps --no-build --force-recreate apiserver gateway
+   ```
+
+An old gateway ignores the new permanent-App authorization header and keeps its own limits. A new gateway with an old
+apiserver receives no such header and selects the old limits, so either order keeps serving during a rolling deploy.
+`scripts/runner-link/gateway-preview-check.sh` checks both directions, loads the configuration with and without trusted
+ranges, checks a forged header from an untrusted peer, and measures 160 permanent-App requests in about 12 seconds.
+The full lab check is `scripts/managed-runner/lab/services.sh drill public,delete` after `up` and `edge`.
+
+The lab uses a stand-in for the Cloudflare hop. The real Cloudflare-to-gateway address restoration and request rates
+still need a production-side check during rollout; no production setting was changed by this work.
+
 ### Off-cluster backups
 
 What is copied, how often, and what limits a delete: [cloud-services-design.md §9.8](cloud-services-design.md#98-off-cluster-backups-step-3).
@@ -1312,7 +1374,7 @@ shred -u set.key
   account in **Admin → Users**). Active services stop (`TURNED_OFF_IN_SETTINGS` / `ACCOUNT_DISABLED`) and their
   `expose-<id>` policies are removed.
 - **Public service links:** toggle **Admin → Sandboxes → Public previews** off (demotes all public previews and services
-  to owner-only immediately) or click **Revoke** on a single service in **Admin → Services** (demotes that service's
+  to owner-only immediately) or click **Revoke** on a single service in **Admin → Apps** (demotes that service's
   route back to owner-only without revoking its host permanently).
 - **Deployment-wide:** set `ORBIT_MANAGED_RUNNER_SERVICES_ENABLED=false` (or remove it) in `.env` and recreate
   `apiserver`. Service routes answer `404`, tools are omitted from new sessions, and the sweep stops running services

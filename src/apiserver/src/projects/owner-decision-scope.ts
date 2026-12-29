@@ -5,7 +5,11 @@ export interface OwnerDecisionSessionScope {
   wanted: ReadonlySet<string> | undefined;
 }
 
-/** Long lists are cheaper to filter here than to bind once per id in every decision query. */
+/**
+ * Binding every id of a long list in every decision query costs more than reading the owner's few waiting rows and
+ * filtering them here. That holds only while those rows are small: the evidence cards of tasks in no project carry
+ * their evidence, so that reader filters ids first and loads the rest for the tasks left (`tasksWithCardIn`).
+ */
 export function ownerDecisionSessionScope(sessionIds: readonly string[] | undefined): OwnerDecisionSessionScope {
   return {
     sqlIds: sessionIds && sessionIds.length <= OWNER_DECISION_SQL_SESSION_ID_LIMIT ? sessionIds : undefined,

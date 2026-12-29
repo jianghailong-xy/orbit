@@ -438,7 +438,7 @@ test('deploy/managed-runner/services kit and edge egress policy match the securi
     assert.match(quota.spec.hard[key], /^__QUOTA_[A-Z_]+__$/, key);
   }
   assert.equal(quota.spec.hard['limits.cpu'], undefined, 'Burstable Pods carry 2x CPU limit');
-  assert.match(quota.metadata.annotations['orbit.dev/totals'], /requests\.cpu 2, requests\.memory 12Gi, limits\.memory 12Gi, pods 16, persistentvolumeclaims 32, requests\.storage 128Gi/);
+  assert.match(quota.metadata.annotations['orbit.dev/totals'], /requests\.cpu 6, requests\.memory 24Gi, limits\.memory 40Gi, pods 24, persistentvolumeclaims 48, requests\.storage 512Gi/);
 
   // 3. RBAC: dedicated ServiceAccount, Role scoped to orbit-cloud-services, no secrets or resourcequotas.
   const rbac = json(`${SERVICES_DIR}/manager-rbac.json`).items as any[];

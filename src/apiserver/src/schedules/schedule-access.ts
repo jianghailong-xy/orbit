@@ -193,7 +193,7 @@ export const CHECK_ONLY_CLAUDE_DENIED_ORBIT_TOOLS: readonly string[] = [
   // Orbit Cloud hosted services (runner-go service_tools.go): a check operates no hosted services.
   'mcp__orbit__service_create', 'mcp__orbit__service_deploy', 'mcp__orbit__service_rollback', 'mcp__orbit__service_list',
   'mcp__orbit__service_get', 'mcp__orbit__service_logs', 'mcp__orbit__service_restart',
-  'mcp__orbit__service_stop', 'mcp__orbit__service_start', 'mcp__orbit__service_delete',
+  'mcp__orbit__service_stop', 'mcp__orbit__service_start', 'mcp__orbit__service_grow_disk', 'mcp__orbit__service_delete',
   'mcp__orbit__service_secret_request',
 ];
 

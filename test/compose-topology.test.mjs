@@ -706,7 +706,6 @@ const APPROVED_APISERVER_BLOCKS = [
     // Approved by owner rulings 35K5uxsRL4hVhEKZLRzcP (P7c preview rollout) and 35KKCstJHYJAMtNNGrUcq (O3 hosted services), 2026-12-24.
     '      ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED: "${ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED:-false}"',
     '      ORBIT_MANAGED_RUNNER_SERVICES_ENABLED: "${ORBIT_MANAGED_RUNNER_SERVICES_ENABLED:-false}"',
-    '      ORBIT_MANAGED_RUNNER_SERVICES_ALLOWLIST: "${ORBIT_MANAGED_RUNNER_SERVICES_ALLOWLIST:-}"',
     // Approved by the coordinator of project 35M2mydzMslw5dnXLkLLd on 2026-12-28 for task 35M2oALx31UOuSOVVaYtM: the bucket
     // the hosted services' backups go to, each empty unless the host's .env sets it. Off unless all five are set. It does
     // not approve turning them on in production.

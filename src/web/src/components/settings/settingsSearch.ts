@@ -98,7 +98,7 @@ export function searchSettings(query: string, sources: SettingsSearchSources, t 
   const resourceOff = (path: string) =>
     (path === '/settings/storage' && !sources.drive) ||
     (path === '/settings/sandboxes' && !sources.sandboxes) ||
-    (path === '/settings/services' && !sources.services);
+    (path === '/settings/apps' && !sources.services);
   const profile: SettingsHit[] = pageMatches(PROFILE_PAGE)
     ? [{ key: PROFILE_PAGE.path, label: labelOf(PROFILE_PAGE), to: PROFILE_PAGE.path }]
     : [];

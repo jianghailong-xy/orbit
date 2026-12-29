@@ -179,37 +179,39 @@ export function AdminSandboxesPage() {
           ) : routes.length === 0 ? (
             <div className="settings-row settings-empty">{t('admin.sandboxesActivePublicRoutesEmpty')}</div>
           ) : (
-            <table className="admin-previews-table">
-              <thead>
-                <tr>
-                  <th>{t('admin.sandboxesColHost')}</th>
-                  <th>{t('admin.sandboxesColPort')}</th>
-                  <th>{t('admin.sandboxesColOwner')}</th>
-                  <th>{t('admin.sandboxesColPublicUntil')}</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {routes.map((route) => (
-                  <tr key={route.id} data-preview-route-id={route.id}>
-                    <td>{route.host}</td>
-                    <td>{route.port}</td>
-                    <td>{route.ownerEmail}</td>
-                    <td>{formatPublicUntil(route.publicUntil, locale)}</td>
-                    <td>
-                      <Button
-                        size="small"
-                        danger
-                        loading={revoke.isPending && revoke.variables === route.id}
-                        onClick={() => revoke.mutate(route.id)}
-                      >
-                        {t('admin.sandboxesRevoke')}
-                      </Button>
-                    </td>
+            <div className="admin-previews-scroll" role="region" aria-label={t('admin.sandboxesActivePublicRoutes')} tabIndex={0}>
+              <table className="admin-previews-table">
+                <thead>
+                  <tr>
+                    <th>{t('admin.sandboxesColHost')}</th>
+                    <th>{t('admin.sandboxesColPort')}</th>
+                    <th>{t('admin.sandboxesColOwner')}</th>
+                    <th>{t('admin.sandboxesColPublicUntil')}</th>
+                    <th />
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {routes.map((route) => (
+                    <tr key={route.id} data-preview-route-id={route.id}>
+                      <td>{route.host}</td>
+                      <td>{route.port}</td>
+                      <td>{route.ownerEmail}</td>
+                      <td>{formatPublicUntil(route.publicUntil, locale)}</td>
+                      <td>
+                        <Button
+                          size="small"
+                          danger
+                          loading={revoke.isPending && revoke.variables === route.id}
+                          onClick={() => revoke.mutate(route.id)}
+                        >
+                          {t('admin.sandboxesRevoke')}
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </SettingsCard>
       </SettingsSection>

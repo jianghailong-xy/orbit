@@ -7,6 +7,7 @@ export const PREVIEW_NONCE_COOKIE = '__Host-orbit_preview_nonce';
 export const PREVIEW_PUBLIC_ACK_COOKIE = '__Host-orbit_public_ack';
 export const PREVIEW_COOKIE_SECONDS = 8 * 60 * 60;
 export const PREVIEW_PUBLIC_ACK_SECONDS = 24 * 60 * 60;
+export const PERMANENT_PREVIEW_PUBLIC_ACK_SECONDS = 30 * PREVIEW_PUBLIC_ACK_SECONDS;
 export const PREVIEW_NONCE_SECONDS = 5 * 60;
 export const PREVIEW_CODE_MS = 45_000;
 export const PREVIEW_TARGET_SECONDS = 30;
@@ -71,8 +72,9 @@ export function previewSessionCookie(value: string): string {
   return `${PREVIEW_COOKIE}=${value}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${PREVIEW_COOKIE_SECONDS}`;
 }
 
-export function previewPublicAckCookie(): string {
-  return `${PREVIEW_PUBLIC_ACK_COOKIE}=1; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${PREVIEW_PUBLIC_ACK_SECONDS}`;
+export function previewPublicAckCookie(permanent = false): string {
+  const seconds = permanent ? PERMANENT_PREVIEW_PUBLIC_ACK_SECONDS : PREVIEW_PUBLIC_ACK_SECONDS;
+  return `${PREVIEW_PUBLIC_ACK_COOKIE}=1; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${seconds}`;
 }
 
 export interface PreviewState {

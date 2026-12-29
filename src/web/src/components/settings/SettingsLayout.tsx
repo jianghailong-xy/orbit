@@ -112,7 +112,7 @@ const PERSONAL_ICONS: Record<(typeof PERSONAL_PAGES)[number]['path'], ReactNode>
 const RESOURCE_ICONS: Record<(typeof RESOURCE_PAGES)[number]['path'], ReactNode> = {
   '/settings/storage': <PieChartOutlined />,
   '/settings/sandboxes': <CloudServerOutlined />,
-  '/settings/services': <CloudAppIcon />,
+  '/settings/apps': <CloudAppIcon />,
 };
 
 /** Integrations' rows' icons, one per connected service. */
@@ -287,7 +287,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
     (page) =>
       (drive || page.path !== '/settings/storage') &&
       (sandboxes || page.path !== '/settings/sandboxes') &&
-      (services || page.path !== '/settings/services'),
+      (services || page.path !== '/settings/apps'),
   );
   const profileLabel = t(PROFILE_PAGE.labelKey);
   const profileName = me?.name?.trim() || me?.email || profileLabel;
