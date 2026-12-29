@@ -117,6 +117,8 @@ import { ProviderTile } from './ProviderGallery';
 import { GoogleSignInTerms, KIMI_SITE, RunnerSignIn } from './RunnerSignIn';
 import type { Runner } from './TasksSidePanel';
 import { useMachineName } from '../lib/managedRunner';
+import { useTeam } from '../lib/accounts';
+import { teamRemoveDetail, useManagesMachines } from '../lib/teamMachines';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { t as englishT, type createTranslator, type UiLanguage } from '@orbit/shared';
 import { type PlainMessageKey } from '@orbit/shared';
@@ -546,7 +548,9 @@ function useDefaultSignOut(runner: Runner, engine: RowEngine, isDefault: boolean
     if (outcome.sessions?.length) setRunning(outcome.sessions.length);
     else message.error(runnerDefaultSignOutFailed(name, t), outcome.message ?? undefined);
   }, [awaiting, outcome, message, name, t]);
-  const available = signedIn && !!runner.capabilities?.includes(`${engine}-default-sign-out/v1`);
+  // Grok keeps one login on a machine: on a team's runner it is one member's, and theirs to sign out.
+  const grokInTeam = !!useTeam() && engine === 'grok';
+  const available = signedIn && !!runner.capabilities?.includes(grokInTeam ? 'account-sign-out/v1' : `${engine}-default-sign-out/v1`);
   // The relayed sign-out is Default's alone: an added account's row on the same engine is not signing out.
   const pending = send.isPending || (isDefault && signingOutDefault(runner, engine));
   const machine = machineNameOf(runner);
@@ -557,7 +561,7 @@ function useDefaultSignOut(runner: Runner, engine: RowEngine, isDefault: boolean
       <Popconfirm
         {...common}
         title={runnerDefaultSignOutTitle(name, t)}
-        description={`${runnerDefaultSignOutDetail(machine, t)}${command ? ` ${runnerDefaultSignOutTerminal(machine, command, t)}` : ''}`}
+        description={grokInTeam ? teamRemoveDetail(machine) : `${runnerDefaultSignOutDetail(machine, t)}${command ? ` ${runnerDefaultSignOutTerminal(machine, command, t)}` : ''}`}
         open={confirming}
         onOpenChange={(open) => { if (!open) setConfirming(false); }}
         onCancel={() => setConfirming(false)}
@@ -782,6 +786,8 @@ function EngineRow({
   const message = useToast();
   const qc = useQueryClient();
   const kind = rowKindOf(health, runner.install, engine);
+  const team = useTeam();
+  const manages = useManagesMachines();
   const menuAnchor = useRef<HTMLSpanElement>(null);
   const more = useRef<HTMLButtonElement>(null);
   // This row's engine, where it is one this page signs in. OpenCode is the one row here without a
@@ -841,7 +847,7 @@ function EngineRow({
     onSuccess: () => void qc.invalidateQueries({ queryKey: runnersQuery().queryKey }),
   });
   // Fix with an agent on this row's Install failed panel: where it would run, or why it can't.
-  const installFixView = kind === 'install-failed' ? agentFixView(runner.agentFix, installFixTarget(engine), 'panel') : null;
+  const installFixView = manages && kind === 'install-failed' ? agentFixView(runner.agentFix, installFixTarget(engine), 'panel') : null;
 
   // Only one runtime's quota is this engine's; the others belong to the other rows. Antigravity's
   // comes with its engine's health, folded in beside the rest.
@@ -855,7 +861,8 @@ function EngineRow({
   // The engine's one account, which this row is when it stands alone — not when it heads a group of
   // one, as it does while Default is removed from Orbit (accountRowsOf).
   const single = !grouped && engineKeepsAccounts(engine) && health?.accounts?.length === 1 ? health.accounts[0] : undefined;
-  const signOut = useDefaultSignOut(runner, engine, single?.id === 'default', single ? accountNameOf(single, t) : '', single?.id === 'default' && kind === 'in' && !envKey && !regionBlocked, menuAnchor, more);
+  const ownLogin = single?.id === 'default' || (!!team && engine === 'grok');
+  const signOut = useDefaultSignOut(runner, engine, ownLogin, single ? accountNameOf(single, t) : ownLogin ? engineNameOf(engine) : '', ownLogin && kind === 'in' && !envKey && !regionBlocked, menuAnchor, more);
   // What the head says for its group: how many of its accounts could take a session now, out of
   // those staying — one being removed is counted as gone already.
   const kept = accounts.filter((account) => !beingRemoved(runner, engine, account.id));
@@ -909,11 +916,13 @@ function EngineRow({
   const warn = note?.tone === 'warn' && !offline;
   const dismissWarning = useDismissEngineUpdateWarning(runner.id);
   // Fix with an agent on this row's update warning: the same fix the machine's Needs Attention card starts.
-  const updateFixView = warn ? agentFixView(runner.agentFix, engineNotUpdatingFixTarget(engine), 'panel') : null;
+  const updateFixView = manages && warn ? agentFixView(runner.agentFix, engineNotUpdatingFixTarget(engine), 'panel') : null;
 
   const action = () => {
     if (antigravity?.supported === false) return null;
     if (regionBlocked) return null;
+    // Installing and adding keys are an admin's on a team's runner.
+    if (!manages && (loginEngine === null || cursorState === 'unsupportedVersion' || kind === 'missing' || kind === 'installing' || kind === 'install-failed')) return null;
     // A build other than the pinned one is put back the way a missing one is put there; a runner too
     // old for Cursor CLI, or on a platform it doesn't run on, has nothing here to press.
     if (cursorState === 'unsupportedVersion') {
@@ -1077,7 +1086,7 @@ function EngineRow({
           <div style={{ minWidth: 0 }}>
             <div className="re-name">{engineNameOf(engine)}</div>
             {meta && <div className="re-meta">{meta}</div>}
-            <AccountHealthLine runnerId={runner.id} engine={engine} account={single?.id ?? 'default'} />
+            {!(team && engineKeepsAccounts(engine)) && <AccountHealthLine runnerId={runner.id} engine={engine} account={single?.id ?? 'default'} />}
             {/* Under the row's own words, not in .re-act: that column is the row's actions. A runner too old for
                 Antigravity already says what to do, and offers nothing to press. */}
             {helpError && antigravity?.supported !== false && (
@@ -1124,7 +1133,7 @@ function EngineRow({
         <FoldedAccounts runner={runner} engine={loginEngine} health={health} accounts={kept} next={next} held={kept.some((account) => onHold(engine, account))} usage={usage} now={now} />
       )}
       <div className="re-act">
-        {regionBlocked && (
+        {regionBlocked && manages && (
           <Button
             size="small"
             className="re-action"
@@ -1253,7 +1262,7 @@ function EngineRow({
             </div>
           )}
           {/* Fix with an agent, before Dismiss; the row's Retry stays where it is (lib/agentFix.ts). */}
-          <div className="re-panel-hint agent-fix-row">
+          {manages && <div className="re-panel-hint agent-fix-row">
             {installFixView?.state !== 'fixing' && (
               <AgentFixButton view={installFixView} target={installFixTarget(engine)} runnerId={runner.id} />
             )}
@@ -1261,7 +1270,7 @@ function EngineRow({
             <button className="re-link" type="button" onClick={() => dismissInstall.mutate()}>
               {t('common.dismiss')}
             </button>
-          </div>
+          </div>}
           {installFixView?.state !== 'fixing' && <AgentFixLine view={installFixView} />}
         </div>
       )}
@@ -1289,7 +1298,7 @@ function EngineRow({
           <div className="re-panel-hint">
             {t('projects.runnerEngineUpdateRetries')}
             {/* Until the next release: only a warning against a known latest has one to wait for. */}
-            {health?.update?.latest && (
+            {manages && health?.update?.latest && (
               <>
                 {' '}
                 <button
@@ -1513,6 +1522,7 @@ function AccountRow({
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [confirmingDefault, setConfirmingDefault] = useState(false);
   const isDefault = account.id === 'default';
+  const team = useTeam();
   // What became of the last removal asked for here, if it was this account's of this engine's: the
   // button says it is under way, and a machine that refused says why.
   const removal = runner.accountRemove;
@@ -1541,7 +1551,7 @@ function AccountRow({
   });
   // Set as default (Claude Code, added accounts): the runner swaps this login with the one in ~/.claude,
   // after any turn in progress on either account ends. One swap per runner at a time.
-  const swap = engine === 'claude' ? runner.claudeAccountSwap : null;
+  const swap = engine === 'claude' && !team ? runner.claudeAccountSwap : null;
   const swapping = swap?.status === 'pending';
   const swapMine = swap?.account === account.id ? swap : null;
   const setDefault = useMutation({
@@ -1560,7 +1570,7 @@ function AccountRow({
     onSettled: () => void qc.invalidateQueries({ queryKey: runnersQuery().queryKey }),
     onError: (e: Error) => message.error(t('projects.runnerAccountDismissFailed'), e.message),
   });
-  const canSetDefault = engine === 'claude' && !isDefault;
+  const canSetDefault = engine === 'claude' && !isDefault && !team;
   const setDefaultBlocked = !runner.online
     ? t('settings.runnerAccountSetDefaultOffline')
     : !CLAUDE_ACCOUNT_SWAP_CAPABILITIES.every((c) => runner.capabilities?.includes(c))
@@ -1585,7 +1595,9 @@ function AccountRow({
   // offered — anchored to More once its menu has closed, or to the duplicate panel's own Remove.
   const removeQuestion = {
     title: runnerAccountRemoveTitle(accountNameOf(account, t), t),
-    description: isDefault
+    description: team
+      ? teamRemoveDetail(runnerName)
+      : isDefault
       ? runnerDefaultRemoveDetail(runnerName, engineNameOf(engine), t)
       : !defaultRemoved
         ? t('settings.runnerAccountRemoveDetail')
@@ -2051,6 +2063,7 @@ export function MachineEngines({
 }) {
   const { t } = useLocale();
   const onHold = useClaudeHolds(runner.id);
+  const team = useTeam();
   const engines = runner.engines ?? null;
   if (!engines) {
     // Never three rows of "Unknown": this runner hasn't told us anything, which is a
@@ -2070,7 +2083,9 @@ export function MachineEngines({
         // A runner that can't run Cursor CLI at all says so on the engine's row, which no account under
         // it would change.
         const cursorBlocked = engine === 'cursor' && cursorRunnerState(runner) !== 'ready' && cursorRunnerState(runner) !== 'notInstalled';
-        const accounts = cursorBlocked ? [] : accountRowsOf(engine, health, runner.install);
+        const listed = cursorBlocked ? [] : accountRowsOf(engine, health, runner.install);
+        // The machine's own login is nobody's on a team's runner.
+        const accounts = team ? listed.filter((account) => account.id !== 'default') : listed;
         // Read across the whole group, since a repeat is a fact about two of its rows.
         const repeats = duplicateAccounts(accounts);
         // The accounts under a row are an engine's own, and only an engine that keeps them has
@@ -2092,7 +2107,7 @@ export function MachineEngines({
         // A Default removed from Orbit ends its engine's group (RemovedDefault).
         const removed = accounts.length > 0 ? health?.removedDefault : undefined;
         // Its line goes once the login is off the machine (auth `no`); an absent auth shows it.
-        const removedLine = removed?.auth === 'no' ? undefined : removed;
+        const removedLine = team || removed?.auth === 'no' ? undefined : removed;
         // What a removal leaves: an account on its way out is as good as gone.
         const staying = accounts.filter((account) => !beingRemoved(runner, engine, account.id));
         return (

@@ -52,6 +52,7 @@ import type {
   RunnerAccountRemoveState,
   RunnerBetaHeld,
   RunnerClaudeAccountSwapState,
+  RunnerMemberLogin,
   RunnerEngineHealth,
   RunnerEngineUpdateDismissals,
   RunnerAgentFix,
@@ -73,6 +74,7 @@ import { WebPushOffer } from './WebPushOffer';
 import { useDriveEnabled } from '../lib/driveSwitch';
 import { SIDEBAR_WIDTH_KEY, DEFAULT_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH } from '../lib/sidebarWidth';
 import { managedFirst, managedRowOf, useManagedRunner, useManagedRunnerId } from '../lib/managedRunner';
+import { machineHolder, type TeamPerson } from '../lib/teamMachines';
 import { routeId, encodeId } from '../lib/idCodec';
 import { setConversationProjectPage, useConversationProjectPage } from '../lib/conversationProjectPage';
 import { SharedWithMeGroup } from './SharedWithMe';
@@ -348,6 +350,10 @@ export interface Runner {
   /** What the runner's page says where other members' agents run on the machine too; null where only its person's do.
    *  Absent from an older server. */
   sharedNotice?: string | null;
+  /** The member a team's Cloud Machine is assigned to, null while it is nobody's. Absent on every other runner. */
+  assignedTo?: TeamPerson | null;
+  /** The sign-ins members have on a team's runner, for its owners and admins alone. */
+  memberLogins?: RunnerMemberLogin[];
 }
 
 interface Workspace {
@@ -1306,6 +1312,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                       const ready = managedRow ? managedRow.tone === 'ready' : runner.online;
                       // Orbit Cloud, pinned first with its blue cloud icon, no divider before your own machines.
                       const cloud = index === 0 && !!managedRunnerId && routeId(runner.id) === routeId(managedRunnerId);
+                      const holder = machineHolder(runner);
                       return {
                         key: `machine-${runner.id}`,
                         textValue: machineName(runner, managedRunnerId, t),
@@ -1329,8 +1336,10 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                                 {machineName(runner, managedRunnerId, t)}
                               </span>
                             )}
-                            {!ready && (
-                              <span className="tp-account-current-theme">{managedRow?.label ?? t('common.offline')}</span>
+                            {(!ready || holder) && (
+                              <span className="tp-account-current-theme">
+                                {holder ? [holder, ready ? null : managedRow?.label ?? t('common.offline')].filter(Boolean).join(' · ') : managedRow?.label ?? t('common.offline')}
+                              </span>
                             )}
                           </span>
                         ),
