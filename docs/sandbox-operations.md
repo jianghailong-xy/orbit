@@ -1309,7 +1309,9 @@ old gateway limits in front of the App:
    <https://www.cloudflare.com/ips-v4/> and <https://www.cloudflare.com/ips-v6/>, rewrites the single source file
    `gateway/preview-listener/trusted-proxies/cloudflare.conf.example`, and prints the matching `TRUSTED_PROXIES` value.
    Copy the example to `trusted-proxies/cloudflare.conf` and put the printed value in `.env`. Re-run those steps for a
-   Cloudflare range change. With no `cloudflare.conf` and an empty `TRUSTED_PROXIES`, visitor headers are ignored and
+   Cloudflare range change. Where the preview domain arrives through a Cloudflare tunnel, `cloudflare.conf` is a copy of
+   `tunnel.conf.example` instead, and a range change only changes `.env`
+   ([Behind a Cloudflare tunnel](../gateway/preview-listener/README.md#behind-a-cloudflare-tunnel)). With no `cloudflare.conf` and an empty `TRUSTED_PROXIES`, visitor headers are ignored and
    addresses are counted from the connecting proxy, as before.
 3. **Recreate both services** so the apiserver reads `TRUSTED_PROXIES` and the gateway reads the two rendered files:
 

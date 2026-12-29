@@ -26,7 +26,8 @@ for (const url of urls) {
   }
 }
 if (ranges.length < 2) throw new Error('Cloudflare returned no usable ranges');
-console.log('# Render to cloudflare.conf beside this file only when Cloudflare is the proxy in front of the gateway.');
+console.log('# Render to cloudflare.conf beside this file only when Cloudflare connects to the gateway\'s published port;');
+console.log('# behind a Cloudflare tunnel, tunnel.conf.example takes its place.');
 console.log('# The single source for both nginx and TRUSTED_PROXIES; scripts/update-cloudflare-ranges.sh refreshes it from');
 console.log('# https://www.cloudflare.com/ips-v4/ and https://www.cloudflare.com/ips-v6/ (retrieved %s).', new Date().toISOString().slice(0, 10));
 console.log('real_ip_header CF-Connecting-IP;');
