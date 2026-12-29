@@ -512,6 +512,16 @@ describe('the Send feedback card (guide-in-ask board 08)', () => {
     conversation = { ...conversation, page: { route: '/sessions/abc', label: 'Session', errors: [] }, feedback: [card] };
   };
 
+  it('is filled in to read, and one press confirms and sends it as drafted', async () => {
+    offered(DRAFT);
+    await mount('/', { askSession: 's-ask' });
+    expect(feedback()!.textContent).toContain('Bug: Merge spins');
+    expect([...feedback()!.querySelectorAll('b')].map((b) => b.textContent)).toEqual(['What happened']);
+    expect(feedback()!.querySelectorAll('input:not([type="checkbox"]), textarea')).toHaveLength(0);
+    await press('Confirm and send');
+    expect(posts).toEqual([{ url: SEND, body: { feedback: 'bug', title: 'Merge spins', report: DRAFT.report, includePage: true } }]);
+  });
+
   it('shows the draft, who gets it and what goes with it, and sends the words as edited', async () => {
     offered(DRAFT);
     doors = (url) => {
@@ -524,11 +534,12 @@ describe('the Send feedback card (guide-in-ask board 08)', () => {
       expect(feedback()!.textContent).toContain(words);
     }
     expect(posts).toEqual([]);
+    await press('Edit');
     await press('Feature request');
     await type(field('Title'), 'Merge never ends');
     await type(field('Report'), 'It never ends');
     await click(feedback()!.querySelector<HTMLInputElement>('input[type="checkbox"]')!);
-    await press('Send');
+    await press('Confirm and send');
     expect(posts).toEqual([{ url: SEND, body: { feedback: 'request', title: 'Merge never ends', report: 'It never ends', includePage: false } }]);
     expect(feedback()!.dataset.guideFeedback).toBe('sent');
     expect(feedback()!.textContent).toContain('✓ Sent to Alex Li');
@@ -545,9 +556,12 @@ describe('the Send feedback card (guide-in-ask board 08)', () => {
       container!.remove();
       await mount('/', { askSession: 's-ask' });
     };
+    await press('Edit');
     await type(field('Report'), 'My own words');
     await reopen();
     expect(field('Report').value).toBe('My own words');
+    await press('Done');
+    expect(feedback()!.textContent).toContain('My own words');
     await press('Dismiss');
     await reopen();
     expect(feedback()).toBeNull();
@@ -557,8 +571,9 @@ describe('the Send feedback card (guide-in-ask board 08)', () => {
     offered(DRAFT);
     doors = (url) => (url === SEND ? [429, { message: 'You can send 20 reports a day. Try again tomorrow.' }] : null);
     await mount('/', { askSession: 's-ask' });
+    await press('Edit');
     await type(field('Title'), 'My own title');
-    await press('Send');
+    await press('Confirm and send');
     expect(feedback()!.querySelector('[role="alert"]')!.textContent).toBe('You can send 20 reports a day. Try again tomorrow.');
     expect(field('Title').value).toBe('My own title');
     expect(field('Title').readOnly).toBe(false);
@@ -570,7 +585,8 @@ describe('the Send feedback card (guide-in-ask board 08)', () => {
     offered({ ...DRAFT, state: 'saved', title: 'Saved title' });
     await mount('/', { askSession: 's-ask' });
     expect(feedback()!.querySelector('[role="alert"]')!.textContent).toBe("Couldn't send it. Your report is saved; try again.");
-    expect([field('Title').value, field('Title').readOnly, field('Report').readOnly]).toEqual(['Saved title', true, true]);
+    expect(feedback()!.textContent).toContain('Bug: Saved title');
+    expect([...feedback()!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Dismiss', 'Try again']);
     await press('Try again');
     expect(posts.map((p) => p.url)).toEqual([SEND]);
   });
@@ -580,7 +596,7 @@ describe('the Send feedback card (guide-in-ask board 08)', () => {
     await mount('/', { askSession: 's-ask' });
     expect(feedback()!.textContent).toContain('Goes to your own tasks');
     doors = (url) => (url === SEND ? [200, { ...conversation, feedback: [{ ...DRAFT, state: 'sent', to: { name: 'Alex Li', self: true }, sentAt: AT, taskId: 't-1' }] }] : null);
-    await press('Send');
+    await press('Confirm and send');
     expect(feedback()!.textContent).toContain('✓ Saved to your tasks');
     expect(feedback()!.querySelector('a')!.getAttribute('href')).toBe('/tasks/t-1');
   });
@@ -588,8 +604,9 @@ describe('the Send feedback card (guide-in-ask board 08)', () => {
   it('is put away by Dismiss with nothing sent, and an empty report cannot be sent', async () => {
     offered(DRAFT);
     await mount('/', { askSession: 's-ask' });
+    await press('Edit');
     await type(field('Report'), '  ');
-    expect([...feedback()!.querySelectorAll('button')].find((b) => b.textContent === 'Send')!.disabled).toBe(true);
+    expect([...feedback()!.querySelectorAll('button')].find((b) => b.textContent === 'Confirm and send')!.disabled).toBe(true);
     await press('Dismiss');
     expect(feedback()).toBeNull();
     expect(posts).toEqual([]);

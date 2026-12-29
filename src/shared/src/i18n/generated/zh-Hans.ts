@@ -443,7 +443,7 @@ export const messages: Messages = {
   "common.feedbackSendsYou": [["text","你的姓名和邮箱，以及 Orbit 版本"]],
   "common.feedbackSendsPage": [["text","所在页面："],["arg","page"]],
   "common.feedbackSendsOnly": [["text","只发送这份报告，不包含对话"]],
-  "common.feedbackSend": [["text","发送"]],
+  "common.feedbackSend": [["text","确认提交"]],
   "common.feedbackTryAgain": [["text","重试"]],
   "common.feedbackSaved": [["text","发送失败。报告已保存，请重试。"]],
   "common.feedbackSendError": [["text","发送失败，请重试。"]],

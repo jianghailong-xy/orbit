@@ -6,15 +6,21 @@ import { useLocale } from '../../lib/locale';
 import { AppLink } from '../AppLink';
 
 // The guide's Send feedback card in its panel (docs/mocks/guide-in-ask board 08; docs/guide-in-ask-design.md §4.9): a
-// bug report or a feature request the guide drafted from the conversation. The person edits it, reads who gets it and
-// what goes with it, and nothing is sent until they press Send.
+// bug report or a feature request the guide filled in from the conversation. The person reads it, who gets it and what
+// goes with it, and confirms; Edit opens the words for a change. Nothing is sent before they confirm.
 
 /**
  * What the person has done to a card they have not sent yet, by card. The panel unmounts its conversation when it is
  * closed or shows another one, and their edits must still be there when they come back.
  */
-interface Edits { feedback: GuideFeedbackCard['feedback']; title: string; report: string; includePage: boolean; closed: boolean }
+interface Edits { feedback: GuideFeedbackCard['feedback']; title: string; report: string; includePage: boolean; editing: boolean; closed: boolean }
 const kept = new Map<string, Edits>();
+
+/** The headings the server writes in a report (help-ask-feedback.ts `draftReport`), drawn bold where they stand. */
+const HEADINGS = [
+  'server.feedbackDid', 'server.feedbackHappened', 'server.feedbackExpected', 'server.feedbackWhere', 'server.feedbackOften',
+  'server.feedbackDifficulty', 'server.feedbackWish',
+] as const;
 
 /** Tall enough for the whole draft, up to a height that still leaves the buttons in view. */
 const rowsFor = (report: string) => Math.min(16, Math.max(4, report.split('\n').length + 1));
@@ -22,7 +28,7 @@ const rowsFor = (report: string) => Math.min(16, Math.max(4, report.split('\n').
 export function GuideFeedbackView({ askId, card, pageLabel }: { askId: string; card: GuideFeedbackCard; pageLabel: string | null }) {
   const { t, resolved } = useLocale();
   const qc = useQueryClient();
-  const [draft, setDraft] = useState<Edits>(() => kept.get(card.id) ?? { feedback: card.feedback, title: card.title, report: card.report, includePage: true, closed: false });
+  const [draft, setDraft] = useState<Edits>(() => kept.get(card.id) ?? { feedback: card.feedback, title: card.title, report: card.report, includePage: true, editing: false, closed: false });
   const edit = (change: Partial<Edits>) => {
     const next = { ...draft, ...change };
     kept.set(card.id, next);
@@ -57,6 +63,8 @@ export function GuideFeedbackView({ askId, card, pageLabel }: { askId: string; c
   // Once the server kept the report, trying again sends those words: they are shown, and no longer edited.
   const saved = card.state === 'saved';
   const words = saved ? card : draft;
+  const editing = draft.editing && !saved;
+  const headings = new Set<string>(HEADINGS.map((key) => t(key)));
   const send = async () => {
     if (sending) return;
     setSending(true);
@@ -80,30 +88,41 @@ export function GuideFeedbackView({ askId, card, pageLabel }: { askId: string; c
         <span>{t('common.feedbackHead')}</span>
         <span className="guide-card-tag">{t('common.feedbackDrafted')}</span>
       </div>
-      <div className="guide-feedback-kinds" role="group" aria-label={t('common.feedbackKindAria')}>
-        {GUIDE_FEEDBACK_KINDS.map((kind) => (
-          <button key={kind} type="button" aria-pressed={words.feedback === kind} disabled={saved || sending} onClick={() => edit({ feedback: kind })}>
-            {kindName(kind)}
-          </button>
-        ))}
-      </div>
-      <input
-        className="guide-feedback-field"
-        aria-label={t('common.feedbackTitleAria')}
-        value={words.title}
-        maxLength={GUIDE_FEEDBACK_TITLE_CHARS}
-        readOnly={saved || sending}
-        onChange={(e) => edit({ title: e.target.value })}
-      />
-      <textarea
-        className="guide-feedback-field"
-        aria-label={t('common.feedbackReportAria')}
-        value={words.report}
-        rows={rowsFor(words.report)}
-        maxLength={GUIDE_FEEDBACK_REPORT_CHARS}
-        readOnly={saved || sending}
-        onChange={(e) => edit({ report: e.target.value })}
-      />
+      {editing ? (
+        <>
+          <div className="guide-feedback-kinds" role="group" aria-label={t('common.feedbackKindAria')}>
+            {GUIDE_FEEDBACK_KINDS.map((kind) => (
+              <button key={kind} type="button" aria-pressed={words.feedback === kind} disabled={sending} onClick={() => edit({ feedback: kind })}>
+                {kindName(kind)}
+              </button>
+            ))}
+          </div>
+          <input
+            className="guide-feedback-field"
+            aria-label={t('common.feedbackTitleAria')}
+            value={words.title}
+            maxLength={GUIDE_FEEDBACK_TITLE_CHARS}
+            readOnly={sending}
+            onChange={(e) => edit({ title: e.target.value })}
+          />
+          <textarea
+            className="guide-feedback-field"
+            aria-label={t('common.feedbackReportAria')}
+            value={words.report}
+            rows={rowsFor(words.report)}
+            maxLength={GUIDE_FEEDBACK_REPORT_CHARS}
+            readOnly={sending}
+            onChange={(e) => edit({ report: e.target.value })}
+          />
+        </>
+      ) : (
+        <>
+          <div className="guide-feedback-to">{t('common.feedbackSentLine', { kind: kindName(words.feedback), title: words.title })}</div>
+          <div className="guide-feedback-report">
+            {words.report.split('\n').map((line, i) => (headings.has(line) ? <b key={i}>{line}</b> : <span key={i}>{line}</span>))}
+          </div>
+        </>
+      )}
       <div className="guide-feedback-sends">
         <span className="guide-feedback-to">
           {!card.to ? t('common.feedbackNoAdmin') : card.to.self ? t('common.feedbackGoesToSelf') : t('common.feedbackGoesTo', { name: card.to.name })}
@@ -120,6 +139,9 @@ export function GuideFeedbackView({ askId, card, pageLabel }: { askId: string; c
       {problem && <div className="guide-feedback-error" role="alert">{problem}</div>}
       <div className="guide-card-foot">
         <button type="button" className="guide-card-text" disabled={sending} onClick={() => edit({ closed: true })}>{t('common.dismiss')}</button>
+        {!saved && (
+          <button type="button" className="guide-card-text" disabled={sending} onClick={() => edit({ editing: !editing })}>{t(editing ? 'common.done' : 'common.edit')}</button>
+        )}
         <button
           type="button"
           className="guide-card-primary"

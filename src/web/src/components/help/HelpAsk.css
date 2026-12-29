@@ -215,7 +215,10 @@
 .guide-feedback-kinds button[aria-pressed='true'] { background: var(--bg-base); color: var(--text-1); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
 .guide-feedback-kinds button:disabled { cursor: default; }
 .guide-feedback-field { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-base); color: var(--text-1); font: inherit; font-size: 13px; line-height: 1.5; resize: vertical; }
-.guide-feedback-field:read-only { background: var(--bg-subtle); }
+.guide-feedback-report { display: flex; flex-direction: column; max-height: 320px; overflow: auto; color: var(--text-1); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.guide-feedback-report span { white-space: pre-wrap; }
+.guide-feedback-report span:empty { height: 6px; }
+.guide-feedback-report b { color: var(--text-2); font-size: 12px; font-weight: 600; }
 .guide-feedback-sends { display: flex; flex-direction: column; gap: 3px; padding-top: 8px; border-top: 1px solid var(--border-subtle); }
 .guide-feedback-sends label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .guide-feedback-sends input { margin: 0; accent-color: var(--brand); }

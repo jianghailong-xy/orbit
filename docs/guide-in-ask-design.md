@@ -488,12 +488,14 @@ frames everything as an unanswered question, can be sent once per Ask, and offer
 
    What the page or the account state already shows is not asked for. After at most three such messages, or as soon as
    the person says they don't know or wants to send it, it goes on with what it has.
-3. It adds one card, **Send feedback**: **Bug** or **Feature request**, a title and one text box holding the details
-   it collected under short headings, all of which the person can edit. A detail nobody gave reads "Not given". The
+3. It fills in one card, **Send feedback**, and the person only confirms it (owner, 2026-12-29). The card reads as a
+   finished report: **Bug** or **Feature request**, the title, and the details under short headings. A detail nobody
+   gave reads "Not given". **Edit** opens the kind, the title and the text for a change. The assistant offers the card
+   when the conversation shows a bug, also when the person never called it one. The
    card says who receives it and lists what is sent: their name and email, the page (which they can leave out),
    Orbit's version, and the report, which can name their machines and sessions.
-4. **Send** creates the task. The card then reads "Sent to Alex", or "Saved to your tasks" when the sender is the
-   admin. Nothing is sent before that press.
+4. **Confirm and send** creates the task. The card then reads "Sent to Alex", or "Saved to your tasks" when the sender
+   is the admin. Nothing is sent before that press.
 
 There is no other way in: no Send feedback link or form. Without `DEEPSEEK_API_KEY` there is no assistant, and so no
 feedback.

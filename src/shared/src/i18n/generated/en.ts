@@ -443,7 +443,7 @@ export const messages: Messages = {
   "common.feedbackSendsYou": [["text","Your name and email, and Orbit's version"]],
   "common.feedbackSendsPage": [["text","The page: "],["arg","page"]],
   "common.feedbackSendsOnly": [["text","Only this report, not the conversation"]],
-  "common.feedbackSend": [["text","Send"]],
+  "common.feedbackSend": [["text","Confirm and send"]],
   "common.feedbackTryAgain": [["text","Try again"]],
   "common.feedbackSaved": [["text","Couldn't send it. Your report is saved; try again."]],
   "common.feedbackSendError": [["text","Couldn't send it. Try again."]],

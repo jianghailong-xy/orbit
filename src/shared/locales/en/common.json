@@ -442,7 +442,7 @@
   "feedbackSendsYou": "Your name and email, and Orbit's version",
   "feedbackSendsPage": "The page: {page}",
   "feedbackSendsOnly": "Only this report, not the conversation",
-  "feedbackSend": "Send",
+  "feedbackSend": "Confirm and send",
   "feedbackTryAgain": "Try again",
   "feedbackSaved": "Couldn't send it. Your report is saved; try again.",
   "feedbackSendError": "Couldn't send it. Try again.",
