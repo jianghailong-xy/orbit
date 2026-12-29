@@ -500,8 +500,8 @@ private struct CompactSections: View {
                     .refreshable { await model.runners?.load() }
                     .navigationDestination(for: NavNode.self) { node in
                         switch node {
-                        case .runnerDetail(let runnerID): RunnerDetailView(runnerID: runnerID).teamAdminOnly()
-                        case .runnerEngine(let runnerID, let engine): RunnerEnginePage(runnerID: runnerID, engine: engine).teamAdminOnly()
+                        case .runnerDetail(let runnerID): RunnerDetailView(runnerID: runnerID).teamMachinePage()
+                        case .runnerEngine(let runnerID, let engine): RunnerEnginePage(runnerID: runnerID, engine: engine).teamMachinePage()
                         case .runnerName(let runnerID):   RunnerNamePage(runnerID: runnerID).teamAdminOnly()
                         case .accountPool(let poolID):    AccountPoolSettingsPage(poolID: poolID).teamAdminOnly()
                         case .sharedPool(let poolID):     SharedPoolSettingsPage(poolID: poolID).teamMembersOnly()

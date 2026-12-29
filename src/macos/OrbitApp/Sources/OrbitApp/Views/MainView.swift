@@ -1881,7 +1881,7 @@ struct AccountFooter: View {
                             nowMs: RunnerPageFormat.nowMs(now),
                             latestVersion: runnersModel.latestVersion,
                             managed: false
-                        , l10n: l10n)
+                        , l10n: l10n, team: model.accounts.team != nil)
                         return !items.isEmpty
                     }()
                     return LocalMacSidebarState.resolve(
@@ -2063,7 +2063,7 @@ struct AccountFooter: View {
 
     private func machineMenuAction(_ row: AccountMenuLogic.MachineRow, runners: [Runner]) -> OrbitMenuAction {
         let icon: OrbitMenuIcon
-        if row.isManaged {
+        if row.isManaged || row.assignedLine != nil {
             icon = .system("cloud", tone: .brand)
         } else if let path = MachineOSMark.path(row.os) {
             icon = .vectorPath(path, tone: .quiet)
@@ -2090,6 +2090,7 @@ struct AccountFooter: View {
         return OrbitMenuAction(
             row.name,
             id: "machine-\(row.id)",
+            subtitle: row.assignedLine,
             icon: icon,
             trailing: trailing,
             iconInLabel: true
@@ -3077,7 +3078,7 @@ struct SectionDetail: View {
         case .agents:
             AgentConsoleDetail()
         case .runners:
-            RunnerDetailView()
+            RunnerDetailView().teamMachinePage()
         case .settings:
             #if os(iOS)
             // A sheet on iOS, never the section — see `SectionContent`.

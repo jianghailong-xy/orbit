@@ -338,6 +338,31 @@ fun TeamAdminOnly(changes: AccountRole = AccountRole.ADMIN, opens: AccountRole =
     }
 }
 
+/** A runner's page, where every member signs in for themselves and has their own Cloud Machine: it closes what is an admin's part by
+ * part ([AdminsPart]). A viewer, who can do no more there than sign out, is told who changes the rest. */
+@Composable
+fun TeamMemberPage(content: @Composable () -> Unit) {
+    val accounts = LocalAccounts.current
+    val team = accounts.team?.takeIf { accounts.role < AccountRole.MEMBER }
+    if (team == null) { content(); return }
+    Column(Modifier.fillMaxSize()) { AdminOnlyLine(team.name); Box(Modifier.weight(1f)) { content() } }
+}
+
+/** A part of a page members use that only an admin changes: for everybody else it reads as it is, and nothing on it can be pressed. */
+@Composable
+fun AdminsPart(content: @Composable () -> Unit) {
+    if (LocalAccounts.current.manages) content() else Column(Modifier.pressesOff()) { content() }
+}
+
+/** Who can change what the page below shows. */
+@Composable
+private fun AdminOnlyLine(team: String) =
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp).testTag("team-admin-only"),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(painterResource(R.drawable.ic_lock), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Note(TeamAccounts.adminOnly(team))
+    }
+
 /** A finger that lifts where it came down presses nothing under this; one that moves scrolls as ever. */
 internal fun Modifier.pressesOff() = pointerInput(Unit) {
     awaitEachGesture {

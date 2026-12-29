@@ -3,6 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { encodeId } from '../../lib/idCodec';
 import { useManagedRunner } from '../../lib/managedRunner';
 import { runnersQuery, workspacesQuery } from '../../lib/queries';
+import { seatsTaken } from '../../lib/teamMachines';
 import { ManagedRunnerNotice } from '../ManagedRunnerNotice';
 import { Spinner } from '../ui/Spinner';
 import { SettingsHeader } from './SettingsBlocks';
@@ -32,6 +33,15 @@ export function ManagedRunnerSetupPage() {
   const runnerId = managed?.status.runnerId;
   if (managed && !managed.display.ensure && runnerId) {
     return <Navigate to={`/settings/machines/${encodeId(runnerId)}`} replace />;
+  }
+  // Every seat of the team has its machine: why, in the server's words, and nothing to set up.
+  if (managed && seatsTaken(managed.status)) {
+    return (
+      <div className="managed-runner-setup">
+        <SettingsHeader title={managedRunnerCopy(t).entry.title} />
+        <ManagedRunnerNotice managed={managed} />
+      </div>
+    );
   }
   if (!managed?.display.ensure) return <Navigate to="/settings/machines/new" replace />;
   return (

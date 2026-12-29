@@ -165,14 +165,14 @@ final class ManagedRunnerWiringTests: XCTestCase {
     func testMachinesAndModelsOffersTheEntryAndTakesTheAnswerToTheMachine() throws {
         let list = code(try source("Views/SkillsRunnersView.swift"))
         let page = try slice(list, from: "struct RunnersListView: View {", to: ".modifier(RunnersLoadOverlay(")
-        XCTAssertTrue(flat(page).contains("let managed = runners.loadState.hasLoaded ? ManagedRunnerLogic.onboarding(model.managedRunner?.display, runnerCount: runners.runners.count) : nil"))
+        XCTAssertTrue(flat(page).contains("let managed = runners.loadState.hasLoaded ? ManagedRunnerLogic.onboarding(model.managedRunner?.display, runnerCount: runners.runners.count, status: model.managedRunner?.status, teamRole: model.accounts.team?.role) : nil"))
         // In the list on iOS; in room of its own above the list on the Mac, whose table does not
         // follow a row or a top inset that arrives after it has drawn. Both ask first on an
         // established account and take an accepted Set up to the managed runner's own page.
         let ios = try slice(page, from: "#if os(iOS)", to: "#endif")
         XCTAssertTrue(ios.contains("ManagedRunnerBanner(display: managed"))
         XCTAssertTrue(flat(ios).contains("confirmsSetup: confirmsSetup, onEnsured: openManagedRunner"))
-        XCTAssertTrue(flat(page).contains(".modifier(ManagedRunnerAboveList(display: managed, runnerID: model.managedRunner?.status?.runnerId, confirmsSetup: confirmsSetup, onEnsured: openManagedRunner))"))
+        XCTAssertTrue(flat(page).contains(".modifier(ManagedRunnerAboveList(display: managed, seatsTaken: seatsTaken, runnerID: model.managedRunner?.status?.runnerId, confirmsSetup: confirmsSetup, onEnsured: openManagedRunner))"))
         let above = try slice(list, from: "private struct ManagedRunnerAboveList: ViewModifier {", to: "\n}\n")
         let mac = try slice(above, from: "#if os(macOS)", to: "#else")
         XCTAssertTrue(mac.contains("VStack(spacing: 0) {"))

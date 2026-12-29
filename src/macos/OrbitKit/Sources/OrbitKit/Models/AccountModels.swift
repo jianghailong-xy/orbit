@@ -174,6 +174,11 @@ public enum AccountReader {
         set { held.value = newValue }
     }
 
+    public static func isReader(_ id: String?) -> Bool {
+        guard let id, let you = userID else { return false }
+        return PublicID.storageKey(id) == PublicID.storageKey(you)
+    }
+
     /// Whether another member is in charge of it.
     public static func isAnother(_ standing: WorkStanding?) -> Bool {
         guard let person = standing?.responsibleId, standing?.handedOverToOwners != true, let you = userID, person != you else { return false }

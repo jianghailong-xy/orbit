@@ -29,6 +29,7 @@ import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.ENROLL_RECORD
+import io.orbitd.android.core.teams.AccountRole
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.teams.LocalAccounts
@@ -101,8 +102,9 @@ internal class MachinesAndModelsModel(val api: ManagementApi) {
         access[pool.id]?.let { ProviderPools.withAccess(pool, it, nowMs, l10n = l10n) } ?: pool
     }
 
-    fun attention(runners: List<JsonObject>, workspaces: List<JsonObject>, nowMs: Long, managedRunnerId: String? = null, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) =
-        MachinesAndModels.attention(runners, workspaces, memberPools(nowMs, l10n), ownPools(nowMs, l10n), nowMs, managedRunnerId, l10n)
+    fun attention(runners: List<JsonObject>, workspaces: List<JsonObject>, nowMs: Long, managedRunnerId: String? = null, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN),
+                  team: Boolean = false, readerId: String? = null) =
+        MachinesAndModels.attention(runners, workspaces, memberPools(nowMs, l10n), ownPools(nowMs, l10n), nowMs, managedRunnerId, l10n, team, readerId)
 }
 
 /** Which of the Machines & models page's halves is shown (iOS RunnersListView.Part): Settings opens it twice, as the web's Settings nav
@@ -121,7 +123,8 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
     val machinesHalf = part != MachinesAndModelsPart.PROVIDERS
     val providersHalf = part != MachinesAndModelsPart.MACHINES
     val model = remember(api) { MachinesAndModelsModel(api) }
-    val manages = LocalAccounts.current.manages
+    val accounts = LocalAccounts.current
+    val manages = accounts.manages
     val scroll = rememberScrollState()
     val machines = model.machines
     val resumed = rememberResumed()
@@ -180,7 +183,8 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
                 }
             }
             if (model.settled) {
-                val attention = model.attention(machines.runners, machines.workspaces, now, managedRow?.let { managedRunnerId }, l10n)
+                val attention = model.attention(machines.runners, machines.workspaces, now, managedRow?.let { managedRunnerId }, l10n,
+                    team = accounts.team != null, readerId = accounts.user?.id)
                     .filter { part == MachinesAndModelsPart.ALL || it.isMachine == machinesHalf }
                 if (attention.isNotEmpty()) NeedsYouSection(attention) { item ->
                     when (val kind = item.kind) {
@@ -191,7 +195,11 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
                     }
                 }
             }
-            if (machinesHalf && manages) managed.shown?.takeIf { it.display.ensure && it.display.kind == "setup" }?.let { shown ->
+            if (machinesHalf) TeamMachines.seatsTaken(accounts, managedStatus)?.let {
+                Text(it, Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("managed-runner-seats"), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+            }
+            // A team's members each set up their own.
+            if (machinesHalf && accounts.role >= AccountRole.MEMBER) managed.shown?.takeIf { it.display.ensure && it.display.kind == "setup" }?.let { shown ->
                 ManagedRunnerSection(shown.display, busy = managed.busy) {
                     // An account with a machine or a workspace is asked first (D3); a new one sets it up at once.
                     if (machines.runners.isNotEmpty() || machines.workspaces.isNotEmpty()) confirmingSetup = true else setUp()
@@ -200,7 +208,7 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
             if (machinesHalf) {
                 if (machines.loaded && machines.runners.isNotEmpty()) {
                     FormSection(MachinesAndModels.machines(l10n), MachinesAndModels.machinesCount(machines.runners, l10n), MachinesAndModels.machinesDetail(l10n)) {
-                        MachineRows(machines, now, ::runner, managedStatus) { removing = it }
+                        MachineRows(machines, now, ::runner, managedStatus, remove = if (manages) { { removing = it } } else null)
                     }
                 }
                 if (manages) FormSection(footer = l10n.t(Settings.runnerAddFooter)) { TextButton(onClick = { adding = true }) { Text(l10n.t(Settings.runnerAdd)) } }

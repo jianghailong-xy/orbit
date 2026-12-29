@@ -135,8 +135,10 @@ struct RunnersListView: View {
             // and for an existing account while the server offers it one (`ManagedRunnerLogic.onboarding`,
             // D1). Once mapped it is one machine row instead (D4).
             let managed = runners.loadState.hasLoaded
-                ? ManagedRunnerLogic.onboarding(model.managedRunner?.display, runnerCount: runners.runners.count)
+                ? ManagedRunnerLogic.onboarding(model.managedRunner?.display, runnerCount: runners.runners.count,
+                                                status: model.managedRunner?.status, teamRole: model.accounts.team?.role)
                 : nil
+            let seatsTaken = TeamMachines.seatsTaken(model.managedRunner?.status, role: model.accounts.team?.role)
             // Runners' stack projection — the record on top — and only where there is a detail
             // column to select into.
             List(selection: rowNavigation == .selection ? $model.selectedRunnerID : nil) {
@@ -146,6 +148,9 @@ struct RunnersListView: View {
                         ManagedRunnerBanner(display: managed, runnerID: model.managedRunner?.status?.runnerId,
                                             confirmsSetup: confirmsSetup, onEnsured: openManagedRunner)
                     }
+                }
+                if part != .providers, let seatsTaken {
+                    Section { TeamSeatsTakenNote(text: seatsTaken) }
                 }
                 #endif
                 if lists.settled {
@@ -160,7 +165,7 @@ struct RunnersListView: View {
                 if part != .providers {
                     let managedID = model.managedRunner?.display == nil ? nil : model.managedRunner?.status?.runnerId
                     let order = RunnerPageFormat.managedFirst(runners.runners, managedRunnerID: managedID)
-                    let pinned = order.first.flatMap { RunnerPageFormat.isManaged($0, managedRunnerID: managedID) ? $0 : nil }
+                    let pinned = order.first.flatMap { RunnerPageFormat.isOwnManaged($0, managedRunnerID: managedID) ? $0 : nil }
                     let movable = pinned == nil ? order : Array(order.dropFirst())
                     Section {
                         if let pinned {
@@ -168,9 +173,11 @@ struct RunnersListView: View {
                                 .listRowSeparator(.hidden, edges: .bottom)
                         }
                         ForEach(movable) { r in
-                            row(r)
+                            row(r, isManaged: r.assignedTo != nil)
                                 .listRowSeparator(pinned != nil && r.id == movable.first?.id ? .hidden : .automatic,
                                                   edges: .top)
+                                // Another member's Cloud Machine, or nobody's: the server removes none.
+                                .deleteDisabled(r.assignedTo != nil)
                         }
                         .onMove { moveRunners(runners, movable: movable, from: $0, to: $1) }
                         .onDelete { offsets in
@@ -196,7 +203,7 @@ struct RunnersListView: View {
                     .disabled(readOnly)
             }
             .orbitRevealSurface()   // macOS: reveal the unified `orbitSurface`
-            .modifier(ManagedRunnerAboveList(display: managed, runnerID: model.managedRunner?.status?.runnerId,
+            .modifier(ManagedRunnerAboveList(display: managed, seatsTaken: seatsTaken, runnerID: model.managedRunner?.status?.runnerId,
                                              confirmsSetup: confirmsSetup, onEnsured: openManagedRunner))
             .modifier(RunnersLoadOverlay(runners: runners, isEmpty: part != .providers && runners.runners.isEmpty,
                                          failedTitle: l10n.t(OrbitL10n.Settings.machinesLoadFailed),
@@ -418,6 +425,7 @@ private struct RunnersLoadOverlay: ViewModifier {
 /// the list's first section.
 private struct ManagedRunnerAboveList: ViewModifier {
     let display: ManagedRunnerDisplay?
+    let seatsTaken: String?
     let runnerID: String?
     let confirmsSetup: Bool
     let onEnsured: ((String) -> Void)?
@@ -429,6 +437,12 @@ private struct ManagedRunnerAboveList: ViewModifier {
                 ManagedRunnerBanner(display: display, runnerID: runnerID,
                                     confirmsSetup: confirmsSetup, onEnsured: onEnsured)
                     .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+            }
+            if let seatsTaken {
+                TeamSeatsTakenNote(text: seatsTaken)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
                     .padding(.vertical, 8)
             }
             content
@@ -514,6 +528,7 @@ private struct RunnerListEditing: ViewModifier {
 /// machine's own page say.
 struct RunnerRow: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var model
     let runner: Runner
     /// The runner's workspaces: what its attention line is weighed against.
     var workspaces: [Agent] = []
@@ -537,7 +552,7 @@ struct RunnerRow: View {
     var body: some View {
         let nowMs = RunnerPageFormat.nowMs(now)
         let items = RunnerAttention.runnerAttention(runner: runner, workspaces: workspaces, nowMs: nowMs,
-                                                    latestVersion: latestVersion, l10n: l10n)
+                                                    latestVersion: latestVersion, l10n: l10n, team: model.accounts.team != nil)
         HStack(spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 mark
@@ -576,6 +591,12 @@ struct RunnerRow: View {
                                 .font(.orbitListSubtitle)
                                 .foregroundStyle(Color.secondary)
                         }
+                    }
+                    if let assigned = TeamMachines.listLine(runner) {
+                        Text(assigned)
+                            .font(.orbitListSubtitle)
+                            .foregroundStyle(Color.secondary)
+                            .lineLimit(1)
                     }
                     // An asleep managed runner says when it wakes, whole — never cut to one line.
                     if let detail = managed?.detail {
@@ -662,10 +683,11 @@ struct RunnerDetailView: View {
                 .modifier(RunnerSubpageBack(runnerID: id))
         case .runnerName(let id)?:
             RunnerNamePage(runnerID: id)
+                .teamAdminOnly()
                 .modifier(RunnerSubpageBack(runnerID: id))
         case .settingsPage(.modelRouting)?:
             // Opened from the list's Model routing row, in place of a record.
-            ModelRoutingPage()
+            ModelRoutingPage().teamAdminOnly()
         default:
             record
         }
@@ -730,6 +752,7 @@ struct RunnerDetailContent: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @Environment(\.machineAccess) private var access
     #if os(macOS)
     @Environment(LaunchAtLoginModel.self) private var launchAtLogin: LaunchAtLoginModel?
     #endif
@@ -773,27 +796,32 @@ struct RunnerDetailContent: View {
         let items = RunnerAttention.runnerAttention(runner: runner, workspaces: workspaces,
                                                     nowMs: RunnerPageFormat.nowMs(now),
                                                     latestVersion: runners.latestVersion,
-                                                    managed: managed != nil, l10n: l10n)
+                                                    managed: isCloudMachine, l10n: l10n, team: access.inTeam)
             // The managed runner's heartbeat "offline" card is not repeated beside its shared state.
             .filter { !(managed != nil && $0.kind == .offline) }
-        TeamForm {
+        Form {
             head(now: now)
             sharedSection
+            assignedSection
             if let managedDisplay, managedDisplay.kind != .available {
                 Section {
                     ManagedRunnerBanner(display: managedDisplay, runnerID: runner.id)
                 }
+                .disabled(!access.signsIn)
                 .modifier(MachineFormColumn(minWidth: machineColumnMinWidth))
             }
             // A managed runner that has not reported yet has no release, readings or engines to show:
             // no Update card, and one quiet line where Resources and Engines would be.
             if managed != nil, let managedRunner = model.managedRunner {
                 ManagedRunnerUpdateSection(managedRunner: managedRunner, onNotice: show)
+                    .disabled(!access.signsIn)
             } else if !managedWaiting, let latest = RunnerBetaHeld.held(runner.betaHeld) {
                 // Held back from a newer beta by the account's Beta updates: that line, in the Update card's place.
                 RunnerBetaHeldSection(latest: latest)
+                    .disabled(!access.manages)
             } else if !managedWaiting, let card = RunnerPageFormat.updateCard(runner, now: now, l10n: l10n) {
                 updateSection(card)
+                    .disabled(!access.manages)
             }
             if !items.isEmpty {
                 attentionSection(items, now: now)
@@ -801,6 +829,7 @@ struct RunnerDetailContent: View {
             #if os(macOS)
             if let control = model.runnerControl, control.matchesLocalRunner(runner.id) {
                 thisMacSection(control)
+                    .disabled(!access.manages)
             }
             #endif
             #if os(macOS)
@@ -809,29 +838,41 @@ struct RunnerDetailContent: View {
                 managedWaitingSection(RunnerPageCopy.resources(l10n))
                 managedWaitingSection(RunnerPageCopy.engines(l10n))
                 capacitySection(now: now)
+                    .disabled(!access.manages)
             } else {
                 resourcesSection(workspaces, now: now)
                 enginesSection(offline: offline, now: now)
+                memberLoginsSection
                 capacitySection(now: now)
+                    .disabled(!access.manages)
             }
             #else
             if managedWaiting {
                 managedWaitingSection(RunnerPageCopy.resources(l10n))
                 capacitySection(now: now)
+                    .disabled(!access.manages)
                 managedWaitingSection(RunnerPageCopy.engines(l10n))
             } else {
                 resourcesSection(workspaces, now: now)
                 capacitySection(now: now)
+                    .disabled(!access.manages)
                 enginesSection(offline: offline, now: now)
+                memberLoginsSection
             }
             #endif
-            workspacesSection(workspaces)
-            teamsSection
-            aboutSection(now: now)
+            Group {
+                workspacesSection(workspaces)
+                teamsSection
+                aboutSection(now: now)
+            }
+            .disabled(!access.manages)
             // Orbit Cloud is part of the account: the server refuses both for it, so neither is offered.
             if !RunnerPageFormat.isManaged(runner) {
-                rotateSection
-                removeSection
+                Group {
+                    rotateSection
+                    removeSection
+                }
+                .disabled(!access.manages)
             }
         }
         .formStyle(.grouped)
@@ -913,7 +954,7 @@ struct RunnerDetailContent: View {
         #else
         let checkIn: String? = nil
         #endif
-        let host = [RunnerPageFormat.location(runner, l10n: l10n), RunnerPageFormat.hostLine(runner, managed: managedRow != nil, l10n: l10n), checkIn]
+        let host = [RunnerPageFormat.location(runner, l10n: l10n), RunnerPageFormat.hostLine(runner, managed: isCloudMachine, l10n: l10n), checkIn]
             .compactMap { $0?.isEmpty == false ? $0 : nil }
             .joined(separator: RunnerPageCopy.lineSeparator(l10n))
         Section {
@@ -989,6 +1030,24 @@ struct RunnerDetailContent: View {
             .modifier(MachineFormColumn(minWidth: machineColumnMinWidth))
         }
     }
+
+    /// Whose this Cloud Machine is, in a team: a section every member reads.
+    @ViewBuilder private var assignedSection: some View {
+        if let whose = TeamMachines.whose(runner) {
+            RunnerAssignedSection(runner: runner, whose: whose, runners: runners)
+        }
+    }
+
+    /// Who has signed in here, for the team's owners and admins.
+    @ViewBuilder private var memberLoginsSection: some View {
+        if access.inTeam, access.manages, let logins = runner.memberLogins {
+            RunnerMemberLoginsSection(logins: logins)
+        }
+    }
+
+    /// A Cloud Machine by its build and version: the reader's own, or in a team another member's or nobody's, whose managed
+    /// status is not the reader's to read.
+    private var isCloudMachine: Bool { managedRow != nil || runner.assignedTo != nil }
 
     /// The teams its person is in, on a machine of their own. Nothing for somebody in no team.
     @ViewBuilder private var teamsSection: some View {
@@ -1248,7 +1307,10 @@ struct RunnerDetailContent: View {
         } header: {
             RunnerSectionHeader(RunnerPageCopy.capacity(l10n))
         } footer: {
-            Text(RunnerPageCopy.capacityFooter(l10n))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(RunnerPageCopy.capacityFooter(l10n))
+                TeamAdminOnlyNote()
+            }
         }
         .modifier(MachineFormColumn(minWidth: machineColumnMinWidth))
     }
@@ -1297,7 +1359,8 @@ struct RunnerDetailContent: View {
             ForEach(RunnerPageFormat.engines(runner, fleet: runners.runners)) { health in
                 engineRow(health, offline: offline, now: now)
             }
-            if !offline {
+            // Every engine on the machine at once: an owner's or admin's in a team.
+            if !offline, access.manages {
                 Button(RunnerPageCopy.updateEnginesNow(l10n)) { updateEngines() }
                     .disabled(RunnerPageFormat.engineUpdateInFlight(runner.install))
                 let relay = RunnerPageFormat.updateRelayLines(runner.install, l10n: l10n)
@@ -1343,7 +1406,7 @@ struct RunnerDetailContent: View {
             }
             #if os(macOS)
             // The web's card foot: the account's API keys as the other way to run the engines above.
-            EngineKeysFootView(runner: runner)
+            if access.manages { EngineKeysFootView(runner: runner) }
             #endif
         } header: {
             RunnerSectionHeader(RunnerPageCopy.engines(l10n),
@@ -1354,6 +1417,11 @@ struct RunnerDetailContent: View {
             // subscription signed in here, which its Claude ones don't.
             if let region = RunnerPageFormat.claudeRegionNote(runner, now: now, l10n: l10n) {
                 ClaudeRegionNoteView(region: region, offline: offline)
+            } else if access.inTeam {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(TeamMachines.signInsNote)
+                    if offline { Text(RunnerPageCopy.enginesOfflineFooter(l10n)) }
+                }
             } else {
                 Text(RunnerPageFormat.enginesFooter(runner, fleet: runners.runners, offline: offline, l10n: l10n))
             }
@@ -1522,14 +1590,14 @@ struct RunnerDetailContent: View {
             }
             .runnerRowButtonStyle()
             // A managed runner never installs a release into itself: Orbit replaces its image.
-            let lastUpdate = managedRow == nil ? RunnerPageFormat.lastUpdate(runner, l10n: l10n) : nil
+            let lastUpdate = !isCloudMachine ? RunnerPageFormat.lastUpdate(runner, l10n: l10n) : nil
             #if os(macOS)
             aboutRow(RunnerPageCopy.aboutVersion(l10n),
-                     RunnerPageFormat.versionValue(runner, latest: runners.latestVersion, managed: managedRow != nil, l10n: l10n),
+                     RunnerPageFormat.versionValue(runner, latest: runners.latestVersion, managed: isCloudMachine, l10n: l10n),
                      details: [lastUpdate])
             #else
             // The release that waits takes a line of its own: beside the version it wraps on a phone.
-            let version = RunnerPageFormat.versionParts(runner, latest: runners.latestVersion, managed: managedRow != nil, l10n: l10n)
+            let version = RunnerPageFormat.versionParts(runner, latest: runners.latestVersion, managed: isCloudMachine, l10n: l10n)
             aboutRow(RunnerPageCopy.aboutVersion(l10n), version?.version, details: [lastUpdate, version?.waiting])
             #endif
             // Only while a release is waiting: a check with nothing newer to install is not offered, nor one for a beta
@@ -1659,10 +1727,12 @@ struct RunnerDetailContent: View {
                             .buttonStyle(RunnerCapsuleButtonStyle())
                     }
                     RunnerAgentFixButton(state: fix, pressing: fixPressing) { fixWithAnAgent(target) }
+                        .disabled(!access.manages)
                     if let engine = RunnerPageFormat.updateWarningDismissEngine(item) {
                         Button(RunnerPageCopy.attentionDismissUntilNextRelease(
                             engine: RunnerPageFormat.engineName(engine), l10n: l10n)) { dismissUpdateWarning(engine) }
                             .linkButtonStyle()
+                            .disabled(!access.manages)
                             .font(.orbitListSubtitle)
                             .padding(.top, 7)
                     }
@@ -1679,6 +1749,7 @@ struct RunnerDetailContent: View {
                     Button(RunnerPageCopy.attentionDismissUntilNextRelease(
                         engine: RunnerPageFormat.engineName(engine), l10n: l10n)) { dismissUpdateWarning(engine) }
                         .linkButtonStyle()
+                        .disabled(!access.manages)
                         .font(.orbitListSubtitle)
                         .padding(.top, 7)
                 }
@@ -1689,7 +1760,12 @@ struct RunnerDetailContent: View {
         }
     }
 
-    @ViewBuilder private func attentionButton(_ action: RunnerAttentionAction) -> some View {
+    /// In a team only its Sign In is a member's to press.
+    private func attentionButton(_ action: RunnerAttentionAction) -> some View {
+        attentionPress(action).disabled(!(action.kind == .signIn || access.manages))
+    }
+
+    @ViewBuilder private func attentionPress(_ action: RunnerAttentionAction) -> some View {
         switch action.kind {
         case .signIn:
             Button(RunnerPageCopy.signIn(l10n)) {
@@ -1751,7 +1827,7 @@ struct RunnerDetailContent: View {
                 }
                 Button(ClaudeRegionCopy.checkAgainTitle(l10n)) { checkRegion() }
                     .buttonStyle(RunnerCapsuleButtonStyle())
-                    .disabled(offline || runners.regionChecking.contains(runner.id))
+                    .disabled(offline || !access.manages || runners.regionChecking.contains(runner.id))
                     .padding(.leading, RunnerEngineRow.textInset)
                     .padding(.bottom, 4)
             }
@@ -1771,6 +1847,7 @@ struct RunnerDetailContent: View {
                         .foregroundStyle(Color.accentColor)
                 }
                     .buttonStyle(.borderless)
+                    .disabled(!access.manages)
                     .padding(.leading, RunnerEngineRow.textInset)
                     .padding(.bottom, 4)
             }

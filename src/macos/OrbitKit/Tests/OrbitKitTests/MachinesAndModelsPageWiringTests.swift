@@ -147,7 +147,8 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
                       "settled = states.allSatisfy { state in state.map { $0.hasLoaded || $0.lastLoadFailed } ?? false }",
                       "workspaces = model.runners?.agents ?? []",
                       "MachinesAndModels.attention(runners: runners, workspaces: workspaces,",
-                      "memberPools: memberPools.map(SharedPools.asProviderPool), ownPools: ownPools, l10n: l10n)"] {
+                      "memberPools: memberPools.map(SharedPools.asProviderPool), ownPools: ownPools, l10n: l10n,",
+                      "team: team)"] {
             XCTAssertTrue(read.contains(piece), "the page's lists lost \(piece)")
         }
         let agents = code(try appSource("AgentsModel.swift"))
@@ -357,7 +358,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         XCTAssertTrue(move.contains("order.move(fromOffsets: source, toOffset: destination)"))
         XCTAssertTrue(move.contains("await runners.reorder(ids)"))
         let model = code(try appSource("RunnersModel.swift"))
-        try assertInOrder(model, ["func reorder(", ".filter { !RunnerPageFormat.isManaged($0) }",
+        try assertInOrder(model, ["func reorder(", ".filter { !RunnerPageFormat.isOwnManaged($0) }",
                                   "runners = pinned + ordered + before.filter", "let ids = runners.map(\\.id)",
                                   "runners = try await api.reorderRunners(ids)"],
                           "Orbit Cloud stays first in the order sent, and the optimistic list keeps every row")
@@ -397,7 +398,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         let head = try slice(try detail(), from: "private func head(now: Date) -> some View {",
                              to: "private func attentionSection(")
         for piece in ["RunnerMachineTile(presence: RunnerPageFormat.presence(runner, now: now))",
-                      "Text(statusLine(now: now))", "RunnerPageFormat.hostLine(runner, managed: managedRow != nil, l10n: l10n)",
+                      "Text(statusLine(now: now))", "RunnerPageFormat.hostLine(runner, managed: isCloudMachine, l10n: l10n)",
                       ".listRowBackground(Color.clear)"] {
             XCTAssertTrue(head.contains(piece), "the head lost \(piece)")
         }
@@ -591,7 +592,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
                       "Button(role: .destructive) { pendingRemoval = line } label: {",
                       ".orbitConfirmation({ _ in removalTitle },",
                       "await runners.removeAccount(id, engine: login, account: line.id)",
-                      ".disabled(offline || removal?.pending == true)",
+                      ".disabled(offline || !access.signsIn || removal?.pending == true)",
                       "Text(RunnerPageCopy.enginesOfflineFooter(l10n))",
                       "RunnerAttention.updateNoteOf(health.update, nowMs: RunnerPageFormat.nowMs(now),"] {
             XCTAssertTrue(page.contains(piece), "the engine page lost \(piece)")
@@ -656,11 +657,11 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         let words = try slice(page, from: "private var removalTitle: String {", to: "private func closeSignIn()")
         XCTAssertTrue(words.contains("return removalQuestion(line).title"))
         XCTAssertTrue(words.contains("removalQuestion(line).message"))
-        XCTAssertTrue(words.contains("RunnerPageFormat.removalQuestion(line, health: health, runner: runner, l10n: l10n)"))
+        XCTAssertTrue(words.contains("RunnerPageFormat.removalQuestion(line, health: health, runner: runner, inTeam: access.inTeam, l10n: l10n)"))
 
         let section = try slice(page, from: "@ViewBuilder private func accountsSection(", to: "} header: {")
-        try assertInOrder(section, ["ForEach(RunnerPageFormat.accountLines(health, usage:",
-                                    "if let removed = RunnerPageFormat.removedDefaultLine(health, l10n: l10n),",
+        try assertInOrder(section, ["RunnerPageFormat.accountLines(health, usage:", "ForEach(lines) { line in",
+                                    "if !access.inTeam, let removed = RunnerPageFormat.removedDefaultLine(health, l10n: l10n),",
                                     "removedDefaultRow(removed, name: name, login: login)",
                                     "if RunnerPageFormat.canAddAccount(runner, engine: engine) {"],
                           "the accounts that remain, then Default's line, then Add Account")
@@ -689,7 +690,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
     func testSetAsDefaultIsOnTheMenuWithItsQuestionWaitingLineAndResult() throws {
         let page = code(try appSource("Views/RunnerEnginePage.swift"))
         let menu = try slice(page, from: "private func accountMenu(", to: "private func addAccountRow(")
-        try assertInOrder(menu, ["if RunnerPageFormat.offersSetDefault(line, engine: engine) {",
+        try assertInOrder(menu, ["if RunnerPageFormat.offersSetDefault(line, engine: engine, inTeam: access.inTeam) {",
                                  "RunnerPageFormat.setDefaultBlocked(runner, offline: offline, pressing: swapPressing, l10n: l10n)",
                                  "pendingSetDefault = line",
                                  "RunnerEngineSetDefaultViews.MenuItemLabel(blocked: blocked)",
@@ -755,7 +756,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
                                  "Label(l10n.t(OrbitL10n.Settings.accountCopyResumeNow), systemImage: \"play.fill\")",
                                  "Label(l10n.t(OrbitL10n.Settings.accountCopyChangeDuration), systemImage: \"clock\")",
                                  "Label(l10n.t(OrbitL10n.Settings.accountCopyPause), systemImage: \"pause.fill\")",
-                                 "RunnerPageFormat.offersSetDefault(line, engine: engine)",
+                                 "RunnerPageFormat.offersSetDefault(line, engine: engine, inTeam: access.inTeam)",
                                  "RunnerEngineSetDefaultViews.MenuItemLabel(blocked: blocked)",
                                  "Label(l10n.t(OrbitL10n.Settings.accountCopyRemove), systemImage: \"trash\")"],
                           "the menu holds everything the row and its swipe offer, and Set as default")

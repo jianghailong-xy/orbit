@@ -2742,6 +2742,18 @@ public final class APIClient: @unchecked Sendable {
     public func takeRunnerBack(_ id: String, team: String) async throws -> RunnerTeamView {
         try await delete("runners/\(id)/teams/\(team)")
     }
+    /// Assign a team's Cloud Machine to a member; nil, sent as a null, to nobody.
+    public func assignRunner(_ id: String, userID: String?) async throws -> RunnerAssigneeAnswer {
+        struct Request: Encodable {
+            let userId: String?
+            enum CodingKeys: CodingKey { case userId }
+            func encode(to encoder: Encoder) throws {
+                var fields = encoder.container(keyedBy: CodingKeys.self)
+                try fields.encode(userId, forKey: .userId)
+            }
+        }
+        return try await put("runners/\(id)/assignee", body: Request(userId: userID))
+    }
     public func createEnrollmentToken(_ req: CreateEnrollmentTokenRequest) async throws -> EnrollmentTokenInfo { try await post("runners/enrollment-tokens", body: req) }
     public func enrollmentTokens() async throws -> [EnrollmentTokenInfo] { try await get("runners/enrollment-tokens") }
 

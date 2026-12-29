@@ -141,8 +141,8 @@ struct SettingsSheet: View {
     private func destination(_ node: NavNode) -> some View {
         Group {
             switch node {
-            case .runnerDetail(let runnerID): RunnerDetailView(runnerID: runnerID).teamAdminOnly()
-            case .runnerEngine(let runnerID, let engine): RunnerEnginePage(runnerID: runnerID, engine: engine).teamAdminOnly()
+            case .runnerDetail(let runnerID): RunnerDetailView(runnerID: runnerID).teamMachinePage()
+            case .runnerEngine(let runnerID, let engine): RunnerEnginePage(runnerID: runnerID, engine: engine).teamMachinePage()
             case .runnerName(let runnerID):   RunnerNamePage(runnerID: runnerID).teamAdminOnly()
             // Inline, as the list is: a page pushed from the list inherits that, but
             // one the sheet opens directly on (the composer's translation tag opens
@@ -528,7 +528,8 @@ private struct SettingsMachinesSection: View {
         let status = model.managedRunner?.status
         let managedID = model.managedRunner?.display == nil ? nil : status?.runnerId
         let onboarding = runners?.loadState.hasLoaded == true
-            ? ManagedRunnerLogic.onboarding(model.managedRunner?.display, runnerCount: runners?.runners.count ?? 0)
+            ? ManagedRunnerLogic.onboarding(model.managedRunner?.display, runnerCount: runners?.runners.count ?? 0,
+                                            status: status, teamRole: model.accounts.team?.role)
             : nil
         Section {
             if let onboarding {
@@ -539,6 +540,9 @@ private struct SettingsMachinesSection: View {
                     Task { await model.runners?.load() }
                     model.push(.runnerDetail(runnerID: id))
                 }
+            }
+            if let seatsTaken = TeamMachines.seatsTaken(status, role: model.accounts.team?.role) {
+                TeamSeatsTakenNote(text: seatsTaken)
             }
             ForEach(RunnerPageFormat.managedFirst(runners?.runners ?? [], managedRunnerID: managedID)) { r in
                 let managed = ManagedRunnerLogic.row(runnerID: r.id, status: status, l10n: l10n)

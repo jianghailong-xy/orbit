@@ -56,10 +56,10 @@ import io.orbitd.android.composer.ManagedRunner
 import io.orbitd.android.composer.NewWorkspaceCopy
 import io.orbitd.android.composer.rememberManagedRunner
 import androidx.compose.runtime.saveable.rememberSaveable
+import io.orbitd.android.core.teams.AccountRole
 import io.orbitd.android.core.teams.TeamAccounts
 import io.orbitd.android.navigation.*
 import io.orbitd.android.teams.LocalAccounts
-import io.orbitd.android.core.teams.AccountRole
 import io.orbitd.android.teams.TEAM_MEMBERS
 import io.orbitd.android.teams.TEAM_PUSHING
 import io.orbitd.android.teams.TEAM_VISIBILITY
@@ -209,7 +209,8 @@ internal fun settingsWorkspaceMachineLabel(workspace: JsonObject, runners: List<
     } ?: attached?.mapNotNull { it as? JsonObject }?.firstOrNull()?.str("runnerId")
     val runnerId = recommendedId ?: workspace.str("runnerId") ?: return null
     val runner = runners.firstOrNull { ObjectId.same(it.text("id"), runnerId) } ?: return null
-    return if (RunnerPage.isManaged(runner.text("id"), managedRunnerId, runner.flag("managed"))) RunnerCopy.MANAGED_RUNNER_LABEL
+    // A team has a Cloud Machine for each of its seats, told apart by their names.
+    return if (!TeamMachines.isCloudMachine(runner) && RunnerPage.isManaged(runner.text("id"), managedRunnerId, runner.flag("managed"))) RunnerCopy.MANAGED_RUNNER_LABEL
     else runner.str("displayName")?.ifBlank { null } ?: runner.text("name").ifBlank { null }
 }
 
@@ -360,8 +361,9 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
     val user = record.value as? JsonObject
     val preferences = user?.get("preferences") as? JsonObject ?: JsonObject(emptyMap())
     val photo = rememberAccountPhoto(api, user)
-    val team = LocalAccounts.current.team
-    val manages = LocalAccounts.current.manages
+    val accounts = LocalAccounts.current
+    val team = accounts.team
+    val manages = accounts.manages
     // The Machines header's value and the Providers row's are what their pages' Needs you holds: the machines, and the pools — a Codex one
     // of the account's own with its people and keys, which say whether it can run. Machines' is shown once the machines are read, as on iOS.
     val machinesAndModels = remember(api) { MachinesAndModelsModel(api) }
@@ -484,10 +486,16 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
         }
         // Machines, between Personal and Integrations: each machine as the Machines & models page draws it, one tap from here, then Add
         // machine. What needs a person is said in amber on the header.
-        val needsYou = machinesAndModels.attention(machines.runners, workspaces, now, managedRow?.let { managedRunnerId }).count { it.isMachine }
+        val needsYou = machinesAndModels.attention(machines.runners, workspaces, now, managedRow?.let { managedRunnerId },
+            team = accounts.team != null, readerId = accounts.user?.id).count { it.isMachine }
         SettingsGroup(l10n.t(Settings.groupMachines), trailing = runners?.let { MachinesAndModels.settingsValue(needsYou, it, l10n) },
             trailingColor = if (needsYou > 0) Ink.amber else null) {
-            managed.shown?.takeIf { manages && it.display.ensure && it.display.kind == "setup" }?.let { shown ->
+            TeamMachines.seatsTaken(accounts, managedStatus)?.let {
+                Text(it, Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("managed-runner-seats"), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                if (machines.loaded && machines.runners.isNotEmpty()) HorizontalDivider()
+            }
+            // A team's members each set up their own.
+            managed.shown?.takeIf { accounts.role >= AccountRole.MEMBER && it.display.ensure && it.display.kind == "setup" }?.let { shown ->
                 Box(Modifier.padding(horizontal = 16.dp)) {
                     ManagedRunnerEntryRow(shown.display, busy = managed.busy) {
                         // An account with a machine or a workspace is asked first (D3); a new one sets it up at once.

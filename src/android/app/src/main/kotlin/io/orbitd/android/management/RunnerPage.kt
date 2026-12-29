@@ -729,6 +729,7 @@ internal object RunnerPage {
 
     /** Each engine by its CLI's own product name (ENGINE_CLI_NAMES), the one every engine list, title and pin says. */
     fun engineName(engine: String) = ProviderEngines.cliName(engine)
+    fun loginCliName(engine: String) = loginCliNames[engine] ?: engineName(engine)
     /** The engines whose CLI keeps a login per directory, so one machine holds several accounts of them (shared
      * ACCOUNT_ENGINES): an Antigravity account is a Google sign-in in a Gemini directory of its own, a Kimi Code account a
      * KIMI_CODE_HOME of its own. */
@@ -1047,8 +1048,16 @@ internal object RunnerPage {
     }
 
     /** One item for the machine [noCliSignedIn] names, listing every CLI it has and signing in the first. */
-    private fun noCliSignedInItem(engines: List<String>, l10n: OrbitL10n) = AttentionItem("noCliSignedIn", "bad", l10n.t(Settings.attentionNoCliSignedInShort),
-        l10n.t(Settings.attentionNoCliSignedIn), noCliSignedInDetail(engines, l10n), AttentionAction("signIn", engine = engines.first()))
+    private fun noCliSignedInItem(engines: List<String>, l10n: OrbitL10n, team: Boolean = false): AttentionItem {
+        val names = engines.map { loginCliNames[it] ?: engineName(it) }
+        val listed = if (names.size == 1) "${names.single()} is installed here."
+            else "${RunnerCopy.namesTwo(names.dropLast(1).joinToString(", "), names.last())} are installed here."
+        return AttentionItem("noCliSignedIn", "bad",
+            if (team) TeamMachines.NOT_SIGNED_IN else l10n.t(Settings.attentionNoCliSignedInShort),
+            if (team) TeamMachines.NOT_SIGNED_IN else l10n.t(Settings.attentionNoCliSignedIn),
+            if (team) "${TeamMachines.NOT_SIGNED_IN_DETAIL} $listed" else noCliSignedInDetail(engines, l10n),
+            AttentionAction("signIn", engine = engines.first()))
+    }
 
     private fun signedOutItems(runner: JsonObject, workspaces: List<JsonObject>, l10n: OrbitL10n) = loginEngines.mapNotNull { engine ->
         val health = engineHealth(runner, engine)?.takeIf { it.bool("installed") == true && !engineSignedIn(it) } ?: return@mapNotNull null
@@ -1342,12 +1351,14 @@ internal object RunnerPage {
 
     /** Everything about this runner that needs a person, most severe first. */
     fun attention(runner: JsonObject, workspaces: List<JsonObject>, nowMs: Long, latestVersion: String?, managed: Boolean = false,
-                  l10n: OrbitL10n = en): List<AttentionItem> {
+                  l10n: OrbitL10n = en, team: Boolean = false, readerId: String? = null): List<AttentionItem> {
         val offline = isOffline(runner, nowMs)
         val items = mutableListOf<AttentionItem>()
         if (offline) items += offlineItem(runner, nowMs, l10n)
         else {
-            items += noCliSignedIn(runner, workspaces)?.let { listOf(noCliSignedInItem(it, l10n)) } ?: signedOutItems(runner, workspaces, l10n)
+            val inTeam = team || TeamMachines.isCloudMachine(runner)
+            val noCli = if (inTeam && TeamMachines.notTheReaders(runner, readerId)) null else noCliSignedIn(runner, workspaces)
+            items += noCli?.let { listOf(noCliSignedInItem(it, l10n, inTeam)) } ?: signedOutItems(runner, workspaces, l10n)
             claudeRegionItem(runner, l10n)?.let { items += it }
             items += checkoutItems(workspaces, l10n)
             items += quotaItems(runner, workspaces, nowMs, l10n)
@@ -1846,8 +1857,13 @@ internal object RunnerPage {
 
     /** Whether [line]'s menu offers Sign out…: the Default row of an engine, while it is signed in and its runner declares it can sign it
      * out — an older runner would read the request as a removal. */
-    fun offersSignOut(engine: String, line: AccountLine, runner: JsonObject) =
-        line.isDefault && line.auth == "yes" && !line.envKey && defaultSignOutCapability(engine) in runner.strings("capabilities")
+    fun offersSignOut(engine: String, line: AccountLine, runner: JsonObject, team: Boolean = false) =
+        line.isDefault && line.auth == "yes" && !line.envKey &&
+            (if (team) ACCOUNT_SIGN_OUT else defaultSignOutCapability(engine)) in runner.strings("capabilities")
+
+    /** What a runner declares when it signs out any login it is told to, Grok's too: on a team's runner the one login Grok keeps on a
+     * machine is a member's, and theirs to sign out. */
+    private const val ACCOUNT_SIGN_OUT = "account-sign-out/v1"
 
     /** Whether Sign out… can be pressed: the runner deletes the credential, so it is online, and one request at a time is in flight. */
     fun canSignOut(offline: Boolean, pending: Boolean) = !offline && !pending

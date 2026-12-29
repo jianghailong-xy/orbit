@@ -30,6 +30,9 @@ import { formatResetTime } from '../../lib/providerPools';
 import { managedRowOf, useManagedRunner, useWakeForSignIn } from '../../lib/managedRunner';
 import { RunnerBrowserSection } from './RunnerBrowserSection';
 import { RunnerTeamsSection } from './RunnerTeamsSection';
+import { MachineAssigneeSection, MemberLoginsSection } from './TeamMachineSections';
+import { useTeam } from '../../lib/accounts';
+import { isMyMachine, TEAM_SIGN_INS_NOTE, useManagesMachines } from '../../lib/teamMachines';
 import { ManagedRunnerNotice } from '../ManagedRunnerNotice';
 import { ManagedUpdateCard } from '../ManagedUpdateCard';
 import { BetaHeldCard } from '../BetaHeldCard';
@@ -226,6 +229,9 @@ export function MachineSettingsPage() {
   const [confirm, confirmation] = useConfirm();
   const message = useToast();
   const qc = useQueryClient();
+  const team = useTeam();
+  // A team's member signs in here for themselves and runs their own Cloud Machine; the rest is an admin's.
+  const manages = useManagesMachines();
 
   const runners = useQuery({
     queryKey: ['runners'],
@@ -319,7 +325,16 @@ export function MachineSettingsPage() {
   const engineParam = searchParams.get('engine');
   const linkedEngine = LINK_ENGINES.find((engine) => engine === engineParam) ?? null;
   const [signInEngine, setSignInEngine] = useState<LoginEngine | null>(linkedEngine);
-  const [openAccounts, foldAccounts] = useOpenAccounts();
+  const [openedAccounts, foldOpened] = useOpenAccounts();
+  // In a team a member's own accounts are listed at once: every one of them is in a group.
+  const [foldedInTeam, setFoldedInTeam] = useState<string[]>([]);
+  const openAccounts = team && runnerId
+    ? LINK_ENGINES.map((engine) => accountsGroup(runnerId, engine)).filter((group) => !foldedInTeam.includes(group))
+    : openedAccounts;
+  const foldAccounts = (group: string, open: boolean) => {
+    if (!team) return foldOpened(group, open);
+    setFoldedInTeam((folded) => [...folded.filter((one) => one !== group), ...(open ? [] : [group])]);
+  };
   // A link that named an engine (a "Not signed in" row elsewhere in the app) opens that engine's
   // accounts and brings its row into view; the parameter goes, so a reload doesn't do it again.
   useEffect(() => {
@@ -407,7 +422,7 @@ export function MachineSettingsPage() {
   const nowMs = Date.now();
   // The managed runner's state is its shared label and notice: its heartbeat's "offline" card is not repeated.
   const managedRow = managedRowOf(managed, runnerId, t);
-  const attention = runnerAttention({ runner, workspaces, nowMs, latestVersion, managed: isManaged }, t).filter(
+  const attention = runnerAttention({ runner, workspaces, nowMs, latestVersion, managed: isManaged, team: !!team }, t).filter(
     (item) => !(managedRow && item.kind === 'offline'),
   );
 
@@ -592,6 +607,7 @@ export function MachineSettingsPage() {
   /** What a card offers, with Fix with an agent where its fix is work on this machine — after the card's own
    *  button, and before Update Engines Now's Dismiss link. */
   const attentionAction = (item: AttentionItem, fixButton: ReactNode): ReactNode => {
+    if (!manages) return item.action?.kind === 'signIn' ? cardAction(item, null) : null;
     if (item.action?.kind === 'updateEngines') return cardAction(item, fixButton);
     const own = cardAction(item, null);
     return own || fixButton ? <>{own}{fixButton}</> : null;
@@ -805,14 +821,14 @@ export function MachineSettingsPage() {
             {pillText}
           </span>
           <div style={{ flex: 1 }} />
-          <Menu
+          {manages && <Menu
             align="end"
             items={kebab}
             tooltip={t('common.actions')}
             trigger={
               <Button ref={actionsButton} className="machine-more" icon={<MoreOutlined />} aria-label={t('common.actions')} />
             }
-          />
+          />}
         </div>
         {(location || metaline.length > 0) && (
           <div className="machine-metaline">
@@ -830,6 +846,8 @@ export function MachineSettingsPage() {
           </div>
         )}
       </header>
+
+      {runner.assignedTo !== undefined && <MachineAssigneeSection runnerId={runner.id} machine={shownName} assignedTo={runner.assignedTo} />}
 
       {/* Other members' agents run on this machine too, and what that means for a private session. */}
       {runner.sharedNotice && <p className="machine-shared-notice">{runner.sharedNotice}</p>}
@@ -852,7 +870,7 @@ export function MachineSettingsPage() {
 
       {/* Held back from a newer beta by the account's Beta updates (docs/runner-beta-updates-design.md): that line, in the
           Update card's place, with no Update Now. Orbit Cloud's is drawn by ManagedUpdateCard from its managed status. */}
-      {betaHeld && <BetaHeldCard latest={betaHeld.latest} />}
+      {betaHeld && manages && <BetaHeldCard latest={betaHeld.latest} />}
 
       {/* The Update card (board 4): a release this runner is behind, in the phase it reports. */}
       {updateCard && !betaHeld && (
@@ -890,7 +908,7 @@ export function MachineSettingsPage() {
           {/* Later ▾ while draining (board 3 ⑦), Change ▾ once postponed; Update Now… (board 3 ⑧) in every
               phase with a release waiting, on a runner that takes it. A runner too old for it keeps the
               postponed card's Update Now…, which asks for an earlier check. */}
-          {(updateCard.phase === 'draining' || updateCard.phase === 'postponed' || (updateCard.phase === 'available' && takesUpdateNow)) && (
+          {manages && (updateCard.phase === 'draining' || updateCard.phase === 'postponed' || (updateCard.phase === 'available' && takesUpdateNow)) && (
             <div className="rd-update-actions">
               {updateCard.phase !== 'available' && (
                 <RunnerUpdateLaterMenu runnerId={runner.id} change={updateCard.phase === 'postponed'} />
@@ -985,7 +1003,7 @@ export function MachineSettingsPage() {
       <SettingsSection
         title={t('settings.runnerEngines')}
         className="machine-section-engines"
-        action={<span className="machine-section-note">{t('projects.machineEnginesNote')}</span>}
+        action={<span className="machine-section-note">{team ? TEAM_SIGN_INS_NOTE : t('projects.machineEnginesNote')}</span>}
       >
         {/* The run's report. Unlike an install it is not retired by the next probe: the summary —
             what moved, what was skipped and why — exists nowhere else once it's gone. */}
@@ -1013,7 +1031,7 @@ export function MachineSettingsPage() {
                 })}
               </div>
             )}
-            {(relay.status === 'done' || relay.status === 'failed') && (
+            {manages && (relay.status === 'done' || relay.status === 'failed') && (
               <div className="rd-engine-relay-hint agent-fix-row">
                 {/* Fix with an agent, before Dismiss, while the report has a failed line (lib/agentFix.ts). */}
                 {updateFixView && updateFixView.state !== 'fixing' && (
@@ -1050,10 +1068,12 @@ export function MachineSettingsPage() {
       </>
       )}
 
-      {/* Orbit Cloud's browser: Open browser, saved logins, Clear saved logins. Nothing while the server has it off. */}
-      {isManaged && <RunnerBrowserSection runnerId={runner.id} />}
+      {runner.memberLogins && <MemberLoginsSection logins={runner.memberLogins} />}
 
-      <div ref={capacityRef} className="machine-capacity">
+      {/* Orbit Cloud's browser: Open browser, saved logins, Clear saved logins. Nothing while the server has it off. */}
+      {isManaged && isMyMachine(runner) && <RunnerBrowserSection runnerId={runner.id} />}
+
+      <div ref={capacityRef} className="machine-capacity" inert={!manages}>
         <SettingsSection title={t('settings.runnerCapacity')} className="machine-section-capacity">
           <SettingsCard>
             {/* A meter — the name and `3 of 16 running` on a line, a bar across the row under them. The
@@ -1118,7 +1138,7 @@ export function MachineSettingsPage() {
         title={t('projects.machineWorkspacesOn')}
         className="machine-section-workspaces"
         action={
-          <Button size="small" icon={<PlusOutlined />} onClick={addWorkspace}>
+          manages && <Button size="small" icon={<PlusOutlined />} onClick={addWorkspace}>
             {t('projects.machineAddWorkspace')}
           </Button>
         }
@@ -1131,11 +1151,11 @@ export function MachineSettingsPage() {
           <SettingsCard>
             <div className="rd-empty machine-empty">
               {machineEmpty(shownName, t)}
-              <div className="rd-empty-action">
+              {manages && <div className="rd-empty-action">
                 <Button variant="primary" onClick={() => navigate(machineDraftPath(runner.id))}>
                   {t('settings.machineSetupStartASession')}
                 </Button>
-              </div>
+              </div>}
             </div>
           </SettingsCard>
         ) : (
@@ -1184,9 +1204,9 @@ export function MachineSettingsPage() {
             control={
               <span className="machine-about-value">
                 {shownName}
-                <button type="button" className="rd-inline-link" onClick={openRename}>
+                {manages && <button type="button" className="rd-inline-link" onClick={openRename}>
                   {t('settings.machineSetupCreatedRename')}
-                </button>
+                </button>}
               </span>
             }
           />
@@ -1221,7 +1241,7 @@ export function MachineSettingsPage() {
         </SettingsCard>
       </SettingsSection>
 
-      {!isManaged && (
+      {!isManaged && manages && (
         <SettingsSection title={DANGER_ZONE} danger className="machine-section-delete">
           <SettingsCard>
             <SettingsRow

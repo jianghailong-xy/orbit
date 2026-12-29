@@ -105,6 +105,7 @@ import io.orbitd.android.composer.ManagedRunnerUpdateLogic
 import io.orbitd.android.composer.rememberManagedRunner
 import io.orbitd.android.composer.ProviderEngines
 import io.orbitd.android.navigation.Destination
+import io.orbitd.android.core.teams.AccountRole
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.navigation.Origin
@@ -124,8 +125,10 @@ import java.time.Instant
 import java.util.concurrent.TimeUnit
 import io.orbitd.android.ui.OrbitDropdownMenu
 import io.orbitd.android.ui.OrbitMenuDivider
+import io.orbitd.android.teams.AdminsPart
 import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.teams.TeamAdminOnly
+import io.orbitd.android.teams.TeamMemberPage
 
 /** RunnersModel: the account's runners and workspaces as GET /runners and /workspaces answer them. */
 @Stable
@@ -314,7 +317,10 @@ internal fun MachineRows(model: RunnersModel, now: Long, openRunner: (String) ->
     // go. The drag is measured on the list, which stays put, not on the row, which moves with the finger.
     val managedId = managed?.runnerId ?: ManagedRunnerIdentity.runnerId
     val ordered = RunnerPage.managedRunnerFirst(model.runners, managedId)
-    val (pinned, movable) = ordered.partition { RunnerPage.isManaged(it, managedId) }
+    // A team has a Cloud Machine for each seat. Only the reader's own is pinned; the others stay in the list.
+    val (pinned, movable) = ordered.partition {
+        RunnerPage.isManaged(it, managedId) && (!TeamMachines.isCloudMachine(it) || ObjectId.same(it.text("id"), managedId))
+    }
     val current = movable.map { it.text("id") }
     // Orbit Cloud stays first in the order saved too, for a client that does not pin it (as the web sends it).
     val pinnedIds = pinned.map { it.text("id") }
@@ -361,7 +367,7 @@ internal fun MachineRows(model: RunnersModel, now: Long, openRunner: (String) ->
                             }
                         } },
                         handle = Modifier.onGloballyPositioned { at -> list?.takeIf { it.isAttached }?.let { handles[id] = it.localBoundingBoxOf(at) } },
-                        updateDot = isPinned && ManagedRunnerUpdateLogic.showsDot(managed))
+                        updateDot = isPinned && ObjectId.same(id, managedId) && ManagedRunnerUpdateLogic.showsDot(managed))
                 }
             }
         }
@@ -395,7 +401,9 @@ private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: 
                       pinned: Boolean, managedId: String?, canMoveUp: Boolean, canMoveDown: Boolean, open: () -> Unit,
                       remove: (() -> Unit)?, move: (Int) -> Unit, handle: Modifier, updateDot: Boolean = false) {
     val l10n = LocalOrbitL10n.current
-    val items = RunnerPage.attention(runner, workspaces, now, latest, managed = pinned, l10n = l10n)
+    val accounts = LocalAccounts.current
+    val items = RunnerPage.attention(runner, workspaces, now, latest, managed = pinned, l10n = l10n,
+        team = accounts.team != null, readerId = accounts.user?.id)
     val name = RunnerPage.displayName(runner, managedId, l10n = l10n)
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -435,6 +443,8 @@ private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: 
                         Gauge(if (max > 0) active.toFloat() / max else 0f, MaterialTheme.colorScheme.primary, Modifier.width(44.dp))
                     } else if (RunnerPage.isOffline(runner, now)) Text(l10n.t(Settings.runnerOffline), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                 }
+                // Whose a team's Cloud Machine is.
+                TeamMachines.listLine(runner)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 // iOS 0dcc890868's order: the managed row's asleep line, then what needs a person in the engines' summary's place —
                 // a Ready Orbit Cloud row has no detail, so attention still shows on it — then the summary.
                 val detail = managed?.detail
@@ -478,8 +488,8 @@ fun RunnerScreen(api: ManagementApi, runnerId: String?, record: String?, revisio
     when {
         runnerId == null -> MachinesAndModelsPage(api, revision, open, record = record)
         record == "name" -> TeamAdminOnly { RunnerNamePage(api, runnerId, revision, back) }
-        record?.startsWith("engine:") == true -> TeamAdminOnly { RunnerEnginePage(api, runnerId, record.removePrefix("engine:"), revision, open) }
-        else -> TeamAdminOnly { RunnerDetail(api, runnerId, record, revision, open, back, openWorkspace) }
+        record?.startsWith("engine:") == true -> TeamMemberPage { RunnerEnginePage(api, runnerId, record.removePrefix("engine:"), revision, open) }
+        else -> TeamMemberPage { RunnerDetail(api, runnerId, record, revision, open, back, openWorkspace) }
     }
 }
 
@@ -497,7 +507,10 @@ private fun RunnerGone(title: String) {
 private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revision: Long, open: (OrbitRoute) -> Unit, back: () -> Unit, openWorkspace: (String) -> Unit) {
     val l10n = LocalOrbitL10n.current
     val model = remember(api, l10n) { RunnersModel(api, l10n) }
-    val manages = LocalAccounts.current.manages
+    // In a team its members sign in here for themselves and run their own Cloud Machine; the rest is an admin's.
+    val accounts = LocalAccounts.current
+    val manages = accounts.manages
+    val signsIn = accounts.role >= AccountRole.MEMBER
     val resumed = rememberResumed()
     val now = rememberNow()
     val scope = rememberCoroutineScope()
@@ -526,10 +539,13 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
     // The account's managed runner before it first reports (preparing, waiting for capacity, failed to start): no version, no readings,
     // no engines. Its page is the banner and its state only — no Update runner, no "predates" lines, no engine rows to install or sign in
     // (the owner's ruling of 2026-11-14, as the web's MachineSettingsPage). Once it reports a version or is available, the page is as today.
-    val managedWaiting = managedRow != null && managedRow.kind != "available" && runner.str("version")?.trim().isNullOrEmpty()
+    // Another member's Cloud Machine, or nobody's, has no state to show here: only that it has not reported.
+    val anothers = managedRow == null && TeamMachines.isCloudMachine(runner)
+    val managedWaiting = (anothers || managedRow != null && managedRow.kind != "available") && runner.str("version")?.trim().isNullOrEmpty()
     // Asleep (or any managed state) is said by the banner, not as a machine away.
     val items = if (managedWaiting) emptyList()
-        else RunnerPage.attention(runner, workspaces, now, model.latestVersion, managed = managedRow != null || RunnerPage.isManaged(runner), l10n = l10n).filter { managedRow == null || it.kind != "offline" }
+        else RunnerPage.attention(runner, workspaces, now, model.latestVersion, managed = managedRow != null || RunnerPage.isManaged(runner), l10n = l10n,
+            team = accounts.team != null, readerId = accounts.user?.id).filter { managedRow == null && !anothers || it.kind != "offline" }
     var choosingReserve by remember { mutableStateOf(false) }
     var confirmingRotate by remember { mutableStateOf(false) }
     var confirmingRemove by remember { mutableStateOf(false) }
@@ -565,16 +581,21 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
             runner.str("sharedNotice")?.let { FormSection {
                 Text(it, Modifier.padding(vertical = 6.dp).testTag("runner-shared-notice"), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
             } }
+            MachineAssigneeSection(runner, RunnerPage.displayName(runner, l10n = l10n)) { member ->
+                model.press { api.put("runners/$id/assignee", buildJsonObject { put("userId", member?.let(::JsonPrimitive) ?: JsonNull) }) }
+                    // It may have become the reader's own, or stopped being it.
+                    .also { if (it == null) managedReader.read() }
+            }
             managed?.let { ManagedRunnerNotice(managedReader, it) { open(OrbitRoute(Destination.RUNNER, null)) } }
             if (model.failed) model.error?.let { Text("⚠ $it", Modifier.padding(top = 8.dp), color = Ink.amber, style = MaterialTheme.typography.labelMedium) }
             if (managed != null) ManagedRunnerUpdateSection(managedReader, notice::show, open = open)
             // Held back from a newer beta by the account's Beta updates: that line, in the Update card's place, with no Update Now.
-            else if (!managedWaiting && heldBeta != null) BetaHeldCardView(heldBeta, open)
+            else if (!managedWaiting && heldBeta != null && manages) BetaHeldCardView(heldBeta, open)
             else if (!managedWaiting) RunnerPage.updateCard(runner, now, l10n = l10n)?.let { card ->
                 // Update Now… interrupts the turns in flight on a runner that takes it (available, draining, postponed); an older one's
                 // postponed card keeps the Update Now… that ends the postponement through Update Runner Now.
                 val updateNow = RunnerUpdateNow.offered(runner)
-                val laterActions: (@Composable () -> Unit)? = if (card.phase == "draining" || card.phase == "postponed" || updateNow) { {
+                val laterActions: (@Composable () -> Unit)? = if (manages && (card.phase == "draining" || card.phase == "postponed" || updateNow)) { {
                     if (card.phase == "draining" || card.phase == "postponed") RunnerUpdateLaterButton(updateVersion, RunnerPage.displayName(runner, l10n = l10n), { until ->
                         model.press { api.post(RunnerUpdateLater.path(id).joinToString("/"), RunnerUpdateLater.body(until)) }
                     }, change = card.phase == "postponed")
@@ -592,10 +613,11 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                 items.forEachIndexed { index, item ->
                     if (index > 0) HorizontalDivider()
                     AttentionRow(item, now) {
-                        val action = item.action
+                        // A member's own press here is the sign-in; what else a warning offers is an admin's.
+                        val action = item.action?.takeIf { manages || signsIn && it.kind == "signIn" }
                         // Fix with an agent: after the card's own buttons, before its Dismiss link; the line under the row says who is at
                         // work on it or why no agent can start.
-                        val fix = RunnerPage.agentFixOnCard(runner, item)
+                        val fix = if (manages) RunnerPage.agentFixOnCard(runner, item) else null
                         val fixTag = "attention-fix:${item.kind}${action?.engine?.let { ":$it" }.orEmpty()}"
                         val fixButton: @Composable () -> Unit = {
                             fix?.let { AgentFixButton(it, fixTag, model.agentFixPressing) {
@@ -634,8 +656,8 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
             if (managedWaiting) FormSection(l10n.t(Settings.runnerResources)) {
                 Text(l10n.t(Settings.managedRunnerNotReported), Modifier.padding(vertical = 8.dp).testTag("managed-waiting-resources"), color = Ink.muted)
             }
-            else RunnerResourcesSection(api, runner, workspaces, now, online = !offline, resumed = resumed, awayLabel = managedRow?.label)
-            RunnerCapacity(runner, now, model, notice, api)
+            else AdminsPart { RunnerResourcesSection(api, runner, workspaces, now, online = !offline, resumed = resumed, awayLabel = managedRow?.label) }
+            AdminsPart { RunnerCapacity(runner, now, model, notice, api) }
             // Cursor CLI's row on every machine once one of the account's knows it (RunnerPage.engines), and the footer says it is the one
             // CLI kept on a pinned build (iOS 2 ②).
             val engineRows = RunnerPage.engines(runner, model.runners)
@@ -648,6 +670,7 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
             else FormSection(l10n.t(Settings.runnerEngines), RunnerPage.enginesNote(runner, now, l10n = l10n), when {
                 regionNote != null -> null
                 offline -> l10n.t(Settings.runnerEnginesOfflineFooter)
+                accounts.team != null -> TeamMachines.SIGN_INS_NOTE
                 RunnerPage.isManaged(runner) -> l10n.t(Settings.runnerEnginesManagedFooter)
                 engineRows.any { it.str("engine") == ProviderEngines.CURSOR } -> CursorCopy.enginesFooter(l10n)
                 else -> l10n.t(Settings.runnerEnginesFooter)
@@ -655,13 +678,13 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                 if (runner["engines"] == null || runner["engines"] is JsonNull) Text(l10n.t(Projects.runnerEnginesNotReported), Modifier.padding(vertical = 8.dp), color = Ink.muted)
                 engineRows.forEachIndexed { index, health ->
                     if (index > 0) HorizontalDivider()
-                    EngineRow(runner, health, offline, now, checking = id in model.regionChecking, checkAgain = ::checkRegion,
+                    EngineRow(runner, health, offline, now, manages, signsIn, checking = id in model.regionChecking, checkAgain = ::checkRegion,
                         dismissing = dismissing, dismiss = { dismissUpdateWarning(health.text("engine")) },
                         addKey = { runCatching { uri.openUri(api.handle.account.server.trimEnd('/') + EngineCopy.DEEPSEEK_CONNECT_PATH) } }) {
                         open(OrbitRoute(Destination.RUNNER, id, recordId = "engine:${health.text("engine")}"))
                     }
                 }
-                if (!offline) {
+                if (!offline && manages) {
                     HorizontalDivider()
                     TextButton(onClick = { updateEngines() }, enabled = !RunnerPage.engineUpdateInFlight(runner.obj("install"))) { Text(l10n.t(Settings.runnerUpdateEnginesNow)) }
                     RunnerPage.updateRelayLines(runner.obj("install"), l10n = l10n).forEach { Text(it.text, style = MaterialTheme.typography.labelMedium, color = if (it.failed) Ink.red else Ink.muted) }
@@ -679,11 +702,12 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                     } }) { Text(l10n.t(Settings.runnerRefreshModelLists)) }
                 }
             }
-            FormSection(l10n.t(Settings.runnerWorkspaces), workspaces.size.takeIf { it > 0 }?.toString(),
+            MemberSignInsSection(runner)
+            AdminsPart { FormSection(l10n.t(Settings.runnerWorkspaces), workspaces.size.takeIf { it > 0 }?.toString(),
                 footer = if (workspaces.isEmpty() || !manages) null else MachineSetupCopy.runnerWorkspacesTap(l10n = l10n)) {
                 if (workspaces.isEmpty()) Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(MachineSetupCopy.machineEmptyHere(RunnerPage.displayName(runner, l10n = l10n), l10n = l10n), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-                    Button(onClick = { open(OrbitRoute(Destination.DRAFT, id = id)) }) { Text(MachineSetupCopy.startASession(l10n = l10n)) }
+                    if (manages) Button(onClick = { open(OrbitRoute(Destination.DRAFT, id = id)) }) { Text(MachineSetupCopy.startASession(l10n = l10n)) }
                 }
                 workspaces.forEachIndexed { index, workspace ->
                     if (index > 0) HorizontalDivider()
@@ -703,19 +727,20 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                         Text(NewWorkspaceCopy.newWorkspace(l10n), color = MaterialTheme.colorScheme.primary)
                     }
                 }
-            }
+            } }
             RunnerTeamsSection(model.teams[id]) { team, opened -> model.setTeam(id, team, opened) }
             FormSection(l10n.t(Settings.runnerAbout)) {
-                Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open(OrbitRoute(Destination.RUNNER, id, recordId = "name")) }.padding(vertical = 10.dp),
+                Row(Modifier.fillMaxWidth().clickable(enabled = manages, role = Role.Button) { open(OrbitRoute(Destination.RUNNER, id, recordId = "name")) }.padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text(l10n.t(Settings.runnerAboutName), Modifier.weight(1f)); Text(RunnerPage.displayName(runner, l10n = l10n), color = Ink.muted, maxLines = 1); Spacer(Modifier.width(8.dp)); Chevron()
+                    Text(l10n.t(Settings.runnerAboutName), Modifier.weight(1f)); Text(RunnerPage.displayName(runner, l10n = l10n), color = Ink.muted, maxLines = 1)
+                    if (manages) { Spacer(Modifier.width(8.dp)); Chevron() }
                 }
                 val aboutManaged = managedRow != null || RunnerPage.isManaged(runner)
                 val version = RunnerPage.versionParts(runner, model.latestVersion, managed = aboutManaged, l10n = l10n)
                 // A managed runner never installs a release into itself: Orbit replaces its image.
                 AboutRow(l10n.t(Settings.runnerAboutVersion), version?.first,
                     if (aboutManaged) null else RunnerPage.lastUpdate(runner, l10n = l10n), version?.second)
-                if (RunnerPage.canUpdateNow(runner, now)) { HorizontalDivider(); TextButton(onClick = { updateRunner() }) { Text(l10n.t(Settings.runnerUpdateRunnerNow)) } }
+                if (manages && RunnerPage.canUpdateNow(runner, now)) { HorizontalDivider(); TextButton(onClick = { updateRunner() }) { Text(l10n.t(Settings.runnerUpdateRunnerNow)) } }
                 AboutRow(l10n.t(Settings.runnerAboutRunsAs), RunnerPage.runsAsValue(runner, l10n = l10n),
                     if (runner.bool("runsAsRoot") == true) l10n.t(Settings.runnerRootNoBypassHere) else null)
                 AboutRow(l10n.t(Settings.runnerAboutReposFolder), runner.str("reposRoot")?.let(RunnerPage::tildePath))
@@ -724,7 +749,7 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                 AboutRow(l10n.t(Settings.runnerAboutRegistered), RunnerPage.registered(runner, now, l10n = l10n))
             }
             // Orbit Cloud is part of the account: the server refuses both for it, so neither is offered.
-            if (managedRow == null && !RunnerPage.isManaged(runner)) {
+            if (manages && managedRow == null && !RunnerPage.isManaged(runner)) {
                 FormSection(footer = l10n.t(Settings.runnerRotateTokenFooter)) {
                     TextButton(onClick = { confirmingRotate = true }) { Text(l10n.t(Settings.runnerRotateToken)) }
                     rotatedToken?.let { token ->
@@ -972,7 +997,7 @@ private fun RunnerCapacity(runner: JsonObject, now: Long, model: RunnersModel, n
  * several accounts, that of the account a new session starts on, named. Claude Code on a machine blocked for the Claude region says
  * Region not supported, reads no usage and names no next account, and offers Check Again in Sign In's place: a press of its own. */
 @Composable
-private fun EngineRow(runner: JsonObject, health: JsonObject, offline: Boolean, now: Long, checking: Boolean, checkAgain: () -> Unit,
+private fun EngineRow(runner: JsonObject, health: JsonObject, offline: Boolean, now: Long, manages: Boolean, signsIn: Boolean, checking: Boolean, checkAgain: () -> Unit,
                       dismissing: Boolean, dismiss: () -> Unit, addKey: () -> Unit, open: () -> Unit) {
     val l10n = LocalOrbitL10n.current
     val engine = health.text("engine")
@@ -988,7 +1013,7 @@ private fun EngineRow(runner: JsonObject, health: JsonObject, offline: Boolean, 
     val cursor = if (engine == ProviderEngines.CURSOR) CursorRuntime.state(runner) else null
     val cursorHint = cursor?.takeIf { it.blocksRow }?.let { CursorRuntime.hint(it, health, l10n) }
     // An engine the machine lacks opens its page where that page installs it (MachinesAndModels.installsFromPage).
-    val opens = installed || cursor == CursorRuntime.RunnerState.NOT_INSTALLED || (cursor == null && MachinesAndModels.installsFromPage(runner, engine))
+    val opens = installed || manages && (cursor == CursorRuntime.RunnerState.NOT_INSTALLED || (cursor == null && MachinesAndModels.installsFromPage(runner, engine)))
     Row(Modifier.fillMaxWidth().clickable(enabled = opens, role = Role.Button, onClick = open).padding(vertical = 8.dp)
         .testTag("engine-row:$engine"), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1003,16 +1028,16 @@ private fun EngineRow(runner: JsonObject, health: JsonObject, offline: Boolean, 
             RunnerPage.updateFailedLine(health, now, dismissed = RunnerPage.engineUpdateDismissedFor(runner, engine), l10n = l10n)?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.amber)
                 // Until the next release: only a warning against a known latest has one to wait for.
-                if (RunnerPage.offersUpdateDismiss(runner, engine, now)) DismissWarningLink(l10n.t(Settings.runnerEngineUpdateDismiss), "engine-row:$engine:dismiss",
+                if (manages && RunnerPage.offersUpdateDismiss(runner, engine, now)) DismissWarningLink(l10n.t(Settings.runnerEngineUpdateDismiss), "engine-row:$engine:dismiss",
                     enabled = !dismissing, onClick = dismiss)
             }
             cursorHint?.let { Text(it, Modifier.testTag("cursor-state-hint"), style = MaterialTheme.typography.labelMedium, color = Ink.muted) }
             if (RunnerPage.claudeRegionBlocked(runner, engine)) Box(Modifier.testTag("engine-row:$engine:check-again")) {
-                AttentionButton(ClaudeRegionCopy.checkAgainTitle(l10n = l10n), enabled = !offline && !checking, onClick = checkAgain)
+                if (manages) AttentionButton(ClaudeRegionCopy.checkAgainTitle(l10n = l10n), enabled = !offline && !checking, onClick = checkAgain)
             }
             // DeepSeek Harness runs on the account's DeepSeek keys: where it is ready, Add key opens the web's form for one. The keys are
             // the account's, so an offline machine doesn't hold it.
-            else if (engine == ProviderEngines.DSH && status?.first == l10n.t(Settings.runnerEngineUsesApiKeys)) Box(Modifier.testTag("engine-row:dsh:add-key")) {
+            else if (manages && engine == ProviderEngines.DSH && status?.first == l10n.t(Settings.runnerEngineUsesApiKeys)) Box(Modifier.testTag("engine-row:dsh:add-key")) {
                 // The API keys list's "+ Add key": a blue text link, not a filled press (provider-engine-decoupling board).
                 TextButton(onClick = addKey, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)) {
                     Icon(painterResource(R.drawable.ic_plus), null, Modifier.size(16.dp))
@@ -1021,7 +1046,7 @@ private fun EngineRow(runner: JsonObject, health: JsonObject, offline: Boolean, 
                 }
             }
             else if (hint != null) Text(hint, style = MaterialTheme.typography.labelMedium, color = Ink.muted)
-            else if (RunnerPage.needsSignIn(health, runner)) Text(l10n.t(Settings.runnerSignIn), Modifier.padding(top = 4.dp).clip(RoundedCornerShape(50))
+            else if (signsIn && RunnerPage.needsSignIn(health, runner)) Text(l10n.t(Settings.runnerSignIn), Modifier.padding(top = 4.dp).clip(RoundedCornerShape(50))
                 .background(if (offline) Ink.muted.copy(alpha = .1f) else MaterialTheme.colorScheme.primary.copy(alpha = .12f)).padding(horizontal = 14.dp, vertical = 6.dp),
                 color = if (offline) Ink.muted else MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
             next?.let { Text(AccountCopy.next(it, l10n = l10n), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = Ink.muted) }
@@ -1085,6 +1110,9 @@ private fun RunnerNamePage(api: ManagementApi, id: String, revision: Long, back:
     }
 }
 
+/** The sign-in card that is open is a member's first of an engine on a team's runner, which names no account. */
+private const val OWN_SIGN_IN = "own"
+
 /** RunnerEnginePage: one engine CLI on one runner, every account it is signed into, and their sign-ins. */
 @Composable
 private fun RunnerEnginePage(api: ManagementApi, id: String, engine: String, revision: Long, open: (OrbitRoute) -> Unit) {
@@ -1094,6 +1122,11 @@ private fun RunnerEnginePage(api: ManagementApi, id: String, engine: String, rev
     val now = rememberNow(10_000)
     val scope = rememberCoroutineScope()
     val notice = remember { Notice() }
+    // On a team's runner a member has accounts of their own, and none is Default, the machine's own login. A viewer can only sign out.
+    val who = LocalAccounts.current
+    val team = who.team != null
+    val manages = who.manages
+    val signsIn = who.role >= AccountRole.MEMBER
     LaunchedEffect(model, revision, resumed) {
         if (!resumed) return@LaunchedEffect
         model.load()
@@ -1176,7 +1209,7 @@ private fun RunnerEnginePage(api: ManagementApi, id: String, engine: String, rev
                 }, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                 health?.let { RunnerPage.updateFailedLine(it, now, dismissed = dismissed, l10n = l10n) }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.amber) }
                 // Until the next release: only a warning against a known latest has one to wait for.
-                if (RunnerPage.offersUpdateDismiss(runner, engine, now)) DismissWarningLink(l10n.t(Settings.runnerEngineUpdateDismiss), "engine-page:dismiss",
+                if (manages && RunnerPage.offersUpdateDismiss(runner, engine, now)) DismissWarningLink(l10n.t(Settings.runnerEngineUpdateDismiss), "engine-page:dismiss",
                     enabled = !dismissing) { dismissUpdateWarning() }
                 // DeepSeek Harness signs nothing in here: each session runs on the DeepSeek key it was started with (board 1 ⑥).
                 if (engine == ProviderEngines.DSH && health != null) RunnerPage.dshStatus(health, runner, l10n = l10n).let { (text, _) ->
@@ -1184,44 +1217,67 @@ private fun RunnerEnginePage(api: ManagementApi, id: String, engine: String, rev
                         style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                 }
             }
-            if (engine == DshRuntime.ENGINE) DshInstallSection(runner, offline) { install() }
+            if (engine == DshRuntime.ENGINE) AdminsPart { DshInstallSection(runner, offline) { install() } }
             // A Cursor CLI this runner can't run says why and what fixes it, and nothing signs in until it can.
-            if (cursor != null && cursor.blocksRow) CursorStateSection(runner, cursor, health, offline) { install() }
+            if (cursor != null && cursor.blocksRow) AdminsPart { CursorStateSection(runner, cursor, health, offline) { install() } }
             else if (health != null && health.bool("installed") == true && RunnerPage.isLoginEngine(engine)) {
                 // Every Google sign-in on the page starts above this footer, so Google's terms are said here, once.
                 val terms = engine == "antigravity" && RunnerPage.antigravityCanSignIn(runner)
                 val regionNote = if (regionBlocked) RunnerPage.claudeRegionNote(runner, now, l10n = l10n) else null
-                FormSection(RunnerPage.accountsTitle(runner, engine, l10n = l10n), footer = if (offline && !terms && regionNote == null) l10n.t(Settings.runnerEnginesOfflineFooter) else null,
+                FormSection(RunnerPage.accountsTitle(runner, engine, l10n = l10n), footer = when {
+                    terms || regionNote != null -> null
+                    offline -> l10n.t(Settings.runnerEnginesOfflineFooter)
+                    else -> TeamMachines.SIGN_INS_NOTE.takeIf { team }
+                },
                     footerContent = when {
                         regionNote != null -> { { ClaudeRegionNote(regionNote, offline) } }
-                        terms -> { { GoogleSignInTerms(); if (offline) FooterText(l10n.t(Settings.runnerEnginesOfflineFooter)) } }
+                        terms -> { {
+                            GoogleSignInTerms()
+                            if (offline) FooterText(l10n.t(Settings.runnerEnginesOfflineFooter)) else if (team) FooterText(TeamMachines.SIGN_INS_NOTE)
+                        } }
                         else -> null
                     }) {
                     val alone = health.list("accounts").size < 2
-                    RunnerPage.accountLines(health, EngineAccounts.usage(engine, runner), l10n = l10n).forEachIndexed { index, line ->
+                    val lines = RunnerPage.accountLines(health, EngineAccounts.usage(engine, runner), l10n = l10n)
+                        .filterNot { team && it.isDefault && RunnerPage.keepsAccounts(engine) }
+                        // The account the sign-in open below makes is that card's until it is in.
+                        .filterNot { signingIn == OWN_SIGN_IN && it.auth != "yes" }
+                    lines.forEachIndexed { index, line ->
                         if (index > 0) HorizontalDivider()
-                        AccountRow(api, runner, engine, line, offline, now, signingIn == line.id, next = RunnerPage.marksNext(runner, engine, line.id, now),
-                            canPause = RunnerPage.keepsAccounts(engine) && health.list("accounts").any { it.str("id") == line.id }, alone = alone,
+                        AccountRow(api, runner, engine, line, offline, now, signingIn == line.id, next = (!team || lines.size > 1) && RunnerPage.marksNext(runner, engine, line.id, now),
+                            canPause = RunnerPage.keepsAccounts(engine) && health.list("accounts").any { it.str("id") == line.id }, alone = alone && !team, signsIn = signsIn,
                             regionBlocked = regionBlocked,
                             removable = RunnerPage.offersRemove(runner, health, line),
                             foldsBack = signingIn == line.id && landedHere == line.id && line.auth == "yes" && RunnerPage.loginExpiresLine(line, now, l10n = l10n) == null,
                             signIn = { signingIn = line.id }, close = ::closeSignIn, landed = { landed(line.id) },
                             rename = { renaming = line }, remove = { removing = line }, pause = { pausing = line },
-                            signOut = if (RunnerPage.offersSignOut(engine, line, runner)) { { signingOut = line } } else null,
-                            setDefault = if (RunnerPage.offersSetDefault(engine, line)) { { settingDefault = line } } else null,
+                            signOut = if (RunnerPage.offersSignOut(engine, line, runner, team)) { { signingOut = line } } else null,
+                            setDefault = if (!team && RunnerPage.offersSetDefault(engine, line)) { { settingDefault = line } } else null,
                             setDefaultBlocked = RunnerPage.setDefaultBlocked(runner, offline, swapPressing, l10n = l10n),
                             resume = { scope.launch { show(pause(line, null)) } }, openSession = ::openSession)
                     }
                     // A Default removed from Orbit ends the accounts that remain, with the way back.
-                    RunnerPage.removedDefault(health)?.takeIf(RunnerPage::removedDefaultShown)?.let { removed ->
+                    RunnerPage.removedDefault(health)?.takeIf { !team && RunnerPage.removedDefaultShown(it) }?.let { removed ->
                         HorizontalDivider()
                         RemovedDefaultRow(RunnerPage.removedDefaultLine(removed, l10n = l10n), busy = restoring) { useAgain(RunnerPage.removedDefaultName(removed, l10n = l10n)) }
                     }
+                    // The first of a member's own: it names no account, and the server makes them one under their name.
+                    val first = team && RunnerPage.keepsAccounts(engine) && (lines.isEmpty() || signingIn == OWN_SIGN_IN)
+                    if (first && lines.any { it.auth == "yes" } && landedHere == OWN_SIGN_IN) LaunchedEffect(Unit) { closeSignIn() }
                     if (regionBlocked) {
-                        HorizontalDivider()
-                        TextButton(onClick = { checkRegion() }, enabled = !offline && id !in model.regionChecking,
+                        if (lines.isEmpty() && !manages) Text(ClaudeRegionCopy.notSupported(l10n = l10n), Modifier.padding(vertical = 8.dp), color = Ink.muted)
+                        else if (manages) HorizontalDivider()
+                        if (manages) TextButton(onClick = { checkRegion() }, enabled = !offline && id !in model.regionChecking,
                             modifier = Modifier.testTag("engine-page:check-again")) { Text(ClaudeRegionCopy.checkAgainTitle(l10n = l10n)) }
-                    } else if (RunnerPage.canAddAccount(runner, engine)) {
+                    } else if (first && RunnerPage.canSignIn(runner, engine)) {
+                        if (lines.isNotEmpty()) HorizontalDivider()
+                        when {
+                            signingIn == OWN_SIGN_IN -> RunnerSignInCard(api, runner, engine, autoStart = true, onClose = ::closeSignIn, onSignedIn = { landed(OWN_SIGN_IN) })
+                            signsIn -> OutlinedButton(onClick = { signingIn = OWN_SIGN_IN }, Modifier.padding(vertical = 8.dp).testTag("own-sign-in"),
+                                enabled = !offline) { Text(l10n.t(Settings.runnerSignIn)) }
+                            else -> Text(l10n.t(Settings.runnerEngineSignedOut), Modifier.padding(vertical = 8.dp), color = Ink.muted)
+                        }
+                    } else if (signsIn && RunnerPage.canAddAccount(runner, engine)) {
                         HorizontalDivider()
                         AddAccountRow(api, model, runner, engine, health, offline, adding = signingIn == "+", start = { signingIn = "+" },
                             close = ::closeSignIn, show = ::show)
@@ -1233,6 +1289,7 @@ private fun RunnerEnginePage(api: ManagementApi, id: String, engine: String, rev
             }
             // An engine the machine lacks — a sign-in engine, or OpenCode (A07-15 ②) — is installed from here, as the web's engine row
             // installs it (iOS 5e75edbde).
+            else if (!manages) Unit
             else if (RunnerPage.isLoginEngine(engine)) EngineInstallSection(runner, engine,
                 MachinesAndModels.rowKind(MachinesAndModels.engineHealth(runner, engine), runner.obj("install"), engine),
                 MachinesAndModels.installable(runner, engine), offline, ::install, model.agentFixPressing, ::fixInstall, ::openSession)
@@ -1242,7 +1299,7 @@ private fun RunnerEnginePage(api: ManagementApi, id: String, engine: String, rev
             if (cursor != null) Text(if (offline) l10n.t(Settings.runnerEnginesOfflineFooter) else CursorCopy.engineFooter(l10n),
                 Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("cursor-engine-footer"), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else FormSection(footer = when {
+            else if (manages) FormSection(footer = when {
                 offline -> l10n.t(Settings.runnerEnginesOfflineFooter)
                 RunnerPage.isManaged(runner) -> if (engine == ProviderEngines.DSH) l10n.t(Settings.runnerDshManagedFooter) else l10n.t(Settings.runnerEnginesManagedFooter)
                 engine == ProviderEngines.DSH -> l10n.t(Settings.runnerDshFooter)
@@ -1282,6 +1339,7 @@ private fun RunnerEnginePage(api: ManagementApi, id: String, engine: String, rev
     removing?.let { line ->
         // Default's removal is Orbit's own: the same DELETE, answered at once, or refused in the server's words with no other account.
         val question = health?.let { RunnerPage.removeQuestion(runner, it, line, l10n = l10n) }
+            ?.let { if (team) it.first to TeamMachines.removeDetail(RunnerPage.displayName(runner, l10n = l10n)) else it }
         if (question != null) AlertDialog(onDismissRequest = { removing = null }, title = { Text(question.first) }, text = { Text(question.second) },
             confirmButton = { TextButton(onClick = { removing = null; scope.launch {
                 try {
@@ -1319,11 +1377,12 @@ private fun RunnerEnginePage(api: ManagementApi, id: String, engine: String, rev
         signOutSent = true
         model.press { api.post("runners/$id/accounts/$engine/default/sign-out", buildJsonObject { put("force", force) }) }?.let {
             signOutSent = false
-            notice.show("${RunnerAccountCopy.defaultSignOutFailed(line.name, l10n = l10n)} — $it")
+            notice.show("${RunnerAccountCopy.defaultSignOutFailed(if (team) RunnerPage.engineName(engine) else line.name, l10n = l10n)} — $it")
         }
     }
     signingOut?.let { line ->
-        val question = RunnerPage.signOutQuestion(runner, engine, line, l10n = l10n)
+        val question = if (!team) RunnerPage.signOutQuestion(runner, engine, line, l10n = l10n)
+            else RunnerAccountCopy.defaultSignOutTitle(RunnerPage.engineName(engine), l10n = l10n) to TeamMachines.removeDetail(RunnerPage.displayName(runner, l10n = l10n))
         AlertDialog(onDismissRequest = { signingOut = null }, title = { Text(question.first) }, text = { Text(question.second) },
             confirmButton = { TextButton(onClick = { signingOut = null; signOut(line, false) }, modifier = Modifier.testTag("sign-out-confirm")) {
                 Text(RunnerAccountCopy.defaultSignOutConfirm(l10n = l10n), color = Ink.red) } },
@@ -1331,7 +1390,7 @@ private fun RunnerEnginePage(api: ManagementApi, id: String, engine: String, rev
     }
     forcingSignOut?.let { line ->
         val count = RunnerPage.inUseSessions(runner.obj("accountRemove"), engine, line.id).size
-        val question = RunnerPage.signOutAgainQuestion(line, count, l10n = l10n)
+        val question = RunnerPage.signOutAgainQuestion(if (team) line.copy(name = RunnerPage.engineName(engine)) else line, count, l10n = l10n)
         AlertDialog(onDismissRequest = { forcingSignOut = null }, title = { Text(question.first) }, text = { Text(question.second) },
             confirmButton = { TextButton(onClick = { forcingSignOut = null; signOut(line, true) }, modifier = Modifier.testTag("sign-out-force")) {
                 Text(RunnerAccountCopy.defaultSignOutConfirm(l10n = l10n), color = Ink.red) } },
@@ -1401,12 +1460,12 @@ private fun AccountRow(api: ManagementApi, runner: JsonObject, engine: String, l
                        signingIn: Boolean, next: Boolean, canPause: Boolean, alone: Boolean, removable: Boolean, foldsBack: Boolean, signIn: () -> Unit,
                        close: () -> Unit, landed: () -> Unit, rename: () -> Unit, remove: () -> Unit, pause: () -> Unit, resume: () -> Unit,
                        openSession: (String) -> Unit, regionBlocked: Boolean = false, setDefault: (() -> Unit)? = null,
-                       setDefaultBlocked: String? = null, signOut: (() -> Unit)? = null) {
+                       setDefaultBlocked: String? = null, signOut: (() -> Unit)? = null, signsIn: Boolean = true) {
     val l10n = LocalOrbitL10n.current
     val windows = RunnerPage.accountWindows(runner, engine, line.id, now)
     val removal = RunnerPage.removal(runner.obj("accountRemove"), engine, line.id)
     val paused = RunnerPage.isPaused(line.pausedUntil, now)
-    val canSignIn = RunnerPage.canSignIn(runner, engine)
+    val canSignIn = signsIn && RunnerPage.canSignIn(runner, engine)
     val signInBlocked = offline || removal?.first == true
     var menu by remember { mutableStateOf(false) }
     LaunchedEffect(foldsBack) { if (foldsBack) close() }
@@ -1430,10 +1489,10 @@ private fun AccountRow(api: ManagementApi, runner: JsonObject, engine: String, l
             Box {
                 TextButton(onClick = { menu = true }) { Text("⋯", Modifier.clearAndSetSemantics { contentDescription = l10n.t(Settings.moreForItem, mapOf("title" to line.name)) }) }
                 OrbitDropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(text = { Text(AccountCopy.rename(l10n = l10n)) }, onClick = { menu = false; rename() })
+                    if (signsIn) DropdownMenuItem(text = { Text(AccountCopy.rename(l10n = l10n)) }, onClick = { menu = false; rename() })
                     if (line.auth == "yes" && !line.envKey && canSignIn) DropdownMenuItem(text = { Text(AccountCopy.signInAgain(l10n = l10n)) },
                         enabled = !signInBlocked, onClick = { menu = false; signIn() })
-                    if (canPause) {
+                    if (canPause && signsIn) {
                         if (paused) {
                             DropdownMenuItem(text = { Text(AccountCopy.resumeNow(l10n = l10n)) }, onClick = { menu = false; resume() })
                             DropdownMenuItem(text = { Text(AccountCopy.changeDuration(l10n = l10n)) }, onClick = { menu = false; pause() })
@@ -1476,7 +1535,7 @@ private fun AccountRow(api: ManagementApi, runner: JsonObject, engine: String, l
             style = MaterialTheme.typography.labelMedium, color = Ink.muted)
         // A login about to lapse, said before it does the way Claude Code says it, with the way to renew it beside it — but not where
         // nothing signs it in again.
-        if (!signingIn && !regionBlocked) RunnerPage.loginExpiresLine(line, now, l10n = l10n)?.let { expiring ->
+        if (!signingIn && !regionBlocked && signsIn) RunnerPage.loginExpiresLine(line, now, l10n = l10n)?.let { expiring ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("⚠ $expiring", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = Ink.amber)
                 OutlinedButton(onClick = signIn, enabled = !signInBlocked) { Text(AccountCopy.renew(l10n = l10n)) }
@@ -1500,7 +1559,7 @@ private fun AccountRow(api: ManagementApi, runner: JsonObject, engine: String, l
         }
         // Refused over sessions running in it: those sessions, each a way to it, in place of the machine's sentence.
         val inUse = RunnerPage.inUseSessions(runner.obj("accountRemove"), engine, line.id)
-        if (line.isDefault && removal?.first == true && RunnerPage.offersSignOut(engine, line, runner)) {
+        if (line.isDefault && removal?.first == true && signOut != null) {
             Text(RunnerAccountCopy.defaultSigningOut(l10n = l10n), Modifier.testTag("account-signing-out"), style = MaterialTheme.typography.labelMedium, color = Ink.muted)
         }
         if (inUse.isNotEmpty() && !line.isDefault) AccountInUse(engine, inUse, openSession)
@@ -1645,7 +1704,8 @@ internal fun signInPage(url: String?): String? = url?.takeIf { runCatching { jav
 /** RunnerSignInModel: one engine/account's sign-in relay on a runner, read every 2s while it is in flight. */
 @Stable
 private class SignInRelay(private val api: ManagementApi, val runnerId: String, val engine: String, val account: String?, val adding: Boolean, val sinceMs: Long? = null,
-    private val l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) {
+    /** On a team's runner: a sign-in that names no account goes to one the server picks, the member's own, and a refusal is said in its words. */
+    private val team: Boolean = false, private val l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) {
     var relay by mutableStateOf<JsonObject?>(null); private set
     var busy by mutableStateOf(false); private set
     var submitting by mutableStateOf(false); private set
@@ -1661,7 +1721,7 @@ private class SignInRelay(private val api: ManagementApi, val runnerId: String, 
     private val mine get(): Boolean {
         val relayEngine = relay?.str("engine") ?: return true
         if (relayEngine != engine) return false
-        if (adding) return startedHere
+        if (adding || team && account == null) return startedHere
         return slot(account) == slot(relay?.str("account"))
     }
     private fun inFlight(status: String?) = status in setOf("pending", "awaiting_code", "awaiting_approval")
@@ -1689,12 +1749,16 @@ private class SignInRelay(private val api: ManagementApi, val runnerId: String, 
         try { adopt(api.get("runners/$runnerId/login").jsonObject, scope) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
     }
     /** [site]: Kimi's, where the press names one (KimiSite.named); naming none is the runner's bare `kimi login`. */
-    suspend fun begin(accountName: String?, scope: CoroutineScope, site: KimiSite? = null) = act(scope) {
-        startedHere = true
-        val name = if (adding) accountName?.trim() else null
-        api.post("runners/$runnerId/login", buildJsonObject {
-            put("engine", engine); account?.let { put("account", it) }; name?.let { put("accountName", it) }; site?.let { put("region", it.region) }
-        })
+    suspend fun begin(accountName: String?, scope: CoroutineScope, site: KimiSite? = null) {
+        val began = act(scope) {
+            startedHere = true
+            val name = if (adding) accountName?.trim() else null
+            api.post("runners/$runnerId/login", buildJsonObject {
+                put("engine", engine); account?.let { put("account", it) }; name?.let { put("accountName", it) }; site?.let { put("region", it.region) }
+            })
+        }
+        // Refused, the sign-in under way there is another member's.
+        if (!began && team) startedHere = false
     }
     suspend fun submit(scope: CoroutineScope) {
         val trimmed = code.trim()
@@ -1711,7 +1775,7 @@ private class SignInRelay(private val api: ManagementApi, val runnerId: String, 
         error = null; busy = true
         return try { adopt(request().jsonObject, scope); true }
         catch (e: CancellationException) { throw e }
-        catch (e: Exception) { error = if (e is ApiError && e.status == 401) l10n.t(Projects.runnerSignInSessionExpired) else l10n.t(Sessions.listRequestFailed); false }
+        catch (e: Exception) { error = if (e is ApiError && e.status == 401) l10n.t(Projects.runnerSignInSessionExpired) else if (team) personalFailure(e) else l10n.t(Sessions.listRequestFailed); false }
         finally { busy = false }
     }
     private fun adopt(next: JsonObject, scope: CoroutineScope) {
@@ -1745,7 +1809,8 @@ internal fun RunnerSignInCard(api: ManagementApi, runner: JsonObject, engine: St
     val l10n = LocalOrbitL10n.current
     val runnerId = runner.text("id")
     val scope = rememberCoroutineScope()
-    val relay = remember(runnerId, engine, account, sinceMs) { SignInRelay(api, runnerId, engine, account, adding = accountName != null, sinceMs = sinceMs, l10n = l10n) }
+    val team = LocalAccounts.current.team != null
+    val relay = remember(runnerId, engine, account, sinceMs, team) { SignInRelay(api, runnerId, engine, account, adding = accountName != null, sinceMs = sinceMs, team = team, l10n = l10n) }
     // A card adding an account signs in under its name: nothing starts while it has none.
     val named = accountName == null || accountName.isNotBlank()
     val uri = LocalUriHandler.current

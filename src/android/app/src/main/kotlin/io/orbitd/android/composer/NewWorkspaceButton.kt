@@ -63,6 +63,9 @@ internal fun NewWorkspaceButton(machines: List<NewWorkspaceMachine>, open: (NewW
                         // The machine's name, and under it what it holds.
                         Column {
                             Text(machine.name, maxLines = 1)
+                            machine.whose?.let {
+                                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                             Text(
                                 NewWorkspaceCopy.machineDetail(machine.workspaces, machine.online, l10n),
                                 style = MaterialTheme.typography.labelSmall,

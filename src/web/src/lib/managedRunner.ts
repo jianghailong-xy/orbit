@@ -21,6 +21,7 @@ import { api, ApiError } from '../api';
 import { routeId } from './idCodec';
 import { machineName } from './machineSetup';
 import { runnersQuery } from './queries';
+import { isMyMachine, type WhoseMachine } from './teamMachines';
 import { useToast } from './toast';
 import { compatibleUuid } from './uuid';
 import { useLocale } from './locale';
@@ -100,13 +101,13 @@ export function useManagedRunner(ask = true): { managed: ManagedRunner | null; s
 /**
  * The account's managed runner's id, as a page that shows a machine has already read it: the runner list's
  * row that says `managed`, else the managed status's runnerId (a server that predates the row's flag).
- * Reads nothing itself, so any place that names a machine can ask.
+ * In a team it is the one assigned to the reader. Reads nothing itself, so any place that names a machine can ask.
  */
 export function useManagedRunnerId(): string | null {
   const { t } = useLocale();
   const { data } = useQuery({ ...managedRunnerStatusQuery(), enabled: false });
   const { data: runners } = useQuery({ ...runnersQuery(), enabled: false });
-  const flagged = (runners as Array<{ id?: string; managed?: boolean }> | undefined)?.find((runner) => runner.managed === true)?.id;
+  const flagged = (runners as Array<{ id?: string; managed?: boolean } & WhoseMachine> | undefined)?.find((runner) => runner.managed === true && isMyMachine(runner))?.id;
   return flagged ?? (managedRunnerDisplay(data, t) ? (data?.runnerId ?? null) : null);
 }
 

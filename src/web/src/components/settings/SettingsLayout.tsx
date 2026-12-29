@@ -53,6 +53,7 @@ import { routeId } from '../../lib/idCodec';
 import { machineName } from '../../lib/machineSetup';
 import { MachineOsIcon } from '../../lib/machineOs';
 import { managedRowOf, useManagedRunner, useManagedRunnerId } from '../../lib/managedRunner';
+import { machineHolder, seatsTaken } from '../../lib/teamMachines';
 import { Avatar } from '../ui/Avatar';
 import { Spinner } from '../ui/Spinner';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from '../ui/Tooltip';
@@ -333,6 +334,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
       nowMs,
       latestVersion,
       managed: runner.managed === true || !!managedRowFor(runner),
+      team: !!team,
     }, t);
     return items.length > 0 ? 'attention' : 'online';
   };
@@ -485,6 +487,8 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
               trailing={<span className="settings-nav-meta">{managedRunnerCopy(t).entry.action}</span>}
             />
           )}
+          {/* Every seat of the team has its machine: the server's words where Set up would be. */}
+          {seatsTaken(managed?.status) && <p className="settings-nav-note">{seatsTaken(managed?.status)}</p>}
           {runners.length === 0 ? (
             // With no machine at all, the group is the one way to register one, as Providers does.
             <NavRow to="/settings/machines/new" icon={<PlusOutlined />} label={t('settings.addMachine')} />
@@ -680,6 +684,7 @@ function MachineRows({
             to={`/settings/machines/${cloud.id}`}
             icon={<CloudOutlined />}
             label={machineName(cloud, cloud.id, t)}
+            sub={machineHolder(cloud)}
             trailing={<MachineRowState state={stateOf(cloud)} managedRow={managedRowOf(cloud)} update={cloudUpdate} />}
           />
         </div>
@@ -782,8 +787,9 @@ function MachineRow({
     >
       <NavRow
         to={`/settings/machines/${runner.id}`}
-        icon={<MachineOsIcon runner={runner} />}
+        icon={runner.assignedTo !== undefined ? <CloudOutlined /> : <MachineOsIcon runner={runner} />}
         label={name}
+        sub={machineHolder(runner)}
         trailing={<MachineRowState state={state} managedRow={managedRow} />}
       />
       <Tooltip content={t('common.dragToReorder')} disabled={isDragging}>
@@ -928,12 +934,15 @@ export function NavRow({
   to,
   icon,
   label,
+  sub,
   trailing,
   active,
 }: {
   to: string;
   icon: ReactNode;
   label: string;
+  /** A second line under the label. */
+  sub?: string | null;
   trailing?: ReactNode;
   /** Lit on more addresses than its own, where it is given. */
   active?: boolean;
@@ -943,10 +952,10 @@ export function NavRow({
     <NavLink
       to={to}
       draggable={false}
-      className={({ isActive }) => `settings-nav-row${(active ?? isActive) ? ' active' : ''}`}
+      className={({ isActive }) => `settings-nav-row${sub ? ' settings-nav-row--two' : ''}${(active ?? isActive) ? ' active' : ''}`}
     >
       <span className="settings-nav-icon">{icon}</span>
-      <span className="settings-nav-label">{label}</span>
+      <span className="settings-nav-label">{label}{sub && <span className="settings-nav-sub">{sub}</span>}</span>
       {trailing}
     </NavLink>
   );
