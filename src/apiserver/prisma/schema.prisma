@@ -12604,6 +12604,8 @@ model HelpAskFeedback {
   client        String?
   /// The screenshots sent with it: the sender's own attachments, of any that still exist.
   attachmentIds String[]            @default([]) @map("attachment_ids") @db.Uuid
+  /// The sessions admins started from it, oldest first, of any that still exist.
+  startedSessionIds String[]        @default([]) @map("started_session_ids") @db.Uuid
   /// new | planned | resolved | declined (help_ask_feedback_status_chk), with the admin's note to the sender.
   status        String              @default("new")
   note          String?

@@ -22,7 +22,7 @@ const { AdminUserFeedbackDetailPage, AdminUserFeedbackPage } = await import('./A
 
 const ROW: UserFeedbackRow = {
   id: 'f1', feedback: 'bug', title: 'Pasting an image does nothing', status: 'new', sender: { name: 'Mia Chen', email: 'mia@example.com' },
-  page: 'Sessions', images: 2, sentAt: '2026-12-28T10:00:00.000Z', task: null,
+  page: 'Sessions', images: 2, sentAt: '2026-12-28T10:00:00.000Z', task: null, sessions: [],
 };
 let detail: UserFeedbackDetail;
 let calls: Array<{ path: string; method?: string; body?: unknown }>;
@@ -143,8 +143,21 @@ describe('Admin → User feedback', () => {
     expect(handed.text).toContain('Find out what causes this bug and fix it.');
     expect(handed.text).toContain('Pasting an image does nothing');
     expect(handed.text).toContain('`Mia Chen` sent this report.');
-    expect(handed.feedbackImages).toEqual([{ id: 'copy-i1', mime: 'image/png', name: 'screenshot-1.png' }]);
+    expect(handed.feedback).toEqual({ id: 'f1', images: [{ id: 'copy-i1', mime: 'image/png', name: 'screenshot-1.png' }] });
     expect(container.querySelector('[data-page="home"]')).not.toBeNull();
     expect(calls.filter((call) => call.method && call.method !== 'GET')).toEqual([]);
+  });
+
+  it('names the sessions started from it, and links only the reader’s own', async () => {
+    const at = '2026-12-29T10:00:00.000Z';
+    detail = { ...detail, sessions: [
+      { id: 's1', title: 'Fix pasting', ownerName: 'Alex Li', mine: true, startedAt: at },
+      { id: 's2', title: null, ownerName: 'Bo Sun', mine: false, startedAt: at },
+    ] };
+    await open('/admin/user-feedback/f1');
+    const links = [...container.querySelectorAll('.user-feedback-sessions a')];
+    expect(links.map((a) => a.textContent)).toEqual(['Fix pasting']);
+    expect(links[0].getAttribute('href')).toMatch(/^\/sessions\//);
+    expect(container.querySelector('.user-feedback-sessions')!.textContent).toContain('Bo Sun started a session');
   });
 });

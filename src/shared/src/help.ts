@@ -524,6 +524,17 @@ export interface UserFeedbackRow {
   sentAt: string;
   /** The task an admin made from it. `mine` when it is the caller's, who alone can open it. */
   task: { id: string; title: string; ownerName: string; mine: boolean } | null;
+  /** The sessions admins started from it, oldest first, without the ones deleted since. */
+  sessions: UserFeedbackSession[];
+}
+
+/** A session an admin started from a report. Its title only when it is the caller's, who alone can open it. */
+export interface UserFeedbackSession {
+  id: string;
+  title: string | null;
+  ownerName: string;
+  mine: boolean;
+  startedAt: string;
 }
 
 /** GET /api/admin/user-feedback: newest first, a page at a time; `next` is the id to ask for more after. */

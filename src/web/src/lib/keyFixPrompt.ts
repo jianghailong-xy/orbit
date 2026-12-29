@@ -90,8 +90,8 @@ const HANDOFF_KEY = 'orbit.keyFix';
 export interface KeyFixHandoff {
   label: string;
   text: string;
-  /** Set on a report handed over from Admin → User feedback: the copies of its screenshots, already uploaded. */
-  feedbackImages?: { id: string; mime: string; name: string }[];
+  /** Set on a report handed over from Admin → User feedback: which one, and the copies of its screenshots, already uploaded. */
+  feedback?: { id: string; images: { id: string; mime: string; name: string }[] };
 }
 
 export function setKeyFixHandoff(handoff: KeyFixHandoff): void {

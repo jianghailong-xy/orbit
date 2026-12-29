@@ -5,7 +5,8 @@
 -- ============
 --   On `help_ask_feedback` (2483): `status` (new, planned, resolved or declined), the admin's `note` to the sender, who
 --   answered last and when (`answered_by_id`, `answered_at`), the `page` and `client` it was sent from, and the
---   screenshots sent with it (`attachment_ids`, the sender's own attachments).
+--   screenshots sent with it (`attachment_ids`, the sender's own attachments), and the sessions admins started from it
+--   (`started_session_ids`, of any that still exist).
 --
 --   `admin_id` is no longer written. It may be NULL, and an admin deleted no longer takes the reports along.
 --   `task_id` is now the task an admin made from the report, if one did.
@@ -36,6 +37,7 @@ BEGIN
         ADD COLUMN IF NOT EXISTS "page" TEXT,
         ADD COLUMN IF NOT EXISTS "client" TEXT,
         ADD COLUMN IF NOT EXISTS "attachment_ids" UUID[] NOT NULL DEFAULT '{}',
+        ADD COLUMN IF NOT EXISTS "started_session_ids" UUID[] NOT NULL DEFAULT '{}',
         ADD COLUMN IF NOT EXISTS "answered_by_id" UUID,
         ADD COLUMN IF NOT EXISTS "answered_at" TIMESTAMP(3),
         ALTER COLUMN "admin_id" DROP NOT NULL,

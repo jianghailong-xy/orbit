@@ -5296,6 +5296,7 @@ export interface MessageParams {
   "sessions.consoleNewCoordinatorFor": { project: string };
   "sessions.consoleNewCoordinatorDetail": undefined;
   "sessions.consoleKeepCoordinator": undefined;
+  "sessions.consoleFeedbackLinkError": undefined;
   "sessions.consoleFeedbackReady": { label: string };
   "sessions.consoleKeyFixReady": { label: string };
   "sessions.subagentChangedFiles": undefined;
@@ -13444,6 +13445,8 @@ export interface MessageParams {
   "admin.userFeedbackCreateTaskError": undefined;
   "admin.userFeedbackOpenTask": undefined;
   "admin.userFeedbackSession": undefined;
+  "admin.userFeedbackSessions": { count: number };
+  "admin.userFeedbackSessionOther": { name: string };
   "admin.userFeedbackSessionHint": undefined;
   "admin.userFeedbackNewSession": undefined;
   "admin.userFeedbackSessionImagesError": undefined;

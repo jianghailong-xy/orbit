@@ -21,6 +21,8 @@
 .user-feedback-card p { margin: 8px 0; color: var(--text-3); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
 .user-feedback-statuses.orbit-radio-group { display: flex; flex-direction: column; gap: 7px; margin-bottom: 10px; }
 .user-feedback-save { display: flex; margin-left: auto; }
+.user-feedback-sessions { display: flex; flex-direction: column; gap: 7px; margin: 0 0 9px; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.user-feedback-sessions span { display: block; color: var(--text-3); font-size: 12px; }
 .user-feedback-images { display: flex; flex-wrap: wrap; gap: 10px; }
 .user-feedback-card dl { display: flex; flex-direction: column; gap: 5px; margin: 0; }
 .user-feedback-card dl > div { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 6px; }

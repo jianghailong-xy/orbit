@@ -64,6 +64,8 @@
   "userFeedbackCreateTaskError": "Couldn’t create the task",
   "userFeedbackOpenTask": "Open task",
   "userFeedbackSession": "Session",
+  "userFeedbackSessions": "{count, plural, one {# session} other {# sessions}}",
+  "userFeedbackSessionOther": "{name} started a session",
   "userFeedbackSessionHint": "Opens a new session with this report and its screenshots filled in. Nothing starts until you send it.",
   "userFeedbackNewSession": "New session",
   "userFeedbackSessionImagesError": "Some screenshots couldn’t be added",

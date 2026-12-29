@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, GoneException, HttpCode, HttpStatus, Injectable, Logger, NotFoundException, Param, Patch, Post, Query, Req, Res, UseGuards, type StreamableFile } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, GoneException, HttpCode, HttpStatus, Injectable, Logger, NotFoundException, Param, Patch, Post, Put, Query, Req, Res, UseGuards, type StreamableFile } from '@nestjs/common';
 import { CreatorType, Prisma } from '@prisma/client';
 import {
   USER_FEEDBACK_NOTE_CHARS,
@@ -8,6 +8,7 @@ import {
   type UserFeedbackDetail,
   type UserFeedbackList,
   type UserFeedbackRow,
+  type UserFeedbackSession,
   type UserFeedbackStatus,
 } from '@orbit/shared';
 import type { Response } from 'express';
@@ -36,7 +37,7 @@ import { refuseActingSession } from './help-ask-owner-door';
 const PAGE = 50;
 
 const ROW_SELECT = {
-  id: true, kind: true, title: true, status: true, page: true, attachmentIds: true, sentAt: true, createdAt: true,
+  id: true, kind: true, title: true, status: true, page: true, attachmentIds: true, startedSessionIds: true, sentAt: true, createdAt: true,
   owner: { select: { name: true, email: true } },
   task: { select: { id: true, title: true, ownerId: true, owner: { select: { name: true } } } },
 } satisfies Prisma.HelpAskFeedbackSelect;
@@ -44,7 +45,9 @@ const ROW_SELECT = {
 const notFound = () => new NotFoundException(humanErrorBody('no such feedback', 'server.errUserFeedbackNotFound'));
 const isStatus = (value: unknown): value is UserFeedbackStatus => (USER_FEEDBACK_STATUSES as readonly unknown[]).includes(value);
 
-function rowOf(row: Prisma.HelpAskFeedbackGetPayload<{ select: typeof ROW_SELECT }>, adminId: string): UserFeedbackRow {
+type Row = Prisma.HelpAskFeedbackGetPayload<{ select: typeof ROW_SELECT }>;
+
+function rowOf(row: Row, adminId: string, sessions: Map<string, UserFeedbackSession>): UserFeedbackRow {
   return {
     id: row.id,
     feedback: row.kind as GuideFeedbackKind,
@@ -55,6 +58,7 @@ function rowOf(row: Prisma.HelpAskFeedbackGetPayload<{ select: typeof ROW_SELECT
     images: row.attachmentIds.length,
     sentAt: (row.sentAt ?? row.createdAt).toISOString(),
     task: row.task && { id: row.task.id, title: row.task.title, ownerName: row.task.owner.name, mine: row.task.ownerId === adminId },
+    sessions: row.startedSessionIds.flatMap((id) => sessions.get(id) ?? []),
   };
 }
 
@@ -81,7 +85,9 @@ export class UserFeedbacks {
     ]);
     const counts = { new: 0, planned: 0, resolved: 0, declined: 0 };
     for (const group of groups) counts[group.status as UserFeedbackStatus] = group._count._all;
-    const rows = found.slice(0, PAGE).map((row) => rowOf(row, adminId));
+    const page = found.slice(0, PAGE);
+    const sessions = await this.sessionsOf(page, adminId);
+    const rows = page.map((row) => rowOf(row, adminId, sessions));
     return { counts, rows, next: found.length > PAGE ? rows[PAGE - 1].id : null };
   }
 
@@ -91,7 +97,34 @@ export class UserFeedbacks {
       select: { ...ROW_SELECT, report: true, description: true, client: true, note: true, answeredAt: true, answeredBy: { select: { name: true } } },
     });
     if (!row) throw notFound();
-    return { ...rowOf(row, adminId), report: row.report, description: row.description, attachmentIds: row.attachmentIds, client: row.client, answer: feedbackAnswer(row) };
+    return { ...rowOf(row, adminId, await this.sessionsOf([row], adminId)), report: row.report, description: row.description, attachmentIds: row.attachmentIds, client: row.client, answer: feedbackAnswer(row) };
+  }
+
+  /** The sessions started from these reports that are not deleted, by id. */
+  private async sessionsOf(rows: readonly Row[], adminId: string): Promise<Map<string, UserFeedbackSession>> {
+    const ids = rows.flatMap((row) => row.startedSessionIds);
+    if (ids.length === 0) return new Map();
+    const sessions = await this.prisma.session.findMany({
+      where: { id: { in: ids }, deletedAt: null },
+      select: { id: true, title: true, ownerId: true, createdAt: true, owner: { select: { name: true } } },
+    });
+    return new Map(sessions.map(({ id, title, ownerId, createdAt, owner }) => {
+      const mine = ownerId === adminId;
+      return [id, { id, title: mine ? title : null, ownerName: owner.name, mine, startedAt: createdAt.toISOString() }];
+    }));
+  }
+
+  /** Records a session of the administrator's own as started from the report. Recorded once, however often it is sent. */
+  async addSession(adminId: string, id: string, sessionId: string): Promise<void> {
+    const [report, session] = await Promise.all([
+      this.prisma.helpAskFeedback.findUnique({ where: { id }, select: { id: true } }),
+      this.prisma.session.findFirst({ where: { id: sessionId, ownerId: adminId }, select: { id: true } }),
+    ]);
+    if (!report || !session) throw notFound();
+    await this.prisma.helpAskFeedback.updateMany({
+      where: { id, NOT: { startedSessionIds: { has: sessionId } } },
+      data: { startedSessionIds: { push: sessionId } },
+    });
   }
 
   /** The status and the note the sender reads. Of two admins answering at once, the later one stands. */
@@ -208,5 +241,17 @@ export class UserFeedbackController {
   ): Promise<UserFeedbackDetail> {
     refuseActingSession(request.headers);
     return this.feedback.createTask(user.userId, id);
+  }
+
+  @Put(':id/sessions/:sessionId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  addSession(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('sessionId', PublicIdPipe) sessionId: string,
+    @Req() request: { headers: Record<string, string | string[] | undefined> },
+  ): Promise<void> {
+    refuseActingSession(request.headers);
+    return this.feedback.addSession(user.userId, id, sessionId);
   }
 }

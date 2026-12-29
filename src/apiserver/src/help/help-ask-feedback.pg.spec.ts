@@ -218,7 +218,7 @@ test('the Send feedback card: a report every admin reads and answers, sent only 
     const adminPat = (await new PatService(db as unknown as PrismaService)
       .issue(admin.id, { name: 'every scope', scopes: [...PAT_SCOPES], expiresInDays: 90, createdVia: 'WEB' })).token;
     const acting = { 'x-orbit-session-id': randomUUID() };
-    for (const [method, path, sent] of [['GET', '', undefined], ['GET', `/${id}`, undefined], ['GET', `/${id}/images/${images[1]}`, undefined], ['PATCH', `/${id}`, { status: 'planned', note: '' }], ['POST', `/${id}/task`, undefined]] as const) {
+    for (const [method, path, sent] of [['GET', '', undefined], ['GET', `/${id}`, undefined], ['GET', `/${id}/images/${images[1]}`, undefined], ['PATCH', `/${id}`, { status: 'planned', note: '' }], ['POST', `/${id}/task`, undefined], ['PUT', `/${id}/sessions/${uuidToBase62(randomUUID())}`, undefined]] as const) {
       for (const bearer of [memberToken, adminPat]) assert.equal((await feedback(method, path, bearer, sent)).status, 403, `${method} ${path}`);
       if (method !== 'GET') assert.equal((await feedback(method, path, adminToken, sent, acting)).status, 403, `${method} ${path} for a session`);
     }
@@ -262,7 +262,26 @@ test('the Send feedback card: a report every admin reads and answers, sent only 
     assert.equal((await feedback('GET', `/${id}/images/${images[1]}`, adminToken)).status, 410, 'an image the sender deleted');
   });
 
-  await t.test('8. no admin and both daily limits refuse, and write nothing', async () => {
+  await t.test('8. a session started from a report is recorded once, and only the admin who has it can name it', async () => {
+    const id = pictured.feedback[0].id;
+    const session = async (ownerId: string) => {
+      const made = randomUUID();
+      await sql.query(`INSERT INTO session (id, title, prompt, owner_id, creator_id, updated_at) VALUES ($1, 'Merge fix', 'x', $2, $2, now())`, [made, ownerId]);
+      return made;
+    };
+    const [mine, theirs, foreign] = [await session(admin.id), await session(second.id), await session(member.id)];
+    const add = (sessionId: string, bearer: string) => feedback('PUT', `/${id}/sessions/${uuidToBase62(sessionId)}`, bearer);
+    const pressed = await Promise.all([add(mine, adminToken), add(mine, adminToken), add(theirs, secondToken)]);
+    assert.deepEqual(pressed.map((reply) => reply.status), [204, 204, 204]);
+    assert.equal((await add(foreign, adminToken)).status, 404, 'a session of somebody else');
+    const seen = async () => (await feedback('GET', `/${id}`, adminToken)).json.sessions
+      .map((s: any) => [toUuid(s.id), s.title, s.ownerName, s.mine]).sort((a: any, b: any) => Number(b[3]) - Number(a[3]));
+    assert.deepEqual(await seen(), [[mine, 'Merge fix', admin.name, true], [theirs, null, second.name, false]]);
+    await sql.query('UPDATE session SET deleted_at = now() WHERE id = $1', [mine]);
+    assert.deepEqual(await seen(), [[theirs, null, second.name, false]], 'a deleted session is left out');
+  });
+
+  await t.test('9. no admin and both daily limits refuse, and write nothing', async () => {
     const orphan = await ask(memberToken);
     let before = await rows();
     await sql.query('UPDATE "user" SET disabled_at = now() WHERE id = ANY($1::uuid[])', [[admin.id, second.id]]);
@@ -292,7 +311,7 @@ test('the Send feedback card: a report every admin reads and answers, sent only 
     assert.equal(new Set([...first.rows, ...rest.rows].map((r: any) => r.id)).size, 100, 'no report twice');
   });
 
-  await t.test('9. an Ask made with an access token gets no card', async () => {
+  await t.test('10. an Ask made with an access token gets no card', async () => {
     const byToken = await ask(pat);
     assert.deepEqual(byToken.feedback, []);
     assert.equal(byToken.messages[1].card, undefined);

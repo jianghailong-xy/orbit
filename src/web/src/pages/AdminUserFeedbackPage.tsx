@@ -21,6 +21,7 @@ import { useLocale } from '../lib/locale';
 import { timeAgo } from '../lib/modelTierAdaptive';
 import { workspacesQuery } from '../lib/queries';
 import { settingsReturnPath } from '../lib/settingsReturn';
+import { sessionHref } from '../lib/taskRunHandoff';
 import { useToast } from '../lib/toast';
 import './AdminUserFeedbackPage.css';
 
@@ -74,6 +75,7 @@ export function AdminUserFeedbackPage() {
                     timeAgo(row.sentAt, now, t),
                     row.page,
                     row.images > 0 ? t('admin.userFeedbackImages', { count: row.images }) : null,
+                    row.sessions.length > 0 ? t('admin.userFeedbackSessions', { count: row.sessions.length }) : null,
                     row.task ? t('admin.userFeedbackTaskLine', { title: row.task.title }) : null,
                   ].filter(Boolean).join(' · ')}
                 </span>
@@ -138,7 +140,7 @@ function Report({ report }: { report: UserFeedbackDetail }) {
         </div>
         <div className="user-feedback-column">
           <Answer report={report} time={time} />
-          <NewSession report={report} />
+          <NewSession report={report} time={time} />
           <Task report={report} />
           <section className="user-feedback-card">
             <h2>{t('admin.userFeedbackSentBy')}</h2>
@@ -195,7 +197,7 @@ function Answer({ report, time }: { report: UserFeedbackDetail; time: (at: strin
 }
 
 /** Opens New Session with the report as its first message and copies of its screenshots: the administrator picks where, and sends it. */
-function NewSession({ report }: { report: UserFeedbackDetail }) {
+function NewSession({ report, time }: { report: UserFeedbackDetail; time: (at: string) => string }) {
   const { t } = useLocale();
   const toast = useToast();
   const qc = useQueryClient();
@@ -211,7 +213,7 @@ function NewSession({ report }: { report: UserFeedbackDetail }) {
       setKeyFixHandoff({
         label: report.title,
         text: `${ask}\n\nTitle: ${report.title}\n\n${report.description}`,
-        feedbackImages: copies.flatMap((copy) => (copy.status === 'fulfilled' ? [copy.value] : [])),
+        feedback: { id: report.id, images: copies.flatMap((copy) => (copy.status === 'fulfilled' ? [copy.value] : [])) },
       });
       navigate(keyFixTarget(settingsReturnPath(), await qc.fetchQuery(workspacesQuery()).catch(() => undefined)));
     },
@@ -219,6 +221,19 @@ function NewSession({ report }: { report: UserFeedbackDetail }) {
   return (
     <section className="user-feedback-card">
       <h2>{t('admin.userFeedbackSession')}</h2>
+      {report.sessions.length > 0 && (
+        <ul className="user-feedback-sessions">
+          {report.sessions.map((session) => (
+            <li key={session.id}>
+              {/* A session is its owner's alone to open. */}
+              {session.mine
+                ? <AppLink to={sessionHref(session.id)}>{session.title}</AppLink>
+                : t('admin.userFeedbackSessionOther', { name: session.ownerName })}
+              <span>{time(session.startedAt)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       <p>{t('admin.userFeedbackSessionHint')}</p>
       <Button loading={open.isPending} onClick={() => open.mutate()}>{t('admin.userFeedbackNewSession')}</Button>
     </section>

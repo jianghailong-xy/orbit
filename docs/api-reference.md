@@ -88,11 +88,11 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | --- | --- |
 | `public` | 51 |
 | `user` | 677 |
-| `admin` | 66 |
+| `admin` | 67 |
 | `runner` | 310 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1108** |
+| **Total** | **1109** |
 
 ## Public routes
 
@@ -922,6 +922,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/admin/user-feedback/:id` | path `id` | `UserFeedbackController.get` |
 | `PATCH` | `/api/admin/user-feedback/:id` | body `Object`; path `id` | `UserFeedbackController.answer` |
 | `GET` | `/api/admin/user-feedback/:id/images/:attachmentId` | path `attachmentId`, `id` | `UserFeedbackController.image` |
+| `PUT` | `/api/admin/user-feedback/:id/sessions/:sessionId` | path `id`, `sessionId` | `UserFeedbackController.addSession` |
 | `POST` | `/api/admin/user-feedback/:id/task` | path `id` | `UserFeedbackController.createTask` |
 | `GET` | `/api/admin/users` | — | `AdminController.listUsers` |
 | `POST` | `/api/admin/users` | body `CreateUserDto` | `AdminController.createUser` |

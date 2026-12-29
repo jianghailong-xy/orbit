@@ -392,6 +392,7 @@ import {
   type ChoiceSources,
   type ProviderChoice,
 } from '../lib/sessionProviderChoices';
+import { addUserFeedbackSession, USER_FEEDBACK_KEY } from '../lib/help/userFeedback';
 import { clearKeyFixHandoff, readKeyFixHandoff, type KeyFixHandoff } from '../lib/keyFixPrompt';
 import { BackgroundShellsTray } from './BackgroundShellsTray';
 import { SessionCreatedTasksStrip } from './SessionCreatedTasksStrip';
@@ -5646,8 +5647,10 @@ export function WorkspaceView({
   // A Fix with an agent message waiting while the New Session already holds a draft (docs/mocks/
   // provider-connect-fix-with-agent ④): offered above the composer rather than put over what was typed.
   const [pendingKeyFix, setPendingKeyFix] = useState<KeyFixHandoff | null>(null);
-  // Stages a handed-over report's screenshots (Admin → User feedback); set below, where the composer's images are.
-  const stageHandoffImages = useRef<(refs: NonNullable<KeyFixHandoff['feedbackImages']>) => void>(NOOP);
+  // A report handed over from Admin → User feedback: its screenshots staged (set below, where the composer's images are),
+  // and the report the session sent from this draft is recorded on.
+  const takeFeedback = useRef<(handoff: KeyFixHandoff) => void>(NOOP);
+  const draftFeedback = useRef<{ id: string; title: string } | null>(null);
 
   // Remember the open session as this workspace's last-viewed one, so returning to the workspace
   // (a workspace-switch away and back, or clicking it in the sidebar) restores it below.
@@ -7032,7 +7035,7 @@ export function WorkspaceView({
     }
     clearKeyFixHandoff();
     setText(handoff.text);
-    stageHandoffImages.current(handoff.feedbackImages ?? []);
+    takeFeedback.current(handoff);
     setTimeout(() => taRef.current?.focus(), 0);
   }, [draftKey]);
 
@@ -8969,6 +8972,16 @@ export function WorkspaceView({
         navigate(`/sessions/${encodeId(routedToSessionId)}`);
         return;
       }
+      // Started from a user's report (Admin → User feedback), if the message is still about it: recorded there.
+      const report = draftFeedback.current;
+      if (created && report) {
+        draftFeedback.current = null;
+        if (vars.content.includes(report.title)) {
+          addUserFeedbackSession(report.id, id)
+            .then(() => qc.invalidateQueries({ queryKey: USER_FEEDBACK_KEY }))
+            .catch((error: Error) => message.error(t('sessions.consoleFeedbackLinkError'), error.message));
+        }
+      }
       // For a freshly created session, prime its detail cache so the sidebar resolves
       // its workspace row synchronously. Otherwise activeWorkspaceId (TasksSidePanel) falls
       // back to keepPreviousData — the previously open session's workspace — and the
@@ -10424,7 +10437,10 @@ export function WorkspaceView({
     !sameSessionSendBlocked &&
     (selected ? live || resumable : composing);
   const { addImage, stageRestored, removeImage } = useComposerImages(canAttach, selected?.id, setImages);
-  stageHandoffImages.current = stageRestored;
+  takeFeedback.current = ({ feedback, label }) => {
+    draftFeedback.current = feedback ? { id: feedback.id, title: label } : null;
+    if (feedback) stageRestored(feedback.images);
+  };
   // A send waits for every staged upload to finish (so all ids are known), and goes out
   // with whatever images are ready plus the text. Either text or an image is enough.
   const uploading = images.some((im) => im.status === 'uploading');
@@ -16259,13 +16275,13 @@ export function WorkspaceView({
         )}
         {pendingKeyFix && draftKey === 'new' && (
           <div className="composer-provider-note is-key-fix" role="status">
-            {t(pendingKeyFix.feedbackImages ? 'sessions.consoleFeedbackReady' : 'sessions.consoleKeyFixReady', { label: pendingKeyFix.label })}{' '}
+            {t(pendingKeyFix.feedback ? 'sessions.consoleFeedbackReady' : 'sessions.consoleKeyFixReady', { label: pendingKeyFix.label })}{' '}
             <button
               type="button"
               className="link-button"
               onClick={() => {
                 setText(pendingKeyFix.text);
-                stageRestored(pendingKeyFix.feedbackImages ?? []);
+                takeFeedback.current(pendingKeyFix);
                 setPendingKeyFix(null);
                 clearKeyFixHandoff();
                 taRef.current?.focus();

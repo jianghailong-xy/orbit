@@ -33,3 +33,7 @@ export const answerUserFeedback = (id: string, body: UserFeedbackAnswerBody) =>
 /** POST /api/admin/user-feedback/:id/task: a task of the administrator's own, not started. */
 export const createUserFeedbackTask = (id: string) =>
   api<UserFeedbackDetail>(`/admin/user-feedback/${encodeURIComponent(id)}/task`, { method: 'POST' });
+
+/** PUT /api/admin/user-feedback/:id/sessions/:sessionId: a session of the administrator's own, started from the report. */
+export const addUserFeedbackSession = (id: string, sessionId: string) =>
+  api<void>(`/admin/user-feedback/${encodeURIComponent(id)}/sessions/${encodeURIComponent(sessionId)}`, { method: 'PUT' });

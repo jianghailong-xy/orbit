@@ -15,10 +15,10 @@ import type { Runner } from './TasksSidePanel';
 
 vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>();
-  return { ...actual, api: vi.fn() };
+  return { ...actual, api: vi.fn(), createInteractiveSession: vi.fn(async () => ({ id: 'made-1' })) };
 });
 
-const { api } = await import('../api');
+const { api, createInteractiveSession } = await import('../api');
 const apiMock = vi.mocked(api);
 const { WorkspaceView } = await import('./WorkspaceView');
 
@@ -190,11 +190,37 @@ describe('a Fix with an agent message on the New Session', () => {
   });
 
   it('takes a report from Admin → User feedback with its screenshots', async () => {
-    setKeyFixHandoff({ label: 'Pasting does nothing', text: MESSAGE, feedbackImages: [{ id: 'copy-1', mime: 'image/png', name: 'screenshot-1.png' }] });
+    setKeyFixHandoff({ label: 'Pasting does nothing', text: MESSAGE, feedback: { id: 'fb-1', images: [{ id: 'copy-1', mime: 'image/png', name: 'screenshot-1.png' }] } });
     await mount(NEW_SESSION_PATH);
     await waitForUi(() => expect(composer()).toBe(MESSAGE));
     await waitForUi(() => expect(mountedContainer().querySelectorAll('.composer-attach')).toHaveLength(1));
     expect(readKeyFixHandoff()).toBeNull();
+  });
+
+  it.each([
+    ['records the session sent from a report on it', 'Fix this: Pasting does nothing', 1],
+    ['records nothing once the message is about something else', 'Say hello', 0],
+  ])('%s', async (_name, sent, recorded) => {
+    const base = apiMock.getMockImplementation()!;
+    const writes: string[] = [];
+    apiMock.mockImplementation(((path: string, opts?: { method?: string }) => {
+      if (!opts?.method || opts.method === 'GET') return base(path);
+      writes.push(`${opts.method} ${path}`);
+      return Promise.resolve(undefined);
+    }) as unknown as typeof api);
+    vi.mocked(createInteractiveSession).mockClear();
+    setKeyFixHandoff({ label: 'Pasting does nothing', text: 'Fix this: Pasting does nothing', feedback: { id: 'fb-1', images: [] } });
+    await mount(NEW_SESSION_PATH);
+    await waitForUi(() => expect(composer()).toBe('Fix this: Pasting does nothing'));
+    const box = mountedContainer().querySelector('textarea')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, sent);
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => mountedContainer().querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click());
+    await waitForUi(() => expect(createInteractiveSession).toHaveBeenCalledTimes(1));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)); });
+    expect(writes.filter((write) => write === 'PUT /admin/user-feedback/fb-1/sessions/made-1')).toHaveLength(recorded);
   });
 
   it('opens empty with nothing handed over', async () => {

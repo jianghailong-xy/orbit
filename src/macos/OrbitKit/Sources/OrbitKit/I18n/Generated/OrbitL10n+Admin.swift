@@ -64,6 +64,8 @@ extension OrbitL10n {
         public static let userFeedbackCreateTaskError = "admin.userFeedbackCreateTaskError"
         public static let userFeedbackOpenTask = "admin.userFeedbackOpenTask"
         public static let userFeedbackSession = "admin.userFeedbackSession"
+        public static let userFeedbackSessions = "admin.userFeedbackSessions"
+        public static let userFeedbackSessionOther = "admin.userFeedbackSessionOther"
         public static let userFeedbackSessionHint = "admin.userFeedbackSessionHint"
         public static let userFeedbackNewSession = "admin.userFeedbackNewSession"
         public static let userFeedbackSessionImagesError = "admin.userFeedbackSessionImagesError"
@@ -597,7 +599,7 @@ extension OrbitL10n {
     }
 
     static let adminEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 593)
+        var m = [String: [Node]](minimumCapacity: 595)
         fillAdminEn0(&m)
         fillAdminEn1(&m)
         fillAdminEn2(&m)
@@ -671,6 +673,8 @@ extension OrbitL10n {
         m["admin.userFeedbackCreateTaskError"] = [.text("Couldn’t create the task")]
         m["admin.userFeedbackOpenTask"] = [.text("Open task")]
         m["admin.userFeedbackSession"] = [.text("Session")]
+        m["admin.userFeedbackSessions"] = [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]])]
+        m["admin.userFeedbackSessionOther"] = [.arg("name"), .text(" started a session")]
         m["admin.userFeedbackSessionHint"] = [.text("Opens a new session with this report and its screenshots filled in. Nothing starts until you send it.")]
         m["admin.userFeedbackNewSession"] = [.text("New session")]
         m["admin.userFeedbackSessionImagesError"] = [.text("Some screenshots couldn’t be added")]
@@ -706,11 +710,11 @@ extension OrbitL10n {
         m["admin.sandboxesColPublicUntil"] = [.text("Public until")]
         m["admin.sandboxesRevoke"] = [.text("Revoke")]
         m["admin.sandboxUsageMenu"] = [.text("Sandbox usage…")]
-        m["admin.sandboxUsageTitle"] = [.text("Sandbox usage")]
-        m["admin.sandboxUsageLoadError"] = [.text("Couldn’t load the sandbox usage: "), .arg("error")]
     }
 
     private static func fillAdminEn1(_ m: inout [String: [Node]]) {
+        m["admin.sandboxUsageTitle"] = [.text("Sandbox usage")]
+        m["admin.sandboxUsageLoadError"] = [.text("Couldn’t load the sandbox usage: "), .arg("error")]
         m["admin.sandboxUsageMonthSoFar"] = [.arg("month"), .text(" so far")]
         m["admin.sandboxUsagePrevMonth"] = [.text("Previous month")]
         m["admin.sandboxUsageNextMonth"] = [.text("Next month")]
@@ -809,11 +813,11 @@ extension OrbitL10n {
         m["admin.githubRegisterStep1"] = [.tag(0, [.text("Create a GitHub App")]), .text(" under your organization: Settings → Developer settings → GitHub Apps → New GitHub App. "), .tag(1, [.text("Open GitHub")])]
         m["admin.githubRegisterStep2"] = [.tag(0, [.text("Callback URL:")]), .text(" the one above. Turn on "), .tag(1, [.text("Request user authorization (OAuth) during installation")]), .text(". Leave "), .tag(2, [.text("Expire user authorization tokens")]), .text(" on.")]
         m["admin.githubRegisterStep3"] = [.tag(0, [.text("Webhook:")]), .text(" turn it off. Orbit doesn’t need one.")]
-        m["admin.githubRegisterStep4"] = [.tag(0, [.text("Repository permissions:")]), .text(" "), .tag(1, [.text("Contents: Read and write")]), .text(" "), .tag(2, [.text("Metadata: Read-only")]), .text(" "), .tag(3, [.text("Pull requests: Read and write")]), .text(" "), .tag(4, [.text("Checks: Read-only")]), .text(" "), .tag(5, [.text("Commit statuses: Read-only")]), .text(" "), .tag(6, [.text("Actions: Read-only")]), .text(" "), .tag(7, [.text("Workflows: Read and write")]), .text(". Nothing else — no account or organization permissions. "), .tag(8, [.text("Workflows: Read and write")]), .text(" lets Orbit push changes to CI workflow files, and workflows can read the repository’s secrets. Leave it out if you don’t want that. A landing that changes a workflow file is then refused by GitHub.")]
-        m["admin.githubRegisterStep5"] = [.tag(0, [.text("Where can this app be installed:")]), .text(" Any account, so people can install it on their own repositories.")]
     }
 
     private static func fillAdminEn2(_ m: inout [String: [Node]]) {
+        m["admin.githubRegisterStep4"] = [.tag(0, [.text("Repository permissions:")]), .text(" "), .tag(1, [.text("Contents: Read and write")]), .text(" "), .tag(2, [.text("Metadata: Read-only")]), .text(" "), .tag(3, [.text("Pull requests: Read and write")]), .text(" "), .tag(4, [.text("Checks: Read-only")]), .text(" "), .tag(5, [.text("Commit statuses: Read-only")]), .text(" "), .tag(6, [.text("Actions: Read-only")]), .text(" "), .tag(7, [.text("Workflows: Read and write")]), .text(". Nothing else — no account or organization permissions. "), .tag(8, [.text("Workflows: Read and write")]), .text(" lets Orbit push changes to CI workflow files, and workflows can read the repository’s secrets. Leave it out if you don’t want that. A landing that changes a workflow file is then refused by GitHub.")]
+        m["admin.githubRegisterStep5"] = [.tag(0, [.text("Where can this app be installed:")]), .text(" Any account, so people can install it on their own repositories.")]
         m["admin.githubRegisterStep6"] = [.text("Create it, then "), .tag(0, [.text("generate a private key")]), .text(" and a "), .tag(1, [.text("client secret")]), .text(", and enter them with the App ID and Client ID above.")]
         m["admin.modelTiersDesc"] = [.text("Which model routing picks for each task size. Within a size, models higher in the list go first. A person’s own tiers in Providers come before this table.")]
         m["admin.modelTiersAddModel"] = [.text("Add model")]
@@ -912,11 +916,11 @@ extension OrbitL10n {
         m["admin.modelTiersColSide"] = [.text("Side")]
         m["admin.modelTiersColPassed"] = [.text("Passed")]
         m["admin.modelTiersColWeighted"] = [.text("Weighted")]
-        m["admin.modelTiersColEffectiveSize"] = [.text("Effective size")]
-        m["admin.modelTiersColRate"] = [.text("Rate")]
     }
 
     private static func fillAdminEn3(_ m: inout [String: [Node]]) {
+        m["admin.modelTiersColEffectiveSize"] = [.text("Effective size")]
+        m["admin.modelTiersColRate"] = [.text("Rate")]
         m["admin.modelTiersCheckedLast"] = [.text("Checked once a day · last checked "), .arg("ago")]
         m["admin.modelTiersCheckedNever"] = [.text("Checked once a day · not checked yet")]
         m["admin.modelTiersTimeJustNow"] = [.text("just now")]
@@ -1015,11 +1019,11 @@ extension OrbitL10n {
         m["admin.modelTiersEventShownWorseTailList"] = [.text("It keeps "), .arg("held"), .text(", ranks last at "), .arg("last"), .text(" and gets no more exploration runs at "), .arg("tier"), .text(".")]
         m["admin.modelTiersEventUndoPromote"] = [.text("Undid the promotion of "), .arg("date"), .text(". Orbit waits 30 days and counts only new runs.")]
         m["admin.modelTiersEventUndoDemote"] = [.text("Undid the demotion of "), .arg("date"), .text(". Orbit waits 30 days and counts only new runs.")]
-        m["admin.modelTiersEventUndoGeneric"] = [.text("Undid an automatic change. Orbit waits 30 days and counts only new runs.")]
-        m["admin.modelTiersEventPutBack"] = [.text("Routed automatically again. Orbit waits 30 days and counts only new runs.")]
     }
 
     private static func fillAdminEn4(_ m: inout [String: [Node]]) {
+        m["admin.modelTiersEventUndoGeneric"] = [.text("Undid an automatic change. Orbit waits 30 days and counts only new runs.")]
+        m["admin.modelTiersEventPutBack"] = [.text("Routed automatically again. Orbit waits 30 days and counts only new runs.")]
         m["admin.modelTiersEventLock"] = [.text("Orbit neither tries nor moves it.")]
         m["admin.modelTiersEventUnlock"] = [.text("Orbit judges it again, with the runs gathered meanwhile.")]
         m["admin.modelTiersTiersKept"] = [.text("Tiers kept: "), .arg("tiers")]
@@ -1118,11 +1122,11 @@ extension OrbitL10n {
         m["admin.usersViewAs"] = [.text("View as")]
         m["admin.usersViewAsError"] = [.text("Couldn't view Orbit as "), .arg("email")]
         m["admin.usersStartViewing"] = [.text("Start viewing")]
-        m["admin.usersAccessTokens"] = [.text("Access tokens")]
-        m["admin.usersDriveQuotaMenu"] = [.text("Drive quota…")]
     }
 
     private static func fillAdminEn5(_ m: inout [String: [Node]]) {
+        m["admin.usersAccessTokens"] = [.text("Access tokens")]
+        m["admin.usersDriveQuotaMenu"] = [.text("Drive quota…")]
         m["admin.usersCloudRunnerSizeMenu"] = [.text("Cloud Runner size…")]
         m["admin.usersUpdateWikiDocsMenu"] = [.text("Update wiki documents…")]
         m["admin.usersMakeMember"] = [.text("Make member")]
@@ -1219,7 +1223,7 @@ extension OrbitL10n {
     }
 
     static let adminZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 593)
+        var m = [String: [Node]](minimumCapacity: 595)
         fillAdminZhHans0(&m)
         fillAdminZhHans1(&m)
         fillAdminZhHans2(&m)
@@ -1293,6 +1297,8 @@ extension OrbitL10n {
         m["admin.userFeedbackCreateTaskError"] = [.text("无法创建任务")]
         m["admin.userFeedbackOpenTask"] = [.text("打开任务")]
         m["admin.userFeedbackSession"] = [.text("会话")]
+        m["admin.userFeedbackSessions"] = [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]])]
+        m["admin.userFeedbackSessionOther"] = [.arg("name"), .text(" 开了一个会话")]
         m["admin.userFeedbackSessionHint"] = [.text("打开一个新会话，并填入这份反馈和截图。发送之前不会开始。")]
         m["admin.userFeedbackNewSession"] = [.text("新建会话")]
         m["admin.userFeedbackSessionImagesError"] = [.text("部分截图无法添加")]
@@ -1328,11 +1334,11 @@ extension OrbitL10n {
         m["admin.sandboxesColPublicUntil"] = [.text("公开截止时间")]
         m["admin.sandboxesRevoke"] = [.text("撤销")]
         m["admin.sandboxUsageMenu"] = [.text("沙箱用量…")]
-        m["admin.sandboxUsageTitle"] = [.text("沙箱用量")]
-        m["admin.sandboxUsageLoadError"] = [.text("无法加载沙箱用量："), .arg("error")]
     }
 
     private static func fillAdminZhHans1(_ m: inout [String: [Node]]) {
+        m["admin.sandboxUsageTitle"] = [.text("沙箱用量")]
+        m["admin.sandboxUsageLoadError"] = [.text("无法加载沙箱用量："), .arg("error")]
         m["admin.sandboxUsageMonthSoFar"] = [.arg("month"), .text("（本月至今）")]
         m["admin.sandboxUsagePrevMonth"] = [.text("上个月")]
         m["admin.sandboxUsageNextMonth"] = [.text("下个月")]
@@ -1431,11 +1437,11 @@ extension OrbitL10n {
         m["admin.githubRegisterStep1"] = [.text("在你的组织下"), .tag(0, [.text("创建 GitHub App")]), .text("：Settings → Developer settings → GitHub Apps → New GitHub App。"), .tag(1, [.text("打开 GitHub")])]
         m["admin.githubRegisterStep2"] = [.tag(0, [.text("Callback URL：")]), .text("填写上方地址。勾选 "), .tag(1, [.text("Request user authorization (OAuth) during installation")]), .text("。保持 "), .tag(2, [.text("Expire user authorization tokens")]), .text(" 开启。")]
         m["admin.githubRegisterStep3"] = [.tag(0, [.text("Webhook：")]), .text("关闭，Orbit 不需要 Webhook。")]
-        m["admin.githubRegisterStep4"] = [.tag(0, [.text("仓库权限（Repository permissions）：")]), .tag(1, [.text("Contents: Read and write")]), .text(" "), .tag(2, [.text("Metadata: Read-only")]), .text(" "), .tag(3, [.text("Pull requests: Read and write")]), .text(" "), .tag(4, [.text("Checks: Read-only")]), .text(" "), .tag(5, [.text("Commit statuses: Read-only")]), .text(" "), .tag(6, [.text("Actions: Read-only")]), .text(" "), .tag(7, [.text("Workflows: Read and write")]), .text("。无需其他任何账号或组织权限。"), .tag(8, [.text("Workflows: Read and write")]), .text(" 允许 Orbit 推送 CI 工作流文件变更，工作流可读取仓库密钥；若不需要可不勾选，此后修改工作流文件的合入会被 GitHub 拒绝。")]
-        m["admin.githubRegisterStep5"] = [.tag(0, [.text("可安装范围（Where can this app be installed）：")]), .text("选择 Any account，以便用户安装到自己的仓库。")]
     }
 
     private static func fillAdminZhHans2(_ m: inout [String: [Node]]) {
+        m["admin.githubRegisterStep4"] = [.tag(0, [.text("仓库权限（Repository permissions）：")]), .tag(1, [.text("Contents: Read and write")]), .text(" "), .tag(2, [.text("Metadata: Read-only")]), .text(" "), .tag(3, [.text("Pull requests: Read and write")]), .text(" "), .tag(4, [.text("Checks: Read-only")]), .text(" "), .tag(5, [.text("Commit statuses: Read-only")]), .text(" "), .tag(6, [.text("Actions: Read-only")]), .text(" "), .tag(7, [.text("Workflows: Read and write")]), .text("。无需其他任何账号或组织权限。"), .tag(8, [.text("Workflows: Read and write")]), .text(" 允许 Orbit 推送 CI 工作流文件变更，工作流可读取仓库密钥；若不需要可不勾选，此后修改工作流文件的合入会被 GitHub 拒绝。")]
+        m["admin.githubRegisterStep5"] = [.tag(0, [.text("可安装范围（Where can this app be installed）：")]), .text("选择 Any account，以便用户安装到自己的仓库。")]
         m["admin.githubRegisterStep6"] = [.text("创建完成后，"), .tag(0, [.text("生成私钥")]), .text("和"), .tag(1, [.text("客户端密钥")]), .text("，连同 App ID 与客户端 ID 一并填入上方。")]
         m["admin.modelTiersDesc"] = [.text("路由为各任务级别选择模型的规则表。同一级别内排在靠前的模型优先。用户在「提供商」中自定义的分级优先于此表。")]
         m["admin.modelTiersAddModel"] = [.text("添加模型")]
@@ -1534,11 +1540,11 @@ extension OrbitL10n {
         m["admin.modelTiersColSide"] = [.text("分组")]
         m["admin.modelTiersColPassed"] = [.text("通过数")]
         m["admin.modelTiersColWeighted"] = [.text("加权数")]
-        m["admin.modelTiersColEffectiveSize"] = [.text("有效样本量")]
-        m["admin.modelTiersColRate"] = [.text("通过率")]
     }
 
     private static func fillAdminZhHans3(_ m: inout [String: [Node]]) {
+        m["admin.modelTiersColEffectiveSize"] = [.text("有效样本量")]
+        m["admin.modelTiersColRate"] = [.text("通过率")]
         m["admin.modelTiersCheckedLast"] = [.text("每天检查一次 · 上次检查于 "), .arg("ago")]
         m["admin.modelTiersCheckedNever"] = [.text("每天检查一次 · 尚未检查")]
         m["admin.modelTiersTimeJustNow"] = [.text("刚刚")]
@@ -1637,11 +1643,11 @@ extension OrbitL10n {
         m["admin.modelTiersEventShownWorseTailList"] = [.text("保留 "), .arg("held"), .text(" 档，在 "), .arg("last"), .text(" 档排末位，且不再在 "), .arg("tier"), .text(" 档获得探索运行。")]
         m["admin.modelTiersEventUndoPromote"] = [.text("已撤销 "), .arg("date"), .text(" 的升档。Orbit 将等待 30 天并仅统计新运行。")]
         m["admin.modelTiersEventUndoDemote"] = [.text("已撤销 "), .arg("date"), .text(" 的降档。Orbit 将等待 30 天并仅统计新运行。")]
-        m["admin.modelTiersEventUndoGeneric"] = [.text("已撤销一项自动调整。Orbit 将等待 30 天并仅统计新运行。")]
-        m["admin.modelTiersEventPutBack"] = [.text("已恢复自动路由。Orbit 将等待 30 天并仅统计新运行。")]
     }
 
     private static func fillAdminZhHans4(_ m: inout [String: [Node]]) {
+        m["admin.modelTiersEventUndoGeneric"] = [.text("已撤销一项自动调整。Orbit 将等待 30 天并仅统计新运行。")]
+        m["admin.modelTiersEventPutBack"] = [.text("已恢复自动路由。Orbit 将等待 30 天并仅统计新运行。")]
         m["admin.modelTiersEventLock"] = [.text("Orbit 不会对其进行试用或调档。")]
         m["admin.modelTiersEventUnlock"] = [.text("Orbit 将结合期间积累的运行数据重新评估它。")]
         m["admin.modelTiersTiersKept"] = [.text("保留档位："), .arg("tiers")]
@@ -1740,11 +1746,11 @@ extension OrbitL10n {
         m["admin.usersViewAs"] = [.text("模拟查看")]
         m["admin.usersViewAsError"] = [.text("无法以 "), .arg("email"), .text(" 的身份查看 Orbit")]
         m["admin.usersStartViewing"] = [.text("开始查看")]
-        m["admin.usersAccessTokens"] = [.text("访问令牌")]
-        m["admin.usersDriveQuotaMenu"] = [.text("网盘配额…")]
     }
 
     private static func fillAdminZhHans5(_ m: inout [String: [Node]]) {
+        m["admin.usersAccessTokens"] = [.text("访问令牌")]
+        m["admin.usersDriveQuotaMenu"] = [.text("网盘配额…")]
         m["admin.usersCloudRunnerSizeMenu"] = [.text("云执行器规格…")]
         m["admin.usersUpdateWikiDocsMenu"] = [.text("更新知识库文档…")]
         m["admin.usersMakeMember"] = [.text("设为成员")]
