@@ -1,0 +1,32 @@
+# A Cloudflare tunnel in front of the preview listener (README.md, "Behind a Cloudflare tunnel"): a second network that
+# only cloudflared and the web gateway are on, where cloudflared's address is fixed. trusted-proxies/tunnel.conf.example
+# trusts that one address. A deployment opts in from its .env, after the file that defines its cloudflared service:
+#
+#   COMPOSE_FILE=docker-compose.yml:...:<the file with cloudflared>:gateway/preview-listener/tunnel.compose.yml
+#
+# Both services stay on the default network: cloudflared reaches the internet and Grafana there, the gateway its
+# upstreams, and the gateway's published port keeps arriving there, because this network is internal.
+services:
+  gateway:
+    networks:
+      default: {}
+      tunnel:
+        ipv4_address: 10.251.7.2
+  cloudflared:
+    networks:
+      default: {}
+      tunnel:
+        ipv4_address: 10.251.7.3
+    # The name `gateway` exists on both networks, and Docker's DNS may answer with either address. /etc/hosts comes first,
+    # so the tunnel's http://gateway:80 always goes over this network, and always comes from the address above.
+    extra_hosts:
+      - "gateway:10.251.7.2"
+
+networks:
+  tunnel:
+    # No route out and no published port, so nothing outside this network is ever relayed onto it. The range is outside
+    # the ones Docker hands out by itself.
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.251.7.0/29
