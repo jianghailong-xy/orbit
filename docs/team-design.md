@@ -610,6 +610,9 @@ Account.seats  Int                    TEAM only: the seats paid for
   cap that turns overage on is the account's, and only an OWNER sets it.
 - **A self-hosted server has no billing.** Its administrator sets a team's seats and quotas, as they set a
   person's Drive quota today.
+- **With `ORBIT_BILLING_ENABLED` on**, seats and the spend cap come from the period of a plan that an administrator
+  started, not from `Account.seats`, and an OWNER sets neither. A team without a current period has none of these
+  allowances ([account-balance-design.md](account-balance-design.md) §3 and §9, step 1).
 
 `user.driveQuotaBytes` and `driveQuotaUnlimited` move to `account` in phase 2. Their meaning does not change.
 

@@ -377,6 +377,8 @@ services:
       # or its older names ORBIT_DOCUMENTS_ENABLED and ORBIT_FILES_ENABLED. A fresh install writes false, and an upgrade
       # never writes it.
       ORBIT_DRIVE_ENABLED: "${ORBIT_DRIVE_ENABLED:-${ORBIT_DOCUMENTS_ENABLED:-${ORBIT_FILES_ENABLED:-false}}}"
+      # Billing, off unless the host's .env says true (docs/account-balance-design.md §9 step 1).
+      ORBIT_BILLING_ENABLED: "${ORBIT_BILLING_ENABLED:-false}"
       # Orbit Cloud browser, off unless the host's .env says true (docs/runner-browser-design.md §2).
       ORBIT_MANAGED_RUNNER_BROWSER_ENABLED: "${ORBIT_MANAGED_RUNNER_BROWSER_ENABLED:-false}"
       # Orbit Cloud sandboxes, off unless the host's .env says true (docs/sandbox-design.md §3).

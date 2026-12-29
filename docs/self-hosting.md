@@ -1322,6 +1322,40 @@ edit. Rename the lines when it suits you. If a new and an older name are both se
 A fresh install writes `ORBIT_DRIVE_ENABLED=false`, and an upgrade never writes the line: a deployment that
 predates the switch has Drive off after its upgrade, with what its drive held kept, until you set it to `true`.
 
+## Billing
+
+A self-hosted server has no billing: any signed-in person can create a team, and its members count as its seats until
+an administrator or one of its owners sets a number. A server that sells plans can require that an administrator starts
+each one. It is **off** until you turn it on:
+
+```sh
+# in .env
+ORBIT_BILLING_ENABLED=true
+```
+
+then `docker compose up -d apiserver`. With it on:
+
+- A team whose plan has not started has no core-hours, running sandboxes, hosted services, Cloud Machines or default
+  Drive space. A Drive quota that an administrator gave it still applies. Creating the team, inviting people and using
+  its own runners work as before.
+- What a team waits for or is refused says that its plan has not started and that an administrator must start it.
+- Only an administrator sets a plan, seats or a spend cap. A team owner who tries is answered `403 BILLING_ADMIN_ONLY`.
+
+**Every team that already exists is in that position too**, whatever seats it had, until you start its plan. What it has
+running when you turn billing on, or when you end its plan, is not stopped: its sandboxes, services and Cloud Machines
+run on until they stop for another reason. No page has these controls yet, so an administrator signed in to Orbit sends
+the requests:
+
+| Request, under `/api` | What it does |
+| --- | --- |
+| `POST /admin/accounts/:id/plan` | Starts a plan now: `{"plan": "TEAM", "seats": 5, "currency": "USD"}`, or `{"plan": "PRO", "currency": "CNY"}` for a person. It renews every month until it is ended. |
+| `PATCH /admin/teams/:id/seats` | Changes a team's seats: `{"seats": 8}`. More apply at once, with core-hours for what is left of the period; fewer apply from the next period. |
+| `PUT /admin/accounts/:id/spend-cap` | Sets the most extra usage may cost in each period, in the plan's currency: `{"spendCap": 50}`. `0` is no extra usage. `null` is no cap, which gives no extra usage either until accounts have a balance to pay it from. |
+| `DELETE /admin/accounts/:id/plan` | Ends the plan now. |
+
+Each change to a team is in the team's audit log with the administrator's name. No payment is taken and nothing is
+charged. Turning billing off again brings back the seats and the cap from before it, and keeps the billing records.
+
 ## Wiki System model
 
 The `wiki-worker` service calls the wiki's System model: a model endpoint that speaks the Anthropic Messages API, such

@@ -271,6 +271,14 @@ The drive every account keeps files in and its agents read and write: see
 | `ORBIT_DOCUMENTS_ENABLED` | as `ORBIT_DRIVE_ENABLED` | Deprecated; read only while `ORBIT_DRIVE_ENABLED` is unset or empty | The name while the drive was called Documents. Use `ORBIT_DRIVE_ENABLED`. | No | Recreate API |
 | `ORBIT_FILES_ENABLED` | as `ORBIT_DRIVE_ENABLED` | Deprecated; read only while `ORBIT_DRIVE_ENABLED` and `ORBIT_DOCUMENTS_ENABLED` are unset or empty | The oldest name. Use `ORBIT_DRIVE_ENABLED`. | No | Recreate API |
 
+### Billing
+
+Plans that an administrator starts: see [Billing](self-hosting.md#billing).
+
+| Variable | Type | Required / default | Purpose | Secret? | Apply change |
+| --- | --- | --- | --- | --- | --- |
+| `ORBIT_BILLING_ENABLED` | `boolean` (`true` only) | Optional; off. Neither the install nor an upgrade writes it | The billing switch ([account-balance-design.md §9](account-balance-design.md#9-order-of-work), step 1). `true` turns it on; absent, empty or `false` is off, and so is any other value, with a warning in the API's log. On, only an administrator starts or ends a plan or sets seats or a spend cap, and a team without a started plan has no core-hours, running sandboxes, hosted services, Cloud Machines or default Drive space. Off, the routes that start and end a plan and set a cap answer `404 BILLING_DISABLED`. No money moves either way. | No | Recreate API |
+
 ### Workspace machine routing
 
 | Variable | Type | Required / default | Purpose | Secret? | Apply change |

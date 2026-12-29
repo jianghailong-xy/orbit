@@ -1,6 +1,7 @@
 # Account balance: design
 
-Status: draft, revision 6 (2026-12-27), for the owner's review. Nothing here is built. The owner's decisions are in §11.
+Status: draft, revision 6 (2026-12-27), for the owner's review. Step 1 of §9 is built; nothing else here is. The
+owner's decisions are in §11.
 Claude Fable 5.2 and Gemini 4 Carbon reviewed revisions 1 and 5 against the code; §10 says what each finding changed.
 They have not seen revision 6, or the yuan prices added to it since.
 
@@ -397,6 +398,8 @@ before teams open on the hosted server.
    seats or a cap, and starts a period.
    *Checks:* with it off, nothing changes for anyone. With it on, an owner's request for seats is refused, and someone
    who creates a team and invites 20 people gets no cloud hours, Cloud Machine or Drive space of the Team plan.
+   *Built* in `src/apiserver/src/accounts/billing*.ts`. Usage is still counted by the UTC calendar month, and an account
+   with no cap has no extra usage, until steps 2 and 3.
 2. **Counting and limits** (§3, §5), for sandboxes and services. First only record what would have been held or stopped,
    for one billing period. Then change the homepage (§8), then enforce.
    *Checks,* with a few core-minutes left: starting many at once lets through only what fits; what is running is warned
