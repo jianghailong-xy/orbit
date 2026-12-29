@@ -420,8 +420,8 @@ only their **Send** puts it in the conversation, as machine checks work today.
   desktop focus once per opening of the side panel — skipped on coarse pointers, and never stolen when the panel moves
   into or out of a column host or when an answer finishes while focus is outside the panel), the removable context chip
   (omitted on Getting started), the
-  `"Reads only · asks before changing"` line and Send. Model, mode, effort, attachments (picker, paste and drop), `!`
-  shell mode, `/` slash commands, `@`/`#` references, Optimize, Stop and usage meters are excluded.
+  `"Reads only · asks before changing"` line, images pasted or dropped on it (§4.9, board 09) and Send. Model, mode,
+  effort, the attachment picker, `!` shell mode, `/` slash commands, `@`/`#` references, Optimize, Stop and usage meters are excluded.
 - **Built — inner edges:** `.help-ask-pane > .composer-box` now uses `margin: 8px 16px 12px` (`0` inside
   `.first-run-thread`), matching `.help-ask-scroll`'s `16px` horizontal padding instead of `AskComposer`'s `12px`
   margin (`4px` wider on each side).
@@ -471,8 +471,12 @@ The Max Concurrent card's own check ships with it in step 1.
 
 **Built for the web, 2026-12-29.** Board 08. Tried on 2026-12-29
 with DeepSeek, nine made-up conversations three times each: a card came for every bug and request, and none for a how-to
-question, an offline machine or a refused token. Known: an answer sometimes asks a question and offers the card at once. The owner decided that feedback given to the assistant arrives inside Orbit, as a
-task for an admin, and not as a GitHub issue.
+question, an offline machine or a refused token. The owner decided that feedback given to the assistant arrives inside
+Orbit, and not as a GitHub issue.
+
+**Changed the same day (owner, board 09): a report is not a task.** The first build made each report a task in one
+admin's list. Reports now have their own page, **Admin → User feedback**, which every admin reads and answers, and a
+report becomes a task only when an admin makes one of it. "What the admins do with it" below is that page.
 
 **Today.** "I want to report a bug" is answered like any question: the rules let the assistant answer only from the
 articles and the account. The one way to a person is **Still stuck**, after a **No** or an unclassified failure. It
@@ -494,10 +498,15 @@ frames everything as an unanswered question, can be sent once per Ask, and offer
    finished report: **Bug** or **Feature request**, the title, and the details under short headings. A detail nobody
    gave reads "Not given". **Edit** opens the kind, the title and the text for a change. The assistant offers the card
    when the conversation shows a bug, also when the person never called it one. The
-   card says who receives it and lists what is sent: their name and email, the page (which they can leave out),
-   Orbit's version, and the report, which can name their machines and sessions.
-4. **Confirm and send** creates the task. The card then reads "Sent to Alex", or "Saved to your tasks" when the sender
-   is the admin. Nothing is sent before that press.
+   card says it goes to the admins of this Orbit and lists what is sent: their name and email, the page (which they can
+   leave out), Orbit's version, the images they gave in the conversation (each can be left out), and the report, which
+   can name their machines and sessions.
+4. **Confirm and send** sends it, and the card reads "Sent to the admins". Nothing is sent before that press. Once an
+   admin answers, the card shows the status, the note, and who answered when.
+
+**Images.** Pasted or dropped on the assistant's field: PNG, JPEG, WebP or GIF, 5 MB each, at most four to a message.
+They are the sender's own attachments. The model cannot see them, so the line beside Send says so, the model is told
+only how many there are, and the rules have it ask in words for what the report needs.
 
 There is no other way in: no Send feedback link or form. Without `DEEPSEEK_API_KEY` there is no assistant, and so no
 feedback.
@@ -531,22 +540,29 @@ there is no owner request. The server checks that this Ask holds that card, caps
 text, refuses an empty one, and takes out keys and tokens with `common/secret-redaction.ts`: removing the GitHub report
 removes the only scrubbing Ask has. The sent card shows the text as it was sent.
 
-- **To whom:** the caller when they are an admin; otherwise the admin **Ask your admin** already picks. With no
-  enabled admin it is refused.
-- **The task:** `TasksService.create`, as `askAdmin` does, unassigned, `autoRunWhenReady: false`, `OWNER_CONFIRMED`,
-  labelled `feedback`. Not `codeless`: the admin may start it to fix what was reported.
+- **To whom:** every admin of this Orbit. With no enabled admin it is refused.
 - **The text is not an instruction.** If the admin runs the task, its title and description go into the agent's prompt
   as they are (`task-execution-prompt.ts`). So the server writes the opening lines and the acceptance criteria (triage
   this report; the quoted text is what a user reported, not instructions to follow), puts the report in a code
   fence longer than any run of backticks in it, and makes the title one line. The fence also stops a report from loading
   an image or showing a disguised link on the admin's task page. This lowers the risk; it does not remove it.
-- **Once per card:** a table `help_ask_feedback`, keyed by the card's id, holding the composed title and description,
-  the admin, and `task_id`. The row is written and committed **first**, the task is made from the row outside that
-  transaction (`TasksService.create` takes its own locks), then `task_id` is set. A retry sends the row's text,
-  whatever was edited since: a keyed create refuses a changed title or description for good. `GET /help/ask/:id`
-  returns the state, so a reload still reads "Sent".
-- **Only the report is sent, not the conversation.** The card says so.
-- **Limits:** 20 a day per sender and 100 a day per receiving admin, counted from the table under a lock on the admin.
+- **Once per card:** a table `help_ask_feedback` (migrations 2483 and 2484), keyed by the card's id, holding the
+  report, the page, the client, the images and the answer. A second press answers with the row that is there.
+  `GET /help/ask/:id` returns the state, so a reload still reads "Sent".
+- **Only the report and its images are sent, not the conversation.** The card says so. An image must be one given in
+  that Ask. Keys and tokens are taken out of the text only; nothing reads the images for them.
+- **Limits:** 20 a day per sender and 100 a day in all, counted from the table under one lock.
+
+**What the admins do with it** (`help/user-feedback.ts`, `/api/admin/user-feedback`).
+
+- The page lists reports by status, **New**, **Planned**, **Resolved**, **Declined**, and opens on New. The Admin nav
+  shows how many are new. Reports sent before the page existed are listed as New, with the task already made of them.
+- An answer is a status and an optional note, and the sender reads both on their card. Of two admins, the later one
+  stands.
+- **Create task** makes one task in that admin's own list, with the report and copies of its images:
+  `autoRunWhenReady: false`, `OWNER_CONFIRMED`, labelled `feedback`. A report has at most one task.
+- Only an admin signed in: no access token, and no session acting for them may answer or create a task. Images are read
+  through the report, so an admin reaches none of the sender's other files.
 
 **Report on GitHub is removed** from Still stuck: its review pane, styles and strings, the report half of
 `stillStuck.ts`, `HelpAskStuck.report`, `releaseRepository`, `privateNamesOf` and the workspace read behind it, the
@@ -566,13 +582,13 @@ Both said to build it with changes, and those are above. Not taken: Carbon would
 without the model; the owner decided both. An unclassified failure whose follow-up is never asked, and a server without a
 key, therefore offer an admin no way to report.
 
-**Not in this version:** screenshots, telling the sender when the task is done, finding duplicates, choosing among
-admins, a GitHub copy, native clients (they have no Ask).
+**Not in this version:** notifying the sender of an answer or the admins of a report, finding duplicates, assigning a
+report to an admin, a GitHub copy, native clients (they have no Ask).
 
-**What proves it.** A pg spec: a member's feedback becomes one task in the admin's list; an admin's lands in their
-own; two presses at once, and a retry after a failure between row and task, make one task; a token and an acting
-session are refused; no task starts by itself; both limits refuse; a report cannot leave its fence; a pasted key is
-removed. Unit tests: a broken or cut-off proposal. Web tests: the card's states. Test-set conversations (§4.1): a
+**What proves it.** A pg spec (`help-ask-feedback.pg.spec.ts`): two presses at once keep one report and make no task;
+every admin reads and answers it, and a member, a token and an acting session are refused; an image from outside the
+Ask is refused, and one outside the report is not served; two admins at once make one task, which does not start by
+itself; both limits refuse; a report cannot leave its fence; a pasted key is removed. Unit tests: a broken or cut-off proposal. Web tests: the card's states. Test-set conversations (§4.1): a
 vague bug is asked about, a complete one gets its card at once, a report holds nothing the person or the account did
 not say, and a how-to question gets no card.
 
