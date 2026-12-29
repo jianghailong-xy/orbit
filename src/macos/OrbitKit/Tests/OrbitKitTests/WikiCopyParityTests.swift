@@ -465,7 +465,7 @@ final class WikiCopyParityTests: XCTestCase {
         // The search line is one element the page draws twice: over the page on a phone, and at the head of the
         // desktop's directory column (board docs/mocks/wiki-rail 02 ③). The status row is Activity's alone.
         assertSays(frame, "<div className=\"wk-search\" role=\"search\">", in: Self.page)
-        assertOrder(frame, ["<h1 className=\"page-title\">{currentTranslator().t('wiki.title')}</h1>",
+        assertOrder(frame, ["<h1 className=\"page-title\">{currentTranslator().t('wiki.title')}<PageAccountChip /></h1>",
                             "<WikiHomeState spaceId={space.id} action={home && !titleRowHidden ? <WikiHomeRunNow spaceId={space.id} /> : undefined} />",
                             "{space && search}",
                             "<div className={`wk-layout${home ? ' home' : ''}`}>",
