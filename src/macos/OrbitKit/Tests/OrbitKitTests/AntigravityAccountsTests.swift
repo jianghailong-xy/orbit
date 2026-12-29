@@ -273,6 +273,17 @@ final class AntigravityAccountsTests: XCTestCase {
         XCTAssertTrue(CodexAccounts.nearlySpent(try XCTUnwrap(CodexAccounts.snapshot(usage, account: work)), now: now))
     }
 
+    /// A session on a Gemini model is not kept off an account whose third-party week is spent.
+    func testAutomaticWeighsOnlyTheBucketsTheModelSpends() throws {
+        let accounts = [RunnerEngineAccount(id: "default", auth: "yes"), RunnerEngineAccount(id: work, name: "Work", auth: "yes")]
+        let theirs = buckets([0.98, 0.94, 0, 1], weekly: "2026-10-10T00:05:00Z", fiveHour: "2026-10-06T11:40:00Z")
+        let usage = try XCTUnwrap(try agy(try runner(engine(accounts: [("default", nil, "yes"), (work, "Work", "yes")],
+                                                          defaultBuckets: defaultBuckets, others: [work: theirs]))).planUsage)
+        XCTAssertEqual(CodexAccounts.toStartOn(accounts, usage: usage, now: now, model: "gemini-4-neon"), work)
+        XCTAssertEqual(CodexAccounts.toStartOn(accounts, usage: usage, now: now, model: "claude-opus-5-5"), "default")
+        XCTAssertEqual(CodexAccounts.toStartOn(accounts, usage: usage, now: now), "default")
+    }
+
     /// A new session with no account picked starts where quota would go to waste first — but not on
     /// an account whose 5 hours are 80% used, nor on one signed out (shared `accountToStartOn`).
     func testAutomaticWeighsGoogleAccountsAsItWeighsEveryOther() throws {

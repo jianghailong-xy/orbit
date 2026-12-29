@@ -1543,7 +1543,7 @@ final class ConsoleModel {
         if pinned && pendingResumeAccount == nil { return own }
         if automaticOffered(engine) {
             return CodexAccounts.toStartOn(engineAccounts(engine), usage: engineUsage(engine),
-                                           defaultRemoved: defaultRemoved(engine))
+                                           defaultRemoved: defaultRemoved(engine), model: modelID)
         }
         return own ?? workspaceAccount(engine)
     }
@@ -1557,7 +1557,7 @@ final class ConsoleModel {
             wanted = draftAccount(engine) ?? CodexAccounts.workspaceAccount(engine, of: draftAgent)
                 ?? (draftAutomatic(engine)
                     ? CodexAccounts.toStartOn(engineAccounts(engine), usage: engineUsage(engine),
-                                              defaultRemoved: defaultRemoved(engine))
+                                              defaultRemoved: defaultRemoved(engine), model: modelID)
                     : nil)
         } else if pendingResumeProvider == engine && !isLive {
             // Only while it is held: once the revive lands the session is live and says itself.
@@ -1567,7 +1567,7 @@ final class ConsoleModel {
         }
         return CodexAccounts.onRunner(wanted, accounts: engineAccounts(engine), engine: engine,
                                       env: isDraft ? draftAgent?.env : workspaceEnv, usage: engineUsage(engine),
-                                      defaultRemoved: defaultRemoved(engine))
+                                      defaultRemoved: defaultRemoved(engine), model: modelID)
     }
     /// The Codex account this draft or session runs on (`account(for:)`).
     var codexAccount: String { account(for: "codex") }

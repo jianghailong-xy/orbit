@@ -725,7 +725,7 @@ public enum RunnerAttention {
 
     /// Strict Antigravity bucket matching for a model (shared `antigravitySpentBuckets`): empty
     /// when no bucket for that model's group was reported.
-    private static func antigravitySpentBuckets(_ buckets: [PlanUsageBucket], model: String) -> [PlanUsageBucket] {
+    static func antigravitySpentBuckets(_ buckets: [PlanUsageBucket], model: String) -> [PlanUsageBucket] {
         let name = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !name.isEmpty else { return buckets }
         let family = name.hasPrefix("gemini-") ? "gemini" : "3p"

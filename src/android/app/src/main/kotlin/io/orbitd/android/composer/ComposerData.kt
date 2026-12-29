@@ -405,7 +405,7 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
         val workspace = if (draft) detail else detail["workspace"] as? JsonObject
         val env = workspace?.get("env") as? JsonObject
         val pick = held.text("account")
-        val remaining = removedDefaultPick(engine)?.takeIf { EngineAccounts.envLeavesAccount(engine, env) }
+        val remaining = removedDefaultPick(engine, detail.text("model"))?.takeIf { EngineAccounts.envLeavesAccount(engine, env) }
         val offered = EngineAccounts.automaticOffered(engine,
             workspace?.text("${engine}Account")?.takeUnless { remaining != null && it == EngineAccounts.DEFAULT }, env, accounts.size)
         val named = pick?.takeIf { it != EngineAccounts.AUTOMATIC } ?: detail.text("${engine}Account") ?: workspace?.text("${engine}Account")
@@ -422,8 +422,8 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
 
     /** While [engine]'s Default is removed from Orbit (`removedDefault`), Automatic's pick among the accounts that remain (shared
      * accountToStartOn's `defaultRemoved`); null while Default is in use. */
-    private fun removedDefaultPick(engine: String): String? = health(engine)?.takeIf { RunnerPage.removedDefault(it) != null }?.let {
-        EngineAccounts.toStartOn(accounts(engine), EngineAccounts.usage(engine, runner), System.currentTimeMillis(), defaultRemoved = true)
+    private fun removedDefaultPick(engine: String, model: String?): String? = health(engine)?.takeIf { RunnerPage.removedDefault(it) != null }?.let {
+        EngineAccounts.toStartOn(accounts(engine), EngineAccounts.usage(engine, runner), System.currentTimeMillis(), defaultRemoved = true, model = model)
     }
 
     /** What the Provider row says the session (or draft) is on (A07-19 (d); OrbitKit `SessionProviderChoices.providerValue`, web

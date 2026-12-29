@@ -11293,8 +11293,11 @@ export function WorkspaceView({
   const claudeAutoAccount = claudeAutoOffered
     ? accountToStartOn('claude', accountsOf(runner, 'claude'), runner.planUsage, new Date())
     : null;
+  // Automatic weighs an Antigravity account by the quota the model spends, as the server does (runModelOn).
+  const antigravityRunModel =
+    shownModel || runner.runtimeDefaultModels?.antigravity || runner.modelCatalog?.antigravity?.[0]?.value;
   const antigravityAutoAccount = antigravityAutoOffered
-    ? accountToStartOn('antigravity', accountsOf(runner, 'antigravity'), runnerUsage, new Date())
+    ? accountToStartOn('antigravity', accountsOf(runner, 'antigravity'), runnerUsage, new Date(), { model: antigravityRunModel })
     : null;
   const kimiAutoAccount = kimiAutoOffered
     ? accountToStartOn('kimi', accountsOf(runner, 'kimi'), runnerUsage, new Date())
@@ -11312,7 +11315,7 @@ export function WorkspaceView({
     if (pinned && pendingResumeAccount !== AUTOMATIC_ACCOUNT) return own;
     const workspace = workspacesForRunner.find((w) => w.id === selected?.workspace?.id);
     return automaticOfferedOn(engine, workspace)
-      ? accountToStartOn(engine, accountsOf(runner, engine), runnerUsage, new Date())
+      ? accountToStartOn(engine, accountsOf(runner, engine), runnerUsage, new Date(), { model: antigravityRunModel })
       : (own ?? detailForSelected?.workspace?.[ACCOUNT_FIELD[engine]]);
   };
   const shownCodexAccount = accountOnThisRunner(

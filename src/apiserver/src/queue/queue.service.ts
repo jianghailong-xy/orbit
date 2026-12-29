@@ -25,7 +25,7 @@ import {
 } from '@orbit/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { isSystemWorkspace } from '../workspaces/visible-workspace';
-import { runtimeCatalogModels } from '../common/runtime-model';
+import { runModelOn, runtimeCatalogModels } from '../common/runtime-model';
 import { sessionHeldSql } from '../common/session-release';
 import { turnStateFilter, turnStateOf } from '../sessions/session-turn-state';
 import { anthropicGatewayEnabled, engineTableOptions, withKeyGatewayToken } from '../providers/key-gateway';
@@ -991,7 +991,9 @@ export class QueueService {
     cursorAccountPinned: boolean;
     env: unknown;
     workspace: WorkspaceAccountChoices | null;
-    assignedRunner: (AccountRunner & { accountNames: unknown; capabilities: string[] }) | null;
+    assignedRunner: (AccountRunner & {
+      accountNames: unknown; capabilities: string[]; runtimeDefaultModels: unknown; modelCatalog: unknown;
+    }) | null;
   }, workspaceEnv: Record<string, string> | null): Promise<WorkspaceAccountChoices> {
     const workspace = session.workspace;
     const accounts: WorkspaceAccountChoices = {
@@ -1017,7 +1019,7 @@ export class QueueService {
       // An account that account health takes out is left as a paused one is (§7.6), unless this run is its trial.
       await withAccountHealth(this.prisma, session.ownerId, session.assignedRunnerId, runner, now, session.id),
       now,
-      session.model,
+      runModelOn(engine, session.model, runner),
     );
     if (!move || (!move.defaultRemoved && !(runner.capabilities ?? []).includes(ACCOUNT_MOVE_CAPABILITY[engine]))) {
       return accounts;

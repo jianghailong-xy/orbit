@@ -20,6 +20,17 @@ export function sanitizeRuntimeDefaultModels(value: unknown): RuntimeDefaultMode
   return result;
 }
 
+/** The model a session on `engine` runs on this runner: the one it names, else the runner's default, else the
+ *  first its catalogue lists. Undefined when nothing says. */
+export function runModelOn(
+  engine: `${AgentProvider}`,
+  model: string | null | undefined,
+  runner: { runtimeDefaultModels?: unknown; modelCatalog?: unknown } | null | undefined,
+): string | undefined {
+  return model?.trim() || savedRuntimeDefaultModel(runner?.runtimeDefaultModels, engine as AgentProvider)
+    || firstRuntimeCatalogModel(runner?.modelCatalog, engine as AgentProvider);
+}
+
 export function savedRuntimeDefaultModel(value: unknown, runtime: AgentProvider): string | undefined {
   return sanitizeRuntimeDefaultModels(value)[runtime];
 }
