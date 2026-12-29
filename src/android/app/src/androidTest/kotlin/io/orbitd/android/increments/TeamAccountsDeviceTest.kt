@@ -31,9 +31,12 @@ class TeamAccountsDeviceTest : IncrementDeviceTest() {
     private val web = "34A2TeamWorkspaceWeb01"
     private val project = "34A2TeamProjectPlans01"
     private val schedule = "34A2TeamScheduleSweep1"
-    override val ids get() = listOf(acme, lab, harbor, mei, login, plans, rotate, approvalMine, approvalMei, web, project, schedule, loginTask, workspace, runner)
+    override val ids get() = listOf(acme, lab, harbor, mei, login, plans, rotate, approvalMine, approvalMei, web, project, schedule, loginTask, retryTask, meiTask, move, workspace, runner)
 
     private val loginTask = "34A2TeamTask0000000002"
+    private val retryTask = "34A2TeamTask0000000003"
+    private val meiTask = "34A2TeamTask0000000005"
+    private val move = "34A2TeamMoveRequest001"
     /** Times that stay as they are from one read to the next: a row that moved would be a new wait. */
     private val began = Instant.now()
     private fun at(minutes: Long) = began.minusSeconds(minutes * 60).toString()
@@ -45,6 +48,8 @@ class TeamAccountsDeviceTest : IncrementDeviceTest() {
     @Volatile private var newWork = "PRIVATE"
     @Volatile private var loginShared = false
     @Volatile private var invited = false
+    @Volatile private var retryShared = false
+    @Volatile private var moves = false
 
     override fun userJson() = """{"id":"u1","email":"hailong@acme.test","name":"Hailong"}"""
     override fun workspaceJson() = """{"id":"$workspace","name":"acme-api","runnerId":"$runner","enabled":true,"position":0,
@@ -96,11 +101,19 @@ class TeamAccountsDeviceTest : IncrementDeviceTest() {
     private fun tasks(everyone: Boolean) = listOfNotNull(
         task("01", "Rotate the staging certificates", standing(true, mei), ""","awaitingOwnerConfirmation":true"""),
         task("02", "Fix login redirect after Google sign-in", standing(false), ""","running":true,"runningSince":"${at(9)}"""").takeUnless { everyone },
-        task("03", "Try the new retry policy", standing(false)).takeUnless { everyone },
+        task("03", "Try the new retry policy", standing(retryShared)).takeUnless { everyone },
         task("04", "Upgrade Postgres to 17", standing(true), ""","running":true,"runningSince":"${at(31)}""""),
         task("05", "Annual plans on the billing page", standing(true, mei, mei), ""","awaitingOwnerConfirmation":true""").takeIf { everyone },
         task("06", "Write the billing guide", standing(true, "u3", "u3")).takeIf { everyone },
         task("07", "Move the nightly backups", standing(true, "u2", "u4"), ""","running":true,"runningSince":"${at(3)}"""").takeIf { everyone })
+    /** A task's page: each has a run that waits for the confirmation of the person in charge. */
+    private fun taskPage(id: String, title: String, standing: String, run: String) = """{"id":"$id","title":"$title","status":"IN_PROGRESS","priority":0,
+        "completionCriterion":"OWNER_CONFIRMED","acceptanceCriteria":"The page shows it, and the tests pass.","description":"See the billing notes.",
+        "createdAt":"${at(200)}","updatedAt":"${at(6)}","creatorType":"USER","assignee":{"id":"$workspace","name":"acme-api"},"dependsOn":[],"dependedOnBy":[],"comments":[],
+        "sessions":[{"id":"$run","title":"Run","status":"AWAITING_INPUT","runState":"AWAITING_INPUT","createdAt":"${at(30)}","model":"claude-opus-5-5",
+        "agent":{"name":"acme-api"}}]$standing}"""
+    private fun confirmation(id: String, run: String) = """{"taskId":"$id","status":"IN_PROGRESS","completionCriterion":"OWNER_CONFIRMED",
+        "waiting":{"requestId":"34A2TeamRequest0000001","sessionId":"$run"}}"""
     private fun projects(everyone: Boolean) = listOfNotNull(
         """{"id":"34A2TeamProjectLogin01","title":"One sign-in for every app","status":"OPEN","goal":"","lastActivityAt":"${at(9)}",
             "buckets":{"running":2,"ready":1,"blocked":0,"awaitingVerification":0,"done":4,"cancelled":0}${standing(false)}}""".takeUnless { everyone },
@@ -134,6 +147,13 @@ class TeamAccountsDeviceTest : IncrementDeviceTest() {
             "account/visibility-default" -> json("""{"visibility":"$newWork"}""")
             "account/members/u1/visibility-default" -> { newWork = if ("TEAM" in req.body) "TEAM" else "PRIVATE"; json("""{"visibility":"$newWork"}""") }
             "account/approvals" -> json("[]")
+            "account/move-requests" -> json(if (moves) """[{"id":"$move","kind":"task","requestedById":"$mei","createdAt":"${at(7)}","state":"PENDING"}]""" else "[]")
+            "account/move-requests/$move/approve", "account/move-requests/$move/decline" -> { moves = false; json("{}") }
+            "account/work/task/$retryTask/visibility" -> { retryShared = "TEAM" in req.body; json("{}") }
+            "tasks/$retryTask" -> json(taskPage(retryTask, "Try the new retry policy", standing(retryShared), login))
+            "tasks/$retryTask/owner-confirmation" -> json(confirmation(retryTask, login))
+            "tasks/$meiTask" -> json(taskPage(meiTask, "Annual plans on the billing page", standing(true, mei, mei), plans))
+            "tasks/$meiTask/owner-confirmation" -> json(confirmation(meiTask, plans))
             "account/work/task/$loginTask/visibility" -> { loginShared = "TEAM" in req.body; json("""{"visibility":"TEAM"}""") }
             "sessions" -> if (req.method != "GET") null else json(when {
                 req.q("view") != "open" && req.q("view") != null -> "[]"
@@ -234,6 +254,7 @@ class TeamAccountsDeviceTest : IncrementDeviceTest() {
     @Test fun everyListOpensOnMine() = journey {
         signIn()
         enterAcme()
+        verify("Sessions opens on Mine", exists(hasTestTag("work-scope:MINE") and isSelected()))
         capture("19a-sessions-mine")
         compose.onNodeWithTag("work-scope:TEAM").performClick()
         await("what the team shares") { exists(hasText("Waiting on Mei"), unmerged = true) }
@@ -241,18 +262,25 @@ class TeamAccountsDeviceTest : IncrementDeviceTest() {
         drawerPage("Tasks")
         await("the reader's own tasks") { exists(hasText("Mine 4"), unmerged = true) && exists(hasText("Team 5"), unmerged = true) }
         awaitText("Only you · Running", substring = true)
+        verify("Tasks opens on Mine", exists(hasTestTag("work-scope:MINE") and isSelected()))
         capture("19-tasks-mine")
         compose.onNodeWithTag("work-scope:TEAM").performClick()
         await("the team's tasks") { exists(hasText("Move the nightly backups"), unmerged = true) }
         capture("19c-tasks-team")
         drawerPage("Projects")
-        await("the projects") { exists(hasText("One sign-in for every app"), unmerged = true) }
+        // The Brief, which opens first, counts projects and names none: the list is All projects.
+        awaitTag("projects-tab-all")
+        verify("Projects opens on Mine", exists(hasTestTag("work-scope:MINE") and isSelected()))
+        compose.onNodeWithTag("projects-tab-all").performClick()
+        await("the reader's own projects") { exists(hasTestTag("work-scope:MINE") and isSelected()) && exists(hasText("One sign-in for every app"), unmerged = true) }
+        verify("and not a colleague's", !exists(hasText("Annual plans"), unmerged = true))
         capture("19d-projects-mine")
         compose.onNodeWithTag("work-scope:TEAM").performClick()
         await("the team's projects") { exists(hasText("Annual plans"), unmerged = true) }
         capture("19e-projects-team")
         drawerPage("Scheduled")
         await("the schedules") { exists(hasText("Release notes draft"), unmerged = true) }
+        verify("Scheduled opens on Mine", exists(hasTestTag("work-scope:MINE") and isSelected()))
         capture("19f-scheduled-mine")
         compose.onNodeWithTag("work-scope:TEAM").performClick()
         await("the team's schedules") { exists(hasText("Weekly cost report"), unmerged = true) }
@@ -274,6 +302,61 @@ class TeamAccountsDeviceTest : IncrementDeviceTest() {
         compose.onNodeWithTag("session-audience-change").performClick()
         await("the title without its lock") { exists(hasContentDescription("Fix login redirect, shared with the team")) }
         capture("20b-shared")
+    }
+
+    /** The task page has the session's control: its person shares it and makes it private again; a colleague's says whom it waits on. */
+    @Test fun aTasksTitleOpensWhoCanSeeIt() = journey {
+        signIn()
+        enterAcme()
+        drawerPage("Tasks")
+        awaitText("Try the new retry policy")
+        compose.onNodeWithText("Try the new retry policy").performClick()
+        await("the private task") { exists(hasContentDescription("Try the new retry policy, only you see it")) && exists(hasContentDescription("Account: Acme"), unmerged = true) }
+        awaitText("Waiting for your confirmation")
+        awaitText("Judged by · the person in charge", substring = true)
+        capture("23a-task-private")
+        compose.onNodeWithTag("session-audience").performClick()
+        awaitTag("session-audience-change")
+        awaitText("Who can see this task")
+        awaitText("Share with Acme")
+        capture("23b-share-a-task")
+        compose.onNodeWithTag("session-audience-change").performClick()
+        await("the task without its lock") { exists(hasContentDescription("Try the new retry policy, shared with the team")) && !exists(hasTestTag("session-audience-sheet")) }
+        settle()
+        capture("23c-task-shared")
+        compose.onNodeWithTag("session-audience").performClick()
+        awaitText("Make private")
+        capture("23d-make-private")
+        compose.onNodeWithTag("session-audience-change").performClick()
+        await("the lock again") { exists(hasContentDescription("Try the new retry policy, only you see it")) && !retryShared }
+        back()
+        awaitTag("work-scope")
+        compose.onNodeWithTag("work-scope:TEAM").performClick()
+        awaitText("Annual plans on the billing page")
+        compose.onNodeWithText("Annual plans on the billing page").performClick()
+        awaitText("Waiting on Mei")
+        verify("it asks nothing of the reader", !exists(hasText("Waiting for your confirmation"), unmerged = true))
+        capture("23e-a-colleagues-task")
+        compose.onNodeWithTag("session-audience").performClick()
+        awaitText("Only the person in charge can change who sees it.")
+        verify("nothing to change it with", !exists(hasTestTag("session-audience-change")))
+        capture("23f-a-colleagues-task-who-can-see")
+    }
+
+    /** An Admin's Waiting on you: a member asks to take a task out of the team. */
+    @Test fun anAdminAnswersARequestToTakeATaskOut() = journey {
+        moves = true
+        signIn()
+        enterAcme()
+        switcher()
+        compose.onNodeWithText("Waiting on you").performClick()
+        awaitTag("move-request:$move")
+        awaitText("Mei asks to move a task out of Acme")
+        capture("35-take-out-request")
+        compose.onNodeWithText("Approve").performClick()
+        await("the request answered") { !moves && !exists(hasTestTag("move-request:$move")) }
+        verify("approved, once", calls.count { it == "POST account/move-requests/$move/approve" } == 1)
+        capture("35b-answered")
     }
 
     /** Board 5 ㉑: another member's card, and an Admin's way to put somebody else in charge. */

@@ -70,6 +70,9 @@ const subscribe = (listener: () => void) => {
   };
 };
 
+/** Hear the accounts change: a read of them landed, or this tab went to another. Returns the unsubscribe. */
+export const onAccountsChange = subscribe;
+
 export const accountsNow = (): Account[] | null => state.accounts;
 export const setAccounts = (accounts: Account[] | null): void => set({ accounts });
 export const enterAccount = (account: Account | null): void =>
@@ -86,6 +89,40 @@ export const accountHeaders = (): Record<string, string> => (state.teamId ? { [A
 
 /** The same for a stream, which can set no header: appended to an address that already has a query. */
 export const accountQuery = (): string => (state.teamId ? `&account=${encodeURIComponent(state.teamId)}` : '');
+
+const doubtListeners = new Set<() => void>();
+/** Hear that this person may not be in this tab's team any more, which a read of the accounts settles. Returns the unsubscribe. */
+export function onTeamInDoubt(listener: () => void): () => void {
+  doubtListeners.add(listener);
+  return () => {
+    doubtListeners.delete(listener);
+  };
+}
+/** Says so of the team this tab is in, if it is in one: the server refused it, or ended its stream, as it does at once
+ *  for somebody taken out of it. */
+export function doubtTeam(): void {
+  if (state.teamId && !leaving) doubtListeners.forEach((listener) => listener());
+}
+
+let leaving = false;
+/** Whether this person is leaving or deleting this tab's team themselves: they are on their way home, not taken out of it. */
+export const leavingNow = (): boolean => leaving;
+/** Does that, going home included: the server ends the team's stream before it answers the request. */
+export async function leavingTeam<T>(leave: () => Promise<T>): Promise<T> {
+  leaving = true;
+  try {
+    return await leave();
+  } finally {
+    leaving = false;
+  }
+}
+
+/** Looks at an answer for that refusal, which names itself: a 404 of anything else is only something not found. */
+export async function noteTeamRefusal(res: Response, accountId: string | undefined): Promise<void> {
+  if (res.status !== 404 || !accountId || accountId !== state.teamId) return;
+  const body = (await res.clone().json().catch(() => null)) as { code?: unknown } | null;
+  if (body?.code === 'ACCOUNT_NOT_FOUND' && accountId === state.teamId) doubtTeam();
+}
 
 /** A page of the current account as a whole URL, for Copy link. */
 export const appUrl = (path: string): string => `${window.location.origin}${inAccount(path)}`;

@@ -76,11 +76,14 @@ public enum TeamAccounts {
         public var userID: String?
         public var teamName: String
         public var members: AccountMembers?
+        /// What the reader is there: the Owners answer for what somebody left behind.
+        public var role: AccountRole
 
-        public init(userID: String?, teamName: String, members: AccountMembers? = nil) {
+        public init(userID: String?, teamName: String, members: AccountMembers? = nil, role: AccountRole = .owner) {
             self.userID = userID
             self.teamName = teamName
             self.members = members
+            self.role = role
         }
 
         public func isYou(_ id: String?) -> Bool {
@@ -102,8 +105,20 @@ public enum TeamAccounts {
     /// Whether what this work asks for is asked of somebody else: the team lists a shared row for everybody, and only the
     /// one in charge is asked.
     public static func waitsOnAnother(_ standing: WorkStanding?, reader: Reader?) -> Bool {
-        guard let standing, let reader, let person = standing.responsibleId, standing.handedOverToOwners != true else { return false }
-        return !reader.isYou(person)
+        guard let standing, let reader else { return false }
+        if standing.handedOverToOwners == true { return reader.role != .owner }
+        return standing.responsibleId.map { !reader.isYou($0) } ?? false
+    }
+
+    /// "Waiting on Mei": who that is, or nil where what it asks is the reader's to answer.
+    public static func waitingOnAnother(_ standing: WorkStanding?, reader: Reader?) -> String? {
+        guard waitsOnAnother(standing, reader: reader), let standing, let reader else { return nil }
+        return "Waiting on \(inCharge(standing, reader: reader) ?? "another member")"
+    }
+
+    /// Who is in charge, in a sentence; nil until the members are read.
+    private static func inCharge(_ standing: WorkStanding, reader: Reader) -> String? {
+        standing.handedOverToOwners == true ? "the owners" : standing.responsibleId.map { reader.person($0) } ?? "nobody"
     }
 
     /// The Mine list says who sees the row and who asked for it; the Team list says who is in charge. `status` is the
@@ -112,8 +127,7 @@ public enum TeamAccounts {
     public static func rowLine(_ standing: WorkStanding, scope: WorkScope, reader: Reader, status: String?,
                                waiting: String? = nil) -> RowLine {
         let another = waitsOnAnother(standing, reader: reader)
-        let inCharge = standing.handedOverToOwners == true ? "the owners"
-            : standing.responsibleId.map { reader.person($0) } ?? "nobody"
+        let inCharge = Self.inCharge(standing, reader: reader)
         let asker = same(standing.requestedById, standing.responsibleId) ? nil : standing.requestedById.flatMap { reader.person($0) }
         var parts: [String] = []
         if waiting != nil, another, let inCharge {
@@ -268,7 +282,8 @@ public enum TeamAccounts {
     public static let onlyMe = "Only me"
     public static let onlyMeDetail = "You, and whoever you put in charge"
 
-    public static let whoCanSeeSession = "Who can see this session"
+    public static let whoCanSeeSession = whoCanSee(.session)
+    public static func whoCanSee(_ page: WorkKind) -> String { "Who can see this \(page.rawValue)" }
     public static let onlyInChargeShares = "Only the person in charge can change who sees it."
 
     /// "6 members will see all 42 messages"; without a count, "6 members will see every message".
@@ -277,19 +292,38 @@ public enum TeamAccounts {
         return "\(count(members, "member")) will see \(all)"
     }
 
-    /// What goes with the session: it is seen by whoever sees the work it goes by.
-    public static func sharingNote(_ work: WorkRef) -> String {
-        let with = work.kind == .session || work.title.isEmpty ? "" : "Sharing includes its \(work.kind.rawValue) “\(work.title)”. "
+    /// The same on a task's page, where what is under the work it goes by is seen with it.
+    public static func teamSees(members: Int, under work: WorkKind) -> String {
+        "\(count(members, "member")) will see its \(work == .project ? "tasks and their sessions" : "sessions and comments")"
+    }
+
+    /// What goes with the page's own work: it is seen by whoever sees the work it goes by.
+    public static func sharingNote(_ work: WorkRef, on page: WorkKind = .session) -> String {
+        let with = work.kind == page || work.title.isEmpty ? "" : "Sharing includes its \(work.kind.rawValue) “\(work.title)”. "
         return with + "You stay in charge, and you can make it private again."
     }
     /// The way back says what it cannot undo.
-    public static func privateNote(_ work: WorkRef, team: String) -> String {
-        let with = work.kind == .session || work.title.isEmpty ? "" : " and its \(work.kind.rawValue) “\(work.title)”"
+    public static func privateNote(_ work: WorkRef, on page: WorkKind = .session, team: String) -> String {
+        let with = work.kind == page || work.title.isEmpty ? "" : " and its \(work.kind.rawValue) “\(work.title)”"
         return "The rest of \(team) stops seeing it\(with). What members have already read, they have read."
     }
 
     public static func share(with team: String) -> String { "Share with \(team)" }
     public static let makePrivate = "Make private"
+
+    // MARK: how a task is judged
+
+    /// In a team it is the person in charge who confirms, whoever owns the team (web `taskJudgedBy`).
+    public static let judgedByInCharge = "Judged by · the person in charge"
+    public static let judgedHowInCharge = "The person in charge confirms it in Orbit once the run says it is done, or sends it back."
+
+    // MARK: a request to take work out of the team
+
+    /// An admin sees who asks, and not what is in it.
+    public static func asksToMoveOut(_ request: MoveRequest, reader: Reader) -> String {
+        "\(reader.members?.member(request.requestedById)?.shownName ?? "A former member") asks to move a \(request.kind) out of \(reader.teamName)"
+    }
+    public static let moveOutDetail = "It would leave the team for their own account. What is in it is not shown here."
 
     // MARK: the composer
 

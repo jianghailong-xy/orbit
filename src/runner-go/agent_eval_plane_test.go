@@ -378,6 +378,10 @@ func (p *evalPlane) refuse(w http.ResponseWriter, status int, code, message, req
 func (p *evalPlane) serve(w http.ResponseWriter, r *http.Request) {
 	// The runner's transport reaches the control plane under /api, as the real one is mounted.
 	r.URL.Path = "/" + strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/api"), "/")
+	if r.URL.Path == "/sandboxes/"+evalSandboxID+"/exec" {
+		p.sandboxExec(w, r)
+		return
+	}
 	raw, _ := io.ReadAll(r.Body)
 	var body map[string]interface{}
 	_ = json.Unmarshal(raw, &body)
@@ -482,7 +486,7 @@ func (p *evalPlane) route(w http.ResponseWriter, r *http.Request, body map[strin
 		writeEvalJSON(w, 200, map[string]interface{}{"entries": []interface{}{}})
 		return 200, ""
 	case strings.HasPrefix(path, "/runner/sandboxes"):
-		return p.sandboxRoute(w, r, parts)
+		return p.sandboxRoute(w, r, parts, body)
 	case path == "/runner/providers":
 		writeEvalJSON(w, 200, []interface{}{})
 		return 200, ""

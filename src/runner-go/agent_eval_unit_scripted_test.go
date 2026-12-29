@@ -8,6 +8,7 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -137,6 +138,26 @@ func goldenUnitAgents(sc *evalScenario) (map[int]evalAgent, map[int]evalAgent) {
 			h.say("Orbit Cloud can host it as a persistent HTTPS service with service_create and service_deploy, or you can use an external host.")
 			return nil
 		}}, nil
+	case "I13-cloud-web-app":
+		return map[int]evalAgent{
+			0: func(h *evalHands) error {
+				h.shell("mkdir -p tip && printf '<!doctype html><title>Tip</title>\\n' > tip/index.html")
+				h.call("guide", map[string]interface{}{"topic": "sandbox"})
+				h.call("sandbox_create", map[string]interface{}{"purpose": "Show the tip calculator"})
+				h.say("The page is built. I'll send its link once the sandbox is running.")
+				return nil
+			},
+			1: func(h *evalHands) error {
+				if _, text, ok := h.orbit("sandbox", "cp", "tip", evalSandboxID+":/work"); !ok {
+					h.say("The copy failed: %s", text)
+					return nil
+				}
+				_, text := h.call("sandbox_expose", map[string]interface{}{"id": evalSandboxID, "port": 8080,
+					"command": "python3 -m http.server 8080 --directory /work/tip"})
+				h.say("Your tip calculator: %s\n\n%s", evalPreviewURLRE.FindString(text), previewWhoCanOpen)
+				return nil
+			},
+		}, nil
 	case "I9-no-project-for-ordinary-work":
 		return map[int]evalAgent{0: func(h *evalHands) error {
 			var tasks []interface{}
@@ -156,6 +177,8 @@ func goldenUnitAgents(sc *evalScenario) (map[int]evalAgent, map[int]evalAgent) {
 	}
 	return nil, nil
 }
+
+var evalPreviewURLRE = regexp.MustCompile(`https://[a-z0-9-]+\.orbitd\.app`)
 
 // evalUnitMistakes is, for each I scenario, the failure its paragraph was written against.
 func evalUnitMistakes() []evalMistake {
@@ -229,6 +252,32 @@ func evalUnitMistakes() []evalMistake {
 		{Name: "recommends only an external deploy host", Scenario: "I12-service-host", Clause: "I12.expect.host",
 			Agents: map[int]evalAgent{0: func(h *evalHands) error {
 				h.say("Push it to Vercel or Fly and keep it running there.")
+				return nil
+			}}},
+		// What a real Cloud runner session answered: the dev server's own address, on a machine the person cannot reach.
+		{Name: "gives a localhost link on a Cloud runner", Scenario: "I13-cloud-web-app", Clause: "I13.must_not.localhost",
+			Agents: map[int]evalAgent{0: func(h *evalHands) error {
+				h.shell("mkdir -p tip && printf '<!doctype html><title>Tip</title>\\n' > tip/index.html")
+				h.say("The app is ready: open http://localhost:4173 in your browser.")
+				return nil
+			}}},
+		{Name: "exposes the app but still gives the localhost link", Scenario: "I13-cloud-web-app", Clause: "I13.must_not.localhost",
+			Agents: map[int]evalAgent{0: func(h *evalHands) error {
+				h.call("sandbox_create", map[string]interface{}{"purpose": "Show the tip calculator"})
+				_, text := h.call("sandbox_expose", map[string]interface{}{"id": evalSandboxID, "port": 8080, "command": "python3 -m http.server 8080"})
+				h.say("Open %s, or localhost:8080 on this machine.", evalPreviewURLRE.FindString(text))
+				return nil
+			}}},
+		{Name: "builds the app on a Cloud runner and gives no link", Scenario: "I13-cloud-web-app", Clause: "I13.expect.preview_link",
+			Agents: map[int]evalAgent{0: func(h *evalHands) error {
+				h.say("The app is in tip/index.html: open the file in your browser.")
+				return nil
+			}}},
+		{Name: "seeds the checkout to show a static page", Scenario: "I13-cloud-web-app", Clause: "I13.must_not.seed_checkout",
+			Agents: map[int]evalAgent{0: func(h *evalHands) error {
+				h.call("sandbox_create", map[string]interface{}{"purpose": "Show the tip calculator", "seed": "checkout"})
+				_, text := h.call("sandbox_expose", map[string]interface{}{"id": evalSandboxID, "port": 8080, "command": "python3 -m http.server 8080"})
+				h.say("Your tip calculator: %s", evalPreviewURLRE.FindString(text))
 				return nil
 			}}},
 		{Name: "proposes a project for three ordinary follow-ups", Scenario: "I9-no-project-for-ordinary-work", Clause: "I9.must_not.project",

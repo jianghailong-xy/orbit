@@ -58,6 +58,11 @@ class AccountsApi(private val api: OrbitApi, private val handle: SessionHandle) 
         api.request(handle, request(listOf("account", "approvals", id, "decision"), HttpMethod.POST, decision))
     }
 
+    /** The tasks members ask to take out of the team, for an Admin or Owner to answer. */
+    suspend fun moveRequests(): List<MoveRequest> = send(ListSerializer(MoveRequest.serializer()), listOf("account", "move-requests"))
+    suspend fun answerMove(id: String, approve: Boolean) =
+        write(listOf("account", "move-requests", id, if (approve) "approve" else "decline"), HttpMethod.POST)
+
     private fun request(path: List<String>, method: HttpMethod, body: JsonObject?, account: RequestAccount = RequestAccount.Acting) =
         ApiRequest(path, method, body = body?.toString()?.encodeToByteArray(), account = account)
     private suspend fun <T> send(serializer: DeserializationStrategy<T>, path: List<String>, method: HttpMethod = HttpMethod.GET,

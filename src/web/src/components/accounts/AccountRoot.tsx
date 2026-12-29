@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { BrowserRouter } from 'react-router-dom';
-import { getToken, tokenUserId } from '../../api';
+import { ApiError, getToken, tokenUserId } from '../../api';
 import { accountHolding, SwitchAccountProvider, itemRead, refreshAccounts, type SwitchAccount } from '../../lib/accountLinks';
 import {
-  accountBase, accountsNow, currentAccount, enterAccount, lastAccountId, rememberedAccounts,
-  rememberLastAccount, setAccounts, splitAccountPath, type Account,
+  accountBase, accountsNow, currentAccount, enterAccount, lastAccountId, leavingNow, onAccountsChange, onTeamInDoubt,
+  rememberedAccounts, rememberLastAccount, setAccounts, splitAccountPath, type Account,
 } from '../../lib/accounts';
 import { resetListScopes } from '../../lib/listScope';
 import { closeLandingPanel } from '../../lib/landingPanel';
@@ -16,6 +16,10 @@ import { NotInTeamPage } from './NotInTeamPage';
 
 /** How often the counts of the other accounts are read again. Only for a person in more than one. */
 const COUNTS_EVERY_MS = 60_000;
+/** The least time between two reads of the accounts that a team in doubt asks for, however many requests are refused. */
+const DOUBT_READ_EVERY_MS = 5_000;
+/** How long a team's address waits to ask again when the server did not say which accounts there are. */
+const ASK_AGAIN_MS = 3_000;
 
 type Place = { kind: 'finding' } | { kind: 'open'; account: Account | null } | { kind: 'no-team'; slug: string };
 
@@ -40,11 +44,20 @@ function placeNow(): Place {
   return { kind: 'open', account: ownOf(accounts) };
 }
 
-/** The same, asking what has to be asked: the accounts themselves, a team joined elsewhere, or which account an item is in. */
-async function findPlace(): Promise<{ place: Place; moved: boolean }> {
+/** The same, asking what has to be asked: the accounts themselves, a team joined elsewhere, or which account an item is in.
+ *  Null when a team's address could not be placed, because no server answered. */
+async function findPlace(): Promise<{ place: Place; moved: boolean } | null> {
   const { slug, path } = splitAccountPath(window.location.pathname);
   let accounts = accountsNow();
-  if (!accounts || (slug && !bySlug(accounts, slug))) accounts = await refreshAccounts().catch(() => null);
+  let unanswered = false;
+  if (!accounts || (slug && !bySlug(accounts, slug))) {
+    accounts = await refreshAccounts().catch((error: unknown) => {
+      unanswered = !(error instanceof ApiError && error.status < 500);
+      return null;
+    });
+  }
+  // Whether they are in this team is not known, so nothing is said of it.
+  if (slug && unanswered) return null;
   // A server with no accounts, or one that did not answer: Orbit as it is without teams.
   if (!accounts) return { place: slug ? { kind: 'no-team', slug } : { kind: 'open', account: null }, moved: false };
   if (slug) {
@@ -103,8 +116,14 @@ export function AccountRoot({ children }: { children: (opening: boolean) => Reac
   useEffect(() => {
     if (place.kind !== 'finding') return;
     let dropped = false;
-    void findPlace().then(({ place: found, moved }) => {
+    let again: ReturnType<typeof setTimeout> | undefined;
+    const find = () => void findPlace().then((answer) => {
       if (dropped) return;
+      if (!answer) {
+        again = setTimeout(find, ASK_AGAIN_MS);
+        return;
+      }
+      const { place: found, moved } = answer;
       if (found.kind !== 'open') {
         setPlace(found);
         return;
@@ -116,8 +135,10 @@ export function AccountRoot({ children }: { children: (opening: boolean) => Reac
       open(found.account);
       if (moved) message.success(`Switched to ${found.account!.name}`);
     });
+    find();
     return () => {
       dropped = true;
+      clearTimeout(again);
     };
   }, [place, open, message]);
 
@@ -125,14 +146,14 @@ export function AccountRoot({ children }: { children: (opening: boolean) => Reac
   useEffect(() => {
     const onPop = () => {
       const next = placeNow();
-      if (next.kind === 'open' && next.account?.id === currentAccount()?.id) return;
+      if (place.kind === 'open' && next.kind === 'open' && next.account?.id === currentAccount()?.id) return;
       setOpening(false);
       if (next.kind === 'open') open(next.account);
       else setPlace(next);
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
-  }, [open]);
+  }, [open, place.kind]);
 
   const account = place.kind === 'open' ? place.account : null;
   const accountId = account?.id;
@@ -141,19 +162,46 @@ export function AccountRoot({ children }: { children: (opening: boolean) => Reac
     if (userId && accountId) rememberLastAccount(userId, accountId);
   }, [accountId]);
 
+  // Taken out of a team, or the team deleted: whichever read of the accounts says so, the page goes, and with it what was
+  // read of the team. The team on screen is forgotten once its page is gone, which would read it again until then.
+  useEffect(() => {
+    const follow = () => {
+      const accounts = accountsNow();
+      if (!accounts) return false;
+      const gone = (id: string) => !accounts.some((each) => each.id === id);
+      for (const [id, client] of clients) {
+        if (id === 'own' || id === accountId || !gone(id)) continue;
+        client.clear();
+        clients.delete(id);
+      }
+      return account?.kind === 'TEAM' && gone(account.id);
+    };
+    follow();
+    return onAccountsChange(() => {
+      if (follow() && !leavingNow()) setPlace({ kind: 'no-team', slug: account!.slug });
+    });
+  }, [account, accountId, clients]);
+
   // What this device kept is read again once, so a team joined or left on another shows here; from then on only a
   // person in more than one account has counts to keep fresh.
   useEffect(() => {
     if (place.kind !== 'open' || !getToken()) return;
-    let dropped = false;
-    const read = () => {
-      if (document.hidden) return;
-      const here = currentAccount();
-      refreshAccounts().then((accounts) => {
-        // Taken out of the team this tab is in.
-        if (!dropped && here?.kind === 'TEAM' && !accounts.some((each) => each.id === here.id)) setPlace({ kind: 'no-team', slug: here.slug });
-      }).catch(() => {}); // The list stays as it was, and the next read tries again.
+    let reading = false;
+    const readNow = () => {
+      reading = true;
+      // A read that fails leaves the list as it was, and the next one tries again.
+      void refreshAccounts().catch(() => {}).finally(() => { reading = false; });
     };
+    const read = () => {
+      if (!document.hidden) readNow();
+    };
+    // Everything a page reads is refused together, and one read of the accounts answers all of it.
+    let doubtedAt = -Infinity;
+    const stopHearing = onTeamInDoubt(() => {
+      if (reading || Date.now() - doubtedAt < DOUBT_READ_EVERY_MS) return;
+      doubtedAt = Date.now();
+      readNow();
+    });
     read();
     const timer = setInterval(() => {
       if ((accountsNow()?.length ?? 0) > 1) read();
@@ -163,7 +211,7 @@ export function AccountRoot({ children }: { children: (opening: boolean) => Reac
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
-      dropped = true;
+      stopHearing();
       clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };

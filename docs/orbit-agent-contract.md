@@ -132,7 +132,7 @@ auxiliary resources, not part of the five-object work model.
 | R1.13 | "Which agent should run this / change an agent's defaults" | Agent | `agent_list` (read) and `agent_create` / `agent_update` — **the whole family needs orchestration** | `orbit agent …` (orchestration) | Agent writes: a card; agent reads: none |
 | R1.14 | "Tell me / explain / edit this code / answer a question" | none | none | none | — |
 | R1.15 | "Let this runner run more (or fewer) sessions at once" — a runner's Max Concurrent | Owner request | `runner_list` (read), then `request_owner_action` kind `CHANGE` with `change: { runnerId, maxConcurrent }` | `orbit owner-request --kind CHANGE` | The owner applies it on the card; no agent writes a runner's settings, and `settings_propose` does not cover them |
-| R1.16 | "How do I preview / deploy / host this app?" | none | `sandbox_expose`, `service_create`, `service_deploy` | `orbit sandbox expose`, `orbit service create/deploy` | Public preview and service create/delete: an owner card |
+| R1.16 | "How do I preview / deploy / host this app?" | none | `sandbox_expose`, `service_create`, `service_deploy` | `orbit sandbox expose`, `orbit service create/deploy` | Service create/delete, and a public preview where the server allows one: an owner card |
 
 **Rule R2 — the smaller object wins.** If R1.3 and R1.1 both fit, file the task. If R1.2 and R1.1
 fit (one item), file one task. A project needs a worked-out plan, not a forecast.

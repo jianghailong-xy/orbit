@@ -133,8 +133,9 @@ public enum WorkKind: String, Sendable {
     case session, task, project, schedule
 }
 
-/// What a team's server says beside every session, task, project and schedule it lists. Absent in a personal account and
-/// from an older server, where a row reads as it always did.
+/// What a team's server says beside every session, task, project and schedule it lists. Absent from a personal account's
+/// lists and an older server, where a row reads as it always did; a personal account's single task or session carries it,
+/// so it does not say that the account is a team.
 public struct WorkStanding: Codable, Equatable, Hashable, Sendable {
     public var visibility: WorkVisibility
     public var requestedById: String?
@@ -213,6 +214,16 @@ public struct WorkRef: Equatable, Sendable, Identifiable {
             self.init(kind: .session, id: session.id, title: session.title ?? "", standing: standing)
         }
     }
+
+    /// The work a task goes by; nil in a personal account.
+    public init?(_ task: TaskItem) {
+        guard let standing = task.standing else { return nil }
+        if let project = task.projectId {
+            self.init(kind: .project, id: project, title: task.project?.title ?? "", standing: standing)
+        } else {
+            self.init(kind: .task, id: task.id, title: task.title, standing: standing)
+        }
+    }
 }
 
 /// Who answers a waiting card in a team.
@@ -248,6 +259,13 @@ public struct WaitingApproval: Decodable, Equatable, Sendable, Identifiable {
         sessionTitle = try c.decodeIfPresent(String.self, forKey: .sessionTitle)
         requestedById = try c.decodeIfPresent(String.self, forKey: .requestedById)
     }
+}
+
+/// One of `GET /account/move-requests`: work its person asks to take out of the team, as an admin sees it.
+public struct MoveRequest: Decodable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let kind: String
+    public let requestedById: String
 }
 
 public enum PushAsMeAnswer: String, Codable, Sendable {

@@ -1,12 +1,22 @@
 import { createContext, useContext, type MouseEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, tokenUserId } from '../api';
-import { ACCOUNT_HEADER, accountsNow, currentAccount, rememberAccounts, setAccounts, splitAccountPath, useAccounts, useCurrentAccount, type Account } from './accounts';
+import { ACCOUNT_HEADER, accountsNow, currentAccount, pinnedHeaders, rememberAccounts, setAccounts, splitAccountPath, useAccounts, useCurrentAccount, type Account } from './accounts';
 
-/** Reads the accounts and keeps them, on screen and on this device. */
+let readsStarted = 0;
+let readKept = 0;
+
+/**
+ * Reads the accounts and keeps them, on screen and on this device. Asked in the person's own account (its id is theirs),
+ * whichever one the tab is in: asked in a team they were taken out of, it would be refused like everything else there.
+ */
 export async function refreshAccounts(): Promise<Account[]> {
   const userId = tokenUserId();
-  const accounts = await api<Account[]>('/accounts');
+  const read = ++readsStarted;
+  const accounts = await api<Account[]>('/accounts', { headers: pinnedHeaders(userId) });
+  // A later read has landed already, and this older answer may name a team left since.
+  if (read < readKept) return accounts;
+  readKept = read;
   // Signed out, or in as somebody else, while it was read: it is not this person's list.
   if (userId && userId === tokenUserId()) {
     rememberAccounts(userId, accounts);

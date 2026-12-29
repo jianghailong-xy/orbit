@@ -25,7 +25,7 @@ import {
 import { MentionDeliveryNotes } from './MentionDeliveryNotes';
 import { GaugeIcon } from './ScheduleCards';
 import { WaitingOnYouTaskBadge } from './OwnerRequestCard';
-import { AnsweredBy, answersToMe, useDeciderOf, type WorkRef } from './accounts/WorkInCharge';
+import { AnsweredBy, answersToMe, useConfirmationWaitsOn, useDeciderOf, type WorkRef } from './accounts/WorkInCharge';
 import { TaskAccess, type MovableTask } from './accounts/MoveTask';
 import type { WorkAccess } from '../lib/teamAccount';
 import { useMayWork } from '../lib/accounts';
@@ -2466,6 +2466,7 @@ export function TaskDetailPanel({
       : { ...access, kind: 'task', id: own.id, title: own.title };
   }, [q.data]);
   const decider = useDeciderOf(work);
+  const waitsOn = useConfirmationWaitsOn(work);
   const mayWork = useMayWork();
   const compactHead = (
     <div className="tdp-compact-head">
@@ -2520,14 +2521,14 @@ export function TaskDetailPanel({
       <div className="tdp-state is-running" data-block="state">{nowSection}</div>
     ) : compactState === 'NEEDS_YOU' ? (
       <section className="tdp-state is-needs-you" data-block="state" aria-label={t('projects.taskReviewEvidence')}>
-        <div className="tdp-state-title">{t('projects.taskReviewEvidence')}</div>
+        <div className="tdp-state-title">{waitsOn ?? t('projects.taskReviewEvidence')}</div>
         {latestEvidence ? (
           <TaskEvidenceBody key={`${taskId}#${latestEvidence.revision}`} taskId={taskId} row={latestEvidence} when={when} />
         ) : null}
-        <div className="tdp-state-actions">
+        {!waitsOn && <div className="tdp-state-actions">
           <Button variant="primary" loading={acceptHere.isPending || confirmDone.isPending} onClick={accept}>{t('sessions.approvalAccept')}</Button>
           <Button onClick={openConfirmationCard}>{t('projects.evidenceDecisionSendBack')}</Button>
-        </div>
+        </div>}
       </section>
     ) : compactState === 'DONE' ? (
       <section className="tdp-state is-done" data-block="state" aria-label={t('projects.taskDelivered')}>
@@ -2763,7 +2764,7 @@ export function TaskDetailPanel({
                 to={`/sessions/${encodeId(ownerWaiting.sessionId)}`}
                 state={{ revealOwnerConfirmation: true }}
               >
-                {ownerWaiting.review?.state === 'UNDER_REVIEW' ? t('projects.taskUnderReview') : t('projects.taskWaitingConfirmation')}
+                {ownerWaiting.review?.state === 'UNDER_REVIEW' ? t('projects.taskUnderReview') : waitsOn ?? t('projects.taskWaitingConfirmation')}
               </Link>
             ) : confirmHere ? (
               <Button loading={confirmDone.isPending} disabled={!answersToMe({ decider })} onClick={() => confirmDone.mutate()}>

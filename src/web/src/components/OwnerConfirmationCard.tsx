@@ -28,6 +28,7 @@ import { api } from '../api';
 import { markdownToPlainLines } from '../lib/markdownText';
 import { DEFAULT_MAIN_BRANCH, mainBranchName } from '../lib/projectStart';
 import { ownerConfirmationQuery } from '../lib/queries';
+import { useAnswersToAnother, WaitingOn } from './accounts/WorkInCharge';
 import { CardActionButton, CardActions } from './CardAction';
 import { ENTER_HINT, useDecisionCardKeys } from './CardHotkey';
 import { ReviewCard } from './ReviewCard';
@@ -713,6 +714,8 @@ export function OwnerConfirmationCard({
   onSendBack: () => void;
 }): JSX.Element {
   const { t } = useLocale();
+  // In a team it may be another member's to decide.
+  const another = useAnswersToAnother();
   const refusal = error && !refused ? ownerDecisionRefusal(error, t) : null;
   // The run's report, the review and its problems are the agent-written words: one flip for all
   // of them (board 04-owner-cards.html).
@@ -743,7 +746,7 @@ export function OwnerConfirmationCard({
         <section className="decision-ask-q">
           <div className="decision-ask-claim owner-confirmation-lead">{view.title}</div>
           <div className="owner-confirmation-yours">
-            {t('projects.confirmTaskYours')}
+            {another ? <WaitingOn /> : t('projects.confirmTaskYours')}
             <span className="owner-confirmation-id">{view.taskId}</span>
           </div>
           <OwnerConfirmationBoxes acceptanceCriteria={view.acceptanceCriteria} report={report} foldCriteria />

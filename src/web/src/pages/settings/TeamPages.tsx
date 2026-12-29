@@ -14,7 +14,7 @@ import { Radio, RadioGroup } from '../../components/ui/Radio';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
 import { refreshAccounts, useSwitchAccount } from '../../lib/accountLinks';
-import { roleAtLeast, ROLE_LABEL, useAccounts, useTeam, type Account, type AccountRole } from '../../lib/accounts';
+import { leavingTeam, roleAtLeast, ROLE_LABEL, useAccounts, useTeam, type Account, type AccountRole } from '../../lib/accounts';
 import { copyText } from '../../lib/clipboard';
 import { isMe, pushAsMeQuery, teamMembersQuery, teamRefusal, visibilityDefaultQuery, type TeamInvite, type TeamMember, type Visibility } from '../../lib/teamAccount';
 import { useToast } from '../../lib/toast';
@@ -60,12 +60,11 @@ function Members({ team }: { team: Account }) {
     description: 'What you shared stays with the team, and your private work there passes to its owners. You can come back only if you are invited again.',
     confirmText: 'Leave team',
     danger: true,
-    onConfirm: async () => {
+    // Home reads the accounts again, without this one.
+    onConfirm: () => leavingTeam(async () => {
       await api('/account/leave', { method: 'POST' }).catch((error: unknown) => { throw new Error(teamRefusal(error)); });
-      const left = await refreshAccounts().catch(() => null);
-      const home = left?.find((account) => account.kind === 'PERSONAL') ?? own;
-      if (home) switchTo(home);
-    },
+      if (own) switchTo(own);
+    }),
   });
   const remove = (member: TeamMember) => setAsking({
     title: `Remove ${member.name || member.email}?`,

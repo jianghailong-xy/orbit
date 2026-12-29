@@ -111,6 +111,9 @@ final class TeamAccountsRequestTests: XCTestCase {
         XCTAssertFalse(sent.emailQueued)
         let push = try await api.answerPushAsMe(.allowed)
         XCTAssertEqual(push, PushAsMe(answer: .allowed, ask: false))
+        try await api.setWorkVisibility(.task, id: "t", .onlyMe)
+        try await api.decideMoveRequest("m", approve: true)
+        try await api.decideMoveRequest("n", approve: false)
         try await api.leaveTeam()
         XCTAssertEqual(log.all.map { $0.replacingOccurrences(of: " \(team)", with: "") }, [
             "GET /api/account/visibility-default",
@@ -119,6 +122,9 @@ final class TeamAccountsRequestTests: XCTestCase {
             "PATCH /api/account/work/task/t/responsible",
             "POST /api/account/invites",
             "PUT /api/account/push-as-me",
+            "PATCH /api/account/work/task/t/visibility",
+            "POST /api/account/move-requests/m/approve",
+            "POST /api/account/move-requests/n/decline",
             "POST /api/account/leave",
         ])
     }

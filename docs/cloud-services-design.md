@@ -26,7 +26,7 @@ Remaining operational knobs to confirm before rollout or Phase 2 start are colle
 | --- | --- | --- |
 | What it is | An HTTP/WebSocket port on a running Linux sandbox given an HTTPS URL | A long-lived service with its own start command, independent of any session |
 | Primary records | `ManagedSandboxRoute` (child of `ManagedSandbox`) | `ManagedService`, `ManagedServiceRelease`, `ManagedServiceSecret`, `ManagedServiceRun` |
-| Lifetime | Follows the sandbox run (TTL 2 h default / 8 h max, 15 m idle, session end) | Runs until stopped or deleted; auto-restarts on crash and recovers after `.3` reboots |
+| Lifetime | Follows the sandbox run (TTL 2 h default / 8 h max, 15 m idle, session end; a failed or stopped run does not end it, see §4.1) | Runs until stopped or deleted; auto-restarts on crash and recovers after `.3` reboots |
 | URL stability | Stable per `(sandbox, port)` across stop/wake until the sandbox is purged | Stable per service across deploys and restarts |
 | Process startup | Started by the agent (`bg_run {sandbox}`) | Supervised by `orbit-sandbox-init` from the recorded start command |
 | Storage & deploy | Existing mutable sandbox PVC | Single chrooted PVC per service, recreate cutover first (C6) |
@@ -155,8 +155,9 @@ Reuses the write-only `owner-requests` secret card ([docs/design/owner-request-s
 ### 4.1 Phase 1: minimal sandbox preview lifecycle (C5)
 
 - A route row lives while its sandbox is kept and serves traffic only while the sandbox is `RUNNING`.
-- When the sandbox stops (`IDLE`, `TTL`, `SESSION_ENDED`, `STOPPED`), `expose-<id>` disappears with the Pod. Visiting the URL renders an Orbit interstitial (*"This preview is stopped"*) linking back to the session — **no Wake-on-HTTP in Phase 1**.
+- When the sandbox stops (`IDLE`, `TTL`, `SESSION_ENDED`, `STOPPED`), `expose-<id>` disappears with the Pod. Visiting the URL renders an Orbit interstitial (*"This preview is stopped"*) linking back to the session, whose Sandboxes row on the web offers **Start again**: the owner's wake, which restarts the saved start command at the same URL with no agent turn — **no Wake-on-HTTP in Phase 1**.
 - **Idle & TTL ([sandbox-sweep.ts](../src/apiserver/src/managed-runners/sandbox-sweep.ts)):** Owner-authenticated proxied requests count as activity for S12's 15-minute idle check (strictly capped by the sandbox's `stopsAt` TTL), whereas unauthenticated public requests do not keep a sandbox awake so bots cannot pin capacity.
+- **Session end ([sandbox-sweep.ts](../src/apiserver/src/managed-runners/sandbox-sweep.ts)):** A sandbox with a route that is not revoked stops with `SESSION_ENDED` only when its session is in Completed or Trash, or ended as `ended`, `completed`, `deleted`, `task_done` or `task_cancelled`. A failed turn, an engine exit, a lost runner, a stopped run (`cancelled`) and a move (`moved`) leave it running until idle or TTL, so the link outlives them.
 - Routes are purged automatically when their sandbox is deleted, expired or recycled.
 
 ### 4.2 Phase 2: single-PVC hosted services (C6)
@@ -187,7 +188,7 @@ All copy and tool descriptions are English. Phase 1 tools gate behind `ORBIT_MAN
 
 | Tool / CLI | Inputs | Returns | Gate |
 | --- | --- | --- | --- |
-| `sandbox_expose` / `orbit sandbox expose <id> <port>` | `id`, `port` (`1024–65535`), `name?`, `visibility?` (`"owner"` default \| `"public"`), `publicMinutes?` (default 1440, max 10080) | `{ preview: { id, url, port, visibility, state, publicUntil?, pendingPublicApproval?, sandboxId } }` | Owner-only: no card; refused in Plan & Don't Ask. Public: **owner card always** (`LOGIN` JWT) |
+| `sandbox_expose` / `orbit sandbox expose <id> <port>` | `id`, `port` (`1024–65535`), `command?`, `cwd?`, `name?`, `visibility?` (`"owner"` default \| `"public"`), `publicMinutes?` (default 1440, max 10080) | `{ preview: { id, url, port, visibility, state, publicUntil?, pendingPublicApproval?, sandboxId } }` | Owner-only: no card; refused in Plan & Don't Ask. Public: refused `PREVIEW_PUBLIC_OFF` while public previews are off, else **owner card always** (`LOGIN` JWT) |
 | `sandbox_unexpose` / `orbit sandbox unexpose <id> <port>` | `id`, `port` | `{ sandboxId, port, unexposed: true }` | Refused in Plan & Don't Ask |
 | `sandbox_list` | unchanged | Existing rows gain `previews[]` | — |
 
@@ -772,7 +773,7 @@ The revoke is of one App. Its owner can make another App, at another address, an
 | --- | --- |
 | Apiserver, permanent public App | 3,000 requests a minute for the App and 600 for each visitor, in independent sliding windows |
 | Apiserver, preview or App with an end date | The existing 120 for the App and 240 for each visitor |
-| Visitor address | The gateway trusts `CF-Connecting-IP` only from Cloudflare's published ranges; the apiserver's `TRUSTED_PROXIES` uses the same list. `gateway/preview-listener/trusted-proxies/cloudflare.conf.example` is the one source, and `scripts/update-cloudflare-ranges.sh` refreshes it and prints the apiserver setting. With no file and no setting, headers are ignored as before |
+| Visitor address | The gateway trusts `CF-Connecting-IP` only from Cloudflare's published ranges; the apiserver's `TRUSTED_PROXIES` uses the same list. `gateway/preview-listener/trusted-proxies/cloudflare.conf.example` is the one source, and `scripts/update-cloudflare-ranges.sh` refreshes it and prints the apiserver setting. Behind a Cloudflare tunnel the gateway trusts the tunnel's one fixed address instead (`gateway/preview-listener/README.md`). With no file and no setting, headers are ignored as before |
 | Before authorization | 200 requests a second for each host with a burst of 400, and 50 for each visitor with a burst of 200, so private, stopped and unknown hosts have a gateway ceiling too. The visitor zone is checked first; many addresses together can still fill the host budget, as intended |
 | Gateway, permanent public App | 200 requests a second for the App with a burst of 400, and 50 for each visitor with a burst of 200. Authorization marks the App for a loopback-only second listener; an old apiserver sends no marker and keeps the old limits, and an old gateway ignores it |
 | Gateway, other hosts | The existing 30 a second for the host with a burst of 60, and 20 for each visitor with a burst of 40. A request refused here has already cost one apiserver authorization and one timed counter hit |

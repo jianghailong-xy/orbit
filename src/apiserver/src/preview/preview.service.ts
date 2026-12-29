@@ -324,7 +324,7 @@ export class PreviewService {
   private stopped(route: RouteRow, navigation: boolean): { kind: 'STOPPED'; html: string; sessionUrl: string; navigation: boolean } {
     const sessionId = route.sandbox?.runsForSessionId ?? route.sandbox?.createdBySessionId ?? null;
     const sessionUrl = sessionId ? `${this.publicOrigin()}/sessions/${uuidToBase62(sessionId)}` : `${this.publicOrigin()}/`;
-    return { kind: 'STOPPED', html: stoppedPreviewHtml(sessionUrl), sessionUrl, navigation };
+    return { kind: 'STOPPED', html: stoppedPreviewHtml(sessionUrl, !!route.sandbox?.runsForSessionId), sessionUrl, navigation };
   }
 
   private publicOrigin(): string {

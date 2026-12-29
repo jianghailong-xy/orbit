@@ -16,7 +16,7 @@ import {
 import type { ProjectPlacement } from './queries';
 import { isSessionListingKey, listingKeyFolder, listingRows, patchListingRows } from './sessionListingData';
 import { refreshDriveSyncs } from './driveSyncs';
-import { accountQuery } from './accounts';
+import { accountQuery, doubtTeam } from './accounts';
 
 // Coalesce a burst of control events (a turn end fires status + approval back-to-back) into a
 // single refetch per list. A second, as the list budget asks (docs/list-freshness-design.md R1): a
@@ -997,7 +997,10 @@ export function ControlPlaneProvider({ children }: { children: ReactNode }) {
     const drop = (): void => {
       if (dropped) return;
       dropped = true;
-      if (!missedEvents) droppedAt = Date.now();
+      if (!missedEvents) {
+        droppedAt = Date.now();
+        doubtTeam(); // The server ends a team's stream for somebody taken out of it. Asked once a gap, not at every retry.
+      }
       missedEvents = true;
       // What the stream said of each session stops being what the tallies count once events go missing; the
       // reconnect reads them again, and each session is judged against what this tab reads of it from then on.

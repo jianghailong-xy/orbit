@@ -1,8 +1,8 @@
 import SwiftUI
 import OrbitKit
 
-// Who sees a session in a team (docs/mocks/team-accounts, boards 4 and 5): the lock in its title, the sheet the title
-// opens, and the same choice for a session about to start. Nothing of it draws in a person's own account.
+// Who sees a session or a task in a team (docs/mocks/team-accounts, boards 4 and 5): the lock in its title, the sheet the
+// title opens, and the same choice for a session about to start. Nothing of it draws in a person's own account.
 
 #if os(iOS)
 /// A phone's session title, in the navigation bar's middle: the lock says the session is private, and a tap opens who can
@@ -34,13 +34,22 @@ struct SessionTitleButton: View {
 }
 #endif
 
-/// The same beside the title where there is room for its word (⑯): the Mac's header and the iPad's.
+/// The same beside the title where there is room for its word (⑯): the Mac's header and the iPad's, and a task's page.
 struct SessionAudienceButton: View {
-    let session: Session
+    let work: WorkRef?
+    let page: WorkKind
     let open: (WorkRef) -> Void
 
+    init(session: Session, open: @escaping (WorkRef) -> Void) {
+        (work, page, self.open) = (WorkRef(session), .session, open)
+    }
+
+    init(task: TaskItem, open: @escaping (WorkRef) -> Void) {
+        (work, page, self.open) = (WorkRef(task), .task, open)
+    }
+
     var body: some View {
-        if let work = WorkRef(session) {
+        if let work {
             Button { open(work) } label: {
                 HStack(spacing: 4) {
                     AudienceLabel(visibility: work.standing.visibility)
@@ -54,8 +63,8 @@ struct SessionAudienceButton: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .accessibilityHint(TeamAccounts.whoCanSeeSession)
-            .accessibilityIdentifier("session-audience")
+            .accessibilityHint(TeamAccounts.whoCanSee(page))
+            .accessibilityIdentifier("\(page.rawValue)-audience")
         }
     }
 }
@@ -72,26 +81,35 @@ struct AudienceLabel: View {
     }
 }
 
-/// Who can see a session: it names what is shared and with how many before the button does it (⑳). The way back is here
+/// Who can see a session or a task: it names what is shared and with how many before the button does it (⑳). The way back is here
 /// too, and says what it cannot undo.
 struct SessionAudienceSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    let sessionID: String
     let opened: WorkRef
+    let page: WorkKind
+    private let read: @MainActor (AppModel) -> WorkRef?
     @State private var busy = false
     @State private var failure: String?
     @State private var handing: WorkRef?
 
-    /// As the session says now: somebody else may change it while this is open.
-    private var work: WorkRef { model.work(of: sessionID) ?? opened }
+    init(sessionID: String, opened: WorkRef) {
+        (self.opened, page, read) = (opened, .session, { $0.work(of: sessionID) })
+    }
+
+    init(taskID: String, opened: WorkRef) {
+        (self.opened, page, read) = (opened, .task, { $0.tasks?.detail.flatMap { $0.id == taskID ? WorkRef($0) : nil } })
+    }
+
+    /// As the page says now: somebody else may change it while this is open.
+    private var work: WorkRef { read(model) ?? opened }
 
     var body: some View {
         let reader = model.accounts.reader(model.user)
         let role = model.accounts.role
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text(TeamAccounts.whoCanSeeSession).font(.headline)
+                Text(TeamAccounts.whoCanSee(page)).font(.headline)
                 Spacer(minLength: 8)
                 #if os(macOS)
                 Button("Close", systemImage: "xmark") { dismiss() }
@@ -104,12 +122,13 @@ struct SessionAudienceSheet: View {
                     row(TeamAccounts.onlyMe, TeamAccounts.onlyMeDetail, chosen: isPrivate) {
                         AccountAvatar(name: model.user?.name ?? model.user?.email ?? "", diameter: 32, font: .orbitMark(32))
                     }
-                    row(team.name, TeamAccounts.teamSees(members: team.memberCount, messages: nil), chosen: !isPrivate) {
+                    row(team.name, page == .session ? TeamAccounts.teamSees(members: team.memberCount, messages: nil)
+                            : TeamAccounts.teamSees(members: team.memberCount, under: work.kind), chosen: !isPrivate) {
                         AccountMark(account: team, size: 32)
                     }
                 }
                 if TeamAccounts.shares(role: role, standing: work.standing, reader: reader) {
-                    note(isPrivate ? TeamAccounts.sharingNote(work) : TeamAccounts.privateNote(work, team: team.name))
+                    note(isPrivate ? TeamAccounts.sharingNote(work, on: page) : TeamAccounts.privateNote(work, on: page, team: team.name))
                     if let failure { Text(failure).font(.orbitLabel).foregroundStyle(.red) }
                     Button { change(to: isPrivate ? .team : .onlyMe) } label: {
                         Text(isPrivate ? TeamAccounts.share(with: team.name) : TeamAccounts.makePrivate)

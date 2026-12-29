@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { api } from '../../api';
-import { refreshAccounts, useSwitchAccount } from '../../lib/accountLinks';
-import { useAccounts, type Account } from '../../lib/accounts';
+import { useSwitchAccount } from '../../lib/accountLinks';
+import { leavingTeam, useAccounts, type Account } from '../../lib/accounts';
 import { teamRefusal } from '../../lib/teamAccount';
 import { useToast } from '../../lib/toast';
 import { Button } from '../ui/Button';
@@ -23,14 +23,13 @@ export function DeleteTeamDialog({ team, members, onClose }: { team: Account; me
   const switchTo = useSwitchAccount();
   const own = useAccounts().find((account) => account.kind === 'PERSONAL');
   const remove = useMutation({
-    mutationFn: () => api<{ purgeBy: string }>('/account', { method: 'DELETE', body: { name: name.trim() } }),
-    onSuccess: async ({ purgeBy }) => {
-      const left = await refreshAccounts().catch(() => null);
+    // Home reads the accounts again, without this one.
+    mutationFn: () => leavingTeam(async () => {
+      const { purgeBy } = await api<{ purgeBy: string }>('/account', { method: 'DELETE', body: { name: name.trim() } });
       onClose();
       message.success(`${team.name} was deleted`, `Its data is erased by ${dayOf(new Date(purgeBy))}.`);
-      const home = left?.find((account) => account.kind === 'PERSONAL') ?? own;
-      if (home) switchTo(home);
-    },
+      if (own) switchTo(own);
+    }),
   });
   const ready = name.trim() === team.name;
   const submit = () => {

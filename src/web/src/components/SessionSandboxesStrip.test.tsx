@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SandboxView } from '@orbit/shared';
+import type { SandboxPreviewView, SandboxView } from '@orbit/shared';
 import payloads from '../test/sandboxPayloads.json';
 import previewPayloads from '../test/sandboxPreviewPayloads.json';
 import androidPayloads from '../test/sandboxAndroidPayloads.json';
@@ -27,10 +27,11 @@ vi.mock('../api', async (importOriginal) => ({
   exposeSandbox: vi.fn(),
   unexposeSandbox: vi.fn(),
   grantPreview: vi.fn(),
+  wakeSandbox: vi.fn(),
 }));
 vi.mock('../lib/clipboard', () => ({ copyText: vi.fn(async () => true) }));
 vi.mock('../lib/toast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
-const { listSandboxes, stopSandbox, exposeSandbox, unexposeSandbox, grantPreview } = await import('../api');
+const { listSandboxes, stopSandbox, exposeSandbox, unexposeSandbox, grantPreview, wakeSandbox } = await import('../api');
 const { copyText } = await import('../lib/clipboard');
 
 const captured = payloads as unknown as {
@@ -650,5 +651,108 @@ describe('sandbox preview rows (captured apiserver payloads)', () => {
     await settle();
     expect(unexposeSandbox).toHaveBeenCalledWith(previewSandbox.id, { port: 3000 });
     openSpy.mockRestore();
+  });
+});
+
+describe('Start again on a stopped preview', () => {
+  const live = previewPayloads.sessionList[0] as unknown as SandboxView;
+  const COMMAND = 'npx vite preview --port 3000';
+  /** The captured sandbox and its owner-only preview, in the states the apiserver gives them on the way from a stop to live. */
+  const scene = (
+    state: SandboxView['state'], preview: SandboxPreviewView['state'], over: Partial<SandboxPreviewView> = {}, row: Partial<SandboxView> = {},
+  ): SandboxView => ({
+    ...live, state, stopReason: state === 'STOPPED' ? 'IDLE' : null, ...row,
+    previews: [{ ...live.previews![0], state: preview, command: COMMAND, ...over }],
+  });
+  const previewRow = () => container.querySelector<HTMLElement>('.sandbox-preview-row')!;
+  const button = (label: string) => [...previewRow().querySelectorAll('button')].find((b) => b.textContent === label);
+  const show = async (row: SandboxView) => {
+    vi.mocked(listSandboxes).mockResolvedValue([row]);
+    await mount(previewPayloads.sessionId);
+    await open();
+  };
+  beforeEach(() => { vi.mocked(wakeSandbox).mockReset(); });
+
+  it('starts the sandbox again and follows it through the queue and its app\'s start to live', async () => {
+    let answer!: (row: SandboxView) => void;
+    vi.mocked(wakeSandbox).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    await show(scene('STOPPED', 'STOPPED'));
+    expect(previewRow().querySelector('code')?.textContent).toBe(COMMAND);
+    expect(previewRow().querySelector('.sandbox-preview-progress')).toBeNull();
+    expect(previewRow().textContent).not.toContain('must start its app');
+
+    await act(async () => button('Start again')!.click());
+    await settle();
+    expect(wakeSandbox).toHaveBeenCalledWith(live.id);
+    expect(button('Starting')!.disabled).toBe(true);
+
+    vi.mocked(listSandboxes).mockResolvedValue([scene('QUEUED', 'STARTING', {}, { queuePosition: 1 })]);
+    await act(async () => answer(scene('QUEUED', 'STARTING')));
+    await settle();
+    const progress = () => previewRow().querySelector('[role="status"]')?.textContent?.trim();
+    expect(progress()).toBe('Waiting for room, then it starts');
+    expect(button('Start again')).toBeUndefined();
+
+    // The sandbox runs before its app answers: the row is read again in seconds, not at the settled half minute.
+    act(() => root.unmount());
+    root = createRoot(container);
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+    vi.mocked(listSandboxes).mockResolvedValue([scene('RUNNING', 'STARTING')]);
+    const flush = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () => root.render(
+      <QueryClientProvider client={client}><SessionSandboxesStrip sessionId={previewPayloads.sessionId} /></QueryClientProvider>,
+    ));
+    await flush(10);
+    await open();
+    expect(progress()).toBe('Starting');
+    vi.mocked(listSandboxes).mockResolvedValue([scene('RUNNING', 'LIVE')]);
+    await flush(3_100);
+    expect(progress()).toBeUndefined();
+    expect(button('Open')!.disabled).toBe(false);
+    expect(button('Start again')).toBeUndefined();
+    client.clear();
+  });
+
+  it('says why a start was refused, and offers it again', async () => {
+    vi.mocked(wakeSandbox).mockRejectedValue(new Error('Sandboxes are turned off for this account in Settings.'));
+    await show(scene('STOPPED', 'STOPPED'));
+    await act(async () => button('Start again')!.click());
+    await settle();
+    expect(previewRow().querySelector('[role="alert"]')?.textContent).toBe("Couldn't start it again: Sandboxes are turned off for this account in Settings.");
+    expect(button('Start again')!.disabled).toBe(false);
+  });
+
+  it('says why a woken sandbox failed, or its app did', async () => {
+    await show(scene('FAILED', 'STOPPED', {}, { failure: 'WAKING did not finish within its deadline' }));
+    expect(previewRow().querySelector('[role="alert"]')?.textContent).toBe("Couldn't start it again: WAKING did not finish within its deadline");
+    expect(button('Start again')).toBeDefined();
+    act(() => root.unmount());
+    root = createRoot(container);
+    await show(scene('RUNNING', 'FAILED', { failure: 'The app exited with code 1.' }));
+    expect(previewRow().querySelector('.sandbox-preview-failure')?.textContent).toBe('The app exited with code 1.');
+  });
+
+  it('with no saved command, says the agent must start the app', async () => {
+    await show(scene('STOPPED', 'STOPPED', { command: null }));
+    expect(button('Start again')).toBeDefined();
+    expect(previewRow().querySelector('code')).toBeNull();
+    expect(previewRow().textContent).toContain('No start command was saved. Start again wakes the sandbox, but the agent must start its app.');
+  });
+
+  it('in a session that was ended, says how to reopen it instead of offering a start that would be undone', async () => {
+    await show(scene('STOPPED', 'STOPPED', {}, { sessionEnded: true, stopReason: 'SESSION_ENDED' }));
+    expect(button('Start again')).toBeUndefined();
+    expect(previewRow().textContent).toContain('This session was ended, which stops its sandboxes. Send it a message to reopen it, then start the preview again.');
+  });
+
+  it.each([
+    ['a revoked preview', scene('STOPPED', 'REVOKED')],
+    ['a sandbox still stopping', scene('STOPPING', 'STOPPED')],
+    ['a sandbox that failed before it ran', scene('FAILED', 'STOPPED', {}, { runStartedAt: null })],
+    ['a live preview', scene('RUNNING', 'LIVE')],
+  ])('does not offer it on %s', async (_what, row) => {
+    await show(row);
+    expect(button('Start again')).toBeUndefined();
   });
 });

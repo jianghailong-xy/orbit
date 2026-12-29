@@ -374,3 +374,54 @@ func TestGuideSandboxesTopicFormatsSandboxesEnabledLink(t *testing.T) {
 		t.Errorf("sandboxes topic still contains bare orbit-settings:sandboxesEnabled URI:\n%s", text)
 	}
 }
+
+// The sandbox topic's two ways to show the user a web app, and who it says can open the link.
+func TestGuideSandboxTopicHasTheTwoPreviewRecipes(t *testing.T) {
+	topic := guideTopicByID("sandbox")
+	rules := strings.Join(topic.Rules, "\n")
+	inOrder := func(name, recipe string, steps ...string) {
+		t.Helper()
+		if !strings.Contains(rules, recipe) {
+			t.Errorf("the sandbox topic does not carry the %s recipe", name)
+		}
+		if strings.Contains(recipe, "seed checkout") || strings.Contains(recipe, "seed: checkout") {
+			t.Errorf("the %s recipe seeds the checkout: %s", name, recipe)
+		}
+		at := 0
+		for _, step := range steps {
+			i := strings.Index(recipe[at:], step)
+			if i < 0 {
+				t.Errorf("the %s recipe lacks %q, or has it out of order: %s", name, step, recipe)
+				return
+			}
+			at += i + len(step)
+		}
+	}
+	inOrder("static", staticPreviewRecipe, "build it on this machine", "sandbox_create with no seed", "copy only the build output",
+		"orbit sandbox cp dist <id>:/work", "sandbox_expose with port 8080", "python3 -m http.server 8080 --directory /work/dist")
+	inOrder("server", serverPreviewRecipe, "sandbox_create with no seed", "without .env and .git", "--exclude='.env*' --exclude=.git",
+		"install and build inside the sandbox", "one start script", "starts the database, then runs the server", "sandbox_expose", "that script as the command")
+	for _, want := range []string{"\"Only you can open this link, signed in to Orbit.\"", "Call a link public only when a tool result says",
+		"PREVIEW_PUBLIC_OFF", "never a localhost link", previewCommandSecretAdvice} {
+		if !strings.Contains(rules, want) {
+			t.Errorf("the sandbox topic's rules do not say %q", want)
+		}
+	}
+	if strings.Contains(rules, "unless the owner approves public access") {
+		t.Error("the sandbox topic still promises public access for the owner's approval")
+	}
+}
+
+// The sandbox topic, the longest a preview's agent reads, comes back whole on both doors.
+func TestGuideSandboxTopicFitsOneAnswer(t *testing.T) {
+	catalogFullestCLIContext(t)
+	doc, err := guideAnswer(cliGuideFacts(discoveryLongExe), "sandbox")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkDiscoveryAnswer(t, "guide sandbox", raw)
+}

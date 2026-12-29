@@ -910,6 +910,12 @@ export interface MessageParams {
   "settings.sandboxesPreviewStateLive": undefined;
   "settings.sandboxesPreviewStateStarting": undefined;
   "settings.sandboxesPreviewStateStopped": undefined;
+  "settings.sandboxesPreviewStartAgain": undefined;
+  "settings.sandboxesPreviewStartQueued": undefined;
+  "settings.sandboxesPreviewStartCommand": undefined;
+  "settings.sandboxesPreviewNoCommand": undefined;
+  "settings.sandboxesPreviewSessionEnded": undefined;
+  "settings.sandboxesPreviewStartFailed": { reason: string };
   "settings.sandboxesPreviewOpen": undefined;
   "settings.sandboxesPreviewCopyUrl": undefined;
   "settings.sandboxesPreviewUrlCopied": undefined;
@@ -8869,6 +8875,10 @@ export interface MessageParams {
   "projects.criteriaSettledWordsGone": undefined;
   "projects.taskReopenExplain": undefined;
   "projects.taskWaitingConfirmation": undefined;
+  "projects.taskNeedsYourConfirmation": undefined;
+  "projects.taskWaitingOnPerson": { name: string };
+  "projects.taskWaitingOnOwners": undefined;
+  "projects.taskWaitingOnFormerMember": undefined;
   "projects.taskUnderReview": undefined;
   "projects.startPolicyComesToYou": undefined;
   "projects.startPolicyLandsInto": undefined;

@@ -118,12 +118,28 @@ object AccountReader {
         if (waits) changed[WAITS_ON_ANOTHER] = JsonPrimitive(true)
         return if (changed == row) row else JsonObject(changed)
     }
+
+    /** A task as [userId] reads it: its runs go by the task, so where another member is in charge they ask the reader nothing. */
+    fun taskForReader(task: JsonObject, userId: String): JsonObject {
+        if (WorkStanding.of(task)?.answersToAnother(userId) != true) return task
+        val runs = task["sessions"] as? JsonArray ?: return task
+        val standing = listOf("visibility", "requestedById", "responsibleId", "handedOverToOwners").mapNotNull { key -> task[key]?.let { key to it } }
+        return JsonObject(task + ("sessions" to JsonArray(runs.map { if (it is JsonObject) forReader(JsonObject(it + standing), userId) else it })))
+    }
 }
 
 /** A piece of a team's work that has its own person and its own visibility: what goes under it follows it, so a session of a task goes
  * by the task, and a task of a project by the project. */
 data class WorkRef(val kind: WorkKind, val id: String, val title: String, val standing: WorkStanding) {
     companion object {
+        /** The work a task goes by: its project where it is in one, else itself. Null in a personal account. */
+        fun ofTask(task: JsonObject?): WorkRef? {
+            val standing = WorkStanding.of(task) ?: return null
+            val project = task!!["project"] as? JsonObject
+            return if (project != null) WorkRef(WorkKind.PROJECT, project.text("id") ?: return null, project.text("title").orEmpty(), standing)
+                else WorkRef(WorkKind.TASK, task.text("id") ?: return null, task.text("title").orEmpty(), standing)
+        }
+
         /** The work a conversation goes by; null in a personal account. */
         fun of(session: JsonObject?): WorkRef? {
             val standing = WorkStanding.of(session) ?: return null
@@ -160,6 +176,10 @@ data class WaitingApproval(val approval: JsonObject) {
     val sessionTitle: String? get() = approval.text("sessionTitle")
     val requestedById: String? get() = approval.text("requestedById")
 }
+
+/** One of `GET /account/move-requests`, which only an Admin or Owner may read. */
+@Serializable
+data class MoveRequest(val id: String, val kind: String, val requestedById: String)
 
 @Serializable
 enum class PushAsMeAnswer { ALLOWED, REFUSED }

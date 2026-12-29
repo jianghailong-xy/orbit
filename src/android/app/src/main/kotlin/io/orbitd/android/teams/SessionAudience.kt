@@ -31,6 +31,7 @@ import io.orbitd.android.R
 import io.orbitd.android.core.teams.AccountRole
 import io.orbitd.android.core.teams.AccountSummary
 import io.orbitd.android.core.teams.TeamAccounts
+import io.orbitd.android.core.teams.WorkKind
 import io.orbitd.android.core.teams.WorkRef
 import io.orbitd.android.core.teams.WorkScope
 import io.orbitd.android.core.teams.WorkVisibility
@@ -43,13 +44,13 @@ import kotlinx.coroutines.launch
 // Who sees a session in a team (docs/mocks/team-accounts, board 5 ⑳; iOS SessionAudienceViews.swift): the lock in its title, the sheet
 // the title opens, and the same choice for a session about to start. Nothing of it draws in a person's own account.
 
-/** A session's title in the header's middle: the lock says the session is private, and a press opens who can see it. A person's own
+/** A session's or a task's title in the header's middle: the lock says it is private, and a press opens who can see it. A person's own
  * account keeps that place for the question the screen answers. */
 @Composable
-internal fun SessionTitleCapsule(title: String, work: WorkRef, open: () -> Unit) {
+internal fun SessionTitleCapsule(title: String, work: WorkRef, page: WorkKind = WorkKind.SESSION, open: () -> Unit) {
     val locked = work.standing.visibility == WorkVisibility.ONLY_ME
     Row(Modifier.height(SESSION_HEADER_PILL_HEIGHT).sessionHeaderPillSurface(CircleShape)
-        .clickable(onClickLabel = TeamAccounts.WHO_CAN_SEE_SESSION, role = Role.Button, onClick = open)
+        .clickable(onClickLabel = whoCanSee(page), role = Role.Button, onClick = open)
         .semantics { contentDescription = "$title, ${if (locked) "only you see it" else "shared with the team"}" }
         .padding(horizontal = 14.dp).testTag("session-audience"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -59,10 +60,12 @@ internal fun SessionTitleCapsule(title: String, work: WorkRef, open: () -> Unit)
     }
 }
 
-/** Who can see a session: it names what is shared and with how many before the button does it. The way back is here too, and says what
- * it cannot undo. [work] is as the session says now: somebody else may change it while this is open. */
+private fun whoCanSee(page: WorkKind) = if (page == WorkKind.TASK) TeamAccounts.WHO_CAN_SEE_TASK else TeamAccounts.WHO_CAN_SEE_SESSION
+
+/** Who can see a session, or the task where that is the [page]: it names what is shared and with how many before the button does it. The way back is here too, and says what
+ * it cannot undo. [work] is as the page says now: somebody else may change it while this is open, and [changed] reads it again. */
 @Composable
-fun SessionAudienceSheet(work: WorkRef, close: () -> Unit) {
+fun SessionAudienceSheet(work: WorkRef, page: WorkKind = WorkKind.SESSION, changed: () -> Unit = {}, close: () -> Unit) {
     val store = LocalAccountsStore.current ?: return
     val accounts = LocalAccounts.current
     val team = accounts.team ?: return
@@ -75,22 +78,22 @@ fun SessionAudienceSheet(work: WorkRef, close: () -> Unit) {
         containerColor = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).testTag("session-audience-sheet"),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(TeamAccounts.WHO_CAN_SEE_SESSION, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+            Text(whoCanSee(page), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 AudienceRow(TeamAccounts.ONLY_ME, TeamAccounts.ONLY_ME_DETAIL, private) {
                     AccountAvatar(accounts.user?.name ?: accounts.user?.email.orEmpty(), LocalOwnPhoto.current, 32.dp, markStyle(32.dp))
                 }
-                AudienceRow(team.name, TeamAccounts.teamSees(team.memberCount, null), !private) { AccountMark(team, 32.dp) }
+                AudienceRow(team.name, if (page == WorkKind.TASK) TeamAccounts.teamSeesTask(team.memberCount) else TeamAccounts.teamSees(team.memberCount, null), !private) { AccountMark(team, 32.dp) }
             }
             if (TeamAccounts.shares(accounts.role, work.standing, accounts.reader)) {
-                Note(if (private) TeamAccounts.sharingNote(work) else TeamAccounts.privateNote(work, team.name))
+                Note(if (private) TeamAccounts.sharingNote(work, page) else TeamAccounts.privateNote(work, team.name, page))
                 failure?.let { FailureLine(it) }
                 Button(onClick = {
                     busy = true
                     scope.launch {
                         failure = store.setVisibility(work, if (private) WorkVisibility.TEAM else WorkVisibility.ONLY_ME)
                         busy = false
-                        if (failure == null) close()
+                        if (failure == null) { changed(); close() }
                     }
                 }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("session-audience-change"), enabled = !busy) {
                     BusyLabel(busy, if (private) TeamAccounts.share(team.name) else TeamAccounts.MAKE_PRIVATE)
@@ -102,7 +105,7 @@ fun SessionAudienceSheet(work: WorkRef, close: () -> Unit) {
             if (TeamAccounts.handsOver(accounts.role, work.standing, accounts.reader)) HandOverLink { handing = true }
         }
     }
-    if (handing) HandOverSheet(work) { handing = false }
+    if (handing) HandOverSheet(work) { handing = false; changed() }
 }
 
 @Composable

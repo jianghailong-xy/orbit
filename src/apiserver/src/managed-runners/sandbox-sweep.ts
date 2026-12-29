@@ -15,6 +15,8 @@ import { SANDBOX_DEPLOYMENT_LABEL, SANDBOX_TERMINATION_GRACE_SECONDS, WINDOWS_SC
 import { SANDBOX_TTL_MAX_MINUTES, UNREQUESTED_STOPS, type SandboxEvent, type SandboxLifecycle } from './sandbox-lifecycle';
 import { isLandingShellStepSandbox } from './sandbox-control';
 import { ctlUnmount, endMount, noteMountMemory } from './sandbox-mount-records';
+import { wokenByOwner } from './sandbox-history';
+import { LIVE_ROUTE, SESSION_END_SELECT, sessionStopsSandbox } from './sandbox-session-end';
 import { sandboxSizes } from './sandbox-sizes';
 import { queuedNotice, spokenWait } from './sandbox-queue';
 import type { SandboxReadiness } from './sandbox-readiness';
@@ -32,7 +34,8 @@ import type { SandboxReadiness } from './sandbox-readiness';
  *   account switch   every sandbox still on its way or running whose account's owner has sandboxes turned off in
  *                    Settings (the preference `sandboxesEnabled`) stops, TURNED_OFF_IN_SETTINGS: the write of that
  *                    preference stops them at once (sandbox-control.ts), and this is what holds if that was cut short
- *   session          one whose session has ended (Completed, Trash, or released) stops, SESSION_ENDED
+ *   session          one whose session has ended (Completed, Trash, or released) stops, SESSION_ENDED. One with a
+ *                    preview outlives a release nobody meant as the end, such as a failed turn (sessionStopsSandbox)
  *   queued           one waiting for room (§16.4) leaves the queue for the same reasons: the switches above, its
  *                    account disabled, its session ended. A queued wake stops with its volume kept; a queued create
  *                    never ran, and nothing of it is kept
@@ -178,7 +181,7 @@ export class SandboxSweep {
   }
 
   /**
-   * The queued sandboxes (§16.4): one whose account was disabled, or whose session has ended, leaves the queue, as a
+   * The queued sandboxes (§16.4): one whose account was disabled, or whose session stops it, leaves the queue, as a
    * running one stops. It would otherwise hold a place in the queue and start for no one.
    */
   private async queued(report: SandboxSweepReport): Promise<void> {
@@ -186,13 +189,14 @@ export class SandboxSweep {
       where: { deploymentId: this.deploymentId, state: 'QUEUED' },
       include: {
         account: { select: ACCOUNT_STATE },
-        runsForSession: { select: { ...TURN_STATE_SELECT, endReason: true, completedAt: true, archivedAt: true, deletedAt: true } },
+        routes: LIVE_ROUTE,
+        runsForSession: { select: SESSION_END_SELECT },
       },
     });
     for (const row of rows) {
       try {
         if (accountOff(row.account)) await this.stop(row, 'ACCOUNT_DISABLED', report);
-        else if (row.runsForSession && sessionHasEnded(row.runsForSession)) await this.stop(row, 'SESSION_ENDED', report);
+        else if (sessionStopsSandbox(row)) await this.stop(row, 'SESSION_ENDED', report);
       } catch (error) {
         this.log.error(`sandbox ${row.id}: the sweep failed on it and tries again next minute: ${(error as Error).message}`);
       }
@@ -205,6 +209,7 @@ export class SandboxSweep {
       where: { deploymentId: this.deploymentId, OR: [{ state: { in: [...RUNNING_STATES] } }, RESETTING] },
       include: {
         account: { select: ACCOUNT_STATE },
+        routes: LIVE_ROUTE,
         runsForSession: {
           select: {
             ...TURN_STATE_SELECT,
@@ -226,7 +231,7 @@ export class SandboxSweep {
           await this.stop(row, 'ACCOUNT_DISABLED', report);
           continue;
         }
-        if (row.runsForSession && sessionHasEnded(row.runsForSession)) {
+        if (sessionStopsSandbox(row)) {
           await this.stop(row, 'SESSION_ENDED', report);
           continue;
         }
@@ -239,7 +244,6 @@ export class SandboxSweep {
           // Only a running sandbox is measured; a stopped one keeps its last value.
           await this.lifecycle.note(row, { diskUsedBytes: BigInt(Math.round(status.disk.usedBytes)), diskMeasuredAt: now });
         }
-        if (typeof status !== 'string' && row.kind === 'LINUX' && row.state === 'RUNNING') await this.lifecycle.previews.reconcile(row.id, status.ingressPorts);
         if (typeof status !== 'string') for (const mount of status.mounts) await noteMountMemory(this.prisma, row.id, mount);
         if (row.stopsAt && now >= row.stopsAt) {
           await this.stop(row, 'TTL', report);
@@ -265,6 +269,7 @@ export class SandboxSweep {
           await this.stop(row, 'IDLE', report);
           continue;
         }
+        if (typeof status !== 'string' && row.kind === 'LINUX' && row.state === 'RUNNING') await this.lifecycle.previews.reconcile(row.id, status.ingressPorts);
         await this.warn(row, lastActiveAt, now);
       } catch (error) {
         this.log.error(`sandbox ${row.id}: the sweep failed on it and tries again next minute: ${(error as Error).message}`);
@@ -337,12 +342,12 @@ export class SandboxSweep {
       report.stopped.push({ id: row.id, reason });
       this.log.log(after.state === 'CANCELLED' ? `sandbox ${row.id} was cancelled (${reason})` : `sandbox ${row.id} is stopping (${reason})`);
     }
-    if (after.stopReason === reason && UNREQUESTED_STOPS.includes(reason)) await this.tellEvent(after, 'STOPPED');
+    if (after.stopReason === reason && UNREQUESTED_STOPS.includes(reason) && !(await wokenByOwner(this.prisma, after))) await this.tellEvent(after, 'STOPPED');
   }
 
   /** §6: five minutes before a TTL or an idle stop, the session it runs for is told, once for each stop time. */
   private async warn(row: ManagedSandbox, lastActiveAt: Date, now: Date): Promise<void> {
-    if (!row.runsForSessionId) return;
+    if (!row.runsForSessionId || await wokenByOwner(this.prisma, row)) return;
     const ephemeral = isEphemeralSandbox(row.kind);
     const retention = row.kind === 'ANDROID' ? 'The device is discarded on stop.' : ephemeral ? 'The machine is discarded on stop.' : 'Its files are kept.';
     const idleStop = new Date(lastActiveAt.getTime() + SANDBOX_IDLE_MS);

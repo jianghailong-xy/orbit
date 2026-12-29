@@ -14560,9 +14560,10 @@ export function WorkspaceView({
       // Named in the card's own words, with how long the run has waited — never a number
       // first. Only when the card below is drawn in this session, so a press always arrives;
       // and not while its report is still with its reviewer, which is somebody else's to look
-      // at first — the card is there, but nothing points the owner at it (contract §5 N1).
+      // at first — the card is there, but nothing points the owner at it (contract §5 N1). Nor, in a
+      // team, while it waits on another member.
       ownerConfirmation={
-        ownerWaiting && ownerConfirmation.data && ownerWaiting.review?.state !== 'UNDER_REVIEW'
+        ownerWaiting && ownerConfirmation.data && ownerWaiting.review?.state !== 'UNDER_REVIEW' && answersToMe({ decider: sessionDecider })
           ? {
               title: ownerConfirmation.data.title,
               ageSeconds: Math.max(
