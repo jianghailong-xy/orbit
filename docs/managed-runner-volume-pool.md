@@ -89,7 +89,8 @@ again.
 1. **The storage class must retain.** `reclaimPolicy: Retain` (the .3 deployment's `runner-data-xfs` does). A fill
    whose PV would be deleted with its claim gives up.
 2. **Rights.** Add to the manager's Role: PersistentVolumeClaims `delete`. Add to its ClusterRole: PersistentVolumes
-   `patch`. Without the pool neither is needed; `kubectl auth can-i` should answer yes to exactly these two more.
+   `patch`. The purge of a closed account needs the same two
+   (docs/managed-runner-design.md, "Deleting the volume of a closed account"), pool or no pool.
 3. **The guard.** Apply `volume-pool-admission-webhook.template.json` with the namespace, the manager's username, the
    Orbit host and its CA bundle filled in, beside the Pod guard (`matchConditions` needs Kubernetes 1.28 or later; 1.30
    for it to be GA). Check: a dry-run delete of any `mr-data-*` claim by the manager is refused `DATA_VOLUME`.

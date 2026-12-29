@@ -78,7 +78,8 @@ Every request needs `Authorization: Bearer <token>`. Anything else is refused wi
   budget (the host less a quarter) ever starts, and the manager reads the cap in `/v1/info` and
   plans for no more. Its purpose is the token's holder: each container was bounded, their number
   was not.
-- **No volume removal, unless an operator turns it on.** The manager never removes a data volume.
+- **No volume removal, unless an operator turns it on.** The manager asks for it only to
+  purge a closed account.
   With `allowVolumeRemoval` off (the default), `DELETE /v1/volumes/…` is refused whoever asks;
   the operations runbook says when to turn it on and how to remove a volume.
 - **Credential and identity as read-only files.** The credential of the container's generation is

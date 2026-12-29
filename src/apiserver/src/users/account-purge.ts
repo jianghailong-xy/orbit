@@ -5,6 +5,8 @@ import { EMAIL_FAILED_ACTIVITY, EMAIL_SENT_ACTIVITY } from '../email/email-outbo
 import { fileGraceMs, offHostPruneAtFor } from '../files/file-retention';
 import { messageOf } from '../files/file-store';
 import { FilesService } from '../files/files.service';
+import { deleteAccountMachineRows, purgeAccountMachines } from '../managed-runners/managed-runner-account-deletion';
+import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import { deleteAccountSandboxRows, purgeAccountSandboxes } from '../managed-runners/sandbox-account-deletion';
 import { deleteAccountServiceRows, purgeAccountServices } from '../managed-runners/service-account-deletion';
 import type { ServiceLifecycle } from '../managed-runners/service-lifecycle';
@@ -124,7 +126,8 @@ const TEAM_ACTIVITY = `(a.type NOT IN ('${EMAIL_SENT_ACTIVITY}', '${EMAIL_FAILED
  * an approval that names no decider would read as one nobody gave.
  *
  * Before the transaction, because it calls Kubernetes: the account's sandboxes are deleted, their Pods and
- * volumes with them (managed-runners/sandbox-account-deletion.ts). While one of them cannot be, the account is
+ * volumes with them (managed-runners/sandbox-account-deletion.ts), and its Cloud Machines' disks
+ * (managed-runners/managed-runner-account-deletion.ts). While one of them cannot be, the account is
  * left as it is for the next sweep. And, in a short transaction of its own because a team is working on those rows, what
  * its teams' work names it by through a foreign key is cleared, and its runners where a team's session ran on one it had
  * added there (`leaveTeamWork`), so that the long one below holds none of them.
@@ -168,6 +171,8 @@ export class AccountPurge implements OnApplicationBootstrap, OnModuleDestroy {
     /** Null or absent: this process has no sandbox runtime, and an account that still holds a sandbox's volume waits. */
     @Optional() @Inject(SANDBOX_RUNTIME) private readonly sandboxes?: SandboxRuntime | null,
     @Optional() @Inject(SERVICE_LIFECYCLE) private readonly services?: ServiceLifecycle | null,
+    /** Null or absent: managed runners are off, and an account whose Cloud Machine still has its disk waits. */
+    @Optional() @Inject(MANAGED_RUNNER_RUNTIME) private readonly machines?: ManagedRunnerRuntime | null,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -232,6 +237,7 @@ export class AccountPurge implements OnApplicationBootstrap, OnModuleDestroy {
     if (!(await this.prisma.user.count({ where: { id: userId, closedAt: { lt: cutoff } } }))) return null;
     await purgeAccountServices(this.prisma, this.services, userId);
     await purgeAccountSandboxes(this.prisma, this.sandboxes, userId);
+    await purgeAccountMachines(this.prisma, this.machines, userId);
     // The content the account's rows name, read before they go: after the commit, these are the bytes to
     // let go of. A row written after this read cannot be the account's: it is disabled, and step 3 holds it.
     const blobs = await this.prisma.$queryRaw<Array<{ sha256: string }>>`
@@ -327,7 +333,7 @@ export class AccountPurge implements OnApplicationBootstrap, OnModuleDestroy {
 
     // 4. What does not cascade from `user` or `account`, children first.
     let rows = 0;
-    rows += await tx.$executeRaw`DELETE FROM managed_runner WHERE owner_id = ${userId}::uuid`;
+    rows += await deleteAccountMachineRows(tx, userId);
     rows += await deleteAccountServiceRows(tx, userId);
     rows += await deleteAccountSandboxRows(tx, userId);
     rows += await tx.$executeRaw`DELETE FROM session WHERE owner_id = ${userId}::uuid`;

@@ -3936,6 +3936,17 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: 'No request waits on it: the worker logs the exhausted conflict, and its next pass finds the Pod gone and the proof recorded and falls asleep then.',
   },
   {
+    at: 'managed-runners/managed-runner-manager.ts#commitDeleted',
+    shape: 'TX_RETRIED',
+    locks: 'managed_runner by id (a compare-and-set on revision, lease holder and DELETING: DELETED, its reservation cleared), then managed_runner_capacity by id (the storage share given back): the order of fallAsleep.',
+    identity: 'The mapping revision and lease under which its volume was seen gone; a second call finds it DELETED and writes nothing.',
+    isolation: '',
+    attempts: 4,
+    replay: 'A rolled-back attempt released nothing; the re-run gives back the same share from the same row, once.',
+    effects: 'None inside. The volume, the storage behind it and the credentials were deleted before the closure.',
+    answer: 'The account purge (users/account-purge.ts) logs it and keeps the account; its next hourly pass finds the volume gone and records it then.',
+  },
+  {
     at: 'managed-runners/managed-runner-manager.ts#commitStopped',
     shape: 'TX_RETRIED',
     locks: 'managed_runner by id (a compare-and-set on revision and lease holder: the proven stop recorded, `terminated`), then runner by id (one conditional UPDATE to OFFLINE, only while it is not already). The order of advance, fence and adoptCredential; the heartbeat writes the runner row alone and the claim takes managed_runner only FOR SHARE, so no cycle. Neither UPDATE changes a key.',
@@ -5372,6 +5383,7 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'projects/landing-fix-handoff.ts#createNextCandidateGenerationAfterStageInTx', under: 'runner-api/integration-job-relay.ts#applyIntegrationJobResult when a W7-triggered STAGE_TASK settles LANDED/ALREADY_LANDED (rank 60): plain reads of prior candidate, codebase, policy, project, and active-candidate check (migration 2274), then openCandidateLanding (project_landing INSERT, rank 60), deterministic-id project_landing_candidate INSERT (rank 60), and PREPARE_CANDIDATE project_integration_job INSERT (rank 60); idempotent on stageJobId' },
   { at: 'users/account-purge.ts#leaveTeamWork', under: "users/account-purge.ts#purge, in a transaction of its own before `eraseRows`: what that unit's `locks` say of it" },
   { at: 'users/account-purge.ts#eraseRows', under: "users/account-purge.ts#purge, whose transaction it is: everything that unit's `locks` describe after the read of the sha256, in that order" },
+  { at: 'managed-runners/managed-runner-account-deletion.ts#deleteAccountMachineRows', under: "users/account-purge.ts#eraseRows, after its rank-ordered pre-locks: one DELETE of the account's managed_runner rows that hold no volume" },
   { at: 'managed-runners/sandbox-account-deletion.ts#deleteAccountSandboxRows', under: "users/account-purge.ts#eraseRows, after its `user` row FOR UPDATE, and users/admin.controller.ts#deleteUser: one DELETE of the account's managed_sandbox rows that name no Pod and no volume, cascading to their managed_sandbox_exec rows" },
   { at: 'sessions/withdrawn-turn-attachments.ts#deleteTurnsKeepingAttachments', under: "sessions.interrupt and sessions.cancelQueuedTurn, each after its session row FOR UPDATE (rank 30), and runnerApi.turnComplete's rank-30 Session transaction through steer-withdraw.ts#settleSteerWithdrawal: a read of the turns `where` names, one attachment UPDATE detaching their files (turn_id NULL), the conversation_turn DELETE (rank 60) by that same `where`, and for a matched turn still there afterwards (a runner took it in between) one attachment UPDATE giving it its files back. No lock beyond the rows it writes, and nothing after commit. Then, when the session row previews one of the deleted messages, one UPDATE of that same session row's preview columns (withdrawn-turn-preview.ts#clearWithdrawnPreview)." },
   { at: 'github/pull-request-door.service.ts#oweMergeAfterFixTurn', under: "sessions.createTurn's send transaction, as its participateSendTransaction hook for the D5 fix turn (docs/design/protected-branch-landing.md §4.6, `pull-request-fix:v1:`), under the Session lock createTurn holds (rank 30): one UPDATE of that session row writing merge_after_turn_at and merge_after_turn_target, so the turn and the merge it owes commit or roll back together" },
@@ -5507,7 +5519,7 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   // Managed runner capacity (migration 0413): the pool's two conditional UPDATEs, run only inside the
   // transaction that records or clears the mapping's share.
   { at: 'managed-runners/managed-runner-capacity.ts#reserveCapacity', under: 'managed-runners/managed-runner-manager.ts#admitted' },
-  { at: 'managed-runners/managed-runner-capacity.ts#releaseCapacity', under: 'managed-runners/managed-runner-manager.ts#fallAsleep, #commitReleasingCompute and #commitSwitch' },
+  { at: 'managed-runners/managed-runner-capacity.ts#releaseCapacity', under: 'managed-runners/managed-runner-manager.ts#fallAsleep, #commitReleasingCompute, #commitDeleted and #commitSwitch' },
   { at: 'managed-runners/managed-volume-pool.ts#take', under: 'managed-runners/managed-runner-manager.ts#claimPooledVolume' },
   { at: 'managed-runners/managed-volume-pool.ts#settle', under: 'managed-runners/managed-runner-manager.ts#recordBacking' },
   // Sandbox admission (docs/sandbox-design.md §5): the rows' own reservations, each written only inside the account's

@@ -44,11 +44,12 @@ import {
   type VolumeAdmissionRequest,
   type VolumePoolAdmissionRow,
 } from './managed-runner-admission';
+import type { PersistentVolume } from './kube-client';
 import { MANAGED_RUNNER_GATE, managedRunnerDisabledError, type ManagedRunnerGate } from './managed-runner-gate';
 import { MANAGED_RUNNER_PREVIEW_GATE, MANAGED_RUNNER_PREVIEW_OFF, type ManagedRunnerPreviewGate } from './managed-runner-preview-gate';
 import { SANDBOX_NAMESPACE, SERVICE_NAMESPACE, type ManagedRunnerProfile } from './managed-runner-profile';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from './managed-runner-runtime';
-import { volumePoolIdOfClaim } from './managed-runner-resources';
+import { runnerIdOfManagedPvc, volumePoolIdOfClaim } from './managed-runner-resources';
 import { MANAGED_RUNNER_SANDBOX_GATE, MANAGED_RUNNER_SANDBOX_OFF, type ManagedRunnerSandboxGate } from './managed-runner-sandbox-gate';
 import { MANAGED_RUNNER_SERVICES_GATE, MANAGED_RUNNER_SERVICES_OFF, accountServicesEnabled, type ManagedRunnerServicesGate } from './managed-runner-services-gate';
 import { sandboxDeploymentId, sandboxPodOfName, WINDOWS_CONTAINER, WINDOWS_INIT } from './managed-sandbox-pods';
@@ -183,13 +184,16 @@ export async function reviewPodAdmission(
   return decidePodAdmission(request, mappings, podAdmissionPolicy(profile), pool);
 }
 
+const DELETED_MAPPING_SELECT = { runnerId: true, managementState: true, pvcUid: true, pvUid: true, podUid: true } as const;
+
 /**
  * The guard's second configuration (deploy/managed-runner/admission/volume-pool-admission-webhook.template.json): the
- * manager's claim deletes in the runners' namespace and its PV updates, each with the pool row it names resolved in
- * the database — a claim by the row id in its name, a PV by its own UID — never from the object's labels.
+ * manager's claim deletes in the runners' namespace and its PV updates, each with the pool row or the mapping it names
+ * resolved in the database — a claim by the id in its name, a PV by its own UID or by the runner's claim it is bound
+ * to — never from the object's labels.
  */
 export async function reviewVolumePoolAdmission(
-  prisma: Pick<PrismaService, 'managedVolumePool'>,
+  prisma: Pick<PrismaService, 'managedVolumePool' | 'managedRunner'>,
   profile: ManagedRunnerProfile,
   request: VolumeAdmissionRequest,
 ): Promise<PodAdmissionDecision> {
@@ -198,12 +202,17 @@ export async function reviewVolumePoolAdmission(
   if (request.resource?.resource === 'persistentvolumeclaims') {
     const id = request.userInfo?.username === policy.managerUsername ? volumePoolIdOfClaim(request.name) : null;
     const row = id ? await prisma.managedVolumePool.findFirst({ where: { id, ...location }, select: VOLUME_POOL_ADMISSION_SELECT }) : null;
-    return decideVolumePoolClaimDelete(request, row, policy);
+    const runnerId = request.userInfo?.username === policy.managerUsername ? runnerIdOfManagedPvc(request.name ?? '') : null;
+    const mapping = runnerId ? await prisma.managedRunner.findFirst({ where: { runnerId, ...location }, select: DELETED_MAPPING_SELECT }) : null;
+    return decideVolumePoolClaimDelete(request, row, policy, mapping);
   }
   if (request.resource?.resource === 'persistentvolumes') {
     const uid = request.userInfo?.username === policy.managerUsername ? request.oldObject?.metadata?.uid : undefined;
     const row = uid ? await prisma.managedVolumePool.findFirst({ where: { pvUid: uid, ...location }, select: VOLUME_POOL_ADMISSION_SELECT }) : null;
-    return decideVolumePoolPvUpdate(request, row, policy);
+    const claim = uid ? (request.oldObject as PersistentVolume).spec?.claimRef?.name : undefined;
+    const runnerId = claim ? runnerIdOfManagedPvc(claim) : null;
+    const mapping = runnerId ? await prisma.managedRunner.findFirst({ where: { runnerId, ...location, managementState: 'DELETING' }, select: DELETED_MAPPING_SELECT }) : null;
+    return decideVolumePoolPvUpdate(request, row, policy, mapping);
   }
   return { allowed: false, code: 'UNEXPECTED_RESOURCE', message: `the volume guard reviews claims and PVs, not ${request.resource?.resource ?? 'nothing'}` };
 }
