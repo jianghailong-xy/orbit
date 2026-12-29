@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { enterAccount, setAccounts, type Account } from '../../lib/accounts';
 import { TeamAuditLogPage } from './TeamAuditLogPage';
 
 vi.mock('../../api', async (original) => ({ ...(await original<typeof import('../../api')>()), api: vi.fn() }));
@@ -29,6 +30,8 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  enterAccount(null);
+  setAccounts(null);
   apiMock.mockReset();
 });
 
@@ -79,4 +82,29 @@ it('says so when the log cannot be read, and offers to try again', async () => {
   log = {};
   await open();
   expect(container.querySelector('[role="alert"]')!.textContent).toContain('Couldn’t load the audit log');
+});
+
+it('follows the team Settings is open in without offering a switcher to another team', async () => {
+  const harbor: Account = { id: 't1', kind: 'TEAM', name: 'Harbor', slug: 'harbor', role: 'OWNER', memberCount: 3, waitingCount: 0 };
+  const pier: Account = { id: 't2', kind: 'TEAM', name: 'Pier', slug: 'pier', role: 'ADMIN', memberCount: 2, waitingCount: 0 };
+  const dock: Account = { id: 't3', kind: 'TEAM', name: 'Dock', slug: 'dock', role: 'MEMBER', memberCount: 2, waitingCount: 0 };
+  accounts = [MINE, harbor, pier, dock];
+  log = { 't2 /account/audit-log': { entries: [entry('e1', 'Olive', 'created Pier')], nextBefore: null } };
+  setAccounts([
+    { id: 'me', kind: 'PERSONAL', name: 'Ada', slug: 'me', role: 'OWNER', memberCount: 1, waitingCount: 0 },
+    harbor,
+    pier,
+    dock,
+  ]);
+  enterAccount(pier);
+  await open();
+  expect(container.textContent).toContain('Who changed what in Pier');
+  expect(lines()).toEqual(['Olive created Pier']);
+  expect(container.querySelector('[aria-label="Team"]')).toBeNull();
+
+  // In a team where the reader is only a member, another team's audit log does not show in its place.
+  act(() => root.unmount());
+  enterAccount(dock);
+  await open();
+  expect(container.textContent).toContain('Only the owners and admins of a team can read its audit log.');
 });

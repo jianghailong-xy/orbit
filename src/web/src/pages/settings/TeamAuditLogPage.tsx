@@ -4,6 +4,7 @@ import { SettingsCard, SettingsHeader, SettingsRow } from '../../components/sett
 import { Button } from '../../components/ui/Button';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
+import { useTeam } from '../../lib/accounts';
 import { AUDIT_CATEGORY, auditedTeamsQuery, auditTime, teamAuditQuery, type AccountRow } from '../../lib/teamAudit';
 import { TEAM_AUDIT_PAGE } from './settingsIndex';
 
@@ -13,9 +14,12 @@ import { TEAM_AUDIT_PAGE } from './settingsIndex';
  * the server refuses anybody else, and every sentence is the server's. `?team=` says which, for somebody who runs several.
  */
 export function TeamAuditLogPage() {
+  const activeTeam = useTeam();
   const [params, setParams] = useSearchParams();
   const teams = useQuery(auditedTeamsQuery());
-  const team = teams.data?.find(({ id }) => id === params.get('team')) ?? teams.data?.[0];
+  const team = activeTeam
+    ? teams.data?.find(({ id }) => id === activeTeam.id)
+    : (teams.data?.find(({ id }) => id === params.get('team')) ?? teams.data?.[0]);
   return (
     <div className="settings-page">
       <SettingsHeader
@@ -26,7 +30,7 @@ export function TeamAuditLogPage() {
             : undefined
         }
         action={
-          team && teams.data!.length > 1 ? (
+          !activeTeam && team && teams.data!.length > 1 ? (
             <Select
               aria-label="Team"
               options={teams.data!.map(({ id, name }) => ({ value: id, label: name ?? id }))}

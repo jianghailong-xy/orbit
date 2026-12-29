@@ -373,6 +373,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
           drive,
           sandboxes,
           audited,
+          team: team ? { name: team.name, manages } : null,
           services,
           wikis: wikis.map(({ space, name }) => ({ slug: space.slug, name, repository: space.repoUrlNorm })),
         }, t)}
