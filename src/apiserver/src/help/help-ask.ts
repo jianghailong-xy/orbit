@@ -33,7 +33,7 @@ import {
 import { HelpAskActions } from './help-ask-actions';
 import { HelpAskFeedbacks, helpAdminFor } from './help-ask-feedback';
 import { HelpAskProbes } from './help-ask-probes';
-import { draftText, proposalRules, splitProposal, type GuideProposal } from './help-ask-proposals';
+import { draftText, feedbackTooEarly, proposalRules, splitProposal, type GuideProposal } from './help-ask-proposals';
 import { readMachines, readQuota, readSessions, readTasks } from './help-ask-reads';
 import { helpAskTitle, readHelpAskPage, readPageOrNull } from './help-ask-marker';
 import { fixedFailureAnswer, isFailureOrigin, readGuideFailure } from './help-failure-answer';
@@ -421,9 +421,11 @@ export class HelpAsk {
       }, process.env, draft.write);
       // A proposal line is taken out of every answer; it becomes a card only where cards are allowed.
       const { text: said, proposal, brokenFeedback } = splitProposal(answered);
-      const card = cards && proposal ? await this.cardFor(ownerId, id, proposal, language, account) : null;
+      // A card offered beside the question it still needs answered waits for the answer.
+      const early = !!proposal && feedbackTooEarly(proposal, said, earlier.filter((m) => m.role === 'assistant').map((m) => m.text));
+      const card = cards && proposal && !early ? await this.cardFor(ownerId, id, proposal, language) : null;
       // The person answered questions for a report: one that could not be drafted says so.
-      const lost = cards && !card && (brokenFeedback || proposal?.kind === 'send-feedback');
+      const lost = cards && !card && !early && (brokenFeedback || proposal?.kind === 'send-feedback');
       const text = lost ? `${said}\n\n${uiTranslator(language).t('server.helpAskFeedbackDraftFailed')}`.trim() : said;
       reply = { role: 'assistant', text, classifiedContext: true, at: new Date().toISOString(), ...(card ? { card } : {}) };
     } catch (error) {

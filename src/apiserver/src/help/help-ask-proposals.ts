@@ -65,6 +65,22 @@ export function draftText(answer: string): string {
   return last >= 0 && BLOCK_START.startsWith(text.slice(last)) ? text.slice(0, last).trimEnd() : text;
 }
 
+/** What a report cannot do without, from the person's own words: what `proposalRules` tells the model to ask for. */
+const NEEDED: Readonly<Record<string, readonly string[]>> = { bug: ['did', 'happened', 'often'], request: ['difficulty', 'wish'] };
+/** How many times the guide may ask before it offers the card with what it has. */
+const FEEDBACK_QUESTIONS = 3;
+const asks = (text: string) => /[?？][\s*_)）]*$/mu.test(text);
+
+/**
+ * Whether an answer offers its Send feedback card too early: it still asks for a detail the report lacks. The card then
+ * waits for the person's reply, unless they were asked FEEDBACK_QUESTIONS times already. `earlier` is the answers before it.
+ */
+export function feedbackTooEarly(proposal: GuideProposal, text: string, earlier: readonly string[]): boolean {
+  if (proposal.kind !== 'send-feedback' || !asks(text) || earlier.filter(asks).length >= FEEDBACK_QUESTIONS) return false;
+  const { fields } = proposal;
+  return (NEEDED[String(fields.feedback)] ?? []).some((name) => typeof fields[name] !== 'string' || (fields[name] as string).trim() === '');
+}
+
 /** The reason the model gave, as a card shows it under "The assistant's reason": one line, cut short. */
 export function proposalReason(fields: Readonly<Record<string, unknown>>): string {
   return typeof fields.reason === 'string' ? fields.reason.replace(/\s+/gu, ' ').trim().slice(0, 300) : '';

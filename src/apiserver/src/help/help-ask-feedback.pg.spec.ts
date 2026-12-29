@@ -120,6 +120,9 @@ test('the Send feedback card: one task in an admin\'s list, and only by the pers
       assert.match(lost.messages[1].text, /The report could not be drafted\. Ask again to retry\.$/u);
       assert.ok(!lost.messages[1].text.includes('orbit_action'));
     }
+    // Asked and offered at once: the question stands and the card waits for its answer, with nothing said to be lost.
+    const asking = await ask(memberToken, propose(BUG).replace('Here is the report.', 'Does it happen every time?'));
+    assert.deepEqual([asking.feedback, asking.messages[1].text], [[], 'Does it happen every time?']);
     assert.equal(await rows(), 0);
   });
 

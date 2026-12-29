@@ -557,6 +557,10 @@ removes the only scrubbing Ask has. The sent card shows the text as it was sent.
 **Also to update,** or the specs fail: `pat-owner-channel-routes.ts`, `tenant-isolation-cases.ts`, the write inventory,
 the migration ledger, the API reference, and both locales with the generated string files.
 
+**A card never comes with a question it still needs answered** (reported by the owner, 2026-12-29). The model sometimes
+asked how often a bug happens and offered the card in the same answer, so the report said "Not given". The server now
+holds such a card back until the person replies, unless they were already asked three times.
+
 **Reviewed 2026-12-29** by Claude Fable 5.2 (twice, the second time after the owner's changes) and Gemini 4 Carbon.
 Both said to build it with changes, and those are above. Not taken: Carbon would cut the interview and keep a way in
 without the model; the owner decided both. An unclassified failure whose follow-up is never asked, and a server without a
