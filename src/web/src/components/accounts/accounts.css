@@ -464,9 +464,25 @@ button.work-access[data-popup-open] {
 .orbit-tasklist.in-team .row-actions {
   right: 36px;
 }
-.task-title-cell > .work-line {
+.task-access-line {
+  display: flex;
   flex-basis: 100%;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
   line-height: 1.3;
+  white-space: nowrap;
+}
+.task-access-line > .work-line {
+  display: block;
+}
+.task-access-line > .work-line > .work-lock {
+  margin-right: 4px;
+}
+/* The title gives way to what stands beside it, rather than sending it to a third line over the next row. */
+.orbit-tasklist.in-team .task-title-cell.has-hold > .task-title {
+  flex: 1 1 0;
+  max-width: max-content;
 }
 .work-waits {
   flex: none;

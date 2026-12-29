@@ -145,6 +145,24 @@ export function useDeciderOf(work: WorkAccess | null | undefined): Decider | und
     : { userId: responsibleId ?? null, admins: false, you: isMe(responsibleId) };
 }
 
+/** Whom a task's confirmation waits for, where that is not the reader. Null where it is, and in a personal account. */
+export function useConfirmationWaitsOn(work: WorkAccess | null | undefined): string | null {
+  const { t } = useLocale();
+  const { nameOf } = useTeamPeople();
+  const decider = useDeciderOf(work);
+  if (!decider || decider.you) return null;
+  if (!decider.userId) return t('projects.taskWaitingOnOwners');
+  const name = nameOf(decider.userId);
+  return name ? t('projects.taskWaitingOnPerson', { name }) : t('projects.taskWaitingOnFormerMember');
+}
+
+/** On a team's row of a task that waits to be confirmed: that it needs the reader, or whom it waits for. */
+export function ConfirmationWaits({ work }: { work: WorkAccess }) {
+  const { t } = useLocale();
+  const another = useConfirmationWaitsOn(work);
+  return work.visibility ? <span className="work-waits">{another ?? t('projects.taskNeedsYourConfirmation')}</span> : null;
+}
+
 /** Whether the card being drawn waits for somebody else. */
 export const useAnswersToAnother = (): boolean => !answersToMe(useContext(AnswererCtx));
 
@@ -156,6 +174,9 @@ export function useWaitingOn(): string {
   if (!decider || decider.you) return t('sessions.ownerRequestWaitingOnYou') || WAITING_ON_YOU;
   return `Waiting on ${decider.admins ? 'an admin' : nameOf(decider.userId) ?? 'nobody yet'}`;
 }
+
+/** The same, where the card itself reads nothing. */
+export const WaitingOn = () => <>{useWaitingOn()}</>;
 
 /**
  * Who the cards of somebody else's conversation wait for, said on its row: null when one is the reader's to answer. Not

@@ -49,8 +49,9 @@ import {
 } from '../lib/taskFilters';
 import { useMayWork, useTeam } from '../lib/accounts';
 import { useListScope } from '../lib/listScope';
-import { useTeamPeople, waitsOnAnother, type WorkAccess } from '../lib/teamAccount';
+import { type WorkAccess } from '../lib/teamAccount';
 import { PageAccountChip } from '../components/accounts/AccountMark';
+import { ConfirmationWaits } from '../components/accounts/WorkInCharge';
 import { InCharge, MineTeam, WorkLine, WorkMark } from '../components/accounts/WorkVisibility';
 import { activeTasksQuery, labelSummaryQuery, sessionQuery, taskCountsQuery } from '../lib/queries';
 import { listPollMs, streamDown } from '../lib/listBudget';
@@ -549,7 +550,6 @@ export function TaskListView() {
   const team = useTeam();
   const mayWork = useMayWork();
   const [whose, setWhose] = useListScope('tasks');
-  const { nameOf } = useTeamPeople();
 
   // Every view — all tasks, one user list, the unlisted bucket — pages through the same cursor
   // endpoint, which executes the status/title/list filters server-side, so even an owner with
@@ -1250,9 +1250,7 @@ export function TaskListView() {
             </span>
           </Tooltip>
           <WaitingOnYouTaskBadge taskId={r.id} />
-          {r.awaitingOwnerConfirmation && waitsOnAnother(access) && (
-            <span className="work-waits">Waiting on {nameOf(access.responsibleId) ?? 'a former member'}</span>
-          )}
+          {onAccountHold && r.awaitingOwnerConfirmation && <ConfirmationWaits work={access} />}
           {onAccountHold && access.visibility === 'PRIVATE' && <WorkMark work={access} />}
           {/* The sweep holds it for a sign-in (the server's `hold`): Held, why, and Sign in. */}
           {r.hold && !r.running && !r.queued ? <TaskSignInHoldNote hold={r.hold} /> : null}
@@ -1301,7 +1299,13 @@ export function TaskListView() {
               </time>
             </Tooltip>
           ) : null}
-          {!onAccountHold && <WorkLine work={access} scope={whose} />}
+          {/* The row is one height, so what it waits for leads that line rather than taking one of its own. */}
+          {!onAccountHold && access.visibility && (
+            <span className="task-access-line">
+              {r.awaitingOwnerConfirmation && <ConfirmationWaits work={access} />}
+              <WorkLine work={access} scope={whose} />
+            </span>
+          )}
         </div>
         {showAssigneeCol && (
           <div className="task-creator">
