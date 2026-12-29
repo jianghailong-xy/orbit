@@ -346,7 +346,7 @@ func TestIntegrateCandidateLandingStepShellOverlayCwdLogsAndMutatedTree(t *testi
 		}
 	})
 
-	t.Run("enforces post-exit CHECK_MUTATED_TREE even on exit 0", func(t *testing.T) {
+	t.Run("enforces the post-exit tree check even on exit 0", func(t *testing.T) {
 		cmd := IntegrationJobCommand{
 			JobID:              "job-step-mutated",
 			Kind:               "LANDING_STEP_SHELL",

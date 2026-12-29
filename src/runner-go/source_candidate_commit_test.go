@@ -250,7 +250,7 @@ func TestCheckMutatedTreeEnforcesCleanCandidateCheckout(t *testing.T) {
 		}
 	})
 
-	t.Run("tracked file modification triggers CHECK_MUTATED_TREE on LANDING_VERIFIER", func(t *testing.T) {
+	t.Run("tracked file modification fails the tree check on LANDING_VERIFIER", func(t *testing.T) {
 		job, dir := makeSession("sess-tracked", openedByLandingVerifier)
 		if err := os.WriteFile(filepath.Join(dir, "app.go"), []byte("package app // mutated\n"), 0o644); err != nil {
 			t.Fatal(err)
@@ -272,7 +272,7 @@ func TestCheckMutatedTreeEnforcesCleanCandidateCheckout(t *testing.T) {
 		}
 	})
 
-	t.Run("untracked non-ignored file triggers CHECK_MUTATED_TREE", func(t *testing.T) {
+	t.Run("untracked non-ignored file fails the tree check", func(t *testing.T) {
 		job, dir := makeSession("sess-untracked", openedByPolicyGate)
 		if err := os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("oops\n"), 0o644); err != nil {
 			t.Fatal(err)
@@ -286,7 +286,7 @@ func TestCheckMutatedTreeEnforcesCleanCandidateCheckout(t *testing.T) {
 		}
 	})
 
-	t.Run("moved HEAD triggers CHECK_MUTATED_TREE", func(t *testing.T) {
+	t.Run("moved HEAD fails the tree check", func(t *testing.T) {
 		job, dir := makeSession("sess-head-moved", openedByLandingVerifier)
 		mustGit(t, dir, "config", "user.email", "test@orbit.local")
 		mustGit(t, dir, "config", "user.name", "Test")
