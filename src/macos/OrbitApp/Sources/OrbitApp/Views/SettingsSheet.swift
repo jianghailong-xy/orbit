@@ -149,7 +149,7 @@ struct SettingsSheet: View {
             // Sessions) would otherwise get a large title drawn over its first row.
             case .settingsPage(let page):     SettingsPageView(page: page).navigationBarTitleDisplayMode(.inline)
             case .accountPool(let poolID):    AccountPoolSettingsPage(poolID: poolID).teamAdminOnly()
-            case .sharedPool(let poolID):     SharedPoolSettingsPage(poolID: poolID)
+            case .sharedPool(let poolID):     SharedPoolSettingsPage(poolID: poolID).teamMembersOnly()
             case .providerDetail(let providerID): ProviderDetailSettingsPage(providerID: providerID).teamAdminOnly()
             // Storage's Drive card, then that page's Trash row, pushed through `AppModel.push`.
             case .driveSpace:                 DriveSpacePage().navigationBarTitleDisplayMode(.inline)
@@ -1679,7 +1679,7 @@ struct AccountPoolSettingsPage: View {
                         }
                     }
             } else {
-                AccountPoolPageView(pool: pool, pause: { member, minutes in
+                AccountPoolPageView(pool: pool, pause: !model.accounts.manages ? nil : { member, minutes in
                     await agents.pausePoolMember(pool, member: member, durationMinutes: minutes)
                 }, health: health)
                 .task { await model.runners?.loadHealth() }
@@ -1731,8 +1731,8 @@ struct ProviderDetailSettingsPage: View {
             } else {
                 DeepSeekKeyPageView(key: provider, reading: agents.deepSeekBalances[providerID],
                                     refresh: { await agents.refreshDeepSeekBalance(providerID) },
-                                    edit: agents.keyEditActions(providerID, fix: { model.openKeyFix($0) }),
-                                    delete: {
+                                    edit: model.accounts.manages ? agents.keyEditActions(providerID, fix: { model.openKeyFix($0) }) : nil,
+                                    delete: !model.accounts.manages ? nil : {
                                         if let failure = await agents.deleteKey(providerID) { return failure }
                                         dismiss()
                                         return nil
@@ -1746,7 +1746,7 @@ struct ProviderDetailSettingsPage: View {
 
 /// A Codex pool the account is in as one of its people — a shared pool, or somebody else's own — run from
 /// here: each press goes to the server, and the pool it answers with is the one drawn. Deleting the pool
-/// (its owner) or leaving it (anybody else) closes the page.
+/// (its owner, or a team's admins) or leaving it (anybody else) closes the page.
 struct SharedPoolSettingsPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -1755,13 +1755,14 @@ struct SharedPoolSettingsPage: View {
 
     var body: some View {
         if let pools = model.sharedPools, let pool = pools.pool(poolID),
-           let page = CodexPoolPage(own: nil, access: pool) {
+           let page = CodexPoolPage(own: nil, access: pool, teamName: model.accounts.team?.name) {
             CodexPoolPageView(page: page, accountActions: accountActions(pools, pool),
                               accessActions: poolAccessActions(pools, pool),
-                              exit: { await close(pools, pool, delete: page.mine) },
+                              exit: { await close(pools, pool, delete: page.deletes) },
                               pause: { member, minutes in
                                   await pools.pauseMember(pool, member: member, durationMinutes: minutes)
                               },
+                              openMembers: { model.openTeamSettings(.members) },
                               health: model.runners.map(AccountHealthRows.init) ?? AccountHealthRows())
                 .task { await model.runners?.loadHealth() }
                 .task(id: page.pool.members.map(\.pausedUntil)) {

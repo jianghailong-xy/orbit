@@ -70,6 +70,8 @@ object ManagementFixture {
     @Volatile var runnerAlias = "Old alias"
     @Volatile var runnerCapacity = 2
     @Volatile var poolLabel = "Team Codex"
+    /** The pool a team has, listed among the shared ones and read by its id; null leaves the account its own pool. */
+    @Volatile var teamPool: String? = null
     @Volatile var theme = "system"
     @Volatile var uiLanguage: String? = null
     @Volatile var shareFails = false
@@ -174,7 +176,7 @@ object ManagementFixture {
     @Volatile private var opened = 0
 
     fun reset() {
-        calls.clear(); workspaceName = "Alpha"; runnerAlias = "Old alias"; runnerCapacity = 2; poolLabel = "Team Codex"; theme = "system"; uiLanguage = null; shareFails = false; accessFails = false
+        calls.clear(); workspaceName = "Alpha"; runnerAlias = "Old alias"; runnerCapacity = 2; poolLabel = "Team Codex"; teamPool = null; theme = "system"; uiLanguage = null; shareFails = false; accessFails = false
         wikiLinks = false
         viewerRole = "ADMIN"; viewerCreates = true; membersCanAdd = false; membersCanAddAccounts = false; loginState = "ACTIVE"
         secondRunner = false; runnerOnline = true; runnerTwoOnline = true; runnerOrder = listOf(RUNNER, RUNNER_TWO); removedRunners = emptySet(); selfUpdate = null
@@ -355,10 +357,10 @@ object ManagementFixture {
                 api.method == HttpMethod.DELETE -> ok("{}")
                 else -> ok(link())
             }
-            "providers/pools" -> ok(pools())
+            "providers/pools" -> ok(if (teamPool == null) pools() else "[]")
             "share-links" -> ok(links(api.query))
-            "providers/shared-pools" -> ok("[]")
-            "providers/shared-pools/$POOL" -> if (accessFails) fail(503, "pool read failed") else ok(access())
+            "providers/shared-pools" -> ok(teamPool?.let { "[$it]" } ?: "[]")
+            "providers/shared-pools/$POOL" -> if (accessFails) fail(503, "pool read failed") else ok(teamPool ?: access())
             else -> when {
                 path.startsWith("runners/$RUNNER/attention/") && path.endsWith("/fix") && api.method == HttpMethod.POST -> path.split('/')[3].let { kind ->
                     agentFixBodies += "$kind ${api.body!!.decodeToString()}"

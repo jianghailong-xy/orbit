@@ -200,6 +200,7 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
     'POST /help/ask/:id/checks/:checkId/discard',
     'POST /help/ask/:id/actions/:actionId/approve',
     'POST /help/ask/:id/actions/:actionId/dismiss',
+    'POST /help/ask/:id/feedback/:feedbackId',
     'POST /integrations/feishu/connect-codes',
     'DELETE /integrations/feishu/owner',
     'POST /integrations/feishu/test',

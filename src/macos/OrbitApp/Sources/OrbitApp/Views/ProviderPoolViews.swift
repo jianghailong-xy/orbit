@@ -82,6 +82,8 @@ struct CodexPoolPageView: View {
     /// Delete the pool (its owner) or leave it (anybody else).
     let exit: () async -> String?
     var pause: ((PoolMember, Int?) async -> String?)? = nil
+    /// A team's pool: the team's members page, where its people are changed.
+    var openMembers: () -> Void = {}
     var now: Date = Date()
     /// A login or key an account refused: the provider's words, the next trial and Check again (contract §4).
     var health = AccountHealthRows()
@@ -99,7 +101,7 @@ struct CodexPoolPageView: View {
     @State private var notice: String?
 
     private var pool: ProviderPool { page.pool }
-    private var card: WhoCanUseIt? { page.access.map { WhoCanUseIt(pool: $0, accounts: page.accounts) } }
+    private var card: WhoCanUseIt? { page.access.map { WhoCanUseIt(pool: $0, accounts: page.accounts, teamName: page.teamName) } }
 
     var body: some View {
         TeamForm {
@@ -108,7 +110,9 @@ struct CodexPoolPageView: View {
             if let card {
                 whoCanUseIt(card)
             }
-            exitSection
+            if page.showsExit {
+                exitSection
+            }
         }
         .navigationTitle(pool.label)
         .navigationBarTitleDisplayMode(.inline)
@@ -203,7 +207,7 @@ struct CodexPoolPageView: View {
                                 signOut: { signingOut = login })
                 health.row(AccountHealth.block(health.blocks, poolID: pool.id, account: login.fingerprint), now: now)
                     .padding(.leading, 40)
-                pauseControls(member, canManage: canSignOut)
+                pauseControls(member, canManage: page.access.map { SharedPoolPage.canPause(login, in: $0) } ?? page.mine)
                     .padding(.leading, 40)
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -231,7 +235,7 @@ struct CodexPoolPageView: View {
                 }
                 health.row(AccountHealth.block(health.blocks, providerID: member.id), now: now)
                     .padding(.leading, 40)
-                pauseControls(member, canManage: SharedPoolPage.canRemove(key, in: access))
+                pauseControls(member, canManage: SharedPoolPage.canPause(key, in: access))
                     .padding(.leading, 40)
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -344,6 +348,12 @@ struct CodexPoolPageView: View {
                         Text(SharedPoolPage.removePersonNote(l10n))
                     }
             }
+            if let note = card.teamNote {
+                Text(note)
+                    .font(.orbitListSubtitle)
+                    .foregroundStyle(.secondary)
+                Button(WhoCanUseIt.teamMembers, action: openMembers)
+            }
             if card.addsPeople {
                 Button { sheet = .share } label: {
                     Label(WhoCanUseIt.addPeople(l10n), systemImage: "person.badge.plus")
@@ -354,14 +364,14 @@ struct CodexPoolPageView: View {
         }
         if card.showsRule {
             Section {
-                Toggle(WhoCanUseIt.ruleTitle(l10n), isOn: Binding(
+                Toggle(card.keysRule(l10n).title, isOn: Binding(
                     get: { membersCanAdd ?? card.pool.membersCanAdd },
                     set: { value in
                         membersCanAdd = value
                         setRule(UpdateSharedPoolRequest(membersCanAdd: value))
                     }))
                 // The accounts' own rule, beside the keys' (migration 0371).
-                Toggle(WhoCanUseIt.ruleAccountsTitle(l10n), isOn: Binding(
+                Toggle(card.accountsRule(l10n).title, isOn: Binding(
                     get: { membersCanAddAccounts ?? card.pool.membersCanAddAccounts },
                     set: { value in
                         membersCanAddAccounts = value
@@ -369,8 +379,8 @@ struct CodexPoolPageView: View {
                     }))
             } footer: {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(WhoCanUseIt.ruleHint(l10n))
-                    Text(WhoCanUseIt.ruleAccountsHint(l10n))
+                    Text(card.keysRule(l10n).hint)
+                    Text(card.accountsRule(l10n).hint)
                     if card.showsFoot {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Image(systemName: "lock.fill")

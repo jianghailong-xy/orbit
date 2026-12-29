@@ -42,12 +42,15 @@ import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.i18n.LocalOrbitL10n
+import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.navigation.OrbitRoute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
+import io.orbitd.android.teams.LocalAccounts
+import io.orbitd.android.teams.TEAM_MEMBERS
 import io.orbitd.android.ui.OrbitDropdownMenu
 
 @Composable
@@ -62,8 +65,8 @@ private fun rememberReload(resumed: Boolean, revision: Long, load: suspend () ->
 fun MachinesAndModelsSettings(api: ManagementApi, revision: Long, record: String?, open: (OrbitRoute) -> Unit, back: () -> Unit,
     newSession: () -> Unit = {}) {
     when {
-        record?.startsWith("own:") == true -> PoolScreen(api, revision, ownId = record.removePrefix("own:"), sharedId = null, back = back)
-        record?.startsWith("shared:") == true -> PoolScreen(api, revision, ownId = null, sharedId = record.removePrefix("shared:"), back = back)
+        record?.startsWith("own:") == true -> PoolScreen(api, revision, ownId = record.removePrefix("own:"), sharedId = null, open = open, back = back)
+        record?.startsWith("shared:") == true -> PoolScreen(api, revision, ownId = null, sharedId = record.removePrefix("shared:"), open = open, back = back)
         record?.startsWith("key:") == true -> DeepSeekKeyPage(api, revision, record.removePrefix("key:"), back, newSession)
         record?.startsWith("cursor-key:") == true -> CursorKeyPage(api, revision, record.removePrefix("cursor-key:"))
         else -> MachinesAndModelsPage(api, revision, open)
@@ -157,8 +160,9 @@ private fun FactLine(fact: Fact) {
 
 /** One pool's page: an own Claude account pool, an own Codex pool, or a Codex pool shared with this account. */
 @Composable
-private fun PoolScreen(api: ManagementApi, revision: Long, ownId: String?, sharedId: String?, back: () -> Unit) {
+private fun PoolScreen(api: ManagementApi, revision: Long, ownId: String?, sharedId: String?, open: (OrbitRoute) -> Unit, back: () -> Unit) {
     val l10n = LocalOrbitL10n.current
+    val accounts = LocalAccounts.current
     val now = rememberNow(30_000)
     val scope = rememberCoroutineScope()
     val notice = remember { Notice() }
@@ -207,16 +211,16 @@ private fun PoolScreen(api: ManagementApi, revision: Long, ownId: String?, share
             when {
                 gone -> Text(l10n.t(Settings.providersPoolGone), Modifier.padding(24.dp), color = Ink.muted)
                 !loaded -> Text(error ?: l10n.t(Common.loading), Modifier.padding(24.dp), color = if (error != null) Ink.red else Ink.muted)
-                ownPool != null && !CodexLogins.isLoginPool(ownPool) && ownPool.engine != "codex" -> AccountPoolPage(api, ownPool, now) { member, minutes ->
+                ownPool != null && !CodexLogins.isLoginPool(ownPool) && ownPool.engine != "codex" -> AccountPoolPage(api, ownPool, now, canPause = accounts.manages) { member, minutes ->
                     pauseMember(api, ownPool.id, member.id, minutes) { load() }
                 }
                 else -> {
-                    val view = CodexPoolView(ownPool, access, now, peopleUnread = ownPool != null && access == null && accessError != null, l10n = l10n)
-                    CodexPoolPage(api, view, now, notice, reload = { load() }, press = { done, action -> scope.launch { press(done, action) } },
+                    val view = CodexPoolView(ownPool, access, now, peopleUnread = ownPool != null && access == null && accessError != null, l10n = l10n, teamName = accounts.team?.name)
+                    CodexPoolPage(api, view, now, notice, teamName = accounts.team?.name, openMembers = { open(OrbitRoute(Destination.SETTINGS, TEAM_MEMBERS)) }, reload = { load() }, press = { done, action -> scope.launch { press(done, action) } },
                         pause = { member, minutes -> pauseMember(api, view.pool.id, member.id, minutes) { load() } },
                         exit = {
                             try {
-                                when { ownId != null -> api.delete("providers/pools/$ownId"); view.mine -> api.delete("providers/shared-pools/$accessId")
+                                when { ownId != null -> api.delete("providers/pools/$ownId"); view.deletes -> api.delete("providers/shared-pools/$accessId")
                                     else -> api.post("providers/shared-pools/$accessId/leave") }
                                 back(); null
                             } catch (e: CancellationException) { throw e } catch (e: Exception) { personalFailure(e) }
@@ -235,7 +239,7 @@ private suspend fun pauseMember(api: ManagementApi, poolId: String, memberId: St
 
 /** AccountPoolPageView: a Claude account pool — its accounts, which is next, their quota, pause. */
 @Composable
-private fun AccountPoolPage(api: ManagementApi, pool: Pool, now: Long, pause: suspend (PoolMember, Int?) -> String?) {
+private fun AccountPoolPage(api: ManagementApi, pool: Pool, now: Long, canPause: Boolean, pause: suspend (PoolMember, Int?) -> String?) {
     val l10n = LocalOrbitL10n.current
     val words = ComposerWords(l10n)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -267,7 +271,7 @@ private fun AccountPoolPage(api: ManagementApi, pool: Pool, now: Long, pause: su
                         }
                     }
                     AccountHealthProviderLine(api, member.id)
-                    AccountPauseControls(member.label, member.pausedUntil, l10n.t(Projects.runnerPoolPauseScope), member.planUsage?.let(::usageRows).orEmpty()) { minutes -> pause(member, minutes) }
+                    AccountPauseControls(member.label, member.pausedUntil, l10n.t(Projects.runnerPoolPauseScope), member.planUsage?.let(::usageRows).orEmpty(), canManage = canPause) { minutes -> pause(member, minutes) }
                 }
             }
         }
@@ -299,12 +303,12 @@ private sealed interface PoolSheet {
 
 /** CodexPoolPageView: accounts and keys, who can use it, the rules, and leaving or deleting it. */
 @Composable
-private fun CodexPoolPage(api: ManagementApi, page: CodexPoolView, now: Long, notice: Notice, reload: suspend () -> Unit,
+private fun CodexPoolPage(api: ManagementApi, page: CodexPoolView, now: Long, notice: Notice, teamName: String?, openMembers: () -> Unit, reload: suspend () -> Unit,
                           press: (String?, suspend () -> Unit) -> Unit, pause: suspend (PoolMember, Int?) -> String?, exit: suspend () -> String?) {
     val l10n = LocalOrbitL10n.current
     val pool = page.pool
     val access = page.access
-    val card = access?.let { WhoCanUseIt(it, page.accounts, l10n) }
+    val card = access?.let { WhoCanUseIt(it, page.accounts, l10n, teamName) }
     val scope = rememberCoroutineScope()
     var sheet by remember { mutableStateOf<PoolSheet?>(null) }
     var signingOut by remember { mutableStateOf<JsonObject?>(null) }
@@ -349,14 +353,14 @@ private fun CodexPoolPage(api: ManagementApi, page: CodexPoolView, now: Long, no
                     AccountHealthLoginLine(api, pool.id, member.id)
                     AccountPauseControls(member.label, member.pausedUntil, l10n.t(if (page.people) Projects.runnerPoolPauseScopeShared else Projects.runnerPoolPauseScope),
                         windows = member.planUsage?.let(::usageRows).orEmpty(),
-                        canManage = canSignOut) { minutes -> pause(member, minutes) }
+                        canManage = access?.let { PoolPage.canPauseAccount(login, it) } ?: page.mine) { minutes -> pause(member, minutes) }
                 } else if (key != null && access != null) {
                     PoolKeyRow(key, access, member.next, page.tagged, replace = { sheet = PoolSheet.Replace(key) }, remove = { removingKey = key },
                         switch = { press(null) { api.patch("$accessPath/keys/${key.text("id")}", buildJsonObject { put("enabled", key.bool("enabled") != true) }) } })
                     AccountHealthProviderLine(api, member.id)
                     AccountPauseControls(member.label, member.pausedUntil, l10n.t(if (page.people) Projects.runnerPoolPauseScopeShared else Projects.runnerPoolPauseScope),
                         windows = member.planUsage?.let(::usageRows).orEmpty(),
-                        canManage = PoolPage.canRemove(key, access)) { minutes -> pause(member, minutes) }
+                        canManage = PoolPage.canPauseKey(key, access)) { minutes -> pause(member, minutes) }
                 }
             }
         }
@@ -379,12 +383,16 @@ private fun CodexPoolPage(api: ManagementApi, page: CodexPoolView, now: Long, no
                         manages = card.manages(person), offersRoles = card.offersRoles, remove = { removingPerson = person },
                         setRole = { role -> press(null) { api.patch("$accessPath/people/${person.text("userId")}", buildJsonObject { put("role", role) }) } })
                 }
+                card.teamNote?.let {
+                    Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                    TextButton(onClick = openMembers) { Text(WhoCanUseIt.TEAM_MEMBERS) }
+                }
                 if (card.addsPeople) TextButton(onClick = { sheet = PoolSheet.Share }) { Text(WhoCanUseIt.addPeople(l10n)) }
             }
             if (card.showsRule) {
-                FormSection(footer = WhoCanUseIt.ruleHint(l10n) + "\n\n" + WhoCanUseIt.ruleAccountsHint(l10n) +
+                FormSection(footer = card.keysRule.second + "\n\n" + card.accountsRule.second +
                     if (card.showsFoot) "\n\n" + WhoCanUseIt.footLead(l10n) + WhoCanUseIt.footRest(l10n) else "") {
-                    listOf("membersCanAdd" to WhoCanUseIt.ruleTitle(l10n), "membersCanAddAccounts" to WhoCanUseIt.ruleAccountsTitle(l10n)).forEach { (field, title) ->
+                    listOf("membersCanAdd" to card.keysRule.first, "membersCanAddAccounts" to card.accountsRule.first).forEach { (field, title) ->
                         val on = access.bool(field) == true
                         Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Switch) { value -> press(null) { api.patch(accessPath, buildJsonObject { put(field, value) }) } }
                             .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -402,7 +410,7 @@ private fun CodexPoolPage(api: ManagementApi, page: CodexPoolView, now: Long, no
                 }
             }
         }
-        FormSection(l10n.t(Settings.dangerZone), headerColor = Ink.red, footer = page.exitBlocked ?: page.outNote) {
+        if (page.showsExit) FormSection(l10n.t(Settings.dangerZone), headerColor = Ink.red, footer = page.exitBlocked ?: page.outNote) {
             TextButton(onClick = { confirmingExit = true }, Modifier.fillMaxWidth(), enabled = page.exitBlocked == null) {
                 Text(page.exitLabel, color = if (page.exitBlocked == null) Ink.red else Ink.muted)
             }

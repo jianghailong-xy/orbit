@@ -24091,7 +24091,8 @@ a.evidence-decision-receipt-title:hover {
   gap: 16px;
   margin: 10px 0 16px;
 }
-.pool-danger {
+.pool-danger,
+.pool-move {
   margin-top: 16px;
 }
 

@@ -178,6 +178,7 @@ export const ANY_MEMBER: ReadonlyArray<{ why: string; routes: readonly string[] 
       'POST /help/ask/:id/checks/:checkId/discard',
       'POST /help/ask/:id/actions/:actionId/approve',
       'POST /help/ask/:id/actions/:actionId/dismiss',
+      'POST /help/ask/:id/feedback/:feedbackId',
     ],
   },
   {
