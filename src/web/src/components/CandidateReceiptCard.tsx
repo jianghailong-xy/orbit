@@ -62,6 +62,7 @@ import { AppLink } from './AppLink';
 import { Alert } from './ui/Alert';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { Button } from './ui/Button';
+import { ConfirmDialog } from './ui/ConfirmDialog';
 import { Dialog } from './ui/Dialog';
 import { ImagePreview } from './ui/ImagePreview';
 import { Textarea } from './ui/Textarea';
@@ -646,6 +647,7 @@ export function CandidateReceiptCard({
   const [actionError, setActionError] = useState<string | null>(null);
   const [decideMyself, setDecideMyself] = useState(false);
   const [declineOpen, setDeclineOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
   const [shellFoldOpen, setShellFoldOpen] = useState(false);
   const [reviewerFoldOpen, setReviewerFoldOpen] = useState(false);
   const [declinedChecksOpen, setDeclinedChecksOpen] = useState(false);
@@ -792,7 +794,6 @@ export function CandidateReceiptCard({
       setLocalCandidate(updated);
       invalidate();
     },
-    onError: (err: Error) => setActionError(err.message),
   });
 
   const branch = candidateBranchName(candidate);
@@ -1347,6 +1348,21 @@ export function CandidateReceiptCard({
 
   const errorAlert = actionError ? <Alert type="error" title={t('projects.landingCardActionFailed')} description={actionError} /> : null;
 
+  // Cancelling throws away the checks' run, so it asks first; a refused cancel says why in the dialog. The question
+  // goes away with the landing's end.
+  const cancelDialog = (
+    <ConfirmDialog
+      open={cancelOpen && isRunning}
+      onClose={() => setCancelOpen(false)}
+      title={t('projects.landingCancelConfirmTitle')}
+      description={t('projects.landingCancelConfirmLead', { branch })}
+      confirmText={COPY.CANCEL_LANDING}
+      cancelText={t('projects.taskRunKeepRunning')}
+      danger
+      onConfirm={() => cancel.mutateAsync()}
+    />
+  );
+
   const declineDialog = (
     <DeclineLandingDialog
       open={declineOpen}
@@ -1608,7 +1624,7 @@ export function CandidateReceiptCard({
           : mode !== null || isAwaiting
             ? ownerButtons
             : (
-              <button type="button" className="candidate-link-btn" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
+              <button type="button" className="candidate-link-btn" disabled={cancel.isPending} onClick={() => setCancelOpen(true)}>
                 {COPY.CANCEL}
               </button>
             );
@@ -1675,6 +1691,7 @@ export function CandidateReceiptCard({
             )}
           </span>
         </div>
+        {cancelDialog}
         {declineDialog}
         <Dialog
           open={detailsOpen}
@@ -2045,7 +2062,7 @@ export function CandidateReceiptCard({
               type="button"
               className="candidate-link-btn"
               disabled={cancel.isPending}
-              onClick={() => cancel.mutate()}
+              onClick={() => setCancelOpen(true)}
             >
               {variant === 'window' ? COPY.CANCEL_LANDING : COPY.CANCEL}
             </button>
@@ -2056,6 +2073,7 @@ export function CandidateReceiptCard({
           </>
         )}
       </div>
+      {cancelDialog}
       {isAwaiting ? declineDialog : null}
     </section>
   );

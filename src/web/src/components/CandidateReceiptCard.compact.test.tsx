@@ -104,6 +104,14 @@ function toggleIn(within: Element, text: string): HTMLButtonElement | undefined 
   return [...within.querySelectorAll<HTMLButtonElement>('button[aria-expanded]')].find((b) => b.textContent?.trim() === text);
 }
 
+function confirmButton(label: string): HTMLButtonElement | undefined {
+  return [...document.querySelectorAll<HTMLButtonElement>('.orbit-confirm button')].find((b) => b.textContent?.trim() === label);
+}
+
+function cancels(): number {
+  return apiMock.mock.calls.filter(([path]) => String(path).endsWith('/cancel')).length;
+}
+
 async function click(el: Element | undefined | null): Promise<void> {
   if (!el) throw new Error('nothing to click');
   await act(async () => {
@@ -160,10 +168,43 @@ describe('the compact card in the conversation', () => {
     await mount(verifying());
     await click(hostButton(COPY.CANCEL));
     expect(popup()).toBeNull();
-    expect(apiMock.mock.calls.some(([path]) => String(path).endsWith('/cancel'))).toBe(true);
+    await click(confirmButton('Keep it running'));
 
     await click(host.querySelector('.candidate-receipt-title'));
     expect(popup()).not.toBeNull();
+  });
+
+  it.each(['card', 'popup'] as const)('Cancel on the %s asks first: keeping it cancels nothing, confirming cancels once', async (where) => {
+    await mount(verifying());
+    if (where === 'popup') await click(hostButton(`${COPY.DETAILS} ›`));
+    const press = () => click(where === 'card'
+      ? hostButton(COPY.CANCEL)
+      : [...popup()!.querySelectorAll('.candidate-receipt-foot button')].find((b) => b.textContent === COPY.CANCEL_LANDING));
+
+    await press();
+    expect(document.querySelector('.orbit-confirm')?.textContent).toContain('nothing is pushed to main');
+    await click(confirmButton('Keep it running'));
+    expect(document.querySelector('.orbit-confirm')).toBeNull();
+    expect(cancels()).toBe(0);
+
+    await press();
+    await click(confirmButton(COPY.CANCEL_LANDING));
+    expect(cancels()).toBe(1);
+    expect(document.querySelector('.orbit-confirm')).toBeNull();
+  });
+
+  it('a refused cancel says why in the question, and the question goes when the landing ends', async () => {
+    const candidate = verifying();
+    await mount(candidate);
+    apiMock.mockImplementation(async (path: string) => {
+      if (path.endsWith('/cancel')) throw new Error('already pushing');
+      return {};
+    });
+    await click(hostButton(COPY.CANCEL));
+    await click(confirmButton(COPY.CANCEL_LANDING));
+    expect(document.querySelector('.orbit-confirm')?.textContent).toContain('already pushing');
+    await redraw({ ...candidate, state: 'LANDED', gateVerdict: 'PASS', landedSha: '5be21a0ccccccccc' });
+    expect(document.querySelector('.orbit-confirm')).toBeNull();
   });
 
   it('quiet: the quiet badge stays on the card in place of the running check', async () => {

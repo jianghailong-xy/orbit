@@ -6,7 +6,7 @@ export function testWindowsProfile(): WindowsConfig {
     enabled: true, kvmGid: 105, kvmResourceName: 'devices.kubevirt.io/kvm',
     nodeSelector: { 'kubernetes.io/hostname': 'worker', 'kubernetes.io/os': 'linux', 'kubernetes.io/arch': 'amd64' },
     profiles: {
-      'win11-dev': { ...size, image: 'registry.example/win11@sha256:' + 'c'.repeat(64), tpm: true, secureBoot: true },
+      'win11-dev': { ...size, image: 'registry.example/win11@sha256:' + 'c'.repeat(64), tpm: true, secureBoot: true, cores: [2, 4] },
     },
     canary: { intervalSeconds: 600, deadlineSeconds: 180, bootTimeoutSeconds: 60 },
   };

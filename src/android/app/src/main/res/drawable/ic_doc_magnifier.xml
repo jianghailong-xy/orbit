@@ -1,0 +1,7 @@
+<!-- Drawn after Apple's `doc.text.magnifyingglass`, the iOS evidence-to-review icon: a page with two lines, cut clear of the magnifier
+     over its bottom right corner. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M18,13.1V5C18,3.5 17.2,2.7 15.7,2.7H7.1C5.6,2.7 4.8,3.5 4.8,5V17.6C4.8,19.1 5.6,19.9 7.1,19.9H11" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineJoin="round" android:fillColor="@android:color/transparent" />
+    <path android:pathData="M8.1,6.3H14.7 M8.1,9.4H14.7" android:strokeColor="#FF000000" android:strokeWidth="1.4" android:strokeLineCap="round" android:fillColor="@android:color/transparent" />
+    <path android:pathData="M11.9,16.8a2.9,2.9 0,1 1,5.8 0a2.9,2.9 0,1 1,-5.8 0Z M17,19L19.5,21.5" android:strokeColor="#FF000000" android:strokeWidth="1.5" android:strokeLineCap="round" android:fillColor="@android:color/transparent" />
+</vector>

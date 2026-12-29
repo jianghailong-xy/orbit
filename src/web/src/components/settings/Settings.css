@@ -1521,6 +1521,13 @@
 .app-panel-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .app-panel-title .service-state-badge { flex: none; }
 .app-panel-body { padding: 4px 20px 24px; display: flex; flex-direction: column; gap: 20px; }
+/* The scrollbar's 8px come out of the right inset, so the body ends where the head does. */
+@media (hover: hover) and (pointer: fine) {
+  @supports selector(::-webkit-scrollbar) {
+    .app-panel-view > .session-col-list { scrollbar-gutter: stable; }
+    .app-panel-body { padding-right: 12px; }
+  }
+}
 .app-panel-section { display: flex; flex-direction: column; gap: 8px; }
 .app-panel-heading-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .app-panel-heading { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-2); }
