@@ -1235,6 +1235,10 @@ agent ran OpenCode on `opencode/deepseek-v4.1-flash-free`. Every status below ca
 | **Stop** pressed on the session page | `12:59:52Z` | `503`, "This preview is stopped", at `13:00:14Z` |
 | **Start again** pressed, the free model still refusing | `13:00:27Z` | `200` at `13:00:34Z` |
 
+On the same base image, a preview whose app listens on `[::1]` alone answered `200` at `13:03:13Z`, and again at `13:03:55Z`
+after a stop and a wake, its saved command starting it. A hosted service created at `13:27:21Z` was live and healthy at
+`13:28:09Z`; it has since been deleted.
+
 **A stopped app can still show from the browser's cache.** After Stop, opening the link normally showed the app again, twice,
 until the page was reloaded past the cache. `python3 -m http.server` sends `Last-Modified` and no `Cache-Control`, and the
 gateway adds none, so the browser may reuse the page without asking. To check a stop, reload past the cache or use `curl`.
