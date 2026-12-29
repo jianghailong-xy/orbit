@@ -131,7 +131,7 @@ export class ShareLinksController {
   @Get('share-links')
   @Reads('actorId', 'ownerId')
   list(@CurrentUser() user: AuthUser, @Query('kind') kind?: string | string[]) {
-    return this.links.list(viewerOf(user), listParam(kind));
+    return this.links.list(viewerOf(user), listParam(kind), user.actorId);
   }
 
   /**

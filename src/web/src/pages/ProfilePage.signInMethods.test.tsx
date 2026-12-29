@@ -13,7 +13,8 @@ import type { Me, SignInMethods } from '../lib/queries';
  * a password, and its Google account — Connect Google (a verifier kept in this tab, its challenge sent
  * with POST /auth/google/link, the browser sent to Google), the return to /settings/profile with a
  * ticket confirmed with that verifier, and Disconnect. An account with a password is offered Change on
- * its Password row; one without is not, nor a Disconnect that would lock it out. With Google sign-in
+ * its Password row; one without is offered Set password, which confirms with Google first, and no
+ * Disconnect, which would lock it out. With Google sign-in
  * off, an ordinary account still has the card, with the Password row alone.
  *
  * The real page under a router at the address Google sends the browser back to, over a stand-in for
@@ -29,16 +30,16 @@ const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn(
 vi.mock('../lib/toast', () => ({ useToast: () => toast }));
 const { api } = await import('../api');
 const { ProfilePage } = await import('./ProfilePage');
-const { CHANGE_PASSWORD_BUTTON, CONNECT_GOOGLE, DISCONNECT_GOOGLE, GOOGLE_OFF, GOOGLE_ONLY_WAY_IN, SIGN_IN_METHODS_TITLE } = await import(
+const { CHANGE_PASSWORD_BUTTON, CONNECT_GOOGLE, DISCONNECT_GOOGLE, GOOGLE_OFF, GOOGLE_ONLY_WAY_IN, SET_PASSWORD_BUTTON, SIGN_IN_METHODS_TITLE } = await import(
   '../components/SignInMethodsCard'
 );
-const { GOOGLE_LINK_VERIFIER_KEY } = await import('../lib/googleLink');
+const { GOOGLE_LINK_VERIFIER_KEY, GOOGLE_PASSWORD_VERIFIER_KEY } = await import('../lib/googleLink');
 
 const AUTHORIZATION_URL = 'https://accounts.google.com/o/oauth2/v2/auth?client_id=c&state=s';
 const GOOGLE_EMAIL = 'ada@gmail.com';
 
 /** What the stand-in server holds, and every request it was sent. `google` null: /auth/methods never answers. */
-let server: { me: Me; google: boolean | null; confirm?: () => Promise<unknown> };
+let server: { me: Me; google: boolean | null; confirm?: () => Promise<unknown>; setPassword?: () => Promise<unknown> };
 let requests: Array<{ path: string; method: string; body?: unknown }>;
 let sentTo: string[];
 let address: string;
@@ -148,6 +149,12 @@ beforeEach(() => {
       server.me.signInMethods = { password: server.me.signInMethods!.password, google: { email: GOOGLE_EMAIL } };
       return { signInMethods: server.me.signInMethods };
     }
+    if (path === '/auth/google/password' && method === 'POST') return { authorizationUrl: AUTHORIZATION_URL };
+    if (path === '/auth/google/password/confirm' && method === 'POST') {
+      if (server.setPassword) return server.setPassword();
+      server.me.signInMethods = { ...server.me.signInMethods!, password: true };
+      return { signInMethods: server.me.signInMethods };
+    }
     if (path === '/auth/google/link' && method === 'DELETE') {
       server.me.signInMethods = { password: server.me.signInMethods!.password, google: null };
       return { signInMethods: server.me.signInMethods };
@@ -255,16 +262,103 @@ describe('Profile · Sign-in methods', () => {
     expect(row('password')?.textContent).toContain('Set');
   });
 
-  it('an account without a password: no Change password, Password not set, and Disconnect is off with the reason', async () => {
+  it('an account without a password: Set password in place of Change, and Disconnect is off with the reason', async () => {
     server = { me: account({ password: false, google: { email: GOOGLE_EMAIL } }), google: true };
     await open();
 
     expect(cardTitles()).toEqual(['Basic information', SIGN_IN_METHODS_TITLE]);
     expect(row('password')?.textContent).toContain('Not set');
-    expect(row('password')?.querySelectorAll('button')).toHaveLength(0);
+    expect(buttonIn(row('password'), CHANGE_PASSWORD_BUTTON)).toBeUndefined();
+    expect(buttonIn(row('password'), SET_PASSWORD_BUTTON)).toBeTruthy();
     expect(row('password')?.textContent).toContain('you sign in with Google');
     expect(buttonIn(row('google'), DISCONNECT_GOOGLE)?.disabled).toBe(true);
     expect(row('google')?.textContent).toContain(GOOGLE_ONLY_WAY_IN);
+  });
+
+  const setDialog = () => document.body.querySelector<HTMLElement>('.set-password-dialog[data-open]');
+  async function choose(first: string, second = first): Promise<void> {
+    const inputs = [...setDialog()!.querySelectorAll<HTMLInputElement>('input[type="password"]')];
+    expect(inputs).toHaveLength(2);
+    for (const [i, value] of [first, second].entries()) {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(inputs[i], value);
+        inputs[i].dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+    await act(async () => setDialog()!.querySelector('form')!.requestSubmit());
+    await settle();
+  }
+  const googleOnly = () => account({ password: false, google: { email: GOOGLE_EMAIL } });
+
+  it('Set password goes to Google first, with the challenge of a verifier kept in this tab', async () => {
+    server = { me: googleOnly(), google: true };
+    await open();
+    await click(buttonIn(row('password'), SET_PASSWORD_BUTTON), 'Set password');
+    await act(() => vi.waitFor(() => expect(sentTo).toEqual([AUTHORIZATION_URL])));
+
+    const verifier = sessionStorage.getItem(GOOGLE_PASSWORD_VERIFIER_KEY)!;
+    expect(sent('/auth/google/password', 'POST')[0]?.body).toEqual({
+      codeChallenge: createHash('sha256').update(verifier).digest('base64url'),
+    });
+    expect(setDialog()).toBeNull();
+  });
+
+  it('back from Google with a password ticket: the address is cleaned, the dialog checks the two passwords, and the account then has one', async () => {
+    server = { me: googleOnly(), google: true };
+    sessionStorage.setItem(GOOGLE_PASSWORD_VERIFIER_KEY, 'v'.repeat(43));
+    await open('/settings/profile?google_password_ticket=T-9');
+    expect(address).toBe('/settings/profile');
+    expect(sessionStorage.getItem(GOOGLE_PASSWORD_VERIFIER_KEY)).toBeNull();
+    expect(setDialog()?.textContent).toContain('ada@example.com');
+
+    await choose('new-secret', 'other-secret');
+    expect(setDialog()?.textContent).toContain('Passwords do not match');
+    expect(sent('/auth/google/password/confirm', 'POST')).toEqual([]);
+
+    await choose('new-secret');
+    expect(sent('/auth/google/password/confirm', 'POST').map((r) => r.body)).toEqual([
+      { ticket: 'T-9', codeVerifier: 'v'.repeat(43), newPassword: 'new-secret' },
+    ]);
+    expect(setDialog()).toBeNull();
+    expect(toast.success).toHaveBeenCalledWith('Password set');
+    expect(buttonIn(row('password'), CHANGE_PASSWORD_BUTTON)).toBeTruthy();
+    expect(buttonIn(row('google'), DISCONNECT_GOOGLE)?.disabled).toBe(false);
+  });
+
+  it('a refusal spent the ticket, so the dialog closes and says why; a failure that never reached it can be tried again', async () => {
+    server = { me: googleOnly(), google: true, setPassword: () => Promise.reject(new Error('Network error')) };
+    sessionStorage.setItem(GOOGLE_PASSWORD_VERIFIER_KEY, 'v'.repeat(43));
+    await open('/settings/profile?google_password_ticket=T-9');
+    await choose('new-secret');
+    expect(setDialog()?.textContent).toContain('Network error');
+
+    server.setPassword = () => Promise.reject(new ApiError('confirm with Google again', 400, 'GOOGLE_FLOW_MISMATCH'));
+    await choose('new-secret');
+    expect(setDialog()).toBeNull();
+    expect(toast.error).toHaveBeenCalledWith("Couldn't set the password", 'confirm with Google again');
+    expect(buttonIn(row('password'), SET_PASSWORD_BUTTON)).toBeTruthy();
+  });
+
+  it('back with another Google account, or in a tab that started nothing: the reason is said and no dialog opens', async () => {
+    server = { me: googleOnly(), google: true };
+    await open('/settings/profile?google_password_error=GOOGLE_ACCOUNT_MISMATCH');
+    expect(toast.error).toHaveBeenCalledWith("Couldn't set the password", expect.stringMatching(/isn't the Google account/));
+    expect(address).toBe('/settings/profile');
+    expect(setDialog()).toBeNull();
+    const first = root;
+    root = null;
+    await act(async () => first?.unmount());
+
+    await open('/settings/profile?google_password_ticket=T-9');
+    expect(toast.error).toHaveBeenLastCalledWith("Couldn't set the password", expect.stringMatching(/another browser/));
+    expect(setDialog()).toBeNull();
+  });
+
+  it('without Google to confirm with, no Set password: an administrator sets it', async () => {
+    server = { me: googleOnly(), google: false };
+    await open();
+    expect(row('password')?.querySelectorAll('button')).toHaveLength(0);
+    expect(row('password')?.textContent).toContain('An administrator can set one for you');
   });
 
   it('with a password, the Password row offers Change and the page has no password form of its own', async () => {

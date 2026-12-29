@@ -4,6 +4,7 @@ import { BadRequestException, ForbiddenException, NotFoundException } from '@nes
 import { PermissionMode, toUuid } from '@orbit/shared';
 
 import { preferencesHolderOf, WORK_PREFERENCES } from '../auth/work-people';
+import { accountPreviewHost, PREVIEW_ACCOUNT_SITE, previewSignupSite } from '../preview/preview-domain';
 import { accountDefaultPermissionMode, DEFAULT_PERMISSION_MODE } from '../common/permission-mode';
 import type { PrismaService } from '../prisma/prisma.service';
 import { canonicalJson } from '../projects/canonical-json';
@@ -282,7 +283,7 @@ export async function serviceCardInput(
   if (!serviceId) throw new NotFoundException('Hosted service not found.');
   const service = await prisma.managedService.findFirst({
     where: { id: serviceId, accountId: caller.ownerId, deploymentId: lifecycle.deploymentId, deletedAt: null, state: { not: 'DELETED' } },
-    include: { routes: { select: { host: true, port: true, visibility: true } } },
+    include: { account: { select: PREVIEW_ACCOUNT_SITE }, routes: { select: { host: true, port: true, visibility: true } } },
   });
   if (!service) throw new NotFoundException('Hosted service not found.');
 
@@ -297,7 +298,7 @@ export async function serviceCardInput(
     serviceId: service.id,
     name: service.name,
     state: service.state,
-    url: route ? `https://${route.host}` : null,
+    url: route ? `https://${accountPreviewHost(route.host, await previewSignupSite(prisma, service.account, null, caller.sessionId))}` : null,
   };
 
   if (toolName === SERVICE_DEPLOY_APPROVAL_TOOL_NAME) {

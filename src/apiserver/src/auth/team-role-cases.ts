@@ -493,6 +493,8 @@ export const VIEWER_WRITES: ReadonlyArray<{ why: string; routes: readonly string
       'DELETE /auth/google/link',
       'POST /auth/google/link',
       'POST /auth/google/link/confirm',
+      'POST /auth/google/password',
+      'POST /auth/google/password/confirm',
       'DELETE /users/me',
       'PATCH /users/me',
       'DELETE /users/me/avatar',

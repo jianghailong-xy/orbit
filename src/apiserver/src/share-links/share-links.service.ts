@@ -10,6 +10,7 @@ import { Prisma } from '@prisma/client';
 import { RunEventType } from '@orbit/shared';
 import { seenAmong } from '../auth/work-places';
 import { viewerFrom, type WorkReader } from '../auth/work-visibility';
+import { accountPreviewHost, PREVIEW_ACCOUNT_SITE, previewSignupSite } from '../preview/preview-domain';
 import { NOT_PUBLIC, publicRouteWhere } from '../managed-runners/sandbox-preview';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -372,7 +373,7 @@ export class ShareLinksService {
    * passed over, so a newer client asking for one gets what there is. In a team, every link to work
    * the reader sees, whoever made it.
    */
-  async list(reader: WorkReader, kinds?: readonly string[]): Promise<{ links: ShareLinkView[] }> {
+  async list(reader: WorkReader, kinds?: readonly string[], actorId?: string): Promise<{ links: ShareLinkView[] }> {
     const { ownerId } = viewerFrom(reader);
     const listed = kinds === undefined
       ? LISTED_BY_DEFAULT
@@ -396,7 +397,7 @@ export class ShareLinksService {
       includePreviews
         ? this.prisma.managedSandboxRoute.findMany({
             where: { sandbox: { accountId: ownerId }, visibility: 'PUBLIC', publicUntil: { gt: now }, revokedAt: null },
-            include: { sandbox: { select: { id: true, purpose: true } } },
+            include: { sandbox: { select: { account: { select: PREVIEW_ACCOUNT_SITE }, id: true, purpose: true } } },
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           })
         : Promise.resolve([]),
@@ -407,11 +408,13 @@ export class ShareLinksService {
               service: { accountId: ownerId, deletedAt: null },
               ...publicRouteWhere(now),
             },
-            include: { service: { select: { id: true, name: true } } },
+            include: { service: { select: { account: { select: PREVIEW_ACCOUNT_SITE }, id: true, name: true } } },
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           })
         : Promise.resolve([]),
     ]);
+    const account = previewRoutes[0]?.sandbox?.account ?? serviceRoutes[0]?.service?.account;
+    const signupSite = account ? await previewSignupSite(this.prisma, account, actorId) : null;
     const links: ShareLinkView[] = [
       ...rows.map((row) => this.view(row, now)),
       ...previewRoutes.filter((route) => route.sandbox !== null).map((route): ShareLinkView => ({
@@ -431,7 +434,7 @@ export class ShareLinksService {
           id: route.sandbox!.id,
           title: route.sandbox!.purpose?.trim() || `Port ${route.port} preview`,
           port: route.port,
-          url: `https://${route.host}`,
+          url: `https://${accountPreviewHost(route.host, signupSite)}`,
         },
       })),
       ...serviceRoutes.filter((route) => route.service !== null).map((route): ShareLinkView => ({
@@ -451,7 +454,7 @@ export class ShareLinksService {
           id: route.service!.id,
           title: route.service!.name,
           port: route.port,
-          url: `https://${route.host}`,
+          url: `https://${accountPreviewHost(route.host, signupSite)}`,
         },
       })),
     ];
