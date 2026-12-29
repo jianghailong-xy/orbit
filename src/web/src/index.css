@@ -3617,6 +3617,17 @@ button.toast--pill:focus-visible {
      list never scrolls sideways (titles/previews already ellipsize). */
   overflow-x: hidden;
 }
+/* Where the scrollbar takes its 8px (the ::-webkit-scrollbar rules at the top), it stands in the column's
+   right gutter rather than in the rows, so the rows end where the head's buttons do. The room is kept on a
+   list too short to scroll as well, or its rows would run past them. */
+@media (hover: hover) and (pointer: fine) {
+  @supports selector(::-webkit-scrollbar) {
+    .session-col > .session-col-list {
+      margin-right: -8px;
+      scrollbar-gutter: stable;
+    }
+  }
+}
 /* Recency ("Today", "2–7 days ago", …) / tag section headings over the rows below them.
    Sticky so the heading of the group being scrolled through stays legible, and light enough
    that the rows — not the headings — carry the list's weight. */
@@ -4213,6 +4224,12 @@ button.toast--pill:focus-visible {
   max-height: 480px;
 }
 .job-out-line {
+  --ansi-1: var(--error);
+  --ansi-2: var(--success);
+  --ansi-3: var(--warning);
+  --ansi-4: var(--brand-strong);
+  --ansi-5: #8a3ffc;
+  --ansi-6: #0b7285;
   min-height: 17.6px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -4220,6 +4237,28 @@ button.toast--pill:focus-visible {
 .job-out-line:last-child {
   color: var(--text-1);
 }
+/* The colours a program printed (lib/ansi.ts): the terminal's eight, and grey, in this theme's own. */
+[data-theme='dark'] .job-out-line {
+  --ansi-5: #c39bff;
+  --ansi-6: #4fc3d9;
+}
+.ansi-fg-0, .ansi-fg-7 { color: var(--text-1); }
+.ansi-fg-1 { color: var(--ansi-1); }
+.ansi-fg-2 { color: var(--ansi-2); }
+.ansi-fg-3 { color: var(--ansi-3); }
+.ansi-fg-4 { color: var(--ansi-4); }
+.ansi-fg-5 { color: var(--ansi-5); }
+.ansi-fg-6 { color: var(--ansi-6); }
+.ansi-fg-8 { color: var(--text-3); }
+[class*='ansi-bg-'] { border-radius: 3px; background: var(--text-2); color: var(--bg-raised); }
+.ansi-bg-1 { background: var(--ansi-1); }
+.ansi-bg-2 { background: var(--ansi-2); }
+.ansi-bg-3 { background: var(--ansi-3); }
+.ansi-bg-4 { background: var(--ansi-4); }
+.ansi-bg-5 { background: var(--ansi-5); }
+.ansi-bg-6 { background: var(--ansi-6); }
+.ansi-bold { font-weight: 600; }
+.ansi-dim { opacity: 0.7; }
 .job-out-note,
 .job-out-alike,
 .job-out-fold {
@@ -9315,8 +9354,8 @@ button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
 .composer-model-chip.is-smart .composer-model-name {
   color: var(--brand-strong);
 }
-/* A free-model trial session (board free-model-trial/01 ③): "<label> · Free trial" on a green ground, for the
-   whole session, so weaker results are understood. */
+/* A free-model trial session (board free-model-trial/01 ③): "<label> · Free trial" on a green ground, while
+   it runs a free model, so weaker results are understood. */
 .composer-model-chip.is-free-trial {
   border: 1px solid var(--success-border);
   background: var(--success-bg);

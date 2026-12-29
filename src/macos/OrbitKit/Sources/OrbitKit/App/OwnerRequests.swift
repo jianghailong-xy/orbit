@@ -85,7 +85,7 @@ public enum OwnerRequests {
             guard let project = nonEmpty(projectTitle) ?? payloadString("projectTitle")
                 ?? extractQuotedTitle(prefix: "Update landing policy for “", suffix: "”?") else { return title }
             return l10n.t(OrbitL10n.Server.ownerRequestTitleLandingPolicyChange, ["project": .text(project)])
-        case .decision, .secret, .manualStep, .confirm, .change:
+        case .decision, .secret, .manualStep, .confirm, .change, .publicPreview:
             return title
         }
     }
@@ -106,6 +106,7 @@ public enum OwnerRequests {
         case .projectReopen: return l10n.t(OrbitL10n.Sessions.ownerRequestTagReopen)
         case .gitIdentity: return l10n.t(OrbitL10n.Sessions.ownerRequestTagGit)
         case .landingPolicyChange: return l10n.t(OrbitL10n.Sessions.ownerRequestTagLandingPolicy)
+        case .publicPreview: return l10n.t(OrbitL10n.Sessions.ownerRequestTagPublicPreview)
         }
     }
 
@@ -123,6 +124,7 @@ public enum OwnerRequests {
         case .projectReopen: return l10n.t(OrbitL10n.Sessions.ownerRequestReopen)
         case .gitIdentity: return l10n.t(OrbitL10n.Sessions.ownerRequestSaveAndContinue)
         case .landingPolicyChange: return l10n.t(OrbitL10n.Sessions.ownerRequestConfirmPolicy)
+        case .publicPreview: return l10n.t(OrbitL10n.Sessions.ownerRequestMakePublic)
         }
     }
 
@@ -414,7 +416,7 @@ public enum OwnerRequests {
             if let keys = multiSecretKeys(request) { return keysBody(keys, drafts: keyDrafts) != nil }
             return draft.body != nil
         case .decision: return option != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        case .manualStep, .confirm, .wikiCreate, .settingsChange, .browserSignIn, .change, .projectReopen, .landingPolicyChange: return true
+        case .manualStep, .confirm, .wikiCreate, .settingsChange, .browserSignIn, .change, .projectReopen, .landingPolicyChange, .publicPreview: return true
         case .gitIdentity: return identity != nil
         }
     }
@@ -472,6 +474,7 @@ public enum OwnerRequests {
             return words.map { l10n.t(OrbitL10n.Sessions.ownerRequestQuoted, ["text": .text($0)]) }
                 ?? l10n.t(OrbitL10n.Sessions.ownerRequestAnswered)
         }
+        if request.kind == .publicPreview { return l10n.t(OrbitL10n.Sessions.ownerRequestPublicPreviewApproved) }
         if request.kind == .wikiCreate {
             return request.answer?.name.map { l10n.t(OrbitL10n.Sessions.ownerRequestWikiCreatedNamed, ["name": .text($0)]) }
                 ?? l10n.t(OrbitL10n.Sessions.ownerRequestWikiCreated)

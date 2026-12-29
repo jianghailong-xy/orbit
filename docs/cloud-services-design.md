@@ -38,7 +38,7 @@ Remaining operational knobs to confirm before rollout or Phase 2 start are colle
 - Separate registrable preview domain (`*.PREVIEW_DOMAIN`), Cloudflare-proxied wildcard DNS/TLS, and the gateway nginx server block.
 - Stateless edge proxy Pod (`orbit-preview-edge`) in `orbit-cloud-ingress` reached over WireGuard NodePort on `10.66.0.3`.
 - Per-Pod ingress NetworkPolicy (`expose-<id>`, owned by the run Pod, bounded by admission webhook) and `orbit-sandbox-init`'s Ed25519 mTLS loopback forwarder on TCP 7421.
-- Cross-origin owner-only auth handshake (`__Host-` cookie, stripped before reaching the Pod) and server-enforced public-access approval card, browser phishing interstitial, rate limits, and admin revoke.
+- Cross-origin owner-only auth handshake (`__Host-` cookie, stripped before reaching the Pod) and server-enforced public-access approval card, rate limits, and admin revoke.
 - gVisor (`runsc`) confinement, untouched `sandbox-egress`, and interval-based core-hour metering ([sandbox-usage.ts](../src/apiserver/src/managed-runners/sandbox-usage.ts)).
 
 ### Where Phase 1 and Phase 2 diverge
@@ -123,7 +123,7 @@ No ambient Orbit credential crosses from `orbitd.io` to `*.PREVIEW_DOMAIN`:
 - **Admin switch:** Deployment-level switch (`Public previews: off / everyone`) beside `Admin → Sandboxes`, off by default until enabled by the administrator.
 - **Phishing & abuse mitigations:**
   - Separate registrable domain isolates `orbitd.io`'s reputation; applying to the Public Suffix List (PSL) is recommended after launch.
-  - **HTML-only first-visit interstitial:** Unauthenticated browser navigations (`Accept: text/html` without `__Host-orbit_public_ack`) see an Orbit warning (*"User-hosted content on Orbit Cloud — not affiliated with Orbit. Never enter your Orbit credentials here."*) with a Continue button setting `__Host-orbit_public_ack` (24 h). Webhooks (`POST` from GitHub, Stripe, Feishu) and JSON/API requests pass straight through.
+  - **No first-visit warning page:** Public links open directly. The warning page and its `__Host-orbit_public_ack` cookie were removed by the owner's decision on 2026-12-29; abuse is handled by `/.orbit/report` and admin revoke.
   - `/.orbit/report` abuse endpoint, per-IP and per-host rate limits (`nginx limit_req` + `SharedRateLimiter`), concurrent stream cap, one-click admin revoke per route or account, and immediate revocation on `ACCOUNT_DISABLED`.
 
 ### 3.3 NetworkPolicy and admission boundaries
@@ -241,7 +241,7 @@ Web ships first (matching S11); native clients follow.
 | **P1** | Schema, switches & profile | `ManagedSandboxRoute` + auth code table, `ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED`, `sandbox.preview { domain, edgeNamespace, hmacKey }` | Migrations & config specs pass |
 | **P2** | Supervisor `:7421` mTLS forwarder | `src/sandbox-init/` `ctl expose` / `ctl unexpose`, Ed25519 TLS 1.3 (`ALPN: orbit-ingress/1`) after `proveEgress`, `lastIngressAt` reporting; publish new `orbit-sandbox-base` | Go tests verify mTLS pinning, `127.0.0.1` forwarding, and refusal before `proveEgress` |
 | **P3** | Edge proxy & admission webhook | `src/preview-edge/` Go relay + `deploy/managed-runner/preview/` (`orbit-cloud-ingress`, lockdown NetworkPolicy, WireGuard NodePort) + `expose-<id>` admission decision in `managed-runner-admission.ts` | Admission specs refuse forged/unbacked policies and `sandbox-egress` edits |
-| **P4** | Apiserver auth, routes & public gate | `/api/preview/authorize`, `/api/previews/grant`, `/.orbit/auth`, `/.orbit/report`, `Cookie`/`Domain=` stripping, CSWSH `Origin` check, `expose-<id>` write/settle, owner-only idle extension, `LOGIN`-gated public approval card, HTML interstitial, rate limits | `pg.spec.ts`: cross-account grant returns `404`; `/runner/*` cannot set `PUBLIC` directly; cookie stripped; HTML interstitial shown on nav, skipped on webhook `POST` |
+| **P4** | Apiserver auth, routes & public gate | `/api/preview/authorize`, `/api/previews/grant`, `/.orbit/auth`, `/.orbit/report`, `Cookie`/`Domain=` stripping, CSWSH `Origin` check, `expose-<id>` write/settle, owner-only idle extension, `LOGIN`-gated public approval card, HTML interstitial, rate limits | `pg.spec.ts`: cross-account grant returns `404`; `/runner/*` cannot set `PUBLIC` directly; cookie stripped; HTML interstitial (removed 2026-12-29) shown on nav, skipped on webhook `POST` |
 | **P5** | Gateway config | `gateway/preview-listener/` server block + `several-apiservers` twin + access-log code redaction | Gateway config test; self-hosters without previews unaffected |
 | **P6** | Runner tools, CLI & guide | `sandbox_expose`, `sandbox_unexpose`, `sandbox_list` `previews[]` in `src/runner-go/sandbox_tools.go` & `sandbox_cli.go`; update `sandbox` guide | Go tool & CLI contract tests pass |
 | **P7** | Web UI & `.3` rollout | Preview chips on `SessionSandboxesStrip.tsx`, `Settings → Sandboxes` previews + switch, `Settings → Shared links` (`?kind=`), `Admin → Sandboxes` revoke; deploy to `.3` & `orbit-prod` with canary proofs and operator runbook | Web vitest + `copyLanguage.test.ts`; live `.3` canary + Vite HMR + public webhook + isolation checks pass |
@@ -748,7 +748,7 @@ Not measured: production's cluster, an App promoted from a sandbox whose image d
 | The administrators' switch | "Public previews: off" closes these Apps too, while it is off |
 | Admin revoke | Sets `public_blocked_at`. No write makes the route public while it is set: not the owner's, not an old card's. The owner still opens the App, is told by a push, and reads it in Settings. **Allow again** in Admin → Apps gives the choice back and publishes nothing |
 | Search engines | The apiserver marks the answers of these Apps with `X-Orbit-Preview-Indexable: 1`, and the gateway then sends the App's own `X-Robots-Tag` or none. Everything else keeps `noindex`: previews, Apps with an end, Orbit's own pages, and every host behind an apiserver without the header. **The gateway's `preview.conf` must be rendered again for this** |
-| Abuse | A visitor reports at `/.orbit/report`, linked from the warning page. Admin → Apps lists every public App and every revoked one, with the number of reports and the five newest |
+| Abuse | A visitor reports at `/.orbit/report`; no page links to it since the warning page was removed. Admin → Apps lists every public App and every revoked one, with the number of reports and the five newest |
 
 The revoke is of one App. Its owner can make another App, at another address, and publish that; an owner who does is stopped by disabling the account.
 
@@ -767,7 +767,7 @@ The revoke is of one App. Its owner can make another App, at another address, an
 | The counter at the new 3,000-a-minute rate | 50.14 ms of CPU for 3,000 checks, 16.71 µs each: about 0.084% of one core over that minute |
 | The preview process during those 160 requests | 844.74 ms of CPU. This is an upper bound for the apiserver alone because the lab's HTTP client shares the process |
 
-**Request limits and Continue, built.**
+**Request limits, built.**
 
 | Subject | What Orbit does |
 | --- | --- |
@@ -779,12 +779,11 @@ The revoke is of one App. Its owner can make another App, at another address, an
 | Gateway, other hosts | The existing 30 a second for the host with a burst of 60, and 20 for each visitor with a burst of 40. A request refused here has already cost one apiserver authorization and one timed counter hit |
 | Open streams | 64 for one App at the edge, protecting the one node all Apps share |
 | Request bodies | 100 MB at each preview hop. The original listener's 1 MiB nginx default returned 413 for the tested 2 MiB upload |
-| Continue | 30 days for a permanent public App; 24 hours for a preview or an App with an end date |
 
 A deploy renders `preview.conf` and sets both trusted-range inputs again ([sandbox-operations.md](sandbox-operations.md#updating-permanent-public-request-limits)).
 The measured table above records the request-path and counter cost. The lab's trusted proxy is a stand-in; the real Cloudflare hop is checked only during a production rollout.
 
 **Remaining recommendations, for the owner to decide.**
 
-4. **Keep the warning page on the shared domain.** Every App there shares one reputation: one phishing page can put the whole domain on a block list. Its price is that search engines, which ask for HTML and keep no cookie, get the warning and its `noindex`. **So the pages of an App on the shared domain are not listed yet, although their own header allows it**; files and other answers that are not asked for as HTML can be.
-5. **Leave the warning out on an owner's own domain** (step 6). The site then answers for its own reputation, and its pages can be listed.
+4. **The warning page is removed on the shared domain** (owner, 2026-12-29). Pages of a permanent public App can now be listed by search engines. Its price: every App there shares one reputation, so one phishing page can put the whole domain on a block list, and visitors no longer get a warning first.
+5. **An owner's own domain** (step 6) has no warning either, and answers for its own reputation.

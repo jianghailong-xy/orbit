@@ -26,7 +26,7 @@ import { accountNameOf, accountPlanUsage, runsOnEnvKey } from './engineAccounts'
 import { encodeId } from './idCodec';
 import { windowName } from './modelPickerCopy';
 import { webShowsEngine } from './runnerEngines';
-import { bindingPlanUsageRow, currentPlanUsageRows, cursorUsageLimit } from './planUsage';
+import { bindingPlanUsageRow, currentPlanUsageRows, cursorUsageLimit, modelPlanUsage } from './planUsage';
 import type { SharedPool } from './sharedPools';
 import {
   defaultModelFor,
@@ -372,12 +372,14 @@ const signInLabel = (health: RunnerEngineHealth | undefined, t: TranslateFn): st
 
 /** The runner's accounts of an engine, when it has signed in more than one: each with its own
  *  quota's tightest window, as the composer's quota pill reads it. An account signed out on this
- *  runner is not one it can run, so it gets no row. */
-function accountChoices(
+ *  runner is not one it can run, so it gets no row. On Antigravity the windows weighed are those a
+ *  session on `model` spends (modelPlanUsage); every one when no model is named. */
+export function accountChoices(
   engine: AgentProvider,
   health: RunnerEngineHealth | undefined,
   usage: PlanUsage | null | undefined,
   t: TranslateFn,
+  model?: string | null,
 ): AccountChoice[] | undefined {
   if (!isAccountEngine(engine) || (health?.accounts?.length ?? 0) < 2) return undefined;
   return health!.accounts!.filter((account) => account.auth !== 'no' || runsOnEnvKey(health, account)).map((account): AccountChoice => {
@@ -390,7 +392,7 @@ function accountChoices(
     }
     // The window that stops it: a Claude login's 5-hour window can read 0% while its weekly one is
     // spent, and the first window alone would say it has room.
-    const quota = account.auth === 'yes' && snapshot ? bindingPlanUsageRow(currentPlanUsageRows(snapshot)) : undefined;
+    const quota = account.auth === 'yes' && snapshot ? bindingPlanUsageRow(currentPlanUsageRows(modelPlanUsage(snapshot, model))) : undefined;
     return {
       id: account.id,
       label: accountNameOf(account, t),

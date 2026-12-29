@@ -53,9 +53,22 @@ function checkLazyChineseCatalog(): Plugin {
   };
 }
 
+// The Chinese catalog again, as data at an address no deploy changes: a tab older than the last deploy cannot load the
+// chunk its own build named (src/lib/uiLanguage.ts). JSON and not the chunk, which imports others of its build.
+function deployedChineseCatalog(): Plugin {
+  return {
+    name: 'deployed-chinese-catalog',
+    apply: (config, { command }) => command === 'build' && !config.build?.ssr,
+    async generateBundle() {
+      const { messages } = await import('@orbit/shared/i18n/zh-Hans');
+      this.emitFile({ type: 'asset', fileName: 'i18n/zh-Hans.json', source: JSON.stringify(messages) });
+    },
+  };
+}
+
 // Dev proxies /api (REST + SSE) to the control plane, so the browser stays same-origin.
 export default defineConfig(({ command }) => ({
-  plugins: [react(), checkLazyChineseCatalog()],
+  plugins: [react(), checkLazyChineseCatalog(), deployedChineseCatalog()],
   // Public origin in the prerendered homepage's install commands (a page in a browser names its own). Baked in at build time
   // from PUBLIC_ORIGIN (the web image's build arg, sourced from .env); falls back to the
   // local gateway when unset. Build-time so the static image carries no runtime config.

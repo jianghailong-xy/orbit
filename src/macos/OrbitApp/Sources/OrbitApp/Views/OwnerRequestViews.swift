@@ -281,7 +281,7 @@ struct OwnerRequestCard: View {
             EmptyView()
         case .wikiCreate:
             OwnerRequestWikiCreateFacts(request: request)
-        case .settingsChange, .projectReopen:
+        case .settingsChange, .projectReopen, .publicPreview:
             EmptyView()
         case .change:
             if let spec = request.changeSpec { changeSetting(spec) }
@@ -881,6 +881,10 @@ struct OwnerRequestCard: View {
         }
         if request.kind == .landingPolicyChange {
             run { try await model.applyLandingPolicy(request) }
+            return
+        }
+        if request.kind == .publicPreview {
+            run { try await model.confirmPublicPreview(request) }
             return
         }
         if let filed = OwnerRequests.multiSecretKeys(source) {

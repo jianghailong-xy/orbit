@@ -10,7 +10,7 @@ import { diskBelowFloor } from '../common/runner-disk-gate';
 import { runnerDiskPressureSaturatedSql } from '../common/runner-disk-pressure-gate';
 import { resolvePermissionMode } from '../common/permission-mode';
 import { cursorDefaultPermissionMode } from '../common/permission-semantics';
-import { firstRuntimeCatalogModel, runtimeCatalogModels, savedRuntimeDefaultModel } from '../common/runtime-model';
+import { runModelOn, runtimeCatalogModels } from '../common/runtime-model';
 import { sessionHeldSql } from '../common/session-release';
 import { runnerActiveTurns, runnerBackgroundHeldSessions, runnerSubagentSlots } from '../common/session-tree-sql';
 import { normalizeBuiltinPermissionMode, normalizeEffortForProvider } from '../common/runtime-provider';
@@ -188,12 +188,13 @@ export async function resolveSessionMachineStart(
   let accountDeferred = false;
   if (login && runner && column) {
     const healthy = pinned == null ? await withAccountHealth(db, ownerId, runnerId, runner, now) : runner;
-    if (pinned == null && automaticAccount(login, workspace, healthy, now)) {
-      account = automaticAccount(login, workspace, await withActiveSessions(db, runnerId, healthy, now), now);
+    const runModel = runModelOn(engine, model, runner);
+    if (pinned == null && automaticAccount(login, workspace, healthy, now, runModel)) {
+      account = automaticAccount(login, workspace, await withActiveSessions(db, runnerId, healthy, now), now, runModel);
     }
     const spent = runAccount(login, env, { ...workspace, [column]: account ?? workspace?.[column] }, healthy, now);
     accountDeferred = !!runnerAccountPausedUntil(healthy.accountPauses, login, spent, now)
-      || !!planUsageBlockedUntil(weighedPlanUsage(healthy.planUsage, healthy.engines), login, now, spent, model);
+      || !!planUsageBlockedUntil(weighedPlanUsage(healthy.planUsage, healthy.engines), login, now, spent, runModel);
   }
   const bringsOwnCredentials = credential.kind === 'key' || credential.kind === 'pool';
   if (runner && engine === AgentProvider.CLAUDE && credentialIsAnthropicBound(regionCredentialOf(credential))) {
@@ -280,9 +281,7 @@ const hasFreeSlot = ({ busy, waiting, total }: SlotUse) => busy + waiting < tota
 
 /** The model a session runs on this runner: its own, else the runner's default for its engine. Unknown is undefined. */
 function effectiveModel(start: Start, runner: Runner): string | undefined {
-  const engine = start.columns.engine;
-  return start.columns.model ?? savedRuntimeDefaultModel(runner.runtimeDefaultModels, engine)
-    ?? firstRuntimeCatalogModel(runner.modelCatalog, engine);
+  return runModelOn(start.columns.engine, start.columns.model, runner);
 }
 
 /**

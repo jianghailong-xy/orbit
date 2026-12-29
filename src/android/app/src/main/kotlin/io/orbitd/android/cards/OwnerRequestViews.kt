@@ -162,6 +162,7 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
                 press { if (saved != null) provideSaved(request.id, saved) else provide(request.id, typed, name) }
             }
             OwnerRequests.CHANGE -> { val n = maxValue; press { applyChange(request.id, n) } }
+            OwnerRequests.PUBLIC_PREVIEW -> press { confirmPublicPreview(request.id) }
             OwnerRequests.GIT_IDENTITY -> { val name = gitName; val email = gitEmail; press { answerGitIdentity(request.id, name, email) } }
             OwnerRequests.DECISION -> { val words = text.trim().takeIf { it.isNotEmpty() }; pressWords { asWritten -> { done(request.id, chosen, words, asWritten) } } }
             else -> press { done(request.id) }

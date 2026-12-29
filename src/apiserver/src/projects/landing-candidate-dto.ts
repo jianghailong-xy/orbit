@@ -219,11 +219,9 @@ export async function hydrateLandingCandidateDtos(
     ...new Set(candidates.filter((c) => c.state === 'AWAITING_OWNER').map((c) => c.projectId)),
   ];
 
-  const landedTaskIds = [
-    ...new Set(candidates.filter((c) => c.state === 'LANDED').flatMap((c) => c.sourceTaskIds)),
-  ];
+  const sourceTaskIds = [...new Set(candidates.flatMap((c) => c.sourceTaskIds))];
 
-  const [plans, steps, landings, prs, policySessions, activeJobs, replacements, policies, queuePositions, landedTasks] = await Promise.all([
+  const [plans, steps, landings, prs, policySessions, activeJobs, replacements, policies, queuePositions, sourceTaskRows] = await Promise.all([
     prisma.projectLandingPlan.findMany({
       where: { candidateId: { in: candidateIds }, ownerId },
     }),
@@ -285,16 +283,16 @@ export async function hydrateLandingCandidateDtos(
     queuedSerialKeys.length > 0
       ? queuePositionsOf(prisma, queuedSerialKeys)
       : Promise.resolve(new Map<string, { queuePosition: number; queueLength: number }>()),
-    landedTaskIds.length > 0
+    sourceTaskIds.length > 0
       ? prisma.task.findMany({
-          where: { id: { in: landedTaskIds }, ownerId },
+          where: { id: { in: sourceTaskIds }, ownerId },
           select: { id: true, title: true },
         })
       : Promise.resolve([]),
   ]);
   const landed = candidates.filter((c) => c.state === 'LANDED');
   const pictures = await landedPicturesOf(prisma, ownerId, landed, steps);
-  const taskTitleById = new Map(landedTasks.map((task) => [task.id, task.title]));
+  const taskTitleById = new Map(sourceTaskRows.map((task) => [task.id, task.title]));
 
   const planByCandidate = new Map(plans.map((p) => [p.candidateId, p]));
   const stepsByPlan = new Map<string, typeof steps>();
@@ -458,6 +456,11 @@ export async function hydrateLandingCandidateDtos(
       ? verificationOf(planStepsRows)
       : isTerminalCandidateState(c.state) ? 'INCOMPLETE' : 'IN_PROGRESS';
 
+    const sourceTasks = c.sourceTaskIds.flatMap((id) => {
+      const title = taskTitleById.get(id);
+      return title === undefined ? [] : [{ id, title }];
+    });
+
     return {
       id: c.id,
       projectId: c.projectId,
@@ -470,9 +473,10 @@ export async function hydrateLandingCandidateDtos(
       policyRevision: c.policyRevision,
       upstreamRef: c.upstreamRef,
       sourceTaskIds: c.sourceTaskIds,
+      sourceTasks,
       ...(c.state === 'LANDED'
         ? {
-            sourceTaskTitles: c.sourceTaskIds.flatMap((id) => taskTitleById.get(id) ?? []),
+            sourceTaskTitles: sourceTasks.map((task) => task.title),
             evidencePictures: pictures.get(c.id) ?? [],
           }
         : {}),

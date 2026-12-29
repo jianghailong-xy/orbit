@@ -64,7 +64,7 @@ export function freeModelPolicyLine(model: Pick<OpenCodeFreeModel, 'id' | 'dataP
   return `${where} ${kept} Free models can be slower and less capable.`;
 }
 
-/** A free-trial session's model pill, for the whole session. */
+/** A free-trial session's model pill, while it runs a free model: moved to the owner's own, it is no trial. */
 export function freeTrialPillLabel(modelId: string | null | undefined, fallback: string): string {
   return `${openCodeFreeModel(modelId)?.label ?? fallback} · Free trial`;
 }

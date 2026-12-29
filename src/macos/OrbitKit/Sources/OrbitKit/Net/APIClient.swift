@@ -1307,6 +1307,12 @@ public final class APIClient: @unchecked Sendable {
         try await postEmpty("owner-requests/\(id)/apply-landing-policy")
     }
 
+    /// A PUBLIC_PREVIEW card's Make public: the only door that grants public access, for the time written on the card.
+    /// Settles the card DONE; the ordinary done door refuses this kind.
+    public func confirmOwnerRequestPublicPreview(_ id: String) async throws -> OwnerRequest {
+        try await postEmpty("owner-requests/\(id)/confirm-public-preview")
+    }
+
     /// Undo of a settings change (design §5.3): the owner's own preferences PATCH with each key's `from`.
     public func undoSettingsChange(_ values: [String: JSONValue]) async throws -> User {
         try await patch("users/me/preferences", body: values)
