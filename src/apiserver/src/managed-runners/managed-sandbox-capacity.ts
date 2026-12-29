@@ -7,6 +7,7 @@ import { PERSONAL_SETTINGS, SANDBOX_LARGEST_CPU_DEFAULT, settingLink } from '@or
 import { loggedRetry, withTransactionRetry, type TransactionRunner } from '../common/transaction-retry';
 import { recordSandboxEvent } from './sandbox-history';
 import { queuedAheadNoLarger, sandboxQueueJoined, sandboxQueuePassDue } from './sandbox-queue';
+import { LIVE_ROUTE, SESSION_END_SELECT, sessionStopsSandbox } from './sandbox-session-end';
 import { coresText, diskGiBOfCpu, isSandboxCpu, memoryMiBOfCpu, sandboxSizes, SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_CPU_REQUEST_FACTOR, SANDBOX_EPHEMERAL_MIB, SANDBOX_MEMORY_REQUEST_FACTOR, type SandboxSize, type SandboxSizes } from './sandbox-sizes';
 
 /**
@@ -105,6 +106,8 @@ export const SANDBOX_MEMORY_FOLLOWS_CPU = 'SANDBOX_MEMORY_FOLLOWS_CPU';
 /** The namespace's ResourceQuota refused a sandbox's Pod or volume (sandbox-lifecycle.ts). */
 export const SANDBOX_NO_CAPACITY = 'SANDBOX_NO_CAPACITY';
 export const SANDBOX_NOT_WAKEABLE = 'SANDBOX_NOT_WAKEABLE';
+/** An owner's wake of a previewed sandbox whose session was deliberately ended: the next sweep would stop it again. */
+export const SANDBOX_SESSION_ENDED = 'SANDBOX_SESSION_ENDED';
 /** A create or a wake while the account's owner has sandboxes turned off in Settings (§3). */
 export const SANDBOXES_TURNED_OFF = 'SANDBOXES_TURNED_OFF';
 
@@ -384,7 +387,7 @@ export async function createSandbox(
   });
 }
 
-/** A wake: whose sandbox, for which session (null: the owner's, S17), until when, and what the new run may hold. */
+/** A wake: whose sandbox, for which session (null: the owner's, S17; see `ownerWakeSession`), until when, and what the new run may hold. */
 export interface SandboxWake {
   accountId: string;
   sandboxId: string;
@@ -404,7 +407,7 @@ export interface SandboxWake {
 
 /**
  * Admit a wake: a kept sandbox that holds no compute (STOPPED, or FAILED after it had run) takes compute again and
- * is WAKING, running for the waking session or for none (S17). It may come back with more or less CPU than it had, and its memory follows: a sandbox that ran out of memory comes back larger with its
+ * is WAKING, running for the waking session or, woken by the owner, for the one `ownerWakeSession` says (S17). It may come back with more or less CPU than it had, and its memory follows: a sandbox that ran out of memory comes back larger with its
  * 30-day state, and the compute reserved is the new size's, before any Pod is made for it. One that asks for no new
  * size keeps the CPU and memory its row has, whatever ratio it was made at. Either way the run's CPU is held to the
  * administrators' largest as it is now.
@@ -435,6 +438,7 @@ export async function wakeSandbox(
       ? { cpuMillis: found.cpu, memoryMiB: found.memoryMiB }
       : computeOfCpu(wake.cpuMillis ?? found.cpu, wake.memoryMiB, sizes);
     await refuseOverLargest(tx, size.cpuMillis);
+    const runsForSessionId = wake.runsForSessionId ?? await ownerWakeSession(tx, found.id);
     const compute = computeOfSize(size, sizes.ephemeralMiB);
     const diskGiB = grownDisk(found, size.cpuMillis, sizes);
     const at = wake.at ?? new Date();
@@ -461,7 +465,7 @@ export async function wakeSandbox(
         requestedAt: at,
         queuedMs: 0,
         queueEmptyRefusedAt: null,
-        runsForSessionId: wake.runsForSessionId,
+        runsForSessionId,
         ...(wake.ttlMinutes === undefined ? {} : { ttlMinutes: wake.ttlMinutes }),
         // A wake runs what the volume holds: it never seeds (§7.1), so no earlier seed's outcome stands for it.
         seedRequested: false,
@@ -473,6 +477,23 @@ export async function wakeSandbox(
       },
     });
   });
+}
+
+/**
+ * The session a sandbox runs for once its owner has woken it: none (S17), unless it has a preview that is not revoked.
+ * That one keeps the session it ran for, whose page lists the preview and starts it again. When that session was
+ * deliberately ended the next sweep would stop the sandbox again (sessionStopsSandbox), so the wake is refused instead.
+ */
+async function ownerWakeSession(tx: Prisma.TransactionClient, sandboxId: string): Promise<string | null> {
+  const row = await tx.managedSandbox.findUniqueOrThrow({
+    where: { id: sandboxId },
+    select: { runsForSessionId: true, routes: LIVE_ROUTE, runsForSession: { select: SESSION_END_SELECT } },
+  });
+  if (row.routes.length === 0) return null;
+  if (sessionStopsSandbox(row)) {
+    refuse(SANDBOX_SESSION_ENDED, 'The session this sandbox runs for was ended, so the sandbox would stop again within a minute. Reopen that session by sending it a message (restore it first if it is in Trash), then start the sandbox again.');
+  }
+  return row.runsForSessionId;
 }
 
 /**

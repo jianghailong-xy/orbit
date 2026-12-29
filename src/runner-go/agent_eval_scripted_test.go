@@ -218,7 +218,8 @@ func orbitCLIInstructionsFor(job *ClaimedSession, exe string) string {
 	// The tool set is named only for a session served the sandbox, preview or hosted-service tools: a nil set
 	// counts as serving every tool, and those units apply only when the served set names their tools.
 	if job.SandboxEnabled || job.PreviewEnabled || job.ServicesEnabled {
-		shape.Tools = job.sessionShape(exe).Tools
+		served := job.sessionShape(exe)
+		shape.Tools, shape.ManagedRunner = served.Tools, served.ManagedRunner
 	}
 	return withOrbitInstructions(job.Agent.AppendSystemPrompt, compose(shape, claudeCodeProfile).System)
 }

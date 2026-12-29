@@ -23,7 +23,7 @@ import { accountSandboxesEnabled, inSandboxAccount, SANDBOXES_TURNED_OFF } from 
 import { EXEC_SANDBOX_STATES } from './sandbox-exec-records';
 import { SANDBOX_PURPOSE_RELEASE } from './sandbox-exec-protocol';
 import { sandboxMountViews, type SandboxMountView } from './sandbox-mount-records';
-import { PUBLIC_PREVIEW_MAX_MINUTES, type SandboxPreviewView } from './sandbox-preview';
+import { PREVIEW_COMMAND_MAX, PREVIEW_CWD_MAX, PUBLIC_PREVIEW_MAX_MINUTES, type SandboxPreviewView } from './sandbox-preview';
 import {
   fetchGroupedSandboxPage,
   parseAccountSandboxPageQuery,
@@ -38,6 +38,7 @@ import {
   runnerSandboxStateWhere,
 } from './sandbox-runner-page';
 import { queuedReceiptMessage } from './sandbox-queue';
+import { LIVE_ROUTE, SESSION_END_SELECT, sessionStopsSandbox } from './sandbox-session-end';
 import { sandboxMonthUsageByAccount, sandboxUsage, sandboxUsageByKind, type SandboxUsage, type SandboxUsageByKind } from './sandbox-usage';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
 
@@ -49,7 +50,8 @@ import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
  *   - the account is the boundary (S9): every read and write is by `accountId`, and another account's sandbox is
  *     404 on every route, as a sandbox that does not exist is;
  *   - a call that names a session must name a LIVE session of the account assigned to the calling runner, else 403;
- *     one that names none is the owner's own terminal (S17) and runs for no session;
+ *     one that names none is the owner's own terminal (S17) and runs for no session, except that the owner's wake of a
+ *     sandbox with a preview keeps its session (managed-sandbox-capacity.ts `ownerWakeSession`);
  *   - create, wake, expose and unexpose are refused in Plan and Don't Ask, from the stricter of `permissionMode` and
  *     `actualPermissionMode` of the named session, whichever way the call arrived (tool, CLI or a direct call). Best
  *     effort by design: a call that drops the header is the owner's path (S17);
@@ -149,6 +151,10 @@ export class SandboxExposeDto {
   @IsOptional() @IsIn(['owner', 'public']) visibility?: 'owner' | 'public';
   /** The public grant's lifetime once the owner confirms: 24 hours by default, at most seven days. */
   @IsOptional() @IsInt() @Min(1) @Max(PUBLIC_PREVIEW_MAX_MINUTES) publicMinutes?: number;
+  /** Optional command to start and supervise for this preview, and restart after each wake. Stored as plain text; never logged. */
+  @IsOptional() @IsString() @MaxLength(PREVIEW_COMMAND_MAX) command?: string;
+  /** Optional absolute working directory in the sandbox for `command` (`/work` by default). */
+  @IsOptional() @IsString() @MaxLength(PREVIEW_CWD_MAX) cwd?: string;
 }
 
 export class SandboxUnexposeDto {
@@ -195,6 +201,8 @@ export interface SandboxView {
   mount?: SandboxMountView;
   /** Its preview routes (sandbox-preview.ts), on the lists only, and only while previews are on. */
   previews?: SandboxPreviewView[];
+  /** On one session's list, when that session was deliberately ended: its owner's wake is refused SANDBOX_SESSION_ENDED. */
+  sessionEnded?: true;
   /** While QUEUED (§16.5): its place in the order of asking, and when it last joined the queue. */
   queuePosition: number | null;
   queuedAt: string | null;
@@ -602,13 +610,24 @@ export class SandboxControl {
     // Only a sandbox that takes commands has a mount: a stop ends it.
     const mounts = await sandboxMountViews(this.prisma, rows.filter((row) => (EXEC_SANDBOX_STATES as readonly string[]).includes(row.state)).map((row) => row.id), new Date());
     const previews = await this.previewsOf(rows);
+    const ended = scoped ? await this.stoppedBySession(rows) : new Set<string>();
     const views = await Promise.all(rows.map((row) => this.view(row)));
     return rows.map((row, index) => ({ row, index })).sort((a, b) => mine(a.row) - mine(b.row) || a.index - b.index).map(({ row, index }) => ({
       ...views[index],
       ...(row.state === 'PURGED' ? { purgedAt: row.purgedAt?.toISOString() ?? null } : {}),
       ...(mounts.has(row.id) ? { mount: mounts.get(row.id) } : {}),
       ...previews(row),
+      ...(ended.has(row.id) ? { sessionEnded: true as const } : {}),
     }));
+  }
+
+  /** Those of `rows` with a preview whose session was deliberately ended: the owner's wake of one is refused. */
+  private async stoppedBySession(rows: ManagedSandbox[]): Promise<Set<string>> {
+    const previewed = await this.prisma.managedSandbox.findMany({
+      where: { id: { in: rows.map((row) => row.id) }, routes: { some: { revokedAt: null } } },
+      select: { id: true, routes: LIVE_ROUTE, runsForSession: { select: SESSION_END_SELECT } },
+    });
+    return new Set(previewed.filter(sessionStopsSandbox).map((row) => row.id));
   }
 
   /** The `previews` of each listed sandbox, or nothing while previews are off. */
@@ -949,6 +968,8 @@ export class SandboxControl {
         visibility: dto.visibility,
         ownerDirectPublic,
         publicMinutes: dto.publicMinutes,
+        command: dto.command,
+        cwd: dto.cwd,
       }),
     };
   }

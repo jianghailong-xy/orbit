@@ -49,7 +49,7 @@ import {
   WINDOWS_INIT,
 } from './managed-sandbox-pods';
 import { WINDOWS_DEFAULT_PROFILE, windowsCoresOf, windowsDefaultCores, windowsProfiles, type WindowsCores } from './windows-sandbox-profile';
-import { closeSandboxRun, openSandboxRun, recordSandboxEvent } from './sandbox-history';
+import { closeSandboxRun, openSandboxRun, recordSandboxEvent, wokenByOwner } from './sandbox-history';
 import { supervisorMounts, type SupervisorMount } from './sandbox-mount-records';
 import { SandboxPreviews } from './sandbox-preview';
 import { deadlineOf, sandboxDeadlines, seedingDeadlineAfterProgress, spokenDuration, type SandboxDeadlines } from './sandbox-deadlines';
@@ -2053,7 +2053,7 @@ export class SandboxLifecycle {
   private async tell(sandboxId: string, event: SandboxEvent): Promise<void> {
     try {
       const row = await this.prisma.managedSandbox.findUnique({ where: { id: sandboxId } });
-      if (row) this.onEvent(row, event);
+      if (row && !(await wokenByOwner(this.prisma, row))) this.onEvent(row, event);
     } catch (error) {
       this.log.error(`sandbox ${sandboxId}: its ${event} notice was not sent: ${(error as Error).message}`);
     }

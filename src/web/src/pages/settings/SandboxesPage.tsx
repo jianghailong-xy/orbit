@@ -721,13 +721,15 @@ function ActivePreviewsSection({
               ? t('settings.sandboxesPreviewPublicUntil', { time: formatPublicUntil(preview.publicUntil!, locale) })
               : t('settings.sandboxesPreviewOnlyYou');
             const title = purposeLine(row) ?? machineLabel(row, t);
-            const canOpen = preview.state !== 'STOPPED';
+            const canOpen = preview.state !== 'STOPPED' && preview.state !== 'FAILED';
             const stateLabel =
               preview.state === 'LIVE'
                 ? t('settings.sandboxesPreviewStateLive')
                 : preview.state === 'STARTING'
                   ? t('settings.sandboxesPreviewStateStarting')
-                  : t('settings.sandboxesPreviewStateStopped');
+                  : preview.state === 'FAILED'
+                    ? (preview.failure ?? t('settings.sandboxesStateFailed'))
+                    : t('settings.sandboxesPreviewStateStopped');
             return (
               <div key={preview.id} className="settings-row sandbox-account-preview-row" data-preview-id={preview.id}>
                 <div className="settings-row-main">

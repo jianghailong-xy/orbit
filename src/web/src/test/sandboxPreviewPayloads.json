@@ -1,10 +1,10 @@
 {
-  "sessionId": "35JwsSsAkRbvqWfVHeIvG",
+  "sessionId": "35Mc34BG0U6iNMPtdoS8P",
   "me": {
-    "id": "4O3USa0Yr4qH9SQXvKIT0y",
-    "email": "owner-0a561887@preview-wire.invalid",
+    "id": "4SlLlKowmzwGIJQVJiQkO",
+    "email": "owner-37854e00@preview-wire.invalid",
     "name": "Owner",
-    "createdAt": "2026-12-24T00:09:49.968Z",
+    "createdAt": "2026-12-28T16:20:14.442Z",
     "preferences": {},
     "role": "MEMBER",
     "avatarUpdatedAt": null,
@@ -20,13 +20,13 @@
     "servicesAvailable": false,
     "changedBy": {},
     "changedByGuide": {},
-    "publicId": "4O3USa0Yr4qH9SQXvKIT0y"
+    "publicId": "4SlLlKowmzwGIJQVJiQkO"
   },
   "meOff": {
-    "id": "4O3USa0Yr4qH9SQXvKIT0y",
-    "email": "owner-0a561887@preview-wire.invalid",
+    "id": "4SlLlKowmzwGIJQVJiQkO",
+    "email": "owner-37854e00@preview-wire.invalid",
     "name": "Owner",
-    "createdAt": "2026-12-24T00:09:49.968Z",
+    "createdAt": "2026-12-28T16:20:14.442Z",
     "preferences": {
       "previewsEnabled": false
     },
@@ -44,13 +44,13 @@
     "servicesAvailable": false,
     "changedBy": {},
     "changedByGuide": {},
-    "publicId": "4O3USa0Yr4qH9SQXvKIT0y"
+    "publicId": "4SlLlKowmzwGIJQVJiQkO"
   },
   "meOn": {
-    "id": "4O3USa0Yr4qH9SQXvKIT0y",
-    "email": "owner-0a561887@preview-wire.invalid",
+    "id": "4SlLlKowmzwGIJQVJiQkO",
+    "email": "owner-37854e00@preview-wire.invalid",
     "name": "Owner",
-    "createdAt": "2026-12-24T00:09:49.968Z",
+    "createdAt": "2026-12-28T16:20:14.442Z",
     "preferences": {
       "previewsEnabled": true
     },
@@ -68,7 +68,7 @@
     "servicesAvailable": false,
     "changedBy": {},
     "changedByGuide": {},
-    "publicId": "4O3USa0Yr4qH9SQXvKIT0y"
+    "publicId": "4SlLlKowmzwGIJQVJiQkO"
   },
   "adminSettings": {
     "largestCpu": 16,
@@ -78,35 +78,41 @@
   },
   "exposeOwner": {
     "preview": {
-      "id": "35JwsY4FGyCBLmaWuUlgT",
-      "sandboxId": "6ndCa96y90VRnOZ2STtW0a",
-      "url": "https://p-3000-df7198dd8f3045f1a2c1db7fad94d33c.preview.invalid",
+      "id": "35Mc3fUGUV66agM3fmB6O",
+      "sandboxId": "2BIQoao66c9gYaIxNzOdC4",
+      "url": "https://p-3000-47b36182ace341c99ee1bbf21353ae78.preview.invalid",
       "port": 3000,
       "visibility": "owner",
       "state": "LIVE",
       "publicUntil": null,
       "pendingPublicApproval": false,
-      "sandboxPublicId": "6ndCa96y90VRnOZ2STtW0a",
-      "publicId": "35JwsY4FGyCBLmaWuUlgT"
+      "command": null,
+      "cwd": null,
+      "failure": null,
+      "sandboxPublicId": "2BIQoao66c9gYaIxNzOdC4",
+      "publicId": "35Mc3fUGUV66agM3fmB6O"
     }
   },
   "exposePublic": {
     "preview": {
-      "id": "35JwsY97W1EJSI6RV4sXt",
-      "sandboxId": "6ndCa96y90VRnOZ2STtW0a",
-      "url": "https://p-8080-df7198dd8f3045f1a2c1db7fad94d33c.preview.invalid",
+      "id": "35Mc3fb5c8sMcv8KUN0Xb",
+      "sandboxId": "2BIQoao66c9gYaIxNzOdC4",
+      "url": "https://p-8080-47b36182ace341c99ee1bbf21353ae78.preview.invalid",
       "port": 8080,
       "visibility": "public",
       "state": "LIVE",
-      "publicUntil": "2026-12-25T00:09:53.431Z",
+      "publicUntil": "2026-12-29T16:20:38.552Z",
       "pendingPublicApproval": false,
-      "sandboxPublicId": "6ndCa96y90VRnOZ2STtW0a",
-      "publicId": "35JwsY97W1EJSI6RV4sXt"
+      "command": null,
+      "cwd": null,
+      "failure": null,
+      "sandboxPublicId": "2BIQoao66c9gYaIxNzOdC4",
+      "publicId": "35Mc3fb5c8sMcv8KUN0Xb"
     }
   },
   "sessionList": [
     {
-      "id": "6ndCa96y90VRnOZ2STtW0a",
+      "id": "2BIQoao66c9gYaIxNzOdC4",
       "kind": "LINUX",
       "profile": null,
       "state": "RUNNING",
@@ -116,56 +122,62 @@
       "cpuMillis": 1000,
       "memoryMiB": 4096,
       "diskGiB": 10,
-      "runsForSessionId": "35JwsSsAkRbvqWfVHeIvG",
-      "createdBySessionId": "35JwsSsAkRbvqWfVHeIvG",
+      "runsForSessionId": "35Mc34BG0U6iNMPtdoS8P",
+      "createdBySessionId": "35Mc34BG0U6iNMPtdoS8P",
       "ttlMinutes": 60,
-      "stopsAt": "2026-12-24T01:09:53.330Z",
+      "stopsAt": "2026-12-28T17:20:38.366Z",
       "stopReason": null,
       "purgeAt": null,
       "diskUsedBytes": null,
       "failure": null,
       "seedFailure": null,
-      "createdAt": "2026-12-24T00:09:53.290Z",
+      "createdAt": "2026-12-28T16:20:38.316Z",
       "queuePosition": null,
       "queuedAt": null,
-      "runStartedAt": "2026-12-24T00:09:53.330Z",
+      "runStartedAt": "2026-12-28T16:20:38.366Z",
       "stoppedAt": null,
-      "requestedAt": "2026-12-24T00:09:53.290Z",
+      "requestedAt": "2026-12-28T16:20:38.316Z",
       "previews": [
         {
-          "id": "35JwsY4FGyCBLmaWuUlgT",
-          "sandboxId": "6ndCa96y90VRnOZ2STtW0a",
-          "url": "https://p-3000-df7198dd8f3045f1a2c1db7fad94d33c.preview.invalid",
+          "id": "35Mc3fUGUV66agM3fmB6O",
+          "sandboxId": "2BIQoao66c9gYaIxNzOdC4",
+          "url": "https://p-3000-47b36182ace341c99ee1bbf21353ae78.preview.invalid",
           "port": 3000,
           "visibility": "owner",
           "state": "LIVE",
           "publicUntil": null,
           "pendingPublicApproval": false,
-          "sandboxPublicId": "6ndCa96y90VRnOZ2STtW0a",
-          "publicId": "35JwsY4FGyCBLmaWuUlgT"
+          "command": null,
+          "cwd": null,
+          "failure": null,
+          "sandboxPublicId": "2BIQoao66c9gYaIxNzOdC4",
+          "publicId": "35Mc3fUGUV66agM3fmB6O"
         },
         {
-          "id": "35JwsY97W1EJSI6RV4sXt",
-          "sandboxId": "6ndCa96y90VRnOZ2STtW0a",
-          "url": "https://p-8080-df7198dd8f3045f1a2c1db7fad94d33c.preview.invalid",
+          "id": "35Mc3fb5c8sMcv8KUN0Xb",
+          "sandboxId": "2BIQoao66c9gYaIxNzOdC4",
+          "url": "https://p-8080-47b36182ace341c99ee1bbf21353ae78.preview.invalid",
           "port": 8080,
           "visibility": "public",
           "state": "LIVE",
-          "publicUntil": "2026-12-25T00:09:53.431Z",
+          "publicUntil": "2026-12-29T16:20:38.552Z",
           "pendingPublicApproval": false,
-          "sandboxPublicId": "6ndCa96y90VRnOZ2STtW0a",
-          "publicId": "35JwsY97W1EJSI6RV4sXt"
+          "command": null,
+          "cwd": null,
+          "failure": null,
+          "sandboxPublicId": "2BIQoao66c9gYaIxNzOdC4",
+          "publicId": "35Mc3fb5c8sMcv8KUN0Xb"
         }
       ],
-      "createdBySessionPublicId": "35JwsSsAkRbvqWfVHeIvG",
-      "runsForSessionPublicId": "35JwsSsAkRbvqWfVHeIvG",
-      "publicId": "6ndCa96y90VRnOZ2STtW0a"
+      "createdBySessionPublicId": "35Mc34BG0U6iNMPtdoS8P",
+      "runsForSessionPublicId": "35Mc34BG0U6iNMPtdoS8P",
+      "publicId": "2BIQoao66c9gYaIxNzOdC4"
     }
   ],
   "accountPage": {
     "items": [
       {
-        "id": "6ndCa96y90VRnOZ2STtW0a",
+        "id": "2BIQoao66c9gYaIxNzOdC4",
         "kind": "LINUX",
         "profile": null,
         "state": "RUNNING",
@@ -175,61 +187,67 @@
         "cpuMillis": 1000,
         "memoryMiB": 4096,
         "diskGiB": 10,
-        "runsForSessionId": "35JwsSsAkRbvqWfVHeIvG",
-        "createdBySessionId": "35JwsSsAkRbvqWfVHeIvG",
+        "runsForSessionId": "35Mc34BG0U6iNMPtdoS8P",
+        "createdBySessionId": "35Mc34BG0U6iNMPtdoS8P",
         "ttlMinutes": 60,
-        "stopsAt": "2026-12-24T01:09:53.330Z",
+        "stopsAt": "2026-12-28T17:20:38.366Z",
         "stopReason": null,
         "purgeAt": null,
         "diskUsedBytes": null,
         "failure": null,
         "seedFailure": null,
-        "createdAt": "2026-12-24T00:09:53.290Z",
+        "createdAt": "2026-12-28T16:20:38.316Z",
         "queuePosition": null,
         "queuedAt": null,
-        "runStartedAt": "2026-12-24T00:09:53.330Z",
+        "runStartedAt": "2026-12-28T16:20:38.366Z",
         "stoppedAt": null,
-        "requestedAt": "2026-12-24T00:09:53.290Z",
+        "requestedAt": "2026-12-28T16:20:38.316Z",
         "previews": [
           {
-            "id": "35JwsY4FGyCBLmaWuUlgT",
-            "sandboxId": "6ndCa96y90VRnOZ2STtW0a",
-            "url": "https://p-3000-df7198dd8f3045f1a2c1db7fad94d33c.preview.invalid",
+            "id": "35Mc3fUGUV66agM3fmB6O",
+            "sandboxId": "2BIQoao66c9gYaIxNzOdC4",
+            "url": "https://p-3000-47b36182ace341c99ee1bbf21353ae78.preview.invalid",
             "port": 3000,
             "visibility": "owner",
             "state": "LIVE",
             "publicUntil": null,
             "pendingPublicApproval": false,
-            "sandboxPublicId": "6ndCa96y90VRnOZ2STtW0a",
-            "publicId": "35JwsY4FGyCBLmaWuUlgT"
+            "command": null,
+            "cwd": null,
+            "failure": null,
+            "sandboxPublicId": "2BIQoao66c9gYaIxNzOdC4",
+            "publicId": "35Mc3fUGUV66agM3fmB6O"
           },
           {
-            "id": "35JwsY97W1EJSI6RV4sXt",
-            "sandboxId": "6ndCa96y90VRnOZ2STtW0a",
-            "url": "https://p-8080-df7198dd8f3045f1a2c1db7fad94d33c.preview.invalid",
+            "id": "35Mc3fb5c8sMcv8KUN0Xb",
+            "sandboxId": "2BIQoao66c9gYaIxNzOdC4",
+            "url": "https://p-8080-47b36182ace341c99ee1bbf21353ae78.preview.invalid",
             "port": 8080,
             "visibility": "public",
             "state": "LIVE",
-            "publicUntil": "2026-12-25T00:09:53.431Z",
+            "publicUntil": "2026-12-29T16:20:38.552Z",
             "pendingPublicApproval": false,
-            "sandboxPublicId": "6ndCa96y90VRnOZ2STtW0a",
-            "publicId": "35JwsY97W1EJSI6RV4sXt"
+            "command": null,
+            "cwd": null,
+            "failure": null,
+            "sandboxPublicId": "2BIQoao66c9gYaIxNzOdC4",
+            "publicId": "35Mc3fb5c8sMcv8KUN0Xb"
           }
         ],
         "runsForSessionTitle": "Run the preview app",
         "purgeReason": null,
         "purgedAt": null,
         "coreHours": 0,
-        "createdBySessionPublicId": "35JwsSsAkRbvqWfVHeIvG",
-        "runsForSessionPublicId": "35JwsSsAkRbvqWfVHeIvG",
-        "publicId": "6ndCa96y90VRnOZ2STtW0a"
+        "createdBySessionPublicId": "35Mc34BG0U6iNMPtdoS8P",
+        "runsForSessionPublicId": "35Mc34BG0U6iNMPtdoS8P",
+        "publicId": "2BIQoao66c9gYaIxNzOdC4"
       }
     ],
     "nextCursor": null,
     "total": 1
   },
   "grant": {
-    "authorizationUrl": "https://p-3000-df7198dd8f3045f1a2c1db7fad94d33c.preview.invalid/.orbit/auth?code=p_NnqiLBaubqJeMnlma9OcxgJ2CYjgMWsCk-QfyhVzY&state=eyJ2IjoxLCJob3N0IjoicC0zMDAwLWRmNzE5OGRkOGYzMDQ1ZjFhMmMxZGI3ZmFkOTRkMzNjLnByZXZpZXcuaW52YWxpZCIsInJ0IjoiLyIsIm5vbmNlIjoicmdFbzR6eXhZWmZQMmUzOHc4bUJ2UFRDRjJrblQ1amJVR1JMWXNXQ2VSVSIsIm5vbmNlSGFzaCI6IjQyNWY1MGQ3MDViZjQzMTI2NjJhZTVhOTAwZGQ5ODRmYTk1YzRlZmNmZmM5ZTJkYTQ2ZGE0YWVmYWVlMjcyMjgiLCJleHAiOjE3OTgwNzEyOTN9.-u4Tp5uXOWLrT1Qqczcp_GrS8WtnXxvDc0n4JMpjqRw"
+    "authorizationUrl": "https://p-3000-47b36182ace341c99ee1bbf21353ae78.preview.invalid/.orbit/auth?code=P7YUVwWkKQUifqrzhQvMjBVky-BddEgS4PCdo3wTplc&state=eyJ2IjoxLCJob3N0IjoicC0zMDAwLTQ3YjM2MTgyYWNlMzQxYzk5ZWUxYmJmMjEzNTNhZTc4LnByZXZpZXcuaW52YWxpZCIsInJ0IjoiLyIsIm5vbmNlIjoiN1VVMjhVUmQtVFJCQXdjcE0zZ0ttajlxME1vWUJmSjVUWVppSW9IX0dRRSIsIm5vbmNlSGFzaCI6ImZlNmU3ZjU4ZDI0NDMzYjgyZWQ3OGFmMmIyNjRmZDhkNDNhZWRlYTYyZWFlZDZlZjg0ZTJiY2NjNzg1MTkzZjAiLCJleHAiOjE3OTg0NzUxMzh9.LpoF2URcjkpv1unH5Vl4ATDTGBgz9VIYFf8FrjE4QxA"
   },
   "shareLinksDefault": {
     "links": []
@@ -237,54 +255,54 @@
   "shareLinksWithPreview": {
     "links": [
       {
-        "id": "35JwsY97W1EJSI6RV4sXt",
+        "id": "35Mc3fb5c8sMcv8KUN0Xb",
         "kind": "PREVIEW",
-        "token": "p-8080-df7198dd8f3045f1a2c1db7fad94d33c.preview.invalid",
+        "token": "p-8080-47b36182ace341c99ee1bbf21353ae78.preview.invalid",
         "include": {},
-        "expiresAt": "2026-12-25T00:09:53.431Z",
+        "expiresAt": "2026-12-29T16:20:38.552Z",
         "revokedAt": null,
         "viewCount": 0,
         "lastViewedAt": null,
-        "createdAt": "2026-12-24T00:09:53.435Z",
-        "updatedAt": "2026-12-24T00:09:53.435Z",
+        "createdAt": "2026-12-28T16:20:38.557Z",
+        "updatedAt": "2026-12-28T16:20:38.557Z",
         "state": "ACTIVE",
         "stateReason": null,
         "root": {
-          "id": "6ndCa96y90VRnOZ2STtW0a",
+          "id": "2BIQoao66c9gYaIxNzOdC4",
           "title": "Preview web app",
           "port": 8080,
-          "url": "https://p-8080-df7198dd8f3045f1a2c1db7fad94d33c.preview.invalid",
-          "publicId": "6ndCa96y90VRnOZ2STtW0a"
+          "url": "https://p-8080-47b36182ace341c99ee1bbf21353ae78.preview.invalid",
+          "publicId": "2BIQoao66c9gYaIxNzOdC4"
         },
-        "publicId": "35JwsY97W1EJSI6RV4sXt"
+        "publicId": "35Mc3fb5c8sMcv8KUN0Xb"
       }
     ]
   },
   "adminPreviews": {
     "previews": [
       {
-        "id": "35JwsY97W1EJSI6RV4sXt",
-        "sandboxId": "6ndCa96y90VRnOZ2STtW0a",
-        "host": "p-8080-df7198dd8f3045f1a2c1db7fad94d33c.preview.invalid",
+        "id": "35Mc3fb5c8sMcv8KUN0Xb",
+        "sandboxId": "2BIQoao66c9gYaIxNzOdC4",
+        "host": "p-8080-47b36182ace341c99ee1bbf21353ae78.preview.invalid",
         "port": 8080,
-        "publicUntil": "2026-12-25T00:09:53.431Z",
-        "userId": "4O3USa0Yr4qH9SQXvKIT0y",
-        "ownerEmail": "owner-0a561887@preview-wire.invalid",
-        "sandboxPublicId": "6ndCa96y90VRnOZ2STtW0a",
-        "publicId": "35JwsY97W1EJSI6RV4sXt",
-        "userPublicId": "4O3USa0Yr4qH9SQXvKIT0y"
+        "publicUntil": "2026-12-29T16:20:38.552Z",
+        "userId": "4SlLlKowmzwGIJQVJiQkO",
+        "ownerEmail": "owner-37854e00@preview-wire.invalid",
+        "sandboxPublicId": "2BIQoao66c9gYaIxNzOdC4",
+        "publicId": "35Mc3fb5c8sMcv8KUN0Xb",
+        "userPublicId": "4SlLlKowmzwGIJQVJiQkO"
       }
     ]
   },
   "revokeReply": {
-    "id": "35JwsY97W1EJSI6RV4sXt",
+    "id": "35Mc3fb5c8sMcv8KUN0Xb",
     "revoked": true,
-    "publicId": "35JwsY97W1EJSI6RV4sXt"
+    "publicId": "35Mc3fb5c8sMcv8KUN0Xb"
   },
   "unexposeReply": {
-    "sandboxId": "6ndCa96y90VRnOZ2STtW0a",
+    "sandboxId": "2BIQoao66c9gYaIxNzOdC4",
     "port": 3000,
     "unexposed": true,
-    "sandboxPublicId": "6ndCa96y90VRnOZ2STtW0a"
+    "sandboxPublicId": "2BIQoao66c9gYaIxNzOdC4"
   }
 }

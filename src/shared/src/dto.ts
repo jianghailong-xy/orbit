@@ -6067,9 +6067,15 @@ export interface SandboxPreviewView {
   url: string;
   port: number;
   visibility: 'owner' | 'public';
-  state: 'LIVE' | 'STARTING' | 'STOPPED' | 'REVOKED';
+  state: 'LIVE' | 'STARTING' | 'STOPPED' | 'REVOKED' | 'FAILED';
   publicUntil: string | null;
   pendingPublicApproval: boolean;
+  /** The supervised start command saved for this preview, shown to the owner; null when exposed without one. */
+  command: string | null;
+  /** The working directory in the sandbox for `command`; null uses `/work`. */
+  cwd: string | null;
+  /** Why `command` failed to start on the sandbox's present run; null otherwise. */
+  failure: string | null;
 }
 
 export interface SandboxView {
@@ -6108,6 +6114,9 @@ export interface SandboxView {
   message?: string;
   /** Exposed preview routes on this sandbox, present when previews are enabled on the server. */
   previews?: SandboxPreviewView[];
+  /** Its session was deliberately ended, so its owner cannot start its preview again (409 SANDBOX_SESSION_ENDED) until
+   *  the session is reopened. Only in the list of one session, and only when true. */
+  sessionEnded?: true;
 }
 
 /**

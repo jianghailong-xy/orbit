@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 
 import { RunStatus } from '@orbit/shared';
-import { RunnerStatus, type ManagedSandboxState, type PrismaClient } from '@prisma/client';
+import { RunnerStatus, type ManagedSandboxState, type Prisma, type PrismaClient } from '@prisma/client';
 
 import type { Pod, SandboxKubeClient } from '../managed-runners/kube-client';
 import { MacHosts } from '../managed-runners/mac-sandbox-hosts';
@@ -70,6 +70,20 @@ export function asTheApiServerSendsIt(request: PodAdmissionRequest): PodAdmissio
   return { ...request, object: pod };
 }
 
+/** One supervised preview service configured via `ctl configure-service` on a fake run Pod. */
+export interface FakePreviewService {
+  release: string;
+  port: number;
+  command: string[];
+  cwd: string;
+  env: string[];
+  state: 'starting' | 'running' | 'backoff' | 'stopped';
+  health: 'starting' | 'healthy' | 'unhealthy';
+  consecutiveFailures: number;
+  lastExit?: { code?: number; signal?: number };
+  logs: string;
+}
+
 /** The supervisor's `ctl status` (T4, T5), as a run Pod's would answer. */
 export interface FakeSupervisorStatus {
   state: string;
@@ -86,8 +100,20 @@ export interface FakeSupervisorStatus {
   unmountExitCode?: number;
   /** When its preview forwarder last passed a connection, by who came: signed in as the owner, or the public. */
   lastIngressAt?: { owner?: string; public?: string };
-  /** Set: `ctl expose` exits with it, says this on stderr, and opens nothing. */
+  /** Set: `ctl expose` or `ctl configure-service` exits with it, says this on stderr, and opens nothing. */
   exposeRefusal?: { exitCode: number; stderr: string };
+  /** Set: `ctl configure-service` starts a process that exits or never binds its port instead of becoming healthy. */
+  previewStartFailure?: { exitCode?: number; signal?: number; neverListens?: boolean; logs?: string };
+  /** Number of `ctl status` polls a newly configured service spends in `starting` before turning `healthy`. */
+  previewStartPolls?: number;
+  /** Optional hook fired on each `ctl status` poll of a configured service (`poll` is 1-based for the current release). */
+  onServiceStatusPoll?: (poll: number, release: string) => void;
+  /** Artificial delay in ms inside `ctl configure-service` (e.g. >5 s `serviceStopGrace` when stopping an old app ignoring SIGTERM). */
+  configureDelayMs?: number;
+  /** Optional hook fired when `ctl configure-service` begins after stdin is received; may delay or fail this call. */
+  onConfigureService?: (info: { release: string; generation?: number; command: string; port: number }) => Promise<void> | void;
+  /** Simulates a pre-`preview-app-v1` base image: omits `service.release` from `ctl status`, ignores `generation`, and refuses `unexpose --release` with exit 2. */
+  legacyPreviewSupervisor?: boolean;
 }
 
 export interface SandboxWorldOptions {
@@ -173,28 +199,178 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
   const supervisors: Map<string, Partial<FakeSupervisorStatus>> = shared?.supervisors ?? new Map();
   /** Every `ctl unmount` the manager ran, in order. */
   const unmounts: Array<{ pod: string; mountId: string }> = [];
-  /** The ports each run Pod's preview forwarder lets through, by the Pod's uid: a new run has none. */
-  const forwarders = new Map<string, Set<number>>();
+  /** The ports and supervised service each run Pod's preview forwarder holds, by the Pod's uid: a new run has none. */
+  const forwarders = new Map<string, { ports: Set<number>; service: FakePreviewService | null; serviceStarts: number; pollsLeft: number; pollsSeen: number; maxGeneration: number }>();
   const forwarderOf = (pod: string) => {
     const uid = cluster.object<Pod>('pods', pod)?.metadata.uid ?? pod;
-    if (!forwarders.has(uid)) forwarders.set(uid, new Set());
+    if (!forwarders.has(uid)) forwarders.set(uid, { ports: new Set(), service: null, serviceStarts: 0, pollsLeft: 0, pollsSeen: 0, maxGeneration: 0 });
+    const entry = forwarders.get(uid)!;
     // The supervisor's key is its run's own.
-    return { ports: forwarders.get(uid)!, pubKey: createHash('sha256').update(uid).digest('hex') };
+    return {
+      ports: entry.ports,
+      pubKey: createHash('sha256').update(uid).digest('hex'),
+      get maxGeneration(): number {
+        return entry.maxGeneration;
+      },
+      set maxGeneration(value: number) {
+        entry.maxGeneration = value;
+      },
+      get service(): FakePreviewService | null {
+        return entry.service;
+      },
+      set service(value: FakePreviewService | null) {
+        entry.service = value;
+      },
+      get serviceStarts(): number {
+        return entry.serviceStarts;
+      },
+      get pollsLeft(): number {
+        return entry.pollsLeft;
+      },
+      set pollsLeft(value: number) {
+        entry.pollsLeft = value;
+      },
+      get pollsSeen(): number {
+        return entry.pollsSeen;
+      },
+      set pollsSeen(value: number) {
+        entry.pollsSeen = value;
+      },
+      noteStart(polls: number): void {
+        entry.serviceStarts += 1;
+        entry.pollsLeft = polls;
+        entry.pollsSeen = 0;
+      },
+    };
   };
   if (!shared) {
     cluster.onExec = (exec) => {
       if (exec.command[2] === 'expose' || exec.command[2] === 'unexpose') {
         const [init, ctl, verb, port, ...rest] = exec.command;
-        assert.deepEqual([init, ctl, ...rest], ['/.orbit/init', 'ctl', ...(verb === 'expose' ? ['--edge-key', sandbox.preview!.edgePublicKey] : [])]);
-        const { ports, pubKey } = forwarderOf(exec.pod);
-        const refusal = supervisors.get(exec.pod)?.exposeRefusal;
+        const forwarder = forwarderOf(exec.pod);
+        const { ports, pubKey } = forwarder;
+        const played = supervisors.get(exec.pod);
+        let expectedRelease: string | undefined;
+        if (verb === 'expose') {
+          assert.deepEqual([init, ctl, ...rest], ['/.orbit/init', 'ctl', '--edge-key', sandbox.preview!.edgePublicKey]);
+        } else if (rest.length === 2 && rest[0] === '--release') {
+          assert.deepEqual([init, ctl], ['/.orbit/init', 'ctl']);
+          if (played?.legacyPreviewSupervisor) {
+            exec.stderr('usage: init ctl unexpose PORT');
+            return exec.exit(2);
+          }
+          expectedRelease = rest[1];
+        } else {
+          assert.deepEqual([init, ctl, ...rest], ['/.orbit/init', 'ctl']);
+        }
+        const refusal = played?.exposeRefusal;
         if (refusal) {
           exec.stderr(refusal.stderr);
           return exec.exit(refusal.exitCode);
         }
-        if (verb === 'expose') ports.add(Number(port));
-        else ports.delete(Number(port));
-        exec.stdout(JSON.stringify({ port: Number(port), ...(verb === 'expose' ? { listenPort: 7421, pubKey } : { closedConnections: 0 }), ports: [...ports] }));
+        const portNum = Number(port);
+        if (verb === 'expose') {
+          ports.add(portNum);
+        } else if (expectedRelease === undefined || forwarder.service?.release === expectedRelease) {
+          ports.delete(portNum);
+          if (forwarder.service?.port === portNum) forwarder.service = null;
+        }
+        exec.stdout(JSON.stringify({ port: portNum, ...(verb === 'expose' ? { listenPort: 7421, pubKey } : { closedConnections: 0 }), ports: [...ports] }));
+        return exec.exit(0);
+      }
+      if (exec.command[2] === 'configure-service') {
+        assert.deepEqual(exec.command, ['/.orbit/init', 'ctl', 'configure-service']);
+        void (async () => {
+          while (!exec.stdinClosed && !exec.closed) await new Promise((resolve) => setImmediate(resolve));
+          if (exec.closed) return;
+          const refusal = supervisors.get(exec.pod)?.exposeRefusal;
+          if (refusal) {
+            exec.stderr(refusal.stderr);
+            return exec.exit(refusal.exitCode);
+          }
+          const cfg = JSON.parse(Buffer.concat(exec.stdin).toString('utf8')) as {
+            release: string;
+            generation?: number;
+            edgeKey: string;
+            public: string;
+            components: Array<{ name: string; command: string[]; cwd: string; port: number; env: string[] }>;
+          };
+          assert.equal(cfg.edgeKey, sandbox.preview!.edgePublicKey);
+          const web = cfg.components.find((c) => c.name === cfg.public) ?? cfg.components[0];
+          assert.ok(web, 'configure-service public component');
+          const hook = supervisors.get(exec.pod);
+          if (hook?.onConfigureService) {
+            try {
+              await hook.onConfigureService({
+                release: cfg.release,
+                generation: cfg.generation,
+                command: web.command.at(-1) ?? '',
+                port: web.port,
+              });
+            } catch (err) {
+              exec.stderr((err as Error).message);
+              return exec.exit(125);
+            }
+          }
+          if (hook?.configureDelayMs && hook.configureDelayMs > 0) {
+            await new Promise((resolve) => setTimeout(resolve, hook.configureDelayMs));
+          }
+          if (exec.closed) return;
+          const forwarder = forwarderOf(exec.pod);
+          const legacy = supervisors.get(exec.pod)?.legacyPreviewSupervisor === true;
+          if (!legacy && cfg.generation && forwarder.maxGeneration > cfg.generation) {
+            exec.stderr('orbit-sandbox-init: superseded by a newer service configuration');
+            return exec.exit(125);
+          }
+          if (!legacy && cfg.generation && cfg.generation > forwarder.maxGeneration) {
+            forwarder.maxGeneration = cfg.generation;
+          }
+          const alreadyConfigured = cfg.release !== '' && forwarder.service?.release === cfg.release;
+          if (!alreadyConfigured) {
+            if (forwarder.service && forwarder.service.port !== web.port) forwarder.ports.delete(forwarder.service.port);
+            forwarder.ports.add(web.port);
+            const played = supervisors.get(exec.pod);
+            const startFailure = played?.previewStartFailure;
+            const startPolls = played?.previewStartPolls ?? 0;
+            forwarder.noteStart(startPolls);
+            if (startFailure?.neverListens) {
+              forwarder.service = {
+                release: cfg.release, port: web.port, command: web.command, cwd: web.cwd, env: web.env,
+                state: 'running', health: 'starting', consecutiveFailures: 0, logs: startFailure.logs ?? '',
+              };
+            } else if (startFailure) {
+              forwarder.service = {
+                release: cfg.release, port: web.port, command: web.command, cwd: web.cwd, env: web.env,
+                state: 'backoff', health: 'unhealthy', consecutiveFailures: 1,
+                lastExit: {
+                  ...(startFailure.exitCode !== undefined ? { code: startFailure.exitCode } : {}),
+                  ...(startFailure.signal !== undefined ? { signal: startFailure.signal } : {}),
+                },
+                logs: startFailure.logs ?? '',
+              };
+            } else {
+              forwarder.service = {
+                release: cfg.release, port: web.port, command: web.command, cwd: web.cwd, env: web.env,
+                state: 'running', health: startPolls > 0 ? 'starting' : 'healthy', consecutiveFailures: 0, logs: '',
+              };
+            }
+          } else {
+            forwarder.ports.add(web.port);
+          }
+          exec.stdout(JSON.stringify({
+            port: web.port,
+            state: 'starting',
+            ingress: { port: web.port, listenPort: 7421, pubKey: forwarder.pubKey, ports: [...forwarder.ports] },
+          }));
+          exec.exit(0);
+        })();
+        return;
+      }
+      if (exec.command[2] === 'service-logs') {
+        assert.deepEqual(exec.command.slice(0, 3), ['/.orbit/init', 'ctl', 'service-logs']);
+        const logs = forwarderOf(exec.pod).service?.logs ?? '';
+        const len = Buffer.byteLength(logs);
+        exec.stdout(JSON.stringify({ data: logs, startOffset: 0, nextOffset: len, oldestOffset: 0, endOffset: len, truncated: false }));
         return exec.exit(0);
       }
       if (exec.command[2] === 'unmount') {
@@ -219,12 +395,45 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
         exec.stdout(JSON.stringify({ phase: 'ready', ready: true, profile: 'win11-dev' }));
         return exec.exit(0);
       }
-      assert.deepEqual(exec.command, ['/.orbit/init', 'ctl', 'status'], "the manager runs only the supervisor's status, unmount, expose and unexpose");
-      const { exitCode, unmountExitCode: _unmountExitCode, exposeRefusal: _exposeRefusal, ...status }: FakeSupervisorStatus = { state: 'confined', breaches: [], commandsRunning: 0, commands: [], ...supervisors.get(exec.pod) };
+      assert.deepEqual(exec.command, ['/.orbit/init', 'ctl', 'status'], "the manager runs only the supervisor's status, unmount, expose, unexpose, configure-service and service-logs");
+      const {
+        exitCode,
+        unmountExitCode: _unmountExitCode,
+        exposeRefusal: _exposeRefusal,
+        previewStartFailure: _previewStartFailure,
+        previewStartPolls: _previewStartPolls,
+        onServiceStatusPoll,
+        configureDelayMs: _configureDelayMs,
+        onConfigureService: _onConfigureService,
+        legacyPreviewSupervisor,
+        ...status
+      }: FakeSupervisorStatus = {
+        state: 'confined', breaches: [], commandsRunning: 0, commands: [], ...supervisors.get(exec.pod),
+      };
       if (exitCode !== undefined) return exec.exit(exitCode);
-      const { ports, pubKey } = forwarderOf(exec.pod);
+      const forwarder = forwarderOf(exec.pod);
+      const { ports, pubKey, service } = forwarder;
+      if (service && !supervisors.get(exec.pod)?.previewStartFailure) {
+        forwarder.pollsSeen += 1;
+        if (forwarder.pollsLeft > 0) {
+          forwarder.pollsLeft -= 1;
+          if (forwarder.pollsLeft === 0) service.health = 'healthy';
+        }
+        onServiceStatusPoll?.(forwarder.pollsSeen, service.release);
+      }
       const ingress = ports.size > 0 ? { ingress: { listenPort: 7421, pubKey, ports: [...ports], activeConnections: 0 } } : {};
-      exec.stdout(JSON.stringify({ ...status, ...ingress, probeTargets: sandbox.sandboxProbeTargets }));
+      const serviceSnapshot = service ? {
+        service: {
+          configured: true,
+          ...(!legacyPreviewSupervisor && service.release ? { release: service.release } : {}),
+          state: service.state,
+          port: service.port,
+          health: service.health,
+          consecutiveFailures: service.consecutiveFailures,
+          ...(service.lastExit ? { lastExit: service.lastExit } : {}),
+        },
+      } : {};
+      exec.stdout(JSON.stringify({ ...status, ...ingress, ...serviceSnapshot, probeTargets: sandbox.sandboxProbeTargets }));
       exec.exit(0);
     };
   }
@@ -316,4 +525,27 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
     db, profile, sandbox, cluster, kube, clock, supervisors, unmounts, canary, endCanary, logs, told, readiness, lifecycle, sweep,
     account, session, row, drive, running, later, runPodOf, sweepNow, forwarderOf,
   };
+}
+
+/** Ways a session's run is over that leave its previewed sandbox running (sandbox-sweep.ts, sessionStopsSandbox). */
+export const PREVIEW_OUTLIVES: Record<string, Prisma.SessionUpdateInput> = {
+  'a failed turn': { finishedAt: new Date(), lastTurnOutcome: 'FAILED' },
+  'an engine exit': { finishedAt: new Date(), lastTurnOutcome: 'ANSWERED' },
+  'a lost runner': { finishedAt: new Date(), lastTurnOutcome: 'INTERRUPTED' },
+  'a stopped run': { finishedAt: new Date(), endReason: 'cancelled' },
+  'a stopped run not yet released': { turnState: 'ABANDONED', endReason: 'cancelled' },
+  'a move': { finishedAt: new Date(), endReason: 'moved' },
+};
+
+/** Ways a session ends that stop its sandbox, previewed or not. */
+export const PREVIEW_ENDS_WITH: Record<string, Prisma.SessionUpdateInput> = {
+  'filed in Completed': { completedAt: new Date() },
+  'filed in Trash': { deletedAt: new Date() },
+  'a failed turn, then filed in Completed': { finishedAt: new Date(), lastTurnOutcome: 'FAILED', completedAt: new Date() },
+  ...Object.fromEntries(['ended', 'completed', 'deleted', 'task_done', 'task_cancelled'].map((endReason) => [`end reason ${endReason}`, { finishedAt: new Date(), endReason }])),
+};
+
+/** A preview route of a sandbox, as its row alone: `revoked` for one an administrator revoked. */
+export async function previewRoute(db: PrismaClient, sandboxId: string, revoked = false): Promise<void> {
+  await db.managedSandboxRoute.create({ data: { sandboxId, port: 3000, host: `${randomUUID()}.preview.invalid`, revokedAt: revoked ? new Date() : null } });
 }

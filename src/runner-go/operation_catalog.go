@@ -32,7 +32,7 @@ import (
 // of the canonical catalogue and is emitted with `orbit capabilities --json`, so a client can tell
 // which catalogue answered it.
 
-const operationCatalogVersion = "1.14.0"
+const operationCatalogVersion = "1.15.0"
 
 // sessionStateFieldsNote is how an agent reads the session-state fields session_list and session_get
 // return beside `status` (Agent Contract 1.12.0). They are additive: `status` and its values are unchanged.
@@ -5827,7 +5827,7 @@ var catalogMetadata = map[string]operationMeta{
 	},
 	"sandbox_mount":    {Object: objectSandbox, Intent: "Mount this session's worktree in a running sandbox.", SuccessEvidence: "The mount is ready after its tree is loaded.", Returns: "The mount id, mode, unwatched count and any clock or permission notes."},
 	"sandbox_unmount":  {Object: objectSandbox, Intent: "End a sandbox's worktree mount.", SuccessEvidence: "The supervisor confirmed unmount.", Returns: "The id of the mount that ended."},
-	"sandbox_expose":   {Object: objectSandbox, Intent: "Expose a Linux sandbox port (1024-65535) on a live HTTPS preview URL.", SuccessEvidence: "A preview receipt with id, url, port, visibility and state.", Returns: "preview (JSON): id, sandboxId, url, port, visibility, state, publicUntil, pendingPublicApproval."},
+	"sandbox_expose":   {Object: objectSandbox, Intent: "Expose a Linux sandbox port (1024-65535) on a live HTTPS preview URL.", SuccessEvidence: "A preview receipt with id, url, port, visibility and state.", Returns: "preview (JSON): id, sandboxId, url, port, visibility, state, command, cwd, failure, publicUntil, pendingPublicApproval."},
 	"sandbox_unexpose": {Object: objectSandbox, Intent: "Close an exposed preview port on a sandbox and tear down its active connections.", SuccessEvidence: "Confirmation that the port was unexposed.", Returns: "JSON: sandboxId, port, unexposed."},
 	"sandbox_extend": {
 		Object:          objectSandbox,

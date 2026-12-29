@@ -4230,6 +4230,8 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // Open list's version moves when either changes a row; they write `open_list_epoch` alone. No row is written at apply time,
       // and no preserved relation, trigger, function or DONE fence is named.
       '2473_open_list_landing_and_sandbox',
+      // 2474 adds five nullable columns to `managed_sandbox_route` (`start_command`, `start_cwd`, `start_failure`, `start_claim_id`, `start_claim_until`), and names nothing else.
+      '2474_preview_start_command',
       // 2475 creates `run_event_ping_sweep`, the saved position of the sweep that deletes run_event's stored progress
       // pings: at most one row, no foreign key. No existing table, row, trigger, function or DONE fence is touched.
       '2475_run_event_ping_sweep',
