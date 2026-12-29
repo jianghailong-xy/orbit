@@ -134,9 +134,9 @@ public enum TaskJudgment {
     /// row names the method that settles it. Null on a row that declares no criterion — every write
     /// door requires one, so those predate the rule, and naming a method nobody declared would be
     /// the same kind of guess this whole surface exists to stop making.
-    public static func chip(_ task: TaskItem, l10n: OrbitL10n = OrbitL10n(.en)) -> TaskJudgmentChip? {
+    public static func chip(_ task: TaskItem, inTeam: Bool = false, l10n: OrbitL10n = OrbitL10n(.en)) -> TaskJudgmentChip? {
         if isGateRow(task) { return TaskJudgmentChip(isGate: true, text: l10n.taskJudgment.gateChip) }
-        if task.standing != nil, task.completionCriterion == OwnerConfirmations.ownerConfirmedCriterion {
+        if inTeam, task.completionCriterion == OwnerConfirmations.ownerConfirmedCriterion {
             return TaskJudgmentChip(isGate: false, text: TeamAccounts.judgedByInCharge)
         }
         guard let key = TaskJudgmentCopy.completionCriterionChipKey[task.completionCriterion ?? ""] else {

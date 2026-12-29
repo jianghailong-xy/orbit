@@ -133,8 +133,9 @@ public enum WorkKind: String, Sendable {
     case session, task, project, schedule
 }
 
-/// What a team's server says beside every session, task, project and schedule it lists. Absent in a personal account and
-/// from an older server, where a row reads as it always did.
+/// What a team's server says beside every session, task, project and schedule it lists. Absent from a personal account's
+/// lists and an older server, where a row reads as it always did; a personal account's single task or session carries it,
+/// so it does not say that the account is a team.
 public struct WorkStanding: Codable, Equatable, Hashable, Sendable {
     public var visibility: WorkVisibility
     public var requestedById: String?

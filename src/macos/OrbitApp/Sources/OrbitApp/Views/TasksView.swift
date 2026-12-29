@@ -1954,7 +1954,7 @@ private struct TaskDetailContent: View {
                 TaskAccountHoldNote(hold: hold)
             }
             // How this row is judged, which nothing else on the page said.
-            if let chip = TaskJudgment.chip(task, l10n: l10n) { judgmentChip(chip) }
+            if let chip = TaskJudgment.chip(task, inTeam: model.accounts.team != nil, l10n: l10n) { judgmentChip(chip) }
         }
         // In the Mac's panel the title follows its head row as closely as the web's (`.tdp-title`): with the inset
         // list's own top margin, the 4 over it and the bar's 2 under it put it 7pt under the web's. Under the head the

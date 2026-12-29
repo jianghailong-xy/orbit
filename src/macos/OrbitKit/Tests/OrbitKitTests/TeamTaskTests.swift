@@ -114,9 +114,10 @@ final class TeamTaskTests: XCTestCase, WiringTestCase {
 
     func testInATeamThePersonInChargeJudgesIt() throws {
         let confirmed = #","completionCriterion":"OWNER_CONFIRMED""#
-        XCTAssertEqual(TaskJudgment.chip(try inCharge(mei, confirmed))?.text, "Judged by · the person in charge")
-        XCTAssertEqual(TaskJudgment.chip(try task(confirmed))?.text, "Judged by · the account owner")
-        XCTAssertEqual(TaskJudgment.chip(try inCharge(mei, #","completionCriterion":"EXECUTABLE""#))?.text,
+        XCTAssertEqual(TaskJudgment.chip(try inCharge(mei, confirmed), inTeam: true)?.text, "Judged by · the person in charge")
+        // The server names who is in charge of a personal account's task too.
+        XCTAssertEqual(TaskJudgment.chip(try inCharge(mei, confirmed))?.text, "Judged by · the account owner")
+        XCTAssertEqual(TaskJudgment.chip(try inCharge(mei, #","completionCriterion":"EXECUTABLE""#), inTeam: true)?.text,
                        "Judged by · its acceptance command")
         let card = TaskStart(taskId: "t", title: "T", completionCriterion: .ownerConfirmed)
         XCTAssertEqual(TaskStartCard.judgedBy(card, inTeam: true), TeamAccounts.judgedByInCharge)
