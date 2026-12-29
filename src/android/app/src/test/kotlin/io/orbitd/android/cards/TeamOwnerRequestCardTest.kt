@@ -3,13 +3,19 @@ package io.orbitd.android.cards
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import io.orbitd.android.TestOrbitApplication
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.OwnerRequest
@@ -19,6 +25,7 @@ import io.orbitd.android.core.teams.*
 import io.orbitd.android.teams.AccountsState
 import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.ui.OrbitTheme
+import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -36,6 +43,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** The owner's requests in a team (docs/team-design.md §5): one person answers, the others read whose answer it is, and an answered one
  * says "by you" to whoever answered it alone. iOS and macOS: `TeamOwnerRequestCardsTests`. */
@@ -65,13 +73,14 @@ class TeamOwnerRequestCardTest {
     @After fun tearDown() { scope.cancel(); runBlocking { fixture.auth.logout() }; fixture.close() }
 
     /** The requests as the conversation draws them for [reader], in Acme with Mei. */
-    private fun show(rows: List<JsonObject>, reader: String) {
+    private fun show(rows: List<JsonObject>, reader: String, mei: AccountMember = AccountMember("mei", AccountRole.MEMBER, name = "Mei"),
+        fontScale: Float = 1f, turns: Map<String, ResolutionProgress> = emptyMap()) {
         val accounts = AccountsState(listOf(AccountSummary(acme, AccountKind.TEAM, "Acme", role = AccountRole.MEMBER, memberCount = 2)), handle,
-            User(reader, "$reader@example.test", reader), AccountMembers(listOf(AccountMember("u", AccountRole.MEMBER, name = "Owner"),
-                AccountMember("mei", AccountRole.MEMBER, name = "Mei"))))
+            User(reader, "$reader@example.test", reader), AccountMembers(listOf(AccountMember("u", AccountRole.MEMBER, name = "Owner"), mei)))
         compose.setContent {
-            CompositionLocalProvider(LocalAccounts provides accounts) { OrbitTheme(darkTheme = false) {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
+            CompositionLocalProvider(LocalAccounts provides accounts, LocalResolutionTurns provides turns,
+                LocalDensity provides Density(LocalDensity.current.density, fontScale)) { OrbitTheme(darkTheme = false) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                     rows.forEach { OwnerRequestInConversation(Wire.json.decodeFromJsonElement(OwnerRequest.serializer(), it), store, { "mac-mini" }, {}) }
                 }
             } }
@@ -120,5 +129,66 @@ class TeamOwnerRequestCardTest {
         show(rows, reader = "mei")
         assertTrue(text(rows[2], "by"), text(rows[2], "by").startsWith("by you · "))
         compose.onAllNodesWithText("by Mei", substring = true, useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    // A long name wraps under the title and outcome, as on iPhone; beside them it took their width. Native graphics: real text widths.
+
+    private val email = AccountMember("mei", AccountRole.MEMBER, email = "christopher.anderson@example.com")
+    private val longName = AccountMember("mei", AccountRole.MEMBER, name = "Alexandria Montgomery-Fitzgerald")
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun aLongEmailLeavesTheTitleItsWidth() = titleKeepsItsWidth(email, 1f)
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun aLongNameLeavesTheTitleItsWidth() = titleKeepsItsWidth(longName, 1f)
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun aLongEmailLeavesTheTitleItsWidthInLargerText() = titleKeepsItsWidth(email, 1.3f)
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun aLongNameLeavesTheTitleItsWidthInLargerText() = titleKeepsItsWidth(longName, 1.3f)
+
+    private fun titleKeepsItsWidth(member: AccountMember, fontScale: Float) {
+        // A title of more than one line takes all the width it is given.
+        val row = answeredByMei("DONE").last().with { put("title", "Confirm the DNS change for the staging load balancer"); put("resolvedClient", "android") }
+        show(listOf(row), reader = "u", mei = member, fontScale = fontScale)
+        val (whole, title, outcome, by) = listOf("resolved", "resolved-title", "outcome", "by").map { node(row, it).getUnclippedBoundsInRoot() }
+        val drawn = "title $title, outcome $outcome, by $by, in $whole"
+        assertTrue(text(row, "by"), text(row, "by").let { it.startsWith("by ${member.shownName} · ") && it.endsWith(" · via Android") })
+        assertTrue(drawn, title.right - title.left > (whole.right - whole.left) * 0.7f)
+        assertTrue(drawn, title.bottom <= outcome.top && outcome.bottom <= by.top)
+        assertTrue(drawn, by.right <= whole.right && by.bottom <= whole.bottom)
+        assertWordsWhole(row, "resolved-title")
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun aLongNameLeavesSendNowAndRevokeWhole() {
+        val row = OwnerRequestFixture.secret().with {
+            put("state", "DONE"); put("resolvedAt", "2026-12-28T08:00:00Z"); put("resolvedByUserId", "mei")
+            putJsonObject("secretGrant") { put("state", "ACTIVE"); put("exposure", "ENV"); put("expiresAt", Instant.now().plusSeconds(86_400).toString()) }
+        }
+        var sent = 0
+        show(listOf(row), reader = "u", mei = longName, fontScale = 1.3f,
+            turns = mapOf(key(row.id()) to ResolutionProgress.Queued({ sent++ })))
+        val (by, progress, send, revoke) = listOf("by", "progress", "send-now", "revoke").map { node(row, it).getUnclippedBoundsInRoot() }
+        val drawn = "by $by, progress $progress, send now $send, revoke $revoke"
+        assertTrue(drawn, by.bottom <= progress.top && progress.right <= send.left)
+        assertTrue(drawn, by.right <= revoke.left && send.right <= revoke.left)
+        assertWordsWhole(row, "resolved-title")
+        assertEquals("Send now is one line", 1, layout(row, "send-now").lineCount)
+        node(row, "send-now").performClick()
+        assertEquals(1, sent)
+        node(row, "revoke").assertIsEnabled()
+    }
+
+    private fun layout(row: JsonObject, part: String): TextLayoutResult = mutableListOf<TextLayoutResult>().also {
+        node(row, part).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(it)
+    }.single()
+
+    /** No line of [part] ends inside a word. */
+    private fun assertWordsWhole(row: JsonObject, part: String) = layout(row, part).let { drawn ->
+        val words = drawn.layoutInput.text.text
+        val lines = (0 until drawn.lineCount).map { words.substring(drawn.getLineStart(it), drawn.getLineEnd(it)) }
+        assertTrue("$part: $lines", lines.dropLast(1).all { it.last().isWhitespace() || it.last() == '-' })
     }
 }

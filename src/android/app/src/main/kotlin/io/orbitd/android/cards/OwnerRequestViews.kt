@@ -711,17 +711,15 @@ fun OwnerRequestResolved(request: OwnerRequest, store: OwnerRequestStore, runner
                 grant?.let { OwnerRequests.grantLine(it, runnerName, now, l10n = l10n) }?.let {
                     Text(it, Modifier.testTag("$tag:grant"), style = MaterialTheme.typography.bodySmall, color = secondary)
                 }
-                failure?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                // With the turn's progress under it, the device leaves the line (web: into the tip), so the column stays two lines.
+                // Under what was asked, as on iPhone: beside it, a long name took the title's width. With the turn's progress under it,
+                // the device leaves the line (web: into the tip), so the two stay two lines.
                 val progress = LocalResolutionTurns.current[key(request.id)]
                 Text(if (progress == null) OwnerRequests.byLine(request, reader, now, l10n = l10n)
                     else OwnerRequests.byLine(request.copy(resolvedClient = null), reader, now, l10n = l10n),
                     Modifier.testTag("$tag:by"), style = MaterialTheme.typography.labelSmall, color = secondary)
                 progress?.let { shown ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(shown.line(l10n) { OwnerReview.receiptTime(it, now) }, Modifier.testTag("$tag:progress"),
+                        Text(shown.line(l10n) { OwnerReview.receiptTime(it, now) }, Modifier.weight(1f, fill = false).testTag("$tag:progress"),
                             style = MaterialTheme.typography.labelSmall, color = secondary)
                         (shown as? ResolutionProgress.Queued)?.sendNow?.let { send ->
                             Text(" · ", style = MaterialTheme.typography.labelSmall, color = secondary)
@@ -730,11 +728,12 @@ fun OwnerRequestResolved(request: OwnerRequest, store: OwnerRequestStore, runner
                         }
                     }
                 }
-                if (grant?.state == "ACTIVE") TextButton(onClick = {
-                    busy = true; failure = null
-                    scope.launch { failure = store.act(l10n) { revokeSecret(request.id) }; busy = false }
-                }, enabled = !busy, modifier = Modifier.testTag("$tag:revoke")) { Text(l10n.t(Sessions.ownerRequestRevoke)) }
+                failure?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             }
+            if (grant?.state == "ACTIVE") TextButton(onClick = {
+                busy = true; failure = null
+                scope.launch { failure = store.act(l10n) { revokeSecret(request.id) }; busy = false }
+            }, enabled = !busy, modifier = Modifier.testTag("$tag:revoke")) { Text(l10n.t(Sessions.ownerRequestRevoke)) }
         }
         Column(Modifier.padding(start = 26.dp)) { OwnerRequestDetails(tag) { RequestAsked(request, store, runnerName, tag, open) } }
     }
