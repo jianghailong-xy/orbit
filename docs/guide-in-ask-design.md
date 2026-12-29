@@ -520,6 +520,11 @@ happened as their account of it, not as a fact to cite.
   One Ask can therefore send several pieces of feedback.
 - **Limit:** 20 a day per account.
 
+**Report on GitHub is removed** from Still stuck, with its review pane, the report builder in `stillStuck.ts`, and what
+only it uses: `HelpAskStuck.report`, `releaseRepository` and `privateNamesOf` if nothing else reads them, its strings,
+and the `github` choice. The `stuck_github` column stays, so past counts are kept. **Tell it what's still wrong** and
+**Ask your admin** stay.
+
 **Not in this version:** screenshots, telling the sender when the task is done, finding duplicates, choosing among
 admins, a GitHub copy, native clients (they have no Ask).
 
@@ -529,12 +534,12 @@ tests for the card's states. Test-set conversations (§4.1): a vague bug
 is asked about, a complete one gets its card at once, a report holds nothing the person or the account did not say, and
 a how-to question gets no card.
 
-**Open:**
+**Decided:**
 
 | # | Question | Options |
 |---|---|---|
 | Q15 | Is there a way in that does not depend on the model? | **Decided 2026-12-29: B.** No: the assistant collects the details in the conversation. Not chosen: A, a **Send feedback** link in the panel. |
-| Q16 | What happens to **Report on GitHub** in Still stuck? | **A (recommended):** it stays as it is. **B:** Send feedback replaces it. |
+| Q16 | What happens to **Report on GitHub** in Still stuck? | **Decided 2026-12-29: B.** It is removed; Send feedback replaces it. Not chosen: A, it stays as it is. |
 
 ## 5. Order and what proves each stage
 
