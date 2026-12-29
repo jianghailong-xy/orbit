@@ -257,6 +257,25 @@ shared libraries need to be there because gVisor cannot memory-map FUSE files.
   on the Linux runner host and tune it there. Each mount can use up to 65,536 watches and at most one quarter of
   the limit, and the runner's mounts together can use at most half. Remount to apply the new watch budget.
 
+### Live edits in a preview
+
+An agent shows a finished result by copying only the build output into the sandbox. When the person wants to see changes as
+they edit, it mounts the worktree read-only and runs the app's dev server on the mount. The recipe agents follow is
+`liveEditRecipe` in `src/runner-go/agent_guide.go`. What to check when live edits do not work:
+
+- **No update after a save:** no file events reach a mount, so the dev server must poll:
+  `CHOKIDAR_USEPOLLING=1 CHOKIDAR_INTERVAL=300`, or `1000` for a large app.
+- **The dev server refuses the host:** Vite needs `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=.orbitd.app`. Another dev server
+  needs its own polling and allowed-host settings.
+- **The install fails or the app cannot load a binary:** `node_modules` must be a `local` directory of the mount, installed
+  inside the sandbox.
+- **Secrets:** the mount must exclude `.env`, `.env.*`, `*.pem`, `*.key` and any other secret file, by name. Never run
+  `python3 -m http.server` on a mount: it serves every file.
+- **Start again fails:** the mount ended with the run, so the app has no files. The agent has to mount and expose again;
+  nothing is reinstalled and the URL stays the same.
+
+`sandbox_expose` takes a `command` from runner `0.2.5-beta.7` on.
+
 ## When a sandbox stops on its own
 
 These are the stop reasons nobody asked for. For each one, the session the sandbox runs for gets a message with the

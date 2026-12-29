@@ -6,7 +6,7 @@ routes: [/workspaces/:id/*, /sessions/:id]
 errors: []
 platforms: [web]
 common: false
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 Ask an agent on an Orbit Cloud machine for a web app, and it answers with a link that ends in `orbitd.app`. The app runs in a sandbox, a separate computer on Orbit Cloud, not on yours.
@@ -20,6 +20,12 @@ Ask an agent on an Orbit Cloud machine for a web app, and it answers with a link
 Only you can open the link. Anyone else you send it to cannot see the app.
 
 A link that starts with `http://localhost` does not work: it names the agent's machine, not yours. Ask the agent for a link you can open.
+
+## See your changes as you edit
+
+Ask the agent: "I want to see my changes as I edit." It gives you a link that follows the session's files, and a saved change usually shows up in a second or two. Only you can open that link too.
+
+It works until the sandbox stops, the agent's run fails for good or the session ends. Then ask the agent to start it again: the link stays the same. **Start again** on its own does not bring this kind of link back.
 
 ## When it stops
 
@@ -37,7 +43,7 @@ The link then shows **This preview is stopped**. If you still see the app, your 
 2. Press **Sandboxes** above the composer.
 3. On the app's row, press **Start again**.
 
-It usually starts within a minute, at the same link, and runs for two more hours. If Orbit Cloud is full, the row says **Waiting for room, then it starts**. No agent or model is needed, so this works when your model is out of usage.
+It usually starts within a minute, at the same link, and runs for two more hours. If Orbit Cloud is full, the row says **Waiting for room, then it starts**. No agent or model is needed, so this works when your model is out of usage. A link that [follows your changes](#see-your-changes-as-you-edit) is the exception: the agent has to start that one.
 
 - If the row says that no start command was saved, **Start again** wakes the sandbox, but you have to ask the agent to start the app.
 - If it says that the session was ended, send the session a message to reopen it first.
