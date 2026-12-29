@@ -4,15 +4,16 @@ import type { ProjectLandingCandidateDto } from '@orbit/shared';
 import {
   candidateBranchName,
   currentPlanSteps,
-  inlineLandingCopy,
   projectLandedQuery,
   shortSha,
 } from '../lib/landingPolicy';
 import { streamPoll } from '../lib/listBudget';
 import { useLocale } from '../lib/locale';
 import { dateLocales } from '../lib/timeWords';
-import { CandidateReceiptCard, candidateEvidenceItems, useEvidenceImages } from './CandidateReceiptCard';
+import { useIsMobile } from '../lib/useMediaQuery';
+import { candidateEvidenceItems, useEvidenceImages } from './CandidateReceiptCard';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
+import { useLandingDetails } from './LandingDetails';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
 import { ImagePreview } from './ui/ImagePreview';
@@ -60,20 +61,6 @@ function useLandedFacts(candidate: ProjectLandingCandidateDto, coverOnly = false
   };
 }
 
-function LandingDetails({ candidate, projectId, open, onClose }: {
-  candidate: ProjectLandingCandidateDto;
-  projectId: string;
-  open: boolean;
-  onClose: () => void;
-}): JSX.Element {
-  const { t } = useLocale();
-  return (
-    <Dialog open={open} onClose={onClose} title={inlineLandingCopy(t).LANDING_DETAILS} width={760} className="candidate-details-dialog">
-      <CandidateReceiptCard candidate={candidate} projectId={projectId} variant="window" details onLeave={onClose} />
-    </Dialog>
-  );
-}
-
 function Lines({ names, className }: { names: readonly string[]; className: string }): JSX.Element | null {
   const { t } = useLocale();
   if (names.length === 0) return null;
@@ -91,7 +78,7 @@ function LatestLanding({ candidate, projectId }: { candidate: ProjectLandingCand
   const { t } = useLocale();
   const facts = useLandedFacts(candidate);
   const [preview, setPreview] = useState<number | null>(null);
-  const [detailsOpen, setDetailsOpen] = useState(false);
+  const details = useLandingDetails({ candidate, projectId });
   const { pictures } = facts;
   const hidden = pictures.length - MAX_PICTURES;
   const nameOf = (at: number) => pictures[at]!.name || pictures[at]!.caption || t('projects.landingCardScreenshot');
@@ -128,7 +115,7 @@ function LatestLanding({ candidate, projectId }: { candidate: ProjectLandingCand
       <div className="latest-landing-foot">
         {facts.checks ? <span>{facts.checks}</span> : null}
         {facts.sha ? <code>{facts.sha}</code> : null}
-        <button type="button" className="candidate-link-btn" onClick={() => setDetailsOpen(true)}>
+        <button type="button" className="candidate-link-btn" onClick={details.open}>
           {t('projects.landedDetails')}
         </button>
       </div>
@@ -143,7 +130,7 @@ function LatestLanding({ candidate, projectId }: { candidate: ProjectLandingCand
           caption={pictures[preview].caption || nameOf(preview)}
         />
       ) : null}
-      <LandingDetails candidate={candidate} projectId={projectId} open={detailsOpen} onClose={() => setDetailsOpen(false)} />
+      {details.page}
     </section>
   );
 }
@@ -154,10 +141,15 @@ export function ProjectLatestLanding({ projectId }: { projectId: string }): JSX.
   return latest ? <LatestLanding key={latest.id} candidate={latest} projectId={projectId} /> : null;
 }
 
-function LandingRow({ candidate, projectId }: { candidate: ProjectLandingCandidateDto; projectId: string }): JSX.Element {
+function LandingRow({ candidate, projectId, onCloseList }: {
+  candidate: ProjectLandingCandidateDto;
+  projectId: string;
+  onCloseList: () => void;
+}): JSX.Element {
   const { t } = useLocale();
   const facts = useLandedFacts(candidate, true);
-  const [detailsOpen, setDetailsOpen] = useState(false);
+  const phone = useIsMobile();
+  const details = useLandingDetails({ candidate, projectId });
   const cover = facts.pictures[0];
   return (
     <li className="landings-row" data-landing-row={candidate.id}>
@@ -167,8 +159,12 @@ function LandingRow({ candidate, projectId }: { candidate: ProjectLandingCandida
         {candidate.sourceTaskTitles?.length ? <span className="landings-tasks">{candidate.sourceTaskTitles.join(' · ')}</span> : null}
         <span className="landings-facts">{[facts.time, facts.sha, facts.checks].filter(Boolean).join(' · ')}</span>
       </div>
-      <button type="button" className="candidate-link-btn" onClick={() => setDetailsOpen(true)}>{t('projects.landedDetails')}</button>
-      <LandingDetails candidate={candidate} projectId={projectId} open={detailsOpen} onClose={() => setDetailsOpen(false)} />
+      <button type="button" className="candidate-link-btn" onClick={() => {
+        // The panel draws beside the page, under this list; a phone's page draws over it, and "‹" returns here.
+        if (!phone) onCloseList();
+        details.open();
+      }}>{t('projects.landedDetails')}</button>
+      {details.page}
     </li>
   );
 }
@@ -187,7 +183,7 @@ export function ProjectLandingsButton({ projectId }: { projectId: string }): JSX
       </button>
       <Dialog open={open} onClose={() => setOpen(false)} title={t('projects.landedLandings')} width={760}>
         <ul className="landings-list">
-          {landed.slice(0, shown).map((candidate) => <LandingRow key={candidate.id} candidate={candidate} projectId={projectId} />)}
+          {landed.slice(0, shown).map((candidate) => <LandingRow key={candidate.id} candidate={candidate} projectId={projectId} onCloseList={() => setOpen(false)} />)}
         </ul>
         {landed.length > shown ? (
           <Button size="small" onClick={() => setShown((n) => n + LIST_PAGE)}>{t('projects.landedShowMore')}</Button>

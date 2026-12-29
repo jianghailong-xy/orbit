@@ -11417,6 +11417,7 @@ export const messages: Messages = {
   "projects.landingDetailsNeverRan": [["arg","count"],["text"," never ran"]],
   "projects.landingDetailsOnMain": [["arg","count"],["text"," already failing on main"]],
   "projects.landingDetailsPassed": [["arg","count"],["text"," passed"]],
+  "projects.landingDetailsPictures": [["text","Pictures"]],
   "projects.landingDetailsWhy": [["text","Why: "],["arg","why"]],
   "projects.landingDetailsReviewer": [["text","Reviewer"]],
   "projects.landingDetailsEscalatedDepth": [["text","Escalated depth"]],

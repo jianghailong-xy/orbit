@@ -62,6 +62,7 @@ import { AppLink } from './AppLink';
 import { LandingStepOutput } from './LandingStepOutput';
 import { Alert } from './ui/Alert';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
+import { useLandingDetails } from './LandingDetails';
 import { Button } from './ui/Button';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { Dialog } from './ui/Dialog';
@@ -188,8 +189,11 @@ export function useEvidenceImages(items: readonly EvidenceThumbnailItem[]): { ca
  */
 export function EvidenceThumbnailStrip({
   items,
+  title,
 }: {
   items: readonly EvidenceThumbnailItem[];
+  /** Said over the pictures, once there is one to draw. */
+  title?: string;
 }): JSX.Element | null {
   const { t } = useLocale();
   const screenshot = t('projects.landingCardScreenshot');
@@ -201,6 +205,7 @@ export function EvidenceThumbnailStrip({
   let first = 0;
   return (
     <>
+      {title ? <div className="candidate-section-head"><strong>{title}</strong></div> : null}
       <div className="candidate-evidence-grid" data-evidence-strip="true">
         {cards.map(({ item, images }) => {
           const at = first;
@@ -628,11 +633,11 @@ export function CandidateReceiptCard({
   onSettled?: () => void;
   now?: number;
   defaultExpanded?: boolean;
-  /** The conversation's card: always small, with its details in a popup. */
+  /** The conversation's card: always small, with its details in the side panel. */
   compact?: boolean;
-  /** Inside the details popup (board `docs/mocks/landing-details-dialog`): checks first, the rest folded. */
+  /** Inside the details panel (board `docs/mocks/landing-details-side-panel`): checks first, the rest folded. */
   details?: boolean;
-  /** Closes the details popup when one of its task links opens the task, which would otherwise lie behind it. */
+  /** Closes the details when one of their task links opens the task, which would otherwise lie behind them. */
   onLeave?: () => void;
 }): JSX.Element {
   const { t, resolved } = useLocale();
@@ -658,8 +663,8 @@ export function CandidateReceiptCard({
   const [shellFoldOpen, setShellFoldOpen] = useState(false);
   const [reviewerFoldOpen, setReviewerFoldOpen] = useState(false);
   const [declinedChecksOpen, setDeclinedChecksOpen] = useState(false);
-  const [detailsOpen, setDetailsOpen] = useState(false);
-  // What the reader opened or closed in the details popup: a check's id, a group, or the review.
+  const landingDetails = useLandingDetails({ candidate, projectId, onOpenSession });
+  // What the reader opened or closed in the details: a check's id, a group, or the review.
   const [toggled, setToggled] = useState<ReadonlySet<string>>(() => new Set());
   const toggle = (key: string) =>
     setToggled((prev) => {
@@ -1572,9 +1577,19 @@ export function CandidateReceiptCard({
     );
   }
 
+  // The details draw every picture; a check's summary is said once, under the first of its own.
+  const pictures = evidenceItems.length === 0 ? null : details ? (
+    <EvidenceThumbnailStrip
+      title={t('projects.landingDetailsPictures')}
+      items={evidenceItems.flatMap((item) => item.fileIds.map((id, at) => ({
+        ...item, fileIds: [id], labels: [item.labels?.[at] ?? null], caption: at === 0 ? item.caption : null,
+      })))}
+    />
+  ) : <EvidenceThumbnailStrip items={evidenceItems} />;
+
   if (compact) {
-    // The conversation keeps one small card in every state; its details open in a popup (board
-    // docs/mocks/landing-card-compact-popup). The card keeps where the landing is, one line, and the one action.
+    // The conversation keeps one small card in every state; its details open beside it (board
+    // docs/mocks/landing-details-side-panel). The card keeps where the landing is, one line, and the one action.
     const runningSteps = steps.filter((st) => st.status === 'RUNNING');
     const failedStep = steps.find((st) => st.status === 'FAILED' || st.status === 'INCONCLUSIVE');
     const question = mode === 'question' ? boundQuestion?.question?.question ?? null : null;
@@ -1677,12 +1692,12 @@ export function CandidateReceiptCard({
             );
 
     // A click anywhere on the card opens the details, except on its own buttons and links, and except
-    // clicks that bubble up (through React) from the popup or the decline dialog.
+    // clicks that bubble up (through React) from the phone's page or the decline dialog.
     const openFromCard = (e: MouseEvent<HTMLElement>) => {
       const target = e.target as HTMLElement;
       if (!e.currentTarget.contains(target)) return;
       if (target.closest('button, a, input, label, textarea, select')) return;
-      setDetailsOpen(true);
+      landingDetails.open();
     };
 
     return (
@@ -1730,9 +1745,9 @@ export function CandidateReceiptCard({
           <span className="candidate-actions">
             {action}
             {mode === 'question' ? (
-              <Button variant="primary" size="small" onClick={() => setDetailsOpen(true)}>{`${COMPACT.ANSWER} ›`}</Button>
+              <Button variant="primary" size="small" onClick={landingDetails.open}>{`${COMPACT.ANSWER} ›`}</Button>
             ) : (
-              <button type="button" className="candidate-link-btn" data-landing-details="true" onClick={() => setDetailsOpen(true)}>
+              <button type="button" className="candidate-link-btn" data-landing-details="true" onClick={landingDetails.open}>
                 {`${COPY.DETAILS} ›`}
               </button>
             )}
@@ -1740,24 +1755,7 @@ export function CandidateReceiptCard({
         </div>
         {cancelDialog}
         {declineDialog}
-        <Dialog
-          open={detailsOpen}
-          onClose={() => setDetailsOpen(false)}
-          title={COPY.LANDING_DETAILS}
-          width={760}
-          className="candidate-details-dialog"
-        >
-          <CandidateReceiptCard
-            candidate={candidate}
-            projectId={projectId}
-            variant="window"
-            details
-            onLeave={() => setDetailsOpen(false)}
-            onOpenSession={onOpenSession ? (id) => { setDetailsOpen(false); onOpenSession(id); } : undefined}
-            onSettled={onSettled}
-            now={now}
-          />
-        </Dialog>
+        {landingDetails.page}
       </section>
     );
   }
@@ -1881,9 +1879,10 @@ export function CandidateReceiptCard({
         {briefBlock}
 
         {stepsList}
+        {details ? pictures : null}
         {tasksList}
         {reviewerFold}
-        {evidenceItems.length > 0 ? <EvidenceThumbnailStrip items={evidenceItems} /> : null}
+        {details ? null : pictures}
         {errorAlert}
 
         <div className="candidate-receipt-foot">
@@ -2043,7 +2042,7 @@ export function CandidateReceiptCard({
         </div>
       ) : null}
 
-      {details ? stepsList : policyBoxes}
+      {details ? <>{stepsList}{pictures}</> : policyBoxes}
       {tasksList}
 
       {details ? policyBoxes : stepsList}
@@ -2062,7 +2061,7 @@ export function CandidateReceiptCard({
         </div>
       ) : null}
 
-      {evidenceItems.length > 0 ? <EvidenceThumbnailStrip items={evidenceItems} /> : null}
+      {details ? null : pictures}
 
       {errorAlert}
 

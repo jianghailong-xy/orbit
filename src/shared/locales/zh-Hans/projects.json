@@ -5094,6 +5094,7 @@
   "landingDetailsNeverRan": "{count} 个未运行",
   "landingDetailsOnMain": "{count} 个在主分支上已失败",
   "landingDetailsPassed": "{count} 个已通过",
+  "landingDetailsPictures": "图片",
   "landingDetailsWhy": "原因：{why}",
   "landingDetailsReviewer": "审阅者",
   "landingDetailsEscalatedDepth": "加深审查",

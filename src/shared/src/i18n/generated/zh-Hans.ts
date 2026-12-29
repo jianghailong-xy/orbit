@@ -11417,6 +11417,7 @@ export const messages: Messages = {
   "projects.landingDetailsNeverRan": [["arg","count"],["text"," 个未运行"]],
   "projects.landingDetailsOnMain": [["arg","count"],["text"," 个在主分支上已失败"]],
   "projects.landingDetailsPassed": [["arg","count"],["text"," 个已通过"]],
+  "projects.landingDetailsPictures": [["text","图片"]],
   "projects.landingDetailsWhy": [["text","原因："],["arg","why"]],
   "projects.landingDetailsReviewer": [["text","审阅者"]],
   "projects.landingDetailsEscalatedDepth": [["text","加深审查"]],

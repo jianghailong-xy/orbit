@@ -5094,6 +5094,7 @@
   "landingDetailsNeverRan": "{count} never ran",
   "landingDetailsOnMain": "{count} already failing on main",
   "landingDetailsPassed": "{count} passed",
+  "landingDetailsPictures": "Pictures",
   "landingDetailsWhy": "Why: {why}",
   "landingDetailsReviewer": "Reviewer",
   "landingDetailsEscalatedDepth": "Escalated depth",

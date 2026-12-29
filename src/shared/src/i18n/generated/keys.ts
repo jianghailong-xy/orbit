@@ -11418,6 +11418,7 @@ export interface MessageParams {
   "projects.landingDetailsNeverRan": { count: string };
   "projects.landingDetailsOnMain": { count: string };
   "projects.landingDetailsPassed": { count: string };
+  "projects.landingDetailsPictures": undefined;
   "projects.landingDetailsWhy": { why: string };
   "projects.landingDetailsReviewer": undefined;
   "projects.landingDetailsEscalatedDepth": undefined;
