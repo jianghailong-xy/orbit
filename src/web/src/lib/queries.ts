@@ -429,7 +429,7 @@ async function fetchSessions(
   // A whole Open list is read as a delta against the copy this scope last read (lib/openListDelta).
   // A page is not: the delta read answers the whole scope and has no page size.
   if (view === 'open' && !limit) {
-    return readOpenList(JSON.stringify([runnerId, workspaceId, tagId, ...teamKey(scope)]), (since) =>
+    return readOpenList(JSON.stringify([currentAccount()?.id ?? null, runnerId, workspaceId, tagId, ...teamKey(scope)]), (since) =>
       api<OpenListAnswer<SessionListItem>>(path(view, since)));
   }
   const rows = await api<SessionListItem[]>(path(view));

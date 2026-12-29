@@ -4,7 +4,7 @@ import { roleAtLeast, useTeam } from '../../lib/accounts';
 import { Result } from '../ui/Result';
 
 /** The parts of Settings that are the team's own, which its owners and admins change (apiserver auth/team-role-cases.ts). */
-const TEAMS_OWN = /^\/settings\/(machines|providers|workspaces)(\/|$)/;
+const TEAMS_OWN = /^\/settings\/(machines|providers|workspaces|secrets|integrations\/(feishu|dingtalk)\/connect-group)(\/|$)/;
 
 /**
  * A page of the team's machines, keys or workspaces, for somebody who may read it and not change it: what it says stays

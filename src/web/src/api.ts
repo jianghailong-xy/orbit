@@ -297,6 +297,7 @@ export function readSignedOut(pathname: string): boolean {
   return (
     pathname === '/login' ||
     pathname === '/privacy' ||
+    pathname === '/team-invite' ||
     pathname.startsWith('/s/') ||
     pathname === '/help' ||
     pathname.startsWith('/help/')
