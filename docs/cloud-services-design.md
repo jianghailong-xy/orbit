@@ -155,7 +155,7 @@ Reuses the write-only `owner-requests` secret card ([docs/design/owner-request-s
 ### 4.1 Phase 1: minimal sandbox preview lifecycle (C5)
 
 - A route row lives while its sandbox is kept and serves traffic only while the sandbox is `RUNNING`.
-- When the sandbox stops (`IDLE`, `TTL`, `SESSION_ENDED`, `STOPPED`), `expose-<id>` disappears with the Pod. Visiting the URL renders an Orbit interstitial (*"This preview is stopped"*) linking back to the session — **no Wake-on-HTTP in Phase 1**.
+- When the sandbox stops (`IDLE`, `TTL`, `SESSION_ENDED`, `STOPPED`), `expose-<id>` disappears with the Pod. Visiting the URL renders an Orbit interstitial (*"This preview is stopped"*) linking back to the session, whose Sandboxes row on the web offers **Start again**: the owner's wake, which restarts the saved start command at the same URL with no agent turn — **no Wake-on-HTTP in Phase 1**.
 - **Idle & TTL ([sandbox-sweep.ts](../src/apiserver/src/managed-runners/sandbox-sweep.ts)):** Owner-authenticated proxied requests count as activity for S12's 15-minute idle check (strictly capped by the sandbox's `stopsAt` TTL), whereas unauthenticated public requests do not keep a sandbox awake so bots cannot pin capacity.
 - **Session end ([sandbox-sweep.ts](../src/apiserver/src/managed-runners/sandbox-sweep.ts)):** A sandbox with a route that is not revoked stops with `SESSION_ENDED` only when its session is in Completed or Trash, or ended as `ended`, `completed`, `deleted`, `task_done` or `task_cancelled`. A failed turn, an engine exit, a lost runner, a stopped run (`cancelled`) and a move (`moved`) leave it running until idle or TTL, so the link outlives them.
 - Routes are purged automatically when their sandbox is deleted, expired or recycled.

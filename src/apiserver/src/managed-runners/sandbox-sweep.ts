@@ -1,9 +1,9 @@
 import { EXEC_STALE_MS } from './sandbox-exec-records';
 import { Logger } from '@nestjs/common';
-import { deriveSessionLifecycleState, SessionEndReason, SessionLifecycleState, uuidToBase62 } from '@orbit/shared';
+import { uuidToBase62 } from '@orbit/shared';
 import type { ManagedSandbox, ManagedSandboxStopReason, Prisma, PrismaClient } from '@prisma/client';
 
-import { sessionHasEnded, type SessionEndedRow } from '../common/session-release';
+import { sessionHasEnded } from '../common/session-release';
 import { isSessionExecuting } from '../common/session-working';
 import { TURN_STATE_SELECT } from '../sessions/session-turn-state';
 import { KubeApiError, type KubeObjectMeta, type Pod } from './kube-client';
@@ -14,6 +14,7 @@ import { SANDBOX_DEPLOYMENT_LABEL, SANDBOX_TERMINATION_GRACE_SECONDS, WINDOWS_SC
 import { SANDBOX_TTL_MAX_MINUTES, UNREQUESTED_STOPS, type SandboxEvent, type SandboxLifecycle } from './sandbox-lifecycle';
 import { isLandingShellStepSandbox } from './sandbox-control';
 import { ctlUnmount, endMount, noteMountMemory } from './sandbox-mount-records';
+import { LIVE_ROUTE, SESSION_END_SELECT, sessionStopsSandbox } from './sandbox-session-end';
 import { sandboxSizes } from './sandbox-sizes';
 import { queuedNotice, spokenWait } from './sandbox-queue';
 import type { SandboxReadiness } from './sandbox-readiness';
@@ -79,27 +80,6 @@ const RESETTING: Prisma.ManagedSandboxWhereInput = { kind: { in: ['ANDROID', 'WI
 const RUNNING_STATES = ['RUNNING', 'SEEDING'] as const;
 /** Everything a switch-off stops: what holds compute, is on its way to, or is queued for room. */
 const SWITCH_OFF_STOPS = ['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'RUNNING', 'WAKING', 'QUEUED'] as const;
-
-/** The end reasons that stop a sandbox with a preview: the session itself was ended, or its task was over. */
-const PREVIEW_STOPPING_ENDS: readonly string[] = [
-  SessionEndReason.ENDED, SessionEndReason.COMPLETED, SessionEndReason.DELETED, SessionEndReason.TASK_DONE, SessionEndReason.TASK_CANCELLED,
-];
-
-/** The preview routes sessionStopsSandbox reads: one that is not revoked is enough. */
-const LIVE_ROUTE = { where: { revokedAt: null }, select: { id: true }, take: 1 } satisfies Prisma.ManagedSandbox$routesArgs;
-
-/**
- * Whether the session a sandbox runs for stops it. Without a preview, any end does. With one, a link was given to a
- * person, so only a session filed in Completed or Trash, or ended for one of PREVIEW_STOPPING_ENDS, does: a failed
- * turn, an engine that exited, a lost runner, a stopped run and a move leave it to its idle time and its TTL.
- */
-function sessionStopsSandbox(row: { runsForSession: SessionEndedRow | null; routes: readonly unknown[] }): boolean {
-  const session = row.runsForSession;
-  if (!session || !sessionHasEnded(session)) return false;
-  return row.routes.length === 0
-    || deriveSessionLifecycleState(session) !== SessionLifecycleState.OPEN
-    || PREVIEW_STOPPING_ENDS.includes(session.endReason ?? '');
-}
 
 /** Tells a session something about one of its sandboxes, as a turn of its own, once per `key`. */
 export interface SandboxNotifier {
@@ -206,7 +186,7 @@ export class SandboxSweep {
       include: {
         account: { select: { disabledAt: true } },
         routes: LIVE_ROUTE,
-        runsForSession: { select: { ...TURN_STATE_SELECT, endReason: true, completedAt: true, archivedAt: true, deletedAt: true } },
+        runsForSession: { select: SESSION_END_SELECT },
       },
     });
     for (const row of rows) {
@@ -422,11 +402,23 @@ export class SandboxSweep {
     const key = `sandbox:${row.id}:${what}`;
     if (!this.notifier || !row.runsForSessionId || this.told.has(key)) return;
     try {
+      if (await this.wokenByOwner(row.id)) return;
       await this.notifier.tell(row.accountId, row.runsForSessionId, key, text);
       this.told.add(key);
     } catch (error) {
       this.log.warn(`sandbox ${row.id}: its session was not told (${what}), tried again next minute: ${(error as Error).message}`);
     }
+  }
+
+  /**
+   * Whether the sandbox's present run is one its owner woke, by no session's request. A notice is a turn, so it would
+   * start the agent the owner did without; the owner reads the sandbox's state on its row.
+   */
+  private async wokenByOwner(sandboxId: string): Promise<boolean> {
+    const woken = await this.prisma.managedSandboxEvent.findFirst({
+      where: { sandboxId, kind: 'WOKEN' }, orderBy: [{ at: 'desc' }, { id: 'desc' }], select: { sessionId: true },
+    });
+    return woken !== null && woken.sessionId === null;
   }
 
   /**

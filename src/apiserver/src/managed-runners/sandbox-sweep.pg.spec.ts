@@ -20,6 +20,8 @@
  *       commands, attached clients and the session's turn and jobs (S12), and only commands for the owner's (S17);
  *   (4c) a sandbox with a preview outlives its session's failed turn until it is idle or reaches its TTL, and stops for
  *       each deliberate end; one with no preview, or only a revoked one, stops for any end;
+ *   (4d) the owner's wake of a sandbox with a preview keeps its session, app and URL and tells the session nothing; it is
+ *       refused when that session was deliberately ended; one with no live preview runs for no session;
  *   (5) the lifecycle's events told to the session: RUNNING, FAILED, OUT_OF_MEMORY with T1b's words;
  *   (6) orphans: a Pod no row knows is deleted after 10 minutes, and only one of this deployment; a PVC no row holds
  *       is reported once, with its labels and age, and never deleted, 31 days on included;
@@ -32,11 +34,12 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
-import type { ManagedSandboxStopReason, PrismaClient } from '@prisma/client';
+import type { ManagedSandboxStopReason, Prisma, PrismaClient } from '@prisma/client';
 import { uuidToBase62 } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { prismaClientFor } from '../prisma/prisma-client';
+import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { turnStateOfWord } from '../sessions/session-turn-state';
 import { managedRunnerWorld } from '../test-support/managed-runner-world';
@@ -44,8 +47,10 @@ import { parkedSandboxSession, PREVIEW_ENDS_WITH, PREVIEW_OUTLIVES, previewRoute
 import type { PersistentVolumeClaim, Pod } from './kube-client';
 import { SANDBOX_DEPLOYMENT_LABEL, sandboxRunPodName } from './managed-sandbox-pods';
 import { managedRunnerWaitingWork, managedRunnerWork, sleepingRunnersWithDemand } from './managed-runner-work';
+import { SandboxControl } from './sandbox-control';
 import { SANDBOX_KEEP_DAYS, SANDBOX_TTL_OVER_MAX, SANDBOXES_OFF } from './sandbox-lifecycle';
 import { SANDBOX_NETWORK_UNPROVEN, SANDBOX_RUNTIME_MISSING, SANDBOX_STORAGE_MISSING } from './sandbox-readiness';
+import type { SandboxRuntime } from './sandbox-worker';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const MINUTE = 60_000;
@@ -457,6 +462,90 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
       await db.session.update({ where: { id: live.sessionId }, data });
       assert.deepEqual((await w.sweepNow()).stopped, [{ id: live.id, reason: 'SESSION_ENDED' }], how);
       await stoppedKeepingStorage(w, live.id, 'SESSION_ENDED');
+    }
+  });
+
+  await t.test("(4d) the owner's wake: a preview keeps its session and its URL, a sandbox with no live preview runs for none", async () => {
+    const w = await sandboxWorld(db, { previews: true });
+    await w.sweepNow();
+    assert.equal(await w.readiness?.refusal(), null, 'ready');
+    const control = new SandboxControl(db as unknown as PrismaService, { enabled: true, lifecycle: w.lifecycle } as unknown as SandboxRuntime);
+    const owner = (accountId: string) => ({ accountId, runnerId: null });
+    /** A stopped sandbox that ran for a session, which then ended with `ending`. */
+    const asleep = async (preview: 'live' | 'revoked' | 'none', ending: Prisma.SessionUpdateInput | null) => {
+      const accountId = await w.account();
+      const sessionId = await w.session(accountId);
+      const { id } = await w.running(accountId, sessionId, { ttlMinutes: 60 });
+      if (preview !== 'none') await w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId, port: 3000, command: 'npm start' });
+      if (preview === 'revoked') await db.managedSandboxRoute.updateMany({ where: { sandboxId: id }, data: { revokedAt: w.clock.now } });
+      await w.lifecycle.stop(accountId, id, 'OWNER');
+      await w.drive(id, 'STOPPED');
+      if (ending) await db.session.update({ where: { id: sessionId }, data: ending });
+      w.later(MINUTE);
+      await new Promise((resolve) => setImmediate(resolve));
+      w.told.length = 0;
+      return { accountId, sessionId, id };
+    };
+    const listed = async (s: { accountId: string; sessionId: string; id: string }) =>
+      (await control.list(owner(s.accountId), s.sessionId)).find((row) => row.id === s.id);
+
+    for (const [how, ending] of [...Object.entries(PREVIEW_OUTLIVES), ['a session still open', null] as const]) {
+      const s = await asleep('live', ending);
+      const before = await listed(s);
+      assert.deepEqual([before?.previews?.[0].state, before?.previews?.[0].command, before?.sessionEnded], ['STOPPED', 'npm start', undefined], how);
+      assert.equal((await control.wake(owner(s.accountId), s.id, {})).runsForSessionId, s.sessionId, how);
+      await w.drive(s.id, 'RUNNING');
+      w.later(MINUTE);
+      assert.deepEqual((await w.sweepNow()).stopped, [], `${how}: the next sweep leaves it running`);
+      const after = await listed(s);
+      assert.deepEqual([after?.state, after?.previews?.[0].state, after?.previews?.[0].url], ['RUNNING', 'LIVE', before?.previews?.[0].url], how);
+      assert.equal(w.forwarderOf(sandboxRunPodName(s.id)).service?.command.at(-1), 'npm start', `${how}: its app was started again`);
+      // Ten more minutes bring the idle notice of a run an agent asked for; the owner's tells the session nothing at all.
+      w.later(10 * MINUTE);
+      await w.sweepNow();
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.deepEqual(w.told, [], `${how}: no turn is started`);
+      await w.lifecycle.stop(s.accountId, s.id, 'OWNER');
+      await w.drive(s.id, 'STOPPED');
+    }
+
+    // The agent's own wake afterwards runs for the agent's session, and tells it, as before.
+    const again = await asleep('live', null);
+    await control.wake(owner(again.accountId), again.id, {});
+    await w.drive(again.id, 'RUNNING');
+    await w.lifecycle.stop(again.accountId, again.id, 'OWNER');
+    await w.drive(again.id, 'STOPPED');
+    w.later(MINUTE);
+    const agent = await w.session(again.accountId);
+    assert.equal((await w.lifecycle.wake({ accountId: again.accountId, sandboxId: again.id, runsForSessionId: agent })).runsForSessionId, agent);
+    await w.drive(again.id, 'RUNNING');
+    for (let i = 0; i < 50 && w.told.length === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(w.told.map((n) => [n.sessionId, /is running/.test(n.text)]), [[agent, true]]);
+
+    // A session deliberately ended would stop it again: the list says so, and the wake is refused with nothing changed.
+    for (const [how, ending] of Object.entries(PREVIEW_ENDS_WITH)) {
+      const s = await asleep('live', ending);
+      assert.equal((await listed(s))?.sessionEnded, true, how);
+      await refused(control.wake(owner(s.accountId), s.id, {}), 409, 'SANDBOX_SESSION_ENDED', /Reopen that session by sending it a message/);
+      const row = await w.row(s.id);
+      assert.deepEqual([row.state, row.stopReason, row.runsForSessionId, row.reservedPods], ['STOPPED', 'OWNER', s.sessionId, 0], how);
+    }
+
+    // No preview, or only one an administrator revoked: the owner's wake runs for no session, whatever its session did.
+    for (const preview of ['none', 'revoked'] as const) {
+      for (const [how, ending] of [['open', null], ['failed', PREVIEW_OUTLIVES['a failed turn']], ['completed', PREVIEW_ENDS_WITH['filed in Completed']]] as const) {
+        const s = await asleep(preview, ending);
+        assert.equal((await listed(s))?.sessionEnded, undefined);
+        assert.equal((await control.wake(owner(s.accountId), s.id, {})).runsForSessionId, null, `${preview}, ${how}`);
+        await w.drive(s.id, 'RUNNING');
+        w.later(MINUTE);
+        assert.deepEqual((await w.sweepNow()).stopped, [], `${preview}, ${how}`);
+        assert.equal(await listed(s), undefined, `${preview}, ${how}`);
+        if (preview === 'revoked') assert.equal((await w.lifecycle.previews.viewsOf([await w.row(s.id)])).get(s.id)![0].state, 'REVOKED', 'the revoke holds');
+        assert.deepEqual([...w.forwarderOf(sandboxRunPodName(s.id)).ports], [], 'nothing is open');
+        await w.lifecycle.stop(s.accountId, s.id, 'OWNER');
+        await w.drive(s.id, 'STOPPED');
+      }
     }
   });
 

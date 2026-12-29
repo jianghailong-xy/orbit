@@ -6114,6 +6114,9 @@ export interface SandboxView {
   message?: string;
   /** Exposed preview routes on this sandbox, present when previews are enabled on the server. */
   previews?: SandboxPreviewView[];
+  /** Its session was deliberately ended, so its owner cannot start its preview again (409 SANDBOX_SESSION_ENDED) until
+   *  the session is reopened. Only in the list of one session, and only when true. */
+  sessionEnded?: true;
 }
 
 /**
