@@ -406,6 +406,7 @@ describe('the folder tree and the list', () => {
     const tree = [...document.querySelectorAll('.files-tree .files-tree-name')].map((n) => n.textContent);
     expect(tree).toEqual(['Drive', 'Datasets', 'Orbit UI migration', 'screens']);
     expect(document.querySelector('.files-tree')!.classList.contains('autohide-scrollbar')).toBe(true);
+    expect(document.querySelector('.files-list-wrap')!.classList.contains('autohide-scrollbar')).toBe(true);
   });
 
   it('searches the whole drive from the box, each result with its folder, and opens a result in its folder', async () => {

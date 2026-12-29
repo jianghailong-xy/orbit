@@ -941,7 +941,7 @@ function DriveBrowser() {
             <PanelResizer className="files-side-resizer" aria-label={t('drive.resizeFoldersAria')} {...column.handleProps} />
           </div>
           <section
-            className={`files-list-wrap${dropOver ? ' drop-over' : ''}`}
+            className={`files-list-wrap autohide-scrollbar${dropOver ? ' drop-over' : ''}`}
             aria-label={t('drive.folderContentsAria', { folder: folderName })}
             onDragOver={(event) => {
               if (!event.dataTransfer.types.includes('Files')) return;
