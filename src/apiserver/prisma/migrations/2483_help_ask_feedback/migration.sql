@@ -1,4 +1,4 @@
--- 2482 — the guide's Send feedback card (docs/guide-in-ask-design.md §4.9, board docs/mocks/guide-in-ask 08): a bug
+-- 2483 — the guide's Send feedback card (docs/guide-in-ask-design.md §4.9, board docs/mocks/guide-in-ask 08): a bug
 -- report or a feature request a person sent an admin from the assistant (help/help-ask-feedback.ts).
 --
 -- WHAT IT ADDS
@@ -58,7 +58,7 @@ BEGIN
     EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
       tries := tries + 1;
       IF tries >= 45 THEN
-        RAISE EXCEPTION '2482: "user", "help_ask_conversation" or "task" was not free in 45 tries of 2 s each. Once what holds it has ended, mark the migration rolled back (prisma migrate resolve --rolled-back 2482_help_ask_feedback) and deploy again: it is safe to run twice.'
+        RAISE EXCEPTION '2483: "user", "help_ask_conversation" or "task" was not free in 45 tries of 2 s each. Once what holds it has ended, mark the migration rolled back (prisma migrate resolve --rolled-back 2483_help_ask_feedback) and deploy again: it is safe to run twice.'
           USING ERRCODE = 'lock_not_available';
       END IF;
       PERFORM pg_sleep(1);

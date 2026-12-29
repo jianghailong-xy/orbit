@@ -23,7 +23,7 @@ import { TasksService } from '../tasks/tasks.service';
 import { helpAskTitle, readPageOrNull } from './help-ask-marker';
 
 /**
- * The guide's Send feedback card (docs/guide-in-ask-design.md §4.9, board docs/mocks/guide-in-ask 08; migration 2482).
+ * The guide's Send feedback card (docs/guide-in-ask-design.md §4.9, board docs/mocks/guide-in-ask 08; migration 2483).
  *
  * The guide collects a bug report or a feature request in the conversation and names its details one by one; `offer`
  * writes the card from them. The person edits it, and only their own press sends it (`send`): it becomes an ordinary

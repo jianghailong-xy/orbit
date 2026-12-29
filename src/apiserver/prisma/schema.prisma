@@ -339,8 +339,8 @@ model User {
   helpAskConversations     HelpAskConversation[] @relation("HelpAskConversationOwner") // this user's Asks (1668)
   helpAskProbes            HelpAskProbe[] // the machine checks collected for this user's Asks (2329)
   helpAskConversationsToMe HelpAskConversation[] @relation("HelpAskConversationAdmin") // Asks sent to this admin (1668)
-  helpAskFeedbacks         HelpAskFeedback[] @relation("HelpAskFeedbackOwner") // the feedback this user sent (2482)
-  helpAskFeedbacksToMe     HelpAskFeedback[] @relation("HelpAskFeedbackAdmin") // the feedback sent to this admin (2482)
+  helpAskFeedbacks         HelpAskFeedback[] @relation("HelpAskFeedbackOwner") // the feedback this user sent (2483)
+  helpAskFeedbacksToMe     HelpAskFeedback[] @relation("HelpAskFeedbackAdmin") // the feedback sent to this admin (2483)
   identities       UserIdentity[] // the Google account this user signs in with (0391)
   oauthLoginFlows  OAuthLoginFlow[] // Google sign-ins in flight that would link to this user (0391)
   clientVersions   ClientVersion[] // which build of each client this user is running
@@ -7717,7 +7717,7 @@ model Task {
   helpAskAdminRequests HelpAskAdminRequest[]
   /// The Ask this task carries to an admin (1668), when it is one.
   helpAskConversations HelpAskConversation[]
-  helpAskFeedbacks HelpAskFeedback[] // the feedback this task was made from (2482)
+  helpAskFeedbacks HelpAskFeedback[] // the feedback this task was made from (2483)
   @@unique([id, ownerId], map: "task_id_owner_id_key")
   @@map("task")
 }
@@ -12208,14 +12208,14 @@ model HelpAskConversation {
   probes        HelpAskProbe[]
   /// The action cards the guide filed from this Ask (migration 2330).
   actions       OwnerRequest[]
-  /// The Send feedback cards sent from this Ask (migration 2482).
+  /// The Send feedback cards sent from this Ask (migration 2483).
   feedback      HelpAskFeedback[]
 
   @@index([ownerId, createdAt(sort: Desc)])
   @@map("help_ask_conversation")
 }
 
-/// One Send feedback card the person sent (migration 2482, help/help-ask-feedback.ts; design
+/// One Send feedback card the person sent (migration 2483, help/help-ask-feedback.ts; design
 /// docs/guide-in-ask-design.md §4.9). `id` is the card's, minted when it was offered. The row is written before the
 /// admin's task is made from it, so a retry makes the same task: `taskId` and `sentAt` are set once it exists.
 /// `title` and `report` are the words as sent, secrets taken out; `description` is the task's.
