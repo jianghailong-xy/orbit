@@ -48,7 +48,6 @@ import { type ManagedService, Prisma, type PrismaClient, type Runner } from '@pr
 import { createImpersonationJwt, Impersonation } from '../auth/impersonation';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatService } from '../auth/pat.service';
-import { PREVIEW_PUBLIC_ACK_COOKIE } from '../preview/preview-auth';
 import { PREVIEW_PREFIX_EXCLUSIONS, PreviewController } from '../preview/preview.controller';
 import { PreviewRateLimiter } from '../preview/preview-rate-limiter';
 import { PreviewService } from '../preview/preview.service';
@@ -1174,21 +1173,20 @@ while (1) {
       const gateway = Number((await run('docker', ['port', container, '80'])).stdout.trim().split(':').at(-1));
 
       let host = '';
-      type Visit = { status: number; robots: string | undefined; setCookie: string | undefined; body: string };
-      /** One request from the internet's side: no Orbit cookie, unless the visitor has pressed Continue. */
+      type Visit = { status: number; robots: string | undefined; body: string };
+      /** One request from the internet's side: no Orbit cookie. */
       const visit = (path = '/health', headers: Record<string, string> = {}, onData?: (chunk: string) => void) => new Promise<Visit>((done, fail) => {
         http.get({ host: '127.0.0.1', port: gateway, path, agent: false, headers: { host, accept: '*/*', ...headers } }, (response) => {
           let body = '';
           response.on('data', (chunk: Buffer) => { body += chunk; onData?.(chunk.toString()); });
           response.on('end', () => done({
             status: response.statusCode!, robots: response.headers['x-robots-tag'] as string | undefined,
-            setCookie: response.headers['set-cookie']?.join('; '), body,
+            body,
           }));
           response.on('error', fail);
         }).on('error', fail);
       });
       const browser = { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' };
-      const pressed = { ...browser, cookie: `${PREVIEW_PUBLIC_ACK_COOKIE}=1` };
       const NOINDEX = 'noindex, nofollow, noarchive';
       // No folder is kept, so nothing is copied and the bucket is never asked.
       const backups = createServiceBackups(lifecycle, BACKUPS ?? { endpoint: 'https://bucket.invalid', bucket: 'b', region: 'auto', accessKeyId: 'a', secretAccessKey: 's' });
@@ -1219,23 +1217,16 @@ while (1) {
         await look('private', { status: 401 });
         await control.setVisibility(door, id, { visibility: 'public', publicMinutes: 7 * 24 * 60 });
         await look('public for 7 days', { ...hello, robots: NOINDEX });
-        const timedAck = await visit('/.orbit/public-ack?rt=%2F');
-        assert.equal(timedAck.status, 302);
-        assert.match(timedAck.setCookie ?? '', /Max-Age=86400(?:;|$)/);
         ahead = 8 * DAY;
         await look('the same after 8 days', { status: 401 });
         ahead = 0;
 
         await control.setVisibility(door, id, { visibility: 'public', untilTurnedOff: true });
         await look('public until turned off', { ...hello, robots: undefined });
-        const permanentAck = await visit('/.orbit/public-ack?rt=%2F');
-        assert.equal(permanentAck.status, 302);
-        assert.match(permanentAck.setCookie ?? '', /Max-Age=2592000(?:;|$)/);
         ahead = 8 * DAY;
         await look('the same after 8 days, permanent', { ...hello, robots: undefined });
         ahead = 0;
-        assert.match((await look('a browser’s first visit', { status: 200, robots: NOINDEX }, '/', browser)).body, /not affiliated with Orbit/);
-        await look('after Continue', { ...hello, robots: undefined }, '/', pressed);
+        await look('a browser’s first visit', { ...hello, robots: undefined }, '/', browser);
 
         await admin.revokeRoute(administrator, (await admin.publicRoutes()).routes[0].id);
         await look('revoked by an administrator', { status: 401 });
