@@ -412,9 +412,10 @@ struct TeamForm<Content: View>: View {
 private struct TeamAdminOnly: ViewModifier {
     @Environment(AppModel.self) private var model
     let close: (() -> Void)?
+    var changes = AccountRole.admin
 
     func body(content: Content) -> some View {
-        if let team = model.accounts.team, !model.accounts.manages {
+        if let team = model.accounts.team, model.accounts.role < changes {
             VStack(spacing: 0) {
                 HStack(spacing: 8) {
                     Label(TeamAccounts.adminOnly(team.name), systemImage: "lock.fill")
@@ -443,4 +444,6 @@ private struct TeamAdminOnly: ViewModifier {
 extension View {
     /// `close` for a sheet, whose own way out goes off with the rest of it.
     func teamAdminOnly(close: (() -> Void)? = nil) -> some View { modifier(TeamAdminOnly(close: close)) }
+    /// A team's pool: its members put keys and accounts of their own in, and only a viewer reads it with nothing to press.
+    func teamMembersOnly() -> some View { modifier(TeamAdminOnly(close: nil, changes: .member)) }
 }

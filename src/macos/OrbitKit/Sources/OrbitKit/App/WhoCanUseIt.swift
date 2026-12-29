@@ -16,16 +16,19 @@ public struct WhoCanUseIt: Equatable, Sendable {
     /// How many ChatGPT accounts of its owner's the pool holds — nil for a pool made on the shared pools
     /// page, which never holds one.
     public let accounts: Int?
+    /// The team the reader is in, as its pool's card names it.
+    public let teamName: String
 
-    public init(pool: SharedPool, accounts: Int?) {
+    public init(pool: SharedPool, accounts: Int?, teamName: String? = nil) {
         self.pool = pool
         self.accounts = accounts
+        self.teamName = teamName ?? "the team"
     }
 
     /// The reader is the pool's owner.
     public var mine: Bool { SharedPoolPage.ownsPool(pool) }
-    /// Anybody is in it besides its owner.
-    public var people: Bool { SharedPoolPage.hasPeople(pool) }
+    /// Anybody is in it besides its owner. A team's pool names its people even while there is one.
+    public var people: Bool { pool.team || SharedPoolPage.hasPeople(pool) }
     /// Everybody in it but its owner: the people they added.
     public var added: [SharedPoolPerson] { pool.people.filter { !$0.creator } }
 
@@ -47,7 +50,7 @@ public struct WhoCanUseIt: Equatable, Sendable {
     public var note: String? { note(OrbitL10n(.en)) }
     public func note(_ l10n: OrbitL10n) -> String? {
         guard people else { return nil }
-        return mine ? Self.shareNote(l10n) : Self.setBy(SharedPoolPage.owner(pool)?.name ?? "", l10n: l10n)
+        return mine || pool.team ? Self.shareNote(l10n) : Self.setBy(SharedPoolPage.owner(pool)?.name ?? "", l10n: l10n)
     }
 
     public static func setBy(_ owner: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
@@ -56,6 +59,12 @@ public struct WhoCanUseIt: Equatable, Sendable {
 
     /// "Add people" is its owner's, once the pool is shared; before that, the switch is how they share it.
     public var addsPeople: Bool { mine && people }
+
+    /// Who a team's pool's people are, and where they change: nothing on the card changes them.
+    public var teamNote: String? {
+        pool.team ? "These are the members of \(teamName). People join and leave the pool with the team." : nil
+    }
+    public static let teamMembers = "Team members"
 
     // MARK: Just me, or Me and people I add
 
@@ -154,7 +163,21 @@ public struct WhoCanUseIt: Equatable, Sendable {
 
     /// Whether they may put keys of their own in, or sign ChatGPT accounts of their own in, is its owner's
     /// to say — two rules, once anybody else can use it.
-    public var showsRule: Bool { mine && people }
+    public var showsRule: Bool { (mine && people) || SharedPoolPage.runsTeamPool(pool) }
+
+    /// The two rules as this pool says them: a team's name its admins and members.
+    public func keysRule(_ l10n: OrbitL10n = OrbitL10n(.en)) -> (title: String, hint: String) {
+        pool.team
+            ? ("Members can add their own API keys",
+               "Off: only the team’s admins put keys in. A key a member adds runs everyone’s sessions here, theirs first.")
+            : (Self.ruleTitle(l10n), Self.ruleHint(l10n))
+    }
+    public func accountsRule(_ l10n: OrbitL10n = OrbitL10n(.en)) -> (title: String, hint: String) {
+        pool.team
+            ? ("Members can add their own ChatGPT accounts",
+               "Off: only the team’s admins sign ChatGPT accounts in. An account a member signs in runs everyone’s sessions here too, and only they can sign it in again.")
+            : (Self.ruleAccountsTitle(l10n), Self.ruleAccountsHint(l10n))
+    }
 
     public static let footLead = footLead(OrbitL10n(.en))
     public static let footRest = footRest(OrbitL10n(.en))

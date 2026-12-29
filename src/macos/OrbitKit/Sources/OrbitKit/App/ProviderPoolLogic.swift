@@ -115,9 +115,9 @@ public enum ProviderPools {
     }
 
     /// Whether `pool` is drawn for one of the people its owner added rather than for its owner (web's
-    /// `readByMember`).
+    /// `readByMember`). A team's is every member's.
     public static func readByMember(_ pool: ProviderPool) -> Bool {
-        pool.shared.map { !SharedPoolPage.ownsPool($0) } ?? false
+        pool.shared.map { !$0.team && !SharedPoolPage.ownsPool($0) } ?? false
     }
 
     /// "2 of 3 accounts available" — "2 of 2 keys you can run on available" for somebody the owner added:
