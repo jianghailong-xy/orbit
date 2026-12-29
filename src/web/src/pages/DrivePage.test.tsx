@@ -1300,6 +1300,7 @@ describe('Trash', () => {
     ];
     await visit('/drive/trash');
     await until(() => expect(document.querySelectorAll('.files-trash-list tbody')).toHaveLength(2));
+    expect(document.querySelector('.files-list-wrap')!.classList.contains('autohide-scrollbar')).toBe(true);
     // Two days, the first holding the folder and the version, each one row.
     const days = [...document.querySelectorAll('.files-trash-day')].map((d) => d.textContent);
     expect(days[1]).toBe('Nov 18');
