@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { backupWorld, DAY, HOUR, MINUTE, RECORDS, UPLOADS, URL } from '../test-support/service-backup-world';
-import type { Pod } from './kube-client';
+import type { PersistentVolumeClaim, Pod } from './kube-client';
 import { serviceRunPodName } from './managed-service-pods';
 import { deleteAccountServiceRows } from './service-account-deletion';
 
@@ -80,6 +80,28 @@ test('an app’s folders are copied outside the cluster, and come back from ther
     assert.equal((await view(id)).backup.lastFailure, null);
   });
 
+  await t.test('a copy has the folder an image declares beside the listed one, and a grown disk is copied and restored at its new size', async () => {
+    const { id } = await app('Declares', [UPLOADS], 'app:declares');
+    const size = async () => {
+      const claim = w.cluster.object<PersistentVolumeClaim>('persistentvolumeclaims', (await read(id)).pvcName)!;
+      return claim.spec.resources!.requests!.storage;
+    };
+    Object.assign(await data(id), { uploads: { '/photo': 'v1' }, 'var-lib-app': { '/rows': '1' } });
+    await w.server().lifecycle.growDisk(w.caller, id, 10);
+    await calm(id);
+    await live(HOUR);
+    const newest = (await copies(id)).at(-1)!;
+    assert.deepEqual([newest.state, (newest.folders as { name: string }[]).map(({ name }) => name)], ['DONE', ['uploads', 'var-lib-app']]);
+    Object.assign(await data(id), { uploads: {}, 'var-lib-app': { '/rows': 'spoilt' } });
+    const before = (await read(id)).pvcName;
+    await restore(id, newest.id);
+    await assert.rejects(w.server().lifecycle.growDisk(w.caller, id, 12), /being restored/);
+    await calm(id);
+    assert.notEqual((await read(id)).pvcName, before);
+    assert.deepEqual(await data(id), { uploads: { '/photo': 'v1' }, 'var-lib-app': { '/rows': '1' } });
+    assert.equal(await size(), '10Gi');
+  });
+
   await t.test('a restore brings a chosen copy back, and saves the current data so that it can be undone', async () => {
     const { id } = await app('Undo', [UPLOADS, RECORDS]);
     const from = w.notices.length;
@@ -118,8 +140,7 @@ test('an app’s folders are copied outside the cluster, and come back from ther
     const stranger = { accountId: (await w.db.user.create({ data: { email: 'stranger@example.invalid', name: 'S' } })).id, runnerId: null };
     const control = w.server().control;
     await assert.rejects(() => control.listBackups(stranger, id), { status: 404 });
-    // Not one of the accounts hosted services are for, which is said first.
-    await assert.rejects(() => control.restore(stranger, id, { backupId: copy.id }), { status: 403 });
+    await assert.rejects(() => control.restore(stranger, id, { backupId: copy.id }), { status: 404 });
     const other = await w.db.managedServiceBackup.findFirstOrThrow({ where: { serviceId: { not: id }, state: 'DONE' } });
     await assert.rejects(() => restore(id, other.id), { status: 404 });
     await assert.rejects(() => restore(id, 'nonsense'), { status: 404 });

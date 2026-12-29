@@ -22,7 +22,6 @@ export function createServiceLifecycle(
   runtime: ManagedRunnerRuntime | null,
   sandboxes: SandboxRuntime | null,
   enabled: boolean,
-  allowlist: string | undefined,
   moduleRef: Pick<ModuleRef, 'get'>,
   backups = false,
 ): ServiceLifecycle | null {
@@ -34,7 +33,6 @@ export function createServiceLifecycle(
       profile.sandbox, profile.environmentId, new RegistryImageResolver(), {
         enabled: enabled && !!profile.sandbox.preview,
         backups,
-        allowlist: new Set((allowlist ?? '').split(',').map((email) => email.trim().toLowerCase()).filter(Boolean)),
         notify: async (accountId, { serviceId, kind, title, message }) => {
           const { PushService } = await import('../push/push.service.js');
           const sent = await moduleRef.get(PushService, { strict: false }).notifyOwner(accountId, { title, message, priority: 'normal' });

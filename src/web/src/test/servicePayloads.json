@@ -20,23 +20,55 @@
         "coreHours": 14.5,
         "sandboxes": [],
         "services": [
-          { "serviceId": "svc-healthy-1", "coreHours": 12.25 },
-          { "serviceId": "svc-stopped-5", "coreHours": 2.25 }
+          {
+            "serviceId": "svc-healthy-1",
+            "coreHours": 12.25
+          },
+          {
+            "serviceId": "svc-stopped-5",
+            "coreHours": 2.25
+          }
         ],
         "days": [
-          { "day": "2026-12-23", "coreHours": 8.0, "sandboxes": 0, "services": 2 },
-          { "day": "2026-12-24", "coreHours": 6.5, "sandboxes": 0, "services": 1 }
+          {
+            "day": "2026-12-23",
+            "coreHours": 8.0,
+            "sandboxes": 0,
+            "services": 2
+          },
+          {
+            "day": "2026-12-24",
+            "coreHours": 6.5,
+            "sandboxes": 0,
+            "services": 1
+          }
         ]
       }
     ],
     "sandboxes": [],
     "services": [
-      { "serviceId": "svc-healthy-1", "coreHours": 12.25 },
-      { "serviceId": "svc-stopped-5", "coreHours": 2.25 }
+      {
+        "serviceId": "svc-healthy-1",
+        "coreHours": 12.25
+      },
+      {
+        "serviceId": "svc-stopped-5",
+        "coreHours": 2.25
+      }
     ],
     "days": [
-      { "day": "2026-12-23", "coreHours": 8.0, "sandboxes": 0, "services": 2 },
-      { "day": "2026-12-24", "coreHours": 6.5, "sandboxes": 0, "services": 1 }
+      {
+        "day": "2026-12-23",
+        "coreHours": 8.0,
+        "sandboxes": 0,
+        "services": 2
+      },
+      {
+        "day": "2026-12-24",
+        "coreHours": 6.5,
+        "sandboxes": 0,
+        "services": 1
+      }
     ]
   },
   "services": [
@@ -45,12 +77,48 @@
       "name": "webhook-relay",
       "purpose": "Receives GitHub webhooks and forwards events",
       "state": "RUNNING",
-      "components": [{ "name": "web", "hasUrl": true }],
+      "components": [
+        {
+          "name": "web",
+          "preset": null,
+          "hasUrl": true,
+          "sourceKind": "SANDBOX",
+          "imageRef": null,
+          "port": 3000,
+          "environment": {},
+          "secrets": [
+            {
+              "name": "API_TOKEN",
+              "required": false,
+              "set": true
+            },
+            {
+              "name": "WEBHOOK_SECRET",
+              "required": true,
+              "set": true
+            }
+          ],
+          "setByOrbit": [],
+          "notKept": [],
+          "health": "HEALTHY",
+          "healthDetail": null
+        }
+      ],
       "url": "https://webhook-relay--owner.orbitd.app",
       "port": 3000,
       "visibility": "public",
       "publicUntil": "2026-12-31T00:00:00.000Z",
+      "publicUntilTurnedOff": false,
+      "publicBlocked": false,
       "pendingPublicApproval": false,
+      "backup": {
+        "state": "OK",
+        "lastGoodAt": "2026-12-24T11:20:00.000Z",
+        "lastFailure": null,
+        "database": null,
+        "restore": null,
+        "restoreTest": null
+      },
       "sourceKind": "SANDBOX",
       "sourceSandboxId": "sbx-1",
       "imageRef": null,
@@ -60,27 +128,57 @@
       "cpuMillis": 500,
       "memoryMiB": 2048,
       "diskGiB": 8,
-      "requiredSecrets": ["WEBHOOK_SECRET"],
+      "requiredSecrets": [
+        "WEBHOOK_SECRET"
+      ],
       "secrets": [
-        { "component": "web", "name": "API_TOKEN", "set": true },
-        { "component": "web", "name": "WEBHOOK_SECRET", "set": true }
+        {
+          "component": "web",
+          "name": "API_TOKEN",
+          "set": true
+        },
+        {
+          "component": "web",
+          "name": "WEBHOOK_SECRET",
+          "set": true
+        }
       ],
       "currentReleaseId": "rel-1",
       "folders": [
-        { "name": "uploads", "path": "/app/uploads", "mounted": true },
-        { "name": "cache", "path": "/app/cache", "mounted": false }
+        {
+          "name": "uploads",
+          "path": "/app/uploads",
+          "mounted": true,
+          "component": "web",
+          "fromImage": false,
+          "usedBytes": null
+        },
+        {
+          "name": "cache",
+          "path": "/app/cache",
+          "mounted": false,
+          "component": "web",
+          "fromImage": false,
+          "usedBytes": null
+        }
       ],
       "previousRelease": {
         "sequence": 3,
         "imageRef": null,
         "sourceSandboxId": "sbx-1",
         "command": "node server.js",
-        "liveAt": "2026-12-23T00:00:00.000Z"
+        "liveAt": "2026-12-23T00:00:00.000Z",
+        "changed": [
+          "web"
+        ]
       },
       "lastDeployFailure": {
         "sequence": 5,
         "failure": "The app did not become healthy within 5 minutes.",
-        "at": "2026-12-24T10:00:00.000Z"
+        "at": "2026-12-24T10:00:00.000Z",
+        "changed": [
+          "web"
+        ]
       },
       "crashCount": 0,
       "health": "HEALTHY",
@@ -94,19 +192,54 @@
       "lastHealthyAt": "2026-12-24T11:59:00.000Z",
       "stoppedAt": null,
       "createdAt": "2026-12-23T00:00:00.000Z",
-      "updatedAt": "2026-12-24T11:59:00.000Z"
+      "updatedAt": "2026-12-24T11:59:00.000Z",
+      "pendingChanges": [],
+      "disk": null,
+      "nextRelease": null,
+      "currentRelease": {
+        "sequence": 4,
+        "liveAt": "2026-12-24T09:00:00.000Z",
+        "changed": [
+          "web"
+        ]
+      }
     },
     {
       "id": "svc-deploying-2",
       "name": "billing-worker",
       "purpose": "Async invoice processor",
       "state": "DEPLOYING",
-      "components": [{ "name": "web", "hasUrl": true }],
+      "components": [
+        {
+          "name": "web",
+          "preset": null,
+          "hasUrl": true,
+          "sourceKind": "IMAGE",
+          "imageRef": "ghcr.io/orbit/billing:latest",
+          "port": 8080,
+          "environment": {},
+          "secrets": [],
+          "setByOrbit": [],
+          "notKept": [],
+          "health": null,
+          "healthDetail": null
+        }
+      ],
       "url": "https://billing-worker--owner.orbitd.app",
       "port": 8080,
       "visibility": "owner",
       "publicUntil": null,
+      "publicUntilTurnedOff": false,
+      "publicBlocked": false,
       "pendingPublicApproval": false,
+      "backup": {
+        "state": "NOTHING_TO_BACK_UP",
+        "lastGoodAt": null,
+        "lastFailure": null,
+        "database": null,
+        "restore": null,
+        "restoreTest": null
+      },
       "sourceKind": "IMAGE",
       "sourceSandboxId": null,
       "imageRef": "ghcr.io/orbit/billing:latest",
@@ -134,19 +267,60 @@
       "lastHealthyAt": null,
       "stoppedAt": null,
       "createdAt": "2026-12-24T11:55:00.000Z",
-      "updatedAt": "2026-12-24T11:58:00.000Z"
+      "updatedAt": "2026-12-24T11:58:00.000Z",
+      "pendingChanges": [],
+      "disk": null,
+      "nextRelease": null,
+      "currentRelease": {
+        "sequence": 4,
+        "liveAt": "2026-12-24T09:00:00.000Z",
+        "changed": [
+          "web"
+        ]
+      }
     },
     {
       "id": "svc-secrets-3",
       "name": "slack-bridge",
       "purpose": "Forwards alerts to Slack",
       "state": "AWAITING_SECRETS",
-      "components": [{ "name": "web", "hasUrl": true }],
+      "components": [
+        {
+          "name": "web",
+          "preset": null,
+          "hasUrl": true,
+          "sourceKind": "SANDBOX",
+          "imageRef": null,
+          "port": 4000,
+          "environment": {},
+          "secrets": [
+            {
+              "name": "SLACK_BOT_TOKEN",
+              "required": true,
+              "set": false
+            }
+          ],
+          "setByOrbit": [],
+          "notKept": [],
+          "health": null,
+          "healthDetail": null
+        }
+      ],
       "url": null,
       "port": 4000,
       "visibility": "owner",
       "publicUntil": null,
+      "publicUntilTurnedOff": false,
+      "publicBlocked": false,
       "pendingPublicApproval": false,
+      "backup": {
+        "state": "NOTHING_TO_BACK_UP",
+        "lastGoodAt": null,
+        "lastFailure": null,
+        "database": null,
+        "restore": null,
+        "restoreTest": null
+      },
       "sourceKind": "SANDBOX",
       "sourceSandboxId": "sbx-2",
       "imageRef": null,
@@ -156,9 +330,15 @@
       "cpuMillis": 250,
       "memoryMiB": 1024,
       "diskGiB": 4,
-      "requiredSecrets": ["SLACK_BOT_TOKEN"],
+      "requiredSecrets": [
+        "SLACK_BOT_TOKEN"
+      ],
       "secrets": [
-        { "component": "web", "name": "SLACK_BOT_TOKEN", "set": false }
+        {
+          "component": "web",
+          "name": "SLACK_BOT_TOKEN",
+          "set": false
+        }
       ],
       "currentReleaseId": "rel-3",
       "folders": [],
@@ -176,19 +356,54 @@
       "lastHealthyAt": null,
       "stoppedAt": null,
       "createdAt": "2026-12-24T10:00:00.000Z",
-      "updatedAt": "2026-12-24T10:00:00.000Z"
+      "updatedAt": "2026-12-24T10:00:00.000Z",
+      "pendingChanges": [],
+      "disk": null,
+      "nextRelease": null,
+      "currentRelease": {
+        "sequence": 4,
+        "liveAt": "2026-12-24T09:00:00.000Z",
+        "changed": [
+          "web"
+        ]
+      }
     },
     {
       "id": "svc-crash-4",
       "name": "broken-api",
       "purpose": "Experimental API",
       "state": "CRASH_LOOP",
-      "components": [{ "name": "web", "hasUrl": true }],
+      "components": [
+        {
+          "name": "web",
+          "preset": null,
+          "hasUrl": true,
+          "sourceKind": "SANDBOX",
+          "imageRef": null,
+          "port": 5000,
+          "environment": {},
+          "secrets": [],
+          "setByOrbit": [],
+          "notKept": [],
+          "health": null,
+          "healthDetail": null
+        }
+      ],
       "url": "https://broken-api--owner.orbitd.app",
       "port": 5000,
       "visibility": "owner",
       "publicUntil": null,
+      "publicUntilTurnedOff": false,
+      "publicBlocked": false,
       "pendingPublicApproval": false,
+      "backup": {
+        "state": "NOTHING_TO_BACK_UP",
+        "lastGoodAt": null,
+        "lastFailure": null,
+        "database": null,
+        "restore": null,
+        "restoreTest": null
+      },
       "sourceKind": "SANDBOX",
       "sourceSandboxId": "sbx-3",
       "imageRef": null,
@@ -216,19 +431,54 @@
       "lastHealthyAt": null,
       "stoppedAt": "2026-12-24T11:30:00.000Z",
       "createdAt": "2026-12-24T09:00:00.000Z",
-      "updatedAt": "2026-12-24T11:30:00.000Z"
+      "updatedAt": "2026-12-24T11:30:00.000Z",
+      "pendingChanges": [],
+      "disk": null,
+      "nextRelease": null,
+      "currentRelease": {
+        "sequence": 4,
+        "liveAt": "2026-12-24T09:00:00.000Z",
+        "changed": [
+          "web"
+        ]
+      }
     },
     {
       "id": "svc-stopped-5",
       "name": "staging-docs",
       "purpose": "Static documentation preview",
       "state": "STOPPED",
-      "components": [{ "name": "web", "hasUrl": true }],
+      "components": [
+        {
+          "name": "web",
+          "preset": null,
+          "hasUrl": true,
+          "sourceKind": "IMAGE",
+          "imageRef": "nginx:1.27",
+          "port": 8000,
+          "environment": {},
+          "secrets": [],
+          "setByOrbit": [],
+          "notKept": [],
+          "health": null,
+          "healthDetail": null
+        }
+      ],
       "url": "https://staging-docs--owner.orbitd.app",
       "port": 8000,
       "visibility": "owner",
       "publicUntil": null,
+      "publicUntilTurnedOff": false,
+      "publicBlocked": false,
       "pendingPublicApproval": false,
+      "backup": {
+        "state": "NOTHING_TO_BACK_UP",
+        "lastGoodAt": null,
+        "lastFailure": null,
+        "database": null,
+        "restore": null,
+        "restoreTest": null
+      },
       "sourceKind": "IMAGE",
       "sourceSandboxId": null,
       "imageRef": "nginx:1.27",
@@ -256,7 +506,17 @@
       "lastHealthyAt": "2026-12-23T22:00:00.000Z",
       "stoppedAt": "2026-12-23T22:00:00.000Z",
       "createdAt": "2026-12-23T12:00:00.000Z",
-      "updatedAt": "2026-12-23T22:00:00.000Z"
+      "updatedAt": "2026-12-23T22:00:00.000Z",
+      "pendingChanges": [],
+      "disk": null,
+      "nextRelease": null,
+      "currentRelease": {
+        "sequence": 4,
+        "liveAt": "2026-12-24T09:00:00.000Z",
+        "changed": [
+          "web"
+        ]
+      }
     }
   ],
   "logs": {
@@ -271,6 +531,7 @@
   "adminSettings": {
     "largestCpu": 2,
     "maxServicesPerAccount": 3,
+    "largestDiskGiB": 32,
     "memoryGiBPerCore": 4,
     "diskGiBPerCore": 16,
     "publicPreviews": true
@@ -284,6 +545,10 @@
         "host": "webhook-relay--owner.orbitd.app",
         "port": 3000,
         "publicUntil": "2026-12-31T00:00:00.000Z",
+        "untilTurnedOff": false,
+        "blockedAt": null,
+        "reportCount": 0,
+        "latestReports": [],
         "userId": "2p7QMFOwEGtL5oaTxZHihm",
         "ownerEmail": "owner@orbitd.io"
       }

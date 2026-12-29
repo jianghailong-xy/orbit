@@ -203,8 +203,8 @@ export const PERSONAL_SETTINGS = {
     { titleKey: 'settings.previews', descriptionKey: 'settings.previewsDescription' },
   ),
   // Settings › Apps (docs/cloud-services-design.md §6): the account's own hosted services switch.
-  // Agents may propose turning it off, never on (settingsTiers.ts tier 3). Moves to '/settings/services'
-  // when S5a adds the Settings → Services page.
+  // Agents may propose turning it off, never on (settingsTiers.ts tier 3). The switch is on
+  // '/settings/apps'; this path moves there once the native clients' cards name that page too.
   servicesEnabled: setting(
     'servicesEnabled',
     '/settings/sandboxes',
