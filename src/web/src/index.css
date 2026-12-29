@@ -3617,6 +3617,17 @@ button.toast--pill:focus-visible {
      list never scrolls sideways (titles/previews already ellipsize). */
   overflow-x: hidden;
 }
+/* Where the scrollbar takes its 8px (the ::-webkit-scrollbar rules at the top), it stands in the column's
+   right gutter rather than in the rows, so the rows end where the head's buttons do. The room is kept on a
+   list too short to scroll as well, or its rows would run past them. */
+@media (hover: hover) and (pointer: fine) {
+  @supports selector(::-webkit-scrollbar) {
+    .session-col > .session-col-list {
+      margin-right: -8px;
+      scrollbar-gutter: stable;
+    }
+  }
+}
 /* Recency ("Today", "2–7 days ago", …) / tag section headings over the rows below them.
    Sticky so the heading of the group being scrolled through stays legible, and light enough
    that the rows — not the headings — carry the list's weight. */
