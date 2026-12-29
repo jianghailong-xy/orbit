@@ -5085,5 +5085,19 @@
   "landedShowMore": "Show more",
   "landedLandings": "Landings",
   "landedLandingsCount": "Landings · {count}",
-  "landedEnlarge": "Enlarge {name}"
+  "landedEnlarge": "Enlarge {name}",
+  "landingDetailsChecks": "Checks",
+  "landingDetailsFailed": "{count} failed",
+  "landingDetailsDecision": "{count, plural, one {# needs a decision} other {# need a decision}}",
+  "landingDetailsRunning": "{count} running",
+  "landingDetailsWaiting": "{count} waiting",
+  "landingDetailsNeverRan": "{count} never ran",
+  "landingDetailsOnMain": "{count} already failing on main",
+  "landingDetailsPassed": "{count} passed",
+  "landingDetailsWhy": "Why: {why}",
+  "landingDetailsReviewer": "Reviewer",
+  "landingDetailsEscalatedDepth": "Escalated depth",
+  "landingDetailsShowReview": "Show full review",
+  "landingDetailsShowReviewFindings": "{count, plural, one {Show full review · # finding} other {Show full review · # findings}}",
+  "landingDetailsNothingPushed": "Nothing pushed to {branch}"
 }
