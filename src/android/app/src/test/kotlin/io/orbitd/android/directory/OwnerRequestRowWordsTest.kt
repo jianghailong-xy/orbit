@@ -61,7 +61,7 @@ class OwnerRequestRowWordsTest {
 
     @Test fun anOpenRequestSaysItsKind() {
         mapOf("DECISION" to "Decision for you", "SECRET" to "Key needed", "MANUAL_STEP" to "Steps for you", "CONFIRM" to "Confirm for you",
-            "WIKI_CREATE" to "Create wiki")
+            "WIKI_CREATE" to "Create wiki", "PUBLIC_PREVIEW" to "Public preview")
             .forEach { (kind, word) ->
                 assertEquals(SessionLine(word, Tone.APPROVAL), line(row("OWNER_REQUEST", requests(kind))))
                 assertEquals(word, SessionHeader.statusWord(row("OWNER_REQUEST", requests(kind, kind), pending = 2), now = now))
@@ -99,7 +99,8 @@ class OwnerRequestRowWordsTest {
         val shared = File(root, "src/shared/src/project-progress.ts").readText()
         // The shared table holds catalog keys now; each is the key this client renders for the kind.
         val keys = mapOf("DECISION" to Sessions.lineDecisionForYou, "SECRET" to Sessions.lineKeyNeeded,
-            "MANUAL_STEP" to Sessions.lineStepsForYou, "CONFIRM" to Sessions.lineConfirmForYou, "WIKI_CREATE" to Sessions.lineCreateWiki)
+            "MANUAL_STEP" to Sessions.lineStepsForYou, "CONFIRM" to Sessions.lineConfirmForYou, "WIKI_CREATE" to Sessions.lineCreateWiki,
+            "PUBLIC_PREVIEW" to Sessions.linePublicPreview)
         assertEquals(keys.keys, OwnerRequestRowWords.requestWords.keys)
         val en = OrbitL10n(UiLanguage.EN)
         keys.forEach { (kind, key) ->
