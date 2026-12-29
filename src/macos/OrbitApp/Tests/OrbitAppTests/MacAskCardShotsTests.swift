@@ -244,6 +244,9 @@ final class MacAskCardShotsTests: XCTestCase {
                                     until: Date().addingTimeInterval(3600))
             OwnerRequestResolvedLine(model: model, request: request("r4", .confirm, .done, title: "Is the bucket public?"))
             OwnerRequestResolvedLine(model: model, request: request("r5", .confirm, .declined, title: "Rotate the key"))
+            OwnerRequestDetails(open: .constant(true)) {
+                OwnerRequestAsked(model: model, source: request("r8", .confirm, .done, title: "Is the bucket public?"), runner: "HPC")
+            }
             ProjectReopenCardView(model: model, request: request("r6", .projectReopen, title: "Reopen project “Share”?"))
             ProjectReopenCardView(model: model, request: request("r7", .projectReopen, .done, title: "Reopen project “Share”?"))
         }
