@@ -4,10 +4,15 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readKeyFixHandoff } from '../lib/keyFixPrompt';
 import type { UserFeedbackDetail, UserFeedbackRow } from '@orbit/shared';
 
 vi.mock('../api', async (original) => ({
   ...(await original<typeof import('../api')>()), api: vi.fn(), fetchUserFeedbackImageUrl: vi.fn(async () => 'blob:shot'),
+  copyUserFeedbackImage: vi.fn(async (_report: string, id: string, name: string) => {
+    if (id === 'i2') throw new Error('gone');
+    return { id: `copy-${id}`, mime: 'image/png', name: `${name}.png` };
+  }),
 }));
 const { api, fetchUserFeedbackImageUrl } = await import('../api');
 const apiMock = vi.mocked(api);
@@ -28,7 +33,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   calls = [];
   detail = {
-    ...ROW, report: '**What happened**\nNothing was pasted.', attachmentIds: ['i1', 'i2'], client: 'web/0.2.5',
+    ...ROW, report: '**What happened**\nNothing was pasted.', description: '`Mia Chen` sent this report.', attachmentIds: ['i1', 'i2'], client: 'web/0.2.5',
     answer: { status: 'new', note: null, by: null, at: null },
   };
   apiMock.mockImplementation((async (path: string, opts?: { method?: string; body?: unknown }) => {
@@ -41,6 +46,7 @@ beforeEach(() => {
       }
       return detail;
     }
+    if (path === '/workspaces') return [];
     const query = new URLSearchParams(path.split('?')[1]);
     const rows = query.get('after') ? [{ ...ROW, id: 'f2', title: 'An older one' }] : query.get('status') === 'declined' ? [] : [ROW];
     return { rows, counts: { new: 2, planned: 1, resolved: 0, declined: 0 }, next: query.get('status') === 'new' && !query.get('after') ? 'f1' : null };
@@ -65,6 +71,7 @@ async function open(at: string) {
       <MemoryRouter initialEntries={[at]}>
         <Routes>
           <Route path="/admin/user-feedback" element={<AdminUserFeedbackPage />} />
+          <Route path="/" element={<p data-page="home" />} />
           <Route path="/admin/user-feedback/:id" element={<AdminUserFeedbackDetailPage />} />
         </Routes>
       </MemoryRouter>
@@ -127,5 +134,17 @@ describe('Admin → User feedback', () => {
     expect(calls.filter((call) => call.method === 'POST')).toEqual([{ path: '/admin/user-feedback/f1/task', method: 'POST', body: undefined }]);
     expect(button('Create task')).toBeUndefined();
     expect(container.querySelector('a[href="/tasks/t1"]')?.textContent).toBe('Open task');
+  });
+
+  it('opens New Session with the report and the screenshots that are still there, and starts nothing', async () => {
+    await open('/admin/user-feedback/f1');
+    await press(button('New session'));
+    const handed = readKeyFixHandoff()!;
+    expect(handed.text).toContain('Find out what causes this bug and fix it.');
+    expect(handed.text).toContain('Pasting an image does nothing');
+    expect(handed.text).toContain('`Mia Chen` sent this report.');
+    expect(handed.feedbackImages).toEqual([{ id: 'copy-i1', mime: 'image/png', name: 'screenshot-1.png' }]);
+    expect(container.querySelector('[data-page="home"]')).not.toBeNull();
+    expect(calls.filter((call) => call.method && call.method !== 'GET')).toEqual([]);
   });
 });

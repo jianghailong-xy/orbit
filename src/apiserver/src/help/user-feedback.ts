@@ -88,10 +88,10 @@ export class UserFeedbacks {
   async get(adminId: string, id: string): Promise<UserFeedbackDetail> {
     const row = await this.prisma.helpAskFeedback.findUnique({
       where: { id },
-      select: { ...ROW_SELECT, report: true, client: true, note: true, answeredAt: true, answeredBy: { select: { name: true } } },
+      select: { ...ROW_SELECT, report: true, description: true, client: true, note: true, answeredAt: true, answeredBy: { select: { name: true } } },
     });
     if (!row) throw notFound();
-    return { ...rowOf(row, adminId), report: row.report, attachmentIds: row.attachmentIds, client: row.client, answer: feedbackAnswer(row) };
+    return { ...rowOf(row, adminId), report: row.report, description: row.description, attachmentIds: row.attachmentIds, client: row.client, answer: feedbackAnswer(row) };
   }
 
   /** The status and the note the sender reads. Of two admins answering at once, the later one stands. */

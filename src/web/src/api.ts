@@ -1236,6 +1236,14 @@ export const fetchUserFeedbackImageUrl = async (feedbackId: string, id: string):
   return userFileUrl(await attachmentBlob(res, id));
 };
 
+/** A copy of a report's screenshot among the administrator's own files, to go with a new session's first message. */
+export const copyUserFeedbackImage = async (feedbackId: string, id: string, name: string): Promise<{ id: string; mime: string; name: string }> => {
+  const res = await authedFetch(`/api/admin/user-feedback/${encodeURIComponent(feedbackId)}/images/${encodeURIComponent(id)}`);
+  const blob = await attachmentBlob(res, id);
+  const file = new File([blob], `${name}.${blob.type.split('/')[1] ?? 'png'}`, { type: blob.type });
+  return { ...(await uploadAttachment(file)), mime: file.type, name: file.name };
+};
+
 /** A folder bundle a link opens (`GET /attachments/:id/folder`): its files by path, ids public. */
 export interface AttachmentFolder {
   id: string;

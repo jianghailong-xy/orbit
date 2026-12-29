@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { LeftOutlined, RightOutlined } from '@ant-design/icons';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   USER_FEEDBACK_NOTE_CHARS, USER_FEEDBACK_STATUSES, type GuideFeedbackKind, type UserFeedbackDetail, type UserFeedbackStatus,
 } from '@orbit/shared';
-import { fetchUserFeedbackImageUrl } from '../api';
+import { copyUserFeedbackImage, fetchUserFeedbackImageUrl } from '../api';
 import { AppLink } from '../components/AppLink';
 import { FEEDBACK_STATUS_KEY, FeedbackReport, FeedbackStatus } from '../components/help/FeedbackParts';
 import { SettingsCard, SettingsHeader } from '../components/settings';
@@ -16,8 +16,11 @@ import { Segmented } from '../components/ui/Segmented';
 import { Spinner } from '../components/ui/Spinner';
 import { Textarea } from '../components/ui/Textarea';
 import { answerUserFeedback, createUserFeedbackTask, USER_FEEDBACK_KEY, userFeedbackListQuery, userFeedbackQuery } from '../lib/help/userFeedback';
+import { keyFixTarget, setKeyFixHandoff } from '../lib/keyFixPrompt';
 import { useLocale } from '../lib/locale';
 import { timeAgo } from '../lib/modelTierAdaptive';
+import { workspacesQuery } from '../lib/queries';
+import { settingsReturnPath } from '../lib/settingsReturn';
 import { useToast } from '../lib/toast';
 import './AdminUserFeedbackPage.css';
 
@@ -135,6 +138,7 @@ function Report({ report }: { report: UserFeedbackDetail }) {
         </div>
         <div className="user-feedback-column">
           <Answer report={report} time={time} />
+          <NewSession report={report} />
           <Task report={report} />
           <section className="user-feedback-card">
             <h2>{t('admin.userFeedbackSentBy')}</h2>
@@ -186,6 +190,37 @@ function Answer({ report, time }: { report: UserFeedbackDetail; time: (at: strin
       <p>{t('admin.userFeedbackNoteHint', { name: report.sender.name })}</p>
       {answer.by && answer.at && <p>{t('admin.userFeedbackAnsweredBy', { name: answer.by, time: time(answer.at) })}</p>}
       <Button variant="primary" className="user-feedback-save" disabled={!changed} loading={save.isPending} onClick={() => save.mutate()}>{t('common.save')}</Button>
+    </section>
+  );
+}
+
+/** Opens New Session with the report as its first message and copies of its screenshots: the administrator picks where, and sends it. */
+function NewSession({ report }: { report: UserFeedbackDetail }) {
+  const { t } = useLocale();
+  const toast = useToast();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const open = useMutation({
+    mutationFn: async () => {
+      const copies = await Promise.allSettled(report.attachmentIds.map((id, i) => copyUserFeedbackImage(report.id, id, `screenshot-${i + 1}`)));
+      // One its sender deleted since, for example: the report goes without it.
+      if (copies.some((copy) => copy.status === 'rejected')) toast.error(t('admin.userFeedbackSessionImagesError'));
+      const ask = report.feedback === 'bug'
+        ? 'Find out what causes this bug and fix it.'
+        : 'Look into this feature request and propose how to build it before you change anything.';
+      setKeyFixHandoff({
+        label: report.title,
+        text: `${ask}\n\nTitle: ${report.title}\n\n${report.description}`,
+        feedbackImages: copies.flatMap((copy) => (copy.status === 'fulfilled' ? [copy.value] : [])),
+      });
+      navigate(keyFixTarget(settingsReturnPath(), await qc.fetchQuery(workspacesQuery()).catch(() => undefined)));
+    },
+  });
+  return (
+    <section className="user-feedback-card">
+      <h2>{t('admin.userFeedbackSession')}</h2>
+      <p>{t('admin.userFeedbackSessionHint')}</p>
+      <Button loading={open.isPending} onClick={() => open.mutate()}>{t('admin.userFeedbackNewSession')}</Button>
     </section>
   );
 }

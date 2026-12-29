@@ -561,6 +561,9 @@ removes the only scrubbing Ask has. The sent card shows the text as it was sent.
   stands.
 - **Create task** makes one task in that admin's own list, with the report and copies of its images:
   `autoRunWhenReady: false`, `OWNER_CONFIRMED`, labelled `feedback`. A report has at most one task.
+- **New session** (owner, 2026-12-29) opens the New Session page with the report as the first message and copies of its
+  images, through the same hand-off as Fix with an agent on a key (`lib/keyFixPrompt.ts`). The admin picks the workspace
+  and the model there; nothing starts before they send it. The report does not record which session was started.
 - Only an admin signed in: no access token, and no session acting for them may answer or create a task. Images are read
   through the report, so an admin reaches none of the sender's other files.
 

@@ -189,6 +189,14 @@ describe('a Fix with an agent message on the New Session', () => {
     expect(readKeyFixHandoff()).toBeNull();
   });
 
+  it('takes a report from Admin → User feedback with its screenshots', async () => {
+    setKeyFixHandoff({ label: 'Pasting does nothing', text: MESSAGE, feedbackImages: [{ id: 'copy-1', mime: 'image/png', name: 'screenshot-1.png' }] });
+    await mount(NEW_SESSION_PATH);
+    await waitForUi(() => expect(composer()).toBe(MESSAGE));
+    await waitForUi(() => expect(mountedContainer().querySelectorAll('.composer-attach')).toHaveLength(1));
+    expect(readKeyFixHandoff()).toBeNull();
+  });
+
   it('opens empty with nothing handed over', async () => {
     await mount(NEW_SESSION_PATH);
     expect(composer()).toBe('');

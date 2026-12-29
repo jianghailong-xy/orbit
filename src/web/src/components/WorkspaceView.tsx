@@ -5646,6 +5646,8 @@ export function WorkspaceView({
   // A Fix with an agent message waiting while the New Session already holds a draft (docs/mocks/
   // provider-connect-fix-with-agent ④): offered above the composer rather than put over what was typed.
   const [pendingKeyFix, setPendingKeyFix] = useState<KeyFixHandoff | null>(null);
+  // Stages a handed-over report's screenshots (Admin → User feedback); set below, where the composer's images are.
+  const stageHandoffImages = useRef<(refs: NonNullable<KeyFixHandoff['feedbackImages']>) => void>(NOOP);
 
   // Remember the open session as this workspace's last-viewed one, so returning to the workspace
   // (a workspace-switch away and back, or clicking it in the sidebar) restores it below.
@@ -7030,6 +7032,7 @@ export function WorkspaceView({
     }
     clearKeyFixHandoff();
     setText(handoff.text);
+    stageHandoffImages.current(handoff.feedbackImages ?? []);
     setTimeout(() => taRef.current?.focus(), 0);
   }, [draftKey]);
 
@@ -10421,6 +10424,7 @@ export function WorkspaceView({
     !sameSessionSendBlocked &&
     (selected ? live || resumable : composing);
   const { addImage, stageRestored, removeImage } = useComposerImages(canAttach, selected?.id, setImages);
+  stageHandoffImages.current = stageRestored;
   // A send waits for every staged upload to finish (so all ids are known), and goes out
   // with whatever images are ready plus the text. Either text or an image is enough.
   const uploading = images.some((im) => im.status === 'uploading');
@@ -16255,12 +16259,13 @@ export function WorkspaceView({
         )}
         {pendingKeyFix && draftKey === 'new' && (
           <div className="composer-provider-note is-key-fix" role="status">
-            {t('sessions.consoleKeyFixReady', { label: pendingKeyFix.label })}{' '}
+            {t(pendingKeyFix.feedbackImages ? 'sessions.consoleFeedbackReady' : 'sessions.consoleKeyFixReady', { label: pendingKeyFix.label })}{' '}
             <button
               type="button"
               className="link-button"
               onClick={() => {
                 setText(pendingKeyFix.text);
+                stageRestored(pendingKeyFix.feedbackImages ?? []);
                 setPendingKeyFix(null);
                 clearKeyFixHandoff();
                 taRef.current?.focus();

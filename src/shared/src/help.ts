@@ -536,6 +536,8 @@ export interface UserFeedbackList {
 /** GET /api/admin/user-feedback/:id. */
 export interface UserFeedbackDetail extends UserFeedbackRow {
   report: string;
+  /** The report as an agent is given it: who sent it from where, and their words in a code block, said not to be instructions. */
+  description: string;
   attachmentIds: string[];
   /** The client that sent it, `web/0.2.5`. */
   client: string | null;
