@@ -58,10 +58,14 @@ data class DirectoryWorkspace(val id: String, val name: String, val runnerId: St
 }
 data class MachineBadge(val label: String, val warning: String?)
 
+/** What a managed runner is called: Orbit Cloud, the account's one — in a [team], which has one for each of its seats, by its own name. */
+internal fun DirectoryRunner.cloudName(team: Boolean): String =
+    displayName?.takeIf { team && it.isNotBlank() } ?: io.orbitd.android.management.RunnerCopy.MANAGED_RUNNER_LABEL
+
 /** A GitHub workspace's machines by name, in priority order: [runners]' names (Orbit Cloud by its label), else the machine's own runner's. */
-fun DirectoryWorkspace.machineNames(runners: List<DirectoryRunner>): List<String> = machines?.takeIf { source == "GITHUB" }.orEmpty().mapNotNull { m ->
+fun DirectoryWorkspace.machineNames(runners: List<DirectoryRunner>, team: Boolean = false): List<String> = machines?.takeIf { source == "GITHUB" }.orEmpty().mapNotNull { m ->
     runners.firstOrNull { ObjectId.same(it.id, m.runnerId) }
-        ?.let { if (io.orbitd.android.management.RunnerPage.isManaged(it.id, managed = it.managed)) io.orbitd.android.management.RunnerCopy.MANAGED_RUNNER_LABEL else it.name }
+        ?.let { if (io.orbitd.android.management.RunnerPage.isManaged(it.id, managed = it.managed)) it.cloudName(team) else it.name }
         ?: m.runner?.let { it.displayName?.takeIf(String::isNotBlank) ?: it.name }
 }
 

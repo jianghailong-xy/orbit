@@ -138,6 +138,12 @@ object ManagementFixture {
     val teamWrites = CopyOnWriteArrayList<String>()
     @Volatile var onTeamWrite: (String) -> Unit = {}
     @Volatile var teamWriteRefusal: String? = null
+    /** PUT runners/:id/assignee's bodies, in order: each runs [onAssign] — as the server's next read then says — or, given
+     * [assignRefusal], is refused 409 in those words. POST runners/:id/login is refused 409 in [loginRefusal]'s. */
+    val assignBodies = CopyOnWriteArrayList<String>()
+    @Volatile var onAssign: () -> Unit = {}
+    @Volatile var assignRefusal: String? = null
+    @Volatile var loginRefusal: String? = null
     /** POST runners/:id/install's bodies, in order; each answers the relay as pending for its engine. */
     val installBodies = CopyOnWriteArrayList<JsonObject>()
     /** Check again (POST runners/:id/region-check, docs/claude-region-check-contract.md §7): answered with when it was asked, after
@@ -182,6 +188,7 @@ object ManagementFixture {
         codeSent = """{"status":"done"}"""; onCode = {}; loginBodies.clear(); pauseBodies.clear(); installBodies.clear(); onRegionCheck = {}
         defaultRemoveRefusal = null; setDefaultRefusal = null; restoreFails = false; signOutRefusal = null; onAccountWrite = {}; onEngineDismiss = {}; dismissLatest = "0.169.0"
         agentFixBodies.clear(); onAgentFix = {}; agentFixRefusal = null
+        assignBodies.clear(); onAssign = {}; assignRefusal = null; loginRefusal = null
         runnerTeams = null; teamWrites.clear(); onTeamWrite = {}; teamWriteRefusal = null
         deviceStatus = "PENDING"; deviceConflict = false; deviceLastSeen = null; deviceGate = null; deviceGone = false
         drop = CompletableDeferred(); opened = 0
@@ -336,12 +343,13 @@ object ManagementFixture {
                 ok(runner())
             }
             "runners/$RUNNER/login" -> when (api.method) {
-                HttpMethod.POST -> { loginBodies += body(); loginRelay = loginStarted; ok(loginRelay) }
+                HttpMethod.POST -> { loginBodies += body(); loginRefusal?.let { fail(409, it) } ?: run { loginRelay = loginStarted; ok(loginRelay) } }
                 HttpMethod.DELETE -> { loginRelay = """{"status":"cancelled"}"""; ok(loginRelay) }
                 else -> ok(loginRelay)
             }
             "runners/$RUNNER/login/code" -> { loginBodies += body(); loginRelay = codeSent; onCode(); ok(loginRelay) }
             "runners/$RUNNER/teams" -> runnerTeams?.let(::ok) ?: fail(404, "runner not found")
+            "runners/$RUNNER/assignee" -> { assignBodies += api.body!!.decodeToString(); assignRefusal?.let { fail(409, it) } ?: run { onAssign(); ok("{}") } }
             "runners/$RUNNER/self-update" -> ok("""{"requestedAt":"$now"}""")
             "runners/$RUNNER/install" -> { installBodies += body(); ok("""{"status":"pending","engine":${body()["engine"]},"mode":"install"}""") }
             "runners/$RUNNER/region-check" -> { onRegionCheck(); ok("""{"requestedAt":"$now"}""") }

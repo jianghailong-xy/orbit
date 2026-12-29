@@ -99,7 +99,6 @@ import io.orbitd.android.composer.rememberManagedOffered
 import io.orbitd.android.composer.FollowManagedRunner
 import io.orbitd.android.composer.LocalManagedRunnerStatus
 import io.orbitd.android.composer.ManagedRunner
-import io.orbitd.android.management.RunnerCopy
 import io.orbitd.android.composer.rememberManagedRunner
 import io.orbitd.android.composer.rememberNewAccount
 import io.orbitd.android.composer.ADD_MACHINE_ANCHOR
@@ -552,7 +551,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Inc
                             val sessions = data.sessions["open"].orEmpty().filter { ObjectId.same(it.workspace, workspace.id) }
                             val onCloud = runner != null && RunnerPage.isManaged(runner.id, managed = runner.managed)
                             DrawerWorkspaceRow(name = workspace.name,
-                                runner = runner?.let { if (onCloud) RunnerCopy.MANAGED_RUNNER_LABEL else it.name },
+                                runner = runner?.let { if (onCloud) it.cloudName(accounts.team != null) else it.name },
                                 cloud = onCloud,
                                 disabled = !workspace.enabled,
                                 stateLabel = if (runner?.online == false) ManagedRunner.row(runner.id, managedForLanding.shown?.status, l10n)?.label ?: l10n.t(Common.offline) else null,
@@ -560,7 +559,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Inc
                                 running = sessions.count { it.isRunning() || it.isRunningJob() }
                                     .coerceAtLeast(if (runner?.online != false && landingWorkspaces.any { ObjectId.same(it, workspace.id) }) 1 else 0), live = drawerLive,
                                 diskHeld = sessions.any(QueuedDiskLow::holds),
-                                machineNames = workspace.machineNames(data.runners),
+                                machineNames = workspace.machineNames(data.runners, team = accounts.team != null),
                                 machines = workspace.machineBadge(managedStatus?.runnerId?.takeIf { ManagedRunner.managedSetupState(it, managedStatus) != null }, l10n),
                                 selected = navigation.section == workspace.id,
                                 onClick = { select(workspace.id, OrbitRoute(Destination.WORKSPACE, workspace.id, workspace.id, origin = Origin.DRAWER)) },

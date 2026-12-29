@@ -1846,8 +1846,13 @@ internal object RunnerPage {
 
     /** Whether [line]'s menu offers Sign out…: the Default row of an engine, while it is signed in and its runner declares it can sign it
      * out — an older runner would read the request as a removal. */
-    fun offersSignOut(engine: String, line: AccountLine, runner: JsonObject) =
-        line.isDefault && line.auth == "yes" && !line.envKey && defaultSignOutCapability(engine) in runner.strings("capabilities")
+    fun offersSignOut(engine: String, line: AccountLine, runner: JsonObject, team: Boolean = false) =
+        line.isDefault && line.auth == "yes" && !line.envKey &&
+            (if (team) ACCOUNT_SIGN_OUT else defaultSignOutCapability(engine)) in runner.strings("capabilities")
+
+    /** What a runner declares when it signs out any login it is told to, Grok's too: on a team's runner the one login Grok keeps on a
+     * machine is a member's, and theirs to sign out. */
+    private const val ACCOUNT_SIGN_OUT = "account-sign-out/v1"
 
     /** Whether Sign out… can be pressed: the runner deletes the credential, so it is online, and one request at a time is in flight. */
     fun canSignOut(offline: Boolean, pending: Boolean) = !offline && !pending

@@ -154,7 +154,9 @@ internal object MachinesAndModels {
     fun attention(runners: List<JsonObject>, workspaces: List<JsonObject>, memberPools: List<Pool>, ownPools: List<Pool>,
                   nowMs: Long, managedRunnerId: String? = null, l10n: OrbitL10n = en): List<Attention> {
         // The account's managed runner says where it stands by its own row's label (asleep is not offline), never as a machine away.
-        val offline = runners.filter { it.bool("online") != true && !ObjectId.same(it.text("id"), managedRunnerId) }.map { runner ->
+        val offline = runners.filter { it.bool("online") != true && !ObjectId.same(it.text("id"), managedRunnerId) &&
+            // Nor a team's Cloud Machine: its holder's to wake, or nobody's.
+            !TeamMachines.isCloudMachine(it) }.map { runner ->
             val machine = RunnerPage.displayName(runner, l10n = l10n)
             Attention(Kind.Offline(runner.text("id")), offlineLine(machine, l10n), listOf(machine), offlineDetail(runner.str("lastHeartbeatAt"), nowMs, l10n))
         }
