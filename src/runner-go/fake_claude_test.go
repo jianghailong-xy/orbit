@@ -213,7 +213,8 @@ func TestMain(m *testing.M) {
 var suiteOrbitHome string
 
 // standOffTheHost keeps the suite off the machine it runs on: on a runner's host the ORBIT_HOME it inherits, or
-// ~/.orbit without one, holds real sessions' checkouts, and the sweeps under test remove checkouts. A
+// ~/.orbit without one, holds real sessions' checkouts, and the sweeps under test remove checkouts. It also has them
+// read a process table of the suite's own processes (isolateProcessTable), not of every process on the machine. A
 // child a test re-executes keeps the home its test gave it. The function returned removes what this made.
 func standOffTheHost() func() {
 	if os.Getenv(suiteSessionClearedEnv) != "" {
@@ -233,6 +234,7 @@ func standOffTheHost() func() {
 	if err := os.Mkdir(suiteOrbitHome, 0o700); err != nil {
 		panic(err)
 	}
+	isolateProcessTable(filepath.Join(dir, "proc"))
 	return func() { _ = os.RemoveAll(dir) }
 }
 
