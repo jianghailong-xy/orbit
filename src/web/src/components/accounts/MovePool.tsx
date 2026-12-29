@@ -33,7 +33,7 @@ export function MovePool({ pool }: { pool: SharedPool }) {
   const teams = accounts.filter((account) => account.kind === 'TEAM' && roleAtLeast(account.role, 'ADMIN'));
   if (here?.kind !== 'PERSONAL' || !pool.shared || !ownsPool(pool) || teams.length === 0) return null;
   return (
-    <SettingsSection title="Move to a team">
+    <SettingsSection title="Move to a team" className="pool-move">
       <SettingsCard>
         <SettingsRow
           title="Give this pool to a team"
