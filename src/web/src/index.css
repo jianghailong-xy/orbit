@@ -35916,13 +35916,13 @@ td > .routing-report-tier + .model-routing-flag {
   .app-shell > .task-detail-panel.panel,
   .app-shell > .project-task-slot,
   .settings-shell:not(.settings-shell--narrow) > .settings-main,
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel, .app-panel),
   .app-shell > .app-html-column {
     margin: var(--panel-gap) var(--panel-gap) var(--panel-gap) 0;
   }
   .app-shell > .task-detail-panel.panel,
   .app-shell > .project-task-slot,
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel, .app-panel),
   .app-shell > .app-html-column {
     height: auto;
   }
@@ -35931,7 +35931,7 @@ td > .routing-report-tier + .model-routing-flag {
     min-height: 0;
   }
   .app-shell :is(.help-drawer, .guide-panel),
-  .settings-shell:not(.settings-shell--narrow) > :is(.help-drawer, .guide-panel),
+  .settings-shell:not(.settings-shell--narrow) > :is(.help-drawer, .guide-panel, .app-panel),
   .app-shell > .app-html-column {
     overflow: hidden;
   }
@@ -35988,6 +35988,7 @@ td > .routing-report-tier + .model-routing-flag {
     background: none;
     box-shadow: none;
   }
+  .settings-shell .app-panel.is-task-host > .session-project-task-host > :is(.help-drawer, .guide-panel),
   .app-shell :is(.session-col, .app-html-column).is-task-host.panel--float > .session-project-task-host > :is(.help-drawer, .guide-panel) {
     border: 0;
     border-radius: 0;
@@ -36010,7 +36011,7 @@ td > .routing-report-tier + .model-routing-flag {
   padding: 0;
   overflow: hidden;
 }
-.app-shell .session-project-task-host {
+:is(.app-shell, .settings-shell) .session-project-task-host {
   display: flex;
   flex: 1;
   min-height: 0;

@@ -19,7 +19,7 @@
 .app-fact { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; }
 .app-fact + .app-fact { border-top: 1px solid var(--border); }
 .app-fact-main { flex: 1; min-width: 0; }
-.app-fact .service-drawer-muted { line-height: 1.4; }
+.app-fact .app-panel-muted { line-height: 1.4; }
 .app-fact-title { line-height: 1.4; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; font-weight: 600; color: var(--text-1); overflow-wrap: anywhere; }
 .app-value-end { flex: none; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .app-value-end[data-tone='ok'] { color: var(--success); }
