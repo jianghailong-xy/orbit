@@ -116,7 +116,7 @@ if ! in_registry "$SANDBOX_IMAGE"; then
   docker run --rm --network none "$SANDBOX_IMAGE" bash -euc \
     'for c in postgres initdb redis-server node npm go python3 gcc git curl; do command -v "$c" >/dev/null || { echo "missing: $c" >&2; exit 1; }; done'
   echo "==> Pushing $SANDBOX_IMAGE"
-  docker push "$SANDBOX_IMAGE"
+  push_image "$SANDBOX_IMAGE"
 fi
 
 # orbit-sandbox-base: scratch plus three files, so nothing can be run in it to check; its files are listed instead
@@ -135,7 +135,7 @@ if ! in_registry "$BASE_IMAGE"; then
   fi
   echo "    files: $FILES"
   echo "==> Pushing $BASE_IMAGE"
-  docker push "$BASE_IMAGE"
+  push_image "$BASE_IMAGE"
 fi
 echo "✓ $SANDBOX_IMAGE is in $REGISTRY ($(registry_digest "$SANDBOX_IMAGE"))"
 echo "✓ $BASE_IMAGE is in $REGISTRY ($(registry_digest "$BASE_IMAGE"))"

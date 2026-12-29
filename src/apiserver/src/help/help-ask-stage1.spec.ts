@@ -45,9 +45,9 @@ test('the first explanation uses the stored session kind; only the follow-up rea
     $transaction: async (fn: (tx: unknown) => unknown) => fn(db),
     $queryRaw: async () => [{ count: 0 }],
     $executeRaw: async (...args: unknown[]) => {
-      const { text, values } = renderRawQuery(args);
-      if (!text.includes('jsonb_build_array')) return 1;
-      rows[0].messages.push(JSON.parse(String(values[0])));
+      const statement = renderRawQuery(args);
+      if (!statement.text.includes('jsonb_build_array')) return 1;
+      rows[0].messages.push(JSON.parse(statement.values[0] as string));
       return 1;
     },
   };

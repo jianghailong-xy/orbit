@@ -29,7 +29,7 @@ import (
 const landingFastCarryCapabilityV1 = "landing-fast-carry/v1"
 
 // fastCarryWallCeiling is how long a landing that carries its candidate may hold the line before its push, counted from
-// the start of the landing. A variable so that a test can run out of it.
+// when the fast-carry phase begins (after the initial FETCH). A variable so that a test can run out of it.
 var fastCarryWallCeiling = 90 * time.Second
 
 const (
@@ -96,9 +96,11 @@ func fastCarryOverdue() *fastCarryRefusal {
 	return refuseFastCarry(fastCarryTimeout, "the candidate was not carried within %s", fastCarryWallCeiling)
 }
 
-// fastCarryCandidate carries cmd's candidate, checked out in scratch, onto upstreamSha. It answers the carried
-// candidate, recorded by the control plane and on its holding ref, or why the candidate has to be checked again.
-// started is when the landing began. A job that stops ends it too, as a refusal: the caller looks at stop first.
+// fastCarryCandidate evaluates whether cmd's candidate may be carried onto upstreamSha using repoRoot's object DB,
+// checks out scratch lazily only when it is ready to replay commits, and answers the carried candidate recorded by
+// the control plane and on its holding ref — or why the candidate has to be checked again.
+// started is when the fast-carry phase began (after initial FETCH). A job that stops ends it too, as a refusal: the
+// caller looks at stop first.
 func fastCarryCandidate(stop context.Context, started time.Time, cmd IntegrationJobCommand, repoRoot, scratch, remote, upstreamRef, upstreamSha string, local bool) (*carriedCandidate, *fastCarryRefusal) {
 	deadline := started.Add(fastCarryWallCeiling)
 	ctx, cancel := context.WithDeadline(stop, deadline)
@@ -115,17 +117,17 @@ func fastCarryCandidate(stop context.Context, started time.Time, cmd Integration
 	if !isValidCandidateHoldingRef(offer.CandidateRef) {
 		return refuse(fastCarryNotRecorded, fmt.Errorf("%q is not a candidate's holding ref", offer.CandidateRef))
 	}
-	if !fullSha.MatchString(baseSha) || !isAncestor(scratch, baseSha, upstreamSha) || !isAncestor(scratch, baseSha, candidateSha) {
+	if !fullSha.MatchString(baseSha) || !isAncestor(repoRoot, baseSha, upstreamSha) || !isAncestor(repoRoot, baseSha, candidateSha) {
 		return refuse(fastCarryBaseMissing, fmt.Errorf("%s, which the candidate was checked on, is not in both %s and the candidate",
 			firstNonEmpty(shortSha(baseSha), "the base"), upstreamRef))
 	}
 
 	// The rules, as they stood on the target when the candidate was checked.
-	rulesBlob, err := gitCtx(ctx, scratch, "rev-parse", "--verify", baseSha+":"+landingScopesFile)
+	rulesBlob, err := gitCtx(ctx, repoRoot, "rev-parse", "--verify", baseSha+":"+landingScopesFile)
 	if err != nil {
 		return refuse(fastCarryScopesUnreadable, err)
 	}
-	rules, err := gitCtx(ctx, scratch, "cat-file", "blob", rulesBlob)
+	rules, err := gitCtx(ctx, repoRoot, "cat-file", "blob", rulesBlob)
 	if err != nil {
 		return refuse(fastCarryScopesUnreadable, err)
 	}
@@ -133,15 +135,15 @@ func fastCarryCandidate(stop context.Context, started time.Time, cmd Integration
 	if err != nil {
 		return refuse(fastCarryScopesUnreadable, fmt.Errorf("%s at %s: %w", landingScopesFile, shortSha(baseSha), err))
 	}
-	checked, err := readLandingDelta(ctx, scratch, baseSha, candidateSha)
+	checked, err := readLandingDelta(ctx, repoRoot, baseSha, candidateSha)
 	if err != nil {
 		return refuse(fastCarryGitFailed, err)
 	}
-	checkedPatchDigest, err := computeCandidatePatchDigest(ctx, scratch, baseSha, candidateSha)
+	checkedPatchDigest, err := computeCandidatePatchDigest(ctx, repoRoot, baseSha, candidateSha)
 	if err != nil {
 		return refuse(fastCarryGitFailed, err)
 	}
-	moved, err := readLandingDelta(ctx, scratch, baseSha, upstreamSha)
+	moved, err := readLandingDelta(ctx, repoRoot, baseSha, upstreamSha)
 	if err != nil {
 		return refuse(fastCarryGitFailed, err)
 	}
@@ -151,17 +153,25 @@ func fastCarryCandidate(stop context.Context, started time.Time, cmd Integration
 	}
 
 	// The replay, the way PREPARE_CANDIDATE built the candidate: linear work is rebased, anything with a merge in it is
-	// merged. The commits are the user's, as those were.
-	if err := requireGitIdentity(scratch); err != nil {
+	// merged. The commits are the user's, as those were. Only now — after every pre-replay check has passed — stage the
+	// scratch worktree.
+	if err := requireGitIdentity(repoRoot); err != nil {
 		return refuse(fastCarryGitFailed, err)
 	}
-	merges, err := gitCtx(ctx, scratch, "rev-list", "--merges", "-n", "1", baseSha+".."+candidateSha)
+	merges, err := gitCtx(ctx, repoRoot, "rev-list", "--merges", "-n", "1", baseSha+".."+candidateSha)
 	if err != nil {
+		return refuse(fastCarryGitFailed, err)
+	}
+	startSha := candidateSha
+	if merges != "" {
+		startSha = upstreamSha
+	}
+	if err := addIntegrationWorktree(ctx, repoRoot, scratch, startSha); err != nil {
 		return refuse(fastCarryGitFailed, err)
 	}
 	if merges == "" {
 		_, err = gitCtx(ctx, scratch, "rebase", "--onto", upstreamSha, baseSha)
-	} else if _, err = gitCtx(ctx, scratch, "checkout", "--detach", upstreamSha); err == nil {
+	} else {
 		_, err = gitCtx(ctx, scratch, "merge", "--no-ff", "-m",
 			fmt.Sprintf("Carry candidate %s onto %s", firstNonEmpty(cmd.CandidateID, cmd.JobID), strings.TrimPrefix(upstreamRef, "refs/heads/")), candidateSha)
 	}

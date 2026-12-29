@@ -70,7 +70,8 @@ const CASES: Case[] = [
   // Git would merge it without a conflict.
   { what: 'the same file', candidate: { [KOTLIN]: lines('mine', 'last') }, main: { [KOTLIN]: lines('first', 'theirs') }, refusal: 'FAST_CARRY_SCOPE_OVERLAP' },
   { what: 'the web tree that OrbitKit reads', candidate: { [SWIFT]: lines('mine', 'last') }, main: { [WEB]: lines('theirs', 'last') }, refusal: 'FAST_CARRY_SCOPE_OVERLAP' },
-  { what: 'a global invalidator', candidate: { [KOTLIN]: lines('mine', 'last') }, main: { 'src/shared/src/enums.ts': 'theirs' }, refusal: 'FAST_CARRY_GLOBAL_INVALIDATOR' },
+  { what: 'the shared package it builds against', candidate: { [KOTLIN]: lines('mine', 'last') }, main: { 'src/shared/src/enums.ts': 'theirs' }, refusal: 'FAST_CARRY_SCOPE_OVERLAP' },
+  { what: 'a global invalidator', candidate: { [KOTLIN]: lines('mine', 'last') }, main: { 'contracts/wiki.contract.json': '{}' }, refusal: 'FAST_CARRY_GLOBAL_INVALIDATOR' },
   {
     what: 'another migration beside its own',
     candidate: { [`${MIGRATIONS}/9001_mine/migration.sql`]: 'SELECT 1;' },

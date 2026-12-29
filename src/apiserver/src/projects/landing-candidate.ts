@@ -119,7 +119,9 @@ export interface ApprovedCatchUpAncestor {
  * D3 / M7 guard for inheriting durable owner `/approve` across Smart Catch-Up child candidates (§1.3, §7.4):
  * An owner's approval carries forward ONLY when:
  *   1. `policy.confirmedAt !== null`,
- *   2. `childPlan.requiresOwnerNote === null` (`requiresOwnerReview` is unset),
+ *   2. `childPlan.requiresOwnerNote === null` (no fresh-review escalation: explicit `requiresOwnerReview`,
+ *      unverified-wiki skip note, or custom sandbox image note; routine owner-facing summaries live in
+ *      `candidate.ownerBrief` and do not block carry-over),
  *   3. `policyRevision` did not change (`child.policyRevision === policy.policyRevision` AND every
  *      approved ancestor's `policyRevision` and `approvedPolicyRevision` equal `policy.policyRevision`),
  *   4. `childPatchDigest` is a valid 64-hex SHA-256 and equals every approved ancestor's `approvedPatchDigest`

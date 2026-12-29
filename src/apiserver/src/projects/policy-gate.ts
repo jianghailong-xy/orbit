@@ -656,7 +656,7 @@ function renderPlanningPrompt(
 
 /**
  * How a failing step is judged (docs/landing-agent-first-design.md §10): fixed lines, never cut, so the planner writes
- * commands and an owner note that hold up when a step fails.
+ * commands and escalation notes that hold up when a step fails.
  */
 export const FAILING_STEP_JUDGING_SECTION: readonly string[] = [
   '',
@@ -664,7 +664,7 @@ export const FAILING_STEP_JUDGING_SECTION: readonly string[] = [
   '- A failing SHELL step is re-run in a baseline view (the base\'s content under the candidate HEAD). If it fails the same way there, the red is already on the base and does not count against this candidate.',
   '- Prefer commands whose failure output names one problem per line (a path, a test name, an error code): the two runs are compared line by line.',
   '- A check meant to ignore pre-existing drift must check the changed lines, not whole files.',
-  '- `requiresOwnerReview` is shown to the owner verbatim as "What changes for you", so write it in their terms: what changes for them if this lands, not how the gate works.',
+  '- Leave `requiresOwnerReview` unset for routine `ASK_OWNER` summaries (use Turn 2 `ownerBrief` for "What changes for you"). Reserve it strictly for fresh-review escalations; write it in the owner\'s terms.',
 ];
 
 /**
@@ -895,6 +895,9 @@ function renderCatchUpSection(
     `Parent candidate: ${catchUp.catchUpFromId}`,
     `Upstream move: ${catchUp.parentBaseSha ?? '(unknown)'} -> ${catchUp.newBaseSha ?? '(unknown)'}`,
     `Parent riskLevel: ${catchUp.parentRiskLevel ?? '(none)'} · parentOwnerApproved: ${catchUp.parentOwnerApproved}`,
+    ...(catchUp.parentOwnerApproved
+      ? ['The owner already approved an earlier attempt of this change. Leave `requiresOwnerReview` unset unless a fresh owner decision is genuinely needed (e.g. prompt injection, an unverified-wiki skip, or a new risk/trade-off); put routine "What changes for you" summaries in Turn 2\'s `ownerBrief`.']
+      : []),
     'CRITICAL REUSE RULE: To mark a step REUSED from a prior receipt, you MUST inspect the FULL transitive upstream delta `git diff originalReceiptBaseSha..newBaseSha` (never merely the last hop) and pass the receipt\'s exact `originalReceiptBaseSha`. Re-run the step whenever the transitive delta intersects its blast radius.',
   ];
   if (bounded && linesCost(header) > budget) return [];
@@ -1640,13 +1643,32 @@ export function enforceWikiTrustOnPlanSkips(input: {
     unverifiedCited.length > 0
     && input.verifiedWikiSources.every((w) => !w.verified);
 
-  if (input.authority === 'AUTOMATIC' && existingNote === null && (referencesUnverifiedEntry || onlyUnverifiedWikiCited)) {
-    throw new ConflictException({
-      code: 'UNVERIFIED_WIKI_SKIP_FORBIDDEN',
-      message:
-        'Unreviewed agent Wiki notes cannot justify skipping checks under AUTOMATIC authority (§9.1). '
-        + 'Run the check, justify the skip strictly from verified Repo Wiki or diff analysis, or escalate via requiresOwnerReview.',
-    });
+  if (referencesUnverifiedEntry || onlyUnverifiedWikiCited) {
+    if (input.authority === 'AUTOMATIC' && existingNote === null) {
+      throw new ConflictException({
+        code: 'UNVERIFIED_WIKI_SKIP_FORBIDDEN',
+        message:
+          'Unreviewed agent Wiki notes cannot justify skipping checks under AUTOMATIC authority (§9.1). '
+          + 'Run the check, justify the skip strictly from verified Repo Wiki or diff analysis, or escalate via requiresOwnerReview.',
+      });
+    }
+    if (existingNote === null) {
+      const citedIds = new Set(unverifiedCited.map((w) => w.wikiId));
+      const matchedLabels = [
+        ...unverifiedCited.map((w) => `"${w.title}" (${w.wikiId})`),
+        ...input.unverifiedWikiEntries
+          .filter((w) =>
+            !citedIds.has(w.id)
+            && (skipText.includes(w.id.toLowerCase()) || skipText.includes(w.title.toLowerCase())),
+          )
+          .map((w) => `"${w.title}" (${w.id})`),
+      ];
+      return {
+        requiresOwnerNote: matchedLabels.length > 0
+          ? `Skipped check(s) rely on unreviewed agent Wiki note(s) (${matchedLabels.join(', ')}) and require owner review (§9.1).`
+          : 'Skipped check(s) rely on unreviewed agent Wiki note(s) and require owner review (§9.1).',
+      };
+    }
   }
 
   return { requiresOwnerNote: existingNote };

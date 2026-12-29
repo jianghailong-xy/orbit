@@ -672,7 +672,11 @@
   font-weight: 600;
   color: #0e7490;
   background: rgba(8, 145, 178, 0.12);
+  white-space: nowrap;
 }
+
+/* A check's one line keeps every badge whole; only the check's name is cut short. */
+.candidate-step-line > :is([class*='-badge'], .candidate-decision-chip) { flex: none; white-space: nowrap; }
 
 .candidate-sandbox-badge svg {
   flex: none;
@@ -873,21 +877,6 @@
 .landing-details-page > .orbit-overlay-header { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); border: 0; }
 .landing-details-page > .orbit-overlay-body { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 
-/* In the project column the column itself stays, so the details slide into its list's place, and "‹"
-   slides the list back in from the other side. Opened as a column of its own
-   it still appears at once (index.css, .project-task-panel.is-docked). */
-@media (min-width: 961px) and (prefers-reduced-motion: no-preference) {
-  .app-shell .project-task-panel.is-docked.is-in-column > .landing-details-panel {
-    animation: tdp-slide-in 0.22s cubic-bezier(0.4, 0, 0.2, 1);
-  }
-  .app-shell .session-project-column.is-back-from-landing > * {
-    animation: landing-list-return 0.22s cubic-bezier(0.4, 0, 0.2, 1);
-  }
-}
-@keyframes landing-list-return {
-  from { transform: translateX(-24px); opacity: 0; }
-}
-
 .landing-details-bar { flex: none; min-height: 32px; padding: 10px 8px 0 16px; background: var(--surface); }
 
 .landing-details-body {
@@ -1085,59 +1074,152 @@
   color: var(--text-1);
 }
 
-.candidate-step-command {
-  align-self: stretch;
-  max-height: 220px;
-  margin: 0;
-  padding: 10px 12px;
-  overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-base);
-  color: var(--text-1);
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 11.5px;
-  line-height: 1.55;
-  /* A long line wraps, so the box scrolls one way only. */
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  overscroll-behavior: contain;
-}
-
-.candidate-step-output {
+/* A shell check as one terminal block (board docs/mocks/landing-check-command-output, direction C). It starts at the
+   row's own edge, under the glyph, for the width. */
+.landing-term {
   align-self: stretch;
   min-width: 0;
+  margin-left: -23px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
 }
 
-.candidate-step-output .job-out {
-  margin-top: 4px;
+.landing-term-head,
+.landing-term-foot {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 5px 0 10px;
+  font-size: 12px;
+  color: var(--text-2);
 }
 
-.candidate-step-output .job-out.is-tall .job-out-lines {
-  max-height: 320px;
+.landing-term-toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.landing-term-toggle:focus-visible,
+.landing-term-copy:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; border-radius: 6px; }
+
+.landing-term-prompt,
+.landing-term-preview,
+.landing-term-source {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11.5px;
+}
+
+.landing-term-prompt { color: var(--success); }
+
+.landing-term-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-1);
+}
+
+.landing-term-copy {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.landing-term-copy:hover { background: var(--bg-hover); color: var(--text-1); }
+
+.landing-term-source {
+  padding: 8px 11px 8px 0;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--text-1);
+  line-height: 18px;
+}
+
+.landing-term-source > .candidate-link-btn { margin: 6px 0 0 34px; }
+
+.landing-term-line { display: flex; }
+
+.landing-term-line > code {
+  flex: 1;
+  min-width: 0;
+  min-height: 18px;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.landing-term-number {
+  flex: none;
+  width: 34px;
+  padding-right: 10px;
+  color: var(--text-3);
+  text-align: right;
+  user-select: none;
+}
+
+.landing-term .job-out {
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0;
+}
+
+.landing-term .job-out.is-tall .job-out-lines { max-height: 320px; }
+
+/* A wrapped line's rest is indented, so each line's start stands out. */
+.landing-term .job-out-line { padding-left: 16px; text-indent: -16px; }
+.landing-term .job-out-line.is-bad { color: var(--error); }
+.landing-term-path { color: var(--text-3); }
+
+.landing-term-foot { border-top: 1px solid var(--border-subtle); }
+.landing-term-foot > .is-warn { color: var(--warning); }
+.landing-term-foot > .is-bad { color: var(--error); }
+
+.landing-term-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--brand);
 }
 
 /* A slim thumb held off the box's rounded edge: the transparent border is the space around it. */
 .landing-details-body::-webkit-scrollbar,
-.candidate-step-command::-webkit-scrollbar,
 .candidate-step-output .job-out-lines::-webkit-scrollbar {
   width: 12px;
 }
 .landing-details-body::-webkit-scrollbar-track {
   margin: 16px 0;
 }
-.candidate-step-command::-webkit-scrollbar-track {
-  margin: 4px 0;
-}
 .landing-details-body::-webkit-scrollbar-thumb,
-.candidate-step-command::-webkit-scrollbar-thumb,
 .candidate-step-output .job-out-lines::-webkit-scrollbar-thumb {
   border: 4px solid transparent;
   border-radius: 6px;
   background-clip: content-box;
 }
 .landing-details-body::-webkit-scrollbar-thumb:hover,
-.candidate-step-command::-webkit-scrollbar-thumb:hover,
 .candidate-step-output .job-out-lines::-webkit-scrollbar-thumb:hover {
   background-clip: content-box;
 }

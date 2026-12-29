@@ -13,7 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -54,7 +53,6 @@ internal fun GuestSessionComposer(model: GuestConversation, view: GuestView, pic
     LaunchedEffect(view.draft) { if (field.text != view.draft) field = TextFieldValue(view.draft, TextRange(view.draft.length)) }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    var inputFocused by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var editFocus by remember { mutableIntStateOf(0) }
     LaunchedEffect(editFocus) { if (editFocus > 0) { focus.requestFocus(); keyboard?.show() } }
@@ -81,7 +79,7 @@ internal fun GuestSessionComposer(model: GuestConversation, view: GuestView, pic
                 }
             }
             Column(Modifier.weight(1f, fill = false).fillMaxWidth().composerCardLift().clip(ComposerCardShape).background(composerCardColor())
-                .border(1.dp, composerCardBorder(inputFocused), ComposerCardShape).testTag("composer-card")) {
+                .border(1.dp, composerCardBorder(), ComposerCardShape).testTag("composer-card")) {
                 view.replyTo?.let { quote -> GuestReplyBanner(quote.text, model::cancelReply) }
                 AttachmentStrip(view.images.map { StagedAttachment(it.id, it.name, it.mime, it.size) },
                     uploads = view.images.filter { it.uploading }.associate { it.id to 0f },
@@ -91,7 +89,7 @@ internal fun GuestSessionComposer(model: GuestConversation, view: GuestView, pic
                 Box(Modifier.weight(1f, fill = false).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)) {
                     val textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
                     BasicTextField(field, onValueChange = { next -> field = next; if (next.text != view.draft) model.edit(next.text) },
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { inputFocused = it.isFocused }
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus)
                             .testTag("guest-composer-input")
                             .onPreviewKeyEvent { key ->
                                 if (key.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
