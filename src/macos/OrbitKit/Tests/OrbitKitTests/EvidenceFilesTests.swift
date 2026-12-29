@@ -96,6 +96,16 @@ final class EvidenceFilesTests: XCTestCase {
         XCTAssertFalse(EvidenceFiles.isPicture(EvidenceFile(id: "a", name: "page.html", mimeType: "text/html")))
     }
 
+    /// Markdown is told by the name: what a page is labelled as cannot get it drawn.
+    func testAMarkdownFileIsOneByItsNameWhileItHasItsBytes() {
+        XCTAssertTrue(EvidenceFiles.isMarkdown(EvidenceFile(id: "a", name: "notes/audit.MD", mimeType: "text/markdown")))
+        XCTAssertTrue(EvidenceFiles.isMarkdown(EvidenceFile(id: "a", name: "audit.markdown")))
+        XCTAssertFalse(EvidenceFiles.isMarkdown(EvidenceFile(id: "a", name: "page.html", mimeType: "text/markdown")))
+        XCTAssertFalse(EvidenceFiles.isMarkdown(EvidenceFile(id: "a", name: "report.json", mimeType: "application/json")))
+        XCTAssertFalse(EvidenceFiles.isMarkdown(EvidenceFile(id: "a", name: "audit.md", expiredAt: "2026-12-02T00:00:00.000Z")))
+        XCTAssertFalse(EvidenceFiles.isMarkdown(gone()))
+    }
+
     func testATilesKindIsItsExtensionOrFile() {
         XCTAssertEqual(EvidenceFiles.kind(EvidenceFile(id: "a", name: "dir/report.html")), "HTML")
         XCTAssertEqual(EvidenceFiles.kind(EvidenceFile(id: "a", name: "a.b.json")), "JSON")
