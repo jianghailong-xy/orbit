@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setAccounts } from '../lib/accounts';
 import { readKeyFixHandoff } from '../lib/keyFixPrompt';
 import type { UserFeedbackDetail, UserFeedbackRow } from '@orbit/shared';
 
@@ -159,5 +160,21 @@ describe('Admin → User feedback', () => {
     expect(links.map((a) => a.textContent)).toEqual(['Fix pasting']);
     expect(links[0].getAttribute('href')).toMatch(/^\/sessions\//);
     expect(container.querySelector('.user-feedback-sessions')!.textContent).toContain('Bo Sun started a session');
+  });
+
+  it('links to a task and a session in whichever of the administrator’s accounts has them', async () => {
+    const own = { id: 'a-own', kind: 'PERSONAL', name: 'Alex Li', slug: 'a-own', role: 'OWNER', memberCount: 1, waitingCount: 0 } as const;
+    setAccounts([own, { ...own, id: 'a-team', kind: 'TEAM', name: 'Acme', slug: 'acme' }]);
+    try {
+      detail = {
+        ...detail,
+        task: { id: 't1', title: 'Bug: Pasting', ownerName: 'Alex Li', mine: true },
+        sessions: [{ id: 's1', title: 'Fix pasting', startedBy: 'Alex Li', mine: true, startedAt: '2026-12-29T10:00:00.000Z' }],
+      };
+      await open('/admin/user-feedback/f1');
+      expect(container.querySelectorAll('a[data-written-link]')).toHaveLength(2);
+    } finally {
+      setAccounts(null);
+    }
   });
 });

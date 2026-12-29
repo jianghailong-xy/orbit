@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
+import { ACCOUNT_HEADER } from '../../lib/accounts';
 import { resolve } from 'node:path';
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -7,7 +8,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { managedRunnerDisplay, type GuideActionCard, type GuideCheck, type GuideCheckOffer, type GuideFeedbackCard, type HelpAskConversation, type HelpAskList, type HelpAskMessage, type HelpAskStuck, type HelpArticleMeta, type HelpIndex, type ManagedRunnerStatus } from '@orbit/shared';
-import { setAccounts } from '../../lib/accounts';
 import { HelpDrawerProvider, useHelpDrawer } from '../../lib/helpDrawer';
 import { GuideProvider, useGuide, type GuideAt } from '../../lib/guide';
 import { rightSlot, useSlotOccupant } from '../../lib/rightSlot';
@@ -605,18 +605,6 @@ describe('the Send feedback card (guide-in-ask boards 08 and 09)', () => {
     await mount('/', { askSession: 's-ask' });
     expect(feedback()!.textContent).toContain('There is no admin on this Orbit to send it to.');
     expect([...feedback()!.querySelectorAll('button')].find((b) => b.textContent === 'Confirm and send')!.disabled).toBe(true);
-  });
-
-  it("an admin's own, sent from a team, links to the task in whichever of their accounts has it", async () => {
-    const own = { id: 'a-own', kind: 'PERSONAL', name: 'Alex Li', slug: 'a-own', role: 'OWNER', memberCount: 1, waitingCount: 0 } as const;
-    setAccounts([own, { ...own, id: 'a-team', kind: 'TEAM', name: 'Acme', slug: 'acme' }]);
-    try {
-      offered({ ...DRAFT, state: 'sent', to: { name: 'Alex Li', self: true }, sentAt: AT, taskId: 't-1' });
-      await mount('/', { askSession: 's-ask' });
-      expect(feedback()!.querySelector('a')!.hasAttribute('data-written-link')).toBe(true);
-    } finally {
-      setAccounts(null);
-    }
   });
 
   it('is put away by Dismiss with nothing sent, and an empty report cannot be sent', async () => {
@@ -1795,6 +1783,14 @@ describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () 
       expect(chips()).toHaveLength(3);
       await paste(png('6.png'));
       expect(chips()).toHaveLength(4);
+    });
+
+    it('are kept in the person’s own account, whichever one the tab is in', async () => {
+      localStorage.setItem('orbit_token', `x.${btoa(JSON.stringify({ sub: 'u1' }))}.x`);
+      await mount('/settings/machines');
+      await paste(png('shot.png'));
+      const upload = vi.mocked(fetch).mock.calls.find(([url]) => url === '/api/attachments')!;
+      expect((upload[1]!.headers as Record<string, string>)[ACCOUNT_HEADER]).toBe('u1');
     });
 
     it('cannot be sent without words, and are shown in the question once sent', async () => {
