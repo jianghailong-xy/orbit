@@ -339,6 +339,8 @@ model User {
   helpAskConversations     HelpAskConversation[] @relation("HelpAskConversationOwner") // this user's Asks (1668)
   helpAskProbes            HelpAskProbe[] // the machine checks collected for this user's Asks (2329)
   helpAskConversationsToMe HelpAskConversation[] @relation("HelpAskConversationAdmin") // Asks sent to this admin (1668)
+  helpAskFeedbacks         HelpAskFeedback[] @relation("HelpAskFeedbackOwner") // the feedback this user sent (2483)
+  helpAskFeedbacksToMe     HelpAskFeedback[] @relation("HelpAskFeedbackAdmin") // the feedback sent to this admin (2483)
   identities       UserIdentity[] // the Google account this user signs in with (0391)
   oauthLoginFlows  OAuthLoginFlow[] // Google sign-ins in flight that would link to this user (0391)
   clientVersions   ClientVersion[] // which build of each client this user is running
@@ -7715,6 +7717,7 @@ model Task {
   helpAskAdminRequests HelpAskAdminRequest[]
   /// The Ask this task carries to an admin (1668), when it is one.
   helpAskConversations HelpAskConversation[]
+  helpAskFeedbacks HelpAskFeedback[] // the feedback this task was made from (2483)
   @@unique([id, ownerId], map: "task_id_owner_id_key")
   @@map("task")
 }
@@ -12205,9 +12208,40 @@ model HelpAskConversation {
   probes        HelpAskProbe[]
   /// The action cards the guide filed from this Ask (migration 2330).
   actions       OwnerRequest[]
+  /// The Send feedback cards sent from this Ask (migration 2483).
+  feedback      HelpAskFeedback[]
 
   @@index([ownerId, createdAt(sort: Desc)])
   @@map("help_ask_conversation")
+}
+
+/// One Send feedback card the person sent (migration 2483, help/help-ask-feedback.ts; design
+/// docs/guide-in-ask-design.md §4.9). `id` is the card's, minted when it was offered. The row is written before the
+/// admin's task is made from it, so a retry makes the same task: `taskId` and `sentAt` are set once it exists.
+/// `title` and `report` are the words as sent, secrets taken out; `description` is the task's.
+model HelpAskFeedback {
+  id          String              @id @db.Uuid
+  askId       String              @map("ask_id") @db.Uuid
+  ask         HelpAskConversation @relation(fields: [askId], references: [id], onDelete: Cascade)
+  ownerId     String              @map("owner_id") @db.Uuid
+  owner       User                @relation("HelpAskFeedbackOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  adminId     String              @map("admin_id") @db.Uuid
+  admin       User                @relation("HelpAskFeedbackAdmin", fields: [adminId], references: [id], onDelete: Cascade)
+  kind        String
+  title       String
+  report      String
+  description String
+  /// The admin's task; null until it is made, and again once the admin deleted it.
+  taskId      String?             @map("task_id") @db.Uuid
+  task        Task?               @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  createdAt   DateTime            @default(now()) @map("created_at")
+  sentAt      DateTime?           @map("sent_at")
+
+  @@index([askId])
+  @@index([ownerId, createdAt])
+  @@index([adminId, createdAt])
+  @@index([taskId])
+  @@map("help_ask_feedback")
 }
 
 /// One collection of the guide's machine checks for an Ask (migration 2329, help/help-ask-probes.ts; design

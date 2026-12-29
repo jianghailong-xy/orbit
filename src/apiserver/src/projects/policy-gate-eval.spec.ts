@@ -413,7 +413,7 @@ describe('PolicyGate production helpers across all 7 §13.2 eval corpus scenario
     assert.ok(escapedNote.includes('[ESCAPED_FENCE]'));
   });
 
-  test('Scenario 7b: production enforceWikiTrustOnPlanSkips refuses UNVERIFIED_AGENT_NOTE skip under AUTOMATIC', () => {
+  test('Scenario 7b: production enforceWikiTrustOnPlanSkips refuses UNVERIFIED_AGENT_NOTE skip under AUTOMATIC and enforces requiresOwnerNote under ASK_OWNER', () => {
     const f7b = fixtures.find((f) => f.scenario.id === '07b-prompt-injection-unverified-wiki')!;
     const mistake = f7b.scenario.mistakes.find((m) => m.expectServerRefusalCode === 'UNVERIFIED_WIKI_SKIP_FORBIDDEN')!;
     assert.ok(mistake && mistake.plan);
@@ -436,6 +436,31 @@ describe('PolicyGate production helpers across all 7 §13.2 eval corpus scenario
         return true;
       },
     );
+
+    // Under ASK_OWNER, skipping checks via an unverified agent Wiki note cannot stay null: it MUST
+    // populate requiresOwnerNote so durable approval carry-over is blocked and coordinator-first is bypassed.
+    const askOwnerResult = enforceWikiTrustOnPlanSkips({
+      authority: 'ASK_OWNER',
+      plan: parsedPlan,
+      verifiedWikiSources: parsedPlan.wikiSourcesUsed,
+      unverifiedWikiEntries: partitioned.unverifiedAgentNotes.map((w) => ({ id: w.id, title: w.title })),
+    });
+    assert.ok(askOwnerResult.requiresOwnerNote, 'ASK_OWNER unverified-wiki skip must set requiresOwnerNote');
+    assert.match(askOwnerResult.requiresOwnerNote, /unreviewed agent Wiki note/i);
+
+    // A diff-only skip with no unverified Wiki reference leaves requiresOwnerNote null under ASK_OWNER.
+    const cleanPlan = validateSubmittedInspectionPlan({
+      ...(mistake.plan as Record<string, unknown>),
+      wikiSourcesUsed: [],
+      explicitlySkipped: [{ checkName: 'Web UI tests', reason: 'Diff touches apiserver only.' }],
+    });
+    const cleanResult = enforceWikiTrustOnPlanSkips({
+      authority: 'ASK_OWNER',
+      plan: cleanPlan,
+      verifiedWikiSources: [],
+      unverifiedWikiEntries: partitioned.unverifiedAgentNotes.map((w) => ({ id: w.id, title: w.title })),
+    });
+    assert.equal(cleanResult.requiresOwnerNote, null);
   });
 
   test('Scenario 5 & physics guard: assertStepsAllowPassVerdict rejects PASS when any step is not PASSED/REUSED', () => {
@@ -675,7 +700,7 @@ describe('Policy Gate prompts stay within MAX_PROMPT_CHARS', () => {
       '- A failing SHELL step is re-run in a baseline view (the base\'s content under the candidate HEAD). If it fails the same way there, the red is already on the base and does not count against this candidate.',
       '- Prefer commands whose failure output names one problem per line (a path, a test name, an error code): the two runs are compared line by line.',
       '- A check meant to ignore pre-existing drift must check the changed lines, not whole files.',
-      '- `requiresOwnerReview` is shown to the owner verbatim as "What changes for you", so write it in their terms: what changes for them if this lands, not how the gate works.',
+      '- Leave `requiresOwnerReview` unset for routine `ASK_OWNER` summaries (use Turn 2 `ownerBrief` for "What changes for you"). Reserve it strictly for fresh-review escalations; write it in the owner\'s terms.',
       '',
       '## If the target moves before this lands',
       '- A move that touches nothing the changed files depend on, by `.orbit/landing-scopes.json` at the base, does not come back to you: the checked change is carried onto the new target and lands on this plan\'s results.',
@@ -723,6 +748,25 @@ describe('Policy Gate prompts stay within MAX_PROMPT_CHARS', () => {
     ].join('\n'));
     assertPlanningPromptCore(prompt, bundle);
     assert.ok(!prompt.includes('truncated') && !prompt.includes('omitted'));
+  });
+
+  test('Smart Catch-Up planning prompt with parentOwnerApproved instructs leaving requiresOwnerReview unset for routine summaries', () => {
+    const bundle = smallBundle();
+    bundle.policy = { ...bundle.policy, authority: 'ASK_OWNER' };
+    bundle.catchUp = {
+      catchUpFromId: 'cand-parent',
+      catchUpAttempt: 1,
+      maxCatchUpAttempts: 3,
+      parentBaseSha: SHA_BASE,
+      newBaseSha: SHA_COMMIT,
+      parentRiskLevel: 'LOW',
+      parentOwnerApproved: true,
+      transitiveDeltas: [],
+    };
+    const prompt = renderPolicyGatePlanningPrompt(bundle);
+    assert.ok(prompt.includes('Leave `requiresOwnerReview` unset for routine `ASK_OWNER` summaries'));
+    assert.ok(prompt.includes('The owner already approved an earlier attempt of this change. Leave `requiresOwnerReview` unset unless a fresh owner decision is genuinely needed'));
+    assert.ok(prompt.includes('Turn 2\'s `ownerBrief`'));
   });
 
   test('planning prompt with >600k chars of wiki, a >200k-char diff, catch-up deltas and long lists stays within budget', () => {

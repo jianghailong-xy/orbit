@@ -1202,7 +1202,9 @@ export class PolicyGateService {
    * amendment (`amendPlan`, docs/landing-agent-first-design.md §3.2): every hard guardrail verbatim
    * (`enforceHardGuardrailsInPlan`), the sandbox refusal, and wiki trust on `plan.explicitlySkipped`
    * (`enforceWikiTrustOnPlanSkips`). Returns the steps that satisfy a guardrail, the cited wiki sources as the DB
-   * reads them, and the plan's owner note: the plan's own, and a note naming any custom sandbox image.
+   * reads them, and the plan's fresh-review escalation note (`requiresOwnerNote`): explicit `requiresOwnerReview`,
+   * any enforced unverified-wiki skip note, and a note naming any custom sandbox image. Routine owner-facing
+   * summaries belong in Turn 2 `ownerBrief`, never here.
    * `newStepIds`, when given, limits the sandbox refusal and the image note to the steps that will run now.
    */
   private async validatePlanSteps(input: {
@@ -2106,6 +2108,7 @@ export class PolicyGateService {
           state: 'QUEUED_TO_LAND',
           gateVerdict: 'PASS',
           gateSummary: summary,
+          ownerBrief: ownerBrief ?? null,
           // A Smart Catch-Up child already holds the place its parent had.
           queuedToLandAt: candidate.queuedToLandAt ?? now,
           queuedBy: passMode.kind,

@@ -29,7 +29,7 @@ test('Ask admission and measurements on migrated PostgreSQL (PGlite)', async (t)
   const oldKey = process.env.DEEPSEEK_API_KEY;
   process.env.DEEPSEEK_API_KEY = 'unused';
   const ask = new HelpAsk(prisma as PrismaService, null!, HelpLibrary.load());
-  const controller = new HelpAskController(ask, null!, null!);
+  const controller = new HelpAskController(ask, null!, null!, null!);
   let answers = 0;
   // Stop at the boundary to account reads and the paid model call.
   Object.assign(ask, { answerLater: () => { answers++; } });
@@ -46,15 +46,15 @@ test('Ask admission and measurements on migrated PostgreSQL (PGlite)', async (t)
       assert.equal(before.stuckRetry + before.stuckGithub + before.stuckAdmin, 0);
       await assert.rejects(ask.recordStuck(other, id, 'retry'), { status: 404 });
       const user = { userId: owner } as Parameters<typeof controller.recordStuck>[0];
-      await controller.recordStuck(user, id, { choice: 'github' });
       await controller.recordStuck(user, id, { choice: 'retry' });
       await controller.recordStuck(user, id, { choice: 'retry' });
+      assert.throws(() => controller.recordStuck(user, id, { choice: 'github' } as unknown as HelpAskStuckBody), { status: 400 });
       assert.throws(() => controller.recordStuck(user, id, { choice: 'admin' } as unknown as HelpAskStuckBody), { status: 400 });
       // Simulate a repeat hand-off, so there is no task to create.
       await prisma.$executeRaw`UPDATE help_ask_conversation SET sent_to_admin_at = now() WHERE id = ${id}::uuid`;
       await ask.askAdmin(owner, id);
       const after = await row();
-      assert.deepEqual([after.stuckRetry, after.stuckGithub, after.stuckAdmin], [2, 1, 1]);
+      assert.deepEqual([after.stuckRetry, after.stuckGithub, after.stuckAdmin], [2, 0, 1]);
       assert.deepEqual(after.updatedAt, before.updatedAt);
     });
 

@@ -53,13 +53,13 @@ import {
   stepNeverRan,
   stepWaitsUpstream,
 } from '../lib/landingPolicy';
-import { copyText } from '../lib/clipboard';
 import { streamPoll } from '../lib/listBudget';
 import { useLocale } from '../lib/locale';
 import { projectOpenItemsQuery } from '../lib/queries';
 import { dateLocales } from '../lib/timeWords';
 import { AppLink } from './AppLink';
 import { LandingStepOutput } from './LandingStepOutput';
+import { LandingStepTerminal } from './LandingStepTerminal';
 import { Alert } from './ui/Alert';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { useLandingDetails } from './LandingDetails';
@@ -685,10 +685,6 @@ export function CandidateReceiptCard({
     window.addEventListener('click', onClick, true);
     return () => window.removeEventListener('click', onClick, true);
   }, [details]);
-  const [copiedStep, setCopiedStep] = useState<string | null>(null);
-  const copyCommand = async (stepId: string, command: string) => {
-    if (await copyText(command)) setCopiedStep(stepId);
-  };
 
   const prevStateRef = useRef(candidate.state);
   useEffect(() => {
@@ -971,7 +967,7 @@ export function CandidateReceiptCard({
               <path d="M2.5 4.75 8 7.75l5.5-3M8 7.75v6.5" />
             </svg>
             <span>{COPY.SANDBOX_BADGE}</span>
-            {sandbox.detail ? <span className="candidate-sandbox-image">{`· ${sandbox.detail}`}</span> : null}
+            {sandbox.detail && !details ? <span className="candidate-sandbox-image">{`· ${sandbox.detail}`}</span> : null}
           </span>
         ) : null}
         {step.status === 'REUSED' ? (
@@ -985,7 +981,7 @@ export function CandidateReceiptCard({
         ) : null}
         {step.quiet && (step.kind === 'AGENT_CHECK' || hasActiveJob) ? (
           <span className="candidate-quiet-badge" data-quiet="true">
-            {`${COPY.QUIET_BADGE} · ${quietLivenessLabel(step.quietSeconds, t)}`}
+            {details ? quietLivenessLabel(step.quietSeconds, t) : `${COPY.QUIET_BADGE} · ${quietLivenessLabel(step.quietSeconds, t)}`}
           </span>
         ) : null}
       </>
@@ -1036,21 +1032,20 @@ export function CandidateReceiptCard({
           {open ? (
             <div className="candidate-step-body" data-step-opened={step.id}>
               {step.why ? <div className="candidate-step-sub">{t('projects.landingDetailsWhy', { why: step.why })}</div> : null}
+              {sandbox ? <div className="candidate-step-sub">{sandbox.title}</div> : null}
               {said ? <div className="candidate-step-said">{said}</div> : null}
               {command ? (
-                <>
-                  <pre className="candidate-step-command" tabIndex={0}>{command}</pre>
-                  <button type="button" className="candidate-link-btn" onClick={() => void copyCommand(step.id, command)}>
-                    {copiedStep === step.id ? t('common.guideCopied') : t('common.guideCopyCommand')}
-                  </button>
-                </>
-              ) : null}
-              {step.kind === 'SHELL' && step.integrationJobId && candidate.landingSessionId && step.startedAt ? (
-                <LandingStepOutput
-                  sessionId={candidate.landingSessionId}
-                  jobId={step.integrationJobId}
-                  running={step.status === 'RUNNING'}
-                />
+                <LandingStepTerminal command={command}>
+                  {step.integrationJobId && candidate.landingSessionId && step.startedAt ? (
+                    <LandingStepOutput
+                      sessionId={candidate.landingSessionId}
+                      jobId={step.integrationJobId}
+                      running={step.status === 'RUNNING'}
+                      failed={stepFailed || preexisting}
+                      exitCode={step.exitCode}
+                    />
+                  ) : null}
+                </LandingStepTerminal>
               ) : null}
             </div>
           ) : null}

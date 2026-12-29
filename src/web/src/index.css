@@ -36038,6 +36038,22 @@ td > .routing-report-tier + .model-routing-flag {
   }
 }
 
+/* In the project column the column itself stays, so a landing's details, or a task the reader pressed, slide into its
+   list's place, and "‹" slides the list back in from the other side. A task the page shows by itself (its own run's
+   conversation) does not move: it would on every switch of conversation. */
+@media (min-width: 961px) and (prefers-reduced-motion: no-preference) {
+  .app-shell .project-task-panel.is-docked.is-in-column > .landing-details-panel,
+  .app-shell .project-task-panel.is-docked.is-in-column.is-pressed-open > .task-detail-panel {
+    animation: tdp-slide-in 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .app-shell .session-project-column.is-back-to-list > * {
+    animation: column-list-return 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+}
+@keyframes column-list-return {
+  from { transform: translateX(-24px); opacity: 0; }
+}
+
 .app-shell :is(.session-col, .app-html-column).is-task-host {
   padding: 0;
   overflow: hidden;

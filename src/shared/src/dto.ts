@@ -6613,6 +6613,11 @@ export interface InspectionPlan {
     checkName: string;
     reason: string;
   }>;
+  /**
+   * Fresh-review escalation forcing AWAITING_OWNER, blocking durable approval carry-over, and
+   * bypassing coordinator-first routing. Leave unset for routine ASK_OWNER summaries (which belong
+   * in Turn 2 `ownerBrief`).
+   */
   requiresOwnerReview?: {
     reason: string;
   };
@@ -6689,6 +6694,10 @@ export interface ProjectLandingPlanDto {
   staticDiffFindings: string[];
   wikiSourcesUsed: Array<{ wikiId: string; title: string; verified: boolean }>;
   explicitlySkipped: Array<{ checkName: string; reason: string }>;
+  /**
+   * Fresh-review escalation note (explicit `requiresOwnerReview`, unverified-wiki skip note, or
+   * custom sandbox image note). Null for routine ASK_OWNER summaries, which live in `ownerBrief`.
+   */
   requiresOwnerNote: string | null;
   /** Raised by one with each reviewer amendment (2307); 1 for an unamended plan. */
   revision?: number;

@@ -1,0 +1,89 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>A landing check's command and output</title>
+<style>
+.board,.lt{--t1:#1f2329;--t2:#646a73;--t3:#8f959e;--bd:#dee0e3;--bs:#eceef1;--bg:#fff;--sunk:#f7f8fa;--sub:#fafbfc;--br:#3370ff;--brs:#245ae0;--tint:#eaf1ff;--ok:#1a7f37;--er:#cf3b35;--erb:#fdeceb;--kw:#cf222e;--st:#0a3069;--va:#953800;--cm:#6e7781;--bi:#6639ba}
+.dk{--t1:#c9ced5;--t2:#a7adb6;--t3:#9a9fa8;--bd:#424246;--bs:#343437;--bg:#2b2b2e;--sunk:#17171a;--sub:#252528;--br:#5b8cff;--brs:#7aa2ff;--tint:#5b8cff29;--ok:#4ac26b;--er:#f0837b;--erb:#f54a4529;--kw:#ff7b72;--st:#a5d6ff;--va:#ffa657;--cm:#8b949e;--bi:#d2a8ff}
+*{box-sizing:border-box}body{margin:0;background:#e9eaee;font:14px/1.45 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#1f2329}
+.board{width:1920px;padding:44px 40px 48px}h1{font-size:34px;margin:0 0 6px}.lead{font-size:18px;color:var(--t2);margin:0 0 30px}
+.r{display:grid;grid-template-columns:repeat(4,430px);gap:40px;margin-bottom:38px;align-items:start}.f h2{font-size:20px;margin:0 0 3px}.f>p{margin:0 0 12px;color:var(--t2);font-size:15px;min-height:66px}
+.tag{font-size:13px;border-radius:10px;padding:2px 10px;margin-left:8px;vertical-align:2px;background:#e8f6ec;color:#1a7f37}
+.pn{background:var(--bg);color:var(--t1);border-radius:12px;padding:16px;box-shadow:0 2px 10px #0001}
+.bx{border:1px solid var(--bd);border-radius:10px;overflow:hidden}.rw{display:flex;gap:9px;padding:10px 12px;font-size:13.5px;align-items:center;border-top:1px solid var(--bs)}.rw:first-child{border-top:0}
+.rw em{margin-left:auto;font-style:normal;color:var(--t3);font-size:12px;white-space:nowrap}.nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.g{color:var(--ok)}.b{color:var(--br)}.x{color:var(--er)}
+.in{padding:0 12px 12px}.in.old{padding-left:35px}.why{color:var(--t2);font-size:12.5px;margin-bottom:12px}.err{color:var(--er);font-size:12.5px;margin-bottom:10px}
+.mono{font:11.5px/18px ui-monospace,Menlo,Consolas,"DejaVu Sans Mono",monospace}
+.sc{position:relative;overflow:hidden;border-radius:8px}.th{position:absolute;right:4px;width:4px;border-radius:2px;background:#8f959e66}
+.ln{white-space:pre-wrap;overflow-wrap:anywhere}.hang .ln{padding-left:16px;text-indent:-16px}
+.h{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--t2);min-height:26px}.h b{color:var(--t1);font-weight:600}.h .ic{margin-left:auto}
+.ic{display:inline-flex;width:24px;height:24px;align-items:center;justify-content:center;color:var(--t2);flex:none}.ic svg{width:14px;height:14px}
+.dot{width:7px;height:7px;border-radius:4px;background:var(--br);flex:none}
+.out{background:var(--sunk);color:var(--t2);padding:9px 11px}.out .last{color:var(--t1)}.out .bad{color:var(--er)}.pa{color:var(--t3)}
+.cmd{margin-top:12px;border:1px solid var(--bd);border-radius:8px;overflow:hidden}.cmd .h{padding:4px 5px 4px 10px}.cmd .pv{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--t3)}.cmd .n{color:var(--t3);white-space:nowrap}
+.src{border-top:1px solid var(--bs);background:var(--sub);padding:8px 11px 8px 0;position:relative}.src .l{display:flex}.src .l i{width:32px;flex:none;text-align:right;padding-right:10px;color:var(--t3);font-style:normal;user-select:none}.src .l .ln{flex:1;min-width:0}
+.more{border-top:1px solid var(--bs);padding:6px 11px;font-size:12.5px;color:var(--brs)}
+.k{color:var(--kw)}.s{color:var(--st)}.v{color:var(--va)}.c{color:var(--cm)}.u{color:var(--bi)}
+.nw{position:absolute;right:14px;bottom:8px;border:1px solid var(--bd);border-radius:11px;background:var(--bg);color:var(--brs);font-size:11.5px;padding:2px 9px}
+.ph{width:390px;border-radius:34px;border:9px solid #111;background:var(--bg);color:var(--t1);overflow:hidden;padding:16px 14px 22px}
+.rules{background:#fff;border-radius:14px;padding:20px 26px;display:grid;grid-template-columns:repeat(3,1fr);gap:14px 44px;font-size:15px}.rules b{display:block}.rules span{color:var(--t2)}.rules h2{grid-column:1/-1;margin:0;font-size:20px}
+</style><div class="board" id="b"></div>
+<script>
+const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+// A small stand-in for highlight.js's bash grammar, which the web client already ships.
+const hl=s=>{let o='',m;const re=/(^\s*#.*)|("(?:[^"\\]|\\.)*"|'[^']*')|(\$\{?\w+\}?|\$\()|\b(if|then|fi|for|do|done|exit|else)\b|\b(echo|cd|set|grep|sort|head|tail|npx|mktemp)\b/g;let i=0;while(m=re.exec(s)){o+=esc(s.slice(i,m.index))+`<span class="${m[1]?'c':m[2]?'s':m[3]?'v':m[4]?'k':'u'}">${esc(m[0])}</span>`;i=re.lastIndex}return o+esc(s.slice(i))};
+const CMD=String.raw`set -uo pipefail
+logs=$(mktemp -d)
+LOCAL_CI_LOGS=$logs scripts/local-ci.sh javascript && exit 0
+log=$logs/javascript.log
+[ -s "$log" ] || { echo 'no javascript log'; exit 1; }
+grep -E '^ *(FAIL|not ok) ' "$log" | sort -u | head -60
+sed -n '/orbit.web/,$p' "$log" > "$logs/web"
+[ -s "$logs/web" ] || exit 1
+grep -E 'Test Files|Tests ' "$logs/web"
+if grep -qE 'Unhandled (Error|Rejection)' "$logs/web"; then echo 'unhandled error in the web run'; exit 1; fi
+files=$(grep -E '^ *FAIL ' "$logs/web" | grep -oE 'src/[^ ]+\.test\.tsx?' | sort -u)
+[ -n "$files" ] || { echo 'web run failed without naming a test file'; tail -40 "$logs/web"; exit 1; }
+echo 'failed in the full web run:'
+grep -E '^ *FAIL |^ *(AssertionError|[A-Za-z]*Error): ' "$logs/web" | sort -u | head -60
+echo 'now run alone:'
+cd src/web && npx vitest run --maxWorkers=1 $files`.split('\n');
+const W='/root/.orbit/worktrees/_integrate-42a0dd92-7b99-469e-8d87-5294510751a7';
+const OUT=[`==> tsc: ${W}/src/apiserver/node_modules/.bin/tsc (Version 7.1.2)`,'==> copying @prisma/client out of /root/.orbit/caches/npm-overlays/a71fbb5d094f4fbe93611df9bd4f464bad8909ba/node_modules/@prisma/client (this worktree needs its own)',"==> generating this branch's Prisma client",'Loaded Prisma config from prisma.config.ts.','','Prisma schema loaded from prisma/schema.prisma.','==> building @orbit/shared',`==> require.resolve('@orbit/shared') from src/apiserver = ${W}/src/shared/dist/index.js`,`==> require.resolve('@orbit/shared') from src/web = ${W}/src/shared/dist/index.js`,`==> OK: ${W} is ready to build and test`];
+const FAIL=['==> npm test -w @orbit/web','',' ✓ src/lib/landingPolicy.test.ts (88 tests)',' ✓ src/pages/ProjectsPage.test.tsx (164 tests)','!FAIL src/components/JobCard.test.tsx > folds a passed job','!AssertionError: expected 3 to be 2','   at src/components/JobCard.test.tsx:118:31','',' Test Files  1 failed | 611 passed (612)','      Tests  1 failed | 9204 passed (9205)','now run alone:','!FAIL src/components/JobCard.test.tsx > folds a passed job','exit 1'];
+const PASS=[' ✓ src/components/JobCard.test.tsx (31 tests)',' ✓ src/lib/queries.test.ts (57 tests)','',' Test Files  612 passed (612)','      Tests  9205 passed (9205)','   Duration  9m 14s','==> javascript: passed'];
+const cut=l=>esc(l).split(W+'/').join('<span class="pa">…/</span>').split(W).join('<span class="pa">…</span>');
+const lines=(a,f)=>a.map((l,i)=>{const bad=l[0]==='!';return `<div class="ln${bad?' bad':''}${i===a.length-1?' last':''}">${f(bad?l.slice(1):l)||'&nbsp;'}</div>`}).join('');
+const cp='<span class="ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5v-.3c0-.7-.5-1.2-1.2-1.2H3.7C3 2 2.5 2.5 2.5 3.2v5.6c0 .7.5 1.2 1.2 1.2H4"/></svg></span>';
+const NAME='local-ci JavaScript job, failures printed by name';
+const WHY='Why: The policy requires this job. It runs the whole apiserver unit suite, which the spec repair must turn green, then the web tests. Failures before the web tests stay red and are named for the baseline comparison; web files that fail in the full run are printed and rerun alone.';
+const row=(g,c,d)=>`<div class="rw"><span class="${c}">${g}</span><span class="nm">${NAME}</span><em>${d} ▾</em></div>`;
+const out=(a,st,foot='')=>`<div class="h"><b>Output</b>${st}${cp}</div><div class="sc out mono hang">${lines(a,cut)}${foot}</div>`;
+const src=n=>`<div class="src mono">${CMD.slice(0,n).map((l,i)=>`<div class="l"><i>${i+1}</i><span class="ln">${hl(l)}</span></div>`).join('')}</div>`;
+const cmd=(n)=>`<div class="cmd"><div class="h"><span>${n?'▾':'▸'}</span><b>Command</b>${n?'':`<span class="pv mono">${esc(CMD[2])}</span>`}<span class="n"${n?' style="margin-left:auto"':''}>16 lines</span><span style="display:flex">${cp}</span></div>${n?src(n)+(n<16?`<div class="more">Show all 16 lines</div>`:''):''}</div>`;
+const live='<span class="dot"></span><span>Live · last line 24m ago</span>';
+const next='<div class="rw"><span class="g">✓</span><span class="nm">5 passed</span><em>▸</em></div>';
+const box=(r,body,o='')=>`<div class="bx">${r}<div class="in ${o}">${body}</div>${next}</div>`;
+const why=`<div class="why">${WHY}</div>`;
+const run=row('◠','b','25m 42s');
+const today=why+`<div class="sc mono" style="height:220px;border:1px solid var(--bd);padding:0 12px"><div style="position:absolute;bottom:9px;left:12px;right:16px">${lines(CMD,esc)}</div><div class="th" style="top:150px;height:60px"></div></div><div style="color:var(--brs);font-size:12.5px;margin:8px 0">Copy command</div><div class="why" style="margin:0 0 4px">Output</div><div class="sc out mono" style="height:326px"><div style="position:absolute;bottom:9px;left:11px;right:16px">${lines(OUT,esc)}</div><div class="th" style="top:110px;height:205px"></div></div>`;
+const term=why+`<div class="cmd" style="margin:0"><div class="h"><span class="g mono">$</span><span class="pv mono" style="color:var(--t1)">${hl(CMD[2])}</span><span class="n">16 lines ▸</span><span style="display:flex">${cp}</span></div><div class="out mono hang" style="border-top:1px solid var(--bs)">${lines(OUT,cut)}</div><div class="h" style="border-top:1px solid var(--bs);padding-left:10px">${live}${cp}</div></div>`;
+const F=(h,p,b,t='')=>`<div class="f"><h2>${h}${t?`<span class="tag">${t}</span>`:''}</h2><p>${p}</p>${b}</div>`;
+const P=(x)=>`<div class="pn">${x}</div>`;
+b.innerHTML=`<h1>A landing check's command and output</h1><p class="lead">What a check is printing comes first and is easy to read. The script that prints it is one line until you want it.</p>
+<div class="r">
+${F('A · Today','The script comes first, cut mid-line. The same long path fills half the output. Nothing says how long ago the last line came.',P(box(run,today,'old')))}
+${F('B · Output first','Output at the top with how fresh it is. The worktree path is “…”. The command is one line with its own copy button.',P(box(run,why+out(OUT,live)+cmd(0))),'Recommended')}
+${F('B · Command opened','From line 1, numbered and coloured, with wrapped lines indented. The first 10 lines show; the rest open in place.',P(box(run,why+out(OUT.slice(6),live,'')+cmd(10))))}
+${F('C · Alternative: one terminal block','Command and output share a frame, as in a terminal. More compact, but the two are easier to confuse.',P(box(run,term)))}
+</div><div class="r">
+${F('D · Failed','Failure lines are red when the program printed them without a colour. The exit code stays under the name.',P(box(row('✕','x','31m 8s'),`<div class="err">Exit 1</div>`+why+out(FAIL,'<span class="x">3 failure lines</span>')+cmd(0))))}
+${F('E · Passed','The same layout, no longer live. It opens at the last line.',P(box(row('✓','g','28m 3s'),why+out(PASS,'<span>Exit 0</span>')+cmd(0))))}
+${F('F · Scrolled up','Following stops, as it does today; “Newest” goes back to the last line.',P(box(run,why+out(OUT.slice(0,7),live,'<div class="nw">Newest ↓</div>')+cmd(0))))}
+${F('G · Phone, dark','The same order at phone width.',`<div class="ph dk">${box(run,why+out(OUT.slice(2),live)+cmd(0))}</div>`)}
+</div>
+<div class="rules"><h2>How it behaves</h2>
+<div><b>Paths</b><span>Only this landing's own worktree folder becomes “…”. Hover shows the full path, and Copy copies the original text.</span></div>
+<div><b>Freshness</b><span>“Last line 24m ago” appears once a running check has printed nothing for a minute. Until then it says “Live”.</span></div>
+<div><b>Command preview</b><span>The closed row shows the first line that does work, skipping lines such as “set -uo pipefail”.</span></div>
+<div><b>Scrolling</b><span>Output keeps its 320px window. An opened command grows in the page instead of scrolling in a box of its own.</span></div>
+<div><b>Width</b><span>Both blocks use the full row, 23px wider than today.</span></div>
+<div><b>Unchanged</b><span>The reason, folded repeat lines, program colours, and the 5-second refresh.</span></div></div>`;
+</script></html>

@@ -1,13 +1,34 @@
-import type { JSX } from 'react';
+import { Fragment, useCallback, type JSX, type ReactNode } from 'react';
 import { keepPreviousData, queryOptions, useQuery } from '@tanstack/react-query';
 import type { ProjectIntegrationLogEntry, ProjectIntegrationLogPage } from '@orbit/shared';
 import { api } from '../api';
 import { restoreAnsiEscapes, stripAnsi } from '../lib/ansi';
 import { useLocale } from '../lib/locale';
-import { JobOutput, JobOutputFoot } from './JobOutput';
+import { spanWords } from '../lib/timeWords';
+import { formatSpan } from '../lib/watches';
+import { JobOutput } from './JobOutput';
+import { CopyIconButton } from './LandingStepTerminal';
+import { useNow } from './WatchParts';
 
 /** The most lines drawn at once; the server keeps up to 256 KiB of a check's output. */
 const MAX_LINES = 1000;
+
+/** How long a running check may print nothing before the foot says when its last line came. */
+const QUIET_FROM_MS = 60_000;
+
+/** The folder a landing's checks run in (`integrateScratchPrefix` in src/runner-go/integrate.go). */
+const WORKTREE = /((?:\/[^\s/'"=:()]+)*\/_integrate-[0-9A-Za-z-]+)/;
+
+/** A line's text with the landing's own folder as "…", its full path on hover. */
+function shortenWorktree(text: string): ReactNode {
+  const parts = text.split(WORKTREE);
+  if (parts.length === 1) return text;
+  return parts.map((part, i) => (i % 2 ? <span key={i} className="landing-term-path" title={part}>…</span> : <Fragment key={i}>{part}</Fragment>));
+}
+
+/** A line that names a failure: a test runner's FAIL or "not ok", or an error with its message. */
+export const isFailureLine = (line: string): boolean =>
+  /^\s*(?:FAIL\b|--- FAIL\b|not ok\b|[✕✗×] |(?:[A-Za-z]*Error|error)\b.{0,12}: )/.test(stripAnsi(line));
 
 /** The newest run's lines, from the last gap on: the server drops the middle of a long output. */
 export function landingStepLines(entries: readonly ProjectIntegrationLogEntry[]): { lines: string[]; earlier: boolean } {
@@ -58,10 +79,12 @@ interface LandingStepLog {
 }
 
 /** What a landing's shell check printed, followed while it runs. */
-export function LandingStepOutput({ sessionId, jobId, running }: {
+export function LandingStepOutput({ sessionId, jobId, running, failed = false, exitCode = null }: {
   sessionId: string;
   jobId: string;
   running: boolean;
+  failed?: boolean;
+  exitCode?: number | null;
 }): JSX.Element {
   const { t } = useLocale();
   const log = useQuery({
@@ -73,11 +96,34 @@ export function LandingStepOutput({ sessionId, jobId, running }: {
   const empty = log.isPending
     ? t('sessions.jobOutputReading')
     : log.isError ? t('sessions.jobOutputError') : running ? t('sessions.jobOutputNoneYet') : t('sessions.jobOutputNone');
+  const now = useNow();
+  const lastAt = log.data?.entries.at(-1)?.at;
+  const quietMs = lastAt ? now - Date.parse(lastAt) : 0;
+  const failures = failed ? lines.filter(isFailureLine).length : 0;
+  const bad = useCallback((line: string) => failed && isFailureLine(line), [failed]);
   return (
     <div className="candidate-step-output" data-step-output={jobId}>
-      <div className="candidate-step-sub">{t('sessions.jobOutputLabel')}</div>
-      <JobOutput lines={lines} empty={empty} earlier={earlier} tall />
-      <JobOutputFoot text={lines.length > 0 && log.isError ? t('sessions.jobOutputError') : null} warn />
+      <JobOutput lines={lines} empty={empty} earlier={earlier} tall drawText={shortenWorktree} isBad={bad} />
+      <div className="landing-term-foot">
+        {log.isError ? (
+          lines.length > 0 ? <span className="is-warn">{t('sessions.jobOutputError')}</span> : null
+        ) : running ? (
+          <>
+            <span className="landing-term-dot" aria-hidden="true" />
+            <span>
+              {quietMs >= QUIET_FROM_MS
+                ? t('projects.landingDetailsLastLine', { span: spanWords(formatSpan(quietMs), t) })
+                : t('projects.landingDetailsLive')}
+            </span>
+          </>
+        ) : (
+          <>
+            {exitCode !== null ? <span>{t('sessions.transcriptJobExit', { code: String(exitCode) })}</span> : null}
+            {failures > 0 ? <span className="is-bad">{t('projects.landingDetailsFailureLines', { count: failures })}</span> : null}
+          </>
+        )}
+        {lines.length > 0 ? <CopyIconButton text={stripAnsi(lines.join('\n'))} label={t('projects.landingDetailsCopyOutput')} /> : null}
+      </div>
     </div>
   );
 }

@@ -459,10 +459,12 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 					},
 				},
 				"requiresOwnerReview": map[string]interface{}{
-					"type":        "object",
-					"description": "Optional escalation forcing AWAITING_OWNER even under authority=AUTOMATIC.",
+					"type": "object",
+					"description": "Optional fresh-review escalation forcing AWAITING_OWNER even under authority=AUTOMATIC, " +
+						"blocking durable approval carry-over on Smart Catch-Up, and bypassing coordinator-first routing. " +
+						"Leave unset for routine ASK_OWNER \"What changes for you\" summaries (write those in Turn 2 policy_gate_record_verdict.ownerBrief instead).",
 					"properties": map[string]interface{}{
-						"reason": str("Why owner review is required before landing."),
+						"reason": str("Why a fresh owner decision is required before landing, written in the owner's terms."),
 					},
 					"required": []string{"reason"},
 				},
@@ -499,9 +501,10 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				"ownerBrief": map[string]interface{}{
 					"type":      "string",
 					"maxLength": 600,
-					"description": "Required whenever the result will wait for the owner (authority ASK_OWNER, a plan " +
-						"with an owner note, or NEEDS_OWNER): what changes for the owner once this lands, written for " +
-						"them, with no first person and no step names. Shown to the owner as \"What changes for you\".",
+					"description": "Routine owner-facing summary required whenever the result will wait for the owner " +
+						"(authority ASK_OWNER, a plan with requiresOwnerReview, or NEEDS_OWNER): what changes for the " +
+						"owner once this lands, written for them, with no first person and no step names. Shown to the " +
+						"owner as \"What changes for you\" without blocking durable approval carry-over.",
 				},
 			}, "projectId", "candidateId", "verdict", "summary"),
 		},

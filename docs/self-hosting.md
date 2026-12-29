@@ -803,7 +803,10 @@ runs as `nobody`, with every capability dropped, and the socket belongs to root 
 Grafana shows what Prometheus collects, in fifteen dashboards that ship in the repository
 (`deploy/monitoring/grafana/dashboards/`) and load by themselves. Prometheus and [Loki](#logs) are its data sources,
 provisioned (`deploy/monitoring/grafana/provisioning/`); none of these can be changed or deleted from Grafana's UI. To change a dashboard,
-edit its file: Grafana picks the change up within a minute.
+edit its file: Grafana picks the change up within a minute. Those in `infrastructure/` (Ceph, Kubernetes, the database, the host and
+the edge) are in Grafana's Infrastructure folder, and those in `orbit/` in its Orbit folder, with the alert rules. Which
+directory goes in which folder is provisioning, which Grafana reads only as it starts:
+`docker compose restart grafana` applies a change to it.
 
 **It is never on the Orbit origin.** Grafana is published as `127.0.0.1:3030` (`GRAFANA_PORT`) and nowhere else, and
 neither the web gateway nor `gateway/nginx.conf` has a location for it. That is on purpose: the web app keeps its login
