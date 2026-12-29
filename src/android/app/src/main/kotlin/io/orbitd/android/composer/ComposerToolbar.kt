@@ -77,9 +77,9 @@ internal fun composerCardColor(): Color = MaterialTheme.colorScheme.let { if (it
 internal fun Modifier.composerCardLift(): Modifier =
     if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) glow(Color.Black.copy(alpha = 0.05f), blur = 20.dp, dy = 2.dp, corner = 24.dp) else this
 
-/** The card's hairline, deeper while the box is being typed in (iOS: 0.22 focused, 0.10 at rest). */
+/** The card's hairline, the same whether or not the box is being typed in, as on iOS, the Mac and the web. */
 @Composable
-internal fun composerCardBorder(focused: Boolean): Color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (focused) 0.24f else 0.12f)
+internal fun composerCardBorder(): Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
 
 /** The toolbar's words: list-subtitle size, as iOS's `.orbitListSubtitle`. */
 @Composable
