@@ -4241,7 +4241,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2483 creates `help_ask_feedback`, the reports people send an admin from the assistant: a new table and its
       // indexes, with a foreign key to `task` that is set null when the task goes. No existing row, trigger, function
       // or DONE fence is touched.
-      '2483_help_ask_feedback'],
+      '2483_help_ask_feedback',
+      // 2484 adds nullable user.signup_site without a default. No task, judgment, trigger or existing row changes.
+      '2484_user_signup_site'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

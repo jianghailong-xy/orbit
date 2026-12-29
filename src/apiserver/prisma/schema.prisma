@@ -272,6 +272,8 @@ enum CreatorType {
 }
 
 model User {
+  /// First recognized login host. Never overwritten by later sign-ins.
+  signupSite            String?   @map("signup_site")
   id                    String    @id @default(uuid(7)) @db.Uuid
   email                 String    @unique
   name                  String

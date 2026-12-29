@@ -127,6 +127,7 @@ export class GoogleAuthController {
       ticket: dto.ticket,
       codeVerifier: dto.codeVerifier,
       visitor: visitorAddress(req),
+      host: req.headers.host,
       locale: resolveRequestLocale(req.headers),
     });
   }

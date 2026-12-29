@@ -455,7 +455,7 @@ export class GoogleLoginService {
    * presentation whatever follows; of two presentations at once only one finds it. Which Orbit
    * account it signs in as is §5.2's to say (`resolve`).
    */
-  async exchange(input: { ticket: string; codeVerifier: string; visitor: string; locale?: UiLanguage }) {
+  async exchange(input: { host?: string; ticket: string; codeVerifier: string; visitor: string; locale?: UiLanguage }) {
     const methods = await this.signIn.methods();
     if (!methods.google) throw notConfigured();
     this.exchangeLimiter.take(input.visitor);
@@ -476,7 +476,7 @@ export class GoogleLoginService {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error;
       return this.resolve(identity, methods.googleSignup, input.locale);
     });
-    return this.auth.completeLogin(user);
+    return this.auth.completeLogin(user, input.host);
   }
 
   /**
