@@ -139,7 +139,7 @@ const previewWhoCanOpen = "Only you can open this link, signed in to Orbit."
 // sandbox_expose (the sandbox.cloud-localhost unit).
 const cloudLocalhostInstructionLine = "This session runs on an Orbit Cloud runner: the user cannot open this machine's localhost, so never give them a localhost link. " +
 	"To show them a web app, run it in a sandbox, give the URL sandbox_expose returns and say: \"" + previewWhoCanOpen + "\" " +
-	"Leave that sandbox running: stopping it stops the link."
+	"Leave that sandbox running: stopping it stops the link. To let them see changes as they edit, follow the live-edit recipe in guide topic sandbox."
 
 // previewCommandSecretAdvice says where an app's secrets go, in every text that offers a preview's start command.
 const previewCommandSecretAdvice = "The command is stored as plain text and shown to the owner: keep secrets out of it, in a file inside the sandbox that the app reads."
