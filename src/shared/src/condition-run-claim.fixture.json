@@ -215,6 +215,7 @@
         "mcp__orbit__service_restart",
         "mcp__orbit__service_stop",
         "mcp__orbit__service_start",
+        "mcp__orbit__service_grow_disk",
         "mcp__orbit__service_delete",
         "mcp__orbit__service_secret_request"
       ],
