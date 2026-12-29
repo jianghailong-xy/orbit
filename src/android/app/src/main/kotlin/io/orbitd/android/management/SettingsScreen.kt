@@ -60,7 +60,6 @@ import io.orbitd.android.core.teams.AccountRole
 import io.orbitd.android.core.teams.TeamAccounts
 import io.orbitd.android.navigation.*
 import io.orbitd.android.teams.LocalAccounts
-import io.orbitd.android.core.teams.AccountRole
 import io.orbitd.android.teams.TEAM_MEMBERS
 import io.orbitd.android.teams.TEAM_PUSHING
 import io.orbitd.android.teams.TEAM_VISIBILITY
