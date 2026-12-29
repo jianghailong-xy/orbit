@@ -672,7 +672,11 @@
   font-weight: 600;
   color: #0e7490;
   background: rgba(8, 145, 178, 0.12);
+  white-space: nowrap;
 }
+
+/* A check's one line names only "Sandbox", whole: the image and CPU are in the opened check. */
+.candidate-step-line > .candidate-sandbox-badge { flex: none; }
 
 .candidate-sandbox-badge svg {
   flex: none;

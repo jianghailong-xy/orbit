@@ -971,7 +971,7 @@ export function CandidateReceiptCard({
               <path d="M2.5 4.75 8 7.75l5.5-3M8 7.75v6.5" />
             </svg>
             <span>{COPY.SANDBOX_BADGE}</span>
-            {sandbox.detail ? <span className="candidate-sandbox-image">{`· ${sandbox.detail}`}</span> : null}
+            {sandbox.detail && !details ? <span className="candidate-sandbox-image">{`· ${sandbox.detail}`}</span> : null}
           </span>
         ) : null}
         {step.status === 'REUSED' ? (
@@ -1036,6 +1036,7 @@ export function CandidateReceiptCard({
           {open ? (
             <div className="candidate-step-body" data-step-opened={step.id}>
               {step.why ? <div className="candidate-step-sub">{t('projects.landingDetailsWhy', { why: step.why })}</div> : null}
+              {sandbox ? <div className="candidate-step-sub">{sandbox.title}</div> : null}
               {said ? <div className="candidate-step-said">{said}</div> : null}
               {command ? (
                 <>
