@@ -1532,7 +1532,7 @@ struct OwnerRequestResolvedLine: View {
                 .font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
                 .fixedSize()
             }
-            details.padding(.leading, 30)
+            details.padding(.leading, 28)
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
         .background(OrbitTokens.Palette.bgRaised, in: shape)
