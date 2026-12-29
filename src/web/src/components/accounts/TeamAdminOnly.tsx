@@ -6,9 +6,10 @@ import { Result } from '../ui/Result';
 /** The parts of Settings that are the team's own, which its owners and admins change (apiserver auth/team-role-cases.ts). */
 const TEAMS_OWN = /^\/settings\/(machines|providers|workspaces|secrets|integrations\/(feishu|dingtalk)\/connect-group)(\/|$)/;
 
-/** A machine's page and the setting up of one's own Cloud Machine: every member signs in there for themselves and runs
- *  their own machine, so the page itself closes what is an admin's (MachineSettingsPage). */
-const MEMBERS_TOO = /^\/settings\/machines\/(?!new\/?$)[^/]+\/?$/;
+/** A machine's page, the setting up of one's own Cloud Machine, and the pools: every member signs in there for
+ *  themselves, runs their own machine, and puts keys and accounts of their own in a pool, so the page itself draws
+ *  for each role what it may do. Connecting a machine stays an admin's. */
+const MEMBERS_TOO = /^\/settings\/(?:machines\/(?!new\/?$)[^/]+\/?$|providers\/pools(?:\/|$))/;
 
 /**
  * A page of the team's machines, keys or workspaces, for somebody who may read it and not change it: what it says stays

@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
 /** Whose a team's Cloud Machine is, and whose the sign-ins on a team's runner are (docs/team-design.md §6.1 and §6.2,
- * docs/mocks/team-accounts, boards 9 and 10). Nothing of it in a personal account. */
+ * docs/mocks/team-accounts, boards 11 and 12). Nothing of it in a personal account. */
 internal object TeamMachines {
     const val SECTION = "Assigned to"
     const val ASSIGN = "Assign…"

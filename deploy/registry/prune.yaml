@@ -10,7 +10,11 @@
 #     an older release keeps that image after the profile has moved on, and must still be able to pull it;
 #   - delete the rest by digest through the registry's API, then garbage-collect (never with -m: it deletes buildx
 #     OCI index child manifests) and restart the registry, whose in-memory blob cache still holds what was deleted;
-#   - collect nothing while an upload is in flight, and neither collect nor restart when nothing was deleted.
+#   - collect nothing while an upload is in flight, and neither collect nor restart when nothing was deleted;
+#   - collect only while the registry refuses uploads. A manifest pushed during a collection is taken for garbage: two
+#     releases were lost that way in December 2026. So the registry restarts read-only for the collection (pulls go on,
+#     a push gets 405 and is tried again by push_image in deploy/two-stage/registry.sh), then as it was. A run that is
+#     killed in between puts it back on its way out, or the next run does.
 #
 # A release is more than the manifest its tag names. buildx pushes an index, and under it one manifest per platform and
 # one attestation manifest per platform, none of them tagged. Garbage collection without -m keeps the layers of every
@@ -40,8 +44,8 @@
 # What production pulled is read from the registry Pod's log. A restart starts a new Pod and that log goes with it,
 # so every run writes what it read to a pull record on the registry's own volume (orbit-prune/prod-pulls, lines of
 # "<epoch> <repository> <tag or digest>", folded to 7 days) and protects from the record. A run reads the log
-# from an hour before the last run, however long ago that was, and once more after a collection, just before the restart
-# that ends it: a release deployed meanwhile is in no later log. Its own log is orbit-prune/prune.log on the same volume.
+# from an hour before the last run, however long ago that was, and once more before each
+# restart around a collection: a release deployed meanwhile is in no later log. Its own log is orbit-prune/prune.log on the same volume.
 #
 # The Service keeps clients' addresses (externalTrafficPolicy: Local in registry.yaml): without it the log would show
 # the node's address for every pull, and nothing would be protected. The run itself asks the registry from inside
@@ -78,7 +82,7 @@ metadata:
   name: registry-prune
   namespace: orbit-registry
 rules:
-  # Read the registry's log, garbage-collect in its Pod, restart it and wait for the new Pod.
+  # Read the registry's log, garbage-collect in its Pod, restart it read-only and back, and wait for the new Pod.
   - apiGroups: [""]
     resources: [pods]
     verbs: [get, list, watch]
@@ -200,6 +204,31 @@ data:
       [ "$(curl -s -o /dev/null -w '%{http_code}' -H "Accept: $ACCEPT" "$R/v2/$1/manifests/$2")" = 404 ]
     }
 
+    # Give the registry an environment variable, or take one away ("NAME-"), and wait for the Pod that has it. The old
+    # Pod's log goes with it, so what production pulled from it is recorded first.
+    READONLY=REGISTRY_STORAGE_MAINTENANCE_READONLY
+    set_registry() {
+      record_pulls $(($(date +%s) - now + 60)) || log "could not read the registry's log before the restart"
+      $K set env deploy/registry "$1" && $K rollout status deploy/registry --timeout=300s
+    }
+    is_readonly() { $K set env deploy/registry --list | grep -q "^$READONLY="; }
+    # Whether the registry says no to an upload. Just after a restart the cluster can still send a connection to the Pod
+    # that is gone, where it hangs for 2 minutes: so a short wait for each answer, and another try when there is none.
+    refuses_uploads() {
+      local code
+      for _ in $(seq 30); do
+        code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST "$R/v2/orbit-registry-prune/blobs/uploads/")
+        [ "$code" = 000 ] || break
+        sleep 2
+      done
+      [ "$code" = 405 ]
+    }
+    accept_uploads() {
+      set_registry "$READONLY-" && ! is_readonly && return 0
+      log "the registry may still refuse uploads: kubectl -n orbit-registry set env deploy/registry $READONLY-"
+      return 1
+    }
+
     # The manifests an index lists, a digest a line: none for an image's own manifest, and none for a digest the
     # registry no longer has. It fails when the registry could not say, so that unknown is never read as none.
     children_of() { # repo digest
@@ -275,6 +304,12 @@ data:
     fi
     awk -v cut=$((now - WINDOW)) '$1 >= cut { k = $2 " " $3; if (!(k in t) || $1 > t[k]) t[k] = $1 }
       END { for (k in t) print t[k], k }' "$RECORD" | sort -n > "$RECORD.new" && mv "$RECORD.new" "$RECORD"
+
+    # What a run killed during its collection could not put back. No other run is collecting: the CronJob forbids it.
+    if [ "$DRY" != 1 ] && is_readonly; then
+      log "the registry was left read-only by an earlier run; accepting uploads again"
+      accept_uploads || exit 1
+    fi
 
     catalog=$(curl -sf "$R/v2/_catalog?n=1000") || { log "catalog fetch failed; skip"; exit 0; }
     repos=$(printf '%s' "$catalog" | jq -r '.repositories[]')
@@ -419,12 +454,22 @@ data:
       if uploading; then
         log "uploads in progress; deferring GC"
       else
-        log "GC start (deleted $deleted manifests)"
-        $K exec deploy/registry -- registry garbage-collect /etc/docker/registry/config.yml >> "$STATE/prune.log" 2>&1
-        record_pulls $(($(date +%s) - now + 60)) || log "could not read the registry's log before the restart"
-        $K rollout restart deploy/registry
-        $K rollout status deploy/registry --timeout=300s
-        log "GC done, registry restarted"
+        # A signal ends the run at once, collection or not: bash runs a trap only between commands or in a wait.
+        trap accept_uploads EXIT
+        gc=""
+        trap '[ -z "$gc" ] || kill "$gc"; exit 1' TERM INT
+        outcome="GC deferred"
+        if set_registry "$READONLY={\"enabled\":true}" && refuses_uploads; then
+          log "GC start (deleted $deleted manifests), uploads refused"
+          $K exec deploy/registry -- registry garbage-collect /etc/docker/registry/config.yml >> "$STATE/prune.log" 2>&1 &
+          gc=$!
+          if wait "$gc"; then outcome="GC done"; else outcome="GC failed"; fi
+        else
+          log "the registry does not refuse uploads"
+        fi
+        trap - EXIT
+        accept_uploads || exit 1
+        log "$outcome, uploads accepted again"
       fi
     elif [ "$DRY" = 1 ]; then
       log "DRY run done"

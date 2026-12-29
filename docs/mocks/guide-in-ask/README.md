@@ -11,6 +11,7 @@ Interaction design for [`docs/guide-in-ask-design.md`](../../guide-in-ask-design
 | [`05-first-run-in-the-guide.png`](05-first-run-in-the-guide.png) | Owner's direction (2026-12-18): a new account lands on the guide's full-width page, with two cards inside the chat: Connect a model, or a free model for now (the OpenCode trial; a plain Skip for now while Orbit Cloud's trial switch is off, Q11 = A), then Orbit Cloud's setup card; a free model chosen and a question before the button; the end of onboarding on Create workspace, on the free model and on a connected one; the rules (who lands there, Skip setup and Q10, Orbit Cloud preparing, own computer, no DeepSeek key, what can write, cost) |
 | [`06-guide-button-redesign.png`](06-guide-button-redesign.png) | A bigger button for the entrance beside the avatar: A labelled, B a larger icon, C its own row, each with its clickable area, hover, open, dark and collapsed states. Decided (owner, 2026-12-23): B. Draws from the web app's `index.css`; render with Chrome's `--allow-file-access-from-files` |
 | [`07-assistant-that-acts.png`](07-assistant-that-acts.png) | Revision 4, proposed 2026-12-24: the assistant sets up, manages and troubleshoots. Changing one machine's Max Concurrent; visible lookups, a fix and its check; an unknown error read before it is sent; a setup checklist and the hand-off to a session; everything it can and never does; the session composer and the panel's alignment; decisions Q12–Q14 |
+| [`08-bug-reports-and-requests.png`](08-bug-reports-and-requests.png) | Section 4.9, 2026-12-29: the assistant collects a bug report or a feature request and offers a Send feedback card; sent, sent by an admin, and failed; the task an admin gets; Still stuck without Report on GitHub; the flow from message to task; the rules |
 
 **Decided (owner, 2026-12-18):** the entrance is a ✦ button beside the avatar (Q8 = B, board 04 B, board 03 ②), and
 the guide answers only on the server's configured DeepSeek key (Q1 = A). Later the same day: the guide has no separate name (Q9), and every account has an Orbit Cloud runner from sign-in, so first run has no computer step; the guide takes a new account only as far as a created workspace; and its first step is a model, or a free one for now (board 05).
@@ -32,4 +33,5 @@ node capture/render.mjs 03-entrances.html 03-entrances.png
 node capture/render.mjs 04-guide-entrance-options.html 04-guide-entrance-options.png
 node capture/render.mjs 05-first-run-in-the-guide.html 05-first-run-in-the-guide.png
 node capture/render.mjs 07-assistant-that-acts.html 07-assistant-that-acts.png
+node capture/render.mjs 08-bug-reports-and-requests.html 08-bug-reports-and-requests.png
 ```

@@ -8,6 +8,7 @@ import {
   type ManagedRunnerReason,
 } from '@orbit/shared';
 
+import { ACCOUNT_OFF } from '../auth/disabled-accounts';
 import { generateToken, sha256 } from '../common/crypto.util';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { issueDriveMountCredential, revokeDriveMountCredentials } from '../drive/drive-mount-credential';
@@ -97,7 +98,7 @@ const REPEATED_OOM_REASON = 'Stopped because the machine ran out of memory twice
  * OpenCode for free-trial sessions while ORBIT_OPENCODE_FREE_TRIAL_CLOUD is on (`managedTrialSupply`);
  * without any it reports MODEL_UNAVAILABLE) → READY; and FAILED, with a structured cause, when the attempt
  * budget is spent or what the backend holds is not what the mapping recorded. It never deletes a
- * data volume, a runner row or a workspace. The only objects it removes, always by UID, are an
+ * runner row or a workspace, and a data volume only for a purged account (`deleteForClosedAccount`). The only objects it removes, always by UID, are an
  * instance whose host reported it stopped, when it is replaced or put to sleep, and the bootstrap
  * credential of a generation the gate has retired.
  *
@@ -583,7 +584,7 @@ export class ManagedRunnerManager {
     const disabled = await this.prisma.managedRunner.findMany({
       where: {
         ...scope,
-        owner: { user: { disabledAt: { not: null } } },
+        owner: ACCOUNT_OFF,
         desiredState: { not: 'DELETED' },
         OR: [
           { managementState: { in: ['REQUESTED', 'WAITING_CAPACITY', 'PROVISIONING', 'STARTING', 'READY'] } },
@@ -611,7 +612,7 @@ export class ManagedRunnerManager {
         OR: [
           { desiredState: 'RUNNING', managementState: { in: ['REQUESTED', 'PROVISIONING', 'STARTING', 'FENCING'] }, ...due },
           // Demand cannot come for a disabled owner's fenced mapping: its proof is looked for anyway.
-          { managementState: 'FENCING', owner: { user: { disabledAt: { not: null } } }, ...due },
+          { managementState: 'FENCING', owner: ACCOUNT_OFF, ...due },
           { managementState: 'DRAINING' },
           { managementState: 'SLEEPING', desiredState: 'RUNNING' },
           { managementState: 'READY', desiredState: 'SLEEPING' },
@@ -2728,6 +2729,78 @@ export class ManagedRunnerManager {
 
   private leaseUntil(now: Date): Date {
     return new Date(now.getTime() + this.profile.lifecycle.leaseSeconds * 1000);
+  }
+
+  /**
+   * The machine of a closed account, once the account is purged (users/account-purge.ts): its data volume and the storage
+   * behind it deleted, its credentials with it, and its storage share given back (docs/managed-runner-design.md, "Deleting
+   * the volume of a closed account"). Null when it is DELETED; otherwise what it still waits for, and the call is made
+   * again, by the purge's next hourly pass.
+   *
+   * Only once its instance is proven stopped: none recorded, no create in flight and no compute share held, which the
+   * passes over a disabled owner's mapping bring about. A FAILED one, which those leave alone, is put on that way here.
+   * DELETING is recorded before anything is deleted, with the storage the volume names: nothing drives or wakes a mapping
+   * in it, the admission guard admits the deletes for no other, and a call that stopped half way goes on from it.
+   */
+  async deleteForClosedAccount(id: string): Promise<string | null> {
+    let mapping = await this.acquireLease(id);
+    if (!mapping) return 'another process is working on it, or it is on another host';
+    try {
+      if (mapping.managementState === 'DELETED') return null;
+      if (mapping.managementState !== 'DELETING') {
+        const creating = mapping.resourceOperationKind === 'CREATE_POD' && mapping.resourceOperationState === 'PENDING';
+        const running = `${this.backend.terms.instance} ${this.backend.names(mapping.runnerId).instance} is not proven stopped`;
+        if (mapping.podUid || creating || computeOf(readReservation(mapping.reservation))) {
+          if (mapping.managementState === 'FAILED') await this.stopForDisabledOwner(mapping);
+          return running;
+        }
+        if (await this.backend.readInstance(mapping)) return running;
+        const volume = await this.backend.readVolume(mapping);
+        mapping = await this.commit(mapping, {
+          desiredState: 'DELETED',
+          managementState: 'DELETING',
+          stateEnteredAt: this.now(),
+          nextAttemptAt: null,
+          resourceOperationId: volume?.boundTo ?? null,
+          resourceOperationKind: 'DELETE_PVC',
+          resourceOperationState: 'PENDING',
+        });
+      }
+      const waiting = await this.backend.deleteVolume(mapping, mapping.resourceOperationId);
+      if (waiting) return waiting;
+      const credential = await this.backend.readCredential(mapping);
+      if (credential && !credential.removing) await this.backend.removeCredential(mapping, credential);
+      const mount = await this.backend.driveMount?.read(mapping);
+      if (mount && !mount.removing) await this.backend.driveMount!.remove(mapping, mount);
+      await this.commitDeleted(mapping);
+      return null;
+    } catch (error) {
+      if (error instanceof Superseded) return 'its record changed meanwhile';
+      throw error;
+    } finally {
+      await this.releaseLease(id).catch((error: Error) =>
+        this.log.warn(`managed runner ${id}: lease not released (it expires on its own): ${error.message}`),
+      );
+    }
+  }
+
+  /** The volume is gone: DELETED, and the storage it held goes back to the pool in the same transaction. */
+  private async commitDeleted(mapping: ManagedRunner): Promise<void> {
+    const held = readReservation(mapping.reservation);
+    const now = this.now();
+    await withTransactionRetry(
+      this.prisma,
+      async (tx) => {
+        const { count } = await tx.managedRunner.updateMany({
+          where: { id: mapping.id, revision: mapping.revision, leaseHolder: this.holder, managementState: 'DELETING' },
+          data: { managementState: 'DELETED', stateEnteredAt: now, deletedAt: now, reservation: Prisma.DbNull, revision: { increment: 1 }, ...this.settled(mapping) },
+        });
+        if (count === 0) throw new Superseded();
+        if (held?.storage) await releaseCapacity(tx, held.pool, null, held.storage);
+      },
+      loggedRetry(this.log, 'managedRunners.deleteForClosedAccount'),
+    );
+    this.log.warn(`managed runner ${mapping.id}: its account is purged; volume ${mapping.pvcName} deleted, storage released`);
   }
 
   /**

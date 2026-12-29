@@ -1,7 +1,7 @@
 import SwiftUI
 import OrbitKit
 
-/// Assigned to, on the page of a team's Cloud Machine (docs/mocks/team-accounts, board 9): whose it is, and for an owner or
+/// Assigned to, on the page of a team's Cloud Machine (docs/mocks/team-accounts, board 11): whose it is, and for an owner or
 /// admin the way to assign it.
 struct RunnerAssignedSection: View {
     let runner: Runner
@@ -208,7 +208,7 @@ struct RunnerAssignSheet: View {
     }
 }
 
-/// Members' sign-ins, on a team's runner for its owners and admins (board 10): whose each is and since when, and nothing
+/// Members' sign-ins, on a team's runner for its owners and admins (board 12): whose each is and since when, and nothing
 /// to press.
 struct RunnerMemberLoginsSection: View {
     let logins: [RunnerMemberLogin]

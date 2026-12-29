@@ -202,7 +202,7 @@ final class RunnerTeamsShotsTests: XCTestCase {
         }
     }
 
-    // MARK: a team's Cloud Machines (boards 9 and 10)
+    // MARK: a team's Cloud Machines (boards 11 and 12)
 
     private let server = URL(string: "https://orbit.test")!
     private var cloud: URLSession {

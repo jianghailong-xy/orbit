@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
 import type { ManagedService, ManagedServiceRelease, ManagedServiceState, ManagedServiceStopReason, Prisma, PrismaClient } from '@prisma/client';
 
+import { accountOff } from '../auth/disabled-accounts';
 import { redactSecrets } from '../common/secret-redaction';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { KubeApiError, sandboxPodState, type KubeExec, type KubeResource, type PersistentVolumeClaim, type Pod, type SandboxKubeClient } from './kube-client';
@@ -1479,7 +1480,7 @@ export class ServiceLifecycle {
   }
 
   private accountDisabled(account: EligibleAccount): boolean {
-    return account.kind === 'PERSONAL' ? !account.user || Boolean(account.user.disabledAt) : false;
+    return accountOff(account) || (account.kind === 'PERSONAL' && !account.user);
   }
 
   async requireEligible(db: Pick<PrismaClient, 'account'>, accountId: string): Promise<void> {
@@ -1771,6 +1772,7 @@ function buildServiceLogsArgs(opts: ServiceLogsOptions): { args: string[]; limit
 
 const ELIGIBLE_ACCOUNT_SELECT = {
   kind: true,
+  closedAt: true,
   preferences: true,
   user: { select: { disabledAt: true, preferences: true } },
 } as const satisfies Prisma.AccountSelect;

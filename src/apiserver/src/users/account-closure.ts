@@ -1,4 +1,5 @@
 import { ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { APPLE, AppleSignInClient } from '../auth/apple-sign-in';
 import { refuseLastTeamOwner } from '../accounts/last-team-owner';
 import { PushService } from '../push/push.service';
@@ -25,6 +26,29 @@ export const CLOSED_ACCOUNT_NAME = 'Deleted account';
 /** The email a closed account is left with: unique, unroutable, and saying nothing about the person. */
 export function closedAccountEmail(userId: string): string {
   return `deleted+${userId}@deleted.invalid`;
+}
+
+/** When an account closed at `closedAt` is erased by at the latest. */
+export const purgeByOf = (closedAt: Date): Date => new Date(closedAt.getTime() + ACCOUNT_PURGE_DAYS * 24 * 60 * 60_000);
+
+/**
+ * What an account hands out or keeps to be let in with, gone in the transaction that closes it, with the `account` row
+ * held FOR UPDATE: its previews' routes revoked; its access, service and enrollment tokens, model providers' keys, secrets,
+ * GitHub connection, Drive mount credentials and share links deleted. A person's and a team's alike (accounts.service.ts).
+ */
+export async function endAccountCredentials(tx: Prisma.TransactionClient, ownerId: string, closedAt: Date): Promise<void> {
+  await tx.managedSandboxRoute.updateMany({
+    where: { OR: [{ sandbox: { accountId: ownerId } }, { service: { accountId: ownerId } }], revokedAt: null },
+    data: { revokedAt: closedAt, pendingPublicApproval: false },
+  });
+  await tx.personalAccessToken.deleteMany({ where: { ownerId } });
+  await tx.serviceToken.deleteMany({ where: { ownerId } });
+  await tx.enrollmentToken.deleteMany({ where: { ownerId } });
+  await tx.modelProvider.deleteMany({ where: { ownerId } });
+  await tx.accountSecret.deleteMany({ where: { ownerId } });
+  await tx.githubConnection.deleteMany({ where: { ownerId } });
+  await tx.driveMountCredential.deleteMany({ where: { ownerId } });
+  await tx.shareLink.deleteMany({ where: { ownerId } });
 }
 
 const ENABLED_ADMINS = { role: 'ADMIN', disabledAt: null } as const;
@@ -98,25 +122,14 @@ export class AccountClosure {
           claudeOauthTokenSetAt: null,
         },
       });
-      await tx.managedSandboxRoute.updateMany({
-        where: { OR: [{ sandbox: { accountId: userId } }, { service: { accountId: userId } }], revokedAt: null },
-        data: { revokedAt: closedAt, pendingPublicApproval: false },
-      });
+      await endAccountCredentials(tx, userId, closedAt);
       await tx.refreshToken.deleteMany({ where: { userId } });
-      await tx.personalAccessToken.deleteMany({ where: { ownerId: userId } });
       await tx.patDeviceLogin.deleteMany({ where: { decidedById: userId } });
       await tx.userIdentity.deleteMany({ where: { userId } });
       await tx.oAuthLoginFlow.deleteMany({ where: { linkUserId: userId } });
       await tx.deviceToken.deleteMany({ where: { userId } });
       await tx.clientVersion.deleteMany({ where: { userId } });
       await tx.userAvatar.deleteMany({ where: { userId } });
-      await tx.serviceToken.deleteMany({ where: { ownerId: userId } });
-      await tx.enrollmentToken.deleteMany({ where: { ownerId: userId } });
-      await tx.modelProvider.deleteMany({ where: { ownerId: userId } });
-      await tx.accountSecret.deleteMany({ where: { ownerId: userId } });
-      await tx.githubConnection.deleteMany({ where: { ownerId: userId } });
-      await tx.driveMountCredential.deleteMany({ where: { ownerId: userId } });
-      await tx.shareLink.deleteMany({ where: { ownerId: userId } });
       await tx.sessionGuest.deleteMany({ where: { userId } });
       const memberOf = await tx.accountMember.findMany({
         where: { userId, accountId: { not: userId }, removedAt: null }, select: { accountId: true }, orderBy: { accountId: 'asc' },
@@ -147,8 +160,7 @@ export class AccountClosure {
     // This server refuses the account at once; every other within DISABLED_ACCOUNTS_WITHIN_MS.
     await this.disabledAccounts?.reload();
     await this.revokeAtApple(appleTokens);
-    const purgeBy = new Date(closedAt.getTime() + ACCOUNT_PURGE_DAYS * 24 * 60 * 60_000);
-    return { closed: true, purgeBy: purgeBy.toISOString() };
+    return { closed: true, purgeBy: purgeByOf(closedAt).toISOString() };
   }
 
   private async revokeAtApple(sealedTokens: string[]): Promise<void> {

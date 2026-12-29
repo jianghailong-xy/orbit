@@ -24,7 +24,7 @@ beforeEach(() => {
   vi.mocked(api).mockReset().mockImplementation((async (path: string, options?: { method?: string }) => {
     if (options?.method) {
       if (refuse) throw refuse;
-      return { emailQueued, link: 'https://orbit.test/team-invite#s3cret' };
+      return { emailQueued, link: 'https://orbit.test/team-invite#s3cret', purgeBy: '2027-01-28T12:00:00.000Z' };
     }
     if (path === '/account/members') {
       return {
@@ -40,6 +40,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await clear();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 const draw = (page: JSX.Element) => drawIn(acme(role), [OWN, acme(role)], page);
@@ -75,6 +76,44 @@ describe('the members of a team', () => {
     await type(email()!, 'mei@acme.test');
     await press(button('Invite'));
     expect(document.querySelector('.team-error')?.textContent).toBe('Already a member');
+  });
+
+  it('an owner deletes the team only with its name, told what goes, who loses access and by when', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-29T12:00:00Z') });
+    const went: string[] = [];
+    await drawIn(acme(role), [OWN, acme(role)], <TeamMembersPage />, (account) => { went.push(account.id); });
+    await press(button('Delete team…'));
+    expect(text()).toContain("All 3 members lose access at once, you included. Everything the team owns is erased by January 28, 2027. This can't be undone.");
+    for (const word of ['projects, tasks, sessions, workspaces, wiki and files', 'Running sessions, schedules, Cloud Machines and sandboxes', 'Invitations, access tokens, share links and provider keys', 'Members keep their own accounts, runners and sign-ins']) {
+      expect(text()).toContain(word);
+    }
+    const name = document.querySelector<HTMLInputElement>('#delete-team-name')!;
+    for (const wrong of ['', 'acme', 'Acme Inc']) {
+      await type(name, wrong);
+      expect(button('Delete team')!.disabled).toBe(true);
+    }
+    expect(written()).toEqual([]);
+    await type(name, 'Acme');
+    await press(button('Delete team'));
+    expect(written()).toEqual([['DELETE', '/account', { name: 'Acme' }]]);
+    expect(went).toEqual([OWN.id]);
+  });
+
+  it('says why the team was not deleted, and stays open', async () => {
+    refuse = new ApiError("That is not the team's name, so nothing was deleted", 409, 'TEAM_NAME_MISMATCH');
+    await draw(<TeamMembersPage />);
+    await press(button('Delete team…'));
+    await type(document.querySelector<HTMLInputElement>('#delete-team-name')!, 'Acme');
+    await press(button('Delete team'));
+    expect(text()).toContain("That is not the team's name, so nothing was deleted");
+    expect(button('Delete team')).toBeDefined();
+  });
+
+  it.each(['ADMIN', 'MEMBER', 'VIEWER'] as const)('does not offer %s to delete the team', async (as) => {
+    role = as;
+    await draw(<TeamMembersPage />);
+    expect(text()).toContain('In the team');
+    expect(text()).not.toContain('Delete');
   });
 
   it('is a list to a member, who may leave', async () => {

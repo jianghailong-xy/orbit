@@ -12,7 +12,9 @@ import (
 // or a Commit on it, an end, a row set aside or claimed late — the control plane names in a full heartbeat reconcile's
 // attachSessionIds, on every one until a beat names the session supervised. The heartbeat goroutine keeps the names
 // here (sessionAttachments), and the claim loop attaches them where the other reconciliations run, under their gates:
-// it reads their rows by id and takes them over by reclaimSessions' rules (reclaimNamedSessions).
+// it reads their rows by id and takes them over by reclaimSessions' rules (reclaimNamedSessions). Their starts run
+// in the background (startAttached): on 2026-12-29 the starts of 200 attached sessions, a checkout each, held the
+// claim loop for 17 minutes with 19 sessions queued and 20 slots free.
 
 // sessionsNeedingAHost are the sessions only this process knows need a supervisor now (design §3): those with jobs
 // adopted across a self-update (sessionPool.hostless), and those whose spool holds what an earlier process left
@@ -82,4 +84,15 @@ func (a *sessionAttachments) take() []string {
 	a.ids = nil
 	sort.Strings(ids)
 	return ids
+}
+
+// startAttached starts the sessions an attach took over in the background, as the startup reclaim's are started
+// (reclaimStarter): cold ones on reclaimStartWorkers workers, active ones one at a time once admit lets them, each
+// fence down when its own start ends. A claim for one of them settles it first. onDone runs once all have ended.
+func startAttached(pool *sessionPool, recovered []reclaimedStart, start func(reclaimedStart), admit func(), onStarted func(string), onDone func()) *reclaimStarter {
+	starter := newReclaimStarter(pool, recovered, nil, start)
+	starter.admit = admit
+	starter.onStarted = onStarted
+	starter.run(reclaimStartWorkers, onDone)
+	return starter
 }

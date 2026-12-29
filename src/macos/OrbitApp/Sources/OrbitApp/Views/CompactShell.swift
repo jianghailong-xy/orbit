@@ -504,7 +504,7 @@ private struct CompactSections: View {
                         case .runnerEngine(let runnerID, let engine): RunnerEnginePage(runnerID: runnerID, engine: engine).teamMachinePage()
                         case .runnerName(let runnerID):   RunnerNamePage(runnerID: runnerID).teamAdminOnly()
                         case .accountPool(let poolID):    AccountPoolSettingsPage(poolID: poolID).teamAdminOnly()
-                        case .sharedPool(let poolID):     SharedPoolSettingsPage(poolID: poolID)
+                        case .sharedPool(let poolID):     SharedPoolSettingsPage(poolID: poolID).teamMembersOnly()
                         case .providerDetail(let providerID): ProviderDetailSettingsPage(providerID: providerID).teamAdminOnly()
                         case .settingsPage(.modelRouting): ModelRoutingPage().teamAdminOnly()
                         default:                          EmptyView()

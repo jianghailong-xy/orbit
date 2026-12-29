@@ -42,6 +42,9 @@
  *       is the storage budget the runner's heartbeat relays (managed-runner-storage.ts).
  *  (15) an account with a size of its own (managed-runner-size.ts) gets a container of that CPU and
  *       memory, and its compute share reserves that size; one without keeps the profile's.
+ *  (16) the purge of a closed account (users/account-purge.ts) removes its machine's volume and gives its storage back;
+ *       while the channel refuses, or its answer is lost, the account and its records stay and the next purge
+ *       finishes; another account's volume is never removed.
  *
  * Not destructive: every row belongs to a user this run creates, and each world has a pool of its own.
  */
@@ -62,6 +65,8 @@ import {
 } from '../projects/coordinator-pg-test-safety';
 import { testDockerRunnerProfile } from '../test-support/docker-runner-profile.fixture';
 import { FakeDockerChannel } from '../test-support/fake-docker-channel';
+import { FilesService } from '../files/files.service';
+import { AccountPurge } from '../users/account-purge';
 import { DockerBackend } from './docker-backend';
 import { ManagedRunnerConflict } from './managed-runner-backend';
 import { managedRunnerInstanceVerdict } from './managed-runner-instance';
@@ -606,5 +611,46 @@ test('the manager drives a mapping on DockerBackend, through the restricted chan
     assert.deepEqual(w.channel.containers.get(`mr-${plain.runnerId}`)!.request.resources, { cpuMillis: 1000, memoryBytes: 2 * GiB, pids: 1024, tmpBytes: 512 * 2 ** 20 });
     const both = pick(await w.reserved(), COMPUTE_KEYS);
     assert.deepEqual(both, Object.fromEntries(COMPUTE_KEYS.map((k) => [k, sizedHeld[k as keyof typeof sizedHeld] + computeHeld[k as keyof typeof computeHeld]])), 'the unsized one adds the profile\'s share');
+  });
+
+  await t.test("(16) the purge of a closed account removes its machine's volume, and no other account's", async () => {
+    const w = world();
+    const other = await w.readyRunner('neighbour');
+    const { ownerId, mapping } = await w.readyRunner('closed');
+    const both = await w.reserved();
+    const runtime: ManagedRunnerRuntime = { available: true, profile: w.profile, manager: w.manager, worker: new ManagedRunnerWorker(w.manager, 60_000, quiet) };
+    const purge = () => new AccountPurge(prisma, new FilesService(prisma, { dir: '/nonexistent', storage: 'local' }), undefined, null, null, runtime).purge(ownerId);
+    const left = (reason: RegExp) => (error: { response?: { code?: string; message?: string } }) =>
+      error.response?.code === 'ACCOUNT_MACHINES_LEFT' && reason.test(String(error.response.message));
+    const kept = async (state: string) => {
+      assert.equal(await db.user.count({ where: { id: ownerId } }), 1, 'the account stays');
+      assert.equal((await w.mappingOf(ownerId)).managementState, state, 'and so does the record of its disk');
+      assert.equal((await w.reserved()).durable_bytes_reserved, both.durable_bytes_reserved, 'and what the disk reserves');
+    };
+    const longAgo = new Date(Date.now() - 8 * 86_400_000);
+    await db.user.update({ where: { id: ownerId }, data: { disabledAt: longAgo, closedAt: longAgo } });
+
+    await assert.rejects(purge(), left(/not proven stopped/));
+    assert.ok(w.channel.volumes.has(mapping.pvcName));
+    assert.equal(await w.manager.reconcile(mapping.id), 'DRAINING', 'a closed account has its machine stopped');
+    w.channel.exit(mapping.runnerId);
+    assert.equal((await w.settle(ownerId, 'SLEEPING')).at(-1), 'SLEEPING');
+
+    w.channel.volumeRemoval = false;
+    await assert.rejects(purge(), left(/removal is off/));
+    assert.ok(w.channel.volumes.has(mapping.pvcName), 'where the operator has not turned removal on, the disk stays');
+    await kept('DELETING');
+    w.channel.volumeRemoval = true;
+    w.channel.failNext('removeVolume', { kind: 'unreachable-after' });
+    await assert.rejects(purge(), left(/answer was lost/));
+    await kept('DELETING');
+
+    assert.ok(await purge(), 'the next purge finishes it');
+    assert.equal(await db.user.count({ where: { id: ownerId } }), 0);
+    assert.equal(await db.managedRunner.count({ where: { ownerId } }), 0);
+    assert.equal(w.channel.credentials.has(mapping.runnerId), false);
+    assert.deepEqual([...w.channel.volumes.keys()], [other.mapping.pvcName], "the neighbour's disk is the one there is");
+    assert.equal((await w.reserved()).durable_bytes_reserved * 2, both.durable_bytes_reserved, 'its storage is given back');
+    assert.equal((await w.mappingOf(other.ownerId)).managementState, 'READY');
   });
 });

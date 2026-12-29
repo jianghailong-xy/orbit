@@ -1,7 +1,7 @@
 import Foundation
 
 /// A team's Cloud Machines and its members' own sign-ins (docs/team-design.md §6.1 and §6.2; docs/mocks/team-accounts,
-/// boards 9 and 10). A personal account has neither: `Runner.assignedTo` is absent there, and every answer below is then
+/// boards 11 and 12). A personal account has neither: `Runner.assignedTo` is absent there, and every answer below is then
 /// what it was before teams.
 public enum TeamMachines {
     // MARK: whose a Cloud Machine is

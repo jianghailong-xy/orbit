@@ -442,7 +442,7 @@ interface LinkCallRunnerRow {
   id: string;
   ownerId: string;
   tokenHash: string;
-  disabledAt: Date | null;
+  ownerOff: boolean;
   mappingId: string | null;
   generation: number | null;
   podUid: string | null;
@@ -475,10 +475,11 @@ export async function admitLinkCallConnections(
   if (runnerIds.length === 0) return connections.map(() => null);
   const rows = await tx.$queryRaw<LinkCallRunnerRow[]>`
     SELECT r."id"::text AS "id", r."owner_id"::text AS "ownerId", r."token_hash" AS "tokenHash",
-           u."disabled_at" AS "disabledAt",
+           (o."closed_at" IS NOT NULL OR u."disabled_at" IS NOT NULL) AS "ownerOff",
            m."id"::text AS "mappingId", m."generation" AS "generation", m."pod_uid" AS "podUid",
            m."management_state"::text AS "managementState"
       FROM "runner" r
+      LEFT JOIN "account" o ON o."id" = r."owner_id"
       LEFT JOIN "user" u ON u."id" = r."owner_id"
       LEFT JOIN "managed_runner" m ON m."runner_id" = r."id"
      WHERE r."id" = ANY(${runnerIds}::uuid[])
@@ -488,7 +489,7 @@ export async function admitLinkCallConnections(
     const claim = claims[index];
     const runner = claim ? runners.get(claim.runnerId) : undefined;
     if (!claim || !runner || runnerLinkCredential(runner.tokenHash) !== claim.credential) return null;
-    if (runner.disabledAt) return null;
+    if (runner.ownerOff) return null;
     if (runner.mappingId !== null) {
       const verdict = managedRunnerInstanceVerdict(
         {

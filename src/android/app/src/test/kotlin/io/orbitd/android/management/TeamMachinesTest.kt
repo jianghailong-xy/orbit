@@ -33,7 +33,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * A team's Cloud Machines and its members' own sign-ins (docs/team-design.md §6.1 and §6.2; boards 9 and 10 of
+ * A team's Cloud Machines and its members' own sign-ins (docs/team-design.md §6.1 and §6.2; boards 11 and 12 of
  * docs/mocks/team-accounts), over the controlled server: whose each machine is in the list and on its page, assigning it, why a member
  * gets none, what a member may do on a runner and its engines, what an admin sees of everybody's sign-ins — and none of it in a
  * personal account.

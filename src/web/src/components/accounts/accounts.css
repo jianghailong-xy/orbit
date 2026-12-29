@@ -153,6 +153,20 @@
   color: var(--text-2);
 }
 
+.team-delete-lead {
+  margin: 0 0 12px;
+}
+
+.team-delete-what {
+  margin: 0 0 16px;
+  padding-left: 20px;
+  color: var(--text-2);
+}
+
+.team-delete-what li + li {
+  margin-top: 4px;
+}
+
 /* The team's pages in Settings. */
 .team-person,
 .team-person-controls,
@@ -224,6 +238,22 @@
   border-radius: 8px;
   background: var(--fill-muted);
   color: var(--text-2);
+}
+
+.pool-move-changed {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--warning-bg);
+  color: var(--text-1);
+}
+.pool-move-lines {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-2);
+}
+.pool-move-lines > li + li {
+  margin-top: 6px;
 }
 
 /* A question in "Waiting on you". */

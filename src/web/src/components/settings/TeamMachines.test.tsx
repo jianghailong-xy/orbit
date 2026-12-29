@@ -12,7 +12,7 @@ import { acme, button, ME, MEI, member, OWN, press, settle, text, VIV } from '..
 import { clickRunnerMenuItem, openAccountGroups, openRunnerMenu } from '../RunnerEngines.test-helpers';
 import type { Runner } from '../TasksSidePanel';
 
-/** Whose a team's Cloud Machine is and members' own sign-ins on a team's runner (docs/mocks/team-accounts, boards 9 and 10). */
+/** Whose a team's Cloud Machine is and members' own sign-ins on a team's runner (docs/mocks/team-accounts, boards 11 and 12). */
 
 vi.mock('../../api', async (original) => ({ ...(await original<typeof import('../../api')>()), api: vi.fn(), tokenUserId: () => ME }));
 const { api, ApiError } = await import('../../api');

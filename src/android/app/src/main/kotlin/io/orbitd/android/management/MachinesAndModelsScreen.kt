@@ -33,6 +33,7 @@ import io.orbitd.android.core.teams.AccountRole
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.teams.LocalAccounts
+import io.orbitd.android.teams.pressesOff
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -214,14 +215,17 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
             }
             if (providersHalf) {
                 PoolsSection(model.memberPools(now, l10n), model.ownPools(now, l10n), now, ::page)
-                KeysSection(model, ::page)
-                // Each model's tier beside how its SubAgent runs went, and the routing switches: a page of its own, as the web's
-                // Providers → Model routing.
-                FormSection {
-                    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open(OrbitRoute(Destination.SETTINGS, "model-routing")) }
-                        .padding(vertical = 8.dp).testTag("model-routing"), verticalAlignment = Alignment.CenterVertically) {
-                        Text(l10n.t(Settings.pageModelRouting), Modifier.weight(1f), maxLines = 1)
-                        Text("›", Modifier.clearAndSetSemantics { }, color = Ink.muted)
+                // On Settings' Providers page a team's keys and routing are its admins' to open; its pools are every member's.
+                Column(if (part == MachinesAndModelsPart.PROVIDERS && !manages) Modifier.pressesOff() else Modifier) {
+                    KeysSection(model, ::page)
+                    // Each model's tier beside how its SubAgent runs went, and the routing switches: a page of its own, as the web's
+                    // Providers → Model routing.
+                    FormSection {
+                        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open(OrbitRoute(Destination.SETTINGS, "model-routing")) }
+                            .padding(vertical = 8.dp).testTag("model-routing"), verticalAlignment = Alignment.CenterVertically) {
+                            Text(l10n.t(Settings.pageModelRouting), Modifier.weight(1f), maxLines = 1)
+                            Text("›", Modifier.clearAndSetSemantics { }, color = Ink.muted)
+                        }
                     }
                 }
             }

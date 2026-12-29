@@ -4,6 +4,7 @@ import { Navigate } from 'react-router-dom';
 import { api } from '../../api';
 import { PersonMark } from '../../components/accounts/AccountMark';
 import { membersText } from '../../components/accounts/AccountSwitcher';
+import { DeleteTeamDialog, TEAM_PURGE_DAYS } from '../../components/accounts/DeleteTeamDialog';
 import { PushAsMeTerms } from '../../components/accounts/PushAsMe';
 import { SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from '../../components/settings';
 import { Button } from '../../components/ui/Button';
@@ -42,6 +43,7 @@ function Members({ team }: { team: Account }) {
   const switchTo = useSwitchAccount();
   const manages = roleAtLeast(team.role, 'ADMIN');
   const [asking, setAsking] = useState<ConfirmOptions | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [link, setLink] = useState<{ email: string; url: string } | null>(null);
   const changed = async () => {
     await Promise.all([client.invalidateQueries({ queryKey: teamMembersQuery().queryKey }), refreshAccounts().catch(() => {})]);
@@ -144,6 +146,20 @@ function Members({ team }: { team: Account }) {
             ))}
           </SettingsCard>
         </SettingsSection>
+      )}
+      {team.role === 'OWNER' && (
+        <SettingsSection title="Delete team">
+          <SettingsCard>
+            <SettingsRow
+              title={`Delete ${team.name}`}
+              description={`Every member loses access at once, and everything the team owns is erased within ${TEAM_PURGE_DAYS} days.`}
+              control={<Button danger onClick={() => setDeleting(true)}>Delete team…</Button>}
+            />
+          </SettingsCard>
+        </SettingsSection>
+      )}
+      {deleting && (
+        <DeleteTeamDialog team={team} members={people.data?.members.length ?? team.memberCount} onClose={() => setDeleting(false)} />
       )}
       {asking && <ConfirmDialog open {...asking} onClose={() => setAsking(null)} />}
     </>

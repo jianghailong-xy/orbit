@@ -147,7 +147,7 @@ Four roles, kept as few as the decisions need:
 | VIEWER | read what is shared with the team (§7); comment; nothing else |
 | MEMBER | create and start tasks, projects and sessions; talk to agents; decide on cards about their own work |
 | ADMIN | everything a MEMBER can, plus runners, providers, pools, agents, secrets, schedules with LAND access, members up to ADMIN |
-| OWNER | everything an ADMIN can, plus billing, deleting the team, and making or removing an OWNER. A team keeps at least one OWNER |
+| OWNER | everything an ADMIN can, plus billing, deleting the team (§4.1), and making or removing an OWNER. A team keeps at least one OWNER |
 
 A role is a team-wide ceiling. Within it, a person's say over one piece of work comes from §5, not from extra roles.
 There are no per-project roles (owner's decision, §10 Q4). A person who should see one project only is a session
@@ -160,6 +160,54 @@ VIEWER's comment cannot mention an agent, since a mention starts its work. A rol
 request.
 
 `User.role` ADMIN stays what it is: the operator of the server. It does not make anyone a member of any team.
+
+### 4.1 Deleting a team
+
+An OWNER deletes the team in Settings → Team → Members → Delete team, or with `DELETE /account` and `{ name }`: the team's name,
+written as it is, capitals included, which the server checks (409 `TEAM_NAME_MISMATCH`). An ADMIN, a MEMBER and a VIEWER are refused,
+and so is an access token. It cannot be undone. An only OWNER who wants to close their own account makes somebody else an
+OWNER first, or deletes the team: until then they are refused (409 `TEAM_LAST_OWNER`).
+
+It is what closing a personal account is, by the same code: closed at once, and erased by the same purge
+(`users/account-purge.ts`), which starts 7 days after the deletion and promises to be done within 30.
+
+**At once** (`accounts/accounts.service.ts#deleteTeam`, then `accounts/closed-team-work.ts`):
+
+- Every member is out: their next request in the team is a 404 and their open streams end. So is every guest of a
+  session, and whoever had a share link open.
+- Open invitations are revoked. The team's access tokens, service and enrollment tokens, provider keys, secrets, GitHub
+  connection, Drive mount credentials and share links are deleted, and its previews are switched off.
+- Its schedules end, its projects are paused, its open tasks are held from starting by themselves, its watches are
+  cancelled and its sessions are stopped.
+- Its own runners are refused (403 `ACCOUNT_DISABLED`), stop taking work and exit. A runner a member added (§6.1) is taken
+  back: it serves that member alone again.
+- Its Cloud Machines, sandboxes and hosted services are stopped within minutes, by the passes that stop a disabled account's.
+
+What fails or races there is stopped again by the purge's hourly sweep until the team is erased.
+
+**With the purge**, everything the team owned, whoever made it, private work included: sessions with their transcripts,
+tasks, projects, schedules, lists, agents, runners, providers and pools, the wiki, Files and attachments with their
+bytes, its Feishu and DingTalk apps, its audit log, its memberships and its row in `account`; its sandboxes with their
+volumes, and its Cloud Machines with their disks, on Kubernetes and on Docker alike. Bytes that somebody else's row
+also names are kept for them. While a disk or a volume cannot be deleted (it is still running, or the cluster does not allow
+it: docs/managed-runner-kubernetes-operations.md, docs/managed-runner-docker-operations.md), the team's rows stay as well,
+and the next sweep tries again.
+
+**One exception** (owner's decision, 2026-12-29): the off-cluster copies of a hosted service lie in a bucket whose lock
+nobody can shorten. Their row in `managed_service_backup_set`, which names the account, stays until they are deleted. The purge
+destroys their key, so nothing opens them from then on. The lock is 15 days from each copy's upload and the backup sweep asks
+every day, so with a purge on day 7 the copies and the row are gone by about day 23, inside the same 30 days. The same
+holds for a personal account.
+
+**Not touched**: a member's personal account, their own runners, their own logins and subscriptions, and the other teams
+they are in. Logins that members made on the team's own runners (§6.2) go with a Cloud Machine's disk. On a machine the
+team brought itself, they stay on that machine, which Orbit no longer reaches: whoever runs it signs them out there.
+
+**Who deleted it** is one row of `activity`: type `team.deleted`, the OWNER as its actor, and in its payload the team's
+name, how many members lost access and the 30 days. It holds no id of the team's, so the purge leaves it. The team's own
+audit log (§8) is gone with the team, and no page or route shows this row: the server's operator reads it in the database
+(`SELECT created_at, actor_id, payload FROM activity WHERE type = 'team.deleted'`). It goes when that OWNER's own
+account is purged.
 
 ## 5. Who "the owner" is for a piece of work
 
@@ -243,7 +291,7 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
   gives each account its own runner unit, and a team is one more account there.
 - A member's personal runner does team work only after its person adds it to the team behind a card (owner's
   decision, §10 Q6). The card says that team agents will run with that machine account's files and logins. The
-  person can take the runner back at any time, and it leaves the team when they do. An added
+  person can take the runner back at any time, and it leaves the team when they do or when the team is deleted (§4.1). An added
   personal runner takes only the work its own person requested (owner's decision, §10 Q12), and a second switch on
   the same card opens it to the rest of the team. Lending a laptop to your own team work is the common case and should not hand it to
   everyone. That switch also says that the others' work never runs on the person's own engine sign-ins (§6.2). The card and
@@ -490,7 +538,7 @@ Private is about who can read the work in Orbit. The team's shared things stay s
 
 ### 7.4 Leaving and moving
 
-- The team owns the data, including private work. When a member leaves, their private work is not deleted. It
+- The team owns the data, including private work, and it is erased with the team (§4.1). When a member leaves, their private work is not deleted. It
   passes to the OWNERs as responsible people (owner's decision, §10 Q11), which lets them see it. One remaining OWNER
   is recorded as the responsible person for routing and notifications. The other OWNERs can see and manage the handed-over work. The
   confirmation the leaving member and the OWNER both see says so before it happens. A member who wants to keep
@@ -534,6 +582,7 @@ Standalone badge counts use Mine in a team. A personal account keeps its ordinar
   ADMIN (§6.2). So are installing an engine and assigning a Cloud Machine (§6.1), which take one. The upkeep a runner does
   by itself (its own updates and its engines', its checks, signing out somebody who left) is not.
   An entry never holds a secret's value, and says "a task" or "a project" for work the whole team cannot read.
+  The log goes with the team. Who deleted a team is recorded outside it (§4.1).
 
 ### 8.1 Plans, seats and pooled allowances
 

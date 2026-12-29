@@ -64,7 +64,7 @@ describe('SessionRightColumn', () => {
     expect(column.classList.contains('is-task-host')).toBe(true);
   });
 
-  it('marks the list as returning only when "‹" leads back to it from a landing', () => {
+  it('marks the list as returning only when "‹" leads back to it from a landing or a task', () => {
     function Column() {
       const [slotHost, setSlotHost] = useState<HTMLDivElement | null>(null);
       useSlotOccupant('project', true, () => {}, 'Project', slotHost ?? undefined);
@@ -74,7 +74,7 @@ describe('SessionRightColumn', () => {
     const host = document.body.appendChild(document.createElement('div'));
     root = createRoot(host);
     act(() => root!.render(<Column />));
-    const returning = () => host.querySelector('.session-project-column')!.classList.contains('is-back-from-landing');
+    const returning = () => host.querySelector('.session-project-column')!.classList.contains('is-back-to-list');
     const show = (id: 'landing' | 'task') => act(() => rightSlot.open({ id, onEvict: () => {} }, 'push'));
     expect(returning()).toBe(false);
 
@@ -90,6 +90,10 @@ describe('SessionRightColumn', () => {
 
     show('task');
     act(() => rightSlot.back());
+    expect(returning()).toBe(true);
+
+    show('task');
+    act(() => rightSlot.release('task'));
     expect(returning()).toBe(false);
   });
 

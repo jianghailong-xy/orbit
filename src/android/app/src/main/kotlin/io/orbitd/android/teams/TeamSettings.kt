@@ -321,15 +321,20 @@ private fun InviteForm(team: AccountSummary, store: AccountsStore, invited: (Acc
 }
 
 /** A page of the team's machines, keys or workspaces, for somebody who may read it and not change it: what it says stays in sight, under
- * who can change it, and it scrolls, but nothing on it can be pressed. */
+ * who can change it, and it scrolls, but nothing on it can be pressed. [changes] is who may change it, and [opens] who may press what is
+ * there all the same: the pools' list opens for the members, who put keys and accounts of their own in. */
 @Composable
-fun TeamAdminOnly(content: @Composable () -> Unit) {
+fun TeamAdminOnly(changes: AccountRole = AccountRole.ADMIN, opens: AccountRole = changes, content: @Composable () -> Unit) {
     val accounts = LocalAccounts.current
-    val team = accounts.team?.takeIf { !accounts.manages }
+    val team = accounts.team?.takeIf { accounts.role < changes }
     if (team == null) { content(); return }
     Column(Modifier.fillMaxSize()) {
-        AdminOnlyLine(team.name)
-        Box(Modifier.weight(1f).pressesOff()) { content() }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp).testTag("team-admin-only"),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(painterResource(R.drawable.ic_lock), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Note(TeamAccounts.adminOnly(team.name))
+        }
+        Box(if (accounts.role < opens) Modifier.weight(1f).pressesOff() else Modifier.weight(1f)) { content() }
     }
 }
 
@@ -359,7 +364,7 @@ private fun AdminOnlyLine(team: String) =
     }
 
 /** A finger that lifts where it came down presses nothing under this; one that moves scrolls as ever. */
-private fun Modifier.pressesOff() = pointerInput(Unit) {
+internal fun Modifier.pressesOff() = pointerInput(Unit) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         while (true) {

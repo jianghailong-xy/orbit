@@ -159,7 +159,7 @@ struct RunnersListView: View {
                     if !attention.isEmpty {
                         MachinesAndModelsNeedsYouSection(
                             items: attention, opensPools: opensPools, open: openAttention)
-                            .disabled(readOnly)
+                            .disabled(poolsOff)
                     }
                 }
                 if part != .providers {
@@ -194,7 +194,7 @@ struct RunnersListView: View {
                 }
                 MachinesAndModelsPoolsSection(memberPools: lists.memberPools, ownPools: lists.ownPools,
                                            open: opensPools ? push : nil)
-                    .disabled(readOnly)
+                    .disabled(poolsOff)
                 MachinesAndModelsKeysSection(keys: lists.keys, balances: model.agents?.deepSeekBalances ?? [:],
                                           cursorModel: MachinesAndModels.cursorModel(lists.runners.filter { $0.online == true }),
                                           open: opensPools ? push : nil, health: AccountHealthRows(runners))
@@ -317,6 +317,9 @@ struct RunnersListView: View {
     /// A pool's page — and a DeepSeek key's — is pushed where the page is a stack's (iOS); the three-column
     /// pane shows records only.
     private var opensPools: Bool { rowNavigation == .push }
+
+    /// A team's pools open for its members, who put keys and accounts of their own in; for a viewer they are off.
+    private var poolsOff: Bool { readOnly && model.accounts.role < .member }
 
     /// Set up on an account that already has a machine or a workspace asks first (D3); a new account's
     /// one-click landing is unchanged.

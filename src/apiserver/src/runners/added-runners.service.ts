@@ -167,7 +167,7 @@ function teamView(account: { id: string; name: string }, added?: { opened: boole
 
 /**
  * Takes a person's runners back from the teams named, or the one runner named: with the press on the card, and when they
- * leave the team, are removed from it or close their account. The team's machines there go with it. A session keeps the
+ * leave the team, are removed from it or close their account. Everybody's, with no person named, when the team is deleted. The team's machines there go with it. A session keeps the
  * runner its files are on and waits there, which it says (runnerHoldSql); a turn that is running finishes. Answers which
  * runners those were, and the sessions whose merge or commit ended with it, for the caller to say so after its commit
  * (RealtimeService.markRunnerChanged, publishSessionUpdated).
@@ -175,12 +175,13 @@ function teamView(account: { id: string; name: string }, added?: { opened: boole
  * Called with the teams' `account` rows locked and before anything of a session, in the order of common/lock-order.ts.
  */
 export async function takeRunnersBack(
-  tx: Tx, personId: string, actorId: string, accountIds: string[], runnerId?: string,
+  tx: Tx, personId: string | null, actorId: string, accountIds: string[], runnerId?: string,
 ): Promise<{ runners: string[]; ended: string[] }> {
   if (accountIds.length === 0) return { runners: [], ended: [] };
-  const added = await tx.$queryRaw<Array<{ runnerId: string; accountId: string }>>`
-    SELECT "runner_id" AS "runnerId", "account_id" AS "accountId" FROM "added_runner"
-     WHERE "person_id" = ${personId}::uuid AND "account_id" = ANY(${accountIds}::uuid[])
+  const added = await tx.$queryRaw<Array<{ runnerId: string; accountId: string; personId: string }>>`
+    SELECT "runner_id" AS "runnerId", "account_id" AS "accountId", "person_id" AS "personId" FROM "added_runner"
+     WHERE "account_id" = ANY(${accountIds}::uuid[])
+       ${personId ? Prisma.sql`AND "person_id" = ${personId}::uuid` : Prisma.empty}
        ${runnerId ? Prisma.sql`AND "runner_id" = ${runnerId}::uuid` : Prisma.empty}
      ORDER BY "runner_id", "account_id" FOR UPDATE`;
   if (added.length === 0) return { runners: [], ended: [] };
@@ -197,7 +198,7 @@ export async function takeRunnersBack(
   const runners = [...new Set(added.map((row) => row.runnerId))];
   const ended: string[] = [];
   for (const id of runners) ended.push(...await endUnclaimed(tx, id));
-  await recordTakenBack(tx, actorId, added.map((row) => ({ ...row, personId })));
+  await recordTakenBack(tx, actorId, added);
   return { runners, ended };
 }
 

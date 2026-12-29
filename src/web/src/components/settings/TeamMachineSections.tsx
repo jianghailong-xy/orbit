@@ -13,7 +13,7 @@ import { SettingsCard, SettingsRow, SettingsSection } from './SettingsBlocks';
 
 const NOBODY = 'nobody';
 
-/** Whose a team's Cloud Machine is (docs/mocks/team-accounts, board 9), and for its owners and admins the way to assign it. */
+/** Whose a team's Cloud Machine is (docs/mocks/team-accounts, board 11), and for its owners and admins the way to assign it. */
 export function MachineAssigneeSection({ runnerId, machine, assignedTo }: { runnerId: string; machine: string; assignedTo: TeamPerson | null }) {
   const team = useTeam();
   const [assigning, setAssigning] = useState(false);
@@ -102,7 +102,7 @@ function AssignDialog({ runnerId, machine, assignedTo, onClose }: { runnerId: st
 
 const day = (at: string) => new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
-/** The sign-ins members have on a team's runner, for its admins to read (board 10): whose each is, and nothing to press. */
+/** The sign-ins members have on a team's runner, for its admins to read (board 12): whose each is, and nothing to press. */
 export function MemberLoginsSection({ logins }: { logins: RunnerMemberLogin[] }) {
   const team = useTeam();
   if (!roleAtLeast(team?.role, 'ADMIN')) return null;

@@ -1,4 +1,5 @@
 import { ForbiddenException, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 /**
@@ -33,12 +34,27 @@ export const accountDisabled = () =>
   });
 
 /**
+ * Whether an account is off, asked of the account and not of a person: its person was disabled, or closed it (which
+ * disables them too), or it is a team an owner deleted (`account.closed_at`; docs/team-design.md §4.1). A team has no
+ * `user` row, so `disabledAt` alone never says that of one. Read with ACCOUNT_STATE; ACCOUNT_OFF is the same as a filter.
+ */
+export const ACCOUNT_STATE = { closedAt: true, user: { select: { disabledAt: true } } } as const satisfies Prisma.AccountSelect;
+export interface AccountState {
+  closedAt?: Date | null;
+  user?: { disabledAt: Date | null } | null;
+}
+export const accountOff = (account: AccountState | null | undefined): boolean => Boolean(account?.closedAt ?? account?.user?.disabledAt);
+export const ACCOUNT_OFF = {
+  OR: [{ closedAt: { not: null } }, { user: { disabledAt: { not: null } } }],
+} satisfies Prisma.AccountWhereInput;
+
+/**
  * The accounts an administrator has disabled, as JwtAuthGuard reads them on every request (§5.5), and
  * the pool gateways for a pool's owner and a pool credential's contributor (PoolGatewayService.forward):
  * held in memory and read again from the database every DISABLED_ACCOUNTS_RELOAD_MS, so a disable
  * reaches every access token and personal access token within half a minute without a query per
  * request. The administrator's own change reads them again at once, so on the server that made it,
- * it applies immediately.
+ * it applies immediately. A deleted team is among them, for the gateways: nobody is signed in as one.
  */
 @Injectable()
 export class DisabledAccounts implements OnModuleInit, OnModuleDestroy {
@@ -73,8 +89,11 @@ export class DisabledAccounts implements OnModuleInit, OnModuleDestroy {
   reload(): Promise<void> {
     this.reading = this.reading.then(async () => {
       try {
-        const rows = await this.prisma.user.findMany({ where: { disabledAt: { not: null } }, select: { id: true } });
-        this.ids = new Set(rows.map((row) => row.id));
+        const [people, teams] = await Promise.all([
+          this.prisma.user.findMany({ where: { disabledAt: { not: null } }, select: { id: true } }),
+          this.prisma.account.findMany({ where: { closedAt: { not: null } }, select: { id: true } }),
+        ]);
+        this.ids = new Set([...people, ...teams].map((row) => row.id));
       } catch (error) {
         this.log.warn(
           `could not read the disabled accounts; the ${this.ids.size} read before still apply: ${error instanceof Error ? error.message : String(error)}`,

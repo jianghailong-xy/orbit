@@ -71,6 +71,7 @@ import { wikisByName } from '../WikiSettingsPage';
 import { WikiTrashDialog } from '../WikiTrashDialog';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../../lib/providerAdmin';
 import { providerPoolsQuery } from '../../lib/providerPools';
+import { sharedPoolsQuery } from '../../lib/sharedPools';
 import {
   latestRunnerVersion,
   runnerAttention,
@@ -170,7 +171,7 @@ export function byRecentUse<T extends { lastActiveAt?: string | null }>(workspac
 
 /**
  * The Settings window (owner's choice A1): Settings takes over the whole window, the app's own sidebar
- * gone, with a nav of groups on the left — Personal, Resources, Integrations, Machines, Providers, Workspaces, Wikis — and the
+ * gone, with a nav of groups on the left — Personal, Resources, Integrations, Providers, Machines, Workspaces, Wikis — and the
  * chosen page in a centred column on the right. "Back to Orbit" and Esc go back to the page Settings
  * was opened from; Esc clears a search first.
  *
@@ -291,6 +292,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
     queryFn: () => api<ProviderRow[]>(PROVIDERS_BASE),
   });
   const pools = useQuery(providerPoolsQuery());
+  const sharedPools = useQuery({ ...sharedPoolsQuery(), enabled: !!team });
   // The account's managed runner (docs/managed-runner-existing-account-entry-design.md): an entry while the
   // server offers one, then its own machine row in the shared state words. Nothing is read with the feature off.
   const { managed } = useManagedRunner();
@@ -346,7 +348,8 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
   });
 
   const keyCount = providers.data?.length ?? 0;
-  const poolCount = pools.data?.length ?? 0;
+  // A team's Codex pools are all shared ones.
+  const poolCount = (pools.data?.length ?? 0) + (team ? sharedPools.data?.length ?? 0 : 0);
 
   const machineOf = (workspace: SettingsWorkspace): string | null => {
     const runner = runners.find((r) => r.id === workspace.runnerId) ?? workspace.runner;
@@ -436,40 +439,11 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
         </NavGroup>
 
         <NavGroup
-          title={t('settings.groupMachines')}
-          add={manages ? { label: t('settings.addMachine'), onClick: () => navigate('/settings/machines/new') } : undefined}
-          empty={runners.length === 0 && !managed?.display.ensure}
-        >
-          {managed?.display.ensure && (
-            <NavRow
-              to="/settings/machines/managed"
-              icon={<PlusOutlined />}
-              label={managedRunnerCopy(t).entry.title}
-              trailing={<span className="settings-nav-meta">{managedRunnerCopy(t).entry.action}</span>}
-            />
-          )}
-          {/* Every seat of the team has its machine: the server's words where Set up would be. */}
-          {seatsTaken(managed?.status) && <p className="settings-nav-note">{seatsTaken(managed?.status)}</p>}
-          {runners.length === 0 ? (
-            // With no machine at all, the group is the one way to register one, as Providers does.
-            <NavRow to="/settings/machines/new" icon={<PlusOutlined />} label={t('settings.addMachine')} />
-          ) : (
-            <MachineRows
-              runners={runners}
-              managedId={managedRunnerId}
-              stateOf={stateOf}
-              managedRowOf={managedRowFor}
-              cloudUpdate={managed?.status.update?.phase === 'available' && !managed.status.betaHeld}
-            />
-          )}
-        </NavGroup>
-
-        <NavGroup
           title={t('settings.groupProviders')}
           add={manages ? { label: t('settings.connectProvider'), onClick: () => navigate('/settings/providers/new') } : undefined}
-          empty={keyCount === 0 && poolCount === 0}
+          empty={keyCount === 0 && poolCount === 0 && manages}
         >
-          {keyCount === 0 && poolCount === 0 ? (
+          {keyCount === 0 && poolCount === 0 && manages ? (
             // With no key and no pool at all, the group is the one way to connect a provider.
             <>
               <NavRow to="/settings/providers/new" icon={<PlusOutlined />} label={t('settings.connectProvider')} />
@@ -497,6 +471,35 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
                   Routing report on one page. */}
               <NavRow to={MODEL_ROUTING_PAGE.path} icon={<OrderedListOutlined />} label={t(MODEL_ROUTING_PAGE.labelKey)} />
             </>
+          )}
+        </NavGroup>
+
+        <NavGroup
+          title={t('settings.groupMachines')}
+          add={manages ? { label: t('settings.addMachine'), onClick: () => navigate('/settings/machines/new') } : undefined}
+          empty={runners.length === 0 && !managed?.display.ensure}
+        >
+          {managed?.display.ensure && (
+            <NavRow
+              to="/settings/machines/managed"
+              icon={<PlusOutlined />}
+              label={managedRunnerCopy(t).entry.title}
+              trailing={<span className="settings-nav-meta">{managedRunnerCopy(t).entry.action}</span>}
+            />
+          )}
+          {/* Every seat of the team has its machine: the server's words where Set up would be. */}
+          {seatsTaken(managed?.status) && <p className="settings-nav-note">{seatsTaken(managed?.status)}</p>}
+          {runners.length === 0 ? (
+            // With no machine at all, the group is the one way to register one, as Providers does.
+            <NavRow to="/settings/machines/new" icon={<PlusOutlined />} label={t('settings.addMachine')} />
+          ) : (
+            <MachineRows
+              runners={runners}
+              managedId={managedRunnerId}
+              stateOf={stateOf}
+              managedRowOf={managedRowFor}
+              cloudUpdate={managed?.status.update?.phase === 'available' && !managed.status.betaHeld}
+            />
           )}
         </NavGroup>
 

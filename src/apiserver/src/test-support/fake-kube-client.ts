@@ -584,12 +584,25 @@ export class FakeKubeCluster {
     this.emit(kind, 'DELETED', found);
   }
 
-  /** The PV a deleted claim was bound to is Released, its claimRef kept: every PV here is Retained. */
+  /**
+   * The PV a deleted claim was bound to is Released, its claimRef kept, and one whose reclaim policy was changed to Delete
+   * is deleted with its image, unless the provisioner is held (`provisionerHeld`): it is then Released until `reclaim`.
+   */
   private release(claim: PersistentVolumeClaim): void {
     for (const pv of this.persistentVolumes.values()) {
       if (pv.spec.claimRef?.uid !== claim.metadata.uid) continue;
       pv.status = { phase: 'Released' };
       pv.metadata.resourceVersion = String(this.version++);
+    }
+    if (!this.provisionerHeld) this.reclaim();
+  }
+
+  /** While set, the CSI provisioner does not act on a Released PV with the policy Delete. */
+  provisionerHeld = false;
+
+  reclaim(): void {
+    for (const [name, pv] of this.persistentVolumes) {
+      if (pv.status?.phase === 'Released' && pv.spec.persistentVolumeReclaimPolicy === 'Delete') this.persistentVolumes.delete(name);
     }
   }
 
@@ -1033,8 +1046,9 @@ function applyJsonPatch(pod: Pod, operations: JsonPatchOperation[]): Pod {
 }
 
 /**
- * `operations` applied to a copy of `pv`, all or none: the paths a pool PV's reservation uses (`test` of
- * `/metadata/uid` and `/spec/claimRef/uid`, `replace` of `/spec/claimRef`). Anything else is the API server's 422.
+ * `operations` applied to a copy of `pv`, all or none: the paths a pool PV's reservation and a closed account's delete
+ * use (`test` of `/metadata/uid` and `/spec/claimRef/uid`, `replace` of `/spec/claimRef` and of the reclaim policy).
+ * Anything else is the API server's 422.
  */
 function applyPvPatch(pv: PersistentVolume, operations: JsonPatchOperation[]): PersistentVolume {
   const after = clone(pv);
@@ -1047,6 +1061,8 @@ function applyPvPatch(pv: PersistentVolume, operations: JsonPatchOperation[]): P
     } else if (op === 'replace' && path === '/spec/claimRef') {
       if (!after.spec.claimRef) throw invalid(`${path}: no such element`);
       after.spec.claimRef = clone(value as NonNullable<PersistentVolume['spec']['claimRef']>);
+    } else if (op === 'replace' && path === '/spec/persistentVolumeReclaimPolicy') {
+      after.spec.persistentVolumeReclaimPolicy = value as string;
     } else {
       throw invalid(`${op} ${path} is not a patch this fake applies`);
     }

@@ -30,6 +30,8 @@ export const TASK_PARAM = 'task';
 interface HeldTask {
   pathname: string;
   taskId: string;
+  /** The reader opened it, with no task open before: it slides into the project column. */
+  pressed?: boolean;
 }
 let held: HeldTask | null = null;
 const heldListeners = new Set<() => void>();
@@ -43,6 +45,13 @@ function subscribeHeld(listener: () => void): () => void {
 }
 const readHeld = (): HeldTask | null => held;
 const useHeldTask = (): HeldTask | null => useSyncExternalStore(subscribeHeld, readHeld, readHeld);
+
+/** Whether the task beside this conversation was opened by a press, rather than shown by the page itself. */
+export function useTaskPressedOpen(): boolean {
+  const { pathname } = useLocation();
+  const kept = useHeldTask();
+  return kept?.pathname === pathname && kept.pressed === true;
+}
 
 /** A conversation's own page, where a task opens beside it without touching the address. */
 export function isSessionPage(pathname: string): boolean {
@@ -112,7 +121,8 @@ export function useOpenTaskOverPage() {
     (taskId: string) => {
       const already = new URLSearchParams(location.search).has(TASK_PARAM);
       if (isSessionPage(location.pathname)) {
-        hold({ pathname: location.pathname, taskId: routeId(taskId) ?? taskId });
+        const pressed = held?.pathname === location.pathname ? held.pressed : !already;
+        hold({ pathname: location.pathname, taskId: routeId(taskId) ?? taskId, pressed });
         // A task the address opened gives way to this one, so closing it leaves nothing behind.
         if (already) navigate(withTask(location, null), { replace: true, state: location.state });
         return;

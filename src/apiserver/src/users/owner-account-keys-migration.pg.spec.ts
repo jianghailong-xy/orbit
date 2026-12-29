@@ -59,6 +59,8 @@ const PEOPLE: Record<string, string> = {
   'feishu_setup_session.decided_by_id': 'who approved or declined the setup (its account_id is the account)',
   'help_ask_admin_request.admin_id': 'the administrator asked',
   'help_ask_conversation.admin_id': 'the administrator asked',
+  'help_ask_feedback.admin_id': 'the administrator it was sent to',
+  'help_ask_feedback.owner_id': 'who sent it: an Ask is a person\'s, whichever account it was made in',
   'help_feedback.user_id': 'who voted',
   'key_gateway_token.user_id': 'whose allowance the session spends',
   'oauth_login_flow.link_user_id': 'who links the identity',

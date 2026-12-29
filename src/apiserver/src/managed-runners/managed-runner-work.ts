@@ -1,3 +1,4 @@
+import { ACCOUNT_OFF } from '../auth/disabled-accounts';
 import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
 import { Prisma, type ManagedRunner } from '@prisma/client';
 
@@ -17,8 +18,8 @@ import { OWES_SIGN_OUT_SQL } from '../runners/team-logins';
  * functions over the database, so the manager uses them without the Nest service.
  */
 
-/** A mapping whose owner no administrator disabled. A team's account is one: it has no user, and only a user is disabled. */
-export const OWNER_NOT_DISABLED = { NOT: { owner: { user: { disabledAt: { not: null } } } } } satisfies Prisma.ManagedRunnerWhereInput;
+/** A mapping whose owner's account is not off (`accountOff`): no administrator disabled it, and it was not closed. */
+export const OWNER_NOT_DISABLED = { NOT: { owner: ACCOUNT_OFF } } satisfies Prisma.ManagedRunnerWhereInput;
 
 /**
  * Record demand on the runner's mapping: the demand counter and time, and RUNNING desired — which
@@ -166,7 +167,8 @@ export async function sleepingRunnersWithDemand(prisma: Pick<PrismaService, '$qu
   const rows = await prisma.$queryRaw<Array<{ runnerId: string }>>(Prisma.sql`
     SELECT m."runner_id"::text AS "runnerId" FROM "managed_runner" m
       LEFT JOIN "user" u ON u."id" = m."owner_id"
-     WHERE m."management_state" = 'SLEEPING' AND m."desired_state" = 'SLEEPING' AND u."disabled_at" IS NULL
+      LEFT JOIN "account" o ON o."id" = m."owner_id"
+     WHERE m."management_state" = 'SLEEPING' AND m."desired_state" = 'SLEEPING' AND u."disabled_at" IS NULL AND o."closed_at" IS NULL
        AND (${Prisma.join(WAKING_WORK.map((kind) => work[kind]), ' OR ')})
      ORDER BY m."state_entered_at" ASC
      LIMIT ${limit}`);

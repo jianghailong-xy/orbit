@@ -8,7 +8,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * A team's session held until the member who asked for it signs in on its runner (docs/team-design.md §6.2; board 10's ㊺), on the
+ * A team's session held until the member who asked for it signs in on its runner (docs/team-design.md §6.2; board 12), on the
  * session page over the controlled server: the server's sentence under "Waiting for a sign-in", the way to that runner for that member
  * alone, and nothing to send again for anybody.
  */
