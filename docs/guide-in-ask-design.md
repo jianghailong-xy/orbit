@@ -521,8 +521,9 @@ proposal, so the server adds a note to them ("A Send feedback card was offered",
 offers the same report twice.
 
 **Sending.** `POST /help/ask/:id/feedback/:feedbackId` with the kind, the title, the text and whether to include
-the page; the page itself comes from the Ask, and the client's version from its header. It is the person's own press: `OWNER_INTERACTIVE`, and refused to an acting session, like `approve`. The press is the decision;
-there is no owner request. The server checks that this Ask holds that card, caps the title and the
+the page; the page itself comes from the Ask, and the client's version from its header. It is the person's own press:
+`OWNER_INTERACTIVE`, and refused to an acting session, like `approve`. The press is the decision; there is no owner
+request. The server checks that this Ask holds that card, caps the title and the
 text, refuses an empty one, and takes out keys and tokens with `common/secret-redaction.ts`: removing the GitHub report
 removes the only scrubbing Ask has. The sent card shows the text as it was sent.
 
