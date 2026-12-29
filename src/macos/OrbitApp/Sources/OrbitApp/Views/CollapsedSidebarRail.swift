@@ -52,8 +52,8 @@ struct CollapsedSidebarRail: View {
         let activeAgentID = CollapsedRailLogic.selectedAgentID(for: selection)
 
         VStack(spacing: 0) {
-            // The top 52pt band: the traffic lights and the shell-level sidebar toggle sit on the grey window bar
-            // above the rail; the rail's own items begin at y = 52pt.
+            // The top 56pt band: the traffic lights and the shell-level sidebar toggle sit on the grey window bar
+            // above the rail; the rail's own items begin at y = 56pt.
             Color.clear
                 .frame(maxWidth: .infinity)
                 .frame(height: OrbitTokens.Sidebar.brandHeight)
