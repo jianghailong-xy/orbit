@@ -785,7 +785,7 @@ func TestSandboxPreviewSchemasAndDescriptions(t *testing.T) {
 		t.Fatal("sandbox_expose missing")
 	}
 	props := expose["inputSchema"].(map[string]interface{})["properties"].(map[string]interface{})
-	for _, field := range []string{"id", "port", "name", "visibility", "publicMinutes"} {
+	for _, field := range []string{"id", "port", "command", "cwd", "name", "visibility", "publicMinutes"} {
 		if _, ok := props[field]; !ok {
 			t.Errorf("sandbox_expose missing input %q", field)
 		}
@@ -793,6 +793,12 @@ func TestSandboxPreviewSchemasAndDescriptions(t *testing.T) {
 	outProps := expose["outputSchema"].(map[string]interface{})["properties"].(map[string]interface{})
 	if _, ok := outProps["preview"]; !ok {
 		t.Errorf("sandbox_expose outputSchema missing preview")
+	}
+	commandDesc := asString(props["command"].(map[string]interface{})["description"])
+	for _, want := range []string{"shown to the owner", "file inside the sandbox"} {
+		if !strings.Contains(commandDesc, want) {
+			t.Errorf("sandbox_expose's command does not say %q: %s", want, commandDesc)
+		}
 	}
 	unexpose := tools["sandbox_unexpose"]
 	if unexpose == nil {
@@ -876,7 +882,8 @@ func TestSandboxExposeAndUnexposeRequestsAndReceipts(t *testing.T) {
 	defer srv.Close()
 	s := &mcpServer{t: NewTransport(srv.URL, "tok"), sessionID: "sess-1", sandboxOn: true, previewOn: true}
 
-	res := s.callTool("sandbox_expose", map[string]interface{}{"id": "sb1", "port": 3000, "name": "web", "visibility": "public", "publicMinutes": 60})
+	res := s.callTool("sandbox_expose", map[string]interface{}{"id": "sb1", "port": 3000, "name": "web", "visibility": "public", "publicMinutes": 60,
+		"command": "python3 -m http.server 3000", "cwd": "/work/dist"})
 	if res["isError"] == true {
 		t.Fatalf("sandbox_expose failed: %s", sandboxResultText(res))
 	}
@@ -887,7 +894,8 @@ func TestSandboxExposeAndUnexposeRequestsAndReceipts(t *testing.T) {
 	if err := json.Unmarshal([]byte(hits[0].body), &sent); err != nil {
 		t.Fatal(err)
 	}
-	if sent["port"] != float64(3000) || sent["name"] != "web" || sent["visibility"] != "public" || sent["publicMinutes"] != float64(60) {
+	if sent["port"] != float64(3000) || sent["name"] != "web" || sent["visibility"] != "public" || sent["publicMinutes"] != float64(60) ||
+		sent["command"] != "python3 -m http.server 3000" || sent["cwd"] != "/work/dist" {
 		t.Errorf("expose body = %+v", sent)
 	}
 	txt := sandboxResultText(res)

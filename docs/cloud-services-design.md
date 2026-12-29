@@ -188,7 +188,7 @@ All copy and tool descriptions are English. Phase 1 tools gate behind `ORBIT_MAN
 
 | Tool / CLI | Inputs | Returns | Gate |
 | --- | --- | --- | --- |
-| `sandbox_expose` / `orbit sandbox expose <id> <port>` | `id`, `port` (`1024–65535`), `name?`, `visibility?` (`"owner"` default \| `"public"`), `publicMinutes?` (default 1440, max 10080) | `{ preview: { id, url, port, visibility, state, publicUntil?, pendingPublicApproval?, sandboxId } }` | Owner-only: no card; refused in Plan & Don't Ask. Public: **owner card always** (`LOGIN` JWT) |
+| `sandbox_expose` / `orbit sandbox expose <id> <port>` | `id`, `port` (`1024–65535`), `command?`, `cwd?`, `name?`, `visibility?` (`"owner"` default \| `"public"`), `publicMinutes?` (default 1440, max 10080) | `{ preview: { id, url, port, visibility, state, publicUntil?, pendingPublicApproval?, sandboxId } }` | Owner-only: no card; refused in Plan & Don't Ask. Public: refused `PREVIEW_PUBLIC_OFF` while public previews are off, else **owner card always** (`LOGIN` JWT) |
 | `sandbox_unexpose` / `orbit sandbox unexpose <id> <port>` | `id`, `port` | `{ sandboxId, port, unexposed: true }` | Refused in Plan & Don't Ask |
 | `sandbox_list` | unchanged | Existing rows gain `previews[]` | — |
 

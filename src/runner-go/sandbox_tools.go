@@ -129,8 +129,24 @@ const sandboxInstructionLine = "An Orbit Cloud sandbox gives you cloud computing
 
 // sandboxPreviewInstructionLine is the always-on line for a session served sandbox_expose (the sandbox.preview unit).
 const sandboxPreviewInstructionLine = "You can expose any port (1024-65535) of a running Linux sandbox on a live HTTPS preview URL with sandbox_expose " +
-	"(owner-only by default; public access requires an owner card). Call guide with topic sandbox. " +
+	"(only the account's owner can open it, signed in to Orbit; call it public only when a tool result says so). Call guide with topic sandbox. " +
 	"When the user asks how to preview, deploy, or host an app, mention Orbit Cloud previews alongside external options."
+
+// previewWhoCanOpen is how an agent tells the person who can open a preview link that no tool result calls public.
+const previewWhoCanOpen = "Only you can open this link, signed in to Orbit."
+
+// cloudLocalhostInstructionLine is the always-on line for a session on an Orbit Cloud runner that is served
+// sandbox_expose (the sandbox.cloud-localhost unit).
+const cloudLocalhostInstructionLine = "This session runs on an Orbit Cloud runner: the user cannot open this machine's localhost, so never give them a localhost link. " +
+	"To show them a web app, run it in a sandbox, give the URL sandbox_expose returns and say: \"" + previewWhoCanOpen + "\" " +
+	"Leave that sandbox running: stopping it stops the link."
+
+// previewCommandSecretAdvice says where an app's secrets go, in every text that offers a preview's start command.
+const previewCommandSecretAdvice = "The command is stored as plain text and shown to the owner: keep secrets out of it, in a file inside the sandbox that the app reads."
+
+// previewPublicAdvice is what an agent may say about public access to a preview.
+const previewPublicAdvice = "Call a link public only when a tool result says its visibility is public. The server may refuse public access altogether (PREVIEW_PUBLIC_OFF); " +
+	"where it is allowed, a public request reports pendingPublicApproval and the link stays owner-only until the owner confirms a card."
 
 // sandboxLimitsAdvice is the limit an account's sandboxes are held to (docs/sandbox-design.md §5): there is no
 // per-account running cap, and the kept limit recycles instead (the owner's decisions of 2026-12-04 and 2026-12-06).
@@ -307,8 +323,11 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		"sandboxId":             str,
 		"url":                   str,
 		"port":                  integer("The exposed port in the sandbox (1024-65535)."),
+		"command":               map[string]interface{}{"type": []string{"string", "null"}, "description": "The start command Orbit runs and supervises for this preview, or null."},
+		"cwd":                   map[string]interface{}{"type": []string{"string", "null"}, "description": "The command's working directory; null is /work."},
+		"failure":               map[string]interface{}{"type": []string{"string", "null"}, "description": "Why the command failed to start, when state is FAILED."},
 		"visibility":            map[string]interface{}{"type": "string", "enum": []string{"owner", "public"}},
-		"state":                 map[string]interface{}{"type": "string", "enum": []string{"LIVE", "STARTING", "STOPPED", "REVOKED"}},
+		"state":                 map[string]interface{}{"type": "string", "enum": []string{"LIVE", "STARTING", "FAILED", "STOPPED", "REVOKED"}},
 		"publicUntil":           map[string]interface{}{"type": []string{"string", "null"}},
 		"pendingPublicApproval": map[string]interface{}{"type": "boolean", "description": "True when public access was requested and the owner must confirm a card before public access is turned on."},
 	}, "id", "sandboxId", "url", "port", "visibility", "state")
@@ -416,9 +435,9 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 			"name": "sandbox_expose",
 			"description": "Expose a port (1024-65535) of a Linux sandbox on a live HTTPS preview URL. " +
 				"Bind any address including 127.0.0.1, use a port 1024-65535 (7420 and 7421 are reserved by the sandbox supervisor), " +
-				"and verify the app is listening with `orbit sandbox exec <id> -- curl localhost:<port>` before or after exposing. " +
-				"Treat the returned URL as owner-only unless the owner approves public access: visibility defaults to \"owner\" (no card); " +
-				"requesting visibility \"public\" keeps the URL owner-only with pendingPublicApproval=true until the owner confirms a card. " +
+				"and pass command to have Orbit start the app, keep it running with nothing attached, and start it again after each wake. " +
+				"Without command, start the app yourself and verify it is listening with `orbit sandbox exec <id> -- curl localhost:<port>`. " +
+				"The returned URL is owner-only (no card): tell the user \"" + previewWhoCanOpen + "\" " + previewPublicAdvice + " " +
 				"Refused in Plan and Don't Ask modes.",
 			"inputSchema": obj(map[string]interface{}{
 				"id": idProp,
@@ -432,11 +451,20 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 					"type":        "string",
 					"description": "Optional short label for this preview.",
 				},
+				"command": map[string]interface{}{
+					"type": "string",
+					"description": "Optional shell command that starts the app on port, such as `python3 -m http.server 8080 --directory /work/dist`. It must stay in the foreground and listen within 45 seconds, " +
+						"or the call answers PREVIEW_START_FAILED. A sandbox supervises one preview command: start several programs from one script. " + previewCommandSecretAdvice,
+				},
+				"cwd": map[string]interface{}{
+					"type":        "string",
+					"description": "Optional absolute directory in the sandbox to run command in (default /work).",
+				},
 				"visibility": map[string]interface{}{
 					"type":        "string",
 					"enum":        []string{"owner", "public"},
 					"default":     "owner",
-					"description": "\"owner\" (default): only the account owner can open it. \"public\": asks the owner to confirm a card; until confirmed, pendingPublicApproval is true and the URL stays owner-only.",
+					"description": "\"owner\" (default): only the account owner can open it. \"public\": asks the owner to confirm a card, or is refused PREVIEW_PUBLIC_OFF where the server allows no public previews; until confirmed, pendingPublicApproval is true and the URL stays owner-only.",
 				},
 				"publicMinutes": map[string]interface{}{
 					"type":        "integer",
@@ -684,7 +712,8 @@ func sandboxRequest(name string, args map[string]interface{}) (method, path stri
 		if !present {
 			return "", "", nil, errors.New("sandbox_expose needs port (1024-65535)")
 		}
-		body := map[string]interface{}{"port": port}
+		body := pick("command", "cwd")
+		body["port"] = port
 		if previewName := strings.TrimSpace(getString(args, "name")); previewName != "" {
 			body["name"] = previewName
 		}
