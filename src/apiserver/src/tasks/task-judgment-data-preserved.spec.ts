@@ -4349,7 +4349,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2485_google_password_flow',
       // 2486 adds account.closed_at, nullable with no default: when an owner deleted the team. No row is written, and no task,
       // preserved relation, trigger, function or DONE fence is named.
-      '2486_team_closed_at'],
+      '2486_team_closed_at',
+      // 2488 creates `billing_account` and `billing_period`, both empty, and widens a CHECK on `managed_sandbox` by one hold.
+      // No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2488_billing_accounts_and_periods'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

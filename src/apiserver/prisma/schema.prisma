@@ -606,6 +606,14 @@ enum AccountPlan {
   @@map("account_plan")
 }
 
+/// The currencies Orbit has a price list for (docs/account-balance-design.md §3.1, migration 2488).
+enum BillingCurrency {
+  USD
+  CNY
+
+  @@map("billing_currency")
+}
+
 enum AccountRole {
   OWNER
   ADMIN
@@ -660,6 +668,7 @@ model Account {
 
   members         AccountMember[]
   invites         AccountInvite[]
+  billing         BillingAccount? // what it pays in and up to how much, and its paid periods (2488)
   workMoveRequests WorkMoveRequest[]
   patDeviceLogins PatDeviceLogin[] // the `orbit login` requests approved in this account (2357)
   // The user a PERSONAL account is; null for a TEAM account. The two ids are the same, so this is no foreign key in the
@@ -779,6 +788,54 @@ model Account {
   conditions            Condition[]
 
   @@map("account")
+}
+
+/// How an account is billed (docs/account-balance-design.md §6.1, migration 2488), made when an administrator starts its
+/// first plan and read only while ORBIT_BILLING_ENABLED is on. Amounts are whole millionths of the currency. Erasing the
+/// account clears `accountId` and leaves the row and its periods, which then name nobody.
+model BillingAccount {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  accountId      String?         @unique @map("account_id") @db.Uuid
+  currency       BillingCurrency
+  // The most extra usage may cost in each period. Null: no cap was set. 0: no extra usage.
+  spendCapMicros BigInt?         @map("spend_cap_micros")
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  account Account?        @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  periods BillingPeriod[]
+
+  @@map("billing_account")
+}
+
+/// One period of a paid plan with the terms it was sold on (docs/account-balance-design.md §3), which limits and charges
+/// read and never the current price list. `billing_period_terms_chk` lives only in the migration.
+model BillingPeriod {
+  id                  String          @id @default(uuid(7)) @db.Uuid
+  billingAccountId    String          @map("billing_account_id") @db.Uuid
+  startsAt            DateTime        @map("starts_at") @db.Timestamptz(3)
+  // Moved to the moment an administrator ends the plan.
+  endsAt              DateTime        @map("ends_at") @db.Timestamptz(3)
+  // The day of the month the plan was started on, so that Jan 31, Feb 28 is followed by Mar 31.
+  anchorDay           Int             @map("anchor_day")
+  plan                AccountPlan
+  // TEAM only. More seats change it at once.
+  seats               Int?
+  // Fewer seats, from the next period on; null when it starts with as many.
+  nextSeats           Int?            @map("next_seats")
+  // The plan's core-hours in whole millicore-milliseconds, with those of seats added since the start.
+  includedMillicoreMs BigInt          @map("included_millicore_ms")
+  currency            BillingCurrency
+  // The price of a month of the plan (of one seat of it, for TEAM), and of an extra core-hour.
+  priceMicros         BigInt          @map("price_micros")
+  coreHourPriceMicros BigInt          @map("core_hour_price_micros")
+  // An administrator's period, which the renewal job follows with the next. False once it has, or once the plan was ended.
+  renews              Boolean
+  createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  billingAccount BillingAccount @relation(fields: [billingAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([billingAccountId, startsAt])
+  @@map("billing_period")
 }
 
 /// A person in an account, and their role there (docs/team-design.md §4, migration 2342). A PERSONAL account has one:
