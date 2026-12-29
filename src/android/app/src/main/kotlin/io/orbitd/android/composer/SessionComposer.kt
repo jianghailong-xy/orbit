@@ -70,6 +70,8 @@ import io.orbitd.android.core.i18n.generated.Common
 import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.protocol.PermissionModes
 import io.orbitd.android.core.realtime.SessionState
+import io.orbitd.android.core.teams.AccountRole
+import io.orbitd.android.core.teams.TeamAccounts
 import io.orbitd.android.management.LocalSmartSelection
 import io.orbitd.android.management.LocalTranslation
 import io.orbitd.android.management.LocalPromptOptimizer
@@ -81,6 +83,9 @@ import io.orbitd.android.reader.SteerDelivery
 import io.orbitd.android.reader.UnreadSteer
 import io.orbitd.android.reader.queuedTail
 import io.orbitd.android.reader.turnsOnTheirWay
+import io.orbitd.android.tasks.TaskDetailCopy
+import io.orbitd.android.teams.LocalAccounts
+import io.orbitd.android.teams.ViewerComposer
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -96,6 +101,8 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
     openTranslationSettings: (() -> Unit)? = null,
     /** The page's own placeholder, over the composer's: a new account's welcome card (WelcomeCopy.WELCOME_PLACEHOLDER). */
     placeholder: String? = null) {
+    val accounts = LocalAccounts.current
+    accounts.team?.takeIf { it.role == AccountRole.VIEWER }?.let { ViewerComposer(it); return }
     val model = remember(app, handle, sessionId) { app.composer(handle, sessionId, target) }
     val l10n = LocalOrbitL10n.current
     val words = composerWords()
@@ -351,7 +358,6 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
     // The plan's binding window, which the gauge draws beside the ring once the catalogue that reports it is in.
     val planRow = state.catalog?.usage(effective)?.let { io.orbitd.android.management.bindingRow(it, System.currentTimeMillis(), effective.text("model")) }
     var modeMenu by remember { mutableStateOf(false) }
-    val focused = inputFocused && imeUp
     // The band under the card is the page's own colour (iOS `ComposerBand`): a tonal elevation tinted it grey-blue apart from the page.
     // Not a Surface: a Surface clips to itself, and the card's light-mode shadow spreads over the page above the band, as on iOS.
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
@@ -394,7 +400,7 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
             // The card: optional docked notice strip, staged attachments, the text across its whole width, and the toolbar pinned
             // to its foot. The text grows upward and the toolbar never moves, so `+` and Send stay where the thumb left them.
             Column(Modifier.weight(1f, fill = false).fillMaxWidth().composerCardLift().clip(ComposerCardShape).background(composerCardColor())
-                .border(1.dp, composerCardBorder(focused), ComposerCardShape).testTag("composer-card")) {
+                .border(1.dp, composerCardBorder(), ComposerCardShape).testTag("composer-card")) {
                 // Docked header strip inside the composer card (shared with iOS `ComposerView`): Completed reopen and blocked-send
                 // notices sit inside the card's top border instead of floating between the worktree bar and composer.
                 if (blockedMessage != null) {
@@ -494,6 +500,8 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                                                 target?.isMachineDraft == true || (target != null && MachineSetup.standsInForMachine(detail)) ->
                                                     detail.text("name")?.takeIf { it.isNotEmpty() }?.let { MachineSetupCopy.composerPlaceholderFor(it, l10n) } ?: l10n.t(Sessions.composerMessagePlaceholder)
                                                 target == null && running && engine == CursorRuntime.ENGINE -> CursorRuntime.runningPlaceholder(l10n)
+                                                // A person in several accounts is told which one they are asking in.
+                                                accounts.several -> accounts.current?.let(TeamAccounts::ask) ?: l10n.t(Sessions.composerMessagePlaceholder)
                                                 else -> l10n.t(Sessions.composerMessagePlaceholder)
                                             }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }

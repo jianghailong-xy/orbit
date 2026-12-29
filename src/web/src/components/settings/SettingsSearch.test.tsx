@@ -406,6 +406,22 @@ describe('Settings search', () => {
     }
   });
 
+  it("finds a team's audit log for somebody who may read it", () => {
+    const sources = { runners: [], keys: [], workspaces: [] };
+    expect(searchSettings('audit', sources)).toEqual([]);
+    expect(searchSettings('audit', { ...sources, audited: true })).toEqual([
+      { title: 'Team', hits: [expect.objectContaining({ label: 'Audit log', to: '/settings/team/audit-log' })] },
+    ]);
+    // Inside a team account, Members, Visibility, Pushing to GitHub and (for admins) Audit log share one group under the team's name.
+    expect(searchSettings('members', { ...sources, team: { name: 'Harbor', manages: false } })).toEqual([
+      { title: 'Harbor', hits: [expect.objectContaining({ label: 'Members', to: '/settings/team/members' })] },
+    ]);
+    expect(searchSettings('audit', { ...sources, audited: true, team: { name: 'Harbor', manages: false } })).toEqual([]);
+    expect(searchSettings('audit', { ...sources, audited: true, team: { name: 'Harbor', manages: true } })).toEqual([
+      { title: 'Harbor', hits: [expect.objectContaining({ label: 'Audit log', to: '/settings/team/audit-log' })] },
+    ]);
+  });
+
   it('finds Sandboxes and Storage under Resources, and Profile under Profile', () => {
     const withBoth = searchSettings('sandbox', { runners: [], keys: [], workspaces: [], drive: true, sandboxes: true });
     expect(withBoth.map((g) => g.title)).toEqual(['Resources']);

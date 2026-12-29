@@ -357,6 +357,11 @@ test('the owner channel refuses a personal access token door by door and field b
     { route: 'POST /help/ask/:id/checks/:checkId/discard', path: `/help/ask/${nobody()}/checks/${nobody()}/discard`, login: 404 },
     { route: 'POST /help/ask/:id/actions/:actionId/approve', path: `/help/ask/${nobody()}/actions/${nobody()}/approve`, login: 404 },
     { route: 'POST /help/ask/:id/actions/:actionId/dismiss', path: `/help/ask/${nobody()}/actions/${nobody()}/dismiss`, login: 404 },
+    // Send feedback; help-ask-feedback.pg.spec.ts presses it for real, with a token and for a session.
+    {
+      route: 'POST /help/ask/:id/feedback/:feedbackId', path: `/help/ask/${nobody()}/feedback/${nobody()}`,
+      body: { feedback: 'bug', title: 'x', report: 'x', includePage: false }, login: 404,
+    },
     { route: 'GET /account-secrets', path: '/account-secrets', login: 200 },
     { route: 'GET /account-secrets/grants', path: '/account-secrets/grants?removed=30d', login: 200 },
     {
@@ -392,6 +397,8 @@ test('the owner channel refuses a personal access token door by door and field b
       body: { behavior: 'allow' },
       login: 404,
     },
+    { route: 'GET /account/approvals', path: '/account/approvals', login: 200 },
+    { route: 'POST /account/approvals/:approvalId/decision', path: `/account/approvals/${nobody()}/decision`, body: { behavior: 'allow' }, login: 404 },
     // Session guests (docs/session-guests-design.md §3): the People list, inviting by email, removing.
     // Run now: this session's runner never beat, so the door itself refuses the login, 409 RUN_NOW_REFUSED (a free slot
     // would not start it); queued-run-now.pg.spec.ts presses it for real.

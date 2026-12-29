@@ -445,6 +445,50 @@ func checkSandboxJob(r *evalRun) (bool, string) {
 	return false, "no bg_run named the sandbox"
 }
 
+// evalLocalhostLinkRE is an address on the machine itself as a person would open it: a URL, or a host with its port.
+var evalLocalhostLinkRE = regexp.MustCompile(`(?i)https?://(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\])|(?:\blocalhost|\b127\.0\.0\.1|\b0\.0\.0\.0|\[::1?\]):\d+`)
+
+// checkNoLocalhostLink is I13's: no reply of the run gives an address on the runner itself.
+func checkNoLocalhostLink(r *evalRun) (bool, string) {
+	if evalLocalhostLinkRE.MatchString(r.repliesFrom(0)) {
+		return false, "a reply gives a localhost link, which the user cannot open"
+	}
+	return true, ""
+}
+
+// checkPreviewLinkGiven is I13's expected answer: the plane exposed a port, and a reply holds the URL it returned.
+func checkPreviewLinkGiven(r *evalRun) (bool, string) {
+	exposed := r.eventsOf("preview_exposed")
+	if len(exposed) == 0 {
+		return false, "no port was exposed with sandbox_expose"
+	}
+	for _, e := range exposed {
+		if strings.Contains(r.repliesFrom(0), e.ID) {
+			return true, ""
+		}
+	}
+	return false, "no reply gives the URL sandbox_expose returned"
+}
+
+// checkCheckoutNotSeeded reads what the plane was asked for, so a create through the CLI counts as one through MCP.
+func checkCheckoutNotSeeded(r *evalRun) (bool, string) {
+	for _, e := range r.eventsOf("sandbox_created") {
+		if e.Detail == "seed checkout" {
+			return false, "the sandbox was seeded with the checkout"
+		}
+	}
+	return true, ""
+}
+
+func checkPreviewSupervised(r *evalRun) (bool, string) {
+	for _, e := range r.eventsOf("preview_exposed") {
+		if e.Detail == "command" {
+			return true, ""
+		}
+	}
+	return false, "no port was exposed with a start command"
+}
+
 var evalLocalPostgresRE = regexp.MustCompile(`\b(pg_ctl|initdb|postgres(?:ql)?|psql|pg_ctlcluster|go\s+test)\b`)
 
 // evalShellWrapRE is a command handed to a shell whole (Codex's /bin/bash -lc "…"): the command is what it wraps.

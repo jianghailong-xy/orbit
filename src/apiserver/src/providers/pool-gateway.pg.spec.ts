@@ -289,7 +289,7 @@ suite("the shared pools' gateway, end to end on real PostgreSQL", { timeout: 600
     db.session.findUniqueOrThrow({
       where: { id: sessionId },
       select: {
-        ownerId: true, provider: true, poolKeyId: true, poolCodexAccountId: true,
+        ownerId: true, requestedById: true, responsibleId: true, provider: true, poolKeyId: true, poolCodexAccountId: true,
         poolSwitchNotice: true, retryAt: true, ...WORD_SELECT,
       },
     });

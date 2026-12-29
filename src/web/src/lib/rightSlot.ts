@@ -8,10 +8,13 @@ export interface SlotEntry {
 }
 
 let stack: SlotEntry[] = [];
+/** What "‹" (or Esc) just led back from, until another panel opens or closes. */
+let returnedFrom: SlotEntry['id'] | undefined;
 const listeners = new Set<() => void>();
-function publish(next: SlotEntry[], evicted: SlotEntry[] = []) {
+function publish(next: SlotEntry[], evicted: SlotEntry[] = [], from?: SlotEntry['id']) {
   stack = next;
   for (const entry of evicted.reverse()) entry.onEvict();
+  returnedFrom = from;
   for (const listener of listeners) listener();
 }
 
@@ -22,7 +25,7 @@ function open(entry: SlotEntry, how: 'replace' | 'push') {
 }
 
 function back() {
-  if (stack.length) publish(stack.slice(0, -1), stack.slice(-1));
+  if (stack.length) publish(stack.slice(0, -1), stack.slice(-1), stack.at(-1)!.id);
 }
 
 function closeAll() {
@@ -53,7 +56,7 @@ export function useRightSlot() {
   const entries = useSyncExternalStore(subscribe, read, read);
   const top = entries.at(-1);
   const host = entries.find(entry => entry.host)?.host;
-  return { top: top && host ? { ...top, host } : top, below: entries.at(-2), open, back, closeAll };
+  return { top: top && host ? { ...top, host } : top, below: entries.at(-2), returnedFrom, open, back, closeAll };
 }
 
 /** Reflect a page's URL/device state on mount and release its entry on navigation. */
@@ -78,7 +81,7 @@ export function useSlotOccupant(id: SlotEntry['id'], active: boolean, onEvict: (
   useLayoutEffect(() => {
     const entry = stack.find(item => item.id === id);
     if (active && entry && (entry.host !== host || entry.backLabel !== backLabel)) {
-      publish(stack.map(item => item === entry ? { ...item, host, backLabel } : item));
+      publish(stack.map(item => item === entry ? { ...item, host, backLabel } : item), [], returnedFrom);
     }
   }, [active, id, host, backLabel]);
 }

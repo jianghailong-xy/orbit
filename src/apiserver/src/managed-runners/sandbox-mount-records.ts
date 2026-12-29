@@ -1,6 +1,7 @@
 import { uuidToBase62 } from '@orbit/shared';
 import type { ManagedSandboxExecState, ManagedSandboxMountMode, Prisma, PrismaClient } from '@prisma/client';
 
+import { hiddenFromReaders } from '../auth/work-visibility';
 import type { KubeExec, SandboxKubeClient } from './kube-client';
 import { inSandboxAccount } from './managed-sandbox-capacity';
 import { SANDBOX_INIT } from './managed-sandbox-pods';
@@ -74,7 +75,10 @@ async function takeMountRow(
     where: { sandboxId: input.sandboxId, state: 'RUNNING', mountMode: { not: null } },
     select: { commandId: true, sessionId: true, mountMode: true, session: { select: { title: true } } },
   });
-  if (live) throw mountExists(live, input);
+  if (live) {
+    const hidden = live.sessionId ? await hiddenFromReaders(tx, input.accountId, input.sessionId, [live.sessionId]) : new Set();
+    throw mountExists(hidden.has(live.sessionId) ? { ...live, session: null } : live, input);
+  }
   const used = await tx.managedSandboxExec.findFirst({ where: { sandboxId: input.sandboxId, commandId: input.mountId }, select: { id: true } });
   if (used) throw new ExecAttachRefused(409, SANDBOX_MOUNT_ID_USED, `This sandbox has already had a mount or a command with the id ${input.mountId}. Mount with a new id.`);
   await requireAttachRoom(tx, input.sandboxId, now);

@@ -53,13 +53,14 @@ import {
   stepNeverRan,
   stepWaitsUpstream,
 } from '../lib/landingPolicy';
-import { copyText } from '../lib/clipboard';
 import { streamPoll } from '../lib/listBudget';
 import { useLocale } from '../lib/locale';
 import { projectOpenItemsQuery } from '../lib/queries';
 import { dateLocales } from '../lib/timeWords';
 import { AppLink } from './AppLink';
+import { CardAnswer, useAnswersToAnother } from './accounts/WorkInCharge';
 import { LandingStepOutput } from './LandingStepOutput';
+import { LandingStepTerminal } from './LandingStepTerminal';
 import { Alert } from './ui/Alert';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { useLandingDetails } from './LandingDetails';
@@ -619,6 +620,7 @@ export function CandidateReceiptCard({
   projectId,
   variant,
   onOpenSession,
+  onWatchSession,
   onSettled,
   now = Date.now(),
   defaultExpanded,
@@ -630,6 +632,7 @@ export function CandidateReceiptCard({
   projectId: string;
   variant: 'inline' | 'window';
   onOpenSession?: (sessionId: string) => void;
+  onWatchSession?: (sessionId: string) => void;
   onSettled?: () => void;
   now?: number;
   defaultExpanded?: boolean;
@@ -685,10 +688,6 @@ export function CandidateReceiptCard({
     window.addEventListener('click', onClick, true);
     return () => window.removeEventListener('click', onClick, true);
   }, [details]);
-  const [copiedStep, setCopiedStep] = useState<string | null>(null);
-  const copyCommand = async (stepId: string, command: string) => {
-    if (await copyText(command)) setCopiedStep(stepId);
-  };
 
   const prevStateRef = useRef(candidate.state);
   useEffect(() => {
@@ -971,7 +970,7 @@ export function CandidateReceiptCard({
               <path d="M2.5 4.75 8 7.75l5.5-3M8 7.75v6.5" />
             </svg>
             <span>{COPY.SANDBOX_BADGE}</span>
-            {sandbox.detail ? <span className="candidate-sandbox-image">{`· ${sandbox.detail}`}</span> : null}
+            {sandbox.detail && !details ? <span className="candidate-sandbox-image">{`· ${sandbox.detail}`}</span> : null}
           </span>
         ) : null}
         {step.status === 'REUSED' ? (
@@ -985,7 +984,7 @@ export function CandidateReceiptCard({
         ) : null}
         {step.quiet && (step.kind === 'AGENT_CHECK' || hasActiveJob) ? (
           <span className="candidate-quiet-badge" data-quiet="true">
-            {`${COPY.QUIET_BADGE} · ${quietLivenessLabel(step.quietSeconds, t)}`}
+            {details ? quietLivenessLabel(step.quietSeconds, t) : `${COPY.QUIET_BADGE} · ${quietLivenessLabel(step.quietSeconds, t)}`}
           </span>
         ) : null}
       </>
@@ -1000,7 +999,7 @@ export function CandidateReceiptCard({
       <SessionLinkAction
         sessionId={step.verifierSessionId}
         label={`${step.status === 'RUNNING' ? COPY.WATCH : stepFailed ? COPY.SCREENSHOT : COPY.REPORT} ›`}
-        onOpenSession={onOpenSession}
+        onOpenSession={step.status === 'RUNNING' && onWatchSession ? onWatchSession : onOpenSession}
       />
     ) : null;
     if (details) {
@@ -1036,21 +1035,20 @@ export function CandidateReceiptCard({
           {open ? (
             <div className="candidate-step-body" data-step-opened={step.id}>
               {step.why ? <div className="candidate-step-sub">{t('projects.landingDetailsWhy', { why: step.why })}</div> : null}
+              {sandbox ? <div className="candidate-step-sub">{sandbox.title}</div> : null}
               {said ? <div className="candidate-step-said">{said}</div> : null}
               {command ? (
-                <>
-                  <pre className="candidate-step-command" tabIndex={0}>{command}</pre>
-                  <button type="button" className="candidate-link-btn" onClick={() => void copyCommand(step.id, command)}>
-                    {copiedStep === step.id ? t('common.guideCopied') : t('common.guideCopyCommand')}
-                  </button>
-                </>
-              ) : null}
-              {step.kind === 'SHELL' && step.integrationJobId && candidate.landingSessionId && step.startedAt ? (
-                <LandingStepOutput
-                  sessionId={candidate.landingSessionId}
-                  jobId={step.integrationJobId}
-                  running={step.status === 'RUNNING'}
-                />
+                <LandingStepTerminal command={command}>
+                  {step.integrationJobId && candidate.landingSessionId && step.startedAt ? (
+                    <LandingStepOutput
+                      sessionId={candidate.landingSessionId}
+                      jobId={step.integrationJobId}
+                      running={step.status === 'RUNNING'}
+                      failed={stepFailed || preexisting}
+                      exitCode={step.exitCode}
+                    />
+                  ) : null}
+                </LandingStepTerminal>
               ) : null}
             </div>
           ) : null}
@@ -1426,41 +1424,44 @@ export function CandidateReceiptCard({
   );
 
   // Only the buttons the server's ownerActions allows (design §2.4): a drawn button is never refused.
-  const ownerBusy = approve.isPending || decline.isPending || clearInjection.isPending;
+  const theirs = useAnswersToAnother();
+  const ownerBusy = approve.isPending || decline.isPending || clearInjection.isPending || theirs;
   const ownerButtons = ownerActions ? (
-    <span className="candidate-actions">
-      {ownerActions.decline ? (
-        <Button size="small" disabled={ownerBusy} onClick={() => setDeclineOpen(true)}>
-          {REVIEW.DECLINE_ELLIPSIS}
-        </Button>
-      ) : null}
-      {ownerActions.clearInjection ? (
-        <Button
-          variant="primary"
-          size="small"
-          data-clear-injection="true"
-          disabled={ownerBusy}
-          loading={clearInjection.isPending}
-          onClick={() => clearInjection.mutate()}
-        >
-          {REVIEW.LET_AGENTS_CONTINUE}
-        </Button>
-      ) : null}
-      {candidate.approvalQueued ? (
-        <span className="candidate-tree-seal" data-approval-queued="true">{`✓ ${REVIEW.APPROVED_WAITS_FOR_LINE}`}</span>
-      ) : null}
-      {ownerActions.merge ? (
-        <Button
-          variant="primary"
-          size="small"
-          disabled={!candidate.candidateTreeSha || ownerBusy}
-          loading={approve.isPending}
-          onClick={() => approve.mutate()}
-        >
-          {COPY.MERGE_INTO(branch)}
-        </Button>
-      ) : null}
-    </span>
+    <CardAnswer>
+      <span className="candidate-actions">
+        {ownerActions.decline ? (
+          <Button size="small" disabled={ownerBusy} onClick={() => setDeclineOpen(true)}>
+            {REVIEW.DECLINE_ELLIPSIS}
+          </Button>
+        ) : null}
+        {ownerActions.clearInjection ? (
+          <Button
+            variant="primary"
+            size="small"
+            data-clear-injection="true"
+            disabled={ownerBusy}
+            loading={clearInjection.isPending}
+            onClick={() => clearInjection.mutate()}
+          >
+            {REVIEW.LET_AGENTS_CONTINUE}
+          </Button>
+        ) : null}
+        {candidate.approvalQueued ? (
+          <span className="candidate-tree-seal" data-approval-queued="true">{`✓ ${REVIEW.APPROVED_WAITS_FOR_LINE}`}</span>
+        ) : null}
+        {ownerActions.merge ? (
+          <Button
+            variant="primary"
+            size="small"
+            disabled={!candidate.candidateTreeSha || ownerBusy}
+            loading={approve.isPending}
+            onClick={() => approve.mutate()}
+          >
+            {COPY.MERGE_INTO(branch)}
+          </Button>
+        ) : null}
+      </span>
+    </CardAnswer>
   ) : null;
 
   const candidateTree = treeSha7 ? t('projects.landingCardCandidateTree', { sha: treeSha7 }) : null;

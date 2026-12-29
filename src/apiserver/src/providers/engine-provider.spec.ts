@@ -526,6 +526,7 @@ test('T3 providers: a DeepSeek key is connection-tested on Anthropic Messages wh
 test('T3 providers: an older client connecting DeepSeek Harness gets a DeepSeek key, named for the vendor', async () => {
   const rows: Array<Record<string, unknown>> = [{ id: 'existing', ownerId: OWNER, slug: 'deepseek', label: 'DeepSeek', presetSlug: 'deepseek' }];
   const prisma = {
+    $transaction: async (work: (tx: object) => unknown): Promise<unknown> => work(prisma),
     modelProvider: {
       findMany: async ({ where }: { where: Record<string, unknown> }) =>
         where.presetSlug ? rows.filter((row) => row.presetSlug === where.presetSlug) : rows.map((row) => ({ slug: row.slug })),

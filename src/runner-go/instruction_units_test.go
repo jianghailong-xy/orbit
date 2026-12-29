@@ -438,6 +438,7 @@ func TestPreviewAndServiceInstructionUnitsAreCapabilityGated(t *testing.T) {
 	}
 
 	longest := on
+	longest.ManagedRunner = true
 	longest.Role = roleTaskRun
 	longest.InsideRecordedWork = true
 	longest.Watches = true
@@ -451,6 +452,40 @@ func TestPreviewAndServiceInstructionUnitsAreCapabilityGated(t *testing.T) {
 	for _, p := range strings.Split(text, "\n\n") {
 		if len(p) > codexContextValueMaxBytes {
 			t.Errorf("a paragraph of %d bytes does not fit one Codex context value (%d)", len(p), codexContextValueMaxBytes)
+		}
+	}
+}
+
+// Only a session on an Orbit Cloud runner that is served sandbox_expose is told that the user cannot open this
+// machine's localhost: on the user's own computer localhost is the right answer.
+func TestCloudRunnerSessionsAreToldLocalhostIsNotTheUsers(t *testing.T) {
+	system := func(generation string, preview bool, profile EngineProfile) string {
+		t.Setenv(envManagedRunnerGeneration, generation)
+		job := &ClaimedSession{SessionID: "s-cloud", SandboxEnabled: true, PreviewEnabled: preview, Agent: AgentExecConfig{Env: map[string]string{}}}
+		return compose(job.sessionShape(testOrbitExe), profile).System
+	}
+	for _, want := range []string{"cannot open this machine's localhost", "sandbox_expose", previewWhoCanOpen} {
+		if !strings.Contains(cloudLocalhostInstructionLine, want) {
+			t.Errorf("the Cloud runner line does not say %q", want)
+		}
+	}
+	for _, profile := range engineProfiles {
+		cloud := system("3", true, profile)
+		if strings.Count(cloud, cloudLocalhostInstructionLine) != 1 {
+			t.Errorf("%s: a Cloud runner session is not told once that its localhost is out of reach", profile.Engine)
+		}
+		local := system("", true, profile)
+		if strings.Contains(local, "localhost") {
+			t.Errorf("%s: a session on the user's own computer is told about localhost", profile.Engine)
+		}
+		if strings.Replace(cloud, cloudLocalhostInstructionLine+"\n\n", "", 1) != local {
+			t.Errorf("%s: a Cloud runner session differs from a local one by more than the localhost line", profile.Engine)
+		}
+		if got := system("3", false, profile); strings.Contains(got, "localhost") {
+			t.Errorf("%s: a Cloud runner session without sandbox_expose is told to use it", profile.Engine)
+		}
+		if strings.Contains(local, "requires an owner card") {
+			t.Errorf("%s: the preview line still promises public access for an owner card", profile.Engine)
 		}
 	}
 }

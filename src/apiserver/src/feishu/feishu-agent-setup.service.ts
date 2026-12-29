@@ -35,16 +35,16 @@ export class FeishuAgentSetupService {
   ) {}
 
   /** Whether `Set up with Orbit agent` can launch a browser-capable setup session for this account now. */
-  async isReady(ownerId: string): Promise<boolean> {
-    return (await browserSetupTarget(this.prisma, this.browserGate, ownerId)) !== null;
+  async isReady(ownerId: string, actorId: string): Promise<boolean> {
+    return (await browserSetupTarget(this.prisma, this.browserGate, ownerId, actorId)) !== null;
   }
 
   /** Start a dedicated setup session on the account's Cloud Browser managed runner. */
-  async start(ownerId: string): Promise<FeishuAgentSetupResponse> {
+  async start(ownerId: string, actorId: string): Promise<FeishuAgentSetupResponse> {
     if (!(await this.apps.allowed())) {
       throw new ForbiddenException({ code: FEISHU_NOT_ALLOWED, message: FEISHU_NOT_ALLOWED_MESSAGE });
     }
-    const target = await browserSetupTarget(this.prisma, this.browserGate, ownerId);
+    const target = await browserSetupTarget(this.prisma, this.browserGate, ownerId, actorId);
     if (!target) {
       throw new ConflictException({
         code: FEISHU_AGENT_SETUP_UNAVAILABLE,
@@ -65,7 +65,7 @@ export class FeishuAgentSetupService {
         assignedRunnerId: target.runnerId,
         prompt,
         title,
-      });
+      }, { requestedById: actorId });
       return {
         sessionId: created.id,
         workspaceId: target.workspaceId,

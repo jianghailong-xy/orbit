@@ -42,10 +42,13 @@ export interface AndroidPushPayload {
   category?: string;
   threadId?: string;
   kind?: string;
-  /** Session count, with the same needs-you predicate as APNs; launcher badges are optional. */
+  /** Session count over every account the person is in, with the same needs-you predicate as APNs; launcher badges are optional. */
   badge?: number;
   /** Remove only needs-you notifications for these sessions, not unrelated finished/message alerts. */
   clearSessions?: string[];
+  /** The account the alert came from, when the person is in more than one. `title` already carries its name. */
+  accountID?: string;
+  accountName?: string;
   sessionID?: string;
   projectID?: string;
   openItemID?: string;

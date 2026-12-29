@@ -33,6 +33,7 @@ const codexRunner = {
   defaultRemoved: null,
   accountPauses: null,
   planUsage: null,
+  noLoginFor: null,
 };
 
 const builtinClaude = (workspaceEnv: Record<string, string> | null, sessionEnv?: unknown) =>

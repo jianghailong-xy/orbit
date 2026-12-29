@@ -1,6 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { createCipheriv, createECDH, createHmac, createPrivateKey, randomBytes, sign, type KeyObject } from 'node:crypto';
 import { WEB_PUSH_VERSION, uuidToBase62, type WebPushMessage } from '@orbit/shared';
+import { titleNamingAccount } from './push-account';
 
 /** One send's budget, as FCM's: the runner's notify/MCP call waits at most 20 s in all. */
 const SEND_TIMEOUT_MS = 10_000;
@@ -62,7 +63,7 @@ export function webPushMessage(body: string, type: 'alert' | 'background', colla
     : '/';
   // The same tag Android uses as its notification key, so the same events replace each other in the tray.
   const tag = collapseId ?? (routing.kind === 'approval' && id('sessionID') ? `approval-${id('sessionID')}` : `${String(routing.kind ?? 'alert')}-${Date.now()}`);
-  return { v: WEB_PUSH_VERSION, type: 'alert', title: alert.title ?? 'Orbit', body: alert.body ?? '', tag, url };
+  return { v: WEB_PUSH_VERSION, type: 'alert', title: titleNamingAccount(alert.title ?? 'Orbit', routing.accountName), body: alert.body ?? '', tag, url };
 }
 
 /**

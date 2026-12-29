@@ -70,6 +70,8 @@ object ManagementFixture {
     @Volatile var runnerAlias = "Old alias"
     @Volatile var runnerCapacity = 2
     @Volatile var poolLabel = "Team Codex"
+    /** The pool a team has, listed among the shared ones and read by its id; null leaves the account its own pool. */
+    @Volatile var teamPool: String? = null
     @Volatile var theme = "system"
     @Volatile var uiLanguage: String? = null
     @Volatile var shareFails = false
@@ -131,6 +133,19 @@ object ManagementFixture {
     val agentFixBodies = CopyOnWriteArrayList<String>()
     @Volatile var onAgentFix: (String) -> Unit = {}
     @Volatile var agentFixRefusal: String? = null
+    /** GET runners/:id/teams' body; null answers 404, as for a runner that is not the person's own. PUT and DELETE …/teams/:teamId, as
+     * "<method> <teamId> <body>" in order, run [onTeamWrite] with it — as the server's next read then says — or, given
+     * [teamWriteRefusal], are refused 409 in those words. */
+    @Volatile var runnerTeams: String? = null
+    val teamWrites = CopyOnWriteArrayList<String>()
+    @Volatile var onTeamWrite: (String) -> Unit = {}
+    @Volatile var teamWriteRefusal: String? = null
+    /** PUT runners/:id/assignee's bodies, in order: each runs [onAssign] — as the server's next read then says — or, given
+     * [assignRefusal], is refused 409 in those words. POST runners/:id/login is refused 409 in [loginRefusal]'s. */
+    val assignBodies = CopyOnWriteArrayList<String>()
+    @Volatile var onAssign: () -> Unit = {}
+    @Volatile var assignRefusal: String? = null
+    @Volatile var loginRefusal: String? = null
     /** POST runners/:id/install's bodies, in order; each answers the relay as pending for its engine. */
     val installBodies = CopyOnWriteArrayList<JsonObject>()
     /** Check again (POST runners/:id/region-check, docs/claude-region-check-contract.md §7): answered with when it was asked, after
@@ -167,7 +182,7 @@ object ManagementFixture {
     @Volatile private var opened = 0
 
     fun reset() {
-        calls.clear(); workspaceName = "Alpha"; runnerAlias = "Old alias"; runnerCapacity = 2; poolLabel = "Team Codex"; theme = "system"; uiLanguage = null; shareFails = false; accessFails = false
+        calls.clear(); workspaceName = "Alpha"; runnerAlias = "Old alias"; runnerCapacity = 2; poolLabel = "Team Codex"; teamPool = null; theme = "system"; uiLanguage = null; shareFails = false; accessFails = false
         wikiLinks = false
         viewerRole = "ADMIN"; viewerCreates = true; membersCanAdd = false; membersCanAddAccounts = false; loginState = "ACTIVE"
         secondRunner = false; runnerOnline = true; runnerTwoOnline = true; runnerOrder = listOf(RUNNER, RUNNER_TWO); removedRunners = emptySet(); selfUpdate = null
@@ -175,6 +190,8 @@ object ManagementFixture {
         codeSent = """{"status":"done"}"""; onCode = {}; loginBodies.clear(); pauseBodies.clear(); installBodies.clear(); onRegionCheck = {}
         defaultRemoveRefusal = null; setDefaultRefusal = null; restoreFails = false; signOutRefusal = null; onAccountWrite = {}; onEngineDismiss = {}; dismissLatest = "0.169.0"
         agentFixBodies.clear(); onAgentFix = {}; agentFixRefusal = null
+        assignBodies.clear(); onAssign = {}; assignRefusal = null; loginRefusal = null
+        runnerTeams = null; teamWrites.clear(); onTeamWrite = {}; teamWriteRefusal = null
         deviceStatus = "PENDING"; deviceConflict = false; deviceLastSeen = null; deviceGate = null; deviceGone = false
         drop = CompletableDeferred(); opened = 0
         queries.clear(); modelRouting = null; optimizeFor = null; relaxBlockedPins = null; cardFreeTaskCreates = null; recaps = null; accessTokens = emptyList(); accessTokensFail = false; providerCatalog = "[]"; providersMine = "[]" ; accountHealth = """{"blocks":[]}"""
@@ -328,11 +345,13 @@ object ManagementFixture {
                 ok(runner())
             }
             "runners/$RUNNER/login" -> when (api.method) {
-                HttpMethod.POST -> { loginBodies += body(); loginRelay = loginStarted; ok(loginRelay) }
+                HttpMethod.POST -> { loginBodies += body(); loginRefusal?.let { fail(409, it) } ?: run { loginRelay = loginStarted; ok(loginRelay) } }
                 HttpMethod.DELETE -> { loginRelay = """{"status":"cancelled"}"""; ok(loginRelay) }
                 else -> ok(loginRelay)
             }
             "runners/$RUNNER/login/code" -> { loginBodies += body(); loginRelay = codeSent; onCode(); ok(loginRelay) }
+            "runners/$RUNNER/teams" -> runnerTeams?.let(::ok) ?: fail(404, "runner not found")
+            "runners/$RUNNER/assignee" -> { assignBodies += api.body!!.decodeToString(); assignRefusal?.let { fail(409, it) } ?: run { onAssign(); ok("{}") } }
             "runners/$RUNNER/self-update" -> ok("""{"requestedAt":"$now"}""")
             "runners/$RUNNER/install" -> { installBodies += body(); ok("""{"status":"pending","engine":${body()["engine"]},"mode":"install"}""") }
             "runners/$RUNNER/region-check" -> { onRegionCheck(); ok("""{"requestedAt":"$now"}""") }
@@ -346,10 +365,10 @@ object ManagementFixture {
                 api.method == HttpMethod.DELETE -> ok("{}")
                 else -> ok(link())
             }
-            "providers/pools" -> ok(pools())
+            "providers/pools" -> ok(if (teamPool == null) pools() else "[]")
             "share-links" -> ok(links(api.query))
-            "providers/shared-pools" -> ok("[]")
-            "providers/shared-pools/$POOL" -> if (accessFails) fail(503, "pool read failed") else ok(access())
+            "providers/shared-pools" -> ok(teamPool?.let { "[$it]" } ?: "[]")
+            "providers/shared-pools/$POOL" -> if (accessFails) fail(503, "pool read failed") else ok(teamPool ?: access())
             else -> when {
                 path.startsWith("runners/$RUNNER/attention/") && path.endsWith("/fix") && api.method == HttpMethod.POST -> path.split('/')[3].let { kind ->
                     agentFixBodies += "$kind ${api.body!!.decodeToString()}"
@@ -357,6 +376,10 @@ object ManagementFixture {
                         onAgentFix(kind)
                         ok("""{"sessionId":"$SESSION","workspaceId":"$WORKSPACE","workspaceName":"orbit-dev","title":"Fix: $kind"}""")
                     }
+                }
+                path.startsWith("runners/$RUNNER/teams/") -> "${api.method} ${path.split('/')[3]} ${api.body?.decodeToString().orEmpty()}".trim().let { write ->
+                    teamWrites += write
+                    teamWriteRefusal?.let { fail(409, it) } ?: run { onTeamWrite(write); ok("{}") }
                 }
                 path.startsWith("runners/$RUNNER/engines/") && path.endsWith("/update-warning/dismiss") && api.method == HttpMethod.POST ->
                     path.split('/')[3].let { engine -> onEngineDismiss(engine); ok("""{"engine":"$engine","latest":"$dismissLatest"}""") }

@@ -280,7 +280,7 @@ test('hosted services reconcile across cutover, Pod loss and account deletion', 
 
   await t.test('admin account deletion purges service resources and rows', async () => {
     const admin = new AdminController(prisma, undefined as never, undefined as never, undefined, undefined, undefined, { ...sandboxRuntime, lifecycle: world.lifecycle }, lifecycle);
-    assert.deepEqual(await admin.deleteUser({ userId: outsider, email: 'admin@example.invalid' }, owner.id), { id: owner.id, deleted: true });
+    assert.deepEqual(await admin.deleteUser({ ownerId: outsider, actorId: outsider, email: 'admin@example.invalid' }, owner.id), { id: owner.id, deleted: true });
     assert.equal(await db.managedService.count({ where: { accountId: owner.id } }), 0);
     assert.equal(await db.managedSandboxRoute.count({ where: { serviceId: promotedId } }), 0);
     assert.equal(await db.managedServiceSecret.count({ where: { serviceId: image.id } }), 0);
@@ -294,7 +294,7 @@ test('hosted services reconcile across cutover, Pod loss and account deletion', 
     const service = await lifecycle.create({ accountId: user.id }, { ...request, name: 'Disable test' });
     await until(service.id, 'RUNNING');
     const admin = new AdminController(prisma, undefined as never, undefined as never);
-    const actor = { userId: outsider, email: 'admin@example.invalid' };
+    const actor = { ownerId: outsider, actorId: outsider, email: 'admin@example.invalid' };
     await admin.setDisabled(actor, user.id, { disabled: true });
     assert.equal((await read(service.id)).stopReason, 'ACCOUNT_DISABLED');
     await admin.setDisabled(actor, user.id, { disabled: false });

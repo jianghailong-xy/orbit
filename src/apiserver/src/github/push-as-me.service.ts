@@ -4,8 +4,10 @@ import type { PushAsMeRefusalView, RunnerGitCredentialAnswer, SessionMergeResult
 import { isLandingTargetPushKind, isOrbitPushAsMeUnavailable, storedRefusal } from '../projects/pull-request-landing';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
+import type { WorkRef } from '../push/work-recipient';
 import { GithubConnectionService, type OwnerTokenRetirement } from './github-connection.service';
-import { GITHUB_GIT_HOST, GithubWorkspaceService, githubRepoPath } from './github-workspace.service';
+import { landingPerson, pushAsMePerson } from './landing-person';
+import { GITHUB_GIT_HOST, GITHUB_REPOSITORY_OF, GithubWorkspaceService, githubRepoPath } from './github-workspace.service';
 
 /** What a PUSH_AS_ME request names (docs/design/protected-branch-landing.md §5.2): one landing's push. */
 export interface PushAsMeRequest {
@@ -50,6 +52,10 @@ const GENERATION = /^[0-9]{1,18}$/;
  *   - a session's Merge: the operation this runner and lease hold (`merge_operation_id`, `merge_operation_owner`) on a
  *     session of this workspace, whose landing setting is PUSH_AS_ME.
  *
+ * In a team "the owner" is the member the landing answers to (landing-person.ts): it is pushed with their connection and
+ * nobody else's, and without one, or before they have allowed the team to use it, it is not handed out as Push as me at
+ * all (docs/team-design.md §8.2). Their answer is read again here, so one withdrawn since the hand-out answers no token.
+ *
  * "Once" is a compare-and-set on the attempt's own row (`owner_token_generation`, `merge_owner_token_for`), taken before
  * the token is read: a second request is refused, recorded and announced to the owner, and the runner whose request
  * lost then falls back to a pull request. The token is never cached here, logged or put in an error.
@@ -62,7 +68,7 @@ export class PushAsMeService {
    * the token stored before its refresh, which is the one handed out unless something rotated it meanwhile, and this
    * names that other one too. Kept for a token's lifetime at most, and in this process only.
    */
-  private readonly handed = new Map<string, { token: string; at: number }>();
+  private readonly handed = new Map<string, { token: string; personId: string; at: number }>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -76,8 +82,8 @@ export class PushAsMeService {
     const leaseOwner = (input.leaseOwner ?? '').trim();
     if (!UUID.test(leaseOwner)) throw refused('A Push as me request names the lease it holds.');
     const attachment = await this.prisma.workspaceMachine.findFirst({
-      where: { workspaceId: input.workspaceId, runnerId: runner.id, ownerId: runner.ownerId, deletedAt: null, workspace: { deletedAt: null } },
-      select: { workspace: { select: { id: true, ownerId: true, source: true, githubRepoId: true, landingMode: true } } },
+      where: { workspaceId: input.workspaceId, runnerId: runner.id, deletedAt: null, workspace: { deletedAt: null } },
+      select: { workspace: { select: { ...GITHUB_REPOSITORY_OF, id: true, source: true, landingMode: true } } },
     });
     const workspace = attachment?.workspace;
     if (!workspace) throw new NotFoundException({ code: 'WORKSPACE_NOT_FOUND', message: 'No workspace of this runner by that id.' });
@@ -88,60 +94,63 @@ export class PushAsMeService {
     if (forJob === (input.sessionId !== undefined)) throw refused('A Push as me request names one landing: a job or a session\'s Merge.');
     // The attempt first, so a request for no live attempt says so before GitHub is asked anything.
     const target = forJob
-      ? await this.jobAttempt(runner, workspace.id, leaseOwner, input)
-      : await this.mergeAttempt(runner, workspace, leaseOwner, input);
-    const fullName = await this.workspaces.repositoryFullName(workspace.ownerId, workspace.githubRepoId.toString());
+      ? await this.jobAttempt(runner, workspace, leaseOwner, input)
+      : await this.mergeAttempt(workspace, leaseOwner, input);
+    const fullName = await this.workspaces.repositoryFullName(workspace);
     if (githubRepoPath(input.path) !== fullName.toLowerCase()) throw refused('That path is not this workspace\'s repository.');
     // Once per attempt: the compare-and-set comes before the token is read, so two racing requests cannot both get it.
+    const personId = await pushAsMePerson(this.prisma, workspace.ownerId, target.work, runner.id);
+    if (personId === null) {
+      throw refused('The member this landing answers to has not allowed this team to push with their GitHub connection, or this runner is another member\'s own.');
+    }
     const won = forJob ? await this.takeJob(target.id, leaseOwner, target.generation as bigint) : await this.takeMerge(target.id, leaseOwner, target.operation as string);
     if (!won) {
-      await this.secondRequest(runner.ownerId, forJob ? `integration job ${target.id} claim ${target.generation}` : `session ${target.id} merge ${target.operation}`);
+      await this.secondRequest(workspace.ownerId, personId, forJob ? `integration job ${target.id} claim ${target.generation}` : `session ${target.id} merge ${target.operation}`);
       throw new ConflictException({
         code: PUSH_AS_ME_ALREADY_ANSWERED,
         message: 'Orbit already answered your GitHub token for this landing, so it refused a second request.',
       });
     }
-    const token = await this.connections.ownerPushToken(workspace.ownerId).catch((error: unknown) => {
+    const token = await this.connections.ownerPushToken(personId).catch((error: unknown) => {
       if (error instanceof ConflictException) throw refused('Your GitHub account is not connected to Orbit any more: connect GitHub again.');
       throw error;
     });
     this.log.log(`owner's GitHub token answered for ${forJob ? `integration job ${target.id} claim ${target.generation}` : `session ${target.id} merge ${target.operation}`}`);
-    this.remember(forJob ? jobKey(target.id, target.generation as bigint) : mergeKey(target.id, target.operation as string), token.token);
+    this.remember(forJob ? jobKey(target.id, target.generation as bigint) : mergeKey(target.id, target.operation as string), token.token, personId);
     return { username: 'x-access-token', password: token.token, expiresAt: token.expiresAt.toISOString() };
   }
 
   /** The integration job a request names, as §5.2 requires it to stand. */
-  private async jobAttempt(runner: { id: string; ownerId: string }, workspaceId: string, leaseOwner: string, input: PushAsMeRequest) {
+  private async jobAttempt(runner: { id: string }, workspace: { id: string; ownerId: string }, leaseOwner: string, input: PushAsMeRequest) {
     const jobId = input.jobId ?? '';
     const generation = input.claimGeneration ?? '';
     if (!UUID.test(jobId) || !GENERATION.test(generation)) throw refused('A Push as me request names its job and claim generation.');
     const [job] = await this.prisma.$queryRaw<Array<{
       id: string; state: string; kind: string; landVia: string | null; runnerId: string | null; leaseOwner: string | null;
-      claimGeneration: bigint; pushReportedGeneration: bigint | null; workspaceId: string | null;
+      claimGeneration: bigint; pushReportedGeneration: bigint | null; workspaceId: string | null; projectId: string;
     }>>(Prisma.sql`
       SELECT j."id", j."state", j."kind", j."land_via" AS "landVia", j."runner_id" AS "runnerId",
              j."claim_lease_owner" AS "leaseOwner", j."claim_generation" AS "claimGeneration",
              j."push_reported_generation" AS "pushReportedGeneration",
-             COALESCE(s."workspace_id", p."coordinator_workspace_id") AS "workspaceId"
+             COALESCE(s."workspace_id", p."coordinator_workspace_id") AS "workspaceId", j."project_id" AS "projectId"
         FROM "project_integration_job" j
         JOIN "project" p ON p."id" = j."project_id"
         LEFT JOIN "session" s ON s."id" = j."session_id"
-       WHERE j."id" = ${jobId}::uuid AND j."owner_id" = ${runner.ownerId}::uuid`);
+       WHERE j."id" = ${jobId}::uuid AND j."owner_id" = ${workspace.ownerId}::uuid`);
     const gen = BigInt(generation);
-    if (!job || job.workspaceId !== workspaceId) throw refused('That landing is not one of this workspace\'s.');
+    if (!job || job.workspaceId !== workspace.id) throw refused('That landing is not one of this workspace\'s.');
     if (!isLandingTargetPushKind(job.kind)) throw refused('Only a landing pushes as you.');
     if (job.state !== 'RUNNING' || job.runnerId !== runner.id || job.leaseOwner !== leaseOwner || job.claimGeneration !== gen) {
       throw refused('This runner does not hold that landing\'s claim.');
     }
     if (job.landVia !== 'PUSH_AS_ME') throw refused('That landing was not handed out to push as you.');
     if (job.pushReportedGeneration !== gen) throw refused('That landing has not reached its push yet.');
-    return { id: job.id, generation: gen, operation: null as string | null };
+    return { id: job.id, generation: gen, operation: null as string | null, work: { projectId: job.projectId } as WorkRef };
   }
 
   /** The session Merge a request names, as §5.2 requires it to stand. */
   private async mergeAttempt(
-    runner: { id: string; ownerId: string },
-    workspace: { id: string; landingMode: string | null },
+    workspace: { id: string; ownerId: string; landingMode: string | null },
     leaseOwner: string,
     input: PushAsMeRequest,
   ) {
@@ -149,7 +158,7 @@ export class PushAsMeService {
     const operation = input.mergeOperationId ?? '';
     if (!UUID.test(sessionId) || !UUID.test(operation)) throw refused('A Push as me request names its session and merge operation.');
     const session = await this.prisma.session.findFirst({
-      where: { id: sessionId, ownerId: runner.ownerId },
+      where: { id: sessionId, ownerId: workspace.ownerId },
       select: { id: true, workspaceId: true, mergeStatus: true, mergeOperationId: true, mergeOperationOwner: true, mergeRecoveryAction: true },
     });
     if (!session || session.workspaceId !== workspace.id) throw refused('That Merge is not one of this workspace\'s.');
@@ -158,7 +167,7 @@ export class PushAsMeService {
     }
     if (session.mergeRecoveryAction) throw refused('A merge recovery pushes with Orbit\'s own credential.');
     if (workspace.landingMode !== 'PUSH_AS_ME') throw refused('Push as me is off for this workspace.');
-    return { id: session.id, generation: null as bigint | null, operation };
+    return { id: session.id, generation: null as bigint | null, operation, work: { sessionId: session.id } as WorkRef };
   }
 
   private async takeJob(jobId: string, leaseOwner: string, generation: bigint): Promise<boolean> {
@@ -202,10 +211,11 @@ export class PushAsMeService {
         },
       });
       if (!job) return null;
+      const personId = await landingPerson(this.prisma, job.ownerId, { projectId: job.projectId });
       // §16 Q1: the push the owner's token was handed out for is over, whatever it came to. Named by the claim it was
       // answered for and not by the row's: an abandon moves the generation on, and so does a takeover.
       if (job.ownerTokenGeneration !== null) {
-        retirement = await this.retire(job.ownerId, jobKey(jobId, job.ownerTokenGeneration), `integration job ${jobId} claim ${job.ownerTokenGeneration}`);
+        retirement = await this.retire(personId, jobKey(jobId, job.ownerTokenGeneration), `integration job ${jobId} claim ${job.ownerTokenGeneration}`);
       }
       if (job.landVia !== 'PUSH_AS_ME') return retirement;
       const accepted = job.state === 'LANDED' && job.pullRequestId === null;
@@ -227,7 +237,7 @@ export class PushAsMeService {
       if (refusal?.via !== 'PUSH_AS_ME' || typeof refusal.message !== 'string') return retirement;
       if (isOrbitPushAsMeUnavailable(refusal.message)) return retirement;
       const branch = (job.kind === 'LAND_PROMOTION' || job.kind === 'LAND_CANDIDATE' ? job.upstreamRef : job.targetRef).replace(/^refs\/heads\//, '');
-      await this.recordRefusal(workspaceId, branch, refusal.message);
+      await this.recordRefusal(workspaceId, personId, branch, refusal.message);
     } catch (error) {
       this.log.warn(`Push as me outcome of job ${jobId} not recorded: ${(error as Error)?.message}`);
     }
@@ -242,17 +252,18 @@ export class PushAsMeService {
         where: { id: sessionId }, select: { ownerId: true, workspaceId: true, mergeOwnerTokenFor: true },
       });
       if (!session) return null;
+      const personId = await landingPerson(this.prisma, session.ownerId, { sessionId });
       // §16 Q1: the Merge this operation was handed the owner's token for has reported back, whatever it came to.
       const operation = dto.operationId ?? null;
       if (operation !== null && session.mergeOwnerTokenFor === operation) {
-        retirement = await this.retire(session.ownerId, mergeKey(sessionId, operation), `session ${sessionId} merge ${operation}`);
+        retirement = await this.retire(personId, mergeKey(sessionId, operation), `session ${sessionId} merge ${operation}`);
       }
       if (dto.landVia !== 'PUSH_AS_ME' || !session.workspaceId) return retirement;
       if (dto.status === 'merged' && dto.pushedAs === 'OWNER') {
         await this.clearRefusal(session.workspaceId);
       } else if (dto.status === 'pull_request') {
         const message = storedRefusal(dto.pushRefusal);
-        if (message && !isOrbitPushAsMeUnavailable(message)) await this.recordRefusal(session.workspaceId, (dto.targetBranch ?? '').trim() || 'main', message);
+        if (message && !isOrbitPushAsMeUnavailable(message)) await this.recordRefusal(session.workspaceId, personId, (dto.targetBranch ?? '').trim() || 'main', message);
       }
     } catch (error) {
       this.log.warn(`Push as me outcome of session ${sessionId}'s merge not recorded: ${(error as Error)?.message}`);
@@ -262,15 +273,16 @@ export class PushAsMeService {
 
   /**
    * §16 Q1: retire the token one attempt was handed — the connection refreshed, then the old token revoked — once.
+   * The connection is the one the token came from, when this process handed it out: the work may have been handed on since.
    * A failure is recorded (logged with the attempt) and changes nothing else: the landing has already ended as it
    * ended, the connection stays, and the attempt's own row still refuses a second handout.
    */
-  private async retire(ownerId: string, key: string, what: string): Promise<OwnerTokenRetirement | null> {
+  private async retire(personId: string, key: string, what: string): Promise<OwnerTokenRetirement | null> {
     const handed = this.handed.get(key);
     if (handed === undefined && this.retiredKeys.has(key)) return null;
     this.handed.delete(key);
     this.retiredKeys.add(key);
-    const retirement = await this.connections.retireOwnerToken(ownerId, handed?.token ?? null);
+    const retirement = await this.connections.retireOwnerToken(handed?.personId ?? personId, handed?.token ?? null);
     if (retirement.failure) {
       this.log.warn(`the owner's GitHub token for ${what} was not fully retired (refreshed: ${retirement.refreshed}, revoked: ${retirement.revoked}): ${retirement.failure}`);
     } else {
@@ -282,11 +294,11 @@ export class PushAsMeService {
   /** The attempts this process already retired a token for: a result sent twice retires once. */
   private readonly retiredKeys = new Set<string>();
 
-  private remember(key: string, token: string): void {
+  private remember(key: string, token: string, personId: string): void {
     const now = Date.now();
     for (const [held, entry] of this.handed) if (now - entry.at > HANDED_TOKEN_MEMORY_MS) this.handed.delete(held);
     if (this.retiredKeys.size > 10_000) this.retiredKeys.clear();
-    this.handed.set(key, { token, at: now });
+    this.handed.set(key, { token, personId, at: now });
   }
 
   private async clearRefusal(workspaceId: string): Promise<void> {
@@ -297,7 +309,7 @@ export class PushAsMeService {
   }
 
   /** Records the refusal on the workspace; the first one on a workspace with none recorded is announced. */
-  private async recordRefusal(workspaceId: string, branch: string, message: string): Promise<void> {
+  private async recordRefusal(workspaceId: string, personId: string, branch: string, message: string): Promise<void> {
     const at = new Date();
     const view: PushAsMeRefusalView = { at: at.toISOString(), branch, message };
     const first = await this.prisma.workspace.updateMany({
@@ -314,16 +326,16 @@ export class PushAsMeService {
       title: FIRST_REFUSAL_ALERT,
       message: `${workspace.name}: GitHub refused the push to ${branch}, so Orbit opened a pull request instead. "${message.slice(0, 200)}"`,
       priority: 'normal',
-    }).catch((error: unknown) => this.log.warn(`first-refusal alert not sent: ${(error as Error)?.message}`));
+    }, personId).catch((error: unknown) => this.log.warn(`first-refusal alert not sent: ${(error as Error)?.message}`));
   }
 
   /** §5.3: a second request is refused, recorded and announced. The record is the log line and the owner's alert. */
-  private async secondRequest(ownerId: string, what: string): Promise<void> {
+  private async secondRequest(ownerId: string, personId: string, what: string): Promise<void> {
     this.log.warn(`refused a second request for the owner's GitHub token: ${what}`);
     await this.push?.notifyOwner(ownerId, {
       title: SECOND_REQUEST_ALERT,
       message: 'The landing opens a pull request instead. If no landing of yours was retrying, disconnect GitHub in Settings and connect it again.',
       priority: 'high',
-    }).catch((error: unknown) => this.log.warn(`second-request alert not sent: ${(error as Error)?.message}`));
+    }, personId).catch((error: unknown) => this.log.warn(`second-request alert not sent: ${(error as Error)?.message}`));
   }
 }

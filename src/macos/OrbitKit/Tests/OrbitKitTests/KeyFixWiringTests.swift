@@ -117,7 +117,7 @@ final class KeyFixWiringTests: XCTestCase {
         XCTAssertTrue(form.contains("if KeyNoModels.applies(to: key) {"))
         XCTAssertTrue(form.contains("Text(\"⚠ \" + l10n.t(OrbitL10n.Settings.providersNoModelsWarning))"))
         XCTAssertTrue(try source("Views/SettingsSheet.swift")
-            .contains("edit: agents.keyEditActions(providerID, fix: { model.openKeyFix($0) }),"))
+            .contains("edit: model.accounts.manages ? agents.keyEditActions(providerID, fix: { model.openKeyFix($0) }) : nil,"))
         let mac = try source("Views/SettingsMacPages.swift")
         let keysPage = try section(mac, from: "struct SettingsMacKeysPage: View {", to: "struct SettingsMacPoolsPage: View {")
         XCTAssertTrue(keysPage.contains("Button { editing = key } label: { row.contentShape(Rectangle()) }"))

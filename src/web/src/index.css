@@ -761,10 +761,11 @@ button.toast--pill:focus-visible {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 52px;
+  height: 56px;
   flex: none;
-  padding: 0 16px;
+  padding: 0 12px 0 8px;
 }
+/* The Mac's brand row still takes its sizes from these two (scripts/gen-mac-tokens.mjs); nothing here draws them. */
 .tp-brand-logo {
   font-size: 22px;
   line-height: 1;
@@ -1502,6 +1503,12 @@ button.toast--pill:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: -2px;
 }
+.tp-user-mark {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  color: var(--text-1);
+}
 .tp-user-name {
   flex: 1;
   min-width: 0;
@@ -1822,8 +1829,6 @@ button.toast--pill:focus-visible {
   }
   .app-nav.collapsed .tp-scroll,
   .app-nav.collapsed .tp-resizer,
-  .app-nav.collapsed .tp-brand-logo,
-  .app-nav.collapsed .tp-brand-name,
   .app-nav.collapsed .tp-user-name {
     display: none;
   }
@@ -1840,9 +1845,13 @@ button.toast--pill:focus-visible {
   .app-nav.collapsed .tp-rail::-webkit-scrollbar {
     display: none;
   }
+  /* The account's mark over the button: its shape and colour still say whose account this is. */
   .app-nav.collapsed .tp-brand {
+    flex-direction: column;
     justify-content: center;
-    padding: 0;
+    gap: 2px;
+    height: auto;
+    padding: 6px 0 0;
   }
   .app-nav.collapsed .tp-collapse-btn {
     margin-left: 0;
@@ -24082,7 +24091,8 @@ a.evidence-decision-receipt-title:hover {
   gap: 16px;
   margin: 10px 0 16px;
 }
-.pool-danger {
+.pool-danger,
+.pool-move {
   margin-top: 16px;
 }
 
@@ -25526,6 +25536,11 @@ a.evidence-decision-receipt-title:hover {
 .np-cant-run a {
   color: var(--brand);
   text-decoration: none;
+}
+.np-audience {
+  margin: 12px 0 0;
+  color: var(--text-3);
+  font-size: 13px;
 }
 .np-note {
   margin-top: 9px;
@@ -36038,6 +36053,22 @@ td > .routing-report-tier + .model-routing-flag {
   }
 }
 
+/* In the project column the column itself stays, so a landing's details, or a task the reader pressed, slide into its
+   list's place, and "‹" slides the list back in from the other side. A task the page shows by itself (its own run's
+   conversation) does not move: it would on every switch of conversation. */
+@media (min-width: 961px) and (prefers-reduced-motion: no-preference) {
+  .app-shell .project-task-panel.is-docked.is-in-column > .landing-details-panel,
+  .app-shell .project-task-panel.is-docked.is-in-column.is-pressed-open > .task-detail-panel {
+    animation: tdp-slide-in 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .app-shell .session-project-column.is-back-to-list > * {
+    animation: column-list-return 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+}
+@keyframes column-list-return {
+  from { transform: translateX(-24px); opacity: 0; }
+}
+
 .app-shell :is(.session-col, .app-html-column).is-task-host {
   padding: 0;
   overflow: hidden;
@@ -36178,6 +36209,17 @@ td > .routing-report-tier + .model-routing-flag {
   align-items: center;
   gap: 8px;
   margin-left: auto;
+}
+.sandbox-preview-progress {
+  color: var(--text-2);
+}
+.sandbox-preview-note {
+  flex-basis: 100%;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.sandbox-preview-note.is-error {
+  color: var(--error);
 }
 /* A table wider than its card (a phone) scrolls sideways inside it, not the whole page. */
 .admin-previews-scroll {

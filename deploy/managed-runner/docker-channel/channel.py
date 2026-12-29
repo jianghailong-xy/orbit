@@ -31,7 +31,7 @@ The rules it keeps, whoever asks:
     again. And no more containers than `limits.maxContainers` in all (by default one per CPU and
     per GiB of the host's memory, whichever is fewer), so the token's holder cannot multiply them.
   - A data volume is removed only where an operator turned removal on (`allowVolumeRemoval`): the
-    manager never removes one, so by default nobody can through this channel.
+    manager asks for it only to purge a closed account, so by default nobody can through this channel.
   - Where the managed runners' host firewall is configured (a `firewall/config.json` beside this
     configuration file, which scripts/install-server.sh writes), no runner container is created or
     started unless the firewall service's status (`firewall/status.json`) says its rules are in force
@@ -1257,7 +1257,7 @@ class Channel:
 
     def remove_volume(self, name, uid):
         if not self.config["allowVolumeRemoval"]:
-            # The manager never removes a data volume; with removal off, the token removes none either.
+            # The manager removes one only to purge a closed account; with removal off, the token removes none.
             raise Refused(403, "REMOVAL_REFUSED", "volume removal is off on this channel: an operator turns it on with "
                           "allowVolumeRemoval in its configuration (docs/managed-runner-docker-operations.md)")
         runner_id = self.check_volume_name(name)

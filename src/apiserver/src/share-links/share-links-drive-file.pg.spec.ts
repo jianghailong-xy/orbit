@@ -77,7 +77,7 @@ test('one-file share links: pinned to the version shared, warn on a planted key,
   };
   const owner = await accountOf('share-drive-owner');
   const stranger = await accountOf('share-drive-stranger');
-  const as = (userId: string) => ({ userId, email: '', credential: { kind: 'LOGIN' } }) as never;
+  const as = (userId: string) => ({ ownerId: userId, actorId: userId, email: '', credential: { kind: 'LOGIN' } }) as never;
 
   const send = async (who: string, text: string) => {
     const bytes = Buffer.from(text);

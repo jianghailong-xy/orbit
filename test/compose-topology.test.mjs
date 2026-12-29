@@ -154,7 +154,8 @@
 // per environment, falling back to APNS_KEY/APNS_KEY_ID) and ORBIT_RELEASE_REPOSITORY (6447f03346, where Help → Still
 // stuck → Report on GitHub opens an issue). Each is one optional apiserver environment line, empty unless the host's .env
 // sets it. No service, mount or port is added. The account owner approved all six lines on 2026-11-19 (in session
-// 34zBKhFsZ22eRi985pbrK: "Approve them and add them to the baseline"), and the blocks below pin them.
+// 34zBKhFsZ22eRi985pbrK: "Approve them and add them to the baseline"), and the blocks below pin them. On 2026-12-29 the
+// owner had Report on GitHub removed, and ORBIT_RELEASE_REPOSITORY with it: its line and its block are gone.
 //
 // Web Push to browsers (62c49e4e5c, docs/web-push-design.md) then added three apiserver environment lines,
 // WEB_PUSH_PUBLIC_KEY, WEB_PUSH_PRIVATE_KEY and WEB_PUSH_SUBJECT: the VAPID key pair and its contact, each empty unless the
@@ -643,11 +644,6 @@ const APPROVED_APISERVER_BLOCKS = [
   // before the managed runners'.
   [
     '      RUNNER_RELEASE_DL_URL: "${RUNNER_RELEASE_DL_URL:-http://web/dl/}"',
-  ],
-  // The repository a report opens its issue in (2026-11-19, the top of this file), empty unless the host's .env sets it.
-  // The line comes right after the releases', before Drive' store.
-  [
-    '      ORBIT_RELEASE_REPOSITORY: "${ORBIT_RELEASE_REPOSITORY:-}"',
   ],
   // Drive' store (2026-11-02, the top of this file): local unless the host's .env says s3, and the S3-compatible
   // bucket's endpoint, bucket, key pair and region, each empty unless .env sets it. It comes after the releases' line in

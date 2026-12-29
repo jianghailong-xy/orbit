@@ -378,6 +378,7 @@ struct RunnerCapsule<Label: View>: View {
 /// window closest to its limit — with several accounts, that of the one a new session starts on, named.
 struct RunnerEngineRow: View {
     @Environment(\.l10n) private var l10n
+    @Environment(\.machineAccess) private var access
     let health: RunnerEngineHealth
     let runner: Runner
     let offline: Bool
@@ -411,7 +412,7 @@ struct RunnerEngineRow: View {
                         // On a machine blocked for the Claude region no Claude sign-in starts: the page
                         // draws Check Again under this row instead, a press of its own.
                         if !RunnerPageFormat.claudeRegionBlocked(runner, engine: health.engine) {
-                            RunnerCapsule(enabled: !offline) { Text(RunnerPageCopy.signIn(l10n)) }
+                            RunnerCapsule(enabled: !offline && access.signsIn) { Text(RunnerPageCopy.signIn(l10n)) }
                         }
                     } else if !RunnerPageFormat.claudeRegionBlocked(runner, engine: health.engine),
                               !(health.engine == CursorRuntime.engine

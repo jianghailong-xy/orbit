@@ -119,6 +119,6 @@ if [ "$REPORTED" != "$VERSION" ]; then
 fi
 echo "    labels: revision $COMMIT, version $VERSION; its runner reports $REPORTED"
 echo "==> Pushing $MR_IMAGE"
-docker push "$MR_IMAGE"
+push_image "$MR_IMAGE"
 echo "✓ $MR_IMAGE is in $REGISTRY ($(registry_digest "$MR_IMAGE")). A two-stage deploy of $TAG's commit, or of any commit"
 echo "  after it up to the next release, moves the hosted runners onto it."

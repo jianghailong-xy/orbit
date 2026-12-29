@@ -22,8 +22,11 @@ import type { PlanStep, ScenarioSpec } from './pg-barrier';
  * foreign keys and the triggers are the same ones the baseline runs on.
  */
 
-/** `TasksService.lockDependencyGraph` → `lockOwnerTaskGraph`. Rank 10, unchanged by the fix. */
-const LOCK_OWNER = 'SELECT "id" FROM "user" WHERE "id" = $1::uuid FOR UPDATE';
+/** `TasksService.lockDependencyGraph` → `lockOwnerTaskGraph`: its two statements, ranks 10 and 12, unchanged by the fix. */
+const lockOwner = (step: string, ids: FixtureIds): Step[] => [
+  { label: `${step} lock-owner-user`, sql: 'SELECT "id" FROM "user" WHERE "id" = $1::uuid FOR NO KEY UPDATE', values: [ids.ownerId] },
+  { label: `${step} lock-owner-account`, sql: 'SELECT "id" FROM "account" WHERE "id" = $1::uuid FOR UPDATE', values: [ids.ownerId] },
+];
 
 /**
  * `lockCreatorSessions` — rank 30, and the new statement. It takes exactly the mode
@@ -61,7 +64,7 @@ const INSERT_RUN_EVENT = `
  * The events transaction's ONE Session write (I3), replacing the baseline's separate
  * telemetry-only update and preview denormalisation. Everything a batch changes about the row is
  * accumulated in the controller and issued here; a second write of the same row would re-run
- * every Session foreign key and take FOR KEY SHARE on `user`, `workspace`, `runner` and `task`.
+ * every Session foreign key and take FOR KEY SHARE on `user`, `account`, `workspace`, `runner` and `task`.
  */
 const SESSION_BATCH_UPDATE = `
   UPDATE "session"
@@ -120,7 +123,7 @@ export const ARRIVALS: readonly Arrival[] = ['task-first', 'runner-first'];
  */
 export function orderedCreateScenario(ids: FixtureIds, arrival: Arrival): ScenarioSpec {
   const task = [
-    { label: 'T1 lock-owner-graph', sql: LOCK_OWNER, values: [ids.ownerId] },
+    ...lockOwner('T1', ids),
     {
       label: 'T2 lock-creator-sessions',
       sql: LOCK_CREATOR_SESSIONS,
@@ -163,7 +166,7 @@ export function orderedCreateScenario(ids: FixtureIds, arrival: Arrival): Scenar
  */
 export function orderedBatchCreateScenario(ids: FixtureIds, arrival: Arrival): ScenarioSpec {
   const task = [
-    { label: 'B1 lock-owner-graph', sql: LOCK_OWNER, values: [ids.ownerId] },
+    ...lockOwner('B1', ids),
     {
       label: 'B2 lock-creator-sessions',
       sql: LOCK_CREATOR_SESSIONS,
@@ -228,6 +231,7 @@ function twoPartyPlan(
   ];
   const run = (party: string, step: Step): PlanStep =>
     ({ op: 'run', party, label: step.label, sql: step.sql, values: step.values });
+  const lastPreLock = taskPreLocks[taskPreLocks.length - 1];
 
   if (arrival === 'task-first') {
     return {
@@ -252,12 +256,12 @@ function twoPartyPlan(
     parties,
     plan: [
       ...events.map((s) => run('runner-events', s)),
-      run('task-create', taskPreLocks[0]),
-      // The create holds the owner row and waits for the Session — the exact state that used to
-      // close the cycle, because the events transaction's second Session write wanted that owner
+      ...taskPreLocks.slice(0, -1).map((s) => run('task-create', s)),
+      // The create holds the owner's rows and waits for the Session — the exact state that used to
+      // close the cycle, because the events transaction's second Session write wanted the owner
       // row back. It writes the row once now, so it wants nothing and this is a plain wait.
-      { op: 'block', party: 'task-create', label: taskPreLocks[1].label, sql: taskPreLocks[1].sql,
-        values: taskPreLocks[1].values, blockedBy: ['runner-events'] },
+      { op: 'block', party: 'task-create', label: lastPreLock.label, sql: lastPreLock.sql,
+        values: lastPreLock.values, blockedBy: ['runner-events'] },
       { op: 'finish', party: 'runner-events', action: 'COMMIT' },
       { op: 'settle', party: 'task-create' },
       ...taskWrites.map((s) => run('task-create', s)),
@@ -296,8 +300,7 @@ export function orderedDependencyScenario(ids: FixtureIds, arrival: Arrival): Sc
     { name: 'telemetry', deadlockTimeout: '2s' },
   ];
   const dependencyWrites: PlanStep[] = [
-    { op: 'run', party: 'dependency', label: 'D1 lock-owner-graph',
-      sql: LOCK_OWNER, values: [ids.ownerId] },
+    ...lockOwner('D1', ids).map((s): PlanStep => ({ op: 'run', party: 'dependency', ...s })),
     // Rank 40. The status write below fires `project_acceptance_task_fact_update`, which takes
     // this exact lock from an AFTER trigger; taking it here is what stops the transaction being
     // caught holding the Task while a project-first taker waits for it — the direction every live
@@ -483,6 +486,7 @@ export function admissionFenceSteps(ids: FixtureIds) {
  * after it is unblocked: it has to return `first`'s edge.
  */
 export function reverseCycleScenario(ids: FixtureIds, secondTaskId: string): ScenarioSpec {
+  const [secondUser, secondAccount] = lockOwner('S1', ids);
   return {
     name: 'reverse-cycle/owner-mutex',
     parties: [
@@ -490,13 +494,13 @@ export function reverseCycleScenario(ids: FixtureIds, secondTaskId: string): Sce
       { name: 'second', deadlockTimeout: '2s' },
     ],
     plan: [
-      { op: 'run', party: 'first', label: 'F1 lock-owner-graph', sql: LOCK_OWNER, values: [ids.ownerId] },
+      ...lockOwner('F1', ids).map((s): PlanStep => ({ op: 'run', party: 'first', ...s })),
       { op: 'run', party: 'first', label: 'F2 insert-edge', sql: INSERT_DEPENDENCY,
         values: [ids.dependencyId, ids.dependentTaskId, ids.prerequisiteTaskId] },
-      { op: 'block', party: 'second', label: 'S1 lock-owner-graph', sql: LOCK_OWNER,
-        values: [ids.ownerId], blockedBy: ['first'] },
+      { op: 'block', party: 'second', ...secondUser, blockedBy: ['first'] },
       { op: 'finish', party: 'first', action: 'COMMIT' },
       { op: 'settle', party: 'second' },
+      { op: 'run', party: 'second', ...secondAccount },
       { op: 'run', party: 'second', label: 'S2 read-graph',
         sql: 'SELECT "task_id", "depends_on_task_id" FROM "task_dependency" WHERE "id" = $1::uuid',
         values: [ids.dependencyId] },

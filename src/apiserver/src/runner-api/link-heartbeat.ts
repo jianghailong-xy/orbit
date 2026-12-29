@@ -14,6 +14,7 @@ import { sanitizePlanUsageAccounts } from '../providers/plan-usage-accounts';
 import { countCodexResetSnapshotWrite } from '../runners/codex-reset-metrics';
 import { RUNNER_SILENT_AFTER_MS } from '../runners/runner-presence';
 import { resourcesAfterBeatSql } from '../runners/runner-resources';
+import { OWES_SIGN_OUT_SQL } from '../runners/team-logins';
 import { storableBranchSha } from '../tasks/owner-confirmation-review';
 import { mergeHeartbeatPlanUsage } from './codex-reset-plan-usage';
 import { runnerLinkHintsOf, runnerLinkHintsSql, type RunnerLinkHintColumns, type RunnerLinkHints } from './runner-link-hints';
@@ -234,7 +235,8 @@ export const HEARTBEAT_DELIVERIES = {
     writers: [
       'workspaces/workspaces.service.ts#create', 'workspaces/workspaces.service.ts#update', 'workspaces/workspaces.service.ts#remove',
       'workspaces/workspace-machines.service.ts#attach', 'workspaces/workspace-machines.service.ts#patch', 'workspaces/workspace-machines.service.ts#detach',
-      'sessions/sessions.service.ts#createInNewWorkspace',
+      'sessions/sessions.service.ts#createInNewWorkspace', 'runners/added-runners.service.ts#takeBack',
+      'accounts/accounts.service.ts#removeMember', 'accounts/accounts.service.ts#leave',
     ],
   },
   repoCleanupRequest: { how: 'MARKED', writers: ['workspaces/workspaces.service.ts#requestRepoCleanup'], pending: 'a clean-up pending' },
@@ -243,7 +245,8 @@ export const HEARTBEAT_DELIVERIES = {
     how: 'MARKED',
     writers: ['sessions/sessions.service.ts#createInNewWorkspace', 'github/github-workspace.service.ts#retryClone',
       'workspaces/workspaces.service.ts#create', 'workspaces/workspace-machines.service.ts#attach', 'workspaces/workspace-machines.service.ts#patch',
-      'workspaces/workspace-machines.service.ts#retry', 'workspaces/workspace-machines.service.ts#detach'],
+      'workspaces/workspace-machines.service.ts#retry', 'workspaces/workspace-machines.service.ts#detach',
+      'runners/added-runners.service.ts#takeBack', 'accounts/accounts.service.ts#removeMember', 'accounts/accounts.service.ts#leave'],
     pending: 'a GitHub workspace of the runner PENDING or CLONING: every full answer lists it until a report ends its clone',
   },
   sessionMoveRequests: {
@@ -276,7 +279,14 @@ export const HEARTBEAT_DELIVERIES = {
   },
   postponeSelfUpdateUntil: { how: 'MARKED', writers: ['runners/runners.service.ts#postponeSelfUpdate'], pending: 'until a beat claims it' },
   selfUpdateNow: { how: 'MARKED', writers: ['runners/runners.service.ts#updateSelfNow'], pending: 'until a beat claims it' },
-  clearBrowserProfile: { how: 'MARKED', writers: ['managed-runners/browser-state.ts#clear'], pending: 'until a beat claims it' },
+  clearBrowserProfile: {
+    how: 'MARKED',
+    writers: [
+      'managed-runners/browser-state.ts#clear', 'runners/runners.service.ts#assignMachine', 'accounts/accounts.service.ts#changeRole',
+      'accounts/accounts.service.ts#removeMember', 'accounts/accounts.service.ts#leave',
+    ],
+    pending: 'until a beat claims it',
+  },
   openBrowser: { how: 'MARKED', writers: ['managed-runners/browser-state.ts#open'], pending: 'until a beat claims it' },
   codexRateLimitResetRequest: {
     how: 'MARKED',
@@ -560,9 +570,10 @@ export async function readLinkBeat(prisma: Pick<PrismaService, '$queryRaw'>, inp
              r."version" AS "runnerVersion",
              COALESCE(u."preferences"->'acceptBetaUpdates' = 'true'::jsonb, false) AS "acceptBetaUpdates",
              prev."queued_subagent_run_ids" AS "prevQueuedSubagentRunIds",
-             ${credentialHeld} AS "credentialHeld", u."disabled_at" IS NOT NULL AS "ownerDisabled",
+             ${credentialHeld} AS "credentialHeld", (o."closed_at" IS NOT NULL OR u."disabled_at" IS NOT NULL) AS "ownerDisabled",
              EXISTS (SELECT 1 FROM "managed_runner" m WHERE m."runner_id" = r."id") AS "managed", ${landingNamed} AS "landingNamed"
-        FROM "runner" r JOIN "user" u ON u."id" = r."owner_id"
+        FROM "runner" r LEFT JOIN "user" u ON u."id" = r."owner_id"
+        LEFT JOIN "account" o ON o."id" = r."owner_id"
         LEFT JOIN "runner_presence" prev ON prev."runner_id" = r."id"
        WHERE r."id" = ${input.runnerId}::uuid AND r."owner_id" = ${input.ownerId}::uuid
     ),
@@ -1148,6 +1159,7 @@ export async function readLinkReconcilePending(prisma: Pick<PrismaService, '$que
            AND (r."login_status" IN ('pending', 'awaiting_code', 'awaiting_approval', 'cancelling')
              OR r."install_status" IN ('pending', 'installing')
              OR r."codex_account_remove_status" = 'pending'
+             OR ${OWES_SIGN_OUT_SQL}
              OR r."claude_account_swap_status" = 'pending'
              OR r."repo_cleanup_status" = 'pending'
              OR r."claude_history_status" IN ('pending', 'scanning')

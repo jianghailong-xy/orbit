@@ -482,7 +482,7 @@ test('Documents drive: the runner drive door — drive tools by path, no Trash o
   await t.test('(7) with a quota, quotaUsedBytes is the stored figure and driveBytes is still live', async () => {
     const carol = await account('drive-carol');
     const carolRunner = await runnerOf(carol, 'carol-laptop');
-    await db.user.update({ where: { id: carol }, data: { driveQuotaBytes: 1_000_000n } });
+    await db.account.update({ where: { id: carol }, data: { driveQuotaBytes: 1_000_000n } });
     const kept = Buffer.from(`carol's ${RUN} file`);
     ok((await put(carolRunner.token, '/kept.txt', kept)).reply, 'carol writes');
     ok((await put(carolRunner.token, '/kept.txt', Buffer.from(`carol's ${RUN} second version`))).reply, 'and overwrites');

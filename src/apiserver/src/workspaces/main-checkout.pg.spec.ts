@@ -196,7 +196,7 @@ test('a commit read: `commit` reaches the runner, a 30-commit answer comes back 
   const w = await world(t);
   const controller = new WorkspacesController(w.workspaces, w.service);
   const get = (commit: string | string[]) =>
-    controller.mainCheckoutRead({ userId: w.ownerId } as never, w.workspaceId, 'src/a.ts', commit);
+    controller.mainCheckoutRead({ ownerId: w.ownerId, actorId: w.ownerId } as never, w.workspaceId, 'src/a.ts', commit);
   const commits = Array.from({ length: 30 }, (_, i) => ({
     sha: i.toString(16).padStart(40, '0'), subject: `commit ${i}`, committedAt: new Date().toISOString(), files: [],
   }));
@@ -232,6 +232,21 @@ test('a commit read: `commit` reaches the runner, a 30-commit answer comes back 
     await assert.rejects(get(bad), (e: unknown) => e instanceof BadRequestException && e.getStatus() === 400, String(bad));
   }
   assert.equal(await w.prisma.mainCheckoutRequest.count({ where: { ownerId: w.ownerId } }), before, 'nothing queued');
+});
+
+test('a read and an action say who asked: a member\'s own runner that is not open is handed only what they did', { skip }, async (t) => {
+  const w = await world(t);
+  const controller = new WorkspacesController(w.workspaces, w.service);
+  const member = { ownerId: w.ownerId, actorId: randomUUID() } as never;
+  const requestId = randomUUID();
+  await controller.mainCheckoutAct(member, w.workspaceId, { kind: 'push', root: ROOT, fingerprint: FINGERPRINT, requestId } as never);
+  const reading = controller.mainCheckoutRead(member, w.workspaceId).catch(() => undefined);
+  const asked = () => w.prisma.mainCheckoutRequest.findMany({ where: { ownerId: w.ownerId }, orderBy: { op: 'asc' }, select: { op: true, askedById: true } });
+  for (let i = 0; i < 100 && (await asked()).length < 2; i += 1) await new Promise((r) => setTimeout(r, 20));
+  const { actorId } = member as { actorId: string };
+  assert.deepEqual(await asked(), [{ op: 'action', askedById: actorId }, { op: 'snapshot', askedById: actorId }]);
+  for (const { id } of await handOut(w)) await w.service.snapshotAnswer(w.runnerId, id, { error: 'gone' } as never).catch(() => undefined);
+  await reading;
 });
 
 test('actions are the owner\'s: another owner, or another owner\'s session, is refused', { skip }, async (t) => {

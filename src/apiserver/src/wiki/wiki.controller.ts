@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Optional, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden, PatScope } from '../auth/pat-scope.decorator';
+import { viewerOf } from '../auth/work-visibility';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import {
@@ -16,6 +17,7 @@ import { WikiChatDrafts } from './wiki-chat-drafts';
 import { flagParam, listParam, WikiRetrieval } from './wiki-retrieval';
 import { WikiRolloutGuard } from './wiki-rollout';
 import { answerFor, WikiService, type WikiPrincipal } from './wiki.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The user door: `/api/wiki/*`, the account owner and nobody else (design §5.1, contract
@@ -64,6 +66,7 @@ export class WikiController {
    */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('search')
+  @Reads('actorId', 'ownerId')
   async search(
     @CurrentUser() user: AuthUser,
     @Query('q') q?: string,
@@ -78,16 +81,17 @@ export class WikiController {
     @Query('include') include?: string,
     @Query('includeChallenged') includeChallenged?: string,
   ) {
-    if (space) await this.wiki.requireSpace(user.userId, space);
+    if (space) await this.wiki.requireSpace(user.ownerId, space);
     const included = listParam(include);
     const entries = this.retrieval.search({
-      ownerId: user.userId,
+      ownerId: user.ownerId,
       spaceId: space ?? null,
       q,
       kinds: listParam(kind),
       topic: topic?.trim() || undefined,
       trust: listParam(trust),
       statuses: listParam(status),
+      viewer: viewerOf(user),
       paths: listParam(paths),
       limit: limit === undefined ? undefined : Number(limit),
       semantic: flagParam(semantic),
@@ -95,30 +99,32 @@ export class WikiController {
       includeChallenged: flagParam(includeChallenged),
     });
     if (!included?.includes('docs')) return entries;
-    const [found, docs] = await Promise.all([entries, this.retrieval.searchDocs(user.userId, space ?? null, q)]);
+    const [found, docs] = await Promise.all([entries, this.retrieval.searchDocs(user.ownerId, space ?? null, q)]);
     return { ...found, docs };
   }
 
   /** The owner's spaces, each with the pending count the sidebar shows. */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces')
+  @Reads('actorId', 'ownerId')
   async listSpaces(@CurrentUser() user: AuthUser) {
-    const spaces = await this.wiki.listSpaces(user.userId);
+    const spaces = await this.wiki.listSpaces(viewerOf(user));
     if (!this.drafts) return spaces;
     // What the chats add to the Wiki's waiting count (contract `space.list.chatWaiting`): applied cards whose rewrite waits.
-    const waiting = await this.drafts.chatWaitingOf(user.userId, spaces.map((space) => String(space.id)));
+    const waiting = await this.drafts.chatWaitingOf(viewerOf(user), spaces.map((space) => String(space.id)));
     return spaces.map((space) => ({ ...space, chatWaiting: waiting.get(String(space.id)) ?? 0 }));
   }
 
   /** A space the owner creates outright: a codebase, or a wiki with no repository behind it. */
   @PatScope('wiki:write', { workspaceConfinable: false })
   @Post('spaces')
+  @Reads('actorId', 'ownerId')
   createSpace(
     @CurrentUser() user: AuthUser,
     @Body() dto: CreateWikiSpaceDto,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.wiki.createSpace(user.userId, dto, actingSession(request.headers), user.credential);
+    return this.wiki.createSpace(user.ownerId, dto, actingSession(request.headers), user.credential, user.actorId);
   }
 
   /**
@@ -128,12 +134,13 @@ export class WikiController {
    */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id')
+  @Reads('actorId', 'ownerId')
   getSpace(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Query('include') include?: string,
   ) {
-    return this.wiki.getSpaceView(user.userId, id, {
+    return this.wiki.getSpaceView(viewerOf(user), id, {
       usage: askedFor(include).has('usage'),
     });
   }
@@ -146,13 +153,14 @@ export class WikiController {
    */
   @PatScope('wiki:write', { workspaceConfinable: false })
   @Patch('spaces/:id')
+  @Reads('ownerId')
   updateSpace(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: UpdateWikiSpaceDto,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.wiki.updateSpace(user.userId, id, dto, actingSession(request.headers), user.credential);
+    return this.wiki.updateSpace(user.ownerId, id, dto, actingSession(request.headers), user.credential);
   }
 
   /**
@@ -162,49 +170,54 @@ export class WikiController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Delete('spaces/:id')
+  @Reads('ownerId')
   moveSpaceToTrash(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.wiki.moveSpaceToTrash(user.userId, id, actingSession(request.headers));
+    return this.wiki.moveSpaceToTrash(user.ownerId, id, actingSession(request.headers));
   }
 
   /** Bring this space back from Trash (contract `space.trash.restore`). Answers the space, as GET /spaces/:id does. */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('spaces/:id/restore')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   restoreSpace(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.wiki.restoreSpace(user.userId, id, actingSession(request.headers));
+    return this.wiki.restoreSpace(user.ownerId, id, actingSession(request.headers));
   }
 
   /** Delete this space in Trash for good (contract `space.trash.purge`): at once from Trash, in the background from the database. */
   @PatForbidden('OWNER_INTERACTIVE')
   @Delete('spaces/:id/purge')
+  @Reads('ownerId')
   purgeSpace(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.wiki.purgeSpace(user.userId, id, actingSession(request.headers));
+    return this.wiki.purgeSpace(user.ownerId, id, actingSession(request.headers));
   }
 
   /** The owner's wikis in Trash, the newest move first (contract `space.trash.list`). */
   @PatForbidden('OWNER_INTERACTIVE')
   @Get('trash')
+  @Reads('ownerId')
   listTrash(@CurrentUser() user: AuthUser) {
-    return this.wiki.listTrash(user.userId);
+    return this.wiki.listTrash(user.ownerId);
   }
 
   /** Who is in this space and who can be added: the Workspaces card of Wiki settings (contract `space.workspaces`). */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/workspaces')
+  @Reads('ownerId')
   spaceWorkspaces(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.wiki.spaceWorkspaces(user.userId, id);
+    return this.wiki.spaceWorkspaces(user.ownerId, id);
   }
 
   /**
@@ -214,29 +227,32 @@ export class WikiController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('spaces/:id/workspaces')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   bindWorkspace(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: BindWikiWorkspaceDto,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.wiki.bindWorkspace(user.userId, id, dto.workspaceId, actingSession(request.headers));
+    return this.wiki.bindWorkspace(user.ownerId, id, dto.workspaceId, actingSession(request.headers));
   }
 
   /** Leave a workspace out of this space: the owner's to say, as bringing one in is. */
   @PatForbidden('OWNER_INTERACTIVE')
   @Delete('spaces/:id/workspaces/:workspaceId')
+  @Reads('ownerId')
   leaveWorkspaceOut(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('workspaceId', PublicIdPipe) workspaceId: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.wiki.leaveWorkspaceOut(user.userId, id, workspaceId, actingSession(request.headers));
+    return this.wiki.leaveWorkspaceOut(user.ownerId, id, workspaceId, actingSession(request.headers));
   }
 
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/entries')
+  @Reads('actorId', 'ownerId')
   listEntries(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -244,7 +260,7 @@ export class WikiController {
     @Query('status') status?: string,
     @Query('limit') limit?: string,
   ) {
-    return this.wiki.listEntries(user.userId, id, { kind, status, limit: limit ? Number(limit) : undefined });
+    return this.wiki.listEntries(viewerOf(user), id, { kind, status, limit: limit ? Number(limit) : undefined });
   }
 
   /**
@@ -256,24 +272,26 @@ export class WikiController {
    */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/topics/:slug')
+  @Reads('actorId', 'ownerId')
   getTopic(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('slug') slug: string,
   ) {
-    return this.wiki.getTopicView(user.userId, id, slug);
+    return this.wiki.getTopicView(viewerOf(user), id, slug);
   }
 
   /** What changed in this space lately, newest first — the home page's timeline. */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/timeline')
+  @Reads('ownerId')
   timeline(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Query('limit') limit?: string,
   ) {
     const asked = Number(limit);
-    return this.wiki.getTimeline(user.userId, id, Number.isFinite(asked) && asked >= 1 ? asked : undefined);
+    return this.wiki.getTimeline(user.ownerId, id, Number.isFinite(asked) && asked >= 1 ? asked : undefined);
   }
 
   /**
@@ -283,9 +301,10 @@ export class WikiController {
    */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('entries/:id')
+  @Reads('actorId', 'ownerId')
   getEntry(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Query('include') include?: string) {
     const asked = askedFor(include);
-    return this.wiki.getEntry(user.userId, id, {
+    return this.wiki.getEntry(viewerOf(user), id, {
       sources: asked.has('sources'),
       history: asked.has('history'),
       exposure: asked.has('exposure'),
@@ -300,13 +319,14 @@ export class WikiController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('entries/:id/reject')
   @HttpCode(HttpStatus.OK)
+  @Reads('actorId', 'ownerId')
   rejectEntry(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: WikiEntryRejectDto,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.wiki.rejectEntry(user.userId, user.userId, id, dto, actingSession(request.headers));
+    return this.wiki.rejectEntry(user.ownerId, user.actorId, id, dto, actingSession(request.headers));
   }
 
   /**
@@ -317,12 +337,13 @@ export class WikiController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('entries/:id/confirm')
   @HttpCode(HttpStatus.OK)
+  @Reads('actorId', 'ownerId')
   confirmEntry(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.wiki.confirmEntry(user.userId, user.userId, id, actingSession(request.headers));
+    return this.wiki.confirmEntry(user.ownerId, user.actorId, id, actingSession(request.headers));
   }
 
   /**
@@ -331,6 +352,7 @@ export class WikiController {
    */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('review')
+  @Reads('actorId', 'ownerId')
   review(
     @CurrentUser() user: AuthUser,
     @Query('space', PublicIdPipe) space?: string,
@@ -341,7 +363,7 @@ export class WikiController {
   ) {
     const parsedLimit = limit !== undefined && limit.trim() !== '' ? Number(limit) : undefined;
     const parsedOffset = offset !== undefined && offset.trim() !== '' ? Number(offset) : undefined;
-    return this.wiki.listReview(user.userId, space, {
+    return this.wiki.listReview(viewerOf(user), space, {
       limit: parsedLimit !== undefined && Number.isFinite(parsedLimit) ? Math.trunc(parsedLimit) : undefined,
       offset: parsedOffset !== undefined && Number.isFinite(parsedOffset) ? Math.trunc(parsedOffset) : undefined,
       cursor,
@@ -356,11 +378,12 @@ export class WikiController {
   @PatScope('wiki:write', { workspaceConfinable: false })
   @Post('spaces/:id/changesets')
   @HttpCode(HttpStatus.OK)
+  @Reads('actorId', 'ownerId')
   async propose(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: WikiProposeDto) {
     const principal: WikiPrincipal = {
       origin: 'owner',
-      ownerId: user.userId,
-      userId: user.userId,
+      ownerId: user.ownerId,
+      userId: user.actorId,
       sessionId: null,
     };
     return answerFor(await this.wiki.submitChangeset(principal, id, dto));
@@ -377,13 +400,14 @@ export class WikiController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('changesets/:id/decide')
   @HttpCode(HttpStatus.OK)
+  @Reads('actorId', 'ownerId')
   decide(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: WikiDecideDto,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.wiki.decide(user.userId, user.userId, id, dto.decisions, actingSession(request.headers));
+    return this.wiki.decide(user.ownerId, user.actorId, id, dto.decisions, actingSession(request.headers));
   }
 
   /**
@@ -393,6 +417,7 @@ export class WikiController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('changesets/:id/revert')
   @HttpCode(HttpStatus.OK)
+  @Reads('actorId', 'ownerId')
   async revert(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -403,10 +428,10 @@ export class WikiController {
     // `reviewModes.chat.revert`: one path). Every other changeset is reverted as ever.
     const acting = actingSession(request.headers);
     if (!acting && this.drafts && !dto?.opId) {
-      const undone = await this.drafts.undoForChangeset(user.userId, user.userId, id, acting);
+      const undone = await this.drafts.undoForChangeset(user.ownerId, user.actorId, id, acting);
       if (undone) return undone;
     }
-    return this.wiki.revertChangeset(user.userId, user.userId, id, acting, dto?.opId);
+    return this.wiki.revertChangeset(user.ownerId, user.actorId, id, acting, dto?.opId);
   }
 
   /**
@@ -418,12 +443,13 @@ export class WikiController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('spaces/:id/verifications/reopen')
   @HttpCode(HttpStatus.OK)
+  @Reads('actorId', 'ownerId')
   reopenVerifications(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    const principal: WikiPrincipal = { origin: 'owner', ownerId: user.userId, userId: user.userId, sessionId: null };
+    const principal: WikiPrincipal = { origin: 'owner', ownerId: user.ownerId, userId: user.actorId, sessionId: null };
     return this.wiki.reopenVerifications(principal, id, actingSession(request.headers));
   }
 }

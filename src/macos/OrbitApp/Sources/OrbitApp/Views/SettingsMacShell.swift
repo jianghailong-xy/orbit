@@ -82,7 +82,10 @@ struct SettingsMacSidebar: View {
                     // The web's sidebar from the identity row down (1100×720, pt down the window): the row 144–192, then
                     // each group 16 under the last, a 32 pt head and 36 pt rows: Personal 208, General 240.
                     profileRow
-                    group(l10n.t(OrbitL10n.Settings.groupPersonal), pages: [.general, .notifications, .appearance, .sharedLinks, .accessTokens, .secrets])
+                    if let team = model.accounts.team {
+                        group(team.name, pages: [.teamMembers, .teamVisibility, .teamPushing])
+                    }
+                    group(model.accounts.team == nil ? l10n.t(OrbitL10n.Settings.groupPersonal) : "You", pages: [.general, .notifications, .appearance, .sharedLinks, .accessTokens, .secrets])
                     // Storage only while the server has Drive on, and Sandboxes only while the server has them, as the web's
                     // nav leaves them out; the group goes when neither is there.
                     group(l10n.t(OrbitL10n.Settings.groupResources), pages: [.storage, .sandboxes].filter {
@@ -176,7 +179,7 @@ struct SettingsMacSidebar: View {
         let managedStatus = model.managedRunner?.status
         let managedID = model.managedRunner?.display == nil ? nil : managedStatus?.runnerId
         let runners = RunnerPageFormat.managedFirst(model.runners?.runners ?? [], managedRunnerID: managedID)
-        let cloudRunner = runners.first.flatMap { RunnerPageFormat.isManaged($0, managedRunnerID: managedID) ? $0 : nil }
+        let cloudRunner = runners.first.flatMap { RunnerPageFormat.isOwnManaged($0, managedRunnerID: managedID) ? $0 : nil }
         let cloud = cloudRunner.flatMap {
             LocalMacSidebarState.matchesRunner($0, query: nav.search, managedRunnerID: managedID, l10n: l10n) ? $0 : nil
         }
@@ -208,26 +211,34 @@ struct SettingsMacSidebar: View {
             hostname: localHostname,
             l10n: l10n
         )
-        if cloud != nil || showLocalMac || !own.isEmpty {
+        let seatsTaken = nav.search.isEmpty ? TeamMachines.seatsTaken(managedStatus, role: model.accounts.team?.role) : nil
+        if cloud != nil || showLocalMac || !own.isEmpty || seatsTaken != nil {
             // Orbit Cloud leads the Machines group (main c8f511c6b6), as on the web. This Mac sits
             // second — unified with its server runner record when enrolled on the current server so
             // the local machine never appears twice in the sidebar.
             VStack(alignment: .leading, spacing: 0) {
                 head(l10n.t(OrbitL10n.Settings.groupMachines)) {
                     // The web's group +: under the pointer only (`.settings-nav-add`), 22 pt square.
-                    Button { addingRunner = true } label: {
-                        Image(systemName: "plus").font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
-                            .frame(width: 22, height: 22).contentShape(Rectangle())
+                    if model.accounts.manages {
+                        Button { addingRunner = true } label: {
+                            Image(systemName: "plus").font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
+                                .frame(width: 22, height: 22).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(l10n.t(OrbitL10n.Settings.addMachine))
+                        .opacity(hoveringMachines ? 1 : 0)
                     }
-                    .buttonStyle(.plain)
-                    .help(l10n.t(OrbitL10n.Settings.addMachine))
-                    .opacity(hoveringMachines ? 1 : 0)
+                }
+                if let seatsTaken {
+                    TeamSeatsTakenNote(text: seatsTaken)
+                        .padding(.horizontal, 20).padding(.vertical, 6)
                 }
                 if let cloud {
                     let managedRow = ManagedRunnerLogic.row(runnerID: cloud.id, status: managedStatus, l10n: l10n)
                     let updateAvailable = managedRow != nil && ManagedRunnerUpdateLogic.showsDot(managedStatus)
                     row(icon: "cloud", iconColor: OrbitTokens.Palette.brand,
                         title: RunnerPageFormat.displayName(cloud, managedRunnerID: managedID, l10n: l10n),
+                        subtitle: TeamMachines.listLine(cloud),
                         selected: model.selectedSection == .runners && model.selectedRunnerID == cloud.id,
                         trailing: AnyView(cloudRowTrailing(cloud, managedRow: managedRow, updateAvailable: updateAvailable))) {
                         nav.workspaceID = nil
@@ -264,6 +275,7 @@ struct SettingsMacSidebar: View {
                     machineRow(
                         os: RunnerPageFormat.os(runner),
                         title: RunnerPageFormat.displayName(runner, managedRunnerID: managedID, l10n: l10n),
+                        subtitle: TeamMachines.listLine(runner),
                         selected: selected,
                         trailing: AnyView(machineRowDot(runner, now: now))
                     ) {
@@ -285,7 +297,7 @@ struct SettingsMacSidebar: View {
             nowMs: RunnerPageFormat.nowMs(now),
             latestVersion: runnersModel.latestVersion,
             managed: false
-        , l10n: l10n)
+        , l10n: l10n, team: model.accounts.team != nil)
         return !items.isEmpty
     }
 
@@ -328,12 +340,14 @@ struct SettingsMacSidebar: View {
         }
     }
 
-    private func machineRow(os: String?, title: String, selected: Bool,
+    private func machineRow(os: String?, title: String, subtitle: String? = nil, selected: Bool,
                             trailing: AnyView? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: OrbitTokens.Space.sidebarRowGap) {
                 Group {
-                    if let path = MachineOSMark.path(os) {
+                    if subtitle != nil {
+                        Image(systemName: "cloud").font(.orbitSidebarIcon)
+                    } else if let path = MachineOSMark.path(os) {
                         VectorMark(pathData: path).frame(width: 14, height: 14)
                     } else {
                         Image(systemName: "desktopcomputer").font(.orbitSidebarIcon)
@@ -341,15 +355,13 @@ struct SettingsMacSidebar: View {
                 }
                 .foregroundStyle(selected ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text1)
                 .frame(width: 18)
-                Text(title)
-                    .font(.orbitSidebarLabel)
-                    .lineLimit(1)
+                rowName(title, subtitle)
                 Spacer(minLength: 0)
                 if let trailing { trailing }
             }
             .foregroundStyle(selected ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text1)
             .padding(.horizontal, OrbitTokens.Space.sidebarRowPadding)
-            .frame(height: OrbitTokens.Sidebar.rowHeight)
+            .frame(height: rowHeight(subtitle))
             .background(selected ? OrbitTokens.Palette.brandTint : Color.clear,
                         in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row))
             .contentShape(Rectangle())
@@ -465,7 +477,26 @@ struct SettingsMacSidebar: View {
         .padding(.top, 16)
     }
 
-    private func row(icon: String, iconColor: Color? = nil, title: String,
+    /// A row's name, and under it whose a team's Cloud Machine is.
+    private func rowName(_ title: String, _ subtitle: String?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title)
+                .font(.orbitSidebarLabel)
+                .lineLimit(1)
+            if let subtitle {
+                Text(subtitle)
+                    .font(.orbitMeta)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    private func rowHeight(_ subtitle: String?) -> CGFloat {
+        OrbitTokens.Sidebar.rowHeight + (subtitle == nil ? 0 : OrbitTextScale.points(14))
+    }
+
+    private func row(icon: String, iconColor: Color? = nil, title: String, subtitle: String? = nil,
                      selected: Bool, trailing: AnyView? = nil,
                      action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -474,15 +505,13 @@ struct SettingsMacSidebar: View {
                     .font(.orbitSidebarIcon)
                     .foregroundStyle(iconColor ?? (selected ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text1))
                     .frame(width: 18)
-                Text(title)
-                    .font(.orbitSidebarLabel)
-                    .lineLimit(1)
+                rowName(title, subtitle)
                 Spacer(minLength: 0)
                 if let trailing { trailing }
             }
             .foregroundStyle(selected ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text1)
             .padding(.horizontal, OrbitTokens.Space.sidebarRowPadding)
-            .frame(height: OrbitTokens.Sidebar.rowHeight)
+            .frame(height: rowHeight(subtitle))
             .background(selected ? OrbitTokens.Palette.brandTint : Color.clear,
                         in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row))
             .contentShape(Rectangle())
@@ -511,7 +540,7 @@ struct SettingsMacContent: View {
         Group {
             if model.selectedSection == .runners {
                 if model.selectedRunnerID != nil {
-                    RunnerDetailView().centered()
+                    RunnerDetailView().teamMachinePage().centered()
                 } else {
                     VStack(alignment: .leading, spacing: 0) {
                         head(SettingsMacPage.machines.title(l10n: l10n), SettingsMacPage.machines.subtitle(l10n: l10n))
@@ -522,6 +551,7 @@ struct SettingsMacContent: View {
             } else if let id = nav.workspaceID {
                 // The page draws its own head: its line and its ⋯ menu read the workspace's own read.
                 SettingsMacWorkspacePage(workspaceID: id)
+                    .teamAdminOnly()
                     .centered()
             } else {
                 VStack(alignment: .leading, spacing: 0) {
@@ -583,14 +613,17 @@ struct SettingsMacContent: View {
         case .profile: SettingsMacProfilePage()
         case .sharedLinks: SettingsMacSharedLinksPage()
         case .accessTokens: SettingsMacAccessTokensPage()
-        case .secrets: SettingsMacSecretsPage()
+        case .secrets: SettingsMacSecretsPage().teamAdminOnly()
         case .feishu: SettingsMacFeishuPage()
         case .github: SettingsMacGithubPage()
-        case .apiKeys: SettingsMacKeysPage()
-        case .pools: SettingsMacPoolsPage()
-        case .routing: SettingsMacRoutingPage()
+        case .apiKeys: SettingsMacKeysPage().teamAdminOnly()
+        case .pools: SettingsMacPoolsPage().teamAdminOnly()
+        case .routing: SettingsMacRoutingPage().teamAdminOnly()
         case .thisMac: SettingsMacThisMacPage()
         case .machines: EmptyView()
+        case .teamMembers: TeamSettingsPage(page: .members)
+        case .teamVisibility: TeamSettingsPage(page: .visibility)
+        case .teamPushing: TeamSettingsPage(page: .pushing)
         }
     }
 

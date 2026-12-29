@@ -13,7 +13,8 @@
  * are English, which is what the server writes and stores.
  */
 
-import { type ConditionCompareOp, type ConditionState } from './condition';
+import { CONDITION_KEEPS_AWAKE_LINE, type ConditionCompareOp, type ConditionState } from './condition';
+import type { Decider } from './dto';
 import { t as englishT } from './i18n/generated/en.js';
 import type { createTranslator } from './i18n/generated/keys.js';
 
@@ -1106,6 +1107,10 @@ interface ScheduleCardBase {
   resultRevision: number | null;
   /** The owner-channel doors; null once decided. */
   decision: ScheduleCardDecision | null;
+  /** In a team, the member whose conversation asks. */
+  requestedById?: string | null;
+  /** In a team, who answers it. */
+  decider?: Decider;
 }
 
 /** The create card (§8.1). */

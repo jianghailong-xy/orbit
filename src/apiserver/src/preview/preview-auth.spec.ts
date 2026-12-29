@@ -73,8 +73,11 @@ test('HTML navigation and the stopped page have their own explicit behavior', ()
   assert.equal(isPreviewHtmlNavigation('GET', 'text/html,application/xhtml+xml'), true);
   assert.equal(isPreviewHtmlNavigation('GET', 'application/json'), false);
   assert.equal(isPreviewHtmlNavigation('POST', 'text/html'), false);
-  const html = stoppedPreviewHtml('https://orbit.invalid/sessions/a?x=<bad>&y="quoted"');
+  const html = stoppedPreviewHtml('https://orbit.invalid/sessions/a?x=<bad>&y="quoted"', true);
   assert.match(html, /This preview is stopped/);
+  assert.match(html, /choose Start again under Sandboxes/);
+  // A hosted service, or a sandbox no session lists: nothing there offers Start again.
+  assert.doesNotMatch(stoppedPreviewHtml('https://orbit.invalid/', false), /Start again/);
   assert.ok(html.includes('https://orbit.invalid/sessions/a?x=&lt;bad&gt;&amp;y=&quot;quoted&quot;'));
   assert.doesNotMatch(html, /<bad>/);
 });

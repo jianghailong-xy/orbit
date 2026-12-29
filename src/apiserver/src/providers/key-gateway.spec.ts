@@ -48,7 +48,7 @@ function fakeDb() {
   return { db: db as never, created, calls };
 }
 
-const SESSION = { id: '0190f3c2-0000-7000-8000-0000000000aa', ownerId: '0190f3c2-0000-7000-8000-0000000000bb' };
+const SESSION = { id: '0190f3c2-0000-7000-8000-0000000000aa', ownerId: '0190f3c2-0000-7000-8000-0000000000bb', requestedById: null, responsibleId: null };
 
 function withFlag<T>(value: string | undefined, run: () => Promise<T>): Promise<T> {
   const before = process.env[ANTHROPIC_GATEWAY_FLAG];

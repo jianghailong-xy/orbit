@@ -87,7 +87,7 @@ describe('runnerAttention.cases.json', () => {
         ...c.input,
         runner: { ...c.input.runner, engines: [...engines, { engine: 'antigravity', installed: true, auth: 'no' }] },
       };
-      if (noCliSignedIn(withAntigravity.runner, withAntigravity.workspaces)) {
+      if (runnerAttention(withAntigravity).some((item) => item.kind === 'noCliSignedIn')) {
         listsIt.push(c.name);
         continue;
       }

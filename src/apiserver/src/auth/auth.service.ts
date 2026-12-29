@@ -57,7 +57,7 @@ export class AuthService {
     'too many failed sign-in attempts for this account, try again in a few minutes',
   );
 
-  async login(email: string, password: string, visitor: string) {
+  async login(email: string, password: string, visitor: string, host?: string) {
     // Spent before the account is read or a key derived, so attempts sent at once share one budget
     // and an attempt past it costs nothing. The account's is keyed by the email as typed, whether or
     // not there is such an account, so the refusal says nothing about that either.
@@ -72,7 +72,7 @@ export class AuthService {
     // Only past the password (docs/google-sign-in-design.md §5.5): that an account is disabled is said
     // to whoever holds its password, and to nobody guessing one.
     if (user.disabledAt) throw accountDisabled();
-    return this.completeLogin(user);
+    return this.completeLogin(user, host);
   }
 
   /**
@@ -83,8 +83,13 @@ export class AuthService {
    * issued. A refresh is not a sign-in and does not come through here. Every sign-in starts a new
    * login session (docs/push-login-session-design.md).
    */
-  async completeLogin(user: { id: string; email: string; name: string }) {
+  async completeLogin(user: { id: string; email: string; name: string }, host?: string) {
     const issued = await this.tokenFor(user.id, user.email, user.name);
+    // Only the gateway-preserved Host counts. A local or unknown host leaves the first real login eligible.
+    const signupSite = host?.toLowerCase().replace(/:443$/, '');
+    if (signupSite === 'orbitd.work' || signupSite === 'orbitd.io') {
+      await this.prisma.user.updateMany({ where: { id: user.id, signupSite: null }, data: { signupSite } });
+    }
     // Off, it returns at once; on, it records intent and never throws, so the session above stands.
     await this.managedRunners?.signedIn(user);
     return issued;
@@ -102,7 +107,7 @@ export class AuthService {
    * zero-user check is the sole gate (trust-on-first-use): the first caller to reach
    * /setup becomes the deployment's ADMIN.
    */
-  async bootstrap(email: string, name: string | undefined, password: string) {
+  async bootstrap(email: string, name: string | undefined, password: string, host?: string) {
     // Closes the door the moment an account exists; a later caller reliably hits this.
     if ((await this.prisma.user.count()) > 0) {
       throw new ConflictException('setup already completed');
@@ -120,7 +125,7 @@ export class AuthService {
         role: 'ADMIN',
       },
     });
-    return this.completeLogin(user);
+    return this.completeLogin(user, host);
   }
 
   /**
@@ -131,12 +136,13 @@ export class AuthService {
   async changePassword(userId: string, currentPassword: string, newPassword: string, revokeAccessTokens = false) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     // An account without a password signs in with Google only (docs/google-sign-in-design.md §5.4):
-    // it has no current password to give, and is told so — a 400, for the reason below. An
+    // it has no current password to give, and is told so — a 400, for the reason below. It
+    // sets its first one after confirming with Google (GoogleLoginService.setPassword), or an
     // administrator's password reset gives it one.
     if (user?.passwordHash === null) {
       throw new BadRequestException({
         code: 'PASSWORD_NOT_SET',
-        message: 'This account signs in with Google and has no password to change — an administrator can set one',
+        message: 'This account signs in with Google and has no password to change — set one on your profile page on the web, or ask an administrator',
       });
     }
     // Wrong current password returns 400, not 401: the web client treats any 401 as an

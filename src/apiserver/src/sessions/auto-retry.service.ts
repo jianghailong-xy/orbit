@@ -66,6 +66,8 @@ import {
 import { withActiveSessions } from '../providers/active-sessions';
 import { withAccountHealth } from '../providers/account-health-blocked';
 import { ACCOUNT_RESET_WAIT_MS, accountAfterUsageLimitAt, runAccount } from '../providers/plan-usage-accounts';
+import { loginsFor, RUNNER_LOGINS } from '../providers/runner-logins';
+import { openingSenderOf, spenderOf, WORK_PEOPLE } from '../auth/work-people';
 import { ACCOUNT_CHOICE, ACCOUNT_PINNED } from '../providers/account';
 import { ACCOUNT_MOVE_CAPABILITY } from '../providers/account-move-capability';
 import { engineBaseEnv, isBuiltinProvider } from '../providers/custom-provider';
@@ -155,6 +157,8 @@ interface ResendMessage {
   /** The opening prompt was never seeded into a turn row, so its uploads still sit turn-less on the session. */
   unseededOpeningAttachments?: true;
   senderSessionId: string | null;
+  /** The member who sent it (docs/team-design.md §5.1): the re-send is still their message. */
+  sentById?: string | null;
   turnId: string | null;
   /** Pre-computed translation on the original turn (`displayPrompt` -> `content`) so re-sends preserve
    *  what the person actually wrote without running the translator a second time over English. */
@@ -405,6 +409,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
       select: {
         id: true,
         ownerId: true,
+        requestedById: true,
         engine: true,
         provider: true,
         providerBuiltin: true,
@@ -417,7 +422,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         startsTaskWork: true,
         assignedRunnerId: true,
         assignedRunner: {
-          select: { planUsage: true, engines: true, capabilities: true, accountPauses: true, defaultRemoved: true },
+          select: { planUsage: true, engines: true, capabilities: true, accountPauses: true, defaultRemoved: true, ...RUNNER_LOGINS },
         },
         codexAccount: true,
         claudeAccount: true,
@@ -441,7 +446,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
     const released = new Set<string>();
     for (const session of held) {
       const engine = session.provider;
-      const runner = session.assignedRunner;
+      const runner = session.assignedRunner && loginsFor(session.assignedRunner, session);
       const runnerId = session.assignedRunnerId;
       if (!isAccountEngine(engine) || !isBuiltinProvider(engine, session.providerBuiltin) || !runner || !runnerId) continue;
       if ((recordedEngine(session.engine) ?? engine) !== engine) continue;
@@ -501,6 +506,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
       select: {
         id: true,
         ownerId: true,
+        ...WORK_PEOPLE,
         engine: true,
         provider: true,
         model: true,
@@ -551,7 +557,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         assignedRunner: {
           select: {
             planUsage: true, engines: true, status: true, ...RUNNER_BEATS, capabilities: true, accountPauses: true,
-            defaultRemoved: true, managedRunner: { select: { id: true } },
+            defaultRemoved: true, managedRunner: { select: { id: true } }, ...RUNNER_LOGINS,
           },
         },
         // Which of the runner's Codex, Claude, Antigravity, Kimi or Cursor CLI accounts the run spends:
@@ -762,6 +768,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
           session.ownerId,
           session.provider,
           now,
+          spenderOf(session),
         );
         // The runner's own report holds only a session on the runner's sign-in to its engine — the
         // engine's slug, on the engine it names. A key brings its own quota, which no runner reports
@@ -769,13 +776,11 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         const onRunnerLogin = isAccountEngine(session.provider)
           && isBuiltinProvider(session.provider, session.providerBuiltin)
           && (recordedEngine(session.engine) ?? session.provider) === session.provider;
+        const runner = session.assignedRunner && loginsFor(session.assignedRunner, session);
         const ownBlockedUntil = poolResumesAt
           ? (poolResumesAt > now ? poolResumesAt : null)
           : !onRunnerLogin ? null : planUsageBlockedUntil(
-              withEnginePlanUsage(
-                session.assignedRunner?.planUsage as PlanUsage | null,
-                sanitizeRunnerEngines(session.assignedRunner?.engines),
-              ),
+              withEnginePlanUsage(runner?.planUsage as PlanUsage | null, sanitizeRunnerEngines(runner?.engines)),
               session.provider,
               now,
               runAccount(
@@ -788,7 +793,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
                   kimiAccount: session.kimiAccount ?? session.workspace?.kimiAccount,
                   cursorAccount: session.cursorAccount ?? session.workspace?.cursorAccount,
                 },
-                session.assignedRunner,
+                runner,
                 now,
               ),
               session.model,
@@ -801,7 +806,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         const engine = ownBlockedUntil
           && isAccountEngine(session.provider)
           && isBuiltinProvider(session.provider, session.providerBuiltin)
-          && (session.assignedRunner?.capabilities ?? []).includes(ACCOUNT_MOVE_CAPABILITY[session.provider])
+          && (runner?.capabilities ?? []).includes(ACCOUNT_MOVE_CAPABILITY[session.provider])
           ? session.provider
           : null;
         const elsewhere = engine
@@ -810,14 +815,14 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
               { account: session[ACCOUNT_CHOICE[engine]], pinned: session[ACCOUNT_PINNED[engine]] },
               session.workspace,
               // An account that account health takes out has no room for it (§7.6), as above.
-              session.assignedRunnerId && session.assignedRunner
+              session.assignedRunnerId && runner
                 ? await withActiveSessions(
                     this.prisma,
                     session.assignedRunnerId,
-                    await withAccountHealth(this.prisma, session.ownerId, session.assignedRunnerId, session.assignedRunner, now),
+                    await withAccountHealth(this.prisma, session.ownerId, session.assignedRunnerId, runner, now),
                     now,
                   )
-                : session.assignedRunner,
+                : runner,
               now,
               session.model,
             )
@@ -1409,7 +1414,8 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
   /**
    * What a re-send carries beside its words, the sweep's and the failure card's alike (§2.1, §8
    * criteria 14 and 17). A failed reply turn is re-sent as a reply turn that takes the outcomes it is
-   * re-sent for in the transaction that writes it (`attachHeldReplies`). Another session's message
+   * re-sent for in the transaction that writes it (`attachHeldReplies`). A member's message stays
+   * theirs. Another session's message
    * keeps its sender — without it the recipient reads it as the account owner's — and the request it
    * was moves onto the new turn (`moveSessionRequestToTurn`), so the block the engine reads asks for a
    * reply and the card names the request. A Feishu reply keeps the message it was made to
@@ -1434,10 +1440,11 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
       };
     }
     if (!message.senderSessionId) {
-      return {
+      return message.sentById || message.quotedMessage || message.externalSender ? {
+        ...(message.sentById ? { sentById: message.sentById } : {}),
         ...(message.quotedMessage ? { quotedMessage: message.quotedMessage } : {}),
         ...(message.externalSender ? { externalSender: message.externalSender } : {}),
-      };
+      } : undefined;
     }
     const carriedBy = message.turnId;
     return {
@@ -1516,6 +1523,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
             translationState: true,
             translationLang: true,
             senderSessionId: true,
+            sentById: true,
             // A CURRENT_WORK USER can be the newest authored event when the executable it joined
             // fails. That adjustment is not a new executable. Follow its durable address back to
             // the exact message whose provider run failed, even if that message's USER fell
@@ -1532,6 +1540,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
                 translationState: true,
                 translationLang: true,
                 senderSessionId: true,
+                sentById: true,
               },
             },
           },
@@ -1548,6 +1557,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
       translationState?: string | null;
       translationLang?: string | null;
       senderSessionId: string | null;
+      sentById: string | null;
     };
     const durableTurns = new Map<string, RetryTurn>();
     for (const turn of turns) {
@@ -1579,6 +1589,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         deliveredContent: turn.content ?? '',
         translated,
         senderSessionId: turn.senderSessionId ?? null,
+        sentById: turn.sentById,
         clientTurnId: turn.clientTurnId,
       }];
     }));
@@ -1608,6 +1619,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
       deliveredContent: string;
       translated?: { content: string; from: TranslationLanguage };
       senderSessionId: string | null;
+      sentById: string | null;
       clientTurnId: string;
     } | undefined;
     let content = '';
@@ -1664,6 +1676,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
       content: string;
       deliveredContent: string;
       clientTurnId: string;
+      sentById: string | null;
       translated?: { content: string; from: TranslationLanguage };
     } | null = null;
     if (!content && numTurns === 0) {
@@ -1672,6 +1685,13 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
       if (opening.trim()) content = opening;
     }
     if (!content) return { content: '', attachmentsOf: null, senderSessionId: null, turnId: null };
+    // An opening no turn was ever laid down for is its opener's, as the claim would have written it.
+    const unseeded = !chosen && !seeded
+      ? await this.prisma.session.findUnique({
+          where: { id: sessionId },
+          select: { ownerId: true, requestedById: true, openedBy: true, promptByOrbit: true, parentSessionId: true, taskId: true },
+        })
+      : null;
     const senderSessionId = chosenDurable?.senderSessionId ?? null;
     // Whether Orbit wrote those words, read off the turn they come from by the rule the row reads its
     // echo with (`orbitMessageOf`), so the re-send is Orbit's exactly where the message was. The opening
@@ -1718,6 +1738,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
       // Read off the same durable turn as the words. An echo with no turn row behind it, and the
       // opening prompt, are nobody's session's message.
       senderSessionId,
+      sentById: chosenDurable?.sentById ?? seeded?.sentById ?? (unseeded ? openingSenderOf(unseeded).sentById : undefined),
       // ...and so is the request those words were, when they were one: it sits on that turn.
       turnId: chosenDurable?.id ?? null,
       ...(translated ? { translated } : {}),
@@ -1803,6 +1824,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
     content: string;
     deliveredContent: string;
     clientTurnId: string;
+    sentById: string | null;
     translated?: { content: string; from: TranslationLanguage };
   } | null> {
     const initialKey = SessionsService.initialTurnClientId(sessionId);
@@ -1813,6 +1835,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
       displayPrompt: true,
       translationState: true,
       translationLang: true,
+      sentById: true,
     } as const;
     const seed =
       (await this.prisma.conversationTurn.findUnique({
@@ -1841,6 +1864,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
       content: (seed.displayPrompt ?? seed.content) ?? '',
       deliveredContent: seed.content ?? '',
       clientTurnId: seed.clientTurnId ?? initialKey,
+      sentById: seed.sentById,
       ...(translated ? { translated } : {}),
     };
   }

@@ -4,7 +4,7 @@ import type { TaskStartCard as Card } from '@orbit/shared';
 import { routeId } from '../lib/idCodec';
 import { renderSegments, useLocale } from '../lib/locale';
 import {
-  TASK_START_JUDGED_BY,
+  taskJudgedBy,
   taskStartFoldsDescription,
   taskStartHasDetails,
   taskStartJudgedHow,
@@ -54,7 +54,7 @@ export function TaskStartCard({
   const [shown, setShown] = useState(false);
   const [wholeCommand, setWholeCommand] = useState(false);
   const open = shown || exporting;
-  const judged = card.completionCriterion ? t(TASK_START_JUDGED_BY[card.completionCriterion]) : null;
+  const judged = taskJudgedBy(card.completionCriterion, t) ?? null;
   const how = taskStartJudgedHow(card, t);
   const command = card.completionCriterion === 'EXECUTABLE' ? card.acceptanceCommand : null;
   const taskPublic = routeId(card.taskId);

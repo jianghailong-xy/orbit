@@ -141,6 +141,56 @@ final class PoolAccessCopyParityTests: XCTestCase {
         XCTAssertFalse(shared.how(zh).isEmpty)
     }
 
+    /// A team's pool, as each role reads it (docs/mocks/team-accounts ㊶–㊼): its people read only with where they
+    /// change, its rules, deleting and pausing for its admins alone, no leaving it, and a key or an account of
+    /// their own from any member — in the web page's words.
+    func testATeamsPoolIsReadByRoleInTheWebPagesWords() throws {
+        func pool(_ role: SharedPoolRole, keys: [SharedPoolKey] = []) -> SharedPool {
+            SharedPool(id: "p", slug: "p", label: "Acme Codex", team: true, viewerRole: role,
+                       people: [SharedPoolPerson(userId: "m", name: "Lin", role: role, you: true)], keys: keys)
+        }
+        let mine = SharedPoolKey(id: "k", label: "lin", fingerprint: "sk-…AB12",
+                                 contributor: PoolKeyContributor(userId: "m", name: "Lin", you: true))
+        let account = CodexLogin(state: "ACTIVE", email: "lin@acme.dev", plan: "plus", fingerprint: "…016a", userId: "m")
+        for role in [SharedPoolRole.admin, .member] {
+            let admin = role == .admin
+            let read = pool(role, keys: [mine])
+            let page = try XCTUnwrap(CodexPoolPage(own: nil, access: read, teamName: "Acme"))
+            XCTAssertEqual([page.showsExit, page.deletes], [admin, admin], "only an admin deletes it, and nobody leaves it")
+            XCTAssertEqual(page.adding, .choose, "anybody but a viewer adds their own")
+            XCTAssertEqual(page.who, "Everyone in Acme")
+            XCTAssertFalse(page.subtitleRest.contains("person"))
+            XCTAssertEqual(page.accountsCount, 1)
+            let card = WhoCanUseIt(pool: read, accounts: 0, teamName: "Acme")
+            XCTAssertEqual(card.rows.count, 1, "its people are listed even while there is one")
+            XCTAssertEqual([card.addsPeople, card.showsMode, card.manages(read.people[0])], [false, false, false])
+            XCTAssertEqual(card.showsRule, admin)
+            XCTAssertNil(card.warning)
+            XCTAssertEqual([SharedPoolPage.canPause(mine, in: read), SharedPoolPage.canPause(account, in: read)], [admin, admin],
+                           "a member cannot pause even what they put in")
+            XCTAssertEqual([SharedPoolPage.canRemove(mine, in: read), SharedPoolPage.canSignOut(account, in: read)], [true, true])
+            XCTAssertFalse(ProviderPools.readByMember(page.pool))
+            XCTAssertTrue(ProvidersOverview.isShared(page.pool))
+        }
+
+        let team = "${team?.name ?? 'the team'}"
+        let empty = try XCTUnwrap(CodexPoolPage(own: nil, access: pool(.admin), teamName: team))
+        assertSays(try web(Self.poolPage), "`\(empty.who)`", in: Self.poolPage)
+        assertSays(try web(Self.poolPage), "`\(empty.outNote)`", in: Self.poolPage)
+        assertSays(try web(Self.accountPools), "`\(try XCTUnwrap(empty.emptyNote))`", in: Self.accountPools)
+        let card = WhoCanUseIt(pool: pool(.admin), accounts: 0, teamName: "{team?.name ?? 'the team'}")
+        let said = try web(Self.sharedPool)
+        for words in [card.keysRule().title, card.keysRule().hint, card.accountsRule().title, card.accountsRule().hint] {
+            assertSays(said, "'\(words)'", in: Self.sharedPool)
+        }
+        assertSays(said, try XCTUnwrap(card.teamNote), in: Self.sharedPool)
+        assertSays(said, ">\(WhoCanUseIt.teamMembers)</Link>", in: Self.sharedPool)
+
+        let decoded = try JSONDecoder().decode(SharedPool.self, from: Data(#"{"id":"p","slug":"p","team":true,"viewerRole":"MEMBER"}"#.utf8))
+        XCTAssertTrue(decoded.team)
+        XCTAssertFalse(try JSONDecoder().decode(SharedPool.self, from: Data(#"{"id":"p","slug":"p"}"#.utf8)).team)
+    }
+
     /// Whose sessions each credential runs, once its owner shares the pool — everyone's, the accounts'
     /// included since 2026-10-03 — and what the head says of the next one: the reader's, once shared.
     func testTheAccountsCardSaysWhoseSessionsEachAccountRuns() throws {
@@ -159,7 +209,7 @@ final class PoolAccessCopyParityTests: XCTestCase {
             assertSays(card, "'\(key)'", in: Self.accountPools)
         }
         assertSays(card, "const tagged = !!shared && ownsPool(shared) && hasPeople(shared);", in: Self.accountPools)
-        assertSays(card, "const readByMember = (pool: ProviderPool): boolean => !!pool.shared && !ownsPool(pool.shared);",
+        assertSays(card, "const readByMember = (pool: ProviderPool): boolean => !!pool.shared && !pool.shared.team && !ownsPool(pool.shared);",
                    in: Self.accountPools)
 
         let spec = try web(Self.whoSpec)

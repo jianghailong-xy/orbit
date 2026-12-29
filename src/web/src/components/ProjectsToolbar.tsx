@@ -1,6 +1,7 @@
 import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import { useMediaQuery } from '../lib/useMediaQuery';
+import { PageAccountChip } from './accounts/AccountMark';
 import { Button } from './ui/Button';
 import { Input } from './ui/Input';
 import { Segmented } from './ui/Segmented';
@@ -60,6 +61,7 @@ export function ProjectsToolbar({
   tab = 'ALL',
   onTabChange,
   openCount,
+  whose,
 }: {
   search: string;
   onSearchChange: (value: string) => void;
@@ -69,12 +71,15 @@ export function ProjectsToolbar({
   onOpenViewChange: (value: OpenProjectView) => void;
   runningCount?: number;
   readyCount?: number;
-  onNewProject: () => void;
+  /** Absent for a person who may not start one here: a team's viewer. */
+  onNewProject?: () => void;
   /** Which view of the OPEN projects is showing; the switch is drawn only with `onTabChange`. */
   tab?: ProjectsTab;
   onTabChange?: (value: ProjectsTab) => void;
   /** How many OPEN projects All projects lists. */
   openCount?: number;
+  /** Mine | Team, in a team. */
+  whose?: ReactNode;
 }) {
   const { t, resolved } = useLocale();
   const phone = useMediaQuery(PROJECTS_PHONE_QUERY);
@@ -90,7 +95,7 @@ export function ProjectsToolbar({
   return (
     <>
       <div className={`projects-title-row${open && onTabChange ? ' projects-title-row-tabs' : ''}`}>
-        <h1 className="page-title">{t('common.navProjects')}</h1>
+        <h1 className="page-title">{t('common.navProjects')}<PageAccountChip /></h1>
         {open && onTabChange ? (
           <Segmented<ProjectsTab>
             className="projects-tab-switch"
@@ -105,6 +110,7 @@ export function ProjectsToolbar({
           />
         ) : null}
         <div className="projects-title-actions">
+          {whose}
           <Button
             variant="text"
             className="projects-scope-action"
@@ -113,7 +119,7 @@ export function ProjectsToolbar({
             {open ? t('projects.projectHistory') : t('projects.projectOpenProjects')}
           </Button>
           {/* The label goes on a phone, the accessible name does not. */}
-          <Button
+          {onNewProject && <Button
             className="projects-new-button"
             variant="primary"
             icon={<PlusOutlined />}
@@ -121,7 +127,7 @@ export function ProjectsToolbar({
             aria-label={phone ? t('projects.projectNew') : undefined}
           >
             {phone ? null : t('projects.projectNew')}
-          </Button>
+          </Button>}
         </div>
       </div>
 

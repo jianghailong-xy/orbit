@@ -25,7 +25,7 @@ const HOST = 'p-3000-id.preview.invalid';
 test('preview HTTP routes: owner credential, auth_request responses, callback and interstitial', { concurrency: 1, timeout: 120_000 }, async (t) => {
   let authorization: PreviewAuthorization;
   let redemption: PreviewRedemption;
-  let stopped = { html: stoppedPreviewHtml('https://orbit.example.test/sessions/abc'), sessionUrl: 'https://orbit.example.test/sessions/abc' };
+  let stopped = { html: stoppedPreviewHtml('https://orbit.example.test/sessions/abc', true), sessionUrl: 'https://orbit.example.test/sessions/abc' };
   const grants: Array<{ userId: string; body: unknown }> = [];
   const authorizeInputs: unknown[] = [];
   const redeems: unknown[] = [];

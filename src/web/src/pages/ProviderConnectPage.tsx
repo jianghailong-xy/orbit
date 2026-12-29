@@ -3,6 +3,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-route
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { api } from '../api';
+import { useManagesAccount, useTeam } from '../lib/accounts';
 import { renderSegments, useLocale } from '../lib/locale';
 import { presetModelsQuery, providersQuery, workspacesQuery, type PresetCatalogEntry } from '../lib/queries';
 import { keyFixPrompt, keyFixTarget, setKeyFixHandoff } from '../lib/keyFixPrompt';
@@ -145,6 +146,7 @@ function WorksWith({ engines, models, defaultModel, usage }: {
  */
 export function ProviderPickPage() {
   const { t } = useLocale();
+  if (!useManagesAccount()) return <Navigate to="/settings/providers" replace />;
   return (
     <div>
       <h1 className="page-title" style={{ marginTop: 8 }}>
@@ -172,6 +174,7 @@ export function ProviderPickPage() {
 export function ProviderConnectPage() {
   const { t } = useLocale();
   const { slug, id } = useParams();
+  const manages = useManagesAccount();
 
   // Read on both paths: editing needs the row itself, and connecting needs to know which vendors
   // are already set up — the form seeds its name from that. Same cached list Infrastructure
@@ -187,6 +190,8 @@ export function ProviderConnectPage() {
   // mount); a failed fetch falls through to the shipped list.
   const presetModels = useQuery(presetModelsQuery());
 
+  // A team's keys are added and changed by its owners and admins alone.
+  if (!manages) return <Navigate to="/settings/providers" replace />;
   if (presetModels.isPending || providers.isPending) {
     return (
       <div style={{ padding: 48, textAlign: 'center' }}>
@@ -267,6 +272,8 @@ function ProviderForm({
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [confirm, confirmHolder] = useConfirm();
+  // A team's key is write only: nobody reads it back, the one who saved it included.
+  const team = useTeam();
   // A custom provider names itself and declares its own endpoint; a preset ships every field but
   // the key, so those fields live behind Advanced.
   const isCustom = !preset;
@@ -817,7 +824,7 @@ function ProviderForm({
           visible={keyVisible}
           // On an empty field the eye means "show me the key this provider has", not "show me
           // nothing" — it loads the stored one, same as the link below.
-          onVisibleChange={(v) => (v && !apiKey && editing?.hasApiKey ? void reveal() : setKeyVisible(v))}
+          onVisibleChange={(v) => (v && !apiKey && editing?.hasApiKey && !team ? void reveal() : setKeyVisible(v))}
           onChange={(e) => {
             setApiKey(e.target.value);
             setProbeError(null);
@@ -825,8 +832,12 @@ function ProviderForm({
           autoComplete="new-password"
         />
         <div className="ps-hint">
-          {t('settings.providersStoredEncrypted')}
-          {editing?.hasApiKey && !apiKey ? (
+          {!team
+            ? t('settings.providersStoredEncrypted')
+            : editing?.hasApiKey
+              ? 'Stored encrypted. A team’s key can’t be shown again. Save a new one to replace it.'
+              : 'Stored encrypted. A team’s key can’t be shown again once it is saved.'}
+          {!team && editing?.hasApiKey && !apiKey ? (
             <>
               {' '}
               <a onClick={() => !revealing && void reveal()}>

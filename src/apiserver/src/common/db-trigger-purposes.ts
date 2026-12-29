@@ -42,6 +42,46 @@ export interface TriggerPurpose {
 }
 
 export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
+  account_member_changed: {
+    class: 'event',
+    purpose: 'Notifies the affected people on orbit_account_member when a team membership changes, so the server can refresh their account access.',
+  },
+  account_member_team_pools: {
+    class: 'derived',
+    purpose: 'Keeps the people of a team’s Codex pools equal to the team’s members, an ADMIN or OWNER as pool ADMIN, when a membership starts, changes role or ends; a person taken out takes their pool keys, ChatGPT logins and session tokens with them.',
+  },
+  provider_pool_team_people: {
+    class: 'derived',
+    purpose: 'Makes the team’s members the people of a Codex pool made in a team or moved into one, reading them under the team’s account row FOR SHARE so that no membership change is missed.',
+  },
+  user_pool_usage: {
+    class: 'effect',
+    purpose: 'Deletes what a deleted user spent on the keys of personal accounts’ pools. In a team’s pool the rows stay, as the team’s record and what a key’s share cap counts, and their user id names nobody.',
+  },
+  user_personal_account_insert: {
+    class: 'effect',
+    purpose: 'Creates a personal account with the user’s id and its OWNER membership when a user is inserted.',
+  },
+  user_personal_account_update: {
+    class: 'derived',
+    purpose: 'Keeps the personal account name and drive quota in step with changes to the user during rollout.',
+  },
+  user_personal_account_delete: {
+    class: 'effect',
+    purpose: 'Deletes the personal account belonging to a deleted user.',
+  },
+  user_personal_account_truncate: {
+    class: 'effect',
+    purpose: 'Deletes the personal accounts when the user table is truncated.',
+  },
+  work_people_default: {
+    class: 'derived',
+    purpose: 'On insert, names the people of a session, task, project or schedule: in a personal account its one person as requester and responsible, whatever the statement said, and in a team the requester as responsible unless the statement names someone.',
+  },
+  work_visibility_changed: {
+    class: 'event',
+    purpose: 'Announces a team account on orbit_work_visibility when a session, task, project or schedule of it changes its visibility, its people or the parent it follows, so every server ends the streams whose reader no longer sees the work; a personal account announces nothing.',
+  },
   codex_rate_limit_reset_operation_guard: {
     class: 'guard',
     purpose: 'Refuses with SQLSTATE `check_violation` (no message code) a change to a Codex rate-limit reset operation\'s identity columns, any change once the operation has settled, a `consume_state` or `refresh_state` move outside its forward-only steps, a rewrite of a recorded `consume_outcome` or `consume_confirmed_at`, and a lower `claim_generation`.',

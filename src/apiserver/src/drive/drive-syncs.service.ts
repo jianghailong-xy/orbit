@@ -1,5 +1,6 @@
 import { HttpException, HttpStatus, Injectable, Optional } from '@nestjs/common';
 import type { DriveSync, Prisma } from '@prisma/client';
+import { hiddenWork, viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { isSessionExecuting } from '../common/session-working';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -48,7 +49,7 @@ export interface DriveSyncView {
   sourceName: string;
   destPath: string;
   destEntryId: string | null;
-  /** The session that ran it; `open` while it can take a turn (not ended, stopping or in Trash). */
+  /** The session that ran it, if the reader sees it; `open` while it can take a turn (not ended, stopping or in Trash). */
   session: { id: string; title: string; open: boolean } | null;
   filesSeen: number;
   filesTotal: number | null;
@@ -79,7 +80,7 @@ export interface DriveSyncView {
  * not handled is back with the owner.
  */
 export interface DriveSyncFixState {
-  /** Null when the session is gone. */
+  /** Null when the session is gone, or is not the reader's to see. */
   title: string | null;
   working: boolean;
   question: string | null;
@@ -103,6 +104,8 @@ type SessionFactsRow = Prisma.SessionGetPayload<{ select: typeof SESSION_FACTS_S
 /** A session as a sync's view reads it, with the newest question it has the owner pending. */
 export interface DriveSyncSessionFacts extends SessionFactsRow {
   question: string | null;
+  /** Another member's private one: the sync is the team's, and whether an agent is on its failures, but not what it says. */
+  hidden?: boolean;
 }
 
 /** Whether a session takes a new turn: what `POST /sessions/:id/turns` refuses as ended or in Trash, it does not. */
@@ -124,7 +127,7 @@ function fixStateOf(session: DriveSyncSessionFacts | undefined): DriveSyncFixSta
   const working = sessionTakesTurn(session)
     && session.question === null
     && (turnStateOf(session) === 'QUEUED' || isSessionExecuting(session));
-  return { title: session.title, working, question: session.question };
+  return session.hidden ? { title: null, working, question: null } : { title: session.title, working, question: session.question };
 }
 
 export interface DriveSyncOpen {
@@ -251,9 +254,10 @@ export class DriveSyncsService {
    * The owner has dealt with a sync's failures (the Drive page's Clear): it ages out like any other from now on. Saying
    * it again keeps the first time. Another account's sync is not found.
    */
-  async markHandled(ownerId: string, id: string, now = new Date()): Promise<DriveSyncView> {
+  async markHandled(reader: WorkReader, id: string, now = new Date()): Promise<DriveSyncView> {
+    const { ownerId } = viewerFrom(reader);
     const { count } = await this.prisma.driveSync.updateMany({ where: { id, ownerId, handledAt: null }, data: { handledAt: now } });
-    const view = await this.get(ownerId, id, now);
+    const view = await this.get(reader, id, now);
     if (count > 0) this.realtime?.publishDriveSync(ownerId, id);
     return view;
   }
@@ -262,17 +266,19 @@ export class DriveSyncsService {
    * One sync, whatever its age: what the conversation's sync card reads for the call that started it. Another
    * account's sync is not found, as a sync that never was.
    */
-  async get(ownerId: string, id: string, now = new Date()): Promise<DriveSyncView> {
+  async get(reader: WorkReader, id: string, now = new Date()): Promise<DriveSyncView> {
+    const { ownerId } = viewerFrom(reader);
     const row = await this.prisma.driveSync.findFirst({ where: { id, ownerId } });
     if (!row) throw refusal(HttpStatus.NOT_FOUND, 'DOCUMENTS_SYNC_NOT_FOUND', 'No such sync.');
-    return viewOf(row, await this.sessionFacts(ownerId, [row]), now);
+    return viewOf(row, await this.sessionFacts(reader, [row]), now);
   }
 
   /**
    * What the tray shows: running syncs, those that ended in the last day, and those that still need handling whatever
    * their age, newest first. The last are read on their own, so fifty newer syncs never push one out of the list.
    */
-  async list(ownerId: string, now = new Date()): Promise<{ syncs: DriveSyncView[] }> {
+  async list(reader: WorkReader, now = new Date()): Promise<{ syncs: DriveSyncView[] }> {
+    const { ownerId } = viewerFrom(reader);
     const [recent, unhandled] = await Promise.all([
       this.prisma.driveSync.findMany({
         where: { ownerId, OR: [{ endedAt: null }, { endedAt: { gte: new Date(now.getTime() - DRIVE_SYNC_KEEP_MS) } }] },
@@ -283,7 +289,7 @@ export class DriveSyncsService {
     ]);
     const rows = [...new Map([...recent, ...unhandled].map((row) => [row.id, row])).values()]
       .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime());
-    const sessions = await this.sessionFacts(ownerId, rows);
+    const sessions = await this.sessionFacts(reader, rows);
     return { syncs: rows.map((row) => viewOf(row, sessions, now)) };
   }
 
@@ -292,14 +298,16 @@ export class DriveSyncsService {
    * it has pending for the owner. Another account's session is not read, so it is named by no title.
    */
   private async sessionFacts(
-    ownerId: string,
+    reader: WorkReader,
     rows: ReadonlyArray<Pick<DriveSync, 'sessionId' | 'fixSessionId'>>,
   ): Promise<Map<string, DriveSyncSessionFacts>> {
+    const { ownerId } = viewerFrom(reader);
     const ids = [...new Set(rows.flatMap((row) => [row.sessionId, row.fixSessionId]).filter((id): id is string => id !== null))];
     if (ids.length === 0) return new Map();
     const fixIds = new Set(rows.map((row) => row.fixSessionId).filter((id): id is string => id !== null));
-    const [sessions, approvals] = await Promise.all([
+    const [sessions, hidden, approvals] = await Promise.all([
       this.prisma.session.findMany({ where: { id: { in: ids }, ownerId }, select: SESSION_FACTS_SELECT }),
+      hiddenWork(this.prisma, reader, ids),
       this.prisma.approval.findMany({
         where: { sessionId: { in: [...fixIds] }, status: 'PENDING', session: { ownerId } },
         orderBy: { createdAt: 'desc' },
@@ -308,7 +316,8 @@ export class DriveSyncsService {
     ]);
     const questions = new Map<string, string>();
     for (const approval of approvals) if (!questions.has(approval.sessionId)) questions.set(approval.sessionId, questionOf(approval));
-    return new Map(sessions.map((session) => [session.id, { ...session, question: questions.get(session.id) ?? null }]));
+    return new Map(sessions.map((session) =>
+      [session.id, { ...session, question: questions.get(session.id) ?? null, hidden: hidden.has(session.id) }]));
   }
 }
 
@@ -322,7 +331,7 @@ export function viewOf(row: DriveSync, sessions: Map<string, DriveSyncSessionFac
     sourceName: row.sourceName,
     destPath: row.destPath,
     destEntryId: row.destEntryId,
-    session: session ? { id: session.id, title: session.title, open: sessionTakesTurn(session) } : null,
+    session: session && !session.hidden ? { id: session.id, title: session.title, open: sessionTakesTurn(session) } : null,
     filesSeen: row.filesSeen,
     filesTotal: row.filesTotal,
     filesDone: row.filesDone,

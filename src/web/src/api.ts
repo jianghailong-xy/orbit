@@ -98,6 +98,8 @@ import type { Me } from './lib/queries';
 import { compatibleUuid as uuid } from './lib/uuid';
 import type { AgentToolsReport } from './lib/agentTools';
 import { trackApiCall } from './lib/analytics';
+import { ACCOUNT_HEADER, accountHeaders, accountQuery, noteTeamRefusal } from './lib/accounts';
+import type { WorkAccess } from './lib/teamAccount';
 
 const TOKEN_KEY = 'orbit_token';
 const REFRESH_KEY = 'orbit_refresh';
@@ -206,6 +208,12 @@ function jwtSubject(token: string): string | null {
   return typeof sub === 'string' ? sub : null;
 }
 
+/** Whose session this browser holds: the user the stored token names, or null signed out. */
+export function tokenUserId(): string | null {
+  const token = getToken();
+  return token ? jwtSubject(token) : null;
+}
+
 /** The user `token` views Orbit as, when it is an administrator's token for looking at another user:
  *  their email, and when the look ends (seconds since epoch). Null for every other token. */
 function lookOf(token: string | null): { email: string; expiresAt: number } | null {
@@ -289,6 +297,7 @@ export function readSignedOut(pathname: string): boolean {
   return (
     pathname === '/login' ||
     pathname === '/privacy' ||
+    pathname === '/team-invite' ||
     pathname.startsWith('/s/') ||
     pathname === '/help' ||
     pathname.startsWith('/help/')
@@ -299,9 +308,13 @@ export function readSignedOut(pathname: string): boolean {
  *  unrecoverable 401 clear the session and bounce to /login. Every token-bearing call goes through
  *  here (the JSON `api()` helper, uploads, and the attachment/artifact blob fetches). */
 export async function authedFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  // The account the tab is in as the call is made, on its retry too. A caller that names another in its own headers is
+  // asking that one.
+  const account = accountHeaders();
   const withAuth = (token: string | null): RequestInit => ({
     ...init,
     headers: {
+      ...account,
       ...init.headers,
       'x-orbit-client': `web/${__APP_VERSION__}`,
       'X-Orbit-Locale': requestUiLanguage(),
@@ -328,6 +341,7 @@ export async function authedFetch(input: string, init: RequestInit = {}): Promis
     // stored session found dead under one (the theme's read of the account) is cleared, and the reader stays.
     if (!readSignedOut(location.pathname)) location.href = '/login';
   }
+  void noteTeamRefusal(res, { ...account, ...(init.headers as Record<string, string> | undefined) }[ACCOUNT_HEADER]);
   return res;
 }
 
@@ -424,7 +438,7 @@ export const MAX_EVENT_PAYLOAD = 2048;
 export const sessionEventsUrl = (sessionId: string, sinceSeq?: number): string => {
   const tok = encodeURIComponent(getToken() ?? '');
   const since = sinceSeq && sinceSeq > 0 ? `&sinceSeq=${sinceSeq}` : '';
-  return `/api/sessions/${sessionId}/events?access_token=${tok}${since}&maxPayload=${MAX_EVENT_PAYLOAD}`;
+  return `/api/sessions/${sessionId}/events?access_token=${tok}${since}&maxPayload=${MAX_EVENT_PAYLOAD}${accountQuery()}`;
 };
 
 export interface EventPageEvent {
@@ -560,6 +574,10 @@ export const listSandboxes = (sessionId: string): Promise<SandboxView[]> =>
 export const stopSandbox = (id: string): Promise<SandboxView> =>
   api<SandboxView>(`/sandboxes/${encodeURIComponent(id)}/stop`, { method: 'POST' });
 
+/** Starts a stopped sandbox again, with its previews and their saved start command. */
+export const wakeSandbox = (id: string): Promise<SandboxView> =>
+  api<SandboxView>(`/sandboxes/${encodeURIComponent(id)}/wake`, { method: 'POST', body: {} });
+
 /** Deletes a sandbox and its storage at once (§6). */
 export const deleteSandbox = (id: string): Promise<SandboxView> =>
   api<SandboxView>(`/sandboxes/${encodeURIComponent(id)}`, { method: 'DELETE' });
@@ -567,7 +585,7 @@ export const deleteSandbox = (id: string): Promise<SandboxView> =>
 /** Exposes a port on a sandbox, or changes its visibility (`owner` / `public`). */
 export const exposeSandbox = (
   id: string,
-  body: { port: number; visibility?: 'owner' | 'public'; publicMinutes?: number },
+  body: { port: number; visibility?: 'owner' | 'public'; publicMinutes?: number; command?: string; cwd?: string },
 ): Promise<{ preview: SandboxPreviewView }> =>
   api<{ preview: SandboxPreviewView }>(`/sandboxes/${encodeURIComponent(id)}/expose`, { method: 'POST', body });
 
@@ -912,6 +930,8 @@ export const getTaskRoutingReport = (opts: { since?: string; agentId?: string })
  *  is derived server-side) and/or pin a runner; the first message seeds the prompt. */
 export const createInteractiveSession = (body: {
   prompt: string;
+  /** In a team, who sees it: `PRIVATE` is this person alone. Omitted is their own setting there. */
+  visibility?: 'PRIVATE' | 'TEAM';
   assignedRunnerId?: string;
   workspaceId?: string;
   /** The engine picked on the New Session screen — the CLI the session runs on for good: `claude`,
@@ -1453,7 +1473,7 @@ export const resumeSession = (
     signal,
   });
 
-export interface ApprovalInfo extends Pick<SharedApprovalInfo, 'createdProject' | 'childSession'> {
+export interface ApprovalInfo extends Pick<SharedApprovalInfo, 'createdProject' | 'childSession' | 'decider' | 'sessionTitle' | 'requestedById'> {
   id: string;
   sessionId: string;
   toolName: string;
@@ -1537,6 +1557,20 @@ export const decideApproval = (
       ...(useBypass ? { useBypass: true } : {}),
     },
   });
+
+/** The same by the approval's own id, for one listed as waiting on this person (`GET /account/approvals`): its
+ *  conversation may be one they do not see. */
+export const decideWaitingApproval = (
+  approvalId: string,
+  decision: {
+    behavior: 'allow' | 'deny';
+    message?: string;
+    answers?: Record<string, string[]>;
+    rememberRules?: PermissionRule[];
+    startAfterCreate?: boolean;
+    sendAsWritten?: boolean;
+  },
+) => api<ApprovalInfo>(`/account/approvals/${encodeURIComponent(approvalId)}/decision`, { method: 'POST', body: decision });
 
 /** Change a live session's model, permission mode, effort, fast mode and/or provider — mid-turn
  *  included. Model, permission mode and effort are handed to the running engine over its control
@@ -2623,7 +2657,7 @@ export interface TaskRunRoute {
 /** A single session's detail, as returned by GET /sessions/:id. Only the fields the web
  *  reads are typed; `branch`/`baseSha`/`changedFiles`/`isolationStatus` carry the
  *  per-session git worktree result (null until the runner reports completion). */
-export interface SessionDetail {
+export interface SessionDetail extends WorkAccess {
   id: string;
   /** A free-model trial session (POST /sessions `freeTrial`, migration 2144): its model pill says "Free trial"
    *  while it runs a free model. Optional, because an older server does not send it. */

@@ -63,7 +63,7 @@ function tokenRow(disabledAt: Date | null, upstreamBase: string) {
     },
     session: {
       status: 'RUNNING', ownerId: USER, provider: 'openai', engine: 'claude', model: 'gpt-5.1', completedAt: null,
-      deletedAt: null, cancelRequestedAt: null, endReason: null, owner: { disabledAt },
+      deletedAt: null, cancelRequestedAt: null, endReason: null, owner: { user: { disabledAt } },
     },
   };
 }

@@ -274,13 +274,14 @@ public enum TaskRunCardLogic {
     /// The status pill, carrying its reason: `Failed · check exited 1`, `Needs you · evidence r1`, or
     /// the page's own pill (`Running · 7m`, `Done`). Needs you draws amber, a queued pill's colour.
     public static func pill(_ task: TaskItem, state: TaskRunCardState?, run: SessionRef?, evidenceRevision: String?,
-                            now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> TaskPill {
+                            waitingOnAnother: String? = nil, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> TaskPill {
         let words = TaskRunCardCopy.Words(l10n)
         switch state {
         case .failed:
             let reason = TaskStatusReason.failure(run)?.text(l10n: l10n)
             return TaskPill(kind: .failed, label: reason.map { words.failedBecause($0) } ?? words.failed)
         case .needsYou:
+            if let waitingOnAnother { return TaskPill(kind: .queued, label: waitingOnAnother) }
             return TaskPill(kind: .queued, label: evidenceRevision.map(words.needsYouEvidence) ?? words.needsYou)
         default:
             return TaskDetailLogic.headPill(task, now: now, l10n: l10n)

@@ -26,7 +26,7 @@ const OWNER = 'owner-1';
 const RUNNER_ID = '11111111-1111-4111-8111-111111111111';
 const SLOT = '1a2b3c4d';
 const OTHER_SLOT = '5e6f7a8b';
-const USER = { userId: OWNER } as AuthUser;
+const USER = { ownerId: OWNER, actorId: OWNER } as AuthUser;
 const REMOVE_CAPABLE = `session-worktree-ops-v1,${CODEX_ACCOUNT_REMOVE_V1}`;
 
 type Row = Record<string, unknown>;
@@ -77,6 +77,8 @@ function harness(
   const prisma = {
     runnerPresence: { upsert: async () => ({}) },
     runner: runnerModel,
+    // A person's own runner has none (runners/team-logins.ts).
+    runnerLogin: { deleteMany: async () => ({ count: 0 }) },
     // The sessions a removal report's ids are looked up among: only those assigned to the reporting runner are kept.
     session: {
       findMany: async ({ where, select }: { where: { id: { in: string[] }; assignedRunnerId: string }; select?: Row }) =>

@@ -484,6 +484,10 @@ func (r *loginRelay) start(lr LoginCommand, report func(LoginResultRequest)) {
 			giveUp("this runner has no " + engineDisplayName(kind.engine) + " account " + account + " — add the account again")
 			return
 		}
+		if err := kind.setTeam(account, lr.Team); err != nil {
+			giveUp("could not record whose " + engineDisplayName(kind.engine) + " account this is: " + firstLine(err.Error()))
+			return
+		}
 		env = envWithValue(os.Environ(), kind.varName, dir)
 	}
 	// A codex old enough to lack the device flow can't be signed in from here at all, and its
@@ -1046,6 +1050,9 @@ func probeAuthNow(engine string, env []string) authState {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	if kind, ok := accountSlotKindFor(engine); ok && env != nil && kind.standIns != nil {
+		env = kind.loginEnv(envValue(env, kind.varName))
+	}
 	return probeAuthIn(ctx, engine, path, env)
 }
 

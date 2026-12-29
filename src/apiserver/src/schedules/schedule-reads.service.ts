@@ -10,20 +10,23 @@
  */
 import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import type { ScheduleChangeOpening, ScheduleRunSessionStatus, ScheduleRunTry, ScheduleWaitingTask } from '@orbit/shared';
-import type {
+import {
   Prisma,
-  Schedule,
-  ScheduleChangeRequestKind,
-  ScheduleChangeRequestState,
-  ScheduleRun,
-  ScheduleRunState,
-  ScheduleState,
+  type Schedule,
+  type ScheduleChangeRequestKind,
+  type ScheduleChangeRequestState,
+  type ScheduleRun,
+  type ScheduleRunState,
+  type ScheduleState,
 } from '@prisma/client';
 
+import { readerOf, seenWhere, viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { MANAGED_RUNNER_GATE, type ManagedRunnerGate } from '../managed-runners/managed-runner-gate';
+import { seenOrAnswered } from '../owner-requests/request-deciders';
 import { PrismaService } from '../prisma/prisma.service';
 import { openingTurnKey } from '../sessions/orbit-authored-turn';
 import { sessionCapacityGate } from '../sessions/queued-reason-sql';
+import { scheduleCardDeciders } from './schedule-card-deciders';
 import { scheduleRunDeadline } from './schedule-runs.service';
 import {
   scheduleCardViews,
@@ -58,6 +61,16 @@ export const SCHEDULE_PENDING_CREATE_NOTE =
 export const SCHEDULE_PENDING_UPDATE_NOTE =
   'Not changed yet: this grows what the schedule may do, so it waits on a card only the person can allow. The '
   + 'schedule runs as it was until they do.';
+
+/** The same two in a team, for a schedule whose runs may land: its card is the admins' (schedule-card-deciders.ts). */
+export const SCHEDULE_PENDING_LAND_CREATE_NOTE =
+  "Nothing is scheduled yet. Its runs may land work, so the create card is in front of the team's ADMINs; the schedule "
+  + 'exists only once one of them presses Create, and pressing Not now leaves nothing behind. Tell the person the card '
+  + 'is waiting for an ADMIN, not that it is scheduled.';
+
+export const SCHEDULE_PENDING_LAND_UPDATE_NOTE =
+  "Not changed yet: its runs may land work, so this waits on a card in front of the team's ADMINs, and only one of them "
+  + 'can allow it. The schedule runs as it was until they do. Tell the person it is waiting for an ADMIN.';
 
 /** §8.1: the session asked to create a schedule it already created; it is named so the agent changes that one. */
 export const SCHEDULE_EXISTS_NOTE =
@@ -99,7 +112,8 @@ export class ScheduleReadsService {
    * the runs of the shown window (every run under way, and the ended runs planned in the last day, which holds the
    * viewer's today in any zone), each with whether its finding was new and whether the owner was told.
    */
-  async list(ownerId: string, filter: { state?: string; workspaceId?: string; timeline?: boolean } = {}) {
+  async list(reader: WorkReader, filter: { state?: string; workspaceId?: string; timeline?: boolean } = {}) {
+    const { ownerId } = viewerFrom(reader);
     const states = filter.state === 'all'
       ? [...SCHEDULE_STATES]
       : filter.state
@@ -110,7 +124,7 @@ export class ScheduleReadsService {
           })
         : (['ACTIVE', 'PAUSED', 'HELD'] as ScheduleState[]);
     const rows = await this.prisma.schedule.findMany({
-      where: { ownerId, state: { in: states }, ...(filter.workspaceId ? { workspaceId: filter.workspaceId } : {}) },
+      where: { ...seenWhere(reader, 'schedule'), state: { in: states }, ...(filter.workspaceId ? { workspaceId: filter.workspaceId } : {}) },
       orderBy: [{ nextDueAt: { sort: 'asc', nulls: 'last' } }, { createdAt: 'desc' }],
       take: 200,
     });
@@ -133,7 +147,7 @@ export class ScheduleReadsService {
     return {
       schedules: schedules.map((s) => ({ ...s, pausedAt: timeline.pausedAt.get(s.id) ?? null })),
       runs: timeline.runs,
-      waitingTasks: await this.waitingTasks(ownerId, filter.workspaceId),
+      waitingTasks: await this.waitingTasks(reader, filter.workspaceId),
     };
   }
 
@@ -142,10 +156,10 @@ export class ScheduleReadsService {
    * for a condition" group lists them beside the WHEN schedules, with the newest reading and its age. Not fired and
    * not ended: a fired condition has started its task, or will within the minute.
    */
-  private async waitingTasks(ownerId: string, workspaceId?: string): Promise<ScheduleWaitingTask[]> {
+  private async waitingTasks(reader: WorkReader, workspaceId?: string): Promise<ScheduleWaitingTask[]> {
     const tasks = await this.prisma.task.findMany({
       where: {
-        ownerId,
+        ...seenWhere(reader, 'task'),
         status: 'OPEN',
         // Stated on the task row as well as implied by the relation: without it the planner walks the
         // owner's tasks newest first looking for 200 with a live condition, and when there are none it
@@ -166,7 +180,7 @@ export class ScheduleReadsService {
         },
       },
     });
-    const names = await workspaceNames(this.prisma, ownerId, tasks.map((t) => t.startWhenCondition!.workspaceId));
+    const names = await workspaceNames(this.prisma, viewerFrom(reader).ownerId, tasks.map((t) => t.startWhenCondition!.workspaceId));
     return tasks.map((t) => {
       const c = t.startWhenCondition!;
       return {
@@ -241,14 +255,15 @@ export class ScheduleReadsService {
    * page no longer shows it or its history). `nextBefore` reads the next page, null at the end. Schedules share slots,
    * so a page takes every run of its last instant and no run is lost between two pages.
    */
-  async pastRuns(ownerId: string, opts: { workspaceId?: string; limit?: number; before?: string } = {}) {
+  async pastRuns(reader: WorkReader, opts: { workspaceId?: string; limit?: number; before?: string } = {}) {
+    const { ownerId } = viewerFrom(reader);
     const limit = Math.min(Math.max(Math.trunc(Number(opts.limit) || 50), 1), 200);
     const asked = opts.before ? new Date(opts.before) : null;
     const before = asked && !Number.isNaN(asked.getTime()) ? asked : this.now();
     const where = {
       state: { in: PAST_RUN_STATES },
       schedule: {
-        ownerId,
+        ...seenWhere(reader, 'schedule'),
         OR: [{ endedReason: null }, { endedReason: { not: 'DELETED' as const } }],
         ...(opts.workspaceId ? { workspaceId: opts.workspaceId } : {}),
       },
@@ -267,7 +282,7 @@ export class ScheduleReadsService {
       : [];
     const runs = [...page, ...rest];
     const schedules = runs.length
-      ? await this.prisma.schedule.findMany({ where: { ownerId, id: { in: [...new Set(runs.map((r) => r.scheduleId))] } } })
+      ? await this.prisma.schedule.findMany({ where: { ...seenWhere(reader, 'schedule'), id: { in: [...new Set(runs.map((r) => r.scheduleId))] } } })
       : [];
     const [names, viewNames] = await Promise.all([
       workspaceNames(this.prisma, ownerId, schedules.map((s) => s.workspaceId)),
@@ -281,11 +296,11 @@ export class ScheduleReadsService {
   }
 
   /** `GET /api/schedules/:id`: the inspector. ENDED schedules are readable: their history stays. */
-  async get(ownerId: string, scheduleId: string) {
-    return this.detail(this.prisma, ownerId, scheduleId);
+  async get(ownerId: string, scheduleId: string, readerId = ownerId) {
+    return this.detail(this.prisma, ownerId, scheduleId, readerId);
   }
 
-  async detail(tx: Tx, ownerId: string, scheduleId: string) {
+  async detail(tx: Tx, ownerId: string, scheduleId: string, readerId = ownerId) {
     const schedule = await tx.schedule.findFirst({ where: { id: scheduleId, ownerId } });
     if (!schedule) throw new NotFoundException({ code: 'SCHEDULE_NOT_FOUND', message: 'No such schedule.' });
     const now = this.now();
@@ -309,7 +324,7 @@ export class ScheduleReadsService {
       findings: findings.map(scheduleFindingView),
       usage,
       history: revisions.map((r) => scheduleRecordView(schedule.id, schedule.title, r, undone.get(r.revision) ?? null)),
-      pendingCards: await scheduleCardViews(tx, ownerId, pending, now, this.gate),
+      pendingCards: await scheduleCardViews(tx, ownerId, pending, now, this.gate, readerId),
     };
   }
 
@@ -329,30 +344,40 @@ export class ScheduleReadsService {
 
   /**
    * The owner's cards: `GET /api/schedule-requests`, PENDING by default. A run's request to widen its envelope is one
-   * of them (askedBy RUN): the card the owner is waiting on.
+   * of them (askedBy RUN): the card the owner is waiting on. In a team, those of the work this reader sees and those
+   * they answer.
    */
-  async requests(ownerId: string, filter: { state?: string; kind?: string; sessionId?: string } = {}) {
+  async requests(reader: WorkReader, filter: { state?: string; kind?: string; sessionId?: string } = {}) {
     const state = (filter.state ?? 'PENDING').toUpperCase() as ScheduleChangeRequestState;
     if (filter.state !== 'all' && !REQUEST_STATES.includes(state)) badState('state', filter.state!, [...REQUEST_STATES, 'all']);
     const kind = filter.kind?.toUpperCase() as ScheduleChangeRequestKind | undefined;
     if (kind && kind !== 'CREATE' && kind !== 'UPDATE') badState('kind', filter.kind!, ['CREATE', 'UPDATE']);
+    const viewer = viewerFrom(reader);
+    const { ownerId } = viewer;
+    const [ofState, ofKind, askedBy] = [filter.state === 'all' ? null : state, kind ?? null, filter.sessionId ?? null];
+    const seen = await seenOrAnswered(this.prisma, reader, 'schedule_change_request', Prisma.sql`c."owner_id" = ${ownerId}::uuid
+      AND (${ofState}::text IS NULL OR c."state"::text = ${ofState}::text)
+      AND (${ofKind}::text IS NULL OR c."kind"::text = ${ofKind}::text)
+      AND (${askedBy}::uuid IS NULL OR c."asked_by_session_id" = ${askedBy}::uuid)
+      ORDER BY c."created_at" DESC LIMIT 200`);
     const rows = await this.prisma.scheduleChangeRequest.findMany({
       where: {
         ownerId,
         ...(filter.state === 'all' ? {} : { state }),
         ...(kind ? { kind } : {}),
         ...(filter.sessionId ? { askedBySessionId: filter.sessionId } : {}),
+        ...seen,
       },
       orderBy: { createdAt: 'desc' },
       take: 200,
     });
-    return { requests: await scheduleCardViews(this.prisma, ownerId, rows, this.now(), this.gate) };
+    return { requests: await scheduleCardViews(this.prisma, ownerId, rows, this.now(), this.gate, readerOf(viewer)) };
   }
 
-  async request(ownerId: string, requestId: string) {
+  async request(ownerId: string, requestId: string, readerId = ownerId) {
     const row = await this.prisma.scheduleChangeRequest.findFirst({ where: { id: requestId, ownerId } });
     if (!row) throw new NotFoundException({ code: 'SCHEDULE_REQUEST_NOT_FOUND', message: 'No such schedule request.' });
-    const [card] = await scheduleCardViews(this.prisma, ownerId, [row], this.now(), this.gate);
+    const [card] = await scheduleCardViews(this.prisma, ownerId, [row], this.now(), this.gate, readerId);
     return card;
   }
 
@@ -360,8 +385,8 @@ export class ScheduleReadsService {
    * The Scheduled page's drafts (§8.1): every PENDING create card of the account, each naming the session that put it
    * up, so its inspector can offer Create, Not now and Open conversation.
    */
-  async drafts(ownerId: string) {
-    const { requests } = await this.requests(ownerId, { state: 'PENDING', kind: 'CREATE' });
+  async drafts(reader: WorkReader) {
+    const { requests } = await this.requests(reader, { state: 'PENDING', kind: 'CREATE' });
     return { drafts: requests };
   }
 
@@ -370,16 +395,17 @@ export class ScheduleReadsService {
    * Undo. A client draws them where the session's tool calls are. A scheduled run's session also gets its run (and
    * through it the schedule), however old, so its crumb, strip and report need nothing else to find it.
    */
-  async sessionCards(ownerId: string, sessionId: string) {
+  async sessionCards(reader: WorkReader, sessionId: string) {
+    const { ownerId } = viewerFrom(reader);
     const session = await this.prisma.session.findFirst({
       where: { id: sessionId, ownerId },
       select: { id: true, runSource: true, scheduleRunId: true, changeScheduleId: true, scheduleChangeOpening: true },
     });
     if (!session) throw new NotFoundException('session not found');
     const [{ requests }, revisions, run] = await Promise.all([
-      this.requests(ownerId, { state: 'all', sessionId }),
+      this.requests(reader, { state: 'all', sessionId }),
       this.prisma.scheduleRevision.findMany({
-        where: { sessionId, schedule: { ownerId } },
+        where: { sessionId, schedule: seenWhere(reader, 'schedule') },
         orderBy: { createdAt: 'asc' },
         take: 200,
         include: { schedule: { select: { id: true, title: true } } },
@@ -474,6 +500,12 @@ export class ScheduleReadsService {
   // The answers of the write doors
   // -----------------------------------------------------------------------------------------------------------------
 
+  /** Whether this card is a team's admins' to answer. */
+  private async adminsAllow(ownerId: string, request: Parameters<typeof scheduleCardDeciders>[2][number]): Promise<boolean> {
+    if ((await scheduleCardDeciders(this.prisma, ownerId, [request])).get(request.id) !== 'ADMINS') return false;
+    return (await this.prisma.account.findUnique({ where: { id: ownerId }, select: { kind: true } }))?.kind === 'TEAM';
+  }
+
   async createAnswer(ownerId: string, result: ScheduleCreateResult) {
     if (result.outcome === 'CREATED') return { outcome: 'CREATED' as const, schedule: await this.rowView(ownerId, result.schedule) };
     if (result.outcome === 'EXISTS') {
@@ -481,7 +513,8 @@ export class ScheduleReadsService {
       return { outcome: 'EXISTS' as const, scheduled: false, note: SCHEDULE_EXISTS_NOTE, scheduleId: schedule.id, schedule };
     }
     const [card] = await scheduleCardViews(this.prisma, ownerId, [result.request], this.now(), this.gate);
-    return { outcome: 'PENDING' as const, scheduled: false, note: SCHEDULE_PENDING_CREATE_NOTE, card };
+    const note = await this.adminsAllow(ownerId, result.request) ? SCHEDULE_PENDING_LAND_CREATE_NOTE : SCHEDULE_PENDING_CREATE_NOTE;
+    return { outcome: 'PENDING' as const, scheduled: false, note, card };
   }
 
   async updateAnswer(ownerId: string, result: ScheduleUpdateAnswer) {
@@ -489,7 +522,8 @@ export class ScheduleReadsService {
     const intentKept = result.intentKept ? { intentKept: true as const } : {};
     if (result.outcome === 'PENDING') {
       const [card] = await scheduleCardViews(this.prisma, ownerId, [result.request], this.now(), this.gate);
-      return { outcome: 'PENDING' as const, changed: false, note: SCHEDULE_PENDING_UPDATE_NOTE + kept, ...intentKept, card };
+      const note = await this.adminsAllow(ownerId, result.request) ? SCHEDULE_PENDING_LAND_UPDATE_NOTE : SCHEDULE_PENDING_UPDATE_NOTE;
+      return { outcome: 'PENDING' as const, changed: false, note: note + kept, ...intentKept, card };
     }
     const schedule = await this.rowView(ownerId, result.schedule);
     if (result.outcome === 'UNCHANGED') {
@@ -506,8 +540,8 @@ export class ScheduleReadsService {
     };
   }
 
-  async decisionAnswer(ownerId: string, result: ScheduleDecisionResult) {
-    const [card] = await scheduleCardViews(this.prisma, ownerId, [result.request], this.now(), this.gate);
+  async decisionAnswer(ownerId: string, result: ScheduleDecisionResult, readerId = ownerId) {
+    const [card] = await scheduleCardViews(this.prisma, ownerId, [result.request], this.now(), this.gate, readerId);
     return {
       outcome: result.outcome,
       card,

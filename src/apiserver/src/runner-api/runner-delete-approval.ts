@@ -188,18 +188,18 @@ export async function requireDeleteApproval(
   sessionId: string,
   toolName: string,
   id: string,
-): Promise<string> {
+): Promise<{ id: string; decidedById: string | null }> {
   const field = TARGET_FIELD[toolName];
   const wanted = targetId(id);
   const cards = await prisma.approval.findMany({
     where: { sessionId, toolName, status: 'ALLOWED', decidedById: { not: null } },
-    select: { id: true, input: true },
+    select: { id: true, input: true, decidedById: true },
     orderBy: [{ decidedAt: 'desc' }, { id: 'desc' }],
   });
   const covering = wanted === null
     ? undefined
     : cards.find((card) => targetId((card.input as Record<string, unknown> | null)?.[field]) === wanted);
-  if (covering) return covering.id;
+  if (covering) return covering;
   throw new ForbiddenException({
     code: DELETE_APPROVAL_REQUIRED,
     message: `deleting ${toolName === RUNNER_DELETE_APPROVAL_TOOL_NAME ? 'a runner' : 'a workspace'} needs the account `

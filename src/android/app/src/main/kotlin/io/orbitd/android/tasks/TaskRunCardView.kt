@@ -30,9 +30,14 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.teams.WorkStanding
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.navigation.OrbitRoute
+import io.orbitd.android.teams.AnsweredBy
+import io.orbitd.android.teams.AnswersToStrip
+import io.orbitd.android.teams.LocalCardAnswerer
+import io.orbitd.android.teams.whoeverIsInCharge
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.serialization.json.*
 import java.time.ZoneId
@@ -62,7 +67,7 @@ internal class TaskRunCardActions(
 @Composable
 internal fun TaskRunCardList(
     task: JsonObject, here: JsonObject, data: TaskDetailData, owner: OwnerPanelAction?, enabled: Boolean, canStart: Boolean,
-    runsWithLine: String, actions: TaskRunCardActions, open: (OrbitRoute) -> Unit, link: (String) -> Unit, menu: @Composable () -> Unit,
+    waitsOn: String?, runsWithLine: String, actions: TaskRunCardActions, open: (OrbitRoute) -> Unit, link: (String) -> Unit, menu: @Composable () -> Unit,
     banners: @Composable () -> Unit, now: @Composable (JsonObject) -> Unit, activityRow: @Composable (TaskActivityItem) -> Unit,
 ) {
     val l10n = LocalOrbitL10n.current
@@ -100,7 +105,7 @@ internal fun TaskRunCardList(
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
                             itemVerticalAlignment = Alignment.CenterVertically) {
-                            TaskStatusPill(TaskRunCardLogic.pill(task, state, here, data.evidence.lastOrNull()?.let(::evidenceRevision), l10n = l10n),
+                            TaskStatusPill(TaskRunCardLogic.pill(task, state, here, data.evidence.lastOrNull()?.let(::evidenceRevision), waitsOn = waitsOn, l10n = l10n),
                                 Modifier.testTag("task-card-pill"))
                             if (state == TaskRunCardState.DONE && landing != null) {
                                 val tone = cardTone(landing.tone)
@@ -120,9 +125,12 @@ internal fun TaskRunCardList(
                         TaskRunCardState.NEEDS_YOU -> Tinted(LocalOrbitColors.current.needsYou, "task-card-review") {
                             Text(cardWords.REVIEW_THE_EVIDENCE, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                             data.evidence.lastOrNull()?.let { TaskEvidenceBody(it, actions.evidenceDetails) }
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Button(onClick = actions.accept, enabled = enabled) { Text(cardWords.ACCEPT) }
-                                OutlinedButton(onClick = actions.openConfirmationCard) { Text(cardWords.SEND_BACK) }
+                            AnsweredBy(whoeverIsInCharge(WorkStanding.of(task)), null) {
+                                AnswersToStrip()
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Button(onClick = actions.accept, enabled = enabled && LocalCardAnswerer.current == null) { Text(cardWords.ACCEPT) }
+                                    OutlinedButton(onClick = actions.openConfirmationCard) { Text(cardWords.SEND_BACK) }
+                                }
                             }
                         }
                         TaskRunCardState.DONE -> Tinted(LocalOrbitColors.current.success, "task-card-delivered") {

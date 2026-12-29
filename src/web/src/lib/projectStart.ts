@@ -685,4 +685,3 @@ export const startProject = (
     method: 'POST',
     body,
   });
-

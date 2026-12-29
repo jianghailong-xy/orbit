@@ -194,7 +194,23 @@ func signOutGrokDefault(ctx context.Context) error {
 	if !ok {
 		return errors.New("Grok Build CLI is not installed on this runner, so it cannot sign Default out")
 	}
-	return runEngineLogout(ctx, "Grok Build", bin, nil, func() authState {
+	return runEngineLogout(ctx, "Grok Build", "Default", bin, nil, func() authState {
 		return probeGrokAuth(ctx, bin, nil)
 	})
+}
+
+// grokLoginSessions is every session in sessionIDs on the one login Grok keeps. One on a key has a GROK_HOME of its
+// own (grokSessionDir), beside the login.
+func grokLoginSessions(sessionIDs []string) []string {
+	var out []string
+	for _, id := range sessionIDs {
+		meta := readSessionMeta(filepath.Join(runDir(id), "meta.json"))
+		if meta == nil || meta.Provider != providerGrok {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(runDir(id), "grok", "home")); err != nil {
+			out = append(out, id)
+		}
+	}
+	return out
 }
