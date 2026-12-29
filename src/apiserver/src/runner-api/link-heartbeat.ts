@@ -570,9 +570,10 @@ export async function readLinkBeat(prisma: Pick<PrismaService, '$queryRaw'>, inp
              r."version" AS "runnerVersion",
              COALESCE(u."preferences"->'acceptBetaUpdates' = 'true'::jsonb, false) AS "acceptBetaUpdates",
              prev."queued_subagent_run_ids" AS "prevQueuedSubagentRunIds",
-             ${credentialHeld} AS "credentialHeld", u."disabled_at" IS NOT NULL AS "ownerDisabled",
+             ${credentialHeld} AS "credentialHeld", (o."closed_at" IS NOT NULL OR u."disabled_at" IS NOT NULL) AS "ownerDisabled",
              EXISTS (SELECT 1 FROM "managed_runner" m WHERE m."runner_id" = r."id") AS "managed", ${landingNamed} AS "landingNamed"
         FROM "runner" r LEFT JOIN "user" u ON u."id" = r."owner_id"
+        LEFT JOIN "account" o ON o."id" = r."owner_id"
         LEFT JOIN "runner_presence" prev ON prev."runner_id" = r."id"
        WHERE r."id" = ${input.runnerId}::uuid AND r."owner_id" = ${input.ownerId}::uuid
     ),

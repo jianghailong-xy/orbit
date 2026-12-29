@@ -8,6 +8,7 @@ import {
   type ManagedRunnerReason,
 } from '@orbit/shared';
 
+import { ACCOUNT_OFF } from '../auth/disabled-accounts';
 import { generateToken, sha256 } from '../common/crypto.util';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { issueDriveMountCredential, revokeDriveMountCredentials } from '../drive/drive-mount-credential';
@@ -583,7 +584,7 @@ export class ManagedRunnerManager {
     const disabled = await this.prisma.managedRunner.findMany({
       where: {
         ...scope,
-        owner: { user: { disabledAt: { not: null } } },
+        owner: ACCOUNT_OFF,
         desiredState: { not: 'DELETED' },
         OR: [
           { managementState: { in: ['REQUESTED', 'WAITING_CAPACITY', 'PROVISIONING', 'STARTING', 'READY'] } },
@@ -611,7 +612,7 @@ export class ManagedRunnerManager {
         OR: [
           { desiredState: 'RUNNING', managementState: { in: ['REQUESTED', 'PROVISIONING', 'STARTING', 'FENCING'] }, ...due },
           // Demand cannot come for a disabled owner's fenced mapping: its proof is looked for anyway.
-          { managementState: 'FENCING', owner: { user: { disabledAt: { not: null } } }, ...due },
+          { managementState: 'FENCING', owner: ACCOUNT_OFF, ...due },
           { managementState: 'DRAINING' },
           { managementState: 'SLEEPING', desiredState: 'RUNNING' },
           { managementState: 'READY', desiredState: 'SLEEPING' },

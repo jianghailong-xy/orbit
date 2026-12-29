@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import type { Runner } from '@prisma/client';
 import { CALLER_SESSION_HEADER, sessionHosted } from '../auth/agent-viewer';
-import { accountDisabled } from '../auth/disabled-accounts';
+import { ACCOUNT_STATE, accountDisabled, accountOff, type AccountState } from '../auth/disabled-accounts';
 import { WORK_PEOPLE } from '../auth/work-people';
 import { sha256 } from '../common/crypto.util';
 import { MACHINE_PROTOCOL } from '../common/machine-protocol';
@@ -41,17 +41,17 @@ import {
   type RunnerLinkState,
 } from './runner-link-token';
 
-/** What the runner a credential names is read with: whether its owner's account is disabled, too. */
-export const RUNNER_OWNER_STATE = { owner: { select: { user: { select: { disabledAt: true } } } } } as const;
+/** What the runner a credential names is read with: whether its owner's account is off, too. */
+export const RUNNER_OWNER_STATE = { owner: { select: ACCOUNT_STATE } } as const;
 
 /**
  * The runner a credential named, read with RUNNER_OWNER_STATE, once its owner's account is known not
  * to be disabled (docs/google-sign-in-design.md §5.5). A disabled account's runner is refused 403
  * ACCOUNT_DISABLED rather than 401: the credential is not wrong, and it works again once the account
- * is enabled.
+ * is enabled. A deleted team's is refused the same way, which its runner answers by stopping.
  */
-export function admitRunner({ owner, ...runner }: Runner & { owner: { user: { disabledAt: Date | null } | null } }): Runner {
-  if (owner.user?.disabledAt) throw accountDisabled();
+export function admitRunner({ owner, ...runner }: Runner & { owner: AccountState }): Runner {
+  if (accountOff(owner)) throw accountDisabled();
   return runner;
 }
 

@@ -1,3 +1,4 @@
+import { ACCOUNT_STATE, accountOff } from '../auth/disabled-accounts';
 import { EXEC_STALE_MS } from './sandbox-exec-records';
 import { Logger } from '@nestjs/common';
 import { uuidToBase62 } from '@orbit/shared';
@@ -184,13 +185,13 @@ export class SandboxSweep {
     const rows = await this.prisma.managedSandbox.findMany({
       where: { deploymentId: this.deploymentId, state: 'QUEUED' },
       include: {
-        account: { select: { user: { select: { disabledAt: true } } } },
+        account: { select: ACCOUNT_STATE },
         runsForSession: { select: { ...TURN_STATE_SELECT, endReason: true, completedAt: true, archivedAt: true, deletedAt: true } },
       },
     });
     for (const row of rows) {
       try {
-        if (row.account.user?.disabledAt) await this.stop(row, 'ACCOUNT_DISABLED', report);
+        if (accountOff(row.account)) await this.stop(row, 'ACCOUNT_DISABLED', report);
         else if (row.runsForSession && sessionHasEnded(row.runsForSession)) await this.stop(row, 'SESSION_ENDED', report);
       } catch (error) {
         this.log.error(`sandbox ${row.id}: the sweep failed on it and tries again next minute: ${(error as Error).message}`);
@@ -203,7 +204,7 @@ export class SandboxSweep {
     const rows = await this.prisma.managedSandbox.findMany({
       where: { deploymentId: this.deploymentId, OR: [{ state: { in: [...RUNNING_STATES] } }, RESETTING] },
       include: {
-        account: { select: { user: { select: { disabledAt: true } } } },
+        account: { select: ACCOUNT_STATE },
         runsForSession: {
           select: {
             ...TURN_STATE_SELECT,
@@ -221,7 +222,7 @@ export class SandboxSweep {
     const now = this.now();
     for (const row of rows) {
       try {
-        if (row.account.user?.disabledAt) {
+        if (accountOff(row.account)) {
           await this.stop(row, 'ACCOUNT_DISABLED', report);
           continue;
         }
