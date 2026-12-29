@@ -162,6 +162,26 @@ test('the Hosted apps and Drive dashboards read the families that answer for the
   }
 });
 
+// The Watch and wiki gauges are read from the database by every apiserver, so a sum over them counts each twice.
+test('the Watches, Wiki and Runner link dashboards read their families, the database gauges with max', () => {
+  for (const [file, uid, families] of [
+    ['watches.json', 'orbit-watches', ['orbit_watch_delivery_lag_seconds', 'orbit_watch_evaluation_lag_seconds', 'orbit_watch_dead_letter_backlog', 'orbit_watch_alert_firing', 'orbit_watch_reconcile_repairs_total']],
+    ['wiki.json', 'orbit-wiki', ['orbit_wiki_worker_heartbeat_age_seconds', 'orbit_wiki_model_state', 'orbit_wiki_model_queue_depth', 'orbit_wiki_model_calls_total', 'orbit_wiki_model_request_tokens_total']],
+    ['runner-link.json', 'orbit-runner-link', ['link_connections', 'link_rtt_seconds_bucket', 'orbit_link_heartbeat_outcomes_total', 'orbit_nats_hints_dropped_total', 'orbit_background_loop_failed_ticks_total']],
+  ]) {
+    const dashboard = JSON.parse(read(`deploy/monitoring/grafana/dashboards/${file}`));
+    assert.equal(dashboard.uid, uid);
+    const ids = dashboard.panels.map((p) => p.id);
+    assert.equal(new Set(ids).size, ids.length, 'panel ids repeat');
+    const exprs = dashboard.panels.flatMap((panel) => panel.targets.map((target) => target.expr));
+    for (const family of families) assert.match(exprs.join('\n'), new RegExp(`\\b${family}\\b`), `${file} does not read ${family}`);
+    for (const expr of exprs) {
+      const bare = expr.replace(/max(?: by \([^)]*\))? \(?[^()]*\)|max\([^()]*\)/g, '');
+      assert.doesNotMatch(bare, /orbit_wiki_|orbit_watch_(?:watches|deliveries|dead_letter_backlog|dead_letters_recent|ended_recent|\w+_lag_seconds|alert_firing)/, expr);
+    }
+  }
+});
+
 // Each Ceph rule by its uid: how long it waits, what it queries and the threshold. A deployment with no ceph target has no
 // data for any of them, which must never alert; the target rule reads up{job="ceph"}, which exists only for a configured one.
 // The others read the last value of 5 minutes, so one missed scrape does not send a rule back to Normal mid-wait.
@@ -263,10 +283,10 @@ test("the standby's exporter on k3s runs the pinned image, on the node's WireGua
   assert.match(manifest, /nodePort: 30187/);
 });
 
-test('the Ceph, Capacity, Cloud runners, Sandboxes, Hosted apps, Drive, Kubernetes and Edge dashboards sit beside the others, each linking to all twelve', () => {
+test('the Ceph, Capacity, Cloud runners, Sandboxes, Hosted apps, Drive, Watches, Wiki, Runner link, Kubernetes and Edge dashboards sit beside the others, each linking to all fifteen', () => {
   const dashboards = 'deploy/monitoring/grafana/dashboards';
   const all = Object.fromEntries(readdirSync(path.join(repo, dashboards)).map((file) => [file, JSON.parse(read(`${dashboards}/${file}`))]));
-  assert.deepEqual(Object.keys(all).sort(), ['capacity.json', 'ceph.json', 'cloud-runners.json', 'database.json', 'drive.json', 'edge.json', 'host.json', 'hosted-apps.json', 'kubernetes.json', 'overview.json', 'runners-sessions.json', 'sandboxes.json']);
+  assert.deepEqual(Object.keys(all).sort(), ['capacity.json', 'ceph.json', 'cloud-runners.json', 'database.json', 'drive.json', 'edge.json', 'host.json', 'hosted-apps.json', 'kubernetes.json', 'overview.json', 'runner-link.json', 'runners-sessions.json', 'sandboxes.json', 'watches.json', 'wiki.json']);
   const uids = Object.values(all).map((dashboard) => dashboard.uid).sort();
   for (const [file, dashboard] of Object.entries(all)) {
     assert.deepEqual(dashboard.links.map((link) => link.url.replace('/d/', '')).sort(), uids, file);

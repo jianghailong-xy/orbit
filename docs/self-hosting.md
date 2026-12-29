@@ -800,7 +800,7 @@ runs as `nobody`, with every capability dropped, and the socket belongs to root 
 
 #### Grafana
 
-Grafana shows what Prometheus collects, in twelve dashboards that ship in the repository
+Grafana shows what Prometheus collects, in fifteen dashboards that ship in the repository
 (`deploy/monitoring/grafana/dashboards/`) and load by themselves. Prometheus and [Loki](#logs) are its data sources,
 provisioned (`deploy/monitoring/grafana/provisioning/`); none of these can be changed or deleted from Grafana's UI. To change a dashboard,
 edit its file: Grafana picks the change up within a minute.
@@ -847,6 +847,9 @@ docker compose exec grafana grafana cli admin reset-admin-password "$GRAFANA_ADM
 | Orbit sandboxes | Why a sandbox waits: every resource of the sandbox quota `sandbox-budget` against its hard limit, and what it still admits; sandboxes by state; the queue by cause, its oldest wait and how requests leave it; the sandbox Pods by node, with what each reserves. It shows reservations, not measured use. Empty without [Kubernetes targets](#kubernetes) or sandboxes. |
 | Orbit Hosted apps | Which hosted apps run and are ready, their CPU, memory and volumes, their quota `service-budget`, and the edge that serves them. The apps' own traffic is not measured. Empty without [Kubernetes targets](#kubernetes). |
 | Orbit Drive | The files and Drive store against its capacity; accounts near their quota; Drive requests by status, latency and route; the direct transfer probe; the object store's throughput, with a [ceph target](#ceph); the plugin that mounts Drive in cloud runners, with [Kubernetes targets](#kubernetes). |
+| Orbit watches | How late [watches](watch-operations.md) are evaluated and delivered; watches and deliveries by state; dead letters by cause; evaluations, attempts, wakes, refusals and repairs an hour. |
+| Orbit wiki | The wiki worker's heartbeat and the System model's state; the model queue; how long calls wait and run; calls by outcome and HTTP status; tokens. |
+| Orbit runner link | Runners connected through the [runner link](#runner-link), disconnects, refused handshakes, round trips and request times; the event queue; heartbeats by answer; hints and NATS reconnects; the apiservers' background loops. The link's own panels are empty without the runner link. |
 
 The runner, session, task and capacity gauges are read from the database by every apiserver, so their panels combine them with
 `max`; counters and histograms that each apiserver keeps for its own requests are combined with `sum`. Query the

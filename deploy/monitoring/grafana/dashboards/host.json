@@ -99,6 +99,21 @@
       "url": "/d/orbit-drive"
     },
     {
+      "title": "Watches",
+      "type": "link",
+      "url": "/d/orbit-watches"
+    },
+    {
+      "title": "Wiki",
+      "type": "link",
+      "url": "/d/orbit-wiki"
+    },
+    {
+      "title": "Runner link",
+      "type": "link",
+      "url": "/d/orbit-runner-link"
+    },
+    {
       "title": "Kubernetes",
       "type": "link",
       "url": "/d/orbit-kubernetes"
