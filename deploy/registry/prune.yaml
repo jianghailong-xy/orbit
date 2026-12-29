@@ -20,7 +20,9 @@
 # production pulled in the last 7 days, or anything under either. Two releases built from the same cache can share a
 # platform manifest, and the kept one keeps it. A tag stays whole for as long as the pull record holds any manifest of
 # it, so no run deletes an index and has to leave a platform manifest behind. A repository with a tag that cannot be
-# read is left alone for that run: what is unknown is never taken for unreferenced.
+# read is left alone for that run: what is unknown is never taken for unreferenced. A tag the registry answers 404 for
+# is known: its manifest is gone, as when a push lands while a collection runs. It has nothing to keep or delete, so it
+# is passed over; until 2026-12-29 two such releases kept orbit-apiserver and orbit-web from being pruned for 13 days.
 #
 # One exception to what the pull record keeps, in orbit-apiserver and orbit-web (decision of 2026-12-03, Orbit task
 # 3584oEjn4AzyaLzj57WnT). Production names those two by commit tag and never by digest (docker-compose.yml,
@@ -191,6 +193,11 @@ data:
         | grep -i '^docker-content-digest:' | awk '{print $2}'
     }
 
+    # Whether the registry says that a tag's manifest does not exist, rather than failing to answer.
+    is_gone() { # repo tag
+      [ "$(curl -s -o /dev/null -w '%{http_code}' -H "Accept: $ACCEPT" "$R/v2/$1/manifests/$2")" = 404 ]
+    }
+
     # The manifests an index lists, a digest a line: none for an image's own manifest, and none for a digest the
     # registry no longer has. It fails when the registry could not say, so that unknown is never read as none.
     children_of() { # repo digest
@@ -322,6 +329,10 @@ data:
       unread=""
       for t in $all; do
         d=$(digest_of "$repo" "$t")
+        if [ -z "$d" ] && is_gone "$repo" "$t"; then
+          log "$repo:$t names a manifest the registry no longer has; passed over"
+          continue
+        fi
         if [ -z "$d" ] || ! under_of[$t]=$(closure_of "$repo" "$d"); then
           unread="$unread $t"
           continue
@@ -359,6 +370,7 @@ data:
       sweep=$SWEEP
       for t in $all; do
         case " $stay " in *" $t "*) continue ;; esac
+        [ -n "${under_of[$t]:-}" ] || continue
         under=(${under_of[$t]})
         # A tag of a kept manifest stays with it.
         case "$keep " in *" ${under[0]} "*) continue ;; esac

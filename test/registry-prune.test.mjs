@@ -21,7 +21,7 @@
 // production names by tag alone, the pull record keeps an index it holds and no manifest left on its own.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir, userInfo } from 'node:os';
 import path from 'node:path';
@@ -227,6 +227,38 @@ test('a pruned release goes whole, and what a kept one or production\'s pulls re
   const again = prune();
   assert.deepEqual(named(again, 'deleted'), []);
   assert.match(again, /no deletions this round/);
+});
+
+// The registry started again, its in-memory cache of what it holds gone with it.
+const restarted = async () => {
+  docker('restart', name);
+  while (!await fetch(`${url}/v2/`).then((res) => res.ok, () => false)) await new Promise((resolve) => setTimeout(resolve, 100));
+};
+
+test('a tag whose manifest is gone does not keep its repository from being pruned, and one that cannot be read does', { timeout: 600_000 }, async () => {
+  const tags = ['b0', 'b1', 'b2', 'b3', 'b4'];
+  for (const tag of tags) push('broken', tag);
+  pushedInOrder('broken', tags);
+  const old = await manifest('broken', 'b0');
+  const expected = [`broken@${old.digest} (b0)`, ...old.body.manifests.map((child) => `broken@${child.digest} (under b0)`)].sort();
+  // What a push during a collection leaves: the tag and the revision linked, the manifest's own blob collected.
+  const hex = (await manifest('broken', 'b1')).digest.slice('sha256:'.length);
+  const blob = path.join(data, 'docker/registry/v2/blobs/sha256', hex.slice(0, 2), hex, 'data');
+  // Unreadable is not gone: the registry fails on a link to itself in the blob's place, and the repository is left alone.
+  rmSync(blob);
+  symlinkSync('data', blob);
+  await restarted();
+  const unread = prune();
+  assert.match(unread, /could not read b1 of broken; skip it/);
+  assert.deepEqual(named(unread, 'deleted').filter((line) => line.startsWith('broken@')), []);
+
+  rmSync(path.dirname(blob), { recursive: true });
+  await restarted();
+  assert.equal(await manifest('broken', 'b1'), null);
+  const log = prune();
+  assert.match(log, /broken:b1 names a manifest the registry no longer has; passed over/);
+  assert.deepEqual(named(log, 'deleted').filter((line) => line.startsWith('broken@')), expected);
+  for (const tag of ['b2', 'b3', 'b4']) await resolved('broken', tag);
 });
 
 test('a pruned Docker manifest list goes whole, and the tag with it', { timeout: 600_000 }, async () => {
