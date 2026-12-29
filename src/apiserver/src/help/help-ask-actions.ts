@@ -5,6 +5,7 @@ import {
   GUIDE_COMMANDS,
   isEngine,
   isTieredSettingKey,
+  RunEventType,
   SETTING_ROWS,
   settingLink,
   toUuid,
@@ -31,6 +32,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { normalizeDefaultModels } from '../providers/engine-provider';
 import { answerersOf } from '../push/work-recipient';
+import { RealtimeService } from '../realtime/realtime.service';
 import { AutoRetryService } from '../sessions/auto-retry.service';
 import { LOGIN_COMMANDS } from '../sessions/engine-signin-preflight';
 import { proposalReason, type GuideProposal } from './help-ask-proposals';
@@ -157,6 +159,8 @@ export class HelpAskActions {
     @Optional() private readonly autoRetry?: AutoRetryService,
     /** Stops the account's sandboxes when an approved card turns them off, as the owner's own PATCH does. */
     @Optional() private readonly sandboxes?: SandboxControl,
+    /** Tells the owner's other tabs and devices that a setting changed, as the owner's own PATCH does. */
+    @Optional() private readonly realtime?: RealtimeService,
   ) {}
 
   /**
@@ -336,6 +340,7 @@ export class HelpAskActions {
       }
       // Committed off, as the owner's own PATCH does it (users.controller.ts): what runs stops now, its storage kept.
       if (changes.some((change) => change.key === 'sandboxesEnabled' && change.to === false)) await this.sandboxes?.accountTurnedOff(ownerId);
+      this.realtime?.publishForUser(ownerId, RunEventType.PREFERENCES_CHANGED, ownerId);
       return;
     }
     const { sessionId, text } = row.payload as unknown as ResendPayload;

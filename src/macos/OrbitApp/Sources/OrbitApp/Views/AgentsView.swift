@@ -2591,6 +2591,10 @@ struct AgentConsoleDetail: View {
     @Environment(AppModel.self) private var app
     #if os(iOS)
     @Environment(\.iPadTaskSidebarWidth) private var iPadTaskSidebarWidth
+    /// The widths the reader dragged the right sidebar to, 0 while never dragged.
+    @AppStorage("orbit.iPadProjectColumnWidth") private var projectColumnWidth = 0.0
+    @AppStorage("orbit.iPadTaskSidebarWidth") private var taskSidebarWidth = 0.0
+    @State private var detailWidth = 0.0
     #else
     /// Tracks the last seen (sessionID, coordinatedProjectID) so a live promotion (`project_create`)
     /// unfolds and opens the project column beside the conversation without firing on ordinary opens.
@@ -2660,7 +2664,7 @@ struct AgentConsoleDetail: View {
     var body: some View {
         #if os(iOS)
         // Seat the docked Task right sidebar beside the conversation on a roomy iPad window, with
-        // an opaque grouped surface rather than iPadOS 26's translucent inspector glass. While an
+        // an opaque white surface, as every column's, rather than iPadOS 26's translucent inspector glass. While an
         // active conversation is showing, hide the split detail's outer nav bar because
         // `ConsoleView.iPadHeader` draws the conversation's own header (title, `Task ›`, `⋯`)
         // strictly across the conversation column.
@@ -2681,25 +2685,31 @@ struct AgentConsoleDetail: View {
                                            onClose: { app.setIPadProjectColumnFolded(true) })
                             .frame(width: projectWidth)
                             .frame(maxHeight: .infinity)
-                            .background(Color(uiColor: .systemBackground).ignoresSafeArea())
-                            .shadow(color: .black.opacity(0.18), radius: 12)
+                            // The shadow is the pane's own: on the page it falls from every row too.
+                            .background(Color(uiColor: .systemBackground)
+                                .shadow(color: .black.opacity(0.18), radius: 12).ignoresSafeArea())
                     }
                 }
             if showsActiveConversation, let sidebarWidth = iPadTaskSidebarWidth {
-                Divider()
+                IPadSidebarDivider(stored: $taskSidebarWidth, detailWidth: detailWidth, fallback: Double(sidebarWidth))
                 TaskOverPagePanel(docked: true, hereSessionID: app.selectedAgentSessionID)
-                    .frame(width: sidebarWidth)
+                    .frame(width: CGFloat(IPadRightSidebarWidth.width(
+                        stored: taskSidebarWidth, detailWidth: detailWidth, fallback: Double(sidebarWidth))))
                     .frame(maxHeight: .infinity)
-                    .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+                    .background(Color(uiColor: .systemBackground).ignoresSafeArea())
             } else if !projectOverlay, let address = projectColumn {
-                Divider()
-                SessionProjectPage(address: address, rowNavigation: .selection)
-                    .frame(width: projectWidth)
+                IPadSidebarDivider(stored: $projectColumnWidth, detailWidth: detailWidth,
+                                   fallback: AppModel.iPadProjectColumnWidth)
+                SessionProjectPage(address: address, rowNavigation: .selection,
+                                   onClose: { app.setIPadProjectColumnFolded(true) })
+                    .frame(width: CGFloat(IPadRightSidebarWidth.width(
+                        stored: projectColumnWidth, detailWidth: detailWidth, fallback: AppModel.iPadProjectColumnWidth)))
                     .frame(maxHeight: .infinity)
                     .background(Color(uiColor: .systemBackground).ignoresSafeArea())
             }
         }
         .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { width in
+            detailWidth = width
             app.updateIPadProjectColumnLayout(detailWidth: width)
         }
         .toolbar(showsActiveConversation ? .hidden : .automatic, for: .navigationBar)
@@ -2782,6 +2792,54 @@ struct AgentConsoleDetail: View {
         }
     }
 }
+
+#if os(iOS)
+/// The line between the conversation and the iPad's docked right sidebar, which drags to resize it: a
+/// grip marks the place, and a finger-wide strip over the line takes the drag.
+private struct IPadSidebarDivider: View {
+    @Binding var stored: Double
+    let detailWidth: Double
+    /// The sidebar's width while never dragged.
+    let fallback: Double
+    @State private var dragStart: Double?
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Divider().ignoresSafeArea()
+        }
+        .overlay {
+            Capsule()
+                .fill(dragStart == nil ? Color(uiColor: .tertiaryLabel) : Color.accentColor)
+                .frame(width: 5, height: 36)
+        }
+        .overlay {
+            Color.clear
+                .frame(width: 24)
+                .contentShape(Rectangle())
+                .hoverEffect(.highlight)
+                .gesture(drag)
+                // Clear the 52pt conversation header so the trailing ⋯ button stays tappable
+                // to its right edge.
+                .padding(.top, 52)
+        }
+        // Over both neighbours, whose own touches would otherwise take the strip's halves.
+        .zIndex(1)
+        .accessibilityHidden(true)
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 1, coordinateSpace: .global)
+            .onChanged { value in
+                let start = dragStart
+                    ?? IPadRightSidebarWidth.width(stored: stored, detailWidth: detailWidth, fallback: fallback)
+                if dragStart == nil { dragStart = start }
+                let range = IPadRightSidebarWidth.range(detailWidth: detailWidth, fallback: fallback)
+                stored = min(max(start - Double(value.translation.width), range.lowerBound), range.upperBound)
+            }
+            .onEnded { _ in dragStart = nil }
+    }
+}
+#endif
 
 /// The draft composer shown in the Agents detail pane while composing a new session. Mirrors the
 /// web "new session" state: an empty-transcript hint over the *same* `ComposerView` a live console
@@ -3490,6 +3548,7 @@ struct AgentSessionRow: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.showsLandedCard) private var showsLandedCard
+    @Environment(\.inProjectColumn) private var inProjectColumn
     #endif
     let session: Session
     /// True when the Trash tab is showing this row; the preview goes static because nothing in
@@ -3549,7 +3608,9 @@ struct AgentSessionRow: View {
 
     var body: some View {
         #if os(iOS)
-        if SessionListPresentation.resolve(
+        if inProjectColumn {
+            projectColumnRow
+        } else if SessionListPresentation.resolve(
             isCompactWidth: horizontalSizeClass == .compact
         ) == .regular {
             regularIOSRow
@@ -3669,6 +3730,39 @@ struct AgentSessionRow: View {
             }
         }
         .padding(.vertical, 5)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(statusValue)
+    }
+
+    /// A row of the iPad's right-hand project column: two lines of title, since the end of a task's
+    /// title is what tells it from the next, over one line of preview.
+    private var projectColumnRow: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(SessionProjectColumn.title(for: session, l10n: l10n))
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 5) {
+                    SessionOriginTagView(session: session)
+                    SessionRowIconsView(icons: rowIcons)
+                    liveIndicator
+                    createdTasksBadge
+                    SessionAccessIconsView(session: session)
+                    if let time = SessionListTime.format(for: session) {
+                        Text(SessionProjectColumn.time(time))
+                            .font(.orbitMeta)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .fixedSize()
+            }
+            HStack(spacing: 7) {
+                preview
+                phoneMarks
+            }
+        }
+        .padding(.vertical, 4)
+        .alignmentGuide(.listRowSeparatorTrailing) { $0.width }
         .accessibilityElement(children: .combine)
         .accessibilityValue(statusValue)
     }

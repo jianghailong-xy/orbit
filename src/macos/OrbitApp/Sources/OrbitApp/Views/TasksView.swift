@@ -1620,7 +1620,7 @@ private struct TaskDetailContent: View {
             .padding(.trailing, 10)
             #if os(iOS)
             .frame(height: 52)
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(Color(uiColor: .systemBackground))
             #else
             .padding(.top, 8)
             .padding(.bottom, 6)
@@ -4502,18 +4502,14 @@ private extension View {
         #endif
     }
 
-    /// When docked on macOS inside the Plan C white panel, hide the system list backdrop so rows
-    /// sit directly on `OrbitTokens.Palette.bgBase`.
+    /// Docked in a right sidebar, hide the system list backdrop so rows sit directly on the
+    /// column's own white (`OrbitTokens.Palette.bgBase`, the iPad's `systemBackground`).
     @ViewBuilder func dockedListBackdrop(_ docked: Bool) -> some View {
-        #if os(macOS)
         if docked {
             self.scrollContentBackground(.hidden)
         } else {
             self
         }
-        #else
-        self
-        #endif
     }
 }
 

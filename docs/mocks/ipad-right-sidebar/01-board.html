@@ -1,0 +1,135 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>iPad right sidebar</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,Helvetica,Arial,sans-serif;color:#1c1c1e;background:#e9e9ee}
+.board{width:2760px;padding:56px;background:#e9e9ee}
+h1{font-size:40px;letter-spacing:-.02em;margin-bottom:10px}
+h2{font-size:27px;letter-spacing:-.01em;margin:52px 0 18px;padding-top:26px;border-top:2px solid #d0d0d7}
+.lede{font-size:20px;line-height:1.5;color:#4b4b52;max-width:2100px}
+.row{display:flex;gap:48px;align-items:flex-start}
+.fh{font-size:20px;font-weight:650;margin-bottom:14px}.fh em{font-style:normal;font-weight:400;color:#6b6b72}
+.tag{display:inline-block;font-size:14px;font-weight:700;padding:3px 10px;border-radius:12px;margin-right:8px;background:#ffd9d6;color:#a3150c}.tag.g{background:#cdeed6;color:#14602b}
+.screen{zoom:.8;width:1600px;height:1200px;position:relative;border-radius:26px;overflow:hidden;box-shadow:0 0 0 9px #17171a,0 24px 60px rgba(0,0,0,.25);margin:9px;background:#fff url(00-today-owner.png) 0 0/1600px 1200px}
+.strip{position:absolute;left:0;top:0;width:320px;height:31px;background:url(00-today-owner.png) -1280px 0/1600px 1200px;mix-blend-mode:multiply}
+.notes{list-style:none;font-size:18px;line-height:1.5;margin-top:22px;display:grid;grid-template-columns:1fr 1fr;gap:12px 36px;width:1290px}
+.notes li{display:flex;gap:11px}
+.mk{flex:none;display:inline-flex;width:26px;height:26px;border-radius:13px;background:#e5372b;color:#fff;font-size:15px;font-weight:700;align-items:center;justify-content:center}.g .mk,.mk.g{background:#1a7f37}
+.pin{position:absolute;zoom:1.25;z-index:9;box-shadow:0 0 0 2px #fff}
+.ring{position:absolute;border:3px solid #e5372b;border-radius:8px}
+/* the panel: 1 css px = 1 pt */
+.pane{--bg:#fff;--canvas:#f2f2f7;--t1:#1f2329;--t2:#646a73;--t3:#8f959e;--line:#eceef1;--sel:#eaf1ff;--brand:#3370ff;--track:#dfe1e6;--ok:#2ea121;--bad:#d4380d;--warn:#c2710c;--warnbg:#fff4e6;--warnbd:#ffd591;
+ background:var(--canvas);width:320px;padding:8px;color:var(--t1)}
+.dark{--bg:#202023;--canvas:#000;--t1:#e4e7eb;--t2:#a7adb6;--t3:#9a9fa8;--line:#343437;--sel:rgba(91,140,255,.18);--brand:#5b8cff;--track:#424246;--ok:#3fb45b;--bad:#f0837b;--warn:#e0a23b;--warnbg:rgba(250,140,22,.15);--warnbd:rgba(250,140,22,.38)}
+.card{background:var(--bg);border:1px solid var(--line);border-radius:12px;height:100%;overflow:hidden;display:flex;flex-direction:column}
+.hd{height:52px;flex:none;padding:0 14px;border-bottom:1px solid var(--line);position:relative;display:flex;align-items:center}
+.pg{padding:2px 14px 4px}
+.hd .tt{font-size:14px;font-weight:650;line-height:18px;padding-right:30px;display:flex;min-width:0;width:100%}.hd .tt span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hd .tt i{margin-left:5px;font-style:normal;color:var(--t3);font-weight:500}
+.x{position:absolute;right:4px;top:3px;width:44px;height:44px;display:flex;align-items:center;justify-content:center}
+.bar{height:4px;border-radius:2px;background:var(--track);display:flex;overflow:hidden;margin:10px 0 7px}
+.bar b{background:var(--ok)}.bar u{background:var(--bad)}
+.st{font-size:12px;color:var(--t2);font-variant-numeric:tabular-nums;display:flex}.st>span:last-child{margin-left:auto;color:var(--t3)}.bad{color:var(--bad)}
+.list{padding:6px 6px 0;flex:1;overflow:hidden}
+.sh{font-size:12px;font-weight:600;color:var(--t3);padding:14px 8px 5px}
+.r{padding:9px 8px;border-radius:8px;position:relative;min-height:44px}
+.r+.r::before{content:'';position:absolute;left:8px;right:8px;top:0;border-top:1px solid var(--line)}
+.r.on{background:var(--sel)}.r.on::before,.r.on+.r::before{display:none!important}
+.r .l1{display:flex;gap:8px;align-items:flex-start}
+.r .n{flex:1;font-size:14px;font-weight:500;line-height:18px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.r .w{flex:none;display:flex;gap:5px;align-items:center;font-size:12px;line-height:18px;color:var(--t3)}
+.r .s{font-size:12px;line-height:16px;color:var(--t2);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r .s.warn{color:var(--warn);font-weight:600}
+.spin{width:12px;height:12px;border-radius:6px;border:1.8px solid var(--brand);border-top-color:transparent}
+.merge{margin:4px 2px 8px;padding:11px 12px;border-radius:10px;background:var(--warnbg);border:1px solid var(--warnbd)}
+.merge b{font-size:14px}.merge p{font-size:12px;color:var(--t2);margin:3px 0 10px}
+.btn{display:inline-flex;height:32px;align-items:center;padding:0 13px;border-radius:8px;background:var(--brand);color:#fff;font-size:13px;font-weight:600;margin-right:8px}.btn.q{background:none;color:var(--t1);border:1px solid var(--track)}
+.det{zoom:1.42;height:700px;border-radius:12px;overflow:hidden;box-shadow:0 10px 26px rgba(0,0,0,.10)}
+.cap{font-size:17px;line-height:1.5;color:#3a3a40;margin-top:14px;width:454px}
+.close{position:relative;width:1298px;height:400px;overflow:hidden;border-radius:16px;background:#fff}
+.close .in{position:absolute;zoom:2.6;left:-1100px;top:0;width:1600px;height:1200px}.close .shot{position:absolute;inset:0;background:url(00-today-owner.png) 0 0/1600px 1200px}
+.gl{position:absolute;left:0;right:0;border-top:.6px dashed #e5372b}.lb{position:absolute;left:14px;font-size:16px;font-weight:600;color:#e5372b;background:#fff;padding:0 6px}
+/* option B */
+.flush{padding:0;border-left:1px solid #c5c5c7}.flush .card{border:0;border-radius:0}.dark.flush{--bg:#000;--line:#2c2c2e;border-left-color:#2c2c2e}
+.full{position:absolute;left:1280px;top:0;height:1200px;padding-top:32px;background:#fff}
+.canvas{position:absolute;inset:0;background:#f2f2f7}.lcol{position:absolute;left:0;top:0;width:319px;height:1200px;background:url(00-today-owner.png) 0 0/1600px 1200px;mix-blend-mode:multiply}
+.conv{position:absolute;left:326px;top:32px;width:948px;height:1160px;border-radius:12px;background:url(00-today-owner.png) -326px -32px/1600px 1200px;box-shadow:0 0 0 1px #eceef1}
+.cards{position:absolute;left:1274px;top:0;width:326px;height:1200px;padding-top:32px}
+/* narrow */
+.ip11{zoom:.92;width:834px;height:900px;border-radius:26px;overflow:hidden;box-shadow:0 0 0 9px #17171a;margin:9px;background:#fff;position:relative;font-size:14px}
+.ip11 .l{position:absolute;left:0;top:0;bottom:0;width:320px;background:url(00-today-owner.png) 0 0/1600px 1200px;border-right:1px solid #dcdce0}
+.ip11 .c{position:absolute;left:320px;right:0;top:0;bottom:0;background:url(00-today-owner.png) -320px 0/1600px 1200px}
+.ip11 .top{position:absolute;left:500px;right:0;top:0;height:31px;background:#fff}
+.float{position:absolute;right:0;top:0;bottom:0;width:320px;padding:32px 0 0;background:#fff;box-shadow:0 0 40px rgba(0,0,0,.18)}
+.float .card{border:0;border-radius:0}
+table{border-collapse:collapse;background:#fff;border-radius:14px;overflow:hidden;font-size:18px;line-height:1.45;width:1500px}
+td,th{padding:16px 20px;text-align:left;vertical-align:top;border-bottom:1px solid #ececf0}th{background:#f4f4f7;font-size:16px;color:#5a5a62}td:last-child{color:#14602b;font-weight:600}
+</style></head><body><div class="board">
+<h1>iPad right sidebar: a list you can read, level with the conversation</h1>
+<p class="lede">13″ iPad, landscape. The left list and the conversation are your own screenshot, and the sidebar keeps its 320 pt slot, so nothing else moves. All three columns are white from the top edge of the screen, so no column starts lower than its neighbour.</p>
+<h2>1 &nbsp;Today and proposed</h2>
+<div class="row">
+<div><div class="fh"><span class="tag">Today</span></div><div class="screen">
+ <div class="ring" style="left:1276px;top:186px;width:60px;height:560px"></div><span class="mk pin" style="left:1003px;top:330px">1</span>
+ <div class="ring" style="left:1282px;top:218px;width:314px;height:90px"></div><span class="mk pin" style="left:1244px;top:166px">2</span>
+ <div class="ring" style="left:1340px;top:625px;width:190px;height:210px"></div><span class="mk pin" style="left:1212px;top:560px">3</span>
+ <div class="ring" style="left:1282px;top:98px;width:314px;height:86px"></div><span class="mk pin" style="left:1244px;top:70px">4</span>
+ <div class="ring" style="left:1170px;top:38px;width:62px;height:40px"></div><div class="ring" style="left:1554px;top:40px;width:42px;height:38px"></div><span class="mk pin" style="left:914px;top:50px">5</span></div>
+<ul class="notes"><li><span class="mk">1</span><span><b>Text touches the divider.</b> The header is inset 16 pt; every row, heading and card below it is inset 0.</span></li>
+<li><span class="mk">2</span><span><b>Heavy selection.</b> A square grey slab from edge to edge, with its text against the left side.</span></li>
+<li><span class="mk">3</span><span><b>Rows you can't tell apart.</b> “Task: ” takes the first word, then one line cuts the rest: three rows read “VM runner: merge mai…”.</span></li>
+<li><span class="mk">4</span><span><b>Space spent on little.</b> The first task starts a third of the way down. The bar has a red part that no words explain.</span></li>
+<li><span class="mk">5</span><span><b>One icon, two meanings.</b> The grid shows or hides this sidebar on the left, and opens the project on the right. The sidebar has no close button.</span></li></ul></div>
+<div><div class="fh"><span class="tag g">Proposed</span></div><div class="screen" id="proposed"><div class="pane flush full" data-p="coord"></div><div class="strip" style="left:1280px"></div><span class="mk g pin" style="left:1010px;top:2px">A</span><span class="mk g pin" style="left:1010px;top:53px">B</span><span class="mk g pin" style="left:1010px;top:84px">C</span><span class="mk g pin" style="left:1010px;top:113px">D</span><span class="mk g pin" style="left:1010px;top:196px">E</span></div>
+<ul class="notes g"><li><span class="mk">A</span><span><b>White to the very top.</b> The sidebar is a full-height pane like the other two columns, set apart by one thin divider. No grey, no step.</span></li><li><span class="mk">B</span><span><b>The header lines up with the conversation's.</b> Same 52 pt height: both titles and ✕ share one centre line, and the two rules meet at one height. Tap the title to open the project.</span></li><li><span class="mk">C</span><span><b>Progress sits under the rule.</b> Failures are named in words, next to the session count.</span></li><li><span class="mk">D</span><span><b>Coordinator is one row at the top</b> and does not repeat the project's name. Selection is a soft blue rounded fill.</span></li><li><span class="mk">E</span><span><b>Titles get two lines and lose “Task: ”.</b> Type is 14 pt titles, 12 pt details. It still follows your text size.</span></li></ul></div>
+</div>
+<h2>2 &nbsp;Two ways to level the white tops</h2>
+<div class="row"><div><div class="fh"><span class="tag g">A · Recommended</span>Nothing is a card</div><div id="topA" class="close"><div class="in"><div class="shot"></div><div class="pane flush full" data-p="coord"></div><div class="strip" style="left:1280px"></div></div></div><div class="screen" id="optA" style="margin-top:28px"><div class="pane flush full" data-p="coord"></div><div class="strip" style="left:1280px"></div></div>
+<p class="cap" style="width:1290px">White runs to the top edge in all three columns. Only the sidebar changes, and it matches the left list as it is today.</p></div>
+<div><div class="fh"><span class="tag" style="background:#dcdce3;color:#44444b">B</span>Everything is a card</div><div id="topB" class="close"><div class="in"><div class="shot"></div><div class="canvas"></div><div class="lcol"></div><div class="conv"></div><div class="pane cards" data-p="coord"></div><div class="strip" style="left:1280px"></div></div></div><div class="screen" id="optB" style="margin-top:28px"><div class="canvas"></div><div class="lcol"></div><div class="conv"></div><div class="pane cards" data-p="coord"></div><div class="strip" style="left:1280px"></div></div>
+<p class="cap" style="width:1290px">The conversation becomes a card too, and both start right under the status bar. The left list sits on the grey, as on the Mac and web. This changes the frame of every iPad page, not just this sidebar.</p></div></div>
+<h2>3 &nbsp;States</h2>
+<div class="row" style="gap:44px">
+<div><div class="fh">A task session is open</div><div class="pane det flush" data-p="member"></div><p class="cap">The highlight moves to that row. The conversation beside it changes; the left list stays where it is.</p></div>
+<div><div class="fh">Something needs you</div><div class="pane det flush" data-p="needs"></div><p class="cap">The merge card stays under the header. A waiting row says so in orange. Orange is only used for things waiting on you.</p></div>
+<div><div class="fh">Dark</div><div class="pane det dark flush" data-p="coord"></div><p class="cap">Same layout with the app's dark colours.</p></div>
+</div>
+<h2>4 &nbsp;Narrow window, and what to decide</h2>
+<div class="row"><div><div class="fh">11″ portrait <em>opened from the “50” button</em></div><div class="ip11"><div class="l"></div><div class="c"></div><div class="top"></div><div class="pane float" data-p="coord"></div></div><p class="cap" style="width:760px">Too narrow to sit side by side, so the same pane floats over the conversation with a shadow, as it does today. ✕ closes it.</p></div>
+<div style="margin-top:38px"><table><tr><th style="width:330px">Question</th><th>Options</th><th style="width:480px">My recommendation</th></tr>
+<tr><td>A or B for the frame?</td><td>A: full-height white panes. B: the conversation and sidebar both become cards on grey</td><td>A: it fixes the step by changing only this sidebar. Choose B if you want the Mac and web look on every iPad page</td></tr>
+<tr><td>How long can a title be?</td><td>Two lines, or one line for a more compact list</td><td>Two lines: the end of the title is what tells these tasks apart</td></tr>
+<tr><td>Does the Task sidebar change too?</td><td>It uses the same slot. Give it the same frame, or leave it</td><td>Same frame, contents unchanged, so the edge doesn't jump when you switch</td></tr>
+<tr><td>The left list's solid blue selection?</td><td>Leave it, or use the soft blue there too. Today “Checks failed” is blue on blue and hard to read</td><td>Change it too, as a separate small fix. Not drawn here</td></tr></table>
+<p class="cap" style="width:1500px;margin-top:22px"><b>Sample data:</b> titles cut off in your screenshot were completed by hand, and the failed count, merge card and waiting row are examples.</p></div></div>
+</div>
+<script>
+const eye='<svg width="15" height="11" viewBox="0 0 15 11" fill="none" stroke="currentColor" stroke-width="1.1"><path d="M.8 5.5C2.3 2.600 4.700 1 7.500 1s5.200 1.600 6.700 4.500C12.700 8.400 10.300 10 7.500 10S2.300 8.400.8 5.500Z"/><circle cx="7.500" cy="5.500" r="2"/></svg>';
+const term='<svg width="14" height="11" viewBox="0 0 14 11" fill="none" stroke="currentColor" stroke-width="1.1"><rect x=".6" y=".6" width="12.800" height="9.800" rx="2"/><path d="M3 3.500l2 1.700-2 1.700M6.500 7.500h3"/></svg>';
+const spin='<span class="spin"></span>';
+const row=(n,t,s,o={})=>`<div class="r ${o.on?'on':''}"><div class="l1"><div class="n">${n}</div><div class="w">${o.i||''}${t}</div></div><div class="s ${o.warn?'warn':''}">${s}</div></div>`;
+function panel(k){const need=k=='needs';
+return `<div class="card"><div class="hd"><div class="tt"><span>Cloud runner microVMs: build the VM runner and pilot it</span> <i>›</i></div><div class="x"><svg width="13" height="13" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M1.500 1.500l10 10M11.500 1.500l-10 10"/></svg></div></div>
+<div class="pg"><div class="bar"><b style="width:80.4%"></b><u style="width:1.8%"></u></div><div class="st"><span>45 of 56 done · <span class="bad">1 failed</span></span><span>50 sessions</span></div></div>
+<div class="list">${need?'<div class="merge"><b>Merge into main</b><p>38 tasks · checks passed</p><span class="btn">Merge to main</span><span class="btn q">Details</span></div>':''}
+${row('Coordinator','40m','Confirmed clock evidence rev 2; early-stop panic still open',{on:k!='member',i:eye})}
+<div class="sh">Today</div>
+${row('Early-stop case: fix the guest kernel panic in switch_root on the second boot','30m',need?'Waiting for your answer':'Early-stop passed 3x with no panic; boot, clock next',{i:need?'':term+spin,warn:need})}
+${row('Clock case: rerun test-init.py clock alone on KVM, record host load','40m','Clock case passed twice alone on KVM (0.47 ms)',{on:k=='member'})}
+${row('VM runner: fix the socket reply-file test race','4h','Fixed reply-file test race; runner, 86 pg specs pass')}
+${row('VM runner: merge main 47a045e981 into the project branch','7h','Merge of main 47a045e981 is ready to land')}
+${row('VM runner: merge main and rerun the four shards','13h','All 4 shards passed: 85 managed-runner specs')}
+${row('VM runner: merge main and run the full pg suite','22h','Full pg run clean: 690/690 passed, no reruns')}
+<div class="sh">Yesterday</div>
+${row('VM runner: merge main 7b8090f069','1d','Merged main 7b8090f069 cleanly; all checks pass')}
+${row('VM runner: re-run the six runner-go suites','1d','runner-go run 2 clean: 5,535 passed, 0 failed')}
+${row('VM runner: merge main into the VM runner work','1d','Merged main into VM runner work (e4667…)')}
+${row('VM runner: snapshot and restore a paused guest','1d','Restore keeps the guest clock within bounds')}
+${row('VM runner: cap memory per microVM','1d','Limit applied at boot; two specs added')}
+<div class="sh">2–7 days ago</div>
+${row('VM runner: boot the guest from a read-only root image','2d','Boots in 1.1 s; overlay kept in memory')}
+${row('VM runner: pass the session token over vsock','3d','Token never touches the guest disk')}
+${row('VM runner: collect guest logs when a boot fails','4d','Last 200 lines attached to the run')}
+${row('VM runner: pick the hypervisor','5d','Comparison written; one option recommended')}
+</div></div>`}
+document.querySelectorAll('[data-p]').forEach(e=>e.innerHTML=panel(e.dataset.p));
+</script></body></html>
