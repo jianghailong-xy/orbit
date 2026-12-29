@@ -1,6 +1,6 @@
 import { useCallback, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
-import { closeLandingPanel, type OpenLanding } from '../lib/landingPanel';
+import { closeLandingPanel, watchLandingSession, type OpenLanding } from '../lib/landingPanel';
 import { inlineLandingCopy } from '../lib/landingPolicy';
 import { useLocale } from '../lib/locale';
 import { useRightSlot, useSlotOccupant } from '../lib/rightSlot';
@@ -52,6 +52,7 @@ export function LandingDetailsPanel({ landing }: { landing: OpenLanding }): JSX.
           candidate={landing.candidate}
           projectId={landing.projectId}
           onOpenSession={onOpenSession ? (id) => { closeLandingPanel(); onOpenSession(id); } : undefined}
+          onWatchSession={docked && onOpenSession ? (id) => { watchLandingSession(id); onOpenSession(id); } : undefined}
           onLeave={closeLandingPanel}
           back={inColumn && slot.below?.backLabel ? { label: slot.below.backLabel, onBack: slot.back } : null}
           onClose={docked ? slot.closeAll : closeLandingPanel}
