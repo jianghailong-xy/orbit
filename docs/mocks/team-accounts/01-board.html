@@ -982,5 +982,61 @@
   </ul>
 </section>
 
+<!-- ================= BOARD 9: an owner deletes the team ================= -->
+<section class="board" id="b9">
+  <h2>An owner deletes the team</h2>
+  <p class="lead">The team closes at once and its data is erased within 30 days, like deleting your own account. The confirmation says what goes, who loses access and by when, and asks for the team's name.</p>
+
+  <div class="row">
+    <div class="col">
+      <span class="tag new">㊴ Settings: at the end of Members, for an owner only</span>
+      <div class="win" style="height:470px">
+        <div class="side team" style="width:186px;flex-basis:186px">
+          <div class="nav" style="padding-top:14px"><div class="it">‹ Back to Orbit</div></div>
+          <div class="grp">You</div>
+          <div class="nav"><div class="it">General</div><div class="it">Notifications</div></div>
+          <div class="grp">Acme</div>
+          <div class="nav"><div class="it on">Members</div><div class="it">Visibility</div><div class="it">Pushing to GitHub</div></div>
+        </div>
+        <div class="main"><div class="body">
+          <b style="font-size:16px">Members</b>
+          <div class="grp" style="padding:12px 0 2px">In the team</div>
+          <div class="tr"><span class="pa">H</span><span class="tt">Hailong<span>You</span></span><span class="st">Owner</span></div>
+          <div class="tr"><span class="pa m">M</span><span class="tt">Mei<span>mei@acme.com</span></span><span class="st">Admin ▾</span></div>
+          <div class="tr"><span class="pa j">J</span><span class="tt">Jun<span>jun@acme.com</span></span><span class="st">Member ▾</span></div>
+          <div class="grp" style="padding:20px 0 6px">Delete team</div>
+          <div class="card" style="display:flex;align-items:center;gap:14px"><div style="flex:1"><p class="t">Delete Acme</p><div class="ln">Every member loses access at once, and everything the team owns is erased within 30 days.</div></div><span class="btn" style="color:var(--red);border-color:var(--red);white-space:nowrap">Delete team…</span></div>
+        </div></div>
+      </div>
+      <span class="mk" style="left:174px;top:364px">36</span>
+    </div>
+    <div class="col">
+      <span class="tag new">㊵ The confirmation</span>
+      <div class="win" style="height:470px;align-items:center;justify-content:center">
+        <div class="scrim"></div>
+        <div class="card" style="position:relative;z-index:2;width:480px;box-sizing:border-box;padding:20px 24px">
+          <p class="t" style="font-size:17px">Delete Acme?</p>
+          <div class="ln" style="font-size:14px;color:var(--ink)">All 3 members lose access at once, you included. Everything the team owns is erased by <b>January 28, 2027</b>. This can't be undone.</div>
+          <ul class="ln" style="margin:10px 0;padding-left:18px">
+            <li>Its projects, tasks, sessions, workspaces, wiki and files are erased.</li>
+            <li>Running sessions, schedules, Cloud Machines and sandboxes stop now.</li>
+            <li>Invitations, access tokens, share links and provider keys stop working now.</li>
+            <li>Members keep their own accounts, runners and sign-ins. A runner somebody added goes back to serving only them.</li>
+          </ul>
+          <div style="font-size:13px;font-weight:600;margin:12px 0 5px">Type Acme to confirm</div>
+          <div style="border:1px solid #d5d9df;border-radius:7px;height:30px"></div>
+          <div class="btns" style="margin-top:16px"><span class="btn">Cancel</span><span class="btn" style="background:#f3b5b7;border-color:#f3b5b7;color:#fff">Delete team</span></div>
+        </div>
+      </div>
+      <span class="mk" style="left:28px;top:344px">37</span>
+    </div>
+  </div>
+
+  <ul class="notes">
+    <li><i>36</i><span>Only an owner sees it. For an admin, a member or a viewer nothing is drawn, and the server refuses them too.</span></li>
+    <li><i>37</i><span><b>Delete team</b> stays off until the name matches, and the server checks it again. Afterwards Orbit opens the owner's personal account.</span></li>
+  </ul>
+</section>
+
 </body>
 </html>
