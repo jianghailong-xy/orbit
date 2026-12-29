@@ -164,10 +164,11 @@ const needsKvm = (ask: SandboxAsk) => ask.kind === 'ANDROID' || ask.kind === 'WI
 /**
  * Whether `ask` is no smaller than `than` in `room`: as much CPU and memory or more; for a volume, as many GiB or more.
  * A Linux request is always smaller than an Android or Windows one: its Pod needs no KVM slot and less ephemeral
- * storage, and requests only a part of its CPU and memory (`cpuRequestFactor`, `memoryRequestFactor`).
+ * storage, and requests only a part of its CPU and memory (`cpuRequestFactor`, `memoryRequestFactor`). Android and
+ * Windows requests of any size count as equal: each takes one KVM slot, and those go in the order of asking.
  */
 export function noSmaller(room: SandboxRoom, ask: SandboxAsk, than: SandboxAsk): boolean {
-  if (needsKvm(than) && !needsKvm(ask)) return false;
+  if (needsKvm(than)) return needsKvm(ask);
   return room === 'volume' ? ask.diskGiB >= than.diskGiB : ask.reservedCpu >= than.reservedCpu && ask.reservedMemoryMiB >= than.reservedMemoryMiB;
 }
 
@@ -176,7 +177,7 @@ export function noSmaller(room: SandboxRoom, ask: SandboxAsk, than: SandboxAsk):
  * sandbox's own place in the order; absent, at a create or wake call, every queued request was asked for earlier.
  *
  * An Android or Windows request holds back no Linux one, whatever it waits for (`noSmaller`). The two share the KVM
- * slots, so each waits behind the other, except behind one that waits for its canary (BEHIND) and could not use the
+ * slots, so each waits behind the other whatever their sizes, except behind one that waits for its canary (BEHIND) and could not use the
  * room yet. A macOS request takes a Mac's slot and nothing of the cluster: it waits behind every earlier macOS one, and
  * no other kind waits behind it.
  */
@@ -197,7 +198,10 @@ export async function queuedAheadNoLarger(
         : { kind: ask.kind === 'MACOS' ? 'MACOS' : 'LINUX' }),
       ...(room === 'volume'
         ? { queuedFrom: 'PROVISIONING', diskGiB: { lte: ask.diskGiB } }
-        : { queuedFrom: { in: COMPUTE_FROM }, reservedCpu: { lte: ask.reservedCpu }, reservedMemoryMiB: { lte: ask.reservedMemoryMiB } }),
+        : { queuedFrom: { in: COMPUTE_FROM }, AND: [{ OR: [
+          { reservedCpu: { lte: ask.reservedCpu }, reservedMemoryMiB: { lte: ask.reservedMemoryMiB } },
+          ...(needsKvm(ask) ? [{ kind: { in: ['ANDROID' as const, 'WINDOWS' as const] } }] : []),
+        ] }] }),
       ...(before ? { OR: [{ requestedAt: { lt: before.requestedAt } }, { requestedAt: before.requestedAt, id: { lt: before.id } }] } : {}),
     },
     select: { id: true },

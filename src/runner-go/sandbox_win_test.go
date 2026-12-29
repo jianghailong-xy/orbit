@@ -292,7 +292,7 @@ func TestWindowsSandboxKindIsReadNotGuessed(t *testing.T) {
 	}
 }
 
-// create --kind windows takes --profile win11-dev only, and seed; a size, an image, a mount or any other profile is
+// create --kind windows takes --profile win11-dev only, 2 or 4 cores, and seed; another size, an image, a mount or any other profile is
 // refused before anything is sent. The descriptors offer windows, win11-dev and WINDOWS, and no other Windows profile.
 func TestWindowsSandboxCreateFlags(t *testing.T) {
 	ok := func(args map[string]any) map[string]any {
@@ -310,6 +310,11 @@ func TestWindowsSandboxCreateFlags(t *testing.T) {
 	if body := ok(map[string]any{"kind": "windows", "purpose": "Run the runner's Go tests"}); body["kind"] != "WINDOWS" || body["profile"] != nil {
 		t.Errorf("create body = %v; the server picks win11-dev, the default", body)
 	}
+	for _, cpu := range []any{2, 4, float64(2), float64(4)} {
+		if body := ok(map[string]any{"kind": "windows", "purpose": "Build the desktop app", "cpu": cpu}); body["cpu"] != cpu {
+			t.Errorf("create body = %v, want cpu %v", body, cpu)
+		}
+	}
 	for _, tc := range []struct {
 		args map[string]any
 		want string
@@ -318,7 +323,9 @@ func TestWindowsSandboxCreateFlags(t *testing.T) {
 		{map[string]any{"kind": "windows", "profile": "api36-phone"}, "The Windows profile is win11-dev."},
 		{map[string]any{"kind": "android", "profile": windowsProfile}, "api36-phone or api36-tablet"},
 		{map[string]any{"profile": windowsProfile}, "requires kind android"},
-		{map[string]any{"kind": "windows", "cpu": 4}, sandboxWindowsFixedMessage},
+		{map[string]any{"kind": "windows", "cpu": 1}, sandboxWindowsSizeMessage},
+		{map[string]any{"kind": "windows", "cpu": 2.5}, sandboxWindowsSizeMessage},
+		{map[string]any{"kind": "windows", "cpu": 8}, sandboxWindowsSizeMessage},
 		{map[string]any{"kind": "windows", "image": "orbit-sandbox"}, sandboxWindowsFixedMessage},
 		{map[string]any{"kind": "windows", "mount": mountRO}, sandboxWindowsMountMessage},
 		{map[string]any{"kind": "windows", "mountLocal": []any{"node_modules"}}, sandboxWindowsMountMessage},
@@ -348,7 +355,7 @@ func TestWindowsSandboxCreateFlags(t *testing.T) {
 	sent = nil
 	for _, args := range [][]string{
 		{"create", "--kind", "windows", "--profile", "win2025-dev", "--purpose", "x"},
-		{"create", "--kind", "windows", "--cpu", "2", "--purpose", "x"},
+		{"create", "--kind", "windows", "--cpu", "8", "--purpose", "x"},
 		{"create", "--kind", "windows", "--mount", mountRO, "--purpose", "x"},
 	} {
 		if err := runOrbitCLI(append([]string{"sandbox"}, args...), strings.NewReader(""), io.Discard, io.Discard); err == nil || len(sent) != 0 {

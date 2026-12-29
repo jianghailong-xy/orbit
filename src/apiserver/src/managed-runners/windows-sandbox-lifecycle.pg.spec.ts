@@ -140,9 +140,21 @@ test('the Windows sandbox lifecycle: start, queue, reset, stop races, TTL, idle,
       [made.kind, made.windowsProfile, made.androidProfile, made.state, made.imageRef, made.imageDigest, made.pvcName, made.podName, made.seedRequested, made.ttlMinutes],
       ['WINDOWS', 'win11-dev', null, 'STARTING', image, image.split('@')[1], null, sandboxRunPodName(made.id), false, 120]);
     assert.deepEqual([made.cpu, made.reservedCpu, made.reservedMemoryMiB, made.reservedEphemeralMiB, made.reservedPods, made.reservedAttachments, made.reservedDiskGiB, made.diskGiB],
-      [2000, 2000, 8192, 16384, 1, 0, 0, 0]);
+      [4000, 4000, 16384, 16384, 1, 0, 0, 0], '4 cores by default');
     await refused(w.create(accountId, { profile: 'win2025-dev' }), 400, 'WINDOWS_PROFILE_UNKNOWN');
-    await refused(w.create(accountId, { cpuMillis: 4000 }), 400, 'WINDOWS_PROFILE_FIXED');
+    await refused(w.create(accountId, { memoryMiB: 16384 }), 400, 'WINDOWS_PROFILE_FIXED');
+    for (const cpuMillis of [500, 1000, 3000, 6000, 8000]) await refused(w.create(accountId, { cpuMillis }), 400, 'WINDOWS_SIZE_UNKNOWN');
+    const two = await w.create(accountId, { cpuMillis: 2000 });
+    assert.deepEqual([two.cpu, two.reservedCpu, two.reservedMemoryMiB], [2000, 2000, 8192], 'the smaller size, asked for');
+    const four = await w.create(accountId, { cpuMillis: 4000 });
+    assert.deepEqual([four.cpu, four.reservedCpu, four.reservedMemoryMiB], [4000, 4000, 16384]);
+    // An image published before 4 cores has 2 alone, which is then the default.
+    const config = w.sandbox.windows!;
+    assert.ok(config.enabled);
+    config.profiles['win11-dev'].cores = [2];
+    assert.equal((await w.create(accountId)).cpu, 2000);
+    await refused(w.create(accountId, { cpuMillis: 4000 }), 400, 'WINDOWS_SIZE_UNKNOWN');
+    config.profiles['win11-dev'].cores = [2, 4];
 
     w.supervisor.ready = false;
     await w.lifecycle.advance(made.id);
@@ -158,7 +170,7 @@ test('the Windows sandbox lifecycle: start, queue, reset, stop races, TTL, idle,
     assert.equal(ready.runStartedAt?.getTime(), w.clock.now.getTime());
     assert.equal(ready.stopsAt?.getTime(), w.clock.now.getTime() + 120 * MINUTE, 'TTL from readiness, 120 minutes by default');
     const [run] = await w.runs(made.id);
-    assert.deepEqual([run.cpu, run.startedAt.getTime(), run.endedAt], [2000, w.clock.now.getTime(), null]);
+    assert.deepEqual([run.cpu, run.startedAt.getTime(), run.endedAt], [4000, w.clock.now.getTime(), null]);
 
     // A seeded create ends STARTING in SEEDING, and the seed's end in RUNNING.
     const seeded = await w.create(accountId, { seed: true, ttlMinutes: 60 });
@@ -252,7 +264,7 @@ test('the Windows sandbox lifecycle: start, queue, reset, stop races, TTL, idle,
     assert.deepEqual(w.execs.find(command => command[2] === 'reset'), [WIN, 'ctl', 'reset', R]);
     assert.equal(restored.stopsAt?.getTime(), live.stopsAt?.getTime(), 'the original TTL');
     assert.equal(restored.runStartedAt?.getTime(), live.runStartedAt?.getTime());
-    assert.deepEqual([restored.reservedCpu, restored.reservedMemoryMiB, restored.reservedEphemeralMiB, restored.reservedPods], [2000, 8192, 16384, 1]);
+    assert.deepEqual([restored.reservedCpu, restored.reservedMemoryMiB, restored.reservedEphemeralMiB, restored.reservedPods], [4000, 16384, 16384, 1]);
     assert.equal(w.cluster.object<Pod>('pods', sandboxRunPodName(made.id))!.metadata.uid, podUid, 'the same Pod');
     assert.equal((await w.runs(made.id)).length, 1, 'the same run');
     const done = await db.managedSandboxExec.findUniqueOrThrow({ where: { id: reset.id } });
@@ -330,7 +342,7 @@ test('the Windows sandbox lifecycle: start, queue, reset, stop races, TTL, idle,
     const idled = await w.drive(idle.id, 'PURGED');
     assert.deepEqual([idled.stopReason, idled.purgeAt, idled.reservedPods], ['IDLE', null, 0]);
     const [idleRun] = await w.runs(idle.id);
-    assert.equal(sandboxUsage([idleRun], w.clock.now).sandboxes[0].coreHours, 0.5, '2 cores for the 15 idle minutes');
+    assert.equal(sandboxUsage([idleRun], w.clock.now).sandboxes[0].coreHours, 1, '4 cores for the 15 idle minutes');
 
     // TTL: the attached client keeps it from idling, but never past its stop time.
     w.later(16 * MINUTE);
@@ -345,7 +357,7 @@ test('the Windows sandbox lifecycle: start, queue, reset, stop races, TTL, idle,
     assert.deepEqual([expired.stopReason, expired.purgeAt, expired.reservedCpu], ['TTL', null, 0]);
     const [ttlRun] = await w.runs(ttl.id);
     assert.equal(ttlRun.startedAt.getTime(), started.runStartedAt!.getTime(), 'not from the request, 2 minutes earlier');
-    assert.equal(sandboxUsage([ttlRun], w.clock.now).sandboxes[0].coreHours, 16, '2 cores for 8 hours');
+    assert.equal(sandboxUsage([ttlRun], w.clock.now).sandboxes[0].coreHours, 32, '4 cores for 8 hours');
     assert.equal((await db.managedSandboxExec.findFirstOrThrow({ where: { sandboxId: ttl.id } })).state, 'KILLED');
   });
 

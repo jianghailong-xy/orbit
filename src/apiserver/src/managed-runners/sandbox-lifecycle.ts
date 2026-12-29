@@ -49,7 +49,7 @@ import {
   WINDOWS_CONTAINER,
   WINDOWS_INIT,
 } from './managed-sandbox-pods';
-import { WINDOWS_DEFAULT_PROFILE, windowsProfiles } from './windows-sandbox-profile';
+import { WINDOWS_DEFAULT_PROFILE, windowsCoresOf, windowsDefaultCores, windowsProfiles, type WindowsCores } from './windows-sandbox-profile';
 import { closeSandboxRun, openSandboxRun, recordSandboxEvent } from './sandbox-history';
 import { supervisorMounts, type SupervisorMount } from './sandbox-mount-records';
 import { SandboxPreviews } from './sandbox-preview';
@@ -427,6 +427,7 @@ export class SandboxLifecycle {
     const windows = request.kind === 'WINDOWS';
     const macos = request.kind === 'MACOS';
     let macosImage: MacosImage | undefined;
+    let windowsCores: WindowsCores | undefined;
     let imageRef = request.imageRef ?? this.sandbox.defaultImage.image;
     let noRoom: boolean;
     const profile = request.profile ?? (windows ? WINDOWS_DEFAULT_PROFILE : macos ? MACOS_DEFAULT_PROFILE : 'api36-phone');
@@ -434,7 +435,7 @@ export class SandboxLifecycle {
       ({ image: macosImage, noRoom } = await this.macosGate(request, profile));
       imageRef = macosImage.image;
     } else if (windows) {
-      ({ imageRef, noRoom } = await this.windowsGate(request, profile));
+      ({ imageRef, noRoom, cores: windowsCores } = await this.windowsGate(request, profile));
     } else if (android) {
       if (request.seed) throw new BadRequestException({ code: 'SANDBOX_ANDROID_ACTION_UNSUPPORTED', operation: 'seed', message: 'Checkout seeding requires a Linux sandbox. Install the APK with adb.' });
       if ([request.imageRef, request.cpuMillis, request.memoryMiB, request.diskGiB].some(value => value !== undefined)) {
@@ -482,7 +483,7 @@ export class SandboxLifecycle {
       stateDeadlineAt: deadlineOf(this.deadlines, android || windows || macos ? 'STARTING' : 'RESOLVING', now),
       seedRequested: request.seed === true,
       ttlMinutes,
-      cpuMillis: request.cpuMillis,
+      cpuMillis: windowsCores ? windowsCores * 1000 : request.cpuMillis,
       memoryMiB: request.memoryMiB,
       diskGiB: request.diskGiB,
       at: now,
@@ -498,20 +499,24 @@ export class SandboxLifecycle {
    * and never by Linux or Android readiness. Passed, its image is the profile's, pinned by digest, and it is queued at
    * the call (BEHIND) while that profile's canary waits for room. A seed is accepted.
    */
-  private async windowsGate(request: SandboxCreateRequest, profile: string): Promise<{ imageRef: string; noRoom: boolean }> {
-    if ([request.imageRef, request.cpuMillis, request.memoryMiB, request.diskGiB].some(value => value !== undefined)) {
-      throw new BadRequestException({ code: 'WINDOWS_PROFILE_FIXED', message: "A Windows sandbox's image and size come from its profile." });
+  private async windowsGate(request: SandboxCreateRequest, profile: string): Promise<{ imageRef: string; noRoom: boolean; cores: WindowsCores }> {
+    if ([request.imageRef, request.memoryMiB, request.diskGiB].some(value => value !== undefined)) {
+      throw new BadRequestException({ code: 'WINDOWS_PROFILE_FIXED', message: "A Windows sandbox's image comes from its profile, and its memory follows cpu." });
     }
     if (!this.enabled) throw new NotFoundException({ code: SANDBOXES_OFF, message: 'This Orbit server has no sandboxes.' });
     const refusal = this.readiness?.windowsRefusal ? await this.readiness.windowsRefusal(request.profile)
       : { code: 'WINDOWS_SANDBOX_DISABLED' as const, message: 'Windows sandboxes are turned off on this deployment.' };
     if (refusal?.code === 'WINDOWS_SANDBOX_DISABLED') throw new ForbiddenException(refusal);
     if (refusal?.code === 'WINDOWS_PROFILE_UNKNOWN') throw new BadRequestException(refusal);
-    if (refusal) throw new ServiceUnavailableException(refusal);
     const name = windowsProfiles.find(known => known === profile);
     const config = this.sandbox.windows;
-    if (!config?.enabled || !name) throw new BadRequestException({ code: 'WINDOWS_PROFILE_UNKNOWN', message: 'The Windows profile is win11-dev.' });
-    return { imageRef: config.profiles[name].image, noRoom: this.readiness?.windowsWaitingForRoom?.(name) ?? false };
+    const cores = request.cpuMillis === undefined && config?.enabled && name ? windowsDefaultCores(config.profiles[name]) : windowsCoresOf(request.cpuMillis);
+    if (config?.enabled && name && (!cores || !config.profiles[name].cores.includes(cores))) {
+      throw new BadRequestException({ code: 'WINDOWS_SIZE_UNKNOWN', message: `A Windows sandbox has ${config.profiles[name].cores.join(' or ')} cores.` });
+    }
+    if (refusal) throw new ServiceUnavailableException(refusal);
+    if (!config?.enabled || !name || !cores) throw new BadRequestException({ code: 'WINDOWS_PROFILE_UNKNOWN', message: 'The Windows profile is win11-dev.' });
+    return { imageRef: config.profiles[name].image, cores, noRoom: this.readiness?.windowsWaitingForRoom?.(name) ?? false };
   }
 
   /**

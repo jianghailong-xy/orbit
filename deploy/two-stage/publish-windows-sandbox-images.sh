@@ -5,6 +5,10 @@
 #
 #   ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-windows-sandbox-images.sh <commit> [profile...]
 #
+# The image has both sizes. The first build is the 2-core machine alone, pushed as orbit-windows-<profile>-2core:<commit>
+# (its own repository: the registry's prune keeps three tags of each); a Pod of it captures the 4-core machine, which the
+# second build adds. A rewrap of an image that has both already is one build.
+#
 # Run as root on workstation (.3) itself: a bake needs that node's CPU (image.lock's model), one of its KVM slots and its
 # security profiles (bake.sh). Everything is read from the commit through git archive, never the working tree. An image of
 # the commit that is in the registry already is kept, and a bake resumes where it stopped, so running this again is safe.
@@ -37,7 +41,7 @@ if [[ -n "$rewrap" ]]; then
   [[ "$rewrap" =~ ^${REGISTRY}/orbit-windows-([a-z0-9-]+)@sha256:[0-9a-f]{64}$ && ${BASH_REMATCH[1]} == "$*" ]] ||
     { echo "ORBIT_WINDOWS_REWRAP must be one published image of the one profile named, by digest in $REGISTRY." >&2; exit 2; }
   # Its labels, read from the registry: the bake it wraps, and the profile and image.lock it was made with.
-  read -r rewrap_bake rewrap_profile rewrap_lock < <(python3 -I - "$REGISTRY" "$rewrap" <<'PY'
+  read -r rewrap_bake rewrap_profile rewrap_lock rewrap_sized < <(python3 -I - "$REGISTRY" "$rewrap" <<'PY'
 import json, sys, urllib.request
 registry, pin = sys.argv[1:3]
 repository, digest = pin.split("/", 1)[1].split("@")
@@ -48,7 +52,7 @@ def get(path, accept):
 manifest = get(f"manifests/{digest}", "application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json")
 labels = (get(f"blobs/{manifest['config']['digest']}", "*/*").get("config") or {}).get("Labels") or {}
 print(labels.get("dev.orbit.windows.bake-revision", "-"), labels.get("dev.orbit.windows.profile", "-"),
-      labels.get("dev.orbit.windows.image-lock", "-"))
+      labels.get("dev.orbit.windows.image-lock", "-"), "yes" if "dev.orbit.windows.vm-4" in labels else "no")
 PY
   )
   [[ "$rewrap_profile" == "$*" ]] || { echo "$rewrap is a $rewrap_profile image, not $*." >&2; exit 1; }
@@ -120,19 +124,21 @@ for name, record in records.items():
     for parent in record["Parents"]:
         children.setdefault(parent, []).append(name)
 for name, record in records.items():
-    if record.get("Type") == "regular" and "COPY --from=orbit-windows-base " in record.get("Description", ""):
+    if record.get("Type") == "regular" and "COPY --from=orbit-windows-" in record.get("Description", ""):
         chain, stack = [], [name]
         while stack:
             chain.append(stack.pop())
             stack += children.get(chain[-1], [])
         print(*reversed(chain), sep="\n")
 PY
-  docker builder prune -af --filter 'description~=orbit-windows-base' >&2
+  docker builder prune -af --filter 'description~=orbit-windows-' >&2
 }
 
 published=$context/published
 for profile in "$@"; do
-  image=$REGISTRY/orbit-windows-$profile:$commit
+  final=$REGISTRY/orbit-windows-$profile:$commit
+  image=$REGISTRY/orbit-windows-$profile-2core:$commit
+  if [[ "${rewrap_sized:-no}" == yes ]] || in_registry "$final"; then image=$final; fi
   if [[ -n "$rewrap" ]] && ! in_registry "$image"; then
     # The other labels (packages, firmware, ISOs, vm.json, toolchain) are the published image's, the same bake's.
     push_preflight
@@ -173,7 +179,20 @@ for profile in "$@"; do
     docker image rm "$image" >/dev/null
     prune_device_cache
   fi
-  echo "$profile $(registry_digest "$image")" >> "$published"
+  if [[ "$image" != "$final" ]]; then
+    base_pin=$(registry_digest "$image")
+    "$src/bake.sh" "$profile" "$base_pin" "$commit" 4 >&2
+    size=$ORBIT_WINDOWS_BAKE_DIR/$commit/$profile-4/base
+    push_preflight
+    docker build --progress=plain --provenance=false --target sized --build-arg "PUBLISHED=$base_pin" \
+      --build-context "orbit-windows-size=$size" \
+      --label "dev.orbit.windows.vm-4=$(compact "$size/vm.json")" \
+      -f "$src/Dockerfile" -t "$final" "$context/$commit"
+    docker push "$final" >&2
+    docker image rm "$final" >/dev/null
+    prune_device_cache
+  fi
+  echo "$profile $(registry_digest "$final")" >> "$published"
 done
 
 # Read back from the registry: each image must be this commit's bake of its profile, whoever pushed it.
@@ -194,11 +213,14 @@ for line in open(published).read().splitlines():
            labels.get("dev.orbit.windows.image-lock"), vm.get("profile")]
     if got != [commit, profile, "sha256:" + lock, profile]:
         sys.exit(f"{pin} is not {commit}'s {profile}: its revision, profile, image.lock and baked profile are {got}.")
+    four = json.loads(labels.get("dev.orbit.windows.vm-4") or "{}")
+    if [vm["cpus"], vm["memoryMiB"], four.get("cpus"), four.get("memoryMiB")] != [4, 6144, 8, 14336]:
+        sys.exit(f"{pin} does not have the 2-core and 4-core machines: {vm}, {four}.")
     print(f"==> {pin}, {sum(layer['size'] for layer in manifest['layers'])} bytes compressed", file=sys.stderr)
     for key in sorted(labels):
         print(f"    {key}={labels[key]}", file=sys.stderr)
     entry = {"image": pin, "cpuMillis": 2000, "cpuLimitMillis": 4000, "memoryMiB": 8192, "ephemeralMiB": 16384,
-             "guestCpus": vm["cpus"], "guestMemoryMiB": vm["memoryMiB"], "tpm": True, "secureBoot": True}
+             "guestCpus": vm["cpus"], "guestMemoryMiB": vm["memoryMiB"], "tpm": True, "secureBoot": True, "cores": [2, 4]}
     profiles[profile] = entry
 print(json.dumps(profiles, indent=2))
 PY

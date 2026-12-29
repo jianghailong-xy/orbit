@@ -3,7 +3,7 @@ import { parseImageReference } from './sandbox-registry';
 /**
  * `sandbox.windows` of the managed-runner profile (docs/windows-sandbox-design.md §2). Parsed apart from
  * `sandbox.android` and the Linux fields: an invalid enabled block turns off Windows alone, and its error names the
- * field. Operators choose the images; the sizes are D3's and fixed, and a create may choose only a profile.
+ * field. Operators choose the images and which of D3's sizes they carry; a create may choose a profile and a size.
  */
 
 /** The curated profiles (D2): `win11-dev` alone, the default. */
@@ -11,12 +11,34 @@ export const windowsProfiles = ['win11-dev'] as const;
 export type WindowsProfileName = typeof windowsProfiles[number];
 export const WINDOWS_DEFAULT_PROFILE: WindowsProfileName = 'win11-dev';
 
-/** D3: the outer Pod's requests and limits, and the guest's vCPUs and memory. */
+/** D3's 2-core size, which every image has: the outer Pod's requests and limits, and the guest's vCPUs and memory. */
 export const windowsSandboxSize = {
   cpuMillis: 2000, cpuLimitMillis: 4000, memoryMiB: 8192, ephemeralMiB: 16384, guestCpus: 4, guestMemoryMiB: 6144,
 } as const;
-/** `win11-dev` boots with swtpm and OVMF Secure Boot. */
-type WindowsImage = typeof windowsSandboxSize & { image: string; tpm: boolean; secureBoot: boolean };
+/**
+ * D3's sizes by the cores a create asks for. Each has 4 GiB of memory a core, 2 GiB of it outside the guest, and may
+ * burst to twice its cores. 4 cores requests 2 CPU, as Linux does (sandbox-sizes.ts), so that it leaves the node room.
+ */
+export const windowsSizes = {
+  2: windowsSandboxSize,
+  4: { cpuMillis: 2000, cpuLimitMillis: 8000, memoryMiB: 16384, ephemeralMiB: 16384, guestCpus: 8, guestMemoryMiB: 14336 },
+} as const;
+export type WindowsCores = keyof typeof windowsSizes;
+/** The size at the root of an image, which PID 1 restores unless the Pod names another. */
+export const WINDOWS_BASE_CORES: WindowsCores = 2;
+
+/** What a create that names no cpu gets: 4 cores (the owner's decision of 2026-12-29), or 2 from an image without them. */
+export function windowsDefaultCores(profile: { cores: readonly WindowsCores[] }): WindowsCores {
+  return profile.cores.includes(4) ? 4 : WINDOWS_BASE_CORES;
+}
+
+/** The size `cpuMillis` names, or null when Windows has none of it. */
+export function windowsCoresOf(cpuMillis: number | undefined): WindowsCores | null {
+  return cpuMillis === 2000 ? 2 : cpuMillis === 4000 ? 4 : null;
+}
+
+/** `win11-dev` boots with swtpm and OVMF Secure Boot. `cores` are the sizes its image has a checkpoint of. */
+type WindowsImage = typeof windowsSandboxSize & { image: string; tpm: boolean; secureBoot: boolean; cores: WindowsCores[] };
 export interface WindowsConfig {
   enabled: true;
   kvmGid: number;
@@ -57,7 +79,10 @@ function imageProfile(value: unknown, name: WindowsProfileName): WindowsImage {
   for (const key of ['tpm', 'secureBoot']) {
     if (item[key] !== true) invalid(path + '.' + key, 'must be true');
   }
-  return { ...windowsSandboxSize, image, tpm: true, secureBoot: true };
+  // Absent from a profile whose image was published before 4 cores: it has 2 alone.
+  const cores = item.cores === undefined ? [WINDOWS_BASE_CORES] : item.cores;
+  if (!Array.isArray(cores) || cores[0] !== WINDOWS_BASE_CORES || cores.length > 2 || (cores.length === 2 && cores[1] !== 4)) invalid(path + '.cores', 'must be [2] or [2, 4]');
+  return { ...windowsSandboxSize, image, tpm: true, secureBoot: true, cores: [...cores] };
 }
 
 export function parseWindowsSection(raw: unknown): WindowsSection {
