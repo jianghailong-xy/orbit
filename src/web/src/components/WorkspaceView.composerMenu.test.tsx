@@ -25,7 +25,7 @@ const menuCss = stylesheet('components/ui/Floating.css');
  * menu opens upward, so the array's LAST entry sits beside the `+`, while the native menu
  * (ComposerView.swift `addMenu`) hands its items to the system first-nearest-the-button and gets
  * them back reversed. The order asserted below is therefore the order on screen, and it is the
- * native menu's order — Command under the thumb, File at the far end, a divider between the two
+ * native menu's order — Command under the thumb, Drive at the far end, a divider between the two
  * groups — which is what the phone screenshot this was reported from was missing. See
  * docs/mocks/composer-attach-menu-phone.html.
  *
@@ -222,7 +222,7 @@ describe('the composer + menu', { timeout: 60_000 }, () => {
   it('draws the native menu: command group under the thumb, media group above the rule', async () => {
     const menu = await openMenu();
 
-    expect(drawn(menu)).toEqual(['File', 'Image', 'Drive', '─', 'Shell', 'Skill', 'Command']);
+    expect(drawn(menu)).toEqual(['Drive', 'File', 'Image', '─', 'Shell', 'Skill', 'Command']);
     // …in the variant that sizes it like the native one on a phone (below).
     expect(menu.dataset.variant).toBe('attachment');
   });
