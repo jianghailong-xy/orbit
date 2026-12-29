@@ -1649,12 +1649,12 @@ export function CandidateReceiptCard({
         data-collapsed="true"
         onClick={openFromCard}
       >
-        <HelpForError object={{ objectKind: 'candidate', objectId: candidate.id }} error={helpError} />
         <div className="candidate-receipt-head">
           <div>
             <div className="candidate-receipt-title">
               {glyph}
               <span>{title}</span>
+              <HelpForError object={{ objectKind: 'candidate', objectId: candidate.id }} error={helpError} />
             </div>
             {isDeclined || isLanded || !(agentsFixing || compactMetaLine) ? null : <div className="candidate-receipt-meta">{agentsFixing ? agentsFixingMeta : compactMetaLine}</div>}
           </div>

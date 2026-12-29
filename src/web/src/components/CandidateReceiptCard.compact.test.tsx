@@ -231,7 +231,8 @@ describe('the compact card in the conversation', () => {
     }, []));
     const receipt = host.querySelector('.candidate-receipt-card')!;
     expect(receipt.getAttribute('data-help-error')).toBe(slug);
-    expect(receipt.querySelector('[data-help-article="when-a-merge-fails"]')).not.toBeNull();
+    // Beside the title, as on the full card; not a line of its own above it.
+    expect(receipt.querySelector('.candidate-receipt-title [data-help-article="when-a-merge-fails"]')).not.toBeNull();
   });
 
   it('renders landing.checks-failed and names the check that failed', async () => {
