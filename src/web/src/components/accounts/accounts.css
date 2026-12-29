@@ -524,12 +524,59 @@ button.work-access[data-popup-open] {
   container-type: inline-size;
 }
 .workspace-title-line > .work-access {
-  flex: 0 100 auto;
-  min-width: 0;
-  overflow: hidden;
+  white-space: nowrap;
 }
-@container (max-width: 300px) {
-  .workspace-title-line > :is(.account-chip, .work-access) {
-    display: none;
+/* On a wide window they stay beside "Needs you": the pill then takes its place in the row instead of the row's middle,
+   and gives way first. The title is what gets shorter after it, then the account's name. */
+@media (min-width: 961px) {
+  .workspace-title-line:has(> :is(.account-chip, .work-access)) {
+    > .workspace-name {
+      flex-shrink: 100000;
+    }
+    > .account-chip {
+      flex-shrink: 1;
+      min-width: 48px;
+    }
+    > .work-access {
+      flex-shrink: 0.001;
+      min-width: 0;
+      overflow: hidden;
+    }
+  }
+  .workspace-header.has-jump:has(.workspace-title-line > :is(.account-chip, .work-access)) {
+    container-type: inline-size;
+    > .workspace-header-main {
+      flex: 1 0 296px;
+      max-width: none;
+      margin-right: 0;
+    }
+    > .workspace-header-main ~ * {
+      order: 2;
+    }
+    > .workspace-header-jump {
+      position: static;
+      flex: 0 1 auto;
+      order: 1;
+      min-width: 0;
+      transform: none;
+    }
+    @container (max-width: 680px) {
+      .decision-strip-title,
+      .decision-strip-quiet {
+        display: none;
+      }
+    }
+  }
+}
+@media (max-width: 960px) {
+  .workspace-title-line > .work-access {
+    flex: 0 100 auto;
+    min-width: 0;
+    overflow: hidden;
+  }
+  @container (max-width: 300px) {
+    .workspace-title-line > :is(.account-chip, .work-access) {
+      display: none;
+    }
   }
 }
