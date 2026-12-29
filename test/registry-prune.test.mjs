@@ -85,6 +85,11 @@ esac
   chmodSync(path.join(root, 'bin/kubectl'), 0o755);
   writeFileSync(path.join(root, 'bin/ssh'), '#!/bin/bash\n[ -n "${RUNNER_PINS:-}" ] || exit 1\nprintf "%s\\n" "$RUNNER_PINS"\n', { mode: 0o755 });
 
+  // curl, but for the first upload a case leaves unanswered (the file `unreachable`), as just after a restart.
+  writeFileSync(path.join(root, 'bin/curl'), `#!/bin/bash
+case " $* " in *" -X POST "*) if [ -e "${root}/unreachable" ]; then rm "${root}/unreachable"; printf 000; exit 28; fi ;; esac
+exec ${execFileSync('which', ['curl'], { encoding: 'utf8' }).trim()} "$@"
+`, { mode: 0o755 });
   const image = read('deploy/registry/registry.yaml').match(/image: (docker\.io\/library\/registry@sha256:[0-9a-f]{64})/)[1];
   const { uid, gid } = userInfo();
   // One port for the registry's whole life: a port Docker picks is picked again at the restart after a collection.
@@ -306,7 +311,9 @@ test('the registry refuses uploads while a collection runs, and takes them again
   const tags = ['g0', 'g1', 'g2', 'g3', 'g4', 'g5'];
   for (const tag of tags.slice(0, 4)) push('gc', tag);
   pushedInOrder('gc', tags.slice(0, 4));
+  writeFileSync(path.join(root, 'unreachable'), '');
   const log = prune({ PUSH_DURING_GC: '1' });
+  assert.ok(!existsSync(path.join(root, 'unreachable')), 'the first question got no answer');
   assert.match(log, /GC start \(deleted \d+ manifests\), uploads refused/);
   assert.equal(readFileSync(path.join(root, 'refused'), 'utf8'), '405');
   // The push that was refused goes through now, whole.
