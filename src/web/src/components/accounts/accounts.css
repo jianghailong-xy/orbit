@@ -181,6 +181,10 @@
 .team-invite {
   padding: 12px 0;
 }
+/* The link nobody was sent, in a card of its own under the invitation it came from. */
+.settings-section:has(.team-invite) + .settings-card {
+  margin-top: 16px;
+}
 .team-invite > .orbit-text-control {
   flex: 1;
   min-width: 0;
@@ -201,7 +205,7 @@
   align-items: stretch;
   gap: 8px;
 }
-.team-choices .team-choice.orbit-choice {
+.team-choices.orbit-radio-group[data-variant] > .team-choice.orbit-choice {
   display: flex;
   align-items: flex-start;
   gap: 10px;
