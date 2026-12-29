@@ -1762,6 +1762,7 @@ struct SharedPoolSettingsPage: View {
                               pause: { member, minutes in
                                   await pools.pauseMember(pool, member: member, durationMinutes: minutes)
                               },
+                              openMembers: { model.openTeamSettings(.members) },
                               health: model.runners.map(AccountHealthRows.init) ?? AccountHealthRows())
                 .task { await model.runners?.loadHealth() }
                 .task(id: page.pool.members.map(\.pausedUntil)) {

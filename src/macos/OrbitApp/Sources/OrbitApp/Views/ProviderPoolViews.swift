@@ -82,10 +82,11 @@ struct CodexPoolPageView: View {
     /// Delete the pool (its owner) or leave it (anybody else).
     let exit: () async -> String?
     var pause: ((PoolMember, Int?) async -> String?)? = nil
+    /// A team's pool: the team's members page, where its people are changed.
+    var openMembers: () -> Void = {}
     var now: Date = Date()
     /// A login or key an account refused: the provider's words, the next trial and Check again (contract §4).
     var health = AccountHealthRows()
-    @Environment(AppModel.self) private var model
     @Environment(\.l10n) private var l10n
 
     @State private var sheet: CodexPoolSheet?
@@ -351,7 +352,7 @@ struct CodexPoolPageView: View {
                 Text(note)
                     .font(.orbitListSubtitle)
                     .foregroundStyle(.secondary)
-                Button(WhoCanUseIt.teamMembers) { model.openTeamSettings(.members) }
+                Button(WhoCanUseIt.teamMembers, action: openMembers)
             }
             if card.addsPeople {
                 Button { sheet = .share } label: {
