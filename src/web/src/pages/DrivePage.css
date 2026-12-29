@@ -104,8 +104,10 @@ span.files-title-parent {
   z-index: 5;
   cursor: col-resize;
 }
-.files-side-resizer:hover {
+/* Keyboard focus shows the hover tint, not the browser's ring, which framed the tree's scrollbar. */
+.files-side-resizer:is(:hover, :focus-visible) {
   background: rgba(51, 112, 255, 0.12);
+  outline: none;
 }
 .files-tree {
   flex: 1;
