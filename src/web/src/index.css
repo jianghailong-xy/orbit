@@ -36210,6 +36210,17 @@ td > .routing-report-tier + .model-routing-flag {
   gap: 8px;
   margin-left: auto;
 }
+.sandbox-preview-progress {
+  color: var(--text-2);
+}
+.sandbox-preview-note {
+  flex-basis: 100%;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.sandbox-preview-note.is-error {
+  color: var(--error);
+}
 /* A table wider than its card (a phone) scrolls sideways inside it, not the whole page. */
 .admin-previews-scroll {
   overflow-x: auto;

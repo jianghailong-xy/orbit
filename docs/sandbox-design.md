@@ -741,7 +741,9 @@ from their own terminal (S17) runs for no session.
   records. Processes end. A wake starts a new run Pod, and the agent starts its services again.
 - **A wake** (`sandbox_wake <id>`) reserves compute again, waits for the volume's old attachment to go, starts a run
   Pod on the same PVC, and starts a fresh TTL. It runs for the waking session, which may be any session of the account
-  (S9), or for none (S17). A wake past the purge is refused with "This sandbox was deleted on <date>."
+  (S9), or for none (S17). The owner's wake of a sandbox with a preview that is not revoked keeps the session it ran
+  for, so its page still lists it, and tells that session nothing; it is refused `SANDBOX_SESSION_ENDED` when that
+  session was deliberately ended, since the next sweep would stop it again. A wake past the purge is refused with "This sandbox was deleted on <date>."
 - **Ending a session never deletes storage.** Its sandboxes only stop.
 - **Idle (S12):**
   - a sandbox is active while the supervisor runs any command or a client is attached;

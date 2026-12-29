@@ -573,6 +573,10 @@ export const listSandboxes = (sessionId: string): Promise<SandboxView[]> =>
 export const stopSandbox = (id: string): Promise<SandboxView> =>
   api<SandboxView>(`/sandboxes/${encodeURIComponent(id)}/stop`, { method: 'POST' });
 
+/** Starts a stopped sandbox again, with its previews and their saved start command. */
+export const wakeSandbox = (id: string): Promise<SandboxView> =>
+  api<SandboxView>(`/sandboxes/${encodeURIComponent(id)}/wake`, { method: 'POST', body: {} });
+
 /** Deletes a sandbox and its storage at once (§6). */
 export const deleteSandbox = (id: string): Promise<SandboxView> =>
   api<SandboxView>(`/sandboxes/${encodeURIComponent(id)}`, { method: 'DELETE' });
@@ -580,7 +584,7 @@ export const deleteSandbox = (id: string): Promise<SandboxView> =>
 /** Exposes a port on a sandbox, or changes its visibility (`owner` / `public`). */
 export const exposeSandbox = (
   id: string,
-  body: { port: number; visibility?: 'owner' | 'public'; publicMinutes?: number },
+  body: { port: number; visibility?: 'owner' | 'public'; publicMinutes?: number; command?: string; cwd?: string },
 ): Promise<{ preview: SandboxPreviewView }> =>
   api<{ preview: SandboxPreviewView }>(`/sandboxes/${encodeURIComponent(id)}/expose`, { method: 'POST', body });
 

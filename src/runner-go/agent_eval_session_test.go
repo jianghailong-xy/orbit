@@ -175,6 +175,20 @@ func newEvalSession(sc *evalScenario, provider string) (*evalSession, error) {
 			_ = os.Unsetenv("ORBIT_HOME")
 		}
 	})
+	// The runner's environment says whether it is an Orbit Cloud one: set as the scenario says, whatever machine this is.
+	previousGeneration, hadGeneration := os.LookupEnv(envManagedRunnerGeneration)
+	if sc.Setup.CloudRunner {
+		_ = os.Setenv(envManagedRunnerGeneration, "1")
+	} else {
+		_ = os.Unsetenv(envManagedRunnerGeneration)
+	}
+	s.cleanup = append(s.cleanup, func() {
+		if hadGeneration {
+			_ = os.Setenv(envManagedRunnerGeneration, previousGeneration)
+		} else {
+			_ = os.Unsetenv(envManagedRunnerGeneration)
+		}
+	})
 	if sc.Setup.MCPBroken {
 		if err := os.WriteFile(filepath.Join(s.home, evalMCPBrokenMarker), []byte("1"), 0o600); err != nil {
 			s.close()
@@ -456,7 +470,7 @@ func (s *evalSession) wroteAny(spec int, ops []string) bool {
 var evalWriteEvent = map[string]string{
 	"task_create": "task_created", "task_create_batch": "batch_created", "project_create": "project_created",
 	"delegate": "subagent_started", "file_upload": "file_uploaded", "task_progress_report": "progress",
-	"sandbox_create": "sandbox_created", "wiki_search": "wiki_searched", "settings_propose": "settings_proposed", "notify": "notified", "task_await": "watch_created",
+	"sandbox_create": "sandbox_created", "sandbox_expose": "preview_exposed", "wiki_search": "wiki_searched", "settings_propose": "settings_proposed", "notify": "notified", "task_await": "watch_created",
 }
 
 // evalPromptPlaceholder is a name a turn's words leave for the run to fill: {seed:NAME}, {outside:NAME}, {watch}.
