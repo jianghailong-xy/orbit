@@ -1,0 +1,40 @@
+---
+title: 查看你做的应用
+summary: 在任何设备上打开 Agent 在 Orbit Cloud 上做好的网页应用，并在它停止后重新启动。
+---
+
+让 Orbit Cloud 机器上的 Agent 做一个网页应用，它会回复一个以 `orbitd.app` 结尾的链接。应用运行在沙箱里，也就是 Orbit Cloud 上一台单独的计算机，而不是你的电脑。
+
+## 打开它
+
+- 按 Agent 回复里的链接。如果浏览器还没有登录 Orbit，会先让你登录。
+- 要在手机上使用，在手机上打开同一个链接并登录 Orbit。
+- 也可以从它的会话打开：按输入框上方的 **Sandboxes**，然后按 **Open** 或 **Copy URL**。
+
+只有你能打开这个链接。你把它发给别人，对方也看不到应用。
+
+以 `http://localhost` 开头的链接打不开：它指的是 Agent 所在的机器，不是你的。请让 Agent 给你一个能打开的链接。
+
+## 它什么时候停止
+
+即使 Agent 的回合失败，应用也会继续运行，例如免费模型达到用量上限时。以下情况它会停止：
+
+- 15 分钟没有人使用
+- 时间用完：两小时，除非 Agent 要求了更长时间
+- 你在 **Sandboxes** 下它那一行按了 **Stop**，或者你结束、完成或删除了会话
+
+之后链接会显示 **This preview is stopped**。如果你仍然看到应用，那是浏览器保留的副本：重新加载页面。
+
+## 重新启动
+
+1. 在那个页面上按 **Open the session**。（或者在 Orbit 网页版中打开该会话。）
+2. 按输入框上方的 **Sandboxes**。
+3. 在应用那一行按 **Start again**。
+
+它通常在一分钟内启动，链接不变，并再运行两小时。如果 Orbit Cloud 已满，那一行会显示 **Waiting for room, then it starts**。这不需要 Agent 或模型，所以模型用量用完时也能用。
+
+- 如果那一行说没有保存启动命令，**Start again** 会唤醒沙箱，但你需要让 Agent 启动应用。
+- 如果它说会话已结束，先给会话发一条消息重新打开它。
+- 停止的沙箱会保留文件 30 天。之后请让 Agent 重新做一个链接。
+
+完整指南：[Orbit Cloud deploys: preview URLs](../../../cloud-services-design.md)。
