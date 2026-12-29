@@ -83,7 +83,8 @@ Flags:
   --profile PROFILE    Android device profile: api36-phone (default) or api36-tablet. Windows profile: win11-dev,
                        the default and only one. macOS profile: macos26-dev, the default and only one.
   --image REF          Linux image to start from (default orbit-sandbox).
-  --cpu N              Linux cores, in steps of 0.5 (default 1). Memory follows at 4 GiB per core and disk at 8 GiB
+  --cpu N              Windows cores: 4 (default; 16 GiB of memory) or 2 (8 GiB). Linux cores, in steps of 0.5
+                       (default 1). Memory follows at 4 GiB per core and disk at 8 GiB
                        per core: 2 cores have 8 GiB of memory, which the apiserver pg specs need (specs-only
                        compile), and a 16 GiB disk. A wake with more cpu grows the disk; none shrinks it. The largest
                        sandbox is set by this server's administrator (16 cores unless they changed it).

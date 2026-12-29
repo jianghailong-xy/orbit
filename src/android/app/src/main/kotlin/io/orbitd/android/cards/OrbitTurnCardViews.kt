@@ -61,7 +61,7 @@ internal fun OrbitTurnCardView(card: InteractionCard, event: RunEvent?, open: (S
         "evidenceReview" -> TurnCardFrame(
             tag = "turn-evidence-review",
             tone = if (OrbitTurnCards.evidenceReviewOpen(source)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            icon = R.drawable.ic_task, head = OrbitTurnCards.evidenceToReview, ts = ts,
+            icon = R.drawable.ic_doc_magnifier, head = OrbitTurnCards.evidenceToReview, ts = ts,
         ) {
             TaskTitle(source.text("title"), source.text("taskId"), open)
             Meta(OrbitTurnCards.evidenceReviewMeta(source))

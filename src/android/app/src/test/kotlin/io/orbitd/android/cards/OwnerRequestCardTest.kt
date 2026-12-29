@@ -219,6 +219,35 @@ class OwnerRequestCardTest {
         tag(id, "outcome").assertTextEquals("Hong Kong: “Hong Kong has the lower latency.”")
     }
 
+    /** Answering a card is not the moment its content becomes unreadable: it is folded under the resolved line. */
+    @Test fun anAnsweredRequestStillShowsWhatItAsked() {
+        val id = OwnerRequestFixture.DECISION_ID
+        val asked = store.state.value.open.first { it.id == id }
+        show(id)
+        tag(id, "option:1").performClick()
+        tag(id, "primary").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("owner-request:$id:resolved", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithTag("owner-request:$id:details", useUnmergedTree = true).assertCountEquals(0)
+        tag(id, "details-toggle").performScrollTo().performClick()
+        tag(id, "why").assertExists()
+        asked.options!!.forEachIndexed { index, option -> tag(id, "option:$index").assert(hasAnyDescendant(hasText(option.label))) }
+        tag(id, "option:1").assertIsSelected()
+        tag(id, "option:0").assertIsNotSelected()
+        compose.onAllNodesWithTag("owner-request:$id:primary", useUnmergedTree = true).assertCountEquals(0)
+        tag(id, "details-toggle").performScrollTo().performClick()
+        compose.onAllNodesWithTag("owner-request:$id:details", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test fun aDoneStepsRequestKeepsItsSteps() {
+        val id = OwnerRequestFixture.STEPS_ID
+        val asked = store.state.value.open.first { it.id == id }
+        show(id)
+        tag(id, "primary").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("owner-request:$id:resolved", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        tag(id, "details-toggle").performScrollTo().performClick()
+        asked.steps!!.forEach { text(it.text).assertExists() }
+    }
+
     @Test fun declineAsksWhyAndPostsTheReason() {
         val id = OwnerRequestFixture.CONFIRM_ID
         show(id)

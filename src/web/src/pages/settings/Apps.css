@@ -19,7 +19,7 @@
 .app-fact { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; }
 .app-fact + .app-fact { border-top: 1px solid var(--border); }
 .app-fact-main { flex: 1; min-width: 0; }
-.app-fact .service-drawer-muted { line-height: 1.4; }
+.app-fact .app-panel-muted { line-height: 1.4; }
 .app-fact-title { line-height: 1.4; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; font-weight: 600; color: var(--text-1); overflow-wrap: anywhere; }
 .app-value-end { flex: none; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .app-value-end[data-tone='ok'] { color: var(--success); }
@@ -38,7 +38,7 @@
 .app-config-title { font-size: 13px; font-weight: 600; color: var(--text-1); }
 .app-value { display: block; margin-top: 2px; font-size: 12px; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .app-secret { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.app-secret .service-secret-name { overflow-wrap: anywhere; }
+.app-fact .service-secret-name, .service-list-row .settings-row-description { overflow-wrap: anywhere; }
 .app-form { display: flex; flex: 1; flex-direction: column; gap: 8px; min-width: 0; }
 .app-form-error { font-size: 12px; color: var(--error); overflow-wrap: anywhere; }
 

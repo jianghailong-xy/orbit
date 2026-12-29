@@ -639,8 +639,8 @@ owner settles production licensing ([design §9](windows-sandbox-design.md#9-ope
    $S get resourcequota sandbox-budget -o jsonpath='{.status.hard}'           # read back
    ```
 
-   Each Windows Pod holds 2 CPU (limit 4), 8 GiB of memory and 16 GiB of ephemeral storage, with request equal to
-   limit for memory and storage. KVM Pods run only on `workstation`, which has 8 allocatable CPU. The quota's
+   A Windows Pod of 4 cores, the default, holds 2 CPU (limit 8) and 16 GiB of memory; one of 2 cores 2 CPU (limit 4)
+   and 8 GiB. Either holds 16 GiB of ephemeral storage, with request equal to limit for memory and storage. KVM Pods run only on `workstation`, which has 8 allocatable CPU. The quota's
    `requests.cpu` was raised to 16 and `requests.memory` to 64Gi (owner, 2026-12-21), so the node is now the tighter
    limit. Runners and Linux sandboxes on `workstation` count against it too, and with `hpc` cordoned on 2026-12-21
    the Android canaries could not be placed beside one Windows machine ("Insufficient cpu").
@@ -802,7 +802,8 @@ What to do about the ones an operator meets:
   `.3` (`sha256:24c57c4c…`) reached it on ordinary Go work; the cause and the fix are under `DISK_FULL` above.
 - **A lost machine takes its files with it.** `LOST` (`DISK_FULL`, `AGENT_OFFLINE` and the rest) discards the disk.
   Copy results out as they are made.
-- **A Windows machine can make other sandboxes wait.** It holds 2 of `workstation`'s 8 CPUs for as long as it runs,
+- **A Windows machine can make other sandboxes wait.** It holds 2 of `workstation`'s 8 CPUs, and 16 GiB of its
+  memory at 4 cores, for as long as it runs,
   beside the runners and any Linux sandbox placed there.
 
 ### Operator checks for Windows

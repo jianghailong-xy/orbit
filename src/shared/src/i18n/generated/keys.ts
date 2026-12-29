@@ -11424,6 +11424,8 @@ export interface MessageParams {
   "projects.landingDetailsShowReview": undefined;
   "projects.landingDetailsShowReviewFindings": { count: number };
   "projects.landingDetailsNothingPushed": { branch: string };
+  "projects.landingCancelConfirmTitle": undefined;
+  "projects.landingCancelConfirmLead": { branch: string };
   "wiki.aNewEntry": undefined;
   "wiki.acceptNote": undefined;
   "wiki.actionCopyLink": undefined;

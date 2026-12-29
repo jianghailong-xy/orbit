@@ -946,11 +946,6 @@ button.home-btn--pri:hover {
   border: 1px solid var(--border);
   border-radius: 12px;
   color: var(--text-4);
-  transition: border-color 140ms ease;
-}
-
-.home-composer:focus-within {
-  border-color: var(--brand-border);
 }
 
 .home-composer-input {
@@ -2508,10 +2503,6 @@ button.home-send:disabled {
   width: 22px;
   height: 22px;
   font-size: 10px;
-}
-
-.home-mcomposer:focus-within {
-  border-color: var(--brand-border);
 }
 
 /* Desktop two-column project & session workspace */

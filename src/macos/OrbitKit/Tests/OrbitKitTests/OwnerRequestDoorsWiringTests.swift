@@ -75,7 +75,7 @@ final class OwnerRequestDoorsWiringTests: XCTestCase, WiringTestCase {
         XCTAssertNil(code.range(of: #"\bLink\("#, options: .regularExpression),
                      "bare Link inside a List row fires alongside sibling links on iOS")
 
-        let facts = try slice(code, from: "private var facts: some View {", to: "\n    }")
+        let facts = try slice(code, from: "struct OwnerRequestFacts: View {", to: "\n}")
         XCTAssertTrue(facts.contains("appModel.openFromConversation(.task(PublicID.toPublic(id)),"))
         XCTAssertTrue(facts.contains(".buttonStyle(.plain)"))
 

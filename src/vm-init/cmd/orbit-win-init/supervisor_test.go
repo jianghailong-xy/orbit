@@ -1023,6 +1023,13 @@ func TestSettingsAndImage(t *testing.T) {
 			t.Errorf("clock offset %q was taken", bad)
 		}
 	}
+	delete(env, "ORBIT_WINDOWS_CLOCK_OFFSET_SECONDS")
+	for raw, ok := range map[string]bool{"": true, "4": true, "2": false, "8": false, "../4": false} {
+		env["ORBIT_WINDOWS_CORES"] = raw
+		if s, err := readSettings(get); (err == nil) != ok || ok && s.cores != raw {
+			t.Errorf("%q cores: %q, %v", raw, s.cores, err)
+		}
+	}
 	dir := t.TempDir()
 	p := paths{base: dir}
 	for raw, ok := range map[string]bool{

@@ -1,5 +1,5 @@
 import { androidSandboxSize } from './android-sandbox-profile';
-import { windowsSandboxSize } from './windows-sandbox-profile';
+import { windowsCoresOf, windowsSizes } from './windows-sandbox-profile';
 import { BadRequestException, ConflictException, ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma, type ManagedSandbox, type ManagedSandboxKind, type ManagedSandboxState } from '@prisma/client';
 import { PERSONAL_SETTINGS, SANDBOX_LARGEST_CPU_DEFAULT, settingLink } from '@orbit/shared';
@@ -348,8 +348,10 @@ export async function createSandbox(
   const { cpuMillis, memoryMiB, diskGiB, macosSize, at, queue, ...row } = input;
   return inSandboxAccount(prisma, row.accountId, async (tx) => {
     await refuseWhileTurnedOff(tx, row.accountId);
-    // An Android, Windows or macOS machine: its profile's fixed size, no volume, no disk, nothing recycled for it.
-    const fixed = row.kind === 'ANDROID' ? androidSandboxSize : row.kind === 'WINDOWS' ? windowsSandboxSize : row.kind === 'MACOS' ? macosSize! : null;
+    // An Android, Windows or macOS machine: a size of its profile's, no volume, no disk, nothing recycled for it.
+    const windowsCores = row.kind === 'WINDOWS' ? windowsCoresOf(cpuMillis) : null;
+    if (row.kind === 'WINDOWS' && !windowsCores) throw new Error('The Windows size was not checked.');
+    const fixed = row.kind === 'ANDROID' ? androidSandboxSize : windowsCores ? { ...windowsSizes[windowsCores], cpuMillis: windowsCores * 1000 } : row.kind === 'MACOS' ? macosSize! : null;
     const compute = fixed ?? computeOfCpu(cpuMillis ?? sizes.defaults.cpuMillis, memoryMiB, sizes);
     const size: SandboxSize = { ...compute, diskGiB: fixed ? 0 : diskOfCpu(compute.cpuMillis, diskGiB, sizes) };
     await refuseOverLargest(tx, size.cpuMillis);
