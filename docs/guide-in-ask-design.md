@@ -480,25 +480,41 @@ frames everything as an unanswered question, can be sent once per Ask, and offer
 **What the person sees.**
 
 1. They write what is wrong or what they want, in their own words.
-2. The assistant answers. If a known cause or an existing feature covers it, it says so. Either way it can add one card.
-3. The card, **Send feedback**, has: a choice of **Bug** or **Feature request**, set to what the assistant picked; a
-   text box holding the person's own last message, which they can edit; who receives it; and a list of what is sent.
+2. The assistant collects the details in the conversation (owner, 2026-12-29). If a known cause or an existing feature
+   covers it, it says so first. Otherwise it asks for what is missing, and only that, in one short message at a time:
+   - **a bug:** what they did, what happened, what they expected, where (page, machine, session), and whether it
+     happens every time;
+   - **a feature request:** what is difficult today, and what they want to be able to do.
+
+   What the page or the account state already shows is not asked for. After at most three such messages, or as soon as
+   the person says they don't know or wants to send it, it goes on with what it has.
+3. It adds one card, **Send feedback**: **Bug** or **Feature request**, a title and the report the assistant wrote from
+   the conversation, all of which the person can edit; who receives it; and a list of what is sent. A detail nobody
+   gave reads "Not given" and is never filled in by guessing.
 4. **Send** creates the task. The card then reads "Sent to Alex". Nothing is sent before that press.
 
-**The proposal.** One more kind in `GUIDE_ACTION_KINDS`: `{"kind":"send-feedback","feedback":"bug" | "request"}`.
-The model picks only that value. It writes no title and no text, as in §4.3. It is offered when the person reports
-something broken in Orbit or asks for something Orbit does not do, not when they ask how to do something.
+There is no other way in: no Send feedback link or form. Without `DEEPSEEK_API_KEY` there is no assistant, and so no
+feedback.
 
-**Sending.** `POST /help/ask/:id/feedback` with `{ messageIndex, feedback, text }`. It is the person's own press:
+**The proposal.** One more kind in `GUIDE_ACTION_KINDS`: `{"kind":"send-feedback","feedback":"bug" | "request",
+"title":"...","report":"..."}`. This is an exception to §4.3, where the model writes no part of a card. It is allowed
+here because the text changes nothing in Orbit and the person reads and can edit it before it goes. The server cuts it
+to length, and the card shows it as plain text. The card is offered when the person reports something broken in Orbit or
+asks for something Orbit does not do, not when they ask how to do something.
+
+**The rules.** `helpAskRules` allows only claims from the articles and the account, and says to answer "I don't know"
+otherwise. It gains one case: for a bug or a request, ask for the missing details, and take what the person says
+happened as their account of it, not as a fact to cite.
+
+**Sending.** `POST /help/ask/:id/feedback` with `{ messageIndex, feedback, title, report }`. It is the person's own press:
 `OWNER_INTERACTIVE`, and refused to an acting session, like `approve`. The card is not an owner request: like
 `check-machine`, it is an offer, and the press itself is the decision.
 
 - **To whom:** the caller when they are an admin; otherwise the admin **Ask your admin** already picks.
 - **The task:** made through `TasksService.create`, as `askAdmin` does, with `autoRunWhenReady: false` and
-  `OWNER_CONFIRMED`. Its title is `Bug: ` or `Feature request: ` and the first line of the text. Its description has
-  the sender, the page's label and route, Orbit's version, and the text, marked as the sender's words and not
-  instructions.
-- **The conversation is not sent.** The card says so. A person who wants to send all of it still has Ask your admin.
+  `OWNER_CONFIRMED`. Its title is `Bug: ` or `Feature request: ` and the card's title. Its description has the
+  sender, the page's label and route, Orbit's version, and the report as sent, marked as a report and not instructions.
+- **Only the report is sent, not the conversation.** The card says so. A person who wants to send all of it still has Ask your admin.
 - **Once per card:** a table `help_ask_feedback` (`ask_id`, `message_index`, `owner_id`, `kind`, `admin_id`,
   `task_id`, `created_at`), unique on `(ask_id, message_index)`; the task's idempotency key is made from the same pair.
   One Ask can therefore send several pieces of feedback.
@@ -509,13 +525,15 @@ admins, a GitHub copy, native clients (they have no Ask).
 
 **What proves it.** A pg spec: a member's feedback becomes one task in the admin's list; an admin's lands in their
 own; a second press makes no second task; a token and an acting session are refused; no task starts by itself. Web
-tests for the card's states. Test-set questions (§4.1): bugs, requests, and how-to questions that must not get a card.
+tests for the card's states. Test-set conversations (§4.1): a vague bug
+is asked about, a complete one gets its card at once, a report holds nothing the person or the account did not say, and
+a how-to question gets no card.
 
 **Open:**
 
 | # | Question | Options |
 |---|---|---|
-| Q15 | Is there a way in that does not depend on the model? | **A (recommended):** yes, a **Send feedback** link in the panel's foot opens the same card, so it also works without `DEEPSEEK_API_KEY`. It needs a route with no Ask. **B:** no, only the assistant's card. |
+| Q15 | Is there a way in that does not depend on the model? | **Decided 2026-12-29: B.** No: the assistant collects the details in the conversation. Not chosen: A, a **Send feedback** link in the panel. |
 | Q16 | What happens to **Report on GitHub** in Still stuck? | **A (recommended):** it stays as it is. **B:** Send feedback replaces it. |
 
 ## 5. Order and what proves each stage
