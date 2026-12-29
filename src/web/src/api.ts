@@ -560,6 +560,10 @@ export const listSandboxes = (sessionId: string): Promise<SandboxView[]> =>
 export const stopSandbox = (id: string): Promise<SandboxView> =>
   api<SandboxView>(`/sandboxes/${encodeURIComponent(id)}/stop`, { method: 'POST' });
 
+/** Starts a stopped sandbox again, with its previews and their saved start command. */
+export const wakeSandbox = (id: string): Promise<SandboxView> =>
+  api<SandboxView>(`/sandboxes/${encodeURIComponent(id)}/wake`, { method: 'POST', body: {} });
+
 /** Deletes a sandbox and its storage at once (§6). */
 export const deleteSandbox = (id: string): Promise<SandboxView> =>
   api<SandboxView>(`/sandboxes/${encodeURIComponent(id)}`, { method: 'DELETE' });

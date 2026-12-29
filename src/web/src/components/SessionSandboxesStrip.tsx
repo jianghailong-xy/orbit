@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ClockCircleOutlined, CloudServerOutlined, LoadingOutlined } from '@ant-design/icons';
 import { backgroundRow, type BackgroundRowInput, type SandboxPreviewView, type SandboxView } from '@orbit/shared';
-import { ApiError, exposeSandbox, grantPreview, listSandboxes, stopSandbox, unexposeSandbox } from '../api';
+import { ApiError, exposeSandbox, grantPreview, listSandboxes, stopSandbox, unexposeSandbox, wakeSandbox } from '../api';
 import { cardAgo } from '../lib/cardAgo';
 import { copyText } from '../lib/clipboard';
 import { useLocale } from '../lib/locale';
@@ -56,10 +56,13 @@ export function useSessionSandboxes(sessionId: string, enabled = true) {
     enabled,
     gcTime: STRIPS_KEEP_MS,
     retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 2,
-    // A stop or a wake takes seconds: read again soon while any sandbox is between states; never re-poll a 404.
+    // A stop or a wake takes seconds, and a preview's app starts after its sandbox: read again soon while either is
+    // between states; never re-poll a 404.
     refetchInterval: (q) => {
       if (q.state.error instanceof ApiError && q.state.error.status === 404) return false;
-      return q.state.data?.some((row) => row.state !== 'RUNNING' && !SETTLED.has(row.state)) ? 3_000 : 30_000;
+      return q.state.data?.some((row) =>
+        (row.state !== 'RUNNING' && !SETTLED.has(row.state)) || row.previews?.some((preview) => preview.state === 'STARTING'))
+        ? 3_000 : 30_000;
     },
   });
 }
@@ -266,7 +269,7 @@ function SandboxRow({
       {(row.previews?.length ?? 0) > 0 && (
         <div className="sandbox-previews">
           {row.previews!.map((preview) => (
-            <SandboxPreviewRow key={preview.id} sandboxId={row.id} preview={preview} />
+            <SandboxPreviewRow key={preview.id} sandbox={row} preview={preview} />
           ))}
         </div>
       )}
@@ -274,7 +277,13 @@ function SandboxRow({
   );
 }
 
-function SandboxPreviewRow({ sandboxId, preview }: { sandboxId: string; preview: SandboxPreviewView }) {
+/**
+ * One preview of a sandbox. While the sandbox is stopped it offers Start again, the owner's own wake: no agent turn, and
+ * the saved start command, shown here, runs again at the same URL. A revoked preview does not offer it, and one whose
+ * session was deliberately ended says how to reopen the session instead, since that session would stop it again.
+ */
+function SandboxPreviewRow({ sandbox, preview }: { sandbox: SandboxView; preview: SandboxPreviewView }) {
+  const sandboxId = sandbox.id;
   const { t, resolved: locale } = useLocale();
   const toast = useToast();
   const client = useQueryClient();
@@ -307,6 +316,19 @@ function SandboxPreviewRow({ sandboxId, preview }: { sandboxId: string; preview:
     },
     onError: (error: Error) => toast.error(error.message),
   });
+  const startAgain = useMutation({
+    mutationFn: () => wakeSandbox(sandboxId),
+    // Read again before the button settles, so it does not offer a second start of a sandbox already on its way.
+    onSettled: () => Promise.all([
+      client.invalidateQueries({ queryKey: [QUERY_KEY] }),
+      client.invalidateQueries({ queryKey: ['sessions'] }),
+    ]),
+  });
+  // A sandbox that failed before it ever ran kept nothing to start.
+  const stopped = preview.state === 'STOPPED' && (sandbox.state === 'STOPPED' || (sandbox.state === 'FAILED' && !!sandbox.runStartedAt));
+  const progress = preview.state !== 'STARTING' ? null
+    : sandbox.state === 'QUEUED' ? t('settings.sandboxesPreviewStartQueued') : t('settings.sandboxesPreviewStateStarting');
+  const startError = stopped ? startAgain.error?.message ?? (sandbox.state === 'FAILED' ? failureReason(sandbox) : null) : null;
   const isPublic = preview.visibility === 'public' && preview.publicUntil !== null;
   const chip = isPublic
     ? t('settings.sandboxesPreviewPublicUntil', { time: formatPublicUntil(preview.publicUntil!, locale) })
@@ -316,10 +338,20 @@ function SandboxPreviewRow({ sandboxId, preview }: { sandboxId: string; preview:
     <div className="sandbox-preview-row" data-preview-id={preview.id} data-preview-port={preview.port}>
       <span className="sandbox-preview-port">:{preview.port}</span>
       <span className={`sandbox-preview-chip${isPublic ? ' is-public' : ''}`}>{chip}</span>
+      {progress && (
+        <span className="sandbox-preview-progress" role="status">
+          {sandbox.state === 'QUEUED' ? <ClockCircleOutlined /> : <LoadingOutlined spin />} {progress}
+        </span>
+      )}
       {preview.state === 'FAILED' && preview.failure && (
         <span className="sandbox-preview-failure">{preview.failure}</span>
       )}
       <div className="sandbox-preview-actions">
+        {stopped && !sandbox.sessionEnded && (
+          <button type="button" className="chat-subagent-link" disabled={startAgain.isPending} onClick={() => startAgain.mutate()}>
+            {startAgain.isPending ? t('settings.sandboxesPreviewStateStarting') : t('settings.sandboxesPreviewStartAgain')}
+          </button>
+        )}
         <button
           type="button"
           className="chat-subagent-link"
@@ -356,6 +388,21 @@ function SandboxPreviewRow({ sandboxId, preview }: { sandboxId: string; preview:
           {t('settings.sandboxesPreviewRemove')}
         </button>
       </div>
+      {preview.command && (
+        <div className="sandbox-preview-note">
+          {t('settings.sandboxesPreviewStartCommand')} <code>{preview.command}</code>
+        </div>
+      )}
+      {stopped && (sandbox.sessionEnded || !preview.command) && (
+        <div className="sandbox-preview-note">
+          {sandbox.sessionEnded ? t('settings.sandboxesPreviewSessionEnded') : t('settings.sandboxesPreviewNoCommand')}
+        </div>
+      )}
+      {startError && (
+        <div className="sandbox-preview-note is-error" role="alert">
+          {t('settings.sandboxesPreviewStartFailed', { reason: startError })}
+        </div>
+      )}
     </div>
   );
 }
