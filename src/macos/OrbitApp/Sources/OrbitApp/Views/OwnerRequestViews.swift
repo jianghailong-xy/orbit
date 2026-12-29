@@ -99,6 +99,13 @@ extension View {
     }
 }
 
+extension AppModel {
+    /// " · by Mei", after an answered request's one line, where a member other than the reader answered it.
+    func byAnother(_ request: OwnerRequest, _ l10n: OrbitL10n) -> String {
+        OwnerRequests.byAnother(request, reader: accounts.reader(user), l10n: l10n).map { " · \($0)" } ?? ""
+    }
+}
+
 /// One request wherever it is drawn: whole, folded for later, or as its summary.
 struct OwnerRequestView: View {
     @Environment(AppModel.self) private var appModel
@@ -123,8 +130,10 @@ struct OwnerRequestContent: View {
     var body: some View {
         if request.kind == .projectReopen, [.pending, .done, .declined].contains(request.state) {
             ProjectReopenCardView(model: model, request: request, onChat: onChat)
+                .answeredBy(request.state == .pending ? request.decider : nil, work: appModel?.work(of: request.askedBySessionId))
         } else if request.kind == .settingsChange, [.pending, .done, .declined].contains(request.state) {
             SettingsChangeCardView(model: model, request: request)
+                .answeredBy(request.state == .pending ? request.decider : nil, work: appModel?.work(of: request.askedBySessionId))
         } else if request.state != .pending {
             OwnerRequestResolvedLine(model: model, request: request)
         } else if let until = model.snoozedUntil(request.id) {
@@ -1467,6 +1476,7 @@ extension EnvironmentValues {
 /// (docs/mocks/owner-request-ended-turn, option A).
 struct OwnerRequestResolvedLine: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var appModel: AppModel?
     let model: OwnerRequestsModel
     let request: OwnerRequest
     @Environment(\.resolutionTurns) private var resolutionTurns
@@ -1491,6 +1501,8 @@ struct OwnerRequestResolvedLine: View {
         case .withdrawn, .pending: return ("arrow.uturn.backward.circle", quiet)
         }
     }
+
+    private var reader: TeamAccounts.Reader? { appModel?.accounts.reader(appModel?.user) }
 
     private var progress: ResolutionProgress? { resolutionTurns?.progress[PublicID.toPublic(request.id)] }
 
@@ -1533,7 +1545,7 @@ struct OwnerRequestResolvedLine: View {
                 if grant?.state == .active { revokeButton.requestLink() }
                 VStack(alignment: .trailing, spacing: 2) {
                     // With the turn's progress under it the device moves into the tip, so the column stays two lines.
-                    Text(OwnerRequests.byLine(request, l10n: l10n)).help(progress == nil ? "" : device ?? "")
+                    Text(OwnerRequests.byLine(request, reader: reader, l10n: l10n)).help(progress == nil ? "" : device ?? "")
                     if let progress { progressLine(progress) } else if let device { Text(device) }
                 }
                 .font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
@@ -1585,7 +1597,7 @@ struct OwnerRequestResolvedLine: View {
                 if let grant, let line = OwnerRequests.grantLine(grant, runner: runner, l10n: l10n) {
                     Text(line).font(.orbitLabel).foregroundStyle(.secondary)
                 }
-                Text([OwnerRequests.byLine(request, l10n: l10n), progress == nil ? OwnerRequests.deviceLabel(request.resolvedClient, l10n: l10n) : nil]
+                Text([OwnerRequests.byLine(request, reader: reader, l10n: l10n), progress == nil ? OwnerRequests.deviceLabel(request.resolvedClient, l10n: l10n) : nil]
                         .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.orbitLabel).foregroundStyle(.secondary)
                 if let progress {

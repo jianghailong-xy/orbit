@@ -56,6 +56,7 @@ import io.orbitd.android.directory.rememberDirectoryData
 import io.orbitd.android.core.translation.Translation
 import io.orbitd.android.teams.AnsweredBy
 import io.orbitd.android.teams.AnswersToStrip
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.teams.LocalCardAnswerer
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.text.MarkdownText
@@ -691,6 +692,7 @@ fun OwnerRequestResolved(request: OwnerRequest, store: OwnerRequestStore, runner
     val runnerName = runner(if (request.kind == OwnerRequests.CHANGE) request.changeSpec?.runnerId
         else request.secretSpec?.runnerId.takeIf { request.kind == OwnerRequests.SECRET })
     val grant = OwnerRequests.resolvedGrant(request)
+    val reader = LocalAccounts.current.reader
     val tag = "owner-request:${request.id}"
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val (icon, tint) = when (request.state) {
@@ -714,8 +716,8 @@ fun OwnerRequestResolved(request: OwnerRequest, store: OwnerRequestStore, runner
             Column(horizontalAlignment = Alignment.End) {
                 // With the turn's progress under it, the device leaves the line (web: into the tip), so the column stays two lines.
                 val progress = LocalResolutionTurns.current[key(request.id)]
-                Text(if (progress == null) OwnerRequests.byLine(request, now, l10n = l10n)
-                    else OwnerRequests.byLine(request.copy(resolvedClient = null), now, l10n = l10n),
+                Text(if (progress == null) OwnerRequests.byLine(request, reader, now, l10n = l10n)
+                    else OwnerRequests.byLine(request.copy(resolvedClient = null), reader, now, l10n = l10n),
                     Modifier.testTag("$tag:by"), style = MaterialTheme.typography.labelSmall, color = secondary)
                 progress?.let { shown ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -737,6 +739,11 @@ fun OwnerRequestResolved(request: OwnerRequest, store: OwnerRequestStore, runner
         Column(Modifier.padding(start = 26.dp)) { OwnerRequestDetails(tag) { RequestAsked(request, store, runnerName, tag, open) } }
     }
 }
+
+/** An answered request's one line, [outcome], with the member who answered it where that is not the reader: "Declined · by Mei". */
+@Composable
+internal fun outcomeByAnother(outcome: String, request: OwnerRequest): String =
+    listOfNotNull(outcome, OwnerRequests.byAnother(request, LocalAccounts.current.reader, LocalOrbitL10n.current)).joinToString(" · ")
 
 /** A request put off with Remind me later, folded in the conversation until it comes back. */
 @Composable
