@@ -22,6 +22,8 @@ public enum OwnerRequestKind: String, Codable, Sendable, CaseIterable {
     case gitIdentity = "GIT_IDENTITY"
     /// A project's coordinator proposing an edit to the sealed ProjectLandingPolicy (§9.3, §10.3).
     case landingPolicyChange = "LANDING_POLICY_CHANGE"
+    /// An agent asking the owner to make a sandbox preview or hosted service public for a bounded time.
+    case publicPreview = "PUBLIC_PREVIEW"
 }
 
 public enum OwnerRequestState: String, Codable, Sendable, CaseIterable {

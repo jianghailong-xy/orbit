@@ -38,8 +38,6 @@ test('preview HTTP routes: owner credential, auth_request responses, callback an
     },
     redeem: async (...args: unknown[]) => { redeems.push(args); return redemption; },
     stoppedPage: async () => stopped,
-    publicWarningPage: async () => ({ html: '<html><h1>User-hosted content on Orbit Cloud</h1><a href="/.orbit/public-ack?rt=%2F">Continue</a></html>' }),
-    publicAck: async () => ({ location: '/next?x=1', cookie: '__Host-orbit_public_ack=1; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=86400' }),
     reportPage: async () => ({ html: '<html><form action="/.orbit/report">Report abuse</form></html>' }),
     report: async (...args: unknown[]) => { reports.push(args); return { accepted: true as const }; },
     reportReceivedPage: () => ({ html: '<html><h1>Report received</h1></html>' }),
@@ -180,27 +178,7 @@ test('preview HTTP routes: owner credential, auth_request responses, callback an
     assert.deepEqual(fetched.json, { code: 'PREVIEW_STOPPED', message: 'This preview is stopped', sessionUrl: stopped.sessionUrl });
   });
 
-  await t.test('a public first-visit warning signals /.orbit/public-warning with no routing target', async () => {
-    authorization = { kind: 'PUBLIC_WARNING', html: '<html><h1>User-hosted content on Orbit Cloud</h1><a href="/.orbit/public-ack?rt=%2F">Continue</a></html>' };
-    const auth = await call('GET', '/api/preview/authorize?rt=%2F', { headers: { accept: 'text/html' } });
-    assert.equal(auth.status, 403, auth.text);
-    assert.equal(auth.headers.get('x-orbit-preview-action'), 'public-warning');
-    assert.equal(auth.headers.get('x-orbit-preview-target'), null);
-
-    const warning = await call('GET', '/.orbit/public-warning?rt=%2F', { headers: { accept: 'text/html' } });
-    assert.equal(warning.status, 200, warning.text);
-    assert.match(warning.headers.get('content-type') ?? '', /^text\/html/);
-    assert.match(warning.text, /Never enter|User-hosted content/);
-    assert.equal(warning.headers.get('x-orbit-preview-target'), null);
-    assert.equal(warning.headers.get('cache-control'), 'no-store');
-  });
-
-  await t.test('/.orbit/public-ack sets the 24-hour cookie and /.orbit/report accepts JSON and HTML reports', async () => {
-    const ack = await call('GET', '/.orbit/public-ack?rt=%2Fnext%3Fx%3D1');
-    assert.equal(ack.status, 302, ack.text);
-    assert.equal(ack.headers.get('location'), '/next?x=1');
-    assert.match(ack.headers.get('set-cookie') ?? '', /^__Host-orbit_public_ack=1;.*Max-Age=86400$/);
-
+  await t.test('/.orbit/report accepts JSON and HTML reports', async () => {
     const page = await call('GET', '/.orbit/report');
     assert.equal(page.status, 200);
     assert.match(page.text, /Report abuse/);
@@ -214,7 +192,6 @@ test('preview HTTP routes: owner credential, auth_request responses, callback an
     const browser = await call('POST', '/.orbit/report', { body: { reason: 'malware' }, headers: { accept: 'text/html' } });
     assert.equal(browser.status, 202, browser.text);
     assert.match(browser.text, /Report received/);
-    assert.equal((await call('GET', '/api/.orbit/public-ack')).status, 404);
     assert.equal((await call('POST', '/api/.orbit/report', { body: { reason: 'spam' } })).status, 404);
   });
 

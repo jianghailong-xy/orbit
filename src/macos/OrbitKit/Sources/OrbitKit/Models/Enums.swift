@@ -267,6 +267,7 @@ public enum SessionOwnerRequestKind: String, Codable, Sendable {
     case confirm = "CONFIRM"
     case wikiCreate = "WIKI_CREATE"
     case landingPolicyChange = "LANDING_POLICY_CHANGE"
+    case publicPreview = "PUBLIC_PREVIEW"
     /// Forward-compatibility floor.
     case unknown = "UNKNOWN"
 
@@ -286,6 +287,7 @@ public enum SessionOwnerRequestKind: String, Codable, Sendable {
         case .confirm:    return "Confirm for you"
         case .wikiCreate: return "Create wiki"
         case .landingPolicyChange: return "Landing policy"
+        case .publicPreview: return "Public preview"
         case .unknown:    return nil
         }
     }

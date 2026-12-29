@@ -4,10 +4,9 @@ import { escapeHtml } from '../email/welcome-email.template';
 
 export const PREVIEW_COOKIE = '__Host-orbit_preview';
 export const PREVIEW_NONCE_COOKIE = '__Host-orbit_preview_nonce';
-export const PREVIEW_PUBLIC_ACK_COOKIE = '__Host-orbit_public_ack';
+/** No longer set. A browser may still hold one for up to 30 days, and it must not reach tenant code. */
+const RETIRED_PUBLIC_ACK_COOKIE = '__Host-orbit_public_ack';
 export const PREVIEW_COOKIE_SECONDS = 8 * 60 * 60;
-export const PREVIEW_PUBLIC_ACK_SECONDS = 24 * 60 * 60;
-export const PERMANENT_PREVIEW_PUBLIC_ACK_SECONDS = 30 * PREVIEW_PUBLIC_ACK_SECONDS;
 export const PREVIEW_NONCE_SECONDS = 5 * 60;
 export const PREVIEW_CODE_MS = 45_000;
 export const PREVIEW_TARGET_SECONDS = 30;
@@ -60,7 +59,7 @@ export function sanitizedPreviewCookie(header: unknown): string {
   if (typeof header !== 'string') return '';
   return header.split(';').map((part) => part.trim()).filter((part) => {
     const name = part.slice(0, part.indexOf('='));
-    return part !== '' && name !== PREVIEW_COOKIE && name !== PREVIEW_NONCE_COOKIE && name !== PREVIEW_PUBLIC_ACK_COOKIE;
+    return part !== '' && name !== PREVIEW_COOKIE && name !== PREVIEW_NONCE_COOKIE && name !== RETIRED_PUBLIC_ACK_COOKIE;
   }).join('; ');
 }
 
@@ -70,11 +69,6 @@ export function previewNonceCookie(value: string | null): string {
 
 export function previewSessionCookie(value: string): string {
   return `${PREVIEW_COOKIE}=${value}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${PREVIEW_COOKIE_SECONDS}`;
-}
-
-export function previewPublicAckCookie(permanent = false): string {
-  const seconds = permanent ? PERMANENT_PREVIEW_PUBLIC_ACK_SECONDS : PREVIEW_PUBLIC_ACK_SECONDS;
-  return `${PREVIEW_PUBLIC_ACK_COOKIE}=1; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${seconds}`;
 }
 
 export interface PreviewState {
@@ -170,15 +164,6 @@ export function stoppedPreviewHtml(sessionUrl: string): string {
 <meta name="robots" content="noindex,nofollow,noarchive"><title>Preview stopped · Orbit</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f7f7f5;color:#20211f;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:32rem;padding:3rem;text-align:center}h1{font-size:1.75rem;line-height:1.2}p{color:#62655f}a{display:inline-block;margin-top:1rem;padding:.7rem 1rem;border-radius:.6rem;background:#20211f;color:#fff;text-decoration:none}</style>
 </head><body><main><h1>This preview is stopped</h1><p>The sandbox is not running. Open its Orbit session to start it again.</p><a href="${href}">Open the session</a></main></body></html>`;
-}
-
-export function publicPreviewWarningHtml(rt: string): string {
-  const href = `/.orbit/public-ack?${new URLSearchParams({ rt: previewReturnPath(rt) })}`;
-  return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow,noarchive"><title>User-hosted preview · Orbit</title>
-<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f7f7f5;color:#20211f;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:34rem;padding:3rem}h1{font-size:1.75rem;line-height:1.2}p{color:#62655f}.warning{color:#20211f;background:#fff4ce;padding:1rem;border-radius:.6rem}a.button{display:inline-block;margin-top:1rem;padding:.7rem 1rem;border-radius:.6rem;background:#20211f;color:#fff;text-decoration:none}.report{display:inline-block;margin-left:1rem;color:#62655f}</style>
-</head><body><main><h1>User-hosted content on Orbit Cloud</h1><p class="warning">User-hosted content on Orbit Cloud — not affiliated with Orbit. Never enter your Orbit credentials here.</p><p>This preview is operated by an Orbit user. Its content can change and Orbit has not reviewed it.</p><a class="button" href="${escapeHtml(href)}">Continue</a><a class="report" href="/.orbit/report">Report abuse</a></main></body></html>`;
 }
 
 export function previewReportHtml(host: string): string {

@@ -20,7 +20,9 @@
 # production pulled in the last 7 days, or anything under either. Two releases built from the same cache can share a
 # platform manifest, and the kept one keeps it. A tag stays whole for as long as the pull record holds any manifest of
 # it, so no run deletes an index and has to leave a platform manifest behind. A repository with a tag that cannot be
-# read is left alone for that run: what is unknown is never taken for unreferenced.
+# read is left alone for that run: what is unknown is never taken for unreferenced. A tag the registry answers 404 for
+# is known: its manifest is gone, as when a push lands while a collection runs. It has nothing to keep or delete, so it
+# is passed over; until 2026-12-29 two such releases kept orbit-apiserver and orbit-web from being pruned for 13 days.
 #
 # One exception to what the pull record keeps, in orbit-apiserver and orbit-web (decision of 2026-12-03, Orbit task
 # 3584oEjn4AzyaLzj57WnT). Production names those two by commit tag and never by digest (docker-compose.yml,
@@ -37,8 +39,9 @@
 #
 # What production pulled is read from the registry Pod's log. A restart starts a new Pod and that log goes with it,
 # so every run writes what it read to a pull record on the registry's own volume (orbit-prune/prod-pulls, lines of
-# "<epoch> <repository> <tag or digest>", folded to 7 days) and protects from the record. The run reads 2 hours of
-# log, so an hourly run overlaps the last. Its own log is orbit-prune/prune.log on the same volume.
+# "<epoch> <repository> <tag or digest>", folded to 7 days) and protects from the record. A run reads the log
+# from an hour before the last run, however long ago that was, and once more after a collection, just before the restart
+# that ends it: a release deployed meanwhile is in no later log. Its own log is orbit-prune/prune.log on the same volume.
 #
 # The Service keeps clients' addresses (externalTrafficPolicy: Local in registry.yaml): without it the log would show
 # the node's address for every pull, and nothing would be protected. The run itself asks the registry from inside
@@ -183,12 +186,18 @@ data:
     }
 
     mkdir -p "$STATE"
+    last=$(stat -c %Y "$RECORD" 2>/dev/null || echo 0)
     touch "$RECORD"
     log() { echo "$(date -Is) $*" | tee -a "$STATE/prune.log"; }
 
     digest_of() { # repo ref -> digest (empty on failure)
       curl -s -I -H "Accept: $ACCEPT" "$R/v2/$1/manifests/$2" | tr -d '\r' \
         | grep -i '^docker-content-digest:' | awk '{print $2}'
+    }
+
+    # Whether the registry says that a tag's manifest does not exist, rather than failing to answer.
+    is_gone() { # repo tag
+      [ "$(curl -s -o /dev/null -w '%{http_code}' -H "Accept: $ACCEPT" "$R/v2/$1/manifests/$2")" = 404 ]
     }
 
     # The manifests an index lists, a digest a line: none for an image's own manifest, and none for a digest the
@@ -242,16 +251,22 @@ data:
     fi
 
     # 1. What production pulled, into the record; then the record folded to its newest line per reference, 7 days.
+    record_pulls() { # seconds of log
+      local pulls
+      pulls=$($K logs deploy/registry --since="$1s" 2>/dev/null) || return 1
+      printf '%s\n' "$pulls" \
+        | grep -oE "^${PROD//./\\.} - - \[[^]]*\] \"GET /v2/[^ ]+/manifests/[^ \"]+ " \
+        | sed -E 's#.*"GET /v2/(.+)/manifests/([^ ]+) $#\1 \2#' \
+        | grep -v ' sha256-' \
+        | awk -v now="$(date +%s)" '{print now, $1, $2}' >> "$RECORD"
+      return 0
+    }
     now=$(date +%s)
-    if ! pulls=$($K logs deploy/registry --since=2h 2>/dev/null); then
+    if ! record_pulls $((now - last + 3600)); then
+      touch -d "@$last" "$RECORD"
       log "could not read the registry's log; skip"
       exit 0
     fi
-    printf '%s\n' "$pulls" \
-      | grep -oE "^${PROD//./\\.} - - \[[^]]*\] \"GET /v2/[^ ]+/manifests/[^ \"]+ " \
-      | sed -E 's#.*"GET /v2/(.+)/manifests/([^ ]+) $#\1 \2#' \
-      | grep -v ' sha256-' \
-      | awk -v now="$now" '{print now, $1, $2}' >> "$RECORD"
     awk -v cut=$((now - WINDOW)) '$1 >= cut { k = $2 " " $3; if (!(k in t) || $1 > t[k]) t[k] = $1 }
       END { for (k in t) print t[k], k }' "$RECORD" | sort -n > "$RECORD.new" && mv "$RECORD.new" "$RECORD"
 
@@ -322,6 +337,10 @@ data:
       unread=""
       for t in $all; do
         d=$(digest_of "$repo" "$t")
+        if [ -z "$d" ] && is_gone "$repo" "$t"; then
+          log "$repo:$t names a manifest the registry no longer has; passed over"
+          continue
+        fi
         if [ -z "$d" ] || ! under_of[$t]=$(closure_of "$repo" "$d"); then
           unread="$unread $t"
           continue
@@ -359,6 +378,7 @@ data:
       sweep=$SWEEP
       for t in $all; do
         case " $stay " in *" $t "*) continue ;; esac
+        [ -n "${under_of[$t]:-}" ] || continue
         under=(${under_of[$t]})
         # A tag of a kept manifest stays with it.
         case "$keep " in *" ${under[0]} "*) continue ;; esac
@@ -395,6 +415,7 @@ data:
       else
         log "GC start (deleted $deleted manifests)"
         $K exec deploy/registry -- registry garbage-collect /etc/docker/registry/config.yml >> "$STATE/prune.log" 2>&1
+        record_pulls $(($(date +%s) - now + 60)) || log "could not read the registry's log before the restart"
         $K rollout restart deploy/registry
         $K rollout status deploy/registry --timeout=300s
         log "GC done, registry restarted"

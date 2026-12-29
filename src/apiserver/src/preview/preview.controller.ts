@@ -38,8 +38,6 @@ export class PreviewReportDto {
 export const PREVIEW_PREFIX_EXCLUSIONS = [
   { path: '.orbit/auth', method: RequestMethod.GET },
   { path: '.orbit/stopped', method: RequestMethod.GET },
-  { path: '.orbit/public-ack', method: RequestMethod.GET },
-  { path: '.orbit/public-warning', method: RequestMethod.GET },
   { path: '.orbit/report', method: RequestMethod.GET },
   { path: '.orbit/report', method: RequestMethod.POST },
 ];
@@ -100,11 +98,6 @@ export class PreviewController {
       res.status(401).end();
       return;
     }
-    if (answer.kind === 'PUBLIC_WARNING') {
-      res.setHeader('X-Orbit-Preview-Action', 'public-warning');
-      res.status(403).end();
-      return;
-    }
     res.setHeader('X-Orbit-Preview-Action', answer.navigation ? 'stopped' : 'stopped-json');
     res.status(403).end();
   }
@@ -142,14 +135,6 @@ export class PreviewController {
     res.redirect(302, answer.location);
   }
 
-  @Get('.orbit/public-ack')
-  async publicAck(@Req() req: Request, @Res() res: Response, @Query('rt') rt?: string): Promise<void> {
-    const answer = await this.previews.publicAck(req.headers.host, rt);
-    previewResponseHeaders(res);
-    res.setHeader('Set-Cookie', answer.cookie);
-    res.redirect(302, answer.location);
-  }
-
   @Get('.orbit/report')
   async reportPage(@Req() req: Request, @Res() res: Response): Promise<void> {
     const answer = await this.previews.reportPage(req.headers.host);
@@ -168,13 +153,6 @@ export class PreviewController {
       return;
     }
     res.status(202).json(answer);
-  }
-
-  @Get('.orbit/public-warning')
-  async publicWarning(@Req() req: Request, @Res() res: Response, @Query('rt') rt?: string): Promise<void> {
-    const answer = await this.previews.publicWarningPage(req.headers.host, rt ?? headerValue(req.headers['x-orbit-original-uri']));
-    previewResponseHeaders(res);
-    res.status(200).type('html').send(answer.html);
   }
 
   @Get('.orbit/stopped')

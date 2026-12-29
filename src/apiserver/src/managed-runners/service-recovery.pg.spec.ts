@@ -12,7 +12,7 @@ import { ConfigService } from '@nestjs/config';
 import type { ManagedService, ManagedServiceState } from '@prisma/client';
 import { Client } from 'pg';
 
-import { PREVIEW_COOKIE, PREVIEW_PUBLIC_ACK_COOKIE, signPreviewCookie } from '../preview/preview-auth';
+import { PREVIEW_COOKIE, signPreviewCookie } from '../preview/preview-auth';
 import { PreviewService } from '../preview/preview.service';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -409,7 +409,7 @@ test('a hosted service recovers by itself, and its owner hears of every spell an
     await db.sandboxDeploymentSetting.upsert({ where: { id: 1 }, create: { id: 1, publicPreviews: true }, update: { publicPreviews: true } });
     const control = new ServiceControl(w.prisma, w.lifecycle);
     const owner = { accountId: w.owner.id, runnerId: null };
-    const visitor = `${PREVIEW_PUBLIC_ACK_COOKIE}=1`;
+    const visitor = '';
     const kubeCalls = () => cluster.calls.length;
 
     w.apiDown();
@@ -456,7 +456,7 @@ test('a hosted service recovers by itself, and its owner hears of every spell an
     const owner = { accountId: w.owner.id, runnerId: null };
     const control = new ServiceControl(w.prisma, w.lifecycle, {} as ServiceBackups);
     const admin = new ServiceAdminController(undefined as never, w.prisma, w.lifecycle);
-    const visitor = `${PREVIEW_PUBLIC_ACK_COOKIE}=1`;
+    const visitor = '';
     const refused = () => assert.rejects(authorize(live.id, visitor), /available only to its owner/);
     const indexable = async () => {
       const answer = await authorize(live.id, visitor);
