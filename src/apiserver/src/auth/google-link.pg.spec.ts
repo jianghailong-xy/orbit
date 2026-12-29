@@ -58,6 +58,7 @@ import {
 import { FakeGoogle, type FakeGoogleAccount } from '../test-support/fake-google';
 import { AdminController } from '../users/admin.controller';
 import { UsersController } from '../users/users.controller';
+import { AccountMemberships } from './account-memberships';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { GoogleAuthController } from './google-auth.controller';
@@ -115,6 +116,7 @@ test('Google linking on PostgreSQL: Connect Google end to end, the confirmation 
   @Module({
     controllers: [AuthController, GoogleAuthController, UsersController, AdminController],
     providers: [
+      AccountMemberships,
       AuthService,
       PatService,
       SignInProvidersService,
@@ -136,13 +138,14 @@ test('Google linking on PostgreSQL: Connect Google end to end, the confirmation 
   const base = await app.getUrl();
 
   let addresses = 0;
-  const call = async (method: string, route: string, options: { body?: unknown; cookie?: string; bearer?: string } = {}): Promise<Answer> => {
+  const call = async (method: string, route: string, options: { body?: unknown; cookie?: string; bearer?: string; accountId?: string } = {}): Promise<Answer> => {
     const response = await fetch(`${base}${route}`, {
       method,
       redirect: 'manual',
       headers: {
         'x-real-ip': `198.51.100.${(addresses += 1) % 250}`,
         ...(options.cookie ? { cookie: `orbit_oauth_flow=${options.cookie}` } : {}),
+        ...(options.accountId ? { 'x-orbit-account': options.accountId } : {}),
         ...(options.bearer ? { authorization: `Bearer ${options.bearer}` } : {}),
         ...(options.body === undefined ? {} : { 'content-type': 'application/json' }),
       },
@@ -271,17 +274,17 @@ test('Google linking on PostgreSQL: Connect Google end to end, the confirmation 
 
   await t.test('(2b) a first password (§5.4): only after the linked Google account confirms, only for the account and verifier of the flow, and never over a password', async () => {
     const PASSWORD = `pw-${RUN}-first`;
-    const start = async (user: Account, google_: FakeGoogleAccount) => {
+    const start = async (user: Account, google_: FakeGoogleAccount, accountId?: string) => {
       const verifier = generateToken(32);
-      const opened = await call('POST', '/api/auth/google/password', { bearer: user.bearer, body: { codeChallenge: s256(verifier) } });
+      const opened = await call('POST', '/api/auth/google/password', { bearer: user.bearer, accountId, body: { codeChallenge: s256(verifier) } });
       assert.equal(opened.status, 201, opened.text);
       const cookie = /^orbit_oauth_flow=([A-Za-z0-9_-]{43});/.exec(opened.setCookie ?? '')![1];
       const back = await call('GET', google.authorize(opened.json.authorizationUrl, google_), { cookie });
       const ticket = /^\/settings\/profile\?google_password_ticket=([A-Za-z0-9_-]{43})$/.exec(back.location ?? '')?.[1];
       return { verifier, location: back.location, ticket: ticket ?? '' };
     };
-    const set = (user: Account, ticket: string, codeVerifier: string, newPassword = PASSWORD) =>
-      call('POST', '/api/auth/google/password/confirm', { bearer: user.bearer, body: { ticket, codeVerifier, newPassword } });
+    const set = (user: Account, ticket: string, codeVerifier: string, newPassword = PASSWORD, accountId?: string) =>
+      call('POST', '/api/auth/google/password/confirm', { bearer: user.bearer, accountId, body: { ticket, codeVerifier, newPassword } });
     const hashOf = async (user: Account) => (await rows('SELECT password_hash FROM "user" WHERE id = $1', [user.id]))[0].password_hash;
     const googleOnly = async (name: string) => {
       const user = await account(name, null);
@@ -327,6 +330,34 @@ test('Google linking on PostgreSQL: Connect Google end to end, the confirmation 
     assert.deepEqual(done.json, { signInMethods: { password: true, google: { email: own.email } } });
     assert.equal((await signIn(PASSWORD)).status, 201, 'the password signs in');
     refusedWith(await set(ada, good.ticket, good.verifier, `${PASSWORD}-2`), 400, 'GOOGLE_FLOW_MISMATCH', 'the ticket again');
+
+    const { user: member, own: memberGoogle } = await googleOnly('first-team-member');
+    const teamId = randomUUID();
+    await db.account.create({
+      data: {
+        id: teamId, kind: 'TEAM', plan: 'TEAM', name: 'Password Team', slug: `password-${teamId}`,
+        members: { create: [{ userId: bob.id, role: 'OWNER' }, { userId: member.id, role: 'VIEWER' }] },
+      },
+    });
+    const change = () => call('POST', '/api/auth/change-password', {
+      bearer: member.bearer, accountId: teamId, body: { currentPassword: PASSWORD, newPassword: `${PASSWORD}-changed` },
+    });
+    refusedWith(await change(), 400, 'PASSWORD_NOT_SET', 'a member has no password of their own yet');
+    const teamFlow = await start(member, memberGoogle, teamId);
+    refusedWith(await set(bob, teamFlow.ticket, teamFlow.verifier, PASSWORD, teamId), 400, 'GOOGLE_FLOW_MISMATCH',
+      'even the team owner cannot set the password of another member');
+    assert.equal(await hashOf(bob), null);
+    assert.equal(await hashOf(member), null);
+    const ownTeamFlow = await start(member, memberGoogle, teamId);
+    const ownTeamPassword = await set(member, ownTeamFlow.ticket, ownTeamFlow.verifier, PASSWORD, teamId);
+    assert.equal(ownTeamPassword.status, 201, ownTeamPassword.text);
+    assert.deepEqual(ownTeamPassword.json, { signInMethods: { password: true, google: { email: memberGoogle.email } } });
+    const firstHash = await hashOf(member);
+    assert.ok(firstHash);
+    const changed = await change();
+    assert.equal(changed.status, 201, changed.text);
+    assert.notEqual(await hashOf(member), firstHash);
+    assert.equal(await hashOf(bob), null);
 
     // What changed after the callback is not written over: a password set meanwhile, or the Google account unlinked.
     const { user: eve, own: eveGoogle } = await googleOnly('first-eve');

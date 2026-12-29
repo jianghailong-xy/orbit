@@ -313,7 +313,7 @@ final class SettingsStackWiringTests: XCTestCase {
         for control in ["$permMode", "$orchestration", "$modelRouting", "$promptSuggestions", "$recaps"] {
             XCTAssertFalse(list.contains(control), "the list still draws \(control)")
         }
-        XCTAssertTrue(rows.contains("case .general, .notifications, .appearance, .storage, .profile, .sharedLinks, .accessTokens, .github:"))
+        XCTAssertTrue(rows.contains("case .general, .notifications, .appearance, .storage, .profile, .sharedLinks, .accessTokens, .github,"))
         // Signing out asks first, in the shape the width calls for — `ConfirmationStyle` asks a phone
         // for an alert and a tablet for the anchored panel, and every confirmation in the app goes
         // through it rather than naming one of the two itself.
@@ -523,18 +523,19 @@ final class SettingsStackWiringTests: XCTestCase {
     }
 
     /// The photo is drawn wherever the account's avatar is: Settings' header on iOS, the sidebar's
-    /// account row on macOS, and macOS Settings — which also sets it, removes it, and renames.
+    /// account row, and macOS Settings — which also sets it, removes it, and renames.
     func testTheAccountsPhotoIsDrawnAndSetEverywhereItsAvatarIs() throws {
         let main = code(try appSource("Views/MainView.swift"))
-        let footer = try slice(main, from: "struct AccountFooter: View {", to: "struct AccountAvatar: View {")
-        XCTAssertTrue(footer.contains("AccountAvatar(name: display)"))
-        XCTAssertFalse(footer.contains("AvatarMonogram("), "the footer draws the photo when there is one")
+        // The sidebar's account row, at its top (docs/mocks/team-accounts ②): a person's own account wears their photo.
+        let mark = code(try slice(try appSource("Views/AccountViews.swift"), from: "struct AccountMark: View {", to: "struct MemberMark: View {"))
+        XCTAssertTrue(mark.contains("AccountAvatar(name: account.name, diameter: size"))
+        XCTAssertFalse(mark.contains("AvatarMonogram("), "the row draws the photo when there is one")
         let avatar = try slice(main, from: "struct AccountAvatar: View {", to: "struct AvatarPhoto: View {")
         XCTAssertTrue(avatar.contains("if let photo = model.avatarImage {"))
 
         let model = code(try appSource("AppModel.swift"))
         let user = try slice(model, from: "var user: User? {", to: "private(set) var avatarImage: PlatformImage?")
-        XCTAssertTrue(user.contains("didSet {") && user.contains("refreshAvatar()"), "a new account fetches its photo")
+        XCTAssertTrue(user.contains("didSet {") && user.contains("AccountReader.userID = user?.id") && user.contains("refreshAvatar()"), "a new account fetches its photo")
         let saveAvatar = try slice(model, from: "func saveAvatar(_ jpeg: Data) async -> String? {", to: "func removeAvatar(")
         XCTAssertTrue(saveAvatar.contains("let account = try await api.setAvatar(jpeg: jpeg)"))
         XCTAssertTrue(saveAvatar.contains("avatarImage = PlatformImage(data: jpeg)"), "what was sent is what is shown")
@@ -629,7 +630,7 @@ final class SettingsStackWiringTests: XCTestCase {
                                  to: "@ViewBuilder private var providersGroup: some View {")
         assertOrder(machines, [
             "RunnerPageFormat.managedFirst(model.runners?.runners ?? [], managedRunnerID: managedID)",
-            "RunnerPageFormat.isManaged($0, managedRunnerID: managedID)",
+            "RunnerPageFormat.isOwnManaged($0, managedRunnerID: managedID)",
             "!(control?.matchesLocalRunner(runner.id) ?? false)",
             "if let cloud {",
             "row(icon: \"cloud\", iconColor: OrbitTokens.Palette.brand,",

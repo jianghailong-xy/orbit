@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import type { RunnerDrainWaiting } from '@orbit/shared';
+import { seenSql, type WorkReader } from '../auth/work-visibility';
 import type { PrismaService } from '../prisma/prisma.service';
 import { type RunnerBeats, runnerIsOnline } from '../runners/runner-presence';
 import { sessionTurnStateSql } from '../sessions/session-turn-state';
@@ -7,7 +8,7 @@ import { runnerDrainIsStop, sanitizeRunnerSelfUpdate } from './runner-self-updat
 import { sessionHeldSql } from './session-release';
 
 /**
- * What of a runner's owner waits on the runner's drain for a self-update (docs/runner-update-drain-design.md
+ * What of the reader's waits on a runner's drain for a self-update (docs/runner-update-drain-design.md
  * §3.4, D3): the web's update indicator and the native attention item say it. Nothing is pushed for it: the owner
  * found a push per drain too loud (docs/mocks/runner-update-indicator).
  *
@@ -19,7 +20,7 @@ import { sessionHeldSql } from './session-release';
  *     undelivered: the runner's waitActive holds the inbox), or the message of a session waiting PENDING; and a
  *     session PENDING after earlier turns whose message is no such turn.
  */
-function waitingSql(runnerId: Prisma.Sql, ownerId: Prisma.Sql): Prisma.Sql {
+function waitingSql(runnerId: Prisma.Sql, reader: WorkReader): Prisma.Sql {
   const queued = Prisma.sql`${sessionTurnStateSql('s')} IS NOT DISTINCT FROM 'QUEUED'`;
   return Prisma.sql`
     SELECT count(*) FILTER (WHERE ${queued} AND s.num_turns = 0)::int AS sessions,
@@ -31,16 +32,16 @@ function waitingSql(runnerId: Prisma.Sql, ownerId: Prisma.Sql): Prisma.Sql {
          WHERE t.session_id = s.id AND t.status = 'PENDING' AND t.kind = 'message'
       ) m
      WHERE s.assigned_runner_id = ${runnerId}
-       AND s.owner_id = ${ownerId}
+       AND ${seenSql(reader, 'session', 's')}
        AND ${sessionHeldSql('s')}
        AND s.cancel_requested_at IS NULL
        AND s.deleted_at IS NULL`;
 }
 
-/** Each draining runner's waiting work of `ownerId`, by runner id; runners with nothing waiting are left out. */
+/** Each draining runner's waiting work that the reader sees, by runner id; runners with nothing waiting are left out. */
 export async function drainWaitingOf(
   prisma: PrismaService,
-  ownerId: string,
+  reader: WorkReader,
   runners: Array<{
     id: string;
     heartbeatDraining: boolean | null;
@@ -63,7 +64,7 @@ export async function drainWaitingOf(
   const rows = await prisma.$queryRaw<Array<{ runnerId: string; sessions: number; messages: number }>>(Prisma.sql`
     SELECT r.id AS "runnerId", w.sessions, w.messages
       FROM unnest(${draining}::uuid[]) AS r(id)
-      CROSS JOIN LATERAL (${waitingSql(Prisma.sql`r.id`, Prisma.sql`${ownerId}::uuid`)}) w
+      CROSS JOIN LATERAL (${waitingSql(Prisma.sql`r.id`, reader)}) w
      WHERE w.sessions + w.messages > 0`);
   for (const row of rows) {
     waiting.set(row.runnerId, { sessions: row.sessions, messages: row.messages, stopping: stopping.get(row.runnerId) ?? false });

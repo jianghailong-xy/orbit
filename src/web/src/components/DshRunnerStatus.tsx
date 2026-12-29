@@ -14,6 +14,7 @@ import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { useLocale } from '../lib/locale';
+import { useManagesMachines } from '../lib/teamMachines';
 
 /**
  * DeepSeek Harness on one machine, as a row of its card in Infrastructure's Machines (and of the
@@ -30,6 +31,7 @@ export function DshRunnerStatus({ runner }: { runner: Runner }) {
   const { t } = useLocale();
   const message = useToast();
   const navigate = useNavigate();
+  const manages = useManagesMachines();
   const qc = useQueryClient();
   const install = useMutation({
     mutationFn: () =>
@@ -78,7 +80,7 @@ export function DshRunnerStatus({ runner }: { runner: Runner }) {
       <div className="re-quota">
         <span className="re-quota-none">—</span>
       </div>
-      <div className="re-act">
+      <div className="re-act" inert={!manages}>
         {!installing && (state === 'notInstalled' || state === 'unsupportedVersion') && (
           <Button
             size="small"

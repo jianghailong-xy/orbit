@@ -169,7 +169,9 @@ and carried to the runner signing in as a pasted code is carried.
 - **Web → server.** The same `POST /runners/:id/browser/sign-in`, now for any runner of the caller's: C's own sign-in
   goes as before (§5); for any other R, C must declare `login-cloud-browser/v1` (409 otherwise, and 404 when the account
   has no C). R's row gets `login_browser = requested`, and C is woken. No new column: an account has at most one C, so
-  an R with `login_browser` set is being signed in through it.
+  an R with `login_browser` set is being signed in through it. In a team each member has a C of their own
+  (docs/team-design.md §6.1): it is the one of whoever started the sign-in (`runner.login_by_id`), and is told of no
+  other member's.
 - **Server → C.** Every heartbeat of a C that declares `login-cloud-browser/v1` carries `cloudBrowserSignIns`, the
   whole list (an empty list included) of the account's other runners whose `login_browser` is set, with the attempt,
   the engine, and either the link (still waiting) or `done: true` (signed in, within the relay's timeout). A runner's

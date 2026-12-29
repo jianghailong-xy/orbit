@@ -75,7 +75,7 @@ const SCANS: readonly KindFilteredScan[] = [
   {
     file: 'src/runner-api/runner-api.controller.ts',
     name: 'reclaim (live work a runner lost contact with)',
-    anchor: 'const read = await this.prisma.session.findMany({\n      where: {\n        assignedRunnerId: runner.id,',
+    anchor: 'const read = await this.prisma.session.findMany({\n      where: {\n        // Its own account\'s',
     filter: "sessionKind: 'CONVERSATION',",
   },
   {
@@ -224,8 +224,10 @@ test('the flat search filters LANDING out of every one of its owner-scoped branc
   const end = source.indexOf('\n  async workspaceSessionCounts(', start);
   assert.ok(end > start, 'searchRows\' end moved');
   const body = source.slice(start, end);
-  const ownerFilters = body.match(/s\.owner_id = \$\{ownerId\}::uuid/g) ?? [];
-  const guarded = body.match(/s\.owner_id = \$\{ownerId\}::uuid\n\s*AND s\.kind = 'CONVERSATION'/g) ?? [];
+  // `seen` is the owner filter, and in a team the rest of what its reader sees (auth/work-visibility.ts).
+  assert.match(body, /const seen = seenSql\(reader, 'session', 's'\);/);
+  const ownerFilters = body.match(/WHERE \$\{seen\}/g) ?? [];
+  const guarded = body.match(/WHERE \$\{seen\}\n\s*AND s\.kind = 'CONVERSATION'/g) ?? [];
   // Seven today: the content CTE's join, the five meta branches and the recents branch.
   assert.equal(ownerFilters.length, 7, `searchRows has ${ownerFilters.length} owner filters, not 7`);
   assert.equal(guarded.length, ownerFilters.length, 'an owner-scoped search branch does not filter kind');

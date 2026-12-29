@@ -248,7 +248,7 @@ function queueHelp(readyCount: number, activeCount: number, pausedCount: number,
 function resumeDescription(item: ProjectReadyToRunItem, t: TranslateFn = englishT): string {
   const list = item.pausedList;
   if (!list) return t('projects.projectResumeNeeded');
-  
+
   const immediate =
     list.autoRunReadyCount > 0
       ? t('projects.projectResumeImmediate', { count: list.autoRunReadyCount })

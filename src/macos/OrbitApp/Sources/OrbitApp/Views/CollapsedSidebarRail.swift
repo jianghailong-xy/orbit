@@ -59,6 +59,7 @@ struct CollapsedSidebarRail: View {
                 .frame(height: OrbitTokens.Sidebar.brandHeight)
             ScrollView(.vertical) {
                 VStack(spacing: OrbitTextScale.points(4)) {
+                    AccountSwitchRow(markOnly: true)
 
                     ForEach(sections) { row in
                         let selected = activeSection == row.section
@@ -114,6 +115,7 @@ struct CollapsedSidebarRail: View {
         }
         .frame(width: width)
         .frame(maxHeight: .infinity)
+        .overlay(alignment: .top) { TeamColorLine() }
         .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
         .ignoresSafeArea(.container, edges: .top)
         .sheet(item: $editingWorkspace) { agent in

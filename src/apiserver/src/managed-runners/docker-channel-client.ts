@@ -144,7 +144,7 @@ export type DockerChannelTarget = { socketPath: string } | { url: string };
 /** What the Docker backend asks of the channel (DockerChannelClient; a test can stand in for it). */
 export type DockerChannel = Pick<
   DockerChannelClient,
-  | 'info' | 'readVolume' | 'ensureVolume' | 'volumeHolders' | 'readCredential' | 'putCredential' | 'deleteCredential'
+  | 'info' | 'readVolume' | 'ensureVolume' | 'removeVolume' | 'volumeHolders' | 'readCredential' | 'putCredential' | 'deleteCredential'
   | 'createContainer' | 'dryRunContainer' | 'readContainer' | 'stopContainer' | 'removeContainer' | 'fencingReceipt'
 >;
 
@@ -239,6 +239,11 @@ export class DockerChannelClient {
 
   async ensureVolume(name: string, volume: { ownerId: string; runnerId: string; limitBytes: number }): Promise<ChannelVolume> {
     return (await this.expect<ChannelVolume>('PUT', `/v1/volumes/${encodeURIComponent(name)}`, volume))!;
+  }
+
+  /** Removes the volume with this UID and its filesystem; already gone is done. Refused unless the channel allows it. */
+  async removeVolume(name: string, uid: string): Promise<void> {
+    await this.expect('DELETE', `/v1/volumes/${encodeURIComponent(name)}?uid=${encodeURIComponent(uid)}`, undefined, true);
   }
 
   async volumeHolders(name: string): Promise<ChannelHolder[]> {

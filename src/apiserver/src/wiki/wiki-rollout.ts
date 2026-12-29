@@ -122,9 +122,9 @@ export function currentWikiRollout(): WikiRollout {
 @Injectable()
 export class WikiRolloutGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
-    const request = context.switchToHttp().getRequest<{ user?: { userId?: string }; runner?: { ownerId?: string } }>();
+    const request = context.switchToHttp().getRequest<{ user?: { ownerId?: string }; runner?: { ownerId?: string } }>();
     const rollout = currentWikiRollout();
-    if (wikiOnFor(rollout, request.user?.userId ?? request.runner?.ownerId)) return true;
+    if (wikiOnFor(rollout, request.user?.ownerId ?? request.runner?.ownerId)) return true;
     throw wikiDisabledError(rollout);
   }
 }

@@ -1,5 +1,6 @@
 import { useContext, type AnchorHTMLAttributes } from 'react';
 import { Link, useInRouterContext } from 'react-router-dom';
+import { useAccountLink } from '../lib/accountLinks';
 import { PublicLinkResolverCtx, publicDestination } from '../lib/publicLinks';
 
 /**
@@ -37,6 +38,18 @@ export function sameOriginRoute(href: unknown, currentHref?: string): string | n
   }
 }
 
+function WrittenLink({ route, children, onClick, ...rest }: { route: string } & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>) {
+  const link = useAccountLink()(route);
+  if (link.to.startsWith('/a/')) {
+    return <a {...rest} href={link.to} target={undefined} rel={undefined} onClick={(event) => { onClick?.(event); link.onClick?.(event); }}>{children}</a>;
+  }
+  return (
+    <Link {...rest} to={link.to} data-written-link={link.onClick ? '' : undefined} target={undefined} rel={undefined} onClick={(event) => { onClick?.(event); link.onClick?.(event); }}>
+      {children}
+    </Link>
+  );
+}
+
 /**
  * Page-content link semantics: same-origin destinations stay in the SPA, while external
  * destinations open in an isolated tab. Outside a router (notably static HTML export), an
@@ -67,6 +80,8 @@ export function SameOriginLink({
   }
 
   if (route && !to) return <>{children}</>;
+  // On a public page the destination is the page's; anywhere else a written link may be another account's.
+  if (to && inRouter && !resolve) return <WrittenLink {...rest} route={to}>{children}</WrittenLink>;
   if (to && inRouter) {
     return (
       <Link {...rest} to={to} target={undefined} rel={undefined}>

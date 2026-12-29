@@ -67,7 +67,7 @@ const clone = <T>(value: T): T => structuredClone(value);
 /** A runner as the account helpers read it: its report, its quota and its pauses, with no Default
  *  removed from Orbit. */
 const on = (engines: unknown, planUsage: unknown = null, accountPauses: unknown = null): AccountRunner =>
-  ({ engines, defaultRemoved: [], accountPauses, planUsage });
+  ({ engines, defaultRemoved: [], accountPauses, planUsage, noLoginFor: null });
 
 const window = (utilization: number, resetsAt: string) => ({ utilization, resetsAt, label: '5h limit', windowDurationMins: 300 });
 

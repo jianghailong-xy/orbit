@@ -42,6 +42,7 @@ import io.orbitd.android.reader.SessionConsole
 import io.orbitd.android.taskprojects.canWrite
 import io.orbitd.android.tasks.TaskApi
 import io.orbitd.android.tasks.deviceRefusal
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.toast.OrbitToasts
 import io.orbitd.android.toast.ToastTone
 import io.orbitd.android.ui.LocalOrbitColors
@@ -84,6 +85,7 @@ internal fun SessionRunStartCard(app: OrbitApplication, handle: SessionHandle, d
         queuedReason = queuedReason,
         cloneRepository = WorkspaceClone.repositoryOf(detail.obj("workspace")?.text("repoUrl")),
         isAutoRetryError = { EngineErrors.isUsageLimitErrorText(it) || EngineErrors.isRetryableApiErrorText(it) },
+        readerId = LocalAccounts.current.user?.id,
         l10n = l10n,
     ) ?: return
     val api = remember(handle) { TaskApi(app.session, handle) { app.canWrite(handle) } }
@@ -113,10 +115,10 @@ internal fun SessionRunStartCard(app: OrbitApplication, handle: SessionHandle, d
         .padding(10.dp).testTag("session-run-start"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(painterResource(R.drawable.ic_warning), null, Modifier.size(16.dp), tint = warn)
-            Text(SessionRunStart.title(l10n), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold), color = warn)
+            Text(card.title ?: SessionRunStart.title(l10n), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold), color = warn)
         }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(card.why, Modifier.testTag("session-run-start:why"), style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold))
+            if (card.why.isNotEmpty()) Text(card.why, Modifier.testTag("session-run-start:why"), style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold))
             // The body, and after it the page it cites (the region check's Supported regions), in the link colour.
             if (card.body.isNotEmpty() || card.link != null) {
                 Text(buildAnnotatedString {
@@ -137,7 +139,7 @@ internal fun SessionRunStartCard(app: OrbitApplication, handle: SessionHandle, d
                 }
             }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (card.actions.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             card.actions.filter(::drawable).forEach { action ->
                 val enabled = when (action.kind) {
                     SessionRunStart.Kind.START_IT_AGAIN -> fresh && !starting && taskId != null

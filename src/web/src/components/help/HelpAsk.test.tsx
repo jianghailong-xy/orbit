@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { managedRunnerDisplay, type GuideActionCard, type GuideCheck, type GuideCheckOffer, type GuideFeedbackCard, type HelpAskConversation, type HelpAskList, type HelpAskMessage, type HelpAskStuck, type HelpArticleMeta, type HelpIndex, type ManagedRunnerStatus } from '@orbit/shared';
+import { setAccounts } from '../../lib/accounts';
 import { HelpDrawerProvider, useHelpDrawer } from '../../lib/helpDrawer';
 import { GuideProvider, useGuide, type GuideAt } from '../../lib/guide';
 import { rightSlot, useSlotOccupant } from '../../lib/rightSlot';
@@ -599,6 +600,18 @@ describe('the Send feedback card (guide-in-ask board 08)', () => {
     await press('Confirm and send');
     expect(feedback()!.textContent).toContain('✓ Saved to your tasks');
     expect(feedback()!.querySelector('a')!.getAttribute('href')).toBe('/tasks/t-1');
+  });
+
+  it("an admin's own, sent from a team, links to the task in whichever of their accounts has it", async () => {
+    const own = { id: 'a-own', kind: 'PERSONAL', name: 'Alex Li', slug: 'a-own', role: 'OWNER', memberCount: 1, waitingCount: 0 } as const;
+    setAccounts([own, { ...own, id: 'a-team', kind: 'TEAM', name: 'Acme', slug: 'acme' }]);
+    try {
+      offered({ ...DRAFT, state: 'sent', to: { name: 'Alex Li', self: true }, sentAt: AT, taskId: 't-1' });
+      await mount('/', { askSession: 's-ask' });
+      expect(feedback()!.querySelector('a')!.hasAttribute('data-written-link')).toBe(true);
+    } finally {
+      setAccounts(null);
+    }
   });
 
   it('is put away by Dismiss with nothing sent, and an empty report cannot be sent', async () => {

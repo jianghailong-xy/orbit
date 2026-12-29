@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
 import type { ManagedService, ManagedServiceRelease, ManagedServiceState, ManagedServiceStopReason, Prisma, PrismaClient } from '@prisma/client';
 
+import { accountOff } from '../auth/disabled-accounts';
 import { redactSecrets } from '../common/secret-redaction';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { KubeApiError, sandboxPodState, type KubeExec, type KubeResource, type PersistentVolumeClaim, type Pod, type SandboxKubeClient } from './kube-client';
@@ -727,11 +728,11 @@ export class ServiceLifecycle {
   private async step(id: string): Promise<void> {
     const row = await this.db.managedService.findUnique({
       where: { id, deploymentId: this.deploymentId, deletedAt: null },
-      include: { account: { select: { disabledAt: true, preferences: true } } },
+      include: { account: { select: ELIGIBLE_ACCOUNT_SELECT } },
     });
     if (!row) return;
     if (row.stopReason === 'ACCOUNT_DELETED' || row.stopReason === 'ACCOUNT_DISABLED' || row.state === 'DELETED') return this.finishStop(row);
-    if (row.account.disabledAt) return this.requestStop(row, 'ACCOUNT_DISABLED');
+    if (this.accountDisabled(row.account)) return this.requestStop(row, 'ACCOUNT_DISABLED');
     if (row.state === 'STOPPING') return this.finishStop(row);
     if (!this.enabled || !accountServicesEnabled(row.account)) {
       if (TERMINAL_STATES.includes(row.state)) return;
@@ -1474,13 +1475,17 @@ export class ServiceLifecycle {
 
   /** Whether this account may create or operate hosted services (any account that is not disabled and has not turned them off in Settings). */
   async isAccountEligible(accountId: string): Promise<boolean> {
-    const account = await this.db.user.findUnique({ where: { id: accountId }, select: { disabledAt: true, preferences: true } });
-    return Boolean(this.enabled && this.sandbox.preview && account && !account.disabledAt && accountServicesEnabled(account));
+    const account = await this.db.account.findUnique({ where: { id: accountId }, select: ELIGIBLE_ACCOUNT_SELECT });
+    return Boolean(this.enabled && this.sandbox.preview && account && !this.accountDisabled(account) && accountServicesEnabled(account));
   }
 
-  async requireEligible(db: Pick<PrismaClient, 'user'>, accountId: string): Promise<void> {
-    const account = await db.user.findUnique({ where: { id: accountId }, select: { disabledAt: true, preferences: true } });
-    if (!this.enabled || !this.sandbox.preview || !account || account.disabledAt || !accountServicesEnabled(account)) {
+  private accountDisabled(account: EligibleAccount): boolean {
+    return accountOff(account) || (account.kind === 'PERSONAL' && !account.user);
+  }
+
+  async requireEligible(db: Pick<PrismaClient, 'account'>, accountId: string): Promise<void> {
+    const account = await db.account.findUnique({ where: { id: accountId }, select: ELIGIBLE_ACCOUNT_SELECT });
+    if (!this.enabled || !this.sandbox.preview || !account || this.accountDisabled(account) || !accountServicesEnabled(account)) {
       throw new ForbiddenException('Hosted services are unavailable for this account.');
     }
   }
@@ -1764,6 +1769,14 @@ function buildServiceLogsArgs(opts: ServiceLogsOptions): { args: string[]; limit
   args.push('--limit', String(boundedLimit));
   return { args, limit: boundedLimit };
 }
+
+const ELIGIBLE_ACCOUNT_SELECT = {
+  kind: true,
+  closedAt: true,
+  preferences: true,
+  user: { select: { disabledAt: true, preferences: true } },
+} as const satisfies Prisma.AccountSelect;
+type EligibleAccount = Prisma.AccountGetPayload<{ select: typeof ELIGIBLE_ACCOUNT_SELECT }>;
 
 export async function within<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;

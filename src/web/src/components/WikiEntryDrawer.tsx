@@ -50,6 +50,7 @@ import {
 import { useToast } from '../lib/toast';
 import { useLocale } from '../lib/locale';
 import { currentTranslator } from '../lib/localeState';
+import { appUrl } from '../lib/accounts';
 
 /**
  * One entry, as a drawer over the page it was opened from.
@@ -524,7 +525,7 @@ export function WikiTitleSummaryFields({
 
 /** The entry's own link, on the clipboard. Falls back to the plain URL where the API is absent. */
 async function copyEntryLink(spaceSlug: string, entryId: string): Promise<void> {
-  const url = `${window.location.origin}${wikiEntryPath(spaceSlug, entryId)}`;
+  const url = appUrl(wikiEntryPath(spaceSlug, entryId));
   try {
     await navigator.clipboard.writeText(url);
   } catch {

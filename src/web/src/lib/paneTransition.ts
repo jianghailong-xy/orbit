@@ -1,5 +1,6 @@
 import { flushSync } from 'react-dom';
 import { MOBILE_QUERY } from './useMediaQuery';
+import { pagePath } from './accounts';
 
 // Slides the phone layout's session list <-> conversation swap instead of hard-cutting it.
 //
@@ -76,7 +77,7 @@ export function installPaneSlideOnPopState(): void {
     const split = document.querySelector('.workspace-split');
     if (!split) return;
     const leaving = split.classList.contains('show-conversation');
-    const entering = showsConversation(window.location.pathname);
+    const entering = showsConversation(pagePath());
     if (leaving === entering) return;
     if (event.hasUAVisualTransition) {
       split.classList.toggle('show-conversation', entering);

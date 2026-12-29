@@ -25,6 +25,7 @@ import io.orbitd.android.core.i18n.generated.Common
 import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.ObjectId
+import io.orbitd.android.teams.LocalAccounts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -252,6 +253,8 @@ internal fun DeepSeekKeyPage(api: ManagementApi, revision: Long, providerId: Str
     val scope = rememberCoroutineScope()
     val uri = LocalUriHandler.current
     val now = rememberNow(60_000)
+    // A team's keys are its admins' to change.
+    val manages = LocalAccounts.current.manages
     var key by remember(providerId) { mutableStateOf<JsonObject?>(null) }
     var gone by remember(providerId) { mutableStateOf(false) }
     var failure by remember(providerId) { mutableStateOf<String?>(null) }
@@ -327,10 +330,9 @@ internal fun DeepSeekKeyPage(api: ManagementApi, revision: Long, providerId: Str
             BalanceValueRow(KeyEngines.protocolLabel(l10n), KeyEngines.protocol(provider.str("runtime")))
             providerKeyLine(provider)?.let { HorizontalDivider(); BalanceValueRow(DeepSeekBalance.defaultModel(l10n), it) }
             DeepSeekBalance.endpointHost(provider)?.let { HorizontalDivider(); BalanceValueRow(DeepSeekBalance.endpoint(l10n), it) }
-            HorizontalDivider()
-            TextButton(onClick = { editing = true }) { Text(KeyEdit.edit(l10n)) }
+            if (manages) { HorizontalDivider(); TextButton(onClick = { editing = true }) { Text(KeyEdit.edit(l10n)) } }
         }
-        FormSection(l10n.t(Settings.dangerZone), headerColor = Ink.red, footer = deleteFailure) {
+        if (manages) FormSection(l10n.t(Settings.dangerZone), headerColor = Ink.red, footer = deleteFailure) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { confirmingDelete = true }, enabled = !deleting,
                     colors = ButtonDefaults.textButtonColors(contentColor = Ink.red)) { Text(KeyEdit.delete(l10n)) }

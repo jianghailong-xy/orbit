@@ -53,7 +53,8 @@ final class AccountSignInMethodsTests: XCTestCase {
     }
 
     /// The Mac's Profile draws the web's `SignInMethodsCard` from this field (macOS only, in a macOS-only file): the
-    /// same title, rows, labels and badge words, and Change on the Password row opens Change password.
+    /// same title, rows, labels and badge words, and Change on the Password row opens Change password. For an account
+    /// whose only way in is Google the two sentences differ: the web has a Set password button, the Mac has none.
     func testTheMacProfileDrawsTheWebsCardFromIt() throws {
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<4 { root.deleteLastPathComponent() }  // src/macos
@@ -74,13 +75,18 @@ final class AccountSignInMethodsTests: XCTestCase {
             ("settings.passwordNotSetDetail", OrbitL10n.Settings.passwordNotSetDetail),
             ("settings.notConnected", OrbitL10n.Settings.notConnected),
             ("settings.googleOff", OrbitL10n.Settings.googleOff),
-            ("settings.googleOnlyWayIn", OrbitL10n.Settings.googleOnlyWayIn),
             ("settings.statusSet", OrbitL10n.Settings.statusSet),
             ("settings.statusNotSet", OrbitL10n.Settings.statusNotSet),
             ("settings.changeAction", OrbitL10n.Settings.changeAction),
         ] {
             XCTAssertTrue(web.contains("'\(webKey)'"), "the web no longer uses \(webKey)")
             XCTAssertTrue(mac.contains("OrbitL10n.Settings.\(webKey.split(separator: ".").last!)"), "the Mac does not use \(webKey)")
+            XCTAssertFalse(en.t(swiftKey).isEmpty)
+            XCTAssertFalse(zh.t(swiftKey).isEmpty)
+        }
+        XCTAssertTrue(web.contains("'settings.googleOnlyWayInSetPassword'"), "the web no longer uses settings.googleOnlyWayInSetPassword")
+        XCTAssertTrue(mac.contains("OrbitL10n.Settings.googleOnlyWayIn)"), "the Mac does not use settings.googleOnlyWayIn")
+        for swiftKey in [OrbitL10n.Settings.googleOnlyWayIn, OrbitL10n.Settings.googleOnlyWayInSetPassword] {
             XCTAssertFalse(en.t(swiftKey).isEmpty)
             XCTAssertFalse(zh.t(swiftKey).isEmpty)
         }

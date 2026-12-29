@@ -734,8 +734,8 @@ async function explainLookup(h: Harness, ownerId: string, spaceId: string): Prom
     nearNeighbours: (tx: unknown, owner: string, space: string, draft: Record<string, unknown>, exclude: string | null) => Promise<unknown>;
   }).nearNeighbours.bind(h.service);
   await lookup(recorder, ownerId, spaceId, { title: DRAFT.title, summary: DRAFT.summary }, null);
-  assert.equal(captured.length, 1, 'the lookup is one statement');
-  const statement = captured[0];
+  assert.equal(captured.length, 2, 'whether the account is a team, and the lookup, which is one statement');
+  const statement = captured[1];
   const json = await h.sql.query<{ 'QUERY PLAN': Array<{ Plan: PlanNode }> }>(
     `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${statement.text}`,
     statement.values as unknown[],
@@ -1086,8 +1086,9 @@ async function explainRead(h: Harness, ownerId: string, spaceId: string, drafts:
     },
     wikiChangesetOp: { findMany: () => Promise.resolve([]) },
   };
-  await ChangesetNeighbours.read(recorder as never, ownerId, spaceId, drafts);
-  const statement = captured[0];
+  await ChangesetNeighbours.read(recorder as never, ownerId, spaceId, drafts, null);
+  // The first asks whether the account is a team.
+  const statement = captured[1];
   const json = await h.sql.query<{ 'QUERY PLAN': Array<{ Plan: PlanNode }> }>(
     `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${statement.text}`,
     statement.values as unknown[],

@@ -652,6 +652,157 @@
   </ul>
 </section>
 
+<!-- ================= BOARD 7: invitations + Push as me ================= -->
+<section class="board" id="b7">
+  <h2>Joining a team, its members, and whether it may push under your name</h2>
+  <p class="lead">An invitation link opens one page. The question about pushing waits with everything else that waits on you in that team, and the same choice stays in Settings.</p>
+
+  <div class="row">
+    <div class="col">
+      <span class="tag new">㉓ Opening an invitation, signed in</span>
+      <div class="win" style="height:330px;align-items:center;justify-content:center;background:#f6f7f9">
+        <div class="card" style="width:360px;padding:24px 26px">
+          <p class="t" style="font-size:17px">Join a team on Orbit</p>
+          <div class="ln">You are signed in as <b>mei@acme.com</b>. Joining adds the team beside your own account. Your own work stays yours, and nobody in the team can see it.</div>
+          <div class="btns" style="margin-top:18px"><span class="btn">Not now</span><span class="btn p">Join the team</span></div>
+        </div>
+      </div>
+      <p class="cap">Signed out, the page says "Sign in to join the team" with one button, and comes back here afterwards. Accepted, it opens the team.</p>
+    </div>
+    <div class="col">
+      <span class="tag new">㉔ When it cannot be accepted</span>
+      <div class="win" style="height:330px;flex-direction:column;justify-content:center;gap:12px;background:#f6f7f9;padding:0 34px">
+        <div class="card"><p class="t">This invitation is for another address</p><div class="ln">It was sent to a different email than the one you are signed in with. Sign in with that address, or ask for a new invitation.</div><div class="btns" style="margin-top:8px"><span class="btn">Use another account</span></div></div>
+        <div class="card"><p class="t">This invitation has expired</p><div class="ln">Invitations last 7 days. Ask an owner or admin of the team for a new one.</div></div>
+        <div class="card"><p class="t">This invitation is no longer valid</p><div class="ln">It was used or withdrawn. Ask an owner or admin of the team for a new one.</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="row" style="margin-top:26px">
+    <div class="col">
+      <span class="tag new">㉕ Settings: members and invitations</span>
+      <div class="win" style="height:410px">
+        <div class="side team" style="width:186px;flex-basis:186px">
+          <div class="nav" style="padding-top:14px"><div class="it">‹ Back to Orbit</div></div>
+          <div class="grp">You</div>
+          <div class="nav"><div class="it">General</div><div class="it">Notifications</div></div>
+          <div class="grp">Acme</div>
+          <div class="nav"><div class="it on">Members</div><div class="it">Visibility</div><div class="it">Pushing to GitHub</div></div>
+        </div>
+        <div class="main"><div class="body">
+          <b style="font-size:16px">Members</b>
+          <div style="display:flex;gap:8px;margin:12px 0 6px"><span class="btn" style="flex:1;color:#8a909c">name@company.com</span><span class="btn">Member ▾</span><span class="btn p">Invite</span></div>
+          <div class="tr"><span class="pa">H</span><span class="tt">Hailong<span>you</span></span><span class="st">Owner</span></div>
+          <div class="tr"><span class="pa m">M</span><span class="tt">Mei<span>mei@acme.com</span></span><span class="st">Admin ▾</span></div>
+          <div class="tr"><span class="pa j">J</span><span class="tt">Jun<span>jun@acme.com</span></span><span class="st">Member ▾</span></div>
+          <div class="grp" style="padding:16px 0 2px">Invited</div>
+          <div class="tr"><span class="tt">lee@acme.com<span>Viewer · expires in 6 days</span></span><span class="lnk">Withdraw</span></div>
+        </div></div>
+      </div>
+      <p class="cap">When Orbit has no email set up, the invitation's link is shown once with a Copy button, to send by hand.</p>
+    </div>
+    <div class="col">
+      <span class="tag new">㉖ "Waiting on you" in the team: may it push under your name?</span>
+      <div class="win" style="height:410px">
+        <div class="main">
+          <div class="hdr">Waiting on you <span class="chip"><span class="mini">A</span>Acme</span></div>
+          <div class="body">
+            <div class="card">
+              <p class="t">Let Acme push to GitHub under your name?</p>
+              <div class="ln">When work you answer for lands, Orbit would push it to GitHub as you.</div>
+              <ul class="ln" style="margin:8px 0;padding-left:18px">
+                <li>For each push, a short-lived GitHub token of yours goes to the team's machine.</li>
+                <li>That token can reach every repository Orbit's GitHub App lets you reach, which may include repositories outside Acme.</li>
+                <li>If you don't allow it, your work still lands, through a pull request.</li>
+              </ul>
+              <div class="ln" style="margin-bottom:10px">You can change this in Settings → Acme → Pushing to GitHub.</div>
+              <div class="btns"><span class="btn">Don't allow</span><span class="btn p">Allow</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="row ph4" style="margin-top:26px">
+    <div class="col">
+      <span class="tag new">㉗ iPhone: the question</span>
+      <div class="phone">
+        <div class="sb"><span>9:41</span><span>●●●</span></div>
+        <div class="ph-top"><span class="back">‹</span><span class="ttl">Waiting on you</span><span class="chip"><span class="mini">A</span>Acme</span></div>
+        <div class="ph-body">
+          <div class="card" style="border-radius:16px">
+            <p class="t" style="font-size:17px">Let Acme push to GitHub under your name?</p>
+            <div class="ln" style="font-size:15px">When work you answer for lands, Orbit would push it to GitHub as you.</div>
+            <ul class="ln" style="margin:10px 0;padding-left:18px;font-size:15px">
+              <li>For each push, a short-lived GitHub token of yours goes to the team's machine.</li>
+              <li>That token can reach every repository Orbit's GitHub App lets you reach, which may include repositories outside Acme.</li>
+              <li>If you don't allow it, your work still lands, through a pull request.</li>
+            </ul>
+            <div class="ln" style="margin-bottom:14px">You can change this in Settings → Acme → Pushing to GitHub.</div>
+            <div class="btns"><span class="btn" style="flex:1;text-align:center">Don't allow</span><span class="btn p" style="flex:1;text-align:center">Allow</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="col">
+      <span class="tag new">㉘ iPhone Settings: the same choice</span>
+      <div class="phone">
+        <div class="sb"><span>9:41</span><span>●●●</span></div>
+        <div class="ph-top"><span class="back">‹</span><span class="ttl">Pushing to GitHub</span><span style="width:22px"></span></div>
+        <div class="ph-body">
+          <div class="grp" style="padding:0 2px 10px;font-size:12.5px">When your work lands in Acme</div>
+          <div class="opt on"><i class="rd"></i><div><b>Through a pull request</b><span>Nothing of yours goes to the team's machine.</span></div></div>
+          <div class="opt"><i class="rd"></i><div><b>Push under my name</b><span>For each push, a short-lived GitHub token of yours goes to the team's machine. It can reach every repository Orbit's GitHub App lets you reach, which may include repositories outside Acme.</span></div></div>
+          <p class="cap">Your own choice in Acme. Nobody else can make it for you.</p>
+        </div>
+      </div>
+    </div>
+    <div class="col">
+      <span class="tag new">㉙ Web Settings: the same choice</span>
+      <div class="win" style="height:330px;width:600px"><div class="main"><div class="body">
+        <b style="font-size:16px">Pushing to GitHub</b>
+        <p class="cap" style="margin:4px 0 12px">When work you answer for lands in Acme.</p>
+        <div class="opt on"><i class="rd"></i><div><b>Through a pull request</b><span>Nothing of yours goes to the team's machine.</span></div></div>
+        <div class="opt"><i class="rd"></i><div><b>Push under my name</b><span>For each push, a short-lived GitHub token of yours goes to the team's machine. It can reach every repository Orbit's GitHub App lets you reach, which may include repositories outside Acme.</span></div></div>
+        <p class="cap">Your own choice in Acme. Nobody else can make it for you.</p>
+      </div></div></div>
+    </div>
+  </div>
+  <div class="row" style="margin-top:26px">
+    <div class="col">
+      <span class="tag new">㉚ Moving a task into a team, or asking to take one out</span>
+      <div class="win" style="height:auto;width:600px"><div class="main"><div class="body">
+        <div class="card"><div class="t">Move task to Acme</div>
+          <p class="cap" style="margin:0 0 8px">“Read up on passkeys”</p>
+          <div class="where"><span class="chip me"><span class="mini">H</span>Personal</span>→<span class="chip"><span class="mini">A</span>Acme</span><span>Still only you · it becomes Acme's</span></div>
+          <p class="cap">It stays with Acme if you leave the team. Sharing it with the team is a separate step.</p>
+          <div class="btns"><span class="btn">Keep it personal</span><span class="btn p">Move</span></div></div>
+        <div class="card" style="margin-top:12px"><div class="t">Move task to Personal</div>
+          <p class="cap" style="margin:0 0 8px">“Find the flaky checkout test”</p>
+          <div class="where"><span class="chip"><span class="mini">A</span>Acme</span>→<span class="chip me"><span class="mini">J</span>Personal</span><span>Only you see it there</span></div>
+          <p class="cap">An admin of Acme decides. They see that you ask, and not what is in the task.</p>
+          <div class="btns"><span class="btn">Keep it in Acme</span><span class="btn p">Ask to move</span></div></div>
+      </div></div></div>
+    </div>
+    <div class="col">
+      <span class="tag new">㉛ "Waiting on you" for an owner or admin</span>
+      <div class="win" style="height:auto;width:600px"><div class="main"><div class="body">
+        <div class="card"><div class="t">Jun asks to move a task out of Acme</div>
+          <p class="cap">It would leave the team for their own account. What is in it is not shown here.</p>
+          <div class="btns"><span class="btn">Decline</span><span class="btn p">Approve</span></div></div>
+      </div></div></div>
+    </div>
+  </div>
+  <ul class="notes">
+    <li><i>25</i><span>The link carries its secret after the <code>#</code>, which a browser never sends to a server. The page takes it out of the address at once, so it stays out of logs and history.</span></li>
+    <li><i>26</i><span>An owner or admin invites, changes roles and withdraws. An admin cannot make, change or remove an owner. For everybody else the list is read only, and the controls are not drawn.</span></li>
+    <li><i>27</i><span>The question shows only in a team, only while it is unanswered, and only when an answer would change something. A viewer is never asked, and there is nothing of it in a personal account.</span></li>
+    <li><i>28</i><span>From the task's own menu, for a task that stands alone and has not started. That is all the server moves today: moving a session (⑥) needs a route of its own.</span></li>
+  </ul>
+</section>
+
 <!-- ================= BOARD 6: rules + questions ================= -->
 <section class="board" id="b6">
   <h2>Rules, and what it would touch</h2>
@@ -679,6 +830,399 @@
       <li><b>Visibility default:</b> each member sets their own (⑱). An Admin cannot set or require one for the team.</li>
     </ol>
   </div>
+</section>
+
+<!-- ================= BOARD 8: a member's own runner in a team ================= -->
+<section class="board" id="b8">
+  <h2>A member's own runner, added to a team</h2>
+  <p class="lead"><code>docs/team-design.md</code> §6.1. A team has its own runners. A member's laptop does team work only after its person adds it,
+    behind a card, and then only the work they asked for. A second switch on the same card opens it to the rest of the team. Every sentence in the
+    card and in the notice comes from the server, so the three clients say the same.</p>
+  <div class="row">
+    <div class="col">
+      <span class="tag new">㉜ The runner's page: a row for each team you are in</span>
+      <div class="win" style="height:410px">
+        <div class="side" style="width:150px;flex-basis:150px">
+          <div class="grp">You</div>
+          <div class="nav"><div class="it">General</div><div class="it">Notifications</div></div>
+          <div class="grp">Runners</div>
+          <div class="nav"><div class="it on">hailong-mbp</div><div class="it">build-box</div></div>
+        </div>
+        <div class="main">
+          <div class="hdr"><span style="white-space:nowrap">hailong-mbp</span> <span class="vis" style="background:#e5f6ea;color:#1a7f3c">Online</span></div>
+          <div class="body" style="padding-top:10px">
+            <div class="grp" style="padding:2px 0 6px">Workspaces on this machine</div>
+            <div class="tr"><span class="tt">orbit<span>~/src/orbit</span></span><span class="st">›</span></div>
+            <div class="grp" style="padding:16px 0 6px">Teams</div>
+            <div class="tr"><span class="tt">Acme<span>Not added. None of its work runs here.</span></span><span class="btn">Add…</span></div>
+            <div class="tr"><span class="tt">Lab<span>Takes only the work you ask for</span></span><span class="btn">Change…</span></div>
+          </div>
+        </div>
+      </div>
+      <span class="mk" style="left:144px;top:178px">29</span>
+    </div>
+
+    <div class="col">
+      <span class="tag new">㉝ The card</span>
+      <div class="win" style="height:410px;background:#f0f1f4">
+        <div class="body" style="padding:22px 20px">
+          <div class="card" style="box-shadow:0 10px 30px rgba(20,30,50,.16)">
+            <div class="t" style="font-size:15px">Add to Acme</div>
+            <div class="ln" style="margin-bottom:8px;color:var(--ink)">The team's agents will run on this machine with the files and logins of the account its runner uses.</div>
+            <div class="ln" style="margin-bottom:10px">The runner takes only the work you ask for.</div>
+            <div class="opt" style="align-items:flex-start"><div style="flex:1"><b>Open it to the rest of the team</b><span>It then takes every member's work, on the team's keys and never on your own engine sign-ins. Their agents get the same files and logins, and can read and act on your own team sessions that run here.</span></div>
+              <i style="flex:0 0 32px;height:18px;border-radius:9px;background:#d0d3d9;margin-top:2px;position:relative"><i style="position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff"></i></i></div>
+            <div class="ln" style="margin:8px 0 12px">You can take the runner back at any time. No new team work starts here then, and what is already running finishes.</div>
+            <div class="btns"><span class="btn">Cancel</span><span class="btn p">Add</span></div>
+          </div>
+        </div>
+      </div>
+      <span class="mk" style="left:6px;top:98px">30</span>
+      <span class="mk" style="left:6px;top:196px">31</span>
+    </div>
+
+    <div class="col">
+      <span class="tag new">㉞ Open to the team: the page says what that means</span>
+      <div class="win" style="height:410px">
+        <div class="main">
+          <div class="hdr">hailong-mbp <span class="vis" style="background:#e5f6ea;color:#1a7f3c">Online · 3 of 4 running</span></div>
+          <div class="body" style="padding-top:12px">
+            <div class="where pv" style="align-items:flex-start;margin-top:0"><span>This runner is open to Acme, so other members' agents also run on this machine, as the same machine account. A private session leaves its worktree and the engine's memory here: an agent of another member can read them, and can act on that session. Orbit does not keep them apart on one machine. Run work that must stay private on a runner only you use.</span></div>
+            <div class="grp" style="padding:14px 0 6px">Teams</div>
+            <div class="tr"><span class="tt">Acme<span>Open to the whole team</span></span><span class="btn">Change…</span></div>
+            <div class="tr"><span class="tt">Lab<span>Takes only the work you ask for</span></span><span class="btn">Change…</span></div>
+          </div>
+        </div>
+      </div>
+      <span class="mk" style="left:-10px;top:96px">32</span>
+    </div>
+  </div>
+
+  <div class="row ph4" style="gap:12px;margin-top:26px">
+    <div class="col">
+      <span class="tag new">㉟ iPhone: the runner's page</span>
+      <div class="phone">
+        <div class="sb"><span>9:41</span><span>●●●</span></div>
+        <div class="ph-top"><span class="back">‹</span><span class="ttl">hailong-mbp</span><span style="width:22px"></span></div>
+        <div class="ph-body">
+          <div class="where pv" style="font-size:14px;margin-top:0">This runner is open to Lab, so other members' agents also run on this machine, as the same machine account. A private session leaves its worktree and the engine's memory here: an agent of another member can read them, and can act on that session. Orbit does not keep them apart on one machine. Run work that must stay private on a runner only you use.</div>
+          <div class="grp" style="padding:16px 2px 6px;font-size:12.5px">Teams</div>
+          <div class="tr"><span class="tt">Acme<span>Not added. None of its work runs here.</span></span><span class="st">›</span></div>
+          <div class="tr"><span class="tt">Lab<span>Open to the whole team</span></span><span class="st">›</span></div>
+        </div>
+      </div>
+      <span class="mk" style="left:-10px;top:296px">33</span>
+    </div>
+    <div class="col">
+      <span class="tag new">㊱ Tap a team: the card</span>
+      <div class="phone">
+        <div class="sb"><span>9:41</span><span>●●●</span></div>
+        <div class="ph-top"><span class="back">‹</span><span class="ttl">hailong-mbp</span><span style="width:22px"></span></div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <h3>Add to Acme</h3>
+          <p class="note" style="color:var(--ink)">The team's agents will run on this machine with the files and logins of the account its runner uses.</p>
+          <p class="note">The runner takes only the work you ask for.</p>
+          <div class="opt" style="margin:0 6px 12px"><div style="flex:1"><b>Open it to the rest of the team</b><span>It then takes every member's work, on the team's keys and never on your own engine sign-ins. Their agents get the same files and logins, and can read and act on your own team sessions that run here.</span></div>
+            <i style="flex:0 0 46px;height:28px;border-radius:14px;background:#d0d3d9;position:relative"><i style="position:absolute;left:2px;top:2px;width:24px;height:24px;border-radius:50%;background:#fff"></i></i></div>
+          <p class="note">You can take the runner back at any time. No new team work starts here then, and what is already running finishes.</p>
+          <span class="wide">Add</span>
+        </div>
+      </div>
+    </div>
+    <div class="col">
+      <span class="tag new">㊲ The same card later: Take back</span>
+      <div class="phone">
+        <div class="sb"><span>9:41</span><span>●●●</span></div>
+        <div class="ph-top"><span class="back">‹</span><span class="ttl">hailong-mbp</span><span style="width:22px"></span></div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <h3>Lab</h3>
+          <p class="note" style="color:var(--ink)">The team's agents will run on this machine with the files and logins of the account its runner uses.</p>
+          <div class="opt on" style="margin:0 6px 12px"><div style="flex:1"><b>Open it to the rest of the team</b><span>It then takes every member's work, on the team's keys and never on your own engine sign-ins. Their agents get the same files and logins, and can read and act on your own team sessions that run here.</span></div>
+            <i style="flex:0 0 46px;height:28px;border-radius:14px;background:#1a7f3c;position:relative"><i style="position:absolute;right:2px;top:2px;width:24px;height:24px;border-radius:50%;background:#fff"></i></i></div>
+          <p class="note">You can take the runner back at any time. No new team work starts here then, and what is already running finishes.</p>
+          <span class="wide">Save</span>
+          <p style="text-align:center;color:var(--red);font-weight:600;margin:16px 0 0">Take back</p>
+        </div>
+      </div>
+      <span class="mk" style="left:-10px;top:566px">34</span>
+    </div>
+    <div class="col" style="flex:1 1 0">
+      <span class="tag new">㊳ The team's side: runners members added</span>
+      <div class="win" style="height:300px">
+        <div class="side team" style="width:120px;flex-basis:120px">
+          <div class="grp">Acme</div>
+          <div class="nav"><div class="it">Members</div><div class="it on">Runners</div></div>
+        </div>
+        <div class="main">
+          <div class="hdr">Runners</div>
+          <div class="body" style="padding:8px 14px">
+            <div class="tr"><span class="tt">acme-build<span>The team's</span></span></div>
+            <div class="grp" style="padding:14px 0 4px">Added by members</div>
+            <div class="tr"><span class="tt">hailong-mbp<span>Takes only Hailong's work</span></span></div>
+            <div class="tr"><span class="tt">mei-desktop<span>Mei's · open to the whole team</span></span></div>
+          </div>
+        </div>
+      </div>
+      <span class="mk" style="left:-10px;top:186px">35</span>
+    </div>
+  </div>
+
+  <ul class="notes">
+    <li><i>29</i><span><b>Teams</b> is on the page of a runner in your personal account, and lists only teams you are in. Someone in no team never sees it, and neither does a Cloud Machine's page, which cannot be added.</span></li>
+    <li><i>30</i><span><b>The card says it first:</b> the team's agents run with this machine account's files and logins. Nothing of the team's runs here before "Add".</span></li>
+    <li><i>31</i><span><b>The second switch</b> is off. Opening the runner is its own decision, and the hint says what it gives the other members, your own team sessions on this machine included, and what Orbit keeps yours: your engine sign-ins (§6.2).</span></li>
+    <li><i>32</i><span><b>The notice</b> stands under the title of every runner that other members' agents also run on: a team's own, and yours while it is open.</span></li>
+    <li><i>33</i><span>A row names what the runner does for that team. Tapping it opens the card.</span></li>
+    <li><i>34</i><span><b>Take back</b> is on the same card, at any time and whatever your role in the team is now. "Add…" puts the runner back.</span></li>
+    <li><i>35</i><span>The team sees which runners members added, whose they are and whether they are open. Nobody but its person changes that, Admins included. The server answers this list (<code>GET /runners/added</code>); no client draws it yet.</span></li>
+  </ul>
+</section>
+
+<!-- ================= BOARD 9: an owner deletes the team ================= -->
+<section class="board" id="b9">
+  <h2>An owner deletes the team</h2>
+  <p class="lead">The team closes at once and its data is erased within 30 days, like deleting your own account. The confirmation says what goes, who loses access and by when, and asks for the team's name.</p>
+
+  <div class="row">
+    <div class="col">
+      <span class="tag new">㊴ Settings: at the end of Members, for an owner only</span>
+      <div class="win" style="height:470px">
+        <div class="side team" style="width:186px;flex-basis:186px">
+          <div class="nav" style="padding-top:14px"><div class="it">‹ Back to Orbit</div></div>
+          <div class="grp">You</div>
+          <div class="nav"><div class="it">General</div><div class="it">Notifications</div></div>
+          <div class="grp">Acme</div>
+          <div class="nav"><div class="it on">Members</div><div class="it">Visibility</div><div class="it">Pushing to GitHub</div></div>
+        </div>
+        <div class="main"><div class="body">
+          <b style="font-size:16px">Members</b>
+          <div class="grp" style="padding:12px 0 2px">In the team</div>
+          <div class="tr"><span class="pa">H</span><span class="tt">Hailong<span>You</span></span><span class="st">Owner</span></div>
+          <div class="tr"><span class="pa m">M</span><span class="tt">Mei<span>mei@acme.com</span></span><span class="st">Admin ▾</span></div>
+          <div class="tr"><span class="pa j">J</span><span class="tt">Jun<span>jun@acme.com</span></span><span class="st">Member ▾</span></div>
+          <div class="grp" style="padding:20px 0 6px">Delete team</div>
+          <div class="card" style="display:flex;align-items:center;gap:14px"><div style="flex:1"><p class="t">Delete Acme</p><div class="ln">Every member loses access at once, and everything the team owns is erased within 30 days.</div></div><span class="btn" style="color:var(--red);border-color:var(--red);white-space:nowrap">Delete team…</span></div>
+        </div></div>
+      </div>
+      <span class="mk" style="left:174px;top:364px">36</span>
+    </div>
+    <div class="col">
+      <span class="tag new">㊵ The confirmation</span>
+      <div class="win" style="height:470px;align-items:center;justify-content:center">
+        <div class="scrim"></div>
+        <div class="card" style="position:relative;z-index:2;width:480px;box-sizing:border-box;padding:20px 24px">
+          <p class="t" style="font-size:17px">Delete Acme?</p>
+          <div class="ln" style="font-size:14px;color:var(--ink)">All 3 members lose access at once, you included. Everything the team owns is erased by <b>January 28, 2027</b>. This can't be undone.</div>
+          <ul class="ln" style="margin:10px 0;padding-left:18px">
+            <li>Its projects, tasks, sessions, workspaces, wiki and files are erased.</li>
+            <li>Running sessions, schedules, Cloud Machines and sandboxes stop now.</li>
+            <li>Invitations, access tokens, share links and provider keys stop working now.</li>
+            <li>Members keep their own accounts, runners and sign-ins. A runner somebody added goes back to serving only them.</li>
+          </ul>
+          <div style="font-size:13px;font-weight:600;margin:12px 0 5px">Type Acme to confirm</div>
+          <div style="border:1px solid #d5d9df;border-radius:7px;height:30px"></div>
+          <div class="btns" style="margin-top:16px"><span class="btn">Cancel</span><span class="btn" style="background:#f3b5b7;border-color:#f3b5b7;color:#fff">Delete team</span></div>
+        </div>
+      </div>
+      <span class="mk" style="left:28px;top:344px">37</span>
+    </div>
+  </div>
+
+  <ul class="notes">
+    <li><i>36</i><span>Only an owner sees it. For an admin, a member or a viewer nothing is drawn, and the server refuses them too.</span></li>
+    <li><i>37</i><span><b>Delete team</b> stays off until the name matches, and the server checks it again. Afterwards Orbit opens the owner's personal account.</span></li>
+  </ul>
+</section>
+
+<!-- ================= BOARD 10: a team's pool and keys ================= -->
+<section class="board" id="b10">
+  <style>.hd10 { display:flex; align-items:center; gap:6px; margin:18px 0 4px; font-size:13.5px; } .hd10 .st { margin-left:auto; font-size:12px; color:var(--ink3); }
+    .tr small { color:var(--ink3); } .sw10 { width:28px; height:16px; border-radius:8px; background:#1f2329; position:relative; flex:none; } .sw10::after { content:''; position:absolute; right:2px; top:2px; width:12px; height:12px; border-radius:50%; background:#fff; }</style>
+  <h2>A team's pool and keys, and moving a shared pool into a team</h2>
+  <p class="lead"><code>docs/team-design.md</code> §6.2. A team's pool belongs to the team: its people are the members, and its admins are the team's admins.
+    A pool is moved once, on the web. Every sentence on the card comes from the server.</p>
+  <div class="row">
+    <div class="col">
+      <span class="tag new">㊶ Your own shared pool, for somebody who runs a team</span>
+      <div class="win" style="height:auto"><div class="main"><div class="body"><div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1"><b style="font-size:16px">Codex keys</b><div class="cap" style="margin:2px 0 0;font-size:12.5px">Codex pool · Me and 2 people · 3 of 3 accounts available</div></div><span class="btn p" style="white-space:nowrap">+ Add account</span></div><p class="cap">Accounts, and Who can use it, as they are today.</p><div class="hd10"><b>Move to a team</b></div><div class="tr" style="border:1px solid var(--line);border-radius:10px;padding:10px 12px"><span class="tt">Give this pool to a team<span>Everyone in the team can use it, for the team’s work only. You see what changes before it moves.</span></span><span class="btn">Choose a team ▾</span></div><div class="menu" style="position:static;width:180px;margin:6px 0 0 auto"><div class="mi"><span class="tm">A</span><span class="nm">Acme</span></div></div><div class="hd10" style="color:var(--red)"><b>Danger zone</b></div><div class="tr"><span class="tt">Delete pool</span><span class="btn">Delete pool</span></div></div></div></div>
+      <p class="cap">Not there for a pool somebody else made, or for a person who is an owner or admin of no team.</p>
+    </div>
+    <div class="col">
+      <span class="tag new">㊷ The card</span>
+      <div class="card" style="padding:18px 20px"><p class="t" style="font-size:16px">Move "Codex keys" to Acme?</p><ul class="ln" style="margin:8px 0 14px;padding-left:18px"><li style="margin:0 0 6px">Its people become the 3 members of Acme. Anyone who joins the team later is added, and the team's admins are the pool's admins.</li><li style="margin:0 0 6px">Lin Wei is not in Acme and will lose the pool, and 1 key they put in will be removed.</li><li style="margin:0 0 6px">2 keys already in it will run the work of everyone in Acme. Limits set on a key stay.</li><li style="margin:0 0 6px">1 ChatGPT account will be signed out of it. Orbit never moves a subscription sign-in into a team; members can sign in again there.</li><li style="margin:0 0 6px">Only work in Acme can use it from then on. Conversations in a personal account that use it stop until they are given another provider.</li><li style="margin:0 0 6px">It cannot be moved back.</li></ul><div class="btns"><span class="btn">Cancel</span><span class="btn p">Move to Acme</span></div></div>
+      <p class="cap">"Move to Acme" sends back what this card was read from. Moved, the pool opens in Acme.</p>
+    </div>
+    <div class="col">
+      <span class="tag new">㊸ It changed while it was open</span>
+      <div class="card" style="padding:18px 20px"><p class="t" style="font-size:16px">Move "Codex keys" to Acme?</p><p class="where" style="background:var(--amberbg);color:#8a4b08">The pool or the team changed since you read this. Check what moving it does now, and confirm again.</p><ul class="ln" style="margin:8px 0 14px;padding-left:18px"><li style="margin:0 0 6px">Its people become the 4 members of Acme. Anyone who joins the team later is added, and the team's admins are the pool's admins.</li><li style="margin:0 0 6px">2 keys already in it will run the work of everyone in Acme. Limits set on a key stay.</li><li style="margin:0 0 6px">1 ChatGPT account will be signed out of it. Orbit never moves a subscription sign-in into a team; members can sign in again there.</li><li style="margin:0 0 6px">Only work in Acme can use it from then on. Conversations in a personal account that use it stop until they are given another provider.</li><li style="margin:0 0 6px">It cannot be moved back.</li></ul><div class="btns"><span class="btn">Cancel</span><span class="btn p">Move to Acme</span></div></div>
+      <p class="cap">The new card is read and shown. Nothing moves until "Move to Acme" is pressed again.</p>
+    </div>
+  </div>
+  <div class="row" style="margin-top:26px">
+    <div class="col">
+      <span class="tag new">㊹ The team's pool, for an owner or admin</span>
+      <div class="win" style="height:auto"><div class="side team" style="width:164px;flex-basis:164px"><div class="nav" style="padding-top:14px"><div class="it">‹ Back to Orbit</div></div><div class="grp">Acme</div><div class="nav"><div class="it">Members</div><div class="it">Visibility</div></div><div class="grp">Providers</div><div class="nav"><div class="it">API keys</div><div class="it on">Account pools</div></div></div><div class="main"><div class="body"><div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1"><b style="font-size:16px">Codex keys</b><div class="cap" style="margin:2px 0 0;font-size:12.5px">Codex pool · Everyone in Acme · 2 of 2 accounts available</div></div><span class="btn p" style="white-space:nowrap">+ Add account</span></div><div class="hd10"><b>Accounts</b> 2</div><div class="tr"><span class="pa">H</span><span class="tt">orbit-org-1<span>Hailong · sk-…AB12</span></span><span class="st">Available</span><span class="st" style="width:14px">⋯</span></div><div class="tr"><span class="pa j">J</span><span class="tt">jun-org<span>Jun · sk-…77QX</span></span><span class="st">Available</span><span class="st" style="width:14px">⋯</span></div><div class="hd10"><b>Who can use it</b> 3<span class="st">Share of this month’s API key use</span></div><div class="tr"><span class="pa">H</span><span class="tt">Hailong <small>you</small> <small><b>ADMIN</b></small><span>1 key · 12 sessions</span></span><span class="st">58%</span></div><div class="tr"><span class="pa m">M</span><span class="tt">Mei <small><b>ADMIN</b></small><span>No key · 6 sessions</span></span><span class="st">27%</span></div><div class="tr"><span class="pa j">J</span><span class="tt">Jun<span>1 key · 3 sessions</span></span><span class="st">15%</span></div><p class="cap" style="margin:8px 0 0">These are the members of Acme. People join and leave the pool with the team. <span class="lnk">Team members</span></p><div class="tr"><span class="tt">Members can add their own API keys<span>Off: only admins put keys in.</span></span><span class="sw10"></span></div><div class="tr"><span class="tt">Members can add their own ChatGPT accounts<span>Off: only admins sign ChatGPT accounts in.</span></span><span class="sw10"></span></div><div class="hd10" style="color:var(--red)"><b>Danger zone</b></div><div class="tr"><span class="tt">Delete pool<span>Its keys and ChatGPT sign-ins are deleted from the Orbit server, and nobody in Acme can run on it.</span></span><span class="btn">Delete pool</span></div></div></div></div>
+    </div>
+    <div class="col">
+      <span class="tag new">㊺ The same page, for a member</span>
+      <div class="win" style="height:auto"><div class="side team" style="width:164px;flex-basis:164px"><div class="nav" style="padding-top:14px"><div class="it">‹ Back to Orbit</div></div><div class="grp">Acme</div><div class="nav"><div class="it">Members</div><div class="it">Visibility</div></div><div class="grp">Providers</div><div class="nav"><div class="it">API keys</div><div class="it on">Account pools</div></div></div><div class="main"><div class="body"><div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1"><b style="font-size:16px">Codex keys</b><div class="cap" style="margin:2px 0 0;font-size:12.5px">Codex pool · Everyone in Acme · 2 of 2 accounts available</div></div><span class="btn p" style="white-space:nowrap">+ Add account</span></div><div class="hd10"><b>Accounts</b> 2</div><div class="tr"><span class="pa">H</span><span class="tt">orbit-org-1<span>Hailong · sk-…AB12</span></span><span class="st">Available</span><span class="st" style="width:14px"></span></div><div class="tr"><span class="pa j">J</span><span class="tt">jun-org <small>you</small><span>Jun · sk-…77QX</span></span><span class="st">Available</span><span class="st" style="width:14px">⋯</span></div><div class="hd10"><b>Who can use it</b> 3<span class="st">Share of this month’s API key use</span></div><div class="tr"><span class="pa">H</span><span class="tt">Hailong <small><b>ADMIN</b></small><span>1 key · 12 sessions</span></span><span class="st">58%</span></div><div class="tr"><span class="pa m">M</span><span class="tt">Mei <small><b>ADMIN</b></small><span>No key · 6 sessions</span></span><span class="st">27%</span></div><div class="tr"><span class="pa j">J</span><span class="tt">Jun <small>you</small><span>1 key · 3 sessions</span></span><span class="st">15%</span></div><p class="cap" style="margin:8px 0 0">These are the members of Acme. People join and leave the pool with the team. <span class="lnk">Team members</span></p></div></div></div>
+    </div>
+  </div>
+  <div class="row" style="margin-top:26px">
+    <div class="col">
+      <span class="tag new">㊻ The team's API keys, for a member</span>
+      <div class="win" style="height:auto"><div class="side team" style="width:164px;flex-basis:164px"><div class="nav" style="padding-top:14px"><div class="it">‹ Back to Orbit</div></div><div class="grp">Acme</div><div class="nav"><div class="it">Members</div><div class="it">Visibility</div></div><div class="grp">Providers</div><div class="nav"><div class="it on">API keys</div><div class="it">Account pools</div></div></div><div class="main"><div class="body"><p class="where pv">Only an owner or admin of Acme can change this.</p><b style="font-size:16px">API keys</b><div class="hd10"><b>Anthropic</b> 1 key</div><div class="tr"><span class="tt">Acme Claude<span>Runs on Claude Code · OpenCode</span></span></div><div class="hd10"><b>DeepSeek</b> 1 key</div><div class="tr"><span class="tt">Acme DeepSeek<span>Runs on DeepSeek Harness · Claude Code</span></span></div></div></div></div>
+    </div>
+    <div class="col">
+      <span class="tag new">㊼ Editing one, for an owner or admin</span>
+      <div class="win" style="height:auto"><div class="side team" style="width:164px;flex-basis:164px"><div class="nav" style="padding-top:14px"><div class="it">‹ Back to Orbit</div></div><div class="grp">Acme</div><div class="nav"><div class="it">Members</div><div class="it">Visibility</div></div><div class="grp">Providers</div><div class="nav"><div class="it on">API keys</div><div class="it">Account pools</div></div></div><div class="main"><div class="body"><b style="font-size:16px">Edit Acme Claude</b><div class="hd10"><b>Paste your Anthropic API key</b></div><div class="btn" style="color:#8a909c">Leave blank to keep the current key</div><p class="cap">Stored encrypted. A team’s key can’t be shown again. Save a new one to replace it.</p><div class="btns"><span class="btn">Cancel</span><span class="btn p">Save</span></div></div></div></div>
+    </div>
+  </div>
+  <ul class="notes">
+    <li><i>38</i><span>The people are read only for everyone, admins included. Adding, removing, changing a role and leaving are done on the team's members page, so none of them is drawn here.</span></li>
+    <li><i>39</i><span>Creating a pool, its rules, deleting it and pausing an account in it are for owners and admins. A member adds a key or signs in a ChatGPT account of their own while the rules let them, and changes only what they put in.</span></li>
+    <li><i>40</i><span>A team's key is write only: nobody can show it, the admin who saved it included.</span></li>
+    <li><i>41</i><span>iPhone, iPad, Mac and Android follow ㊹ to ㊼ on the pool and key pages they already have. The move is on the web only.</span></li>
+  </ul>
+</section>
+
+<!-- ================= BOARD 11: whose a Cloud Machine is ================= -->
+<section class="board" id="b11">
+  <h2>Whose a team's Cloud Machine is</h2>
+  <p class="lead"><code>docs/team-design.md</code> §6.1. A team has one Cloud Machine for each seat. Each belongs to the team and is assigned to one member,
+    whose sessions start there, or to nobody. Everybody sees whose each is; an owner or admin assigns it. A personal account looks as before.</p>
+  <div class="row">
+    <div class="col">
+      <span class="tag new"><span class="no">48</span>As its member</span>
+      <div class="win" style="height:400px"><div class="side team" style="width:170px;flex-basis:170px"><div class="grp">Acme</div><div class="nav"><div class="it">Members</div></div><div class="grp">Machines</div><div class="nav"><div class="it two on"><div>Cloud Machine 1<span>Hailong</span></div></div><div class="it two"><div>Cloud Machine 2<span>Mei</span></div></div><div class="it two"><div>Cloud Machine 3<span>Nobody yet</span></div></div><div class="it two"><div>acme-build</div></div></div></div><div class="main"><div class="hdr"><span style="white-space:nowrap">Cloud Machine 1</span> <span class="vis ok">Ready</span></div><div class="body" style="padding-top:12px"><div class="grp" style="padding:0px 0 4px">Assigned to</div><div class="tr "><span class="tt">Hailong<span>Your Cloud Machine. Your sessions start here.</span></span></div><div class="grp" style="padding:14px 0 4px">Engines</div><div class="tr "><span class="tt">Claude Code<span>1 of 1 account available</span></span><span class="vis ok">Signed in</span></div><div class="grp" style="padding:14px 0 4px">Browser</div><div class="tr "><span class="tt">Browser<span>Your saved logins</span></span><span class="btn">Open browser</span></div></div></div></div>
+      <span class="mk" style="left:-10px;top:196px">42</span><span class="mk" style="left:380px;top:96px">43</span>
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">49</span>As another member</span>
+      <div class="win" style="height:400px"><div class="side team" style="width:170px;flex-basis:170px"><div class="grp">Acme</div><div class="nav"><div class="it">Members</div></div><div class="grp">Machines</div><div class="nav"><div class="it two"><div>Cloud Machine 1<span>Hailong</span></div></div><div class="it two on"><div>Cloud Machine 2<span>Mei</span></div></div><div class="it two"><div>Cloud Machine 3<span>Nobody yet</span></div></div><div class="it two"><div>acme-build</div></div></div></div><div class="main"><div class="hdr"><span style="white-space:nowrap">Cloud Machine 2</span> <span class="vis ok">Online</span></div><div class="body" style="padding-top:12px"><div class="grp" style="padding:0px 0 4px">Assigned to</div><div class="tr "><span class="tt">Mei<span>Their sessions start here.</span></span></div><div class="grp" style="padding:14px 0 4px">Engines</div><div class="tr "><span class="tt">Claude Code<span>2.1.287</span></span><span class="btn p">Sign in</span></div><p class="hint">Your sign-ins here are used only for sessions you ask for.</p></div></div></div>
+      <span class="mk" style="left:380px;top:96px">44</span>
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">50</span>As an ADMIN</span>
+      <div class="win" style="height:400px"><div class="side team" style="width:170px;flex-basis:170px"><div class="grp">Acme</div><div class="nav"><div class="it">Members</div></div><div class="grp">Machines</div><div class="nav"><div class="it two"><div>Cloud Machine 1<span>Hailong</span></div></div><div class="it two"><div>Cloud Machine 2<span>Mei</span></div></div><div class="it two on"><div>Cloud Machine 3<span>Nobody yet</span></div></div><div class="it two"><div>acme-build</div></div></div></div><div class="main"><div class="hdr"><span style="white-space:nowrap">Cloud Machine 3</span> <span class="vis ok">Online</span></div><div class="body" style="padding-top:12px"><div class="grp" style="padding:0px 0 4px">Assigned to</div><div class="tr "><span class="tt">Nobody yet<span>An admin can assign it to a member.</span></span><span class="btn">Assign…</span></div><div class="grp" style="padding:14px 0 4px">Engines</div><div class="tr "><span class="tt">Claude Code<span>2.1.287</span></span><span class="btn p">Sign in</span></div><p class="hint">Your sign-ins here are used only for sessions you ask for.</p></div></div></div>
+      <span class="mk" style="left:380px;top:96px">45</span>
+    </div>
+  </div>
+  <div class="row" style="margin-top:26px">
+    <div class="col">
+      <span class="tag new"><span class="no">51</span>Assigning it: who, and what happens</span>
+      <div class="win" style="height:420px;background:#f0f1f4"><div class="body" style="padding:16px 40px"><div class="card" style="box-shadow:0 10px 30px rgba(20,30,50,.16)"><div class="t" style="font-size:15px;margin-bottom:10px">Assign Cloud Machine 2</div><div class="opt s"><i class="rd"></i><b>Mei</b><span>Has it now</span></div><div class="opt s on"><i class="rd"></i><b>Jun</b></div><div class="opt s"><i class="rd"></i><b>Hailong</b><span>Admin</span></div><div class="opt s"><i class="rd"></i><b>Nobody</b></div><ul class="fx"><li>Jun's next sessions start on this machine.</li><li>What runs here now goes on.</li><li>The disk stays as it is.</li><li>Mei's sign-ins stay theirs.</li><li>The machine's browser is cleared.</li></ul><div class="btns"><span class="btn">Cancel</span><span class="btn p">Assign</span></div></div></div></div>
+      <span class="mk" style="left:28px;top:280px">46</span>
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">52</span>Every seat is taken</span>
+      <div class="win" style="height:420px"><div class="side team" style="width:210px;flex-basis:210px"><div class="grp">Acme</div><div class="nav"><div class="it">Members</div></div><div class="grp">Machines</div><div class="navnote">Every seat of this team has its Cloud Machine already. An admin can assign one of them to you.</div><div class="nav"><div class="it two"><div>Cloud Machine 1<span>Mei</span></div></div><div class="it two"><div>Cloud Machine 2<span>Jun</span></div></div><div class="it two on"><div>Cloud Machine 3<span>Nobody yet</span></div></div></div></div><div class="main"><div class="hdr"><span style="white-space:nowrap">Cloud Machine 3</span> <span class="vis ok">Online</span></div><div class="body" style="padding-top:12px"><div class="grp" style="padding:0px 0 4px">Assigned to</div><div class="tr "><span class="tt">Nobody yet<span>An admin can assign it to a member.</span></span></div><div class="grp" style="padding:14px 0 4px">Engines</div><div class="tr "><span class="tt">Claude Code<span>2.1.287</span></span><span class="btn p">Sign in</span></div></div></div></div>
+      <span class="mk" style="left:-10px;top:160px">47</span>
+    </div>
+  </div>
+  <div class="row ph4" style="gap:12px;margin-top:26px">
+    <div class="col">
+      <span class="tag new"><span class="no">53</span>iPhone: the list, as a member</span>
+      <div class="phone"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">Machines &amp; models</span><span style="width:22px"></span></div><div class="ph-body"><div class="grp" style="padding:0px 0 4px">Machines</div><div class="tr "><span class="tt">Cloud Machine 1<span>Assigned to Hailong<br>0 of 4 running</span></span><span class="st" style="color:#1a7f3c">Ready</span></div><div class="tr "><span class="tt">Cloud Machine 2<span>Assigned to Mei<br>1 of 4 running</span></span><span class="st">›</span></div><div class="tr "><span class="tt">Cloud Machine 3<span>Assigned to nobody yet<br>0 of 4 running</span></span><span class="st">›</span></div><div class="tr "><span class="tt">acme-build<span>2 of 8 running</span></span><span class="st">›</span></div></div></div>
+      
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">54</span>iPhone: its page, for its member</span>
+      <div class="phone"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">Cloud Machine 1</span><span style="width:22px"></span></div><div class="ph-body"><div style="font-size:20px;font-weight:700">Cloud Machine 1</div><div style="color:#1a7f3c;font-size:14px">Ready</div><div class="grp" style="padding:20px 0 4px">Assigned to</div><div class="tr "><span class="tt">Hailong<span>Your Cloud Machine. Your sessions start here.</span></span></div><div class="grp" style="padding:20px 0 4px">Engines</div><div class="tr "><span class="tt">Claude Code<span>1 of 1 account available</span></span><span class="st">›</span></div><div class="tr "><span class="tt">Codex<span>Signed out</span></span><span class="st">›</span></div><p class="hint">Your sign-ins here are used only for sessions you ask for.</p></div></div>
+      
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">55</span>iPhone: an ADMIN assigns it</span>
+      <div class="phone"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">Cloud Machine 2</span><span style="width:22px"></span></div><div class="ph-body"><div class="grp" style="padding:0px 0 4px">Assigned to</div><div class="tr "><span class="tt">Mei<span>Their sessions start here.</span></span></div><div class="tr "><span class="tt"><b style="color:var(--blue);font-weight:400">Assign…</b></span></div></div><div class="scrim"></div><div class="sheet"><div class="grab"></div><h3>Assign Cloud Machine 2</h3><div class="mi"><span class="nm">Mei<span>Has it now</span></span></div><div class="mi on"><span class="nm">Jun</span><span class="ck">✓</span></div><div class="mi"><span class="nm">Hailong<span>Admin</span></span></div><div class="mi"><span class="nm">Nobody</span></div><ul class="fx"><li>Jun's next sessions start on this machine.</li><li>What runs here now goes on.</li><li>The disk stays as it is.</li><li>Mei's sign-ins stay theirs.</li><li>The machine's browser is cleared.</li></ul><span class="wide">Assign</span></div></div>
+      
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">56</span>iPhone: every seat is taken</span>
+      <div class="phone"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">Machines &amp; models</span><span style="width:22px"></span></div><div class="ph-body"><div class="where pv" style="font-size:14.5px;margin-top:0">Every seat of this team has its Cloud Machine already. An admin can assign one of them to you.</div><div class="grp" style="padding:20px 0 4px">Machines</div><div class="tr "><span class="tt">Cloud Machine 1<span>Assigned to Mei<br>1 of 4 running</span></span><span class="st">›</span></div><div class="tr "><span class="tt">Cloud Machine 2<span>Assigned to Jun<br>0 of 4 running</span></span><span class="st">›</span></div><div class="tr "><span class="tt">Cloud Machine 3<span>Assigned to nobody yet<br>0 of 4 running</span></span><span class="st">›</span></div></div></div>
+      
+    </div>
+  </div>
+  <div class="row ph4" style="gap:12px;margin-top:26px">
+    <div class="col">
+      <span class="tag new"><span class="no">57</span>iPhone: as another member</span>
+      <div class="phone"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">Cloud Machine 2</span><span style="width:22px"></span></div><div class="ph-body"><div style="font-size:20px;font-weight:700">Cloud Machine 2</div><div style="color:var(--ink2);font-size:14px">Online · 1 of 4 running</div><div class="grp" style="padding:20px 0 4px">Assigned to</div><div class="tr "><span class="tt">Mei<span>Their sessions start here.</span></span></div><div class="grp" style="padding:20px 0 4px">Engines</div><div class="tr "><span class="tt">Claude Code<span>Signed out</span></span><span class="st">›</span></div><p class="hint">Your sign-ins here are used only for sessions you ask for.</p></div></div>
+      
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">58</span>iPhone: as an ADMIN</span>
+      <div class="phone"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">Cloud Machine 3</span><span style="width:22px"></span></div><div class="ph-body"><div style="font-size:20px;font-weight:700">Cloud Machine 3</div><div style="color:var(--ink2);font-size:14px">Online · 0 of 4 running</div><div class="grp" style="padding:20px 0 4px">Assigned to</div><div class="tr "><span class="tt">Nobody yet<span>An admin can assign it to a member.</span></span></div><div class="tr "><span class="tt"><b style="color:var(--blue);font-weight:400">Assign…</b></span></div><div class="grp" style="padding:20px 0 4px">Engines</div><div class="tr "><span class="tt">Claude Code<span>Signed out</span></span><span class="st">›</span></div><p class="hint">Your sign-ins here are used only for sessions you ask for.</p></div></div>
+      
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">59</span>iPhone: a refusal</span>
+      <div class="phone"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">Cloud Machine 2</span><span style="width:22px"></span></div><div class="ph-body"></div><div class="scrim"></div><div class="sheet"><div class="grab"></div><h3>Assign Cloud Machine 2</h3><div class="mi"><span class="nm">Mei<span>Has it now</span></span></div><div class="mi"><span class="nm">Jun</span></div><div class="mi on"><span class="nm">Hailong<span>Admin</span></span><span class="ck">✓</span></div><div class="mi"><span class="nm">Nobody</span></div><ul class="fx"><li>Hailong's next sessions start on this machine.</li><li>What runs here now goes on.</li><li>The disk stays as it is.</li><li>Mei's sign-ins stay theirs.</li><li>The machine's browser is cleared.</li></ul><p class="err">Hailong has Cloud Machine 1 already, and a member has one Cloud Machine.</p><span class="wide">Assign</span></div></div>
+      
+    </div>
+  </div>
+  <ul class="notes">
+    <li><i>42</i><span><b>Every list of machines</b> in a team says whose each Cloud Machine is, or that it is nobody's yet. Your own comes first. A runner the team connected itself names nobody.</span></li>
+    <li><i>43</i><span><b>"Your Cloud Machine"</b> is only ever the one assigned to you. Its state, Retry, Update Now and its browser are yours to use, whatever your role, and appear on no other machine.</span></li>
+    <li><i>44</i><span>On another member's machine you read whose it is. It has no controls of its member's, and its browser is not offered.</span></li>
+    <li><i>45</i><span><b>Assign…</b> is for owners and admins. Nobody else sees it.</span></li>
+    <li><i>46</i><span>The card lists the team's members and Nobody, and says what happens before you confirm. A refusal stays on the card in the server's words, such as "Hailong has Cloud Machine 1 already, and a member has one Cloud Machine."</span></li>
+    <li><i>47</i><span><b>Every seat taken:</b> the server's sentence stands where "Set up" would be. A viewer sees neither.</span></li>
+  </ul>
+</section>
+
+<!-- ================= BOARD 12: members' own sign-ins ================= -->
+<section class="board" id="b12">
+  <h2>Members' own sign-ins on a team's runner</h2>
+  <p class="lead"><code>docs/team-design.md</code> §6.2. Each member signs in for themselves on a team's runner, and a session runs only on a sign-in of the member who asked for it.
+    Admins see that a sign-in exists and whose it is, and nothing more.</p>
+  <div class="row">
+    <div class="col">
+      <span class="tag new"><span class="no">60</span>As a MEMBER</span>
+      <div class="win" style="height:460px"><div class="main"><div class="hdr"><span style="white-space:nowrap">acme-build</span> <span class="vis ok">Online</span></div><div class="body" style="padding-top:12px"><div class="grp" style="padding:0px 0 4px">Engines</div><p class="hint" style="margin:0 0 4px">Your sign-ins here are used only for sessions you ask for.</p><div class="tr "><span class="tt">Claude Code<span>2.1.287 · 1 of 1 account available</span></span><span class="btn">Add account</span></div><div class="tr sub"><span class="tt">Hailong<span>~/.orbit/accounts/3f9a1c2e</span></span><span class="vis ok">Signed in</span><span class="st">⋯</span></div><div class="tr "><span class="tt">Codex<span>0.98.0</span></span><span class="btn p">Sign in</span></div><div class="menu" style="left:auto;right:24px;top:212px;width:170px"><div class="act">Rename</div><div class="act">Re-sign in</div><div class="act">Pause account…</div><hr><div class="act" style="color:var(--red)">Remove account</div></div><p class="err" style="margin-top:150px">Another member is signing in on this runner. Try again when they are done.</p></div></div></div>
+      <span class="mk" style="left:-10px;top:160px">48</span><span class="mk" style="left:200px;top:236px">49</span>
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">61</span>As an ADMIN</span>
+      <div class="win" style="height:460px"><div class="main"><div class="hdr"><span style="white-space:nowrap">acme-build</span> <span class="vis ok">Online</span></div><div class="body" style="padding-top:12px"><div class="grp" style="padding:0px 0 4px">Engines</div><p class="hint" style="margin:0 0 4px">Your sign-ins here are used only for sessions you ask for.</p><div class="tr "><span class="tt">Claude Code<span>2.1.287 · 1 of 1 account available</span></span><span class="btn">Add account</span></div><div class="tr sub"><span class="tt">Hailong<span>~/.orbit/accounts/3f9a1c2e</span></span><span class="vis ok">Signed in</span><span class="st">⋯</span></div><div class="tr "><span class="tt">Codex<span>0.98.0</span></span><span class="btn p">Sign in</span></div><div class="grp" style="padding:16px 0 4px">Members' sign-ins</div><div class="tr "><span class="tt">Mei<span>Claude Code · Since Dec 3, 2026</span></span></div><div class="tr "><span class="tt">Hailong<span>Claude Code · Since Dec 8, 2026</span></span></div><div class="tr "><span class="tt">Somebody who left the team<span>Codex · Since Dec 9, 2026 · Still to be signed out</span></span></div><p class="hint">Only the member who signed in can change a sign-in.</p></div></div></div>
+      <span class="mk" style="left:-10px;top:330px">50</span>
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">62</span>A session waiting for its requester to sign in</span>
+      <div class="win" style="height:460px"><div class="main"><div class="hdr"><span style="white-space:nowrap">Fix the login redirect</span> <span class="chip"><span class="mini">A</span>Acme</span></div><div class="body" style="padding-top:12px"><div class="grp" style="padding:0px 0 4px">For the one who asked</div><div class="card" style="margin-bottom:14px"><div class="t">Waiting for a sign-in</div><div class="ln">Not signed in to Claude Code on this runner. A session runs only on a login of the member who asked for it, never on another member's. It starts once they sign in on the runner's page, or with one of the team's keys.</div><div class="btns" style="justify-content:flex-start;margin-top:10px"><span class="btn p">Open the runner</span></div></div><div class="grp" style="padding:8px 0 4px">For everybody else</div><div class="card" style="margin-bottom:14px"><div class="t">Waiting for a sign-in</div><div class="ln">Not signed in to Claude Code on this runner. A session runs only on a login of the member who asked for it, never on another member's. It starts once they sign in on the runner's page, or with one of the team's keys.</div></div></div></div></div>
+      <span class="mk" style="left:-10px;top:250px">51</span>
+    </div>
+  </div>
+  <div class="row ph4" style="gap:12px;margin-top:26px">
+    <div class="col">
+      <span class="tag new"><span class="no">63</span>iPhone: a MEMBER on the engine page</span>
+      <div class="phone"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">Claude Code</span><span style="width:22px"></span></div><div class="ph-body"><div class="grp" style="padding:0px 0 4px">Accounts</div><div class="tr "><span class="tt">Hailong<span>Signed in</span></span><span class="st" style="color:var(--blue)">⋯</span></div><div class="tr "><span class="tt"><span style="color:var(--blue);font-size:16px">Add account</span></span></div><p class="hint">Your sign-ins here are used only for sessions you ask for.</p><div class="menu" style="left:auto;right:16px;top:250px;width:220px;font-size:16px"><div class="act" style="padding:10px">Rename</div><div class="act" style="padding:10px">Pause…</div><hr><div class="act" style="padding:10px;color:var(--red)">Remove</div></div></div></div>
+      
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">64</span>iPhone: an ADMIN on the runner's page</span>
+      <div class="phone"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">acme-build</span><span style="width:22px"></span></div><div class="ph-body"><div class="grp" style="padding:0px 0 4px">Engines</div><div class="tr "><span class="tt">Claude Code<span>1 of 1 account available</span></span><span class="st">›</span></div><div class="tr "><span class="tt">Codex<span>Signed out</span></span><span class="st">›</span></div><p class="hint">Your sign-ins here are used only for sessions you ask for.</p><div class="grp" style="padding:24px 0 4px">Members' sign-ins</div><div class="tr "><span class="tt">Mei<span>Claude Code · Since Dec 3, 2026</span></span></div><div class="tr "><span class="tt">Hailong<span>Claude Code · Since Dec 8, 2026</span></span></div><div class="tr "><span class="tt">Somebody who left the team<span>Codex · Since Dec 9, 2026 · Still to be signed out</span></span></div><p class="hint">Only the member who signed in can change a sign-in.</p></div></div>
+      
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">65</span>iPhone: waiting, for the one who asked</span>
+      <div class="phone"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">Fix the login redirect</span><span style="width:22px"></span></div><div class="ph-body"><div class="u">Look into why login loops.</div><div class="card" style="margin-bottom:14px"><div class="t">Waiting for a sign-in</div><div class="ln">Not signed in to Claude Code on this runner. A session runs only on a login of the member who asked for it, never on another member's. It starts once they sign in on the runner's page, or with one of the team's keys.</div><div class="btns" style="justify-content:flex-start;margin-top:10px"><span class="btn p">Open the runner</span></div></div></div><div class="ph-comp"><span class="sp">Message</span><span class="send"></span></div></div>
+      
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">66</span>iPhone: the same for everybody else</span>
+      <div class="phone"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">Fix the login redirect</span><span style="width:22px"></span></div><div class="ph-body"><div class="u">Look into why login loops.</div><div class="card" style="margin-bottom:14px"><div class="t">Waiting for a sign-in</div><div class="ln">Not signed in to Claude Code on this runner. A session runs only on a login of the member who asked for it, never on another member's. It starts once they sign in on the runner's page, or with one of the team's keys.</div></div></div><div class="ph-comp"><span class="sp">Message</span><span class="send"></span></div></div>
+      
+    </div>
+  </div>
+  <ul class="notes">
+    <li><i>48</i><span><b>Every member signs in for themselves</b> on a team's runner. The first sign-in to an engine makes an account named after them. The rest of the machine's settings stay an admin's.</span></li>
+    <li><i>49</i><span>A member sees, renames, pauses and removes only their own accounts. There is no "Set as default" and no Default, the machine's own login. Refusals are shown in the server's words.</span></li>
+    <li><i>50</i><span><b>Members' sign-ins</b> is for owners and admins: whose each is, its engine and since when. Nothing on it can be pressed. One of somebody who left is listed until the runner has signed it out.</span></li>
+    <li><i>51</i><span>A session that waits for its requester's sign-in says why in the server's words. Only the one who asked gets to the runner's page from there.</span></li>
+  </ul>
 </section>
 
 </body>

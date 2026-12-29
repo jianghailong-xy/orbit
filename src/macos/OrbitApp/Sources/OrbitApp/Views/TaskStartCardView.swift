@@ -83,7 +83,7 @@ struct TaskStartCardView: View {
                     }
                 }
             }
-            if let judged = TaskStartCard.judgedBy(card, l10n: l10n) { judgedRow(judged) }
+            if let judged = TaskStartCard.judgedBy(card, inTeam: app?.accounts.team != nil, l10n: l10n) { judgedRow(judged) }
             links
             Text(TaskStartCard.meta(card, ts: ts, l10n: l10n))
                 .font(.orbitMeta).foregroundStyle(.secondary)
@@ -213,7 +213,7 @@ struct TaskStartCardView: View {
                     .font(.orbitMeta).foregroundStyle(.secondary)
                 Text(judged).font(.orbitLabel.weight(.medium))
             }
-            if let how = TaskStartCard.judgedHow(card, l10n: l10n) {
+            if let how = TaskStartCard.judgedHow(card, inTeam: app?.accounts.team != nil, l10n: l10n) {
                 Text(how)
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

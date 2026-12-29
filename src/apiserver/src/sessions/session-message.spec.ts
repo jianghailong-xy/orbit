@@ -82,7 +82,7 @@ test('a sender that runs no task names none, and a title cannot end the block ea
 test('the block goes after the words, so the stored note is exactly the block', async () => {
   const { tx, asked } = holding({
     id: SENDER, title: 'Worker', taskId: null, workspace: { name: 'orbit' },
-    permissionMode: 'auto', engine: 'claude', owner: { preferences: {} },
+    permissionMode: 'auto', engine: 'claude', owner: { user: { preferences: {} } },
   });
   const words = 'the landing on criterion 3 needs a merge decision';
 
@@ -105,7 +105,7 @@ test('a sender that no longer exists leaves the message as it was written, and g
 });
 
 test('the card names the sender, and leaves a missing task absent rather than empty', async () => {
-  const row = { permissionMode: 'default', engine: 'claude', owner: { preferences: {} } };
+  const row = { permissionMode: 'default', engine: 'claude', owner: { user: { preferences: {} } } };
   const withTask = holding({ id: SENDER, title: 'Worker', taskId: TASK, workspace: { name: 'orbit' }, ...row });
   assert.deepEqual(await readSessionMessageCard(withTask.tx, OWNER, SENDER), {
     fromSessionId: SENDER,
@@ -121,11 +121,11 @@ test('the card names the sender, and leaves a missing task absent rather than em
 
 test('a stored mode of null reads as the account default, in the block and on the card', async () => {
   const row = { id: SENDER, title: 'Worker', taskId: null, workspace: { name: 'orbit' }, engine: 'claude', permissionMode: null };
-  const held = holding({ ...row, owner: { preferences: { defaultPermissionMode: 'default' } } });
+  const held = holding({ ...row, owner: { user: { preferences: { defaultPermissionMode: 'default' } } } });
   assert.match(String(await appendSessionMessageContext(held.tx, OWNER, SENDER, 'hi')), /from-mode="default"/);
   assert.equal((await readSessionMessageCard(held.tx, OWNER, SENDER))?.fromMode, 'default');
   // No default at all: the floor.
-  const floor = holding({ ...row, owner: { preferences: {} } });
+  const floor = holding({ ...row, owner: { user: { preferences: {} } } });
   assert.equal((await readSessionMessageCard(floor.tx, OWNER, SENDER))?.fromMode, 'auto');
 });
 
@@ -164,8 +164,8 @@ test('the sentence goes after the first line and before a request’s own lines'
 });
 
 test('the card says the sender is the narrower only when it is', async () => {
-  const sender = { id: SENDER, title: 'Worker', taskId: null, workspace: { name: 'orbit' }, engine: 'claude', owner: { preferences: {} } };
-  const recipient = { permissionMode: 'auto', engine: 'claude', owner: { preferences: {} } };
+  const sender = { id: SENDER, title: 'Worker', taskId: null, workspace: { name: 'orbit' }, engine: 'claude', owner: { user: { preferences: {} } } };
+  const recipient = { permissionMode: 'auto', engine: 'claude', owner: { user: { preferences: {} } } };
   const reading = (mode: string) => ({
     session: {
       findFirst: async ({ where }: { where: { id: string } }) =>

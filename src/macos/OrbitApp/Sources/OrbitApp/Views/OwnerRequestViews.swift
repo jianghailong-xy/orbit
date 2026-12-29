@@ -115,6 +115,7 @@ struct OwnerRequestView: View {
 
 /// The same, given the model and the request: what a probe draws directly.
 struct OwnerRequestContent: View {
+    @Environment(AppModel.self) private var appModel: AppModel?
     let model: OwnerRequestsModel
     let request: OwnerRequest
     var onChat: ((OwnerRequest) -> Void)? = nil
@@ -130,6 +131,7 @@ struct OwnerRequestContent: View {
             OwnerRequestSnoozedLine(model: model, request: request, until: until)
         } else {
             OwnerRequestCard(model: model, request: request, onChat: onChat)
+                .answeredBy(request.decider, work: appModel?.work(of: request.askedBySessionId))
         }
     }
 }
@@ -175,6 +177,7 @@ struct OwnerRequestCard: View {
     @FocusState private var field: Field?
     /// Closes the review sheet this card may be drawn in, so the composer it arms is in view.
     @Environment(\.dismissApprovalReview) private var dismissReview
+    @Environment(\.cardAnswerer) private var answerer
     @Environment(\.openURL) private var openURL
 
     /// `keyDrafts` starts a multi-key card part-filled: the shots draw the board's states with it.
@@ -217,7 +220,7 @@ struct OwnerRequestCard: View {
                     showOriginal.toggle()
                 }
                 OwnerRequestFacts(model: model, request: request, runner: runner)
-                kindContent
+                kindContent.disabled(answerer != nil)
                 if let hint = request.verifyHint { OwnerRequestVerifyHint(hint: hint) }
                 if let failure {
                     Label { Text(l10n.t(OrbitL10n.Sessions.ownerRequestNotRecordedDetail, ["error": .text(failure)])) } icon: {
@@ -230,7 +233,7 @@ struct OwnerRequestCard: View {
                         resend(action == .sendAsWritten)
                     }
                 }
-                if declining { declineForm } else { actions }
+                CardAnswer { if declining { declineForm } else { actions } }
                 if let unanswered = request.ifUnanswered {
                     OwnerRequestUnanswered(text: unanswered)
                 }
@@ -252,7 +255,7 @@ struct OwnerRequestCard: View {
     private var header: some View {
         HStack(spacing: 8) {
             Circle().fill(RequestLook.dot).frame(width: 8, height: 8)
-            Text(l10n.t(OrbitL10n.Sessions.ownerRequestWaitingOnYou)).font(RequestLook.waitingFont)
+            Text(answerer?.waitingOn ?? l10n.t(OrbitL10n.Sessions.ownerRequestWaitingOnYou)).font(RequestLook.waitingFont)
                 .foregroundStyle(RequestLook.waiting)
             Spacer(minLength: 8)
             Text(OwnerRequests.askedLine(request, l10n: l10n)).font(.orbitLabel).foregroundStyle(.secondary)

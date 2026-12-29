@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { Runner } from '@prisma/client';
 import { CreateModelProviderDto, TestStoredProviderDto, UpdateModelProviderDto } from '../providers/dto';
 import { ProviderPlanUsageService } from '../providers/plan-usage.service';
@@ -7,6 +7,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
 import { workspaceProviderView } from './workspace-providers';
+import { AgentViewer, CALLER_SESSION_HEADER, sessionHosted } from '../auth/agent-viewer';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import { seesAll, viewerFrom, type WorkReader } from '../auth/work-visibility';
+import { type By, personBehindAgent } from '../accounts/team-audit';
 
 /**
  * The provider slugs an agent may pass as `provider`, read by `orbit provider list` and the
@@ -25,10 +29,12 @@ import { workspaceProviderView } from './workspace-providers';
  *
  * `?workspace=` (a workspace of the runner owner's, by name or id) answers instead which provider × engine
  * that workspace's runner can run, judged as SubAgent routing judges it (workspaceProviderView): what an
- * agent reads before delegating to that workspace or opening a session on it.
+ * agent reads before delegating to that workspace or opening a session on it. In a team that is judged on the logins of
+ * whoever asked for the calling session, and on nobody's when the call names none.
  */
 @UseGuards(RunnerAuthGuard)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerProvidersController {
   constructor(
     private readonly providers: ProvidersService,
@@ -37,19 +43,34 @@ export class RunnerProvidersController {
   ) {}
 
   @Get('providers')
-  list(@CurrentRunner() runner: Runner, @Query('workspace') workspace?: string) {
-    if (workspace === undefined) return this.providers.listUsable(runner.ownerId);
-    return workspaceProviderView(this.prisma!, { ownerId: runner.ownerId, workspace, planUsage: this.planUsage ?? null });
+  async list(
+    @CurrentRunner() runner: Runner,
+    @Query('workspace') workspace?: string,
+    @AgentViewer() viewer: WorkReader = runner.ownerId,
+    @Headers(CALLER_SESSION_HEADER) caller?: string,
+  ) {
+    const { ownerId } = runner;
+    if (workspace === undefined) return this.providers.listUsable(ownerId);
+    const personal = seesAll(viewerFrom(viewer));
+    const hosted = personal ? null : sessionHosted(runner.id, caller);
+    const asking = hosted && await this.prisma!.session.findFirst({ where: { ...hosted, ownerId }, select: { requestedById: true } });
+    return workspaceProviderView(this.prisma!, {
+      ownerId, requestedById: personal ? ownerId : asking?.requestedById ?? null, workspace, planUsage: this.planUsage ?? null,
+    });
   }
 
   @Post('providers')
-  create(@CurrentRunner() runner: Runner, @Body() dto: CreateModelProviderDto) {
-    return this.providers.create(runner.ownerId, dto);
+  create(@CurrentRunner() runner: Runner, @Body() dto: CreateModelProviderDto, @Headers(CALLER_SESSION_HEADER) caller?: string) {
+    return this.providers.create(runner.ownerId, dto, this.allowedBy(runner, caller, 'orbit_provider_create'));
   }
 
   @Patch('providers/:slug')
-  async update(@CurrentRunner() runner: Runner, @Param('slug') slug: string, @Body() dto: UpdateModelProviderDto) {
-    return this.providers.update(runner.ownerId, await this.providers.idOfMine(runner.ownerId, slug), dto);
+  async update(
+    @CurrentRunner() runner: Runner, @Param('slug') slug: string, @Body() dto: UpdateModelProviderDto,
+    @Headers(CALLER_SESSION_HEADER) caller?: string,
+  ) {
+    const id = await this.providers.idOfMine(runner.ownerId, slug);
+    return this.providers.update(runner.ownerId, id, dto, this.allowedBy(runner, caller, 'orbit_provider_update'));
   }
 
   // An agent fixing a key tests it after its change (provider_test): the owner's own key by its slug,
@@ -61,7 +82,13 @@ export class RunnerProvidersController {
   }
 
   @Delete('providers/:slug')
-  async remove(@CurrentRunner() runner: Runner, @Param('slug') slug: string) {
-    return this.providers.remove(runner.ownerId, await this.providers.idOfMine(runner.ownerId, slug));
+  async remove(@CurrentRunner() runner: Runner, @Param('slug') slug: string, @Headers(CALLER_SESSION_HEADER) caller?: string) {
+    const id = await this.providers.idOfMine(runner.ownerId, slug);
+    return this.providers.remove(runner.ownerId, id, this.allowedBy(runner, caller, 'orbit_provider_delete'));
+  }
+
+  /** Whose change this is in a team's audit log: the admin's who allowed it on the card. */
+  private allowedBy(runner: Runner, caller: string | undefined, toolName: string): By {
+    return () => personBehindAgent(this.prisma!, runner, caller, toolName);
   }
 }

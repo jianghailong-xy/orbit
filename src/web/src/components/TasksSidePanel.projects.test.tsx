@@ -163,14 +163,15 @@ afterEach(async () => {
 });
 
 describe('the sidebar’s Projects group', () => {
-  it('uses the uploaded account photo in both the trigger and the profile menu', async () => {
+  it('uses the uploaded account photo in both the account row and the profile menu', async () => {
     const photo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6pAAAAABJRU5ErkJggg==';
     vi.mocked(fetchAvatarDataUrl).mockResolvedValue(photo);
     serve(OPEN_PROJECTS, '2026-09-30T00:00:00Z');
     await visit('/projects');
 
     const trigger = container!.querySelector<HTMLButtonElement>('.tp-user-trigger')!;
-    expect(trigger.querySelector('img')?.getAttribute('src')).toBe(photo);
+    expect(container!.querySelector('.account-row img')?.getAttribute('src')).toBe(photo);
+    expect(trigger.textContent).toBe('Settings · Help');
     await act(async () => trigger.click());
     await settle();
 

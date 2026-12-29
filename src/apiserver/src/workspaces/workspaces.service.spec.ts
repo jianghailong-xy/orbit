@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AgentProvider } from '@orbit/shared';
 import type { PrismaService } from '../prisma/prisma.service';
+import { runnersIn } from '../runners/added-runner';
 import { SessionsService as SessionsServiceClass, type SessionsService } from '../sessions/sessions.service';
 import { WorkspacesService } from './workspaces.service';
 import { renderRawQuery } from '../test-support/prisma-transaction-double';
@@ -117,7 +118,7 @@ test('the repair queue matches a runner that has never been asked', async () => 
     branches.some((b) => b.repoCleanupStatus === null),
     'the filter must accept a runner whose repoCleanupStatus is still NULL',
   );
-  assert.equal(where?.ownerId, 'owner-1'); // still owner-scoped: the runner is a separate row
+  assert.deepEqual(where?.AND, runnersIn('owner-1')); // still held to the account: the runner is a separate row
 });
 
 /**
@@ -339,7 +340,7 @@ test('GET /workspaces/:id says when the workspace was last used and how many con
   assert.deepEqual(read.lastActiveAt, lastActive);
   // Conversations only: not the sessions spawned from another, and not the trashed ones.
   assert.deepEqual(counted, [
-    { where: { workspaceId: 'workspace-1', sessionKind: 'CONVERSATION', parentSessionId: null, deletedAt: null, runSource: { not: 'SCHEDULE' } } },
+    { where: { ownerId: 'owner-1', workspaceId: 'workspace-1', sessionKind: 'CONVERSATION', parentSessionId: null, deletedAt: null, runSource: { not: 'SCHEDULE' } } },
   ]);
 
   // A save reads the workspace back without counting.

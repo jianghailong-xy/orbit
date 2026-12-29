@@ -136,6 +136,7 @@ function database(rows: ProviderRow[]) {
   const visible = (where: Where) => (row: ProviderRow) =>
     (where.OR as Array<{ ownerId: string | null }>).some((scope) => scope.ownerId === row.ownerId);
   const prisma = {
+    $transaction: async (work: (tx: object) => unknown): Promise<unknown> => work(prisma),
     modelProvider: {
       findMany: async (args: { where: Where }) => {
         const { where } = args;

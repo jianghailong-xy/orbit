@@ -152,7 +152,7 @@ export type SandboxWorld = Awaited<ReturnType<typeof sandboxWorld>>;
  * A session of the account, parked (no turn, no job), on `runnerId`, or on a runner of its own made for it (a
  * registered machine's).
  */
-export async function parkedSandboxSession(db: PrismaClient, ownerId: string, runnerId?: string): Promise<string> {
+export async function parkedSandboxSession(db: PrismaClient, ownerId: string, runnerId?: string, creatorId = ownerId): Promise<string> {
   const onRunner = runnerId ?? randomUUID();
   if (!runnerId) {
     await db.runner.create({
@@ -164,7 +164,7 @@ export async function parkedSandboxSession(db: PrismaClient, ownerId: string, ru
   const decision = await decideSessionSource(db as unknown as PrismaService, null);
   return (await db.session.create({
     data: {
-      title: 'a session', prompt: 'test in a sandbox', turnState: turnStateOfWord(RunStatus.AWAITING_INPUT), ownerId, creatorId: ownerId, workspaceId,
+      title: 'a session', prompt: 'test in a sandbox', turnState: turnStateOfWord(RunStatus.AWAITING_INPUT), ownerId, creatorId, workspaceId,
       assignedRunnerId: onRunner, provider: 'claude', providerBuiltin: true, ...decision.columns,
     },
     select: { id: true },

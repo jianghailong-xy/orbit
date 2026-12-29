@@ -309,7 +309,7 @@ test('owner-only preview authorization and cross-origin handshake', { skip: !PG_
     const adminId = await f.w.account();
     await db.user.update({ where: { id: adminId }, data: { role: 'ADMIN' } });
     const admin = new AdminController(db as unknown as PrismaService, undefined as never, undefined as never);
-    await admin.setDisabled({ userId: adminId, email: 'admin@preview.invalid', credential: { kind: 'LOGIN' } }, f.ownerId, { disabled: true });
+    await admin.setDisabled({ ownerId: adminId, actorId: adminId, email: 'admin@preview.invalid', credential: { kind: 'LOGIN' } }, f.ownerId, { disabled: true });
     assert.ok((await db.managedSandboxRoute.findUniqueOrThrow({ where: { id: f.route.id } })).revokedAt);
     await refused(f.service.authorize({ host: f.host, method: 'POST', accept: '*/*', cookie: undefined }), 404);
   });
@@ -341,6 +341,14 @@ test('owner-only preview authorization and cross-origin handshake', { skip: !PG_
     assert.deepEqual([payload.routeId, payload.host, payload.reason, payload.details, payload.reporterIpHash], [f.route.id, f.host, 'phishing', 'asks for Orbit credentials', sha256('203.0.113.4')]);
     assert.match(f.service.reportReceivedPage().html, /Report received/);
   });
+
+  await t.test('grant answers 404 while the person has previewsEnabled turned off in Settings', async () => {
+    const f = await fixture();
+    await db.user.update({ where: { id: f.ownerId }, data: { preferences: { previewsEnabled: false } } });
+    await refused(f.service.grant(f.ownerId, { host: f.host }), 404);
+    await db.user.update({ where: { id: f.ownerId }, data: { preferences: {} } });
+    assert.ok((await f.service.grant(f.ownerId, { host: f.host })).authorizationUrl);
+  });
 });
 
 function serviceFor(w: SandboxWorld, limits = new PreviewRateLimiter()): PreviewService {
@@ -361,4 +369,3 @@ function wWithoutPodAddress(w: SandboxWorld, sandboxId: string): void {
     if (pod.status) delete pod.status.podIP;
   });
 }
-

@@ -3,7 +3,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PermissionMode, toUuid } from '@orbit/shared';
 
-import { accountPreviewHost } from '../preview/preview-domain';
+import { preferencesHolderOf, WORK_PREFERENCES } from '../auth/work-people';
+import { accountPreviewHost, PREVIEW_ACCOUNT_SITE, previewSignupSite } from '../preview/preview-domain';
 import { accountDefaultPermissionMode, DEFAULT_PERMISSION_MODE } from '../common/permission-mode';
 import type { PrismaService } from '../prisma/prisma.service';
 import { canonicalJson } from '../projects/canonical-json';
@@ -236,13 +237,13 @@ export async function serviceCardInput(
   }
   const session = await prisma.session.findFirst({
     where: { id: caller.sessionId, ownerId: caller.ownerId, deletedAt: null, completedAt: null },
-    select: { permissionMode: true, actualPermissionMode: true, owner: { select: { preferences: true } } },
+    select: { permissionMode: true, actualPermissionMode: true, ...WORK_PREFERENCES },
   });
   if (!session) {
     throw new ForbiddenException({ code: SERVICE_SESSION_REFUSED, message: 'No live session found for this approval.' });
   }
   const actionLabel = toolName.replace('orbit_service_', '').replace(/_/g, ' ');
-  refuseServiceWriteInMode(session, session.owner, actionLabel);
+  refuseServiceWriteInMode(session, preferencesHolderOf(session), actionLabel);
 
   const writeSalt = randomBytes(16).toString('hex');
 
@@ -282,7 +283,7 @@ export async function serviceCardInput(
   if (!serviceId) throw new NotFoundException('Hosted service not found.');
   const service = await prisma.managedService.findFirst({
     where: { id: serviceId, accountId: caller.ownerId, deploymentId: lifecycle.deploymentId, deletedAt: null, state: { not: 'DELETED' } },
-    include: { account: { select: { signupSite: true } }, routes: { select: { host: true, port: true, visibility: true } } },
+    include: { account: { select: PREVIEW_ACCOUNT_SITE }, routes: { select: { host: true, port: true, visibility: true } } },
   });
   if (!service) throw new NotFoundException('Hosted service not found.');
 
@@ -297,7 +298,7 @@ export async function serviceCardInput(
     serviceId: service.id,
     name: service.name,
     state: service.state,
-    url: route ? `https://${accountPreviewHost(route.host, service.account.signupSite)}` : null,
+    url: route ? `https://${accountPreviewHost(route.host, await previewSignupSite(prisma, service.account, null, caller.sessionId))}` : null,
   };
 
   if (toolName === SERVICE_DEPLOY_APPROVAL_TOOL_NAME) {

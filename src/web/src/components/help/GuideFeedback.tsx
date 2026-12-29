@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { GUIDE_FEEDBACK_KINDS, GUIDE_FEEDBACK_REPORT_CHARS, GUIDE_FEEDBACK_TITLE_CHARS, type GuideFeedbackCard } from '@orbit/shared';
 import { helpAskQuery, sendGuideFeedback } from '../../lib/help/helpAsk';
 import { useLocale } from '../../lib/locale';
-import { AppLink } from '../AppLink';
+import { SameOriginLink } from '../SameOriginLink';
 
 // The guide's Send feedback card in its panel (docs/mocks/guide-in-ask board 08; docs/guide-in-ask-design.md §4.9): a
 // bug report or a feature request the guide filled in from the conversation. The person reads it, who gets it and what
@@ -52,7 +52,8 @@ export function GuideFeedbackView({ askId, card, pageLabel }: { askId: string; c
           <button type="button" className="guide-card-link" aria-expanded={shown} onClick={() => setShown(!shown)}>
             {t(shown ? 'common.feedbackHideSent' : 'common.feedbackShowSent')}
           </button>
-          {card.taskId && <>{' · '}<AppLink className="guide-card-link" to={`/tasks/${encodeURIComponent(card.taskId)}`}>{t('common.feedbackOpenTask')}</AppLink></>}
+          {/* The task is in the admin's own account, which this Ask may not have been made in. */}
+          {card.taskId && <>{' · '}<SameOriginLink className="guide-card-link" href={`/tasks/${encodeURIComponent(card.taskId)}`}>{t('common.feedbackOpenTask')}</SameOriginLink></>}
         </div>
         {shown && <pre className="guide-check-lines">{card.report}</pre>}
       </div>

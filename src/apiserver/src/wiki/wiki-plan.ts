@@ -1413,7 +1413,7 @@ export class WikiPlans {
     let replacement: number | null = null;
     if (confirmed && (fenceDocuments || affected(confirmed))) {
       replacement = await replace(confirmed);
-      await this.confirmIn(tx, ownerId, spaceId, replacement);
+      await this.confirmIn(tx, ownerId, spaceId, replacement, ownerId);
     }
     if (draft && (replacement !== null || affected(draft))) await replace(draft);
     return replacement;
@@ -1619,7 +1619,7 @@ export class WikiPlans {
    * draft on top of the version named, which must still be the newest. The owner's hand needs no
    * protection check — protecting is theirs — and the rest of the gate runs as for a draft.
    */
-  async edit(ownerId: string, spaceId: string, body: unknown, actingSessionId: string | null): Promise<WikiPlanVersion> {
+  async edit(ownerId: string, spaceId: string, body: unknown, actingSessionId: string | null, actorId = ownerId): Promise<WikiPlanVersion> {
     ownerChannel(actingSessionId, 'editing the plan');
     await this.requireSpace(ownerId, spaceId);
     const raw = body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
@@ -1676,7 +1676,7 @@ export class WikiPlans {
       repoCheck: carriedRepoCheck(base.repoCheck as unknown as WikiPlanRepoCheck | null, baseContent, plan),
       model: null,
       authorSessionId: null,
-      authorUserId: ownerId,
+      authorUserId: actorId,
     });
     return this.version(ownerId, spaceId, number);
   }
@@ -1689,15 +1689,15 @@ export class WikiPlans {
    * `plan.jobs.request`, criterion 11): a job of kind build, made at once as the wiki-worker's `docs_build`
    * job, or held with why — after the confirmation committed, and never failing it.
    */
-  async confirm(ownerId: string, spaceId: string, version: number, actingSessionId: string | null): Promise<WikiPlanVersion> {
+  async confirm(ownerId: string, spaceId: string, version: number, actingSessionId: string | null, actorId = ownerId): Promise<WikiPlanVersion> {
     ownerChannel(actingSessionId, 'confirming the plan');
     await this.requireSpace(ownerId, spaceId);
     await withTransactionRetry(
       this.prisma,
-      (tx) => this.confirmIn(tx, ownerId, spaceId, version),
+      (tx) => this.confirmIn(tx, ownerId, spaceId, version, actorId),
       loggedRetry(this.logger, 'wiki.confirmPlan'),
     );
-    await this.buildAfterConfirmation(ownerId, spaceId, version);
+    await this.buildAfterConfirmation(ownerId, spaceId, version, actorId);
     this.realtime?.publishWikiChanged(ownerId, spaceId);
     return this.version(ownerId, spaceId, version);
   }
@@ -1708,8 +1708,8 @@ export class WikiPlans {
     ownerId: string,
     spaceId: string,
     version: number,
-    /** Who confirmed it: the owner, or null when an Automatic space's maintenance did (`plan.proposals.automatic`). */
-    confirmedByUserId: string | null = ownerId,
+    /** The person who confirmed it, or null when an Automatic space's maintenance did (`plan.proposals.automatic`). */
+    confirmedByUserId: string | null,
   ): Promise<void> {
     await lockSpaceInUse(tx, ownerId, spaceId);
     const row = await tx.wikiPlan.findFirst({ where: { ownerId, spaceId, version }, select: { id: true, status: true } });
@@ -1724,7 +1724,7 @@ export class WikiPlans {
   }
 
   /** The build a confirmation asks for. Logged, never thrown: the confirmation stands. */
-  private async buildAfterConfirmation(ownerId: string, spaceId: string, version: number, requestedByUserId: string | null = ownerId): Promise<void> {
+  private async buildAfterConfirmation(ownerId: string, spaceId: string, version: number, requestedByUserId: string | null): Promise<void> {
     try {
       await requestWikiPlanBuild(this.prisma, { ownerId, spaceId, version, requestedByUserId });
     } catch (error) {
@@ -1848,7 +1848,7 @@ export class WikiPlans {
    * one — gates the result again, since the plan may have moved since it was proposed, and stores it
    * as a new draft for the owner to confirm. The owner channel's alone.
    */
-  async decide(ownerId: string, proposalId: string, body: unknown, actingSessionId: string | null): Promise<WikiPlanDecisionResult> {
+  async decide(ownerId: string, proposalId: string, body: unknown, actingSessionId: string | null, actorId = ownerId): Promise<WikiPlanDecisionResult> {
     ownerChannel(actingSessionId, 'deciding a change to the plan');
     const raw = body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
     const walk = new Walk(new Map());
@@ -1864,7 +1864,7 @@ export class WikiPlans {
     const settle = async (tx: Prisma.TransactionClient, status: WikiPlanProposalStatus, resultVersion: number | null): Promise<void> => {
       const settled = await tx.wikiPlanProposal.updateMany({
         where: { id: proposalId, ownerId, status: 'pending' },
-        data: { status, decidedByUserId: ownerId, decidedAt: new Date(), decisionNote: note, resultVersion },
+        data: { status, decidedByUserId: actorId, decidedAt: new Date(), decisionNote: note, resultVersion },
       });
       if (settled.count !== 1) throw stale('this proposal was decided while this answer was on its way');
     };
@@ -1901,7 +1901,7 @@ export class WikiPlans {
         repoCheck: carriedRepoCheck(base.repoCheck as unknown as WikiPlanRepoCheck | null, baseContent, plan),
         model: null,
         authorSessionId: null,
-        authorUserId: ownerId,
+        authorUserId: actorId,
       },
       (tx, version) => settle(tx, 'accepted', version),
     );
@@ -2047,8 +2047,8 @@ export class WikiPlans {
    * confirmed, the version in force superseded. A refusal throws, and the caller's transaction writes nothing. Answers
    * the version made: its build is the caller's to ask for once that transaction commits (`buildAfterCardPress`).
    */
-  async applyCardChangeIn(tx: Prisma.TransactionClient, card: { ownerId: string; spaceId: string; change: WikiPlanCardChange }): Promise<{ version: number }> {
-    const { ownerId, spaceId, change } = card;
+  async applyCardChangeIn(tx: Prisma.TransactionClient, card: { ownerId: string; userId: string; spaceId: string; change: WikiPlanCardChange }): Promise<{ version: number }> {
+    const { ownerId, userId, spaceId, change } = card;
     await lockSpaceInUse(tx, ownerId, spaceId);
     const base = await this.latest(tx, ownerId, spaceId);
     if (!base || base.status !== 'confirmed' || base.version !== change.baseVersion) {
@@ -2071,9 +2071,9 @@ export class WikiPlans {
       repoCheck: carriedRepoCheck(base.repoCheck as unknown as WikiPlanRepoCheck | null, gated.base, gated.plan),
       model: null,
       authorSessionId: null,
-      authorUserId: ownerId,
+      authorUserId: userId,
     });
-    await this.confirmIn(tx, ownerId, spaceId, version);
+    await this.confirmIn(tx, ownerId, spaceId, version, userId);
     return { version };
   }
 
@@ -2087,8 +2087,8 @@ export class WikiPlans {
    * and confirmed. Nothing is gated again: it is a version this plan held, and the press's gate held the plan only to the
    * card's change. Answers the version made: its build is the caller's to ask for once that transaction commits.
    */
-  async undoCardChangeIn(tx: Prisma.TransactionClient, card: { ownerId: string; spaceId: string; change: WikiPlanCardChange }): Promise<{ version: number }> {
-    const { ownerId, spaceId, change } = card;
+  async undoCardChangeIn(tx: Prisma.TransactionClient, card: { ownerId: string; userId: string; spaceId: string; change: WikiPlanCardChange }): Promise<{ version: number }> {
+    const { ownerId, userId, spaceId, change } = card;
     await lockSpaceInUse(tx, ownerId, spaceId);
     const latest = await this.latest(tx, ownerId, spaceId);
     if (change.version === null || !latest || latest.status !== 'confirmed' || latest.version !== change.version) {
@@ -2111,9 +2111,9 @@ export class WikiPlans {
       repoCheck: base.repoCheck as unknown as WikiPlanRepoCheck | null,
       model: null,
       authorSessionId: null,
-      authorUserId: ownerId,
+      authorUserId: userId,
     });
-    await this.confirmIn(tx, ownerId, spaceId, version);
+    await this.confirmIn(tx, ownerId, spaceId, version, userId);
     return { version };
   }
 
@@ -2121,9 +2121,9 @@ export class WikiPlans {
    * What a plan card's press asks for once its transaction commits: the build of the version it confirmed, as a
    * confirmation asks for one — logged, never thrown, the press standing. Answers the build asked for, or null.
    */
-  async buildAfterCardPress(ownerId: string, spaceId: string, version: number): Promise<string | null> {
+  async buildAfterCardPress(ownerId: string, userId: string, spaceId: string, version: number): Promise<string | null> {
     try {
-      const answer = await requestWikiPlanBuild(this.prisma, { ownerId, spaceId, version, requestedByUserId: ownerId });
+      const answer = await requestWikiPlanBuild(this.prisma, { ownerId, spaceId, version, requestedByUserId: userId });
       return answer.jobId;
     } catch (error) {
       this.logger.warn(`the build of version ${version} of a space's plan, which a plan card's press confirmed, was not asked for: ${(error as Error).message}`);
@@ -2137,13 +2137,13 @@ export class WikiPlans {
    * A plan card's Try again (contract `chat.presses.retry`): the documents of the version its press confirmed asked for
    * again, as the plan page's rebuild asks (`plan.jobs.rebuild`), while that version is in force; once another is, a 409.
    */
-  async rebuildForCard(ownerId: string, spaceId: string, version: number): Promise<WikiPlanBuildResult> {
+  async rebuildForCard(ownerId: string, userId: string, spaceId: string, version: number): Promise<WikiPlanBuildResult> {
     const row = await this.prisma.wikiPlan.findFirst({ where: { ownerId, spaceId, version }, select: { status: true } });
     if (row?.status !== 'confirmed') {
       throw new ConflictException(`version ${version} of the plan, which this card's press confirmed, is no longer the one in force: `
         + 'the documents are built from the version in force, and nothing was asked for');
     }
-    const answer = await requestWikiPlanRebuild(this.prisma, { ownerId, spaceId, version, trigger: 'owner', requestedByUserId: ownerId, support: null });
+    const answer = await requestWikiPlanRebuild(this.prisma, { ownerId, spaceId, version, trigger: 'owner', requestedByUserId: userId, support: null });
     return this.buildAnswer(ownerId, spaceId, answer.jobId, answer.created);
   }
 
@@ -2183,7 +2183,7 @@ export class WikiPlans {
    * before anything is read. The space's draft that has not ended answers it, asked again whether it may
    * be made now; otherwise a job is recorded, and made as the wiki-worker's job, or held with why.
    */
-  async redraft(ownerId: string, spaceId: string, body: unknown, actingSessionId: string | null): Promise<WikiPlanRedraftResult> {
+  async redraft(ownerId: string, spaceId: string, body: unknown, actingSessionId: string | null, actorId = ownerId): Promise<WikiPlanRedraftResult> {
     ownerChannel(actingSessionId, "asking for a draft of the space's plan");
     await this.requireSpace(ownerId, spaceId);
     const raw = body === undefined || body === null ? {} : body;
@@ -2207,7 +2207,7 @@ export class WikiPlans {
       kind: instructions ? 'revise' : 'draft',
       instructions,
       trigger: 'owner',
-      requestedByUserId: ownerId,
+      requestedByUserId: actorId,
     });
     this.realtime?.publishWikiChanged(ownerId, spaceId);
     const job = await wikiPlanJobById(this.prisma, ownerId, answer.jobId);
@@ -2222,7 +2222,7 @@ export class WikiPlans {
    * version asks for nothing. That version's own build that has not ended answers a second request; otherwise a
    * build is made as a confirmation's is: the wiki-worker's `docs_build` job, and no task.
    */
-  async requestBuild(ownerId: string, spaceId: string, version: number, actingSessionId: string | null): Promise<WikiPlanBuildResult> {
+  async requestBuild(ownerId: string, spaceId: string, version: number, actingSessionId: string | null, actorId = ownerId): Promise<WikiPlanBuildResult> {
     ownerChannel(actingSessionId, 'asking for the documents of the plan in force');
     await this.requireSpace(ownerId, spaceId);
     await this.inForce(ownerId, spaceId, version);
@@ -2231,7 +2231,7 @@ export class WikiPlans {
       spaceId,
       version,
       trigger: 'owner',
-      requestedByUserId: ownerId,
+      requestedByUserId: actorId,
       support: null,
     });
     return this.buildAnswer(ownerId, spaceId, answer.jobId, answer.created);

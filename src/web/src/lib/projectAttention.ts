@@ -11,9 +11,9 @@ import {
 } from '@orbit/shared';
 import type { ProjectSection, SectionProject } from '../components/ProjectSections';
 import type { ProjectPanoramaBuckets } from '../components/ProjectPanoramaHeader';
- 
 import { mainBranchName } from './projectStart';
 import { t as englishT, type createTranslator, type PlainMessageKey } from '@orbit/shared';
+import type { WorkAccess } from './teamAccount';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -663,7 +663,7 @@ export function integrationChipOf(project: AttentionProject): IntegrationChip | 
  * lists, in what order, and with which marks — the iPhone drawer's rows (OrbitKit
  * `ProjectAttention.drawerProjects` / `drawerMark`), so the two rails agree about one project.
  */
-export interface SidebarProject extends ProjectSidebarPause {
+export interface SidebarProject extends ProjectSidebarPause, WorkAccess {
   id: string;
   title: string;
   status: 'OPEN' | 'DONE' | 'CANCELLED';

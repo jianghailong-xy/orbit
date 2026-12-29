@@ -41,7 +41,7 @@ import { pollWhileInFlight, promotionInFlight, streamPoll } from '../lib/listBud
 import { newRunRequestToken, runRequestResend } from '../lib/runRequestToken';
 import {
   DEFAULT_MAIN_BRANCH,
-  
+
   mainBranchName,
   startMainBranch,
   startPageRow,
