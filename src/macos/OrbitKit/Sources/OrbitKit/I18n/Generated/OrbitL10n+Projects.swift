@@ -5088,10 +5088,24 @@ extension OrbitL10n {
         public static let landedLandings = "projects.landedLandings"
         public static let landedLandingsCount = "projects.landedLandingsCount"
         public static let landedEnlarge = "projects.landedEnlarge"
+        public static let landingDetailsChecks = "projects.landingDetailsChecks"
+        public static let landingDetailsFailed = "projects.landingDetailsFailed"
+        public static let landingDetailsDecision = "projects.landingDetailsDecision"
+        public static let landingDetailsRunning = "projects.landingDetailsRunning"
+        public static let landingDetailsWaiting = "projects.landingDetailsWaiting"
+        public static let landingDetailsNeverRan = "projects.landingDetailsNeverRan"
+        public static let landingDetailsOnMain = "projects.landingDetailsOnMain"
+        public static let landingDetailsPassed = "projects.landingDetailsPassed"
+        public static let landingDetailsWhy = "projects.landingDetailsWhy"
+        public static let landingDetailsReviewer = "projects.landingDetailsReviewer"
+        public static let landingDetailsEscalatedDepth = "projects.landingDetailsEscalatedDepth"
+        public static let landingDetailsShowReview = "projects.landingDetailsShowReview"
+        public static let landingDetailsShowReviewFindings = "projects.landingDetailsShowReviewFindings"
+        public static let landingDetailsNothingPushed = "projects.landingDetailsNothingPushed"
     }
 
     static let projectsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 5087)
+        var m = [String: [Node]](minimumCapacity: 5101)
         fillProjectsEn0(&m)
         fillProjectsEn1(&m)
         fillProjectsEn2(&m)
@@ -5143,6 +5157,7 @@ extension OrbitL10n {
         fillProjectsEn48(&m)
         fillProjectsEn49(&m)
         fillProjectsEn50(&m)
+        fillProjectsEn51(&m)
         return m
     }()
 
@@ -10384,10 +10399,27 @@ extension OrbitL10n {
         m["projects.landedLandings"] = [.text("Landings")]
         m["projects.landedLandingsCount"] = [.text("Landings · "), .arg("count")]
         m["projects.landedEnlarge"] = [.text("Enlarge "), .arg("name")]
+        m["projects.landingDetailsChecks"] = [.text("Checks")]
+        m["projects.landingDetailsFailed"] = [.arg("count"), .text(" failed")]
+        m["projects.landingDetailsDecision"] = [.plural("count", ["one": [.arg("count"), .text(" needs a decision")], "other": [.arg("count"), .text(" need a decision")]])]
+        m["projects.landingDetailsRunning"] = [.arg("count"), .text(" running")]
+        m["projects.landingDetailsWaiting"] = [.arg("count"), .text(" waiting")]
+        m["projects.landingDetailsNeverRan"] = [.arg("count"), .text(" never ran")]
+        m["projects.landingDetailsOnMain"] = [.arg("count"), .text(" already failing on main")]
+        m["projects.landingDetailsPassed"] = [.arg("count"), .text(" passed")]
+        m["projects.landingDetailsWhy"] = [.text("Why: "), .arg("why")]
+        m["projects.landingDetailsReviewer"] = [.text("Reviewer")]
+        m["projects.landingDetailsEscalatedDepth"] = [.text("Escalated depth")]
+        m["projects.landingDetailsShowReview"] = [.text("Show full review")]
+        m["projects.landingDetailsShowReviewFindings"] = [.plural("count", ["one": [.text("Show full review · "), .arg("count"), .text(" finding")], "other": [.text("Show full review · "), .arg("count"), .text(" findings")]])]
+    }
+
+    private static func fillProjectsEn51(_ m: inout [String: [Node]]) {
+        m["projects.landingDetailsNothingPushed"] = [.text("Nothing pushed to "), .arg("branch")]
     }
 
     static let projectsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 5087)
+        var m = [String: [Node]](minimumCapacity: 5101)
         fillProjectsZhHans0(&m)
         fillProjectsZhHans1(&m)
         fillProjectsZhHans2(&m)
@@ -10439,6 +10471,7 @@ extension OrbitL10n {
         fillProjectsZhHans48(&m)
         fillProjectsZhHans49(&m)
         fillProjectsZhHans50(&m)
+        fillProjectsZhHans51(&m)
         return m
     }()
 
@@ -15680,5 +15713,22 @@ extension OrbitL10n {
         m["projects.landedLandings"] = [.text("合入记录")]
         m["projects.landedLandingsCount"] = [.text("合入记录 · "), .arg("count")]
         m["projects.landedEnlarge"] = [.text("放大 "), .arg("name")]
+        m["projects.landingDetailsChecks"] = [.text("检查")]
+        m["projects.landingDetailsFailed"] = [.arg("count"), .text(" 个未通过")]
+        m["projects.landingDetailsDecision"] = [.plural("count", ["one": [.arg("count"), .text(" 个需要决定")], "other": [.arg("count"), .text(" 个需要决定")]])]
+        m["projects.landingDetailsRunning"] = [.arg("count"), .text(" 个运行中")]
+        m["projects.landingDetailsWaiting"] = [.arg("count"), .text(" 个等待中")]
+        m["projects.landingDetailsNeverRan"] = [.arg("count"), .text(" 个未运行")]
+        m["projects.landingDetailsOnMain"] = [.arg("count"), .text(" 个在主分支上已失败")]
+        m["projects.landingDetailsPassed"] = [.arg("count"), .text(" 个已通过")]
+        m["projects.landingDetailsWhy"] = [.text("原因："), .arg("why")]
+        m["projects.landingDetailsReviewer"] = [.text("审阅者")]
+        m["projects.landingDetailsEscalatedDepth"] = [.text("加深审查")]
+        m["projects.landingDetailsShowReview"] = [.text("显示完整审阅")]
+        m["projects.landingDetailsShowReviewFindings"] = [.plural("count", ["one": [.text("显示完整审阅 · "), .arg("count"), .text(" 项发现")], "other": [.text("显示完整审阅 · "), .arg("count"), .text(" 项发现")]])]
+    }
+
+    private static func fillProjectsZhHans51(_ m: inout [String: [Node]]) {
+        m["projects.landingDetailsNothingPushed"] = [.text("未向 "), .arg("branch"), .text(" 推送任何内容")]
     }
 }

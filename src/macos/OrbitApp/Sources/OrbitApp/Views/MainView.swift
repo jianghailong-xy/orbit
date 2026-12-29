@@ -2634,7 +2634,8 @@ struct MacPagePanel: View {
             applyDetailWidth(detailWidth)
         }
         .onGeometryChange(for: CGFloat?.self) { proxy in
-            section == .agents ? proxy.frame(in: .global).maxX.rounded() : nil
+            // Measured inside the panel's trailing gap: the window's edge is that much further out.
+            section == .agents ? (proxy.frame(in: .global).maxX + panelInset).rounded() : nil
         } action: { windowWidth in
             if let windowWidth, projectColWindowWidth != windowWidth { projectColWindowWidth = windowWidth }
         }

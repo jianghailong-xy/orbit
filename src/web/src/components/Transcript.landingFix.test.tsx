@@ -378,8 +378,8 @@ describe('Inline live Landing Card in Coordinator chat (§11.3)', () => {
     expect(wrap.textContent).toContain('verified tree 5e5bfca');
     expect(wrap.textContent).not.toContain('POLICY AGENT · TURN 2 SIGN-OFF');
     const popup = await openDetails(wrap);
-    expect(popup.textContent).toContain('POLICY AGENT · TURN 2 SIGN-OFF');
-    expect(popup.textContent).toContain('Verdict: PASS.');
+    expect(popup.querySelector('[data-policy-turn="2"]')?.textContent).toContain('Reviewed all 3 receipts');
+    expect(popup.textContent).toContain('Verdict: PASS');
 
     const mergeBtn = [...wrap.querySelectorAll<HTMLButtonElement>('button')]
       .find((b) => (b.textContent ?? '').trim() === 'Merge into main')!;
@@ -419,6 +419,6 @@ describe('Inline live Landing Card in Coordinator chat (§11.3)', () => {
 
     const popup = await openDetails(card);
     expect(popup.textContent).toContain('verified tree 5e5bfca == landed tree 5e5bfca');
-    expect(popup.textContent).toContain('POLICY AGENT · TURN 2 SIGN-OFF');
+    expect(popup.querySelector('[data-policy-turn="2"]')?.textContent).toContain('All checks passed cleanly.');
   });
 });
