@@ -78,8 +78,8 @@ import io.orbitd.android.attachments.handOffFile
 import io.orbitd.android.core.auth.AuthSession
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.*
-import io.orbitd.android.core.navigation.OrbitRoute
 import io.orbitd.android.core.protocol.Wire
+import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.text.ReaderResources
 import io.orbitd.android.text.rememberReaderLinkHandler

@@ -25,7 +25,7 @@ import io.orbitd.android.cards.LocalEvidenceFiles
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.i18n.generated.Common
-import io.orbitd.android.core.navigation.OrbitRoute
+import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.text.ReaderResources
 import io.orbitd.android.i18n.LocalOrbitL10n
