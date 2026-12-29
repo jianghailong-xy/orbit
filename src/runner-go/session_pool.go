@@ -2599,6 +2599,9 @@ func (p *sessionPool) canStartSynchronously(id string) bool {
 	ok := s != nil && !s.detaching
 	if ok && s.job != nil {
 		wt = s.job.WT
+		if wt == nil && isCandidateCommit(s.job) {
+			wt = s.job.Detached
+		}
 	}
 	p.mu.Unlock()
 	if !ok {
