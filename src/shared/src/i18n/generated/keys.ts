@@ -11418,12 +11418,16 @@ export interface MessageParams {
   "projects.landingDetailsNeverRan": { count: string };
   "projects.landingDetailsOnMain": { count: string };
   "projects.landingDetailsPassed": { count: string };
+  "projects.landingDetailsPictures": undefined;
   "projects.landingDetailsWhy": { why: string };
   "projects.landingDetailsReviewer": undefined;
   "projects.landingDetailsEscalatedDepth": undefined;
   "projects.landingDetailsShowReview": undefined;
   "projects.landingDetailsShowReviewFindings": { count: number };
   "projects.landingDetailsNothingPushed": { branch: string };
+  "projects.landingCancelConfirmTitle": undefined;
+  "projects.landingCancelConfirmLead": { branch: string };
+  "projects.landingDetailsTasks": undefined;
   "wiki.aNewEntry": undefined;
   "wiki.acceptNote": undefined;
   "wiki.actionCopyLink": undefined;

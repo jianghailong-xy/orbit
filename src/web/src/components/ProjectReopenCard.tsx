@@ -18,6 +18,7 @@ import { AppLink } from './AppLink';
 import { CardActionButton, CardActions } from './CardAction';
 import { ENTER_HINT, useDecisionCardKeys } from './CardHotkey';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
+import { OwnerRequestDetails } from './OwnerRequestDetails';
 import { Alert } from './ui/Alert';
 import { Dialog } from './ui/Dialog';
 import { Textarea } from './ui/Textarea';
@@ -36,11 +37,10 @@ export function ProjectReopenCard({ request, viewedFromSessionId }: {
   request: OwnerRequest;
   viewedFromSessionId?: string | null;
 }): JSX.Element {
-  const { t, resolved } = useLocale();
+  const { t } = useLocale();
   const copy = projectReopenCopy(t);
   const qc = useQueryClient();
   const anchor = useRef<HTMLDivElement>(null);
-  const payload = projectReopenPayloadOf(request.payload);
   const [declining, setDeclining] = useState(false);
   const [reason, setReason] = useState('');
   const settle = () => {
@@ -71,24 +71,7 @@ export function ProjectReopenCard({ request, viewedFromSessionId }: {
     <div ref={anchor} className="approval-card settings-change-card project-reopen-card" id={`owner-request-${request.id}`} data-kind="PROJECT_REOPEN">
       <div className="approval-head">{copy.heading(title)}</div>
       <div className="approval-body is-plan settings-change-body">
-        {payload ? (
-          <div className="project-reopen-since">
-            <span>
-              {payload.statusAtAsk === 'CANCELLED'
-                ? copy.cancelledSince(settledDate(payload.settledAt, resolved))
-                : copy.doneSince(settledDate(payload.settledAt, resolved))}
-            </span>
-            <span className="settings-change-sep" aria-hidden="true">·</span>
-            <AppLink to={`/projects/${encodeURIComponent(encodeId(payload.projectId))}`}>{copy.openProject}</AppLink>
-          </div>
-        ) : null}
-        {request.why ? <p className="settings-change-why">{copy.agentSays(request.why)}</p> : null}
-        {payload?.plannedWork ? (
-          <>
-            <div className="project-reopen-label">{copy.plannedWork}</div>
-            <p className="project-reopen-planned">{payload.plannedWork}</p>
-          </>
-        ) : null}
+        <ProjectReopenAsked request={request} />
         <p className="settings-change-foot">{copy.foot}</p>
         {asked ? <p className="settings-change-foot project-reopen-asked">{asked}</p> : null}
       </div>
@@ -129,6 +112,35 @@ export function ProjectReopenCard({ request, viewedFromSessionId }: {
   );
 }
 
+/** What was asked: when the project was settled, with a link to it, the agent's reason, and the planned work. */
+function ProjectReopenAsked({ request }: { request: OwnerRequest }): JSX.Element {
+  const { t, resolved } = useLocale();
+  const copy = projectReopenCopy(t);
+  const payload = projectReopenPayloadOf(request.payload);
+  return (
+    <>
+      {payload ? (
+        <div className="project-reopen-since">
+          <span>
+            {payload.statusAtAsk === 'CANCELLED'
+              ? copy.cancelledSince(settledDate(payload.settledAt, resolved))
+              : copy.doneSince(settledDate(payload.settledAt, resolved))}
+          </span>
+          <span className="settings-change-sep" aria-hidden="true">·</span>
+          <AppLink to={`/projects/${encodeURIComponent(encodeId(payload.projectId))}`}>{copy.openProject}</AppLink>
+        </div>
+      ) : null}
+      {request.why ? <p className="settings-change-why">{copy.agentSays(request.why)}</p> : null}
+      {payload?.plannedWork ? (
+        <>
+          <div className="project-reopen-label">{copy.plannedWork}</div>
+          <p className="project-reopen-planned">{payload.plannedWork}</p>
+        </>
+      ) : null}
+    </>
+  );
+}
+
 /** An answered PROJECT_REOPEN card, folded to one line (board 2 frame ⑤): `Reopened “X” · time` or `Declined: reason`. */
 export function ProjectReopenFolded({ request, now = Date.now() }: { request: OwnerRequest; now?: number }): JSX.Element {
   const { t, resolved } = useLocale();
@@ -137,6 +149,7 @@ export function ProjectReopenFolded({ request, now = Date.now() }: { request: Ow
     return (
       <div className="settings-change-folded is-declined" id={`owner-request-${request.id}`} data-kind="PROJECT_REOPEN">
         <span>{copy.declined(request.resolutionNote)}</span>
+        <OwnerRequestDetails><ProjectReopenAsked request={request} /></OwnerRequestDetails>
       </div>
     );
   }
@@ -144,6 +157,7 @@ export function ProjectReopenFolded({ request, now = Date.now() }: { request: Ow
   return (
     <div className="settings-change-folded is-done" id={`owner-request-${request.id}`} data-kind="PROJECT_REOPEN">
       <span>{`↺ ${copy.reopened(projectReopenProjectTitle(request), when)}`}</span>
+      <OwnerRequestDetails><ProjectReopenAsked request={request} /></OwnerRequestDetails>
     </div>
   );
 }

@@ -872,17 +872,16 @@ struct ComposerView: View {
             #endif
             // Elevated, softly-rounded surface so the card reads as a premium floating surface rather
             // than a hairline box: a `.continuous` (squircle) curve, an own fill, and a soft drop
-            // shadow. Focus deepens the border toward the accent and lifts the shadow a touch instead
-            // of flipping to a hard blue outline. The corner is `cardRadius` because the toolbar's two
-            // round ends sit 8pt in from the edges with their centres 24pt from both — on the
-            // corner's own centre. On iOS 26 the surface is glass instead (`composerCardSurface`).
+            // shadow. On iOS focus deepens the border and lifts the shadow a touch instead of flipping
+            // to a hard blue outline; on macOS, as on the web, focus leaves both as they are. The
+            // corner is `cardRadius` because the toolbar's two round ends sit 8pt in from the edges
+            // with their centres 24pt from both — on the corner's own centre. On iOS 26 the surface is
+            // glass instead (`composerCardSurface`).
             .composerCardSurface(cornerRadius: Self.cardRadius, focused: boxFocused)
             .overlay {
                 #if os(macOS)
                 RoundedRectangle(cornerRadius: Self.cardRadius, style: .continuous)
-                    .strokeBorder(boxFocused ? OrbitTokens.Palette.composerBorderFocused
-                                             : OrbitTokens.Palette.borderSubtle,
-                                  lineWidth: 1)
+                    .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1)
                 #else
                 RoundedRectangle(cornerRadius: Self.cardRadius, style: .continuous)
                     .strokeBorder(Color.primary.opacity(boxFocused ? 0.22 : 0.10), lineWidth: 1)
@@ -4091,11 +4090,11 @@ struct PlanUsageIndicator: View {
                                        : OrbitL10n.Sessions.composerPlanUsageReading, ["reading": .text(reading)]))
             #if os(macOS)
             .modifier(PlanUsageDetailPresentation(isPresented: $showDetail, popoverID: popoverID,
-                                                   usage: plan.usage, account: plan.account,
+                                                   usage: plan.usage, model: plan.model, account: plan.account,
                                                    resetConsole: plan.resetConsole,
                                                    onSignIn: plan.onSignIn))
             #else
-            .modifier(PlanUsageDetailPresentation(isPresented: $showDetail, usage: plan.usage,
+            .modifier(PlanUsageDetailPresentation(isPresented: $showDetail, usage: plan.usage, model: plan.model,
                                                    account: plan.account, resetConsole: plan.resetConsole,
                                                    onSignIn: plan.onSignIn))
             #endif
@@ -4521,6 +4520,7 @@ private struct PlanUsageDetailPresentation: ViewModifier {
     @State private var resetConfirmationPresented = false
     #endif
     let usage: PlanUsageSnapshot
+    let model: String
     let account: PlanUsageAccount?
     let resetConsole: ConsoleModel?
     var onSignIn: () -> Void = {}
@@ -4578,6 +4578,7 @@ private struct PlanUsageDetailPresentation: ViewModifier {
                     if let resetConsole, !otherAccounts.isEmpty {
                         PlanUsageOtherAccountsSection(
                             accounts: otherAccounts,
+                            model: model,
                             canSwitch: resetConsole.canSwitchPlanUsageAccount,
                             switchingID: resetConsole.switchingAccountID,
                             onSwitch: { id in
@@ -4710,6 +4711,8 @@ struct PlanUsageAccountRow: View {
 struct PlanUsageOtherAccountsSection: View {
     @Environment(\.l10n) private var l10n
     let accounts: [PlanUsageOtherAccount]
+    /// The session's model: of an Antigravity account, only the buckets it spends are weighed.
+    var model: String? = nil
     let canSwitch: Bool
     let switchingID: String?
     let onSwitch: (String) -> Void
@@ -4730,7 +4733,7 @@ struct PlanUsageOtherAccountsSection: View {
     }
 
     private func row(for account: PlanUsageOtherAccount) -> some View {
-        let binding = account.usage?.bindingRow()
+        let binding = account.usage?.bindingRow(model: model)
         let spent = binding?.spent ?? false
         let name = ComposerWords(l10n).word(account.label)
         return HStack(spacing: 8) {

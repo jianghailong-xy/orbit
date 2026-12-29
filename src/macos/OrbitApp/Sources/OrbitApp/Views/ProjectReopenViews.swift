@@ -18,6 +18,7 @@ struct ProjectReopenCardView: View {
 
     @Environment(\.opensPagesOverConsole) private var overConsole
     @State private var declining = false
+    @State private var open = false
     @State private var reason = ""
     @State private var busy = false
     @State private var failure: String?
@@ -48,31 +49,7 @@ struct ProjectReopenCardView: View {
             if onProjectPage {
                 Text(ProjectReopenCopy.Words(l10n).projectPageRow).font(.orbitLabel.weight(.semibold)).foregroundStyle(.secondary)
             }
-            if let facts {
-                HStack(spacing: 6) {
-                    Text(ProjectReopenCopy.settledLine(status: facts.statusAtAsk, settledAt: facts.settledAt, l10n: l10n))
-                    if !onProjectPage {
-                        Text("·")
-                        Button(ProjectReopenCopy.Words(l10n).openProject) {
-                            appModel.openProjectFromConversation(facts.projectId, overConsole: overConsole)
-                        }
-                        .buttonStyle(.plain).underline()
-                        .accessibilityIdentifier("project-reopen-open-project")
-                    }
-                }
-                .font(.orbitProse).foregroundStyle(OrbitTokens.Palette.text2)
-            }
-            if !request.why.isEmpty {
-                Text(ProjectReopenCopy.Words(l10n).agentSays(request.why))
-                    .font(.orbitProse).foregroundStyle(OrbitTokens.Palette.text2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let plan = facts?.plannedWork, !plan.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
-                    CardCaption(ProjectReopenCopy.Words(l10n).plannedWorkLabel)
-                    Text(plan).font(.orbitProse).fixedSize(horizontal: false, vertical: true)
-                }
-            }
+            asked
             Text(ProjectReopenCopy.Words(l10n).foot).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text3)
                 .fixedSize(horizontal: false, vertical: true)
             if let asker = askerLine {
@@ -84,6 +61,35 @@ struct ProjectReopenCardView: View {
             if declining { declineForm } else { actions }
         }
     }
+
+    /// What was asked: when the project was settled, the agent's reason, and the planned work.
+    @ViewBuilder private var asked: some View {
+        if let facts {
+            HStack(spacing: 6) {
+                Text(ProjectReopenCopy.settledLine(status: facts.statusAtAsk, settledAt: facts.settledAt, l10n: l10n))
+                if !onProjectPage {
+                    Text("·")
+                    Button(ProjectReopenCopy.Words(l10n).openProject) {
+                        appModel.openProjectFromConversation(facts.projectId, overConsole: overConsole)
+                    }
+                    .buttonStyle(.plain).underline()
+                    .accessibilityIdentifier("project-reopen-open-project")
+                }
+            }
+            .font(.orbitProse).foregroundStyle(OrbitTokens.Palette.text2)
+        }
+        if !request.why.isEmpty {
+            Text(ProjectReopenCopy.Words(l10n).agentSays(request.why))
+                .font(.orbitProse).foregroundStyle(OrbitTokens.Palette.text2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if let plan = facts?.plannedWork, !plan.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                CardCaption(ProjectReopenCopy.Words(l10n).plannedWorkLabel)
+                Text(plan).font(.orbitProse).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
     #else
     private var card: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -91,16 +97,7 @@ struct ProjectReopenCardView: View {
                 Text(ProjectReopenCopy.Words(l10n).projectPageRow).font(.orbitLabel.weight(.semibold)).foregroundStyle(.secondary)
             }
             Text(heading).font(.headline)
-            if let facts {
-                Text(ProjectReopenCopy.settledLine(status: facts.statusAtAsk, settledAt: facts.settledAt, l10n: l10n))
-                    .font(.orbitSubtext).foregroundStyle(.secondary)
-            }
-            if !request.why.isEmpty {
-                labelled(ProjectReopenCopy.Words(l10n).whyLabel, ProjectReopenCopy.Words(l10n).agentSays(request.why))
-            }
-            if let plan = facts?.plannedWork, !plan.isEmpty {
-                labelled(ProjectReopenCopy.Words(l10n).plannedWorkLabel, plan)
-            }
+            asked
             if let asker = askerLine { Text(asker).font(.orbitLabel).foregroundStyle(.secondary) }
             failureLine
             if declining { declineForm } else { actions }
@@ -109,6 +106,20 @@ struct ProjectReopenCardView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.orange.opacity(0.03), in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.orange.opacity(0.45)))
+    }
+
+    /// What was asked: when the project was settled, the agent's reason, and the planned work.
+    @ViewBuilder private var asked: some View {
+        if let facts {
+            Text(ProjectReopenCopy.settledLine(status: facts.statusAtAsk, settledAt: facts.settledAt, l10n: l10n))
+                .font(.orbitSubtext).foregroundStyle(.secondary)
+        }
+        if !request.why.isEmpty {
+            labelled(ProjectReopenCopy.Words(l10n).whyLabel, ProjectReopenCopy.Words(l10n).agentSays(request.why))
+        }
+        if let plan = facts?.plannedWork, !plan.isEmpty {
+            labelled(ProjectReopenCopy.Words(l10n).plannedWorkLabel, plan)
+        }
     }
 
     private func labelled(_ label: String, _ text: String) -> some View {
@@ -183,13 +194,15 @@ struct ProjectReopenCardView: View {
     }
 
     private func folded(symbol: String, tint: Color) -> some View {
-        #if os(macOS)
-        Text(request.state == .done ? ProjectReopenCopy.reopenedLine(request, l10n: l10n) : ProjectReopenCopy.outcomeLine(request, l10n: l10n))
-            .foldedRequestRow(done: request.state == .done)
-        #else
-        Label { Text(ProjectReopenCopy.outcomeLine(request, l10n: l10n)) } icon: { Image(systemName: symbol).foregroundStyle(tint) }
-            .foldedRequestRow()
-        #endif
+        VStack(alignment: .leading, spacing: 4) {
+            #if os(macOS)
+            Text(request.state == .done ? ProjectReopenCopy.reopenedLine(request, l10n: l10n) : ProjectReopenCopy.outcomeLine(request, l10n: l10n))
+            #else
+            Label { Text(ProjectReopenCopy.outcomeLine(request, l10n: l10n)) } icon: { Image(systemName: symbol).foregroundStyle(tint) }
+            #endif
+            OwnerRequestDetails(open: $open) { asked }
+        }
+        .foldedRequestRow(done: request.state == .done)
     }
 
     private func reopen() {

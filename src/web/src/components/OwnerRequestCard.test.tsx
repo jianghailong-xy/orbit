@@ -446,7 +446,7 @@ describe('a delivered secret', () => {
     await press(button('Revoke'));
     expect(apiMock).toHaveBeenCalledWith('/owner-requests/req1/secret/revoke', { method: 'POST' });
     expect(host.textContent).toContain('Removal pending: waiting for HPC to confirm');
-    expect(host.querySelector('button')).toBeNull();
+    expect(host.querySelector('button:not(.owner-request-details-toggle)')).toBeNull();
   });
 
   it('REMOVING with the runner gone quiet says since when', async () => {
@@ -458,7 +458,7 @@ describe('a delivered secret', () => {
     const expired = { ...done({ state: 'REMOVING', endReason: 'EXPIRED', deliveredAt: null, runnerOnline: false, runnerLastSeenAt: new Date(NOW - DAY).toISOString() }), state: 'EXPIRED' as const };
     await mount(<OwnerRequestResolved now={NOW} request={expired} />);
     expect(host.textContent).toContain('Removal pending: HPC has not been online since ');
-    expect(host.querySelector('button')).toBeNull();
+    expect(host.querySelector('button:not(.owner-request-details-toggle)')).toBeNull();
   });
 
   it('a fetched key whose runner was deleted says removal is unconfirmed, on an ended request and on a pending one', async () => {
@@ -493,7 +493,7 @@ describe('a delivered secret', () => {
   it('REMOVED says why, with the runner’s note', async () => {
     await mount(<OwnerRequestResolved now={NOW} request={done({ state: 'REMOVED', endReason: 'TASK_ENDED', removalNote: 'a different file stands at /etc/key; left in place' })} />);
     expect(host.textContent).toContain('Removed when the task ended. a different file stands at /etc/key; left in place');
-    expect(host.querySelector('button')).toBeNull();
+    expect(host.querySelector('button:not(.owner-request-details-toggle)')).toBeNull();
   });
 });
 
@@ -507,7 +507,7 @@ describe('the resolved summary', () => {
     expect(text).toContain('Confirmed');
     expect(text).toContain('by you');
     expect(text).toContain('via iPhone');
-    expect(host.querySelector('button')).toBeNull();
+    expect(host.querySelector('button:not(.owner-request-details-toggle)')).toBeNull();
   });
 
   it('names no device the server did not report', async () => {
@@ -653,5 +653,73 @@ describe('the badge on a task', () => {
     apiMock.mockImplementation(async () => ({ requests: [request({ blocksTaskIds: [TASK] })] }) as never);
     await mount(<><WaitingOnYouTaskBadge taskId={TASK} /><WaitingOnYouTaskBadge taskId="34uP5KJ3Xuv4BawyBjC5T" /></>);
     expect([...host.querySelectorAll('.owner-request-task-badge')].map((b) => b.textContent)).toEqual(['Waiting on you']);
+  });
+});
+
+describe('what an ended request asked', () => {
+  const ended = { state: 'DONE' as const, resolvedAt: new Date(NOW - MINUTE).toISOString(), resolvedByUserId: 'me' };
+  const taskReads = () => apiMock.mock.calls.filter(([path]) => String(path).startsWith('/tasks/')).length;
+
+  it.each(['DONE', 'DECLINED', 'EXPIRED', 'WITHDRAWN'] as const)('is folded under a %s row, and read once it is opened', async (state) => {
+    await mount(<OwnerRequestResolved now={NOW} request={request({
+      ...ended, state, kind: 'PUBLIC_PREVIEW', title: 'Make service throwaway-check public?',
+      why: 'Anyone with the link can open **throwaway-check** for 60 minutes.', blocksTaskIds: [TASK], ifUnanswered: 'It stays private.',
+    })} />);
+    expect(host.textContent).not.toContain('Anyone with the link');
+    expect(taskReads()).toBe(0);
+    await press(button('View details'));
+    expect(host.textContent).toContain('Anyone with the link can open throwaway-check for 60 minutes.');
+    expect(host.textContent).toContain('M0 follow-up experiments');
+    expect(host.textContent).toContain('It stays private.');
+    await press(button('Hide details'));
+    expect(host.textContent).not.toContain('Anyone with the link');
+  });
+
+  it('is still there after the press that answered the card', async () => {
+    apiMock.mockImplementation(async () => request(ended) as never);
+    await mount(<OwnerRequestCard now={NOW} request={request()} />);
+    await press(button('Confirm'));
+    await press(button('View details'));
+    expect(host.textContent).toContain('The tag has to be pushed before the window closes.');
+  });
+
+  it('keeps every option of a decision, the one picked ticked with the note beside it', async () => {
+    await mount(<OwnerRequestResolved now={NOW} request={request({
+      ...ended, kind: 'DECISION', recommendedOption: 0, answer: { option: 1, text: 'after the freeze' },
+      options: [{ label: 'auth', description: 'Fewer conflicts' }, { label: 'billing' }],
+    })} />);
+    await press(button('View details'));
+    expect(host.textContent).toContain('Fewer conflicts');
+    const picked = host.querySelectorAll('.answered-question-option.is-chosen');
+    expect(picked).toHaveLength(1);
+    expect(picked[0].textContent).toContain('billing');
+    expect(picked[0].textContent).toContain('after the freeze');
+    expect(host.querySelector('input')).toBeNull();
+  });
+
+  it('keeps a manual step’s commands and how to check them', async () => {
+    await mount(<OwnerRequestResolved now={NOW} request={request({
+      ...ended, kind: 'MANUAL_STEP', steps: [{ text: 'Restart it', command: 'systemctl restart orbit' }], verifyHint: 'curl the health page',
+    })} />);
+    await press(button('View details'));
+    expect(host.textContent).toContain('systemctl restart orbit');
+    expect(host.textContent).toContain('curl the health page');
+  });
+
+  it('keeps where a key went, and offers no field for one', async () => {
+    await mount(<OwnerRequestResolved now={NOW} request={request({
+      ...ended, state: 'DECLINED', kind: 'SECRET', secretSpec: { name: 'API key', runnerId: 'run1', envVar: 'API_KEY' }, secretScope: 'TASK',
+    })} />);
+    await press(button('View details'));
+    expect(host.querySelector('.owner-request-facts')?.textContent).toContain('API_KEY');
+    expect(host.querySelector('input')).toBeNull();
+  });
+
+  it('keeps the change a declined runner setting asked for', async () => {
+    await mount(<OwnerRequestResolved now={NOW} request={request({
+      ...ended, state: 'DECLINED', kind: 'CHANGE', changeSpec: { runnerId: 'run1', before: 4, requested: 8 } as never,
+    })} />);
+    await press(button('View details'));
+    expect(host.textContent).toContain('4 → 8');
   });
 });

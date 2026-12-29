@@ -5094,10 +5094,14 @@
   "landingDetailsNeverRan": "{count} 个未运行",
   "landingDetailsOnMain": "{count} 个在主分支上已失败",
   "landingDetailsPassed": "{count} 个已通过",
+  "landingDetailsPictures": "图片",
   "landingDetailsWhy": "原因：{why}",
   "landingDetailsReviewer": "审阅者",
   "landingDetailsEscalatedDepth": "加深审查",
   "landingDetailsShowReview": "显示完整审阅",
   "landingDetailsShowReviewFindings": "{count, plural, one {显示完整审阅 · # 项发现} other {显示完整审阅 · # 项发现}}",
-  "landingDetailsNothingPushed": "未向 {branch} 推送任何内容"
+  "landingDetailsNothingPushed": "未向 {branch} 推送任何内容",
+  "landingCancelConfirmTitle": "取消这次合入？",
+  "landingCancelConfirmLead": "检查会停止，不会向 {branch} 推送任何内容。任务的工作会保留，可以重新提交。",
+  "landingDetailsTasks": "任务"
 }

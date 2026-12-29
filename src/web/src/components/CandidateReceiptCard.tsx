@@ -59,15 +59,21 @@ import { useLocale } from '../lib/locale';
 import { projectOpenItemsQuery } from '../lib/queries';
 import { dateLocales } from '../lib/timeWords';
 import { AppLink } from './AppLink';
+import { LandingStepOutput } from './LandingStepOutput';
 import { Alert } from './ui/Alert';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
+import { useLandingDetails } from './LandingDetails';
 import { Button } from './ui/Button';
+import { ConfirmDialog } from './ui/ConfirmDialog';
 import { Dialog } from './ui/Dialog';
 import { ImagePreview } from './ui/ImagePreview';
 import { Textarea } from './ui/Textarea';
 import './LandingPolicy.css';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
+
+/** How many of a landing's tasks its details list before "and N more". */
+const TASKS_SHOWN = 5;
 
 /** The pill of a candidate on its way, by its state. */
 const STATE_WORDS = {
@@ -183,8 +189,11 @@ export function useEvidenceImages(items: readonly EvidenceThumbnailItem[]): { ca
  */
 export function EvidenceThumbnailStrip({
   items,
+  title,
 }: {
   items: readonly EvidenceThumbnailItem[];
+  /** Said over the pictures, once there is one to draw. */
+  title?: string;
 }): JSX.Element | null {
   const { t } = useLocale();
   const screenshot = t('projects.landingCardScreenshot');
@@ -196,6 +205,7 @@ export function EvidenceThumbnailStrip({
   let first = 0;
   return (
     <>
+      {title ? <div className="candidate-section-head"><strong>{title}</strong></div> : null}
       <div className="candidate-evidence-grid" data-evidence-strip="true">
         {cards.map(({ item, images }) => {
           const at = first;
@@ -614,6 +624,7 @@ export function CandidateReceiptCard({
   defaultExpanded,
   compact = false,
   details = false,
+  onLeave,
 }: {
   candidate: ProjectLandingCandidateDto;
   projectId: string;
@@ -622,10 +633,12 @@ export function CandidateReceiptCard({
   onSettled?: () => void;
   now?: number;
   defaultExpanded?: boolean;
-  /** The conversation's card: always small, with its details in a popup. */
+  /** The conversation's card: always small, with its details in the side panel. */
   compact?: boolean;
-  /** Inside the details popup (board `docs/mocks/landing-details-dialog`): checks first, the rest folded. */
+  /** Inside the details panel (board `docs/mocks/landing-details-side-panel`): checks first, the rest folded. */
   details?: boolean;
+  /** Closes the details when one of their task links opens the task, which would otherwise lie behind them. */
+  onLeave?: () => void;
 }): JSX.Element {
   const { t, resolved } = useLocale();
   const COPY = inlineLandingCopy(t);
@@ -646,11 +659,12 @@ export function CandidateReceiptCard({
   const [actionError, setActionError] = useState<string | null>(null);
   const [decideMyself, setDecideMyself] = useState(false);
   const [declineOpen, setDeclineOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
   const [shellFoldOpen, setShellFoldOpen] = useState(false);
   const [reviewerFoldOpen, setReviewerFoldOpen] = useState(false);
   const [declinedChecksOpen, setDeclinedChecksOpen] = useState(false);
-  const [detailsOpen, setDetailsOpen] = useState(false);
-  // What the reader opened or closed in the details popup: a check's id, a group, or the review.
+  const landingDetails = useLandingDetails({ candidate, projectId, onOpenSession });
+  // What the reader opened or closed in the details: a check's id, a group, or the review.
   const [toggled, setToggled] = useState<ReadonlySet<string>>(() => new Set());
   const toggle = (key: string) =>
     setToggled((prev) => {
@@ -658,6 +672,19 @@ export function CandidateReceiptCard({
       if (!next.delete(key)) next.add(key);
       return next;
     });
+  // The page opens a pressed task link from a capture listener on the document that stops the event (lib/taskInPlace),
+  // so no React handler hears it: listen before it, and close once the press has been handled.
+  const leave = useRef(onLeave);
+  useEffect(() => { leave.current = onLeave; });
+  useEffect(() => {
+    if (!details) return;
+    const onClick = (event: globalThis.MouseEvent) => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if ((event.target as Element | null)?.closest?.('[data-landing-task]')) setTimeout(() => leave.current?.(), 0);
+    };
+    window.addEventListener('click', onClick, true);
+    return () => window.removeEventListener('click', onClick, true);
+  }, [details]);
   const [copiedStep, setCopiedStep] = useState<string | null>(null);
   const copyCommand = async (stepId: string, command: string) => {
     if (await copyText(command)) setCopiedStep(stepId);
@@ -792,7 +819,6 @@ export function CandidateReceiptCard({
       setLocalCandidate(updated);
       invalidate();
     },
-    onError: (err: Error) => setActionError(err.message),
   });
 
   const branch = candidateBranchName(candidate);
@@ -1019,6 +1045,13 @@ export function CandidateReceiptCard({
                   </button>
                 </>
               ) : null}
+              {step.kind === 'SHELL' && step.integrationJobId && candidate.landingSessionId && step.startedAt ? (
+                <LandingStepOutput
+                  sessionId={candidate.landingSessionId}
+                  jobId={step.integrationJobId}
+                  running={step.status === 'RUNNING'}
+                />
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -1190,6 +1223,26 @@ export function CandidateReceiptCard({
   ) : null;
   const stepsList = details ? detailsStepsList : fullStepsList;
 
+  const sourceTasks = candidate.sourceTasks ?? [];
+  const allTasks = toggled.has('tasks');
+  const tasksList = details && sourceTasks.length > 0 ? (
+    <div className="candidate-tasks" data-details-tasks="true">
+      <div className="candidate-section-head"><strong>{t('projects.landingDetailsTasks')}</strong><span>{sourceTasks.length}</span></div>
+      <ul>
+        {(allTasks ? sourceTasks : sourceTasks.slice(0, TASKS_SHOWN)).map((task) => (
+          <li key={task.id}>
+            <AppLink data-landing-task={task.id} to={`/tasks/${encodeId(task.id)}`}>{task.title}</AppLink>
+          </li>
+        ))}
+      </ul>
+      {sourceTasks.length > TASKS_SHOWN ? (
+        <button type="button" className="candidate-link-btn" aria-expanded={allTasks} onClick={() => toggle('tasks')}>
+          {allTasks ? t('common.showLess') : t('projects.landedMore', { count: String(sourceTasks.length - TASKS_SHOWN) })}
+        </button>
+      ) : null}
+    </div>
+  ) : null;
+
   const amendedSteps = amendedPlanSteps(candidate);
   const amendedList = amendedSteps.length > 0 ? (
     <ul className="candidate-policy-findings" data-amended-steps="true">
@@ -1346,6 +1399,21 @@ export function CandidateReceiptCard({
   );
 
   const errorAlert = actionError ? <Alert type="error" title={t('projects.landingCardActionFailed')} description={actionError} /> : null;
+
+  // Cancelling throws away the checks' run, so it asks first; a refused cancel says why in the dialog. The question
+  // goes away with the landing's end.
+  const cancelDialog = (
+    <ConfirmDialog
+      open={cancelOpen && isRunning}
+      onClose={() => setCancelOpen(false)}
+      title={t('projects.landingCancelConfirmTitle')}
+      description={t('projects.landingCancelConfirmLead', { branch })}
+      confirmText={COPY.CANCEL_LANDING}
+      cancelText={t('projects.taskRunKeepRunning')}
+      danger
+      onConfirm={() => cancel.mutateAsync()}
+    />
+  );
 
   const declineDialog = (
     <DeclineLandingDialog
@@ -1509,9 +1577,19 @@ export function CandidateReceiptCard({
     );
   }
 
+  // The details draw every picture; a check's summary is said once, under the first of its own.
+  const pictures = evidenceItems.length === 0 ? null : details ? (
+    <EvidenceThumbnailStrip
+      title={t('projects.landingDetailsPictures')}
+      items={evidenceItems.flatMap((item) => item.fileIds.map((id, at) => ({
+        ...item, fileIds: [id], labels: [item.labels?.[at] ?? null], caption: at === 0 ? item.caption : null,
+      })))}
+    />
+  ) : <EvidenceThumbnailStrip items={evidenceItems} />;
+
   if (compact) {
-    // The conversation keeps one small card in every state; its details open in a popup (board
-    // docs/mocks/landing-card-compact-popup). The card keeps where the landing is, one line, and the one action.
+    // The conversation keeps one small card in every state; its details open beside it (board
+    // docs/mocks/landing-details-side-panel). The card keeps where the landing is, one line, and the one action.
     const runningSteps = steps.filter((st) => st.status === 'RUNNING');
     const failedStep = steps.find((st) => st.status === 'FAILED' || st.status === 'INCONCLUSIVE');
     const question = mode === 'question' ? boundQuestion?.question?.question ?? null : null;
@@ -1608,18 +1686,18 @@ export function CandidateReceiptCard({
           : mode !== null || isAwaiting
             ? ownerButtons
             : (
-              <button type="button" className="candidate-link-btn" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
+              <button type="button" className="candidate-link-btn" disabled={cancel.isPending} onClick={() => setCancelOpen(true)}>
                 {COPY.CANCEL}
               </button>
             );
 
     // A click anywhere on the card opens the details, except on its own buttons and links, and except
-    // clicks that bubble up (through React) from the popup or the decline dialog.
+    // clicks that bubble up (through React) from the phone's page or the decline dialog.
     const openFromCard = (e: MouseEvent<HTMLElement>) => {
       const target = e.target as HTMLElement;
       if (!e.currentTarget.contains(target)) return;
       if (target.closest('button, a, input, label, textarea, select')) return;
-      setDetailsOpen(true);
+      landingDetails.open();
     };
 
     return (
@@ -1633,12 +1711,12 @@ export function CandidateReceiptCard({
         data-collapsed="true"
         onClick={openFromCard}
       >
-        <HelpForError object={{ objectKind: 'candidate', objectId: candidate.id }} error={helpError} />
         <div className="candidate-receipt-head">
           <div>
             <div className="candidate-receipt-title">
               {glyph}
               <span>{title}</span>
+              <HelpForError object={{ objectKind: 'candidate', objectId: candidate.id }} error={helpError} />
             </div>
             {isDeclined || isLanded || !(agentsFixing || compactMetaLine) ? null : <div className="candidate-receipt-meta">{agentsFixing ? agentsFixingMeta : compactMetaLine}</div>}
           </div>
@@ -1667,32 +1745,17 @@ export function CandidateReceiptCard({
           <span className="candidate-actions">
             {action}
             {mode === 'question' ? (
-              <Button variant="primary" size="small" onClick={() => setDetailsOpen(true)}>{`${COMPACT.ANSWER} ›`}</Button>
+              <Button variant="primary" size="small" onClick={landingDetails.open}>{`${COMPACT.ANSWER} ›`}</Button>
             ) : (
-              <button type="button" className="candidate-link-btn" data-landing-details="true" onClick={() => setDetailsOpen(true)}>
+              <button type="button" className="candidate-link-btn" data-landing-details="true" onClick={landingDetails.open}>
                 {`${COPY.DETAILS} ›`}
               </button>
             )}
           </span>
         </div>
+        {cancelDialog}
         {declineDialog}
-        <Dialog
-          open={detailsOpen}
-          onClose={() => setDetailsOpen(false)}
-          title={COPY.LANDING_DETAILS}
-          width={760}
-          className="candidate-details-dialog"
-        >
-          <CandidateReceiptCard
-            candidate={candidate}
-            projectId={projectId}
-            variant="window"
-            details
-            onOpenSession={onOpenSession ? (id) => { setDetailsOpen(false); onOpenSession(id); } : undefined}
-            onSettled={onSettled}
-            now={now}
-          />
-        </Dialog>
+        {landingDetails.page}
       </section>
     );
   }
@@ -1728,6 +1791,7 @@ export function CandidateReceiptCard({
             {reviewerFold}
           </>
         ) : null}
+        {tasksList}
         <div className="candidate-receipt-foot">
           <span className="candidate-declined-tree">
             {treeSha7 ? REVIEW.TREE_NOTHING_PUSHED(treeSha7, branch) : COPY.NOTHING_PUSHED(branch)}
@@ -1815,8 +1879,10 @@ export function CandidateReceiptCard({
         {briefBlock}
 
         {stepsList}
+        {details ? pictures : null}
+        {tasksList}
         {reviewerFold}
-        {evidenceItems.length > 0 ? <EvidenceThumbnailStrip items={evidenceItems} /> : null}
+        {details ? null : pictures}
         {errorAlert}
 
         <div className="candidate-receipt-foot">
@@ -1895,6 +1961,7 @@ export function CandidateReceiptCard({
           ) : null}
         </div>
         {stepsList}
+        {tasksList}
         {reviewerFold}
         <div className="candidate-receipt-foot">
           <span className="candidate-foot-quiet">{REVIEW.NOTHING_FOR_YOU_NOT_IN_NEEDS_YOU}</span>
@@ -1975,7 +2042,8 @@ export function CandidateReceiptCard({
         </div>
       ) : null}
 
-      {details ? stepsList : policyBoxes}
+      {details ? <>{stepsList}{pictures}</> : policyBoxes}
+      {tasksList}
 
       {details ? policyBoxes : stepsList}
 
@@ -1993,7 +2061,7 @@ export function CandidateReceiptCard({
         </div>
       ) : null}
 
-      {evidenceItems.length > 0 ? <EvidenceThumbnailStrip items={evidenceItems} /> : null}
+      {details ? null : pictures}
 
       {errorAlert}
 
@@ -2045,7 +2113,7 @@ export function CandidateReceiptCard({
               type="button"
               className="candidate-link-btn"
               disabled={cancel.isPending}
-              onClick={() => cancel.mutate()}
+              onClick={() => setCancelOpen(true)}
             >
               {variant === 'window' ? COPY.CANCEL_LANDING : COPY.CANCEL}
             </button>
@@ -2056,6 +2124,7 @@ export function CandidateReceiptCard({
           </>
         )}
       </div>
+      {cancelDialog}
       {isAwaiting ? declineDialog : null}
     </section>
   );

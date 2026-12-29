@@ -142,15 +142,20 @@ export function weighedPlanUsage(planUsage: unknown, runnerEngines: unknown): Pl
  * Automatic's pick among the runner's accounts of `engine` (accountToStartOn): the one whose quota would
  * otherwise go to waste first. While Default is removed from Orbit, among the accounts that remain —
  * the only one when one remains, and the first to free up when every one is spent or paused, where the
- * session then waits.
+ * session then waits. With `model`, an Antigravity account is weighed only by the quota that model spends.
  */
-export function automaticPick(engine: AccountEngine, runner: AccountRunner | null | undefined, now: Date): string | null {
+export function automaticPick(
+  engine: AccountEngine,
+  runner: AccountRunner | null | undefined,
+  now: Date,
+  model?: string | null,
+): string | null {
   return accountToStartOn(
     engine,
     accountsOn(engine, runner, now),
     weighedPlanUsage(runner?.planUsage, runner?.engines),
     now,
-    { defaultRemoved: defaultRemovedOn(engine, runner) },
+    { defaultRemoved: defaultRemovedOn(engine, runner), model },
   );
 }
 
@@ -164,11 +169,12 @@ export function accountInPlaceOf(
   runner: AccountRunner | null | undefined,
   leaving: string,
   now: Date,
+  model?: string | null,
 ): string | null {
   const pool = accountsOn(engine, runner, now)?.filter((account) => account.id !== leaving && account.auth !== 'no');
   if (!pool || pool.length === 0) return null;
   if (pool.length === 1) return pool[0].id;
-  return accountToStartOn(engine, pool, weighedPlanUsage(runner?.planUsage, runner?.engines), now) ?? pool[0].id;
+  return accountToStartOn(engine, pool, weighedPlanUsage(runner?.planUsage, runner?.engines), now, { model }) ?? pool[0].id;
 }
 
 /** Automatic's pick (automaticPick) while `engine`'s Default is removed from Orbit, as the account the
@@ -177,10 +183,11 @@ export function remainingAccount(
   engine: AccountEngine,
   runner: AccountRunner | null | undefined,
   now: Date,
+  model?: string | null,
 ): RunnerEngineAccount | null {
   const entry = usedEngine(engine, runner);
   if (!entry?.removedDefault) return null;
-  const id = automaticPick(engine, runner, now);
+  const id = automaticPick(engine, runner, now, model);
   return entry.accounts?.find((account) => account.id === id) ?? null;
 }
 

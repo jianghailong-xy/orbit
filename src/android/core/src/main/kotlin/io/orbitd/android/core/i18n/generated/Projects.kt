@@ -5099,12 +5099,16 @@ object Projects {
     const val landingDetailsNeverRan = "projects.landingDetailsNeverRan"
     const val landingDetailsOnMain = "projects.landingDetailsOnMain"
     const val landingDetailsPassed = "projects.landingDetailsPassed"
+    const val landingDetailsPictures = "projects.landingDetailsPictures"
     const val landingDetailsWhy = "projects.landingDetailsWhy"
     const val landingDetailsReviewer = "projects.landingDetailsReviewer"
     const val landingDetailsEscalatedDepth = "projects.landingDetailsEscalatedDepth"
     const val landingDetailsShowReview = "projects.landingDetailsShowReview"
     const val landingDetailsShowReviewFindings = "projects.landingDetailsShowReviewFindings"
     const val landingDetailsNothingPushed = "projects.landingDetailsNothingPushed"
+    const val landingCancelConfirmTitle = "projects.landingCancelConfirmTitle"
+    const val landingCancelConfirmLead = "projects.landingCancelConfirmLead"
+    const val landingDetailsTasks = "projects.landingDetailsTasks"
 }
 
 private fun putProjectsEn0(m: MutableMap<String, List<Node>>) {
@@ -10353,18 +10357,22 @@ private fun putProjectsEn50(m: MutableMap<String, List<Node>>) {
     m["projects.landingDetailsNeverRan"] = listOf(Node.Arg("count"), Node.Text(" never ran"))
     m["projects.landingDetailsOnMain"] = listOf(Node.Arg("count"), Node.Text(" already failing on main"))
     m["projects.landingDetailsPassed"] = listOf(Node.Arg("count"), Node.Text(" passed"))
+    m["projects.landingDetailsPictures"] = listOf(Node.Text("Pictures"))
     m["projects.landingDetailsWhy"] = listOf(Node.Text("Why: "), Node.Arg("why"))
     m["projects.landingDetailsReviewer"] = listOf(Node.Text("Reviewer"))
     m["projects.landingDetailsEscalatedDepth"] = listOf(Node.Text("Escalated depth"))
     m["projects.landingDetailsShowReview"] = listOf(Node.Text("Show full review"))
-    m["projects.landingDetailsShowReviewFindings"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Show full review · "), Node.Arg("count"), Node.Text(" finding")), "other" to listOf(Node.Text("Show full review · "), Node.Arg("count"), Node.Text(" findings")))))
 }
 
 private fun putProjectsEn51(m: MutableMap<String, List<Node>>) {
+    m["projects.landingDetailsShowReviewFindings"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Show full review · "), Node.Arg("count"), Node.Text(" finding")), "other" to listOf(Node.Text("Show full review · "), Node.Arg("count"), Node.Text(" findings")))))
     m["projects.landingDetailsNothingPushed"] = listOf(Node.Text("Nothing pushed to "), Node.Arg("branch"))
+    m["projects.landingCancelConfirmTitle"] = listOf(Node.Text("Cancel this landing?"))
+    m["projects.landingCancelConfirmLead"] = listOf(Node.Text("Its checks stop and nothing is pushed to "), Node.Arg("branch"), Node.Text(". The tasks keep their work and can be submitted again."))
+    m["projects.landingDetailsTasks"] = listOf(Node.Text("Tasks"))
 }
 
-internal val projectsEn: Map<String, List<Node>> = buildMap(5101) {
+internal val projectsEn: Map<String, List<Node>> = buildMap(5105) {
     putProjectsEn0(this)
     putProjectsEn1(this)
     putProjectsEn2(this)
@@ -15665,18 +15673,22 @@ private fun putProjectsZhHans50(m: MutableMap<String, List<Node>>) {
     m["projects.landingDetailsNeverRan"] = listOf(Node.Arg("count"), Node.Text(" 个未运行"))
     m["projects.landingDetailsOnMain"] = listOf(Node.Arg("count"), Node.Text(" 个在主分支上已失败"))
     m["projects.landingDetailsPassed"] = listOf(Node.Arg("count"), Node.Text(" 个已通过"))
+    m["projects.landingDetailsPictures"] = listOf(Node.Text("图片"))
     m["projects.landingDetailsWhy"] = listOf(Node.Text("原因："), Node.Arg("why"))
     m["projects.landingDetailsReviewer"] = listOf(Node.Text("审阅者"))
     m["projects.landingDetailsEscalatedDepth"] = listOf(Node.Text("加深审查"))
     m["projects.landingDetailsShowReview"] = listOf(Node.Text("显示完整审阅"))
-    m["projects.landingDetailsShowReviewFindings"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("显示完整审阅 · "), Node.Arg("count"), Node.Text(" 项发现")), "other" to listOf(Node.Text("显示完整审阅 · "), Node.Arg("count"), Node.Text(" 项发现")))))
 }
 
 private fun putProjectsZhHans51(m: MutableMap<String, List<Node>>) {
+    m["projects.landingDetailsShowReviewFindings"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("显示完整审阅 · "), Node.Arg("count"), Node.Text(" 项发现")), "other" to listOf(Node.Text("显示完整审阅 · "), Node.Arg("count"), Node.Text(" 项发现")))))
     m["projects.landingDetailsNothingPushed"] = listOf(Node.Text("未向 "), Node.Arg("branch"), Node.Text(" 推送任何内容"))
+    m["projects.landingCancelConfirmTitle"] = listOf(Node.Text("取消这次合入？"))
+    m["projects.landingCancelConfirmLead"] = listOf(Node.Text("检查会停止，不会向 "), Node.Arg("branch"), Node.Text(" 推送任何内容。任务的工作会保留，可以重新提交。"))
+    m["projects.landingDetailsTasks"] = listOf(Node.Text("任务"))
 }
 
-internal val projectsZhHans: Map<String, List<Node>> = buildMap(5101) {
+internal val projectsZhHans: Map<String, List<Node>> = buildMap(5105) {
     putProjectsZhHans0(this)
     putProjectsZhHans1(this)
     putProjectsZhHans2(this)

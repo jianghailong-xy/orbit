@@ -19,7 +19,7 @@ test('the rules cover every alert the monitoring criterion names, and the Watchd
   assert.deepEqual(uids.sort(), [
     'orbit-apiserver-down', 'orbit-base-backup-old',
     'orbit-ceph-health-err', 'orbit-ceph-health-warn', 'orbit-ceph-osd-down', 'orbit-ceph-pool-80', 'orbit-ceph-raw-80', 'orbit-ceph-target-down',
-    'orbit-db-proxy-backend-down', 'orbit-disk-85', 'orbit-drive-accounts-full', 'orbit-drive-store-80', 'orbit-drive-store-95',
+    'orbit-db-proxy-backend-down', 'orbit-disk-85', 'orbit-disk-k3s-datastore', 'orbit-drive-accounts-full', 'orbit-drive-store-80', 'orbit-drive-store-95',
     'orbit-edge-target-down', 'orbit-gateway-5xx', 'orbit-gateway-internal-tls-expiring', 'orbit-http-5xx', 'orbit-http-p95', 'orbit-k8s-node-condition', 'orbit-k8s-pod-failed',
     'orbit-k8s-pod-pending', 'orbit-k8s-pod-restarting', 'orbit-k8s-pvc-85', 'orbit-k8s-quota-90', 'orbit-k8s-target-down', 'orbit-machine-down',
     'orbit-machine-unreachable', 'orbit-mirror-failing',
@@ -526,6 +526,18 @@ test('every variable the alerting files read is passed to Grafana', () => {
   for (const name of new Set([...text.matchAll(/\$(ORBIT_[A-Z_]+)/g)].map((m) => m[1]))) {
     assert.match(compose, new RegExp(`^ {6}${name}: `, 'm'), `${name} is not in the grafana service's environment`);
   }
+});
+
+// The k3s datastore's disk: absolute room, not a share of the disk, and quiet where no machine has that mount.
+test('the disk with the k3s datastore alerts below 200 GiB free', () => {
+  const rules = read(`${dir}/rules.yml`);
+  const start = rules.indexOf('- uid: orbit-disk-k3s-datastore\n');
+  const rule = rules.slice(start, rules.indexOf('\n  - orgId:', start));
+  assert.match(rule, /^ {8}for: 5m\n {8}noDataState: OK$/m);
+  assert.match(rule, /^ {10}severity: warning$/m);
+  assert.ok(rule.includes(`expr: 'min by (instance, mountpoint) (node_filesystem_avail_bytes{mountpoint="/mnt/develop"}) / 1024 / 1024 / 1024', instant: true`));
+  assert.ok(rule.includes('evaluator: {type: lt, params: [200]}'));
+  assert.doesNotMatch(rule, /watchdog/);
 });
 
 // A machine that stops answering. Both rules read `up`, which a deployment with no extra target has only for the stack's

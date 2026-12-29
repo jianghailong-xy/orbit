@@ -738,7 +738,7 @@ export function closedQuestionRows(
 }
 
 /** One option as it was offered, ticked when it is the answer, with the owner's words inside. */
-function RecordOption({ label, why, recommended, chosen, said, saidLabel }: {
+export function RecordOption({ label, why, recommended, chosen, said, saidLabel }: {
   label: string;
   why?: string;
   recommended: boolean;

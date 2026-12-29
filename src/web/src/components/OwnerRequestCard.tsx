@@ -57,9 +57,10 @@ import { openRunnerBrowserTab } from '../lib/runnerBrowser';
 import { WIKI_CREATE_NOT_HERE, wikiCreateCardFacts } from '../lib/wikiStart';
 import { linkId, sameResourceId } from '../lib/watches';
 import { CardActionButton, CardActions } from './CardAction';
-import { QuestionOptions, optionIndex, type Choice } from './CoordinatorQuestionCard';
+import { QuestionOptions, RecordOption, optionIndex, type Choice } from './CoordinatorQuestionCard';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import Markdown from './Markdown';
+import { OwnerRequestDetails } from './OwnerRequestDetails';
 import { MarkdownImage, MarkdownLink, transcriptUrlTransform, type TranscriptInsert } from './Transcript';
 import { RefusedAnswerFoot, useOwnerCardTranslation } from './TranslationParts';
 import { Alert } from './ui/Alert';
@@ -73,7 +74,7 @@ import { WikiCreateDialog, sameId, useWikiWorkspaceChoices } from './WikiSetUpDi
 import { ScheduleWaitingCard, isScheduleWaitingKind } from './ScheduleWaitingCard';
 import { ConditionWaitingCard, isConditionWaitingKind } from './ConditionWaitingCard';
 import { SettingsChangeCard, SettingsChangeFolded } from './SettingsChangeCard';
-import { LandingPolicyChangeCard, LandingPolicyChangeFolded } from './LandingPolicyChangeCard';
+import { LandingPolicyChangeAsked, LandingPolicyChangeCard, LandingPolicyChangeFolded } from './LandingPolicyChangeCard';
 import { ProjectReopenCard, ProjectReopenFolded } from './ProjectReopenCard';
 import './OwnerRequest.css';
 import { useMachineName } from '../lib/managedRunner';
@@ -82,7 +83,7 @@ import { useMachineName } from '../lib/managedRunner';
  * What a session asked the owner to do, as a card in the conversation that asked and in the
  * "Waiting on you" inbox: one component reading one door (`/owner-requests`), so the two cannot say
  * different things. Pending it is the whole request; once it has ended it is one line saying how,
- * who and when, at the same place.
+ * who and when, at the same place, with what was asked folded under it.
  */
 
 type TranslateFn = LocaleContextValue['t'];
@@ -342,6 +343,111 @@ function Steps({ steps }: { steps: readonly OwnerRequestStep[] }): JSX.Element {
         );
       })}
     </ol>
+  );
+}
+
+/** The agent's reason. A sign-in's is quoted as its own words, with the session that asked and what signing in means. */
+function RequestWhy({ request }: { request: OwnerRequest }): JSX.Element {
+  const { t } = useLocale();
+  const signIn = browserSignInCopy(t);
+  return request.kind === 'BROWSER_SIGN_IN' ? (
+    // The agent's reason, quoted as its own words; the session that asked; what signing in here means.
+    <>
+      <div className="owner-request-why">{t('sessions.ownerRequestQuoted', { text: request.why })}</div>
+      {request.askedBySessionTitle?.trim() ? (
+        <p className="owner-request-notice">{signIn.fromSession(request.askedBySessionTitle.trim())}</p>
+      ) : null}
+      <p className="owner-request-notice">{signIn.note}</p>
+    </>
+  ) : (
+    <div className="owner-request-why md">
+      <Markdown
+        remarkPlugins={[remarkGfm]}
+        rehypePlugins={[rehypeCodeWords, rehypeReferenceGaps]}
+        urlTransform={transcriptUrlTransform}
+        components={{ a: MarkdownLink, img: MarkdownImage }}
+      >
+        {request.why}
+      </Markdown>
+    </div>
+  );
+}
+
+/** What the request holds up, and where a key goes and when it is removed. */
+function RequestFacts({ request, runner }: { request: OwnerRequest; runner: string }): JSX.Element | null {
+  const { t } = useLocale();
+  const keys = multiSecretKeys(request);
+  return request.blocksTaskIds.length > 0 || request.secretSpec ? (
+    <dl className="owner-request-facts">
+      {request.blocksTaskIds.length > 0 ? (
+        <Fact label={t('sessions.ownerRequestHoldingUp')}><HoldingUp taskIds={request.blocksTaskIds} /></Fact>
+      ) : null}
+      {request.secretSpec ? (
+        <>
+          <Fact label={t('sessions.ownerRequestDeliveredTo')}>
+            <Destination keys={keys ?? [request.secretSpec]} runner={runner} />
+          </Fact>
+          <Fact label={t('sessions.ownerRequestRemoved')}>
+            {t(request.secretScope === 'SESSION' ? 'sessions.ownerRequestRemovedWithSession' : 'sessions.ownerRequestRemovedWithTask')}
+          </Fact>
+        </>
+      ) : null}
+    </dl>
+  ) : null;
+}
+
+/**
+ * What an ended request asked, to read again: the card's own parts with nothing left to press but a step's Copy and
+ * Open. A decision's options are the coordinator question's record rows, the one picked ticked.
+ */
+function RequestAsked({ request: given, runner }: { request: OwnerRequest; runner: string }): JSX.Element {
+  const { t } = useLocale();
+  const translated = useOwnerCardTranslation(given.translation);
+  const request = shownRequest(given, translated.shown);
+  const options = request.options ?? [];
+  const picked = request.answer?.option;
+  const said = request.answer?.text?.trim() || null;
+  const git = request.kind === 'GIT_IDENTITY' ? (request.payload as GitIdentityPayload | null) : null;
+  return (
+    <>
+      {request.kind === 'LANDING_POLICY_CHANGE'
+        ? <LandingPolicyChangeAsked request={request} />
+        : <RequestWhy request={request} />}
+      {request.kind === 'CHANGE' && request.changeSpec ? (
+        <p className="owner-request-notice">
+          {changeCopy(t).setting(runner)}: {request.changeSpec.before} → {request.changeSpec.requested}
+        </p>
+      ) : null}
+      {git ? <p className="owner-request-notice">{gitIdentityCopy(t).where(git.runnerName, git.root)}</p> : null}
+      <RequestFacts request={request} runner={runner} />
+      {request.kind === 'WIKI_CREATE' ? <WikiCreateFacts request={request} /> : null}
+      {request.steps?.length ? <Steps steps={request.steps} /> : null}
+      {options.length > 0 ? (
+        <div>
+          {options.map((option, index) => (
+            <RecordOption
+              key={`${index}-${option.label}`}
+              label={option.label}
+              why={option.description}
+              recommended={index === request.recommendedOption}
+              chosen={index === picked}
+              said={index === picked ? said : null}
+              saidLabel={t('sessions.approvalCoordinatorYourNote')}
+            />
+          ))}
+          {picked === undefined && said ? (
+            <RecordOption label={t('sessions.approvalCoordinatorOther')} recommended={false} chosen said={said} saidLabel={null} />
+          ) : null}
+        </div>
+      ) : null}
+      {request.verifyHint ? <p className="owner-request-hint">{t('sessions.ownerRequestHowToCheck', { hint: request.verifyHint })}</p> : null}
+      {request.ifUnanswered ? (
+        <p className="owner-request-unanswered">
+          <strong>{t('sessions.ownerRequestIfNobodyAnswers')}</strong> {request.ifUnanswered}
+        </p>
+      ) : null}
+      {translated.foot}
+    </>
   );
 }
 
@@ -771,27 +877,7 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
           <h3 className="owner-request-title">{ownerRequestDisplayTitle(request, t)}</h3>
           <span className="owner-request-kind">{kindTags(t)[request.kind]}</span>
         </div>
-        {request.kind === 'BROWSER_SIGN_IN' ? (
-          // The agent's reason, quoted as its own words; the session that asked; what signing in here means.
-          <>
-            <div className="owner-request-why">{t('sessions.ownerRequestQuoted', { text: request.why })}</div>
-            {request.askedBySessionTitle?.trim() ? (
-              <p className="owner-request-notice">{signIn.fromSession(request.askedBySessionTitle.trim())}</p>
-            ) : null}
-            <p className="owner-request-notice">{signIn.note}</p>
-          </>
-        ) : (
-          <div className="owner-request-why md">
-            <Markdown
-              remarkPlugins={[remarkGfm]}
-              rehypePlugins={[rehypeCodeWords, rehypeReferenceGaps]}
-              urlTransform={transcriptUrlTransform}
-              components={{ a: MarkdownLink, img: MarkdownImage }}
-            >
-              {request.why}
-            </Markdown>
-          </div>
-        )}
+        <RequestWhy request={request} />
         {request.kind === 'CHANGE' && request.changeSpec ? (
           <ChangeSetting spec={request.changeSpec} value={maxValue} onValue={setMaxValue} />
         ) : null}
@@ -804,23 +890,7 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
             onEmail={setGitEmail}
           />
         ) : null}
-        {request.blocksTaskIds.length > 0 || request.secretSpec ? (
-          <dl className="owner-request-facts">
-            {request.blocksTaskIds.length > 0 ? (
-              <Fact label={t('sessions.ownerRequestHoldingUp')}><HoldingUp taskIds={request.blocksTaskIds} /></Fact>
-            ) : null}
-            {request.secretSpec ? (
-              <>
-                <Fact label={t('sessions.ownerRequestDeliveredTo')}>
-                  <Destination keys={keys ?? [request.secretSpec]} runner={runner} />
-                </Fact>
-                <Fact label={t('sessions.ownerRequestRemoved')}>
-                  {t(request.secretScope === 'SESSION' ? 'sessions.ownerRequestRemovedWithSession' : 'sessions.ownerRequestRemovedWithTask')}
-                </Fact>
-              </>
-            ) : null}
-          </dl>
-        ) : null}
+        <RequestFacts request={request} runner={runner} />
 
         {request.kind === 'WIKI_CREATE' ? <WikiCreateFacts request={request} /> : null}
         {request.kind === 'MANUAL_STEP' ? <Steps steps={request.steps ?? []} /> : null}
@@ -1183,6 +1253,7 @@ function AgentRequestResolved({ request: given, now }: { request: OwnerRequest; 
         {progress && via ? <Tooltip content={via} align="end"><span>{by}</span></Tooltip> : <span>{by}</span>}
         {progress ? <ResolutionProgressLine progress={progress} now={now} /> : via ? <span>{via}</span> : null}
       </span>
+      <OwnerRequestDetails><RequestAsked request={request} runner={runner} /></OwnerRequestDetails>
     </div>
   );
 }
