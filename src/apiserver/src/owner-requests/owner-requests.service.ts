@@ -13,6 +13,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { accountPreviewHost, previewSignupSite } from '../preview/preview-domain';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { decidersFor } from '../auth/work-decisions';
@@ -1299,6 +1300,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     publicMinutes?: number,
   ): Promise<OwnerRequestView & { created: boolean }> {
     const minutes = checkedPublicPreviewMinutes(publicMinutes);
+    const account = { ...ACCOUNT_STATE, user: { select: { ...ACCOUNT_STATE.user.select, signupSite: true } } } as const;
     const route = await this.prisma.managedSandboxRoute.findFirst({
       where: {
         id: routeId,
@@ -1313,8 +1315,8 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         id: true,
         host: true,
         port: true,
-        sandbox: { select: { account: { select: ACCOUNT_STATE } } },
-        service: { select: { name: true, account: { select: ACCOUNT_STATE } } },
+        sandbox: { select: { account: { select: account } } },
+        service: { select: { name: true, account: { select: account } } },
       },
     });
     const ownerAccount = route?.sandbox?.account ?? route?.service?.account ?? null;
@@ -1331,14 +1333,15 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
 
     const now = new Date();
     const isService = Boolean(route.service);
+    const host = accountPreviewHost(route.host, await previewSignupSite(this.prisma, ownerAccount, null, askingSessionId));
     const data = {
       ownerId,
       askedBySessionId: askingSessionId,
       kind: PUBLIC_PREVIEW,
       state: 'PENDING',
       title: isService ? `Make service ${route.service!.name} public?` : `Make preview port ${route.port} public?`,
-      why: `A session asked to let anyone with https://${route.host} open it for ${minutes} minutes. The content is user-hosted and can change after approval.`,
-      payload: { routeId: route.id, host: route.host, publicMinutes: minutes } as Prisma.InputJsonValue,
+      why: `A session asked to let anyone with https://${host} open it for ${minutes} minutes. The content is user-hosted and can change after approval.`,
+      payload: { routeId: route.id, host, publicMinutes: minutes } as Prisma.InputJsonValue,
       expiresAt: new Date(now.getTime() + 24 * 60 * 60_000),
     } satisfies Prisma.OwnerRequestCreateManyInput;
     const [created] = (await this.prisma.ownerRequest.createManyAndReturn({

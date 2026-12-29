@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 51 |
-| `user` | 715 |
+| `user` | 717 |
 | `admin` | 64 |
 | `runner` | 310 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1144** |
+| **Total** | **1146** |
 
 ## Public routes
 
@@ -227,6 +227,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `DELETE` | `/api/auth/google/link` | — | `GoogleAuthController.unlink` |
 | `POST` | `/api/auth/google/link` | body `GoogleLinkDto` | `GoogleAuthController.link` |
 | `POST` | `/api/auth/google/link/confirm` | body `GoogleExchangeDto` | `GoogleAuthController.confirmLink` |
+| `POST` | `/api/auth/google/password` | body `GoogleLinkDto` | `GoogleAuthController.password` |
+| `POST` | `/api/auth/google/password/confirm` | body `GoogleSetPasswordDto` | `GoogleAuthController.setPassword` |
 | `GET` | `/api/conditions/:id` | path `id` | `ConditionsController.get` |
 | `GET` | `/api/documents/activity` | query `before`, `tz` | `DriveController.activityPage` |
 | `GET` | `/api/documents/changes` | query `since` | `DriveController.changes` |

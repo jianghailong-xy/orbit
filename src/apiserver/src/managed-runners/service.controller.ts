@@ -217,8 +217,8 @@ export class RunnerServiceController {
 export class OwnerServiceController {
   constructor(private readonly control: ServiceControl) {}
 
-  private serviceCaller(user: AuthUser): ServiceCaller {
-    return { accountId: user.ownerId, runnerId: null };
+  private serviceCaller(user: AuthUser, actorId?: string): ServiceCaller {
+    return { accountId: user.ownerId, runnerId: null, actorId };
   }
 
   private requireOwnerInteractiveLogin(user: AuthUser, req: Request, code: string, message: string): void {
@@ -229,7 +229,7 @@ export class OwnerServiceController {
 
   @Post()
   @HttpCode(202)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   async create(
     @CurrentUser() user: AuthUser,
     @Req() req: Request,
@@ -244,13 +244,13 @@ export class OwnerServiceController {
         'Only the account owner, signed in without an acting session, can make this hosted service public.',
       );
     }
-    return this.control.create(this.serviceCaller(user), dto, { ownerDirectPublic });
+    return this.control.create(this.serviceCaller(user, user.actorId), dto, { ownerDirectPublic });
   }
 
   @Get()
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   list(@CurrentUser() user: AuthUser): Promise<ServiceView[]> {
-    return this.control.list(this.serviceCaller(user));
+    return this.control.list(this.serviceCaller(user, user.actorId));
   }
 
   @Get('usage')
@@ -260,9 +260,9 @@ export class OwnerServiceController {
   }
 
   @Get(':id')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<ServiceView> {
-    return this.control.get(this.serviceCaller(user), id);
+    return this.control.get(this.serviceCaller(user, user.actorId), id);
   }
 
   @Get(':id/logs')
@@ -281,34 +281,34 @@ export class OwnerServiceController {
 
   @Post(':id/deploy')
   @HttpCode(202)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   deploy(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: ServiceDeployDto,
   ): Promise<ServiceView> {
-    return this.control.deploy(this.serviceCaller(user), id, dto);
+    return this.control.deploy(this.serviceCaller(user, user.actorId), id, dto);
   }
 
   /** Changes one component's variables. They take effect at the next start. */
   @Put(':id/components/:component/environment')
   @HttpCode(200)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   setEnvironment(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('component') component: string,
     @Body() dto: ServiceEnvironmentDto,
   ): Promise<ServiceView> {
-    return this.control.setEnvironment(this.serviceCaller(user), id, component, dto);
+    return this.control.setEnvironment(this.serviceCaller(user, user.actorId), id, component, dto);
   }
 
   /** Changes the code and its variables: the data stays as it is now, and so does every secret. */
   @Post(':id/rollback')
   @HttpCode(202)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   rollback(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<ServiceView> {
-    return this.control.rollback(this.serviceCaller(user), id);
+    return this.control.rollback(this.serviceCaller(user, user.actorId), id);
   }
 
   @Get(':id/backups')
@@ -320,52 +320,52 @@ export class OwnerServiceController {
   /** Changes the data only: the code stays as it is now. */
   @Post(':id/restore')
   @HttpCode(202)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   restore(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: ServiceRestoreDto): Promise<ServiceView> {
-    return this.control.restore(this.serviceCaller(user), id, dto);
+    return this.control.restore(this.serviceCaller(user, user.actorId), id, dto);
   }
 
   @Post(':id/restart')
   @HttpCode(202)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   restart(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<ServiceView> {
-    return this.control.restart(this.serviceCaller(user), id);
+    return this.control.restart(this.serviceCaller(user, user.actorId), id);
   }
 
   /** Grows the app's disk to `diskGiB` and restarts the app. */
   @Post(':id/disk')
   @HttpCode(202)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   growDisk(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: ServiceGrowDiskDto): Promise<ServiceView> {
-    return this.control.growDisk(this.serviceCaller(user), id, dto);
+    return this.control.growDisk(this.serviceCaller(user, user.actorId), id, dto);
   }
 
   @Post(':id/stop')
   @HttpCode(202)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   stop(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<ServiceView> {
-    return this.control.stop(this.serviceCaller(user), id);
+    return this.control.stop(this.serviceCaller(user, user.actorId), id);
   }
 
   @Post(':id/start')
   @HttpCode(202)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   start(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<ServiceView> {
-    return this.control.start(this.serviceCaller(user), id);
+    return this.control.start(this.serviceCaller(user, user.actorId), id);
   }
 
   @Delete(':id')
   @HttpCode(202)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   delete(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<ServiceView> {
-    return this.control.delete(this.serviceCaller(user), id);
+    return this.control.delete(this.serviceCaller(user, user.actorId), id);
   }
 
   @Post(':id/visibility')
   @TeamRole('ADMIN')
   @PatForbidden('OWNER_INTERACTIVE')
   @HttpCode(200)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   async setVisibility(
     @CurrentUser() user: AuthUser,
     @Req() req: Request,
@@ -378,7 +378,7 @@ export class OwnerServiceController {
       'PREVIEW_PUBLIC_OWNER_LOGIN_REQUIRED',
       'Only the account owner, signed in without an acting session, can change hosted service visibility.',
     );
-    return this.control.setVisibility(this.serviceCaller(user), id, dto);
+    return this.control.setVisibility(this.serviceCaller(user, user.actorId), id, dto);
   }
 
   @Get(':id/secrets')

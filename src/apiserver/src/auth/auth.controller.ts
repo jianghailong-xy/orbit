@@ -30,7 +30,7 @@ export class AuthController {
   @Post('login')
   @ReadsNeither()
   login(@Req() req: Request, @Body() dto: LoginDto) {
-    return this.auth.login(dto.email, dto.password, visitorAddress(req));
+    return this.auth.login(dto.email, dto.password, visitorAddress(req), req.headers.host);
   }
 
   /** Public: the ways this deployment signs people in, so a login page offers Google only when it
@@ -52,8 +52,8 @@ export class AuthController {
    *  Self-closes once any user exists (trust-on-first-use). */
   @Post('bootstrap')
   @ReadsNeither()
-  bootstrap(@Body() dto: BootstrapDto) {
-    return this.auth.bootstrap(dto.email, dto.name, dto.password);
+  bootstrap(@Req() req: Request, @Body() dto: BootstrapDto) {
+    return this.auth.bootstrap(dto.email, dto.name, dto.password, req.headers.host);
   }
 
   /** Public: swap a valid refresh token for a fresh access+refresh pair. No bearer guard — the

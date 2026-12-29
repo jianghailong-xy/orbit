@@ -620,6 +620,7 @@ export function CandidateReceiptCard({
   projectId,
   variant,
   onOpenSession,
+  onWatchSession,
   onSettled,
   now = Date.now(),
   defaultExpanded,
@@ -631,6 +632,7 @@ export function CandidateReceiptCard({
   projectId: string;
   variant: 'inline' | 'window';
   onOpenSession?: (sessionId: string) => void;
+  onWatchSession?: (sessionId: string) => void;
   onSettled?: () => void;
   now?: number;
   defaultExpanded?: boolean;
@@ -997,7 +999,7 @@ export function CandidateReceiptCard({
       <SessionLinkAction
         sessionId={step.verifierSessionId}
         label={`${step.status === 'RUNNING' ? COPY.WATCH : stepFailed ? COPY.SCREENSHOT : COPY.REPORT} ›`}
-        onOpenSession={onOpenSession}
+        onOpenSession={step.status === 'RUNNING' && onWatchSession ? onWatchSession : onOpenSession}
       />
     ) : null;
     if (details) {

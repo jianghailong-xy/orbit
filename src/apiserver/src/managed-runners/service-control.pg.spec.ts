@@ -12,6 +12,7 @@ import { OwnerRequestsService } from '../owner-requests/owner-requests.service';
 import { OwnerSecretsService } from '../owner-requests/owner-secrets.service';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
+import { ShareLinksService } from '../share-links/share-links.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { FakeKubeCluster } from '../test-support/fake-kube-client';
 import { testManagedRunnerProfile } from '../test-support/managed-runner-profile.fixture';
@@ -711,6 +712,65 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
     } finally {
       await db.user.update({ where: { id: owner.id }, data: { preferences: {} } });
       await db.user.update({ where: { id: other.id }, data: { preferences: {} } });
+    }
+  });
+
+  await t.test('preview, service and shared links use the actual person or default to .app for a team', async () => {
+    await world.sweepNow();
+    world.sandbox.preview!.domain = 'orbitd.app';
+    await db.user.update({ where: { id: owner.id }, data: { signupSite: 'orbitd.work' } });
+    const teamId = randomUUID();
+    await db.account.create({
+      data: {
+        id: teamId, kind: 'TEAM', plan: 'TEAM', name: 'Link Team', slug: `links-${teamId}`,
+        members: { create: [{ userId: owner.id, role: 'OWNER' }, { userId: other.id, role: 'MEMBER' }] },
+      },
+    });
+    assert.equal(await db.user.findUnique({ where: { id: teamId } }), null);
+    const shareLinks = new ShareLinksService(prisma);
+
+    for (const accountId of [owner.id, teamId]) {
+      const personal = accountId === owner.id;
+      const caller = { accountId, runnerId: null };
+      const box = await world.running(accountId, null);
+      const preview = await world.lifecycle.previews.expose({ accountId, sandboxId: box.id, sessionId: null, port: 3000 });
+      const service = await control.create(caller, {
+        name: 'domain-test',
+        purpose: 'Check link domains',
+        from: { image: 'postgres:17' },
+        command: 'serve --port 8080',
+        port: 8080,
+        cpu: 0.25,
+      });
+      const routes = await db.managedSandboxRoute.findMany({
+        where: { OR: [{ sandboxId: box.id }, { serviceId: service.id }] },
+      });
+      const previewRoute = routes.find(({ sandboxId }) => sandboxId === box.id)!;
+      const serviceRoute = routes.find(({ serviceId }) => serviceId === service.id)!;
+      assert.match(previewRoute.host, /\.orbitd\.app$/);
+      assert.match(serviceRoute.host, /\.orbitd\.app$/);
+      const url = (host: string, china: boolean) => `https://${china ? host.replace(/\.app$/, '.cn') : host}`;
+      assert.equal(preview.url, url(previewRoute.host, personal));
+      assert.equal(service.url, url(serviceRoute.host, personal));
+
+      await db.managedSandboxRoute.updateMany({
+        where: { id: { in: routes.map(({ id }) => id) } },
+        data: { visibility: 'PUBLIC', publicUntil: new Date(Date.now() + 60 * 60_000) },
+      });
+
+      for (const actorId of [undefined, owner.id, other.id]) {
+        const china = personal || actorId === owner.id;
+        const previewViews = await world.lifecycle.previews.viewsOf([box], actorId);
+        assert.equal(previewViews.get(box.id)?.[0].url, url(previewRoute.host, china));
+        assert.equal((await control.get({ ...caller, actorId }, service.id)).url, url(serviceRoute.host, china));
+        const { links } = await shareLinks.list(accountId, ['PREVIEW', 'SERVICE'], actorId);
+        const sharedPreview = links.find(({ id }) => id === previewRoute.id);
+        const sharedService = links.find(({ id }) => id === serviceRoute.id);
+        assert.ok(sharedPreview?.kind === 'PREVIEW' && 'url' in sharedPreview.root);
+        assert.ok(sharedService?.kind === 'SERVICE' && 'url' in sharedService.root);
+        assert.equal(sharedPreview.root.url, url(previewRoute.host, china));
+        assert.equal(sharedService.root.url, url(serviceRoute.host, china));
+      }
     }
   });
 });

@@ -2647,7 +2647,7 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     'the same gateway, for every path under it; one outside its two paths is refused before anything is forwarded — '
     + 'anthropic-gateway.controller.ts:36',
   'POST /auth/login':
-    'email and password; finds the one user by email and answers a wrong pair as an unknown one — auth.service.ts:32',
+    'email and password; finds the one user by email and answers a wrong pair as an unknown one. The login site is recorded only for the verified user — auth.service.ts:66, :90',
   'GET /auth/methods':
     'which sign-in methods the deployment offers; reads the one sign-in setting, nobody\'s object — '
     + 'sign-in-providers.service.ts:80',
@@ -2655,7 +2655,7 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     'whether any user exists yet (a count) — auth.service.ts:52',
   'POST /auth/bootstrap':
     'the first-run setup: refused once any user exists, so it can only ever create the first account — '
-    + 'auth.service.ts:64',
+    + 'auth.service.ts:109 records the site for the new user alone through completeLogin',
   'POST /auth/refresh':
     'the refresh token is the credential, found by its hash; it mints tokens only for the user it was issued to — '
     + 'auth.service.ts:125',
@@ -2684,8 +2684,9 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
   'GET /auth/google/start':
     'starts a Google sign-in flow of its own (a new row, a browser cookie); takes no id — google-login.service.ts:277',
   'GET /auth/google/callback':
-    'Google\'s return: the state is found by its hash and must match the browser cookie the start set — '
-    + 'google-login.service.ts:390',
+    'Google\'s return: the state is found by its hash and must match the browser cookie the start set; a first-password ticket also '
+    + 'requires that Google confirmed the same person who opened the flow — '
+    + 'google-login.service.ts:464, :515',
   'POST /integrations/github/webhook':
     'GitHub\'s webhook deliveries (docs/design/protected-branch-landing.md §4.7): no session and no token; the credential '
     + 'is the HMAC-SHA256 of the raw bytes under the deployment\'s saved secret, compared in constant time before '
@@ -2698,7 +2699,7 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     + 'Without a state it only redirects — github-connection.service.ts:151',
   'POST /auth/apple':
     'it reaches only the account the Apple identity token names, and that token must be signed by Apple for this app '
-    + 'and carry the hash of the nonce sent with it — apple-login.service.ts:171',
+    + 'and carry the hash of the nonce sent with it; only that user can receive the login site — apple-login.service.ts:195',
   'GET /auth/apple/start':
     'opens a web Sign in with Apple OAuth flow of its own: writes a new oauth_login_flow row naming no account — '
     + 'apple-login.service.ts:190',
@@ -2707,10 +2708,10 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     + 'identity token must be signed by Apple for this Services ID with the flow\'s nonce — apple-login.service.ts:224',
   'POST /auth/apple/exchange':
     'the one-time ticket is found by its hash for provider=apple and must come with the PKCE verifier of the browser '
-    + 'tab that started the flow — apple-login.service.ts:259',
+    + 'tab that started the flow; only the user reached by that flow can receive the login site — apple-login.service.ts:299',
   'POST /auth/google/exchange':
-    'the ticket is found by its hash and must come with the code verifier of the flow that made it — '
-    + 'google-login.service.ts:455',
+    'the ticket is found by its hash and must come with the code verifier of the LOGIN flow that made it. Only that '
+    + 'flow’s user can receive the login site — google-login.service.ts:531',
   'POST /runner/register':
     'the one-time enrollment token is the credential, found by its hash; the runner it makes or renews belongs to '
     + 'that token\'s owner — runner-api.controller.ts:802, :813',

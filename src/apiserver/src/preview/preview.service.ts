@@ -13,6 +13,7 @@ import { Prisma } from '@prisma/client';
 import { uuidToBase62 } from '@orbit/shared';
 
 import { accountOff } from '../auth/disabled-accounts';
+import { storedPreviewHost } from './preview-domain';
 import { generateToken, sha256 } from '../common/crypto.util';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { MANAGED_RUNNER_PREVIEW_GATE, MANAGED_RUNNER_PREVIEW_OFF, type ManagedRunnerPreviewGate } from '../managed-runners/managed-runner-preview-gate';
@@ -99,7 +100,7 @@ export class PreviewService {
     const host = normalizePreviewHost(input.host);
     if (!host) throw notFound();
     const route = await this.prisma.managedSandboxRoute.findFirst({
-      where: { host, revokedAt: null, OR: [{ sandbox: { accountId: userId } }, { service: { accountId: userId } }] },
+      where: { host: storedPreviewHost(host), revokedAt: null, OR: [{ sandbox: { accountId: userId } }, { service: { accountId: userId } }] },
       include: ROUTE_INCLUDE,
     });
     const ownerAccount = route?.sandbox?.account ?? route?.service?.account ?? null;
@@ -157,18 +158,18 @@ export class PreviewService {
     if (route.sandbox) {
       const view = previewView(route, route.sandbox, now);
       if (view.state === 'REVOKED') throw notFound();
-      if (view.state === 'STOPPED') return this.stopped(route, navigation);
+      if (view.state === 'STOPPED') return this.stopped(route, navigation, host);
       if (!previewIsLive(route, route.sandbox)) throw notReady();
     } else {
       if (!this.serviceRouteEnabled(route)) throw notFound();
       if (targetRow.state === 'DELETED' || route.service?.deletedAt) throw notFound();
-      if (['STOPPED', 'FAILED', 'CRASH_LOOP', 'STOPPING'].includes(targetRow.state)) return this.stopped(route, navigation);
+      if (['STOPPED', 'FAILED', 'CRASH_LOOP', 'STOPPING'].includes(targetRow.state)) return this.stopped(route, navigation, host);
       if (targetRow.state !== 'RUNNING') return { kind: 'RETRY', retryAfter: SERVICE_RETRY_AFTER_SECONDS };
     }
 
     const isPublic = publicPreviewActive(route, now) && await publicPreviewsEnabled(this.prisma);
     if (isPublic) {
-      this.limits.take(host, typeof input.ip === 'string' ? input.ip : '', route.publicUntilTurnedOff, now.getTime());
+      this.limits.take(route.host, typeof input.ip === 'string' ? input.ip : '', route.publicUntilTurnedOff, now.getTime());
     } else {
       const cookies = previewCookieValues(input.cookie, PREVIEW_COOKIE);
       const authenticated = cookies.length === 1 && previewCookieMatches(key, cookies[0], {
@@ -182,7 +183,7 @@ export class PreviewService {
           exp: Math.floor(now.getTime() / 1000) + PREVIEW_NONCE_SECONDS,
         });
         const query = new URLSearchParams({ host, state });
-        return { kind: 'CHALLENGE', location: `${this.publicOrigin()}/preview/open?${query}`, cookie: previewNonceCookie(nonce) };
+        return { kind: 'CHALLENGE', location: `${this.publicOrigin(host)}/preview/open?${query}`, cookie: previewNonceCookie(nonce) };
       }
     }
     if (isPreviewWebSocket(input.upgrade) && input.origin !== undefined && input.origin !== `https://${host}`) {
@@ -234,7 +235,7 @@ export class PreviewService {
         include: { route: { select: { host: true, sandbox: { select: { accountId: true } }, service: { select: { accountId: true } } } } },
       });
       const routeOwnerId = row?.route.sandbox?.accountId ?? row?.route.service?.accountId;
-      if (!row || row.host !== host || row.nonceHash !== state.nonceHash || row.route.host !== host || routeOwnerId !== row.userId) {
+      if (!row || row.host !== host || row.nonceHash !== state.nonceHash || row.route.host !== storedPreviewHost(host) || routeOwnerId !== row.userId) {
         throw invalidHandshake();
       }
       const { count } = await tx.managedSandboxRouteAuthCode.updateMany({
@@ -294,7 +295,7 @@ export class PreviewService {
     const stopped = route.sandbox ? previewView(route, route.sandbox).state === 'STOPPED'
       : this.serviceRouteEnabled(route) && ['STOPPED', 'FAILED', 'CRASH_LOOP', 'STOPPING'].includes(route.service!.state);
     if (!stopped) throw notFound();
-    return this.stopped(route, true);
+    return this.stopped(route, true, host!);
   }
 
   private serviceRouteEnabled(route: RouteRow): boolean {
@@ -315,19 +316,20 @@ export class PreviewService {
   }
 
   private async route(host: string): Promise<RouteRow | null> {
-    const route = await this.prisma.managedSandboxRoute.findUnique({ where: { host }, include: ROUTE_INCLUDE });
+    const route = await this.prisma.managedSandboxRoute.findUnique({ where: { host: storedPreviewHost(host) }, include: ROUTE_INCLUDE });
     if (route?.sandbox && !this.previewEnabled()) return null;
     if (route?.service && !this.serviceRouteEnabled(route)) return null;
     return route;
   }
 
-  private stopped(route: RouteRow, navigation: boolean): { kind: 'STOPPED'; html: string; sessionUrl: string; navigation: boolean } {
+  private stopped(route: RouteRow, navigation: boolean, host: string): { kind: 'STOPPED'; html: string; sessionUrl: string; navigation: boolean } {
     const sessionId = route.sandbox?.runsForSessionId ?? route.sandbox?.createdBySessionId ?? null;
-    const sessionUrl = sessionId ? `${this.publicOrigin()}/sessions/${uuidToBase62(sessionId)}` : `${this.publicOrigin()}/`;
+    const sessionUrl = sessionId ? `${this.publicOrigin(host)}/sessions/${uuidToBase62(sessionId)}` : `${this.publicOrigin(host)}/`;
     return { kind: 'STOPPED', html: stoppedPreviewHtml(sessionUrl, !!route.sandbox?.runsForSessionId), sessionUrl, navigation };
   }
 
-  private publicOrigin(): string {
+  private publicOrigin(host: string): string {
+    if (storedPreviewHost(host) !== host) return 'https://orbitd.work';
     return (this.config.get<string>('PUBLIC_ORIGIN')?.trim() || 'http://localhost:2086').replace(/\/+$/, '');
   }
 }

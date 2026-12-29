@@ -657,7 +657,7 @@ export class SandboxControl {
     const mine = (row: ManagedSandbox) => (session && row.runsForSessionId === session.id ? 0 : 1);
     // Only a sandbox that takes commands has a mount: a stop ends it.
     const mounts = await sandboxMountViews(this.prisma, rows.filter((row) => (EXEC_SANDBOX_STATES as readonly string[]).includes(row.state)).map((row) => row.id), new Date());
-    const previews = await this.previewsOf(rows);
+    const previews = await this.previewsOf(rows, caller.actorId, session?.id);
     const ended = scoped ? await this.stoppedBySession(rows) : new Set<string>();
     const views = await Promise.all(rows.map((row) => this.view(row)));
     return rows.map((row, index) => ({ row, index })).sort((a, b) => mine(a.row) - mine(b.row) || a.index - b.index).map(({ row, index }) => ({
@@ -679,10 +679,10 @@ export class SandboxControl {
   }
 
   /** The `previews` of each listed sandbox, or nothing while previews are off. */
-  private async previewsOf(rows: ManagedSandbox[]): Promise<(row: ManagedSandbox) => { previews?: SandboxPreviewView[] }> {
+  private async previewsOf(rows: ManagedSandbox[], actorId?: string | null, sessionId?: string): Promise<(row: ManagedSandbox) => { previews?: SandboxPreviewView[] }> {
     const { previews } = this.lifecycle();
     if (!previews.on) return () => ({});
-    const views = await previews.viewsOf(rows);
+    const views = await previews.viewsOf(rows, actorId, sessionId);
     return (row) => ({ previews: views.get(row.id) ?? [] });
   }
 
@@ -752,7 +752,7 @@ export class SandboxControl {
         rows.filter((row) => (EXEC_SANDBOX_STATES as readonly string[]).includes(row.state)).map((row) => row.id),
         new Date(),
       ),
-      this.previewsOf(rows),
+      this.previewsOf(rows, caller.actorId, session?.id),
       Promise.all(rows.map((row) => this.view(row))),
     ]);
 
@@ -894,7 +894,7 @@ export class SandboxControl {
     const [titles, views, previews, runs] = await Promise.all([
       this.sessionTitles(caller.accountId, rows.map((row) => row.runsForSessionId)),
       Promise.all(rows.map((row) => this.view(row))),
-      this.previewsOf(rows),
+      this.previewsOf(rows, caller.actorId),
       rows.length === 0
         ? Promise.resolve([])
         : this.prisma.managedSandboxRun.findMany({
@@ -1036,6 +1036,7 @@ export class SandboxControl {
     return {
       preview: await previews.expose({
         accountId: caller.accountId,
+        actorId: caller.actorId,
         sandboxId,
         sessionId: session?.id ?? null,
         port: dto.port,

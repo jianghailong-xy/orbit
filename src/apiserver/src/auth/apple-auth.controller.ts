@@ -63,6 +63,7 @@ export class AppleAuthController {
       authorizationCode: dto.authorizationCode,
       name: dto.name,
       visitor: visitorAddress(req),
+      host: req.headers.host,
       locale: resolveRequestLocale(req.headers),
     });
   }
@@ -120,6 +121,7 @@ export class AppleAuthController {
       ticket: dto.ticket,
       codeVerifier: dto.codeVerifier,
       visitor: visitorAddress(req),
+      host: req.headers.host,
       locale: resolveRequestLocale(req.headers),
     });
   }

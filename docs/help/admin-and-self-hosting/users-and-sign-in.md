@@ -21,7 +21,7 @@ On a new server, every address leads to `/setup`. Whoever creates the first acco
 2. Press **Add user**, enter the **Email** and, optionally, a **Name (optional)**.
 3. Press **Create**. A one-time password is generated and shown once: give it to the person privately.
 
-With Google sign-in on, tick **Google sign-in only** to create an account that has no password and signs in with Google.
+With Google sign-in on, tick **Google sign-in only** to create an account that has no password and signs in with Google. The person can add a password later: **Settings → Profile → Set password**, on the web, confirms with Google first.
 
 ## Manage an account
 

@@ -33,6 +33,7 @@ import { TEAM_ROLE_REQUIRED, teamRoleOf } from './team-role';
 import { TEAM_ROLE_CASES, VIEWER_POST_READS, VIEWER_WRITES } from './team-role-cases';
 import {
   ACCOUNT_STREAMS,
+  PERSONAL_SIGN_IN_ISOLATION,
   TENANT_ISOLATION_BY_HAND,
   TENANT_ISOLATION_CASES,
   TENANT_ISOLATION_FIELDS_BY_HAND,
@@ -433,6 +434,15 @@ test('every route behind JwtAuthGuard acts in the team its caller names and is i
     else if (!('status' in token) || token.status !== 403) wrong.push(`${route}: an access token got ${JSON.stringify(token)}`);
   }
   assert.deepEqual(wrong, []);
+});
+
+test('authenticated password and Google profile routes are covered as personal operations even in a team', async () => {
+  const routes = (await jwtRoutes()).filter(({ controller, route }) =>
+    controller.name === 'GoogleAuthController' || route === 'POST /auth/change-password');
+  assert.deepEqual(routes.map(({ route }) => route).sort(), [...PERSONAL_SIGN_IN_ISOLATION].sort());
+  for (const { route, handler } of routes) {
+    assert.deepEqual(Reflect.getMetadata(OWNER_ACTOR_READS, handler), ['actorId'], route);
+  }
 });
 
 // ── What each role may do there (docs/team-design.md §4) ─────────────────────────────────────────

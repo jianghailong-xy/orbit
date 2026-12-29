@@ -48,6 +48,18 @@ export const FAILS_IN_A_TEAM: Readonly<Record<string, string>> = {};
  */
 export const ACCOUNT_STREAMS: readonly string[] = ['GET /events', 'GET /sessions/:id/events'];
 
+/** Password and Google profile routes act on the signed-in person, including when the request names a team.
+ * The Google link PG spec exercises these operations with real flows and tests whose ticket and person can complete them.
+ */
+export const PERSONAL_SIGN_IN_ISOLATION = [
+  'POST /auth/change-password',
+  'POST /auth/google/link',
+  'POST /auth/google/link/confirm',
+  'DELETE /auth/google/link',
+  'POST /auth/google/password',
+  'POST /auth/google/password/confirm',
+] as const;
+
 /** One account's objects, as a case names them. Each is that account's own, made for the census. */
 export interface Tenant {
   /** The account: a person's own by their id, or a team. */

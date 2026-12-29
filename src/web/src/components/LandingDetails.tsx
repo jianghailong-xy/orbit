@@ -25,7 +25,8 @@ interface LandingRef {
 
 /** A landing's receipt under its bar. It reads the landing itself, so it stays live and follows a re-run
  *  whatever becomes of the card that opened it. */
-export function LandingDetails({ candidate: pressed, projectId, onOpenSession, onLeave, back, onClose }: LandingRef & {
+export function LandingDetails({ candidate: pressed, projectId, onOpenSession, onWatchSession, onLeave, back, onClose }: LandingRef & {
+  onWatchSession?: (sessionId: string) => void;
   /** Closes the details once a task of the landing is opened from them. */
   onLeave: () => void;
   back?: { label: string; onBack: () => void } | null;
@@ -73,6 +74,7 @@ export function LandingDetails({ candidate: pressed, projectId, onOpenSession, o
             details
             onLeave={onLeave}
             onOpenSession={onOpenSession}
+            onWatchSession={onWatchSession}
           />
         </AnsweredBy>
       </div>
