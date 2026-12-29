@@ -922,7 +922,7 @@ function DriveBrowser() {
         </header>
         <div className="files-body">
           <div className="files-side">
-            <nav className="files-tree" role="tree" aria-label={t('drive.folders')}>
+            <nav className="files-tree autohide-scrollbar" role="tree" aria-label={t('drive.folders')}>
               {rootId && (
                 <TreeFolder
                   folder={{ id: rootId, name: driveTitle, root: true }}
