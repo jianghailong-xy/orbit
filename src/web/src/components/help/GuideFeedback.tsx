@@ -25,9 +25,9 @@ export function GuideFeedbackView({ askId, card, pageLabel }: { askId: string; c
 
   if (card.state === 'sent') {
     return (
-      <div className="guide-card" data-guide-feedback="sent">
-        <div className="guide-card-head">
-          <span className="guide-feedback-sent">{card.to?.self ? t('common.feedbackSentSelf') : t('common.feedbackSentTo', { name: card.to?.name ?? '' })}</span>
+      <div className="guide-card guide-feedback" data-guide-feedback="sent">
+        <div className="guide-card-head guide-feedback-sent">
+          {card.to?.self ? t('common.feedbackSentSelf') : t('common.feedbackSentTo', { name: card.to?.name ?? '' })}
         </div>
         <div className="guide-card-title">{t('common.feedbackSentLine', { kind: kindName(card.feedback), title: card.title })}</div>
         <div className="guide-card-note">
@@ -64,7 +64,7 @@ export function GuideFeedbackView({ askId, card, pageLabel }: { askId: string; c
   };
   const problem = saved && !sending ? t('common.feedbackSaved') : error;
   return (
-    <div className="guide-card" data-guide-feedback={card.state}>
+    <div className="guide-card guide-feedback" data-guide-feedback={card.state}>
       <div className="guide-card-head">
         <span>{t('common.feedbackHead')}</span>
         <span className="guide-card-tag">{t('common.feedbackDrafted')}</span>
@@ -94,7 +94,7 @@ export function GuideFeedbackView({ askId, card, pageLabel }: { askId: string; c
         onChange={(e) => setDraft({ ...draft, report: e.target.value })}
       />
       <div className="guide-feedback-sends">
-        <span className="guide-card-title">
+        <span className="guide-feedback-to">
           {!card.to ? t('common.feedbackNoAdmin') : card.to.self ? t('common.feedbackGoesToSelf') : t('common.feedbackGoesTo', { name: card.to.name })}
         </span>
         <span className="guide-card-note">{t('common.feedbackSendsYou')}</span>
