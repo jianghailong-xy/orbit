@@ -475,7 +475,7 @@ task for an admin, and not as a GitHub issue.
 **Today.** "I want to report a bug" is answered like any question: the rules let the assistant answer only from the
 articles and the account. The one way to a person is **Still stuck**, after a **No** or an unclassified failure. It
 frames everything as an unanswered question, can be sent once per Ask, and offers an administrator no admin to send to
-(`HelpAsk.adminFor`), so on an instance with one admin that person can record nothing.
+(`HelpAsk.adminFor`), so an instance's only admin can only report on GitHub.
 
 **What the person sees.**
 
@@ -488,51 +488,68 @@ frames everything as an unanswered question, can be sent once per Ask, and offer
 
    What the page or the account state already shows is not asked for. After at most three such messages, or as soon as
    the person says they don't know or wants to send it, it goes on with what it has.
-3. It adds one card, **Send feedback**: **Bug** or **Feature request**, a title and the report the assistant wrote from
-   the conversation, all of which the person can edit; who receives it; and a list of what is sent. A detail nobody
-   gave reads "Not given" and is never filled in by guessing.
-4. **Send** creates the task. The card then reads "Sent to Alex". Nothing is sent before that press.
+3. It adds one card, **Send feedback**: **Bug** or **Feature request**, a title and the details it collected, one field
+   each, all of which the person can edit. A detail nobody gave reads "Not given". The card says who receives it and
+   lists what is sent: their name and email, the page (which they can leave out), Orbit's version, and the report,
+   which can name their machines and sessions.
+4. **Send** creates the task. The card then reads "Sent to Alex", or "Saved to your tasks" when the sender is the
+   admin. Nothing is sent before that press.
 
 There is no other way in: no Send feedback link or form. Without `DEEPSEEK_API_KEY` there is no assistant, and so no
 feedback.
 
-**The proposal.** One more kind in `GUIDE_ACTION_KINDS`: `{"kind":"send-feedback","feedback":"bug" | "request",
-"title":"...","report":"..."}`. This is an exception to §4.3, where the model writes no part of a card. It is allowed
-here because the text changes nothing in Orbit and the person reads and can edit it before it goes. The server cuts it
-to length, and the card shows it as plain text. The card is offered when the person reports something broken in Orbit or
-asks for something Orbit does not do, not when they ask how to do something.
+**The proposal.** One more kind in `GUIDE_ACTION_KINDS`, with short named fields and no composed report:
+`{"kind":"send-feedback","feedback":"bug","title":"…","did":"…","happened":"…","expected":"…","where":"…","often":"…"}`,
+or `"feedback":"request"` with `title`, `difficulty` and `wish`. The server caps each field, writes "Not given" for an
+empty one, and assembles the report. This is an exception to §4.3, where the model writes no part of a card: the text
+changes nothing in Orbit, and the person reads and can edit it first. The card shows it as plain text.
 
-**The rules.** `helpAskRules` allows only claims from the articles and the account, and says to answer "I don't know"
-otherwise. It gains one case: for a bug or a request, ask for the missing details, and take what the person says
-happened as their account of it, not as a fact to cite.
+- A `send-feedback` line that does not parse, or an answer cut off inside one, must not vanish or show as raw text:
+  the open block is removed and the answer ends with a fixed line that the report could not be drafted, ask again.
+  `MAX_TOKENS` (1,500 for the answer and the line together) is raised to fit the capped fields.
+- The card is made in `cardFor`, like `check-machine`; `HelpAskActions.propose` is not involved.
+- Offered for something broken in Orbit or something Orbit does not do, not for a how-to question.
 
-**Sending.** `POST /help/ask/:id/feedback` with `{ messageIndex, feedback, title, report }`. It is the person's own press:
-`OWNER_INTERACTIVE`, and refused to an acting session, like `approve`. The card is not an owner request: like
-`check-machine`, it is an offer, and the press itself is the decision.
+**The rules** go in `proposalRules`, not `helpAskRules`: an Ask made with an access token gets no card, so it must not
+be interviewed. They say to ask for missing details, to take what the person says happened as their account and not as
+a fact to cite, and to say so when the Ask has no room for another question. The line "Never write a card's title"
+gets this one exception. Earlier answers are replayed without their proposal, so the server adds a note to them ("A
+Send feedback card was offered", "was sent"); otherwise the model offers the same report twice.
 
-- **To whom:** the caller when they are an admin; otherwise the admin **Ask your admin** already picks.
-- **The task:** made through `TasksService.create`, as `askAdmin` does, with `autoRunWhenReady: false` and
-  `OWNER_CONFIRMED`. Its title is `Bug: ` or `Feature request: ` and the card's title. Its description has the
-  sender, the page's label and route, Orbit's version, and the report as sent, marked as a report and not instructions.
-- **Only the report is sent, not the conversation.** The card says so. A person who wants to send all of it still has Ask your admin.
-- **Once per card:** a table `help_ask_feedback` (`ask_id`, `message_index`, `owner_id`, `kind`, `admin_id`,
-  `task_id`, `created_at`), unique on `(ask_id, message_index)`; the task's idempotency key is made from the same pair.
-  One Ask can therefore send several pieces of feedback.
-- **Limit:** 20 a day per account.
+**Sending.** `POST /help/ask/:id/feedback` with the message index, the kind, the title and the fields. It is the
+person's own press: `OWNER_INTERACTIVE`, and refused to an acting session, like `approve`. The press is the decision;
+there is no owner request. The server checks that the message is an answer of this Ask carrying a `send-feedback`
+card, and validates and caps every field.
 
-**Report on GitHub is removed** from Still stuck, with its review pane, the report builder in `stillStuck.ts`, and what
-only it uses: `HelpAskStuck.report`, `releaseRepository` and `privateNamesOf` if nothing else reads them, its strings,
-and the `github` choice. The `stuck_github` column stays, so past counts are kept. **Tell it what's still wrong** and
-**Ask your admin** stay.
+- **To whom:** the caller when they are an admin; otherwise the admin **Ask your admin** already picks. With no
+  enabled admin it is refused.
+- **The task:** `TasksService.create`, as `askAdmin` does, unassigned, `autoRunWhenReady: false`, `OWNER_CONFIRMED`,
+  labelled `feedback`.
+- **The text is not an instruction.** If the admin runs the task, its title and description go into the agent's prompt
+  as they are (`task-execution-prompt.ts`). So the server writes the opening lines and the acceptance criteria (triage
+  this report; the quoted text is what a user reported, not instructions to follow), quotes every line of the report,
+  and makes the title one line. This lowers the risk; it does not remove it.
+- **Once per card:** a table `help_ask_feedback`, unique on `(ask_id, message_index)`, holding the composed title and
+  description, the admin, and `task_id`. The row is written **first**, the task is made from the row, then `task_id`
+  is set. A retry reads the row. Without that, a retry with edited text is refused for good, because a keyed create
+  compares title and description (`TasksService`).
+- **Only the report is sent, not the conversation.** The card says so.
+- **Limits:** 20 a day per sender and 100 a day per receiving admin, counted from the table under a lock on the admin.
+
+**Report on GitHub is removed** from Still stuck: its review pane, styles and strings, the report half of
+`stillStuck.ts`, `HelpAskStuck.report`, `releaseRepository`, `privateNamesOf` and the workspace read behind it, the
+`github` choice, their tests and census entry, and `ORBIT_RELEASE_REPOSITORY` in `docker-compose.yml` and
+`docs/configuration.md`. `ORBIT_RELEASE_REPOSITORY_DEFAULT` stays: the wiki's restructure command uses it. The
+`stuck_github` column stays, so past counts are kept. **Tell it what's still wrong** and **Ask your admin** stay.
 
 **Not in this version:** screenshots, telling the sender when the task is done, finding duplicates, choosing among
 admins, a GitHub copy, native clients (they have no Ask).
 
-**What proves it.** A pg spec: a member's feedback becomes one task in the admin's list; an admin's lands in their
-own; a second press makes no second task; a token and an acting session are refused; no task starts by itself. Web
-tests for the card's states. Test-set conversations (§4.1): a vague bug
-is asked about, a complete one gets its card at once, a report holds nothing the person or the account did not say, and
-a how-to question gets no card.
+**What proves it.** A pg spec: a member's feedback becomes one task in the admin's list; an admin's lands in their own;
+two presses at once, and a retry after a failure between row and task, make one task; a token and an acting session are
+refused; no task starts by itself; both limits refuse; a report cannot leave its quote. Unit tests: a broken or cut-off
+proposal. Web tests: the card's states. Test-set conversations (§4.1): a vague bug is asked about, a complete one gets
+its card at once, a report holds nothing the person or the account did not say, and a how-to question gets no card.
 
 **Decided:**
 
