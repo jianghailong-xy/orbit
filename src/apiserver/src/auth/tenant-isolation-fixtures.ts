@@ -880,6 +880,21 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
     await db.userAvatar.create({
       data: { userId: adminSubject.userId, mimeType: 'image/png', data: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) },
     });
+    // A report the subject sent from the assistant, with one screenshot (Admin → User feedback).
+    const userFeedbackId = randomUUID();
+    const userFeedbackImageId = randomUUID();
+    await db.attachment.create({ data: { id: userFeedbackImageId, ownerId: adminSubject.userId, mimeType: 'image/png', sizeBytes: 6, data: Buffer.from('census') } });
+    await db.helpAskConversation.create({
+      data: {
+        ownerId: adminSubject.userId, title: 'census', status: 'answered',
+        feedback: {
+          create: {
+            id: userFeedbackId, ownerId: adminSubject.userId, kind: 'bug', title: 'census', report: 'census', description: 'census',
+            attachmentIds: [userFeedbackImageId], sentAt: new Date(),
+          },
+        },
+      },
+    });
     const adminProvider = async (label: string) => {
       const id = randomUUID();
       await db.modelProvider.create({
@@ -1081,6 +1096,8 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
       guestEmail,
       adminSubjectId: adminSubject.userId,
       adminSubjectTokenId,
+      userFeedbackId,
+      userFeedbackImageId,
       adminProviderId: await adminProvider(`${name}-admin-provider`),
       driveFolderId: driveFolder.id,
       driveFileId: driveFile.id,

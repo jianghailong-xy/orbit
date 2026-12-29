@@ -463,5 +463,10 @@
   "errFeedbackBody": "反馈需要类型、最多 {title} 个字符的标题，以及最多 {report} 个字符的报告。",
   "errFeedbackNoAdmin": "此 Orbit 上没有可以接收反馈的管理员。",
   "errFeedbackSenderLimit": "每天最多可发送 {count} 份报告。请明天再试。",
-  "errFeedbackAdminLimit": "{name} 今天收到的报告过多。请明天再试。"
+  "errFeedbackDayLimit": "今天收到的反馈太多了。请明天再试。",
+  "errHelpAskImages": "最多附上 {count} 张自己的 PNG、JPEG、WebP 或 GIF 图片，每张不超过 5 MB。",
+  "errUserFeedbackNotFound": "没有这条反馈",
+  "errUserFeedbackImageGone": "这张图片已被发送人删除",
+  "errUserFeedbackStatus": "status 必须是 new、planned、resolved 或 declined",
+  "errUserFeedbackAnswer": "回复需要状态，说明最多 {max} 个字符。"
 }

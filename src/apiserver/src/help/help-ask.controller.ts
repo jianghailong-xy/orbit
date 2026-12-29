@@ -1,11 +1,11 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, HttpStatus, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Req, UseGuards } from '@nestjs/common';
 import type {
   GuideCheck, GuideCheckCollectBody, GuideFeedbackSendBody, HelpAskAdminResult, HelpAskConversation, HelpAskCreateBody, HelpAskFollowUpBody, HelpAskList, HelpAskStuck, HelpAskStuckBody, UiLanguage,
 } from '@orbit/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden, PatScope } from '../auth/pat-scope.decorator';
-import { AuthCredential, AuthUser, CurrentUser } from '../common/current-user.decorator';
-import { humanErrorBody, resolveRequestLocale, withErrorKey } from '../common/human-error';
+import { AuthUser, CurrentUser } from '../common/current-user.decorator';
+import { humanErrorBody, resolveRequestLocale } from '../common/human-error';
 import { PublicIdPipe } from '../common/public-id';
 import { ownerRequestClient } from '../owner-requests/owner-requests.service';
 import { actingSession } from '../wiki/wiki.controller';
@@ -15,12 +15,10 @@ import { Reads } from '../auth/owner-actor-reads.decorator';
 import { viewerOf } from '../auth/work-visibility';
 import { HelpAskActions } from './help-ask-actions';
 import { HelpAskFeedbacks } from './help-ask-feedback';
+import { refuseActingSession } from './help-ask-owner-door';
 import { HelpAskProbes } from './help-ask-probes';
 
 type Headers = Record<string, string | string[] | undefined>;
-
-/** A guide door only the account owner, signed in, may use was reached on a session's behalf. */
-export const GUIDE_OWNER_CHANNEL_ONLY = 'GUIDE_OWNER_CHANNEL_ONLY';
 
 /**
  * Whether an answer to this request's question may carry a card (docs/guide-in-ask-design.md §8 Q3): only for the
@@ -29,20 +27,6 @@ export const GUIDE_OWNER_CHANNEL_ONLY = 'GUIDE_OWNER_CHANNEL_ONLY';
  */
 function mayGetCards(credential: AuthCredential | undefined, headers: Headers): boolean {
   return credential?.kind === 'LOGIN' && actingSession(headers) === null;
-}
-
-/**
- * The guide's owner doors refuse a request made on a session's behalf: collecting from a machine, sending what it
- * collected to the model, and approving an action are the person's own presses. A personal access token is refused
- * before this, by @PatForbidden('OWNER_INTERACTIVE').
- */
-function refuseActingSession(headers: Headers): void {
-  if (actingSession(headers) !== null) {
-    throw new ForbiddenException(withErrorKey({
-      code: GUIDE_OWNER_CHANNEL_ONLY,
-      message: 'Only the account owner, signed in, can do this; a request on a session\'s behalf cannot.',
-    }, 'server.errGuideOwnerChannel'));
-  }
 }
 
 type RequestWithHeaders = { headers?: Record<string, unknown> };
@@ -194,7 +178,7 @@ export class HelpAskController {
 
   // ── The Send feedback card (docs/guide-in-ask-design.md §4.9, board 08) ─────────────────────────────────────────
 
-  /** Send: the report, as the person edited it, becomes a task of an admin's, once. Their own press, as above. */
+  /** Send: the report, as the person edited it, goes to the admins, once. Their own press, as above. */
   @PatForbidden('OWNER_INTERACTIVE')
   @TeamRole('MEMBER')
   @Post(':id/feedback/:feedbackId')
