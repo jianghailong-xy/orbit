@@ -1,4 +1,5 @@
-# Render to cloudflare.conf beside this file only when Cloudflare is the proxy in front of the gateway.
+# Render to cloudflare.conf beside this file only when Cloudflare connects to the gateway's published port;
+# behind a Cloudflare tunnel, tunnel.conf.example takes its place.
 # The single source for both nginx and TRUSTED_PROXIES; scripts/update-cloudflare-ranges.sh refreshes it from
 # https://www.cloudflare.com/ips-v4/ and https://www.cloudflare.com/ips-v6/ (retrieved 2026-12-28).
 real_ip_header CF-Connecting-IP;
