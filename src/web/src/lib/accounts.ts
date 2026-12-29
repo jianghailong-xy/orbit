@@ -101,7 +101,20 @@ export function onTeamInDoubt(listener: () => void): () => void {
 /** Says so of the team this tab is in, if it is in one: the server refused it, or ended its stream, as it does at once
  *  for somebody taken out of it. */
 export function doubtTeam(): void {
-  if (state.teamId) doubtListeners.forEach((listener) => listener());
+  if (state.teamId && !leaving) doubtListeners.forEach((listener) => listener());
+}
+
+let leaving = false;
+/** Whether this person is leaving or deleting this tab's team themselves: they are on their way home, not taken out of it. */
+export const leavingNow = (): boolean => leaving;
+/** Does that, going home included: the server ends the team's stream before it answers the request. */
+export async function leavingTeam<T>(leave: () => Promise<T>): Promise<T> {
+  leaving = true;
+  try {
+    return await leave();
+  } finally {
+    leaving = false;
+  }
 }
 
 /** Looks at an answer for that refusal, which names itself: a 404 of anything else is only something not found. */

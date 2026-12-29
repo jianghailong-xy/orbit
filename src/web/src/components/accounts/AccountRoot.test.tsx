@@ -299,6 +299,23 @@ describe('a team this person is not in any more', () => {
     expect(reads() - before).toBe(1);
   });
 
+  it('says nothing of it to somebody leaving or deleting the team themselves, who is on their way home', async () => {
+    await openStreaming('/a/acme/tasks');
+    const before = reads();
+    let answer = () => {};
+    const leaving = accountsLib.leavingTeam(() => new Promise<void>((resolve) => { answer = resolve; }));
+    removed();
+    await streamEnds();
+    await ask('/tasks/t1');
+    expect(host.textContent).not.toContain('You are not in this team');
+    expect(reads()).toBe(before);
+    // Refused after all, or taken out meanwhile: the next request says so.
+    answer();
+    await leaving;
+    await ask('/tasks/t1');
+    outOfAcme();
+  });
+
   it('stays when the stream drops for any other reason, and reads nothing for it outside a team', async () => {
     await openStreaming('/a/acme/tasks');
     await streamEnds();

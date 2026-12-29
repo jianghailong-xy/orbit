@@ -4,7 +4,7 @@ import { BrowserRouter } from 'react-router-dom';
 import { ApiError, getToken, tokenUserId } from '../../api';
 import { accountHolding, SwitchAccountProvider, itemRead, refreshAccounts, type SwitchAccount } from '../../lib/accountLinks';
 import {
-  accountBase, accountsNow, currentAccount, enterAccount, lastAccountId, onAccountsChange, onTeamInDoubt,
+  accountBase, accountsNow, currentAccount, enterAccount, lastAccountId, leavingNow, onAccountsChange, onTeamInDoubt,
   rememberedAccounts, rememberLastAccount, setAccounts, splitAccountPath, type Account,
 } from '../../lib/accounts';
 import { resetListScopes } from '../../lib/listScope';
@@ -178,7 +178,7 @@ export function AccountRoot({ children }: { children: (opening: boolean) => Reac
     };
     follow();
     return onAccountsChange(() => {
-      if (follow()) setPlace({ kind: 'no-team', slug: account!.slug });
+      if (follow() && !leavingNow()) setPlace({ kind: 'no-team', slug: account!.slug });
     });
   }, [account, accountId, clients]);
 
