@@ -1223,6 +1223,22 @@ to use `ctl expose` unchanged, including from older runners.
     `10.42.0.12`), minted a new release, and answered `HTTP/1.1 200 OK` at the same URL; `sandbox-egress` `.spec` SHA-256
     stayed `860a321ee6982de3d8154fd80a056fe0672bf39615272453594c2913fba36e59` and the lab VM stopped cleanly.
 
+**Recorded production run (2026-12-29 UTC, Orbit Cloud runner `0.2.5-beta.7`):** the original failure, repeated end to end.
+The run Pod used `orbit-sandbox-base` `sha256:8fbb9d219f33518196bfdd98c5508ec98d5155335792d814b24b13dbe64467ee`, and the
+agent ran OpenCode on `opencode/deepseek-v4.1-flash-free`. Every status below came from the server, not the browser's cache.
+
+| Step | Time | Answer at the same `orbitd.app` URL |
+| --- | --- | --- |
+| The agent built a static app and gave its link; opened signed in, at 1280 and 390 pixels wide | `12:29:56Z`, `12:30:09Z` | `200` |
+| Opened signed out | `12:29:36Z` | `302` to Orbit's sign-in for a page, `401` for a fetch |
+| A turn failed: `Free usage limit reached` | `12:46:26Z` | `200` at `12:59:24Z`, 12 min 58 s later |
+| **Stop** pressed on the session page | `12:59:52Z` | `503`, "This preview is stopped", at `13:00:14Z` |
+| **Start again** pressed, the free model still refusing | `13:00:27Z` | `200` at `13:00:34Z` |
+
+**A stopped app can still show from the browser's cache.** After Stop, opening the link normally showed the app again, twice,
+until the page was reloaded past the cache. `python3 -m http.server` sends `Last-Modified` and no `Cache-Control`, and the
+gateway adds none, so the browser may reuse the page without asking. To check a stop, reload past the cache or use `curl`.
+
 ## Hosted services
 
 Orbit Cloud persistent hosted services ([docs/cloud-services-design.md](cloud-services-design.md), Phase 2) run long-lived
