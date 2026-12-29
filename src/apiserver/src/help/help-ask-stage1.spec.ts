@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ERROR_ARTICLE, RunFailureKind } from '@orbit/shared';
 import type { PrismaService } from '../prisma/prisma.service';
+import { renderRawQuery } from '../test-support/prisma-transaction-double';
 import { HelpAsk } from './help-ask';
 import { fixedFailureAnswer } from './help-failure-answer';
 import { HelpLibrary } from './help-library';
@@ -43,9 +44,10 @@ test('the first explanation uses the stored session kind; only the follow-up rea
     },
     $transaction: async (fn: (tx: unknown) => unknown) => fn(db),
     $queryRaw: async () => [{ count: 0 }],
-    $executeRaw: async (sql: readonly string[], message: string) => {
-      if (!sql.join('').includes('jsonb_build_array')) return 1;
-      rows[0].messages.push(JSON.parse(message));
+    $executeRaw: async (...args: unknown[]) => {
+      const { text, values } = renderRawQuery(args);
+      if (!text.includes('jsonb_build_array')) return 1;
+      rows[0].messages.push(JSON.parse(values[0] as string));
       return 1;
     },
   };
