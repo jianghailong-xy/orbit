@@ -5106,10 +5106,14 @@ extension OrbitL10n {
         public static let landingCancelConfirmTitle = "projects.landingCancelConfirmTitle"
         public static let landingCancelConfirmLead = "projects.landingCancelConfirmLead"
         public static let landingDetailsTasks = "projects.landingDetailsTasks"
+        public static let landingDetailsLive = "projects.landingDetailsLive"
+        public static let landingDetailsLastLine = "projects.landingDetailsLastLine"
+        public static let landingDetailsFailureLines = "projects.landingDetailsFailureLines"
+        public static let landingDetailsCopyOutput = "projects.landingDetailsCopyOutput"
     }
 
     static let projectsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 5105)
+        var m = [String: [Node]](minimumCapacity: 5109)
         fillProjectsEn0(&m)
         fillProjectsEn1(&m)
         fillProjectsEn2(&m)
@@ -10424,10 +10428,14 @@ extension OrbitL10n {
         m["projects.landingCancelConfirmTitle"] = [.text("Cancel this landing?")]
         m["projects.landingCancelConfirmLead"] = [.text("Its checks stop and nothing is pushed to "), .arg("branch"), .text(". The tasks keep their work and can be submitted again.")]
         m["projects.landingDetailsTasks"] = [.text("Tasks")]
+        m["projects.landingDetailsLive"] = [.text("Live")]
+        m["projects.landingDetailsLastLine"] = [.text("Live · last line "), .arg("span"), .text(" ago")]
+        m["projects.landingDetailsFailureLines"] = [.plural("count", ["one": [.arg("count"), .text(" failure line")], "other": [.arg("count"), .text(" failure lines")]])]
+        m["projects.landingDetailsCopyOutput"] = [.text("Copy output")]
     }
 
     static let projectsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 5105)
+        var m = [String: [Node]](minimumCapacity: 5109)
         fillProjectsZhHans0(&m)
         fillProjectsZhHans1(&m)
         fillProjectsZhHans2(&m)
@@ -15742,5 +15750,9 @@ extension OrbitL10n {
         m["projects.landingCancelConfirmTitle"] = [.text("取消这次合入？")]
         m["projects.landingCancelConfirmLead"] = [.text("检查会停止，不会向 "), .arg("branch"), .text(" 推送任何内容。任务的工作会保留，可以重新提交。")]
         m["projects.landingDetailsTasks"] = [.text("任务")]
+        m["projects.landingDetailsLive"] = [.text("实时")]
+        m["projects.landingDetailsLastLine"] = [.text("实时 · 最后一行在 "), .arg("span"), .text("前")]
+        m["projects.landingDetailsFailureLines"] = [.plural("count", ["one": [.arg("count"), .text(" 行失败信息")], "other": [.arg("count"), .text(" 行失败信息")]])]
+        m["projects.landingDetailsCopyOutput"] = [.text("复制输出")]
     }
 }

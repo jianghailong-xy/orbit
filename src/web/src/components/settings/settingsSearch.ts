@@ -231,8 +231,8 @@ export function searchSettings(query: string, sources: SettingsSearchSources, t 
     { title: t('settings.groupPersonal'), hits: personal },
     { title: t('settings.groupResources'), hits: resources },
     { title: t('settings.groupIntegrations'), hits: integrations },
-    { title: t('settings.groupMachines'), hits: machines },
     { title: t('settings.groupProviders'), hits: providers },
+    { title: t('settings.groupMachines'), hits: machines },
     { title: t('settings.groupWorkspaces'), hits: workspaces },
     { title: t('settings.groupWikis'), hits: wikis },
   ];

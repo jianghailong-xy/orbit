@@ -388,6 +388,28 @@ func TestLandingStepCommandArgvPassesTheCommandWhole(t *testing.T) {
 	}
 }
 
+// A login profile that resets PATH (Debian's /etc/profile does) does not hide the image's tools from a step, such as
+// /usr/local/go/bin/go, and the step's exit code is the command's.
+func TestLandingStepCommandArgvKeepsTheImagePathOverAProfile(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("no bash")
+	}
+	home, imageBin := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(imageBin, "imagetool"), []byte("#!/bin/sh\necho imagetool-ran\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".bash_profile"), []byte("export PATH=/usr/bin:/bin\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	argv := landingStepCommandArgv("", `imagetool; echo "args=$#"; exit 5`)
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Env = append(os.Environ(), "HOME="+home, "PATH="+imageBin+":/usr/bin:/bin")
+	out, _ := cmd.CombinedOutput()
+	if code := cmd.ProcessState.ExitCode(); code != 5 || !strings.HasSuffix(string(out), "imagetool-ran\nargs=0\n") {
+		t.Fatalf("exit %d, output %q", code, out)
+	}
+}
+
 func TestLandingStepSandboxSparseSeeding(t *testing.T) {
 	t.Parallel()
 	r := newIntegrationRepo(t)

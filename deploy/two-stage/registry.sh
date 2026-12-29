@@ -49,14 +49,14 @@ push_preflight() {
   fi
 }
 
-# Push an image, and try again for about 5 minutes. The registry refuses uploads while its hourly prune collects garbage,
-# and restarts before and after (deploy/registry/prune.yaml). A push it cut short sends again only what is missing.
+# Push an image, and try again for about 20 minutes. The registry refuses uploads while its hourly prune collects garbage,
+# which has taken over 6 minutes, and restarts before and after (deploy/registry/prune.yaml). A push it cut short sends again only what is missing.
 push_image() {
   local try
-  for try in 1 2 3 4 5 6 7 8 9 10; do
+  for ((try = 1; try <= 40; try++)); do
     if docker push "$1"; then return 0; fi
-    [ "$try" -lt 10 ] || break
-    echo "    $REGISTRY did not take $1 (try $try of 10); it may be cleaning up. Trying again in ${ORBIT_PUSH_RETRY_SECONDS:-30} s" >&2
+    [ "$try" -lt 40 ] || break
+    echo "    $REGISTRY did not take $1 (try $try of 40); it may be cleaning up. Trying again in ${ORBIT_PUSH_RETRY_SECONDS:-30} s" >&2
     sleep "${ORBIT_PUSH_RETRY_SECONDS:-30}"
   done
   echo "error: could not push $1 to $REGISTRY" >&2

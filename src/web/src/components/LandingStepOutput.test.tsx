@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ProjectIntegrationLogEntry } from '@orbit/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api';
-import { LandingStepOutput, landingStepLines } from './LandingStepOutput';
+import { isFailureLine, LandingStepOutput, landingStepLines } from './LandingStepOutput';
 
 vi.mock('../api', () => ({ api: vi.fn() }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -42,9 +42,9 @@ describe('LandingStepOutput', () => {
   let root: Root;
   let host: HTMLElement;
   let qc: QueryClient;
-  const draw = (running: boolean) => act(async () => {
+  const draw = (running: boolean, ended: { failed?: boolean; exitCode?: number } = {}) => act(async () => {
     root.render(
-      <QueryClientProvider client={qc}><LandingStepOutput sessionId="S" jobId="J" running={running} /></QueryClientProvider>,
+      <QueryClientProvider client={qc}><LandingStepOutput sessionId="S" jobId="J" running={running} {...ended} /></QueryClientProvider>,
     );
   });
   const settle = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
@@ -87,6 +87,31 @@ describe('LandingStepOutput', () => {
     await settle(60_000);
     expect(apiMock).not.toHaveBeenCalled();
     expect(host.textContent).not.toContain('Live');
+  });
+
+  it('shortens the landing folder, and says when a silent check last printed', async () => {
+    const folder = '/root/.orbit/worktrees/_integrate-42a0dd92-7b99-469e-8d87-5294510751a7';
+    vi.setSystemTime(new Date('2026-12-29T02:00:30.000Z'));
+    apiMock.mockResolvedValue({ jobId: 'J', entries: [entry(0, `from src/web = ${folder}/src/index.js\n`)], nextCursor: null });
+    await draw(true);
+    await settle(10);
+    expect(host.querySelector('.job-out-line')?.textContent).toBe('from src/web = …/src/index.js');
+    expect(host.querySelector('.landing-term-path')?.getAttribute('title')).toBe(folder);
+    expect(host.querySelector('.landing-term-foot')?.textContent).toBe('Live');
+    await settle(24 * 60_000);
+    expect(host.querySelector('.landing-term-foot')?.textContent).toMatch(/^Live · last line 24\s?m/);
+  });
+
+  it('marks and counts failure lines only once the check failed', async () => {
+    apiMock.mockResolvedValue({ jobId: 'J', entries: [entry(0, 'FAIL a.test.ts\nok\nAssertionError: 3\n')], nextCursor: null });
+    await draw(false, { exitCode: 0 });
+    await settle(10);
+    expect(host.querySelectorAll('.is-bad').length).toBe(0);
+    await draw(false, { failed: true, exitCode: 1 });
+    expect([...host.querySelectorAll('.job-out-line.is-bad')].map((l) => l.textContent)).toEqual(['FAIL a.test.ts', 'AssertionError: 3']);
+    expect(host.querySelector('.landing-term-foot')?.textContent).toBe('exit 12 failure lines');
+    expect([' FAIL  x', '--- FAIL: TestA', 'not ok 3', 'src error', 'a.ts(1,2): error TS2322: no', 'error TS2322: no', '0 errors: none'].map(isFailureLine))
+      .toEqual([true, true, true, false, false, true, false]);
   });
 
   it('says there is none yet, and when it cannot be read', async () => {

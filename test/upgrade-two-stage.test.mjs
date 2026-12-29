@@ -1574,14 +1574,14 @@ test('publishing the hosted runners\' image refuses what is no release, and push
   assert.notEqual(run.status, 0, run.output);
   assert.match(run.stderr, /reports version "managed-0000000", not 0\.3\.0\. Nothing was pushed/);
   assert.deepEqual(pushed(run), []);
-  // A registry that takes no push for a while is asked again, up to 10 times; one that never does fails the publish.
+  // A registry that takes no push for a while is asked again, up to 40 times; one that never does fails the publish.
   const refusals = path.join(fixture.checkout, '..', 'refusals');
   const refused = { FAKE_PUSH_REFUSALS: refusals, ORBIT_PUSH_RETRY_SECONDS: '0' };
   writeFileSync(refusals, '99');
   run = fixture.run(PUBLISH, ['v0.3.0'], refused);
   assert.notEqual(run.status, 0, run.output);
   assert.match(run.stderr, /error: could not push \S+orbit-cloud-runner:0\.3\.0/);
-  assert.equal(pushed(run).length, 10);
+  assert.equal(pushed(run).length, 40);
   // And --no-cache reaches the build.
   writeFileSync(refusals, '2');
   run = fixture.run(PUBLISH, ['v0.3.0', '--no-cache'], refused);

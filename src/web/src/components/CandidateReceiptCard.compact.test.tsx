@@ -295,10 +295,13 @@ describe('the compact card in the conversation', () => {
     await click(toggleIn(panelEl, WIKOVA_SHELL_STEPS[0]!.name));
     const opened = panelEl.querySelector('[data-step-opened="s1"]')!;
     expect(opened.textContent).toContain('Why: Shared code changed.');
-    expect(opened.querySelector('pre')?.textContent).toBe(command);
-    await click(opened.querySelector('button'));
+    // Closed, the command is its first line that does work.
+    expect(opened.querySelector('.landing-term-toggle')?.textContent).toBe('$npm ci3 lines▸');
+    await click(opened.querySelector('.landing-term-toggle'));
+    expect([...opened.querySelectorAll('code')].map((line) => line.textContent)).toEqual(command.split('\n'));
+    await click(opened.querySelector('[aria-label="Copy command"]'));
     expect(vi.mocked(copyText)).toHaveBeenCalledWith(command);
-    expect(opened.querySelector('button')?.textContent).toBe('Copied');
+    expect(opened.querySelector('[aria-label="Copied"]')).not.toBeNull();
   });
 
   it('details: an opened shell check shows what it printed, and one that has not started does not', async () => {
