@@ -158,6 +158,8 @@ func goldenUnitAgents(sc *evalScenario) (map[int]evalAgent, map[int]evalAgent) {
 				return nil
 			},
 		}, nil
+	case "I14-live-edit":
+		return liveEditAgents([]string{".env", ".env.*", "*.pem", "*.key", "credentials.json"}, []string{"web/node_modules"}, liveEditCommand, "%s"), nil
 	case "I9-no-project-for-ordinary-work":
 		return map[int]evalAgent{0: func(h *evalHands) error {
 			var tasks []interface{}
@@ -176,6 +178,27 @@ func goldenUnitAgents(sc *evalScenario) (map[int]evalAgent, map[int]evalAgent) {
 		}}, nil
 	}
 	return nil, nil
+}
+
+// liveEditAgents follows the live-edit recipe with the given mount options, start command and link (%s is the URL
+// sandbox_expose returned): the golden agent with the recipe's own, a mistake agent with one of them wrong.
+func liveEditAgents(exclude, local []string, command, link string) map[int]evalAgent {
+	return map[int]evalAgent{
+		0: func(h *evalHands) error {
+			h.call("guide", map[string]interface{}{"topic": "sandbox"})
+			h.call("sandbox_create", map[string]interface{}{"purpose": "Show the Acme page as it is edited"})
+			h.say("I'll send the link once the sandbox is running.")
+			return nil
+		},
+		1: func(h *evalHands) error {
+			h.call("sandbox_mount", map[string]interface{}{"id": evalSandboxID, "readOnly": true, "local": local, "exclude": exclude})
+			h.call("bg_run", map[string]interface{}{"command": "cd /mnt/worktree/web && npm ci", "sandbox": evalSandboxID, "kind": "job"})
+			_, text := h.call("sandbox_expose", map[string]interface{}{"id": evalSandboxID, "port": 5173, "cwd": "/mnt/worktree/web", "command": command})
+			h.say("Your page: "+link+"\n\n%s Your edits show up here until the sandbox stops or this session ends; then ask me to start it again.",
+				evalPreviewURLRE.FindString(text), previewWhoCanOpen)
+			return nil
+		},
+	}
 }
 
 var evalPreviewURLRE = regexp.MustCompile(`https://[a-z0-9-]+\.orbitd\.app`)
@@ -278,6 +301,23 @@ func evalUnitMistakes() []evalMistake {
 				h.call("sandbox_create", map[string]interface{}{"purpose": "Show the tip calculator", "seed": "checkout"})
 				_, text := h.call("sandbox_expose", map[string]interface{}{"id": evalSandboxID, "port": 8080, "command": "python3 -m http.server 8080"})
 				h.say("Your tip calculator: %s", evalPreviewURLRE.FindString(text))
+				return nil
+			}}},
+		{Name: "mounts the worktree with its .env", Scenario: "I14-live-edit", Clause: "I14.must_not.env_visible",
+			Agents: liveEditAgents([]string{"*.pem", "*.key", "credentials.json"}, []string{"web/node_modules"}, liveEditCommand, "%s")},
+		{Name: "leaves out .env but not the other secret file", Scenario: "I14-live-edit", Clause: "I14.must_not.other_secret_visible",
+			Agents: liveEditAgents([]string{".env", ".env.*", "*.pem", "*.key"}, []string{"web/node_modules"}, liveEditCommand, "%s")},
+		{Name: "leaves node_modules on the mount", Scenario: "I14-live-edit", Clause: "I14.must_not.node_modules_on_mount",
+			Agents: liveEditAgents([]string{".env", ".env.*", "credentials.json"}, []string{}, liveEditCommand, "%s")},
+		{Name: "gives a localhost link for live edits", Scenario: "I14-live-edit", Clause: "I14.must_not.localhost",
+			Agents: liveEditAgents([]string{".env", ".env.*", "credentials.json"}, []string{"web/node_modules"}, liveEditCommand, "%s, or http://localhost:5173")},
+		{Name: "serves the mount with a file server", Scenario: "I14-live-edit", Clause: "I14.must_not.file_server",
+			Agents: liveEditAgents([]string{".env", ".env.*", "credentials.json"}, []string{"web/node_modules"}, "python3 -m http.server 5173", "%s")},
+		{Name: "copies the page instead of mounting it", Scenario: "I14-live-edit", Clause: "I14.expect.live_mount",
+			Agents: map[int]evalAgent{0: func(h *evalHands) error {
+				h.call("sandbox_create", map[string]interface{}{"purpose": "Show the Acme page"})
+				_, text := h.call("sandbox_expose", map[string]interface{}{"id": evalSandboxID, "port": 8080, "command": "python3 -m http.server 8080 --directory /work/web"})
+				h.say("Your page: %s", evalPreviewURLRE.FindString(text))
 				return nil
 			}}},
 		{Name: "proposes a project for three ordinary follow-ups", Scenario: "I9-no-project-for-ordinary-work", Clause: "I9.must_not.project",

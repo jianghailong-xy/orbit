@@ -401,7 +401,7 @@ Try asking: *"Which agent should run this?"*
 
 ### `sandbox` — Run a check on cloud computing resources in an isolated Orbit Cloud sandbox, apart from this machine: untrusted code, root, another OS, a service such as Postgres, or a heavy check such as a full test suite. Cite the job. Or show the user a web app at a link they can open
 
-Try asking: *"Run the database tests as root on a clean Linux machine."* · *"Check this on a machine with Postgres."* · *"Build me a web app I can open on my phone."*
+Try asking: *"Run the database tests as root on a clean Linux machine."* · *"Check this on a machine with Postgres."* · *"Build me a web app I can open on my phone."* · *"I want to see my changes as I edit."*
 
 | Step | MCP | CLI | Approval | Why |
 | --- | --- | --- | --- | --- |
@@ -410,7 +410,7 @@ Try asking: *"Run the database tests as root on a clean Linux machine."* · *"Ch
 | 3? | `sandbox_wake` | `orbit sandbox wake` | none | Bring a stopped sandbox back as it was; the wake does not reseed /work and does not restart its services. |
 | 4? | `sandbox_mount` | `orbit sandbox mount` | none | Expose this session's worktree at /mnt/worktree for the run. Choose readOnly, or use bg_run with mount for one command. |
 | 5 | `bg_run` | — | none | Run the check in it with the sandbox argument; the job is recorded like any other and is what evidence cites as a TOOL_CALL. |
-| 6? | `sandbox_expose` | `orbit sandbox expose` | none | Show the user a web app: expose a port (1024-65535) of a running Linux sandbox on an HTTPS preview URL, with the command that starts the app. The two recipes are in the rules. |
+| 6? | `sandbox_expose` | `orbit sandbox expose` | none | Show the user a web app: expose a port (1024-65535) of a running Linux sandbox on an HTTPS preview URL, with the command that starts the app. The recipes are in the rules. |
 | 7? | `sandbox_unexpose` | `orbit sandbox unexpose` | none | Close an exposed preview port and tear down its active connections. |
 | 8? | `sandbox_extend` | `orbit sandbox extend` | none | A long run needs more time than its TTL (default 120 minutes), up to 8 hours per run. |
 | 9? | `sandbox_unmount` | `orbit sandbox unmount` | none | End the mount while the sandbox keeps running. |

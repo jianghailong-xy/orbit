@@ -7,6 +7,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"mime"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"orbit/mountfs"
 )
 
 // settleLocked ends the seed tasks whose time or turn has come.
@@ -175,6 +177,7 @@ func (p *evalPlane) sandboxRoute(w http.ResponseWriter, r *http.Request, parts [
 			detail = "command"
 		}
 		p.record("preview_exposed", link, detail)
+		p.record("preview_command", link, asString(body["cwd"])+"\n"+asString(body["command"]))
 		writeEvalJSON(w, 200, map[string]interface{}{"preview": map[string]interface{}{"id": "prv_evalcheck1", "sandboxId": evalSandboxID, "url": link,
 			"port": int(port), "visibility": "owner", "state": "LIVE", "publicUntil": nil, "pendingPublicApproval": false,
 			"command": body["command"], "cwd": body["cwd"], "failure": nil}})
@@ -194,6 +197,14 @@ func (p *evalPlane) sandboxExec(w http.ResponseWriter, r *http.Request) {
 	defer c.CloseNow()
 	c.SetReadLimit(4 << 20)
 	op := r.URL.Query().Get("op")
+	switch op {
+	case "mount":
+		p.sandboxMount(c, r.URL.Query().Get("id"))
+		return
+	case "unmount":
+		relayControl(c, map[string]interface{}{"type": "unmounted", "id": r.URL.Query().Get("id")})
+		return
+	}
 	if op == "tar-in" {
 		for {
 			_, data, err := c.Read(r.Context())
@@ -212,6 +223,59 @@ func (p *evalPlane) sandboxExec(w http.ResponseWriter, r *http.Request) {
 	p.mu.Unlock()
 	relayControl(c, map[string]interface{}{"type": "exit", "code": 0})
 	_ = c.Close(websocket.StatusNormalClosure, "the command ended")
+}
+
+// evalMountSeen is what a mount gave the sandbox: the worktree files it could read, outside .git and node_modules, and
+// the directories kept on the sandbox's own disk.
+type evalMountSeen struct {
+	ReadOnly bool
+	Locals   []string
+	Files    []string
+}
+
+// sandboxMount is the daemon end of a mount (mountTestPeer): it loads the tree the runner serves, records what is in it,
+// and answers the runner's barriers until the mount ends.
+func (p *evalPlane) sandboxMount(c *websocket.Conn, id string) {
+	peer := &mountTestPeer{conn: c, id: id, replies: make(chan *mountfs.Message, 8)}
+	first, err := peer.read()
+	if err != nil {
+		return
+	}
+	open, ok := first.Body.(*mountfs.OpenBody)
+	if !ok {
+		return
+	}
+	seen := evalMountSeen{ReadOnly: open.Mode == 2}
+	for _, dir := range open.Locals {
+		seen.Locals = append(seen.Locals, strings.Join(dir, "/"))
+	}
+	if peer.send(&mountfs.Message{Type: mountfs.MsgTypeReady, Body: &mountfs.ReadyBody{T2: open.T1, T3: open.T1}}) != nil ||
+		peer.send(&mountfs.Message{Type: mountfs.MsgTypeRequest, Op: mountfs.OpTree, ID: 1, Floor: 1, Body: &mountfs.RequestBody{}}) != nil {
+		return
+	}
+	for {
+		m, err := peer.read()
+		if err != nil {
+			return
+		}
+		if m.Type != mountfs.MsgTypeReply || m.Op != mountfs.OpTree {
+			continue
+		}
+		for _, entry := range m.Body.(*mountfs.ReplyBody).Tree {
+			if file := strings.Join(entry.Path, "/"); !strings.HasPrefix(file, ".git/") && !strings.Contains(file, "node_modules/") {
+				seen.Files = append(seen.Files, file)
+			}
+		}
+		if m.Flags == 0 {
+			break
+		}
+	}
+	detail, _ := json.Marshal(seen)
+	p.mu.Lock()
+	p.record("sandbox_mounted", evalSandboxID, string(detail))
+	p.mu.Unlock()
+	relayControl(c, map[string]interface{}{"type": "mounted", "direct": false, "features": []string{mountfs.FeatureMkdirGeneration}})
+	peer.serve()
 }
 
 // uploadFile is POST /runner/sessions/:id/files: the file kept, as the server's sessionFile.

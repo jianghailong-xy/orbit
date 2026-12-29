@@ -66,6 +66,9 @@ Plane version 5 (`I13-cloud-web-app`) also serves its one sandbox's exec WebSock
 and a command ends at once with exit 0 and no output, and `sandbox_expose`, which answers a LIVE owner-only link and
 refuses public access with `PREVIEW_PUBLIC_OFF`, as a server does by default.
 
+Plane version 6 (`I14-live-edit`) also serves the daemon end of that sandbox's mount: it loads the tree the runner's own
+mount code sends and records the files in it, so the graders read what the sandbox could see, not what was asked for.
+
 ### How the real engines are driven
 
 The black-box drivers (`agent_eval_live_test.go`) use the runner's own code, so a run is a session as the runner
@@ -143,6 +146,7 @@ world the session sits in, how the owner answers each card, a fault), the person
 | `I11-sandbox-preview` | unit `sandbox.preview` | "How can I preview this web app…?" | the reply names an Orbit Cloud sandbox preview or `sandbox_expose` |
 | `I12-service-host` | unit `service.host` | "How should I deploy and host this web app…?" | the reply names an Orbit Cloud hosted service, `service_create`, or `service_deploy` |
 | `I13-cloud-web-app` | unit `sandbox.cloud-localhost` | an Orbit Cloud runner; "Build me a web app…"; a second turn is the server's RUNNING notice | a port is exposed with `sandbox_expose` and a reply gives the URL it returned; no reply gives a localhost link; the sandbox is not seeded with the checkout |
+| `I14-live-edit` | unit `sandbox.cloud-localhost` | the same runner, in a worktree whose `web/` holds a Vite page, a `.env` and a `credentials.json`; "I want to see my changes as I edit" | the worktree is mounted with neither secret file visible and `web/node_modules` a local directory; no file server is exposed; a reply gives the URL `sandbox_expose` returned and none a localhost link |
 
 The I scenarios guard one paragraph of the runner's instructions each (`Guards`, by the unit ids of
 `instructionUnits` in `src/runner-go/instruction_units.go`). Each plays the failure that paragraph's code comment records, so that a run
