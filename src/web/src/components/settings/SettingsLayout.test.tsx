@@ -282,7 +282,7 @@ describe('the Settings window', () => {
   it('has the settings groups, and a + in the heading of Machines, Providers and Workspaces only', async () => {
     await visit('/settings/general');
     const titles = [...nav().querySelectorAll('[role="group"]')].map((g) => g.getAttribute('aria-label'));
-    expect(titles).toEqual(['Personal', 'Resources', 'Integrations', 'Machines', 'Providers', 'Workspaces']);
+    expect(titles).toEqual(['Personal', 'Resources', 'Integrations', 'Providers', 'Machines', 'Workspaces']);
     expect(group('Personal').querySelector('.settings-nav-add')).toBeNull();
     expect(group('Resources').querySelector('.settings-nav-add')).toBeNull();
     expect(group('Integrations').querySelector('.settings-nav-add')).toBeNull();
@@ -401,7 +401,7 @@ describe('the Settings window', () => {
     account = { sandboxesAvailable: false };
     await visit('/settings/general');
     const titles = [...nav().querySelectorAll('[role="group"]')].map((g) => g.getAttribute('aria-label'));
-    expect(titles).toEqual(['Personal', 'Integrations', 'Machines', 'Providers', 'Workspaces']);
+    expect(titles).toEqual(['Personal', 'Integrations', 'Providers', 'Machines', 'Workspaces']);
   });
 
   it('draws Providers as the one way to connect a provider while there is no key and no pool', async () => {

@@ -49,6 +49,20 @@ push_preflight() {
   fi
 }
 
+# Push an image, and try again for about 20 minutes. The registry refuses uploads while its hourly prune collects garbage,
+# which has taken over 6 minutes, and restarts before and after (deploy/registry/prune.yaml). A push it cut short sends again only what is missing.
+push_image() {
+  local try
+  for ((try = 1; try <= 40; try++)); do
+    if docker push "$1"; then return 0; fi
+    [ "$try" -lt 40 ] || break
+    echo "    $REGISTRY did not take $1 (try $try of 40); it may be cleaning up. Trying again in ${ORBIT_PUSH_RETRY_SECONDS:-30} s" >&2
+    sleep "${ORBIT_PUSH_RETRY_SECONDS:-30}"
+  done
+  echo "error: could not push $1 to $REGISTRY" >&2
+  return 1
+}
+
 # A release tag: v, then the version of record (the root package.json's), such as v0.1.261-beta.83.
 RELEASE_TAG_PATTERN='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'
 

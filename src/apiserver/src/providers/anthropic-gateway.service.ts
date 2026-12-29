@@ -4,7 +4,7 @@ import type { IncomingHttpHeaders, IncomingMessage, OutgoingHttpHeaders } from '
 import { Agent as HttpsAgent } from 'node:https';
 import { StringDecoder } from 'node:string_decoder';
 import { AgentProvider, providerPreset } from '@orbit/shared';
-import { ACCOUNT_DISABLED, ACCOUNT_DISABLED_MESSAGE, DisabledAccounts } from '../auth/disabled-accounts';
+import { ACCOUNT_DISABLED, ACCOUNT_DISABLED_MESSAGE, ACCOUNT_STATE, accountOff, DisabledAccounts } from '../auth/disabled-accounts';
 import { askerInSession } from '../auth/work-people';
 import { sha256 } from '../common/crypto.util';
 import { isHeld } from '../common/session-release';
@@ -153,7 +153,7 @@ export class AnthropicGatewayService {
           select: {
             finishedAt: true, ownerId: true, provider: true, engine: true, model: true, completedAt: true, deletedAt: true,
             cancelRequestedAt: true, endReason: true,
-            owner: { select: { kind: true, user: { select: { disabledAt: true } } } },
+            owner: { select: { kind: true, ...ACCOUNT_STATE } },
           },
         },
       },
@@ -181,7 +181,7 @@ export class AnthropicGatewayService {
     // A session no longer open serves on only while its handover left a SubAgent running on its tokens.
     if (!open && !(await servesKeptSubagent(this.prisma, row.sessionId))) return null;
     // Asked last, as the pool gateway asks it: the token itself is good, and works again once enabled.
-    if (session.owner.user?.disabledAt || this.disabled.has(row.userId)) return ACCOUNT_DISABLED;
+    if (accountOff(session.owner) || this.disabled.has(row.userId)) return ACCOUNT_DISABLED;
     return {
       sessionId: row.sessionId,
       userId: row.userId,

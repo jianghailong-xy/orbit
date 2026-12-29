@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 51 |
-| `user` | 713 |
+| `user` | 714 |
 | `admin` | 64 |
 | `runner` | 310 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1142** |
+| **Total** | **1143** |
 
 ## Public routes
 
@@ -160,6 +160,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/access-tokens/device/:userCode` | path `userCode` | `PatDeviceLoginController.lookup` |
 | `POST` | `/api/access-tokens/device/:userCode/approve` | path `userCode` | `PatDeviceLoginController.approve` |
 | `POST` | `/api/access-tokens/device/:userCode/deny` | path `userCode` | `PatDeviceLoginController.deny` |
+| `DELETE` | `/api/account` | body `DeleteTeamDto` | `AccountController.deleteTeam` |
 | `PATCH` | `/api/account` | body `TeamNameDto` | `AccountController.rename` |
 | `GET` | `/api/account-health` | — | `AccountHealthController.list` |
 | `POST` | `/api/account-health/:id/check` | path `id` | `AccountHealthController.check` |

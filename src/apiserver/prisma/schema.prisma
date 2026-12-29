@@ -648,6 +648,9 @@ model Account {
   driveQuotaBytes     BigInt?     @map("drive_quota_bytes")
   driveQuotaUnlimited Boolean     @default(false) @map("drive_quota_unlimited")
   createdAt           DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  // When an owner deleted the team (§4.1, 2483): nobody is in it, everything of it is refused, and the account purge
+  // erases it. TEAM only, and never cleared; a person's close is `User.closedAt`.
+  closedAt            DateTime?   @map("closed_at") @db.Timestamptz(3)
 
   preferences         Json @default("{}")
 

@@ -23,7 +23,7 @@ interface PoolMoveCard {
 }
 
 /**
- * "Move to a team" on the page of a shared pool this person made (docs/mocks/team-accounts ㊴ to ㊶). Nothing in a team,
+ * "Move to a team" on the page of a shared pool this person made (docs/mocks/team-accounts ㊶ to ㊸). Nothing in a team,
  * nor for a person who is an owner or admin of none.
  */
 export function MovePool({ pool }: { pool: SharedPool }) {

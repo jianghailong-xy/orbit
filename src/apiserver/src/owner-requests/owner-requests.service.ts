@@ -1,3 +1,4 @@
+import { ACCOUNT_OFF, ACCOUNT_STATE, accountOff } from '../auth/disabled-accounts';
 import { askerInSession } from '../auth/work-people';
 import {
   BadRequestException,
@@ -1312,13 +1313,12 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         id: true,
         host: true,
         port: true,
-        sandbox: { select: { account: { select: { user: { select: { disabledAt: true } } } } } },
-        service: { select: { name: true, account: { select: { user: { select: { disabledAt: true } } } } } },
+        sandbox: { select: { account: { select: ACCOUNT_STATE } } },
+        service: { select: { name: true, account: { select: ACCOUNT_STATE } } },
       },
     });
     const ownerAccount = route?.sandbox?.account ?? route?.service?.account ?? null;
-    const ownerDisabled = ownerAccount?.user?.disabledAt;
-    if (!route || !ownerAccount || ownerDisabled) throw new NotFoundException('preview not found');
+    if (!route || !ownerAccount || accountOff(ownerAccount)) throw new NotFoundException('preview not found');
     if (!(await publicPreviewsEnabled(this.prisma))) {
       throw new ForbiddenException({ code: PREVIEW_PUBLIC_OFF, message: 'Public previews are off on this Orbit server.' });
     }
@@ -1400,8 +1400,8 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         where: {
           id: payload.routeId, pendingPublicApproval: true, revokedAt: null, publicBlockedAt: null, visibility: 'OWNER',
           OR: [
-            { sandbox: { accountId: ownerId, account: { NOT: { user: { disabledAt: { not: null } } } } } },
-            { service: { accountId: ownerId, deletedAt: null, state: { not: 'DELETED' }, account: { NOT: { user: { disabledAt: { not: null } } } } } },
+            { sandbox: { accountId: ownerId, account: { NOT: ACCOUNT_OFF } } },
+            { service: { accountId: ownerId, deletedAt: null, state: { not: 'DELETED' }, account: { NOT: ACCOUNT_OFF } } },
           ],
         },
         data: { visibility: 'PUBLIC', publicUntil, publicUntilTurnedOff: false, pendingPublicApproval: false },

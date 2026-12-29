@@ -170,7 +170,7 @@ export function byRecentUse<T extends { lastActiveAt?: string | null }>(workspac
 
 /**
  * The Settings window (owner's choice A1): Settings takes over the whole window, the app's own sidebar
- * gone, with a nav of groups on the left — Personal, Resources, Integrations, Machines, Providers, Workspaces, Wikis — and the
+ * gone, with a nav of groups on the left — Personal, Resources, Integrations, Providers, Machines, Workspaces, Wikis — and the
  * chosen page in a centred column on the right. "Back to Orbit" and Esc go back to the page Settings
  * was opened from; Esc clears a search first.
  *
@@ -437,33 +437,6 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
         </NavGroup>
 
         <NavGroup
-          title={t('settings.groupMachines')}
-          add={manages ? { label: t('settings.addMachine'), onClick: () => navigate('/settings/machines/new') } : undefined}
-          empty={runners.length === 0 && !managed?.display.ensure}
-        >
-          {managed?.display.ensure && (
-            <NavRow
-              to="/settings/machines/managed"
-              icon={<PlusOutlined />}
-              label={managedRunnerCopy(t).entry.title}
-              trailing={<span className="settings-nav-meta">{managedRunnerCopy(t).entry.action}</span>}
-            />
-          )}
-          {runners.length === 0 ? (
-            // With no machine at all, the group is the one way to register one, as Providers does.
-            <NavRow to="/settings/machines/new" icon={<PlusOutlined />} label={t('settings.addMachine')} />
-          ) : (
-            <MachineRows
-              runners={runners}
-              managedId={managedRunnerId}
-              stateOf={stateOf}
-              managedRowOf={managedRowFor}
-              cloudUpdate={managed?.status.update?.phase === 'available' && !managed.status.betaHeld}
-            />
-          )}
-        </NavGroup>
-
-        <NavGroup
           title={t('settings.groupProviders')}
           add={manages ? { label: t('settings.connectProvider'), onClick: () => navigate('/settings/providers/new') } : undefined}
           empty={keyCount === 0 && poolCount === 0 && manages}
@@ -496,6 +469,33 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
                   Routing report on one page. */}
               <NavRow to={MODEL_ROUTING_PAGE.path} icon={<OrderedListOutlined />} label={t(MODEL_ROUTING_PAGE.labelKey)} />
             </>
+          )}
+        </NavGroup>
+
+        <NavGroup
+          title={t('settings.groupMachines')}
+          add={manages ? { label: t('settings.addMachine'), onClick: () => navigate('/settings/machines/new') } : undefined}
+          empty={runners.length === 0 && !managed?.display.ensure}
+        >
+          {managed?.display.ensure && (
+            <NavRow
+              to="/settings/machines/managed"
+              icon={<PlusOutlined />}
+              label={managedRunnerCopy(t).entry.title}
+              trailing={<span className="settings-nav-meta">{managedRunnerCopy(t).entry.action}</span>}
+            />
+          )}
+          {runners.length === 0 ? (
+            // With no machine at all, the group is the one way to register one, as Providers does.
+            <NavRow to="/settings/machines/new" icon={<PlusOutlined />} label={t('settings.addMachine')} />
+          ) : (
+            <MachineRows
+              runners={runners}
+              managedId={managedRunnerId}
+              stateOf={stateOf}
+              managedRowOf={managedRowFor}
+              cloudUpdate={managed?.status.update?.phase === 'available' && !managed.status.betaHeld}
+            />
           )}
         </NavGroup>
 

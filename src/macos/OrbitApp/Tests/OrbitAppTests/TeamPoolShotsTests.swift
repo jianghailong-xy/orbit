@@ -4,7 +4,7 @@ import XCTest
 import OrbitKit
 @testable import Orbit
 
-/// A team's Codex pool (docs/mocks/team-accounts, board 9) as its admin and as a member read it, drawn by the production page
+/// A team's Codex pool (docs/mocks/team-accounts, board 10) as its admin and as a member read it, drawn by the production page
 /// from a pool alone. Each picture is an attachment, and a PNG in `TEAM_POOL_SHOTS_DIR` when set. The Mac has no page for one
 /// pool, so this is the iOS bundle's alone.
 @MainActor

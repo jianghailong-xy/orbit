@@ -16,6 +16,14 @@ export class TeamNameDto {
   name!: string;
 }
 
+export class DeleteTeamDto {
+  /** The team's name as it is now, typed by the owner: the server compares it. */
+  @Transform(trimmed)
+  @IsString()
+  @MaxLength(80)
+  name!: string;
+}
+
 export class InviteMemberDto {
   @Transform(trimmed)
   @IsEmail()

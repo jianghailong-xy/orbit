@@ -547,9 +547,10 @@ export class ConditionsService {
     const rows = await tx.$queryRaw<Array<{ asleep: boolean }>>`
       SELECT (m."desired_state" <> 'DELETED'
               AND m."management_state" IN ('REQUESTED', 'WAITING_CAPACITY', 'PROVISIONING', 'STARTING', 'DRAINING', 'SLEEPING')
-              AND u."disabled_at" IS NULL) AS "asleep"
+              AND u."disabled_at" IS NULL AND o."closed_at" IS NULL) AS "asleep"
         FROM "managed_runner" m
         LEFT JOIN "user" u ON u."id" = m."owner_id"
+        LEFT JOIN "account" o ON o."id" = m."owner_id"
        WHERE m."runner_id" = ${machine.runnerId}::uuid
     `;
     return rows[0]?.asleep === true;

@@ -7,7 +7,7 @@ import { type AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import type { WorkKind } from '../auth/work-visibility';
 import { AccountsService } from './accounts.service';
-import { AcceptInviteDto, ChangeRoleDto, ConfirmPoolMoveDto, HandOverDto, InviteMemberDto, PushAsMeAnswerDto, SetMemberCapDto, SetSpendCapDto, SetTeamSeatsDto, TeamNameDto, WorkVisibilityDto } from './dto';
+import { AcceptInviteDto, ChangeRoleDto, ConfirmPoolMoveDto, DeleteTeamDto, HandOverDto, InviteMemberDto, PushAsMeAnswerDto, SetMemberCapDto, SetSpendCapDto, SetTeamSeatsDto, TeamNameDto, WorkVisibilityDto } from './dto';
 
 /** The person's own side: which accounts they are in, a team of their making, and an invitation they were sent. */
 @PatForbidden('ACCOUNT')
@@ -54,6 +54,14 @@ export class AccountController {
   @Reads('actorId', 'ownerId')
   rename(@CurrentUser() user: AuthUser, @Body() dto: TeamNameDto) {
     return this.accounts.rename(user.ownerId, user.actorId, dto.name);
+  }
+
+  /** Deletes the team (OWNER only, docs/team-design.md §4.1): closed at once, erased by `purgeBy`. Repeats its name. */
+  @Delete()
+  @TeamRole('OWNER')
+  @Reads('actorId', 'ownerId')
+  deleteTeam(@CurrentUser() user: AuthUser, @Body() dto: DeleteTeamDto) {
+    return this.accounts.deleteTeam(user.ownerId, user.actorId, dto.name);
   }
 
   /** Who is in the account, and the invitations nobody has answered. */

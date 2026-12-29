@@ -156,6 +156,12 @@ export class MemoryRunBackend implements ManagedRunnerBackend {
     return [...this.instances.values()].filter((i) => i.volumeUid === volume.uid).map((i) => i.name);
   }
 
+  async deleteVolume(mapping: ManagedRunner): Promise<string | null> {
+    this.call('deleteVolume');
+    this.volumes.delete(mapping.pvcName);
+    return null;
+  }
+
   // ── the credential ─────────────────────────────────────────────────────────────────────────
 
   async readCredential(mapping: ManagedRunner): Promise<ManagedCredential | null> {

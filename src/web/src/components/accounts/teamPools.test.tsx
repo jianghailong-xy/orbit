@@ -18,7 +18,7 @@ const { SettingsKeysPage, SettingsPoolsPage, SettingsProvidersHome } = await imp
 const { TeamAdminOnly } = await import('./TeamAdminOnly');
 const { encodeId } = await import('../../lib/idCodec');
 
-/** A team's pool and keys, and moving a shared pool into a team (docs/mocks/team-accounts, board 9). */
+/** A team's pool and keys, and moving a shared pool into a team (docs/mocks/team-accounts, board 10). */
 
 const POOL = '01a2a127-d5aa-7000-8000-000000000001';
 const PAGE = `/settings/providers/pools/${encodeId(POOL)}`;

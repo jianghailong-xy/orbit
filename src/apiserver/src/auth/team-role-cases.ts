@@ -9,8 +9,9 @@ import type { AccountRole } from '@prisma/client';
  * production apiserver: 403 TEAM_ROLE_REQUIRED, and nothing written.
  */
 export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, readonly string[]>> = {
-  /** Seats, spend cap, per-member caps and per-member usage view: an OWNER's alone (docs/team-design.md §8.1). */
+  /** Seats, spend cap, per-member caps and per-member usage view (docs/team-design.md §8.1), and deleting the team (§4.1): an OWNER's alone. */
   OWNER: [
+    'DELETE /account',
     'GET /account/usage',
     'PUT /account/seats',
     'PUT /account/spend-cap',

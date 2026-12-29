@@ -14,6 +14,7 @@ import {
 import { RunEventType } from '@orbit/shared';
 import { type AccountRole, type PushAsMeAnswer, type WorkVisibility, Prisma } from '@prisma/client';
 import { AccountMemberships } from '../auth/account-memberships';
+import { DisabledAccounts } from '../auth/disabled-accounts';
 import { ACCOUNT_NOT_FOUND } from '../auth/jwt-auth.guard';
 import { roleCovers, teamRoleRefusal } from '../auth/team-role';
 import { notInCharge } from '../auth/work-decisions';
@@ -32,6 +33,7 @@ import { RealtimeService } from '../realtime/realtime.service';
 import { takeRunnersBack } from '../runners/added-runners.service';
 import { giveBackMachine } from '../managed-runners/team-machines';
 import { signOutLeaver } from '../runners/team-logins';
+import { ACCOUNT_PURGE_DAYS, endAccountCredentials, purgeByOf } from '../users/account-closure';
 import { handoverMemberWork } from '../auth/work-people';
 import { followsWorkSql, WORK_KINDS, type WorkKind } from '../auth/work-visibility';
 import {
@@ -40,6 +42,7 @@ import {
   MILLICORE_MS_PER_CORE_HOUR,
   roleTakesSeat,
 } from './allowances';
+import { ClosedTeamWork } from './closed-team-work';
 import { TEAM_LAST_OWNER } from './last-team-owner';
 import { movePool, poolMoveCard } from './pool-move';
 import { passedOn, readTeamAudit } from './team-audit';
@@ -66,6 +69,10 @@ export const TEAM_SEATS_IN_USE = 'TEAM_SEATS_IN_USE';
 export const FREE_PLAN_NO_OVERAGE = 'FREE_PLAN_NO_OVERAGE';
 export const TEAM_VIEWER_NOT_IN_CHARGE = 'TEAM_VIEWER_NOT_IN_CHARGE';
 export const WORK_PART_OF_OTHER_WORK = 'WORK_PART_OF_OTHER_WORK';
+export const TEAM_NAME_MISMATCH = 'TEAM_NAME_MISMATCH';
+
+/** The Activity row that says who deleted a team, which outlives the team (docs/team-design.md §4.1). */
+export const TEAM_DELETED_ACTIVITY = 'team.deleted';
 
 /** Whether a member with `role` may make, change or remove one with `other`: only an OWNER touches an OWNER (§4). */
 const manages = (role: AccountRole, other: AccountRole) => role === 'OWNER' || (role === 'ADMIN' && other !== 'OWNER');
@@ -89,6 +96,9 @@ export class AccountsService {
     private readonly memberships: AccountMemberships,
     private readonly realtime: RealtimeService,
     @Optional() private readonly driveQuota?: DriveQuotaService,
+    /** Stops the work of a team that was deleted, and has its keys and gateways refused; optional for the specs. */
+    @Optional() private readonly closedWork?: ClosedTeamWork,
+    @Optional() private readonly disabledAccounts?: DisabledAccounts,
   ) {}
 
   /**
@@ -137,6 +147,54 @@ export class AccountsService {
       await record(tx, actorId, 'team.renamed', { accountId, from: before.name, to: name });
       return viewOf(account, team.role);
     }, loggedRetry(this.log, 'accounts.rename'));
+  }
+
+  /**
+   * Deletes a team, as closing one's own account does (users/account-closure.ts): in one transaction it is closed for good.
+   * Nobody is in it any more, which the memberships' trigger announces and which ends their open streams; its invitations,
+   * credentials, share links and the guests of its sessions are gone, its services stopping and its previews off; and the runners
+   * members added to it are theirs alone again. `closed_at` has its own runners refused and its Cloud Machines and sandboxes stopped by their
+   * sweeps (auth/disabled-accounts.ts#accountOff). After the commit its schedules, starts and sessions are stopped
+   * (closed-team-work.ts). What it owns is left, reachable by nobody, for users/account-purge.ts to erase.
+   *
+   * Nothing of a member's own is touched. Their logins on the team's own runners are not theirs to take along: they go with
+   * a Cloud Machine's disk, and stay on the disk of a machine the team brought.
+   */
+  async deleteTeam(accountId: string, actorId: string, name: string) {
+    const closedAt = new Date();
+    const { people, back, viewers } = await withTransactionRetry(this.prisma, async (tx) => {
+      const { members } = await this.lockTeam(tx, accountId, actorId, 'OWNER');
+      const [team] = await tx.$queryRaw<Array<{ name: string }>>`SELECT "name" FROM "account" WHERE "id" = ${accountId}::uuid FOR UPDATE`;
+      if (team.name !== name) {
+        throw new ConflictException({ code: TEAM_NAME_MISMATCH, message: "That is not the team's name, so nothing was deleted" });
+      }
+      await tx.account.update({ where: { id: accountId }, data: { closedAt } });
+      const back = await takeRunnersBack(tx, null, actorId, [accountId]);
+      await tx.accountMember.updateMany({
+        where: { accountId, ...LIVE }, data: { removedAt: closedAt, sandboxCoreHoursCap: null, ...PUSH_AS_ME_UNANSWERED },
+      });
+      await tx.accountInvite.updateMany({ where: { accountId, ...OPEN_INVITE }, data: { revokedAt: closedAt } });
+      await tx.patDeviceLogin.deleteMany({ where: { accountId } });
+      const links = await tx.shareLink.findMany({ where: { ownerId: accountId }, select: { id: true } });
+      const guests = await tx.sessionGuest.findMany({ where: { ownerId: accountId, removedAt: null }, select: { sessionId: true, userId: true } });
+      await tx.sessionGuest.deleteMany({ where: { ownerId: accountId } });
+      await endAccountCredentials(tx, accountId, closedAt);
+      await tx.managedService.updateMany({
+        where: { accountId, deletedAt: null, OR: [{ stopReason: null }, { stopReason: { not: 'ACCOUNT_DELETED' } }] },
+        data: { state: 'STOPPING', stopReason: 'ACCOUNT_DISABLED' },
+      });
+      // Not the team's row: it names no id of the team's, so the purge that erases the team leaves it.
+      await record(tx, actorId, TEAM_DELETED_ACTIVITY, { name, members: members.size, purgeDays: ACCOUNT_PURGE_DAYS });
+      const viewers = [...links.map(({ id }) => ({ linkId: id })), ...guests.map(({ sessionId, userId }) => ({ sessionId, guestId: userId }))];
+      return { people: [...members.keys()], back, viewers };
+    }, loggedRetry(this.log, 'accounts.deleteTeam'));
+    for (const userId of people) this.memberships.changed(userId);
+    this.realtime.markRunnerChanged(back.runners);
+    for (const id of back.ended) this.realtime.publishSessionUpdated(id);
+    for (const viewer of viewers) this.realtime.publishViewerRevoked(viewer);
+    await this.disabledAccounts?.reload();
+    await this.closedWork?.stop(accountId);
+    return { id: accountId, closed: true, purgeBy: purgeByOf(closedAt).toISOString() };
   }
 
   auditLog(accountId: string, before?: string) {

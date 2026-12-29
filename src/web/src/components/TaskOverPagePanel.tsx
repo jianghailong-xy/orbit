@@ -6,7 +6,7 @@ import { deleteTask } from '../lib/taskDeletion';
 import { encodeId } from '../lib/idCodec';
 import { useLocale } from '../lib/locale';
 import { rememberTaskRunSidebar } from '../lib/taskRunSidebar';
-import { useCloseTaskOverPage, useOpenTaskOverPage } from '../lib/taskInPlace';
+import { useCloseTaskOverPage, useOpenTaskOverPage, useTaskPressedOpen } from '../lib/taskInPlace';
 import { useRightSlot, useSlotOccupant } from '../lib/rightSlot';
 import { useToast } from '../lib/toast';
 import { useTaskColumnFit } from '../lib/useMediaQuery';
@@ -32,6 +32,7 @@ export function TaskOverPagePanel({ taskId }: { taskId: string }) {
   const message = useToast();
   const openTask = useOpenTaskOverPage();
   const close = useCloseTaskOverPage();
+  const pressed = useTaskPressedOpen();
   const { pathname } = useLocation();
   const hereSessionId = matchPath('/sessions/:id', pathname)?.params.id ?? null;
   const [shell, setShell] = useState<HTMLElement | null>(null);
@@ -70,7 +71,7 @@ export function TaskOverPagePanel({ taskId }: { taskId: string }) {
   }
   const host = docked && slot.below ? slot.top?.host : undefined;
   const panel = (
-    <div ref={attach} className={`project-task-panel${docked ? ' is-docked' : ''}${host ? ' is-in-column' : ''}`}>
+    <div ref={attach} className={`project-task-panel${docked ? ' is-docked' : ''}${host ? ' is-in-column' : ''}${host && pressed ? ' is-pressed-open' : ''}`}>
       <TaskDetailPanel
         docked={docked}
         floating={!docked}

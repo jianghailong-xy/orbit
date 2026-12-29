@@ -141,7 +141,7 @@ final class PoolAccessCopyParityTests: XCTestCase {
         XCTAssertFalse(shared.how(zh).isEmpty)
     }
 
-    /// A team's pool, as each role reads it (docs/mocks/team-accounts ㊴–㊺): its people read only with where they
+    /// A team's pool, as each role reads it (docs/mocks/team-accounts ㊶–㊼): its people read only with where they
     /// change, its rules, deleting and pausing for its admins alone, no leaving it, and a key or an account of
     /// their own from any member — in the web page's words.
     func testATeamsPoolIsReadByRoleInTheWebPagesWords() throws {

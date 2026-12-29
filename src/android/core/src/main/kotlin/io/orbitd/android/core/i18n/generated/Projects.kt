@@ -5109,6 +5109,10 @@ object Projects {
     const val landingCancelConfirmTitle = "projects.landingCancelConfirmTitle"
     const val landingCancelConfirmLead = "projects.landingCancelConfirmLead"
     const val landingDetailsTasks = "projects.landingDetailsTasks"
+    const val landingDetailsLive = "projects.landingDetailsLive"
+    const val landingDetailsLastLine = "projects.landingDetailsLastLine"
+    const val landingDetailsFailureLines = "projects.landingDetailsFailureLines"
+    const val landingDetailsCopyOutput = "projects.landingDetailsCopyOutput"
 }
 
 private fun putProjectsEn0(m: MutableMap<String, List<Node>>) {
@@ -10370,9 +10374,13 @@ private fun putProjectsEn51(m: MutableMap<String, List<Node>>) {
     m["projects.landingCancelConfirmTitle"] = listOf(Node.Text("Cancel this landing?"))
     m["projects.landingCancelConfirmLead"] = listOf(Node.Text("Its checks stop and nothing is pushed to "), Node.Arg("branch"), Node.Text(". The tasks keep their work and can be submitted again."))
     m["projects.landingDetailsTasks"] = listOf(Node.Text("Tasks"))
+    m["projects.landingDetailsLive"] = listOf(Node.Text("Live"))
+    m["projects.landingDetailsLastLine"] = listOf(Node.Text("Live · last line "), Node.Arg("span"), Node.Text(" ago"))
+    m["projects.landingDetailsFailureLines"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" failure line")), "other" to listOf(Node.Arg("count"), Node.Text(" failure lines")))))
+    m["projects.landingDetailsCopyOutput"] = listOf(Node.Text("Copy output"))
 }
 
-internal val projectsEn: Map<String, List<Node>> = buildMap(5105) {
+internal val projectsEn: Map<String, List<Node>> = buildMap(5109) {
     putProjectsEn0(this)
     putProjectsEn1(this)
     putProjectsEn2(this)
@@ -15686,9 +15694,13 @@ private fun putProjectsZhHans51(m: MutableMap<String, List<Node>>) {
     m["projects.landingCancelConfirmTitle"] = listOf(Node.Text("取消这次合入？"))
     m["projects.landingCancelConfirmLead"] = listOf(Node.Text("检查会停止，不会向 "), Node.Arg("branch"), Node.Text(" 推送任何内容。任务的工作会保留，可以重新提交。"))
     m["projects.landingDetailsTasks"] = listOf(Node.Text("任务"))
+    m["projects.landingDetailsLive"] = listOf(Node.Text("实时"))
+    m["projects.landingDetailsLastLine"] = listOf(Node.Text("实时 · 最后一行在 "), Node.Arg("span"), Node.Text("前"))
+    m["projects.landingDetailsFailureLines"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 行失败信息")), "other" to listOf(Node.Arg("count"), Node.Text(" 行失败信息")))))
+    m["projects.landingDetailsCopyOutput"] = listOf(Node.Text("复制输出"))
 }
 
-internal val projectsZhHans: Map<String, List<Node>> = buildMap(5105) {
+internal val projectsZhHans: Map<String, List<Node>> = buildMap(5109) {
     putProjectsZhHans0(this)
     putProjectsZhHans1(this)
     putProjectsZhHans2(this)

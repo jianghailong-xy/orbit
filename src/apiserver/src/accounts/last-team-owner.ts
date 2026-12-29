@@ -21,6 +21,6 @@ export async function refuseLastTeamOwner(db: Pick<Prisma.TransactionClient, 'ac
   const names = teams.map((team) => team.name).join(', ');
   throw new ConflictException({
     code: TEAM_LAST_OWNER,
-    message: `This account is the only owner of ${names}. Make another member an owner first: a team keeps at least one`,
+    message: `This account is the only owner of ${names}. Make another member an owner first, or delete the team: a team keeps at least one owner`,
   });
 }

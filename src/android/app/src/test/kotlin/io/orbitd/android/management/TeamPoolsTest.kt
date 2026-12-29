@@ -35,7 +35,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * A team's pool and its keys on Settings' Providers pages, by the reader's role (docs/team-design.md §6.2; docs/mocks/team-accounts, board 9):
+ * A team's pool and its keys on Settings' Providers pages, by the reader's role (docs/team-design.md §6.2; docs/mocks/team-accounts, board 10):
  * the pool's people read only, its rules, deleting and pausing for an admin alone, a member adding what is theirs, and the keys with
  * nothing to change for anybody but an admin.
  */
