@@ -53,6 +53,35 @@ Then validate and recreate the gateway:
 docker exec orbit-gateway nginx -t && docker compose up -d --wait --no-deps gateway
 ```
 
+## China preview alias
+
+For Orbit's dual-domain deployment, keep `sandbox.preview.domain` set to `orbitd.app`.
+After migration 2484 the API records the first successful sign-in on `orbitd.work` or `orbitd.io` for each account,
+including existing accounts on their next sign-in. Both main sites must preserve the browser's Host
+through to the API. For Google and Apple, the ticket exchange host determines the site. Check that the
+configured OAuth callback returns the browser to the intended site. Unknown hosts and token refreshes leave the field unchanged.
+
+1. Configure wildcard DNS and TLS for `*.orbitd.cn` at ESA. Route to the preview gateway, preserving the
+   original Host, cookies, query strings, redirects and WebSocket upgrades. Bypass caching for all paths,
+   including `/.orbit/`. Configure origin TLS for the name ESA uses and restrict access to trusted proxies.
+2. Render the listener **instead of** the single-domain example above. Substitute the actual edge address.
+   The two names share a listener, and parent-domain cookies are confined to the requested tenant host.
+
+   ```sh
+   sed -e 's/server_name \*\.__PREVIEW_DOMAIN__;/server_name *.orbitd.app *.orbitd.cn;/' \
+       -e '/proxy_cookie_domain __PREVIEW_DOMAIN__/a\        proxy_cookie_domain orbitd.cn $host;' \
+       -e 's/__PREVIEW_DOMAIN__/orbitd.app/g' \
+       -e 's/__PREVIEW_EDGE_UPSTREAM__/10.66.0.3:30742/g' \
+       gateway/preview-listener/http/preview.conf.example > gateway/preview-listener/http/preview.conf
+   ```
+
+3. Validate with `nginx -t` and reload the gateway. Set `ORBIT_CN_PREVIEW_ENABLED=true` on every API
+   replica and recreate them. This makes **all** existing Orbit routes available on both hosts under
+   the same visibility policy. Only `orbitd.work` accounts receive the alias by default.
+4. Check an owner-only preview on both domains. The alias should challenge through `https://orbitd.work`,
+   and each hostname must require its own grant. Verify a public service and WebSocket upgrades as well.
+   To roll back, disable the flag and recreate the APIs. Existing `.app` links keep working.
+
 ## Behind a Cloudflare tunnel
 
 Where `*.PREVIEW_DOMAIN` reaches the gateway through a tunnel (`http://gateway:80` in the tunnel's configuration), the

@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { RunEventType } from '@orbit/shared';
+import { accountPreviewHost } from '../preview/preview-domain';
 import { NOT_PUBLIC, publicRouteWhere } from '../managed-runners/sandbox-preview';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -388,7 +389,7 @@ export class ShareLinksService {
       includePreviews
         ? this.prisma.managedSandboxRoute.findMany({
             where: { sandbox: { accountId: ownerId }, visibility: 'PUBLIC', publicUntil: { gt: now }, revokedAt: null },
-            include: { sandbox: { select: { id: true, purpose: true } } },
+            include: { sandbox: { select: { account: { select: { signupSite: true } }, id: true, purpose: true } } },
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           })
         : Promise.resolve([]),
@@ -399,7 +400,7 @@ export class ShareLinksService {
               service: { accountId: ownerId, deletedAt: null },
               ...publicRouteWhere(now),
             },
-            include: { service: { select: { id: true, name: true } } },
+            include: { service: { select: { account: { select: { signupSite: true } }, id: true, name: true } } },
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           })
         : Promise.resolve([]),
@@ -423,7 +424,7 @@ export class ShareLinksService {
           id: route.sandbox!.id,
           title: route.sandbox!.purpose?.trim() || `Port ${route.port} preview`,
           port: route.port,
-          url: `https://${route.host}`,
+          url: `https://${accountPreviewHost(route.host, route.sandbox!.account.signupSite)}`,
         },
       })),
       ...serviceRoutes.filter((route) => route.service !== null).map((route): ShareLinkView => ({
@@ -443,7 +444,7 @@ export class ShareLinksService {
           id: route.service!.id,
           title: route.service!.name,
           port: route.port,
-          url: `https://${route.host}`,
+          url: `https://${accountPreviewHost(route.host, route.service!.account.signupSite)}`,
         },
       })),
     ];

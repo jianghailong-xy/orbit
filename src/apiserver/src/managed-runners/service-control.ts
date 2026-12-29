@@ -27,6 +27,7 @@ import {
   Min,
 } from 'class-validator';
 
+import { accountPreviewHost } from '../preview/preview-domain';
 import { PrismaService } from '../prisma/prisma.service';
 import type { OwnerRequestsService, OwnerRequestView } from '../owner-requests/owner-requests.service';
 import { ownerSecretValueError } from '../owner-requests/owner-secrets.service';
@@ -403,10 +404,10 @@ export class ServiceControl {
     if (caller.runnerId !== null) await this.callingSession(caller);
     const rows = await this.prisma.managedService.findMany({
       where: { accountId: caller.accountId, deploymentId: lifecycle.deploymentId, deletedAt: null, state: { not: 'DELETED' } },
-      include: { routes: true },
+      include: { routes: true, account: { select: { signupSite: true } } },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
-    return Promise.all(rows.map((row) => this.buildView(row, row.routes[0] ?? null)));
+    return Promise.all(rows.map((row) => this.buildView(row, row.routes[0] ?? null, row.account.signupSite)));
   }
 
   async usage(caller: ServiceCaller, now = new Date(), timeZone = 'UTC'): Promise<SandboxUsage> {
@@ -424,10 +425,10 @@ export class ServiceControl {
     if (caller.runnerId !== null) await this.callingSession(caller);
     const row = await this.prisma.managedService.findFirst({
       where: { id, accountId: caller.accountId, deploymentId: lifecycle.deploymentId, deletedAt: null, state: { not: 'DELETED' } },
-      include: { routes: true },
+      include: { routes: true, account: { select: { signupSite: true } } },
     });
     if (!row) throw new NotFoundException('Hosted service not found.');
-    return this.buildView(row, row.routes[0] ?? null);
+    return this.buildView(row, row.routes[0] ?? null, row.account.signupSite);
   }
 
   async logs(caller: ServiceCaller, id: string, query: ServiceLogsQuery): Promise<ServiceLogsResult> {
@@ -637,7 +638,7 @@ export class ServiceControl {
     const lifecycle = this.requireLifecycle();
     const row = await this.prisma.managedService.findFirst({
       where: { id, accountId: caller.accountId, deploymentId: lifecycle.deploymentId, deletedAt: null, state: { not: 'DELETED' } },
-      include: { routes: true },
+      include: { routes: true, account: { select: { signupSite: true } } },
     });
     if (!row) throw new NotFoundException('Hosted service not found.');
     const route = row.routes[0];
@@ -668,15 +669,18 @@ export class ServiceControl {
       where: { id: route.id },
       data: NOT_PUBLIC,
     });
-    return this.buildView(row, updated);
+    return this.buildView(row, updated, row.account.signupSite);
   }
 
   private async viewFor(row: ManagedService): Promise<ServiceView> {
-    const route = await this.prisma.managedSandboxRoute.findUnique({ where: { serviceId: row.id } });
-    return this.buildView(row, route);
+    const route = await this.prisma.managedSandboxRoute.findUnique({
+      where: { serviceId: row.id },
+      include: { service: { select: { account: { select: { signupSite: true } } } } },
+    });
+    return this.buildView(row, route, route?.service?.account.signupSite ?? null);
   }
 
-  private async buildView(row: ManagedService, route: ManagedSandboxRoute | null): Promise<ServiceView> {
+  private async buildView(row: ManagedService, route: ManagedSandboxRoute | null, signupSite: string | null): Promise<ServiceView> {
     const lifecycle = this.requireLifecycle();
     const stored = await lifecycle.secrets.listSecrets({ serviceId: row.id, ownerId: row.accountId });
     const releases = await this.prisma.managedServiceRelease.findMany({ where: { serviceId: row.id }, orderBy: { sequence: 'desc' } });
@@ -727,7 +731,7 @@ export class ServiceControl {
         healthDetail: health[component.name]?.detail ?? (components.length === 1 && row.state === 'RUNNING' ? row.healthDetail : null),
       })),
       pendingChanges: pendingChanges(row, components, stored),
-      url: route ? `https://${route.host}` : null,
+      url: route ? `https://${accountPreviewHost(route.host, signupSite)}` : null,
       port: row.port,
       visibility: isPublic ? 'public' : 'owner',
       publicUntil: isPublic && route?.publicUntil ? route.publicUntil.toISOString() : null,
