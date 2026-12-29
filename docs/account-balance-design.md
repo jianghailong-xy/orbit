@@ -264,7 +264,7 @@ the app stores' rules, to be checked before they do.
 - **The account is erased:** payment records stay, without the account's id, name or email. The erasure tests require
   that no other row names the erased account, so `billing_account` clears its link, and the entries clear who acted. How
   long the records must be kept, and whether the provider's customer id may stay, needs a lawyer's answer.
-- **A team is deleted:** the same steps. The team branch cannot delete a team yet.
+- **A team is deleted** (docs/team-design.md §4.1): the same steps.
 
 ### 6.5 Who can do what
 
