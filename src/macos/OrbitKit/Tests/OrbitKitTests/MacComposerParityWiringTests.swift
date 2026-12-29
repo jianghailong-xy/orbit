@@ -48,6 +48,15 @@ final class MacComposerParityWiringTests: XCTestCase {
                       "macOS composer border is web --border-subtle, focused or not")
     }
 
+    func testTouchComposerKeepsItsBorderAndShadowOnFocus() throws {
+        let composer = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/ComposerView.swift")
+
+        XCTAssertTrue(composer.contains(".strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)"),
+                      "iPhone and iPad composer border is the same focused or not")
+        XCTAssertTrue(composer.contains(".shadow(color: .black.opacity(0.06), radius: 4, y: 1.5)"),
+                      "iPhone and iPad composer shadow is the same focused or not")
+    }
+
     func testMacComposerAlignsTextAttachmentsAndPlusTo24ptCornerStop() throws {
         let css = try repoSource("src/web/src/index.css")
         let composer = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/ComposerView.swift")

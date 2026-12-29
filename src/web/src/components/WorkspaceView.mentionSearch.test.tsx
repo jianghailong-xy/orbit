@@ -101,6 +101,14 @@ describe('the composer @ and # pickers', { timeout: 60_000 }, () => {
       box.dispatchEvent(new Event('input', { bubbles: true }));
     });
   };
+  /**
+   * Types on a held clock, so the search's pause cannot run out between two letters however slow the
+   * host is. The next `vi.waitFor` moves the clock on.
+   */
+  const typeQuickly = async (...values: string[]): Promise<void> => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    for (const value of values) await typeText(value);
+  };
   const menu = (): HTMLElement | null => document.querySelector<HTMLElement>('.composer-ref-menu');
 
   beforeEach(() => {
@@ -154,6 +162,7 @@ describe('the composer @ and # pickers', { timeout: 60_000 }, () => {
   });
 
   afterEach(async () => {
+    vi.useRealTimers();
     const mountedRoot = root;
     const mountedClient = client;
     const node = container;
@@ -190,9 +199,7 @@ describe('the composer @ and # pickers', { timeout: 60_000 }, () => {
     });
     expect(searches).toEqual(['']);
 
-    await typeText('@i');
-    await typeText('@iO');
-    await typeText('@iOS');
+    await typeQuickly('@i', '@iO', '@iOS');
     // Between keystrokes the recents stay drawn: no skeleton, no search per letter.
     expect(menu()?.querySelector('.composer-ref-skel')).toBeNull();
     expect(menu()?.textContent).toContain('Hit for recents');
@@ -218,9 +225,7 @@ describe('the composer @ and # pickers', { timeout: 60_000 }, () => {
     });
     expect(taskSearches).toEqual(['lo']);
 
-    await typeText('#log');
-    await typeText('#logi');
-    await typeText('#login');
+    await typeQuickly('#log', '#logi', '#login');
     expect(menu()?.textContent).toContain('Task for lo');
     expect(taskSearches).toEqual(['lo']);
 

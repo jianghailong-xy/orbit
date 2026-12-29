@@ -21,7 +21,7 @@
 // production names by tag alone, the pull record keeps an index it holds and no manifest left on its own.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir, userInfo } from 'node:os';
 import path from 'node:path';
@@ -64,8 +64,8 @@ before(async () => {
 if [ "$*" = "get pods -A -o json" ]; then [ -n "$PODS" ] || exit 1; printf "%s\\n" "$PODS"; exit 0; fi
 shift 2
 case "$1 $2" in
-  "logs deploy/registry") docker logs ${name} 2>&1 ;;
-  "exec deploy/registry") shift 3; docker exec ${name} "$@" ;;
+  "logs deploy/registry") echo "$3" >> "${root}/since"; docker logs ${name} 2>&1; cat "${root}/late" 2>/dev/null || true ;;
+  "exec deploy/registry") shift 3; docker exec ${name} "$@" || exit 1; [ -z "$LATE" ] || printf '%s\\n' "$LATE" > "${root}/late" ;;
   "rollout restart") docker restart ${name} >/dev/null ;;
   "rollout status") for _ in $(seq 100); do curl -sf "$REGISTRY_URL/v2/" >/dev/null && exit 0; sleep 0.2; done; exit 1 ;;
   *) echo "kubectl stand-in: unexpected $*" >&2; exit 1 ;;
@@ -227,6 +227,62 @@ test('a pruned release goes whole, and what a kept one or production\'s pulls re
   const again = prune();
   assert.deepEqual(named(again, 'deleted'), []);
   assert.match(again, /no deletions this round/);
+});
+
+// The registry started again, its in-memory cache of what it holds gone with it.
+const restarted = async () => {
+  docker('restart', name);
+  while (!await fetch(`${url}/v2/`).then((res) => res.ok, () => false)) await new Promise((resolve) => setTimeout(resolve, 100));
+};
+
+test('a tag whose manifest is gone does not keep its repository from being pruned, and one that cannot be read does', { timeout: 600_000 }, async () => {
+  const tags = ['b0', 'b1', 'b2', 'b3', 'b4'];
+  for (const tag of tags) push('broken', tag);
+  pushedInOrder('broken', tags);
+  const old = await manifest('broken', 'b0');
+  const expected = [`broken@${old.digest} (b0)`, ...old.body.manifests.map((child) => `broken@${child.digest} (under b0)`)].sort();
+  // What a push during a collection leaves: the tag and the revision linked, the manifest's own blob collected.
+  const hex = (await manifest('broken', 'b1')).digest.slice('sha256:'.length);
+  const blob = path.join(data, 'docker/registry/v2/blobs/sha256', hex.slice(0, 2), hex, 'data');
+  // Unreadable is not gone: the registry fails on a link to itself in the blob's place, and the repository is left alone.
+  rmSync(blob);
+  symlinkSync('data', blob);
+  await restarted();
+  const unread = prune();
+  assert.match(unread, /could not read b1 of broken; skip it/);
+  assert.deepEqual(named(unread, 'deleted').filter((line) => line.startsWith('broken@')), []);
+
+  rmSync(path.dirname(blob), { recursive: true });
+  await restarted();
+  assert.equal(await manifest('broken', 'b1'), null);
+  const log = prune();
+  assert.match(log, /broken:b1 names a manifest the registry no longer has; passed over/);
+  assert.deepEqual(named(log, 'deleted').filter((line) => line.startsWith('broken@')), expected);
+  for (const tag of ['b2', 'b3', 'b4']) await resolved('broken', tag);
+});
+
+test('the pull record misses neither a pull during a collection nor the hours no run read', { timeout: 600_000 }, async () => {
+  const tags = ['l0', 'l1', 'l2', 'l3'];
+  for (const tag of tags) push('late', tag);
+  pushedInOrder('late', tags);
+  // The last run was 5 hours ago: this one reads 6 hours of log.
+  const record = path.join(data, 'orbit-prune/prod-pulls');
+  mkdirSync(path.dirname(record), { recursive: true });
+  writeFileSync(record, '');
+  utimesSync(record, Date.now() / 1000 - 5 * 3600, Date.now() / 1000 - 5 * 3600);
+  rmSync(path.join(root, 'since'), { force: true });
+  // Production pulls l1 while the run that deletes l0 collects.
+  const log = prune({ LATE: '10.66.0.4 - - [29/Dec/2026:02:10:41 +0000] "GET /v2/late/manifests/l1 HTTP/1.1" 200 1609 "" "docker"' });
+  assert.match(log, /deleted late@\S+ \(l0\)/);
+  rmSync(path.join(root, 'late'));
+  const [since] = readFileSync(path.join(root, 'since'), 'utf8').match(/\d+/);
+  assert.ok(since >= 6 * 3600 && since < 6 * 3600 + 120, `read ${since} s of log`);
+  // Pushed out of the three newest, l1 stays by that pull.
+  push('late', 'l4');
+  push('late', 'l5');
+  pushedInOrder('late', ['l1', 'l2', 'l3', 'l4', 'l5']);
+  assert.deepEqual(named(prune(), 'deleted').filter((line) => line.startsWith('late@') && !line.includes('(under ')).map((line) => line.split(' ')[1]), ['(l2)']);
+  await resolved('late', 'l1');
 });
 
 test('a pruned Docker manifest list goes whole, and the tag with it', { timeout: 600_000 }, async () => {

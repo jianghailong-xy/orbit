@@ -274,7 +274,8 @@ internal object SessionHeader {
 internal object OwnerRequestRowWords {
     private val en = OrbitL10n(UiLanguage.EN)
     private val requestKeys = mapOf("DECISION" to Sessions.lineDecisionForYou, "SECRET" to Sessions.lineKeyNeeded,
-        "MANUAL_STEP" to Sessions.lineStepsForYou, "CONFIRM" to Sessions.lineConfirmForYou, "WIKI_CREATE" to Sessions.lineCreateWiki)
+        "MANUAL_STEP" to Sessions.lineStepsForYou, "CONFIRM" to Sessions.lineConfirmForYou, "WIKI_CREATE" to Sessions.lineCreateWiki,
+        "PUBLIC_PREVIEW" to Sessions.linePublicPreview)
     val requestWords: Map<String, String> get() = requestKeys.mapValues { en.t(it.value) }
     fun taskMoves(moves: Int, l10n: OrbitL10n = en) = l10n.t(Sessions.lineApproveMoves, mapOf("count" to moves))
 

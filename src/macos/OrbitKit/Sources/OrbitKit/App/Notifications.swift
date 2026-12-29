@@ -214,6 +214,7 @@ public enum Notifications {
         case .projectReopen: return l10n.t(OrbitL10n.Notifications.review)
         case .gitIdentity: return l10n.t(OrbitL10n.Notifications.review)
         case .landingPolicyChange: return l10n.t(OrbitL10n.Notifications.review)
+        case .publicPreview: return l10n.t(OrbitL10n.Notifications.review)
         }
     }
 

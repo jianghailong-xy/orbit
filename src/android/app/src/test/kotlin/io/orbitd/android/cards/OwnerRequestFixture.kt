@@ -79,6 +79,7 @@ internal class OwnerRequestFixture {
                             "apply-settings" -> if (staleApply) return json(409, """{"code":"SETTINGS_STALE","message":"SETTINGS_STALE"}""")
                                 else ended("DONE") {}
                             "reopen-project" -> ended("DONE") {}
+                            "confirm-public-preview" -> ended("DONE") { putJsonObject("answer") { put("publicUntil", Instant.now().plusSeconds(3_600).toString()) } }
                             "apply" -> applyReply?.let { reply -> return json(200, reply).also { held[id] = Json.parseToJsonElement(reply).jsonObject } }
                                 ?: ended("DONE") { putJsonObject("answer") { put("applied", body["maxConcurrent"]!!); put("actualBefore", 4) } }
                             "decline" -> ended("DECLINED") { put("resolutionNote", body["reason"]!!) }
@@ -202,6 +203,16 @@ internal class OwnerRequestFixture {
             }
             put("secretScope", "TASK"); put("secretGrant", JsonNull)
             put("ifUnanswered", "tonight’s backup is skipped.")
+        }
+
+        const val PREVIEW_ID = "01a0d6a9-d763-70e1-b4cf-8793e971b509"
+
+        /** A PUBLIC_PREVIEW request as the server files it (apiserver `requestPublicPreview`): no blocked task, 24 hours to answer. */
+        fun publicPreview() = request(PREVIEW_ID, "PUBLIC_PREVIEW", "Make preview port 3000 public?",
+            "A session asked to let anyone with https://demo.preview.test open it for 60 minutes. The content is user-hosted and can change after approval.", 2) {
+            putJsonArray("blocksTaskIds") {}; put("ifUnanswered", JsonNull)
+            put("expiresAt", Instant.now().plusSeconds(86_400 - 120).toString())
+            putJsonObject("payload") { put("routeId", "01a0d6a9-d763-70e1-b4cf-8793e971b5dd"); put("host", "demo.preview.test"); put("publicMinutes", 60) }
         }
 
         fun confirm() = request(CONFIRM_ID, "CONFIRM", "Confirm the DNS change", "The new records point the app at the new load balancer.", 45) {}
