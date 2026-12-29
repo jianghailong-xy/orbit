@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -1219,4 +1221,296 @@ func TestLandCandidateFastCarryScansWhatItLands(t *testing.T) {
 	if got := l.originRev("refs/heads/main"); got != movedTo {
 		t.Fatalf("main = %s, want it left at %s", got, movedTo)
 	}
+}
+
+// TestLandCandidateFastCarryWallClockStartsAfterFetch proves that slow initial FETCH calls do not consume the
+// fastCarryWallCeiling budget, while slow fast-carry execution after FETCH still fails with FAST_CARRY_TIMEOUT.
+func TestLandCandidateFastCarryWallClockStartsAfterFetch(t *testing.T) {
+	scopes, _ := orbitLandingScopes(t)
+	ceiling := 1500 * time.Millisecond
+	was := fastCarryWallCeiling
+	fastCarryWallCeiling = ceiling
+	t.Cleanup(func() { fastCarryWallCeiling = was })
+
+	installSlowUploadPack := func(t *testing.T, workDir string, delaySeconds string) {
+		t.Helper()
+		script := filepath.Join(t.TempDir(), "slow-upload-pack.sh")
+		body := "#!/bin/sh\nsleep " + delaySeconds + "\nexec git upload-pack \"$@\"\n"
+		if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		mustGit(t, workDir, "config", "remote.origin.uploadpack", script)
+	}
+
+	t.Run("slow FETCH exceeding ceiling still carries and lands", func(t *testing.T) {
+		l := newFastCarryLanding(t, scopes, map[string]string{"src/runner-go/new.go": "package main\n"})
+		movedTo := l.moveMain(map[string]string{"src/web/src/pages/New.tsx": "export {};\n"})
+		// Two initial fetches (upstreamRef + candidateRef) sleep 1.1s each (> 1.5s ceiling total).
+		installSlowUploadPack(t, l.work, "1.1")
+
+		started := time.Now()
+		res := l.land(nil)
+		elapsed := time.Since(started)
+		if elapsed < 2*time.Second {
+			t.Fatalf("elapsed = %s, expected slow FETCH to exceed %s ceiling", elapsed, ceiling)
+		}
+		if res.State != "LANDED" || res.Phase != "VERIFY" {
+			t.Fatalf("result = %s/%s %s %v, want LANDED/VERIFY despite slow FETCH", res.State, res.Phase, res.ErrorCode, res.ErrorDetail)
+		}
+		if len(l.attested) != 1 {
+			t.Fatalf("attested %d carries, want 1", len(l.attested))
+		}
+		if got := l.originRev("refs/heads/main"); got != res.LandedSha || got == movedTo || got != l.attested[0].CandidateCommitSha {
+			t.Fatalf("origin main = %s, landed = %s, attested = %s, movedTo = %s", got, res.LandedSha, l.attested[0].CandidateCommitSha, movedTo)
+		}
+		if res.LandedTreeSha != l.attested[0].CandidateTreeSha {
+			t.Fatalf("landedTreeSha = %s, want attested %s", res.LandedTreeSha, l.attested[0].CandidateTreeSha)
+		}
+	})
+
+	t.Run("slow fast-carry execution after FETCH still fails with FAST_CARRY_TIMEOUT", func(t *testing.T) {
+		l := newFastCarryLanding(t, scopes, map[string]string{"src/runner-go/new.go": "package main\n"})
+		movedTo := l.moveMain(map[string]string{"src/web/src/pages/New.tsx": "export {};\n"})
+		installSlowUploadPack(t, l.work, "1.1")
+		l.answer = func(IntegrationFastCarryAttestRequest) error {
+			time.Sleep(1700 * time.Millisecond)
+			return nil
+		}
+
+		res := l.land(nil)
+		if res.State != "ERROR" || res.ErrorCode != "TARGET_MOVED" || res.ErrorDetail["fastCarryRefusal"] != fastCarryTimeout {
+			t.Fatalf("result = %s/%s %v, want ERROR/TARGET_MOVED with %s", res.State, res.ErrorCode, res.ErrorDetail, fastCarryTimeout)
+		}
+		if got := l.originRev("refs/heads/main"); got != movedTo {
+			t.Fatalf("origin main = %s, want untouched at %s", got, movedTo)
+		}
+	})
+}
+
+// TestLandCandidateLazyScratchWorktreeCheckout proves that landCandidateOnce skips scratch worktree checkout for J2
+// mismatches, ALREADY_LANDED, unchanged pushes (REMOTE, RUNNER_LOCAL, PULL_REQUEST), and refused fast-carries, and
+// lazily creates the scratch worktree only when fast-carry is actually replaying commits.
+func TestLandCandidateLazyScratchWorktreeCheckout(t *testing.T) {
+	t.Parallel()
+	scopes, _ := orbitLandingScopes(t)
+
+	assertNoScratch := func(t *testing.T, repoRoot, scratch string) {
+		t.Helper()
+		if _, err := os.Stat(scratch); !os.IsNotExist(err) {
+			t.Fatalf("scratch worktree %s should not have been created (stat err = %v)", scratch, err)
+		}
+		if list := mustGit(t, repoRoot, "worktree", "list", "--porcelain"); strings.Contains(list, scratch) {
+			t.Fatalf("scratch worktree %s was registered in git worktree list:\n%s", scratch, list)
+		}
+		// Cleanup must remain a safe no-op when scratch was never created.
+		removeIntegrationWorktree(repoRoot, scratch)
+	}
+
+	assertScratchCreated := func(t *testing.T, repoRoot, scratch string) {
+		t.Helper()
+		if _, err := os.Stat(filepath.Join(scratch, ".git")); err != nil {
+			t.Fatalf("expected lazily checked-out scratch worktree at %s: %v", scratch, err)
+		}
+		if list := mustGit(t, repoRoot, "worktree", "list", "--porcelain"); !strings.Contains(list, scratch) {
+			t.Fatalf("expected scratch worktree %s in git worktree list:\n%s", scratch, list)
+		}
+	}
+
+	t.Run("J2 tree mismatch skips scratch worktree", func(t *testing.T) {
+		t.Parallel()
+		l := newFastCarryLanding(t, scopes, map[string]string{"src/runner-go/j2.go": "package main\n"})
+		l.cmd.CandidateTreeSha = strings.Repeat("a", 40)
+		scratch := filepath.Join(t.TempDir(), "scratch")
+		t.Cleanup(func() { removeIntegrationWorktree(l.work, scratch) })
+
+		res := landCandidateOnce(context.Background(), l.cmd, l.work, scratch, silent, nil)
+		if res.State != "ERROR" || res.ErrorCode != "LANDED_TREE_MISMATCH" {
+			t.Fatalf("result = %s/%s %v, want ERROR/LANDED_TREE_MISMATCH", res.State, res.ErrorCode, res.ErrorDetail)
+		}
+		assertNoScratch(t, l.work, scratch)
+	})
+
+	t.Run("ALREADY_LANDED skips scratch worktree", func(t *testing.T) {
+		t.Parallel()
+		l := newFastCarryLanding(t, scopes, map[string]string{"src/runner-go/already.go": "package main\n"})
+		mustGit(t, l.work, "push", "origin", l.cmd.CandidateCommitSha+":refs/heads/main")
+		scratch := filepath.Join(t.TempDir(), "scratch")
+		t.Cleanup(func() { removeIntegrationWorktree(l.work, scratch) })
+
+		res := landCandidateOnce(context.Background(), l.cmd, l.work, scratch, silent, nil)
+		if res.State != "ALREADY_LANDED" || res.Phase != "VERIFY" {
+			t.Fatalf("result = %s/%s %s %v, want ALREADY_LANDED/VERIFY", res.State, res.Phase, res.ErrorCode, res.ErrorDetail)
+		}
+		if got := l.originRev(l.cmd.CandidateRef); got != "" {
+			t.Fatalf("holding ref %s was not cleaned up: %s", l.cmd.CandidateRef, got)
+		}
+		assertNoScratch(t, l.work, scratch)
+	})
+
+	t.Run("unchanged remote push skips scratch worktree", func(t *testing.T) {
+		t.Parallel()
+		l := newFastCarryLanding(t, scopes, map[string]string{"src/runner-go/direct.go": "package main\n"})
+		scratch := filepath.Join(t.TempDir(), "scratch")
+		t.Cleanup(func() { removeIntegrationWorktree(l.work, scratch) })
+
+		res := landCandidateOnce(context.Background(), l.cmd, l.work, scratch, silent, nil)
+		if res.State != "LANDED" || res.Phase != "VERIFY" {
+			t.Fatalf("result = %s/%s %s %v, want LANDED/VERIFY", res.State, res.Phase, res.ErrorCode, res.ErrorDetail)
+		}
+		if res.LandedSha != l.cmd.CandidateCommitSha || res.LandedTreeSha != l.cmd.CandidateTreeSha {
+			t.Fatalf("landed = %s/%s, want %s/%s", res.LandedSha, res.LandedTreeSha, l.cmd.CandidateCommitSha, l.cmd.CandidateTreeSha)
+		}
+		if got := l.originRev("refs/heads/main"); got != l.cmd.CandidateCommitSha {
+			t.Fatalf("origin main = %s, want %s", got, l.cmd.CandidateCommitSha)
+		}
+		if got := l.originRev(l.cmd.CandidateRef); got != "" {
+			t.Fatalf("holding ref %s was not cleaned up: %s", l.cmd.CandidateRef, got)
+		}
+		assertNoScratch(t, l.work, scratch)
+	})
+
+	t.Run("unchanged RUNNER_LOCAL push skips scratch worktree", func(t *testing.T) {
+		t.Parallel()
+		l := newFastCarryLanding(t, scopes, map[string]string{"src/runner-go/local.go": "package main\n"})
+		mustGit(t, l.work, "update-ref", l.cmd.CandidateRef, l.cmd.CandidateCommitSha)
+		l.cmd.RefAuthority = "RUNNER_LOCAL"
+		scratch := filepath.Join(t.TempDir(), "scratch")
+		t.Cleanup(func() { removeIntegrationWorktree(l.work, scratch) })
+
+		res := landCandidateOnce(context.Background(), l.cmd, l.work, scratch, silent, nil)
+		if res.State != "LANDED" || res.Phase != "VERIFY" {
+			t.Fatalf("result = %s/%s %s %v, want LANDED/VERIFY", res.State, res.Phase, res.ErrorCode, res.ErrorDetail)
+		}
+		if got := l.rev("refs/heads/main"); got != l.cmd.CandidateCommitSha {
+			t.Fatalf("local main = %s, want %s", got, l.cmd.CandidateCommitSha)
+		}
+		if _, err := git(l.work, "rev-parse", "--verify", "--quiet", l.cmd.CandidateRef); err == nil {
+			t.Fatalf("local holding ref %s was not cleaned up", l.cmd.CandidateRef)
+		}
+		assertNoScratch(t, l.work, scratch)
+	})
+
+	t.Run("unchanged PULL_REQUEST push skips scratch worktree", func(t *testing.T) {
+		t.Parallel()
+		l := newFastCarryLanding(t, scopes, map[string]string{"src/runner-go/pr.go": "package main\n"})
+		l.cmd.LandVia = landViaPullRequest
+		l.cmd.RequireGithubPr = true
+		l.cmd.LandingRef = "refs/heads/orbit/land/lazy-pr"
+		scratch := filepath.Join(t.TempDir(), "scratch")
+		t.Cleanup(func() { removeIntegrationWorktree(l.work, scratch) })
+
+		res := landCandidateOnce(context.Background(), l.cmd, l.work, scratch, silent, nil)
+		if res.State != "PULL_REQUEST" || res.LandingRefSha != l.cmd.CandidateCommitSha {
+			t.Fatalf("result = %s/%s landingRefSha=%q, want PULL_REQUEST/%s", res.State, res.ErrorCode, res.LandingRefSha, l.cmd.CandidateCommitSha)
+		}
+		if got := l.originRev(l.cmd.LandingRef); got != l.cmd.CandidateCommitSha {
+			t.Fatalf("origin %s = %s, want %s", l.cmd.LandingRef, got, l.cmd.CandidateCommitSha)
+		}
+		assertNoScratch(t, l.work, scratch)
+	})
+
+	t.Run("refused fast-carry skips scratch worktree", func(t *testing.T) {
+		t.Parallel()
+		l := newFastCarryLanding(t, scopes, map[string]string{"src/runner-go/new.go": "package main\n"})
+		movedTo := l.moveMain(map[string]string{"src/runner-go/other.go": "package main\n"})
+		scratch := filepath.Join(t.TempDir(), "scratch")
+		t.Cleanup(func() { removeIntegrationWorktree(l.work, scratch) })
+
+		res := landCandidateOnce(context.Background(), l.cmd, l.work, scratch, silent, nil)
+		l.refused(res, movedTo, fastCarryScopeOverlap)
+		assertNoScratch(t, l.work, scratch)
+	})
+
+	t.Run("target moved without fast-carry skips scratch worktree", func(t *testing.T) {
+		t.Parallel()
+		l := newFastCarryLanding(t, scopes, map[string]string{"src/runner-go/new.go": "package main\n"})
+		l.cmd.FastCarry = nil
+		l.moveMain(map[string]string{"src/web/src/pages/New.tsx": "export {};\n"})
+		scratch := filepath.Join(t.TempDir(), "scratch")
+		t.Cleanup(func() { removeIntegrationWorktree(l.work, scratch) })
+
+		res := landCandidateOnce(context.Background(), l.cmd, l.work, scratch, silent, nil)
+		if res.State != "ERROR" || res.ErrorCode != "TARGET_MOVED" {
+			t.Fatalf("result = %s/%s %v, want ERROR/TARGET_MOVED", res.State, res.ErrorCode, res.ErrorDetail)
+		}
+		if res.UpstreamMovedCommits == nil || res.UpstreamMovedCommits.Total != 1 {
+			t.Fatalf("upstreamMovedCommits = %+v, want 1", res.UpstreamMovedCommits)
+		}
+		assertNoScratch(t, l.work, scratch)
+	})
+
+	t.Run("eligible linear fast-carry lazily creates scratch worktree and lands", func(t *testing.T) {
+		t.Parallel()
+		l := newFastCarryLanding(t, scopes, map[string]string{"src/runner-go/new.go": "package main\n"})
+		movedTo := l.moveMain(map[string]string{"src/web/src/pages/New.tsx": "export {};\n"})
+		scratch := filepath.Join(t.TempDir(), "scratch")
+		t.Cleanup(func() { removeIntegrationWorktree(l.work, scratch) })
+
+		res := landCandidateOnce(context.Background(), l.cmd, l.work, scratch, silent, nil)
+		if res.State != "LANDED" || res.Phase != "VERIFY" {
+			t.Fatalf("result = %s/%s %s %v, want LANDED/VERIFY", res.State, res.Phase, res.ErrorCode, res.ErrorDetail)
+		}
+		assertScratchCreated(t, l.work, scratch)
+		if len(l.attested) != 1 {
+			t.Fatalf("attested %d carries, want 1", len(l.attested))
+		}
+		landed := l.originRev("refs/heads/main")
+		wantTree := l.rev(landed + "^{tree}")
+		if res.LandedSha != landed || res.LandedTreeSha != wantTree || landed != l.attested[0].CandidateCommitSha || wantTree != l.attested[0].CandidateTreeSha {
+			t.Fatalf("landed = %s/%s, attested = %s/%s, origin = %s/%s", res.LandedSha, res.LandedTreeSha, l.attested[0].CandidateCommitSha, l.attested[0].CandidateTreeSha, landed, wantTree)
+		}
+		wantDigest, err := computeCandidatePatchDigest(context.Background(), l.work, l.baseSha, l.cmd.CandidateCommitSha)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gotDigest, err := computeCandidatePatchDigest(context.Background(), l.work, movedTo, landed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if gotDigest != wantDigest || l.attested[0].CandidatePatchDigest != wantDigest {
+			t.Fatalf("patch digest: landed=%s attested=%s want=%s", gotDigest, l.attested[0].CandidatePatchDigest, wantDigest)
+		}
+		if got := l.originRev(l.carriedRef); got != "" {
+			t.Fatalf("carried holding ref outlived landing: %s", got)
+		}
+	})
+
+	t.Run("eligible merge fast-carry lazily creates scratch worktree and lands", func(t *testing.T) {
+		t.Parallel()
+		l := newFastCarryLanding(t, scopes, map[string]string{"src/runner-go/new.go": "package main\n"})
+		l.checkoutNew("prepared", l.baseSha)
+		mustGit(t, l.work, "merge", "--quiet", "--no-ff", "-m", "Prepare candidate cand-checked: merge project/demo", "candidate")
+		l.useCandidate(t)
+		movedTo := l.moveMain(map[string]string{"src/web/src/pages/New.tsx": "export {};\n"})
+		scratch := filepath.Join(t.TempDir(), "scratch")
+		t.Cleanup(func() { removeIntegrationWorktree(l.work, scratch) })
+
+		res := landCandidateOnce(context.Background(), l.cmd, l.work, scratch, silent, nil)
+		if res.State != "LANDED" || res.Phase != "VERIFY" {
+			t.Fatalf("result = %s/%s %s %v, want LANDED/VERIFY", res.State, res.Phase, res.ErrorCode, res.ErrorDetail)
+		}
+		assertScratchCreated(t, l.work, scratch)
+		if len(l.attested) != 1 {
+			t.Fatalf("attested %d carries, want 1", len(l.attested))
+		}
+		landed := l.originRev("refs/heads/main")
+		wantTree := l.rev(landed + "^{tree}")
+		if res.LandedSha != landed || res.LandedTreeSha != wantTree {
+			t.Fatalf("landed = %s/%s, origin = %s/%s", res.LandedSha, res.LandedTreeSha, landed, wantTree)
+		}
+		if got := mustGit(t, l.work, "log", "-1", "--format=%P%n%s", landed); got != movedTo+" "+l.cmd.CandidateCommitSha+"\nCarry candidate cand-checked onto main" {
+			t.Fatalf("landed %q, want merge of candidate onto moved main", got)
+		}
+		wantDigest, err := computeCandidatePatchDigest(context.Background(), l.work, l.baseSha, l.cmd.CandidateCommitSha)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gotDigest, err := computeCandidatePatchDigest(context.Background(), l.work, movedTo, landed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if gotDigest != wantDigest || l.attested[0].CandidatePatchDigest != wantDigest {
+			t.Fatalf("patch digest: landed=%s attested=%s want=%s", gotDigest, l.attested[0].CandidatePatchDigest, wantDigest)
+		}
+	})
 }

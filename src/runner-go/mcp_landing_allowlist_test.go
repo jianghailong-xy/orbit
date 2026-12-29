@@ -372,6 +372,47 @@ func TestPolicyGateVerdictSchemaRequiresReasonAndOffersOwnerBrief(t *testing.T) 
 	}
 }
 
+// TestLandingToolsSchemasSeparateOwnerBriefFromRequiresOwnerReview ensures Turn 1's requiresOwnerReview
+// is documented strictly for fresh-review escalations while routine ASK_OWNER "What changes for you"
+// summaries are directed to Turn 2's ownerBrief.
+func TestLandingToolsSchemasSeparateOwnerBriefFromRequiresOwnerReview(t *testing.T) {
+	obj := func(props map[string]interface{}, required ...string) map[string]interface{} {
+		return map[string]interface{}{"type": "object", "properties": props, "required": required}
+	}
+	var submitPlan, recordVerdict map[string]interface{}
+	for _, tool := range landingToolDescriptors(obj) {
+		switch tool["name"] {
+		case policyGateSubmitPlanTool:
+			submitPlan = tool
+		case policyGateRecordVerdictTool:
+			recordVerdict = tool
+		}
+	}
+	if submitPlan == nil || recordVerdict == nil {
+		t.Fatalf("landing tools lack %s or %s", policyGateSubmitPlanTool, policyGateRecordVerdictTool)
+	}
+	planProps := submitPlan["inputSchema"].(map[string]interface{})["properties"].(map[string]interface{})
+	rev := planProps["requiresOwnerReview"].(map[string]interface{})
+	revDesc, _ := rev["description"].(string)
+	for _, want := range []string{"fresh-review escalation", "durable approval carry-over", "ownerBrief", "ASK_OWNER"} {
+		if !strings.Contains(revDesc, want) {
+			t.Errorf("requiresOwnerReview description = %q, want substring %q", revDesc, want)
+		}
+	}
+
+	verdictProps := recordVerdict["inputSchema"].(map[string]interface{})["properties"].(map[string]interface{})
+	brief := verdictProps["ownerBrief"].(map[string]interface{})
+	briefDesc, _ := brief["description"].(string)
+	if brief["maxLength"] != 600 {
+		t.Errorf("ownerBrief maxLength = %v, want 600", brief["maxLength"])
+	}
+	for _, want := range []string{"What changes for you", "ASK_OWNER", "without blocking durable approval carry-over"} {
+		if !strings.Contains(briefDesc, want) {
+			t.Errorf("ownerBrief description = %q, want substring %q", briefDesc, want)
+		}
+	}
+}
+
 // TestMCPPolicyGateAllowlistGitReadOnlyCredentials verifies read-only git credential isolation
 // for POLICY_GATE and LANDING_VERIFIER sessions (agent-first-landing.md §9.2).
 func TestMCPPolicyGateAllowlistGitReadOnlyCredentials(t *testing.T) {
