@@ -5591,6 +5591,7 @@ export const STATEMENT_UNITS: readonly StatementUnit[] = [
   { at: "runner-api/create-request-receipts.ts#createUnder", class: "ONE_ROW_CAS", statements: 1, note: "The answer of a named create kept on its receipt: one UPDATE by primary key predicated on the fingerprint and status OPEN, after the create committed in its own transaction. A failure is logged and the answer goes out; the row then reads UNKNOWN once its lease runs out, so a repeat is told to look rather than let through to create twice. create_request_receipt has no trigger." },
   { at: "runner-api/create-request-receipts.ts#settleFailed", class: "ONE_ROW_CAS", statements: 1, note: "A named create that failed: one DELETE (a 4xx refusal, which wrote nothing, frees the id) or one UPDATE to UNKNOWN (anything that may have written), by primary key predicated on the fingerprint and status OPEN. One row, no trigger, no key moved." },
   { at: "auth/auth.service.ts#changePassword", class: "ONE_ROW_BY_KEY", statements: 1 },
+  { at: "auth/auth.service.ts#completeLogin", class: "ONE_ROW_CAS", statements: 1, note: "Claim the login site by account id only while signup_site is null. Concurrent logins cannot overwrite it." },
   { at: "auth/auth.service.ts#issueRefreshToken", class: "INSERT", statements: 1 },
   { at: "auth/auth.service.ts#logout", class: "ONE_ROW_CAS", statements: 1 },
   // Personal access tokens (migration 0383, docs/personal-access-token-design.md §3).
