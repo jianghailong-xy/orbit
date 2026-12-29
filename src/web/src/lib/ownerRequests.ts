@@ -5,6 +5,7 @@ import {
   SCHEDULE_WAITING_KINDS,
   t as englishT,
   type createTranslator,
+  type Decider,
   type OwnerCardTranslation,
   type OwnerRequestChangeSpec,
 } from '@orbit/shared';
@@ -101,6 +102,9 @@ export interface AccountSecret {
 
 export interface OwnerRequest {
   id: string;
+  /** In a team, whose answer it waits for, and the member whose conversation asks. */
+  decider?: Decider;
+  requestedById?: string | null;
   kind: OwnerRequestKind;
   state: OwnerRequestState;
   title: string;

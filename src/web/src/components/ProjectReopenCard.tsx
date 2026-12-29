@@ -15,6 +15,7 @@ import {
   waitingReopenRequests,
 } from '../lib/projectReopen';
 import { AppLink } from './AppLink';
+import { AnsweredBy } from './accounts/WorkInCharge';
 import { CardActionButton, CardActions } from './CardAction';
 import { ENTER_HINT, useDecisionCardKeys } from './CardHotkey';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
@@ -33,7 +34,14 @@ import './ProjectReopen.css';
  * Always allow: every reopen asks. `viewedFromSessionId` is the conversation drawing it; outside the asking session
  * the card names who asked.
  */
-export function ProjectReopenCard({ request, viewedFromSessionId }: {
+export function ProjectReopenCard(props: {
+  request: OwnerRequest;
+  viewedFromSessionId?: string | null;
+}): JSX.Element {
+  return <AnsweredBy decider={props.request.decider}><ProjectReopenBody {...props} /></AnsweredBy>;
+}
+
+function ProjectReopenBody({ request, viewedFromSessionId }: {
   request: OwnerRequest;
   viewedFromSessionId?: string | null;
 }): JSX.Element {

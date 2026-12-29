@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { matchPath, useLocation, useNavigate, type Location } from 'react-router-dom';
+import { otherAccountHolding, useSwitchAccount } from './accountLinks';
+import { currentAccount, splitAccountPath } from './accounts';
 import { routeId } from './idCodec';
 
 /**
@@ -64,7 +66,11 @@ export function linkedTaskId(href: string, origin: string): string | null {
     return null;
   }
   if (url.origin !== origin || url.search || url.hash) return null;
-  const match = /^\/tasks\/([^/]+)\/?$/.exec(url.pathname);
+  // The page's own links carry the team it is in; one that names another team is not this page's to open over itself.
+  const { slug, path } = splitAccountPath(url.pathname);
+  const here = currentAccount();
+  if (slug && !(here?.kind === 'TEAM' && here.slug === slug)) return null;
+  const match = /^\/tasks\/([^/]+)\/?$/.exec(path);
   return match ? decodeURIComponent(match[1]) : null;
 }
 
@@ -166,6 +172,7 @@ export function useCloseTaskOverPage() {
 export function useTaskLinksOpenInPlace() {
   const location = useLocation();
   const open = useOpenTaskOverPage();
+  const switchTo = useSwitchAccount();
   // Leaving the conversation forgets the task held beside it.
   useEffect(() => {
     if (held && held.pathname !== location.pathname) hold(null);
@@ -180,9 +187,18 @@ export function useTaskLinksOpenInPlace() {
       if (!taskId) return;
       event.preventDefault();
       event.stopPropagation();
+      // A link somebody wrote may be to a task of another account of theirs (components/SameOriginLink).
+      if (anchor.dataset.writtenLink !== undefined) {
+        const path = `/tasks/${encodeURIComponent(taskId)}`;
+        void otherAccountHolding(path).then((other) => {
+          if (other) switchTo(other, path, { say: true });
+          else open(taskId);
+        });
+        return;
+      }
       open(taskId);
     };
     document.addEventListener('click', onClick, true);
     return () => document.removeEventListener('click', onClick, true);
-  }, [location.pathname, open]);
+  }, [location.pathname, open, switchTo]);
 }
