@@ -28,7 +28,7 @@ const OWNER = 'owner-1';
 const RUNNER_ID = '11111111-1111-4111-8111-111111111111';
 const SLOT = '1a2b3c4d';
 const ADDED_SLOT = '5e6f7a8b';
-const USER = { userId: OWNER } as AuthUser;
+const USER = { ownerId: OWNER, actorId: OWNER } as AuthUser;
 const ACCOUNT_CAPABLE = `session-worktree-ops-v1,codex-account-login/v1`;
 const CLAUDE_ACCOUNT_CAPABLE = `session-worktree-ops-v1,claude-account-login/v1`;
 /** A runner that chooses Kimi's site, with and without keeping more than one Kimi account. */

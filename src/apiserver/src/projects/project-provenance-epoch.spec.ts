@@ -118,6 +118,10 @@ const ALLOWED_READERS: Readonly<Record<string, string>> = {
   'src/apiserver/src/projects/project-scope-decision.ts': 'carries provenance, decides without it',
   // The one write path. `resolveOwnedSession` derives them; `taskCreateData` writes them.
   'src/apiserver/src/tasks/tasks.service.ts': 'the create path, and the only writer',
+  // A cross-account transfer must leave no reference back into the old account. After checking the
+  // responsible person independently, the transfer rejects a task with provenance links just as it
+  // rejects one with dependencies or attachments. Provenance grants no project authority here.
+  'src/apiserver/src/accounts/accounts.service.ts': 'checks the portability of references across accounts; decides no project authority',
   // Both directions of the public-id classification.
   'src/shared/src/codec.ts': 'classifies the ids as addresses',
   // The trigger inventory names the columns `task_provenance_immutable_guard` fires ON, which is a
@@ -233,6 +237,8 @@ const ALLOWED_READERS: Readonly<Record<string, string>> = {
   // here" would most plausibly be mistaken for "so it belongs here", and the card prints the
   // server's own `authority: EVIDENCE_ONLY` next to it so the distinction cannot be dropped by a
   // renderer that never read this file.
+  // The move between accounts: the server refuses a task that has a source session (accounts.service.ts above), so the menu does not offer it.
+  'src/web/src/components/accounts/MoveTask.tsx': 'leaves out a move the server would refuse; decides nothing',
   'src/web/src/lib/attribution.ts': 'types and labels for the read face; decides nothing',
   'src/web/src/components/TaskAttributionCard.tsx':
     'renders provenance beside authority, labelled evidence; decides nothing',

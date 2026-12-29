@@ -3,6 +3,7 @@ package io.orbitd.android.core.cards
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.realtime.sameId
 import kotlinx.serialization.json.JsonObject
 import java.time.Instant
 import java.time.ZoneId
@@ -94,7 +95,9 @@ object SessionRunStart {
     /** A page the body cites, linked after it (the region check's Supported regions): its words and where it goes. */
     data class Link(val label: String, val url: String)
     data class Card(val why: String, val body: String, val lines: List<String> = emptyList(), val actions: List<Action> = emptyList(),
-        val footer: String? = null, val link: Link? = null)
+        val footer: String? = null, val link: Link? = null,
+        /** What the card is headed, where that is not that the run never started ([title]). */
+        val title: String? = null)
 
     /** The card for a session whose engine never ran, read off its row ([detail], GET /sessions/:id), or null for one this card has
      * nothing to say about. [runnerName] and [runnerVersion] are the assigned runner's; [region] is where its Claude connection last came
@@ -103,13 +106,14 @@ object SessionRunStart {
     fun card(detail: JsonObject, runnerName: String? = null, runnerVersion: String? = null, region: JsonObject? = null,
         nowMs: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(),
         engine: String? = null, signedIn: Boolean = false, queuedReason: String? = null, cloneRepository: String? = null,
-        isAutoRetryError: (String) -> Boolean = { false }, l10n: OrbitL10n = englishWords): Card? {
+        isAutoRetryError: (String) -> Boolean = { false }, readerId: String? = null, l10n: OrbitL10n = englishWords): Card? {
         refusalCard(detail, runnerName, l10n)?.let { return it }
         val status = detail.text("runStatus") ?: detail.text("status")
         val runState = detail.text("runState")
         val isQueued = status == "PENDING" || status == "QUEUED" || runState == "QUEUED"
         val isFailed = status == "FAILED" || (status == null && runState == "FAILED")
         if (!isFailed && !isQueued) return null
+        if (isQueued) memberLoginCard(detail, readerId)?.let { return it }
         if (isFailed && detail.text("engineStartedAt") != null) return null
         if (isRetryPending(detail.text("retryAt"), nowMs)) return null
         val effectiveQueuedReason = queuedReason ?: detail.text("queuedReason")
@@ -127,6 +131,20 @@ object SessionRunStart {
             isAutoRetryError = isAutoRetryError,
             l10n = l10n,
         )
+    }
+
+    const val WAITING_FOR_SIGN_IN = "Waiting for a sign-in"
+    const val OPEN_THE_RUNNER = "Open the runner"
+    /** The sentence a team's session waits with that has no login of its requester's (apiserver providers/runner-logins.ts). */
+    private val NO_LOGIN_OF_THEIRS = Regex("""^Not signed in to .+ on this runner\. A session runs only on a login of the member who asked for it, """)
+
+    /** A team's session held until the member who asked for it signs in on its runner (docs/team-design.md §6.2): the server's sentence as
+     * it stands, and the way to that runner for that member alone ([readerId]), where their signing in is what ends the wait. Nobody
+     * else can end it, and nothing here is to be sent again: the message still waits. */
+    private fun memberLoginCard(detail: JsonObject, readerId: String?): Card? {
+        val said = detail.text("error")?.trim()?.takeIf(NO_LOGIN_OF_THEIRS::containsMatchIn) ?: return null
+        val theirs = readerId != null && sameId(detail.text("requestedById"), readerId) && "once they sign in on the runner's page" in said
+        return Card("", said, actions = listOf(Action(Kind.OPEN_RUNNER, OPEN_THE_RUNNER)).filter { theirs }, title = WAITING_FOR_SIGN_IN)
     }
 
     /** A session whose workspace's clone failed: it stays queued, and starts once a Retry's clone is done (web `cloneFailed`). */

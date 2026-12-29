@@ -13,6 +13,7 @@ import {
   type WikiDocsFollowWaiting,
   type WikiJobKind,
 } from '@orbit/shared';
+import { everybodyIn, hiddenWork } from '../auth/work-visibility';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import type { PrismaService } from '../prisma/prisma.service';
 import { readWikiRepoReadiness } from '../wiki-worker/wiki-repo-ops';
@@ -173,6 +174,7 @@ export async function followWikiDocsPress(tx: Prisma.TransactionClient, press: W
   const confirmed = await tx.wikiPlan.findFirst({ where: { ownerId, spaceId, status: 'confirmed' }, select: { id: true } });
   if (!confirmed) return null;
   const chat = await tx.session.findFirst({ where: { id: press.chatId, ownerId }, select: { title: true } });
+  const hidden = await hiddenWork(tx, await everybodyIn(tx, ownerId), [press.chatId]);
   const at = new Date();
   await markWikiDocSectionsStale(tx, { ownerId, spaceId, sections, at });
   return joinFact(tx, {
@@ -182,7 +184,7 @@ export async function followWikiDocsPress(tx: Prisma.TransactionClient, press: W
       kind: 'press',
       draftId: press.draftId,
       chatId: press.chatId,
-      title: titleOf(chat?.title, 'a chat')!,
+      title: titleOf(hidden.has(press.chatId) ? null : chat?.title, 'a chat')!,
       sections,
       entryIds: [...new Set(press.entryIds)],
       at: at.toISOString(),
@@ -296,7 +298,8 @@ async function receiptRepo(
  * The fact a committed receipt is, and the spaces it is for (contract `docs.follow.triggers`, `docs.follow.space`): a
  * landed result into main with a range of commits; a session's merge, or — written by an integration job — a landing
  * of a task on a MAIN line or a project's promotion. The spaces are the session owner's whose repository is the
- * receipt's (`receiptRepo`).
+ * receipt's (`receiptRepo`). Everybody who reads the space reads why a section changed, so in a team the fact carries no
+ * title of private work.
  */
 async function receiptFact(prisma: PrismaService, receipt: ReceiptRow): Promise<{ ownerId: string; fact: WikiDocsFollowFact; spaceIds: string[] } | null> {
   if (receipt.result !== 'MERGED' && receipt.result !== 'ALREADY_MERGED') return null;
@@ -308,6 +311,9 @@ async function receiptFact(prisma: PrismaService, receipt: ReceiptRow): Promise<
   });
   if (!session) return null;
   const ownerId = session.ownerId;
+  const hidden = await hiddenWork(prisma, await everybodyIn(prisma, ownerId),
+    [receipt.sessionId, receipt.taskId, receipt.projectId].filter((id) => id !== null));
+  const sessionTitle = hidden.has(receipt.sessionId) ? null : session.title;
   const detail = (receipt.detail ?? {}) as { source?: unknown; integrationJobId?: unknown };
   const landing = detail.source === 'integration-job';
   let title: string | null;
@@ -320,14 +326,18 @@ async function receiptFact(prisma: PrismaService, receipt: ReceiptRow): Promise<
     const promotion = job?.promotionId
       ? await prisma.projectPromotion.findUnique({ where: { id: job.promotionId }, select: { sourceKind: true } }).catch(() => null)
       : null;
-    const project = receipt.projectId ? await prisma.project.findFirst({ where: { id: receipt.projectId, ownerId }, select: { title: true } }) : null;
-    const task = receipt.taskId ? await prisma.task.findFirst({ where: { id: receipt.taskId, ownerId }, select: { title: true } }) : null;
+    const project = receipt.projectId && !hidden.has(receipt.projectId)
+      ? await prisma.project.findFirst({ where: { id: receipt.projectId, ownerId }, select: { title: true } })
+      : null;
+    const task = receipt.taskId && !hidden.has(receipt.taskId)
+      ? await prisma.task.findFirst({ where: { id: receipt.taskId, ownerId }, select: { title: true } })
+      : null;
     // A project's promotion puts its line on main: the project's title. A MAIN line has no landing of its own — a task's
     // branch is offered to main as a TASK_BRANCH promotion (project-integration-job.ts) — so that landing is the task's.
     const projects = job?.kind === 'LAND_PROMOTION' && promotion?.sourceKind === 'PROJECT_BRANCH';
-    title = projects ? titleOf(project?.title, task?.title, session.title) : titleOf(task?.title, project?.title, session.title);
+    title = projects ? titleOf(project?.title, task?.title, sessionTitle) : titleOf(task?.title, project?.title, sessionTitle);
   } else {
-    title = titleOf(session.title);
+    title = titleOf(sessionTitle);
   }
   const repo = await receiptRepo(prisma, ownerId, receipt.projectId, session.workspace?.repoUrl ?? null, jobCodebaseId ?? session.sourceCodebaseId);
   if (!repo) return null;

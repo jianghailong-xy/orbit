@@ -25,9 +25,11 @@ drive is at `~/Files`, a stale link the runner deletes (`local_file.go:36`). Fix
 
 1. Every **new** Drive chat runs on the owner's Orbit Cloud runner, in a hidden system workspace whose `workDir` is
    `/home/orbit/Drive`, the mounted drive (owner O2). No picker and no memory of a last workspace.
-2. The system workspace is one per owner, made by the server on the first Drive chat. It is hidden from every
-   workspace/agent listing and picker, takes no session except a Drive chat, and cannot be edited, reordered or deleted
-   through the API. Its sessions still show in the session list tagged "From Drive" and open normally.
+2. The system workspace is one per Orbit Cloud runner, made by the server on the first Drive chat there. That is one per
+   owner, and in a team one for each member with a Cloud Machine of their own, where their chats run
+   (docs/team-design.md §6.1). It is hidden from every workspace/agent listing and picker, takes no session except a
+   Drive chat, and cannot be edited, reordered or deleted through the API. Its sessions still show in the session list
+   tagged "From Drive" and open normally.
 3. **When the Cloud runner cannot take the chat**, the panel says why instead of falling back to another machine, and
    `POST /api/drive/chats` answers 409 with a code per state:
    - `DRIVE_CHAT_CLOUD_OFF`: managed runners are switched off on this server (`managed-runner-gate.ts`): "Drive chat
@@ -51,8 +53,9 @@ drive is at `~/Files`, a stale link the runner deletes (`local_file.go:36`). Fix
 
 S1. Schema: `Workspace.systemPurpose String?`, CHECK `system_purpose IS NULL OR (system_purpose = 'DRIVE_CHAT' AND
     runner_id IS NOT NULL)`, and a partial unique index on `(owner_id, system_purpose) WHERE system_purpose IS NOT NULL
-    AND deleted_at IS NULL`. Prisma cannot express it, so it lives in the migration with a schema comment (precedent
-    `schema.prisma:1965`). Migration numbered after a collision scan of main, `project/*` and pushed `orbit/*`.
+    AND deleted_at IS NULL` (with `runner_id` beside them since migration 2432, for a team's several runners). Prisma
+    cannot express it, so it lives in the migration with a schema comment (precedent `schema.prisma:1965`). Migration
+    numbered after a collision scan of main, `project/*` and pushed `orbit/*`.
     No new foreign key: the row cascades from its runner and the
     account purge deletes by owner (`account-purge.ts:236`).
 S2. `DriveChatService.cloudWorkspace(ownerId)`: read the managed mapping and map its state to Rule 3; then find the

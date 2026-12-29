@@ -25,6 +25,7 @@ import { type PrismaClient, RunnerStatus, SessionDispatchOrigin } from '@prisma/
 import { RunEventType } from '@orbit/shared';
 import { Client } from 'pg';
 
+import { viewerFrom, type WorkViewer } from '../auth/work-visibility';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
@@ -261,10 +262,10 @@ test('the session list\'s sub-agent title is the newest launch\'s description, f
     ((await stack.sessions.list(o.ownerId, {})) as Listed[]).find((row) => row.id === sessionId)?.runningSubagentTitle;
   const internals = stack.sessions as unknown as {
     listShape: (ownerId: string, filters: object) => { query: unknown };
-    openListProbe: (ownerId: string, query: unknown) => Promise<{ rows: Array<{ id: string; token: string }> }>;
+    openListProbe: (viewer: WorkViewer, query: unknown) => Promise<{ rows: Array<{ id: string; token: string }> }>;
   };
   const tokenOf = async (sessionId: string) =>
-    (await internals.openListProbe(o.ownerId, internals.listShape(o.ownerId, {}).query)).rows.find((row) => row.id === sessionId)?.token;
+    (await internals.openListProbe(viewerFrom(o.ownerId), internals.listShape(o.ownerId, {}).query)).rows.find((row) => row.id === sessionId)?.token;
 
   await t.test('(1) the list row reads the newest launch\'s description, trimmed; a session with none reads null', async () => {
     assert.equal(await titleOf(s.sessionId), 'Survey the code');

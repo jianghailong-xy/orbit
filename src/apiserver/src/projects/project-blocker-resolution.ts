@@ -168,6 +168,8 @@ export async function resolveProjectBlocker(
     reason: unknown;
     /** Omitted is the owner's own door; see `BlockerResolver`. */
     resolvedBy?: BlockerResolver;
+    /** The person at that door; the account itself when none is named. */
+    actorId?: string;
   },
 ): Promise<ProjectBlockerView> {
   const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
@@ -187,7 +189,7 @@ export async function resolveProjectBlocker(
        SET "resolved_at" = ${now},
            "resolved_by" = ${resolvedBy}::"project_blocker_resolved_by",
            "resolution_note" = ${reason},
-           "resolved_by_user_id" = ${resolvedBy === 'USER' ? input.ownerId : null}::uuid,
+           "resolved_by_user_id" = ${resolvedBy === 'USER' ? input.actorId ?? input.ownerId : null}::uuid,
            "updated_at" = ${now}
      WHERE blocker."id" = ${input.blockerId}::uuid
        AND blocker."project_id" = ${input.projectId}::uuid

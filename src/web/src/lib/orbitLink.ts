@@ -1,5 +1,6 @@
 import { toUuid } from '@orbit/shared';
 import { encodeId } from './idCodec';
+import { splitAccountPath } from './accounts';
 
 /**
  * Which links in a conversation point at an object in THIS deployment, and at which object — the
@@ -190,7 +191,7 @@ export function targetForPageURL(url: string, host: string): OrbitLinkTarget | n
   // A port is part of which server this is, and the two are compared as written: a link that spells
   // a port out where the reader's own server spells none is another server.
   if (parsed.host !== hostOf(host)) return null;
-  return targetForPath(parsed.path);
+  return targetForPath(splitAccountPath(parsed.path).path);
 }
 
 /** The path table. Everything else — `/api/…`, `/dl/…`, `/install`, `/s/…`, the deployment's own

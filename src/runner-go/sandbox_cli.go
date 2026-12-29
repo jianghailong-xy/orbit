@@ -40,7 +40,7 @@ Usage:
   orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
   orbit sandbox mount <id> [--read-only] [--exclude PATTERN]... [--local DIR]...
   orbit sandbox unmount <id>
-  orbit sandbox expose <id> <port> [--name TEXT] [--public] [--minutes N] [--json]
+  orbit sandbox expose <id> <port> [--command TEXT] [--cwd DIR] [--name TEXT] [--public] [--minutes N] [--json]
   orbit sandbox unexpose <id> <port> [--json]
   orbit sandbox list [--query TEXT] [--state STATE] [--mine] [--limit N] [--cursor TOKEN] [--summary] [--json]
   orbit sandbox extend <id> --minutes N [--json]
@@ -118,15 +118,21 @@ Refused in Plan and Don't Ask modes.
 	"expose": `orbit sandbox expose — expose a sandbox port on a live HTTPS preview URL
 
 Usage:
-  orbit sandbox expose <id> <port> [--name TEXT] [--public] [--minutes N] [--json]
+  orbit sandbox expose <id> <port> [--command TEXT] [--cwd DIR] [--name TEXT] [--public] [--minutes N] [--json]
 
-Bind any address including 127.0.0.1, use a port 1024-65535 (7420 and 7421 are reserved), and verify the app is
-listening with ` + "`orbit sandbox exec <id> -- curl localhost:<port>`" + `. Treat the URL as owner-only unless the owner
-approves public access.
+Bind any address including 127.0.0.1 and use a port 1024-65535 (7420 and 7421 are reserved). With --command, Orbit
+starts the app, keeps it running with nothing attached and starts it again after each wake. Without it, start the app
+yourself and verify it is listening with ` + "`orbit sandbox exec <id> -- curl localhost:<port>`" + `. Only the account's
+owner can open the URL, signed in to Orbit, unless the answer says its visibility is public.
 
 Flags:
+  --command TEXT Shell command that starts the app on the port, in the foreground, within 45 seconds. A sandbox
+                 supervises one preview command. It is stored as plain text and shown to the owner: keep secrets in a
+                 file inside the sandbox instead.
+  --cwd DIR      Absolute directory in the sandbox to run the command in (default /work).
   --name TEXT    Optional short label for this preview.
   --public       Ask the owner to confirm a card for public access (reports pendingPublicApproval until confirmed).
+                 The server may refuse public access altogether (PREVIEW_PUBLIC_OFF).
   --minutes N    Minutes a public preview stays public once approved (default 1440, max 10080).
   --json         Compact JSON.
 
@@ -251,8 +257,8 @@ var sandboxCLICapabilities = []cliCapabilitySpec{
 	{
 		Tool:      "sandbox_expose",
 		Argv:      []string{"orbit", "sandbox", "expose"},
-		Usage:     "orbit sandbox expose <id> <port> [--name TEXT] [--public] [--minutes N] [--json]",
-		Arguments: []string{"[id] (required)", "[port] (required, 1024-65535)", "--name <text>", "--public (sets visibility=public)", "--minutes <n> (sets publicMinutes)", "--json"},
+		Usage:     "orbit sandbox expose <id> <port> [--command TEXT] [--cwd DIR] [--name TEXT] [--public] [--minutes N] [--json]",
+		Arguments: []string{"[id] (required)", "[port] (required, 1024-65535)", "--command <text>", "--cwd <dir>", "--name <text>", "--public (sets visibility=public)", "--minutes <n> (sets publicMinutes)", "--json"},
 		Mutates:   true,
 	},
 	{
@@ -430,6 +436,8 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 	ro := fs.Bool("read-only", false, "")
 	previewName := fs.String("name", "", "")
 	public := fs.Bool("public", false, "")
+	command := fs.String("command", "", "")
+	cwd := fs.String("cwd", "", "")
 	var excludes, locals stringList
 	fs.Var(&excludes, "exclude", "")
 	fs.Var(&locals, "local", "")
@@ -438,7 +446,7 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 	allowed := map[string][]string{
 		"mount":    {"json", "read-only", "exclude", "local"},
 		"unmount":  {"json"},
-		"expose":   {"json", "name", "public", "minutes"},
+		"expose":   {"json", "command", "cwd", "name", "public", "minutes"},
 		"unexpose": {"json"},
 		"create":   {"json", "purpose", "kind", "profile", "image", "seed", "cpu", "ttl-minutes", "mount", "mount-exclude", "mount-local"},
 		"wake":     {"json", "ttl-minutes", "cpu", "mount", "mount-exclude", "mount-local"},
@@ -561,6 +569,12 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 		}
 		if *public {
 			toolArgs["visibility"] = "public"
+		}
+		if flagWasSet(fs, "command") {
+			toolArgs["command"] = *command
+		}
+		if flagWasSet(fs, "cwd") {
+			toolArgs["cwd"] = *cwd
 		}
 	}
 	if (action == "expose" || action == "unexpose") && !previewCLIOffered() {

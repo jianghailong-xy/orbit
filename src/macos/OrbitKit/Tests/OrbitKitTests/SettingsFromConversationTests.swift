@@ -284,6 +284,19 @@ final class SettingsFromConversationTests: XCTestCase {
         XCTAssertTrue(macHandler.contains("app.openSettings(at: place)"))
     }
 
+    /// The text view answers its own taps, so a team's invitation or page it did not know went to Safari.
+    func testTeamLinksInTextOpenThroughTheAppsDoor() throws {
+        let known = try slice(try appSource("OrbitLinkCards.swift"), from: "func isTeamLink(_ url: URL)", to: "\n    }\n")
+        XCTAssertTrue(known.contains("TeamAccounts.inviteToken(url) != nil"))
+        XCTAssertTrue(known.contains("TeamAccounts.page(of: url) != nil && url.host == baseURL?.host"))
+
+        let selectable = try appSource("Views/Console/SelectableText.swift")
+        let iosHandler = try slice(selectable, from: "|| app?.isTeamLink(url) == true {", to: "if DriveLogic.linkedEntryID(")
+        XCTAssertTrue(iosHandler.contains("self.app?.openOrbitLink(url,"))
+        let macHandler = try slice(selectable, from: "|| app.isTeamLink(url) {", to: "if ExternalLink.mayLeaveTheApp(url) {")
+        XCTAssertTrue(macHandler.contains("app.openOrbitLink(url,"))
+    }
+
     func testMacModelRoutingAndSettingsAnchorScrollHooksAreWired() throws {
         let appModel = try appSource("AppModel.swift")
         let routing = try slice(appModel, from: "func openModelRouting() {", to: "func undoSettingsChange(")

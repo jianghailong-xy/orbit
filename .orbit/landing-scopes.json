@@ -6,7 +6,6 @@
     "contracts/**",
     "scripts/**",
     "src/apiserver/prisma/**",
-    "src/shared/**",
     "package*.json",
     "**/package*.json",
     "tsconfig*.json",
@@ -22,9 +21,9 @@
   "scopes": [
     {
       "id": "shared",
-      "note": "Also a global invalidator: every TypeScript package builds against it.",
+      "note": "Shared TypeScript package depended on by apiserver, runner-go, web, orbitkit and android; its specs also read the contract docs in docs-files-tests-read.",
       "match": ["src/shared/**"],
-      "dependsOn": []
+      "dependsOn": ["contracts", "docs-files-tests-read"]
     },
     {
       "id": "contracts",
@@ -34,19 +33,74 @@
     },
     {
       "id": "apiserver",
-      "note": "Its Postgres specs build and run the Go runner; its other specs read the deploy manifests and the help library.",
+      "note": "Its Postgres specs build and run the Go runner; its other specs read the managed-runner deploy files and docs listed below.",
       "match": ["src/apiserver/**"],
-      "dependsOn": ["shared", "contracts", "runner-go", "link-gateway", "deploy", "docs", "client-files-server-tests-read"]
+      "dependsOn": [
+        "shared",
+        "contracts",
+        "runner-go",
+        "link-gateway",
+        "deploy-files-server-tests-read",
+        "docs-files-tests-read",
+        "client-files-server-tests-read"
+      ]
     },
     {
       "id": "runner-go",
+      "note": "Its tests read the managed-runner image files, contract docs, evidence fixtures, client files and sandbox-init mount daemon files listed below.",
       "match": ["src/runner-go/**"],
-      "dependsOn": ["shared", "contracts", "apiserver", "link-gateway", "deploy", "docs", "docs-evidence", "client-files-server-tests-read"]
+      "dependsOn": [
+        "shared",
+        "contracts",
+        "apiserver",
+        "link-gateway",
+        "deploy-files-server-tests-read",
+        "docs-files-tests-read",
+        "docs-evidence",
+        "client-files-server-tests-read",
+        "sandbox-init-mount-files-runner-tests-read"
+      ]
     },
     {
       "id": "link-gateway",
       "match": ["src/link-gateway/**"],
       "dependsOn": ["contracts", "apiserver", "runner-go"]
+    },
+    {
+      "id": "drive-mount",
+      "note": "Standalone Go module for the Drive FUSE mount daemon and CSI node plugin; its tests read no other tree (drive-mount.pg.e2e.ts is a manual root+/dev/fuse suite outside the CI roster).",
+      "match": ["src/drive-mount/**"],
+      "dependsOn": []
+    },
+    {
+      "id": "emu-init",
+      "note": "Standalone Go module for the Android emulator sandbox supervisor; its tests read no other tree.",
+      "match": ["src/emu-init/**"],
+      "dependsOn": []
+    },
+    {
+      "id": "mac-netfilter",
+      "note": "Standalone Go module for the macOS sandbox network filter helper launched by vm-init.",
+      "match": ["src/mac-netfilter/**"],
+      "dependsOn": []
+    },
+    {
+      "id": "preview-edge",
+      "note": "Standalone Go module for the HTTPS preview edge relay; its tests read no other tree.",
+      "match": ["src/preview-edge/**"],
+      "dependsOn": []
+    },
+    {
+      "id": "sandbox-init",
+      "note": "Go module for the Linux sandbox supervisor; its tests read sandbox-mount contracts and the apiserver admission fixture.",
+      "match": ["src/sandbox-init/**"],
+      "dependsOn": ["contracts", "apiserver-files-sandbox-init-tests-read"]
+    },
+    {
+      "id": "vm-init",
+      "note": "Go module for the Windows and macOS sandbox supervisors and guest agents; shares the filter exit contract with mac-netfilter and reads deploy/managed-runner/mac-channel/channel.example.json.",
+      "match": ["src/vm-init/**"],
+      "dependsOn": ["mac-netfilter", "deploy-files-vm-init-tests-read"]
     },
     {
       "id": "deploy",
@@ -57,17 +111,119 @@
       "id": "web",
       "note": "The three client trees compare their words, fixtures and layouts with each other, with the design boards and with the server files listed below.",
       "match": ["src/web/**"],
-      "dependsOn": ["shared", "contracts", "orbitkit", "android", "docs", "docs-mocks", "docs-evidence", "server-files-client-tests-read"]
+      "dependsOn": [
+        "shared",
+        "contracts",
+        "orbitkit",
+        "android",
+        "docs-files-tests-read",
+        "docs-mocks",
+        "docs-evidence",
+        "server-files-client-tests-read"
+      ]
     },
     {
       "id": "orbitkit",
       "match": ["src/macos/**", "src/ios/**"],
-      "dependsOn": ["shared", "contracts", "web", "android", "docs", "docs-mocks", "docs-evidence", "server-files-client-tests-read"]
+      "dependsOn": [
+        "shared",
+        "contracts",
+        "web",
+        "android",
+        "docs-files-tests-read",
+        "docs-mocks",
+        "docs-evidence",
+        "server-files-client-tests-read"
+      ]
     },
     {
       "id": "android",
       "match": ["src/android/**"],
-      "dependsOn": ["shared", "contracts", "web", "orbitkit", "docs", "docs-mocks", "docs-evidence", "server-files-client-tests-read"]
+      "dependsOn": [
+        "shared",
+        "contracts",
+        "web",
+        "orbitkit",
+        "docs-files-tests-read",
+        "docs-mocks",
+        "docs-evidence",
+        "server-files-client-tests-read"
+      ]
+    },
+    {
+      "id": "apiserver-files-sandbox-init-tests-read",
+      "note": "Apiserver admission fixture that src/sandbox-init/pod_argv_test.go opens by name.",
+      "match": [
+        "src/apiserver/src/managed-runners/managed-sandbox-admission.fixture.json"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "sandbox-init-mount-files-runner-tests-read",
+      "note": "Sandbox mount daemon files built and run by src/runner-go/sandbox_mount_w3_linkcut_test.go.",
+      "match": [
+        "src/sandbox-init/mount_*.go",
+        "src/sandbox-init/mountproto*.go"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "deploy-files-server-tests-read",
+      "note": "Managed-runner deploy manifests, profile examples and image files that an apiserver spec or a runner-go test opens by name.",
+      "match": [
+        "deploy/managed-runner/admission/**",
+        "deploy/managed-runner/docker-channel/channel.py",
+        "deploy/managed-runner/docker-channel/manager-profile.example.json",
+        "deploy/managed-runner/drive-csi/daemonset.yaml",
+        "deploy/managed-runner/drive-csi/network-policy.template.yaml",
+        "deploy/managed-runner/fencing-receipt.example.json",
+        "deploy/managed-runner/image/Dockerfile",
+        "deploy/managed-runner/image/orbit-browser-opener.sh",
+        "deploy/managed-runner/manager-profile.example.json",
+        "deploy/managed-runner/manager-profile-sandbox.example.json",
+        "deploy/managed-runner/mount-direct/**",
+        "deploy/managed-runner/network/**",
+        "deploy/managed-runner/preview/**",
+        "deploy/managed-runner/runner-pod.yaml.example",
+        "deploy/managed-runner/sandbox/**",
+        "deploy/managed-runner/services/**",
+        "deploy/managed-runner/storage/**"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "deploy-files-vm-init-tests-read",
+      "note": "Mac host channel config example opened by src/vm-init/internal/macchannel/channel_test.go.",
+      "match": [
+        "deploy/managed-runner/mac-channel/channel.example.json"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "docs-files-tests-read",
+      "note": "Help library and contract docs opened by shared, apiserver, runner-go or client tests.",
+      "match": [
+        "docs/help/**",
+        "docs/agent-tools-guide.md",
+        "docs/api-reference.md",
+        "docs/claude-region-check-contract.md",
+        "docs/drive-chat-runs-on-cloud.md",
+        "docs/operation-catalog.md",
+        "docs/orbit-agent-contract.md",
+        "docs/permission-matrix.md",
+        "docs/project-integration-line-contract.md",
+        "docs/project-source-contract.md",
+        "docs/sandbox-worktree-mount-plan.md",
+        "docs/scheduled-tasks-design.md",
+        "docs/share-links-design.md",
+        "docs/task-completion-criteria.md",
+        "docs/ux/translation-failure-policy.html",
+        "docs/verification-tiering.md",
+        "docs/watch-contract.md",
+        "docs/wiki-chat-design.md",
+        "docs/wiki-contract.md"
+      ],
+      "dependsOn": []
     },
     {
       "id": "server-files-client-tests-read",

@@ -259,9 +259,10 @@ export interface ManagedKubeClient {
   /** Read-only and cluster-scoped: every VolumeAttachment, whatever its node or volume. */
   listVolumeAttachments(): Promise<VolumeAttachment[]>;
   /**
-   * Cluster-scoped, and only with the pool on: a JSON Patch of the PV `name`, all operations or none. The manager's
-   * only use is reserving a pool PV's claimRef for one mapping's claim (managed-volume-pool.ts); the admission guard
-   * refuses it any other change, and any other PV.
+   * Cluster-scoped: a JSON Patch of the PV `name`, all operations or none. The manager's only uses are reserving a pool
+   * PV's claimRef for one mapping's claim (managed-volume-pool.ts) and, for a purged account's runner, changing its PV's
+   * reclaim policy to Delete (kubernetes-backend.ts `deleteVolume`); the admission guard refuses it any other change, and
+   * any other PV.
    */
   patchPersistentVolume?(name: string, operations: JsonPatchOperation[]): Promise<PersistentVolume>;
   /**

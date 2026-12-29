@@ -20,6 +20,7 @@ import {
   type ShellInspectionStep,
   type ShellStepSandboxSpec,
 } from '@orbit/shared';
+import { personOf, WORK_PEOPLE } from '../auth/work-people';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
@@ -448,7 +449,7 @@ export class PolicyGateService {
     const [project, codebase, bundle] = await Promise.all([
       this.prisma.project.findFirst({
         where: { id: candidate.projectId, ownerId },
-        select: { id: true, title: true, coordinatorWorkspaceId: true },
+        select: { id: true, title: true, coordinatorWorkspaceId: true, ...WORK_PEOPLE },
       }),
       this.prisma.projectCodebase.findUnique({
         where: { id: candidate.codebaseId },
@@ -475,6 +476,7 @@ export class PolicyGateService {
 
     return this.spawnPolicyGateSession({
       ownerId,
+      requestedById: personOf(project),
       workspaceId: project.coordinatorWorkspaceId,
       plannedSessionId,
       title,
@@ -1202,7 +1204,9 @@ export class PolicyGateService {
    * amendment (`amendPlan`, docs/landing-agent-first-design.md §3.2): every hard guardrail verbatim
    * (`enforceHardGuardrailsInPlan`), the sandbox refusal, and wiki trust on `plan.explicitlySkipped`
    * (`enforceWikiTrustOnPlanSkips`). Returns the steps that satisfy a guardrail, the cited wiki sources as the DB
-   * reads them, and the plan's owner note: the plan's own, and a note naming any custom sandbox image.
+   * reads them, and the plan's fresh-review escalation note (`requiresOwnerNote`): explicit `requiresOwnerReview`,
+   * any enforced unverified-wiki skip note, and a note naming any custom sandbox image. Routine owner-facing
+   * summaries belong in Turn 2 `ownerBrief`, never here.
    * `newStepIds`, when given, limits the sandbox refusal and the image note to the steps that will run now.
    */
   private async validatePlanSteps(input: {
@@ -1604,7 +1608,7 @@ export class PolicyGateService {
       readProjectLandingPolicy(this.prisma, ownerId, candidate.projectId),
       this.prisma.project.findFirst({
         where: { id: candidate.projectId, ownerId },
-        select: { id: true, title: true, coordinatorWorkspaceId: true },
+        select: { id: true, title: true, coordinatorWorkspaceId: true, ...WORK_PEOPLE },
       }),
       this.prisma.projectCodebase.findUnique({
         where: { id: candidate.codebaseId },
@@ -1704,6 +1708,7 @@ export class PolicyGateService {
       const modelSeed = await resolvePolicyGateModelSeed(this.prisma, project.id, project.coordinatorWorkspaceId);
       await this.spawnPolicyGateSession({
         ownerId,
+        requestedById: personOf(project),
         workspaceId: project.coordinatorWorkspaceId,
         plannedSessionId: freshSessionId,
         title: `Policy Gate (Judging) · ${project.title}`.slice(0, 120),
@@ -1953,6 +1958,7 @@ export class PolicyGateService {
                 needsOwnerReason: 'OWNER_JUDGMENT',
                 queuedToLandAt: candidate.queuedToLandAt ?? now,
                 queuedBy: 'INHERITED_OWNER_APPROVAL',
+                decidedById: origin.approvedByUserId,
                 approvedPatchDigest: origin.approvedPatchDigest,
                 approvedPolicyRevision: origin.approvedPolicyRevision,
                 approvedRiskLevel: plan!.riskLevel,
@@ -2106,11 +2112,13 @@ export class PolicyGateService {
           state: 'QUEUED_TO_LAND',
           gateVerdict: 'PASS',
           gateSummary: summary,
+          ownerBrief: ownerBrief ?? null,
           // A Smart Catch-Up child already holds the place its parent had.
           queuedToLandAt: candidate.queuedToLandAt ?? now,
           queuedBy: passMode.kind,
           ...(inheritedOrigin
             ? {
+                decidedById: inheritedOrigin.approvedByUserId,
                 approvedPatchDigest: inheritedOrigin.approvedPatchDigest,
                 approvedPolicyRevision: inheritedOrigin.approvedPolicyRevision,
                 approvedRiskLevel: plan!.riskLevel,
@@ -2752,6 +2760,7 @@ export class PolicyGateService {
 
   private async spawnPolicyGateSession(input: {
     ownerId: string;
+    requestedById?: string;
     workspaceId: string;
     plannedSessionId: string;
     title: string;
@@ -2777,6 +2786,7 @@ export class PolicyGateService {
         },
         {
           id: input.plannedSessionId,
+          requestedById: input.requestedById,
           dispatchOrigin: SessionDispatchOrigin.PROJECT_COORDINATOR,
           runSource: SessionRunSource.PROJECT_COORDINATOR,
           promptByOrbit: true,

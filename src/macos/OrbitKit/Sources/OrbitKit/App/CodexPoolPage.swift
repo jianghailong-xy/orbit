@@ -21,9 +21,11 @@ public struct CodexPoolPage: Equatable, Sendable {
     public let access: SharedPool?
     /// The pool as the page draws it: its accounts first, then its keys (web's `pool`).
     public let pool: ProviderPool
+    /// The team the reader is in, as its pool's page names it.
+    public let teamName: String
 
     /// Nil with neither half to draw.
-    public init?(own: ProviderPool?, access: SharedPool?) {
+    public init?(own: ProviderPool?, access: SharedPool?, teamName: String? = nil) {
         if let own {
             pool = access.map { SharedPools.ownPoolWithAccess(own, $0) } ?? own
         } else if let access {
@@ -33,14 +35,21 @@ public struct CodexPoolPage: Equatable, Sendable {
         }
         self.own = own
         self.access = access
+        self.teamName = teamName ?? "the team"
     }
 
     // MARK: who reads it
 
     /// The reader is the pool's owner, and the page is drawn for them (web's `mine`).
     public var mine: Bool { access.map(SharedPoolPage.ownsPool) ?? true }
+    /// A team's pool: every member is in it, and nobody owns it.
+    public var team: Bool { access?.team ?? false }
+    /// Whose it is to delete: its owner's, and a team's pool its admins' (web's `deletes`).
+    public var deletes: Bool { mine || (access.map(SharedPoolPage.runsTeamPool) ?? false) }
+    /// Nobody leaves a team's pool by itself: they are in it as long as they are in the team.
+    public var showsExit: Bool { deletes || !team }
     /// Anybody can use it besides its owner (web's `people`): "Me and people I add".
-    public var people: Bool { access.map(SharedPoolPage.hasPeople) ?? false }
+    public var people: Bool { team || (access.map(SharedPoolPage.hasPeople) ?? false) }
     /// Its ChatGPT accounts, oldest first: from the owner's own providers read where there is one, and from
     /// the pool's page for one of the people the owner added — they run their sessions too (2026-10-03).
     public var logins: [CodexLogin] { own.map { CodexLoginPool.logins($0) } ?? access?.logins ?? [] }
@@ -70,6 +79,7 @@ public struct CodexPoolPage: Equatable, Sendable {
     /// anybody but its owner, whose it is; to its owner, "Me and 2 people", or "Just me".
     public var who: String { who(OrbitL10n(.en)) }
     public func who(_ l10n: OrbitL10n) -> String {
+        if team { return "Everyone in \(teamName)" }
         if !mine { return Self.whose(owner?.name ?? "", l10n: l10n) }
         if let access, people { return Self.meAnd(access.people.count - 1, l10n: l10n) }
         return Self.justMe(l10n)
@@ -86,7 +96,7 @@ public struct CodexPoolPage: Equatable, Sendable {
     /// but its owner — and how many of its accounts or keys a session could start on now.
     public var subtitleRest: String { subtitleRest(OrbitL10n(.en)) }
     public func subtitleRest(_ l10n: OrbitL10n) -> String {
-        let count = mine ? "" : " · " + l10n.t(OrbitL10n.Settings.poolCountPeople, ["count": .number(access?.people.count ?? 0)])
+        let count = mine || team ? "" : " · " + l10n.t(OrbitL10n.Settings.poolCountPeople, ["count": .number(access?.people.count ?? 0)])
         return "\(count) · \(ProviderPools.availability(pool, l10n: l10n))"
     }
 
@@ -162,7 +172,7 @@ public struct CodexPoolPage: Equatable, Sendable {
     public static let accountsHeader = accountsHeader(OrbitL10n(.en))
 
     /// How many accounts it holds, beside the card's header — said to its owner.
-    public var accountsCount: Int? { mine ? pool.members.count : nil }
+    public var accountsCount: Int? { mine || team ? pool.members.count : nil }
 
     /// Whether each account says whose sessions it runs (web's `tagged`): on its owner's page, once anybody
     /// else can use it — a ChatGPT account and a key both run everybody's since 2026-10-03
@@ -178,6 +188,9 @@ public struct CodexPoolPage: Equatable, Sendable {
     public var emptyNote: String? { emptyNote(OrbitL10n(.en)) }
     public func emptyNote(_ l10n: OrbitL10n) -> String? {
         guard pool.members.isEmpty else { return nil }
+        if team {
+            return "Nothing in it yet. No session can start on this pool until somebody in \(teamName) adds an API key or signs in with ChatGPT."
+        }
         guard CodexLoginPool.isLoginPool(pool) else { return SharedPoolPage.noKeys(l10n) }
         // "you sign in" wherever the reader may sign one in themselves — its owner, or a member the pool's
         // rule lets (migration 0371) — "its owner signs in" for anybody the pool does not.
@@ -200,12 +213,12 @@ public struct CodexPoolPage: Equatable, Sendable {
 
     /// Its owner deletes it; anybody else leaves it.
     public var exitLabel: String { exitLabel(OrbitL10n(.en)) }
-    public func exitLabel(_ l10n: OrbitL10n) -> String { mine ? Self.deletePool(l10n) : Self.leavePool(l10n) }
+    public func exitLabel(_ l10n: OrbitL10n) -> String { deletes ? Self.deletePool(l10n) : Self.leavePool(l10n) }
     public var exitConfirm: String { exitConfirm(OrbitL10n(.en)) }
-    public func exitConfirm(_ l10n: OrbitL10n) -> String { mine ? Self.delete(l10n) : Self.leave(l10n) }
+    public func exitConfirm(_ l10n: OrbitL10n) -> String { deletes ? Self.delete(l10n) : Self.leave(l10n) }
     public var exitTitle: String { exitTitle(OrbitL10n(.en)) }
     public func exitTitle(_ l10n: OrbitL10n) -> String {
-        mine ? Self.deleteTitle(pool.label, l10n: l10n) : Self.leaveTitle(pool.label, l10n: l10n)
+        deletes ? Self.deleteTitle(pool.label, l10n: l10n) : Self.leaveTitle(pool.label, l10n: l10n)
     }
 
     public static func deleteTitle(_ label: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
@@ -220,6 +233,9 @@ public struct CodexPoolPage: Equatable, Sendable {
     /// way to run on it — and leaving it takes the reader's keys with them.
     public var outNote: String { outNote(OrbitL10n(.en)) }
     public func outNote(_ l10n: OrbitL10n) -> String {
+        if team {
+            return "Its API keys and ChatGPT sign-ins are deleted from the Orbit server, and nobody in \(teamName) can run on it."
+        }
         guard mine else { return Self.leaveNote(l10n) }
         let keys = access?.keys ?? []
         let hasSignIns = own != nil && (!logins.isEmpty || keys.isEmpty)

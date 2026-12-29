@@ -32,7 +32,7 @@ import (
 // of the canonical catalogue and is emitted with `orbit capabilities --json`, so a client can tell
 // which catalogue answered it.
 
-const operationCatalogVersion = "1.14.0"
+const operationCatalogVersion = "1.15.0"
 
 // sessionStateFieldsNote is how an agent reads the session-state fields session_list and session_get
 // return beside `status` (Agent Contract 1.12.0). They are additive: `status` and its values are unchanged.
@@ -364,7 +364,7 @@ var catalogPlanRunsWrites = map[string]string{
 	"ask_owner":              "puts a question to the owner; a question is not work",
 	"project_ruling_record":  "records what the owner already said; a record of a ruling is not work",
 	"request_owner_action":   "asks the owner for an action that is theirs to take; a question is not work",
-	"settings_propose":       "puts a settings card in front of the owner; nothing is written until they save it",
+	"settings_propose":       "puts up a settings card; the person or an account administrator confirms it",
 	"withdraw_owner_request": "takes back a question this session asked",
 	"schedule_create":        "puts a create card in front of the owner; nothing is scheduled until they press Create",
 	"schedule_update":        "changes a schedule inside what the owner allowed, or asks them on a card; it changes no code",
@@ -5739,11 +5739,11 @@ var catalogMetadata = map[string]operationMeta{
 	// ── the owner's own Settings (settings_tools.go) ──
 	"settings_get": {
 		Object: objectAccount,
-		Intent: "Read the owner's Settings a conversation can propose a change to, with their tiers.",
+		Intent: "Read person and account Settings a conversation can propose, with their scopes and tiers.",
 	},
 	"settings_propose": {
 		Object:          objectAccount,
-		Intent:          "Propose a change to the owner's own Settings, on a card only they can save.",
+		Intent:          "Propose a change to person or account Settings, on a card the appropriate member or administrator confirms.",
 		Approval:        approvalKindOwner,
 		SuccessEvidence: "The SETTINGS_CHANGE request's id and status PENDING.",
 		NextStep:        "End the turn: the owner's answer arrives as a turn in this conversation.",
@@ -5827,7 +5827,7 @@ var catalogMetadata = map[string]operationMeta{
 	},
 	"sandbox_mount":    {Object: objectSandbox, Intent: "Mount this session's worktree in a running sandbox.", SuccessEvidence: "The mount is ready after its tree is loaded.", Returns: "The mount id, mode, unwatched count and any clock or permission notes."},
 	"sandbox_unmount":  {Object: objectSandbox, Intent: "End a sandbox's worktree mount.", SuccessEvidence: "The supervisor confirmed unmount.", Returns: "The id of the mount that ended."},
-	"sandbox_expose":   {Object: objectSandbox, Intent: "Expose a Linux sandbox port (1024-65535) on a live HTTPS preview URL.", SuccessEvidence: "A preview receipt with id, url, port, visibility and state.", Returns: "preview (JSON): id, sandboxId, url, port, visibility, state, publicUntil, pendingPublicApproval."},
+	"sandbox_expose":   {Object: objectSandbox, Intent: "Expose a Linux sandbox port (1024-65535) on a live HTTPS preview URL.", SuccessEvidence: "A preview receipt with id, url, port, visibility and state.", Returns: "preview (JSON): id, sandboxId, url, port, visibility, state, command, cwd, failure, publicUntil, pendingPublicApproval."},
 	"sandbox_unexpose": {Object: objectSandbox, Intent: "Close an exposed preview port on a sandbox and tear down its active connections.", SuccessEvidence: "Confirmation that the port was unexposed.", Returns: "JSON: sandboxId, port, unexposed."},
 	"sandbox_extend": {
 		Object:          objectSandbox,

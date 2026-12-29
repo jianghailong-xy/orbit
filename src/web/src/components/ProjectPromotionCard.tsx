@@ -15,6 +15,7 @@ import {
   type ProjectPromotionView,
 } from '@orbit/shared';
 import { CardActionButton, CardActions } from './CardAction';
+import { useAnswersToAnother } from './accounts/WorkInCharge';
 import { ReviewCard } from './ReviewCard';
 import { useIsMobile } from '../lib/useMediaQuery';
 import { SHORTCUT_HINT, useApproveHotkey, useCardKeyClaim } from './CardHotkey';
@@ -785,8 +786,9 @@ export function ProjectPromotionCard({
   // ⌘/Ctrl + Enter is `Merge to main` while this card is asking and is the highest card asking
   // (`CardHotkey.ts`) — the chord rather than the bare key, because this press changes main.
   const anchor = useRef<HTMLDivElement>(null);
+  const theirs = useAnswersToAnother();
   const keys = useCardKeyClaim(
-    (bare || !(narrow || asLine) || reviewOpen) && promotion.state === 'READY' && !decide.isPending,
+    (bare || !(narrow || asLine) || reviewOpen) && promotion.state === 'READY' && !decide.isPending && !theirs,
     anchor,
   );
   useApproveHotkey(keys, () => decide.mutate('confirm'), { anchor });

@@ -12,7 +12,7 @@ import {
 import { Prisma, type User } from '@prisma/client';
 import type { UiLanguage } from '@orbit/shared';
 import { timingSafeEqual } from 'node:crypto';
-import { generateToken, sha256 } from '../common/crypto.util';
+import { generateToken, hashPassword, sha256 } from '../common/crypto.util';
 import { enqueueWelcome } from '../email/email-outbox';
 import { PrismaService } from '../prisma/prisma.service';
 import { SharedRateLimiter } from '../shared/public-surface.guard';
@@ -33,6 +33,8 @@ import { GOOGLE, googleRedirectUri, SignInProvidersService } from './sign-in-pro
 export const GOOGLE_FLOW_TTL_MS = 10 * 60_000;
 /** How long the callback's ticket may wait for its exchange (§4.2 step 6). */
 export const GOOGLE_TICKET_TTL_MS = 2 * 60_000;
+/** How long a PASSWORD flow's ticket may wait (§5.4): the person chooses and types a password meanwhile. */
+export const GOOGLE_PASSWORD_TICKET_TTL_MS = 10 * 60_000;
 /**
  * How many sign-ins may be waiting on Google at once, across the deployment (§7.4). /start writes a
  * row for anyone who asks, so the table is bounded here rather than by the rate limit alone: past it
@@ -59,8 +61,11 @@ const S256_CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
 /** A PKCE code verifier (RFC 7636 §4.1). */
 const CODE_VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/;
 
-/** What a sign-in is for: signing in, or linking Google to the account already signed in (§5.3). */
-export type GoogleIntent = 'LOGIN' | 'LINK';
+/**
+ * What a sign-in is for: signing in, linking Google to the account already signed in (§5.3), or
+ * confirming it is the person before their account gets its first password (§5.4).
+ */
+export type GoogleIntent = 'LOGIN' | 'LINK' | 'PASSWORD';
 
 /** The answers a callback sends the client back with (§4.2), besides a ticket. */
 export type GoogleCallbackError =
@@ -68,6 +73,7 @@ export type GoogleCallbackError =
   | 'GOOGLE_CANCELLED'
   | 'GOOGLE_EXCHANGE_FAILED'
   | 'GOOGLE_EMAIL_UNVERIFIED'
+  | 'GOOGLE_ACCOUNT_MISMATCH'
   | 'GOOGLE_NOT_CONFIGURED';
 
 /**
@@ -94,13 +100,13 @@ export type GoogleCallbackOutcome = { to: GoogleReturnTo; ticket: string } | { t
  */
 const UNKNOWN_FLOW: GoogleReturnTo = { client: 'web', intent: 'LOGIN', clientState: null };
 
-/** What the exchange and a link's confirmation read of the row they delete. */
+/** What the exchange, a link's confirmation and a first password read of the row they delete. */
 interface RedeemedFlow {
   intent: string;
   clientChallenge: string;
   ticketExpiresAt: Date | null;
   claims: unknown;
-  /** The account a LINK flow links to; null for a sign-in. */
+  /** The account a LINK or PASSWORD flow was opened for; null for a sign-in. */
   linkUserId: string | null;
 }
 
@@ -161,8 +167,19 @@ const linkExists = () =>
 const lockOut = () =>
   new BadRequestException({
     code: 'GOOGLE_UNLINK_WOULD_LOCK_OUT',
-    message: 'Google is the only way this account signs in — ask an administrator to set a password before disconnecting it',
+    message: 'Google is the only way this account signs in — set a password on your profile page before disconnecting it',
   });
+
+/** A first password's ticket that sets nothing (§5.4). */
+const passwordMismatch = () =>
+  new BadRequestException({
+    code: 'GOOGLE_FLOW_MISMATCH',
+    message: 'This confirmation with Google has expired, was already used, or was for another account — confirm with Google again',
+  });
+
+/** §5.4: only an account without a password sets one this way; any other changes the one it has. */
+const passwordAlreadySet = () =>
+  new ConflictException({ code: 'PASSWORD_ALREADY_SET', message: 'Your account already has a password — change it instead' });
 
 /**
  * Why a Google account that signed in has no Orbit account to sign in as (§5.2), each answered 403
@@ -241,7 +258,8 @@ interface EmailMatch extends SignedInUser {
  * callback settles nothing: the session is issued only to whoever presents the ticket together with
  * the verifier of the challenge the start was given. Linking Google to the account signed in (§5.3)
  * is the same flow with intent LINK: the profile page opens it, and its ticket is confirmed — by the
- * account that opened it, with the verifier — rather than exchanged.
+ * account that opened it, with the verifier — rather than exchanged. An account without a password
+ * setting its first one (§5.4) is the same again with intent PASSWORD.
  *
  * What holds the flow together, each a column of `oauth_login_flow` (migration 0391):
  *  - `state`: one use, ten minutes. A callback finds its flow by the state's hash; the first callback
@@ -366,9 +384,62 @@ export class GoogleLoginService {
   }
 
   /**
+   * §5.4: open a PASSWORD flow for the signed-in account `userId`: Google confirms that the person here
+   * holds the Google account it signs in with, so that a session alone — one left open, or a stolen
+   * token — cannot give the account a password. Refused while Google sign-in is off, for an account
+   * that has a password, and for one with no Google account linked to confirm with.
+   */
+  async startPassword(input: { userId: string; codeChallenge: string; visitor: string }): Promise<{ authorizationUrl: string; binding: string }> {
+    const clientId = await this.signIn.googleClientId();
+    if (clientId === null) throw notConfigured();
+    if (!S256_CHALLENGE.test(input.codeChallenge)) {
+      throw new BadRequestException('codeChallenge must be an S256 challenge: 43 base64url characters');
+    }
+    const methods = await this.signInMethods(input.userId);
+    if (methods.password) throw passwordAlreadySet();
+    if (!methods.google) {
+      throw new BadRequestException({ code: 'GOOGLE_NOT_LINKED', message: 'Connect Google to your account before setting a password' });
+    }
+    return this.open(clientId, input.visitor, {
+      intent: 'PASSWORD',
+      client: 'WEB',
+      clientChallenge: input.codeChallenge,
+      clientState: null,
+      linkUserId: input.userId,
+    });
+  }
+
+  /**
+   * §5.4: give the account its first password, for the ticket of its own PASSWORD flow and that flow's
+   * verifier. The ticket is spent by this presentation whatever follows, as a link's is. The write
+   * itself asks again that the account has no password and that the Google account confirmed is the one
+   * linked to it, so nothing that changed since the callback — a reset by an administrator, a second
+   * tab, an unlink — is written over.
+   */
+  async setPassword(input: { userId: string; ticket: string; codeVerifier: string; newPassword: string }): Promise<{ signInMethods: AccountSignInMethods }> {
+    if (!(await this.signIn.methods()).google) throw notConfigured();
+    const flow = await this.redeem(sha256(input.ticket));
+    if (!flow
+      || flow.ticketExpiresAt === null || flow.ticketExpiresAt.getTime() <= Date.now()
+      || !CODE_VERIFIER.test(input.codeVerifier) || !sameDigest(s256(input.codeVerifier), flow.clientChallenge)
+      || flow.intent !== 'PASSWORD' || flow.linkUserId !== input.userId) {
+      throw passwordMismatch();
+    }
+    const identity = identityOf(flow.claims);
+    if (!identity) throw passwordMismatch();
+    const { count } = await this.prisma.user.updateMany({
+      where: { id: input.userId, passwordHash: null, identities: { some: { provider: GOOGLE, subject: identity.sub } } },
+      data: { passwordHash: hashPassword(input.newPassword) },
+    });
+    const signInMethods = await this.signInMethods(input.userId);
+    if (count === 0) throw signInMethods.password ? passwordAlreadySet() : passwordMismatch();
+    return { signInMethods };
+  }
+
+  /**
    * §5.3: the signed-in account disconnects its Google account. Refused GOOGLE_UNLINK_WOULD_LOCK_OUT
    * while the account has no password, since Google would then be no way in at all; an administrator
-   * can unlink it (`unlinkByAdmin`) or give it a password. An account with nothing linked is answered
+   * can unlink it (`unlinkByAdmin`), and either can give it a password (§5.4). An account with nothing linked is answered
    * as it is.
    */
   async unlink(userId: string): Promise<{ signInMethods: AccountSignInMethods }> {
@@ -400,7 +471,7 @@ export class GoogleLoginService {
     if (!flow || flow.provider !== GOOGLE) return { to: UNKNOWN_FLOW, error: 'GOOGLE_FLOW_EXPIRED' };
     const to: GoogleReturnTo = {
       client: flow.client === 'NATIVE' ? 'native' : 'web',
-      intent: flow.intent === 'LINK' ? 'LINK' : 'LOGIN',
+      intent: flow.intent === 'LINK' || flow.intent === 'PASSWORD' ? flow.intent : 'LOGIN',
       clientState: flow.clientState,
     };
     // Step 1. An AUTHENTICATED flow's ticket is its client's until exchanged: a callback replayed
@@ -440,9 +511,11 @@ export class GoogleLoginService {
       this.log.warn(`refused Google's ID token: its ${verdict.claim} claim did not pass`);
       return refuse(verdict.code);
     }
+    // A first password is confirmed by the account's own Google account (§5.4), and by no other.
+    if (flow.intent === 'PASSWORD' && !(await this.isLinkedTo(verdict.identity, flow.linkUserId))) return refuse('GOOGLE_ACCOUNT_MISMATCH');
     // Step 6.
     const ticket = generateToken(32);
-    if (!(await this.authenticate(flow.id, verdict.identity, sha256(ticket)))) {
+    if (!(await this.authenticate(flow.id, verdict.identity, sha256(ticket), flow.intent === 'PASSWORD' ? GOOGLE_PASSWORD_TICKET_TTL_MS : GOOGLE_TICKET_TTL_MS))) {
       // Another callback with this state finished first, or the flow was swept meanwhile.
       return { to, error: 'GOOGLE_FLOW_EXPIRED' };
     }
@@ -455,7 +528,7 @@ export class GoogleLoginService {
    * presentation whatever follows; of two presentations at once only one finds it. Which Orbit
    * account it signs in as is §5.2's to say (`resolve`).
    */
-  async exchange(input: { ticket: string; codeVerifier: string; visitor: string; locale?: UiLanguage }) {
+  async exchange(input: { host?: string; ticket: string; codeVerifier: string; visitor: string; locale?: UiLanguage }) {
     const methods = await this.signIn.methods();
     if (!methods.google) throw notConfigured();
     this.exchangeLimiter.take(input.visitor);
@@ -476,7 +549,7 @@ export class GoogleLoginService {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error;
       return this.resolve(identity, methods.googleSignup, input.locale);
     });
-    return this.auth.completeLogin(user);
+    return this.auth.completeLogin(user, input.host);
   }
 
   /**
@@ -509,7 +582,7 @@ export class GoogleLoginService {
   }
 
   /**
-   * Open a flow (§4.1) — a sign-in's or a link's — and answer where to send the browser, with the
+   * Open a flow (§4.1) — a sign-in's, a link's or a first password's — and answer where to send the browser, with the
    * binding cookie's value. Budgeted per address (429) and refused 503 past the cap of flows in
    * flight (§7.4), both before anything is written: the sweep comes with the row it makes room for.
    */
@@ -568,8 +641,8 @@ export class GoogleLoginService {
    * row's end moves to the ticket's, so the sweep keeps it exactly as long as the ticket can be
    * exchanged. False when the flow was no longer PENDING.
    */
-  private async authenticate(id: string, identity: VerifiedGoogleIdentity, ticketHash: string): Promise<boolean> {
-    const ticketExpiresAt = new Date(Date.now() + GOOGLE_TICKET_TTL_MS);
+  private async authenticate(id: string, identity: VerifiedGoogleIdentity, ticketHash: string, ttlMs: number): Promise<boolean> {
+    const ticketExpiresAt = new Date(Date.now() + ttlMs);
     const { count } = await this.prisma.oAuthLoginFlow.updateMany({
       where: { id, status: 'PENDING' },
       data: { status: 'AUTHENTICATED', claims: { ...identity }, ticketHash, ticketExpiresAt, expiresAt: ticketExpiresAt },
@@ -578,7 +651,7 @@ export class GoogleLoginService {
   }
 
   /**
-   * §4.3 step 1, for the exchange and for a link's confirmation alike: one statement takes the flow
+   * §4.3 step 1, for the exchange, a link's confirmation and a first password alike: one statement takes the flow
    * that holds the ticket out of the table, and answers it.
    */
   private async redeem(ticketHash: string): Promise<RedeemedFlow | null> {
@@ -725,6 +798,15 @@ export class GoogleLoginService {
       });
     }
     return signInMethodsOf({ passwordHash: account.passwordHash, identities: [] });
+  }
+
+  /** Whether this Google account is the one linked to `userId`. */
+  private async isLinkedTo(identity: VerifiedGoogleIdentity, userId: string | null): Promise<boolean> {
+    const linked = await this.prisma.userIdentity.findUnique({
+      where: { provider_subject: { provider: GOOGLE, subject: identity.sub } },
+      select: { userId: true },
+    });
+    return linked !== null && linked.userId === userId;
   }
 
   /** The account's sign-in methods as `me` answers them. */

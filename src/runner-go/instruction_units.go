@@ -94,6 +94,7 @@ type SessionShape struct {
 	Wiki          bool
 	Workflows     bool // the Agent's Workflows switch; the tool is offered only to a session that also delegates
 	DriveMounted  bool // the Orbit Files drive is mounted on this runner (driveMounted)
+	ManagedRunner bool // the session runs on an Orbit Cloud runner (onOrbitCloudRunner), whose localhost its user cannot open
 	// Tools is the set of Orbit tools the session is served, by name; nil when the carrier does not know it, and then
 	// every unit's tools count as served.
 	Tools map[string]bool
@@ -150,6 +151,7 @@ func (s *ClaimedSession) sessionShape(cli string) SessionShape {
 		Wiki:               !s.WikiDisabled,
 		Workflows:          s.workflowsOn(),
 		DriveMounted:       driveMounted(),
+		ManagedRunner:      onOrbitCloudRunner(),
 		CLI:                cli,
 	}
 	// The tools the session is served: what its `orbit mcp` lists, built from the same switches it is spawned with.
@@ -446,6 +448,11 @@ var instructionUnits = []instructionUnit{
 		appliesTo: func(s SessionShape) bool { return orbitSession(s) && s.Tools["sandbox_expose"] }, channels: []instructionChannel{channelSystem},
 		core: sandboxPreviewInstructionLine, tools: []string{"sandbox_expose"}, detail: "guide topic sandbox",
 		guardedBy: []string{"I11-sandbox-preview"}},
+	// On a person's own computer localhost is the right answer, so only an Orbit Cloud runner's sessions are told this.
+	{id: "sandbox.cloud-localhost", owner: "sandbox previews on an Orbit Cloud runner: sandbox_expose", kind: kindEnvironment,
+		appliesTo: func(s SessionShape) bool { return orbitSession(s) && s.ManagedRunner && s.Tools["sandbox_expose"] },
+		channels:  []instructionChannel{channelSystem}, core: cloudLocalhostInstructionLine, tools: []string{"sandbox_expose"},
+		detail: "guide topic sandbox", guardedBy: []string{"I13-cloud-web-app"}},
 	{id: "service.host", owner: "hosted services: service_create, service_deploy", kind: kindDisposition,
 		appliesTo: func(s SessionShape) bool { return orbitSession(s) && s.Tools["service_create"] }, channels: []instructionChannel{channelSystem},
 		core: serviceHostInstructionLine, tools: []string{"service_create"}, detail: "guide topic service",

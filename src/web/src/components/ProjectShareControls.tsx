@@ -13,13 +13,13 @@ import { Button } from './ui/Button';
 import { Menu, type MenuItem } from './ui/Menu';
 import { Tooltip } from './ui/Tooltip';
 import { useLocale } from '../lib/locale';
+import { appUrl } from '../lib/accounts';
 import { t as englishT, type createTranslator } from '@orbit/shared';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** The signed-in address of a project — what Copy link hands its owner, never the public one. */
-export const projectAppUrl = (projectId: string): string =>
-  `${window.location.origin}/projects/${encodeId(projectId)}`;
+export const projectAppUrl = (projectId: string): string => appUrl(`/projects/${encodeId(projectId)}`);
 
 /** What the Markdown reads off the project document the page already holds. */
 export interface ProjectMarkdownSource {

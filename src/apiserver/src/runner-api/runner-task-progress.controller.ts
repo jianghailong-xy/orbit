@@ -5,6 +5,7 @@ import { ReportTaskProgressDto } from '../tasks/dto';
 import { TaskProgressService } from '../tasks/task-progress.service';
 import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * A Task's structured progress as an agent reaches it (docs/watch-contract.md §12.1): `orbit mcp`'s
@@ -19,6 +20,7 @@ import { RunnerAuthGuard } from './runner-auth.guard';
  */
 @UseGuards(RunnerAuthGuard)
 @Controller('runner/tasks/:id/progress')
+@ReadsNeither()
 export class RunnerTaskProgressController {
   constructor(private readonly progress: TaskProgressService) {}
 

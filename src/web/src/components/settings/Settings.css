@@ -434,6 +434,13 @@
   font-size: 14px;
   color: var(--text-1);
 }
+.team-audit-entry {
+  overflow-wrap: anywhere;
+}
+.team-audit-more {
+  margin-top: 16px;
+  text-align: center;
+}
 .settings-row-description {
   margin-top: 2px;
   font-size: 12.5px;
@@ -926,6 +933,74 @@
 }
 .machine-attention {
   margin-top: 20px;
+}
+/* Where other members' agents run on the machine too (docs/mocks/team-accounts, board 8). */
+.machine-shared-notice {
+  margin: 16px 0 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--fill-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+/* The card that adds a runner to a team: what it means, the switch in a box of its own, and what taking it back does. */
+.runner-team-card p {
+  margin: 12px 0;
+  color: var(--text-2);
+}
+.runner-team-card .runner-team-files {
+  color: var(--text-1);
+}
+.runner-team-card [role='alert'] {
+  color: var(--error);
+}
+.machine-assign-choices.orbit-radio-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 12px 0;
+}
+.machine-assign-choices small {
+  margin-left: 6px;
+  color: var(--text-3);
+}
+.machine-assign-effects {
+  margin: 12px 0;
+  padding: 10px 14px 10px 30px;
+  border-radius: 10px;
+  background: var(--fill-muted);
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.settings-nav-row.settings-nav-row--two {
+  height: auto;
+  min-height: 36px;
+  padding-block: 5px;
+}
+.settings-nav-sortable:has(.settings-nav-row--two) .settings-nav-grip {
+  top: calc(50% - 10px);
+}
+.settings-nav-sub {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.settings-nav-row.active .settings-nav-sub {
+  color: var(--text-2);
+}
+.settings-nav-note {
+  margin: 0 0 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.runner-team-take-back.orbit-button {
+  margin-right: auto;
 }
 .machine-section-note {
   font-size: 12.5px;

@@ -2,7 +2,6 @@ import { HttpException, HttpStatus, ConflictException, ForbiddenException, Injec
 import { CreatorType, Prisma } from '@prisma/client';
 import {
   guideObjectLabel, runFailureKind, toUuid,
-  ORBIT_RELEASE_REPOSITORY_DEFAULT,
   uuidToBase62,
   type GuideCard,
   type HelpAskAdminResult,
@@ -15,6 +14,7 @@ import {
   type HelpAskStuck,
   type UiLanguage,
 } from '@orbit/shared';
+import { seenWhere, viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { humanErrorBody, withErrorKey } from '../common/human-error';
 import { resolveUserUiLanguage, uiTranslator } from '../common/ui-language';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -31,10 +31,11 @@ import {
   helpAskLibraryPrompt,
 } from './help-ask-answer';
 import { HelpAskActions } from './help-ask-actions';
+import { HelpAskFeedbacks, helpAdminFor } from './help-ask-feedback';
 import { HelpAskProbes } from './help-ask-probes';
 import { draftText, proposalRules, splitProposal, type GuideProposal } from './help-ask-proposals';
 import { readMachines, readQuota, readSessions, readTasks } from './help-ask-reads';
-import { helpAskTitle, readHelpAskPage } from './help-ask-marker';
+import { helpAskTitle, readHelpAskPage, readPageOrNull } from './help-ask-marker';
 import { fixedFailureAnswer, isFailureOrigin, readGuideFailure } from './help-failure-answer';
 import { HelpLibrary } from './help-library';
 
@@ -56,6 +57,10 @@ import { HelpLibrary } from './help-library';
  * read them and pressed Send (`sendCheck`).
  *
  * Asks made before 1668 are sessions (`session.help_ask`); they are not listed here.
+ *
+ * An Ask is the person's own (`owner_id` is their personal account), whichever account they ask it in: nobody else in a
+ * team reads it, because its answer is made from the work that person sees there. Its checks and its cards are kept under
+ * the same owner; the machines, sessions and settings they are about are those of the account the request acts in.
  */
 
 /** How many questions Your questions lists. */
@@ -160,6 +165,8 @@ export class HelpAsk {
     @Optional() private readonly probes?: HelpAskProbes,
     /** Optional for the same reason: an Ask built without it proposes and lists no action card. */
     @Optional() private readonly actions?: HelpAskActions,
+    /** Optional for the same reason: an Ask built without it offers no Send feedback card. */
+    @Optional() private readonly feedback?: HelpAskFeedbacks,
   ) {}
 
   // Serialize admission and the question write across replicas. Only user messages consume
@@ -182,9 +189,10 @@ export class HelpAsk {
 
   /**
    * POST /api/help/ask: `{ content, page? }`. Writes the Ask working, starts its answer, and returns its id.
-   * `cards` is false for a question asked with an access token or on a session's behalf: its answer proposes nothing.
+   * `account` is the account it is asked in, as the person sees it: what the answer is made from. `cards` is false for a
+   * question asked with an access token or on a session's behalf: its answer proposes nothing.
    */
-  async create(ownerId: string, body: unknown, cards = true, locale?: UiLanguage): Promise<{ id: string }> {
+  async create(ownerId: string, body: unknown, account: WorkReader = ownerId, cards = true, locale?: UiLanguage): Promise<{ id: string }> {
     const input = body as { surface?: unknown; failure?: unknown; page?: unknown } | null;
     const failure = input?.surface === 'failure-card' ? readGuideFailure(input.failure) : null;
     let retryAt: Date | null = null;
@@ -193,7 +201,7 @@ export class HelpAsk {
       try { id = toUuid(failure.objectId); }
       catch { throw new BadRequestException(humanErrorBody('Invalid session id.', 'server.errHelpAskSessionId')); }
       const session = await this.prisma.session.findFirst({
-        where: { id, ownerId, deletedAt: null }, select: { failureKind: true, error: true, retryAt: true },
+        where: { ...seenWhere(account, 'session'), id, deletedAt: null }, select: { failureKind: true, error: true, retryAt: true },
       });
       failure.failureKind = session && runFailureKind(session);
       retryAt = session?.retryAt ?? null;
@@ -226,7 +234,7 @@ export class HelpAsk {
         select: { id: true },
       });
     }, loggedRetry(this.logger, 'helpAsk.create'));
-    if (!failure) this.answerLater(row.id, ownerId, locale);
+    if (!failure) this.answerLater(row.id, ownerId, account, locale);
     return { id: row.id };
   }
 
@@ -234,7 +242,7 @@ export class HelpAsk {
    * POST /api/help/ask/:id/messages: a follow-up. Appended in one statement that also sets the Ask working, and only
    * while it is not already waiting on an answer (or the wait went stale) and has room.
    */
-  async followUp(ownerId: string, id: string, body: unknown, cards = true, locale?: UiLanguage): Promise<HelpAskConversation> {
+  async followUp(ownerId: string, id: string, body: unknown, account: WorkReader = ownerId, cards = true, locale?: UiLanguage): Promise<HelpAskConversation> {
     const content = readQuestion(body);
     if (!helpAskCanAnswer()) throw noKey();
     const message: HelpAskMessage = { role: 'user', text: content, at: new Date().toISOString(), ...(cards ? {} : { noCards: true }) };
@@ -243,7 +251,7 @@ export class HelpAsk {
       return this.appendQuestion(tx, ownerId, id, message);
     }, loggedRetry(this.logger, 'helpAsk.followUp'));
     if (written === 0) throw await this.notTaken(ownerId, id);
-    this.answerLater(id, ownerId, locale);
+    this.answerLater(id, ownerId, account, locale);
     return this.get(ownerId, id, locale);
   }
 
@@ -253,7 +261,7 @@ export class HelpAsk {
    * written in one transaction, so a collection is never sent without being asked about, nor asked about unsent. From
    * here on the model reads it, in this answer and in every follow-up of this Ask.
    */
-  async sendCheck(ownerId: string, id: string, checkId: string, locale?: UiLanguage): Promise<HelpAskConversation> {
+  async sendCheck(ownerId: string, id: string, checkId: string, account: WorkReader = ownerId, locale?: UiLanguage): Promise<HelpAskConversation> {
     await this.own(ownerId, id);
     const language = locale ?? await resolveUserUiLanguage(this.prisma, ownerId);
     const probes = this.probes;
@@ -266,7 +274,7 @@ export class HelpAsk {
       // Thrown inside the transaction, so the collection stays unsent with the question that was not taken.
       if ((await this.appendQuestion(tx, ownerId, id, message)) === 0) throw await this.notTaken(ownerId, id);
     }, loggedRetry(this.logger, 'helpAsk.sendCheck'));
-    this.answerLater(id, ownerId, locale);
+    this.answerLater(id, ownerId, account, locale);
     return this.get(ownerId, id, locale);
   }
 
@@ -317,6 +325,7 @@ export class HelpAsk {
       createdAt: row.createdAt.toISOString(),
       checks: (await this.probes?.list(row.id)) ?? [],
       actions: (await this.actions?.list(row.id)) ?? [],
+      feedback: (await this.feedback?.list(ownerId, row.id, messages)) ?? [],
     };
   }
 
@@ -351,8 +360,8 @@ export class HelpAsk {
     while (this.pending.size > 0) await Promise.allSettled([...this.pending]);
   }
 
-  private answerLater(id: string, ownerId: string, locale?: UiLanguage): void {
-    const run = this.answer(id, ownerId, locale).catch((error: unknown) => {
+  private answerLater(id: string, ownerId: string, account: WorkReader, locale?: UiLanguage): void {
+    const run = this.answer(id, ownerId, account, locale).catch((error: unknown) => {
       this.logger.error(`Ask ${id}: the answer could not be written: ${(error as Error).message}`);
     });
     this.pending.add(run);
@@ -360,7 +369,7 @@ export class HelpAsk {
   }
 
   /** Answer the Ask's last question, and append the answer or why there is none. */
-  private async answer(id: string, ownerId: string, locale?: UiLanguage): Promise<void> {
+  private async answer(id: string, ownerId: string, account: WorkReader, locale?: UiLanguage): Promise<void> {
     const [row, user, language] = await Promise.all([
       this.prisma.helpAskConversation.findFirst({ where: { id, ownerId }, select: { page: true, messages: true, origin: true } }),
       this.prisma.user.findUnique({ where: { id: ownerId }, select: { role: true, preferences: true } }),
@@ -375,17 +384,24 @@ export class HelpAsk {
         .index(admin, language)
         .articles.map((meta) => this.library.article(meta.slug, admin, language))
         .filter((a): a is NonNullable<typeof a> => a !== null);
+      const ask = { ownerId: viewerFrom(account).ownerId, requestedById: ownerId };
       const [machines, sessions, tasks, quota, checks] = await Promise.all([
-        readMachines(this.prisma, ownerId),
-        readSessions(this.prisma, ownerId),
-        readTasks(this.prisma, ownerId),
-        readQuota(this.prisma, ownerId),
+        readMachines(this.prisma, ask),
+        readSessions(this.prisma, account),
+        readTasks(this.prisma, account),
+        readQuota(this.prisma, ask),
         this.probes?.sent(id) ?? [],
       ]);
       // The question being answered says whether its answer may carry a card (Q3: never for an access token).
       const asked = messagesOf(row.messages).filter((m) => m.role === 'user').pop();
       const cards = !asked?.noCards;
-      const settings = settingsView((user?.preferences ?? {}) as Record<string, unknown>).map(({ key, title, value }) => ({ key, title, value }));
+      // The settings are the person's own account's: asked in a team, there is none a card could change.
+      const settings = ask.ownerId === ownerId
+        ? settingsView((user?.preferences ?? {}) as Record<string, unknown>).map(({ key, title, value }) => ({ key, title, value }))
+        : [];
+      const earlier = messagesOf(row.messages);
+      const offered = cards ? (await this.feedback?.list(ownerId, id, earlier)) ?? [] : [];
+      const receiver = cards && !!this.feedback && (await helpAdminFor(this.prisma, ownerId)) !== null;
       const answered = await askDeepSeek({
         library: helpAskLibraryPrompt(articles, language),
         context: helpAskContextPrompt({
@@ -393,14 +409,22 @@ export class HelpAsk {
           page: readPageOrNull(row.page),
           now: new Date(),
           checks,
-          ...(cards ? { proposals: proposalRules(settings) } : {}),
+          ...(cards ? { proposals: proposalRules(settings, {
+            feedback: offered.map(({ feedback, title, state }) => ({ feedback, title, sent: state === 'sent' })),
+            receiver,
+            // After this answer, a question is taken while appendQuestion finds room for it and its own answer.
+            questionsLeft: Math.max(0, Math.floor((HELP_ASK_MAX_MESSAGES - 1 - earlier.length) / 2)),
+          }) } : {}),
         }),
         messages: messagesOf(row.messages),
         language,
       }, process.env, draft.write);
       // A proposal line is taken out of every answer; it becomes a card only where cards are allowed.
-      const { text, proposal } = splitProposal(answered);
-      const card = cards && proposal ? await this.cardFor(ownerId, id, proposal) : null;
+      const { text: said, proposal, brokenFeedback } = splitProposal(answered);
+      const card = cards && proposal ? await this.cardFor(ownerId, id, proposal, language, account) : null;
+      // The person answered questions for a report: one that could not be drafted says so.
+      const lost = cards && !card && (brokenFeedback || proposal?.kind === 'send-feedback');
+      const text = lost ? `${said}\n\n${uiTranslator(language).t('server.helpAskFeedbackDraftFailed')}`.trim() : said;
       reply = { role: 'assistant', text, classifiedContext: true, at: new Date().toISOString(), ...(card ? { card } : {}) };
     } catch (error) {
       if (!(error instanceof HelpAskAnswerFailed)) this.logger.error(`Ask ${id}: ${(error as Error).message}`);
@@ -465,13 +489,14 @@ export class HelpAsk {
    * The card a proposal becomes, written by the server from the object it names, or null when the object is not the
    * person's or the action does not apply: the answer then stands without a card. A failure here never costs the answer.
    */
-  private async cardFor(ownerId: string, askId: string, proposal: GuideProposal): Promise<GuideCard | null> {
+  private async cardFor(ownerId: string, askId: string, proposal: GuideProposal, language: UiLanguage, account: WorkReader): Promise<GuideCard | null> {
     try {
       if (proposal.kind === 'check-machine') {
-        const offer = typeof proposal.fields.machineId === 'string' ? await this.probes?.offer(ownerId, proposal.fields.machineId) : null;
+        const offer = typeof proposal.fields.machineId === 'string' ? await this.probes?.offer(viewerFrom(account).ownerId, proposal.fields.machineId) : null;
         return offer ? { kind: 'check-machine', offer } : null;
       }
-      return (await this.actions?.propose(ownerId, askId, proposal)) ?? null;
+      if (proposal.kind === 'send-feedback') return (await this.feedback?.offer(ownerId, proposal.fields, language)) ?? null;
+      return (await this.actions?.propose(ownerId, askId, proposal, account)) ?? null;
     } catch (error) {
       this.logger.warn(`a ${proposal.kind} proposal made no card: ${(error as Error).message}`);
       return null;
@@ -492,37 +517,29 @@ export class HelpAsk {
    * none when the caller is an administrator (they are who a question goes to), or when there is no other.
    */
   private async adminFor(ownerId: string): Promise<{ id: string; name: string } | null> {
-    const caller = await this.prisma.user.findUnique({ where: { id: ownerId }, select: { role: true } });
-    if (!caller || caller.role === 'ADMIN') return null;
-    return this.prisma.user.findFirst({
-      where: { role: 'ADMIN', disabledAt: null, id: { not: ownerId } },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      select: { id: true, name: true },
-    });
+    const admin = await helpAdminFor(this.prisma, ownerId);
+    return admin && !admin.self ? { id: admin.id, name: admin.name } : null;
   }
 
   /** Count choices, never reads of the Still stuck panel. Leave updated_at (the answer clock) alone. */
-  async recordStuck(ownerId: string, id: string, choice: 'retry' | 'github' | 'admin'): Promise<void> {
+  async recordStuck(ownerId: string, id: string, choice: 'retry' | 'admin'): Promise<void> {
     const written = await this.prisma.$executeRaw`
       UPDATE help_ask_conversation
          SET stuck_retry = stuck_retry + (${choice} = 'retry')::int,
-             stuck_github = stuck_github + (${choice} = 'github')::int,
              stuck_admin = stuck_admin + (${choice} = 'admin')::int
        WHERE id = ${id}::uuid AND owner_id = ${ownerId}::uuid`;
     if (!written) throw new NotFoundException(humanErrorBody('no such question', 'server.errHelpAskNotFound'));
   }
 
-  /** GET /api/help/ask/:id/stuck: who Ask your admin sends to, whether it was sent, and what a report carries. */
+  /** GET /api/help/ask/:id/stuck: who Ask your admin sends to, and whether it was sent. */
   async stuck(ownerId: string, id: string): Promise<HelpAskStuck> {
-    const [row, admin, workspaces] = await Promise.all([
+    const [row, admin] = await Promise.all([
       this.own(ownerId, id),
       this.adminFor(ownerId),
-      this.prisma.workspace.findMany({ where: { ownerId }, select: { name: true, repoUrl: true, machines: { where: { deletedAt: null }, select: { workDir: true } } } }),
     ]);
     return {
       admin: admin ? { name: admin.name } : null,
       sentToAdmin: row.sentToAdminAt ? { adminName: row.admin?.name ?? 'your admin', at: row.sentToAdminAt.toISOString() } : null,
-      report: { repository: releaseRepository(), privateNames: privateNamesOf(workspaces) },
     };
   }
 
@@ -574,14 +591,6 @@ export class HelpAsk {
   }
 }
 
-function readPageOrNull(value: Prisma.JsonValue | null): ReturnType<typeof readHelpAskPage> {
-  try {
-    return readHelpAskPage(value);
-  } catch {
-    return null;
-  }
-}
-
 /** How many exchanges, and how many characters of each, an admin's task carries. */
 const ADMIN_EXCHANGES = 20;
 const ADMIN_ANSWER_CHARS = 8_000;
@@ -614,38 +623,6 @@ export function adminTaskDescription(input: {
   return lines.join('\n');
 }
 
-/** `owner/repo` on GitHub the instance's release came from: ORBIT_RELEASE_REPOSITORY, else Orbit's own. */
-export function releaseRepository(env: NodeJS.ProcessEnv = process.env): string {
-  const named = env.ORBIT_RELEASE_REPOSITORY?.trim().replace(/^https:\/\/github\.com\//u, '').replace(/\.git$|\/+$/gu, '');
-  return named && /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/u.test(named) ? named : ORBIT_RELEASE_REPOSITORY_DEFAULT;
-}
-
 function publicOrigin(): string {
   return (process.env.PUBLIC_ORIGIN?.trim() || 'http://localhost:2086').replace(/\/+$/u, '');
-}
-
-/**
- * The words that name the person's code, for a GitHub report to leave out: each workspace's name, its machine directories and their folder names,
- * and its repository as `owner/repo` and `repo`. Shorter than three characters is not a name a report could be
- * told by, and would cut ordinary words.
- */
-export function privateNamesOf(workspaces: { name: string; machines: { workDir: string }[]; repoUrl: string | null }[]): string[] {
-  const names = new Set<string>();
-  const add = (value: string | null | undefined) => {
-    const v = value?.trim();
-    if (v && v.length >= 3) names.add(v);
-  };
-  for (const ws of workspaces) {
-    add(ws.name);
-    for (const { workDir } of ws.machines) {
-      add(workDir);
-      add(workDir.replace(/[\\/]+$/u, '').split(/[\\/]/u).pop());
-    }
-    const repo = ws.repoUrl?.trim().replace(/\.git$/u, '').match(/[:/]([^/:]+)\/([^/:]+)$/u);
-    if (repo) {
-      add(`${repo[1]}/${repo[2]}`);
-      add(repo[2]);
-    }
-  }
-  return [...names].sort((a, b) => b.length - a.length);
 }

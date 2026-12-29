@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -54,10 +55,7 @@ func (rig *startupReclaimRig) attach(ids ...string) []reclaimedStart {
 	if err != nil || len(setAside) > 0 {
 		rig.t.Fatalf("attach of %v: set aside %v, err %v", ids, setAside, err)
 	}
-	for _, pending := range recovered {
-		rig.startSession(pending.job, pending.initiallyActive)
-		pending.endTakeover()
-	}
+	startAttached(rig.pool, recovered, func(p reclaimedStart) { rig.startSession(p.job, p.initiallyActive) }, nil, nil, nil).wait()
 	return recovered
 }
 
@@ -235,6 +233,83 @@ func TestAnAttachedSessionIsTheSupervisorItsLaterClaimWakes(t *testing.T) {
 	requireOneActiveSupervisor(t, rig, dormant)
 	if n := fake.takeoversOf(dormant); n != 2 {
 		t.Fatalf("the session was taken over %d times, want twice: the attach's, then the claim's", n)
+	}
+}
+
+// Attached sessions whose starts hang on their checkouts hold no claim up. On 2026-12-29 the claim loop started 200 of
+// them itself, one after another, for 17 minutes. Every worker is stuck here: the attach has returned all the same, a
+// claim for a session no worker has come to starts it at once and only once, and the reconciliations stay shut until
+// the last start has ended.
+func TestAnAttachWithSlowStartsHoldsNoClaimUp(t *testing.T) {
+	pool := newSessionPool(4)
+	const sessions = reclaimStartWorkers + 2
+	release := make(chan struct{})
+	entered := make(chan string, sessions)
+	var mu sync.Mutex
+	starts := map[string]int{}
+	fences := map[string]bool{}
+	var recovered []reclaimedStart
+	for i := 0; i < sessions; i++ {
+		id := idleTestID(i)
+		recovered = append(recovered, reclaimedStart{job: poolJob(id), status: stAwaitingInput, endTakeover: func() {
+			mu.Lock()
+			defer mu.Unlock()
+			fences[id] = true
+		}})
+	}
+	claimed := idleTestID(sessions - 1)
+	finished := make(chan struct{})
+	returned := make(chan *reclaimStarter, 1)
+	go func() {
+		returned <- startAttached(pool, recovered, func(p reclaimedStart) {
+			mu.Lock()
+			starts[p.job.SessionID]++
+			mu.Unlock()
+			if p.job.SessionID != claimed {
+				entered <- p.job.SessionID
+				<-release
+			}
+			pool.register(p.job, func() {}, false)
+		}, nil, nil, func() { close(finished) })
+	}()
+	var starter *reclaimStarter
+	select {
+	case starter = <-returned:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the attach waits for its sessions' starts: the claim loop would be held behind them")
+	}
+	for i := 0; i < reclaimStartWorkers; i++ {
+		select {
+		case <-entered:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the workers did not start the attached sessions")
+		}
+	}
+	if !pool.canClaim() || starter.finished() {
+		t.Fatalf("canClaim %v, finished %v with cold starts under way, want true and false", pool.canClaim(), starter.finished())
+	}
+	settled := make(chan struct{})
+	go func() { starter.settle(claimed); close(settled) }()
+	select {
+	case <-settled:
+	case <-time.After(10 * time.Second):
+		t.Fatal("a claim for an attached session waited for the sessions ahead of it")
+	}
+	if !pool.ids()[claimed] {
+		t.Fatal("the claimed session has no supervisor after settling")
+	}
+	close(release)
+	select {
+	case <-finished:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the attach never finished")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, p := range recovered {
+		if id := p.job.SessionID; starts[id] != 1 || !fences[id] || pool.isReclaiming(id) {
+			t.Errorf("session %s: %d starts, fence ended %v, still reclaiming %v", id, starts[id], fences[id], pool.isReclaiming(id))
+		}
 	}
 }
 
@@ -551,7 +626,7 @@ func TestRunLoopAttachesWhatTheHeartbeatNames(t *testing.T) {
 		t.Fatal("runLoop's claim loop was not found")
 	}
 	inLoop := body[loop:]
-	at := strings.Index(inLoop, "if attachments.waiting() && !claims.kept() && startupStarts.finished() {")
+	at := strings.Index(inLoop, "if attachments.waiting() && !claims.kept() && startsEnded() {")
 	if at < 0 {
 		t.Fatal("the claim loop does not attach under the reconciliations' gates")
 	}
@@ -559,14 +634,20 @@ func TestRunLoopAttachesWhatTheHeartbeatNames(t *testing.T) {
 	for _, want := range []string{
 		"reclaimNamedSessions(loopCtx, t, pool.reclaimStates, prepareTakeover, attachIDs, false)",
 		"retrySetAside(skipped)",
-		"admitReclaimed(pending)",
-		"startSession(pending.job, pending.initiallyActive)",
-		"pending.endTakeover()",
+		"attachStarts = startAttached(pool, recovered, startAttachedSession,",
+		"pool.waitReclaimPermit(loopCtx, turnMemory)",
+		"reclaimDeferred.started(id, beatNow)",
 		"beatNow()",
 	} {
 		if !strings.Contains(block, want) {
 			t.Errorf("the claim loop's attach does not run %q", want)
 		}
+	}
+	if strings.Contains(block, "startSession(") {
+		t.Error("the attach starts its sessions on the claim loop again, holding every claim behind their checkouts")
+	}
+	if settle := strings.Index(inLoop, "attachStarts.settle(job.SessionID)"); settle < 0 || settle > strings.Index(inLoop, "endTakeover, prepareErr := prepareTakeover(job)") {
+		t.Error("a claimed session is taken over before its attach's start has settled")
 	}
 	if !strings.Contains(inLoop, "reclaimNamedSessions(loopCtx, t, pool.reclaimStates, prepareTakeover, retryIDs, true)") ||
 		strings.Contains(inLoop, "reclaimMissingSessions(") {

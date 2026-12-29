@@ -696,7 +696,8 @@ const landingStepMutationScript = `set -e
 git rev-parse HEAD
 git status --porcelain --untracked-files=no`
 
-// landingStepCommandArgv runs the command as the host does, under `bash -lc`, or `sh -c` in an image without bash.
+// landingStepCommandArgv runs the command as the host does, under `bash -lc`, or `sh -c` in an image without bash,
+// with the image's PATH kept over the login profile's (sandboxCommandScript).
 // On macOS it is bash as a login shell, and on Windows PowerShell 7, as bg_run {sandbox} runs a command there.
 func landingStepCommandArgv(kind, command string) []string {
 	switch kind {
@@ -705,5 +706,5 @@ func landingStepCommandArgv(kind, command string) []string {
 	case landingStepKindWindows:
 		return append(append([]string{}, windowsPwsh...), windowsCommandScript(command))
 	}
-	return []string{"sh", "-c", `if command -v bash >/dev/null 2>&1; then exec bash -lc "$1"; else exec sh -c "$1"; fi`, "landing-step", command}
+	return []string{"sh", "-c", sandboxCommandScript, "landing-step", command}
 }

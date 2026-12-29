@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -133,6 +135,42 @@ describe('CandidateReceiptCard Sandbox badge (agent-first-landing.md §6.4.1)', 
     const badge = badgeOf(render(candidate([shellStep('box', { sandbox: { kind: 'macos' } })])), 'box');
     expect(badge?.textContent).toBe('Sandbox· macOS');
     expect(badge?.getAttribute('title')).toBe('Runs in a fresh Orbit sandbox: macOS');
+  });
+
+  it('keeps the badge to one word on a details line, and names the image in the opened check', () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const step = shellStep('box', { integrationJobId: null, sandbox: { image: 'ghcr.io/acme/ci-node:22-bookworm', cpu: 2 } });
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    act(() => root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <CandidateReceiptCard candidate={candidate([step])} projectId="P" variant="inline" now={NOW} details />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    ));
+    expect(badgeOf(host, 'box')?.textContent).toBe('Sandbox');
+    act(() => host.querySelector<HTMLButtonElement>('.candidate-step-toggle')!.click());
+    expect(host.querySelector('[data-step-opened="box"]')?.textContent)
+      .toContain('Runs in a fresh Orbit sandbox: ghcr.io/acme/ci-node:22-bookworm · 2 CPU');
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  });
+
+  it('says how long a check has been quiet once on a details line', () => {
+    const step = shellStep('box', { status: 'RUNNING', finishedAt: null, quiet: true, quietSeconds: 1860, sandbox: {} });
+    const host = document.createElement('div');
+    host.innerHTML = renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <CandidateReceiptCard
+            candidate={candidate([step], { currentJobId: 'job-box', currentJobState: 'RUNNING' })}
+            projectId="P" variant="inline" now={NOW} details
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(host.querySelector('.candidate-step-line [data-quiet="true"]')?.textContent).toBe('Quiet for 31m');
   });
 
   it('titles a STEP_SANDBOX_FAILED candidate by the sandbox, not as a failed shell check', () => {

@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import type {
-  GuideActionCard, GuideCard, GuideCheck, GuideCheckCollectBody, GuideProbeFacts, HelpArticleMeta, HelpAskConversation, HelpAskCreateBody, HelpAskList, HelpAskMessage,
+  GuideActionCard, GuideCard, GuideCheck, GuideCheckCollectBody, GuideFeedbackCard, GuideFeedbackSendBody, GuideProbeFacts, HelpArticleMeta, HelpAskConversation, HelpAskCreateBody, HelpAskList, HelpAskMessage,
   HelpAskPage,
 } from '@orbit/shared';
 import { api } from '../../api';
@@ -69,6 +69,10 @@ export const approveGuideAction = (askId: string, actionId: string) =>
 /** POST /api/help/ask/:id/actions/:actionId/dismiss: the owner's no; nothing is carried out. Answers the Ask. */
 export const dismissGuideAction = (askId: string, actionId: string) =>
   api<HelpAskConversation>(`/help/ask/${askId}/actions/${actionId}/dismiss`, { method: 'POST' });
+
+/** POST /api/help/ask/:id/feedback/:feedbackId: Send. The report becomes a task of an admin's. Answers the Ask. */
+export const sendGuideFeedback = (askId: string, feedbackId: string, body: GuideFeedbackSendBody) =>
+  api<HelpAskConversation>(`/help/ask/${askId}/feedback/${feedbackId}`, { method: 'POST', body });
 
 /** A fact's name as words: `signedIn` reads "signed in". */
 const factName = (key: string) => key.replace(/([a-z0-9])([A-Z])/gu, '$1 $2').toLowerCase();
@@ -288,6 +292,12 @@ export function actionUnder(actions: readonly GuideActionCard[], exchange: AskEx
   const card = exchange.card;
   if (!card || !('actionId' in card)) return null;
   return actions.find((action) => action.id === card.actionId) ?? null;
+}
+
+/** The Send feedback card an answer offered, and where it stands. */
+export function feedbackUnder(feedback: readonly GuideFeedbackCard[], exchange: AskExchange): GuideFeedbackCard | null {
+  const card = exchange.card;
+  return card?.kind === 'send-feedback' ? feedback.find((f) => f.id === card.feedbackId) ?? null : null;
 }
 
 /**

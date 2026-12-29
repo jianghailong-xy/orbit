@@ -280,7 +280,7 @@ object CardPreviews {
                 if (pressed == CardVerb.REJECT_CRITERIA) CardRecord(decisionRecorded, CardRecord.Icon.REFUSED, byYou(Sessions.approvalRecordRefused),
                     base?.let { l10n.t(Sessions.approvalRecordSealStays, mapOf("seal" to shortSeal(it, l10n))) })
                 else CardRecord(decisionRecorded, CardRecord.Icon.CHECK, byYou(Sessions.approvalRecordApproved),
-                    response.text("resultingSeal")?.let { resulting -> base?.let { 
+                    response.text("resultingSeal")?.let { resulting -> base?.let {
                         l10n.t(Sessions.approvalRecordResealed, mapOf("from" to shortSeal(it, l10n), "to" to shortSeal(resulting, l10n))) } })
             }
         }

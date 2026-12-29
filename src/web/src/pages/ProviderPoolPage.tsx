@@ -4,6 +4,7 @@ import { AgentProvider } from '@orbit/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { KeyOutlined, PlusOutlined } from '@ant-design/icons';
 import { api } from '../api';
+import { MovePool } from '../components/accounts/MovePool';
 import {
   availabilityOf,
   PoolAccountsModal,
@@ -21,6 +22,7 @@ import { Popconfirm } from '../components/ui/Popconfirm';
 import { Radio, RadioGroup } from '../components/ui/Radio';
 import { Spinner } from '../components/ui/Spinner';
 import { codexLoginPath, isLoginPool, loginName, poolLogins, type CodexLogin } from '../lib/codexLogin';
+import { useManagesAccount, useTeam } from '../lib/accounts';
 import { encodeId, routeId } from '../lib/idCodec';
 import { useLocale } from '../lib/locale';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../lib/providerAdmin';
@@ -39,6 +41,7 @@ import {
   ownsPool,
   poolAccessQuery,
   poolOwner,
+  runsTeamPool,
   SHARED_POOLS_BASE,
   sharedPoolAsProviderPool,
   sharedPoolsQuery,
@@ -58,6 +61,7 @@ export function ProviderPoolPage() {
   const message = useToast();
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const manages = useManagesAccount();
   const location = useLocation();
   const poolId = routeId(useParams().id);
   const pools = useQuery(providerPoolsQuery());
@@ -130,9 +134,11 @@ export function ProviderPoolPage() {
             {t('settings.poolAccountPoolSubtitle', { availability: availabilityOf(pool, refusals, t) })}
           </div>
         </div>
-        <Button variant="primary" disabled={keys.isPending} onClick={() => setAdding(true)}>
-          {t('settings.poolAddAccount')}
-        </Button>
+        {manages && (
+          <Button variant="primary" disabled={keys.isPending} onClick={() => setAdding(true)}>
+            {t('settings.poolAddAccount')}
+          </Button>
+        )}
       </div>
 
       <div className="re-card pool-card pool-detail" data-pool={pool.id}>
@@ -141,31 +147,33 @@ export function ProviderPoolPage() {
           <span className="re-head-sp" />
           <PoolGauge pool={pool} />
         </div>
-        <PoolMembers pool={pool} refusals={refusals} onRemove={(member) => removeMember.mutate(member)} />
+        <PoolMembers pool={pool} refusals={refusals} onRemove={manages ? (member) => removeMember.mutate(member) : undefined} />
       </div>
 
-      <SettingsSection title={t('settings.dangerZone')} danger className="pool-danger">
-        <SettingsCard>
-          <SettingsRow
-            title={t('settings.poolDeletePool')}
-            description={t('settings.poolDeleteAccountsStay')}
-            control={
-              <Popconfirm
-                title={t('settings.poolDeleteTitle', { label: pool.label })}
-                description={t('settings.poolDeleteAccountsStay')}
-                confirmText={t('common.delete')}
-                danger
-                onConfirm={() => removePool.mutate()}
-                trigger={
-                  <Button danger loading={removePool.isPending}>
-                    {t('settings.poolDeletePool')}
-                  </Button>
-                }
-              />
-            }
-          />
-        </SettingsCard>
-      </SettingsSection>
+      {manages && (
+        <SettingsSection title={t('settings.dangerZone')} danger className="pool-danger">
+          <SettingsCard>
+            <SettingsRow
+              title={t('settings.poolDeletePool')}
+              description={t('settings.poolDeleteAccountsStay')}
+              control={
+                <Popconfirm
+                  title={t('settings.poolDeleteTitle', { label: pool.label })}
+                  description={t('settings.poolDeleteAccountsStay')}
+                  confirmText={t('common.delete')}
+                  danger
+                  onConfirm={() => removePool.mutate()}
+                  trigger={
+                    <Button danger loading={removePool.isPending}>
+                      {t('settings.poolDeletePool')}
+                    </Button>
+                  }
+                />
+              }
+            />
+          </SettingsCard>
+        </SettingsSection>
+      )}
 
       {adding && <PoolAccountsModal rows={keys.data ?? []} pool={pool} onClose={() => setAdding(false)} />}
     </div>
@@ -210,7 +218,10 @@ function CodexPoolPage({
   const navigate = useNavigate();
   const pool = own ? (access ? ownPoolWithAccess(own, access, t) : own) : sharedPoolAsProviderPool(access!, t);
   const mine = !access || ownsPool(access);
-  const people = !!access && hasPeople(access);
+  const team = useTeam();
+  // Whose it is to delete: its owner's, and a team's pool its admins'.
+  const deletes = mine || (!!access && runsTeamPool(access));
+  const people = !!access && (hasPeople(access) || !!access.team);
   const logins = own ? poolLogins(own) : (access?.logins ?? []);
   const keys = access?.keys ?? [];
   // How many ChatGPT accounts the pool holds, to whoever reads it — what the card says about them is the
@@ -257,21 +268,23 @@ function CodexPoolPage({
   // shared pools page where its keys are — and anybody else leaves it.
   const goOut = useMutation({
     mutationFn: () =>
-      !mine
+      !deletes
         ? api(`${at}/leave`, { method: 'POST' })
         : api(own ? `/providers/pools/${encodeId(pool.id)}` : at, { method: 'DELETE' }),
     onSuccess: () => {
       refresh();
-      message.success(mine ? t('settings.poolDeletedToast') : t('settings.poolLeftPoolToast', { label: pool.label }));
+      message.success(deletes ? t('settings.poolDeletedToast') : t('settings.poolLeftPoolToast', { label: pool.label }));
       navigate('/settings/providers/pools');
     },
-    onError: (e: Error) => message.error(mine ? t('settings.poolDeleteFailed') : t('settings.poolLeaveFailed'), e.message),
+    onError: (e: Error) => message.error(deletes ? t('settings.poolDeleteFailed') : t('settings.poolLeaveFailed'), e.message),
   });
 
   // What deleting it takes off the Orbit server: its ChatGPT sign-ins, its API keys, or both.
   const hasSignIns = !!own && (logins.length > 0 || keys.length === 0);
   const hasApiKeys = !own || keys.length > 0;
-  const outNote = !mine
+  const outNote = access?.team
+    ? `Its API keys and ChatGPT sign-ins are deleted from the Orbit server, and nobody in ${team?.name ?? 'the team'} can run on it.`
+    : !mine
     ? t('settings.poolLeaveNote')
     : hasSignIns && hasApiKeys
       ? logins.length === 1
@@ -284,7 +297,9 @@ function CodexPoolPage({
         : t(people ? 'settings.poolDeleteNoteKeysShared' : 'settings.poolDeleteNoteKeysAlone');
   const owner = access ? poolOwner(access) : undefined;
   // Who can use it, and what each of them runs on — the first thing said of a pool after what it is.
-  const who = !mine
+  const who = access?.team
+    ? `Everyone in ${team?.name ?? 'the team'}`
+    : !mine
     ? t('settings.poolWhose', { owner: owner?.name ?? '' })
     : people
       ? t('settings.poolMeAndOthers', { count: access!.people.length - 1 })
@@ -312,7 +327,7 @@ function CodexPoolPage({
             {people && <span className="re-chip pool-shared-chip">{t('settings.poolChipShared')}</span>}
           </div>
           <div className="pool-sub">
-            {t('settings.poolCodexPoolTitle')} · <b>{who}</b> · {!mine && `${t('settings.poolCountPeople', { count: access!.people.length })} · `}
+            {t('settings.poolCodexPoolTitle')} · <b>{who}</b> · {!mine && !access?.team && `${t('settings.poolCountPeople', { count: access!.people.length })} · `}
             {availabilityOf(pool, NO_REFUSALS, t)} · {how}
           </div>
         </div>
@@ -341,7 +356,7 @@ function CodexPoolPage({
       <div className="re-card pool-card pool-detail" data-pool={pool.id}>
         <div className="re-head">
           <span className="re-runner">
-            {t('settings.poolAccountsHeader')}{mine && <span className="pool-head-count">{pool.members.length}</span>}
+            {t('settings.poolAccountsHeader')}{(mine || access?.team) && <span className="pool-head-count">{pool.members.length}</span>}
           </span>
           <span className="re-head-sp" />
           <PoolGauge pool={pool} />
@@ -371,28 +386,33 @@ function CodexPoolPage({
         />
       )}
 
-      <SettingsSection title={t('settings.dangerZone')} danger className="pool-danger">
-        <SettingsCard>
-          <SettingsRow
-            title={mine ? t('settings.poolDeletePool') : t('settings.poolLeavePool')}
-            description={<span className="pool-danger-note">{outNote}</span>}
-            control={
-              <Popconfirm
-                title={mine ? t('settings.poolDeleteTitle', { label: pool.label }) : t('settings.poolLeaveTitle', { label: pool.label })}
-                description={outNote}
-                confirmText={mine ? t('common.delete') : t('settings.poolLeave')}
-                danger
-                onConfirm={() => goOut.mutate()}
-                trigger={
-                  <Button danger loading={goOut.isPending}>
-                    {mine ? t('settings.poolDeletePool') : t('settings.poolLeavePool')}
-                  </Button>
-                }
-              />
-            }
-          />
-        </SettingsCard>
-      </SettingsSection>
+      {access && <MovePool pool={access} />}
+
+      {/* Nobody leaves a team's pool by itself: they are in it as long as they are in the team. */}
+      {(deletes || !access?.team) && (
+        <SettingsSection title={t('settings.dangerZone')} danger className="pool-danger">
+          <SettingsCard>
+            <SettingsRow
+              title={deletes ? t('settings.poolDeletePool') : t('settings.poolLeavePool')}
+              description={<span className="pool-danger-note">{outNote}</span>}
+              control={
+                <Popconfirm
+                  title={deletes ? t('settings.poolDeleteTitle', { label: pool.label }) : t('settings.poolLeaveTitle', { label: pool.label })}
+                  description={outNote}
+                  confirmText={deletes ? t('common.delete') : t('settings.poolLeave')}
+                  danger
+                  onConfirm={() => goOut.mutate()}
+                  trigger={
+                    <Button danger loading={goOut.isPending}>
+                      {deletes ? t('settings.poolDeletePool') : t('settings.poolLeavePool')}
+                    </Button>
+                  }
+                />
+              }
+            />
+          </SettingsCard>
+        </SettingsSection>
+      )}
 
       {dialog?.kind === 'choose' && (
         <AddAccountModal

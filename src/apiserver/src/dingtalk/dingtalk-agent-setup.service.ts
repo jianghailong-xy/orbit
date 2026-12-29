@@ -24,13 +24,13 @@ export class DingTalkAgentSetupService {
   ) {}
 
   /** Whether `start` has somewhere to run now. */
-  async isReady(ownerId: string): Promise<boolean> {
-    return (await browserSetupTarget(this.prisma, this.browserGate, ownerId)) !== null;
+  async isReady(ownerId: string, actorId: string): Promise<boolean> {
+    return (await browserSetupTarget(this.prisma, this.browserGate, ownerId, actorId)) !== null;
   }
 
-  async start(ownerId: string): Promise<DingTalkAgentSetupResponse> {
+  async start(ownerId: string, actorId: string): Promise<DingTalkAgentSetupResponse> {
     if (!(await this.apps.allowed())) throw new ForbiddenException({ code: DINGTALK_NOT_ALLOWED, message: DINGTALK_NOT_ALLOWED_MESSAGE });
-    const target = await browserSetupTarget(this.prisma, this.browserGate, ownerId);
+    const target = await browserSetupTarget(this.prisma, this.browserGate, ownerId, actorId);
     if (!target) {
       throw new ConflictException({
         code: DINGTALK_AGENT_SETUP_UNAVAILABLE,
@@ -54,7 +54,7 @@ export class DingTalkAgentSetupService {
         assignedRunnerId: target.runnerId,
         prompt,
         title,
-      });
+      }, { requestedById: actorId });
       return { sessionId: created.id, workspaceId: target.workspaceId, workspaceName: target.workspaceName, title };
     } catch (error) {
       if (isEngineSignedOut(error)) {

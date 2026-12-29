@@ -3,6 +3,7 @@ import { api, ApiError, authedFetch } from '../api';
 import { sha256Hex } from './sha256';
 import { DRIVE_STORAGE_FULL, driveFullMessage } from './drive';
 import { currentTranslator, englishTranslator, type Translator } from './locale';
+import { pinnedAccount, pinnedHeaders } from './accounts';
 
 /**
  * Resumable uploads into the drive (docs/drive-technical-design.md §4.1, board 02-web frame 3): each file is
@@ -37,10 +38,12 @@ export interface DriveUpload {
   rate: number | null;
   entryId: string | null;
   file: File | null;
+  /** The account it was started in, which it goes on in whichever one the tab is in by then. */
+  accountId?: string | null;
 }
 
 /** The fields kept across a reload. */
-type Kept = Pick<DriveUpload, 'key' | 'name' | 'size' | 'lastModified' | 'parentId' | 'parentName' | 'relativePath' | 'dropKey' | 'uploadId'>;
+type Kept = Pick<DriveUpload, 'key' | 'name' | 'size' | 'lastModified' | 'parentId' | 'parentName' | 'relativePath' | 'dropKey' | 'uploadId' | 'accountId'>;
 
 const STORAGE_KEY = 'orbit:drive-uploads';
 const DROPS_KEY = 'orbit:drive-upload-drops';
@@ -89,8 +92,8 @@ function keep(): void {
     localStorage.setItem(
       STORAGE_KEY,
       JSON.stringify(
-        open.map(({ key, name, size, lastModified, parentId, parentName, relativePath, dropKey, uploadId }) => ({
-          key, name, size, lastModified, parentId, parentName, relativePath, dropKey, uploadId,
+        open.map(({ key, name, size, lastModified, parentId, parentName, relativePath, dropKey, uploadId, accountId }) => ({
+          key, name, size, lastModified, parentId, parentName, relativePath, dropKey, uploadId, accountId,
         })),
       ),
     );
@@ -136,7 +139,8 @@ export function addUploads(requests: UploadRequest[]): void {
         u.size === request.file.size &&
         u.lastModified === request.file.lastModified &&
         u.parentId === request.parentId &&
-        u.relativePath === relativePath,
+        u.relativePath === relativePath &&
+        (!u.accountId || u.accountId === pinnedAccount()),
     );
     if (waiting) {
       uploads = uploads.map((u) => (u.key === waiting.key ? { ...u, file: request.file, status: 'queued', error: null } : u));
@@ -160,6 +164,7 @@ export function addUploads(requests: UploadRequest[]): void {
         rate: null,
         entryId: null,
         file: request.file,
+        accountId: pinnedAccount(),
       },
     ];
   }
@@ -196,7 +201,7 @@ export function cancelUpload(key: string): void {
   if (running?.key === key) running.abort.abort();
   uploads = uploads.filter((u) => u.key !== key);
   emit();
-  if (upload.uploadId) void api(`/drive/uploads/${encodeURIComponent(upload.uploadId)}`, { method: 'DELETE' }).catch(() => {});
+  if (upload.uploadId) void api(`/drive/uploads/${encodeURIComponent(upload.uploadId)}`, { method: 'DELETE', headers: pinnedHeaders(upload.accountId) }).catch(() => {});
 }
 
 /** Clear the finished rows from the tray. */
@@ -288,6 +293,7 @@ async function send(key: string, signal: AbortSignal): Promise<void> {
 async function sendOnce(key: string, signal: AbortSignal): Promise<{ id: string }> {
   let upload = find(key)!;
   const file = upload.file!;
+  const headers = pinnedHeaders(upload.accountId);
   let arrived: Map<number, number> = new Map();
   let chunkSize = 8 * 1024 * 1024;
   if (upload.uploadId) {
@@ -297,7 +303,7 @@ async function sendOnce(key: string, signal: AbortSignal): Promise<{ id: string 
         chunks: Array<{ idx: number; sizeBytes: number }>;
         completed: boolean;
         entryId: string | null;
-      }>(`/drive/uploads/${encodeURIComponent(upload.uploadId)}`);
+      }>(`/drive/uploads/${encodeURIComponent(upload.uploadId)}`, { headers });
       if (status.completed && status.entryId) return { id: status.entryId };
       chunkSize = status.chunkSize;
       arrived = new Map(status.chunks.map((c) => [c.idx, c.sizeBytes]));
@@ -312,6 +318,7 @@ async function sendOnce(key: string, signal: AbortSignal): Promise<{ id: string 
     const dropRootId = upload.dropKey ? drops[upload.dropKey] : undefined;
     const opened = await api<{ id: string; chunkSize: number; dropRootId: string | null }>('/drive/uploads', {
       method: 'POST',
+      headers,
       body: {
         ...(upload.parentId ? { parentId: upload.parentId } : {}),
         name: upload.name,
@@ -341,7 +348,7 @@ async function sendOnce(key: string, signal: AbortSignal): Promise<{ id: string 
       try {
         const res = await authedFetch(`/api/drive/uploads/${encodeURIComponent(uploadId)}/chunks/${idx}`, {
           method: 'PUT',
-          headers: { 'content-type': 'application/octet-stream', 'x-orbit-chunk-sha256': sha256 },
+          headers: { ...headers, 'content-type': 'application/octet-stream', 'x-orbit-chunk-sha256': sha256 },
           body: chunk,
           signal,
         });
@@ -360,7 +367,7 @@ async function sendOnce(key: string, signal: AbortSignal): Promise<{ id: string 
     const seconds = (Date.now() - started) / 1000;
     patch(key, { sentBytes: sent, rate: seconds > 0 ? sentThisRun / seconds : null });
   }
-  return api<{ id: string }>(`/drive/uploads/${encodeURIComponent(uploadId)}/complete`, { method: 'POST' });
+  return api<{ id: string }>(`/drive/uploads/${encodeURIComponent(uploadId)}/complete`, { method: 'POST', headers });
 }
 
 /** For tests: forget every upload and what was kept. */

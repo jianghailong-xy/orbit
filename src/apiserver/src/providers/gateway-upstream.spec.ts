@@ -88,7 +88,7 @@ function tokenRow(name: string, baseUrl: string) {
     },
     session: {
       status: 'RUNNING', ownerId: USER, provider: `key-${name}`, engine: 'claude', model: 'gpt-5.1', completedAt: null,
-      deletedAt: null, cancelRequestedAt: null, endReason: null, owner: { disabledAt: null },
+      deletedAt: null, cancelRequestedAt: null, endReason: null, owner: { user: { disabledAt: null } },
     },
   };
 }

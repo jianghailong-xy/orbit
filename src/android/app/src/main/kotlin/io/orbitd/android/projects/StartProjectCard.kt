@@ -55,6 +55,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import io.orbitd.android.cards.CardPreviewView
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.teams.AnswersToStrip
+import io.orbitd.android.teams.LocalCardAnswerer
+import io.orbitd.android.teams.ReviewHandOverLink
 import io.orbitd.android.core.i18n.generated.Common
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.translation.CardTranslationFoot
@@ -92,8 +95,9 @@ internal fun StartProjectCard(
     translationFoot: (@Composable () -> Unit)? = null,
 ) {
     val startWords = StartProjectWords(LocalOrbitL10n.current)
-    val editable = enabled && standing == StartProjectCopy.Standing.LIVE && !starting
-    val startEnabled = enabled && !starting && standing == StartProjectCopy.Standing.LIVE && draft.complete
+    val answersHere = LocalCardAnswerer.current == null
+    val editable = enabled && answersHere && standing == StartProjectCopy.Standing.LIVE && !starting
+    val startEnabled = enabled && answersHere && !starting && standing == StartProjectCopy.Standing.LIVE && draft.complete
     val focus = remember { FocusRequester() }
     // Enter starts the project while the review is open, and only here (section 6); a field that takes Enter itself keeps it.
     if (!recorded) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -144,7 +148,7 @@ internal fun StartProjectCard(
             } else {
                 startWords.barCaption(!hasCoordinator, plan.startsNow, criteria.size, startWords.shortSeal(request.criteriaDigest))
             }
-            if (!recorded) StartReviewFooter(layout, standing, error, startEnabled, onStart, onChatAbout, chatEnabled && criteria.isNotEmpty(), tag, startTag,
+            if (!recorded) StartReviewFooter(layout, standing, error, startEnabled, onStart, onChatAbout, chatEnabled && answersHere && criteria.isNotEmpty(), tag, startTag,
                 footerCaption)
         }
     }
@@ -194,6 +198,7 @@ private fun StartReviewFooter(layout: StartProjectCopy.ReviewLayout, standing: S
     HorizontalDivider()
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).navigationBarsPadding()
         .padding(horizontal = StartReviewPadding, vertical = 10.dp).testTag("$tag-footer"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        AnswersToStrip()
         startWords.staleExplanation(standing)?.let {
             Text(it, Modifier.fillMaxWidth().testTag("$tag-stale"), style = MaterialTheme.typography.labelMedium, color = LocalOrbitColors.current.needsYou)
         }
@@ -208,6 +213,7 @@ private fun StartReviewFooter(layout: StartProjectCopy.ReviewLayout, standing: S
                 if (!compact) Text("  ${StartProjectCopy.enterHint}", Modifier.alpha(0.7f).clearAndSetSemantics {})
             }
         }
+        ReviewHandOverLink()
         Text(caption, Modifier.fillMaxWidth().testTag("$tag-caption"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.End)
     }

@@ -3,6 +3,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatScope } from '../auth/pat-scope.decorator';
 import { WikiRolloutGuard } from './wiki-rollout';
 import { WikiSystemModelReads } from './wiki-system-model';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The deployment's System model, on the user door (contract `systemModel.read`): its name and its state, for the
@@ -12,6 +13,7 @@ import { WikiSystemModelReads } from './wiki-system-model';
  */
 @UseGuards(JwtAuthGuard, WikiRolloutGuard)
 @Controller('wiki')
+@ReadsNeither()
 export class WikiSystemModelController {
   constructor(private readonly systemModel: WikiSystemModelReads) {}
 

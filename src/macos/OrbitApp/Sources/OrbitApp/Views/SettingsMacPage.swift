@@ -9,6 +9,8 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
     case general, notifications, appearance, storage, sandboxes, profile, sharedLinks, accessTokens, secrets, feishu, github, machines, thisMac
     // Providers (task 357IEEfGVGpReQ3DaE6ob): the web's Providers group.
     case apiKeys, pools, routing
+    // The team on screen (docs/mocks/team-accounts ㉒ ㉕ ㉘).
+    case teamMembers, teamVisibility, teamPushing
     var id: String { rawValue }
 
     func title(l10n: OrbitL10n) -> String {
@@ -29,6 +31,9 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .github: return l10n.t(OrbitL10n.Settings.pageGithub)
         case .machines: return l10n.t(OrbitL10n.Settings.pageMachinesAndModels)
         case .thisMac: return l10n.t(OrbitL10n.Settings.pageThisMac)
+        case .teamMembers: return SettingsHome.title(.teamMembers, l10n: l10n)
+        case .teamVisibility: return SettingsHome.title(.teamVisibility, l10n: l10n)
+        case .teamPushing: return SettingsHome.title(.teamPushing, l10n: l10n)
         }
     }
 
@@ -52,6 +57,9 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .github: return "chevron.left.forwardslash.chevron.right"
         case .machines: return "desktopcomputer"
         case .thisMac: return "laptopcomputer"
+        case .teamMembers: return SettingsHome.systemImage(.teamMembers)
+        case .teamVisibility: return SettingsHome.systemImage(.teamVisibility)
+        case .teamPushing: return SettingsHome.systemImage(.teamPushing)
         }
     }
 
@@ -61,6 +69,8 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .general: return l10n.t(OrbitL10n.Settings.subtitleGeneral)
         // The web's Notifications and Appearance pages have a title and no line under it.
         case .notifications, .appearance, .storage: return ""
+        // Their first block says whose they are.
+        case .teamMembers, .teamVisibility, .teamPushing: return ""
         case .sandboxes: return AccountSandboxes.pageDescription
         case .sharedLinks: return SharedLinksList.subtitle
         case .secrets: return l10n.t(OrbitL10n.Settings.subtitleSecrets)

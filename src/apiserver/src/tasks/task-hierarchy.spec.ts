@@ -61,9 +61,10 @@ function serviceOn(models: Record<string, unknown>, calls: string[] = []) {
       calls.push('publish:affected-rows');
       return [{ id: null, requiresResync: false }];
     }
-    // Labelled by the table it locks: the owner lock is `... FROM "user" ... FOR UPDATE`.
+    // Labelled by the table it locks. The owner lock is two (`lockOwnerTaskGraph`): `... FROM "user" ... FOR NO KEY
+    // UPDATE`, then `... FROM "account" ... FOR UPDATE`.
     calls.push(
-      /FOR UPDATE/i.test(sql) ? `lock:${/FROM\s+"(\w+)"/i.exec(sql)?.[1] ?? '?'}` : `raw:${sql}`,
+      /FOR UPDATE|FROM "user" .* FOR NO KEY UPDATE/i.test(sql) ? `lock:${/FROM\s+"(\w+)"/i.exec(sql)?.[1] ?? '?'}` : `raw:${sql}`,
     );
     // The live-session probe a project move now makes (§12.3 D3 / §13.6 SU8) must answer "no live
     // run" here: none of these cases has one, and a blanket row would refuse every move.
@@ -163,6 +164,7 @@ test('creating a subtask reads its parent under the owner lock, in one transacti
   assert.deepEqual(calls, [
     'BEGIN',
     'lock:user',
+    'lock:account',
     'raw:SELECT 1 FROM "project" WHERE "id" = $1::uuid FOR NO KEY UPDATE',
     'readParent',
     'createTask',
@@ -333,6 +335,7 @@ test('the cycle walk runs inside the locked transaction, not before it', async (
     'reReadTask',
     'BEGIN',
     'lock:user',
+    'lock:account',
     'reReadTask',
     'readParent',
     'walkUp',
@@ -573,6 +576,7 @@ test('batch-create validates every item’s parent under the lock, before writin
   assert.deepEqual(calls, [
     'BEGIN',
     'lock:user',
+    'lock:account',
     'raw:SELECT 1 FROM "project" WHERE "id" = $1::uuid FOR NO KEY UPDATE',
     'readParent',
   ]);
@@ -602,6 +606,7 @@ test('a batch with parents but no dependencies still takes the lock', async () =
   assert.deepEqual(calls, [
     'BEGIN',
     'lock:user',
+    'lock:account',
     'raw:SELECT 1 FROM "project" WHERE "id" = $1::uuid FOR NO KEY UPDATE',
     'createTask',
     'COMMIT',
@@ -628,5 +633,5 @@ test('a batch with neither parents nor dependencies still takes the owner lock',
   // Not for the hierarchy — there is none — but because a batch writes several `task` rows in
   // item order, and rank 10 of the canonical order is what stops two multi-row Task writes from
   // taking the same rows in opposite orders (common/lock-order.ts, I1).
-  assert.deepEqual(calls, ['BEGIN', 'lock:user', 'createTask', 'createTask', 'COMMIT']);
+  assert.deepEqual(calls, ['BEGIN', 'lock:user', 'lock:account', 'createTask', 'createTask', 'COMMIT']);
 });

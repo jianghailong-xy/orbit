@@ -2,6 +2,7 @@ package io.orbitd.android.tasks
 
 import io.orbitd.android.core.protocol.SessionFacts
 import io.orbitd.android.directory.SessionDisplay
+import io.orbitd.android.core.teams.TeamAccounts
 import io.orbitd.android.directory.localizedWord
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.net.ApiError
@@ -260,6 +261,12 @@ object TaskListLogic {
             TaskTime.local(task.text("runAt"), zone, locale, l10n)?.let { return TaskRowPhrase.Starts(it) }
         }
         return null
+    }
+    /** A task's state in a team's row: its word, or what it needs. */
+    fun teamWords(task: JsonObject): Pair<String?, String?> = when (val phrase = rowPhrase(task)) {
+        null -> pill(task).label to null
+        TaskRowPhrase.WaitingForConfirmation -> null to TeamAccounts.NEEDS_YOUR_CONFIRMATION
+        else -> phraseText(task, phrase) to null
     }
     fun phraseText(task: JsonObject, phrase: TaskRowPhrase?, l10n: OrbitL10n = ENGLISH_TASK_WORDS): String {
         val words = TaskListWords(l10n)
@@ -657,9 +664,10 @@ data class TaskJudgmentChip(val isGate: Boolean, val text: String)
 object TaskJudgment {
     fun isGateRow(task: JsonObject) = task.text("completionPolicy") == "VERIFICATION_PASSED" &&
         (task["verifiesTaskId"] == null || task["verifiesTaskId"] is JsonNull)
-    fun chip(task: JsonObject, l10n: OrbitL10n = ENGLISH_TASK_WORDS): TaskJudgmentChip? {
+    fun chip(task: JsonObject, l10n: OrbitL10n = ENGLISH_TASK_WORDS, inTeam: Boolean = false): TaskJudgmentChip? {
         val words = TaskJudgmentWords(l10n)
         if (isGateRow(task)) return TaskJudgmentChip(true, words.gateChip)
+        if (inTeam && task.text("completionCriterion") == "OWNER_CONFIRMED") return TaskJudgmentChip(false, TeamAccounts.JUDGED_BY_PERSON_IN_CHARGE)
         return words.completionCriterionChip[task.text("completionCriterion")]?.let { TaskJudgmentChip(false, it) }
     }
     fun verifierPill(verifier: JsonObject, l10n: OrbitL10n = ENGLISH_TASK_WORDS): TaskPill = when (verifier.text("verdict")) {

@@ -68,6 +68,7 @@ function makeService(f: Fixture) {
   };
   const runner: Record<string, unknown> = {
     id: 'runner-1',
+    ownerId: 'owner-1',
     name: 'build-box',
     displayName: null,
     status: 'ONLINE',

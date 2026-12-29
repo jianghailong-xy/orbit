@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useAnswersToAnother } from './accounts/WorkInCharge';
 
 /**
  * The keyboard, for the cards that ask the reader a question.
@@ -209,7 +210,8 @@ export function useDecisionCardKeys({
   /** The element the card is drawn as — see `useCardKeyClaim`. */
   anchor?: RefObject<Element | null>;
 }): boolean {
-  const owns = useCardKeyClaim(confirmEnabled, anchor);
+  const theirs = useAnswersToAnother();
+  const owns = useCardKeyClaim(confirmEnabled && !theirs, anchor);
   useApproveHotkey(owns, onConfirm, { requireMod: false, anchor });
   return owns;
 }

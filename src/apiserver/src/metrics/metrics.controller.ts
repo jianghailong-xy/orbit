@@ -19,6 +19,7 @@ import { renderWatchMetrics } from '../watches/watch-metrics';
 import { renderWikiModelMetrics } from '../wiki/wiki-model-metrics';
 import { type CapacitySources, capacitySourcesFrom, renderCapacityMetrics } from './capacity-metrics';
 import { renderFleetMetrics } from './fleet-metrics';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * Where the database-conflict counters are read from.
@@ -36,6 +37,7 @@ import { renderFleetMetrics } from './fleet-metrics';
 @UseGuards(JwtAuthGuard)
 @PatForbidden('NO_SCOPE')
 @Controller('metrics')
+@ReadsNeither()
 export class MetricsController {
   private readonly capacity: CapacitySources;
 

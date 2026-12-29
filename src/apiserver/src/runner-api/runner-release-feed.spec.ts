@@ -196,7 +196,11 @@ test('a /dl that never answers is given up on after its two seconds, and stated 
     const feed = new RunnerReleaseFeed(`http://127.0.0.1:${(server.address() as AddressInfo).port}/dl`, { log, policy: POLICY(100) });
     const started = Date.now();
     assert.equal(feed.assignedTo(randomUUID()), null);
-    assert.ok(Date.now() - started < 100, 'asking never waits for the read');
+    // By order, not by the clock: had asking waited for the read, the read would be over and settled() with it.
+    let over = false;
+    void feed.settled().then(() => { over = true; });
+    for (let turn = 0; turn < 20; turn += 1) await null; // microtasks alone: no timer or socket runs in between
+    assert.equal(over, false, 'asking never waits for the read');
     await feed.settled();
     const took = Date.now() - started;
     // Not before its timeout, and not long after: a loaded host can fire the timer seconds late (3.3 s at load ~50),

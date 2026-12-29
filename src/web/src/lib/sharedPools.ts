@@ -76,6 +76,8 @@ export interface SharedPool {
   /** Made on the shared pools page (migration 0321): API keys alone, never a ChatGPT account. False on a
    *  Codex pool of somebody's own (0323), which takes people and keys beside its owner's accounts (0358). */
   shared: boolean;
+  /** A team's pool: its people are the team's members and its admins the team's, changed there (docs/team-design.md §6.2). */
+  team?: boolean;
   /**
    * The ChatGPT accounts the pool holds (migrations 0323/0371), whoever in it signed each one in — its
    * owner or a member — as everyone in the pool reads them: the accounts run every person's sessions
@@ -135,6 +137,9 @@ export const poolOwner = (pool: SharedPool): SharedPoolPerson | undefined =>
 
 /** Whether the viewer is the pool's owner — the page drawn for them — rather than one of the people they added. */
 export const ownsPool = (pool: SharedPool): boolean => pool.people.some((person) => person.you && person.creator);
+
+/** Whether the viewer runs a team's pool: its rules, deleting it, and pausing what is in it. */
+export const runsTeamPool = (pool: SharedPool): boolean => pool.team === true && pool.viewerRole === 'ADMIN';
 
 /** "Me and people I add" rather than "Just me": anybody is in it besides its owner. */
 export const hasPeople = (pool: SharedPool): boolean => pool.people.length > 1;
@@ -363,6 +368,10 @@ export function personShare(pool: SharedPool, person: SharedPoolPerson): number 
 export const canRemoveKey = (pool: SharedPool, key: SharedPoolKey): boolean =>
   key.contributor.you || pool.viewerRole === 'ADMIN';
 
+/** Whether the viewer may pause `key`: who may remove it, and in a team only its admins. */
+export const canPauseKey = (pool: SharedPool, key: SharedPoolKey): boolean =>
+  pool.team ? runsTeamPool(pool) : canRemoveKey(pool, key);
+
 /** Whether the viewer may paste a new secret over `key`: the same two. */
 export const canReplaceKey = canRemoveKey;
 
@@ -378,6 +387,10 @@ export const canAddAccount = (pool: SharedPool): boolean =>
  *  rule (canRemoveKey) for accounts. */
 export const canSignOutAccount = (pool: SharedPool, login: { userId: string }): boolean =>
   login.userId === viewerId(pool) || pool.viewerRole === 'ADMIN';
+
+/** Whether the viewer may pause `login`: who may take it out, and in a team only its admins. */
+export const canPauseAccount = (pool: SharedPool, login: { userId: string }): boolean =>
+  pool.team ? runsTeamPool(pool) : canSignOutAccount(pool, login);
 
 /** Whether the viewer may sign `login` in again: the person who signed it in, and nobody else — not even
  *  the pool's admins, who have no credential for it (migration 0371). */

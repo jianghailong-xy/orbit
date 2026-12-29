@@ -461,4 +461,45 @@ test('canInheritOwnerApprovalForCatchUp binds carry-over to patch digest, policy
     ...baseInput,
     approvedAncestors: [{ ...passAncestor, approvedPatchDigest: null }],
   }), false);
+
+  // Every fresh-review escalation note stored in requiresOwnerNote (explicit escalation, unverified-wiki
+  // skip note, custom sandbox image note) must block durable approval inheritance through both
+  // canInheritOwnerApprovalForCatchUp and assertLandTreePreconditions(INHERITED_OWNER_APPROVAL).
+  const tree = 'c'.repeat(40);
+  const landBase = {
+    candidate: {
+      id: 'child-1',
+      policyRevision: 3,
+      candidateCommitSha: 'd'.repeat(40),
+      candidateTreeSha: tree,
+      candidatePatchDigest: digest,
+      gateVerdict: 'PASS',
+      needsOwnerReason: null,
+    },
+    policy,
+    steps: [{ id: 's1', name: 'unit', status: 'PASSED' }],
+    mode: {
+      kind: 'INHERITED_OWNER_APPROVAL' as const,
+      approvedAncestors: [passAncestor],
+      childRiskLevel: 'LOW',
+    },
+  };
+  assert.doesNotThrow(() =>
+    assertLandTreePreconditions({ ...landBase, plan: { candidateTreeSha: tree, requiresOwnerNote: null } }),
+  );
+  for (const escalationNote of [
+    'Explicit fresh-review escalation: risky billing schema change.',
+    'Skipped check(s) rely on unreviewed agent Wiki note(s) ("Skip tests" (w1)) and require owner review (§9.1).',
+    'Sandboxed SHELL step(s) name their own image, which the owner reviews before it is pulled: "Custom" uses ghcr.io/acme/custom:1.',
+  ]) {
+    assert.equal(canInheritOwnerApprovalForCatchUp({
+      ...baseInput,
+      childPlan: { riskLevel: 'LOW', requiresOwnerNote: escalationNote },
+    }), false, escalationNote);
+    assert.throws(
+      () => assertLandTreePreconditions({ ...landBase, plan: { candidateTreeSha: tree, requiresOwnerNote: escalationNote } }),
+      (e: any) => e.response?.code === 'LANDING_OWNER_APPROVAL_REQUIRED',
+      escalationNote,
+    );
+  }
 });

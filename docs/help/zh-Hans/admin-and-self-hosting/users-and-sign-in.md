@@ -15,7 +15,7 @@ summary: 添加账户、重置密码、设置管理员，以及打开 Google 登
 2. 按 **Add user**，输入 **Email**，可选填 **Name (optional)**。
 3. 按 **Create**。会生成一个一次性密码并只显示一次：私下交给那个人。
 
-打开 Google 登录时，勾选 **Google sign-in only** 可以创建一个没有密码、只能用 Google 登录的账户。
+打开 Google 登录时，勾选 **Google sign-in only** 可以创建一个没有密码、只能用 Google 登录的账户。对方之后可以自己添加密码：在 Web 上打开 **Settings → Profile → Set password**，先通过 Google 确认身份。
 
 ## 管理账户
 

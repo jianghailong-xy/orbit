@@ -885,16 +885,16 @@ test('unit L4: a crossing is declared, answered and spent exactly once', { skip,
   await t.test('a plan takes the owner row before the workspace it names', async () => {
     const w = await seed('barrier-rank');
     await barrier.query('BEGIN');
-    // Rank 10, at the strongest mode — what `lockPlanExecutionIdentity` asks for at FOR KEY SHARE
-    // conflicts with this, so a create that reaches rank 10 first parks here.
-    await barrier.query('SELECT 1 FROM "user" WHERE "id" = $1::uuid FOR UPDATE', [w.ownerId]);
+    // Rank 12, at the strongest mode — what `lockPlanExecutionIdentity` asks for at FOR KEY SHARE
+    // conflicts with this, so a create that reaches rank 12 first parks here.
+    await barrier.query('SELECT 1 FROM "account" WHERE "id" = $1::uuid FOR UPDATE', [w.ownerId]);
     const creating = tasks.create(w.ownerId, {
       title: 'assigned work', projectId: w.projectA, assigneeId: w.workspaceId,
     } as never, AGENT(w.ownerId), w.sessionA);
     creating.catch(() => undefined);
     await awaitBlockedBy(barrierPid, 'the create parking behind the owner row');
     // The order proof, and the reason a plain "it blocked" would not be one: while it waits at rank
-    // 10 it must NOT already hold the rank-15 row. If it took the workspace first, this would
+    // 12 it must NOT already hold the rank-15 row. If it took the workspace first, this would
     // block instead of answering — which is exactly the inversion this ordering was added to fix.
     await observer.query('BEGIN');
     await observer.query('SET LOCAL lock_timeout = \'500ms\'');
