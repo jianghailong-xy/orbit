@@ -1044,7 +1044,7 @@ func TestLandCandidateFastCarryFallsBackToTargetMoved(t *testing.T) {
 		{"the same path", "src/runner-go/existing.go", "src/runner-go/existing.go", fastCarryScopeOverlap},
 		{"the same subsystem", "src/runner-go/new.go", "src/runner-go/other.go", fastCarryScopeOverlap},
 		{"schema.prisma", "src/runner-go/new.go", "src/apiserver/prisma/schema.prisma", fastCarryGlobalInvalidator},
-		{"src/shared", "src/runner-go/new.go", "src/shared/src/enums.ts", fastCarryGlobalInvalidator},
+		{"src/shared", "src/runner-go/new.go", "src/shared/src/enums.ts", fastCarryScopeOverlap},
 		{"main changes the scopes", "src/runner-go/new.go", landingScopesFile, fastCarryGlobalInvalidator},
 		{"OrbitKit and the web client", "src/macos/OrbitKit/Sources/OrbitKit/A.swift", "src/web/src/pages/New.tsx", fastCarryScopeOverlap},
 		{"OrbitKit and a design board", "src/macos/OrbitKit/Sources/OrbitKit/A.swift", "docs/mocks/x/board.html", fastCarryScopeOverlap},
