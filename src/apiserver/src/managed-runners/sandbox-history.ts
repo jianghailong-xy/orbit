@@ -57,3 +57,17 @@ export async function openSandboxRun(
 export async function closeSandboxRun(tx: Prisma.TransactionClient, sandboxId: string, at: Date): Promise<void> {
   await tx.managedSandboxRun.updateMany({ where: { sandboxId, endedAt: null }, data: { endedAt: at } });
 }
+
+/**
+ * Whether the present run of a sandbox kept by its session (`runsForSessionId`) is one the owner woke, by no session's
+ * request. Its notices are not sent: a notice is a turn, and would start the agent the owner did without.
+ */
+export async function wokenByOwner(
+  db: Pick<Prisma.TransactionClient, 'managedSandboxEvent'>, row: { id: string; runsForSessionId: string | null },
+): Promise<boolean> {
+  if (row.runsForSessionId === null) return false;
+  const woken = await db.managedSandboxEvent.findFirst({
+    where: { sandboxId: row.id, kind: 'WOKEN' }, orderBy: [{ at: 'desc' }, { id: 'desc' }], select: { sessionId: true },
+  });
+  return woken !== null && woken.sessionId === null;
+}
