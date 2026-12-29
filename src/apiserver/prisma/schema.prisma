@@ -707,13 +707,13 @@ model UserIdentity {
 /// No Google token is ever kept.
 ///
 /// Four CHECKs live only in the migration: `oauth_login_flow_provider_chk`,
-/// `oauth_login_flow_client_chk`, `oauth_login_flow_intent_chk` (a LINK flow, and only a LINK flow,
+/// `oauth_login_flow_client_chk`, `oauth_login_flow_intent_chk` (a LINK or PASSWORD flow, and no other,
 /// names its user) and `oauth_login_flow_status_chk` (AUTHENTICATED ⇔ claims and a ticket).
 model OAuthLoginFlow {
   id                   String    @id @default(uuid(7)) @db.Uuid
   /// `google` or `apple`.
   provider             String
-  /// `LOGIN` | `LINK` (§5.3).
+  /// `LOGIN` | `LINK` (§5.3) | `PASSWORD` (§5.4).
   intent               String
   /// `WEB` | `NATIVE`: which client started it, and so where the callback sends the browser (§4.2).
   client               String
@@ -727,7 +727,7 @@ model OAuthLoginFlow {
   clientChallenge      String    @map("client_challenge")
   /// What a native client asked to be handed back.
   clientState          String?   @map("client_state")
-  /// The signed-in user a LINK flow links to.
+  /// The signed-in user a LINK flow links to, or a PASSWORD flow sets the password of.
   linkUserId           String?   @map("link_user_id") @db.Uuid
   linkUser             User?     @relation(fields: [linkUserId], references: [id], onDelete: Cascade)
   /// `PENDING` until Google's answer is verified, then `AUTHENTICATED`.
@@ -736,7 +736,7 @@ model OAuthLoginFlow {
   claims               Json?
   ticketHash           String?   @unique @map("ticket_hash")
   ticketExpiresAt      DateTime? @map("ticket_expires_at") @db.Timestamptz(3)
-  /// When the row ends: the state's ten minutes while PENDING, the ticket's two once AUTHENTICATED.
+  /// When the row ends: the state's ten minutes while PENDING, the ticket's own end once AUTHENTICATED.
   expiresAt            DateTime  @map("expires_at") @db.Timestamptz(3)
   createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 

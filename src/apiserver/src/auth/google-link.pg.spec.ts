@@ -14,6 +14,8 @@
  *   (2) the confirmation links only for that account and only with its verifier: another account's
  *       session, an empty or another verifier are refused and spend the ticket, a body without a
  *       verifier is refused before the ticket is read, and nothing is written;
+ *  (2b) an account without a password sets its first one (§5.4) only once the Google account linked to
+ *       it confirms, only for its own session and verifier, and never over a password set meanwhile;
  *   (3) a Google account linked to another account is refused GOOGLE_ALREADY_LINKED with nothing
  *       written; and confirmations made to meet at their INSERT by a lock this spec holds — of one
  *       Google account for several accounts, one links and the rest are refused; of one account's
@@ -265,6 +267,78 @@ test('Google linking on PostgreSQL: Connect Google end to end, the confirmation 
 
     assert.deepEqual(await everything(), before, 'nothing linked, nothing recorded');
     assert.deepEqual(await rows('SELECT count(*)::int AS n FROM oauth_login_flow WHERE link_user_id = $1', [ada.id]), [{ n: 0 }], 'every ticket spent');
+  });
+
+  await t.test('(2b) a first password (§5.4): only after the linked Google account confirms, only for the account and verifier of the flow, and never over a password', async () => {
+    const PASSWORD = `pw-${RUN}-first`;
+    const start = async (user: Account, google_: FakeGoogleAccount) => {
+      const verifier = generateToken(32);
+      const opened = await call('POST', '/api/auth/google/password', { bearer: user.bearer, body: { codeChallenge: s256(verifier) } });
+      assert.equal(opened.status, 201, opened.text);
+      const cookie = /^orbit_oauth_flow=([A-Za-z0-9_-]{43});/.exec(opened.setCookie ?? '')![1];
+      const back = await call('GET', google.authorize(opened.json.authorizationUrl, google_), { cookie });
+      const ticket = /^\/settings\/profile\?google_password_ticket=([A-Za-z0-9_-]{43})$/.exec(back.location ?? '')?.[1];
+      return { verifier, location: back.location, ticket: ticket ?? '' };
+    };
+    const set = (user: Account, ticket: string, codeVerifier: string, newPassword = PASSWORD) =>
+      call('POST', '/api/auth/google/password/confirm', { bearer: user.bearer, body: { ticket, codeVerifier, newPassword } });
+    const hashOf = async (user: Account) => (await rows('SELECT password_hash FROM "user" WHERE id = $1', [user.id]))[0].password_hash;
+    const googleOnly = async (name: string) => {
+      const user = await account(name, null);
+      const own: FakeGoogleAccount = { sub: `${name}-${RUN}`, email: `${name}.${RUN}@gmail.com` };
+      await linkIdentity(user, own);
+      return { user, own };
+    };
+
+    const { user: ada, own } = await googleOnly('first');
+    const bob = await account('first-bob', null);
+    const signIn = (password: string) => call('POST', '/api/auth/login', { body: { email: ada.email, password } });
+
+    // Who may start: not an account with a password, nor one with no Google account to confirm with.
+    const challenge = { codeChallenge: s256(generateToken(32)) };
+    refusedWith(await call('POST', '/api/auth/google/password', { bearer: (await account('first-has')).bearer, body: challenge }), 409, 'PASSWORD_ALREADY_SET', 'an account with a password');
+    refusedWith(await call('POST', '/api/auth/google/password', { bearer: bob.bearer, body: challenge }), 400, 'GOOGLE_NOT_LINKED', 'nothing linked');
+    assert.equal((await call('POST', '/api/auth/google/password', { body: challenge })).status, 401, 'nobody signed in');
+
+    // Another Google account confirms nothing, linked to someone else or to nobody.
+    const other = await start(ada, { sub: `stranger-${RUN}`, email: own.email });
+    assert.equal(other.location, '/settings/profile?google_password_error=GOOGLE_ACCOUNT_MISMATCH');
+
+    // Another account's session, another verifier, and a link's ticket: refused, the ticket spent.
+    const carried = await start(ada, own);
+    refusedWith(await set(bob, carried.ticket, carried.verifier), 400, 'GOOGLE_FLOW_MISMATCH', "Bob with Ada's ticket");
+    refusedWith(await set(ada, carried.ticket, carried.verifier), 400, 'GOOGLE_FLOW_MISMATCH', 'Ada, once Bob presented it');
+    const wrong = await start(ada, own);
+    refusedWith(await set(ada, wrong.ticket, generateToken(32)), 400, 'GOOGLE_FLOW_MISMATCH', 'another verifier');
+    const link = await linkAtGoogle(bob, { sub: `first-bob-${RUN}`, email: `first-bob.${RUN}@gmail.com` });
+    refusedWith(await set(bob, link.ticket, link.verifier), 400, 'GOOGLE_FLOW_MISMATCH', "a link's ticket");
+    const crossed = await start(ada, own);
+    refusedWith(await confirm(ada, crossed.ticket, crossed.verifier), 400, 'GOOGLE_FLOW_MISMATCH', "a password's ticket at the link's door");
+    assert.equal(await hashOf(ada), null);
+    assert.equal(await hashOf(bob), null);
+
+    // A password too short leaves the ticket; it waits ten minutes, not two; then it sets the password once.
+    const good = await start(ada, own);
+    const [{ seconds }] = await rows('SELECT extract(epoch FROM ticket_expires_at - now())::int AS seconds FROM oauth_login_flow WHERE ticket_hash = $1', [sha256(good.ticket)]);
+    assert.ok(seconds > 9 * 60 && seconds <= 10 * 60, `the ticket ends in ${seconds} s`);
+    assert.equal((await set(ada, good.ticket, good.verifier, 'short')).status, 400);
+    const done = await set(ada, good.ticket, good.verifier);
+    assert.equal(done.status, 201, done.text);
+    assert.deepEqual(done.json, { signInMethods: { password: true, google: { email: own.email } } });
+    assert.equal((await signIn(PASSWORD)).status, 201, 'the password signs in');
+    refusedWith(await set(ada, good.ticket, good.verifier, `${PASSWORD}-2`), 400, 'GOOGLE_FLOW_MISMATCH', 'the ticket again');
+
+    // What changed after the callback is not written over: a password set meanwhile, or the Google account unlinked.
+    const { user: eve, own: eveGoogle } = await googleOnly('first-eve');
+    const late = await start(eve, eveGoogle);
+    await sql.query('UPDATE "user" SET password_hash = $2 WHERE id = $1', [eve.id, SEEDED_HASH]);
+    refusedWith(await set(eve, late.ticket, late.verifier), 409, 'PASSWORD_ALREADY_SET', 'a reset won');
+    assert.equal(await hashOf(eve), SEEDED_HASH);
+    const { user: dan, own: danGoogle } = await googleOnly('first-dan');
+    const gone = await start(dan, danGoogle);
+    await sql.query('DELETE FROM user_identity WHERE user_id = $1', [dan.id]);
+    refusedWith(await set(dan, gone.ticket, gone.verifier), 400, 'GOOGLE_FLOW_MISMATCH', 'unlinked meanwhile');
+    assert.equal(await hashOf(dan), null);
   });
 
   await t.test('(3) a Google account linked to another account is refused GOOGLE_ALREADY_LINKED; confirmations made to meet at their INSERT link once', async (t) => {

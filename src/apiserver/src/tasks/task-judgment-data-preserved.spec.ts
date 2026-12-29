@@ -4243,7 +4243,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // or DONE fence is touched.
       '2483_help_ask_feedback',
       // 2484 adds nullable user.signup_site without a default. No task, judgment, trigger or existing row changes.
-      '2484_user_signup_site'],
+      '2484_user_signup_site',
+      // 2485 widens a CHECK on `oauth_login_flow`, the short-lived sign-ins in flight, to a third intent. It writes no
+      // row and reads no judgment.
+      '2485_google_password_flow'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

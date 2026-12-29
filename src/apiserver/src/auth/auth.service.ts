@@ -136,12 +136,13 @@ export class AuthService {
   async changePassword(userId: string, currentPassword: string, newPassword: string, revokeAccessTokens = false) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     // An account without a password signs in with Google only (docs/google-sign-in-design.md §5.4):
-    // it has no current password to give, and is told so — a 400, for the reason below. An
+    // it has no current password to give, and is told so — a 400, for the reason below. It
+    // sets its first one after confirming with Google (GoogleLoginService.setPassword), or an
     // administrator's password reset gives it one.
     if (user?.passwordHash === null) {
       throw new BadRequestException({
         code: 'PASSWORD_NOT_SET',
-        message: 'This account signs in with Google and has no password to change — an administrator can set one',
+        message: 'This account signs in with Google and has no password to change — set one on your profile page on the web, or ask an administrator',
       });
     }
     // Wrong current password returns 400, not 401: the web client treats any 401 as an
