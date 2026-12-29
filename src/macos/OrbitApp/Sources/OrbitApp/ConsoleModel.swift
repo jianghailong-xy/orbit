@@ -253,6 +253,8 @@ final class ConsoleModel {
     @ObservationIgnored private var sawSignedOutScopes: Set<String> = []
     private(set) var runnerVersion: String?
     private(set) var sessionError: String?
+    /// Who asked for this session, in a team: a run held for their sign-in sends only them to it.
+    private(set) var sessionRequestedByID: String?
     /// Why this session's last turn failed, as the server classed it — adopted by name like
     /// `sessionError` (contracts/session-state failureFields). Nil when the row carries none, and
     /// from an older control plane, which reads as unclassified.
@@ -383,6 +385,7 @@ final class ConsoleModel {
                                     runnerName: runnerName,
                                     runnerVersion: runnerVersion,
                                     region: runnerRegion,
+                                    requestedByReader: AccountReader.isReader(sessionRequestedByID),
                                     sourceRef: sessionSourceRef,
                                     numTurns: sessionNumTurns,
                                     engine: engine,
@@ -3739,6 +3742,7 @@ final class ConsoleModel {
         if serverStatus != session.effectiveRunStatus { serverStatus = session.effectiveRunStatus }
         if serverReleased != session.released { serverReleased = session.released }
         if sessionError != session.error { sessionError = session.error }
+        if let asker = session.standing?.requestedById, sessionRequestedByID != asker { sessionRequestedByID = asker }
         if sessionFailureReason != session.failureReason { sessionFailureReason = session.failureReason }
         if sessionEndReason != session.endReason { sessionEndReason = session.endReason }
         // A row that names no task says nothing (a session's task never changes over its life),

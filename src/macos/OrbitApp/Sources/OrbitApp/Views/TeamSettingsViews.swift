@@ -399,6 +399,11 @@ extension EnvironmentValues {
     @Entry var teamReadOnly = false
 }
 
+extension EnvironmentValues {
+    /// What the reader may do on the machine page or engine page being drawn (`teamMachinePage`).
+    @Entry var machineAccess = MachineAccess.personal
+}
+
 /// The form of a page that may be under `teamAdminOnly`.
 struct TeamForm<Content: View>: View {
     @Environment(\.teamReadOnly) private var readOnly
@@ -443,4 +448,30 @@ private struct TeamAdminOnly: ViewModifier {
 extension View {
     /// `close` for a sheet, whose own way out goes off with the rest of it.
     func teamAdminOnly(close: (() -> Void)? = nil) -> some View { modifier(TeamAdminOnly(close: close)) }
+}
+
+/// A machine's page or an engine's page on it. In a team these are not an admin's alone: each member signs in on them for
+/// themselves (docs/team-design.md §6.2), so the page draws what is the reader's to press and turns the rest off.
+private struct TeamMachinePage: ViewModifier {
+    @Environment(AppModel.self) private var model
+
+    func body(content: Content) -> some View {
+        content.environment(\.machineAccess, MachineAccess(teamRole: model.accounts.team?.role))
+    }
+}
+
+/// Under the part of such a page that only an owner or admin changes, for everybody else.
+struct TeamAdminOnlyNote: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.machineAccess) private var access
+
+    var body: some View {
+        if !access.manages, let team = model.accounts.team {
+            Text(TeamAccounts.adminOnly(team.name))
+        }
+    }
+}
+
+extension View {
+    func teamMachinePage() -> some View { modifier(TeamMachinePage()) }
 }

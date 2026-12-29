@@ -415,6 +415,11 @@ public struct Runner: Codable, Equatable, Sendable, Identifiable {
     /// What the page says where other members' agents run on the machine too (docs/team-design.md §6.1): a team's own runner,
     /// or one of the person's own that is open to a team. Nil on any other, and from an older server.
     public var sharedNotice: String? = nil
+    /// Whose a team's Cloud Machine is (docs/team-design.md §6.1). Absent, which is not the same as nobody's, on every other
+    /// machine and in a personal account.
+    public var assignedTo: RunnerAssignment? = nil
+    /// The members' sign-ins on a team's runner, for its owners and admins alone (§6.2).
+    public var memberLogins: [RunnerMemberLogin]? = nil
     /// Number of queued session turns (including LANDING_VERIFIER and online queued subagent runs).
     /// Nil from an older server.
     public var queuedSessions: Int? = nil
@@ -431,6 +436,64 @@ public struct Runner: Codable, Equatable, Sendable, Identifiable {
     public func engineHealth(_ engine: LoginEngine) -> RunnerEngineHealth? {
         engines?.first { $0.engine == engine.rawValue }
     }
+}
+
+/// A member of a team as a runner names them.
+public struct RunnerPerson: Codable, Equatable, Sendable {
+    public let id: String
+    public let name: String?
+
+    public init(id: String, name: String?) {
+        self.id = id
+        self.name = name
+    }
+
+    public var shownName: String { name.flatMap { $0.isEmpty ? nil : $0 } ?? "A member" }
+}
+
+/// Whose a team's Cloud Machine is: a member's, or nobody's, which the server writes as null.
+public enum RunnerAssignment: Codable, Equatable, Sendable {
+    case nobody
+    case member(RunnerPerson)
+
+    public init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        self = value.decodeNil() ? .nobody : .member(try value.decode(RunnerPerson.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var value = encoder.singleValueContainer()
+        switch self {
+        case .nobody: try value.encodeNil()
+        case .member(let person): try value.encode(person)
+        }
+    }
+}
+
+extension KeyedDecodingContainer {
+    /// Read for `Runner.assignedTo` in place of the standard one, which answers nil for a null as for a missing key.
+    func decodeIfPresent(_ type: RunnerAssignment.Type, forKey key: Key) throws -> RunnerAssignment? {
+        contains(key) ? try decode(type, forKey: key) : nil
+    }
+}
+
+/// One member's sign-in on a team's runner. No member: somebody who left, whose login the runner has still to sign out.
+public struct RunnerMemberLogin: Codable, Equatable, Sendable {
+    public let engine: String
+    public let member: RunnerPerson?
+    public let signedInAt: String?
+
+    public init(engine: String, member: RunnerPerson?, signedInAt: String?) {
+        self.engine = engine
+        self.member = member
+        self.signedInAt = signedInAt
+    }
+}
+
+/// PUT /runners/:id/assignee.
+public struct RunnerAssigneeAnswer: Codable, Equatable, Sendable {
+    public let id: String
+    public let assignedTo: RunnerPerson?
 }
 
 /// What a runner of the person's own does for one team they are in (@orbit/shared `RunnerTeamView`). `line` says it, as the

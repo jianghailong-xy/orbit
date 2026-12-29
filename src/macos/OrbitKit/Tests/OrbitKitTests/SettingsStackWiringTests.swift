@@ -630,7 +630,7 @@ final class SettingsStackWiringTests: XCTestCase {
                                  to: "@ViewBuilder private var providersGroup: some View {")
         assertOrder(machines, [
             "RunnerPageFormat.managedFirst(model.runners?.runners ?? [], managedRunnerID: managedID)",
-            "RunnerPageFormat.isManaged($0, managedRunnerID: managedID)",
+            "RunnerPageFormat.isOwnManaged($0, managedRunnerID: managedID)",
             "!(control?.matchesLocalRunner(runner.id) ?? false)",
             "if let cloud {",
             "row(icon: \"cloud\", iconColor: OrbitTokens.Palette.brand,",

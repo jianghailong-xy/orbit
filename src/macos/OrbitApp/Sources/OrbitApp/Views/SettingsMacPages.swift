@@ -2147,6 +2147,9 @@ private struct SettingsMacWorkspaceMachines: View {
                         Text(os).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2)
                     }
                 }
+                if let assigned = runner.flatMap({ TeamMachines.listLine($0) }) {
+                    Text(assigned).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2).lineLimit(1)
+                }
                 if failed {
                     HStack(spacing: 8) {
                         Text(WorkspaceMachineRow.cloneFailure(machine.cloneError, l10n: l10n))

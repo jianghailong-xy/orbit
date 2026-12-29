@@ -112,6 +112,11 @@ final class RunnersModel {
         }
     }
 
+    /// Assign a team's Cloud Machine to a member, or to nobody.
+    func assign(_ id: String, userID: String?) async -> String? {
+        await press { _ = try await self.api.assignRunner(id, userID: userID) }
+    }
+
     @discardableResult
     func setMaxConcurrent(_ id: String, _ n: Int) async -> String? {
         await press { _ = try await self.api.updateRunner(id, UpdateRunnerRequest(maxConcurrent: n)) }
@@ -349,11 +354,11 @@ final class RunnersModel {
     func reorder(_ orderedIDs: [String]) async {
         let before = runners
         let ordered = orderedIDs.compactMap { id in before.first { $0.id == id } }
-            .filter { !RunnerPageFormat.isManaged($0) }
+            .filter { !RunnerPageFormat.isOwnManaged($0) }
         guard !ordered.isEmpty else { return }
         let moved = Set(ordered.map(\.id))
-        let pinned = before.filter { RunnerPageFormat.isManaged($0) }
-        runners = pinned + ordered + before.filter { !moved.contains($0.id) && !RunnerPageFormat.isManaged($0) }
+        let pinned = before.filter { RunnerPageFormat.isOwnManaged($0) }
+        runners = pinned + ordered + before.filter { !moved.contains($0.id) && !RunnerPageFormat.isOwnManaged($0) }
         let ids = runners.map(\.id)
         do {
             runners = try await api.reorderRunners(ids)

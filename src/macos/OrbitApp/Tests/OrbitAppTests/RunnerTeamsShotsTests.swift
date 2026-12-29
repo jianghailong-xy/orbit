@@ -84,6 +84,67 @@ private final class TeamsServer: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
+/// A team's Cloud Machines as its server answers them: Bob's, and one that is nobody's.
+private final class CloudServer: URLProtocol, @unchecked Sendable {
+    static var role = "ADMIN"
+    static var assignedTo: Any = NSNull()
+    /// The relay `POST …/login` answers with, or its refusal.
+    static var login: (status: Int, body: [String: Any]) = (200, [:])
+    static var asked: [String] = []
+
+    static let alice = ["id": "U1", "name": "Alice"], bob = ["id": "U2", "name": "Bob"]
+
+    private static var runner: [String: Any] {
+        var row: [String: Any] = [
+            "id": "R1", "name": "cloud-1", "displayName": "Cloud Machine 1", "online": true, "managed": true, "status": "ONLINE",
+            "maxConcurrent": 4, "activeSessions": 0, "runsAsRoot": false, "assignedTo": assignedTo,
+            "lastHeartbeatAt": ISO8601DateFormatter().string(from: Date()),
+            "engines": [
+                ["engine": "claude", "installed": true, "version": "2.1.346 (Claude Code)", "auth": "yes",
+                 "removedDefault": ["home": "/", "auth": "no"], "accounts": [["id": "a1", "name": "Alice", "auth": "yes"]]],
+                ["engine": "codex", "installed": true, "version": "0.98.0", "auth": "no"],
+            ] as [[String: Any]],
+        ]
+        if role == "ADMIN" {
+            row["memberLogins"] = [["engine": "claude", "member": alice, "signedInAt": "2026-12-20T05:00:00.000Z"],
+                                   ["engine": "codex", "member": NSNull(), "signedInAt": "2026-12-18T05:00:00.000Z"]]
+        }
+        return row
+    }
+
+    private static func answer(_ method: String, _ path: String) -> (Int, Any) {
+        if method != "GET" { asked.append("\(method) \(path)") }
+        switch (method, path) {
+        case ("GET", "/api/runners"): return (200, [runner])
+        case ("GET", "/api/accounts"):
+            return (200, [["id": "U1", "kind": "PERSONAL", "name": "Alice", "role": "OWNER", "memberCount": 1],
+                          ["id": "T1", "kind": "TEAM", "name": "Acme", "role": role, "memberCount": 2]] as [[String: Any]])
+        case ("GET", "/api/account/members"):
+            return (200, ["members": [["userId": "U1", "name": "Alice", "role": "ADMIN"], ["userId": "U2", "name": "Bob", "role": "MEMBER"]],
+                          "invites": []] as [String: Any])
+        case ("PUT", "/api/runners/R1/assignee"):
+            assignedTo = bob
+            return (200, ["id": "R1", "assignedTo": bob] as [String: Any])
+        case ("POST", "/api/runners/R1/login"): return (login.status, login.body)
+        default: return (404, [String: Any]())
+        }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let url = request.url!
+        let (status, body) = Self.answer(request.httpMethod ?? "GET", url.path)
+        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: (try? JSONSerialization.data(withJSONObject: body)) ?? Data())
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
 /// Teams on a machine's page (docs/mocks/team-accounts, board 8), drawn by the production views on each platform over a stub
 /// server: what a press asks for and what the page then holds, and the page and its card, light and dark. iOS renders them in
 /// the Simulator (the OrbitPanelTests bundle); each picture is an attachment, and a PNG in `RUNNER_TEAMS_SHOTS_DIR` when set.
@@ -138,6 +199,85 @@ final class RunnerTeamsShotsTests: XCTestCase {
                               RunnerTeamSheet(team: team, card: answer.card, change: { _ in nil })
                           })
             }
+        }
+    }
+
+    // MARK: a team's Cloud Machines (boards 9 and 10)
+
+    private let server = URL(string: "https://orbit.test")!
+    private var cloud: URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [CloudServer.self]
+        return URLSession(configuration: configuration)
+    }
+
+    func testAssigningIsAskedOfTheServerAndThePageFollowsIt() async {
+        CloudServer.role = "ADMIN"
+        CloudServer.assignedTo = NSNull()
+        CloudServer.asked = []
+        let runners = RunnersModel(baseURL: server, tokenStore: InMemoryTokenStore(), session: cloud)
+        await runners.load()
+        XCTAssertEqual(runners.runner("R1")?.assignedTo, .nobody)
+        let refused = await runners.assign("R1", userID: "U2")
+        XCTAssertNil(refused)
+        XCTAssertEqual(runners.runner("R1")?.assignedTo, .member(RunnerPerson(id: "U2", name: "Bob")))
+        XCTAssertEqual(CloudServer.asked, ["PUT /api/runners/R1/assignee"])
+    }
+
+    /// The server picks the slot of a sign-in that names no account: the card follows it in a team, and there alone.
+    func testAMembersSignInFollowsTheSlotTheServerGaveThem() async {
+        CloudServer.login = (200, ["status": "failed", "engine": "claude", "account": "a7", "message": "The code was wrong."])
+        func card(inTeam: Bool, account: String? = nil) async -> RunnerSignInModel {
+            let model = RunnerSignInModel(runnerID: "R1", engine: .claude, account: account, inTeam: inTeam, baseURL: server,
+                                          tokenStore: InMemoryTokenStore(), session: cloud)
+            await model.begin()
+            return model
+        }
+        let theirs = await card(inTeam: true), personal = await card(inTeam: false), another = await card(inTeam: true, account: "a1")
+        XCTAssertEqual(theirs.relayMessage, "The code was wrong.")
+        XCTAssertNil(personal.relayMessage)
+        XCTAssertNil(another.relayMessage, "a card for one account says nothing of another's")
+
+        for code in ["RUNNER_RELAY_BUSY", "LOGIN_TAKEN", "LOGIN_NOT_YOURS"] {
+            CloudServer.login = (code == "LOGIN_NOT_YOURS" ? 403 : 409, ["code": code, "message": "Said by the server: \(code)."])
+            let refused = await card(inTeam: true)
+            XCTAssertEqual(refused.errorText, "Said by the server: \(code).")
+        }
+    }
+
+    func testACloudMachinesPageForItsMemberAndForAnAdmin() throws {
+        let reader = AccountReader.userID
+        defer { AccountReader.userID = reader }
+        AccountReader.userID = "U1"
+        for (name, role, assignedTo) in [("own-member", "MEMBER", CloudServer.alice), ("theirs-admin", "ADMIN", CloudServer.bob)] {
+            CloudServer.role = role
+            CloudServer.assignedTo = assignedTo
+            let runners = RunnersModel(baseURL: server, tokenStore: InMemoryTokenStore(), session: cloud)
+            let app = AppModel()
+            app.accounts.enter(APIClient(baseURL: server, tokenStore: InMemoryTokenStore(), account: "T1", session: cloud))
+            Task {
+                await runners.load()
+                await app.accounts.load()
+            }
+            wait("the machine and the team are read") { runners.runner("R1") != nil && app.accounts.members != nil }
+            let runner = try XCTUnwrap(runners.runner("R1"))
+            for scheme in [ColorScheme.light, .dark] {
+                try shoot("team-cloud-machine-\(name)-\(scheme == .dark ? "dark" : "light")", scheme,
+                          NavigationStack { RunnerDetailContent(runners: runners, runner: runner) }
+                              .teamMachinePage().environment(app))
+            }
+        }
+    }
+
+    func testTheAssignSheet() throws {
+        let members = [AccountMember(userId: "U1", role: .admin, name: "Alice"), AccountMember(userId: "U2", role: .member, name: "Bob")]
+        let bob = RunnerAssignment.member(RunnerPerson(id: "U2", name: "Bob"))
+        let alice = TeamMachines.choices(bob, members: members).first { $0.userID == "U1" }
+        for scheme in [ColorScheme.light, .dark] {
+            try shoot("team-cloud-machine-assign-\(scheme == .dark ? "dark" : "light")", scheme, sheet: true,
+                      Color.clear.sheet(isPresented: .constant(true)) {
+                          RunnerAssignSheet(machine: "Cloud Machine 1", assignment: bob, members: members, picked: alice) { _ in nil }
+                      })
         }
     }
 

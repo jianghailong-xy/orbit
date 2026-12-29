@@ -215,7 +215,7 @@ struct RunnerTeamSheet: View {
 #if os(iOS)
 /// The card's main button, at 45% while there is nothing to save. The system's disabled capsule is black on a dark sheet,
 /// and its words cannot be read there (`RunNowButtonStyle` is drawn the same way).
-private struct RunnerTeamConfirmStyle: ButtonStyle {
+struct RunnerTeamConfirmStyle: ButtonStyle {
     let faded: Bool
 
     func makeBody(configuration: Configuration) -> some View {
