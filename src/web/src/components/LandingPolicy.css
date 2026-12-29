@@ -873,6 +873,14 @@
 .landing-details-page > .orbit-overlay-header { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); border: 0; }
 .landing-details-page > .orbit-overlay-body { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 
+/* In the project column the column itself stays, so the details slide into its list's place. Opened as a column of its own
+   it still appears at once (index.css, .project-task-panel.is-docked). */
+@media (min-width: 961px) and (prefers-reduced-motion: no-preference) {
+  .app-shell .project-task-panel.is-docked.is-in-column > .landing-details-panel {
+    animation: tdp-slide-in 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+}
+
 .landing-details-bar { flex: none; min-height: 32px; padding: 10px 8px 0 16px; background: var(--surface); }
 
 .landing-details-body {
