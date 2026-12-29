@@ -2608,8 +2608,8 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     'a constant `{status:"ok"}` that touches no table — health/health.controller.ts:27',
   'GET /preview/authorize':
     'the preview gateway\'s auth door: Host selects a route, and only a live time-boxed public grant or an unexpired HMAC '
-    + 'cookie whose route, host and user are the sandbox\'s owner receives a signed target; public HTML first visits receive '
-    + 'only the warning, while anyone else is challenged or refused — preview/preview.service.ts:130',
+    + 'cookie whose route, host and user are the sandbox\'s owner receives a signed target; '
+    + 'anyone else is challenged or refused — preview/preview.service.ts:130',
   'GET /.orbit/auth':
     'the preview callback: the one-time code is read by SHA-256 hash, is atomically consumed once, must match the host and '
     + 'the browser\'s nonce, and its current route owner must be the user the grant named; no other account is read or written '
@@ -2617,12 +2617,6 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
   'GET /.orbit/stopped':
     'Host selects only the stopped route\'s Orbit session link; no tenant response, auth cookie or signed target is returned '
     + '— preview/preview.service.ts:208',
-  'GET /.orbit/public-ack':
-    'the acknowledgement sets only the anonymous public-warning cookie and redirects to a validated relative path; it returns '
-    + 'no tenant response or routing credential and is fenced to an active public route — preview/preview.service.ts:226',
-  'GET /.orbit/public-warning':
-    'Host selects only the active public route\'s warning page; no tenant response, auth cookie or signed target is returned '
-    + '— preview/preview.service.ts:264',
   'GET /.orbit/report':
     'Host selects a route only to render its abuse-report form; no account data or tenant content is returned '
     + '— preview/preview.service.ts:235',
