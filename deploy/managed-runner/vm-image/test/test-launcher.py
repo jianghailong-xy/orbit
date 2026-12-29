@@ -5,6 +5,8 @@ killed and when the guest cannot boot, and that no secret gets out.
 
     test-launcher.py IMAGE [WORK] [CASE ...]    (default WORK=/mnt/tmp/orbit-vm-launcher-test, every case)
 
+IMAGE is the tag build-vm-image.sh printed, or the vm-image-manifest.json it wrote, which names that tag.
+
 As root on a host with nested KVM, docker, qemu-system-x86_64, genisoimage and ssh, with 14 GB of memory and 20 GB of
 disk free. The node is a throwaway Debian VM with a one-node k3s in it, so nothing of the host's changes, its sysctls,
 AppArmor profiles and own cluster included. It goes when the test ends (KEEP_NODE=1 leaves it for the next run). This
@@ -772,6 +774,19 @@ def on_node(chosen):
     return failures > 0
 
 
+def image_reference(given):
+    """docker runs a reference, never a file. The only file that stands for the image is its build's manifest."""
+    image = given
+    if Path(given).is_file():
+        try:
+            image = json.loads(Path(given).read_text())["image"]
+        except (ValueError, KeyError, TypeError):
+            sys.exit(f"{given} is a file, not an image: give the tag build-vm-image.sh printed, or its vm-image-manifest.json")
+    if subprocess.run(["docker", "image", "inspect", image], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+        sys.exit(f"docker has no image {image}: build it with image/build-vm-image.sh, and give the tag it prints or its vm-image-manifest.json")
+    return image
+
+
 def on_host(image, work, chosen):
     started = time.time()
     work.mkdir(parents=True, exist_ok=True)
@@ -795,4 +810,4 @@ if __name__ == "__main__":
         sys.exit(on_node(sys.argv[3:]))
     if len(sys.argv) < 2 or not set(sys.argv[3:]) <= set(CASES):
         sys.exit(f"{__doc__}\ncases: {' '.join(CASES)}")
-    sys.exit(on_host(sys.argv[1], Path(sys.argv[2] if len(sys.argv) > 2 else "/mnt/tmp/orbit-vm-launcher-test").resolve(), sys.argv[3:] or list(CASES)))
+    sys.exit(on_host(image_reference(sys.argv[1]), Path(sys.argv[2] if len(sys.argv) > 2 else "/mnt/tmp/orbit-vm-launcher-test").resolve(), sys.argv[3:] or list(CASES)))
