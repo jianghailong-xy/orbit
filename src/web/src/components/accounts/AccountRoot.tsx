@@ -4,7 +4,7 @@ import { BrowserRouter } from 'react-router-dom';
 import { ApiError, getToken, tokenUserId } from '../../api';
 import { accountHolding, SwitchAccountProvider, itemRead, refreshAccounts, type SwitchAccount } from '../../lib/accountLinks';
 import {
-  accountBase, accountsNow, currentAccount, enterAccount, lastAccountId, onAccountsChange, onTeamRefused,
+  accountBase, accountsNow, currentAccount, enterAccount, lastAccountId, onAccountsChange, onTeamInDoubt,
   rememberedAccounts, rememberLastAccount, setAccounts, splitAccountPath, type Account,
 } from '../../lib/accounts';
 import { resetListScopes } from '../../lib/listScope';
@@ -16,8 +16,8 @@ import { NotInTeamPage } from './NotInTeamPage';
 
 /** How often the counts of the other accounts are read again. Only for a person in more than one. */
 const COUNTS_EVERY_MS = 60_000;
-/** The least time between two reads of the accounts that a refused team asks for, however many requests are refused. */
-const REFUSED_READ_EVERY_MS = 5_000;
+/** The least time between two reads of the accounts that a team in doubt asks for, however many requests are refused. */
+const DOUBT_READ_EVERY_MS = 5_000;
 /** How long a team's address waits to ask again when the server did not say which accounts there are. */
 const ASK_AGAIN_MS = 3_000;
 
@@ -196,10 +196,10 @@ export function AccountRoot({ children }: { children: (opening: boolean) => Reac
       if (!document.hidden) readNow();
     };
     // Everything a page reads is refused together, and one read of the accounts answers all of it.
-    let refusedAt = -Infinity;
-    const stopHearing = onTeamRefused(() => {
-      if (reading || Date.now() - refusedAt < REFUSED_READ_EVERY_MS) return;
-      refusedAt = Date.now();
+    let doubtedAt = -Infinity;
+    const stopHearing = onTeamInDoubt(() => {
+      if (reading || Date.now() - doubtedAt < DOUBT_READ_EVERY_MS) return;
+      doubtedAt = Date.now();
       readNow();
     });
     read();

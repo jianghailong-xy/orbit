@@ -19,6 +19,7 @@ const { AccountRoot } = await import('./AccountRoot');
 const { AccountSwitcher } = await import('./AccountSwitcher');
 const { PageAccountChip } = await import('./AccountMark');
 const { SameOriginLink } = await import('../SameOriginLink');
+const { ControlPlaneProvider } = await import('../../lib/useControlPlane');
 
 const own: Account = { id: 'own', kind: 'PERSONAL', name: 'Hailong', slug: 'own', role: 'OWNER', memberCount: 1, waitingCount: 0 };
 const acme: Account = { id: 'acme-id', kind: 'TEAM', name: 'Acme', slug: 'acme', role: 'ADMIN', memberCount: 6, waitingCount: 3 };
@@ -270,6 +271,45 @@ describe('a team this person is not in any more', () => {
     await act(async () => { vi.advanceTimersByTime(1_000); });
     await settle();
     outOfAcme();
+  });
+
+  /** The live stream of the page on screen, which the server ends or a lost network drops: a browser tells neither apart. */
+  const streams: Array<{ url: string; onerror?: () => void; close: () => void }> = [];
+  async function openStreaming(address: string) {
+    streams.length = 0;
+    vi.stubGlobal('EventSource', class { constructor(public url: string) { streams.push(this as never); } close() {} });
+    window.history.replaceState({ idx: 0 }, '', address);
+    host = document.body.appendChild(document.createElement('div'));
+    root = createRoot(host);
+    await act(async () => root!.render(<AccountRoot>{() => <ControlPlaneProvider><TeamPage /></ControlPlaneProvider>}</AccountRoot>));
+    await settle();
+  }
+  const streamEnds = async () => {
+    await act(async () => streams.at(-1)!.onerror!());
+    await settle();
+  };
+
+  it('leaves an untouched tab as soon as the server ends its live stream', async () => {
+    await openStreaming('/a/acme/tasks');
+    inAcme();
+    removed();
+    const before = reads();
+    await streamEnds();
+    outOfAcme();
+    expect(reads() - before).toBe(1);
+  });
+
+  it('stays when the stream drops for any other reason, and reads nothing for it outside a team', async () => {
+    await openStreaming('/a/acme/tasks');
+    await streamEnds();
+    inAcme();
+    await act(async () => root?.unmount());
+    document.body.innerHTML = '';
+    await openStreaming('/projects');
+    const before = reads();
+    await streamEnds();
+    expect(page()).toBe('/projects');
+    expect(reads()).toBe(before);
   });
 
   it('leaves at once on the next request, and forgets what was read of the team and nothing else', async () => {

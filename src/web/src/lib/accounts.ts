@@ -90,20 +90,25 @@ export const accountHeaders = (): Record<string, string> => (state.teamId ? { [A
 /** The same for a stream, which can set no header: appended to an address that already has a query. */
 export const accountQuery = (): string => (state.teamId ? `&account=${encodeURIComponent(state.teamId)}` : '');
 
-const refusalListeners = new Set<() => void>();
-/** Hear the server refuse the team this tab is in, as it does once this person is not in it. Returns the unsubscribe. */
-export function onTeamRefused(listener: () => void): () => void {
-  refusalListeners.add(listener);
+const doubtListeners = new Set<() => void>();
+/** Hear that this person may not be in this tab's team any more, which a read of the accounts settles. Returns the unsubscribe. */
+export function onTeamInDoubt(listener: () => void): () => void {
+  doubtListeners.add(listener);
   return () => {
-    refusalListeners.delete(listener);
+    doubtListeners.delete(listener);
   };
+}
+/** Says so of the team this tab is in, if it is in one: the server refused it, or ended its stream, as it does at once
+ *  for somebody taken out of it. */
+export function doubtTeam(): void {
+  if (state.teamId) doubtListeners.forEach((listener) => listener());
 }
 
 /** Looks at an answer for that refusal, which names itself: a 404 of anything else is only something not found. */
 export async function noteTeamRefusal(res: Response, accountId: string | undefined): Promise<void> {
   if (res.status !== 404 || !accountId || accountId !== state.teamId) return;
   const body = (await res.clone().json().catch(() => null)) as { code?: unknown } | null;
-  if (body?.code === 'ACCOUNT_NOT_FOUND' && accountId === state.teamId) refusalListeners.forEach((listener) => listener());
+  if (body?.code === 'ACCOUNT_NOT_FOUND' && accountId === state.teamId) doubtTeam();
 }
 
 /** A page of the current account as a whole URL, for Copy link. */
