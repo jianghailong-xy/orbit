@@ -2708,6 +2708,7 @@ struct AgentConsoleDetail: View {
                     .background(Color(uiColor: .systemBackground).ignoresSafeArea())
             }
         }
+        .background(IPadRightSidebarSwipe(open: openRightSidebarAction))
         .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { width in
             detailWidth = width
             app.updateIPadProjectColumnLayout(detailWidth: width)
@@ -2717,6 +2718,23 @@ struct AgentConsoleDetail: View {
         detailContent
         #endif
     }
+
+    #if os(iOS)
+    /// What a swipe left from the pane's right edge does: the header's Project sessions button, or its
+    /// `Task ›` pill for a run outside any project. Nil while the right-hand slot is taken or the
+    /// conversation has neither.
+    private var openRightSidebarAction: (() -> Void)? {
+        guard showsActiveConversation, app.taskOverPageID == nil, app.iPadProjectColumnAddress == nil,
+              let session = app.selectedAgentSessionID.flatMap({ app.session(id: $0) }) else { return nil }
+        if let projectID = SessionProjectSheet.projectID(of: session) {
+            return { app.toggleIPadProjectColumn(projectID: projectID, session: session) }
+        }
+        if session.taskId != nil, session.effectiveLifecycleState != .trash {
+            return { app.toggleTaskSidebar(for: session) }
+        }
+        return nil
+    }
+    #endif
 
     @ViewBuilder
     private var detailContent: some View {
@@ -2837,6 +2855,73 @@ private struct IPadSidebarDivider: View {
                 stored = min(max(start - Double(value.translation.width), range.lowerBound), range.upperBound)
             }
             .onEnded { _ in dragStart = nil }
+    }
+}
+
+/// Opens the iPad's right sidebar on a swipe left from the conversation's right edge. A UIKit pan on the
+/// pane's own view, so the strip takes no taps from what is under it, a drag up or down still scrolls
+/// the transcript, and a sheet over the pane is left alone.
+private struct IPadRightSidebarSwipe: UIViewRepresentable {
+    /// Nil while there is nothing to open.
+    let open: (() -> Void)?
+
+    func makeUIView(context: Context) -> MarkerView { MarkerView() }
+    func updateUIView(_ view: MarkerView, context: Context) { view.open = open }
+    static func dismantleUIView(_ view: MarkerView, coordinator: ()) { view.detach() }
+
+    /// Marks where the pane is; the pan sits on the view of the controller that draws the pane.
+    final class MarkerView: UIView, UIGestureRecognizerDelegate {
+        var open: (() -> Void)?
+        private lazy var pan: UIPanGestureRecognizer = {
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(panned))
+            pan.maximumNumberOfTouches = 1
+            pan.delegate = self
+            return pan
+        }()
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+        }
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            detach()
+            guard window != nil else { return }
+            var responder: UIResponder? = next
+            while let current = responder, !(current is UIViewController) { responder = current.next }
+            (responder as? UIViewController)?.view.addGestureRecognizer(pan)
+        }
+
+        func detach() { pan.view?.removeGestureRecognizer(pan) }
+
+        @objc private func panned() {
+            guard pan.state == .changed,
+                  Double(pan.translation(in: self).x) <= -IPadRightSidebarEdgeSwipe.openDistance,
+                  let open else { return }
+            // One opening a drag: disabling cancels the rest of this one.
+            pan.isEnabled = false
+            pan.isEnabled = true
+            open()
+        }
+
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            open != nil && IPadRightSidebarEdgeSwipe.starts(x: Double(touch.location(in: self).x),
+                                                            paneWidth: Double(bounds.width))
+        }
+
+        override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard recognizer === pan else { return super.gestureRecognizerShouldBegin(recognizer) }
+            let velocity = pan.velocity(in: self)
+            return IPadRightSidebarEdgeSwipe.begins(velocityX: Double(velocity.x), velocityY: Double(velocity.y))
+        }
+
+        /// The transcript, or a wide table in it, scrolls once this pan has declined the drag.
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            other is UIPanGestureRecognizer && other.view is UIScrollView
+        }
     }
 }
 #endif

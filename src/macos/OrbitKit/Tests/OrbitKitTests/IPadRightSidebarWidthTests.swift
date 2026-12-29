@@ -17,4 +17,13 @@ final class IPadRightSidebarWidthTests: XCTestCase {
         XCTAssertEqual(IPadRightSidebarWidth.width(stored: 500, detailWidth: 0, fallback: 320), 500,
                        "before the pane is measured")
     }
+
+    func testTheEdgeSwipeStartsAtTheRightEdgeAndGoesLeft() {
+        XCTAssertTrue(IPadRightSidebarEdgeSwipe.starts(x: 1270, paneWidth: 1280))
+        XCTAssertFalse(IPadRightSidebarEdgeSwipe.starts(x: 1200, paneWidth: 1280), "mid-pane is the transcript's")
+        XCTAssertFalse(IPadRightSidebarEdgeSwipe.starts(x: 1290, paneWidth: 1280))
+        XCTAssertTrue(IPadRightSidebarEdgeSwipe.begins(velocityX: -300, velocityY: 100))
+        XCTAssertFalse(IPadRightSidebarEdgeSwipe.begins(velocityX: -100, velocityY: 300), "a scroll")
+        XCTAssertFalse(IPadRightSidebarEdgeSwipe.begins(velocityX: 300, velocityY: 0))
+    }
 }
