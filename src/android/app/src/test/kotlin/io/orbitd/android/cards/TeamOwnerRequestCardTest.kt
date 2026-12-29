@@ -12,8 +12,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import io.orbitd.android.TestOrbitApplication
 import io.orbitd.android.core.auth.SessionHandle
-import io.orbitd.android.core.auth.User
 import io.orbitd.android.core.cards.OwnerRequest
+import io.orbitd.android.core.protocol.User
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.core.teams.*
 import io.orbitd.android.teams.AccountsState
@@ -67,7 +67,7 @@ class TeamOwnerRequestCardTest {
     /** The requests as the conversation draws them for [reader], in Acme with Mei. */
     private fun show(rows: List<JsonObject>, reader: String) {
         val accounts = AccountsState(listOf(AccountSummary(acme, AccountKind.TEAM, "Acme", role = AccountRole.MEMBER, memberCount = 2)), handle,
-            User(reader, "$reader@example.test"), AccountMembers(listOf(AccountMember("u", AccountRole.MEMBER, name = "Owner"),
+            User(reader, "$reader@example.test", reader), AccountMembers(listOf(AccountMember("u", AccountRole.MEMBER, name = "Owner"),
                 AccountMember("mei", AccountRole.MEMBER, name = "Mei"))))
         compose.setContent {
             CompositionLocalProvider(LocalAccounts provides accounts) { OrbitTheme(darkTheme = false) {
