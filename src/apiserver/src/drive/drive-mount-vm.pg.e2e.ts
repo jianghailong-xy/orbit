@@ -15,6 +15,8 @@
  * Needs root, KVM, docker, cpio, qemu-storage-daemon and the built kernel and root: DRIVE_VM_KERNEL (default
  * /mnt/tmp/orbit-vm-image/kernel/vmlinux), DRIVE_VM_ROOTFS (default /mnt/tmp/orbit-vm-image/rootfs/rootfs.erofs, built by
  * deploy/managed-runner/vm-image/rootfs/build-rootfs.sh), DRIVE_VM_WORK (default /mnt/tmp/orbit-vm-image/test-drive).
+ * When the default root was built from another checkout, the test builds this one's in DRIVE_VM_WORK/rootfs, which takes
+ * some minutes, and keeps it for the next run. A root named by DRIVE_VM_ROOTFS is used as it is.
  * Not in CI's pg roster, which takes *.pg.spec only.
  */
 import assert from 'node:assert/strict';
@@ -25,7 +27,7 @@ import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 
 import { toUuid } from '@orbit/shared';
 import type { PrismaClient } from '@prisma/client';
@@ -45,6 +47,7 @@ const KERNEL = process.env.DRIVE_VM_KERNEL ?? '/mnt/tmp/orbit-vm-image/kernel/vm
 const ROOTFS = process.env.DRIVE_VM_ROOTFS ?? '/mnt/tmp/orbit-vm-image/rootfs/rootfs.erofs';
 const WORK = process.env.DRIVE_VM_WORK ?? '/mnt/tmp/orbit-vm-image/test-drive';
 const HARNESS = path.join(REPO, 'deploy', 'managed-runner', 'vm-image', 'test', 'test-init.py');
+const BUILD_ROOTFS = path.join(REPO, 'deploy', 'managed-runner', 'vm-image', 'rootfs', 'build-rootfs.sh');
 
 const usable = (() => {
   if (process.getuid?.() !== 0) return 'not root: the guest boots under KVM and the test makes a tap device';
@@ -65,10 +68,33 @@ function ip(...args: string[]): void {
   assert.equal(done.status, 0, `ip ${args.join(' ')}: ${done.stderr}`);
 }
 
+/**
+ * A root with this checkout's init and Drive client. The default one is whatever checkout built it last on this host, and
+ * test-init.py refuses it once either has changed since. This checkout's is built beside the test's own files then, not
+ * over the default one, from which another session's VMs may be booting.
+ */
+function thisCheckoutsRoot(t: TestContext): string {
+  if (process.env.DRIVE_VM_ROOTFS) return ROOTFS;
+  const inputs = spawnSync('bash', [BUILD_ROOTFS, '--inputs'], { encoding: 'utf8' });
+  assert.equal(inputs.status, 0, `build-rootfs.sh --inputs: ${inputs.stderr}`);
+  const own = path.join(WORK, 'rootfs', 'rootfs.erofs');
+  for (const root of [ROOTFS, own]) {
+    // build-rootfs.sh writes the stamp last, so a build that was cut short has none.
+    if (existsSync(`${root}.inputs`) && readFileSync(`${root}.inputs`, 'utf8').trim() === inputs.stdout.trim()) return root;
+  }
+  const started = Date.now();
+  const built = spawnSync('bash', [BUILD_ROOTFS, '', path.dirname(own)], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  assert.equal(built.status, 0, `build-rootfs.sh: ${built.stdout}${built.stderr}`);
+  t.diagnostic(`${ROOTFS} is another checkout's; built this one's in ${Math.round((Date.now() - started) / 1000)} s`);
+  return own;
+}
+
 test('Drive: the client in a VM runner\'s guest reads, writes, remounts and is refused once revoked', {
   skip: !URL ? 'no COORDINATOR_PG_URL' : usable || false,
   timeout: 30 * 60 * 1000,
 }, async (t) => {
+  // Short of the 600 s after which run-pg-spec.sh kills the whole run, which would leave no TAP summary.
+  const deadline = Date.now() + 8 * 60 * 1000;
   const url = URL!;
   assertCoordinatorPgUrlIsIsolated(url);
   const sql = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
@@ -81,6 +107,7 @@ test('Drive: the client in a VM runner\'s guest reads, writes, remounts and is r
   const db: PrismaClient = prismaClientFor(url);
   t.after(() => db.$disconnect().catch(() => undefined));
 
+  const rootfs = thisCheckoutsRoot(t);
   const control = path.join(WORK, `drive-control-${RUN}`);
   mkdirSync(control, { recursive: true });
   t.after(() => rmSync(control, { recursive: true, force: true }));
@@ -184,7 +211,7 @@ test('Drive: the client in a VM runner\'s guest reads, writes, remounts and is r
     ownerFile, ownerSha256: sha256(ownerBytes), tap, hostIp, guestIp,
   }), { mode: 0o600 });
   let output = '';
-  const harness = spawn('python3', [HARNESS, KERNEL, ROOTFS, WORK, 'drive'], {
+  const harness = spawn('python3', [HARNESS, KERNEL, rootfs, WORK, 'drive'], {
     env: { ...process.env, ORBIT_DRIVE_VM_E2E: setup }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   harness.stdout.on('data', (d: Buffer) => { output += d.toString('utf8'); });
@@ -198,8 +225,6 @@ test('Drive: the client in a VM runner\'s guest reads, writes, remounts and is r
     harness.kill('SIGKILL');
   };
   t.after(killHarness);
-  // Short of the 600 s after which run-pg-spec.sh kills the whole run, which would leave no TAP summary.
-  const deadline = Date.now() + 8 * 60 * 1000;
   // The guest asks for the revocation once it has read, written and remounted; it then writes until it is refused.
   for (;;) {
     if (Date.now() > deadline) killHarness();
