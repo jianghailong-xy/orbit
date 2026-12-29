@@ -558,6 +558,11 @@ export interface MessageParams {
   "settings.passwordLabel": undefined;
   "settings.passwordSetDetail": undefined;
   "settings.passwordNotSetDetail": undefined;
+  "settings.passwordNotSetConfirmDetail": undefined;
+  "settings.setPassword": undefined;
+  "settings.setPasswordIntro": { email: string };
+  "settings.passwordSet": undefined;
+  "settings.passwordSetFailed": undefined;
   "settings.statusSet": undefined;
   "settings.statusNotSet": undefined;
   "settings.changeAction": undefined;
@@ -571,6 +576,7 @@ export interface MessageParams {
   "settings.disconnectGoogleTitle": undefined;
   "settings.disconnectGoogleDetail": { email: string };
   "settings.googleOnlyWayIn": undefined;
+  "settings.googleOnlyWayInSetPassword": undefined;
   "settings.googleOff": undefined;
   "settings.moreForItem": { title: string };
   "settings.accessTokensNewButton": undefined;
