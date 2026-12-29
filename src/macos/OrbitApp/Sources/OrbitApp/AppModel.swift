@@ -1491,14 +1491,19 @@ final class AppModel {
             tokenStore.setRefreshToken(nil, for: baseURL)
             // Which account this device was last in is kept (`lastAccountKey`): signing in opens it again.
             tokenStore.setActingAccount(nil, for: baseURL)
+            UiLanguageCache.clearActive(server: baseURL)
         }
         accounts.clear()
+        cachedUiLanguage = nil
+        pendingUiLanguage = nil
+        user = nil
         UserDefaults.standard.set(false, forKey: Self.signedInKey)
         signedIn = false
+        refreshLocaleHooks()
     }
 
     /// Put down everything read of the account on screen: before a sign-out, and before another account of the same
-    /// person's is opened (`switchAccount`).
+    /// person's is opened (`switchAccount`). The person stays signed in: what ends a sign-in is in `logout`.
     private func leaveAccount() {
         apiGeneration &+= 1
         sessionCompletionConfirmation = nil
@@ -1544,25 +1549,6 @@ final class AppModel {
         github = nil
         githubLoadError = nil
         cloneLedger = CloneLedger()
-        #if os(iOS)
-        disablePush()   // reads the access token, so before the store is cleared below
-        #endif
-        // Best-effort server-side revoke of the refresh token before we drop it locally. Capture the
-        // token by value and hand it to the async call so clearing the store below can't race the read.
-        if let baseURL, let api, let refreshToken = tokenStore.refreshToken(for: baseURL) {
-            Task { await api.revokeRefreshToken(refreshToken) }
-        }
-        if let baseURL {
-            tokenStore.setToken(nil, for: baseURL)
-            tokenStore.setRefreshToken(nil, for: baseURL)
-            UiLanguageCache.clearActive(server: baseURL)
-        }
-        cachedUiLanguage = nil
-        pendingUiLanguage = nil
-        user = nil
-        UserDefaults.standard.set(false, forKey: Self.signedInKey)
-        signedIn = false
-        refreshLocaleHooks()
         machineSetups = [:]
         newWorkspaceRunners = []
         sharedWithMe = []
