@@ -9,6 +9,8 @@ import CoreGraphics   // CGSize/CGRect's Swift members on Apple platforms; Found
 public enum SettingsPage: String, Hashable, Sendable, CaseIterable {
     case general, notifications, appearance, storage, sandboxes, profile, sharedLinks, accessTokens, github, providers, changePassword
     case modelRouting
+    /// The part of the team on screen (docs/mocks/team-accounts ㉒ ㉕ ㉘).
+    case teamMembers, teamVisibility, teamPushing
 
     /// The page's navigation title — the same words as the row that opens it.
     public func title(l10n: OrbitL10n = OrbitL10n(.en)) -> String {
@@ -25,6 +27,9 @@ public enum SettingsPage: String, Hashable, Sendable, CaseIterable {
         case .providers:      return SettingsHome.title(.providers, l10n: l10n)
         case .changePassword: return l10n.t(OrbitL10n.Settings.changePassword)
         case .modelRouting:   return l10n.t(OrbitL10n.Settings.pageModelRouting)
+        case .teamMembers:    return SettingsHome.title(.teamMembers, l10n: l10n)
+        case .teamVisibility: return SettingsHome.title(.teamVisibility, l10n: l10n)
+        case .teamPushing:    return SettingsHome.title(.teamPushing, l10n: l10n)
         }
     }
 
@@ -50,7 +55,8 @@ public enum SettingsPage: String, Hashable, Sendable, CaseIterable {
 /// Storage page, and Drive's Trash opens from it (docs/mocks/drive-ios-files-native ⑥).
 public enum SettingsHome {
     public enum Group: String, CaseIterable, Sendable {
-        case personal, resources, machines, integrations, providers, workspaces
+        /// `team` is drawn only in a team, headed by its name; its Personal is then headed You.
+        case personal, team, resources, machines, integrations, providers, workspaces
     }
 
     public enum Row: String, CaseIterable, Sendable {
@@ -58,6 +64,7 @@ public enum SettingsHome {
         /// Settings → GitHub (docs/github-workspace-design.md §8): the web's Integrations group's GitHub page.
         case github
         case providers
+        case teamMembers, teamVisibility, teamPushing
     }
 
     // MARK: The iPad's two columns (docs/mocks/ipad-settings-split)
@@ -87,6 +94,7 @@ public enum SettingsHome {
     public static func header(_ group: Group, l10n: OrbitL10n) -> String? {
         switch group {
         case .personal:     return l10n.t(OrbitL10n.Settings.groupPersonal)
+        case .team:         return nil
         case .resources:    return l10n.t(OrbitL10n.Settings.groupResources)
         case .integrations: return l10n.t(OrbitL10n.Settings.groupIntegrations)
         case .machines:     return l10n.t(OrbitL10n.Settings.groupMachines)
@@ -100,6 +108,7 @@ public enum SettingsHome {
     public static func rows(_ group: Group) -> [Row] {
         switch group {
         case .personal:     return [.general, .notifications, .appearance, .profile, .sharedLinks, .accessTokens]
+        case .team:         return [.teamMembers, .teamVisibility, .teamPushing]
         case .resources:    return [.storage, .sandboxes]
         case .integrations: return [.github]
         case .machines:     return []
@@ -122,6 +131,9 @@ public enum SettingsHome {
         case .accessTokens:  return l10n.t(OrbitL10n.Settings.pageAccessTokens)
         case .github:        return l10n.t(OrbitL10n.Settings.pageGithub)
         case .providers:     return l10n.t(OrbitL10n.Settings.groupProviders)
+        case .teamMembers:    return "Members"
+        case .teamVisibility: return "Visibility"
+        case .teamPushing:    return TeamAccounts.PushAsMeCopy.title
         }
     }
 
@@ -138,6 +150,9 @@ public enum SettingsHome {
         case .accessTokens:  return "key.horizontal"
         case .github:        return "chevron.left.forwardslash.chevron.right"
         case .providers:     return "cloud"
+        case .teamMembers:    return "person.2"
+        case .teamVisibility: return "eye"
+        case .teamPushing:    return "arrow.up.circle"
         }
     }
 
@@ -154,6 +169,9 @@ public enum SettingsHome {
         case .accessTokens:  return .accessTokens
         case .github:        return .github
         case .providers:     return .providers
+        case .teamMembers:    return .teamMembers
+        case .teamVisibility: return .teamVisibility
+        case .teamPushing:    return .teamPushing
         }
     }
 

@@ -9,6 +9,7 @@ import {
 } from './anthropic-gateway.service';
 import { AnthropicLoginGatewayService } from './anthropic-login-gateway.service';
 import { bearerToken } from './pool-gateway.service';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * `/api/gw/anthropic/*` — Claude Code on an OpenAI key (docs/claude-engine-openai-gateway-design.md §4.1), beside
@@ -21,6 +22,7 @@ import { bearerToken } from './pool-gateway.service';
  * (design §9), answered by AnthropicLoginGatewayService on the pool's account; every other token is a key's.
  */
 @Controller('gw/anthropic')
+@ReadsNeither()
 export class AnthropicGatewayController {
   constructor(
     private readonly gateway: AnthropicGatewayService,

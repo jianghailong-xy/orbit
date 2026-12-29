@@ -4,6 +4,7 @@ import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.net.HttpMethod
 import io.orbitd.android.core.net.HttpRequest
 import io.orbitd.android.core.net.NetworkException
+import io.orbitd.android.core.net.RequestAccount
 import io.orbitd.android.core.protocol.ProtocolException
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -41,6 +42,7 @@ class OkHttpEventTransport(readTimeoutMs: Long = 45_000) : EventTransport {
                 .header("Accept", "text/event-stream")
                 .header("X-Orbit-Client", "android/${request.clientVersion}")
                 .apply { request.accessToken?.let { header("Authorization", "Bearer $it") } }
+                .apply { request.accountId?.let { header(RequestAccount.HEADER, it) } }
                 .build())
             coroutineScope {
                 // Cancellation must close a blocking read immediately, including during headers.

@@ -1,6 +1,7 @@
 import { useRef, useState, type JSX } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
+import { useTeam } from '../lib/accounts';
 import { encodeId } from '../lib/idCodec';
 import type { OwnerRequest } from '../lib/ownerRequests';
 import { ownerRequestsQuery } from '../lib/queries';
@@ -15,6 +16,7 @@ import {
   waitingReopenRequests,
 } from '../lib/projectReopen';
 import { AppLink } from './AppLink';
+import { AnsweredBy, useAnswersToAnother } from './accounts/WorkInCharge';
 import { CardActionButton, CardActions } from './CardAction';
 import { ENTER_HINT, useDecisionCardKeys } from './CardHotkey';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
@@ -33,7 +35,14 @@ import './ProjectReopen.css';
  * Always allow: every reopen asks. `viewedFromSessionId` is the conversation drawing it; outside the asking session
  * the card names who asked.
  */
-export function ProjectReopenCard({ request, viewedFromSessionId }: {
+export function ProjectReopenCard(props: {
+  request: OwnerRequest;
+  viewedFromSessionId?: string | null;
+}): JSX.Element {
+  return <AnsweredBy decider={props.request.decider}><ProjectReopenBody {...props} /></AnsweredBy>;
+}
+
+function ProjectReopenBody({ request, viewedFromSessionId }: {
   request: OwnerRequest;
   viewedFromSessionId?: string | null;
 }): JSX.Element {
@@ -41,6 +50,7 @@ export function ProjectReopenCard({ request, viewedFromSessionId }: {
   const copy = projectReopenCopy(t);
   const qc = useQueryClient();
   const anchor = useRef<HTMLDivElement>(null);
+  const theirs = useAnswersToAnother();
   const [declining, setDeclining] = useState(false);
   const [reason, setReason] = useState('');
   const settle = () => {
@@ -82,6 +92,7 @@ export function ProjectReopenCard({ request, viewedFromSessionId }: {
             value={reason}
             maxLength={2000}
             autoSize={{ minRows: 2, maxRows: 6 }}
+            disabled={theirs}
             placeholder={copy.declinePlaceholder}
             aria-label={t('sessions.ownerRequestDeclineReasonLabel')}
             onChange={(event) => setReason(event.target.value)}
@@ -169,9 +180,15 @@ export function ProjectReopenFolded({ request, now = Date.now() }: { request: Ow
 export function ProjectReopenRow({ projectId }: { projectId: string }): JSX.Element | null {
   const { t } = useLocale();
   const copy = projectReopenCopy(t);
+  const team = useTeam();
   const [open, setOpen] = useState(false);
   const requests = useQuery(ownerRequestsQuery('open'));
-  const waiting = waitingReopenRequests(requests.data?.requests ?? [], projectId);
+  const teamRequests = useQuery({ ...ownerRequestsQuery('open', 'team'), enabled: !!team });
+  const mine = requests.data?.requests ?? [];
+  const all = team
+    ? [...mine, ...(teamRequests.data?.requests ?? []).filter((r) => !mine.some((m) => m.id === r.id))]
+    : mine;
+  const waiting = waitingReopenRequests(all, projectId);
   if (waiting.length === 0) return null;
   const request = waiting[0];
   return (

@@ -2,6 +2,7 @@ import { multiMachineReads, primaryAutoMachine } from '../workspaces/workspace-m
 import { HttpException, HttpStatus } from '@nestjs/common';
 import { AgentProvider, toUuid } from '@orbit/shared';
 import type { Prisma } from '@prisma/client';
+import { runnersIn } from '../runners/added-runner';
 import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
 import { subagentCandidateRefusal, subagentPairVerdicts } from '../tasks/model-routing';
 import { agentProviderSeed } from '../workspaces/workspace-provider';
@@ -68,7 +69,14 @@ async function ownWorkspace(db: Prisma.TransactionClient, ownerId: string, named
  */
 export async function workspaceProviderView(
   db: Prisma.TransactionClient,
-  args: { ownerId: string; workspace: string; planUsage?: SubagentPlanUsageReader | null; now?: Date },
+  args: {
+    ownerId: string;
+    /** Whose session asks: what it delegates there runs on that person's login (providers/runner-logins.ts). */
+    requestedById: string | null;
+    workspace: string;
+    planUsage?: SubagentPlanUsageReader | null;
+    now?: Date;
+  },
 ): Promise<WorkspaceProviderView> {
   const named = args.workspace.trim();
   const workspace = named ? await ownWorkspace(db, args.ownerId, named) : null;
@@ -78,7 +86,7 @@ export async function workspaceProviderView(
   const runnerId = multiMachineReads() ? (await primaryAutoMachine(db, workspace.id))?.runnerId : workspace.runnerId;
   const runner = runnerId
     ? await db.runner.findFirst({
-      where: { id: runnerId, ownerId: args.ownerId },
+      where: { id: runnerId, ...runnersIn(args.ownerId) },
       select: { name: true, displayName: true, status: true, ...RUNNER_BEATS },
     })
     : null;
@@ -89,6 +97,8 @@ export async function workspaceProviderView(
   const seed = await agentProviderSeed(db, workspace.id);
   const input = await subagentRouteInput(db, {
     ownerId: args.ownerId,
+    requestedById: args.requestedById,
+    responsibleId: null,
     workspaceId: workspace.id,
     runnerId,
     // Nothing is routed here: only the reads and the pair checks of the input are used.

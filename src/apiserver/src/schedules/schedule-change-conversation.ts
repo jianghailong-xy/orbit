@@ -69,21 +69,21 @@ export class ScheduleChangeConversations {
     /** The app the person wrote from: first in the runner's queue (personWaitingSql). */
     senderClient?: TurnSenderClient,
   ): Promise<{ sessionId: string; created: boolean }> {
-    const schedule = await this.schedule(user.userId, scheduleId);
-    const open = await openChangeConversation(this.prisma, user.userId, scheduleId);
+    const schedule = await this.schedule(user.ownerId, scheduleId);
+    const open = await openChangeConversation(this.prisma, user.ownerId, scheduleId);
     const attachmentIds = picks.attachmentIds?.length ? { attachmentIds: picks.attachmentIds } : {};
     if (open) {
       await this.sessions.createTurn(
-        user.userId,
+        user.ownerId,
         open,
         { clientTurnId: randomUUID(), content: text.trim(), ...attachmentIds },
-        { translate: true, senderClient },
+        { translate: true, senderClient, sentById: user.actorId },
       );
       return { sessionId: open, created: false };
     }
     const opening = await scheduleChangeOpening(this.prisma, schedule);
     const session = await this.sessions.create(
-      user.userId,
+      user.ownerId,
       {
         workspaceId: schedule.workspaceId,
         title: englishT(SCHEDULE_COPY.changeConversation.title, { title: schedule.title }),
@@ -97,6 +97,7 @@ export class ScheduleChangeConversations {
       } as CreateSessionDto,
       {
         credential: user.credential,
+        requestedById: user.actorId,
         runSource: SessionRunSource.SCHEDULE_CHANGE,
         openingSenderClient: senderClient,
         translate: true,

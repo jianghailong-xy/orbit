@@ -9,7 +9,7 @@
 // the globals the script gives it, runs one fake job, prints the exit status the script would end with, and exits with it.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
@@ -122,3 +122,56 @@ test('a job that prints its own progress through fd 3 (go-runner) prints each li
   }
   assert.equal(r.log, '--- TestA\n--- TestB\n--- TestC\n');
 });
+
+// The go-runner job of the script itself, with a `go` of the test's own: it notes each `go test`'s arguments and exits with
+// the status named for the half it is (`run` or `skip`).
+function goRunner(name, { runExits = 0, skipExits = 0, env = {} } = {}) {
+  const dir = path.join(scratch, name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, 'go'), `#!/usr/bin/env bash
+case "$1" in
+  env) echo "${dir}" ;;
+  run) cat ;;
+  test) printf '%s\\n' "$(printf '%s\\t' "$@")" >>"${dir}/calls"
+    case " $* " in *" -run "*) echo "ran the first half"; exit ${runExits} ;; *) echo "ran the rest"; exit ${skipExits} ;; esac ;;
+esac
+`);
+  chmodSync(path.join(dir, 'go'), 0o755);
+  const { GO_TEST_SKIP: _s, GO_TEST_TIMEOUT: _t, ...inherited } = process.env;
+  const r = spawnSync('bash', [path.join(repo, 'scripts/local-ci.sh'), 'go-runner'], {
+    cwd: repo, encoding: 'utf8', timeout: 60_000,
+    env: { ...inherited, ...env, PATH: `${dir}:${process.env.PATH}`, LOCAL_CI_LOGS: path.join(dir, 'logs') },
+  });
+  const calls = readFileSync(path.join(dir, 'calls'), 'utf8').trim().split('\n').map((l) => l.trim().split('\t'));
+  const flag = (args, f) => (args.includes(f) ? args[args.indexOf(f) + 1] : undefined);
+  const first = calls.find((c) => c.includes('-run'));
+  const rest = calls.find((c) => !c.includes('-run'));
+  return { ...r, calls, first, rest, flag };
+}
+
+test('(f) go-runner runs the suite as two halves that leave no test out', () => {
+  const r = goRunner('halves');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(r.calls.length, 2);
+  assert.ok(r.flag(r.first, '-run'), 'one half runs a pattern');
+  assert.equal(r.flag(r.first, '-skip'), undefined, 'and skips nothing of it');
+  assert.equal(r.flag(r.rest, '-skip'), r.flag(r.first, '-run'), 'the other runs everything that pattern does not match');
+  for (const c of r.calls) assert.equal(c.at(-1), './...', 'each over every package');
+  assert.match(r.stdout, /^ran the first half$/m);
+  assert.match(r.stdout, /^ran the rest$/m);
+});
+
+test('(f) GO_TEST_SKIP reaches both halves', () => {
+  const r = goRunner('skipping', { env: { GO_TEST_SKIP: 'TestSlow' } });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(r.flag(r.first, '-skip'), 'TestSlow');
+  assert.equal(r.flag(r.rest, '-skip'), `${r.flag(r.first, '-run')}|TestSlow`);
+});
+
+for (const [half, exits] of [['first', { runExits: 1 }], ['second', { skipExits: 1 }]]) {
+  test(`(f) a failure in the ${half} half fails the job`, () => {
+    const r = goRunner(`fails-${half}`, exits);
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stdout, /^ {2}go-runner +FAILED/m);
+  });
+}

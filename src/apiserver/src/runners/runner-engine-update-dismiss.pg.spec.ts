@@ -99,7 +99,7 @@ test('dismissing an engine update warning until the next release', { skip, concu
         engines: reported as unknown as Prisma.InputJsonValue,
       },
     });
-    return { ownerId, runnerId, user: { userId: ownerId } as AuthUser };
+    return { ownerId, runnerId, user: { ownerId, actorId: ownerId } as AuthUser };
   }
 
   async function stored(runnerId: string): Promise<unknown> {

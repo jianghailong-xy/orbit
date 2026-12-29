@@ -129,7 +129,12 @@ func (r *regionRig) settledTurn(turnID string) *TurnCompleteRequest {
 
 func (r *regionRig) awaitSettled(turnID string) *TurnCompleteRequest {
 	r.t.Helper()
-	waitUntil(r.t, func() bool { return r.settledTurn(turnID) != nil }, "turn "+turnID+" was never settled")
+	// As long as awaitEnd waits: this covers starting the CLI too, which a stalled disk holds for seconds.
+	for deadline := time.Now().Add(2 * fakeClaudeTimeout); r.settledTurn(turnID) == nil; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			r.t.Fatal("turn " + turnID + " was never settled")
+		}
+	}
 	return r.settledTurn(turnID)
 }
 

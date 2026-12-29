@@ -1485,14 +1485,17 @@ const sandboxJobDir = "/work"
 // sandboxIDPattern is a sandbox id as the control routes hand it out, the shape `orbit sandbox cp` reads too.
 var sandboxIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{2,64}$`)
 
-// sandboxJobScript runs a bg_run {sandbox} job's command, given as $1: in /work, made if it is not there, under
-// `bash -lc`, or `sh -c` in an image without bash. It is fixed: the agent's command reaches it as one argv word,
-// so no shell on the runner ever reads the command line.
+// sandboxJobScript runs a bg_run {sandbox} job's command, given as $1, in /work, made if it is not there. It is
+// fixed: the agent's command reaches it as one argv word, so no shell on the runner ever reads the command line.
+const sandboxJobScript = `mkdir -p /work && cd /work || exit; ` + sandboxCommandScript
+
+// sandboxCommandScript runs the command given as $1 in a Linux sandbox, for a bg_run {sandbox} job and a landing
+// step: under `bash -lc`, or `sh -c` in an image without bash.
 //
 // The login shell keeps the image's PATH in front of the one its profile sets: Debian's /etc/profile resets PATH,
 // which took /usr/local/go/bin out of golang images (`go: command not found`). The command is then read by
 // `eval "set --; $1"`, so it sees no arguments, as it would under `bash -lc "$1"`.
-const sandboxJobScript = `mkdir -p /work && cd /work || exit; if command -v bash >/dev/null 2>&1; then export ORBIT_IMAGE_PATH="$PATH"; ` +
+const sandboxCommandScript = `if command -v bash >/dev/null 2>&1; then export ORBIT_IMAGE_PATH="$PATH"; ` +
 	`exec bash -lc 'PATH="${ORBIT_IMAGE_PATH:+$ORBIT_IMAGE_PATH:}$PATH"; unset ORBIT_IMAGE_PATH; eval "set --; $1"' bash "$1"; fi; exec sh -c "$1"`
 
 // bgJobTakesNoSlot says whether a runner-hosted job holds its checkout without taking an admission slot: a watch only

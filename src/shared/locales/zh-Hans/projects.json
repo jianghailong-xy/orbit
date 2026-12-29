@@ -2526,6 +2526,10 @@
   "criteriaSettledWordsGone": "未记录其原文",
   "taskReopenExplain": "重新打开会将此任务恢复为“开启”，其他内容均不改变：历史记录、证据、依赖关系和所属项目都保持原样。这样可以继续使用此任务接手已停止的尝试，而不必另建新任务。",
   "taskWaitingConfirmation": "等待你的确认",
+  "taskNeedsYourConfirmation": "需要你确认",
+  "taskWaitingOnPerson": "等待 {name}",
+  "taskWaitingOnOwners": "等待所有者",
+  "taskWaitingOnFormerMember": "等待一位已离开的成员",
   "taskUnderReview": "审核中",
   "startPolicyComesToYou": "策略更改、协调者停滞，以及策略代理认为需要人工判断的任何事项。",
   "startPolicyLandsInto": "合入到",
@@ -5103,5 +5107,9 @@
   "landingDetailsNothingPushed": "未向 {branch} 推送任何内容",
   "landingCancelConfirmTitle": "取消这次合入？",
   "landingCancelConfirmLead": "检查会停止，不会向 {branch} 推送任何内容。任务的工作会保留，可以重新提交。",
-  "landingDetailsTasks": "任务"
+  "landingDetailsTasks": "任务",
+  "landingDetailsLive": "实时",
+  "landingDetailsLastLine": "实时 · 最后一行在 {span}前",
+  "landingDetailsFailureLines": "{count, plural, one {# 行失败信息} other {# 行失败信息}}",
+  "landingDetailsCopyOutput": "复制输出"
 }

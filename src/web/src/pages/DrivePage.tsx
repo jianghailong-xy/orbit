@@ -23,6 +23,7 @@ import {
   VideoCameraOutlined,
 } from '@ant-design/icons';
 import { DriveChatHost, type DriveAgents } from '../components/drive/DriveChatHost';
+import { PageAccountChip } from '../components/accounts/AccountMark';
 import { setTitleDragImage } from '../components/SessionListRow';
 import { DriveWriterName } from '../components/drive/DriveWriterName';
 import { DriveMoveDialog } from '../components/drive/DriveMoveDialog';
@@ -883,6 +884,7 @@ function DriveBrowser() {
               </>
             )}
           </h1>
+          <PageAccountChip />
           <DriveStoragePill />
           <div className="files-head-actions">
             <Input
@@ -922,7 +924,7 @@ function DriveBrowser() {
         </header>
         <div className="files-body">
           <div className="files-side">
-            <nav className="files-tree" role="tree" aria-label={t('drive.folders')}>
+            <nav className="files-tree autohide-scrollbar" role="tree" aria-label={t('drive.folders')}>
               {rootId && (
                 <TreeFolder
                   folder={{ id: rootId, name: driveTitle, root: true }}
@@ -941,7 +943,7 @@ function DriveBrowser() {
             <PanelResizer className="files-side-resizer" aria-label={t('drive.resizeFoldersAria')} {...column.handleProps} />
           </div>
           <section
-            className={`files-list-wrap${dropOver ? ' drop-over' : ''}`}
+            className={`files-list-wrap autohide-scrollbar${dropOver ? ' drop-over' : ''}`}
             aria-label={t('drive.folderContentsAria', { folder: folderName })}
             onDragOver={(event) => {
               if (!event.dataTransfer.types.includes('Files')) return;

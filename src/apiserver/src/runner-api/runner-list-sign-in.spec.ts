@@ -13,10 +13,10 @@ function listed(engines: unknown, extra: Record<string, unknown> = {}) {
   const record = {
     id: 'runner-1', name: 'DeriendeMacBook-Pro.local', displayName: null, status: 'ONLINE', version: '0.2.3', maxConcurrent: 4,
     lastHeartbeatAt: NOW, presence: null, capabilities: [], engines, accountPauses: null, defaultRemoved: null,
-    accountNames: { claude: { aaa6d87a: 'Account 4' } }, _count: { workspaces: 1 }, ...extra,
+    accountNames: { claude: { aaa6d87a: 'Account 4' } }, _count: { workspaces: 1 }, ownerId: 'owner-1', logins: [], ...extra,
   };
   const controller = new RunnerRunnersController(
-    { runner: { findMany: async () => [record] } } as never,
+    { runner: { findMany: async () => [record] }, session: { findUnique: async () => ({ requestedById: 'owner-1', turns: [] }) } } as never,
     { assert: async () => undefined } as never,
   );
   return controller.listRunners({ ownerId: 'owner-1' } as never, 'session-1', 'token-1');

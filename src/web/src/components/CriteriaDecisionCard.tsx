@@ -4,6 +4,7 @@ import { t as englishT, type createTranslator, type OwnerCardTranslation, type U
 import { Alert } from './ui/Alert';
 import { useOwnerCardTranslation } from './TranslationParts';
 import { CardActionButton, CardActions } from './CardAction';
+import { useAnswersToAnother } from './accounts/WorkInCharge';
 import { ReviewCard } from './ReviewCard';
 import { useLocale } from '../lib/locale';
 import { useIsMobile } from '../lib/useMediaQuery';
@@ -807,7 +808,8 @@ export function CriteriaDecisionCard({
   const translated = useOwnerCardTranslation(row?.translation);
   const diff = row ? translatedDiff(row, translated.shown) : null;
   const anchor = useRef<HTMLDivElement>(null);
-  const keys = useCardKeyClaim((!narrow || reviewOpen) && answerable && !busy, anchor);
+  const theirs = useAnswersToAnother();
+  const keys = useCardKeyClaim((!narrow || reviewOpen) && answerable && !busy && !theirs, anchor);
   useApproveHotkey(keys, () => onDecide('APPROVE'), { requireMod: false, anchor });
   return (
     <ReviewCard title={headingFor(standing, t)} summary={row ? changeSummary(row.diff, t) : stale ?? ''}

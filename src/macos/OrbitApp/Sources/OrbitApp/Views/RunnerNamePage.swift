@@ -36,7 +36,7 @@ private struct RunnerNameForm: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        Form {
+        TeamForm {
             Section {
                 TextField(RunnerPageFormat.defaultName(runner, l10n: l10n), text: $name)
                     .focused($focused)

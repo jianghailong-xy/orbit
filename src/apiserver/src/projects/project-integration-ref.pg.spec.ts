@@ -889,7 +889,7 @@ test('a project’s integration line is recorded, defaulted, locked, read for la
       stack.sessions, stack.prisma, stack.realtime, {} as SessionTagsService, stack.receipts,
       {} as never,
     );
-    await ownerDoor.mergeToMain({ userId: f.ownerId, email: 'owner@integration-ref.invalid' } as AuthUser,
+    await ownerDoor.mergeToMain({ ownerId: f.ownerId, actorId: f.ownerId, email: 'owner@integration-ref.invalid'  } as AuthUser,
       picked, { targetBranch: 'develop' });
     assert.equal(await defaultMergeTargetOf(stack, f), 'develop');
   });

@@ -455,8 +455,10 @@ final class OwnerConfirmationCopyParityTests: XCTestCase {
                        "the row's line under review")
 
         let panel = try flat(Self.webTaskPanel)
+        // `waitsOn` is set only on another member's task in a team, where the pointer names who
+        // answers; the reader's own task still says Waiting for your confirmation.
         assertContains(panel, "ownerWaiting.review?.state === 'UNDER_REVIEW' ? t('projects.taskUnderReview') : "
-                           + "t('projects.taskWaitingConfirmation')",
+                           + "waitsOn ?? t('projects.taskWaitingConfirmation')",
                        "the task panel's pointer under review")
         // The panel's keys are the task page's own, and say this card's words.
         let en = OrbitL10n(.en)

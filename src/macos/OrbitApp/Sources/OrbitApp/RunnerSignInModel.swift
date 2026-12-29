@@ -29,6 +29,9 @@ final class RunnerSignInModel {
     /// until the runner names the slot it adds, that sign-in names no account at all (web
     /// RunnerSignIn `ownAccount`).
     let adding: Bool
+    /// In a team a sign-in that names no account goes into a slot of the member's own, which the server picks, and the
+    /// relay it answers with names that slot (docs/team-design.md §6.2). Only the reader's own relay is ever read there.
+    let inTeam: Bool
     /// When the sign-in failure happened: a `done` relay started at or after this instant settled
     /// that failure even if another device or page drove it (web `RunnerSignIn` `since`).
     let since: Date?
@@ -65,13 +68,15 @@ final class RunnerSignInModel {
     private static let pollInterval: TimeInterval = 2
 
     init(runnerID: String, engine: LoginEngine, account: String? = nil, adding: Bool = false,
-         since: Date? = nil, baseURL: URL, tokenStore: TokenStore) {
+         inTeam: Bool = false, since: Date? = nil, baseURL: URL, tokenStore: TokenStore,
+         session: URLSession = .orbitREST) {
         self.runnerID = runnerID
         self.engine = engine
         self.account = account
         self.adding = adding
+        self.inTeam = inTeam
         self.since = since
-        self.api = APIClient(baseURL: baseURL, tokenStore: tokenStore)
+        self.api = APIClient(baseURL: baseURL, tokenStore: tokenStore, session: session)
     }
 
     // MARK: what the card renders
@@ -84,6 +89,7 @@ final class RunnerSignInModel {
         guard let relayEngine = relay?.engine else { return true }
         guard relayEngine == engine.rawValue else { return false }
         if adding { return startedHere }
+        if inTeam, EngineAuth.normalizedAccountSlot(account) == CodexAccounts.defaultID { return true }
         return EngineAuth.normalizedAccountSlot(account) == EngineAuth.normalizedAccountSlot(relay?.account)
     }
 
@@ -228,6 +234,6 @@ final class RunnerSignInModel {
 
     private func friendly(_ error: Error) -> String {
         if case APIError.unauthorized = error { return "Session expired — sign in to Orbit again." }
-        return "Request failed — check your connection."
+        return TeamMachines.signInRefusal(error) ?? "Request failed — check your connection."
     }
 }

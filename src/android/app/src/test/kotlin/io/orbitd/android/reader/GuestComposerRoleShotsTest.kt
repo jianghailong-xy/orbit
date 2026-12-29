@@ -127,6 +127,17 @@ class GuestComposerRoleShotsTest {
         shot("1b-plus-menu")
     }
 
+    /** The card's border, which the session's own composer draws too, does not darken while the box has the cursor (as on iOS and the web). */
+    @Test fun theCardsBorderIsTheSameWithTheCursorInTheBox() {
+        show(door())
+        val input = hasTestTag("guest-composer-input")
+        assertFalse(has(input and isFocused()))
+        val atRest = cardBorder()
+        compose.onNode(input).performClick()
+        await { has(input and isFocused()) }
+        assertEquals(Integer.toHexString(atRest), Integer.toHexString(cardBorder()))
+    }
+
     @Test fun optimizeOpensTheCardFromTheGuestRouteAndUseReplacesTheDraft() {
         val door = door()
         val model = show(door)
@@ -190,6 +201,20 @@ class GuestComposerRoleShotsTest {
         await { door.asked.any { it.first == "POST guest-sessions/34A/turns/T/steer" } }
         await { !has(hasTestTag("guest-queued-steer")) }
         compose.onNodeWithText("Sending…", useUnmergedTree = true).assertExists()
+    }
+
+    /** The pixel in the middle of the card's top edge, told from the fill under it. */
+    private fun cardBorder(): Int {
+        compose.waitForIdle()
+        val card = compose.onNodeWithTag("composer-card").fetchSemanticsNode().boundsInWindow
+        val view = compose.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        val (x, y) = card.center.x.toInt() to card.top.toInt()
+        val (edge, fill) = bitmap.getPixel(x, y) to bitmap.getPixel(x, y + 4)
+        bitmap.recycle()
+        assertTrue("no border at the card's top edge", edge != fill)
+        return edge
     }
 
     private val output: File by lazy { File(System.getProperty("user.dir"), "build/evidence/guest-composer-role-android").also { it.mkdirs() } }

@@ -196,6 +196,10 @@ public enum SharedPoolPage {
     /// added (web's `ownsPool`).
     public static func ownsPool(_ pool: SharedPool) -> Bool { pool.people.contains { $0.you && $0.creator } }
 
+    /// Whether the caller runs a team's pool: its rules, deleting it, and pausing what is in it (web's
+    /// `runsTeamPool`).
+    public static func runsTeamPool(_ pool: SharedPool) -> Bool { pool.team && isAdmin(pool) }
+
     /// "Me and people I add" rather than "Just me": anybody is in it besides its owner (web's `hasPeople`).
     public static func hasPeople(_ pool: SharedPool) -> Bool { pool.people.count > 1 }
 
@@ -227,6 +231,12 @@ public enum SharedPoolPage {
         signedIn(login, by: pool) || isAdmin(pool)
     }
 
+    /// Whether the caller may pause `login`: who may take it out, and in a team only its admins (web's
+    /// `canPauseAccount`).
+    public static func canPause(_ login: CodexLogin, in pool: SharedPool) -> Bool {
+        pool.team ? runsTeamPool(pool) : canSignOut(login, in: pool)
+    }
+
     /// Whether the caller may sign `login` in again: the person who signed it in, and nobody else — not
     /// even the pool's admins, who have no credential for it (web's `canSignInAgain`).
     public static func canSignInAgain(_ login: CodexLogin, in pool: SharedPool) -> Bool {
@@ -236,6 +246,11 @@ public enum SharedPoolPage {
     /// Its contributor, or an admin.
     public static func canRemove(_ key: SharedPoolKey, in pool: SharedPool) -> Bool {
         key.contributor.you || isAdmin(pool)
+    }
+
+    /// Who may take it out, and in a team only its admins, pause it (web's `canPauseKey`).
+    public static func canPause(_ key: SharedPoolKey, in pool: SharedPool) -> Bool {
+        pool.team ? runsTeamPool(pool) : canRemove(key, in: pool)
     }
 
     /// The same two paste a working key over one OpenAI refused.

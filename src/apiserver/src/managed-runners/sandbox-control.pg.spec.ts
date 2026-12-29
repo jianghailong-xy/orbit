@@ -819,6 +819,7 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
     assert.deepEqual(preview, {
       sandboxId: spelled(target), url: `https://p-3000-${target.replace(/-/g, '')}.preview.invalid`, port: 3000,
       visibility: 'owner', state: 'STOPPED', publicUntil: null, pendingPublicApproval: false,
+      command: null, cwd: null, failure: null,
     });
     const owners = await ocall(on, ownerA, 'POST', `/${spelled(target)}/expose`, { port: 8080 });
     assert.equal(owners.status, 200, owners.text);
@@ -826,6 +827,18 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
       { port: 3000, visibility: 'OWNER', pending_public_approval: false, created_by_session_id: sAuto },
       { port: 8080, visibility: 'OWNER', pending_public_approval: false, created_by_session_id: null },
     ]);
+
+    // Supervised start command and cwd over HTTP: length/path validation, single-command conflict, returned in views, never logged.
+    const HTTP_SECRET = 'http-preview-canary-secret-445566';
+    const HTTP_CMD = `API_KEY=${HTTP_SECRET} npm run start`;
+    assert.equal((await rcall(on, r1, 'POST', `/${spelled(target)}/expose`, spelled(sAuto), { port: 3000, command: 'x'.repeat(4097) })).status, 400);
+    assert.equal((await rcall(on, r1, 'POST', `/${spelled(target)}/expose`, spelled(sAuto), { port: 3000, command: HTTP_CMD, cwd: 'relative' })).status, 400);
+    const withCmd = await rcall(on, r1, 'POST', `/${spelled(target)}/expose`, spelled(sAuto), { port: 3000, command: HTTP_CMD, cwd: '/work/web' });
+    assert.equal(withCmd.status, 200, withCmd.text);
+    assert.deepEqual([withCmd.json.preview.command, withCmd.json.preview.cwd, withCmd.json.preview.failure], [HTTP_CMD, '/work/web', null]);
+    const conflict = await ocall(on, ownerA, 'POST', `/${spelled(target)}/expose`, { port: 8080, command: 'node other.js' });
+    assert.deepEqual([conflict.status, code(conflict)], [409, 'PREVIEW_COMMAND_CONFLICT'], conflict.text);
+    assert.equal(on.output().includes(HTTP_SECRET), false, 'apiserver stdout/stderr never logs the preview start command');
 
     // The lists, at both doors and by page; another account's list has none of them.
     const portsIn = (items: Array<{ id: string; previews: Array<{ port: number }> }>) => items.find((item) => item.id === spelled(target))?.previews.map((p) => p.port);

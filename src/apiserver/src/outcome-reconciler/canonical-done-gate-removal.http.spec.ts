@@ -69,7 +69,7 @@ const refuse = (name: string) => () => {
     {
       provide: PrismaService,
       useValue: {
-        runner: { findFirst: async () => ({ ...ownerScope, owner: { disabledAt: null } }) },
+        runner: { findFirst: async () => ({ ...ownerScope, owner: { user: { disabledAt: null } } }) },
         managedRunner: { findUnique: async () => null },
       },
     },

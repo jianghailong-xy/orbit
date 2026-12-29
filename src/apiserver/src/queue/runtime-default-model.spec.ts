@@ -49,7 +49,7 @@ function harness(
     },
     // Make the persisted Session value authoritative in permission tests: if Queue accidentally
     // fell back to the account preference, it would dispatch Default rather than Auto.
-    owner: { preferences: { defaultPermissionMode: PermissionMode.DEFAULT } },
+    owner: { user: { preferences: { defaultPermissionMode: PermissionMode.DEFAULT } } },
     workspace: {
       provider: 'codex',
       model: options.workspaceModel ?? null,

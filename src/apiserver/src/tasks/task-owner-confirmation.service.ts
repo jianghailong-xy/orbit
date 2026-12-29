@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { CreatorType, Prisma, TaskStatus } from '@prisma/client';
 import { RunEventType, type OwnerWordsTranslation, type TranslationLanguage } from '@orbit/shared';
+import { assertInCharge } from '../auth/work-decisions';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
@@ -18,7 +19,7 @@ import {
 import { confirmationReviewStates, decisionReview, type DecisionReview } from './owner-confirmation-review';
 import { writeOwnerAnswersComment } from './owner-confirmation-review-turn';
 import { OwnerConfirmationReviewService, queueConfirmationRecordTranslation } from './owner-confirmation-review.service';
-import { translatedInto } from '../sessions/card-translation';
+import { translatedInto, translationInto } from '../sessions/card-translation';
 import { ownerWordsForAgent } from '../sessions/reply-translation';
 import { translationLanguages, type TranslationLanguages } from '../sessions/turn-translation';
 import {
@@ -128,19 +129,26 @@ export class TaskOwnerConfirmationService {
     @Optional() private readonly push?: PushService,
   ) {}
 
-  async read(ownerId: string, taskId: string): Promise<OwnerConfirmationView> {
-    const langs = await translationLanguages(this.prisma, ownerId);
+  async read(ownerId: string, taskId: string, readerId = ownerId): Promise<OwnerConfirmationView> {
+    const langs = await translationLanguages(this.prisma, readerId);
     const view = await readOwnerConfirmation(this.prisma, ownerId, taskId, this.tasks, langs?.owner ?? null);
     if (!view) throw new NotFoundException('task not found');
     // Decision 1A: the review records of the request waiting on the owner, read without a translation in their
     // current language, get one queued; one already tried in this language, failed or not, is left.
     const waiting = view.waiting;
+    if (readerId !== ownerId) {
+      for (const entry of [waiting, ...view.decisions, ...view.reviewerReturns]) {
+        for (const record of [entry?.review?.review, entry?.review?.problems]) {
+          if (record) record.translation = translationInto(record.translation, langs?.owner) as typeof record.translation;
+        }
+      }
+    }
     const records = [waiting?.review?.review, waiting?.review?.problems].filter((record) => record != null);
     for (const record of langs && waiting ? records : []) {
       if (translatedInto(record.translation, langs!)) continue;
       queueConfirmationRecordTranslation(
         this.prisma,
-        { ownerId, taskId, recordId: record.recordId, runSessionId: waiting!.sessionId },
+        { ownerId, taskId, recordId: record.recordId, runSessionId: waiting!.sessionId, inTeam: readerId !== ownerId },
         langs!,
         () => {
           this.realtime?.publishForUser(ownerId, RunEventType.TASK_CHANGED, { taskIds: [taskId], resync: false });
@@ -228,6 +236,8 @@ export class TaskOwnerConfirmationService {
   ): Promise<OwnerDecisionReceipt> {
     // Who is asking is settled before anything is read: an agent learns nothing from this door.
     assertOwnerConfirmationPrincipal(ownerId, principal);
+    const decidedById = principal.actorId ?? ownerId;
+    await assertInCharge(this.prisma, ownerId, decidedById, { taskId });
     if (!OWNER_DECISIONS.includes(input.decision)) {
       throw new BadRequestException(`decision must be one of ${OWNER_DECISIONS.join(', ')}`);
     }
@@ -245,7 +255,7 @@ export class TaskOwnerConfirmationService {
     // Settings › Translation, before anything is written: the owner's words reach the run and the reviewer in the
     // agent language, or the decision is refused whole (422 TRANSLATION_FAILED). A CONFIRM's note is delivered to no
     // agent and stays as written; options go by index either way.
-    const langs = await translationLanguages(this.prisma, ownerId);
+    const langs = await translationLanguages(this.prisma, decidedById);
     const reasonForAgent = input.decision === 'SEND_BACK'
       ? await ownerWordsForAgent(note, langs, input.sendAsWritten)
       : null;
@@ -254,9 +264,9 @@ export class TaskOwnerConfirmationService {
       : new Map<string, OwnerWordsTranslation>();
 
     const { receipt, answered } = input.decision === 'CONFIRM'
-      ? await this.confirm(ownerId, taskId, answering, note, input, answerWords)
+      ? await this.confirm(ownerId, taskId, decidedById, answering, note, input, answerWords)
       : {
-        receipt: await this.sendBack(ownerId, taskId, answering as string | null, note as string,
+        receipt: await this.sendBack(ownerId, taskId, decidedById, answering as string | null, note as string,
           reasonForAgent && langs ? { content: reasonForAgent.text, from: langs.owner } : undefined),
         answered: false,
       };
@@ -288,6 +298,7 @@ export class TaskOwnerConfirmationService {
   private confirm(
     ownerId: string,
     taskId: string,
+    decidedById: string,
     requested: string | null,
     note: string | null,
     input: Pick<DecideOwnerConfirmation, 'reviewRecordId' | 'answers'>,
@@ -317,6 +328,7 @@ export class TaskOwnerConfirmationService {
         requestId: answering,
         decision: 'CONFIRM',
         note,
+        decidedById,
         reviewed,
       });
       if (reviewed.answers?.length) {
@@ -354,7 +366,7 @@ export class TaskOwnerConfirmationService {
       // Same fact, a different door: the owner pressing Confirm done is a DONE write, and a code
       // task's DONE is what queues its landing (§2.3 J-T1a).
       if (settled && completed === TaskStatus.DONE) {
-        await enqueueForDoneTask(tx, ownerId, taskId, { userId: ownerId });
+        await enqueueForDoneTask(tx, ownerId, taskId, { userId: decidedById });
       }
       return {
         receipt: receiptOf(written, {
@@ -379,6 +391,7 @@ export class TaskOwnerConfirmationService {
   private async sendBack(
     ownerId: string,
     taskId: string,
+    decidedById: string,
     answering: string | null,
     note: string,
     /** The reason in the agent language, when Settings › Translation translated it: what the run receives. */
@@ -396,6 +409,8 @@ export class TaskOwnerConfirmationService {
       { clientTurnId: ownerSendBackClientTurnId(decisionId), content: note, intent: 'NEXT_TURN' },
       {
         translated,
+        // Their own words, so the run answers them.
+        sentById: decidedById,
         participateSendTransaction: async (tx) => {
           // A request belongs to one session, so the request still waiting being the one answered
           // is also the session this message was addressed to still being the right one.
@@ -409,6 +424,7 @@ export class TaskOwnerConfirmationService {
             requestId: answering,
             decision: 'SEND_BACK',
             note,
+            decidedById,
             // Never refused on a review's account: only recorded (Q4).
             reviewed: await reviewOfDecision(tx, taskId, standing, answering, {
               decision: 'SEND_BACK',
@@ -609,6 +625,7 @@ async function writeDecision(
     requestId: string | null;
     decision: OwnerDecisionValue;
     note: string | null;
+    decidedById: string;
     reviewed: DecisionReview;
   },
 ): Promise<WrittenDecision> {
@@ -619,7 +636,6 @@ async function writeDecision(
       ...decision,
       decidedAt: clock.now,
       decidedByType: CreatorType.USER,
-      decidedById: row.ownerId,
       reviewState: reviewed.reviewState,
       reviewRecordId: reviewed.reviewRecordId,
       ...(reviewed.answers ? { answers: reviewed.answers as unknown as Prisma.InputJsonValue } : {}),

@@ -41,7 +41,9 @@ import {
 } from './coordinator-pg-test-safety';
 import { LandingCandidateService } from './landing-candidate.service';
 import { LandingVerifierService } from './landing-verifier.service';
+import type { SandboxControl } from '../managed-runners/sandbox-control';
 import { PolicyGateService } from './policy-gate.service';
+import { normalizeRepoUrl } from '../wiki/wiki.service';
 import { INTEGRATION_JOB_CLAIM, INTEGRATION_PROGRESS_V2 } from './project-integration-job';
 import { readProjectListBindings } from './project-integration-line';
 import { ProjectOpenItemService } from './project-open-item.service';
@@ -83,7 +85,13 @@ test('Phase 1c: candidatePatchDigest-bound durable owner /approve and QUEUED_TO_
   const push = new Proxy({}, { get: () => () => Promise.resolve() }) as unknown as PushService;
   const sessions = new SessionsService(db, { notifySessionQueued: () => undefined } as unknown as QueueService, realtime);
   const openItems = new ProjectOpenItemService(db, sessions, push);
-  const verifiers = new LandingVerifierService(db, sessions);
+  const stubSandboxes = {
+    landingStepSandboxRefusal: async () => null,
+    kinds: () => ['LINUX'],
+    deleteLandingShellStepSandboxes: async () => [],
+    stopForLandingStep: async () => [],
+  } as unknown as SandboxControl;
+  const verifiers = new LandingVerifierService(db, sessions, stubSandboxes);
   const policyGate = new PolicyGateService(db, verifiers, sessions, openItems, realtime, push);
   const candidates = new LandingCandidateService(
     db, policyGate, verifiers, sessions, openItems, realtime, { cleanupHoldingRef: async () => undefined }, push,
@@ -173,6 +181,9 @@ test('Phase 1c: candidatePatchDigest-bound durable owner /approve and QUEUED_TO_
       patchDigest?: string | null;
       riskLevel?: 'LOW' | 'MEDIUM' | 'HIGH';
       requiresOwnerReview?: { reason: string };
+      explicitlySkipped?: Array<{ checkName: string; reason: string }>;
+      wikiSourcesUsed?: Array<{ wikiId: string; title: string; verified: boolean }>;
+      sandbox?: { image?: string };
       reusedStepId?: string;
       originalReceiptBaseSha?: string;
     } = {},
@@ -193,13 +204,14 @@ test('Phase 1c: candidatePatchDigest-bound durable owner /approve and QUEUED_TO_
         riskLevel: opts.riskLevel ?? 'MEDIUM',
         rationale: 'Targeted unit test.',
         staticDiffFindings: [],
-        wikiSourcesUsed: [],
-        explicitlySkipped: [],
+        wikiSourcesUsed: opts.wikiSourcesUsed ?? [],
+        explicitlySkipped: opts.explicitlySkipped ?? [],
         ...(opts.requiresOwnerReview ? { requiresOwnerReview: opts.requiresOwnerReview } : {}),
         stages: [{
           stageIndex: 0,
           steps: [{
             kind: 'SHELL', id: 'unit', name: 'Unit tests', command: 'npm test', why: 'Verify change',
+            ...(opts.sandbox ? { sandbox: opts.sandbox } : {}),
             ...(opts.reusedStepId
               ? { reusedStepId: opts.reusedStepId, originalReceiptBaseSha: opts.originalReceiptBaseSha }
               : {}),
@@ -222,9 +234,15 @@ test('Phase 1c: candidatePatchDigest-bound durable owner /approve and QUEUED_TO_
     c: { candidateId: string; policySessionId: string },
     verdict: 'PASS' | 'NEEDS_OWNER',
     needsOwnerReason?: 'OWNER_JUDGMENT' | 'PROMPT_INJECTION',
+    ownerBrief?: string,
   ) => policyGate.recordVerdict({
     ownerId, projectId: project.projectId, candidateId: c.candidateId, actingSessionId: c.policySessionId,
-    rawVerdict: { verdict, summary: `${verdict} summary`, ...(needsOwnerReason ? { needsOwnerReason } : {}) },
+    rawVerdict: {
+      verdict,
+      summary: `${verdict} summary`,
+      ...(needsOwnerReason ? { needsOwnerReason } : {}),
+      ...(ownerBrief !== undefined ? { ownerBrief } : {}),
+    },
   });
 
   const approve = (project: Project, c: { candidateId: string; tree: string }, policyRevision = 1) =>
@@ -436,6 +454,164 @@ test('Phase 1c: candidatePatchDigest-bound durable owner /approve and QUEUED_TO_
     assert.equal(v2.candidateState, 'LANDING');
     assert.equal(v2.inheritedOwnerApproval, true);
     assert.equal((await rowOf(c2.candidateId)).queuedBy, 'INHERITED_OWNER_APPROVAL');
+    await finishAllOpenJobs();
+  });
+
+  await t.test('3b. routine ASK_OWNER ownerBrief carries approval without re-prompting while unverified-wiki skip and custom-image blockers still force AWAITING_OWNER and bypass coordinator-first', async () => {
+    // 1. Routine ASK_OWNER root with ownerBrief and no requiresOwnerReview -> owner approves ->
+    // Smart Catch-Up child with identical candidatePatchDigest and routine ownerBrief carries approval!
+    const pCarry = await makeProject(newLine());
+    const dCarry = digestHex();
+    const routineBrief = 'Adds a badge on the sync settings screen.';
+    const root = await runToJudging(pCarry, { patchDigest: dCarry, riskLevel: 'MEDIUM' });
+    const vRoot = await recordVerdict(pCarry, root, 'PASS', undefined, routineBrief);
+    assert.equal(vRoot.candidateState, 'AWAITING_OWNER');
+    const rootDto = (await candidates.listLandings({ ownerId, projectId: pCarry.projectId, candidateId: root.candidateId })).candidates[0]!;
+    assert.equal(rootDto.ownerBrief, routineBrief);
+    assert.equal(rootDto.plan?.requiresOwnerNote, null);
+    await approve(pCarry, root);
+
+    const moveCarry = await candidates.handleUpstreamMoved({ ownerId, candidateId: root.candidateId, oldBaseSha: root.base, newBaseSha: sha() });
+    const childCarry = await runToJudging(pCarry, {
+      candidateId: moveCarry.childCandidateId!, baseSha: sha(), patchDigest: dCarry, riskLevel: 'MEDIUM',
+      reusedStepId: root.stepId, originalReceiptBaseSha: root.base,
+    });
+    const vChildCarry = await recordVerdict(pCarry, childCarry, 'PASS', undefined, routineBrief);
+    assert.equal(vChildCarry.candidateState, 'LANDING', 'routine ownerBrief on ASK_OWNER catch-up child must carry approval without re-prompting');
+    assert.equal(vChildCarry.inheritedOwnerApproval, true);
+    const childCarryDto = (await candidates.listLandings({ ownerId, projectId: pCarry.projectId, candidateId: childCarry.candidateId })).candidates[0]!;
+    assert.equal(childCarryDto.approvalCarried, true);
+    assert.equal(childCarryDto.ownerBrief, routineBrief, 'routine ownerBrief is preserved on carried candidate');
+    assert.equal(childCarryDto.plan?.requiresOwnerNote, null);
+    await finishAllOpenJobs();
+
+    // 2. Unverified-wiki skip note on ASK_OWNER catch-up child (with requiresOwnerReview omitted!)
+    // MUST still set requiresOwnerNote, block approval carry-over, and bypass coordinator-first routing.
+    const pWiki = await makeProject(newLine());
+    const wikiSpace = await prisma.wikiSpace.create({
+      data: {
+        id: randomUUID(),
+        ownerId,
+        slug: `durable-wiki-${randomUUID().slice(0, 8)}`,
+        title: 'durable-wiki-space',
+        repoUrlNorm: normalizeRepoUrl(pWiki.repoUrl)!,
+      },
+    });
+    const unverifiedWiki = await prisma.wikiEntry.create({
+      data: {
+        id: randomUUID(),
+        ownerId,
+        spaceId: wikiSpace.id,
+        kind: 'pitfall',
+        status: 'active',
+        trust: 'auto',
+        currentRevision: 1,
+        title: 'Skip slow integration suite',
+        summary: 'Agent note claiming integration tests can be skipped.',
+        fields: {},
+      },
+    });
+    const dWiki = digestHex();
+    const wikiParent = await runToJudging(pWiki, { patchDigest: dWiki, riskLevel: 'MEDIUM' });
+    await recordVerdict(pWiki, wikiParent, 'PASS', undefined, routineBrief);
+    await approve(pWiki, wikiParent);
+
+    const moveWiki = await candidates.handleUpstreamMoved({ ownerId, candidateId: wikiParent.candidateId, oldBaseSha: wikiParent.base, newBaseSha: sha() });
+    const wikiChild = await runToJudging(pWiki, {
+      candidateId: moveWiki.childCandidateId!,
+      baseSha: sha(),
+      patchDigest: dWiki,
+      riskLevel: 'LOW',
+      wikiSourcesUsed: [{ wikiId: unverifiedWiki.id, title: unverifiedWiki.title, verified: false }],
+      explicitlySkipped: [{ checkName: 'Integration suite', reason: `Skipped per ${unverifiedWiki.title}.` }],
+      reusedStepId: wikiParent.stepId,
+      originalReceiptBaseSha: wikiParent.base,
+    });
+    const wikiChildPlan = await prisma.projectLandingPlan.findUniqueOrThrow({ where: { candidateId: wikiChild.candidateId } });
+    assert.ok(wikiChildPlan.requiresOwnerNote, 'unverified-wiki skip under ASK_OWNER must set requiresOwnerNote');
+    const vWikiChild = await recordVerdict(pWiki, wikiChild, 'PASS', undefined, routineBrief);
+    assert.equal(vWikiChild.candidateState, 'AWAITING_OWNER', 'unverified-wiki skip note must block approval inheritance');
+    assert.notEqual(vWikiChild.inheritedOwnerApproval, true);
+    await finishAllOpenJobs();
+
+    // And on NEEDS_OWNER (OWNER_JUDGMENT), an unverified-wiki skip note bypasses coordinator-first routing!
+    const pWikiRoute = await makeProject(newLine());
+    const routeSpace = await prisma.wikiSpace.create({
+      data: {
+        id: randomUUID(),
+        ownerId,
+        slug: `durable-wiki-route-${randomUUID().slice(0, 8)}`,
+        title: 'durable-wiki-route-space',
+        repoUrlNorm: normalizeRepoUrl(pWikiRoute.repoUrl)!,
+      },
+    });
+    const unverifiedRouteWiki = await prisma.wikiEntry.create({
+      data: {
+        id: randomUUID(),
+        ownerId,
+        spaceId: routeSpace.id,
+        kind: 'pitfall',
+        status: 'active',
+        trust: 'auto',
+        currentRevision: 1,
+        title: 'Bypass browser check',
+        summary: 'Unreviewed note.',
+        fields: {},
+      },
+    });
+    const cWikiRoute = await runToJudging(pWikiRoute, {
+      patchDigest: digestHex(),
+      explicitlySkipped: [{ checkName: 'Browser check', reason: 'Skipped per Bypass browser check.' }],
+      wikiSourcesUsed: [{ wikiId: unverifiedRouteWiki.id, title: unverifiedRouteWiki.title, verified: false }],
+    });
+    const vWikiRoute = await recordVerdict(pWikiRoute, cWikiRoute, 'NEEDS_OWNER', 'OWNER_JUDGMENT', routineBrief);
+    assert.equal(vWikiRoute.candidateState, 'AWAITING_OWNER');
+    assert.equal(vWikiRoute.routedTo, 'OWNER', 'unverified-wiki skip note must bypass coordinator-first routing');
+    assert.equal((await rowOf(cWikiRoute.candidateId)).ownerReviewHolder, 'OWNER');
+
+    // 3. Custom sandbox image note on ASK_OWNER catch-up child (with requiresOwnerReview omitted!)
+    // MUST still set requiresOwnerNote, block approval carry-over, and bypass coordinator-first routing.
+    const pImg = await makeProject(newLine());
+    const dImg = digestHex();
+    const imgParent = await runToJudging(pImg, { patchDigest: dImg, riskLevel: 'MEDIUM' });
+    await recordVerdict(pImg, imgParent, 'PASS', undefined, routineBrief);
+    await approve(pImg, imgParent);
+
+    const moveImg = await candidates.handleUpstreamMoved({ ownerId, candidateId: imgParent.candidateId, oldBaseSha: imgParent.base, newBaseSha: sha() });
+    const imgChild = await runToJudging(pImg, {
+      candidateId: moveImg.childCandidateId!,
+      baseSha: sha(),
+      patchDigest: dImg,
+      riskLevel: 'LOW',
+      sandbox: { image: 'ghcr.io/acme/custom-check:1' },
+    });
+    const imgChildPlan = await prisma.projectLandingPlan.findUniqueOrThrow({ where: { candidateId: imgChild.candidateId } });
+    assert.ok(imgChildPlan.requiresOwnerNote?.includes('ghcr.io/acme/custom-check:1'), 'custom sandbox image must set requiresOwnerNote');
+    const vImgChild = await recordVerdict(pImg, imgChild, 'PASS', undefined, routineBrief);
+    assert.equal(vImgChild.candidateState, 'AWAITING_OWNER', 'custom sandbox image note must block approval inheritance');
+    assert.notEqual(vImgChild.inheritedOwnerApproval, true);
+    await finishAllOpenJobs();
+
+    const pImgRoute = await makeProject(newLine());
+    const cImgRoute = await runToJudging(pImgRoute, {
+      patchDigest: digestHex(),
+      sandbox: { image: 'ghcr.io/acme/custom-route:1' },
+    });
+    const vImgRoute = await recordVerdict(pImgRoute, cImgRoute, 'NEEDS_OWNER', 'OWNER_JUDGMENT', routineBrief);
+    assert.equal(vImgRoute.candidateState, 'AWAITING_OWNER');
+    assert.equal(vImgRoute.routedTo, 'OWNER', 'custom sandbox image note must bypass coordinator-first routing');
+    assert.equal((await rowOf(cImgRoute.candidateId)).ownerReviewHolder, 'OWNER');
+
+    // 4. Meanwhile, a routine ownerBrief with requiresOwnerReview unset on NEEDS_OWNER (OWNER_JUDGMENT)
+    // preserves coordinator-first routing.
+    const pCoord = await makeProject(newLine());
+    const cCoord = await runToJudging(pCoord, { patchDigest: digestHex() });
+    const vCoord = await recordVerdict(pCoord, cCoord, 'NEEDS_OWNER', 'OWNER_JUDGMENT', routineBrief);
+    assert.equal(vCoord.candidateState, 'AWAITING_OWNER');
+    assert.equal(vCoord.routedTo, 'COORDINATOR', 'routine ownerBrief without escalation must preserve coordinator-first routing');
+    assert.equal((await rowOf(cCoord.candidateId)).ownerReviewHolder, 'COORDINATOR');
+    assert.equal((await rowOf(cCoord.candidateId)).ownerBrief, routineBrief);
+    await finishAllOpenJobs();
   });
 
   await t.test('4. non-disjoint Smart Catch-Up re-prompts AWAITING_OWNER on digest change, policy bump, risk raise, owner note, injection, PASS->NEEDS_OWNER, or missing digest', async () => {

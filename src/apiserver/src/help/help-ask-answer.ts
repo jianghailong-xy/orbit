@@ -8,8 +8,8 @@ import { EventStream } from '../wiki-worker/wiki-model-client';
 
 /** How long one answer may take, all of it. */
 export const HELP_ASK_ANSWER_TIMEOUT_MS = 90_000;
-/** Room for the answer: a few sentences or a short list of steps, and its sources. */
-const MAX_TOKENS = 1_500;
+/** Room for the answer: a few sentences or a short list of steps, its sources, and a drafted report (§4.9). */
+const MAX_TOKENS = 3_000;
 
 /** Why an answer did not come, in words the person reads under their question. */
 export class HelpAskAnswerFailed extends Error {}

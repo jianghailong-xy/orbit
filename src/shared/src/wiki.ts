@@ -1251,6 +1251,9 @@ export interface WikiBreakerReading {
   remaining: number | null;
 }
 
+export const WIKI_PRIVATE_SOURCE_NOTICE =
+  'This comes from a private session. Once accepted, it is visible to everyone in the team.';
+
 export interface WikiProposeResult {
   /** Null when nothing was recorded: a dry run, or every op refused. */
   changesetId: string | null;
@@ -1259,6 +1262,8 @@ export interface WikiProposeResult {
   ops: WikiOpOutcome[];
   /** A dry run's: the breaker as the request found it, before any of its ops. */
   breaker?: WikiBreakerReading;
+  /** WIKI_PRIVATE_SOURCE_NOTICE, when the proposing session is private in a team. */
+  notice?: string;
 }
 
 /** `wiki_search` returns entries, and nothing else (contract `agentSurface.toolSpecs.wiki_search`
@@ -2065,6 +2070,8 @@ export interface WikiChangeset {
   createdAt: string;
   decidedAt: string | null;
   expiresAt: string | null;
+  /** In Review: WIKI_PRIVATE_SOURCE_NOTICE, when the session that proposed it is private in a team. */
+  notice?: string;
   ops: WikiChangesetOp[];
 }
 

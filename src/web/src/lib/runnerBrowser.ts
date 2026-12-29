@@ -5,6 +5,7 @@
 import { queryOptions } from '@tanstack/react-query';
 import { t as englishT, type createTranslator, type RunnerBrowserClearResponse, type RunnerBrowserState } from '@orbit/shared';
 import { api, ApiError, getToken } from '../api';
+import { accountQuery, inAccount } from './accounts';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -85,7 +86,7 @@ export const clearRunnerBrowser = (runnerId: string) =>
 /** The viewer's WebSocket: the web login rides `access_token`, as a browser's WebSocket cannot set a header. */
 export function runnerBrowserVncUrl(runnerId: string, origin: Location = window.location): string {
   const scheme = origin.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${scheme}//${origin.host}/api/runners/${runnerId}/browser/vnc?access_token=${encodeURIComponent(getToken() ?? '')}`;
+  return `${scheme}//${origin.host}/api/runners/${runnerId}/browser/vnc?access_token=${encodeURIComponent(getToken() ?? '')}${accountQuery()}`;
 }
 
 /** The largest paste the server takes, in bytes of UTF-8 (browser-viewer.ts, MAX_PASTE_BYTES). */
@@ -101,7 +102,7 @@ export function runnerBrowserTabPath(runnerId: string, control = false): string 
  * pressing twice does not take both of the runner's two streams. Called on the click, so no pop-up blocker stops it.
  */
 export function openRunnerBrowserTab(runnerId: string, control: boolean): Window | null {
-  return window.open(runnerBrowserTabPath(runnerId, control), `orbit-browser-${runnerId}`);
+  return window.open(inAccount(runnerBrowserTabPath(runnerId, control)), `orbit-browser-${runnerId}`);
 }
 
 /** Whether the viewer runs on a Mac (or an iPad), whose paste key is ⌘V. */

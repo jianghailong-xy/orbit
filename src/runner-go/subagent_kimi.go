@@ -37,7 +37,7 @@ func runKimiChild(ctx context.Context, c subagentChild) (ExecResult, string, err
 		return ExecResult{Status: stFailed}, "", errors.New("failed to prepare the Kimi home: " + err.Error())
 	}
 	_ = os.MkdirAll(c.scratch, 0o700)
-	kimiHome, err := prepareKimiHomeOverlay(c.scratch, realHome)
+	kimiHome, err := prepareKimiHomeOverlay(c.scratch, realHome, kimiHomeWithout(child)...)
 	if err != nil {
 		return ExecResult{Status: stFailed}, "", errors.New("failed to prepare the private Kimi home: " + err.Error())
 	}

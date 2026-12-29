@@ -235,6 +235,19 @@ model FeishuConnectCode {             // feishu_connect_code：短命，用掉�
 - 账号停用（`disabledAt`）：连接断开，不再受理任何事件。
 - 主人离开租户、被移出可用范围或屏蔽了机器人：发送失败时把原因记进 `lastError`，设置页提示。
 
+### 5.3 Team accounts: each member connects themselves (docs/team-design.md §8.2)
+
+A team's app has no "owner". Each member generates their own binding code in Settings and sends it to the bot from their own Feishu, which yields one `feishu_member` row (appId + openId → userId,
+migration 2370); `feishu_app.owner_open_id` belongs to personal accounts only.
+
+- **Identify the person first, then act**: once an event is routed, the openId is mapped to a member first. Someone who maps to nobody can do nothing except present a valid binding code, and gets a one-line refusal;
+  a member who has left the team, is disabled or has been lowered to VIEWER is looked up every time and treated as unmapped.
+- **Act as that person**: starting a session, replying, answering an approval and writing activity are all recorded under that member, not under the team or anyone else. Each member chooses their own default workspace.
+- **The card goes to the person being waited on**: only the person who received a card can press its buttons.
+- **Connecting a group** takes ADMIN; who can assign work in a group is still whoever the route allows, and they must be a connected member.
+- A team does not offer the `AVAILABILITY_SCOPE` of §14 (400 `FEISHU_TEAM_MEMBERS_ONLY`): that lets people who are not members act on the team's things.
+- Binding, unbinding and test messages are each member's own (MEMBER and above); the settings of the app itself take ADMIN.
+
 ## 6. 出站：提醒发到主人的飞书私聊
 
 ### 6.1 FeishuTransport 是 PushService 的第三个通道

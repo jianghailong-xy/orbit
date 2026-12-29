@@ -17,6 +17,7 @@ import { Result } from './ui/Result';
 import { Spinner } from './ui/Spinner';
 import { EmptyMachineWorkspace } from './EmptyMachineWorkspace';
 import { WorkspaceView } from './WorkspaceView';
+import { pagePath } from '../lib/accounts';
 
 // The workspace console, mounted as the layout route shared by /workspaces/:id(/new), a machine's own
 // /runners/:id/new, /sessions/:id. Being their parent route, it stays mounted as the child match changes
@@ -103,7 +104,7 @@ export function WorkspaceConsole() {
   // saying the machine has a workspace. So an address already left is not moved from: replacing it
   // would throw away the session the send just went to.
   useEffect(() => {
-    if (movedTo && window.location.pathname === pathname) navigate(movedTo, { replace: true });
+    if (movedTo && pagePath() === pathname) navigate(movedTo, { replace: true });
   }, [movedTo, navigate, pathname]);
   // A /sessions/:id deep link to a session that doesn't exist (or was deleted) can never
   // resolve a runner, so getSession 404s. Without this we'd sit on the loading spinner

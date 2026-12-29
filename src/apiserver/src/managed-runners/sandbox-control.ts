@@ -7,10 +7,13 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import type { ManagedSandbox, ManagedSandboxEvent, ManagedSandboxKind, Prisma } from '@prisma/client';
+import { Prisma, type ManagedSandbox, type ManagedSandboxEvent, type ManagedSandboxKind } from '@prisma/client';
 import { PermissionMode, type ShellStepSandboxKind, toUuid } from '@orbit/shared';
 import { IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
+import { askerOf, personOfProject, SESSION_ASKER } from '../auth/work-people';
+import { seenAmong, visibleUnderSql } from '../auth/work-places';
+import { seesAll, viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   EVERY_ACCOUNT,
@@ -19,11 +22,11 @@ import {
   managedRunnerNotEligibleReason,
   type ManagedRunnerEligibility,
 } from './managed-runner-eligibility';
-import { accountSandboxesEnabled, inSandboxAccount, SANDBOXES_TURNED_OFF } from './managed-sandbox-capacity';
+import { accountSandboxesEnabled, inSandboxAccount, SANDBOX_SWITCH, SANDBOXES_TURNED_OFF } from './managed-sandbox-capacity';
 import { EXEC_SANDBOX_STATES } from './sandbox-exec-records';
 import { SANDBOX_PURPOSE_RELEASE } from './sandbox-exec-protocol';
 import { sandboxMountViews, type SandboxMountView } from './sandbox-mount-records';
-import { PUBLIC_PREVIEW_MAX_MINUTES, type SandboxPreviewView } from './sandbox-preview';
+import { PREVIEW_COMMAND_MAX, PREVIEW_CWD_MAX, PUBLIC_PREVIEW_MAX_MINUTES, type SandboxPreviewView } from './sandbox-preview';
 import {
   fetchGroupedSandboxPage,
   parseAccountSandboxPageQuery,
@@ -38,6 +41,7 @@ import {
   runnerSandboxStateWhere,
 } from './sandbox-runner-page';
 import { queuedReceiptMessage } from './sandbox-queue';
+import { LIVE_ROUTE, SESSION_END_SELECT, sessionStopsSandbox } from './sandbox-session-end';
 import { sandboxMonthUsageByAccount, sandboxUsage, sandboxUsageByKind, type SandboxUsage, type SandboxUsageByKind } from './sandbox-usage';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
 
@@ -49,7 +53,8 @@ import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
  *   - the account is the boundary (S9): every read and write is by `accountId`, and another account's sandbox is
  *     404 on every route, as a sandbox that does not exist is;
  *   - a call that names a session must name a LIVE session of the account assigned to the calling runner, else 403;
- *     one that names none is the owner's own terminal (S17) and runs for no session;
+ *     one that names none is the owner's own terminal (S17) and runs for no session, except that the owner's wake of a
+ *     sandbox with a preview keeps its session (managed-sandbox-capacity.ts `ownerWakeSession`);
  *   - create, wake, expose and unexpose are refused in Plan and Don't Ask, from the stricter of `permissionMode` and
  *     `actualPermissionMode` of the named session, whichever way the call arrived (tool, CLI or a direct call). Best
  *     effort by design: a call that drops the header is the owner's path (S17);
@@ -66,6 +71,9 @@ import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
  * a receipt and in every list. A create or a wake queued at the call also carries `message`, the sentence that says
  * so. None of it carries a figure of the quota, or a time at which the waiting stops: since S35 there is none.
  */
+
+/** The sandboxes the kept lists read, over the row `c`: those not deleted, and the deleted `recentlyEndedWhere` may pick. */
+const KEPT = Prisma.sql`(c.state <> 'PURGED' OR c.stopped_at > now() - interval '2 days')`;
 
 export const SANDBOX_REFUSED_IN_MODE = 'SANDBOX_REFUSED_IN_MODE';
 export const SANDBOX_SESSION_REFUSED = 'SANDBOX_SESSION_REFUSED';
@@ -149,6 +157,10 @@ export class SandboxExposeDto {
   @IsOptional() @IsIn(['owner', 'public']) visibility?: 'owner' | 'public';
   /** The public grant's lifetime once the owner confirms: 24 hours by default, at most seven days. */
   @IsOptional() @IsInt() @Min(1) @Max(PUBLIC_PREVIEW_MAX_MINUTES) publicMinutes?: number;
+  /** Optional command to start and supervise for this preview, and restart after each wake. Stored as plain text; never logged. */
+  @IsOptional() @IsString() @MaxLength(PREVIEW_COMMAND_MAX) command?: string;
+  /** Optional absolute working directory in the sandbox for `command` (`/work` by default). */
+  @IsOptional() @IsString() @MaxLength(PREVIEW_CWD_MAX) cwd?: string;
 }
 
 export class SandboxUnexposeDto {
@@ -158,6 +170,8 @@ export class SandboxUnexposeDto {
 /** Who is asking: the account, and for the runner's door the runner and the session header it carried. */
 export interface SandboxCaller {
   accountId: string;
+  /** The person whose request started or woke the sandbox at the owner's web door. */
+  actorId?: string | null;
   /** The calling runner; null at the owner's web door. */
   runnerId: string | null;
   /** `X-Orbit-Session-Id`, unread. Only the runner's door has one. */
@@ -195,6 +209,8 @@ export interface SandboxView {
   mount?: SandboxMountView;
   /** Its preview routes (sandbox-preview.ts), on the lists only, and only while previews are on. */
   previews?: SandboxPreviewView[];
+  /** On one session's list, when that session was deliberately ended: its owner's wake is refused SANDBOX_SESSION_ENDED. */
+  sessionEnded?: true;
   /** While QUEUED (§16.5): its place in the order of asking, and when it last joined the queue. */
   queuePosition: number | null;
   queuedAt: string | null;
@@ -357,6 +373,10 @@ export class SandboxControl {
     permissionMode: string | null;
     actualPermissionMode: string | null;
     openedBy: string;
+    creatorId: string | null;
+    requestedById: string | null;
+    responsibleId: string | null;
+    turns: Array<{ sentById: string | null }>;
   } | null> {
     const named = caller.sessionHeader?.trim();
     if (!named) return null;
@@ -374,10 +394,31 @@ export class SandboxControl {
     }
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId: caller.accountId, assignedRunnerId: caller.runnerId, deletedAt: null, completedAt: null },
-      select: { id: true, permissionMode: true, actualPermissionMode: true, openedBy: true },
+      select: { id: true, permissionMode: true, actualPermissionMode: true, openedBy: true, creatorId: true, ...SESSION_ASKER },
     });
     if (!session) throw refused();
     return session;
+  }
+
+  private async resolveRunActorId(
+    caller: SandboxCaller,
+    session: Awaited<ReturnType<SandboxControl['callingSession']>>,
+  ): Promise<string | null> {
+    if (caller.actorId) return caller.actorId;
+    if (session) {
+      const fromSession = askerOf(session) ?? session.creatorId;
+      if (fromSession) return fromSession;
+    }
+    if (caller.runnerId) {
+      const runner = await this.prisma.runner.findUnique({
+        where: { id: caller.runnerId },
+        select: { ownerId: true, managedRunner: { select: { assignedToId: true } } },
+      });
+      if (runner && runner.ownerId !== caller.accountId) return runner.ownerId;
+      if (runner?.managedRunner?.assignedToId) return runner.managedRunner.assignedToId;
+    }
+    const account = await this.prisma.account.findUnique({ where: { id: caller.accountId }, select: { kind: true } });
+    return account?.kind === 'PERSONAL' ? caller.accountId : null;
   }
 
   private refuseInMode(session: { permissionMode: string | null; actualPermissionMode: string | null } | null, doing: 'create' | 'wake' | 'expose' | 'unexpose'): void {
@@ -420,10 +461,12 @@ export class SandboxControl {
       });
       landingStepId = step?.id ?? null;
     }
+    const runActorId = await this.resolveRunActorId(caller, session);
     const row = await lifecycle.create({
       ...(dto.kind && { kind: dto.kind }),
       ...(dto.profile !== undefined && { profile: dto.profile }),
       accountId: caller.accountId,
+      runActorId,
       purpose,
       landingStepId,
       createdBySessionId: session?.id ?? null,
@@ -469,7 +512,7 @@ export class SandboxControl {
       const reason = managedRunnerNotEligibleReason();
       return { code: reason.code, message: reason.message };
     }
-    const account = await this.prisma.user.findUnique({ where: { id: accountId }, select: { preferences: true } });
+    const account = await this.prisma.account.findUnique({ where: { id: accountId }, select: SANDBOX_SWITCH });
     if (!accountSandboxesEnabled(account)) {
       return { code: SANDBOXES_TURNED_OFF, message: 'The owner turned sandboxes off in Settings.' };
     }
@@ -493,8 +536,18 @@ export class SandboxControl {
   }): Promise<ManagedSandbox> {
     const lifecycle = this.lifecycle();
     await this.refuseIneligible(input.accountId);
+    const step = await this.prisma.projectLandingPlanStep.findFirst({
+      where: { id: input.stepId, ownerId: input.accountId },
+      select: { candidateId: true },
+    });
+    const candidate = step
+      ? await this.prisma.projectLandingCandidate.findUnique({ where: { id: step.candidateId }, select: { projectId: true } })
+      : null;
+    const runActorId = (candidate ? await personOfProject(this.prisma, candidate.projectId) : undefined)
+      ?? await this.resolveRunActorId({ accountId: input.accountId, runnerId: input.runnerId }, null);
     return lifecycle.create({
       accountId: input.accountId,
+      runActorId,
       createdBySessionId: null,
       runsForSessionId: null,
       createdByRunnerId: input.runnerId,
@@ -558,8 +611,10 @@ export class SandboxControl {
     await this.refuseLandingShellStepSandbox(session, caller.accountId, sandboxId);
     this.refuseInMode(session, 'wake');
     await this.refuseIneligible(caller.accountId);
+    const runActorId = await this.resolveRunActorId(caller, session);
     const row = await lifecycle.wake({
       accountId: caller.accountId,
+      runActorId,
       sandboxId,
       runsForSessionId: session?.id ?? null,
       cpuMillis: toMillis(dto.cpu),
@@ -582,10 +637,10 @@ export class SandboxControl {
   }
 
   /**
-   * The account's kept sandboxes, the calling session's first, each with its worktree mount when it has one. The
-   * owner's scoped read includes deleted sandboxes belonging to that session.
+   * The account's kept sandboxes that the reader sees, the calling session's first, each with its worktree mount when it
+   * has one. The owner's scoped read includes deleted sandboxes belonging to that session.
    */
-  async list(caller: SandboxCaller, runsForSessionId?: string): Promise<SandboxView[]> {
+  async list(caller: SandboxCaller, reader: WorkReader, runsForSessionId?: string): Promise<SandboxView[]> {
     const lifecycle = this.lifecycle();
     const session = await this.callingSession(caller);
     const scoped = runsForSessionId !== undefined;
@@ -595,37 +650,50 @@ export class SandboxControl {
         deploymentId: lifecycle.deploymentId,
         runsForSessionId,
         ...(scoped ? {} : { OR: [{ state: { not: 'PURGED' } }, recentlyEndedWhere(new Date())] }),
+        ...(await this.seen(caller, reader, scoped ? Prisma.sql`c.runs_for_session_id = ${runsForSessionId}::uuid` : KEPT)),
       },
       orderBy: { createdAt: 'desc' },
     });
     const mine = (row: ManagedSandbox) => (session && row.runsForSessionId === session.id ? 0 : 1);
     // Only a sandbox that takes commands has a mount: a stop ends it.
     const mounts = await sandboxMountViews(this.prisma, rows.filter((row) => (EXEC_SANDBOX_STATES as readonly string[]).includes(row.state)).map((row) => row.id), new Date());
-    const previews = await this.previewsOf(rows);
+    const previews = await this.previewsOf(rows, caller.actorId, session?.id);
+    const ended = scoped ? await this.stoppedBySession(rows) : new Set<string>();
     const views = await Promise.all(rows.map((row) => this.view(row)));
     return rows.map((row, index) => ({ row, index })).sort((a, b) => mine(a.row) - mine(b.row) || a.index - b.index).map(({ row, index }) => ({
       ...views[index],
       ...(row.state === 'PURGED' ? { purgedAt: row.purgedAt?.toISOString() ?? null } : {}),
       ...(mounts.has(row.id) ? { mount: mounts.get(row.id) } : {}),
       ...previews(row),
+      ...(ended.has(row.id) ? { sessionEnded: true as const } : {}),
     }));
   }
 
+  /** Those of `rows` with a preview whose session was deliberately ended: the owner's wake of one is refused. */
+  private async stoppedBySession(rows: ManagedSandbox[]): Promise<Set<string>> {
+    const previewed = await this.prisma.managedSandbox.findMany({
+      where: { id: { in: rows.map((row) => row.id) }, routes: { some: { revokedAt: null } } },
+      select: { id: true, routes: LIVE_ROUTE, runsForSession: { select: SESSION_END_SELECT } },
+    });
+    return new Set(previewed.filter(sessionStopsSandbox).map((row) => row.id));
+  }
+
   /** The `previews` of each listed sandbox, or nothing while previews are off. */
-  private async previewsOf(rows: ManagedSandbox[]): Promise<(row: ManagedSandbox) => { previews?: SandboxPreviewView[] }> {
+  private async previewsOf(rows: ManagedSandbox[], actorId?: string | null, sessionId?: string): Promise<(row: ManagedSandbox) => { previews?: SandboxPreviewView[] }> {
     const { previews } = this.lifecycle();
     if (!previews.on) return () => ({});
-    const views = await previews.viewsOf(rows);
+    const views = await previews.viewsOf(rows, actorId, sessionId);
     return (row) => ({ previews: views.get(row.id) ?? [] });
   }
 
   /**
-   * Paginated, filterable list of the account's kept sandboxes (`GET /runner/sandboxes/page`):
+   * Paginated, filterable list of the account's kept sandboxes that the reader sees (`GET /runner/sandboxes/page`):
    * calling session's first, then other active/queued, then other stopped (wakeable), then other failed,
    * newest first within each bucket. Mounts and queue positions are read only for the page returned.
    */
   async listPage(
     caller: SandboxCaller,
+    reader: WorkReader,
     query: { cursor?: string; limit?: string; query?: string; state?: string; mine?: string },
   ): Promise<RunnerSandboxPage> {
     const lifecycle = this.lifecycle();
@@ -634,7 +702,7 @@ export class SandboxControl {
     const sessionId = session?.id ?? null;
 
     const commonClauses: Prisma.ManagedSandboxWhereInput[] = [
-      { accountId: caller.accountId, deploymentId: lifecycle.deploymentId },
+      { accountId: caller.accountId, deploymentId: lifecycle.deploymentId, ...(await this.seen(caller, reader, KEPT)) },
     ];
     const queryWhere = runnerSandboxQueryWhere(parsed.query, parsed.queryIdMatch);
     if (queryWhere) commonClauses.push(queryWhere);
@@ -684,7 +752,7 @@ export class SandboxControl {
         rows.filter((row) => (EXEC_SANDBOX_STATES as readonly string[]).includes(row.state)).map((row) => row.id),
         new Date(),
       ),
-      this.previewsOf(rows),
+      this.previewsOf(rows, caller.actorId, session?.id),
       Promise.all(rows.map((row) => this.view(row))),
     ]);
 
@@ -700,6 +768,15 @@ export class SandboxControl {
     };
   }
 
+  /**
+   * What to add to a `where` of the account's sandboxes here for only those the reader sees: a sandbox goes with the
+   * session it works for (auth/work-places.ts). `among` says which are read, over the row `c`, and keeps them to fewer
+   * than a query takes: the deleted ones of an account only add up.
+   */
+  private seen(caller: SandboxCaller, reader: WorkReader, among: Prisma.Sql) {
+    return seenAmong(this.prisma, reader, 'managed_sandbox', Prisma.sql`c.account_id = ${caller.accountId}::uuid AND c.deployment_id = ${this.lifecycle().deploymentId} AND ${among}`);
+  }
+
   /** The titles of the account's own sessions among `ids`; one that is gone, or another account's, has none. */
   private async sessionTitles(accountId: string, ids: Array<string | null>): Promise<Map<string, string>> {
     const wanted = [...new Set(ids.filter((id): id is string => id !== null))];
@@ -709,15 +786,16 @@ export class SandboxControl {
   }
 
   /**
-   * Settings → Sandboxes' list (§9): every sandbox the account has had on this deployment, newest first, a deleted one
-   * included with when and why its storage went, each with the title of the session it runs for.
+   * Settings → Sandboxes' list (§9): every sandbox the account has had on this deployment that the reader sees, newest
+   * first, a deleted one included with when and why its storage went, each with the title of the session it runs for.
    */
-  async accountList(caller: SandboxCaller): Promise<AccountSandboxView[]> {
+  async accountList(caller: SandboxCaller, reader: WorkReader): Promise<AccountSandboxView[]> {
     const lifecycle = this.lifecycle();
-    const rows = await this.prisma.managedSandbox.findMany({
+    const seen = new Set((await this.seen(caller, reader, Prisma.sql`TRUE`)).id?.in);
+    const rows = (await this.prisma.managedSandbox.findMany({
       where: { accountId: caller.accountId, deploymentId: lifecycle.deploymentId },
       orderBy: { createdAt: 'desc' },
-    });
+    })).filter((row) => seesAll(viewerFrom(reader)) || seen.has(row.id));
     const titles = await this.sessionTitles(caller.accountId, rows.map((row) => row.runsForSessionId));
     const views = await Promise.all(rows.map((row) => this.view(row)));
     return rows.map((row, index) => ({
@@ -729,7 +807,7 @@ export class SandboxControl {
   }
 
   /**
-   * Paginated list of the account's sandboxes for Settings → Sandboxes (§9):
+   * Paginated list of the account's sandboxes that the reader sees, for Settings → Sandboxes (§9):
    * - `scope=active`: only running/starting/stopping/queued sandboxes, plus the count All sandboxes shows;
    * - `month=YYYY-MM`: sandboxes with any run overlapping that UTC month (for By month name resolution);
    * - default (`scope=all`): cursor-paginated in All sandboxes order (active, then ended; newest first
@@ -741,6 +819,7 @@ export class SandboxControl {
    */
   async accountPage(
     caller: SandboxCaller,
+    reader: WorkReader,
     query: { cursor?: string; limit?: string; scope?: string; month?: string; kind?: string },
     now = new Date(),
   ): Promise<AccountSandboxPage> {
@@ -750,7 +829,12 @@ export class SandboxControl {
     // One still waiting for its first run (queued, or on its way up) is not history yet: Running and pending shows it,
     // and All sandboxes and its count leave it out until it has run. One that ended without running stays.
     const startedWhere = { ...baseWhere, NOT: { hasRun: false, state: { in: [...SANDBOX_HISTORY_GROUPS[0]] } } };
-    const total = await this.prisma.managedSandbox.count({ where: startedWhere });
+    const ofKind = parsed.kind ? Prisma.sql`c.kind::text = ${parsed.kind}` : Prisma.sql`TRUE`;
+    const started = Prisma.sql`(${ofKind} AND (c.has_run OR c.state::text <> ALL(${[...SANDBOX_HISTORY_GROUPS[0]]})))`;
+    const [{ total }] = await this.prisma.$queryRaw<[{ total: number }]>(Prisma.sql`
+      SELECT count(*)::int AS total FROM managed_sandbox c
+       WHERE c.account_id = ${caller.accountId}::uuid AND c.deployment_id = ${lifecycle.deploymentId} AND ${started}
+         AND ${visibleUnderSql(reader, 'managed_sandbox', 'c')}`);
 
     let rows: ManagedSandbox[];
     let nextCursor: string | null = null;
@@ -764,17 +848,23 @@ export class SandboxControl {
               OR: [{ endedAt: null }, { endedAt: { gt: parsed.month.start } }],
             },
           },
+          ...(await this.seen(caller, reader, Prisma.sql`EXISTS (SELECT 1 FROM managed_sandbox_run r WHERE r.sandbox_id = c.id
+            AND r.started_at < ${parsed.month.end} AND (r.ended_at IS NULL OR r.ended_at > ${parsed.month.start}))`)),
         },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       });
     } else if (parsed.scope === 'active') {
       rows = await this.prisma.managedSandbox.findMany({
-        where: { ...baseWhere, state: { in: [...SANDBOX_HISTORY_GROUPS[0]] } },
+        where: {
+          ...baseWhere,
+          state: { in: [...SANDBOX_HISTORY_GROUPS[0]] },
+          ...(await this.seen(caller, reader, Prisma.sql`c.state::text = ANY(${[...SANDBOX_HISTORY_GROUPS[0]]})`)),
+        },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       });
     } else {
       const page = await fetchGroupedSandboxPage(
-        ({ states, after, take }) =>
+        async ({ states, after, take }) =>
           this.prisma.managedSandbox.findMany({
             where: {
               ...startedWhere,
@@ -787,6 +877,9 @@ export class SandboxControl {
                     ],
                   }
                 : {}),
+              ...(await this.seen(caller, reader, Prisma.sql`${started} AND c.state::text = ANY(${[...states]})
+                ${after ? Prisma.sql`AND (c.created_at, c.id) < (${after.createdAt}, ${after.id}::uuid)` : Prisma.empty}
+                ORDER BY c.created_at DESC, c.id DESC LIMIT ${take}`)),
             },
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
             take,
@@ -801,7 +894,7 @@ export class SandboxControl {
     const [titles, views, previews, runs] = await Promise.all([
       this.sessionTitles(caller.accountId, rows.map((row) => row.runsForSessionId)),
       Promise.all(rows.map((row) => this.view(row))),
-      this.previewsOf(rows),
+      this.previewsOf(rows, caller.actorId),
       rows.length === 0
         ? Promise.resolve([])
         : this.prisma.managedSandboxRun.findMany({
@@ -943,12 +1036,15 @@ export class SandboxControl {
     return {
       preview: await previews.expose({
         accountId: caller.accountId,
+        actorId: caller.actorId,
         sandboxId,
         sessionId: session?.id ?? null,
         port: dto.port,
         visibility: dto.visibility,
         ownerDirectPublic,
         publicMinutes: dto.publicMinutes,
+        command: dto.command,
+        cwd: dto.cwd,
       }),
     };
   }

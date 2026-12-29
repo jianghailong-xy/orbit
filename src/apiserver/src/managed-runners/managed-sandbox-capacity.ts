@@ -4,9 +4,19 @@ import { BadRequestException, ConflictException, ForbiddenException, Logger, Not
 import { Prisma, type ManagedSandbox, type ManagedSandboxKind, type ManagedSandboxState } from '@prisma/client';
 import { PERSONAL_SETTINGS, SANDBOX_LARGEST_CPU_DEFAULT, settingLink } from '@orbit/shared';
 
+import {
+  effectiveTeamSeats,
+  MILLICORE_MS_PER_CORE_HOUR,
+  MILLICORE_MS_PER_OVERAGE_CENT,
+  SEATED_MEMBER_WHERE,
+  TEAM_RUNNING_SANDBOXES_PER_SEAT,
+  TEAM_SANDBOX_CORE_HOURS_PER_SEAT,
+} from '../accounts/allowances';
+import { askerInSession } from '../auth/work-people';
 import { loggedRetry, withTransactionRetry, type TransactionRunner } from '../common/transaction-retry';
 import { recordSandboxEvent } from './sandbox-history';
-import { queuedAheadNoLarger, sandboxQueueJoined, sandboxQueuePassDue } from './sandbox-queue';
+import { queuedAheadNoLarger, sandboxQueueJoined, sandboxQueuePassDue, sandboxQueueWakeAfterPodRelease } from './sandbox-queue';
+import { LIVE_ROUTE, SESSION_END_SELECT, sessionStopsSandbox } from './sandbox-session-end';
 import { coresText, diskGiBOfCpu, isSandboxCpu, memoryMiBOfCpu, sandboxSizes, SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_CPU_REQUEST_FACTOR, SANDBOX_EPHEMERAL_MIB, SANDBOX_MEMORY_REQUEST_FACTOR, type SandboxSize, type SandboxSizes } from './sandbox-sizes';
 
 /**
@@ -105,18 +115,23 @@ export const SANDBOX_MEMORY_FOLLOWS_CPU = 'SANDBOX_MEMORY_FOLLOWS_CPU';
 /** The namespace's ResourceQuota refused a sandbox's Pod or volume (sandbox-lifecycle.ts). */
 export const SANDBOX_NO_CAPACITY = 'SANDBOX_NO_CAPACITY';
 export const SANDBOX_NOT_WAKEABLE = 'SANDBOX_NOT_WAKEABLE';
+/** An owner's wake of a previewed sandbox whose session was deliberately ended: the next sweep would stop it again. */
+export const SANDBOX_SESSION_ENDED = 'SANDBOX_SESSION_ENDED';
 /** A create or a wake while the account's owner has sandboxes turned off in Settings (§3). */
 export const SANDBOXES_TURNED_OFF = 'SANDBOXES_TURNED_OFF';
 
+/** Where the account's own switch is: a person keeps it in their settings, a team in its own (owner-requests/settings-apply.ts). */
+export const SANDBOX_SWITCH = { preferences: true, user: { select: { preferences: true } } } as const satisfies Prisma.AccountSelect;
+
 /** The account's own switch: on unless its owner turned it off (`sandboxesEnabled: false`), as the other switches read. */
-export function accountSandboxesEnabled(account: { preferences: unknown } | null): boolean {
-  const prefs = (account?.preferences ?? {}) as { sandboxesEnabled?: unknown };
+export function accountSandboxesEnabled(account: Prisma.AccountGetPayload<{ select: typeof SANDBOX_SWITCH }> | null): boolean {
+  const prefs = ((account?.user ?? account)?.preferences ?? {}) as { sandboxesEnabled?: unknown };
   return prefs.sandboxesEnabled !== false;
 }
 
 /** Refuses a create or a wake while the account's switch is off, with the Settings row its owner turns it on at. */
 async function refuseWhileTurnedOff(tx: Prisma.TransactionClient, accountId: string): Promise<void> {
-  const account = await tx.user.findUnique({ where: { id: accountId }, select: { preferences: true } });
+  const account = await tx.account.findUnique({ where: { id: accountId }, select: SANDBOX_SWITCH });
   if (accountSandboxesEnabled(account)) return;
   const row = PERSONAL_SETTINGS.sandboxesEnabled;
   throw new ForbiddenException({
@@ -255,7 +270,7 @@ function diskOfCpu(cpuMillis: number, diskGiB: number | undefined, sizes: Sandbo
 /** The row's columns a create is given; its size, reservation and state are decided here. */
 export type NewSandbox = Pick<
   Prisma.ManagedSandboxUncheckedCreateInput,
-  | 'id' | 'accountId' | 'createdBySessionId' | 'runsForSessionId' | 'createdByRunnerId' | 'deploymentId' | 'purpose' | 'imageRef' | 'pvcName'
+  | 'id' | 'accountId' | 'runActorId' | 'createdBySessionId' | 'runsForSessionId' | 'createdByRunnerId' | 'deploymentId' | 'purpose' | 'imageRef' | 'pvcName'
   | 'kind' | 'imageDigest' | 'androidProfile' | 'windowsProfile' | 'macosProfile' | 'podName' | 'stateDeadlineAt' | 'seedRequested' | 'ttlMinutes'
 > & Partial<Pick<SandboxSize, 'cpuMillis'>> & {
   /** What a runner from before memory followed CPU may still send: accepted only when it is what the CPU gives. */
@@ -332,6 +347,130 @@ export interface CreatedSandbox {
   recycled: ManagedSandbox | null;
 }
 
+/** Why a team's sandbox waits on its account's or member's allowance rather than cluster room (§8.1, migration 2433). */
+export type SandboxAllowanceHold = 'RUNNING' | 'CORE_HOURS' | 'MEMBER_CAP';
+
+/**
+ * Whether `accountId` (or `runActorId` within it) is currently at its team sandbox limit as of `at` (§8.1):
+ *   - MEMBER_CAP: the acting member has an optional monthly sandbox core-hours cap and has reached it this UTC month;
+ *   - CORE_HOURS: the team's pooled UTC-month sandbox core-hours across all members has reached 200 × seats plus any
+ *     overage unlocked by the account's spend cap ($0.04 / 4 cents per extra core-hour);
+ *   - RUNNING: the team already has 2 × seats sandboxes holding compute (excluding `excludeSandboxId` and sandboxes
+ *     waiting on an allowance hold).
+ * Personal FREE and PRO accounts return null: their sandbox limits are unchanged.
+ */
+export async function sandboxAllowanceHold(
+  tx: Prisma.TransactionClient,
+  input: { accountId: string; excludeSandboxId?: string; runActorId: string | null; at: Date },
+): Promise<SandboxAllowanceHold | null> {
+  const account = await tx.account.findUnique({
+    where: { id: input.accountId },
+    select: {
+      kind: true,
+      seats: true,
+      spendCapCents: true,
+      _count: { select: { members: { where: SEATED_MEMBER_WHERE } } },
+    },
+  });
+  if (!account || account.kind !== 'TEAM') return null;
+
+  const effectiveSeats = effectiveTeamSeats(account.seats, account._count.members);
+  const monthStart = new Date(Date.UTC(input.at.getUTCFullYear(), input.at.getUTCMonth(), 1));
+  const runs = await tx.managedSandboxRun.findMany({
+    where: {
+      sandbox: { accountId: input.accountId },
+      startedAt: { lt: input.at },
+      OR: [{ endedAt: null }, { endedAt: { gt: monthStart } }],
+    },
+    select: { cpu: true, startedAt: true, endedAt: true, actorId: true },
+  });
+
+  let accountMillicoreMs = 0;
+  let actorMillicoreMs = 0;
+  for (const run of runs) {
+    const from = Math.max(run.startedAt.getTime(), monthStart.getTime());
+    const to = Math.min((run.endedAt ?? input.at).getTime(), input.at.getTime());
+    if (to <= from) continue;
+    const used = run.cpu * (to - from);
+    accountMillicoreMs += used;
+    if (input.runActorId && run.actorId === input.runActorId) actorMillicoreMs += used;
+  }
+
+  if (input.runActorId) {
+    const member = await tx.accountMember.findUnique({
+      where: { accountId_userId: { accountId: input.accountId, userId: input.runActorId } },
+      select: { removedAt: true, sandboxCoreHoursCap: true },
+    });
+    if (member && member.removedAt === null && member.sandboxCoreHoursCap !== null) {
+      if (actorMillicoreMs >= member.sandboxCoreHoursCap * MILLICORE_MS_PER_CORE_HOUR) {
+        return 'MEMBER_CAP';
+      }
+    }
+  }
+
+  const budgetMillicoreMs =
+    TEAM_SANDBOX_CORE_HOURS_PER_SEAT * effectiveSeats * MILLICORE_MS_PER_CORE_HOUR
+    + Math.max(0, account.spendCapCents ?? 0) * MILLICORE_MS_PER_OVERAGE_CENT;
+  if (accountMillicoreMs >= budgetMillicoreMs) {
+    return 'CORE_HOURS';
+  }
+
+  const activeSandboxes = await tx.managedSandbox.count({
+    where: {
+      accountId: input.accountId,
+      reservedPods: { gt: 0 },
+      allowanceHold: null,
+      ...(input.excludeSandboxId ? { id: { not: input.excludeSandboxId } } : {}),
+    },
+  });
+  if (activeSandboxes >= TEAM_RUNNING_SANDBOXES_PER_SEAT * effectiveSeats) {
+    return 'RUNNING';
+  }
+  return null;
+}
+
+/**
+ * Make a queue pass due at once for every deployment where `accountId` has a sandbox waiting on an allowance hold:
+ * called after an OWNER or administrator raises seats, spend cap or a member's cap.
+ */
+export async function wakeAllowanceHeldSandboxes(
+  db: Pick<Prisma.TransactionClient, 'managedSandbox' | 'managedSandboxQueue'>,
+  accountId: string,
+  at: Date = new Date(),
+): Promise<void> {
+  const waiting = await db.managedSandbox.findMany({
+    where: { accountId, state: 'QUEUED', allowanceHold: { not: null } },
+    select: { deploymentId: true, queuedAt: true },
+  });
+  const dueByDeployment = new Map<string, Date>();
+  for (const { deploymentId, queuedAt } of waiting) {
+    const candidate = queuedAt && queuedAt < at ? queuedAt : at;
+    const prev = dueByDeployment.get(deploymentId);
+    if (!prev || candidate > prev) dueByDeployment.set(deploymentId, candidate);
+  }
+  for (const [deploymentId, dueAt] of dueByDeployment) {
+    await sandboxQueueWakeAfterPodRelease(db, deploymentId, dueAt, 0);
+  }
+}
+
+/** Resolve the run's actor when a caller of createSandbox or wakeSandbox omitted `runActorId`. */
+async function resolveDefaultRunActor(
+  tx: Prisma.TransactionClient,
+  accountId: string,
+  sessionId: string | null | undefined,
+  fallbackActorId: string | null = null,
+): Promise<string | null> {
+  if (sessionId) {
+    const fromSession = await askerInSession(tx, sessionId);
+    if (fromSession) return fromSession;
+    const session = await tx.session.findUnique({ where: { id: sessionId }, select: { creatorId: true } });
+    if (session?.creatorId) return session.creatorId;
+  }
+  const account = await tx.account.findUnique({ where: { id: accountId }, select: { kind: true } });
+  if (account?.kind === 'PERSONAL') return accountId;
+  return fallbackActorId;
+}
+
 /**
  * Admit a new sandbox: refuse a CPU that is no number of half cores or is above the administrators' largest; at the
  * kept limit, recycle the account's oldest stopped one (or refuse SANDBOX_KEPT_LIMIT if every kept sandbox holds
@@ -345,9 +484,12 @@ export async function createSandbox(
   sizes: SandboxSizes = sandboxSizes(undefined),
   keptLimit: number = SANDBOX_KEPT_CAP,
 ): Promise<CreatedSandbox> {
-  const { cpuMillis, memoryMiB, diskGiB, macosSize, at, queue, ...row } = input;
+  const { cpuMillis, memoryMiB, diskGiB, macosSize, at, queue, runActorId: givenActorId, ...row } = input;
   return inSandboxAccount(prisma, row.accountId, async (tx) => {
     await refuseWhileTurnedOff(tx, row.accountId);
+    const runActorId = givenActorId !== undefined
+      ? givenActorId
+      : await resolveDefaultRunActor(tx, row.accountId, row.runsForSessionId ?? row.createdBySessionId);
     // An Android, Windows or macOS machine: a size of its profile's, no volume, no disk, nothing recycled for it.
     const windowsCores = row.kind === 'WINDOWS' ? windowsCoresOf(cpuMillis) : null;
     if (row.kind === 'WINDOWS' && !windowsCores) throw new Error('The Windows size was not checked.');
@@ -359,35 +501,50 @@ export async function createSandbox(
     const held = computeOfSize(size, fixed ? fixed.ephemeralMiB : sizes.ephemeralMiB);
     if (fixed) held.reservedAttachments = 0;
     const state = fixed ? 'STARTING' : 'RESOLVING';
+    const now = at ?? new Date();
+    const hold = await sandboxAllowanceHold(tx, { accountId: row.accountId, runActorId, at: now });
     // The compute gate, at the call (§16.2): behind an earlier queued request that is no larger, or while the canary
-    // waits for room, it is written QUEUED and has asked Kubernetes for nothing.
-    const queued = queue !== undefined
+    // waits for room, or when the team's/member's allowance holds it back, it is written QUEUED and asks Kubernetes for nothing.
+    const clusterQueued = !hold && queue !== undefined
       && (queue.noRoom || await queuedAheadNoLarger(tx, row.deploymentId, 'compute', { ...held, kind: row.kind, diskGiB: size.diskGiB }));
+    const queued = hold !== null || clusterQueued;
+    const queueCause = hold !== null ? ('QUOTA' as const) : ('BEHIND' as const);
     const created = await tx.managedSandbox.create({
       data: {
-        ...row, state,
+        ...row, runActorId, state,
         ...(at ? { createdAt: at, requestedAt: at } : {}),
         cpu: size.cpuMillis,
         memoryMiB: size.memoryMiB,
         diskGiB: size.diskGiB,
         ...held,
         reservedDiskGiB: size.diskGiB,
-        ...(queued ? { state: 'QUEUED' as const, queuedFrom: state, queuedAt: at ?? new Date(), queueCause: 'BEHIND' as const, stateDeadlineAt: null } : {}),
+        ...(queued
+          ? {
+              state: 'QUEUED' as const,
+              queuedFrom: state,
+              queuedAt: now,
+              queueCause,
+              allowanceHold: hold,
+              stateDeadlineAt: null,
+            }
+          : {}),
       },
     });
     await recordSandboxEvent(tx, { sandboxId: created.id, kind: 'CREATED', at: at ?? created.createdAt, sessionId: created.createdBySessionId });
     if (queued) {
-      await recordSandboxEvent(tx, { sandboxId: created.id, kind: 'QUEUED', queueCause: 'BEHIND', at: created.queuedAt! });
+      await recordSandboxEvent(tx, { sandboxId: created.id, kind: 'QUEUED', queueCause, at: created.queuedAt! });
       await sandboxQueueJoined(tx, created.deploymentId, created.queuedAt!);
     }
     return { created, recycled };
   });
 }
 
-/** A wake: whose sandbox, for which session (null: the owner's, S17), until when, and what the new run may hold. */
+/** A wake: whose sandbox, for which session (null: the owner's, S17; see `ownerWakeSession`), until when, and what the new run may hold. */
 export interface SandboxWake {
   accountId: string;
   sandboxId: string;
+  /** Who woke the sandbox for this run, copied onto ManagedSandboxRun.actorId (2433). */
+  runActorId?: string | null;
   runsForSessionId: string | null;
   stateDeadlineAt: Date;
   /** A new CPU for the run, as `sandbox_wake`'s `cpu` asks, and its memory with it; absent: both as they were. */
@@ -404,7 +561,7 @@ export interface SandboxWake {
 
 /**
  * Admit a wake: a kept sandbox that holds no compute (STOPPED, or FAILED after it had run) takes compute again and
- * is WAKING, running for the waking session or for none (S17). It may come back with more or less CPU than it had, and its memory follows: a sandbox that ran out of memory comes back larger with its
+ * is WAKING, running for the waking session or, woken by the owner, for the one `ownerWakeSession` says (S17). It may come back with more or less CPU than it had, and its memory follows: a sandbox that ran out of memory comes back larger with its
  * 30-day state, and the compute reserved is the new size's, before any Pod is made for it. One that asks for no new
  * size keeps the CPU and memory its row has, whatever ratio it was made at. Either way the run's CPU is held to the
  * administrators' largest as it is now.
@@ -435,15 +592,28 @@ export async function wakeSandbox(
       ? { cpuMillis: found.cpu, memoryMiB: found.memoryMiB }
       : computeOfCpu(wake.cpuMillis ?? found.cpu, wake.memoryMiB, sizes);
     await refuseOverLargest(tx, size.cpuMillis);
+    const runsForSessionId = wake.runsForSessionId ?? await ownerWakeSession(tx, found.id);
     const compute = computeOfSize(size, sizes.ephemeralMiB);
     const diskGiB = grownDisk(found, size.cpuMillis, sizes);
     const at = wake.at ?? new Date();
+    // From the session that asked for the wake, never the one `ownerWakeSession` keeps: its person did not ask for this run.
+    const runActorId = wake.runActorId !== undefined
+      ? wake.runActorId
+      : await resolveDefaultRunActor(tx, wake.accountId, wake.runsForSessionId, found.runActorId);
+    const hold = await sandboxAllowanceHold(tx, {
+      accountId: wake.accountId,
+      excludeSandboxId: found.id,
+      runActorId,
+      at,
+    });
     // The compute gate, at the call (§16.2), as a create's.
-    const queued = wake.queue !== undefined
+    const clusterQueued = !hold && wake.queue !== undefined
       && (wake.queue.noRoom || await queuedAheadNoLarger(tx, found.deploymentId, 'compute', { ...compute, diskGiB }));
+    const queued = hold !== null || clusterQueued;
+    const queueCause = hold !== null ? ('QUOTA' as const) : ('BEHIND' as const);
     await recordSandboxEvent(tx, { sandboxId: found.id, kind: 'WOKEN', at, sessionId: wake.runsForSessionId });
     if (queued) {
-      await recordSandboxEvent(tx, { sandboxId: found.id, kind: 'QUEUED', queueCause: 'BEHIND', at });
+      await recordSandboxEvent(tx, { sandboxId: found.id, kind: 'QUEUED', queueCause, at });
       await sandboxQueueJoined(tx, found.deploymentId, at);
     }
     return tx.managedSandbox.update({
@@ -455,13 +625,29 @@ export async function wakeSandbox(
         diskGiB,
         reservedDiskGiB: diskGiB,
         ...(queued
-          ? { state: 'QUEUED', queuedFrom: 'WAKING', queuedAt: at, queueCause: 'BEHIND', stateDeadlineAt: null, stopsAt: null }
-          : { state: 'WAKING', queuedFrom: null, queuedAt: null, queueCause: null, stateDeadlineAt: wake.stateDeadlineAt }),
+          ? {
+              state: 'QUEUED',
+              queuedFrom: 'WAKING',
+              queuedAt: at,
+              queueCause,
+              allowanceHold: hold,
+              stateDeadlineAt: null,
+              stopsAt: null,
+            }
+          : {
+              state: 'WAKING',
+              queuedFrom: null,
+              queuedAt: null,
+              queueCause: null,
+              allowanceHold: null,
+              stateDeadlineAt: wake.stateDeadlineAt,
+            }),
         // A new request: its place in the queue's order is this call's, and it has waited for nothing yet (§16.2, §16.4).
         requestedAt: at,
         queuedMs: 0,
         queueEmptyRefusedAt: null,
-        runsForSessionId: wake.runsForSessionId,
+        runActorId,
+        runsForSessionId,
         ...(wake.ttlMinutes === undefined ? {} : { ttlMinutes: wake.ttlMinutes }),
         // A wake runs what the volume holds: it never seeds (§7.1), so no earlier seed's outcome stands for it.
         seedRequested: false,
@@ -473,6 +659,23 @@ export async function wakeSandbox(
       },
     });
   });
+}
+
+/**
+ * The session a sandbox runs for once its owner has woken it: none (S17), unless it has a preview that is not revoked.
+ * That one keeps the session it ran for, whose page lists the preview and starts it again. When that session was
+ * deliberately ended the next sweep would stop the sandbox again (sessionStopsSandbox), so the wake is refused instead.
+ */
+async function ownerWakeSession(tx: Prisma.TransactionClient, sandboxId: string): Promise<string | null> {
+  const row = await tx.managedSandbox.findUniqueOrThrow({
+    where: { id: sandboxId },
+    select: { runsForSessionId: true, routes: LIVE_ROUTE, runsForSession: { select: SESSION_END_SELECT } },
+  });
+  if (row.routes.length === 0) return null;
+  if (sessionStopsSandbox(row)) {
+    refuse(SANDBOX_SESSION_ENDED, 'The session this sandbox runs for was ended, so the sandbox would stop again within a minute. Reopen that session by sending it a message (restore it first if it is in Trash), then start the sandbox again.');
+  }
+  return row.runsForSessionId;
 }
 
 /**

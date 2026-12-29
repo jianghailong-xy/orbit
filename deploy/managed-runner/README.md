@@ -421,9 +421,9 @@ In the managed namespace: Pods get, create (including `dryRun`), delete, patch (
 finalizer off a Pod whose stop it recorded); PVCs get, create, patch (only to raise a runner's claim when a resize to
 more cores grows its volume, below); Secrets get, create, delete;
 ConfigMaps get. Cluster-scoped and read-only: PersistentVolumes get, VolumeAttachments list. Nothing
-on nodes, Ceph or the webhook configuration. With the pool of blank volumes (`volumePool`,
+on nodes, Ceph or the webhook configuration. For the purge of a closed account and for the pool of blank volumes (`volumePool`,
 [docs/managed-runner-volume-pool.md](../../docs/managed-runner-volume-pool.md)), also PVCs delete and PersistentVolumes
-patch, which `admission/volume-pool-admission-webhook.template.json` limits to the pool's own claims and one reservation. With the Drive (the profile's `files`
+patch, which `admission/volume-pool-admission-webhook.template.json` limits to a purged account's own claim and PV, the pool's own claims and one reservation. With the Drive (the profile's `files`
 section), also Secrets get, create, update and delete in `orbit-drive-system`, for the mount
 credentials (drive-csi/rbac.yaml).
 

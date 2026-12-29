@@ -455,6 +455,20 @@ object Server {
     const val helpAskFailureUnknown = "server.helpAskFailureUnknown"
     const val helpAskFailureRetry = "server.helpAskFailureRetry"
     const val helpAskNoModel = "server.helpAskNoModel"
+    const val helpAskFeedbackDraftFailed = "server.helpAskFeedbackDraftFailed"
+    const val feedbackDid = "server.feedbackDid"
+    const val feedbackHappened = "server.feedbackHappened"
+    const val feedbackExpected = "server.feedbackExpected"
+    const val feedbackWhere = "server.feedbackWhere"
+    const val feedbackOften = "server.feedbackOften"
+    const val feedbackDifficulty = "server.feedbackDifficulty"
+    const val feedbackWish = "server.feedbackWish"
+    const val feedbackNotGiven = "server.feedbackNotGiven"
+    const val errFeedbackNotFound = "server.errFeedbackNotFound"
+    const val errFeedbackBody = "server.errFeedbackBody"
+    const val errFeedbackNoAdmin = "server.errFeedbackNoAdmin"
+    const val errFeedbackSenderLimit = "server.errFeedbackSenderLimit"
+    const val errFeedbackAdminLimit = "server.errFeedbackAdminLimit"
 }
 
 private fun putServerEn0(m: MutableMap<String, List<Node>>) {
@@ -915,15 +929,29 @@ private fun putServerEn4(m: MutableMap<String, List<Node>>) {
     m["server.errHelpAskSessionId"] = listOf(Node.Text("Invalid session id."))
     m["server.errHelpAskCollection"] = listOf(Node.Text("no such collection"))
     m["server.errGuideOwnerChannel"] = listOf(Node.Text("Only the account owner, signed in, can do this; a request on a session's behalf cannot."))
-    m["server.errHelpAskStuckChoice"] = listOf(Node.Text("Choose github or retry."))
+    m["server.errHelpAskStuckChoice"] = listOf(Node.Text("Choose retry."))
     m["server.helpAskFailureQuestion"] = listOf(Node.Text("Why did this "), Node.Arg("kind"), Node.Text(" fail?"))
     m["server.helpAskChecksQuestion"] = listOf(Node.Text("Here are the checks "), Node.Arg("machine"), Node.Text(" collected. What do they show?"))
     m["server.helpAskFailureUnknown"] = listOf(Node.Text("Orbit could not classify this failure. You can ask a follow-up or choose Still stuck."))
     m["server.helpAskFailureRetry"] = listOf(Node.Text("Orbit scheduled a retry for "), Node.Arg("when"), Node.Text("."))
     m["server.helpAskNoModel"] = listOf(Node.Text("No model was used."))
+    m["server.helpAskFeedbackDraftFailed"] = listOf(Node.Text("The report could not be drafted. Ask again to retry."))
+    m["server.feedbackDid"] = listOf(Node.Text("What I did"))
+    m["server.feedbackHappened"] = listOf(Node.Text("What happened"))
+    m["server.feedbackExpected"] = listOf(Node.Text("What I expected"))
+    m["server.feedbackWhere"] = listOf(Node.Text("Where"))
+    m["server.feedbackOften"] = listOf(Node.Text("How often"))
+    m["server.feedbackDifficulty"] = listOf(Node.Text("What is difficult today"))
+    m["server.feedbackWish"] = listOf(Node.Text("What I want"))
+    m["server.feedbackNotGiven"] = listOf(Node.Text("Not given"))
+    m["server.errFeedbackNotFound"] = listOf(Node.Text("no such feedback card"))
+    m["server.errFeedbackBody"] = listOf(Node.Text("Feedback needs a kind, a title of at most "), Node.Arg("title"), Node.Text(" characters and a report of at most "), Node.Arg("report"), Node.Text("."))
+    m["server.errFeedbackNoAdmin"] = listOf(Node.Text("There is no admin on this Orbit to send it to."))
+    m["server.errFeedbackSenderLimit"] = listOf(Node.Text("You can send "), Node.Arg("count"), Node.Text(" reports a day. Try again tomorrow."))
+    m["server.errFeedbackAdminLimit"] = listOf(Node.Arg("name"), Node.Text(" has received too many reports today. Try again tomorrow."))
 }
 
-internal val serverEn: Map<String, List<Node>> = buildMap(451) {
+internal val serverEn: Map<String, List<Node>> = buildMap(465) {
     putServerEn0(this)
     putServerEn1(this)
     putServerEn2(this)
@@ -1389,15 +1417,29 @@ private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
     m["server.errHelpAskSessionId"] = listOf(Node.Text("无效的会话 ID。"))
     m["server.errHelpAskCollection"] = listOf(Node.Text("没有此收集记录"))
     m["server.errGuideOwnerChannel"] = listOf(Node.Text("只有已登录的账号所有者可以执行此操作，会话代表发出的请求无法执行。"))
-    m["server.errHelpAskStuckChoice"] = listOf(Node.Text("请选择 GitHub 或重试。"))
+    m["server.errHelpAskStuckChoice"] = listOf(Node.Text("请选择重试。"))
     m["server.helpAskFailureQuestion"] = listOf(Node.Text("为什么这个 "), Node.Arg("kind"), Node.Text(" 失败了？"))
     m["server.helpAskChecksQuestion"] = listOf(Node.Text("这是 "), Node.Arg("machine"), Node.Text(" 收集的检查结果。它们说明了什么？"))
     m["server.helpAskFailureUnknown"] = listOf(Node.Text("Orbit 无法识别这次失败的原因。你可以追问或选择“仍然无法解决”。"))
     m["server.helpAskFailureRetry"] = listOf(Node.Text("Orbit 已安排在 "), Node.Arg("when"), Node.Text(" 重试。"))
     m["server.helpAskNoModel"] = listOf(Node.Text("未使用任何模型。"))
+    m["server.helpAskFeedbackDraftFailed"] = listOf(Node.Text("无法起草报告。请再问一次。"))
+    m["server.feedbackDid"] = listOf(Node.Text("我做了什么"))
+    m["server.feedbackHappened"] = listOf(Node.Text("发生了什么"))
+    m["server.feedbackExpected"] = listOf(Node.Text("我期望的结果"))
+    m["server.feedbackWhere"] = listOf(Node.Text("在哪里"))
+    m["server.feedbackOften"] = listOf(Node.Text("多久出现一次"))
+    m["server.feedbackDifficulty"] = listOf(Node.Text("目前的困难"))
+    m["server.feedbackWish"] = listOf(Node.Text("我想要的"))
+    m["server.feedbackNotGiven"] = listOf(Node.Text("未提供"))
+    m["server.errFeedbackNotFound"] = listOf(Node.Text("没有这张反馈卡片"))
+    m["server.errFeedbackBody"] = listOf(Node.Text("反馈需要类型、最多 "), Node.Arg("title"), Node.Text(" 个字符的标题，以及最多 "), Node.Arg("report"), Node.Text(" 个字符的报告。"))
+    m["server.errFeedbackNoAdmin"] = listOf(Node.Text("此 Orbit 上没有可以接收反馈的管理员。"))
+    m["server.errFeedbackSenderLimit"] = listOf(Node.Text("每天最多可发送 "), Node.Arg("count"), Node.Text(" 份报告。请明天再试。"))
+    m["server.errFeedbackAdminLimit"] = listOf(Node.Arg("name"), Node.Text(" 今天收到的报告过多。请明天再试。"))
 }
 
-internal val serverZhHans: Map<String, List<Node>> = buildMap(451) {
+internal val serverZhHans: Map<String, List<Node>> = buildMap(465) {
     putServerZhHans0(this)
     putServerZhHans1(this)
     putServerZhHans2(this)

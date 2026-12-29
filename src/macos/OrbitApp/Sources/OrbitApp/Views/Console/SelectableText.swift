@@ -662,11 +662,11 @@ extension SelectableText {
                 }
             }
             // Everything else this app can open — a project reference, whose page is not a `Route`,
-            // a page URL of this deployment written as a markdown link, and an `/enroll?code=…` link,
-            // which raises the approve sheet — goes through the app's own link door, the same one a
-            // card's tap uses. Left to the system, a link to this deployment opens Safari: iOS never
-            // hands an app its own universal link back.
-            if app?.orbitRef(for: url) != nil || app?.enrollLinkCode(in: url) != nil {
+            // a page URL of this deployment written as a markdown link, an `/enroll?code=…` link, which
+            // raises the approve sheet, and a team's invitation or page — goes through the app's own
+            // link door, the same one a card's tap uses. Left to the system, a link to this deployment
+            // opens Safari: iOS never hands an app its own universal link back.
+            if app?.orbitRef(for: url) != nil || app?.enrollLinkCode(in: url) != nil || app?.isTeamLink(url) == true {
                 return UIAction(title: l10n.t(OrbitL10n.Sessions.transcriptOpen)) { [weak self] _ in
                     guard let self else { return }
                     _ = self.app?.openOrbitLink(url, overConsole: self.opensOverConsole,
@@ -2598,7 +2598,7 @@ extension SelectableText {
                 return true
             }
             if let app, app.openDriveLink(url, overConsole: opensOverConsole) { return true }
-            if let app, app.orbitRef(for: url) != nil || app.enrollLinkCode(in: url) != nil {
+            if let app, app.orbitRef(for: url) != nil || app.enrollLinkCode(in: url) != nil || app.isTeamLink(url) {
                 _ = app.openOrbitLink(url, overConsole: opensOverConsole, overPage: opensOverPage)
                 return true
             }

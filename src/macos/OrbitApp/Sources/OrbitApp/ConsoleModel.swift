@@ -184,6 +184,8 @@ final class ConsoleModel {
     /// session it creates is filed in — the create request carries it as `folderId`
     /// (docs/session-folders-move-design.md §3.3). Nil for a draft opened from a list.
     private let draftFolderID: String?
+    /// Who will see the session this draft starts, where the reader said so: nil leaves it to their choice in the team.
+    var draftVisibility: WorkVisibility?
     /// Where this draft's or session's credential comes from: an engine's own sign-in (the engine's
     /// name), OpenCode's own configuration, an account pool or a key — one `engine` runs.
     private(set) var provider = "claude"
@@ -251,6 +253,8 @@ final class ConsoleModel {
     @ObservationIgnored private var sawSignedOutScopes: Set<String> = []
     private(set) var runnerVersion: String?
     private(set) var sessionError: String?
+    /// Who asked for this session, in a team: a run held for their sign-in sends only them to it.
+    private(set) var sessionRequestedByID: String?
     /// Why this session's last turn failed, as the server classed it — adopted by name like
     /// `sessionError` (contracts/session-state failureFields). Nil when the row carries none, and
     /// from an older control plane, which reads as unclassified.
@@ -381,6 +385,7 @@ final class ConsoleModel {
                                     runnerName: runnerName,
                                     runnerVersion: runnerVersion,
                                     region: runnerRegion,
+                                    requestedByReader: AccountReader.isReader(sessionRequestedByID),
                                     sourceRef: sessionSourceRef,
                                     numTurns: sessionNumTurns,
                                     engine: engine,
@@ -1951,7 +1956,8 @@ final class ConsoleModel {
         // Live SSE transport on both macOS and iOS — `URLSessionEventStream` is available on both
         // (see EventStream's `#if os(macOS) || os(iOS)` guard). A draft console never starts its
         // stream, so the value there is inert.
-        self.stream = URLSessionEventStream(baseURL: baseURL, token: { await tokenStore.tokenAsync(for: baseURL) })
+        self.stream = URLSessionEventStream(baseURL: baseURL, account: tokenStore.actingAccount(for: baseURL),
+                                            token: { await tokenStore.tokenAsync(for: baseURL) })
         if var reducer {
             reducer.reopenUnsettledOlderEdge()
             self.reducer = reducer
@@ -1994,7 +2000,8 @@ final class ConsoleModel {
         // Live SSE transport on both macOS and iOS — `URLSessionEventStream` is available on both
         // (see EventStream's `#if os(macOS) || os(iOS)` guard). A draft console never starts its
         // stream, so the value there is inert.
-        self.stream = URLSessionEventStream(baseURL: baseURL, token: { await tokenStore.tokenAsync(for: baseURL) })
+        self.stream = URLSessionEventStream(baseURL: baseURL, account: tokenStore.actingAccount(for: baseURL),
+                                            token: { await tokenStore.tokenAsync(for: baseURL) })
         self.agentName = agent?.name
         // What this workspace last ran on: the engine as well as the credential — a DeepSeek key it ran
         // on DeepSeek Harness opens on Harness, not on the key's own Claude Code.
@@ -3735,6 +3742,7 @@ final class ConsoleModel {
         if serverStatus != session.effectiveRunStatus { serverStatus = session.effectiveRunStatus }
         if serverReleased != session.released { serverReleased = session.released }
         if sessionError != session.error { sessionError = session.error }
+        if let asker = session.standing?.requestedById, sessionRequestedByID != asker { sessionRequestedByID = asker }
         if sessionFailureReason != session.failureReason { sessionFailureReason = session.failureReason }
         if sessionEndReason != session.endReason { sessionEndReason = session.endReason }
         // A row that names no task says nothing (a session's task never changes over its life),
@@ -5206,7 +5214,7 @@ final class ConsoleModel {
                                                  model: retryModel)
             statusMessage = ComposerLogic.statusAfterAcceptedSend(statusMessage)
         } catch {
-            statusMessage = ComposerLogic.sendFailureMessage(error)
+            statusMessage = TeamAccounts.refusal(error) ?? ComposerLogic.sendFailureMessage(error)
         }
         // The card reads the retry state off the session detail; the re-send has just changed it.
         await refreshRetryState()
@@ -5617,7 +5625,8 @@ final class ConsoleModel {
             // D2: …or its reading copy, with the optimizer's agent-language prompt to release it with.
             optimizedTranslation: optimizedTranslation,
             // The first message's key; a `!cmd` first turn sends none.
-            clientRequestId: clientRequestId)
+            clientRequestId: clientRequestId,
+            visibility: draftVisibility)
     }
 
     private func draftSessionCreated(_ session: Session) {
@@ -6646,7 +6655,7 @@ final class ConsoleModel {
                                                   approvalID: approvalID, req)
             }
         } catch {
-            statusMessage = l10n.t(OrbitL10n.Sessions.consoleMoreReplyFailed)
+            statusMessage = TeamAccounts.refusal(error) ?? l10n.t(OrbitL10n.Sessions.consoleMoreReplyFailed)
             await refreshApprovals()
         }
     }
@@ -6688,7 +6697,7 @@ final class ConsoleModel {
             // Nothing was decided: the press is not what took this card away, and the re-seed below
             // is what puts it back.
             approvalAnswers[approval.id] = nil
-            statusMessage = failed(OrbitL10n.Sessions.consoleMoreApprovalFailed, error)
+            statusMessage = TeamAccounts.refusal(error) ?? failed(OrbitL10n.Sessions.consoleMoreApprovalFailed, error)
             await refreshApprovals()
         }
     }
@@ -9371,6 +9380,12 @@ final class ConsoleModel {
         localStatusCards = Array((localStatusCards + [card]).suffix(5))
     }
 
+    /// Somebody else was put in charge of this conversation's work: who its cards answer to is read again.
+    func rereadCards() async {
+        await refreshApprovals()
+        await refreshScheduleCards(force: true)
+    }
+
     /// Fetch durable pending approvals (the REST source of truth) and reconcile them into the
     /// reducer. This both *surfaces* a prompt that predates the stream (or whose seq-0 nudge landed
     /// during a reconnect gap — those nudges aren't replayed) and *clears* a card resolved elsewhere
@@ -9385,7 +9400,7 @@ final class ConsoleModel {
             PendingApproval(id: $0.id, kind: Approvals.kind(toolName: $0.toolName),
                             toolName: $0.toolName, input: $0.input,
                             translation: ApprovalTranslation.parse($0.translation),
-                            toolUseId: $0.toolUseId, subagentRunId: $0.subagentRunId)
+                            toolUseId: $0.toolUseId, subagentRunId: $0.subagentRunId, decider: $0.decider)
         }, knownBefore: knownBefore)
         publishStateNow()
     }

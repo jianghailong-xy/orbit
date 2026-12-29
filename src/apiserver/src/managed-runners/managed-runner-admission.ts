@@ -13,6 +13,7 @@ import {
   RUNNER_ANNOTATION,
   TMP_SUBPATH,
   managedPodName,
+  managedPvcName,
   managedSecretName,
   reservedClaimRef,
   runnerIdOfManagedPvc,
@@ -498,17 +499,37 @@ function decideVolumePoolPod(request: PodAdmissionRequest, poolId: string, row: 
   return problem ? deny('NOT_THE_TEMPLATE', `the Pod is not a pool volume's init Pod: ${problem}`) : { allowed: true, reason: 'AUTHORIZED' };
 }
 
+/** What the decisions on a runner's own claim and PV read of the mapping that owns them. */
+export interface DeletedMappingAdmissionRow {
+  runnerId: string;
+  managementState: ManagedRunnerManagementState;
+  pvcUid: string | null;
+  pvUid: string | null;
+  podUid: string | null;
+}
+
+/** Only a mapping that is DELETING, with no Pod: its account is purged (managed-runner-manager.ts `deleteForClosedAccount`). */
+const deletesItsVolume = (mapping: DeletedMappingAdmissionRow | null): mapping is DeletedMappingAdmissionRow =>
+  mapping !== null && mapping.managementState === 'DELETING' && mapping.podUid === null;
+
 /**
  * The manager's delete of a claim in the runners' namespace (the second configuration sends only the manager's, by its
- * `matchConditions`). It never deletes a runner's data volume; it deletes a pool volume's own claim only once that
+ * `matchConditions`). It deletes a runner's data volume only while its mapping is DELETING, and only the claim the
+ * mapping recorded; it deletes a pool volume's own claim only once that
  * volume is initialized and its init Pod done with it (the PV, retained, is what the pool keeps), or once the row has
  * FAILED, and only the claim the row recorded.
  */
-export function decideVolumePoolClaimDelete(request: VolumeAdmissionRequest, row: VolumePoolAdmissionRow | null, policy: PodAdmissionPolicy): PodAdmissionDecision {
+export function decideVolumePoolClaimDelete(request: VolumeAdmissionRequest, row: VolumePoolAdmissionRow | null, policy: PodAdmissionPolicy, mapping: DeletedMappingAdmissionRow | null = null): PodAdmissionDecision {
   if (request.userInfo?.username !== policy.managerUsername || request.namespace !== policy.namespace) return { allowed: true, reason: 'NOT_MANAGED' };
   if (request.operation !== 'DELETE') return deny('UNEXPECTED_OPERATION', `the manager may not ${request.operation} a claim here`);
   const name = request.name ?? '';
-  if (runnerIdOfManagedPvc(name) !== null) return deny('DATA_VOLUME', 'the manager never deletes a runner\'s data volume claim');
+  const runnerId = runnerIdOfManagedPvc(name);
+  if (runnerId !== null) {
+    const uid = request.oldObject?.metadata?.uid;
+    return deletesItsVolume(mapping) && mapping.runnerId === runnerId && (mapping.pvcUid === null || uid === mapping.pvcUid)
+      ? { allowed: true, reason: 'AUTHORIZED' }
+      : deny('DATA_VOLUME', 'the manager deletes a runner\'s data volume claim only while its purged account\'s mapping is DELETING');
+  }
   const poolId = volumePoolIdOfClaim(name);
   if (!poolId) return deny('NOT_A_POOL_CLAIM', `the manager deletes only a pool volume's own claim, not ${JSON.stringify(name)}`);
   if (!row || row.id !== poolId) return deny('NO_SUCH_POOL_VOLUME', `no pool volume ${poolId} holds this claim`);
@@ -526,10 +547,11 @@ const sameShape = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON
  * The manager's update of a PV (the second configuration sends only the manager's). The one it may make: reserving a
  * CLAIMED pool volume's PV for the mapping that claimed it — the claimRef moved from the pool's own deleted claim to
  * `mr-data-<runner uuid>` of the row's runner in the runners' namespace, with no UID, and nothing else of the PV
- * changed. Any other PV, any other claim name, a claimRef already bound to a claim's UID, any other change: refused.
+ * changed. The one other: the reclaim policy of a DELETING mapping's recorded PV changed to Delete, and nothing else.
+ * Any other PV, any other claim name, a claimRef already bound to a claim's UID, any other change: refused.
  * Without this, the cluster-scoped patch the pool needs could move any tenant's volume to another's claim.
  */
-export function decideVolumePoolPvUpdate(request: VolumeAdmissionRequest, row: VolumePoolAdmissionRow | null, policy: PodAdmissionPolicy): PodAdmissionDecision {
+export function decideVolumePoolPvUpdate(request: VolumeAdmissionRequest, row: VolumePoolAdmissionRow | null, policy: PodAdmissionPolicy, mapping: DeletedMappingAdmissionRow | null = null): PodAdmissionDecision {
   if (request.userInfo?.username !== policy.managerUsername) return { allowed: true, reason: 'NOT_MANAGED' };
   if (request.operation !== 'UPDATE' || request.subResource) {
     return deny('UNEXPECTED_OPERATION', `the manager may not ${request.operation}${request.subResource ? ` ${request.subResource}` : ''} a PV`);
@@ -537,13 +559,22 @@ export function decideVolumePoolPvUpdate(request: VolumeAdmissionRequest, row: V
   const before = request.oldObject as PersistentVolume | null | undefined;
   const after = request.object as PersistentVolume | null | undefined;
   if (!before?.metadata || !after?.metadata || !before.spec || !after.spec) return deny('MALFORMED_REQUEST', 'an update needs the PV before and after');
+  const meta = (pv: PersistentVolume) => [pv.metadata.name, pv.metadata.uid, pv.metadata.labels, pv.metadata.annotations, pv.metadata.finalizers, pv.metadata.ownerReferences];
+  if (deletesItsVolume(mapping)) {
+    const { persistentVolumeReclaimPolicy: _was, ...kept } = before.spec;
+    const { persistentVolumeReclaimPolicy: asked, ...left } = after.spec;
+    return before.spec.claimRef?.namespace === policy.namespace && before.spec.claimRef.name === managedPvcName(mapping.runnerId)
+      && (mapping.pvUid === null || mapping.pvUid === before.metadata.uid)
+      && asked === 'Delete' && sameShape(kept, left) && sameShape(meta(before), meta(after))
+      ? { allowed: true, reason: 'AUTHORIZED' }
+      : deny('IMMUTABLE_IDENTITY', 'of a DELETING mapping\'s PV only the reclaim policy may change, to Delete');
+  }
   if (!row || row.pvUid !== before.metadata.uid || row.pvName !== before.metadata.name) {
     return deny('NOT_A_POOL_VOLUME', `the manager changes only a claimed pool volume's PV, not ${before.metadata.name}`);
   }
   if (row.state !== 'CLAIMED' || !row.runnerId) return deny('NOT_CLAIMED', `pool volume ${row.id} is ${row.state}: its PV is reserved only once claimed`);
   const { claimRef: beforeRef, ...beforeRest } = before.spec;
   const { claimRef: afterRef, ...afterRest } = after.spec;
-  const meta = (pv: PersistentVolume) => [pv.metadata.name, pv.metadata.uid, pv.metadata.labels, pv.metadata.annotations, pv.metadata.finalizers, pv.metadata.ownerReferences];
   if (!sameShape(beforeRest, afterRest) || !sameShape(meta(before), meta(after))) return deny('IMMUTABLE_IDENTITY', 'an update may change only the PV\'s claimRef');
   const reserved = reservedClaimRef(row.runnerId, policy.namespace);
   if (sameShape(beforeRef, afterRef)) return { allowed: true, reason: 'UNCHANGED' };

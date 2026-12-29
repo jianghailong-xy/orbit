@@ -12,8 +12,8 @@ import { Prisma } from '@prisma/client';
  * turning it off: a task's suggestion is kept, so turning it back on restores it.
  *
  * On unless the owner turned it off (owner, 2026-11-20): an account that never wrote it reads on, like
- * the orchestration and notification switches. `owner` is the row's own read, null when there is none,
- * which reads off.
+ * the orchestration and notification switches. `owner` is the person whose preferences the work runs with
+ * (`preferencesHolderOf`, auth/work-people.ts), null when there is none, which reads off.
  */
 export function modelRoutingEnabled(owner: { preferences: unknown } | null): boolean {
   if (!owner) return false;
@@ -33,8 +33,8 @@ export function optimizeForOf(owner: { preferences: unknown } | null): 'cost' | 
 
 /**
  * The same switch read in SQL, for a scan that wants it beside its rows rather than as a query of
- * its own: `ownerId` names the column holding the account's id. Exactly `modelRoutingEnabled` —
- * anything but the JSON value `false` is on; no account row is off.
+ * its own: `ownerId` is the SQL holding the id of the person whose switch it is. Exactly `modelRoutingEnabled` —
+ * anything but the JSON value `false` is on; no such person is off.
  */
 export function modelRoutingEnabledSql(ownerId: string): Prisma.Sql {
   return Prisma.sql`COALESCE((

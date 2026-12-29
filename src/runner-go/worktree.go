@@ -882,7 +882,7 @@ func setupSourceWorktree(job *ClaimedSession, baseDir string, atRest bool) strin
 			fmt.Sprintf("the run reached its checkout with SOURCE %s and no pinned commit", src.State))
 	}
 	if src.Kind == sourceKindCandidateCommit {
-		return setupCandidateCommitWorktree(job, baseDir)
+		return setupCandidateCommitWorktree(job, baseDir, atRest)
 	}
 	if job.Branch == "" {
 		return refuseSourceWorktree(job, sourceRefusalWorktreeRequired,
@@ -1021,8 +1021,9 @@ func refuseSourceWorktree(job *ClaimedSession, code, reason string) string {
 // setupCandidateCommitWorktree checks out a CANDIDATE_COMMIT selector (agent-first-landing.md §10.2)
 // into an isolated detached worktree pinned to exact 40-hex candidateCommitSha. Used for read-only
 // POLICY_GATE and LANDING_VERIFIER sessions: no session branch is created, and post-turn
-// CHECK_MUTATED_TREE verifies HEAD and `git status --porcelain` remain untouched.
-func setupCandidateCommitWorktree(job *ClaimedSession, baseDir string) string {
+// CHECK_MUTATED_TREE verifies HEAD and `git status --porcelain` remain untouched. atRest as in
+// setupCheckout: a checkout that is not on disk is left to the session's next claim.
+func setupCandidateCommitWorktree(job *ClaimedSession, baseDir string, atRest bool) string {
 	src := job.Source
 	pin := strings.ToLower(strings.TrimSpace(src.BaseSha))
 	if src.RevisionSha != "" {
@@ -1079,6 +1080,15 @@ func setupCandidateCommitWorktree(job *ClaimedSession, baseDir string) string {
 	}
 	execDir := filepath.Join(wtPath, rel)
 
+	if atRest && checkoutAbsent(wtPath) {
+		// Unmarked, its end would read as a mutated tree (finalizeCandidateCheckout), so then it is made after all.
+		if _, err := git(repoRoot, "update-ref", absentRefName(job.SessionID), pin); err == nil {
+			job.Detached = &Worktree{Path: wtPath, BaseSha: pin, RepoDir: repoRoot, Session: job.SessionID}
+			job.IsolationStatus = isoWorktree
+			logln(fmt.Sprintf("session %s — its candidate checkout is not on disk and stays away until its next turn (%s)", job.SessionID, shortSha(pin)))
+			return execDir
+		}
+	}
 	switch worktreeState(wtPath) {
 	case ValidWorktree:
 		_, symErr := git(wtPath, "symbolic-ref", "--quiet", "HEAD")
@@ -1110,6 +1120,7 @@ func setupCandidateCommitWorktree(job *ClaimedSession, baseDir string) string {
 		}
 		return refuseSourceWorktree(job, sourceRefusalCheckoutFailed, fmt.Sprintf("`git worktree add --detach` failed: %v", err))
 	}
+	_, _ = git(repoRoot, "update-ref", "-d", absentRefName(job.SessionID))
 	job.Detached = &Worktree{Path: wtPath, BaseSha: pin, RepoDir: repoRoot, Session: job.SessionID}
 	job.IsolationStatus = isoWorktree
 	job.CheckoutCreation = checkoutCreation(cloned)
@@ -1248,6 +1259,14 @@ func finalizeCandidateCheckout(job *ClaimedSession, req *RunFinalizeRequest) *mu
 	}
 	req.BaseSha = expected
 	req.WorktreeDetached = true
+	if checkoutAbsent(wt.Path) {
+		if _, err := git(wt.RepoDir, "rev-parse", "--verify", "--quiet", absentRefName(wt.Session)); err == nil {
+			// Never made for this run (setupCandidateCommitWorktree at rest): there is no tree it could have mutated.
+			_, _ = git(wt.RepoDir, "update-ref", "-d", absentRefName(wt.Session))
+			req.WorktreeDirty = false
+			return nil
+		}
+	}
 	v := checkCandidateTreeClean(wt.Path, expected)
 	if v == nil {
 		req.WorktreeDirty = false
@@ -1686,7 +1705,7 @@ func commitForFinalize(wt *Worktree, checkpoint bool) error {
 		} else {
 			// Permanent commit that stays on the branch and may merge to main — summarize the
 			// diff into a real message, never the raw session title/prompt.
-			msg = withOrbitSaved(generateCommitMessage(wt.Path, diffstatFallbackMessage(wt.Path, wt.Branch)), orbitSavedSessionEnd)
+			msg = withOrbitSaved(sessionCommitMessage(wt.Session, wt.Path, wt.Branch), orbitSavedSessionEnd)
 		}
 		// Use the user's git identity, never an invented one; --no-verify keeps hooks from blocking finalization.
 		if err := requireGitIdentity(wt.Path); err != nil {
@@ -3607,7 +3626,7 @@ func commitWorktree(req CommitCommand) commitOutcome {
 	if err := requireGitIdentity(wtPath); err != nil {
 		return identityCommitOutcome(asGitIdentityError(err))
 	}
-	msg := withOrbitSaved(generateCommitMessage(wtPath, diffstatFallbackMessage(wtPath, req.Branch)), orbitSavedCommitButton)
+	msg := withOrbitSaved(sessionCommitMessage(req.SessionID, wtPath, req.Branch), orbitSavedCommitButton)
 	if err := gitIndex("commit", "--no-verify", "-m", msg); err != nil {
 		if ie := asGitIdentityError(classifyGitIdentity(wtPath, err)); ie != nil {
 			return identityCommitOutcome(ie)
@@ -3966,6 +3985,24 @@ func (r *failedCommitRegistry) forget(reported []CommitErrorExpiry) {
 			delete(r.bySession, e.SessionID)
 		}
 	}
+}
+
+const noMachineLoginMarker = "orbit-no-machine-login"
+
+// sessionCommitMessage uses a file summary for a session whose requester may not use this machine's
+// login. The checkout marker carries that restriction after the run directory is pruned.
+func sessionCommitMessage(sessionID, wtPath, branch string) string {
+	fallback := diffstatFallbackMessage(wtPath, branch)
+	if meta := readSessionMeta(filepath.Join(runDir(sessionID), "meta.json")); meta != nil {
+		if meta.NoMachineLogin {
+			return fallback
+		}
+	} else if gitDir, _ := checkoutGitDirs(wtPath); gitDir != "" {
+		if _, err := os.Lstat(filepath.Join(gitDir, noMachineLoginMarker)); err == nil {
+			return fallback
+		}
+	}
+	return generateCommitMessage(wtPath, fallback)
 }
 
 // commitMsgModel is the Claude alias used to summarize a commit's diff — a fast, cheap tier is
@@ -5177,6 +5214,9 @@ func (p *sessionPool) absentCheckout(id string) *Worktree {
 	var wt *Worktree
 	if s := p.sessions[id]; s != nil && s.job != nil {
 		wt = s.job.WT
+		if wt == nil && isCandidateCommit(s.job) {
+			wt = s.job.Detached
+		}
 	}
 	p.mu.Unlock()
 	if wt == nil || worktreeState(wt.Path) == ValidWorktree {
@@ -5213,6 +5253,19 @@ func (p *sessionPool) recordCheckoutCreation(id, how string) {
 func restoreAbsentCheckout(pool *sessionPool, job *ClaimedSession) {
 	wt := pool.absentCheckout(job.SessionID)
 	if wt == nil {
+		return
+	}
+	if isCandidateCommit(job) {
+		// Detached at its pin, with no branch to come back from: made as a first claim makes it.
+		setupCandidateCommitWorktree(job, wt.RepoDir, false)
+		if job.checkoutContext().Err() != nil {
+			return
+		}
+		pool.refuseSupervisorCheckout(job.SessionID, job.SourceRefusal)
+		pool.recordCheckoutCreation(job.SessionID, job.CheckoutCreation)
+		if job.SourceRefusal == nil {
+			syncManagedVolume("the session's checkout", wt.Path)
+		}
 		return
 	}
 	branch := job.Branch

@@ -74,9 +74,14 @@ public enum RunnerPageFormat {
         return String(capability.dropFirst(3))
     }
 
-    /// Orbit Cloud leads the list. The other machines keep the order the server gave them.
+    /// `isManaged`, and the reader's own: in a team, the one assigned to them (`TeamMachines.isReaders`).
+    public static func isOwnManaged(_ runner: Runner, managedRunnerID: String? = ManagedRunnerIdentity.runnerID) -> Bool {
+        isManaged(runner, managedRunnerID: managedRunnerID) && TeamMachines.isReaders(runner)
+    }
+
+    /// Orbit Cloud leads the list: in a team, the reader's own. The other machines keep the order the server gave them.
     public static func managedFirst(_ runners: [Runner], managedRunnerID: String?) -> [Runner] {
-        guard let index = runners.firstIndex(where: { isManaged($0, managedRunnerID: managedRunnerID) }),
+        guard let index = runners.firstIndex(where: { isOwnManaged($0, managedRunnerID: managedRunnerID) }),
               index != runners.startIndex else { return runners }
         var order = runners
         let managed = order.remove(at: index)
@@ -1009,10 +1014,12 @@ public enum RunnerPageFormat {
     public static func defaultSignOutCapability(_ engine: String) -> String { "\(engine)-default-sign-out/v1" }
 
     /// Whether `line`'s menu offers Sign out…: the Default row of an engine, while it is signed in and its
-    /// runner declares it can sign it out — an older runner would read the request as a removal.
-    public static func offersSignOut(_ line: AccountLine, engine: String, runner: Runner) -> Bool {
+    /// runner declares it can sign it out — an older runner would read the request as a removal. In a team it is the
+    /// member's one login of an engine that keeps no accounts (Grok), by the capability that deletes one sign-in.
+    public static func offersSignOut(_ line: AccountLine, engine: String, runner: Runner, inTeam: Bool = false) -> Bool {
         line.isDefault && line.auth == "yes" && !line.envKey
-            && runner.capabilities?.contains(defaultSignOutCapability(engine)) == true
+            && runner.capabilities?.contains(inTeam ? TeamMachines.accountSignOutCapability
+                                                 : defaultSignOutCapability(engine)) == true
     }
 
     /// Whether Sign out… can be pressed: the runner deletes the credential, so it has to be online, and
@@ -1047,9 +1054,10 @@ public enum RunnerPageFormat {
     /// asks for both).
     public static let claudeAccountSwapCapabilities = ["claude-account-swap/v1", "claude-account-move/v1"]
 
-    /// Whether `line`'s menu offers Set as default: an added Claude Code account's only.
-    public static func offersSetDefault(_ line: AccountLine, engine: String) -> Bool {
-        engine == "claude" && !line.isDefault
+    /// Whether `line`'s menu offers Set as default: an added Claude Code account's only, and never in a team, where the
+    /// Default is nobody's.
+    public static func offersSetDefault(_ line: AccountLine, engine: String, inTeam: Bool = false) -> Bool {
+        engine == "claude" && !line.isDefault && !inTeam
     }
 
     /// The Set as default this runner has in flight or last finished, when it is `account`'s; nil otherwise.
@@ -1119,10 +1127,16 @@ public enum RunnerPageFormat {
     /// terminal keeps working (the web's words, `RunnerAccountCopy`). An added account's sign-in goes from
     /// the machine: while Default is removed from Orbit its workspaces go to Automatic, or — for the last
     /// account Orbit uses there — to Default, by its name, which Orbit then uses again (the web's words
-    /// too), never to a Default as though it were in use; while Default is, to Default (the web's words).
-    public static func removalQuestion(_ line: AccountLine, health: RunnerEngineHealth,
-                                       runner: Runner, l10n: OrbitL10n = OrbitL10n(.en)) -> RemovalQuestion {
+    /// too), never to a Default as though it were in use; while Default is, to Default (the web's words). A member's
+    /// in a team says what it means for their own sessions.
+    public static func removalQuestion(_ line: AccountLine, health: RunnerEngineHealth, runner: Runner,
+                                       inTeam: Bool = false, l10n: OrbitL10n = OrbitL10n(.en)) -> RemovalQuestion {
         let machine = displayName(runner, l10n: l10n)
+        if inTeam {
+            return RemovalQuestion(title: RunnerAccountCopy.runnerAccountRemoveTitle(name: line.name, l10n: l10n),
+                                   message: "Its sign-in is deleted from \(machine). Your sessions that need it wait until "
+                                       + "you sign in again.")
+        }
         if line.isDefault {
             return RemovalQuestion(title: RunnerAccountCopy.runnerAccountRemoveTitle(name: line.name, l10n: l10n),
                                    message: RunnerAccountCopy.runnerDefaultRemoveDetail(

@@ -55,6 +55,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import io.orbitd.android.management.Ink
 import io.orbitd.android.management.RunnerPage
+import io.orbitd.android.management.TeamMachines
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
@@ -394,7 +395,8 @@ private fun MachinePicker(choices: List<JsonObject>, current: JsonObject, manage
     val l10n = LocalOrbitL10n.current
     var open by remember { mutableStateOf(false) }
     fun line(r: JsonObject) = "${RunnerPage.displayName(r, l10n = l10n)} · ${ManagedRunner.row(r.text("id"), managed, l10n)?.label
-        ?: if (RunnerPage.isOffline(r, nowMs)) l10n.t(Settings.runnerOffline) else l10n.t(Settings.runnerOnline)}"
+        ?: if (RunnerPage.isOffline(r, nowMs)) l10n.t(Settings.runnerOffline) else l10n.t(Settings.runnerOnline)}" +
+        TeamMachines.listLine(r)?.let { " · $it" }.orEmpty()
     Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(l10n.t(Settings.secretsColMachine), fontWeight = FontWeight.SemiBold)
         Box {
@@ -440,7 +442,7 @@ private fun RunOn(choices: List<JsonObject>, ticked: List<String>, enabled: Bool
                 ) {
                     Checkbox(checked = on, onCheckedChange = null, enabled = enabled)
                     Spacer(Modifier.width(6.dp))
-                    Text(RunnerPage.displayName(r, l10n = l10n), style = MaterialTheme.typography.bodyMedium)
+                    Text(listOfNotNull(RunnerPage.displayName(r, l10n = l10n), TeamMachines.listLine(r)).joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }

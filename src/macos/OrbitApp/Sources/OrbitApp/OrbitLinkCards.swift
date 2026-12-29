@@ -210,6 +210,11 @@ extension AppModel {
     @discardableResult
     func openOrbitLink(_ url: URL, overConsole: Bool = false, overPage: Bool = false) -> Bool {
         if openEnrollLink(url) { return true }
+        if let token = TeamAccounts.inviteToken(url) {
+            teamInvite = TeamInviteLink(token: token)
+            return true
+        }
+        if openTeamPage(url) { return true }
         if let place = SettingsFromConversation.place(for: url) {
             openSettings(at: place)
             return true
@@ -267,6 +272,11 @@ extension AppModel {
     func enrollLinkCode(in url: URL) -> String? {
         guard let baseURL else { return nil }
         return OrbitLinkParser.enrollCode(forPageURL: url.absoluteString, host: baseURL.absoluteString)
+    }
+
+    /// An invitation to a team, or a page of one (`/a/<slug>/…`) on this deployment: links `openOrbitLink` opens here.
+    func isTeamLink(_ url: URL) -> Bool {
+        TeamAccounts.inviteToken(url) != nil || (TeamAccounts.page(of: url) != nil && url.host == baseURL?.host)
     }
 
     /// A link that names one record of a session (`SessionRecordLink`: `orbit://session/<id>?at=…`, or

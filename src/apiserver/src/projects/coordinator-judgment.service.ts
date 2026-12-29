@@ -3,6 +3,7 @@ import { ANCHOR_ROLE, previousCoordinatorAnchor } from '../workspaces/start-anch
 import { SessionDispatchOrigin, SessionRunSource } from '@prisma/client';
 import { PermissionMode } from '@orbit/shared';
 
+import { personOf, WORK_PEOPLE } from '../auth/work-people';
 import { PrismaService } from '../prisma/prisma.service';
 import { SessionsService } from '../sessions/sessions.service';
 import { buildJudgmentOpening, judgmentSessionTitle } from './coordinator-judgment-opening';
@@ -215,7 +216,7 @@ export class CoordinatorJudgmentService {
   ): Promise<JudgmentOutcome> {
     const project = await this.prisma.project.findUnique({
       where: { id: fact.projectId },
-      select: { id: true, ownerId: true, title: true, coordinatorWorkspaceId: true },
+      select: { id: true, ownerId: true, title: true, coordinatorWorkspaceId: true, ...WORK_PEOPLE },
     });
     if (!project) return this.refuse(wakeId, idempotencyKey, JUDGMENT_PROJECT_GONE);
 
@@ -247,6 +248,7 @@ export class CoordinatorJudgmentService {
           runSource: SessionRunSource.PROJECT_COORDINATOR,
           // The opening is the fact as the platform tells it (0493, design §3.5).
           promptByOrbit: true,
+          requestedById: personOf(project),
           openedBy: 'COORDINATOR_JUDGMENT',
           // On the project's coordinator's pair, not the workspace's newest conversation
           // (docs/workspace-default-model-design.md §2.1).

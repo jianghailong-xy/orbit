@@ -468,6 +468,7 @@ private fun MachineChoice(runner: JsonObject, managed: ManagedRunner.Status?, no
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 WorkspaceMachinesLogic.os(capabilities)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 1) }
             }
+            TeamMachines.listLine(runner)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             if (open && providers.isNotEmpty()) Text(providers.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = Ink.muted,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

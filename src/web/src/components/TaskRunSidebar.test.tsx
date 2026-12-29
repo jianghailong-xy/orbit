@@ -24,6 +24,7 @@ const { TaskOverPagePanel } = await import('./TaskOverPagePanel');
 const { encodeId } = await import('../lib/idCodec');
 const { TASK_COLUMN_QUERY } = await import('../lib/useMediaQuery');
 const { rightSlot } = await import('../lib/rightSlot');
+const { useOpenTaskOverPage, useShowTaskOverPage, useTaskOverPage } = await import('../lib/taskInPlace');
 
 const TASK = encodeId('0195c0de-0000-7000-8000-0000000000a1');
 const RUN = encodeId('0195c0de-0000-7000-8000-0000000000a2');
@@ -363,6 +364,38 @@ describe('docked beside a conversation from 1640 px, the overlay below that and 
       await act(async () => back()!.click());
       expect(new URLSearchParams(search).get('task')).toBeNull();
       expect(fold).not.toHaveBeenCalled();
+    });
+
+    it('marks a task the reader pressed, which slides in, and not one the page shows by itself', async () => {
+      windowWidth(DOCK_WIDTH);
+      let press!: (id: string) => void;
+      let show!: (id: string) => void;
+      function Page() {
+        press = useOpenTaskOverPage();
+        show = useShowTaskOverPage();
+        const taskId = useTaskOverPage();
+        return taskId ? <TaskOverPagePanel taskId={taskId} /> : null;
+      }
+      container = document.body.appendChild(document.createElement('div'));
+      root = createRoot(container);
+      await act(async () => root!.render(
+        <QueryClientProvider client={client(task())}>
+          <MemoryRouter initialEntries={[`/sessions/${OTHER_SESSION}`]}><Page /></MemoryRouter>
+        </QueryClientProvider>,
+      ));
+      const pressed = () => panel().classList.contains('is-pressed-open');
+
+      await act(async () => show(TASK));
+      expect(pressed()).toBe(false);
+      // Pressing a link to the task that is there already moves nothing.
+      await act(async () => press(TASK));
+      expect(pressed()).toBe(false);
+      await act(async () => back()!.click());
+
+      await act(async () => press(TASK));
+      expect(panel().classList.contains('is-in-column')).toBe(true);
+      expect(pressed()).toBe(true);
+      await act(async () => back()!.click());
     });
 
     it('✕ closes the task and folds the project column: the right side empties', async () => {

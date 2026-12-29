@@ -983,6 +983,9 @@ struct SessionMachinePicker: View {
             MachineStatusDot(online: machine.runnerOnline)
             VStack(alignment: .leading, spacing: 3) {
                 Text(machine.runnerName)
+                if let assigned = machine.runnerId.flatMap({ app.runners?.runner($0) }).flatMap({ TeamMachines.listLine($0) }) {
+                    Text(assigned).font(.orbitLabel).foregroundStyle(.secondary)
+                }
                 if let status = words.machineStatus(machine) {
                     Text(status).font(.orbitLabel).foregroundStyle(.secondary)
                 }

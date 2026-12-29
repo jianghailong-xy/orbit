@@ -6,6 +6,7 @@ import { OwnerConfirmationReviewService } from '../tasks/owner-confirmation-revi
 import { TaskOwnerConfirmationService } from '../tasks/task-owner-confirmation.service';
 import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The owner-confirmation surface, as an execution reaches it — one route for each side of it.
@@ -30,6 +31,7 @@ import { RunnerAuthGuard } from './runner-auth.guard';
  */
 @UseGuards(RunnerAuthGuard)
 @Controller('runner/tasks/:taskId/owner-confirmation')
+@ReadsNeither()
 export class RunnerTaskOwnerConfirmationController {
   constructor(
     private readonly confirmations: TaskOwnerConfirmationService,

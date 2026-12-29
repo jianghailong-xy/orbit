@@ -2526,6 +2526,10 @@
   "criteriaSettledWordsGone": "its words are not on record",
   "taskReopenExplain": "Reopening puts this task back to Open and changes nothing else: its history, its evidence, its dependencies and the project it is filed under stay as they are. It is how an attempt that stopped is picked up again as this task, rather than as a new one filed beside it.",
   "taskWaitingConfirmation": "Waiting for your confirmation",
+  "taskNeedsYourConfirmation": "Needs your confirmation",
+  "taskWaitingOnPerson": "Waiting on {name}",
+  "taskWaitingOnOwners": "Waiting on the owners",
+  "taskWaitingOnFormerMember": "Waiting on a former member",
   "taskUnderReview": "Under review",
   "startPolicyComesToYou": "Policy edits, coordinator stalls, and anything the Policy Agent flags as needing human judgment.",
   "startPolicyLandsInto": "Lands into",
@@ -5103,5 +5107,9 @@
   "landingDetailsNothingPushed": "Nothing pushed to {branch}",
   "landingCancelConfirmTitle": "Cancel this landing?",
   "landingCancelConfirmLead": "Its checks stop and nothing is pushed to {branch}. The tasks keep their work and can be submitted again.",
-  "landingDetailsTasks": "Tasks"
+  "landingDetailsTasks": "Tasks",
+  "landingDetailsLive": "Live",
+  "landingDetailsLastLine": "Live · last line {span} ago",
+  "landingDetailsFailureLines": "{count, plural, one {# failure line} other {# failure lines}}",
+  "landingDetailsCopyOutput": "Copy output"
 }

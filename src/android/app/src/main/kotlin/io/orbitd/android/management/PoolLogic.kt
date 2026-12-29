@@ -176,6 +176,10 @@ internal object PoolPage { // SharedPoolPage
     }
     fun owner(pool: JsonObject) = people(pool).firstOrNull { it.bool("creator") == true }
     fun ownsPool(pool: JsonObject) = people(pool).any { it.bool("you") == true && it.bool("creator") == true }
+    /** A team's pool: its people are the team's members and its admins the team's, changed there (docs/team-design.md §6.2). */
+    fun team(pool: JsonObject) = pool.bool("team") == true
+    /** Who runs a team's pool: its rules, deleting it, and pausing what is in it. */
+    fun runsTeamPool(pool: JsonObject) = team(pool) && isAdmin(pool)
     fun hasPeople(pool: JsonObject) = people(pool).size > 1
     fun isAdmin(pool: JsonObject) = pool.str("viewerRole") == "ADMIN"
     fun canAddKey(pool: JsonObject) = isAdmin(pool) || pool.bool("membersCanAdd") == true
@@ -187,10 +191,13 @@ internal object PoolPage { // SharedPoolPage
         return ObjectId.same(viewer, userId)
     }
     fun canSignOut(login: JsonObject, pool: JsonObject) = signedIn(login, pool) || isAdmin(pool)
+    /** Who may take it out, and in a team only its admins. */
+    fun canPauseAccount(login: JsonObject, pool: JsonObject) = if (team(pool)) runsTeamPool(pool) else canSignOut(login, pool)
     /** The person who signed it in, while the server lets them add an account (codex-login.service assertMayAddAccount:
      *  an admin, or a member while the pool's rule is on). iOS asks only the first (SharedPoolPage.canSignInAgain). */
     fun canSignInAgain(login: JsonObject, pool: JsonObject) = signedIn(login, pool) && canAddAccount(pool)
     fun canRemove(key: JsonObject, pool: JsonObject) = contributor(key).bool("you") == true || isAdmin(pool)
+    fun canPauseKey(key: JsonObject, pool: JsonObject) = if (team(pool)) runsTeamPool(pool) else canRemove(key, pool)
     fun canReplace(key: JsonObject, pool: JsonObject) = canRemove(key, pool)
     fun canSwitch(key: JsonObject) = contributor(key).bool("you") == true
     private val avatarPalette = listOf(0xFF3370FF, 0xFF16A34A, 0xFFDB2777, 0xFFEA580C, 0xFF7C3AED, 0xFF0D9488, 0xFFCA8A04, 0xFF475569)
@@ -294,7 +301,7 @@ internal object ProviderPools {
     }
 
     fun runsCodex(pool: Pool) = pool.shared != null || pool.engine == "codex"
-    fun readByMember(pool: Pool) = pool.shared?.let { !PoolPage.ownsPool(it) } ?: false
+    fun readByMember(pool: Pool) = pool.shared?.let { !PoolPage.team(it) && !PoolPage.ownsPool(it) } ?: false
     private fun keysOnly(pool: Pool) = pool.shared != null && pool.members.none { it.login != null }
     fun readyCount(pool: Pool, nowMs: Long) = pool.members.count {
         !paused(it.pausedUntil, nowMs) && it.state in setOf("AVAILABLE", "RUNNING", "NO_QUOTA", "USAGE_UNKNOWN")
@@ -384,7 +391,7 @@ internal object ProviderPools {
     // ProvidersOverview
     fun poolSummary(pool: Pool, nowMs: Long, l10n: OrbitL10n = EN_POOL_L10N) =
         pool.unavailable ?: l10n.t(Settings.poolAvailableCompact, mapOf("available" to readyCount(pool, nowMs), "total" to pool.members.size))
-    fun isShared(pool: Pool) = pool.shared?.let(PoolPage::hasPeople) ?: false
+    fun isShared(pool: Pool) = pool.shared?.let { PoolPage.team(it) || PoolPage.hasPeople(it) } ?: false
     fun codexPoolLine(pool: Pool, nowMs: Long, l10n: OrbitL10n = EN_POOL_L10N): String {
         if (readByMember(pool)) {
             val owner = pool.shared?.let(PoolPage::owner)?.text("name").orEmpty()
@@ -398,22 +405,31 @@ internal object ProviderPools {
 }
 
 /** CodexPoolPage: what a Codex pool's page says and offers, for its owner or for one of its people. */
-internal class CodexPoolView(val own: Pool?, val access: JsonObject?, nowMs: Long, val peopleUnread: Boolean = false, private val l10n: OrbitL10n = EN_POOL_L10N) {
+internal class CodexPoolView(val own: Pool?, val access: JsonObject?, nowMs: Long, val peopleUnread: Boolean = false, private val l10n: OrbitL10n = EN_POOL_L10N,
+    teamName: String? = null) {
+    private val named = teamName ?: "the team"
     val pool: Pool = own?.let { o -> access?.let { ProviderPools.withAccess(o, it, nowMs, l10n) } ?: o }
         ?: access?.let { ProviderPools.shared(it, nowMs, l10n) } ?: error("A Codex pool needs its own row or its access")
     val mine = access?.let(PoolPage::ownsPool) ?: true
-    val people = access?.let(PoolPage::hasPeople) ?: false
+    /** A team's pool: every member is in it, and nobody owns it. */
+    val team = access?.let(PoolPage::team) ?: false
+    /** Whose it is to delete: its owner's, and a team's pool its admins'. */
+    val deletes = mine || (access?.let(PoolPage::runsTeamPool) ?: false)
+    /** Nobody leaves a team's pool by itself: they are in it as long as they are in the team. */
+    val showsExit = deletes || !team
+    val people = team || (access?.let(PoolPage::hasPeople) ?: false)
     val logins: List<JsonObject> = own?.let(CodexLogins::logins) ?: access?.objects("logins").orEmpty()
     val accounts: Int? = if (pool.engine == "codex") logins.size else null
     val owner = access?.let(PoolPage::owner)
     /** Null while the people of an own pool could not be read: then it is not called just the owner's. */
     val who: String? = when {
+        team -> "Everyone in $named"
         !mine -> whose(owner?.text("name").orEmpty(), l10n)
         access != null && people -> l10n.t(Settings.poolMeAndOthers, mapOf("count" to (PoolPage.people(access).size - 1)))
         peopleUnread -> null
         else -> justMe(l10n)
     }
-    fun subtitleRest(nowMs: Long) = (if (mine) "" else " · " + l10n.t(Settings.poolCountPeople, mapOf("count" to (access?.let { PoolPage.people(it).size } ?: 0)))) +
+    fun subtitleRest(nowMs: Long) = (if (mine || team) "" else " · " + l10n.t(Settings.poolCountPeople, mapOf("count" to (access?.let { PoolPage.people(it).size } ?: 0)))) +
         " · ${ProviderPools.availability(pool, nowMs, l10n)}"
     val howSentence = when {
         !mine -> if ((accounts ?: 0) > 0) l10n.t(Settings.poolHowMemberAccountsSentence)
@@ -434,25 +450,27 @@ internal class CodexPoolView(val own: Pool?, val access: JsonObject?, nowMs: Lon
         else -> "choose"
     }
     val addLabel = l10n.t(if (mayAddAccount) Settings.poolAddAccount else Settings.poolAddAKey)
-    val accountsCount = if (mine) pool.members.size else null
+    val accountsCount = if (mine || team) pool.members.size else null
     val tagged = mine && people
     val emptyNote: String? = when {
         pool.members.isNotEmpty() -> null
+        team -> "Nothing in it yet. No session can start on this pool until somebody in $named adds an API key or signs in with ChatGPT."
         !CodexLogins.isLoginPool(pool) -> PoolPage.noKeys(l10n)
         mayAddAccount -> CodexLogins.noAccount(l10n)
         else -> CodexLogins.noAccountOwner(l10n)
     }
-    val exitLabel = l10n.t(if (mine) Settings.poolDeletePool else Settings.poolLeavePool)
+    val exitLabel = l10n.t(if (deletes) Settings.poolDeletePool else Settings.poolLeavePool)
     /** Why the exit is off, or null. The server keeps an admin in (shared-pools.service leave), and an own pool whose
      *  people were never read cannot say what deleting it takes with it. iOS offers both (CodexPoolPage.exitLabel). */
     val exitBlocked: String? = when {
-        !mine && access?.let(PoolPage::isAdmin) == true -> l10n.t(Settings.poolExitBlockedAdmin)
+        !deletes && access?.let(PoolPage::isAdmin) == true -> l10n.t(Settings.poolExitBlockedAdmin)
         mine && peopleUnread -> l10n.t(Settings.poolExitBlockedUnread)
         else -> null
     }
-    val exitConfirm = l10n.t(if (mine) Common.delete else Settings.poolLeave)
-    val exitTitle = l10n.t(if (mine) Settings.poolDeleteTitle else Settings.poolLeaveTitle, mapOf("label" to pool.label))
-    val outNote: String = if (!mine) l10n.t(Settings.poolLeaveNote) else {
+    val exitConfirm = l10n.t(if (deletes) Common.delete else Settings.poolLeave)
+    val exitTitle = l10n.t(if (deletes) Settings.poolDeleteTitle else Settings.poolLeaveTitle, mapOf("label" to pool.label))
+    val outNote: String = if (team) "Its API keys and ChatGPT sign-ins are deleted from the Orbit server, and nobody in $named can run on it."
+        else if (!mine) l10n.t(Settings.poolLeaveNote) else {
         val keys = access?.let(PoolPage::keys).orEmpty()
         val hasLogins = own != null && (logins.isNotEmpty() || keys.isEmpty())
         val hasKeys = own == null || keys.isNotEmpty()
@@ -483,12 +501,16 @@ internal class CodexPoolView(val own: Pool?, val access: JsonObject?, nowMs: Lon
 internal data class Fact(val lead: String, val rest: String)
 
 /** WhoCanUseIt, SharePool and JustMine: the people card, the share sheet and making a pool just yours. */
-internal class WhoCanUseIt(val pool: JsonObject, val accounts: Int?, private val l10n: OrbitL10n = EN_POOL_L10N) {
+internal class WhoCanUseIt(val pool: JsonObject, val accounts: Int?, private val l10n: OrbitL10n = EN_POOL_L10N, teamName: String? = null) {
     val mine = PoolPage.ownsPool(pool)
-    val people = PoolPage.hasPeople(pool)
+    private val team = PoolPage.team(pool)
+    /** A team's pool names its people even while there is one. */
+    val people = team || PoolPage.hasPeople(pool)
+    /** Who a team's pool's people are, and where they change: nothing on the card changes them. */
+    val teamNote = if (team) "These are the members of ${teamName ?: "the team"}. People join and leave the pool with the team." else null
     private val added = PoolPage.people(pool).filter { it.bool("creator") != true }
     val count = if (people) PoolPage.people(pool).size else null
-    val note = if (!people) null else if (mine) l10n.t(Settings.poolShareNote)
+    val note = if (!people) null else if (mine || team) l10n.t(Settings.poolShareNote)
         else l10n.t(Settings.poolSetByShareNote, mapOf("owner" to PoolPage.owner(pool)?.text("name").orEmpty()))
     val addsPeople = mine && people
     val showsMode = mine
@@ -505,12 +527,20 @@ internal class WhoCanUseIt(val pool: JsonObject, val accounts: Int?, private val
     val ran = PoolPage.people(pool).any { (it.obj("usage")?.dbl("costUsd") ?: 0.0) > 0 }
     fun manages(person: JsonObject) = mine && person.bool("creator") != true
     val offersRoles = pool.bool("shared") == true
-    val showsRule = mine && people
+    val showsRule = (mine && people) || PoolPage.runsTeamPool(pool)
+    /** The two rules as this pool says them, title then hint: a team's name its admins and members. */
+    val keysRule = if (team) "Members can add their own API keys" to
+        "Off: only the team’s admins put keys in. A key a member adds runs everyone’s sessions here, theirs first."
+        else ruleTitle(l10n) to ruleHint(l10n)
+    val accountsRule = if (team) "Members can add their own ChatGPT accounts" to
+        "Off: only the team’s admins sign ChatGPT accounts in. An account a member signs in runs everyone’s sessions here too, and only they can sign it in again."
+        else ruleAccountsTitle(l10n) to ruleAccountsHint(l10n)
     val showsFoot = mine && people && (accounts ?: 0) > 0
     val warning: Fact? = if (!mine || !people || PoolPage.keys(pool).isNotEmpty() || (accounts ?: 0) != 0) null else
         Fact(l10n.t(Settings.poolWhoWarnLead, mapOf("names" to PoolPage.listOf(added.map { it.text("name") }, l10n))),
             l10n.t(if (accounts == null) Settings.poolWhoWarnNoKey else Settings.poolWhoWarnNoKeyNoAccount, mapOf("label" to pool.text("label"))))
     companion object {
+        const val TEAM_MEMBERS = "Team members"
         fun header(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolWhoCanUseIt)
         fun addPeople(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolAddPeople)
         fun withPeopleLabel(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolMeAndPeople)

@@ -277,7 +277,8 @@ says how to retire the pin). For each other image that is not there yet:
    passed as `PREVIOUS_RELEASE_IMAGE`. Before the target serves any, this host's own `orbit-web` is.
 2. `scripts/image-boot-check.sh` boots the apiserver and web images, as CI does, before either is pushed.
 3. The link gateway: `docker build --provenance=false`, as a single host builds it.
-4. `docker push` of each.
+4. `docker push` of each, tried again for about 20 minutes: the registry refuses uploads while its hourly prune collects
+   garbage (`deploy/registry/prune.yaml`).
 
 **Publishing the hosted runners' image of a release tag**, on this host (/release does it right after it pushes the
 tag; docs/release-process.md, "Orbit Cloud runner image comes from the release tag"):
@@ -679,9 +680,9 @@ the checkout's files named in step 4. Stop and report at the first step that fai
      deploy/monitoring scripts/pg-monitor-role.sh
    must print nothing; if it prints anything, stop: the deployed files are not the commit's. Any other file it lists
    without that pathspec only lags behind the commit (a CI script, client sources), and is no reason to stop.
-   Bring the rest up to the commit:
+   Bring the rest up to the commit (`--no-renames`, or a moved file's old copy, which the deploy leaves, is not listed):
    git diff --name-only -z | xargs -0 -r git checkout --
-   git diff --name-only -z --diff-filter=D "$old" <commit> | xargs -0 -r rm -f --
+   git diff --no-renames --name-only -z --diff-filter=D "$old" <commit> | xargs -0 -r rm -f --
    `git status --porcelain --untracked-files=no` must then print nothing.
 5. Hand back: the history line, `docker compose ps`, the release tag and the /dl count, and `git -C /root/orbit log -1 --format='%H %s'`.
 ```

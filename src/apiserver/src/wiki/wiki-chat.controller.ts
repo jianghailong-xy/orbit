@@ -3,12 +3,14 @@ import { senderClientOfHeaders } from '../sessions/turn-sender-client';
 import { WIKI_CHAT_LIST_QUERY_MAX, type WikiChatListPage } from '@orbit/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden, PatScope } from '../auth/pat-scope.decorator';
+import { viewerOf } from '../auth/work-visibility';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { actingSession } from './wiki.controller';
 import { WikiChat } from './wiki-chat';
 import { WikiChatDrafts } from './wiki-chat-drafts';
 import { WikiRolloutGuard } from './wiki-rollout';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * A space's wiki chats, on the user door (contract `chat.routes`): making one, and reading the space's chats with
@@ -45,6 +47,7 @@ export class WikiChatController {
 
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('spaces/:id/chats')
+  @Reads('actorId', 'ownerId')
   create(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -66,12 +69,13 @@ export class WikiChatController {
     if (typeof assignedRunnerId === 'string' && assignedRunnerId.trim() === '') {
       throw new BadRequestException('assignedRunnerId names a machine attached to the workspace, or is left out');
     }
-    return this.chats.create(user.userId, id, body, actingSession(request.headers), user.credential,
-      senderClientOfHeaders(user.credential, request.headers));
+    return this.chats.create(user.ownerId, id, body, actingSession(request.headers), user.credential,
+      senderClientOfHeaders(user.credential, request.headers), user.actorId);
   }
 
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/chats')
+  @Reads('actorId', 'ownerId')
   list(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -79,116 +83,125 @@ export class WikiChatController {
     @Query('q') q?: unknown,
     @Query('offset') offset?: unknown,
   ) {
-    return this.chats.list(user.userId, id, actingSession(request.headers), chatListPage(q, offset));
+    return this.chats.list(viewerOf(user), id, actingSession(request.headers), chatListPage(q, offset));
   }
 
   /** Every card of one chat, oldest first (contract `chat.drafts.read`): `:id` is the chat's session. */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('chats/:id/drafts')
+  @Reads('ownerId')
   chatDrafts(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.drafts.listOfChat(user.userId, id, actingSession(request.headers));
+    return this.drafts.listOfChat(user.ownerId, id, actingSession(request.headers));
   }
 
   /** One card (contract `chat.drafts.read`). */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('chat-drafts/:id')
+  @Reads('ownerId')
   draft(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.drafts.read(user.userId, id, actingSession(request.headers));
+    return this.drafts.read(user.ownerId, id, actingSession(request.headers));
   }
 
   /** Apply (contract `chat.presses.apply`): the card's ops recorded and accepted, its Rewrites queued. */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('chat-drafts/:id/apply')
   @HttpCode(HttpStatus.OK)
+  @Reads('actorId', 'ownerId')
   apply(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() body: WikiChatDroppedBody | undefined,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.drafts.apply(user.userId, user.userId, id, actingSession(request.headers), body);
+    return this.drafts.apply(user.ownerId, user.actorId, id, actingSession(request.headers), body);
   }
 
   /** Check (contract `chat.presses.check`): whether a plan card without the changes in `{ dropped }` passes the plan's gate. Writes nothing. */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('chat-drafts/:id/check')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   check(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() body: WikiChatDroppedBody | undefined,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.drafts.check(user.userId, id, body, actingSession(request.headers));
+    return this.drafts.check(user.ownerId, id, body, actingSession(request.headers));
   }
 
   /** Edit (contract `chat.presses.edit`): `{ ops: [{ seq, changes }] }` laid over the card's ops, then Apply's. */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('chat-drafts/:id/edit')
   @HttpCode(HttpStatus.OK)
+  @Reads('actorId', 'ownerId')
   edit(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() body: WikiChatEditBody,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.drafts.edit(user.userId, user.userId, id, body, actingSession(request.headers));
+    return this.drafts.edit(user.ownerId, user.actorId, id, body, actingSession(request.headers));
   }
 
   /** Discard (contract `chat.presses.discard`): the card marked, nothing else written. */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('chat-drafts/:id/discard')
   @HttpCode(HttpStatus.OK)
+  @Reads('actorId', 'ownerId')
   discard(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.drafts.discard(user.userId, user.userId, id, actingSession(request.headers));
+    return this.drafts.discard(user.ownerId, user.actorId, id, actingSession(request.headers));
   }
 
   /** Undo (contract `chat.presses.undo`): the Apply reverted and the sections its rewrite wrote restored. */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('chat-drafts/:id/undo')
   @HttpCode(HttpStatus.OK)
+  @Reads('actorId', 'ownerId')
   undo(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.drafts.undo(user.userId, user.userId, id, actingSession(request.headers));
+    return this.drafts.undo(user.ownerId, user.actorId, id, actingSession(request.headers));
   }
 
   /** Try again (contract `chat.presses.retry`): a failed rewrite's sections queued again. */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('chat-drafts/:id/retry')
   @HttpCode(HttpStatus.OK)
+  @Reads('actorId', 'ownerId')
   retry(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.drafts.retry(user.userId, user.userId, id, actingSession(request.headers));
+    return this.drafts.retry(user.ownerId, user.actorId, id, actingSession(request.headers));
   }
 
   /** Seen (contract `chat.presses.seen`): the owner opened the card's settled rewrite. */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('chat-drafts/:id/seen')
   @HttpCode(HttpStatus.OK)
+  @Reads('actorId', 'ownerId')
   seen(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.drafts.seen(user.userId, user.userId, id, actingSession(request.headers));
+    return this.drafts.seen(user.ownerId, user.actorId, id, actingSession(request.headers));
   }
 }
 

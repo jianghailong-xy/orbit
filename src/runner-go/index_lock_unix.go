@@ -38,7 +38,7 @@ func procHolder(lock string) (*lockHolder, error) {
 	if real, err := filepath.EvalSymlinks(lock); err == nil {
 		want = real
 	}
-	procs, err := os.ReadDir("/proc")
+	procs, err := os.ReadDir(procDir)
 	if err != nil {
 		return nil, err
 	}
@@ -47,13 +47,13 @@ func procHolder(lock string) (*lockHolder, error) {
 		if pid[0] < '0' || pid[0] > '9' {
 			continue
 		}
-		fds, err := os.ReadDir(filepath.Join("/proc", pid, "fd"))
+		fds, err := os.ReadDir(filepath.Join(procDir, pid, "fd"))
 		if err != nil {
 			continue // exited since the listing, or another user's
 		}
 		for _, fd := range fds {
-			if target, err := os.Readlink(filepath.Join("/proc", pid, "fd", fd.Name())); err == nil && target == want {
-				comm, _ := os.ReadFile(filepath.Join("/proc", pid, "comm"))
+			if target, err := os.Readlink(filepath.Join(procDir, pid, "fd", fd.Name())); err == nil && target == want {
+				comm, _ := os.ReadFile(filepath.Join(procDir, pid, "comm"))
 				return &lockHolder{name: strings.TrimSpace(string(comm)), pid: pid}, nil
 			}
 		}

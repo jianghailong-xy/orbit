@@ -116,5 +116,5 @@ fi
 echo "    files: orbit-preview-edge only"
 
 echo "==> Pushing $EDGE_IMAGE"
-docker push "$EDGE_IMAGE"
+push_image "$EDGE_IMAGE"
 echo "✓ $EDGE_IMAGE is in $REGISTRY ($(registry_digest "$EDGE_IMAGE"))"

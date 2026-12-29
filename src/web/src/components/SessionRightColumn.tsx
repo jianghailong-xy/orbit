@@ -56,7 +56,7 @@ function sessionResize(panel: { handleProps: ComponentProps<'div'>; resizing: bo
  * (which also hosts a docked task panel via portal).
  */
 export function SessionRightColumn({ html, settings, project, setDetailHost }: SessionRightColumnProps) {
-  const { top, below, back } = useRightSlot();
+  const { top, below, returnedFrom, back } = useRightSlot();
   const active = top?.id;
   const showingHtml = active === 'html';
   const suspended = below?.id;
@@ -108,7 +108,7 @@ export function SessionRightColumn({ html, settings, project, setDetailHost }: S
         mode={project.onDemand ? 'over' : 'docked'}
         onClose={active === 'landing' ? back : hosting ? undefined : project.onClose}
         resize={sessionResize(project, 'Resize project column')}
-        className={`session-col session-project-column${project.onDemand ? ' session-project-column-over' : ''}${hosting && !showingHtml ? ' is-task-host' : ''}`}
+        className={`session-col session-project-column${project.onDemand ? ' session-project-column-over' : ''}${hosting && !showingHtml ? ' is-task-host' : ''}${!hosting && (returnedFrom === 'landing' || returnedFrom === 'task') ? ' is-back-to-list' : ''}`}
         width={project.width}
         label={hosting ? undefined : project.label}
       >

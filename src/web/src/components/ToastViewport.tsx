@@ -49,7 +49,9 @@ export function ToastViewport() {
     for (const toast of host.querySelectorAll<HTMLElement>('[data-toast-animation-start]')) {
       toast.style.animationDelay = `${Number(toast.dataset.toastAnimationStart) - Number(document.timeline.currentTime)}ms`;
     }
-    (portal ?? document.body).appendChild(host);
+    // Changing account from inside a dialog draws the app afresh while that dialog, already off the page, still
+    // stands as the open one: a popover cannot show in it.
+    (portal?.isConnected ? portal : document.body).appendChild(host);
     host.showPopover?.();
     return () => { host.remove(); };
   }, [host, portal]);

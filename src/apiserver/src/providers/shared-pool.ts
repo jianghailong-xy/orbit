@@ -79,8 +79,9 @@ export const POOL_GATEWAY_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /**
  * Mint the token a build of a shared-pool session's engine environment carries — the claim, a reclaim,
  * a provider-switch reload — and store only its hash. Earlier tokens of the same session on the same pool
- * stay good and move with it, since a warm engine may still hold one of them; the session's tokens for any
- * other pool, and its expired or revoked ones, are deleted.
+ * stay good and move with it, since a warm engine may still hold one of them, and spend as the same person: a
+ * team's session handed to another member is theirs from here on. The session's tokens for any other pool, and
+ * its expired or revoked ones, are deleted.
  */
 export async function mintPoolGatewayToken(
   db: Prisma.TransactionClient | PrismaService,
@@ -95,7 +96,7 @@ export async function mintPoolGatewayToken(
       OR: [{ poolId: { not: binding.poolId } }, { expiresAt: { lte: now } }, { revokedAt: { not: null } }],
     },
   });
-  await db.poolGatewayToken.updateMany({ where: { sessionId: binding.sessionId }, data: { expiresAt } });
+  await db.poolGatewayToken.updateMany({ where: { sessionId: binding.sessionId }, data: { expiresAt, userId: binding.userId } });
   await db.poolGatewayToken.create({ data: { ...binding, tokenHash: sha256(token), expiresAt } });
   return token;
 }

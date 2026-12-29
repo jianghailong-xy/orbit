@@ -1,5 +1,5 @@
 import { STRIPS_KEEP_MS } from './useStripsHeld';
-import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
+import { infiniteQueryOptions, queryOptions, type QueryClient } from '@tanstack/react-query';
 import type {
   EventSearchResponse,
   LinkPreviewRef,
@@ -91,6 +91,9 @@ import {
   type TaskCounts,
 } from './taskPages';
 import { integrationInFlight, pollWhileInFlight, streamPoll, streamStaleTime } from './listBudget';
+import { currentAccount } from './accounts';
+import { teamKey, type ListScope } from './listScope';
+import type { Visibility } from './teamAccount';
 import { readOpenList, type OpenListAnswer } from './openListDelta';
 import { shareListingData, type SessionListingPage } from './sessionListingData';
 import type { SessionReach, SessionReachDeclaration, TaskReachDeclaration } from './sessionReach';
@@ -409,6 +412,7 @@ async function fetchSessions(
   view: SessionListView | null,
   tagId: string | null,
   limit: number | null,
+  scope: ListScope,
 ): Promise<SessionListItem[]> {
   const path = (requestedView: string | null, since?: string): string => {
     const qs = new URLSearchParams();
@@ -417,6 +421,7 @@ async function fetchSessions(
     if (requestedView) qs.set('view', requestedView);
     if (tagId) qs.set('tagId', tagId);
     if (limit) qs.set('limit', String(limit));
+    if (scope === 'team') qs.set('scope', scope);
     if (since !== undefined) qs.set('since', since);
     const suffix = qs.toString();
     return `/sessions${suffix ? `?${suffix}` : ''}`;
@@ -424,7 +429,7 @@ async function fetchSessions(
   // A whole Open list is read as a delta against the copy this scope last read (lib/openListDelta).
   // A page is not: the delta read answers the whole scope and has no page size.
   if (view === 'open' && !limit) {
-    return readOpenList(JSON.stringify([runnerId, workspaceId, tagId]), (since) =>
+    return readOpenList(JSON.stringify([currentAccount()?.id ?? null, runnerId, workspaceId, tagId, ...teamKey(scope)]), (since) =>
       api<OpenListAnswer<SessionListItem>>(path(view, since)));
   }
   const rows = await api<SessionListItem[]>(path(view));
@@ -447,6 +452,7 @@ export const sessionsQuery = (
     view?: SessionListView | null;
     tagId?: string | null;
     limit?: number | null;
+    scope?: ListScope;
   } = {},
 ) => {
   const runnerId = opts.runnerId ?? null;
@@ -456,14 +462,15 @@ export const sessionsQuery = (
   const view = opts.view ?? 'open';
   const tagId = opts.tagId ?? null;
   const limit = opts.limit ?? null;
+  const scope = opts.scope ?? 'mine';
   return queryOptions({
-    queryKey: ['sessions', runnerId, workspaceId, view, tagId, limit] as const,
+    queryKey: ['sessions', runnerId, workspaceId, view, tagId, limit, ...teamKey(scope)] as const,
     // A session's event reads this list again only when the session is in its workspace or in it (lib/sessionReach).
     meta: {
       entities: ['session', 'workspace', 'tag', 'folder', 'project'],
       sessionReach: { workspace: workspaceId } satisfies SessionReach,
     },
-    queryFn: () => fetchSessions(runnerId, workspaceId, view, tagId, limit),
+    queryFn: () => fetchSessions(runnerId, workspaceId, view, tagId, limit, scope),
     // The stream marks a list stale the moment an event touches it, so while it is live what was
     // just read is still good to show: the console mounting on the list the splash read moments ago
     // (BootGate) reads it once, not twice (docs/list-freshness-design.md W5).
@@ -492,12 +499,14 @@ export const sessionListingQuery = (opts: {
   workspaceId: string | null;
   view: 'open' | 'completed' | 'all';
   folderId?: string | null;
+  scope?: ListScope;
 }) => {
   const runnerId = opts.runnerId ?? null;
   const workspaceId = opts.workspaceId ?? null;
   const folderId = opts.folderId ?? null;
+  const scope = opts.scope ?? 'mine';
   return infiniteQueryOptions({
-    queryKey: ['sessions', runnerId, workspaceId, opts.view, 'listing', folderId] as readonly unknown[],
+    queryKey: ['sessions', runnerId, workspaceId, opts.view, 'listing', folderId, ...teamKey(scope)] as readonly unknown[],
     meta: {
       entities: ['session', 'workspace', 'tag', 'folder', 'project'],
       sessionReach: { workspace: workspaceId } satisfies SessionReach,
@@ -506,6 +515,7 @@ export const sessionListingQuery = (opts: {
     queryFn: ({ pageParam }) => {
       const qs = new URLSearchParams({ workspaceId: workspaceId ?? '', view: opts.view });
       if (folderId) qs.set('folderId', folderId);
+      if (scope === 'team') qs.set('scope', scope);
       qs.set('limit', String(SESSION_PAGE_SIZE));
       if (pageParam) qs.set('after', pageParam);
       return api<SessionListingPage>(`/sessions/listing?${qs}`);
@@ -568,13 +578,16 @@ export const projectSessionsQuery = (opts: {
   includeLanding?: boolean;
   /** The project page (or its Landings window) is waiting on this read — see projectRead. */
   priority?: boolean;
+  /** In a team, `team` for a shared project's: its sessions are everybody's, not only the reader's own. */
+  scope?: ListScope;
 }) =>
   queryOptions({
-    queryKey: ['project-sessions', opts.projectId, opts.view, opts.includeLanding === true] as const,
+    queryKey: ['project-sessions', opts.projectId, opts.view, opts.includeLanding === true, ...teamKey(opts.scope ?? 'mine')] as const,
     meta: { entities: ['session', 'workspace', 'tag', 'folder', 'project'] },
     queryFn: () => {
       const qs = new URLSearchParams({ projectId: opts.projectId, view: opts.view });
       if (opts.includeLanding) qs.set('includeLanding', '1');
+      if (opts.scope === 'team') qs.set('scope', opts.scope);
       return projectRead(() => api<SessionListItem[]>(`/sessions?${qs}`), opts.priority === true);
     },
     staleTime: 15_000,
@@ -813,12 +826,12 @@ export const worktreeFileQuery = (sessionId: string, path: string) =>
  * loop this endpoint exists to remove. Polled on the same cadence as an idle task list; the
  * numbers move when runs settle, not continuously.
  */
-export const labelSummaryQuery = (listId?: string, projectId?: string) =>
+export const labelSummaryQuery = (listId?: string, projectId?: string, scope: ListScope = 'mine') =>
   queryOptions({
     // The project scope enters the key only when there is one, so every other scope keeps its key.
-    queryKey: ['task-labels', listId ?? null, ...(projectId ? [{ projectId }] : [])] as const,
+    queryKey: ['task-labels', listId ?? null, ...(projectId ? [{ projectId }] : []), ...teamKey(scope)] as const,
     meta: { entities: ['task'] },
-    queryFn: () => api<LabelSummary>(labelSummaryPath(listId, projectId)),
+    queryFn: () => api<LabelSummary>(labelSummaryPath(listId, projectId, scope)),
     staleTime: 10_000,
   });
 
@@ -828,14 +841,14 @@ export const labelSummaryQuery = (listId?: string, projectId?: string) =>
  * Polled faster than the list it sits above: this is the part of the page that is supposed to be
  * moving, and it is bounded, so the refresh costs a small query rather than a page of rows.
  */
-export const activeTasksQuery = (listId?: string, projectId?: string) =>
+export const activeTasksQuery = (listId?: string, projectId?: string, scope: ListScope = 'mine') =>
   queryOptions({
-    queryKey: ['tasks', 'active', listId ?? null, ...(projectId ? [{ projectId }] : [])] as const,
+    queryKey: ['tasks', 'active', listId ?? null, ...(projectId ? [{ projectId }] : []), ...teamKey(scope)] as const,
     // Every row here is on the strip BECAUSE a session is running or queued on it, and a run
     // starting or ending writes no task row — only `session.*`. `task` alone would leave the strip
     // showing work that has already finished. A task run's events read it, no other session's (lib/sessionReach).
     meta: { entities: ['task', 'session'], sessionReach: { taskRuns: projectId ?? null } satisfies SessionReach },
-    queryFn: () => api<ActiveTasks>(activeTasksPath(listId, projectId)),
+    queryFn: () => api<ActiveTasks>(activeTasksPath(listId, projectId, scope)),
     // `task.*` events refresh it; this is the safety read (listBudget).
     refetchInterval: streamPoll(5_000),
   });
@@ -910,16 +923,16 @@ export const sessionCreatedTasksQuery = (sessionId: string) =>
  * client-side would mean fetching every project in order to hide most of them. Running and Ready
  * are task-rollup views of the one OPEN response, while terminal history remains server-scoped.
  */
-export function projectsPath(filter: ProjectFilter): string {
-  return `/projects?status=${filter}`;
+export function projectsPath(filter: ProjectFilter, scope: ListScope = 'mine'): string {
+  return `/projects?status=${filter}${scope === 'team' ? '&scope=team' : ''}`;
 }
 
 /** The cache entry `projectsPath(filter)` fills. The filter is PART OF THE KEY because it is part
  *  of the request: two filters are two different answers, and sharing one entry between them would
  *  show the previous filter's rows under the new filter's name. `['projects']` stays the prefix,
  *  so one invalidation after a write still refreshes every filter's entry. */
-export function projectsQueryKey(filter: ProjectFilter): [string, ProjectFilter] {
-  return ['projects', filter];
+export function projectsQueryKey(filter: ProjectFilter, scope: ListScope = 'mine'): [string, ProjectFilter, 'team'?] {
+  return ['projects', filter, ...teamKey(scope)];
 }
 
 /**
@@ -956,22 +969,22 @@ export const openProjectsQuery = () =>
  * changed (`owner_requests.changed`, docs/realtime-control-plane-stream.md §4.9) and on the safety read; a press
  * re-reads it at once.
  */
-export const ownerRequestsQuery = (filter: OwnerRequestListFilter) =>
+export const ownerRequestsQuery = (filter: OwnerRequestListFilter, scope: ListScope = 'mine') =>
   filter === 'open'
     ? queryOptions({
-        queryKey: ['owner-requests', filter] as readonly ['owner-requests', OwnerRequestListFilter],
+        queryKey: ['owner-requests', filter, ...teamKey(scope)] as readonly ['owner-requests', OwnerRequestListFilter, 'team'?],
         // `ownerRequest` is named only by `owner_requests.changed`: filing, answering or expiring a request used to be
         // read off any session event, and 96% of those reads answered 304 (2026-11-21).
         meta: { entities: ['ownerRequest'] },
-        queryFn: () => api<{ requests: OwnerRequest[] }>(`/owner-requests?state=${filter}`),
+        queryFn: () => api<{ requests: OwnerRequest[] }>(`/owner-requests?state=${filter}${scope === 'team' ? '&scope=team' : ''}`),
         refetchInterval: streamPoll(20_000),
       })
     : queryOptions({
-        queryKey: ['owner-requests', filter] as readonly ['owner-requests', OwnerRequestListFilter],
+        queryKey: ['owner-requests', filter, ...teamKey(scope)] as readonly ['owner-requests', OwnerRequestListFilter, 'team'?],
         // The other states are the whole history (`all` was 52 kB on 2026-11-20): no event reads them; a request
         // arriving in or leaving the open list does (useControlPlane, followOpenRequests).
         meta: { entities: ['session'], sessionReach: 'none' satisfies SessionReach },
-        queryFn: () => api<{ requests: OwnerRequest[] }>(`/owner-requests?state=${filter}`),
+        queryFn: () => api<{ requests: OwnerRequest[] }>(`/owner-requests?state=${filter}${scope === 'team' ? '&scope=team' : ''}`),
         refetchInterval: streamPoll(20_000),
       });
 
@@ -996,8 +1009,21 @@ export const projectDetailsQuery = (projectId: string) =>
         status?: string;
         tasksByStatus?: Record<string, number>;
         coordinatorWorkspaceId?: string | null;
+        visibility?: Visibility;
       }>(`/projects/${encodeURIComponent(projectId)}`),
   });
+
+/**
+ * Where to read what one project waits for. In a team the server answers for the reader alone unless it is asked for
+ * the team, and whoever opens a shared project is shown what it waits for, whoever answers.
+ */
+export async function projectOpenItemsPath(client: QueryClient, projectId: string): Promise<string> {
+  const path = `/projects/${encodeURIComponent(projectId)}/open-items`;
+  if (currentAccount()?.kind !== 'TEAM') return path;
+  // Read again only once something said the project changed: who sees it is in the document the page already holds.
+  const { visibility } = await client.fetchQuery({ ...projectDetailsQuery(projectId), staleTime: Infinity });
+  return visibility === 'TEAM' ? `${path}?scope=team` : path;
+}
 
 /**
  * `GET /projects/:id/coordinator/status` — what this project's coordination IS, and what pressing
@@ -1308,8 +1334,7 @@ export const projectOpenItemsQuery = (projectId: string) =>
   queryOptions({
     queryKey: ['project', projectId, 'open-items'] as const,
     meta: { entities: ['project', 'task', 'session'] },
-    queryFn: () =>
-      api<ProjectOpenItemsView>(`/projects/${encodeURIComponent(projectId)}/open-items`),
+    queryFn: async ({ client }) => api<ProjectOpenItemsView>(await projectOpenItemsPath(client, projectId)),
     gcTime: STRIPS_KEEP_MS,
   });
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
@@ -144,14 +145,18 @@ func serviceTestHelperMain(args []string) int {
 		}
 		return serviceTestHelperMain([]string{"tcp", args[1], "0"})
 
-	case "tcp":
-		// args: tcp <port> <delayMs>
+	case "tcp", "tcp6":
+		// args: tcp|tcp6 <port> <delayMs>
 		port, _ := strconv.Atoi(args[1])
 		delayMs, _ := strconv.Atoi(args[2])
 		if delayMs > 0 {
 			time.Sleep(time.Duration(delayMs) * time.Millisecond)
 		}
-		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		host, network := "127.0.0.1", "tcp4"
+		if args[0] == "tcp6" {
+			host, network = "[::1]", "tcp6"
+		}
+		ln, err := net.Listen(network, fmt.Sprintf("%s:%d", host, port))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
@@ -261,6 +266,7 @@ func freeTCPPort(t *testing.T) int {
 // singleConfig is the start configuration from before components: one process, at the top level.
 type singleConfig struct {
 	Release     string            `json:"release,omitempty"`
+	Generation  int64             `json:"generation,omitempty"`
 	Command     []string          `json:"command"`
 	Cwd         string            `json:"cwd,omitempty"`
 	Port        int               `json:"port"`
@@ -967,4 +973,121 @@ func TestServiceConcurrentStatusAndLogsUnderRace(t *testing.T) {
 	})
 	done.Store(true)
 	wg.Wait()
+}
+
+func TestSandboxPreviewServiceExcludesCommandsRunningStopsOnUnexposeAndProbesIPv6(t *testing.T) {
+	_, addr, edgePub, _ := testIngressSetup(t, func(s *supervisor) {
+		s.service.healthInterval = 20 * time.Millisecond
+		s.service.stopGrace = 100 * time.Millisecond
+	})
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := freeTCPPort(t)
+	code, res, msg := callConfigureService(t, addr, "", singleConfig{
+		Release: "preview-1",
+		Command: []string{exe, "__service-test", "http", strconv.Itoa(port)},
+		Port:    port,
+		EdgeKey: hex.EncodeToString(edgePub),
+	})
+	if code != 0 || res.State != "healthy" {
+		t.Fatalf("configure-service: code=%d res=%+v msg=%s", code, res, msg)
+	}
+
+	// A supervised preview app must not count as an active runner command in ctl status (so sandbox idle still fires),
+	// and ctl status echoes the running service release.
+	st := ctlStatus(t, addr)
+	if st.CommandsRunning != 0 || st.Service == nil || st.Service.Release != "preview-1" || st.Service.State != "running" || st.Service.Health != "healthy" {
+		t.Fatalf("expected commandsRunning=0 with healthy release preview-1, got commandsRunning=%d service=%+v", st.CommandsRunning, st.Service)
+	}
+
+	// Advancing to generation 2 succeeds; a late out-of-order generation 1 configure-service is refused without
+	// stopping generation 2, and unexpose --release preview-1 leaves preview-2 untouched.
+	code, res, msg = callConfigureService(t, addr, "", singleConfig{
+		Release:    "preview-2",
+		Generation: 2,
+		Command:    []string{exe, "__service-test", "http", strconv.Itoa(port)},
+		Port:       port,
+		EdgeKey:    hex.EncodeToString(edgePub),
+	})
+	if code != 0 || res.State != "healthy" {
+		t.Fatalf("configure-service gen 2: code=%d res=%+v msg=%s", code, res, msg)
+	}
+	pidGen2 := ctlStatus(t, addr).Service.Pid
+	staleCode, _, staleMsg := callConfigureService(t, addr, "", singleConfig{
+		Release:    "preview-stale-1",
+		Generation: 1,
+		Command:    []string{exe, "__service-test", "http", strconv.Itoa(port)},
+		Port:       port,
+		EdgeKey:    hex.EncodeToString(edgePub),
+	})
+	if staleCode == 0 || !strings.Contains(staleMsg, "superseded") {
+		t.Fatalf("expected stale generation to be refused, got code=%d msg=%q", staleCode, staleMsg)
+	}
+	var uOut, uErr bytes.Buffer
+	if rc := ctlQuery(addr, ctlRequest{Op: "unexpose", Port: port, Release: "preview-1"}, &uOut, &uErr); rc != 0 {
+		t.Fatalf("scoped unexpose wrong release: rc=%d err=%s", rc, uErr.String())
+	}
+	st = ctlStatus(t, addr)
+	if st.Service == nil || st.Service.Release != "preview-2" || st.Service.Pid != pidGen2 || st.Ingress == nil || len(st.Ingress.Ports) != 1 {
+		t.Fatalf("expected preview-2 untouched by stale configure/unexpose, got service=%+v ingress=%+v", st.Service, st.Ingress)
+	}
+
+	// Scoped ctl unexpose with the active release stops the supervised process and closes the port.
+	uOut.Reset()
+	uErr.Reset()
+	if rc := ctlQuery(addr, ctlRequest{Op: "unexpose", Port: port, Release: "preview-2"}, &uOut, &uErr); rc != 0 {
+		t.Fatalf("scoped unexpose active release: rc=%d err=%s", rc, uErr.String())
+	}
+	st = ctlStatus(t, addr)
+	if st.Service != nil || st.CommandsRunning != 0 || (st.Ingress != nil && len(st.Ingress.Ports) != 0) {
+		t.Fatalf("expected service and port cleared after active unexpose, got %+v", st)
+	}
+
+	// Reconfiguring after unexpose works, including for an IPv6-only ([::1]) listener when IPv6 loopback is available.
+	if ln6, err := net.Listen("tcp6", "[::1]:0"); err == nil {
+		p6 := ln6.Addr().(*net.TCPAddr).Port
+		_ = ln6.Close()
+		code, res, msg = callConfigureService(t, addr, "", singleConfig{
+			Release: "preview-v6",
+			Command: []string{exe, "__service-test", "tcp6", strconv.Itoa(p6), "0"},
+			Port:    p6,
+			EdgeKey: hex.EncodeToString(edgePub),
+		})
+		if code != 0 || res.State != "healthy" {
+			t.Fatalf("ipv6 configure-service: code=%d res=%+v msg=%s", code, res, msg)
+		}
+		if st := ctlStatus(t, addr); st.CommandsRunning != 0 {
+			t.Fatalf("ipv6 commandsRunning=%d", st.CommandsRunning)
+		}
+	}
+}
+
+// The components of a hosted service reach each other on 127.0.0.1 (componentHosts), so one that listens on [::1] alone
+// is not healthy there. A preview app is: only the forwarder has to reach it, and that tries both.
+func TestOnlyAPreviewAppIsHealthyOnIPv6LoopbackAlone(t *testing.T) {
+	ln, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		t.Skip("no IPv6 loopback")
+	}
+	defer ln.Close()
+	s, _ := testSupervisor(t)
+	s.service.healthInterval = 10 * time.Millisecond
+	for _, tc := range []struct {
+		volume *serviceVolume
+		want   string
+	}{{nil, "healthy"}, {&serviceVolume{component: "db"}, "unhealthy"}} {
+		c := &serviceComponent{
+			m: s.service, volume: tc.volume, wasHealthy: make(chan struct{}),
+			cfg: componentConfig{Name: "db", Port: ln.Addr().(*net.TCPAddr).Port},
+		}
+		// Cancelled, not timed out: a dial inherits a deadline, and would fail at it.
+		ctx, cancel := context.WithCancel(context.Background())
+		time.AfterFunc(100*time.Millisecond, cancel)
+		c.probeLoop(ctx)
+		if c.health != tc.want {
+			t.Fatalf("volume %+v: health %q (%s), want %q", tc.volume, c.health, c.healthDetail, tc.want)
+		}
+	}
 }

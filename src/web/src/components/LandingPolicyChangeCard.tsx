@@ -13,6 +13,7 @@ import {
 import { landingPolicyDiff } from '../lib/landingPolicyDiff';
 import { useLocale } from '../lib/locale';
 import type { OwnerRequest } from '../lib/ownerRequests';
+import { AnsweredBy, useAnswersToAnother } from './accounts/WorkInCharge';
 import { CardActionButton, CardActions } from './CardAction';
 import { ENTER_HINT, useDecisionCardKeys } from './CardHotkey';
 import { OwnerRequestDetails } from './OwnerRequestDetails';
@@ -27,7 +28,14 @@ import './LandingPolicy.css';
  * renders a coordinator's proposed edit to a project's sealed `ProjectLandingPolicy` as a dedicated
  * HUMAN_ONLY confirmation card (never a generic Approval card).
  */
-export function LandingPolicyChangeCard({
+export function LandingPolicyChangeCard(props: {
+  request: OwnerRequest;
+  onChat?: (request: OwnerRequest) => void;
+}): JSX.Element {
+  return <AnsweredBy decider={props.request.decider}><LandingPolicyChangeBody {...props} /></AnsweredBy>;
+}
+
+function LandingPolicyChangeBody({
   request,
   onChat,
 }: {
@@ -38,6 +46,7 @@ export function LandingPolicyChangeCard({
   const copy = landingPolicyChangeCopy(t);
   const qc = useQueryClient();
   const anchor = useRef<HTMLDivElement>(null);
+  const theirs = useAnswersToAnother();
   const payload = landingPolicyChangePayloadOf(request.payload);
   const [stale, setStale] = useState(false);
   const [declining, setDeclining] = useState(false);
@@ -88,7 +97,7 @@ export function LandingPolicyChangeCard({
         <button
           type="button"
           className="owner-request-link"
-          disabled={decline.isPending}
+          disabled={decline.isPending || theirs}
           // The recorded reason stays English: the coordinator reads it.
           onClick={() => decline.mutate(LANDING_POLICY_CHANGE_COPY.STALE)}
         >
@@ -119,6 +128,7 @@ export function LandingPolicyChangeCard({
             value={reason}
             maxLength={2000}
             autoSize={{ minRows: 2, maxRows: 6 }}
+            disabled={theirs}
             placeholder={copy.DECLINE_PLACEHOLDER}
             aria-label={t('projects.landingChangeReasonLabel')}
             onChange={(event) => setReason(event.target.value)}
