@@ -10,7 +10,7 @@ import { diskBelowFloor } from '../common/runner-disk-gate';
 import { runnerDiskPressureSaturatedSql } from '../common/runner-disk-pressure-gate';
 import { resolvePermissionMode } from '../common/permission-mode';
 import { cursorDefaultPermissionMode } from '../common/permission-semantics';
-import { firstRuntimeCatalogModel, runtimeCatalogModels, savedRuntimeDefaultModel } from '../common/runtime-model';
+import { runModelOn, runtimeCatalogModels } from '../common/runtime-model';
 import { sessionHeldSql } from '../common/session-release';
 import { runnerActiveTurns, runnerBackgroundHeldSessions, runnerSubagentSlots } from '../common/session-tree-sql';
 import { normalizeBuiltinPermissionMode, normalizeEffortForProvider } from '../common/runtime-provider';
@@ -23,9 +23,11 @@ import { withAccountHealth } from '../providers/account-health-blocked';
 import { withActiveSessions } from '../providers/active-sessions';
 import { resolveEngineProvider, type EngineProviderDeps } from '../providers/engine-provider';
 import { automaticAccount, runAccount, type AccountWorkspace } from '../providers/plan-usage-accounts';
+import { loginsFor, noLoginHere, RUNNER_LOGINS } from '../providers/runner-logins';
 import {
   cursorRunnerRefusal, DSH_RUNNER_UPGRADE_ERROR, dshRuntimeUnavailable, GROK_RUNNER_UPGRADE_ERROR, PI_RUNNER_UPGRADE_ERROR,
 } from '../runner-api/runner-provider-support';
+import { MACHINE_ADDED, machineRefusal, runnersTaking } from '../runners/added-runner';
 import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
 import { claudeRegionCreateRefusal, regionCredentialOf } from '../runners/runner-region';
 import { claudeRunAutoRefusal } from '../tasks/task-run-auto';
@@ -44,19 +46,23 @@ import { stringEnv } from './session-settings';
 const RUNNER = {
   id: true, name: true, displayName: true, status: true, ...RUNNER_BEATS, runsAsRoot: true, engines: true,
   accountNames: true, accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true,
-  capabilitiesReportedAt: true, region: true, minFreeDiskMb: true, modelCatalog: true, runtimeDefaultModels: true,
-  managedRunner: { select: { id: true, managementState: true, nextAttemptAt: true, lastError: true } },
+  capabilitiesReportedAt: true, region: true, minFreeDiskMb: true, modelCatalog: true, runtimeDefaultModels: true, ...RUNNER_LOGINS,
+  managedRunner: { select: { id: true, managementState: true, nextAttemptAt: true, lastError: true, assignedToId: true } },
 } as const satisfies Prisma.RunnerSelect;
 
 const MACHINE = {
   id: true, runnerId: true, schedulingMode: true, position: true, createdAt: true, env: true,
   cloneState: true, workDir: true, workDirExists: true, workDirFreeBytes: true, workDirIsGit: true, gitRemotes: true, runner: { select: RUNNER },
+  ...MACHINE_ADDED,
 } as const satisfies Prisma.WorkspaceMachineSelect;
 type Machine = Prisma.WorkspaceMachineGetPayload<{ select: typeof MACHINE }>;
 type Runner = Machine['runner'];
 
 export interface SessionStartInput {
   ownerId: string;
+  /** Whom the session is for: a member's own runner takes nobody else's work until they open it, and it runs on their
+   *  logins alone (docs/team-design.md §6.1, §6.2). */
+  requestedById: string | null;
   dto: CreateSessionDto;
   workspace?: AccountWorkspace;
   anchor?: () => Promise<AnchorSeed | null>;
@@ -176,7 +182,9 @@ export async function resolveSessionMachineStart(
   const model = resolved.model ?? trialSeed?.model ?? undefined;
   const onFreeTrial = !!freeTrial || (!!trialSeed && provider === AgentProvider.OPENCODE && !!openCodeFreeModel(model ?? ''));
   const recordTrialConsent = freeTrial && (await assertFreeTrialOffered(db, ownerId, runnerId, workspace && { env }, freeTrial)).recordConsent;
-  const runner = machine?.runner ?? await db.runner.findFirst({ where: { id: runnerId, ownerId }, select: RUNNER });
+  const row = machine?.runner
+    ?? await db.runner.findFirst({ where: { id: runnerId, ...runnersTaking(ownerId, input.requestedById) }, select: RUNNER });
+  const runner = row && loginsFor(row, input);
   const permissionMode = startMode(runner, engine, dto, input.accountPermissionMode);
   assertRuntime(runner, engine, model, dto, input.accountPermissionMode);
 
@@ -188,19 +196,22 @@ export async function resolveSessionMachineStart(
   let accountDeferred = false;
   if (login && runner && column) {
     const healthy = pinned == null ? await withAccountHealth(db, ownerId, runnerId, runner, now) : runner;
-    if (pinned == null && automaticAccount(login, workspace, healthy, now)) {
-      account = automaticAccount(login, workspace, await withActiveSessions(db, runnerId, healthy, now), now);
+    const runModel = runModelOn(engine, model, runner);
+    if (pinned == null && automaticAccount(login, workspace, healthy, now, runModel)) {
+      account = automaticAccount(login, workspace, await withActiveSessions(db, runnerId, healthy, now), now, runModel);
     }
     const spent = runAccount(login, env, { ...workspace, [column]: account ?? workspace?.[column] }, healthy, now);
     accountDeferred = !!runnerAccountPausedUntil(healthy.accountPauses, login, spent, now)
-      || !!planUsageBlockedUntil(weighedPlanUsage(healthy.planUsage, healthy.engines), login, now, spent, model);
+      || !!planUsageBlockedUntil(weighedPlanUsage(healthy.planUsage, healthy.engines), login, now, spent, runModel);
   }
   const bringsOwnCredentials = credential.kind === 'key' || credential.kind === 'pool';
+  // With no login of its requester's there it is made all the same, and waits (queue.service.ts pausedPendingSessions).
+  const noLogin = bringsOwnCredentials ? null : noLoginHere(engine, runner, { env, model });
   if (runner && engine === AgentProvider.CLAUDE && credentialIsAnthropicBound(regionCredentialOf(credential))) {
     const region = claudeRegionCreateRefusal(runner, runnerId, now);
     if (region) throw new ClaudeRegionConflict(region);
   }
-  if (runner) {
+  if (runner && !noLogin) {
     const refusal = signedOutEngineRefusal({
       runtime: engine, bringsOwnCredentials, workspaceEnv: env, runner, nowMs: now.getTime(),
       accounts: { ...workspace, ...(column && account ? { [column]: account } : {}) },
@@ -220,7 +231,7 @@ export async function resolveSessionMachineStart(
   const readiness = assessMachineReadiness({
     online, wakeable: managed?.comingBack === true, cloneState: machine?.cloneState ?? null,
     workDirFreeBytes: machine?.workDirFreeBytes ?? null, minFreeDiskMb: runner?.minFreeDiskMb ?? null,
-    accountDeferred: accountDeferred || !!route?.hold, modelMissing: !!catalog && !catalog.some(row => row.value === model),
+    noLogin, accountDeferred: accountDeferred || !!route?.hold, modelMissing: !!catalog && !catalog.some(row => row.value === model),
   });
   return {
     runnerId, machineId: machine?.id, ...readiness, recordTrialConsent, seedMachine, route,
@@ -280,9 +291,7 @@ const hasFreeSlot = ({ busy, waiting, total }: SlotUse) => busy + waiting < tota
 
 /** The model a session runs on this runner: its own, else the runner's default for its engine. Unknown is undefined. */
 function effectiveModel(start: Start, runner: Runner): string | undefined {
-  const engine = start.columns.engine;
-  return start.columns.model ?? savedRuntimeDefaultModel(runner.runtimeDefaultModels, engine)
-    ?? firstRuntimeCatalogModel(runner.modelCatalog, engine);
+  return runModelOn(start.columns.engine, start.columns.model, runner);
 }
 
 /**
@@ -337,11 +346,21 @@ export async function resolveWorkspaceMachineStart(
 ) {
   const workspaceId = input.dto.workspaceId;
   if (!workspaceId) throw new BadRequestException('machine selection requires workspaceId');
-  const active = await db.workspaceMachine.findMany({
+  const attached = await db.workspaceMachine.findMany({
     where: { workspaceId, ownerId: input.ownerId, deletedAt: null },
     orderBy: [{ position: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }], select: MACHINE,
   });
-  const candidates = workspaceMachineCandidates(active, placement);
+  // A member's sessions start on the team's Cloud Machine that is theirs (docs/team-design.md §6.1), and then as the agent
+  // has its machines.
+  const theirs = ({ runner }: Machine) => !!input.requestedById && runner.managedRunner?.assignedToId === input.requestedById;
+  const active = [...attached.filter(theirs), ...attached.filter((machine) => !theirs(machine))]
+    .map((machine, position) => ({ ...machine, position }));
+  // The machines this session may not start on, each with why.
+  const excluded: Array<{ machine: Machine; refusal: HttpException }> = active.flatMap(machine => {
+    const refusal = machineRefusal(machine, input.requestedById);
+    return refusal ? [{ machine, refusal }] : [];
+  });
+  const candidates = workspaceMachineCandidates(active, placement, excluded);
   const assessed: MachineAssessment<Start>[] = [];
   const assess = async (machine: Machine) => {
     try {
@@ -358,22 +377,25 @@ export async function resolveWorkspaceMachineStart(
     if ('pass' in entry && entry.pass === 1 && !explain) break;
   }
   const automatic = !(placement.machineId || placement.assignedRunnerId || placement.forkRunnerId);
-  const excludedManual = automatic ? active.filter(m => m.schedulingMode === 'MANUAL') : [];
-  const selected = selectWorkspaceMachine(assessed, excludedManual);
+  if (automatic) {
+    excluded.push(...active.filter(m => m.schedulingMode === 'MANUAL' && !excluded.some(row => row.machine === m))
+      .map(machine => ({ machine, refusal: machineManualOnly(machine.runner.displayName || machine.runner.name) })));
+  }
+  const selected = selectWorkspaceMachine(assessed, automatic ? excluded : []);
   const behind = automatic ? await behindFullMachine(db, candidates, assessed, assess, selected) : null;
   const start = behind?.start ?? selected;
   // Only automatic placement passes over higher-priority attachments. Explicit and fork picks
   // have no fallback. Persist the reasons from this decision, before health or priority can change.
   const higherPriority = automatic ? active.slice(0, active.findIndex(machine => machine.id === start.machineId)) : [];
   const describe = (machine: Machine) => {
+    const exclusion = excluded.find(row => row.machine === machine);
+    if (exclusion) return refusalDetail(exclusion);
     if (machine.runnerId === placement.silentRunnerId) {
       return { machineId: machine.id, runnerId: machine.runnerId, name: machine.runner.displayName || machine.runner.name,
         pass: 3, reason: STILL_SILENT };
     }
     const entry = assessed.find(row => row.machine.id === machine.id);
-    if (!entry) return excludedManual.includes(machine)
-      ? refusalDetail({ machine, refusal: machineManualOnly(machine.runner.displayName || machine.runner.name) })
-      : null;
+    if (!entry) return null;
     if ('refusal' in entry) return refusalDetail(entry);
     return {
       machineId: machine.id, runnerId: machine.runnerId, name: machine.runner.displayName || machine.runner.name,

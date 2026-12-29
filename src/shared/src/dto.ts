@@ -2363,6 +2363,55 @@ export interface RunnerRegionView {
   checkedAt: string;
 }
 
+/** A member's own runner in one team they are in (docs/team-design.md §6.1): what PUT and DELETE /runners/:id/teams/:teamId answer. */
+export interface RunnerTeamView {
+  /** The team. */
+  id: string;
+  name: string;
+  /** Null while the runner is not added to it. */
+  addedAt: string | null;
+  /** It takes every member's work there, not only its person's. */
+  opened: boolean;
+  /** What the runner does for the team now, in words. */
+  line: string;
+}
+
+/** GET /runners/:id/teams, for the runner's own person: the teams they are in, and what the card that adds it to one says. */
+export interface RunnerTeamsAnswer {
+  teams: RunnerTeamView[];
+  card: { files: string; own: string; open: string; openHint: string; takeBack: string };
+}
+
+/** What a row of a team's audit log is about, to filter and label it by. */
+export type TeamAuditCategory = 'MEMBERS' | 'RUNNERS' | 'PROVIDERS' | 'SECRETS' | 'LANDING' | 'WORK' | 'CARDS';
+
+/** One change to a team: who made it, what it was, in words the server writes, and when (docs/team-design.md §8). */
+export interface TeamAuditEntry {
+  id: string;
+  /** `id` is null for a change no person is known to have made, which `name` then says ("The machine itself"). */
+  actor: { id: string | null; name: string };
+  category: TeamAuditCategory;
+  /** What they did, to read after their name: "invited sam@example.com as a member". */
+  text: string;
+  at: string;
+}
+
+/** GET /account/audit-log, newest first. `nextBefore` is the `before` of the next page, null on the last. */
+export interface TeamAuditPage {
+  entries: TeamAuditEntry[];
+  nextBefore: string | null;
+}
+
+/** GET /runners/added: a runner one of the team's members added to it. */
+export interface AddedRunnerView {
+  id: string;
+  name: string;
+  online: boolean;
+  person: { id: string; name: string };
+  opened: boolean;
+  addedAt: string;
+}
+
 /** The owner's Check again as a heartbeat response carries it, RunnerHeartbeatResponse
  *  `regionCheckRequest` (contract §7): check the Claude region now. Its HEARTBEAT_DELIVERIES entry
  *  (apiserver runner-api/link-heartbeat.ts) says how a beat over the runner link learns of it. */
@@ -2709,6 +2758,9 @@ export interface LoginCommand {
    *  exactly as before the choice. A start adding a Kimi account (`accountName`, to a runner that
    *  declares `kimi-account-login/v1`) carries both: the new account signs in on that site. */
   region?: KimiRegion;
+  /** On the `start` of a member's sign-in on their team's runner: the runner then counts the account as signed in only by a
+   *  login of its own, not by a key in its environment. Absent on a person's own runner. */
+  team?: true;
 }
 
 /**
@@ -2723,15 +2775,17 @@ export interface AccountRemoveCommand {
   /** The engine whose account store holds the slot: `codex`, `claude`. Absent on the codex-named
    *  field older control planes hand over, which only ever meant Codex. */
   engine?: LoginEngine;
-  /** `default`, or the id of a slot the runner added. A sign-out names `default`. */
+  /** `default`, or the id of a slot the runner added. */
   account: string;
-  /** `remove` (also absent) takes an added slot off the machine; `sign-out` deletes Default's login
-   *  credential and nothing else (docs/default-sign-out-design.md). Only a runner that declares
-   *  `<engine>-default-sign-out/v1` is handed a sign-out: an older one would read it as a removal of
-   *  Default, which it refuses. */
+  /** `remove` (also absent) takes an added slot off the machine; `sign-out` deletes the account's login
+   *  credential and nothing else (docs/default-sign-out-design.md). A sign-out of Default is handed only
+   *  to a runner that declares `<engine>-default-sign-out/v1`: an older one would read it as a removal of
+   *  Default, which it refuses. One of an added slot, or of Grok's one login (`default`), only to a runner
+   *  that declares `account-sign-out/v1`. */
   action?: AccountRemoveAction;
-  /** With `sign-out`: sign out although sessions are running on Default — the person confirmed after
-   *  a refusal named them. They fail on their next turn. */
+  /** With `sign-out`: sign out although sessions are running on the account — the person confirmed after
+   *  a refusal named them, or whose login it was left the team (docs/team-design.md §6.2). They fail on
+   *  their next turn. */
   force?: boolean;
   /** Identifies this removal (Runner.codexAccountRemoveAt), so a report can be matched to the
    *  request it answers. */
@@ -2762,8 +2816,8 @@ export interface AccountRemoveResult {
   account: string;
   /** `done` once the slot's directory and record are gone; `failed` with the machine's own reason
    *  — Default, a slot a live session is in, or a directory that would not go away. A sign-out is
-   *  `done` once Default's credential is gone, `failed` while sessions run on Default (unforced) or
-   *  when the credential stayed. */
+   *  `done` once the account's credential is gone, `failed` while sessions run on it (unforced), when
+   *  the credential stayed, or when a turn that would not end may still save it again (forced). */
   status: 'done' | 'failed';
   message?: string;
   /** The `attempt` of the request this reports on. */
@@ -2816,7 +2870,8 @@ export interface ClaudeAccountSwapResult {
 /** Runner → control plane: progress of a sign-in relay. */
 export interface LoginResult {
   /** `awaiting_code` (paste-back flow) and `awaiting_approval` (device flow) carry `url`; only
-   *  the latter carries `userCode`; `failed` carries `message`. */
+   *  the latter carries `userCode`; `failed` carries `message`, and `url` when there is a page the person
+   *  has to open before trying again. */
   status: 'awaiting_code' | 'awaiting_approval' | 'done' | 'failed';
   url?: string;
   /** The one-time code the user types on the sign-in page, for the device flow. */
@@ -3174,6 +3229,7 @@ export interface RunnerLoginState {
   status: 'pending' | 'awaiting_code' | 'awaiting_approval' | 'done' | 'failed' | null;
   /** Which engine this relay is signing in; null when nothing is in flight. */
   engine: LoginEngine | null;
+  /** The sign-in page while one is waiting; with `failed`, the page to open before trying again, if any. */
   url: string | null;
   /** Set with `awaiting_approval`: the code to enter on the page at `url`. */
   userCode: string | null;
@@ -3261,6 +3317,17 @@ export interface RunnerAccountRemoveState {
    *  it — one between turns at once, one in a turn when that turn ends. Absent while it waits on none
    *  (and from an older server). */
   moving?: number;
+}
+
+/**
+ * An engine login a member has on a team's runner, as the team's admins see it (docs/team-design.md §6.2): that it is
+ * there, and whose it is. `member` is null for one of somebody who left the team, until the runner has signed it out.
+ */
+export interface RunnerMemberLogin {
+  engine: LoginEngine;
+  member: { id: string; name: string } | null;
+  /** ISO 8601. */
+  signedInAt: string;
 }
 
 /** A session that keeps an account from being removed: what the runner's page lists and opens. */
@@ -3748,6 +3815,9 @@ export interface RemoteSubagentClaim {
   parentPermissionMode: string | null;
   /** The earlier run of this runner whose conversation this one continues, or null for a new conversation. */
   resumeOf: string | null;
+  /** The target machine's own logins not the requester's, cf. ClaimedSession.noMachineLogin and noMachineSetup. */
+  noMachineLogin?: boolean;
+  noMachineSetup?: boolean;
 }
 
 /** One child event the target runner relays (§10.3), numbered by the run from 1. */
@@ -4292,6 +4362,14 @@ export interface ClaimedSession {
    *  SubAgents are (docs/subagent-workflow-design.md §9 D2). Injected as ORBIT_WORKFLOWS=off so `orbit mcp` leaves out
    *  the `workflow` tool; `delegate` is not affected. Absent means on. */
   workflowsDisabled?: boolean;
+  /** Present, and true, only when whoever asked for this session may not use the engine logins of the machine itself:
+   *  they are their team's, or those of a member whose own runner is open to the team (docs/team-design.md §6.2). The
+   *  runner then writes the session's commit messages and the summary of an earlier conversation without a model, and an
+   *  engine it starts on a key beside such a login starts so that nothing is sent with it. */
+  noMachineLogin?: boolean;
+  /** Present, and true, only beside `noMachineLogin` on a member's own runner, where what OpenCode is set up with is
+   *  that member's too: its sessions keep their data in a folder of Orbit's, which holds no sign-in. */
+  noMachineSetup?: boolean;
   /** Present, and true, only for the session of a scheduled task's run (`Session.scheduleRunId`, docs/scheduled-
    *  tasks-design.md §7.1). Injected as ORBIT_SCHEDULE_RUN=1 so `orbit mcp` lists schedule_run_report. */
   scheduleRun?: boolean;
@@ -4350,9 +4428,27 @@ export interface RunEventBatch {
  *  tells it apart from a `DENIED` somebody actually chose. */
 export type ApprovalStatus = 'PENDING' | 'ALLOWED' | 'DENIED' | 'ABANDONED';
 
+/**
+ * Whose answer something waits for in a team (docs/team-design.md §5): one member's, or any admin's where it is about the
+ * team's own resources. Sent in a team only: in a personal account every answer is its one person's.
+ */
+export interface Decider {
+  /** The member who answers. Null where an admin does, and where nobody is in charge of the work any more. */
+  userId: string | null;
+  admins: boolean;
+  /** Whether the reader is one who may answer. */
+  you: boolean;
+}
+
 /** A tool-permission request awaiting a human allow/deny (from claude's
  *  --permission-prompt-tool, served by the orbit MCP server). */
 export interface ApprovalInfo {
+  /** Whose answer this card waits for. Only on a pending card, and only in a team. */
+  decider?: Decider;
+  /** The conversation it was asked in, null for one the reader does not see, and the member who asks. Only in the list
+   *  of what waits on the reader (`GET /account/approvals`). */
+  sessionTitle?: string | null;
+  requestedById?: string | null;
   /** Live destination for a settled project spin-off card. */
   createdProject?: { id: string; coordinatorSessionId: string | null };
   answeredBy?: 'COORDINATOR' | null;
@@ -4660,6 +4756,10 @@ export interface RunInboxResponse {
    *  the runner says so to the agent, after the words, so it does not take them as the account owner's. On the
    *  first delivery of a `message` or `steer` only; absent for every other turn, and ignored by an older runner. */
   externalSender?: ExternalMessageFrom;
+  /** This `message` turn is handed out again and a stored event says its runtime had started, so `content` is a
+   *  continuation rather than the message. The OpenCode runner records a turn's start once, and reads here that it
+   *  has. Absent otherwise; an older runner ignores it. */
+  runtimeStarted?: true;
   /** The process environment to re-spawn the engine with, present only on a `reload` that moved
    *  the session to another provider on the same runtime. It carries the new provider's decrypted
    *  key, so it is resolved here at delivery — the queued turn stores the provider's slug and
@@ -4851,6 +4951,9 @@ export interface ReclaimSession {
   previewEnabled?: boolean;
   /** Workflows not on for the session's Agent, cf. ClaimedSession.workflowsDisabled. */
   workflowsDisabled?: boolean;
+  /** The machine's own logins not the requester's, cf. ClaimedSession.noMachineLogin and noMachineSetup. */
+  noMachineLogin?: boolean;
+  noMachineSetup?: boolean;
   /** A scheduled task's run, cf. ClaimedSession.scheduleRun. */
   scheduleRun?: boolean;
   /** Isolated Agent-First Landing role, cf. ClaimedSession.openedBy. */
@@ -6061,9 +6164,15 @@ export interface SandboxPreviewView {
   url: string;
   port: number;
   visibility: 'owner' | 'public';
-  state: 'LIVE' | 'STARTING' | 'STOPPED' | 'REVOKED';
+  state: 'LIVE' | 'STARTING' | 'STOPPED' | 'REVOKED' | 'FAILED';
   publicUntil: string | null;
   pendingPublicApproval: boolean;
+  /** The supervised start command saved for this preview, shown to the owner; null when exposed without one. */
+  command: string | null;
+  /** The working directory in the sandbox for `command`; null uses `/work`. */
+  cwd: string | null;
+  /** Why `command` failed to start on the sandbox's present run; null otherwise. */
+  failure: string | null;
 }
 
 export interface SandboxView {
@@ -6102,6 +6211,9 @@ export interface SandboxView {
   message?: string;
   /** Exposed preview routes on this sandbox, present when previews are enabled on the server. */
   previews?: SandboxPreviewView[];
+  /** Its session was deliberately ended, so its owner cannot start its preview again (409 SANDBOX_SESSION_ENDED) until
+   *  the session is reopened. Only in the list of one session, and only when true. */
+  sessionEnded?: true;
 }
 
 /**
@@ -6255,23 +6367,25 @@ export interface AdminPublicPreviewView {
 /**
  * Admin → Services (`GET` and `PUT /api/admin/services`, docs/cloud-services-design.md §6), an administrator's only.
  * `largestCpu` is the most CPU one service may ask for, in cores (steps of 0.25); `maxServicesPerAccount` is the
- * per-account cap. Null on either is no limit beyond the namespace's ResourceQuota.
+ * per-account cap; `largestDiskGiB` is the largest disk one app may have. Null on any is no limit beyond the namespace's ResourceQuota.
  */
 export interface ServiceAdminSettings {
   largestCpu: number | null;
   maxServicesPerAccount: number | null;
+  largestDiskGiB: number | null;
   memoryGiBPerCore: number;
   diskGiBPerCore: number;
   publicPreviews: boolean;
 }
 
-/** `PUT /api/admin/services`'s body: the CPU limit, the per-account cap, or both. */
+/** `PUT /api/admin/services`'s body: the CPU limit, the per-account cap, the disk limit, or several of them. */
 export interface ServiceAdminChange {
   largestCpu?: number | null;
   maxServicesPerAccount?: number | null;
+  largestDiskGiB?: number | null;
 }
 
-/** One active public hosted service route as Admin → Services lists it (`GET /admin/services/routes`). */
+/** One hosted service route that is public, or that an administrator revoked, as Admin → Apps lists it (`GET /admin/services/routes`). */
 export interface AdminPublicServiceRouteView {
   id: string;
   serviceId: string;
@@ -6279,6 +6393,13 @@ export interface AdminPublicServiceRouteView {
   host: string;
   port: number;
   publicUntil: string | null;
+  /** Public until its owner turns it off: `publicUntil` is null. */
+  untilTurnedOff: boolean;
+  /** When an administrator revoked its public access; the owner cannot make it public until one allows it again. */
+  blockedAt: string | null;
+  /** What visitors sent from the app's own report page: how many, and the five newest. */
+  reportCount: number;
+  latestReports: { at: string; reason: string; details: string | null }[];
   userId: string;
   ownerEmail: string;
 }
@@ -6592,6 +6713,11 @@ export interface InspectionPlan {
     checkName: string;
     reason: string;
   }>;
+  /**
+   * Fresh-review escalation forcing AWAITING_OWNER, blocking durable approval carry-over, and
+   * bypassing coordinator-first routing. Leave unset for routine ASK_OWNER summaries (which belong
+   * in Turn 2 `ownerBrief`).
+   */
   requiresOwnerReview?: {
     reason: string;
   };
@@ -6668,6 +6794,10 @@ export interface ProjectLandingPlanDto {
   staticDiffFindings: string[];
   wikiSourcesUsed: Array<{ wikiId: string; title: string; verified: boolean }>;
   explicitlySkipped: Array<{ checkName: string; reason: string }>;
+  /**
+   * Fresh-review escalation note (explicit `requiresOwnerReview`, unverified-wiki skip note, or
+   * custom sandbox image note). Null for routine ASK_OWNER summaries, which live in `ownerBrief`.
+   */
   requiresOwnerNote: string | null;
   /** Raised by one with each reviewer amendment (2307); 1 for an unamended plan. */
   revision?: number;
@@ -6692,6 +6822,13 @@ export interface LandingCandidateOwnerActions {
   clearInjection: boolean;
 }
 
+/** The pictures one check of a landed candidate took: what the check found, and the image files, best first. */
+export interface ProjectLandingEvidencePicturesDto {
+  summary: string | null;
+  /** `label` is what the uploader said the picture shows. */
+  files: Array<{ id: string; label: string | null }>;
+}
+
 /** Persisted landing candidate row (`project_landing_candidate`, §10.1). */
 export interface ProjectLandingCandidateDto {
   currentJobId?: string | null;
@@ -6705,6 +6842,13 @@ export interface ProjectLandingCandidateDto {
   policyRevision: number;
   upstreamRef: string;
   sourceTaskIds: string[];
+  /** The tasks of `sourceTaskIds` with their titles, in their order, without tasks deleted since. Missing from an older server. */
+  sourceTasks?: Array<{ id: string; title: string }>;
+  /** On a LANDED candidate: the titles of `sourceTaskIds`, in their order, without tasks deleted since. Missing in every other state and from an older server. */
+  sourceTaskTitles?: string[];
+  /** On a LANDED candidate: the pictures to show for it, folders opened, at most 12, those of an earlier attempt when
+   *  its change was the same and this one took none. Missing in every other state and from an older server. */
+  evidencePictures?: ProjectLandingEvidencePicturesDto[];
   sourceCommits: Array<{ taskId?: string; sha: string; ref?: string }>;
   baseSha: string | null;
   candidateCommitSha: string | null;

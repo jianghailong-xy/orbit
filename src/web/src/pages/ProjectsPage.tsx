@@ -25,6 +25,7 @@ import { TaskSignInHoldNote } from '../components/TaskSignInHold';
 import { TaskAccountHoldLine } from '../components/TaskAccountHold';
 import type { TaskAccountHold } from '../lib/accountHealth';
 import { LazyBoundary } from '../components/ErrorBoundary';
+import { ProjectLandingsButton, ProjectLatestLanding } from '../components/ProjectLandings';
 import { ProjectPromotionSlot } from '../components/ProjectMergeStrip';
 import { ProjectReadyToRun } from '../components/ProjectReadyToRun';
 import { ProjectChainProgress } from '../components/ProjectChainProgress';
@@ -85,6 +86,12 @@ import {
   runnersQuery,
   workspacesQuery,
 } from '../lib/queries';
+import { useMayWork, useTeam } from '../lib/accounts';
+import { useListScope } from '../lib/listScope';
+import type { WorkAccess } from '../lib/teamAccount';
+import { PageAccountChip } from '../components/accounts/AccountMark';
+import { AnsweredBy, answersToMe, useDeciderOf, WorkAccessMenu, type WorkRef } from '../components/accounts/WorkInCharge';
+import { InCharge, MineTeam, WorkLine } from '../components/accounts/WorkVisibility';
 import { type TaskDependencyGraphResponse } from '../lib/taskDependencyGraph';
 import { scheduledStart } from '../lib/taskSchedule';
 import { ProjectTasksGraph } from '../components/ProjectTasksGraph';
@@ -146,7 +153,7 @@ export { scheduledStart };
 // from here, where the page's tests and readers have always found them.
 export { projectsPath, projectsQueryKey };
 
-interface Project {
+interface Project extends WorkAccess {
   id: string;
   title: string;
   status: 'OPEN' | 'DONE' | 'CANCELLED';
@@ -499,13 +506,16 @@ export function ProjectsPage() {
     );
   };
   const [search, setSearch] = useState('');
+  const [whose, setWhose] = useListScope('projects');
+  const team = useTeam();
+  const mayWork = useMayWork();
   const navigate = useNavigate();
   const workspaces = useQuery(workspacesQuery());
   const runners = useQuery(runnersQuery());
   const projects = useQuery({
-    queryKey: projectsQueryKey(filter),
+    queryKey: projectsQueryKey(filter, whose),
     meta: { entities: ['project', 'task', 'session'] },
-    queryFn: () => api<Project[]>(projectsPath(filter)),
+    queryFn: () => api<Project[]>(projectsPath(filter, whose)),
     // Task writes and blocker ownership are server facts. Advancing only the local clock would
     // eventually label a still-active project quiet, so refresh the evidence at the same cadence.
     refetchInterval: PROJECTS_REFRESH_MS,
@@ -639,10 +649,11 @@ export function ProjectsPage() {
         onOpenViewChange={setOpenView}
         runningCount={projects.data === undefined ? undefined : runningCount}
         readyCount={projects.data === undefined ? undefined : readyCount}
-        onNewProject={onNewProject}
+        onNewProject={mayWork ? onNewProject : undefined}
         tab={tab}
         onTabChange={setTab}
         openCount={filter === 'OPEN' ? projects.data?.length : undefined}
+        whose={<MineTeam scope={whose} onChange={setWhose} />}
       />
 
       {brief && projects.data !== undefined ? (
@@ -675,10 +686,10 @@ export function ProjectsPage() {
       ) : empty === 'none' ? (
         // An OPEN-scoped read cannot distinguish a new account from one whose whole history is
         // closed. Say only what this response proves, and keep the useful next action beside it.
-        <Empty description={t('projects.projectNoneOpen')} style={{ marginTop: 48 }}>
-          <Button variant="primary" icon={<PlusOutlined />} onClick={onNewProject}>
+        <Empty description={whose === 'team' ? `Nobody has shared an open project in ${team?.name} yet` : t('projects.projectNoneOpen')} style={{ marginTop: 48 }}>
+          {mayWork && <Button variant="primary" icon={<PlusOutlined />} onClick={onNewProject}>
             {t('projects.projectNew')}
-          </Button>
+          </Button>}
         </Empty>
       ) : empty === 'no-match' ? (
         // The projects exist; this view is hiding them. No create CTA here — a project is not what
@@ -771,6 +782,7 @@ export function ProjectsPage() {
                       ) : null}
                     </div>
                     <div className="project-row-goal">{goal}</div>
+                    <WorkLine work={p} scope={whose} />
                   </div>
                   <ProjectRowMeter buckets={p.buckets} />
                   {/* Furthest right, and the smaller of the two: when the project last moved is
@@ -785,6 +797,7 @@ export function ProjectsPage() {
                       {t('projects.projectTaskTally', { count: p._count.tasks, n: formatUiNumber(p._count.tasks, resolved) })}
                     </span>
                   </div>
+                  <InCharge work={p} />
                 </Link>
               </li>
             );
@@ -1248,10 +1261,14 @@ export function ProjectDetailPage() {
     doneAnchorOpenedFor.current = location.key;
     setDoneDialogOpen(true);
   }, [location.hash, location.key, doneReviewable]);
+  // In a team the project's own person starts, pauses, judges and closes it; everybody else reads it.
+  const work = useMemo<WorkRef | null>(() => (p ? { ...p, kind: 'project' } : null), [p]);
+  const decider = useDeciderOf(work);
 
   return (
-    // 1040 rather than the list page's 900: the panorama's middle row is two cards side by side,
-    // and the ranking bars in the left one stop being readable at half of 900.
+    <AnsweredBy decider={decider} work={work}>
+    {/* 1040 rather than the list page's 900: the panorama's middle row is two cards side by side,
+        and the ranking bars in the left one stop being readable at half of 900. */}
     <div style={{ maxWidth: 1040, margin: '0 auto' }}>
       <Link to={projectDetailBackPath(location.state)}>{t('projects.projectBack')}</Link>
 
@@ -1291,6 +1308,8 @@ export function ProjectDetailPage() {
             <h2 className="page-title orbit-typography">
               {p.title}
             </h2>
+            <PageAccountChip />
+            {work && <WorkAccessMenu work={work} />}
             <div className="project-detail-meta">
               {/* An open project nobody has started says so rather than reading like one that runs. */}
               {p.status === 'OPEN' && started === false ? (
@@ -1311,7 +1330,7 @@ export function ProjectDetailPage() {
                 <ProjectShareControls
                   projectId={id!}
                   project={p}
-                  moreItems={projectMenuItems(p, started, {
+                  moreItems={!answersToMe({ decider }) ? [] : projectMenuItems(p, started, {
                     start: () => setStarting(true),
                     press: setStatusPress,
                     recordDone: () => setDoneDialogOpen(true),
@@ -1425,6 +1444,12 @@ export function ProjectDetailPage() {
             <ProjectPromotionSlot projectId={id} />
           </ProjectPageBlock>
 
+          {/* What the newest landing put on main, for an owner who comes back after it finished: the
+              card above leaves the page as soon as its candidate settles. */}
+          <ProjectPageBlock name="latest-landing">
+            <ProjectLatestLanding projectId={id!} />
+          </ProjectPageBlock>
+
           {/* The questions among those items, as the cards that answer them (mock 5). The rows
               above link here rather than drawing a second copy: one question, answered in one
               place, whichever of the two the reader came through. */}
@@ -1483,6 +1508,7 @@ export function ProjectDetailPage() {
           <nav className="project-details-nav" aria-label={t('projects.projectDetailsNav')}>
             <span className="project-details-title">{t('projects.projectDetails')}</span>
             <a href="#project-tasks">{t('projects.projectTasks')}</a>
+            <ProjectLandingsButton projectId={id!} />
             {started !== false ? <a href="#project-how-it-runs">{t('projects.projectHowItRuns')}</a> : null}
             <a href="#project-instructions">{t('projects.projectInstructions')}</a>
           </nav>
@@ -1526,6 +1552,7 @@ export function ProjectDetailPage() {
         </LazyBoundary>
       ) : null}
     </div>
+    </AnsweredBy>
   );
 }
 

@@ -12,7 +12,7 @@
  *   (3) the reply that comes back into the group's topic is the turn's last words and nothing else, its request body
  *       pinned field by field: no tool input or output, no sub-agent's words, no earlier text, no file, no Orbit link
  *       (no Open in Orbit, no session URL);
- *   (4) after the group's route is removed, a later turn's reply into the topic still carries no Orbit link;
+ *   (4) after the group's route is removed, a later turn's reply is not sent into the topic at all;
  *   (5) who started it (§6.1, task O5): the approval and question cards of a session a group member started say
  *       `Started by <name> in <group>`, and of a session someone else started in a direct message (made here as O3's
  *       door would make it: a first turn with the outside sender, its chain in a chat no route connects) say
@@ -389,14 +389,12 @@ test('Feishu: a group session asks the owner in private and answers the group wi
     assertWordsAlone(answers[0]!, row.id, finalWords);
   });
 
-  await t.test('(4) after the group\'s route is removed, a reply into its topic still carries no Orbit link', async () => {
+  await t.test('(4) after the group\'s route is removed, a later turn\'s reply is not sent into its topic', async () => {
     await db.feishuChatRoute.delete({ where: { id: route.id } });
+    const before = repliesTo(topic!.messageId).length;
     const turn = await db.conversationTurn.create({ data: { sessionId: topic!.sessionId, seq: 100, clientTurnId: randomUUID(), kind: 'message', status: 'PENDING', content: 'and the tags?' } });
-    const finalWords = 'Tags are left as they were.';
-    await runTurn(topic!.sessionId, turn.id, busyTurn(finalWords));
-    const row = await sentOutbox(turn.id);
-    const answers = repliesTo(topic!.messageId).filter((r) => (r.body as { msg_type: string }).msg_type === 'interactive');
-    assert.equal(answers.length, 2);
-    assertWordsAlone(answers[1]!, row.id, finalWords);
+    await runTurn(topic!.sessionId, turn.id, busyTurn('Tags are left as they were.'));
+    await until('the reply given up on', async () => (await db.feishuOutbox.findUnique({ where: { turnId: turn.id } }))?.status === 'GAVE_UP');
+    assert.equal(repliesTo(topic!.messageId).length, before);
   });
 });

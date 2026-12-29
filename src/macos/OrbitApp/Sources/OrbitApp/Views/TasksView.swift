@@ -59,6 +59,7 @@ struct TasksListView: View {
             #else
             .navigationTitle(tasks.scopeTitle(l10n))
             #endif
+            .environment(\.workScope, tasks.workScope)
             .task { await navigationRefreshLoop(tasks) }
             .task(id: tasks.queryKey) { await listRefreshLoop(tasks) }
             // Hosted once on the list instead of per row so SwiftUI does not register N modal
@@ -112,7 +113,9 @@ struct TasksListView: View {
     private func listColumn(_ tasks: TasksModel) -> some View {
         VStack(spacing: 0) {
             #if !os(iOS)
-            if tasks.overview.total > 0 { TaskProgressSummary(overview: tasks.overview) }
+            WorkScopeBar(scope: tasks.workScope, mine: tasks.pageCounts?.total, team: tasks.teamTotal) { tasks.selectWorkScope($0) }
+                .padding(.top, 8)
+            if tasks.showsTallies, tasks.overview.total > 0 { TaskProgressSummary(overview: tasks.overview) }
             #endif
             if let error = tasks.errorText { errorBanner(error, tasks: tasks) }
             if let conflict = tasks.runConflict { runConflictBanner(conflict, tasks: tasks) }
@@ -163,6 +166,7 @@ struct TasksListView: View {
             } else {
                 ToolbarItem(placement: .topBarLeading) { scopeSwitcher(tasks) }
             }
+            ToolbarItem(placement: .topBarTrailing) { PageAccountChip() }
             ToolbarItem(placement: .topBarTrailing) { optionsMenu(tasks) }
         }
     }
@@ -341,7 +345,7 @@ struct TasksListView: View {
 
             Picker(l10n.t(OrbitL10n.Projects.listFilterLabel), selection: $tasks.filter) {
                 ForEach(tasks.availableFilters) { filter in
-                    Text("\(filter.title(l10n)) (\(tasks.overview.count(for: filter)))").tag(filter)
+                    Text(tasks.showsTallies ? "\(filter.title(l10n)) (\(tasks.overview.count(for: filter)))" : filter.title(l10n)).tag(filter)
                 }
             }
             .pickerStyle(.menu)
@@ -487,6 +491,7 @@ struct TasksListView: View {
     @ViewBuilder
     private func headerRows(_ tasks: TasksModel) -> some View {
         VStack(alignment: .leading, spacing: 10) {
+            WorkScopeBar(scope: tasks.workScope, mine: tasks.pageCounts?.total, team: tasks.teamTotal) { tasks.selectWorkScope($0) }
             // A list's own page: the conversation it is steered from, where the web puts it
             // beside the title.
             if case .list(let listID) = tasks.scope, tasks.creatorFilter == nil {
@@ -498,8 +503,8 @@ struct TasksListView: View {
                     }
                 }
             }
-            if tasks.overview.total > 0 { TaskProgressLine(overview: tasks.overview) }
-            if tasks.projectScope != nil, let inProjects = tasks.overview.inProjects, inProjects.tasks > 0 {
+            if tasks.showsTallies, tasks.overview.total > 0 { TaskProgressLine(overview: tasks.overview) }
+            if tasks.showsTallies, tasks.projectScope != nil, let inProjects = tasks.overview.inProjects, inProjects.tasks > 0 {
                 // The drawer's Projects row: the index, not wherever that section was left.
                 TaskScopeNote(inProjects: inProjects) {
                     model.selectedSection = .projects
@@ -513,7 +518,7 @@ struct TasksListView: View {
         .listRowSeparator(.hidden)
         .selectionDisabled()
         if tasks.viewMode == .tasks {
-            TaskFilterChips(filters: tasks.availableFilters, overview: tasks.overview,
+            TaskFilterChips(filters: tasks.availableFilters, overview: tasks.showsTallies ? tasks.overview : nil,
                             selected: tasks.filter) { tasks.selectFilter($0) }
                 .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 4, trailing: 0))
                 .listRowSeparator(.hidden)
@@ -674,6 +679,11 @@ struct TasksListView: View {
         }
     }
 
+    private func emptyTitle(_ tasks: TasksModel) -> String {
+        if tasks.filter == .all, let nothing = model.accounts.nothingShared("task", in: tasks.workScope) { return nothing }
+        return TaskListLogic.emptyTitle(scope: tasks.scope, filter: tasks.filter)
+    }
+
     @ViewBuilder
     private func emptyOverlay(_ tasks: TasksModel) -> some View {
         if tasks.loading && tasks.items.isEmpty {
@@ -692,7 +702,7 @@ struct TasksListView: View {
         } else if tasks.visible.isEmpty && tasks.visiblePinned.isEmpty {
             let query = tasks.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
             ContentUnavailableView(
-                query.isEmpty ? TaskListLogic.emptyTitle(scope: tasks.scope, filter: tasks.filter, l10n: l10n)
+                query.isEmpty ? emptyTitle(tasks)
                               : l10n.taskList.noneMatch(query),
                 systemImage: query.isEmpty ? "checklist" : "magnifyingglass"
             )
@@ -999,7 +1009,17 @@ struct TaskRowView: View {
     @Environment(\.l10n) private var l10n
     let task: TaskItem
 
+    /// In a team the line under the title is who sees it and its state in one (board 5 ⑲).
+    private var teamLine: some View {
+        let words = TeamAccounts.taskWords(task)
+        return TeamRowLine(standing: task.standing, status: words.status, waiting: words.waiting)
+    }
+
     var body: some View {
+        TeamRow(standing: task.standing) { row }
+    }
+
+    @ViewBuilder private var row: some View {
         #if os(iOS)
         compactRow
         #else
@@ -1017,12 +1037,16 @@ struct TaskRowView: View {
                     }
                 }
                 accountHoldLine
-                HStack(spacing: 7) {
-                    TaskStatusPill(pill: TaskListLogic.pill(task, l10n: l10n))
-                    Text(task.assignee?.name ?? l10n.taskList.unassigned)
-                        .font(.orbitListSubtitle)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                if task.standing != nil {
+                    teamLine
+                } else {
+                    HStack(spacing: 7) {
+                        TaskStatusPill(pill: TaskListLogic.pill(task, l10n: l10n))
+                        Text(task.assignee?.name ?? l10n.taskList.unassigned)
+                            .font(.orbitListSubtitle)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
             }
             Spacer(minLength: 4)
@@ -1065,26 +1089,30 @@ struct TaskRowView: View {
                 }
             }
             accountHoldLine
-            HStack(spacing: 7) {
-                TaskStatusPill(pill: TaskListLogic.pill(task, l10n: l10n))
-                phrase
-                if let label = task.labels?.first {
-                    Text(label)
-                        .font(.orbitMeta.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
-                        .layoutPriority(-1)
-                }
-                Spacer(minLength: 0)
-            }
+            if task.standing != nil { teamLine } else { stateLine }
         }
         .padding(.vertical, 2)
         // The separator starts under the title, whatever the row holds.
         .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         .accessibilityElement(children: .combine)
+    }
+
+    private var stateLine: some View {
+        HStack(spacing: 7) {
+            TaskStatusPill(pill: TaskListLogic.pill(task, l10n: l10n))
+            phrase
+            if let label = task.labels?.first {
+                Text(label)
+                    .font(.orbitMeta.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
+                    .layoutPriority(-1)
+            }
+            Spacer(minLength: 0)
+        }
     }
 
     @ViewBuilder
@@ -1290,6 +1318,8 @@ private struct TaskDetailContent: View {
     @State private var dependencyView: DependencyView?
     /// The run whose Why is open: the decision smart selection made for it.
     @State private var routeWhy: TaskRouteWhy?
+    /// Who can see the task, in a team: the sheet its account line opens.
+    @State private var audience: WorkRef?
     /// Runs with → its sheet, the plan's graph opened in place, the sheet's own file picker, and whom
     /// the comment box writes to (nil: the run while one is going).
     @State private var editingEnvelope = false
@@ -1421,6 +1451,7 @@ private struct TaskDetailContent: View {
             // Nil when it could not be read: the menu then says nothing rather than guessing.
             shareRead = try? await APIClient(baseURL: baseURL, tokenStore: model.tokenStore).shareLink(.task, taskID)
         }
+        .sheet(item: $audience) { SessionAudienceSheet(taskID: taskID, opened: $0) }
         .sheet(isPresented: $sharing) {
             if let baseURL = model.baseURL {
                 ShareSheet(kind: .task, rootID: taskID, baseURL: baseURL, tokenStore: model.tokenStore) {
@@ -1592,7 +1623,7 @@ private struct TaskDetailContent: View {
             .padding(.trailing, 10)
             #if os(iOS)
             .frame(height: 52)
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(Color(uiColor: .systemBackground))
             #else
             .padding(.top, 8)
             .padding(.bottom, 6)
@@ -1777,7 +1808,7 @@ private struct TaskDetailContent: View {
     private func panelLeading(_ leading: TaskDetailActionRow.Leading, _ task: TaskItem) -> some View {
         switch leading {
         case .waitingForConfirmation(let sessionID):
-            Button(OwnerConfirmations.Words(l10n).waitingForConfirmation) { openRoute(.session(sessionID)) }
+            Button(waitingOnAnother(task) ?? OwnerConfirmations.Words(l10n).waitingForConfirmation) { openRoute(.session(sessionID)) }
                 .buttonStyle(MacWebButtonStyle(kind: .link))
         case .underReview(let sessionID):
             Button(OwnerConfirmations.Words(l10n).underReview) { openRoute(.session(sessionID)) }
@@ -1785,7 +1816,8 @@ private struct TaskDetailContent: View {
         case .confirmDone:
             Button(OwnerConfirmations.Words(l10n).confirmAction) { Task { _ = await tasks.confirmOwner(task.id) } }
                 .buttonStyle(MacWebButtonStyle())
-                .disabled(tasks.isMutating(task.id))
+                .disabled(tasks.isMutating(task.id) || confirmsElsewhere(task) != nil)
+                .help(confirmsElsewhere(task)?.said ?? "")
         }
     }
 
@@ -1891,6 +1923,7 @@ private struct TaskDetailContent: View {
                 .font(titleFont)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
+            accountLine(task)
             // The browser's status line: one status (with how long a run has been going), who has the
             // task, and what its newest run is on. When it was filed is on the Activity timeline.
             HStack(spacing: 8) {
@@ -1921,7 +1954,7 @@ private struct TaskDetailContent: View {
                 TaskAccountHoldNote(hold: hold)
             }
             // How this row is judged, which nothing else on the page said.
-            if let chip = TaskJudgment.chip(task, l10n: l10n) { judgmentChip(chip) }
+            if let chip = TaskJudgment.chip(task, inTeam: model.accounts.team != nil, l10n: l10n) { judgmentChip(chip) }
         }
         // In the Mac's panel the title follows its head row as closely as the web's (`.tdp-title`): with the inset
         // list's own top margin, the 4 over it and the bar's 2 under it put it 7pt under the web's. Under the head the
@@ -1950,6 +1983,32 @@ private struct TaskDetailContent: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    /// The account the task is in and who sees it there, which whoever is in charge changes (web `WorkAccessMenu`);
+    /// anybody else reads it, with who that is. Nothing for a person in no team.
+    @ViewBuilder
+    private func accountLine(_ task: TaskItem) -> some View {
+        let accounts = model.accounts
+        if accounts.several {
+            let reader = accounts.reader(model.user)
+            HStack(spacing: 8) {
+                PageAccountChip()
+                if let standing = task.standing {
+                    if TeamAccounts.shares(role: accounts.role, standing: standing, reader: reader)
+                        || TeamAccounts.handsOver(role: accounts.role, standing: standing, reader: reader) {
+                        SessionAudienceButton(task: task) { audience = $0 }
+                    } else if standing.visibility == .team {
+                        AudienceLabel(visibility: .team)
+                            .font(.orbitLabel.weight(.medium)).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("task-audience-label")
+                    }
+                    if TeamAccounts.waitsOnAnother(standing, reader: reader) {
+                        TeamRowLine(standing: standing).environment(\.workScope, .team)
+                    }
+                }
+            }
+        }
     }
 
     /// The judgment chip: a gate row reads apart from the method chips, because it says something
@@ -2099,6 +2158,7 @@ private struct TaskDetailContent: View {
         }
         if !row.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
+                if let answerer = confirmsElsewhere(task) { AnswersToStrip(answerer: answerer) }
                 if row.stacked {
                     if let leading = row.leading { leadingButton(leading, task) }
                     if let trailing = row.trailing { trailingButton(trailing, task, prominent: false) }
@@ -2136,14 +2196,19 @@ private struct TaskDetailContent: View {
     private func leadingButton(_ leading: TaskDetailActionRow.Leading, _ task: TaskItem) -> some View {
         switch leading {
         case .waitingForConfirmation(let sessionID):
-            Button { openRoute(.session(sessionID)) } label: {
-                Label(OwnerConfirmations.Words(l10n).waitingForConfirmation, systemImage: "arrow.turn.down.right")
+            let another = waitingOnAnother(task)
+            let button = Button { openRoute(.session(sessionID)) } label: {
+                Label(another ?? OwnerConfirmations.Words(l10n).waitingForConfirmation, systemImage: "arrow.turn.down.right")
                     .lineLimit(1)
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.orange)
             .controlSize(.large)
+            // Orange asks the reader, and this asks somebody else.
+            if another == nil {
+                button.buttonStyle(.borderedProminent).tint(.orange)
+            } else {
+                button.buttonStyle(.bordered)
+            }
         case .underReview(let sessionID):
             // The same way to the card while its report is still with its reviewer — not orange:
             // nobody is asking the owner yet (contract §5 N3).
@@ -2162,8 +2227,35 @@ private struct TaskDetailContent: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.large)
-            .disabled(tasks.isMutating(task.id))
+            .disabled(tasks.isMutating(task.id) || confirmsElsewhere(task) != nil)
         }
+    }
+
+    /// Whose confirmation the task waits for, where it is not the reader's to give.
+    private func confirmsElsewhere(_ task: TaskItem) -> CardAnswerer? {
+        actionRow(task).leading == .confirmDone ? answersElsewhere(task) : nil
+    }
+
+    /// "Waiting on Mei", where what the task waits for is another member's to give.
+    private func waitingOnAnother(_ task: TaskItem) -> String? {
+        TeamAccounts.waitingOnAnother(task.standing, reader: model.accounts.reader(model.user))
+    }
+
+    /// The same for one of its runs, where that run waits on a person.
+    private func waitingOnAnother(_ run: SessionRef, _ task: TaskItem) -> String? {
+        run.waitingOn == .person ? waitingOnAnother(task) : nil
+    }
+
+    private func runFacts(_ run: SessionRef, _ task: TaskItem) -> SessionDisplayFacts {
+        run.displayFacts(asksAnother: waitingOnAnother(task) != nil)
+    }
+
+    private func answersElsewhere(_ task: TaskItem) -> CardAnswerer? {
+        let reader = model.accounts.reader(model.user)
+        guard let decider = TeamAccounts.decider(of: task.standing, role: model.accounts.role, reader: reader),
+              let said = TeamAccounts.answersTo(decider, reader: reader) else { return nil }
+        return CardAnswerer(said: said, waitingOn: TeamAccounts.waitingOn(decider, reader: reader),
+                            person: reader?.members?.member(decider.userId))
     }
 
     /// The press that moves the task forward: into its live run when one is going, else the run it
@@ -2245,7 +2337,7 @@ private struct TaskDetailContent: View {
                     HStack(spacing: 10) {
                         TaskAvatar(name: name)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(run.taskRunState == .running ? l10n.taskDetail.isWorking(agentName) : sessionLabel(run))
+                            Text(run.taskRunState == .running ? l10n.taskDetail.isWorking(agentName) : sessionLabel(run, task))
                                 .font(.orbitSubtext.weight(.semibold))
                                 .foregroundStyle(Color.primary)
                             Text(nowSubline(run, task))
@@ -3349,7 +3441,8 @@ private struct TaskDetailContent: View {
         let route = TaskDetailLogic.runRoute(session, smartSelection: smartSelection)
         let name: (String) -> String = { runModelName($0, task) }
         // The state from `phase` and its marks (`SessionDisplay`); nil from an older server.
-        let state = SessionDisplay.state(session.displayFacts)
+        let facts = runFacts(session, task)
+        let state = SessionDisplay.state(facts)
         let running = state.map { $0 == .running } ?? (session.resolvedRunState == .running)
         return HStack(spacing: 10) {
             Group {
@@ -3374,7 +3467,10 @@ private struct TaskDetailContent: View {
                     if let state {
                         // The state word, its marks, then what it ran on.
                         Text(state.localizedWord(l10n)).foregroundStyle(running ? Color.accentColor : Color.secondary)
-                        SessionMarkPills(marks: SessionDisplay.marks(session.displayFacts) ?? [])
+                        SessionMarkPills(marks: SessionDisplay.marks(facts) ?? [])
+                        if let waiting = waitingOnAnother(session, task) {
+                            Text("· \(waiting)").foregroundStyle(Color.secondary).lineLimit(1)
+                        }
                         if let ranOn = TaskDetailLogic.runModelLine(session, smartSelection: smartSelection, modelLabel: name, l10n: l10n) {
                             Text("· \(ranOn)").foregroundStyle(Color.secondary)
                                 .lineLimit(1)
@@ -3382,7 +3478,7 @@ private struct TaskDetailContent: View {
                         }
                     } else {
                         // One run of text, so the dot sits evenly between where it stands and what it ran on.
-                        let status = Text(sessionLabel(session))
+                        let status = Text(sessionLabel(session, task))
                             .foregroundStyle(session.resolvedRunState == .running ? Color.accentColor : sessionColor(session))
                         if let ranOn = TaskDetailLogic.runModelLine(session, smartSelection: smartSelection, modelLabel: name, l10n: l10n) {
                             (status + Text(" · \(ranOn)").foregroundStyle(Color.secondary))
@@ -3442,10 +3538,11 @@ private struct TaskDetailContent: View {
     }
 
     /// Where a run stands, in the task panel's words (`ShareMarkdown.runLabel`, in the UI language).
-    private func sessionLabel(_ session: SessionRef) -> String {
-        let facts = session.displayFacts
+    private func sessionLabel(_ session: SessionRef, _ task: TaskItem) -> String {
+        let facts = runFacts(session, task)
         if let state = SessionDisplay.state(facts) {
-            return ([state.localizedWord(l10n)] + (SessionDisplay.marks(facts) ?? []).map { $0.localizedWord(l10n) })
+            return ([state.localizedWord(l10n)] + (SessionDisplay.marks(facts) ?? []).map { $0.localizedWord(l10n) }
+                    + [waitingOnAnother(session, task)].compactMap { $0 })
                 .joined(separator: " · ")
         }
         if session.resolvedRunState == .queued && session.waitingOn == .hold { return l10n.t(OrbitL10n.Sessions.displayOnHold) }
@@ -3725,7 +3822,8 @@ extension TaskDetailContent {
 
     private func cardHead(_ task: TaskItem, _ here: SessionRef, _ state: TaskRunCardState?) -> some View {
         let pill = TaskRunCardLogic.pill(task, state: state, run: here,
-                                         evidenceRevision: tasks.evidence.last?.revision, l10n: l10n)
+                                         evidenceRevision: tasks.evidence.last?.revision,
+                                         waitingOnAnother: waitingOnAnother(task), l10n: l10n)
         let landing = TaskLandingLogic.status(task.integration, taskStatus: task.status.rawValue, l10n: l10n)?.badge
         return VStack(alignment: .leading, spacing: 8) {
             if !docked {
@@ -3748,6 +3846,8 @@ extension TaskDetailContent {
                 .font(.title3.weight(.bold))
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
+            // Beside a conversation, that one's header says it.
+            if !docked { accountLine(task) }
             HStack(spacing: 8) {
                 TaskStatusPill(pill: pill)
                     .accessibilityIdentifier("task-card-pill")
@@ -3788,10 +3888,11 @@ extension TaskDetailContent {
                 if let latest = tasks.evidence.last {
                     TaskEvidenceBody(row: latest) { showingEvidence = true }.id("\(task.id)#\(latest.revision)")
                 }
+                if let answerer = answersElsewhere(task) { AnswersToStrip(answerer: answerer) }
                 HStack(spacing: 10) {
                     Button(cardWords.accept) { cardAccept(task, here) }
                         .buttonStyle(.borderedProminent)
-                        .disabled(tasks.isMutating(task.id))
+                        .disabled(tasks.isMutating(task.id) || answersElsewhere(task) != nil)
                     Button(cardWords.sendBack) { cardOpenConfirmationCard(task, here) }
                         .buttonStyle(.bordered)
                 }
@@ -3952,7 +4053,8 @@ extension TaskDetailContent {
         TaskRunCardLogic.landingLine(
             landing: TaskLandingLogic.status(task.integration, taskStatus: task.status.rawValue, l10n: l10n)?.badge?.label,
             mergeStatus: cardSession?.mergeStatus, mergeTarget: cardSession?.mergeTarget,
-            main: cardMain(task), state: state, l10n: l10n)
+            // "Once you accept" is the reader's to do.
+            main: cardMain(task), state: state == .needsYou && waitingOnAnother(task) != nil ? nil : state, l10n: l10n)
     }
 
     private func cardMain(_ task: TaskItem) -> String { task.integration?.mainBranch ?? "main" }
@@ -4148,7 +4250,7 @@ extension TaskDetailContent {
                         TaskAvatar(name: name, size: 24)
                         // The web's line boxes: a 14 px title on a 21 px line, the 12 px sub on an 18 px one.
                         VStack(alignment: .leading, spacing: 0) {
-                            Text(run.taskRunState == .running ? l10n.taskDetail.isWorking(agentName) : sessionLabel(run))
+                            Text(run.taskRunState == .running ? l10n.taskDetail.isWorking(agentName) : sessionLabel(run, task))
                                 .font(.orbitProseStrong)
                                 .foregroundStyle(OrbitTokens.Palette.text1)
                                 .frame(minHeight: 21)
@@ -4345,9 +4447,10 @@ extension TaskDetailContent {
     private func webRunRow(_ session: SessionRef, _ task: TaskItem) -> some View {
         let route = TaskDetailLogic.runRoute(session, smartSelection: smartSelection)
         let name: (String) -> String = { runModelName($0, task) }
-        let state = SessionDisplay.state(session.displayFacts)
+        let facts = runFacts(session, task)
+        let state = SessionDisplay.state(facts)
         let running = state.map { $0 == .running } ?? (session.resolvedRunState == .running)
-        let failed = (SessionDisplay.marks(session.displayFacts) ?? []).contains(.failed) || session.resolvedRunState == .failed
+        let failed = (SessionDisplay.marks(facts) ?? []).contains(.failed) || session.resolvedRunState == .failed
         let here = hereSessionID.map { PublicID.storageKey($0) == PublicID.storageKey(session.id) } ?? false
         let ranOn = TaskDetailLogic.runModelLine(session, smartSelection: smartSelection, modelLabel: name, l10n: l10n)
         let dot: Color = running ? OrbitTokens.Palette.brand
@@ -4371,7 +4474,7 @@ extension TaskDetailContent {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(state?.word ?? sessionLabel(session))
+                    Text(state?.word ?? sessionLabel(session, task))
                         .font(.orbitBadge)
                         .foregroundStyle(running ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
                         .padding(.horizontal, 7)
@@ -4379,7 +4482,10 @@ extension TaskDetailContent {
                         .background(running ? OrbitTokens.Palette.brandTint : OrbitTokens.Palette.bgSunken, in: Capsule())
                         .overlay(Capsule().strokeBorder(running ? OrbitTokens.Palette.brandBorder : OrbitTokens.Palette.border))
                         .fixedSize()
-                    SessionMarkPills(marks: SessionDisplay.marks(session.displayFacts) ?? [])
+                    SessionMarkPills(marks: SessionDisplay.marks(facts) ?? [])
+                    if let waiting = waitingOnAnother(session, task) {
+                        Text(waiting).font(.orbitBadge).foregroundStyle(OrbitTokens.Palette.text2).fixedSize()
+                    }
                 }
                 .padding(.vertical, 8)
                 .padding(.horizontal, 10)
@@ -4458,18 +4564,14 @@ private extension View {
         #endif
     }
 
-    /// When docked on macOS inside the Plan C white panel, hide the system list backdrop so rows
-    /// sit directly on `OrbitTokens.Palette.bgBase`.
+    /// Docked in a right sidebar, hide the system list backdrop so rows sit directly on the
+    /// column's own white (`OrbitTokens.Palette.bgBase`, the iPad's `systemBackground`).
     @ViewBuilder func dockedListBackdrop(_ docked: Bool) -> some View {
-        #if os(macOS)
         if docked {
             self.scrollContentBackground(.hidden)
         } else {
             self
         }
-        #else
-        self
-        #endif
     }
 }
 

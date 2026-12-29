@@ -154,7 +154,8 @@
 // per environment, falling back to APNS_KEY/APNS_KEY_ID) and ORBIT_RELEASE_REPOSITORY (6447f03346, where Help → Still
 // stuck → Report on GitHub opens an issue). Each is one optional apiserver environment line, empty unless the host's .env
 // sets it. No service, mount or port is added. The account owner approved all six lines on 2026-11-19 (in session
-// 34zBKhFsZ22eRi985pbrK: "Approve them and add them to the baseline"), and the blocks below pin them.
+// 34zBKhFsZ22eRi985pbrK: "Approve them and add them to the baseline"), and the blocks below pin them. On 2026-12-29 the
+// owner had Report on GitHub removed, and ORBIT_RELEASE_REPOSITORY with it: its line and its block are gone.
 //
 // Web Push to browsers (62c49e4e5c, docs/web-push-design.md) then added three apiserver environment lines,
 // WEB_PUSH_PUBLIC_KEY, WEB_PUSH_PRIVATE_KEY and WEB_PUSH_SUBJECT: the VAPID key pair and its contact, each empty unless the
@@ -189,6 +190,11 @@
 // ce80000db8 then added one apiserver environment line, ORBIT_RUN_STOPPED_WAKE (on unless the host's .env sets
 // ORBIT_RUN_STOPPED_WAKE_MODE to off), and the three comment lines that explain it; the account owner approved it as a
 // deployment setting on 2026-11-20. No service, mount or port is added; the block below pins the line.
+//
+// The run_event ping sweep (project 35GOGXD8h8J95QoVCdhWQ, owner ruling 5 of 2026-12-18: one environment switch, on by
+// default) then added one apiserver environment line, ORBIT_RUN_EVENT_PING_SWEEP (on unless the host's .env sets
+// ORBIT_RUN_EVENT_PING_SWEEP_MODE to off), and the four comment lines that explain it. No service, mount or port is
+// added; the block below pins the line.
 //
 // On 2026-11-20 the account owner settled that every self-hosted deployment runs a monitoring stack in Compose (project
 // 350mFkGGRDovIfipePH2O, whose instructions record the decision and its rules: no new internet-facing surface, never the
@@ -550,6 +556,11 @@ const APPROVED_APISERVER_BLOCKS = [
   [
     '      ORBIT_RUN_STOPPED_WAKE: "${ORBIT_RUN_STOPPED_WAKE_MODE:-on}"',
   ],
+  // The ping sweep's switch (2026-12-18, project 35GOGXD8h8J95QoVCdhWQ, the top of this file): on unless the host's .env
+  // sets ORBIT_RUN_EVENT_PING_SWEEP_MODE to off. It comes right after the Run stopped wake, before PORT.
+  [
+    '      ORBIT_RUN_EVENT_PING_SWEEP: "${ORBIT_RUN_EVENT_PING_SWEEP_MODE:-on}"',
+  ],
   // The log format (2026-11-23, task 350mIJ1Dm9cOVsvHhJAhm, the top of this file): JSON lines with the request id unless
   // the host's .env says text. It comes right after PORT in the file, before CORS_ORIGINS.
   [
@@ -634,11 +645,6 @@ const APPROVED_APISERVER_BLOCKS = [
   [
     '      RUNNER_RELEASE_DL_URL: "${RUNNER_RELEASE_DL_URL:-http://web/dl/}"',
   ],
-  // The repository a report opens its issue in (2026-11-19, the top of this file), empty unless the host's .env sets it.
-  // The line comes right after the releases', before Drive' store.
-  [
-    '      ORBIT_RELEASE_REPOSITORY: "${ORBIT_RELEASE_REPOSITORY:-}"',
-  ],
   // Drive' store (2026-11-02, the top of this file): local unless the host's .env says s3, and the S3-compatible
   // bucket's endpoint, bucket, key pair and region, each empty unless .env sets it. It comes after the releases' line in
   // the file, and before the managed runners'. Amended on 2026-11-24, when the drive was renamed Drive (project
@@ -696,7 +702,14 @@ const APPROVED_APISERVER_BLOCKS = [
     // Approved by owner rulings 35K5uxsRL4hVhEKZLRzcP (P7c preview rollout) and 35KKCstJHYJAMtNNGrUcq (O3 hosted services), 2026-12-24.
     '      ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED: "${ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED:-false}"',
     '      ORBIT_MANAGED_RUNNER_SERVICES_ENABLED: "${ORBIT_MANAGED_RUNNER_SERVICES_ENABLED:-false}"',
-    '      ORBIT_MANAGED_RUNNER_SERVICES_ALLOWLIST: "${ORBIT_MANAGED_RUNNER_SERVICES_ALLOWLIST:-}"',
+    // Approved by the coordinator of project 35M2mydzMslw5dnXLkLLd on 2026-12-28 for task 35M2oALx31UOuSOVVaYtM: the bucket
+    // the hosted services' backups go to, each empty unless the host's .env sets it. Off unless all five are set. It does
+    // not approve turning them on in production.
+    '      ORBIT_SERVICE_BACKUP_S3_ENDPOINT: "${ORBIT_SERVICE_BACKUP_S3_ENDPOINT:-}"',
+    '      ORBIT_SERVICE_BACKUP_S3_BUCKET: "${ORBIT_SERVICE_BACKUP_S3_BUCKET:-}"',
+    '      ORBIT_SERVICE_BACKUP_S3_REGION: "${ORBIT_SERVICE_BACKUP_S3_REGION:-}"',
+    '      ORBIT_SERVICE_BACKUP_S3_ACCESS_KEY_ID: "${ORBIT_SERVICE_BACKUP_S3_ACCESS_KEY_ID:-}"',
+    '      ORBIT_SERVICE_BACKUP_S3_SECRET_ACCESS_KEY: "${ORBIT_SERVICE_BACKUP_S3_SECRET_ACCESS_KEY:-}"',
     '      ORBIT_OPENCODE_FREE_TRIAL_CLOUD: "${ORBIT_OPENCODE_FREE_TRIAL_CLOUD:-false}"',
     '      ORBIT_MANAGED_RUNNERS_PROFILE: /var/lib/orbit-cloud-runners/profile.json',
     '    volumes:',

@@ -21,7 +21,7 @@ function ask(project: Record<string, unknown> | null) {
 const started = (permissionMode: string | null, accountDefault: string | null) => ({
   startedAt: new Date(),
   coordinatorSession: { permissionMode, engine: 'claude' },
-  owner: { preferences: accountDefault ? { defaultPermissionMode: accountDefault } : {} },
+  owner: { user: { preferences: accountDefault ? { defaultPermissionMode: accountDefault } : {} } },
 });
 
 test('Automatic answers for a coordinator that can start work in Auto', async () => {

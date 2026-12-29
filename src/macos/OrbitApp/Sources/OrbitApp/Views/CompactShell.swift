@@ -500,13 +500,13 @@ private struct CompactSections: View {
                     .refreshable { await model.runners?.load() }
                     .navigationDestination(for: NavNode.self) { node in
                         switch node {
-                        case .runnerDetail(let runnerID): RunnerDetailView(runnerID: runnerID)
-                        case .runnerEngine(let runnerID, let engine): RunnerEnginePage(runnerID: runnerID, engine: engine)
-                        case .runnerName(let runnerID):   RunnerNamePage(runnerID: runnerID)
-                        case .accountPool(let poolID):    AccountPoolSettingsPage(poolID: poolID)
-                        case .sharedPool(let poolID):     SharedPoolSettingsPage(poolID: poolID)
-                        case .providerDetail(let providerID): ProviderDetailSettingsPage(providerID: providerID)
-                        case .settingsPage(.modelRouting): ModelRoutingPage()
+                        case .runnerDetail(let runnerID): RunnerDetailView(runnerID: runnerID).teamMachinePage()
+                        case .runnerEngine(let runnerID, let engine): RunnerEnginePage(runnerID: runnerID, engine: engine).teamMachinePage()
+                        case .runnerName(let runnerID):   RunnerNamePage(runnerID: runnerID).teamAdminOnly()
+                        case .accountPool(let poolID):    AccountPoolSettingsPage(poolID: poolID).teamAdminOnly()
+                        case .sharedPool(let poolID):     SharedPoolSettingsPage(poolID: poolID).teamMembersOnly()
+                        case .providerDetail(let providerID): ProviderDetailSettingsPage(providerID: providerID).teamAdminOnly()
+                        case .settingsPage(.modelRouting): ModelRoutingPage().teamAdminOnly()
                         default:                          EmptyView()
                         }
                     }
@@ -868,7 +868,11 @@ struct NavigationDrawer: View {
             // the top of the screen and fade under it instead of being cut at its lower edge (the
             // owner, 2026-11-12, board docs/mocks/ios-header-soft-edge/03-board.html).
             .safeAreaInset(edge: .top, spacing: 0) {
-                if !inSidebarColumn { drawerHeader }
+                if inSidebarColumn {
+                    AccountSwitchRow().padding(.horizontal, DrawerMetrics.hInset).background(drawerSurface)
+                } else {
+                    drawerHeader
+                }
             }
             .overlay(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -901,6 +905,7 @@ struct NavigationDrawer: View {
                     .ignoresSafeArea()
             }
         }
+        .overlay(alignment: .top) { TeamColorLine().ignoresSafeArea(edges: .top) }
         .toolbar {
             if inSidebarColumn { columnBar }
         }
@@ -912,16 +917,19 @@ struct NavigationDrawer: View {
     /// colour that runs up behind the status bar and fades out just past the header, over the rows
     /// scrolled under it. The iPad column has none: its title rides the column's bar (`columnBar`).
     private var drawerHeader: some View {
-        HStack {
-            drawerTitle
-            Spacer()
+        HStack(spacing: 10) {
+            if model.accounts.current == nil {
+                drawerTitle.padding(.leading, DrawerMetrics.padH)
+                Spacer()
+            } else {
+                AccountSwitchRow(card: true)
+            }
             searchButton {
                 DrawerCircleGlyph(systemName: "magnifyingglass")
             }
             .buttonStyle(.plain)
         }
-        .padding(.leading, DrawerMetrics.textLeading)
-        .padding(.trailing, DrawerMetrics.hInset)
+        .padding(.horizontal, DrawerMetrics.hInset)
         .padding(.top, 14)
         .padding(.bottom, 8)
         .background {
@@ -980,7 +988,9 @@ struct NavigationDrawer: View {
     /// machine's new session page (`AppModel.newSessionTarget`).
     private var actionBar: some View {
         let canCompose = model.newSessionTarget != nil
-        return HStack(spacing: 12) {
+        // The Spacer is the only gap: the iPad's sidebar column can be 260pt wide, and stack spacing on
+        // both sides of it left the capsule too narrow for its label, which broke onto two lines.
+        return HStack(spacing: 0) {
             Button {
                 model.newSessionInCurrentAgent()
                 close()
@@ -988,6 +998,8 @@ struct NavigationDrawer: View {
                 HStack(spacing: 8) {
                     Image(systemName: "square.and.pencil")
                     Text(l10n.t(OrbitL10n.Common.newSession))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
                 .font(.orbitControl.weight(.semibold))
                 .foregroundStyle(.white)
@@ -1004,7 +1016,7 @@ struct NavigationDrawer: View {
             .buttonStyle(.plain)
             .disabled(!canCompose)
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 12)
 
             Button {
                 close()
@@ -1187,7 +1199,7 @@ struct NavigationDrawer: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
-                NewWorkspaceButton(machines: model.agents?.newWorkspaceMachines ?? []) { runnerID in
+                NewWorkspaceButton(machines: model.accounts.manages ? model.agents?.newWorkspaceMachines ?? [] : []) { runnerID in
                     model.openNewWorkspace(runnerID)
                     close()
                 }

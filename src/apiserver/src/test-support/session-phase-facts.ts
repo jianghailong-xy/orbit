@@ -28,7 +28,7 @@ export function sessionPhaseFactsAnswer(query: unknown, rows: Record<string, Rec
     if (!row) return [];
     return [{
       id: value,
-      ownerId: row.ownerId ?? null,
+      ownerId: row.ownerId ?? 'owner',
       taskId: row.taskId ?? null,
       status: row.status,
       finishedAt: row.finishedAt ?? null,

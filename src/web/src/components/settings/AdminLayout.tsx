@@ -13,6 +13,7 @@ import { githubAppOn, githubAppQuery } from '../../pages/AdminGithubPage';
 import { googleSignInSettingsQuery } from '../../pages/AdminSignInPage';
 import { emailSettingsQuery } from '../../pages/AdminEmailPage';
 import { modelTiersQuery } from '../../pages/AdminModelTiersPage';
+import { CloudAppIcon } from '../CloudAppIcon';
 import { ImpersonationBanner } from '../ImpersonationBanner';
 import { HelpDrawer } from '../HelpDrawer';
 import { GuidePanel } from '../GuidePanel';
@@ -134,7 +135,7 @@ function AdminNav() {
             trailing={modelTiers.data ? <span className="settings-nav-meta">{modelTiers.data.rows.length}</span> : undefined}
           />
           {sandboxes && <NavRow to="/admin/sandboxes" icon={<CloudServerOutlined />} label={t('admin.navSandboxes')} />}
-          {services && <NavRow to="/admin/services" icon={<CloudServerOutlined />} label={t('admin.navServices')} />}
+          {services && <NavRow to="/admin/apps" icon={<CloudAppIcon />} label={t('admin.navServices')} />}
           <NavRow to="/admin/help-feedback" icon={<QuestionCircleOutlined />} label={t('admin.navHelpFeedback')} />
         </NavGroup>
         <NavGroup title={t('admin.navGroupIntegrations')}>

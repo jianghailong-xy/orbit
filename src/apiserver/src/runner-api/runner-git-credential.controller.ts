@@ -9,6 +9,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CurrentRunner } from './current-runner.decorator';
 import { isRestrictedLandingOpenedBy } from './landing-mcp-allowlist.guard';
 import { RunnerAuthGuard } from './runner-auth.guard';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 export const LANDING_SESSION_GIT_WRITE_FORBIDDEN = 'LANDING_SESSION_GIT_WRITE_FORBIDDEN';
 
@@ -62,6 +63,7 @@ export class RunnerGitCredentialDto {
 // The runner's own protocol: the workspace id is the UUID the clone request named, and nothing here reaches an agent.
 @MachineProtocol()
 @Controller('runner/git-credential')
+@ReadsNeither()
 export class RunnerGitCredentialController {
   constructor(
     private readonly github: GithubWorkspaceService,
@@ -86,11 +88,11 @@ export class RunnerGitCredentialController {
 
   /**
    * Agent-First Landing §9.2: `POLICY_GATE` and `LANDING_VERIFIER` sessions are strictly read-only
-   * and must never receive write/push or `PUSH_AS_ME` git credentials. Scoped to `(ownerId, runnerId)`
-   * so another account's session id never leaks its `openedBy` role.
+   * and must never receive write/push or `PUSH_AS_ME` git credentials. Scoped to the runner's own sessions, a team's
+   * on a runner added to it included, so another account's session id never leaks its `openedBy` role.
    */
   private async refuseRestrictedLandingWriteCredential(
-    runner: Pick<Runner, 'id' | 'ownerId'>,
+    runner: Pick<Runner, 'id'>,
     dto: RunnerGitCredentialDto,
     sessionHeader: string | undefined,
   ): Promise<void> {
@@ -104,7 +106,7 @@ export class RunnerGitCredentialController {
       return;
     }
     const session = await this.prisma.session.findFirst({
-      where: { id: sessionId, ownerId: runner.ownerId, assignedRunnerId: runner.id, deletedAt: null },
+      where: { id: sessionId, assignedRunnerId: runner.id, deletedAt: null },
       select: { openedBy: true },
     });
     if (!session || !isRestrictedLandingOpenedBy(session.openedBy)) return;

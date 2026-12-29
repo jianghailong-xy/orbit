@@ -8,6 +8,7 @@ import { copyText } from '../lib/clipboard';
 import { encodeId } from '../lib/idCodec';
 import { machineDraftPath } from '../lib/machineSetup';
 import { useManagedRunner } from '../lib/managedRunner';
+import { seatsTaken } from '../lib/teamMachines';
 import { runnerInstallCommandWindows } from '../lib/runnerCopy';
 import { ENGINE_CLI_NAME } from '../lib/runnerEngines';
 import {
@@ -418,6 +419,7 @@ export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boole
             <Link to="/settings/machines/managed">{t(MANAGED_RUNNER_COPY_KEYS.entry.register)}</Link>
           </p>
         )}
+        {inSettings && seatsTaken(managed?.status) && <p className="runner-sub runner-managed-entry">{seatsTaken(managed?.status)}</p>}
 
         {!focused && (
           <>

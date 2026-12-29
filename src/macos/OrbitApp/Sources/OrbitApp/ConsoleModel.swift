@@ -184,6 +184,8 @@ final class ConsoleModel {
     /// session it creates is filed in — the create request carries it as `folderId`
     /// (docs/session-folders-move-design.md §3.3). Nil for a draft opened from a list.
     private let draftFolderID: String?
+    /// Who will see the session this draft starts, where the reader said so: nil leaves it to their choice in the team.
+    var draftVisibility: WorkVisibility?
     /// Where this draft's or session's credential comes from: an engine's own sign-in (the engine's
     /// name), OpenCode's own configuration, an account pool or a key — one `engine` runs.
     private(set) var provider = "claude"
@@ -251,6 +253,8 @@ final class ConsoleModel {
     @ObservationIgnored private var sawSignedOutScopes: Set<String> = []
     private(set) var runnerVersion: String?
     private(set) var sessionError: String?
+    /// Who asked for this session, in a team: a run held for their sign-in sends only them to it.
+    private(set) var sessionRequestedByID: String?
     /// Why this session's last turn failed, as the server classed it — adopted by name like
     /// `sessionError` (contracts/session-state failureFields). Nil when the row carries none, and
     /// from an older control plane, which reads as unclassified.
@@ -271,6 +275,10 @@ final class ConsoleModel {
     /// SR18's line for a run of a task forked from a session, as the detail read words it. Nil on
     /// any other session.
     private(set) var sessionForkSource: String?
+    /// The badge's words' facts and the composer line's, for a session opened from Feishu or DingTalk (`SessionChat`).
+    private(set) var chatOrigin: String?
+    private(set) var chatPlace: SessionChatPlace?
+    private(set) var answersTo: SessionChatPlace?
     private(set) var antigravityInstalling = false
     private(set) var runnerInstall: RunnerInstallState?
     /// Fix with an agent's state on this session's machine, for the transcript's missing-bubblewrap
@@ -377,6 +385,7 @@ final class ConsoleModel {
                                     runnerName: runnerName,
                                     runnerVersion: runnerVersion,
                                     region: runnerRegion,
+                                    requestedByReader: AccountReader.isReader(sessionRequestedByID),
                                     sourceRef: sessionSourceRef,
                                     numTurns: sessionNumTurns,
                                     engine: engine,
@@ -1539,7 +1548,7 @@ final class ConsoleModel {
         if pinned && pendingResumeAccount == nil { return own }
         if automaticOffered(engine) {
             return CodexAccounts.toStartOn(engineAccounts(engine), usage: engineUsage(engine),
-                                           defaultRemoved: defaultRemoved(engine))
+                                           defaultRemoved: defaultRemoved(engine), model: modelID)
         }
         return own ?? workspaceAccount(engine)
     }
@@ -1553,7 +1562,7 @@ final class ConsoleModel {
             wanted = draftAccount(engine) ?? CodexAccounts.workspaceAccount(engine, of: draftAgent)
                 ?? (draftAutomatic(engine)
                     ? CodexAccounts.toStartOn(engineAccounts(engine), usage: engineUsage(engine),
-                                              defaultRemoved: defaultRemoved(engine))
+                                              defaultRemoved: defaultRemoved(engine), model: modelID)
                     : nil)
         } else if pendingResumeProvider == engine && !isLive {
             // Only while it is held: once the revive lands the session is live and says itself.
@@ -1563,7 +1572,7 @@ final class ConsoleModel {
         }
         return CodexAccounts.onRunner(wanted, accounts: engineAccounts(engine), engine: engine,
                                       env: isDraft ? draftAgent?.env : workspaceEnv, usage: engineUsage(engine),
-                                      defaultRemoved: defaultRemoved(engine))
+                                      defaultRemoved: defaultRemoved(engine), model: modelID)
     }
     /// The Codex account this draft or session runs on (`account(for:)`).
     var codexAccount: String { account(for: "codex") }
@@ -1627,7 +1636,7 @@ final class ConsoleModel {
     var accountChoices: [AccountChoice] {
         guard accountRowsOffered, let engine = accountEngine else { return [] }
         return SessionProviderChoices.accountChoices(runnerEngines?.first(where: { $0.engine == engine }),
-                                                     usage: engineUsage(engine)) ?? []
+                                                     usage: engineUsage(engine), model: modelID) ?? []
     }
     /// The runner's other accounts of this live session's engine, a line each in the Plan usage
     /// popover (web `planUsageOthers`). Listed even where the runner can't carry the conversation
@@ -1689,7 +1698,8 @@ final class ConsoleModel {
               !accountsRegionBlocked(engine) else { return [] }
         guard accountsMove(engine) else { return [] }
         return SessionProviderChoices.accountChoices(runnerEngines?.first(where: { $0.engine == engine }),
-                                                     usage: engineUsage(engine)) ?? []
+                                                     usage: engineUsage(engine),
+                                                     model: engine == self.engine ? modelID : nil) ?? []
     }
     private(set) var modelCatalog: RunnerModelCatalog?
     private var runtimeDefaultModels: [String: String]?
@@ -1946,7 +1956,8 @@ final class ConsoleModel {
         // Live SSE transport on both macOS and iOS — `URLSessionEventStream` is available on both
         // (see EventStream's `#if os(macOS) || os(iOS)` guard). A draft console never starts its
         // stream, so the value there is inert.
-        self.stream = URLSessionEventStream(baseURL: baseURL, token: { await tokenStore.tokenAsync(for: baseURL) })
+        self.stream = URLSessionEventStream(baseURL: baseURL, account: tokenStore.actingAccount(for: baseURL),
+                                            token: { await tokenStore.tokenAsync(for: baseURL) })
         if var reducer {
             reducer.reopenUnsettledOlderEdge()
             self.reducer = reducer
@@ -1989,7 +2000,8 @@ final class ConsoleModel {
         // Live SSE transport on both macOS and iOS — `URLSessionEventStream` is available on both
         // (see EventStream's `#if os(macOS) || os(iOS)` guard). A draft console never starts its
         // stream, so the value there is inert.
-        self.stream = URLSessionEventStream(baseURL: baseURL, token: { await tokenStore.tokenAsync(for: baseURL) })
+        self.stream = URLSessionEventStream(baseURL: baseURL, account: tokenStore.actingAccount(for: baseURL),
+                                            token: { await tokenStore.tokenAsync(for: baseURL) })
         self.agentName = agent?.name
         // What this workspace last ran on: the engine as well as the credential — a DeepSeek key it ran
         // on DeepSeek Harness opens on Harness, not on the key's own Claude Code.
@@ -3730,6 +3742,7 @@ final class ConsoleModel {
         if serverStatus != session.effectiveRunStatus { serverStatus = session.effectiveRunStatus }
         if serverReleased != session.released { serverReleased = session.released }
         if sessionError != session.error { sessionError = session.error }
+        if let asker = session.standing?.requestedById, sessionRequestedByID != asker { sessionRequestedByID = asker }
         if sessionFailureReason != session.failureReason { sessionFailureReason = session.failureReason }
         if sessionEndReason != session.endReason { sessionEndReason = session.endReason }
         // A row that names no task says nothing (a session's task never changes over its life),
@@ -3762,6 +3775,12 @@ final class ConsoleModel {
         // Only the detail read carries it, and a fork never changes (SR12): a list row's absence
         // is not taken as its end.
         if let fork = session.forkSource, sessionForkSource != fork { sessionForkSource = fork }
+        // The detail read's too, but the next answer's reader changes, and nobody is a reading of its own.
+        if session.saysAnswersTo {
+            if chatOrigin != session.chatOrigin { chatOrigin = session.chatOrigin }
+            if chatPlace != session.chatPlace { chatPlace = session.chatPlace }
+            if answersTo != session.answersTo { answersTo = session.answersTo }
+        }
         if let keys = session.agent?.antigravityKeyAvailableByRunner, workspaceAntigravityKeys != keys {
             workspaceAntigravityKeys = keys
         }
@@ -5195,7 +5214,7 @@ final class ConsoleModel {
                                                  model: retryModel)
             statusMessage = ComposerLogic.statusAfterAcceptedSend(statusMessage)
         } catch {
-            statusMessage = ComposerLogic.sendFailureMessage(error)
+            statusMessage = TeamAccounts.refusal(error) ?? ComposerLogic.sendFailureMessage(error)
         }
         // The card reads the retry state off the session detail; the re-send has just changed it.
         await refreshRetryState()
@@ -5606,7 +5625,8 @@ final class ConsoleModel {
             // D2: …or its reading copy, with the optimizer's agent-language prompt to release it with.
             optimizedTranslation: optimizedTranslation,
             // The first message's key; a `!cmd` first turn sends none.
-            clientRequestId: clientRequestId)
+            clientRequestId: clientRequestId,
+            visibility: draftVisibility)
     }
 
     private func draftSessionCreated(_ session: Session) {
@@ -6635,7 +6655,7 @@ final class ConsoleModel {
                                                   approvalID: approvalID, req)
             }
         } catch {
-            statusMessage = l10n.t(OrbitL10n.Sessions.consoleMoreReplyFailed)
+            statusMessage = TeamAccounts.refusal(error) ?? l10n.t(OrbitL10n.Sessions.consoleMoreReplyFailed)
             await refreshApprovals()
         }
     }
@@ -6677,7 +6697,7 @@ final class ConsoleModel {
             // Nothing was decided: the press is not what took this card away, and the re-seed below
             // is what puts it back.
             approvalAnswers[approval.id] = nil
-            statusMessage = failed(OrbitL10n.Sessions.consoleMoreApprovalFailed, error)
+            statusMessage = TeamAccounts.refusal(error) ?? failed(OrbitL10n.Sessions.consoleMoreApprovalFailed, error)
             await refreshApprovals()
         }
     }
@@ -6937,12 +6957,46 @@ final class ConsoleModel {
         let isNew = !decisionCards.contains(where: { $0.id == card.id })
         if !detached && markerIndex.marker(for: kind) == nil {
             if recordLiveTail || (isNew && allowLiveTail && initialPageLoaded) {
-                let seq: TimelineMarkerPlacement = state.maxSeq > 0 ? .seq(state.maxSeq) : .head
-                liveTailPlacements[card.id] = (seq, moment)
+                holdAtLiveTail(card.id, at: moment)
             }
         }
         deliver(kind, placement: .afterSeq(.head, at: moment))
         followPendingMarkerFocus()
+    }
+
+    /// Hold a card the window has no marker for at the live tail, once, and read the marker that says
+    /// where it belongs. The tail is only where this console LEARNED of it: a decision made while the
+    /// app was away, with messages since, is read long after its moment.
+    private func holdAtLiveTail(_ cardID: String, at moment: String?) {
+        guard liveTailPlacements[cardID] == nil else { return }
+        liveTailPlacements[cardID] = (state.maxSeq > 0 ? .seq(state.maxSeq) : .head, moment)
+        tailMarkersOwed = true
+        guard !loadingTailMarkers else { return }
+        loadingTailMarkers = true
+        Task { [weak self] in await self?.refreshTailMarkers() }
+    }
+
+    private var tailMarkersOwed = false
+    private var loadingTailMarkers = false
+
+    /// Merge the newest page's markers into the window (web's `refreshTailMarkers`). Cards held in
+    /// one pass share a read; one held while a read is in flight is owed another.
+    private func refreshTailMarkers() async {
+        defer { loadingTailMarkers = false }
+        var failures = 0
+        while tailMarkersOwed, failures < 3, !detached {
+            tailMarkersOwed = false
+            if let page = try? await api.eventPage(sessionID: sessionID, tail: Self.tailPage,
+                                                   timeout: Self.pageTimeout) {
+                guard !detached else { return }
+                reducer.adoptMarkers(page.markers)
+                scheduleStatePublish()
+            } else {
+                failures += 1
+                tailMarkersOwed = true
+                try? await Task.sleep(nanoseconds: UInt64(300 * failures) * 1_000_000)
+            }
+        }
     }
 
     var openBelowRows: [BelowRow] {
@@ -8227,9 +8281,10 @@ final class ConsoleModel {
         let kind = DeliveredDecisionCard.Kind.coordinatorQuestionRecord(record: record)
         let card = DeliveredDecisionCard(kind: kind, placement: .afterSeq(.head, at: receipt.moment))
         if !detached && markerIndex.marker(for: kind) == nil {
-            if hadOpenQuestion || questionsAnsweredHere.contains(record.itemId) || (lastRulerRead > .distantPast && initialPageLoaded) {
-                let seq: TimelineMarkerPlacement = state.maxSeq > 0 ? .seq(state.maxSeq) : .head
-                liveTailPlacements[card.id] = (seq, receipt.moment)
+            let isNew = !decisionCards.contains { $0.id == card.id }
+            if hadOpenQuestion || questionsAnsweredHere.contains(record.itemId)
+                || (isNew && lastRulerRead > .distantPast && initialPageLoaded) {
+                holdAtLiveTail(card.id, at: receipt.moment)
             }
         }
         if let drawn = decisionCards.firstIndex(where: { $0.id == receipt.id }) {
@@ -9325,6 +9380,12 @@ final class ConsoleModel {
         localStatusCards = Array((localStatusCards + [card]).suffix(5))
     }
 
+    /// Somebody else was put in charge of this conversation's work: who its cards answer to is read again.
+    func rereadCards() async {
+        await refreshApprovals()
+        await refreshScheduleCards(force: true)
+    }
+
     /// Fetch durable pending approvals (the REST source of truth) and reconcile them into the
     /// reducer. This both *surfaces* a prompt that predates the stream (or whose seq-0 nudge landed
     /// during a reconnect gap — those nudges aren't replayed) and *clears* a card resolved elsewhere
@@ -9339,7 +9400,7 @@ final class ConsoleModel {
             PendingApproval(id: $0.id, kind: Approvals.kind(toolName: $0.toolName),
                             toolName: $0.toolName, input: $0.input,
                             translation: ApprovalTranslation.parse($0.translation),
-                            toolUseId: $0.toolUseId, subagentRunId: $0.subagentRunId)
+                            toolUseId: $0.toolUseId, subagentRunId: $0.subagentRunId, decider: $0.decider)
         }, knownBefore: knownBefore)
         publishStateNow()
     }

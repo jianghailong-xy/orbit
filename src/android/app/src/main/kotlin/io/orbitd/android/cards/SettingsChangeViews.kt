@@ -26,6 +26,8 @@ import io.orbitd.android.core.cards.SettingPlace
 import io.orbitd.android.core.cards.SettingsChangeCopy
 import io.orbitd.android.core.cards.SettingsChangeEntry
 import io.orbitd.android.core.cards.SettingsFromConversation
+import io.orbitd.android.teams.AnswersToStrip
+import io.orbitd.android.teams.LocalCardAnswerer
 import io.orbitd.android.core.i18n.generated.Common
 import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.i18n.LocalOrbitL10n
@@ -52,6 +54,7 @@ fun SettingsChangeCard(request: OwnerRequest, store: OwnerRequestStore) {
     var declining by remember(request.id) { mutableStateOf(false) }
     var reason by remember(request.id) { mutableStateOf("") }
     var busy by remember(request.id) { mutableStateOf(false) }
+    val answersHere = LocalCardAnswerer.current == null
     var failure by remember(request.id) { mutableStateOf<String?>(null) }
     fun decline(why: String) {
         busy = true; failure = null
@@ -63,22 +66,16 @@ fun SettingsChangeCard(request: OwnerRequest, store: OwnerRequestStore) {
     Column(Modifier.fillMaxWidth().testTag(tag).background(tone.copy(alpha = 0.03f), RoundedCornerShape(12.dp))
         .border(1.dp, tone.copy(alpha = 0.45f), RoundedCornerShape(12.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(SettingsChangeCopy.heading(entries.size, l10n), Modifier.testTag("$tag:title"), style = MaterialTheme.typography.titleMedium)
-        SettingsFromConversation.groups(entries, l10n).forEach { (path, rows) ->
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                path?.let { Text(it, Modifier.testTag("$tag:path"), style = MaterialTheme.typography.labelMedium, color = secondary) }
-                rows.forEach { SettingsChangeRow(it, tag) }
-            }
-        }
-        if (request.why.isNotEmpty()) Text(SettingsChangeCopy.agentSays(request.why, l10n), Modifier.testTag("$tag:why"),
-            style = MaterialTheme.typography.labelMedium, color = secondary)
+        SettingsChangeAsked(request, tag)
         Text(l10n.t(Sessions.approvalSettingsFoot), Modifier.testTag("$tag:foot"), style = MaterialTheme.typography.labelMedium, color = secondary)
         failure?.let { Text("${l10n.t(Sessions.ownerRequestNotRecorded)}: $it", Modifier.testTag("$tag:error"), style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.error) }
+        AnswersToStrip()
         if (declining) {
             OutlinedTextField(reason, { reason = it.take(2000) }, Modifier.fillMaxWidth().testTag("$tag:reason"),
                 placeholder = { Text(l10n.t(Sessions.approvalSettingsDeclinePlaceholder)) }, minLines = 2, maxLines = 6)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { decline(reason.trim()) }, Modifier.testTag("$tag:decline-send"), enabled = reason.isNotBlank() && !busy) {
+                Button(onClick = { decline(reason.trim()) }, Modifier.testTag("$tag:decline-send"), enabled = reason.isNotBlank() && !busy && answersHere) {
                     Text(l10n.t(Sessions.ownerRequestDecline))
                 }
                 TextButton(onClick = { declining = false }, Modifier.testTag("$tag:keep")) { Text(l10n.t(Sessions.ownerRequestKeepIt)) }
@@ -93,11 +90,27 @@ fun SettingsChangeCard(request: OwnerRequest, store: OwnerRequestStore) {
                     else failure = OwnerRequestStore.message(error, l10n)
                     busy = false
                 }
-            }, Modifier.testTag("$tag:primary"), enabled = !busy) { Text(l10n.t(Sessions.approvalSaveChanges), fontWeight = FontWeight.Bold) }
-            OutlinedButton(onClick = { declining = true }, Modifier.testTag("$tag:chat"), enabled = !busy) { Text(l10n.t(Sessions.approvalChatEmoji)) }
+            }, Modifier.testTag("$tag:primary"), enabled = !busy && answersHere) { Text(l10n.t(Sessions.approvalSaveChanges), fontWeight = FontWeight.Bold) }
+            OutlinedButton(onClick = { declining = true }, Modifier.testTag("$tag:chat"), enabled = !busy && answersHere) { Text(l10n.t(Sessions.approvalChatEmoji)) }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     }
+}
+
+/** What was asked: every setting with its value then and the one proposed, and the agent's reason. */
+@Composable
+private fun SettingsChangeAsked(request: OwnerRequest, tag: String) {
+    val l10n = LocalOrbitL10n.current
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val entries = remember(request) { SettingsFromConversation.entries(request.payload) }
+    SettingsFromConversation.groups(entries, l10n).forEach { (path, rows) ->
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            path?.let { Text(it, Modifier.testTag("$tag:path"), style = MaterialTheme.typography.labelMedium, color = secondary) }
+            rows.forEach { SettingsChangeRow(it, tag) }
+        }
+    }
+    if (request.why.isNotEmpty()) Text(SettingsChangeCopy.agentSays(request.why, l10n), Modifier.testTag("$tag:why"),
+        style = MaterialTheme.typography.labelMedium, color = secondary)
 }
 
 @Composable
@@ -130,10 +143,20 @@ private fun SettingsStaleLine(tag: String, busy: Boolean, decline: () -> Unit) {
     }
 }
 
-/** An answered SETTINGS_CHANGE request, one line: `✓ Changed 2 settings · Undo` (Undo is the owner's own preferences PATCH with each
- * `from`, for the keys this card still marks — a setting changed since is the owner's and is left alone), or `Declined`. */
+/** An answered SETTINGS_CHANGE request: its one line, and what it asked folded under it. */
 @Composable
 fun SettingsChangeFolded(request: OwnerRequest, store: OwnerRequestStore) {
+    val tag = "owner-request:${request.id}"
+    Column(Modifier.fillMaxWidth()) {
+        SettingsChangeOutcome(request, store)
+        OwnerRequestDetails(tag) { SettingsChangeAsked(request, tag) }
+    }
+}
+
+/** The line of an answered SETTINGS_CHANGE request: `✓ Changed 2 settings · Undo` (Undo is the owner's own preferences PATCH with each
+ * `from`, for the keys this card still marks — a setting changed since is the owner's and is left alone), or `Declined`. */
+@Composable
+private fun SettingsChangeOutcome(request: OwnerRequest, store: OwnerRequestStore) {
     val l10n = LocalOrbitL10n.current
     val tag = "owner-request:${request.id}"
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant

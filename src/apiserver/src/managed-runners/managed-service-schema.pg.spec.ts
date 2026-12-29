@@ -9,7 +9,7 @@
  *   (2) ManagedService, ManagedServiceRelease, ManagedServiceSecret and ManagedServiceRun round-trip with defaults;
  *   (3) a route host can target a hosted service as well as a sandbox, never neither and never both, and
  *       hostnames are globally unique across sandboxes and services;
- *   (4) ManagedServiceSecret enforces `^[A-Z][A-Z0-9_]{0,63}$` at the database level and uniqueness per (service, name);
+ *   (4) ManagedServiceSecret enforces `^[A-Z][A-Z0-9_]{0,63}$` at the database level and uniqueness per (service, component, name);
  *   (5) active service names are unique per account while deleted services free their name; deleting an account
  *       with services is RESTRICTed, and deleting a service cascades to releases, secrets, runs and routes;
  *   (6) migration 2445 is idempotent when re-applied.
@@ -70,19 +70,21 @@ test('the hosted service tables and generalized route target (migration 2445)', 
     )).rows;
     const of = (table: string) => columns.filter((c) => c.table_name === table).map((c) => c.column_name).sort();
     assert.deepEqual(of('managed_service'), [
-      'account_id', 'command', 'cpu', 'crash_count', 'crash_window_started_at', 'created_at', 'created_by_session_id',
-      'current_release_id', 'deleted_at', 'deployment_id', 'disk_gib', 'failure', 'health_path', 'id', 'image_digest',
-      'image_ref', 'last_healthy_at', 'memory_mib', 'name', 'pod_failure_times', 'pod_name', 'pod_uid', 'port', 'purpose', 'pvc_name',
+      'account_id', 'applied_config', 'component_health', 'disk_usage', 'disk_low_since', 'disk_low_notice_at', 'backup_claim_count', 'backup_claims', 'backup_due_at', 'backup_late_at', 'backup_late_notice_at', 'backup_lease_id',
+      'backup_lease_until', 'backup_pod_claim', 'backup_pod_writes', 'restore_id', 'restore_test_due_at', 'command', 'cpu', 'crash_count', 'crash_loops', 'crash_window_started_at', 'created_at', 'created_by_session_id',
+      'current_release_id', 'deleted_at', 'deployment_id', 'disk_gib', 'failure', 'folders', 'previous_release_id', 'retired_pvc_names',
+      'returned_from_release_id', 'snapshot_pvc_name', 'snapshot_ready_at', 'target_release_id', 'health', 'health_checked_at', 'health_detail', 'health_path', 'id', 'image_digest',
+      'image_ref', 'last_healthy_at', 'log_due_at', 'log_late_notice_at', 'memory_mib', 'name', 'next_retry_at', 'pod_failure_times', 'pod_ip', 'pod_name', 'pod_uid', 'port', 'purpose', 'pvc_name',
       'queued_at', 'queued_from', 'required_secrets', 'reserved_attachments', 'reserved_cpu', 'reserved_disk_gib',
-      'reserved_ephemeral_mib', 'reserved_memory_mib', 'reserved_pods', 'run_started_at', 'source_kind',
-      'source_sandbox_id', 'state', 'state_deadline_at', 'stop_reason', 'stopped_at', 'updated_at',
+      'reserved_ephemeral_mib', 'reserved_memory_mib', 'reserved_pods', 'retry_attempt', 'run_started_at', 'source_kind',
+      'source_sandbox_id', 'state', 'state_deadline_at', 'stop_notice_at', 'stop_reason', 'stopped_at', 'unhealthy_notice_at', 'unhealthy_since', 'updated_at',
     ].sort());
     assert.deepEqual(of('managed_service_release'), [
-      'command', 'created_at', 'created_by_session_id', 'ended_at', 'failure', 'filesystem_ready_at', 'health_path', 'id', 'image_digest',
+      'code_from_id', 'command', 'components', 'created_at', 'created_by_session_id', 'ended_at', 'failure', 'filesystem_ready_at', 'folders', 'root_dir', 'health_path', 'id', 'image_digest',
       'image_ref', 'live_at', 'port', 'sequence', 'service_id', 'source_kind', 'source_sandbox_id', 'started_at', 'state',
     ].sort());
     assert.deepEqual(of('managed_service_secret'), [
-      'created_at', 'id', 'name', 'owner_id', 'service_id', 'updated_at', 'value_enc',
+      'component', 'created_at', 'id', 'managed', 'name', 'owner_id', 'service_id', 'updated_at', 'value_enc',
     ].sort());
     assert.deepEqual(of('managed_service_run'), ['cpu', 'ended_at', 'id', 'service_id', 'started_at']);
 
@@ -99,6 +101,7 @@ test('the hosted service tables and generalized route target (migration 2445)', 
     assert.deepEqual(labels('managed_service_state'), [
       'AWAITING_SECRETS', 'PROVISIONING', 'DEPLOYING', 'RUNNING', 'STOPPING', 'STOPPED', 'CRASH_LOOP', 'QUEUED', 'FAILED', 'DELETED',
     ]);
+    assert.deepEqual(labels('managed_service_health'), ['HEALTHY', 'UNHEALTHY']);
     assert.deepEqual(labels('managed_service_source_kind'), ['SANDBOX', 'IMAGE']);
     assert.deepEqual(labels('managed_service_release_state'), ['PENDING', 'DEPLOYING', 'LIVE', 'SUPERSEDED', 'FAILED']);
     assert.deepEqual(labels('managed_service_stop_reason'), [
@@ -188,6 +191,7 @@ test('the hosted service tables and generalized route target (migration 2445)', 
       db.managedServiceSecret.create({ data: { serviceId: service.id, ownerId: accountId, name: 'A', valueEnc: 'iv:tag:ct2' } }),
       /Unique constraint|managed_service_secret_name_key/,
     );
+    await db.managedServiceSecret.create({ data: { serviceId: service.id, ownerId: accountId, component: 'db', name: 'A', valueEnc: 'iv:tag:ct' } });
 
     for (const bad of ['', 'lowercase', '1STARTS_DIGIT', '_UNDERSCORE', 'HAS-DASH', 'HAS SPACE', 'A' + '0'.repeat(64)]) {
       await assert.rejects(
@@ -238,5 +242,34 @@ test('the hosted service tables and generalized route target (migration 2445)', 
     const before = await shape();
     await sql.query(readFileSync(MIGRATION, 'utf8'));
     assert.deepEqual(await shape(), before);
+  });
+
+  await t.test('(7) migration 2452 leaves a service on the release its volume has', async () => {
+    const accountId = await makeUser('svc-2452');
+    const release = (serviceId: string, sequence: number, over: Record<string, unknown> = {}) => db.managedServiceRelease.create({
+      data: { serviceId, sequence, sourceKind: 'IMAGE', command: 'node .', port: 8080, filesystemReadyAt: new Date(), ...over },
+    });
+    const live = await db.managedService.create({ data: serviceData(accountId, { state: 'RUNNING' }) });
+    await release(live.id, 1, { state: 'SUPERSEDED', liveAt: new Date() });
+    const second = await release(live.id, 2, { state: 'LIVE', liveAt: new Date() });
+    await db.managedService.update({ where: { id: live.id }, data: { currentReleaseId: second.id } });
+    // Its last deploy failed before its files were there. The root before it is gone.
+    const failed = await db.managedService.create({ data: serviceData(accountId, { state: 'FAILED' }) });
+    const gone = await release(failed.id, 1, { state: 'LIVE', liveAt: new Date() });
+    const last = await release(failed.id, 2, { state: 'FAILED', filesystemReadyAt: null });
+    await db.managedService.update({ where: { id: failed.id }, data: { currentReleaseId: gone.id } });
+
+    const migration = readFileSync(path.resolve(__dirname, '../../prisma/migrations/2452_service_safe_deploys/migration.sql'), 'utf8');
+    const updates = migration.slice(migration.indexOf('UPDATE "managed_service_release"'));
+    assert.equal(updates.match(/^UPDATE/gm)?.length, 3);
+    await sql.query(updates);
+    const read = async (id: string) => {
+      const { targetReleaseId, currentReleaseId, folders } = await db.managedService.findUniqueOrThrow({ where: { id } });
+      return { targetReleaseId, currentReleaseId, folders };
+    };
+    assert.deepEqual(await read(live.id), { targetReleaseId: second.id, currentReleaseId: second.id, folders: [] });
+    assert.deepEqual(await read(failed.id), { targetReleaseId: last.id, currentReleaseId: null, folders: [] });
+    const root = async (id: string) => (await db.managedServiceRelease.findUniqueOrThrow({ where: { id } })).rootDir;
+    assert.deepEqual([await root(second.id), await root(last.id)], ['rootfs', `releases/${last.id}`]);
   });
 });

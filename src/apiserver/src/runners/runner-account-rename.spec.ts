@@ -19,7 +19,7 @@ import { RunnersService } from './runners.service';
 const OWNER = 'owner-1';
 const RUNNER_ID = '11111111-1111-4111-8111-111111111111';
 const WORK = '3fa91c2e';
-const USER = { userId: OWNER } as AuthUser;
+const USER = { ownerId: OWNER, actorId: OWNER } as AuthUser;
 
 const DEFAULT_ACCOUNT: RunnerEngineAccount = { id: 'default', home: '/home/ada/.claude', auth: 'yes' };
 const WORK_ACCOUNT: RunnerEngineAccount = {
@@ -111,7 +111,7 @@ test('a name has to be one: present, not blank, and no longer than a new account
 test('somebody else’s runner, and an account this runner does not report, are not found', async () => {
   const h = harness();
 
-  await assert.rejects(h.patch('claude', 'default', { name: 'Main' }, { userId: 'owner-2' } as AuthUser), NotFoundException);
+  await assert.rejects(h.patch('claude', 'default', { name: 'Main' }, { ownerId: 'owner-2', actorId: 'owner-2' } as AuthUser), NotFoundException);
   // A slot it does not list — removed, or never its own — and an engine it reports no accounts for.
   await assert.rejects(h.patch('claude', '0b05070e', { name: 'Main' }), NotFoundException);
   await assert.rejects(h.patch('codex', 'default', { name: 'Main' }), NotFoundException);

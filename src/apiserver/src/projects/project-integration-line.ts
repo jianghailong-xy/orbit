@@ -57,18 +57,19 @@ import { queueLandingObservationIfPending } from './landing-observation';
 import { medianMs } from './project-promotion';
 import { SKIP_CHECK_STOP_CAUSE, inFlightSkipRefusal } from './project-integration-skip-check';
 import {
+  blockerOwnerSql,
   queueBlockingSummary,
   type QueueBlockingFacts,
   type RunnerWait,
   readProjectLandTaskViews,
 } from './project-task-integration';
 import {
-  IN_FLIGHT_JOB_STATES,
   IN_FLIGHT_JOB_STATES_SQL,
   LIVE_CANDIDATE_STATES_SQL,
   MOVING_CANDIDATE_STATES_SQL,
 } from './in-flight-job-states';
 import { computeCandidateQuiet, isPolicySessionEnded } from './landing-candidate';
+import { settledStagingSql } from './settled-staging-scope';
 import { pullRequestBlockingCode, pullRequestViewOf, pullRequestWaitSummary } from './pull-request-landing';
 
 // SR36 and §1.1's repository condition live beside their SQL spellings, in the landing module; they
@@ -264,10 +265,6 @@ export async function readProjectListBindings(
     select: {
       ...LINE_COLUMNS,
       projectId: true,
-      // An observation is not an integration attempt (§10.6, A-Q23): it is not counted here.
-      _count: { select: { integrationJobs: {
-        where: { state: { in: [...IN_FLIGHT_JOB_STATES] }, kind: { not: 'OBSERVE_LANDING' } },
-      } } },
     },
   });
   // The line's job is the one the integration view describes, read through that view's own function
@@ -287,12 +284,13 @@ export async function readProjectListBindings(
       ? (row.integrationRef === row.upstreamRef ? 'MAIN' : 'PROJECT_BRANCH')
       : null);
     if (!line) continue;
-    const lead = inFlight.get(row.projectId)?.[0];
+    const jobs = inFlight.get(row.projectId) ?? [];
+    const lead = jobs[0];
     const inFlightView = lead ? inFlightOf(lead) : undefined;
     binding.integration = {
       line,
       ref: branchName(row.integrationRef),
-      activeJobCount: row._count.integrationJobs + extraCandidates,
+      activeJobCount: jobs.length + extraCandidates,
       ...(inFlightView ? { inFlight: inFlightView } : {}),
       ...(overlay ? { activeCandidate: overlay.activeCandidate } : {}),
     };
@@ -755,7 +753,8 @@ function livenessOf(row: InFlightJobRow, timedOut: boolean): IntegrationJobLiven
  *
  * A blocking job of another account is named by neither id nor title — a serial key is a
  * repository and a ref, and another account's project may land on the same one — so the sentence
- * is the reason alone.
+ * is the reason alone. So is one of another project that not everybody in the account sees
+ * (`blockerOwnerSql`).
  */
 function blockingReasonOf(row: InFlightJobRow): IntegrationJobBlockingReason | null {
   const mine = (ownerId: string | null) => ownerId === row.ownerId;
@@ -1207,7 +1206,7 @@ async function readInFlightJobsForProjects(
       -- claim. The claim reads the item, not a handling generation (T17), so this does too.
       -- The line-sync item (docs/design/project-line-upstream-sync.md §4.3) has no same-task exemption: lineSyncHoldSql.
       LEFT JOIN LATERAL (
-        SELECT f."id" AS "jobId", i."id" AS "openItemId", i."owner_id" AS "ownerId",
+        SELECT f."id" AS "jobId", i."id" AS "openItemId", ${blockerOwnerSql('i', Prisma.sql`j."project_id"`)} AS "ownerId",
                -- The line-sync item is about the line, not the task that happened to land next.
                CASE WHEN i."task_id" IS NOT NULL THEN ft."title" END AS "taskTitle",
                CASE WHEN handling."id" IS NOT NULL AND handling."state" IN ${IN_FLIGHT_JOB_STATES_SQL}
@@ -1230,7 +1229,7 @@ async function readInFlightJobsForProjects(
       ) baseline_block ON true
       -- J1: one RUNNING job per repository and target ref, whichever project queued it.
       LEFT JOIN LATERAL (
-        SELECT r."id" AS "jobId", r."owner_id" AS "ownerId", r."kind" AS "kind", rt."title" AS "taskTitle"
+        SELECT r."id" AS "jobId", ${blockerOwnerSql('r', Prisma.sql`j."project_id"`)} AS "ownerId", r."kind" AS "kind", rt."title" AS "taskTitle"
           FROM "project_integration_job" r
           LEFT JOIN "task" rt ON rt."id" = r."task_id"
          WHERE j."state" = 'QUEUED'
@@ -1242,7 +1241,7 @@ async function readInFlightJobsForProjects(
       -- same runner, repository and target ref — of whichever project. The one not itself waiting
       -- for the lock holds it; the earliest claimed of those is named.
       LEFT JOIN LATERAL (
-        SELECT o."id" AS "jobId", o."owner_id" AS "ownerId", o."kind" AS "kind",
+        SELECT o."id" AS "jobId", ${blockerOwnerSql('o', Prisma.sql`j."project_id"`)} AS "ownerId", o."kind" AS "kind",
                ot."title" AS "taskTitle", op."title" AS "projectTitle"
           FROM "project_integration_job" o
           JOIN "project_codebase" ocb ON ocb."id" = o."codebase_id"
@@ -1261,7 +1260,10 @@ async function readInFlightJobsForProjects(
       ) lock_holder ON true
      WHERE j."project_id" IN (${ids})
        AND j."state" IN ${IN_FLIGHT_JOB_STATES_SQL}
-       ${observations === 'EXCLUDE' ? Prisma.sql`AND j."kind" <> 'OBSERVE_LANDING'` : Prisma.empty}
+       ${observations === 'EXCLUDE' ? Prisma.sql`AND j."kind" <> 'OBSERVE_LANDING'
+         -- A DONE project's staging is being ended (settled-project-staging.ts), and is no landing for a page to draw
+         -- as queued, running or blocked. The queue's own readers still see it.
+         AND NOT ${settledStagingSql('j')}` : Prisma.empty}
        ${jobId ? Prisma.sql`AND j."id" = ${jobId}::uuid` : Prisma.empty}
     ),
     uncovered_candidates AS (

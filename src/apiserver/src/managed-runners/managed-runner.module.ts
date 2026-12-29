@@ -1,4 +1,4 @@
-import { Global, Module } from '@nestjs/common';
+import { Global, Logger, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ModuleRef } from '@nestjs/core';
 
@@ -39,7 +39,10 @@ import { ServiceAdminController } from './service-admin.controller';
 import { ServiceAdminSettingsService } from './service-admin-setting';
 import { ServiceControl, ServicesAvailableGuard } from './service-control';
 import { OwnerServiceController, RunnerServiceController } from './service.controller';
-import { createServiceLifecycle, SERVICE_LIFECYCLE, ServiceSweepHost } from './service-sweep';
+import { serviceBackupConfig } from './service-backup-bucket';
+import { SERVICE_BACKUPS } from './service-backups';
+import type { ServiceLifecycle } from './service-lifecycle';
+import { createServiceBackups, createServiceLifecycle, SERVICE_LIFECYCLE, ServiceSweepHost } from './service-sweep';
 import type { SandboxRuntime } from './sandbox-worker';
 
 /**
@@ -120,7 +123,14 @@ import type { SandboxRuntime } from './sandbox-worker';
       ],
       useFactory: (prisma: PrismaService, runtime: ManagedRunnerRuntime | null, sandboxes: SandboxRuntime | null,
         config: ConfigService, moduleRef: ModuleRef, gate?: ManagedRunnerServicesGate) =>
-        createServiceLifecycle(prisma, runtime, sandboxes, gate?.enabled ?? false, config.get<string>('ORBIT_MANAGED_RUNNER_SERVICES_ALLOWLIST'), moduleRef),
+        createServiceLifecycle(prisma, runtime, sandboxes, gate?.enabled ?? false, moduleRef,
+          serviceBackupConfig((name) => config.get<string>(name), () => undefined) !== null),
+    },
+    {
+      provide: SERVICE_BACKUPS,
+      inject: [SERVICE_LIFECYCLE, ConfigService],
+      useFactory: (lifecycle: ServiceLifecycle | null, config: ConfigService) =>
+        createServiceBackups(lifecycle, serviceBackupConfig((name) => config.get<string>(name), (line) => new Logger('ServiceBackups').warn(line))),
     },
     ServiceSweepHost,
     ServiceControl,

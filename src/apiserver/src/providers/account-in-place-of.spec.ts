@@ -25,7 +25,7 @@ function codex(accounts: Array<[string, 'yes' | 'no']>): RunnerEngineHealth {
 }
 
 function runner(engine: RunnerEngineHealth, options: { removed?: string[]; planUsage?: PlanUsage } = {}): AccountRunner & { accountNames: unknown } {
-  return { engines: [engine], defaultRemoved: options.removed ?? [], accountPauses: null, planUsage: options.planUsage ?? null, accountNames: null };
+  return { engines: [engine], defaultRemoved: options.removed ?? [], accountPauses: null, planUsage: options.planUsage ?? null, noLoginFor: null, accountNames: null };
 }
 
 test('the one other signed-in account takes the sessions of the account being removed', () => {

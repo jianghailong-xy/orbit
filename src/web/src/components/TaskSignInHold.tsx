@@ -14,7 +14,7 @@ type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** "Held: Claude Code is signed out on mac". */
 export function heldReason(hold: TaskSignInHold, t: TranslateFn = englishT): string {
-  return t('projects.taskHeldSignedOut', { engine: hold.engineLabel, runner: hold.runnerName });
+  return hold.reason ? `Held: ${hold.reason}` : t('projects.taskHeldSignedOut', { engine: hold.engineLabel, runner: hold.runnerName });
 }
 
 /** The machine's Settings page with that engine's sign-in open: the app's one sign-in flow. */

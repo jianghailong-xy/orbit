@@ -32,6 +32,8 @@ type piSteerState struct {
 type piPendingSteer struct {
 	turnID string
 	text   string
+	// written is closed once deliver has reported the steer; its acknowledgement waits for that.
+	written chan struct{}
 }
 
 // piSteerCoordinator delivers steers to the active PI turn, one at a time, and settles each by its claim receipt.
@@ -98,14 +100,16 @@ func (c *piSteerCoordinator) deliver(resp *RunInboxResponse) {
 	c.mu.Unlock()
 	text, refs := prepareTextOnlyPrompt(c.ctx, c.t, c.job, resp, nil, nil)
 	// Registered before it is sent: the receipt can come before the answer does.
+	written := make(chan struct{})
+	defer close(written)
 	c.mu.Lock()
-	c.pending = append(c.pending, piPendingSteer{turnID: resp.TurnID, text: strings.TrimSpace(text)})
+	c.pending = append(c.pending, piPendingSteer{turnID: resp.TurnID, text: strings.TrimSpace(text), written: written})
 	c.mu.Unlock()
 	ctx, cancel := context.WithTimeout(c.ctx, piSteerTimeout)
 	err := c.send(ctx, text)
 	cancel()
-	if err != nil {
-		c.drop(resp.TurnID)
+	// One already claimed was read by PI, whatever became of the answer: it is reported as delivered.
+	if err != nil && c.drop(resp.TurnID) {
 		var refused *piCommandError
 		if errors.As(err, &refused) && strings.Contains(strings.ToLower(refused.Message), "not") {
 			err = errNoTurnToSteer
@@ -122,16 +126,17 @@ func (c *piSteerCoordinator) deliver(resp *RunInboxResponse) {
 	c.emitFor(resp.TurnID, evUserDelivery, map[string]interface{}{"turnId": resp.TurnID, "delivery": string(deliveryWritten)})
 }
 
-// drop forgets a steer that never reached PI.
-func (c *piSteerCoordinator) drop(turnID string) {
+// drop forgets a steer that never reached PI, and reports whether it was still unclaimed.
+func (c *piSteerCoordinator) drop(turnID string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for i, steer := range c.pending {
 		if steer.turnID == turnID {
 			c.pending = append(c.pending[:i:i], c.pending[i+1:]...)
-			return
+			return true
 		}
 	}
+	return false
 }
 
 // receipt is the gate's claim receipt for a user message PI read into the conversation: the oldest steer with its
@@ -142,7 +147,7 @@ func (c *piSteerCoordinator) receipt(text string) {
 	var claimed *piPendingSteer
 	for i, steer := range c.pending {
 		if steer.text == text {
-			claimed = &piPendingSteer{turnID: steer.turnID, text: steer.text}
+			claimed = &steer
 			c.pending = append(c.pending[:i:i], c.pending[i+1:]...)
 			break
 		}
@@ -156,6 +161,7 @@ func (c *piSteerCoordinator) receipt(text string) {
 	// It runs on the RPC reader, which must not wait on the control plane.
 	go func() {
 		defer c.acks.Done()
+		<-claimed.written
 		c.emitFor(claimed.turnID, evUserDelivery, map[string]interface{}{"turnId": claimed.turnID, "delivery": string(deliveryAcknowledged)})
 		settleSteerTurn(claimed.turnID, nil, c.job, c.completeTurn)
 	}()

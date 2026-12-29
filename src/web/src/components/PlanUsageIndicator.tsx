@@ -225,7 +225,7 @@ export function PlanUsageIndicator({
         <div className="cu-accts" role="group" aria-label={t('sessions.composerOtherAccounts')}>
           <div className="cu-label">{t('sessions.composerOtherAccounts')}</div>
           {otherRows.map(({ id, label, usage: theirs, signedOut = false }) => {
-            const row = theirs ? bindingPlanUsageRow(currentPlanUsageRows(theirs)) : undefined;
+            const row = theirs ? bindingPlanUsageRow(currentPlanUsageRows(modelPlanUsage(theirs, model))) : undefined;
             const spent = !!row && planUsageRowSpent(row);
             return (
               <div className="cu-acct" key={id}>

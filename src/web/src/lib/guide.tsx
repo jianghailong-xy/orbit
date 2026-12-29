@@ -27,6 +27,8 @@ export interface GuideState {
   askSession: string | null;
   /** Counts the new conversations started, so each one starts from a clean composer. */
   draft: number;
+  /** Counts user-initiated openings and new-conversation resets, so focus runs once per opening rather than per portal mount. */
+  openSeq: number;
   /** The panel lists past conversations (◷) instead. */
   history: boolean;
 }
@@ -46,12 +48,12 @@ export interface GuideApi extends GuideState {
   /** ＋: a new conversation, holding nothing handed over before. */
   newConversation: () => void;
   /** Show this conversation (the one just asked, or one picked from the past ones). */
-  setGuideSession: (sessionId: string) => void;
+  setGuideSession: (sessionId: string, opening?: { openSeq: number; draft: number }) => void;
   /** ◷: list the past conversations, or go back to the current one. */
   showHistory: (shown: boolean) => void;
 }
 
-const CLOSED: GuideState = { failure: null, failureError: null, open: false, query: null, article: null, askSession: null, draft: 0, history: false };
+const CLOSED: GuideState = { failure: null, failureError: null, open: false, query: null, article: null, askSession: null, draft: 0, openSeq: 0, history: false };
 const noop = () => {};
 
 /** Outside a provider (a share page, a component test) there is no guide: the panel is closed and asks do nothing. */
@@ -92,19 +94,20 @@ export function GuideProvider({ enabled = true, children }: { enabled?: boolean;
     if (!enabled) return;
     rightSlot.open({ id: 'guide', backLabel: t('common.guideTitle'), onEvict: noop }, 'push');
     setState((prev) => {
+      const openSeq = prev.openSeq + 1;
       // A session named continues that one; a question or an article handed over, or null, starts a new one.
-      if (at?.askSession) return { ...CLOSED, draft: prev.draft, askSession: at.askSession, history: false };
+      if (at?.askSession) return { ...CLOSED, openSeq, draft: prev.draft, askSession: at.askSession, history: false };
       if (at && (at.askSession === null || at.query || at.article)) {
-        return { ...CLOSED, query: at.query ?? null, article: at.article ?? null, askSession: null, draft: prev.draft + 1, history: false };
+        return { ...CLOSED, openSeq, query: at.query ?? null, article: at.article ?? null, askSession: null, draft: prev.draft + 1, history: false };
       }
-      return prev;
+      return { ...prev, openSeq };
     });
   }, [enabled, t]);
 
   const explainFailure = useCallback((failure: GuideFailure) => {
     if (!enabled) return;
     rightSlot.open({ id: 'guide', backLabel: t('common.guideTitle'), onEvict: noop }, 'push');
-    setState(prev => ({ ...CLOSED, failure, draft: prev.draft + 1 }));
+    setState(prev => ({ ...CLOSED, openSeq: prev.openSeq + 1, failure, draft: prev.draft + 1 }));
     void createHelpAsk({ surface: 'failure-card', failure, content: 'Why?' }).then(
       ({ id }) => {
         void qc?.invalidateQueries({ queryKey: ['help', 'ask', 'list'] });
@@ -123,10 +126,13 @@ export function GuideProvider({ enabled = true, children }: { enabled?: boolean;
   }, [closeGuide, openGuide]);
   useEffect(() => () => rightSlot.release('guide'), [enabled]);
   const newConversation = useCallback(
-    () => setState((prev) => ({ ...CLOSED, query: null, article: null, askSession: null, draft: prev.draft + 1, history: false })),
+    () => setState((prev) => ({ ...CLOSED, openSeq: prev.openSeq + 1, query: null, article: null, askSession: null, draft: prev.draft + 1, history: false })),
     [],
   );
-  const setGuideSession = useCallback((askSession: string) => setState((prev) => ({ ...CLOSED, draft: prev.draft, askSession, history: false })), []);
+  const setGuideSession = useCallback((askSession: string, opening?: { openSeq: number; draft: number }) => setState((prev) => {
+    if (opening && (prev.openSeq !== opening.openSeq || prev.draft !== opening.draft || prev.askSession !== null)) return prev;
+    return { ...CLOSED, openSeq: prev.openSeq, draft: prev.draft, askSession, history: false };
+  }), []);
   const showHistory = useCallback((history: boolean) => setState((prev) => ({ ...prev, history })), []);
 
   useEffect(() => {

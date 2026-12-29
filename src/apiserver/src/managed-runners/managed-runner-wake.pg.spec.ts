@@ -194,7 +194,7 @@ test('managed runners wake on demand and sleep through the real application', {
 
   // ── the test's side: the owner, the runner and the kubelet ──────────────────────────────────
   const bearer = (userId: string) => jwt.signAsync({ sub: userId, email: `${userId}@example.invalid` });
-  const mappingOf = async (ownerId: string): Promise<ManagedRunner> => (await db.managedRunner.findUnique({ where: { ownerId } }))!;
+  const mappingOf = async (ownerId: string): Promise<ManagedRunner> => (await db.managedRunner.findFirst({ where: { ownerId } }))!;
   async function until<T>(what: string, probe: () => Promise<T | null | undefined | false>, ms = 45_000): Promise<T> {
     const deadline = Date.now() + ms;
     for (;;) {

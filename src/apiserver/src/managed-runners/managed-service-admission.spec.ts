@@ -41,11 +41,16 @@ import { SERVICE_NAMESPACE, parseManagedRunnerProfile } from './managed-runner-p
 import {
   SERVICE_CONFIGURE_COMMAND,
   SERVICE_COPY_CONTAINER,
-  SERVICE_IMPORT_COMMAND,
+  serviceImportCommand,
   SERVICE_RUN_CONTAINER,
+  SERVICE_BACKUP_COMMAND,
+  SERVICE_LOG_COLLECT_COMMAND,
+  buildServiceBackupPod,
   buildServiceExposePolicy,
   buildServiceRunPod,
   buildServiceUnpackPod,
+  serviceBackupPodName,
+  serviceBackupPvcName,
   serviceCopyPodName,
   serviceOfExposePolicy,
   servicePodOfName,
@@ -54,6 +59,7 @@ import {
   serviceUnpackPodName,
 } from './managed-service-pods';
 import type { PolicyAdmissionRequest } from './sandbox-mount-direct';
+import type { ServiceFill, ServiceVolume } from './service-components';
 
 const REPO = path.resolve(__dirname, '../../../..');
 const json = (relative: string) => JSON.parse(readFileSync(path.join(REPO, relative), 'utf8'));
@@ -77,13 +83,20 @@ const podPolicy: ServiceAdmissionPolicy = {
   enabled: true,
 };
 
+/** An App with one component, whose files are still to be put on the volume. */
+function oneComponent(over: Partial<ServiceFill> = {}): ServiceVolume {
+  const next: ServiceFill = {
+    name: 'web', sourceKind: 'IMAGE', sourceSandboxId: null, imageRef: 'ghcr.io/example/api:1.0', imageDigest: DIGEST,
+    rootDir: `releases/${ID}`, previousRootDir: null, keepRoots: [], folders: [], ...over,
+  };
+  return { pvcName: servicePvcName(ID), components: [{ name: next.name, rootDir: next.rootDir, folders: next.folders }], next };
+}
+
 function serviceRow(state: ManagedServiceState, over: Partial<ServiceAdmissionRow> = {}): ServiceAdmissionRow {
   return {
     id: ID,
     deploymentId: profile.environmentId,
-    imageRef: 'ghcr.io/example/api:1.0',
-    imageDigest: DIGEST,
-    pvcName: servicePvcName(ID),
+    ...oneComponent(),
     reservedCpu: 250,
     reservedMemoryMiB: 1024,
     reservedEphemeralMiB: 1024,
@@ -188,7 +201,7 @@ test('service Pod admission admits only exact run and unpack shapes from orbit-s
   refusedWith(decideServicePodAdmission(createPodReq(runPod), serviceRow('CRASH_LOOP'), podPolicy), 'NOT_EXPECTED_NOW', 'crash loop');
   refusedWith(decideServicePodAdmission(createPodReq(runPod), serviceRow('DEPLOYING', { reservedPods: 0 }), podPolicy), 'NOT_RESERVED', 'no reservation');
   refusedWith(decideServicePodAdmission(createPodReq(unpackPod), serviceRow('RUNNING'), podPolicy), 'NOT_EXPECTED_NOW', 'unpack while running');
-  refusedWith(decideServicePodAdmission(createPodReq(unpackPod), serviceRow('PROVISIONING', { imageDigest: null }), podPolicy), 'NO_DIGEST', 'no digest');
+  refusedWith(decideServicePodAdmission(createPodReq(unpackPod), serviceRow('PROVISIONING', oneComponent({ imageDigest: null })), podPolicy), 'NO_DIGEST', 'no digest');
   refusedWith(noServicesDecision(), 'NO_SERVICES', 'no services profile');
 
   // Shape & secret-isolation mutations must every one be refused.
@@ -218,6 +231,38 @@ test('service Pod admission admits only exact run and unpack shapes from orbit-s
   for (const [label, base, fn, code] of mutations) {
     refusedWith(decideServicePodAdmission(mutate(base, fn), serviceRow('DEPLOYING'), podPolicy), code, label);
   }
+
+  // A service on the clone it returned to, and one that keeps folders: the row says the volume, the release and the folders.
+  const uploads = { name: 'uploads', path: '/app/uploads', component: 'web' };
+  const kept = { folders: [uploads], previousRootDir: 'rootfs' };
+  const clone = `${servicePvcName(ID)}-r2`;
+  for (const [build, state] of [[buildServiceRunPod, 'DEPLOYING'], [buildServiceUnpackPod, 'DEPLOYING']] as const) {
+    const row = serviceRow(state, { ...oneComponent(kept), pvcName: clone });
+    const pod = build(row, sandbox);
+    assert.deepEqual(decideServicePodAdmission(createPodReq(pod), row, podPolicy), { allowed: true, reason: 'AUTHORIZED' });
+    refusedWith(decideServicePodAdmission(createPodReq(pod), serviceRow(state, oneComponent(kept)), podPolicy), 'NOT_THE_SERVICE_SHAPE', 'a volume the row does not name');
+    refusedWith(decideServicePodAdmission(createPodReq(pod), serviceRow(state, { ...oneComponent({ ...kept, folders: [] }), pvcName: clone }), podPolicy), 'NOT_THE_SERVICE_SHAPE', 'a folder the row does not list');
+    refusedWith(decideServicePodAdmission(createPodReq(pod), serviceRow(state, { ...oneComponent({ ...kept, rootDir: 'rootfs' }), pvcName: clone }), podPolicy), 'NOT_THE_SERVICE_SHAPE', 'a release that is not the target');
+  }
+  for (const pvcName of [servicePvcName(OTHER_ID), `${servicePvcName(OTHER_ID)}-r2`, `${servicePvcName(ID)}-r`, `${servicePvcName(ID)}-r0`, `${servicePvcName(ID)}-r2-r3`, `${servicePvcName(ID)}-x-r2`, `x${servicePvcName(ID)}`]) {
+    const row = serviceRow('DEPLOYING', { pvcName });
+    refusedWith(decideServicePodAdmission(createPodReq(buildServiceRunPod(row, sandbox)), row, podPolicy), 'NOT_THE_VOLUME', pvcName);
+  }
+
+  // Several components: every root and folder with the component it belongs to, and no other component's folder on it.
+  const web = { name: 'web', rootDir: `releases/${ID}`, folders: [uploads] };
+  const db = { name: 'db', rootDir: `releases/${OTHER_ID}`, folders: [{ name: 'db-data', path: '/var/lib/postgresql/data', component: 'db' }] };
+  const app = serviceRow('DEPLOYING', { components: [web, db], next: null });
+  const appPod = buildServiceRunPod(app, sandbox);
+  assert.deepEqual((appPod.spec.containers as { command: string[] }[])[0].command, [
+    '/.orbit/init', 'serve',
+    '--component', 'web', '--root', web.rootDir, '--folder', 'uploads=/app/uploads',
+    '--component', 'db', '--root', db.rootDir, '--folder', 'db-data=/var/lib/postgresql/data',
+  ]);
+  assert.deepEqual(decideServicePodAdmission(createPodReq(appPod), app, podPolicy), { allowed: true, reason: 'AUTHORIZED' });
+  const swapped = serviceRow('DEPLOYING', { components: [{ ...web, folders: [...web.folders, ...db.folders] }, { ...db, folders: [] }], next: null });
+  refusedWith(decideServicePodAdmission(createPodReq(buildServiceRunPod(swapped, sandbox)), app, podPolicy), 'NOT_THE_SERVICE_SHAPE', "the database's folder in web");
+  refusedWith(decideServicePodAdmission(createPodReq(unpackPod), app, podPolicy), 'NO_DIGEST', 'an unpack when every component is there');
 
   // UPDATE immutability, ephemeralcontainers, resize.
   const built = withApiDefaults(runPod);
@@ -271,13 +316,38 @@ test('service exec admission is strictly limited to the manager configure-servic
   refusedWith(decideServiceExecAdmission(execReq({}, { stdin: false, command: ['/.orbit/init', 'ctl', 'service-logs', '--tail', '10', '--offset', '0'] }), active, execPolicy), 'SERVICE_EXEC_REFUSED', 'service-logs duplicate modes');
   refusedWith(decideServiceExecAdmission(execReq({}, { stdin: false, command: ['/.orbit/init', 'ctl', 'service-logs', '--bad', '1'] }), active, execPolicy), 'SERVICE_EXEC_REFUSED', 'service-logs unknown flag');
   refusedWith(decideServiceExecAdmission(execReq({}, { stdin: false, command: ['/.orbit/init', 'ctl', 'service-logs', '--limit', '99999999'] }), active, execPolicy), 'SERVICE_EXEC_REFUSED', 'service-logs oversized limit');
+  // The health read: exactly `ctl status`, without stdin.
+  const status = ['/.orbit/init', 'ctl', 'status'];
+  assert.deepEqual(decideServiceExecAdmission(execReq({}, { stdin: false, command: status }), { ...active, state: 'RUNNING' }, execPolicy), { allowed: true, reason: 'AUTHORIZED' });
+  refusedWith(decideServiceExecAdmission(execReq({}, { stdin: true, command: status }), active, execPolicy), 'SERVICE_EXEC_REFUSED', 'status with stdin=true');
+  refusedWith(decideServiceExecAdmission(execReq({}, { stdin: false, command: [...status, 'x'] }), active, execPolicy), 'SERVICE_EXEC_REFUSED', 'extra arg on status');
   assert.deepEqual(decideServiceExecAdmission(execReq({ userInfo: { username: 'kubernetes-admin' } }), active, execPolicy), { allowed: true, reason: 'NOT_MANAGED' });
 
-  const copy = { ...active, podName: serviceCopyPodName(ID), sourceKind: 'SANDBOX' as const };
-  const copyRequest = execReq({ name: copy.podName }, { command: SERVICE_IMPORT_COMMAND, container: SERVICE_COPY_CONTAINER });
+  const named = decideServiceExecAdmission(execReq({}, { stdin: false, command: ['/.orbit/init', 'ctl', 'service-logs', '--component', 'db', '--tail', '10', '--limit', '1024'] }), active, execPolicy);
+  assert.deepEqual(named, { allowed: true, reason: 'AUTHORIZED' });
+  for (const command of [['--component', '../web'], ['--component'], ['--tail', '1', '--component', 'db'], ['--component', 'db', '--component', 'web']]) {
+    refusedWith(decideServiceExecAdmission(execReq({}, { stdin: false, command: ['/.orbit/init', 'ctl', 'service-logs', ...command] }), active, execPolicy), 'SERVICE_EXEC_REFUSED', command.join(' '));
+  }
+
+  const sandboxFill = (over: Partial<ServiceFill> = {}) => oneComponent({
+    sourceKind: 'SANDBOX', previousRootDir: `releases/${OTHER_ID}`, folders: [{ name: 'uploads', path: '/app/uploads', component: 'web' }], ...over,
+  });
+  const volume = sandboxFill();
+  const fill = volume.next!;
+  const copy = { ...active, podName: serviceCopyPodName(ID), volume };
+  const importReq = (command: string[]) => execReq({ name: copy.podName }, { command, container: SERVICE_COPY_CONTAINER });
+  const copyRequest = importReq(serviceImportCommand(fill));
+  assert.deepEqual(serviceImportCommand(fill), [
+    '/.orbit/init', 'import-release', '--root', `releases/${ID}`, '--previous-root', `releases/${OTHER_ID}`, '--folder', 'uploads=/app/uploads',
+  ]);
+  assert.deepEqual(decideServiceExecAdmission(importReq(serviceImportCommand(fill, true)), copy, execPolicy), { allowed: true, reason: 'AUTHORIZED' });
+  refusedWith(decideServiceExecAdmission(importReq(serviceImportCommand(fill, true)), { ...copy, volume: sandboxFill({ previousRootDir: null }) }, execPolicy), 'SERVICE_EXEC_REFUSED', 'no previous release to drop');
+  refusedWith(decideServiceExecAdmission(importReq(serviceImportCommand({ ...fill, folders: [] })), copy, execPolicy), 'SERVICE_EXEC_REFUSED', 'a folder left out');
+  refusedWith(decideServiceExecAdmission(importReq(serviceImportCommand({ ...fill, rootDir: 'rootfs' })), copy, execPolicy), 'SERVICE_EXEC_REFUSED', 'another release');
+  refusedWith(decideServiceExecAdmission(copyRequest, { ...copy, volume: undefined }, execPolicy), 'SERVICE_EXEC_REFUSED', 'no volume read');
   assert.deepEqual(decideServiceExecAdmission(copyRequest, copy, execPolicy), { allowed: true, reason: 'AUTHORIZED' });
   refusedWith(decideServiceExecAdmission(copyRequest, { ...copy, state: 'RUNNING' }, execPolicy), 'SERVICE_EXEC_REFUSED', 'copier outside deployment');
-  refusedWith(decideServiceExecAdmission(copyRequest, { ...copy, sourceKind: 'IMAGE' }, execPolicy), 'SERVICE_EXEC_REFUSED', 'copier for an image source');
+  refusedWith(decideServiceExecAdmission(copyRequest, { ...copy, volume: sandboxFill({ sourceKind: 'IMAGE' }) }, execPolicy), 'SERVICE_EXEC_REFUSED', 'copier for an image source');
   refusedWith(decideServiceExecAdmission(execReq({ name: copy.podName }), copy, execPolicy), 'SERVICE_EXEC_REFUSED', 'configure-service on copier');
 
   // Sandbox manager cannot exec into orbit-cloud-services either.
@@ -368,7 +438,7 @@ test('deploy/managed-runner/services kit and edge egress policy match the securi
     assert.match(quota.spec.hard[key], /^__QUOTA_[A-Z_]+__$/, key);
   }
   assert.equal(quota.spec.hard['limits.cpu'], undefined, 'Burstable Pods carry 2x CPU limit');
-  assert.match(quota.metadata.annotations['orbit.dev/totals'], /requests\.cpu 2, requests\.memory 12Gi, limits\.memory 12Gi, pods 16, persistentvolumeclaims 32, requests\.storage 128Gi/);
+  assert.match(quota.metadata.annotations['orbit.dev/totals'], /requests\.cpu 6, requests\.memory 24Gi, limits\.memory 40Gi, pods 24, persistentvolumeclaims 48, requests\.storage 512Gi/);
 
   // 3. RBAC: dedicated ServiceAccount, Role scoped to orbit-cloud-services, no secrets or resourcequotas.
   const rbac = json(`${SERVICES_DIR}/manager-rbac.json`).items as any[];
@@ -429,6 +499,7 @@ test('deploy/managed-runner/services kit and edge egress policy match the securi
 test('ManagedRunnerAdmissionController routes service Pods, exec, and NetworkPolicies and fails closed without profile.services', async () => {
   const activeService = {
     ...serviceRow('RUNNING'),
+    folders: [],
     podName: serviceRunPodName(ID),
     account: { preferences: {} },
     _count: { routes: 1 },
@@ -437,6 +508,7 @@ test('ManagedRunnerAdmissionController routes service Pods, exec, and NetworkPol
     managedService: {
       findUnique: async ({ where }: any) => (where.id === ID ? activeService : null),
     },
+    managedServiceRelease: { findFirstOrThrow: async () => ({ id: ID, rootDir: `releases/${ID}`, components: null, filesystemReadyAt: new Date(0) }) },
   };
   const runtime = { available: true, profile } as unknown as ManagedRunnerRuntime;
   const controller = new ManagedRunnerAdmissionController(
@@ -518,4 +590,55 @@ test('ManagedRunnerAdmissionController routes service Pods, exec, and NetworkPol
   });
   assert.equal(closedRes.response.allowed, false);
   assert.match(closedRes.response.status?.message ?? '', /NO_SERVICES/);
+});
+
+test('a backup Pod is admitted only on the volume its job names, and execs only the backup command', () => {
+  const clone = serviceBackupPvcName(ID, 3);
+  const row = (over: Partial<ServiceAdmissionRow> = {}) => serviceRow('RUNNING', { backupPodClaim: clone, backupPodWrites: false, ...over });
+  const pod = (backupPodClaim = clone, backupPodWrites = false) =>
+    withApiDefaults(buildServiceBackupPod({ id: ID, deploymentId: profile.environmentId, backupPodClaim, backupPodWrites }, sandbox, NS));
+  const decide = (object: Pod, on = row()) => decideServicePodAdmission({
+    uid: 'backup', operation: 'CREATE', namespace: NS, resource: { group: '', version: 'v1', resource: 'pods' },
+    name: serviceBackupPodName(ID), userInfo: { username: MANAGER }, object,
+  }, on, podPolicy);
+
+  const admitted = { allowed: true, reason: 'AUTHORIZED' };
+  assert.deepEqual(decide(pod()), admitted);
+  // Beside an app that is down as well, and with no compute reserved for the app.
+  assert.deepEqual(decide(pod(), { ...row(), state: 'STOPPED', reservedPods: 0 }), admitted);
+  assert.deepEqual(decide(pod(clone, true), row({ backupPodWrites: true })), admitted);
+  assert.deepEqual(decide(pod(servicePvcName(ID)), row({ backupPodClaim: servicePvcName(ID) })), admitted);
+
+  refusedWith(decide(pod(), row({ backupPodClaim: null })), 'NOT_EXPECTED_NOW', 'no job');
+  refusedWith(decide(pod(), { ...row(), state: 'DELETED' }), 'NOT_EXPECTED_NOW', 'a deleted app');
+  refusedWith(decide(pod(serviceBackupPvcName(ID, 4))), 'NOT_THE_SERVICE_SHAPE', 'another volume of the app');
+  refusedWith(decide(pod(clone, true)), 'NOT_THE_SERVICE_SHAPE', 'writes to a volume it may only read');
+  refusedWith(decide(pod(servicePvcName(ID), true), row({ backupPodClaim: servicePvcName(ID), backupPodWrites: true })), 'NOT_THE_VOLUME', 'writes to the app’s own volume');
+  refusedWith(decide(pod(servicePvcName(OTHER_ID)), row({ backupPodClaim: servicePvcName(OTHER_ID) })), 'NOT_THE_VOLUME', 'another app’s volume');
+  const withEnv = pod();
+  (withEnv.spec.containers as Record<string, unknown>[])[0].env = [{ name: 'AWS_SECRET_ACCESS_KEY', value: 'x' }];
+  refusedWith(decide(withEnv), 'NOT_THE_SERVICE_SHAPE', 'a key in the Pod');
+
+  const execRow = { deploymentId: profile.environmentId, state: 'STOPPED' as const, podName: null, backupPodClaim: clone };
+  const exec = (over: Record<string, unknown> = {}, on: ServiceExecRow = execRow) => decideServiceExecAdmission({
+    uid: 'exec', operation: 'CONNECT', subResource: 'exec', namespace: NS, name: serviceBackupPodName(ID), userInfo: { username: MANAGER },
+    object: { container: SERVICE_COPY_CONTAINER, stdin: true, stdout: true, stderr: true, tty: false, command: [...SERVICE_BACKUP_COMMAND], ...over } as unknown as Pod,
+  }, on, { services, deploymentId: profile.environmentId, enabled: true });
+  assert.deepEqual(exec(), admitted);
+  refusedWith(exec({}, { ...execRow, backupPodClaim: null }), 'SERVICE_EXEC_REFUSED', 'no job');
+  // The database's log is collected in the run Pod, with the job on stdin and nothing beside it.
+  const runRow: ServiceExecRow = { ...execRow, state: 'RUNNING', podName: serviceRunPodName(ID), backupPodClaim: null };
+  const collect = (over: Record<string, unknown> = {}, on: ServiceExecRow = runRow, name = serviceRunPodName(ID)) => decideServiceExecAdmission({
+    uid: 'exec', operation: 'CONNECT', subResource: 'exec', namespace: NS, name, userInfo: { username: MANAGER },
+    object: { container: SERVICE_RUN_CONTAINER, stdin: true, stdout: true, stderr: true, tty: false, command: [...SERVICE_LOG_COLLECT_COMMAND], ...over } as unknown as Pod,
+  }, on, { services, deploymentId: profile.environmentId, enabled: true });
+  assert.deepEqual(collect(), admitted);
+  for (const over of [{ command: [...SERVICE_LOG_COLLECT_COMMAND, 'x'] }, { command: [...SERVICE_BACKUP_COMMAND] }, { tty: true }, { stdin: false }]) {
+    refusedWith(collect(over), 'SERVICE_EXEC_REFUSED', JSON.stringify(over));
+  }
+  refusedWith(collect({}, { ...runRow, state: 'STOPPED' }), 'SERVICE_EXEC_REFUSED', 'a stopped app');
+  refusedWith(collect({ container: SERVICE_COPY_CONTAINER }, execRow, serviceBackupPodName(ID)), 'SERVICE_EXEC_REFUSED', 'the backup Pod');
+  for (const over of [{ command: ['/.orbit/restic', 'forget'] }, { command: [...SERVICE_BACKUP_COMMAND, 'x'] }, { tty: true }, { stdin: false }]) {
+    refusedWith(exec(over), 'SERVICE_EXEC_REFUSED', JSON.stringify(over));
+  }
 });

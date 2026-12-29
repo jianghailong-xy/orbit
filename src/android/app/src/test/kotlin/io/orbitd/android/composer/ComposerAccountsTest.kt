@@ -29,6 +29,14 @@ class ComposerAccountsTest {
             runner("env_key", "no", null).accountChoices("antigravity"))
     }
 
+    @Test fun aModelsRowsWeighOnlyTheBucketsItSpends() {
+        val catalog = runner("google", "yes", buckets(0.98, 0.94, 0.0, 1.0))
+        fun quotas(model: String?) = catalog.accountChoices("antigravity", model).map { it.quota }
+        assertEquals(listOf("gemini-5h 6%", "gemini-5h 96%"), quotas("gemini-4-neon"))
+        assertEquals(listOf("3p-weekly 100%", "3p-weekly 0%"), quotas("claude-opus-5-5"))
+        assertEquals(listOf("3p-weekly 100%", "gemini-5h 96%"), quotas(null))
+    }
+
     @Test fun codexRowsSayTheirTightestWindowAndASignedOutOneIsLeftOut() {
         val catalog = ComposerCatalog(obj("""{"id":"r","engines":[{"engine":"codex","installed":true,"auth":"yes",
             "accounts":[{"id":"default","auth":"yes"},{"id":"1a2b3c4d","name":"Second account","auth":"yes"},{"id":"deadbeef","name":"Expired account","auth":"no"}]}],

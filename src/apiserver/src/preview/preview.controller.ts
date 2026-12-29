@@ -17,6 +17,8 @@ import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import type { Request, Response } from 'express';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import { TeamRole } from '../auth/team-role';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { CurrentUser, type AuthUser } from '../common/current-user.decorator';
 import { visitorAddress } from '../shared/public-surface.guard';
@@ -38,8 +40,6 @@ export class PreviewReportDto {
 export const PREVIEW_PREFIX_EXCLUSIONS = [
   { path: '.orbit/auth', method: RequestMethod.GET },
   { path: '.orbit/stopped', method: RequestMethod.GET },
-  { path: '.orbit/public-ack', method: RequestMethod.GET },
-  { path: '.orbit/public-warning', method: RequestMethod.GET },
   { path: '.orbit/report', method: RequestMethod.GET },
   { path: '.orbit/report', method: RequestMethod.POST },
 ];
@@ -56,6 +56,7 @@ export class PreviewController {
   constructor(private readonly previews: PreviewService) {}
 
   @Get('preview/authorize')
+  @ReadsNeither()
   async authorize(@Req() req: Request, @Res() res: Response, @Query('rt') rt?: string, @Query('authRequest') authRequest?: string): Promise<void> {
     previewResponseHeaders(res);
     let answer;
@@ -87,6 +88,8 @@ export class PreviewController {
     if (answer.kind === 'ALLOW') {
       res.setHeader('X-Orbit-Preview-Target', answer.target);
       res.setHeader('Cookie', answer.cookie);
+      if (answer.indexable) res.setHeader('X-Orbit-Preview-Indexable', '1');
+      if (answer.permanent) res.setHeader('X-Orbit-Preview-Permanent', '1');
       res.status(200).end();
       return;
     }
@@ -98,20 +101,17 @@ export class PreviewController {
       res.status(401).end();
       return;
     }
-    if (answer.kind === 'PUBLIC_WARNING') {
-      res.setHeader('X-Orbit-Preview-Action', 'public-warning');
-      res.status(403).end();
-      return;
-    }
     res.setHeader('X-Orbit-Preview-Action', answer.navigation ? 'stopped' : 'stopped-json');
     res.status(403).end();
   }
 
   /** A short-lived code is an owner-interactive grant, never something a token, a terminal or an impersonation can mint. */
   @Post('previews/grant')
+  @TeamRole('ADMIN')
   @UseGuards(JwtAuthGuard)
   @PatForbidden('OWNER_INTERACTIVE')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   grant(@CurrentUser() user: AuthUser, @Req() req: Request, @Body() dto: PreviewGrantDto): Promise<{ authorizationUrl: string }> {
     if (user.credential?.kind !== 'LOGIN') {
       throw new ForbiddenException({ code: 'PREVIEW_OWNER_LOGIN_REQUIRED', message: 'Open the preview from the account owner\'s signed-in Orbit session.' });
@@ -119,10 +119,11 @@ export class PreviewController {
     if (actingSession(req.headers) !== null) {
       throw new ForbiddenException({ code: 'PREVIEW_OWNER_CHANNEL_ONLY', message: 'Only the account owner, signed in without an acting session, can open this preview.' });
     }
-    return this.previews.grant(user.userId, dto);
+    return this.previews.grant(user.ownerId, dto);
   }
 
   @Get('.orbit/auth')
+  @ReadsNeither()
   async auth(
     @Req() req: Request,
     @Res() res: Response,
@@ -140,15 +141,8 @@ export class PreviewController {
     res.redirect(302, answer.location);
   }
 
-  @Get('.orbit/public-ack')
-  async publicAck(@Req() req: Request, @Res() res: Response, @Query('rt') rt?: string): Promise<void> {
-    const answer = await this.previews.publicAck(req.headers.host, rt);
-    previewResponseHeaders(res);
-    res.setHeader('Set-Cookie', answer.cookie);
-    res.redirect(302, answer.location);
-  }
-
   @Get('.orbit/report')
+  @ReadsNeither()
   async reportPage(@Req() req: Request, @Res() res: Response): Promise<void> {
     const answer = await this.previews.reportPage(req.headers.host);
     previewResponseHeaders(res);
@@ -158,6 +152,7 @@ export class PreviewController {
 
   @Post('.orbit/report')
   @HttpCode(HttpStatus.ACCEPTED)
+  @ReadsNeither()
   async report(@Req() req: Request, @Res() res: Response, @Body() dto: PreviewReportDto): Promise<void> {
     const answer = await this.previews.report(req.headers.host, dto.reason, dto.details, visitorAddress(req));
     previewResponseHeaders(res);
@@ -168,14 +163,8 @@ export class PreviewController {
     res.status(202).json(answer);
   }
 
-  @Get('.orbit/public-warning')
-  async publicWarning(@Req() req: Request, @Res() res: Response, @Query('rt') rt?: string): Promise<void> {
-    const answer = await this.previews.publicWarningPage(req.headers.host, rt ?? headerValue(req.headers['x-orbit-original-uri']));
-    previewResponseHeaders(res);
-    res.status(200).type('html').send(answer.html);
-  }
-
   @Get('.orbit/stopped')
+  @ReadsNeither()
   async stopped(@Req() req: Request, @Res() res: Response, @Query('format') format?: string): Promise<void> {
     const answer = await this.previews.stoppedPage(req.headers.host);
     previewResponseHeaders(res);

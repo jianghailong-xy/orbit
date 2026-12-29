@@ -1,7 +1,9 @@
 import { TaskStatus } from '@prisma/client';
 import type { CreatorType, Prisma as PrismaTypes, TaskEvidenceDecisionValue } from '@prisma/client';
 import type { EvidenceGapClause, EvidenceTranslation } from '@orbit/shared';
+import { seenWhere, viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { type CoordinatorEvidencePlace, coordinatorHolds } from '../projects/coordinator-evidence-queue';
+import { ownerDecisionSessionScope } from '../projects/owner-decision-scope';
 import { ownerEvidenceCard, reviewerHolds, type OwnerEvidenceCard } from './evidence-review';
 import {
   CRITERION_MOVED_ACTION,
@@ -318,17 +320,21 @@ function ageSeconds(readAt: Date, submittedAt: Date): number {
  */
 async function unansweredLatestEvidence(
   tx: PrismaTypes.TransactionClient,
-  ownerId: string,
+  reader: WorkReader,
   readAt: Date,
   scope: {
     projectIds?: readonly string[];
-    outsideProjects?: { creatorSessionIds?: readonly string[]; taskIds?: readonly string[] };
+    outsideProjects?: {
+      creatorSessionIds?: readonly string[];
+      taskIds?: readonly string[];
+    };
   } = {},
 ) {
+  const { ownerId } = viewerFrom(reader);
   const narrowed = scope.outsideProjects?.creatorSessionIds !== undefined;
   const tasks = await tx.task.findMany({
     where: {
-      ownerId,
+      ...seenWhere(reader, 'task'),
       ...(scope.projectIds ? { projectId: { in: [...scope.projectIds] } } : {}),
       ...(scope.outsideProjects ? { projectId: null } : {}),
       ...(narrowed
@@ -415,7 +421,8 @@ async function unansweredLatestEvidence(
 }
 
 /**
- * Every question of this owner's that is open right now, oldest first, as one read.
+ * Every question of this owner's that is open right now, oldest first, as one read: in a team, those
+ * about a task the reader sees.
  *
  * `take: 1` on the evidence is the whole of "the latest revision": a decision is bound to one
  * immutable version, so an older revision that was answered — or never was — is not what anybody
@@ -447,15 +454,16 @@ async function unansweredLatestEvidence(
  */
 export async function readPendingEvidenceJudgments(
   tx: PrismaTypes.TransactionClient,
-  ownerId: string,
+  reader: WorkReader,
   decidingSession: { id: string; taskId: string | null },
   readAt: Date = new Date(),
 ): Promise<PendingEvidenceJudgmentQueue> {
+  const { ownerId } = viewerFrom(reader);
   const pending: PendingEvidenceJudgment[] = [];
   const waitingOnYou: PendingEvidenceJudgment[] = [];
   const waitingOnCoordinator: PendingEvidenceJudgment[] = [];
   const sentToCoordinator: SentToCoordinator[] = [];
-  const unanswered = await unansweredLatestEvidence(tx, ownerId, readAt);
+  const unanswered = await unansweredLatestEvidence(tx, reader, readAt);
   // The project this reader acts for, read once: the door refuses it a task filed under another
   // (`assertDecidingSessionInTaskProject`) — a task moved away included — so this read does too.
   const actsFor = await decidingSessionProject(tx, ownerId, decidingSession.id);
@@ -768,39 +776,70 @@ export async function readEvidenceWaitingForCoordinator(
  */
 export async function countEvidenceCardsOutsideProjects(
   tx: PrismaTypes.TransactionClient,
-  ownerId: string,
+  reader: WorkReader,
   readAt: Date = new Date(),
   sessionIds?: readonly string[],
 ): Promise<Map<string, number>> {
   const counts = new Map<string, number>();
-  for (const card of await evidenceCardsOutsideProjects(tx, ownerId, readAt, sessionIds)) {
+  for (const card of await evidenceCardsOutsideProjects(tx, reader, readAt, sessionIds)) {
     counts.set(card.sessionId, (counts.get(card.sessionId) ?? 0) + 1);
   }
   return counts;
 }
 
+/**
+ * For a list too long to bind (`ownerDecisionSessionScope`): the tasks in no project whose undecided latest revision
+ * is drawn in one of `wanted`. Ids alone, so the evidence of a task the list cannot show is never loaded. Where a card
+ * is drawn is `ownerEvidenceCard`'s rule said in SQL; `evidence-review-outside-projects.pg.spec.ts` holds the two together.
+ */
+async function tasksWithCardIn(
+  tx: PrismaTypes.TransactionClient,
+  ownerId: string,
+  wanted: ReadonlySet<string>,
+): Promise<string[]> {
+  const rows = await tx.$queryRaw<Array<{ id: string; sessionId: string }>>`
+    SELECT t.id, COALESCE(dispatching.id, latest.source_session_id) AS "sessionId"
+      FROM task t
+      JOIN LATERAL (SELECT e.id, e.source_session_id FROM task_completion_evidence e
+                     WHERE e.task_id = t.id ORDER BY e.revision DESC LIMIT 1) latest ON true
+      LEFT JOIN session dispatching ON dispatching.id = t.creator_session_id AND dispatching.deleted_at IS NULL
+     WHERE t.owner_id = ${ownerId}::uuid AND t.project_id IS NULL
+       AND t.completion_criterion = 'EVIDENCE_JUDGMENT' AND t.status = ANY(${[...UNSETTLED]}::task_status[])
+       AND NOT EXISTS (SELECT 1 FROM task_evidence_decision d WHERE d.task_id = t.id AND d.evidence_id = latest.id)`;
+  return rows.flatMap((row) => (wanted.has(row.sessionId) ? [row.id] : []));
+}
+
 /** `countEvidenceCardsOutsideProjects`'s rows: the owner cards of tasks in no project, each where it is drawn. */
 export async function evidenceCardsOutsideProjects(
   tx: PrismaTypes.TransactionClient,
-  ownerId: string,
+  reader: WorkReader,
   readAt: Date = new Date(),
   sessionIds?: readonly string[],
 ): Promise<OwnerEvidenceCardRow[]> {
+  const { ownerId } = viewerFrom(reader);
   const cards: OwnerEvidenceCardRow[] = [];
   if (sessionIds && sessionIds.length === 0) return cards;
-  const runs = sessionIds
+  const scope = ownerDecisionSessionScope(sessionIds);
+  const runs = scope.sqlIds
     ? await tx.session.findMany({
-      where: { ownerId, id: { in: [...sessionIds] }, taskId: { not: null } },
+      where: { ownerId, id: { in: [...scope.sqlIds] }, taskId: { not: null } },
       select: { taskId: true },
     })
     : [];
-  const unanswered = await unansweredLatestEvidence(tx, ownerId, readAt, {
+  const longList = scope.sqlIds ? undefined : scope.wanted;
+  const inScope = longList ? await tasksWithCardIn(tx, ownerId, longList) : [];
+  if (longList && inScope.length === 0) return cards;
+  const unanswered = await unansweredLatestEvidence(tx, reader, readAt, {
     outsideProjects: sessionIds
-      ? { creatorSessionIds: sessionIds, taskIds: runs.flatMap((run) => (run.taskId ? [run.taskId] : [])) }
+      ? scope.sqlIds
+        ? { creatorSessionIds: scope.sqlIds, taskIds: runs.flatMap((run) => (run.taskId ? [run.taskId] : [])) }
+        : { creatorSessionIds: [], taskIds: inScope }
       : {},
   });
   for (const { task, latest, dispatching, heldByReviewer, ownerCard } of unanswered) {
     if (!ownerCard || heldByReviewer) continue;
+    // A card can move between the two reads of a long list, to a conversation nobody asked about.
+    if (longList && !longList.has(ownerCard.sessionId)) continue;
     if ((await criterionStandingRefusal(tx, task, latest.evidence)) !== null) continue;
     // In the dispatching session's name, the door asks that session's independence; with none, the
     // card is the owner's own press in the run (`ownerDecidesInTheRun`), and nothing more is asked.

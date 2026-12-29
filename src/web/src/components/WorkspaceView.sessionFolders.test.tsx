@@ -492,6 +492,12 @@ describe('the session list on a phone (docs/mocks/mobile-web-session-list)', { t
 });
 
 describe('folders in the session list', { timeout: 60_000 }, () => {
+  it('pairs New session with the workspace and the view menu with search on desktop', async () => {
+    await mountOnLoose();
+    expect(mounted().querySelector('.session-col-head button.session-new')?.textContent).toContain('New session');
+    expect(mounted().querySelector('.session-search')?.parentElement?.querySelector('.session-scope-menu')?.textContent).toBe('Open');
+  });
+
   it('draws the workspace’s folders above the list, reporting for the sessions filed in them', async () => {
     await mountOnLoose();
 
@@ -939,19 +945,25 @@ describe('opening a folder in place', { timeout: 60_000 }, () => {
 });
 
 describe('scoping a folder’s page', { timeout: 60_000 }, () => {
-  it('keeps the scope menu at the page’s head, without New Folder…', async () => {
+  it('lays its head out as the workspace’s list does, and scopes without New Folder…', async () => {
     await mountOnLoose();
     await click(folderRow('Release'), 'the Release folder row');
     await until(() => expect(mounted().querySelector('.session-folder-title')?.textContent).toBe('Release'));
 
     const head = mounted().querySelector('.session-folder-head')!;
-    expect(head.querySelector('.session-scope-menu')?.textContent).toBe('Open');
-    expect(head.querySelector('.session-folder-head-more'), 'Rename… and Delete Folder… stay in ⋯').not.toBeNull();
+    const searchRow = mounted().querySelector('.session-search-row')!;
+    expect(head.querySelector('button.session-new')?.textContent).toContain('New session');
+    expect(mounted().querySelectorAll('.session-new')).toHaveLength(1);
+    expect(searchRow.querySelector('.session-scope-menu')?.textContent).toBe('Open');
+    expect(head.querySelector('.session-kebab'), 'the head has no ⋯, as the workspace’s has none').toBeNull();
     expect(mounted().querySelector('.session-search')?.textContent).toContain('Search in Release');
 
-    await click(head.querySelector('.session-scope-menu'), 'the scope menu');
+    await click(searchRow.querySelector('.session-scope-menu'), 'the scope menu');
     await until(() => expect(menuItem('Completed')).toBeTruthy());
     expect(menuItem('New Folder…'), 'no folder is made inside a folder').toBeUndefined();
+    expect(menuItem('Delete Folder…'), 'the folder’s own actions are in this menu').toBeTruthy();
+    await click(menuItem('Rename…'), 'Rename…');
+    await until(() => expect(head.querySelector<HTMLInputElement>('.folder-name-input')?.value).toBe('Release'));
   });
 
   it('narrows the folder by a tag, and Back gives the list its folders again without it', async () => {

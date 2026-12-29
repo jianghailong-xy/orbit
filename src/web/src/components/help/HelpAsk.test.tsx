@@ -1,15 +1,22 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GuideActionCard, GuideCheck, GuideCheckOffer, HelpAskConversation, HelpAskMessage, HelpAskStuck, HelpArticleMeta, HelpIndex } from '@orbit/shared';
+import { managedRunnerDisplay, type GuideActionCard, type GuideCheck, type GuideCheckOffer, type GuideFeedbackCard, type HelpAskConversation, type HelpAskList, type HelpAskMessage, type HelpAskStuck, type HelpArticleMeta, type HelpIndex, type ManagedRunnerStatus } from '@orbit/shared';
+import { setAccounts } from '../../lib/accounts';
 import { HelpDrawerProvider, useHelpDrawer } from '../../lib/helpDrawer';
 import { GuideProvider, useGuide, type GuideAt } from '../../lib/guide';
+import { rightSlot, useSlotOccupant } from '../../lib/rightSlot';
 import { HELP_ERROR_ATTR } from '../../lib/help/drawerArticles';
+import { HELP_ASK_QUESTION_CHARS, helpAskQuery } from '../../lib/help/helpAsk';
 import { HelpDrawer } from '../HelpDrawer';
 import { GuidePanel } from '../GuidePanel';
+import { FirstRunGuide } from '../FirstRunGuide';
+import { HelpQuestionPage } from '../../pages/help/HelpQuestionsPage';
 
 /**
  * The guide's Ask (docs/mocks/guide-in-ask board 04 ④; help-center board 02 ①–②): suggested questions from the page
@@ -51,9 +58,11 @@ const INDEX: HelpIndex = {
 const AT = '2026-11-26T10:00:00.000Z';
 const said = (role: HelpAskMessage['role'], text: string, error?: string): HelpAskMessage => ({ role, text, at: AT, ...(error ? { error } : {}) });
 /** The Ask GET /api/help/ask/s-ask answers with. */
-let conversation: HelpAskConversation = { id: 's-ask', title: '', page: null, status: 'answered', messages: [], createdAt: AT, checks: [], actions: [] };
+let conversation: HelpAskConversation = { id: 's-ask', title: '', page: null, status: 'answered', messages: [], createdAt: AT, checks: [], actions: [], feedback: [] };
+const otherConversation: HelpAskConversation = { id: 'other-ask', title: 'Other question', page: null, status: 'answered', messages: [said('user', 'Other question'), said('assistant', 'Other answer.')], createdAt: AT, checks: [], actions: [], feedback: [] };
+let historyList: HelpAskList = { questions: [] };
 const ask = (messages: HelpAskMessage[], status: HelpAskConversation['status'] = 'answered', checks: GuideCheck[] = []) => {
-  conversation = { id: 's-ask', title: messages[0]?.text ?? '', page: null, status, messages, createdAt: AT, checks, actions: [] };
+  conversation = { id: 's-ask', title: messages[0]?.text ?? '', page: null, status, messages, createdAt: AT, checks, actions: [], feedback: [] };
 };
 /** What a case's own doors answer, before the stand-in server's: a status and a body, or null to pass. */
 let doors: (url: string, init?: RequestInit) => [number, unknown] | null = () => null;
@@ -61,14 +70,17 @@ let doors: (url: string, init?: RequestInit) => [number, unknown] | null = () =>
 const STUCK: HelpAskStuck = {
   admin: { name: 'Alex Li' },
   sentToAdmin: null,
-  report: { repository: 'jianghailong-xy/orbit', privateNames: ['payments-api'] },
 };
 let stuck: HelpAskStuck = STUCK;
 let posts: Array<{ url: string; body: unknown }> = [];
+let heldPostUrl: string | null = null;
+let heldPostResolver: ((status: number) => void) | null = null;
 /** Did this answer it?'s POST /api/help/feedback bodies, kept apart from `posts`. */
 let votes: unknown[] = [];
 let container: HTMLDivElement;
 let root: Root | null = null;
+let queryClient: QueryClient;
+let setColumnHost: (on: boolean) => void = () => {};
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -76,6 +88,9 @@ beforeEach(() => {
   // Signed in, as the drawer always is: link buttons resolve for the reader's account.
   localStorage.setItem('orbit_token', 'tok');
   posts = [];
+  historyList = { questions: [] };
+  heldPostUrl = null;
+  heldPostResolver = null;
   votes = [];
   stuck = STUCK;
   doors = () => null;
@@ -92,6 +107,13 @@ beforeEach(() => {
         return new Response(null, { status: 204 });
       }
       if (init?.method === 'POST') posts.push({ url, body: init.body === undefined ? undefined : JSON.parse(String(init.body)) });
+      if (init?.method === 'POST' && heldPostUrl === url) {
+        heldPostUrl = null;
+        const response = await new Promise<Response>((resolve) => {
+          heldPostResolver = (status) => resolve(new Response(JSON.stringify(status < 400 ? { id: 's-ask' } : { message: 'Temporary error' }), { status, headers: { 'content-type': 'application/json' } }));
+        });
+        if (!response.ok) return response;
+      }
       if (url === '/api/help/ask/s-ask/messages' && init?.method === 'POST') {
         const { content } = JSON.parse(String(init.body)) as { content: string };
         ask([...conversation.messages, said('user', content)], 'working');
@@ -101,7 +123,11 @@ beforeEach(() => {
           ? [200, INDEX]
           : url === '/api/help/articles/a-machine-shows-offline'
             ? [200, { ...INDEX.articles[4], body: 'A machine that sleeps stops beating.' }]
-            : url === '/api/help/ask' && init?.method === 'POST'
+            : url === '/api/help/ask/conversations'
+              ? [200, historyList]
+              : url === '/api/help/ask/other-ask'
+                ? [200, otherConversation]
+                : url === '/api/help/ask' && init?.method === 'POST'
               ? [201, { id: 's-ask' }]
               : url === '/api/help/ask/s-ask' || url === '/api/help/ask/s-ask/messages'
                 ? [url.endsWith('/messages') ? 201 : 200, conversation]
@@ -128,6 +154,7 @@ afterEach(async () => {
     await act(async () => mounted.unmount());
     container.remove();
   }
+  act(() => rightSlot.closeAll());
   vi.unstubAllGlobals();
 });
 
@@ -147,7 +174,29 @@ function Where() {
 
 function Opener({ at }: { at?: GuideAt }) {
   const guide = useGuide();
-  return !guide.open ? <button type="button" data-testid="open" onClick={() => guide.openGuide(at)} /> : null;
+  return <>
+    {!guide.open && <button type="button" data-testid="open" onClick={() => guide.openGuide(at)} />}
+    <button type="button" data-testid="select-other-ask" onClick={() => guide.setGuideSession('other-ask')} />
+    <button type="button" data-testid="select-original-ask" onClick={() => guide.setGuideSession('s-ask')} />
+  </>;
+}
+
+function GuideActionsForTest() {
+  const guide = useGuide();
+  return <>
+    <button type="button" data-testid="handoff-question" onClick={() => guide.openGuide({ query: 'Handed-over question' })} />
+    <button type="button" data-testid="handoff-article" onClick={() => guide.openGuide({ article: 'a-machine-shows-offline' })} />
+    <button type="button" data-testid="handoff-other-article" onClick={() => guide.openGuide({ article: 'add-a-second-machine' })} />
+    <button type="button" data-testid="explain-with-draft" onClick={() => guide.explainFailure({ objectKind: 'machine', objectId: 'build-box', failureKind: 'runner.offline' })} />
+  </>;
+}
+
+function ColumnHostSlot() {
+  const [hosted, setHosted] = useState(false);
+  const [hostEl, setHostEl] = useState<HTMLDivElement | null>(null);
+  setColumnHost = setHosted;
+  useSlotOccupant('project', hosted, () => setHosted(false), 'Project', hostEl ?? undefined);
+  return hosted ? <div data-testid="column-host" ref={setHostEl} /> : null;
 }
 
 async function mount(path: string, at?: GuideAt, errorCard = false) {
@@ -155,6 +204,7 @@ async function mount(path: string, at?: GuideAt, errorCard = false) {
   document.body.appendChild(container);
   root = createRoot(container);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  queryClient = client;
   await act(async () => {
     root!.render(
       <QueryClientProvider client={client}>
@@ -166,6 +216,8 @@ async function mount(path: string, at?: GuideAt, errorCard = false) {
               </Routes>
               <Where />
               <Opener at={at} />
+              <GuideActionsForTest />
+              <ColumnHostSlot />
               <HelpDrawer />
               <GuidePanel />
             </GuideProvider>
@@ -179,6 +231,17 @@ async function mount(path: string, at?: GuideAt, errorCard = false) {
 
 async function click(el: HTMLElement) {
   await act(async () => el.click());
+  await settle();
+}
+
+function holdPost(url: string) {
+  heldPostUrl = url;
+}
+
+async function resolveHeldPost(status = 201) {
+  const resolve = heldPostResolver;
+  expect(resolve).not.toBeNull();
+  await act(async () => resolve!(status));
   await settle();
 }
 
@@ -297,6 +360,36 @@ describe('an answer (board 02 ②)', () => {
     expect(button('Yes')).toBeUndefined();
   });
 
+  it('the answer shows as it is written, with no verdict until it is whole, and is followed only from the end', async () => {
+    const scrolls = vi.spyOn(Element.prototype, 'scrollIntoView');
+    const write = async (draft: string) => {
+      conversation = { ...conversation, draft };
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
+    };
+    ask([said('user', 'Why is build-box offline?')], 'working');
+    await mount('/', { askSession: 's-ask' });
+    await write('It sleeps [1]. [Open bu');
+    expect(pane().querySelector('.help-ask-answer-body')!.textContent!.trim()).toBe('It sleeps 1.');
+    expect(pane().querySelector('.help-ask-working')).toBeNull();
+    expect(button('Yes')).toBeUndefined();
+    expect(button('Send')!.disabled).toBe(true);
+
+    // Scrolled up to read: the next words do not pull the page down.
+    const thread = pane().querySelector('.help-ask-thread')!;
+    Object.defineProperties(thread, { scrollHeight: { value: 900 }, clientHeight: { value: 300 } });
+    act(() => { thread.dispatchEvent(new Event('scroll')); });
+    scrolls.mockClear();
+    await write('It sleeps [1]. Wake it.');
+    expect(pane().querySelector('.help-ask-answer-body')!.textContent).toContain('Wake it.');
+    expect(scrolls).not.toHaveBeenCalled();
+
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'It sleeps. Wake it up.')]);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
+    expect(pane().querySelector('.help-ask-answer-body')!.textContent).toContain('Wake it up.');
+    expect(button('Yes')).toBeDefined();
+    scrolls.mockRestore();
+  });
+
   it('an answer that did not come says why, and the question can be asked again', async () => {
     ask([said('user', 'Why is build-box offline?'), said('assistant', '', 'DeepSeek answered 503. Ask again in a moment.')], 'failed');
     await mount('/', { askSession: 's-ask' });
@@ -333,15 +426,15 @@ describe('Still stuck (board 02 ② right frame, side note 5)', () => {
     expect(stuckCard()).not.toBeNull();
   }
 
-  it('offers the three ways out, in the board\'s words', async () => {
+  it('offers the two ways out, in the board\'s words', async () => {
     await answeredNo();
     expect(stuckCard()!.textContent).toContain('Still stuck?');
     expect(stuckCard()!.textContent).toContain("Say what's still wrong and the assistant tries again, or hand it to a person.");
     expect(row('retry')!.textContent).toContain("Tell it what's still wrong");
     expect(row('admin')!.textContent).toContain('Ask your admin');
     expect(row('admin')!.textContent).toContain('Alex Li · sends this chat as a task');
-    expect(row('github')!.textContent).toContain('Report on GitHub');
-    expect(row('github')!.textContent).toContain('Opens a prefilled issue. You review it first.');
+    expect(stuckCard()!.querySelectorAll('[data-help-stuck]')).toHaveLength(2);
+    expect(stuckCard()!.textContent).not.toContain('GitHub');
   });
 
   it("Tell it what's still wrong puts the cursor in this Ask's composer, and the follow-up is the same Ask's next question", async () => {
@@ -373,7 +466,6 @@ describe('Still stuck (board 02 ② right frame, side note 5)', () => {
     stuck = { ...STUCK, admin: null };
     await answeredNo();
     expect(row('retry')).not.toBeNull();
-    expect(row('github')).not.toBeNull();
     expect(row('admin')).toBeNull();
     expect(stuckCard()!.textContent).not.toContain('Ask your admin');
   });
@@ -396,30 +488,143 @@ describe('Still stuck (board 02 ② right frame, side note 5)', () => {
     expect(row('admin')!.textContent).toContain('Sent to Alex Li.');
     expect(row('admin')!.disabled).toBe(true);
   });
+});
 
-  it('Report on GitHub shows exactly what the report carries first, then opens it prefilled on the release repository', async () => {
-    const opened: string[] = [];
-    vi.stubGlobal('open', (url: string) => { opened.push(url); return null; });
-    await answeredNo();
-    await click(row('github')!);
-    expect(posts).toEqual([{ url: '/api/help/ask/s-ask/stuck', body: { choice: 'github' } }]);
-    expect(opened).toEqual([]);
-    const shown = pane().querySelector('[data-help-report-body]')!.textContent!;
-    expect(pane().querySelector('[data-help-report]')!.textContent).toContain('What a report includes');
-    expect(pane().querySelector('[data-help-report]')!.textContent).toContain('Not included: repository names, file contents, keys');
-    expect(shown).toMatch(/^Orbit \S+ · web$/mu);
-    expect(shown).not.toContain('Machine:');
-    expect(shown).toContain('Why is [name removed] offline?');
-    expect(shown).toContain('mia-macbook went to sleep [1].');
-    expect(shown).not.toContain('payments-api');
-    expect(shown).not.toContain('sk-proj-');
+describe('the Send feedback card (guide-in-ask board 08)', () => {
+  // A card's unsent edits outlive the panel, so each test has a card of its own.
+  let DRAFT: GuideFeedbackCard;
+  let SEND: string;
+  let card = 0;
+  beforeEach(() => {
+    DRAFT = {
+      id: `f-${++card}`, state: 'offered', feedback: 'bug', title: 'Merge spins', report: 'What happened\nIt spins', to: { name: 'Alex Li', self: false }, sentAt: null, taskId: null,
+    };
+    SEND = `/api/help/ask/s-ask/feedback/${DRAFT.id}`;
+  });
+  const feedback = () => pane().querySelector<HTMLElement>('[data-guide-feedback]');
+  const field = (label: string) => feedback()!.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[aria-label="${label}"]`)!;
+  const press = (name: string) => click([...feedback()!.querySelectorAll('button')].find((b) => b.textContent === name)!);
+  const type = (el: HTMLInputElement | HTMLTextAreaElement, value: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')!.set!.call(el, value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const offered = (card: GuideFeedbackCard) => {
+    ask([said('user', 'Merge is broken'), { ...said('assistant', 'Here is the report.'), card: { kind: 'send-feedback', feedbackId: card.id, feedback: card.feedback, title: card.title, report: card.report } }]);
+    conversation = { ...conversation, page: { route: '/sessions/abc', label: 'Session', errors: [] }, feedback: [card] };
+  };
 
-    await click(button('Open on GitHub')!);
-    expect(opened).toHaveLength(1);
-    const url = new URL(opened[0]);
-    expect(`${url.origin}${url.pathname}`).toBe('https://github.com/jianghailong-xy/orbit/issues/new');
-    expect(url.searchParams.get('body')).toBe(shown);
-    expect(url.searchParams.get('title')).toBe('Help: Why is [name removed] offline?');
+  it('is filled in to read, and one press confirms and sends it as drafted', async () => {
+    offered(DRAFT);
+    await mount('/', { askSession: 's-ask' });
+    expect(feedback()!.textContent).toContain('Bug: Merge spins');
+    expect([...feedback()!.querySelectorAll('b')].map((b) => b.textContent)).toEqual(['What happened']);
+    expect(feedback()!.querySelectorAll('input:not([type="checkbox"]), textarea')).toHaveLength(0);
+    await press('Confirm and send');
+    expect(posts).toEqual([{ url: SEND, body: { feedback: 'bug', title: 'Merge spins', report: DRAFT.report, includePage: true } }]);
+  });
+
+  it('shows the draft, who gets it and what goes with it, and sends the words as edited', async () => {
+    offered(DRAFT);
+    doors = (url) => {
+      if (url !== SEND) return null;
+      conversation = { ...conversation, feedback: [{ ...DRAFT, state: 'sent', feedback: 'request', title: 'Merge never ends', sentAt: AT }] };
+      return [200, conversation];
+    };
+    await mount('/', { askSession: 's-ask' });
+    for (const words of ['Send feedback', 'Drafted by the assistant', 'Goes to Alex Li, as a task', "Your name and email, and Orbit's version", 'The page: Session', 'Only this report, not the conversation']) {
+      expect(feedback()!.textContent).toContain(words);
+    }
+    expect(posts).toEqual([]);
+    await press('Edit');
+    await press('Feature request');
+    await type(field('Title'), 'Merge never ends');
+    await type(field('Report'), 'It never ends');
+    await click(feedback()!.querySelector<HTMLInputElement>('input[type="checkbox"]')!);
+    await press('Confirm and send');
+    expect(posts).toEqual([{ url: SEND, body: { feedback: 'request', title: 'Merge never ends', report: 'It never ends', includePage: false } }]);
+    expect(feedback()!.dataset.guideFeedback).toBe('sent');
+    expect(feedback()!.textContent).toContain('✓ Sent to Alex Li');
+    expect(feedback()!.textContent).toContain('Feature request: Merge never ends');
+    await press('Show what was sent');
+    expect(feedback()!.querySelector('pre')!.textContent).toBe('What happened\nIt spins');
+  });
+
+  it('keeps the edits, and a dismissal, when the panel is closed and opened again', async () => {
+    offered(DRAFT);
+    await mount('/', { askSession: 's-ask' });
+    const reopen = async () => {
+      await act(async () => root!.unmount());
+      container!.remove();
+      await mount('/', { askSession: 's-ask' });
+    };
+    await press('Edit');
+    await type(field('Report'), 'My own words');
+    await reopen();
+    expect(field('Report').value).toBe('My own words');
+    await press('Done');
+    expect(feedback()!.textContent).toContain('My own words');
+    await press('Dismiss');
+    await reopen();
+    expect(feedback()).toBeNull();
+  });
+
+  it('refused, it says why, keeps the words and can be tried again', async () => {
+    offered(DRAFT);
+    doors = (url) => (url === SEND ? [429, { message: 'You can send 20 reports a day. Try again tomorrow.' }] : null);
+    await mount('/', { askSession: 's-ask' });
+    await press('Edit');
+    await type(field('Title'), 'My own title');
+    await press('Confirm and send');
+    expect(feedback()!.querySelector('[role="alert"]')!.textContent).toBe('You can send 20 reports a day. Try again tomorrow.');
+    expect(field('Title').value).toBe('My own title');
+    expect(field('Title').readOnly).toBe(false);
+    await press('Try again');
+    expect(posts).toHaveLength(2);
+  });
+
+  it('kept by the server but not sent, it shows the saved words and sends them again', async () => {
+    offered({ ...DRAFT, state: 'saved', title: 'Saved title' });
+    await mount('/', { askSession: 's-ask' });
+    expect(feedback()!.querySelector('[role="alert"]')!.textContent).toBe("Couldn't send it. Your report is saved; try again.");
+    expect(feedback()!.textContent).toContain('Bug: Saved title');
+    expect([...feedback()!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Dismiss', 'Try again']);
+    await press('Try again');
+    expect(posts.map((p) => p.url)).toEqual([SEND]);
+  });
+
+  it("an admin's own goes to their tasks, and links to it once saved there", async () => {
+    offered({ ...DRAFT, to: { name: 'Alex Li', self: true } });
+    await mount('/', { askSession: 's-ask' });
+    expect(feedback()!.textContent).toContain('Goes to your own tasks');
+    doors = (url) => (url === SEND ? [200, { ...conversation, feedback: [{ ...DRAFT, state: 'sent', to: { name: 'Alex Li', self: true }, sentAt: AT, taskId: 't-1' }] }] : null);
+    await press('Confirm and send');
+    expect(feedback()!.textContent).toContain('✓ Saved to your tasks');
+    expect(feedback()!.querySelector('a')!.getAttribute('href')).toBe('/tasks/t-1');
+  });
+
+  it("an admin's own, sent from a team, links to the task in whichever of their accounts has it", async () => {
+    const own = { id: 'a-own', kind: 'PERSONAL', name: 'Alex Li', slug: 'a-own', role: 'OWNER', memberCount: 1, waitingCount: 0 } as const;
+    setAccounts([own, { ...own, id: 'a-team', kind: 'TEAM', name: 'Acme', slug: 'acme' }]);
+    try {
+      offered({ ...DRAFT, state: 'sent', to: { name: 'Alex Li', self: true }, sentAt: AT, taskId: 't-1' });
+      await mount('/', { askSession: 's-ask' });
+      expect(feedback()!.querySelector('a')!.hasAttribute('data-written-link')).toBe(true);
+    } finally {
+      setAccounts(null);
+    }
+  });
+
+  it('is put away by Dismiss with nothing sent, and an empty report cannot be sent', async () => {
+    offered(DRAFT);
+    await mount('/', { askSession: 's-ask' });
+    await press('Edit');
+    await type(field('Report'), '  ');
+    for (const name of ['Done', 'Confirm and send']) {
+      expect([...feedback()!.querySelectorAll('button')].find((b) => b.textContent === name)!.disabled).toBe(true);
+    }
+    await press('Dismiss');
+    expect(feedback()).toBeNull();
+    expect(posts).toEqual([]);
   });
 });
 
@@ -660,5 +865,891 @@ describe('action cards (guide-in-ask board 02 ①)', () => {
     expect(copied).toEqual(['codex login --device-auth']);
     expect(button('Copied')).toBeDefined();
     expect(posts).toEqual([]);
+  });
+});
+
+describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () => {
+  const readWebFile = (rel: string) => {
+    for (const candidate of [resolve(process.cwd(), rel), resolve(process.cwd(), 'src/web', rel)]) {
+      try {
+        return readFileSync(candidate, 'utf8');
+      } catch {
+        // try next root
+      }
+    }
+    throw new Error(`could not read ${rel}`);
+  };
+
+  function typeText(textarea: HTMLTextAreaElement, value: string) {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, value);
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  it('keeps a new question and its removed context chip through host changes, while new conversations start blank', async () => {
+    await mount('/settings/machines');
+    const original = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => typeText(original, 'Draft for this question'));
+    await click(button('Remove Settings → Machines')!);
+    expect(pane().querySelector('[data-help-ask-chip]')).toBeNull();
+
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Draft for this question');
+    expect(pane().querySelector('[data-help-ask-chip]')).toBeNull();
+    await act(async () => setColumnHost(false));
+    await settle();
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Draft for this question');
+    expect(pane().querySelector('[data-help-ask-chip]')).toBeNull();
+
+    await click(button('New conversation')!);
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('');
+    expect(pane().querySelector('[data-help-ask-chip]')).not.toBeNull();
+  });
+
+  it('keeps an unsent follow-up with its conversation through host changes and does not show it in another conversation', async () => {
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')], 'answered');
+    await mount('/sessions/s-1', { askSession: 's-ask' });
+    await act(async () => typeText(pane().querySelector<HTMLTextAreaElement>('textarea')!, 'Follow-up draft'));
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Follow-up draft');
+
+    await click(container.querySelector<HTMLElement>('[data-testid="select-other-ask"]')!);
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('');
+    await click(container.querySelector<HTMLElement>('[data-testid="select-original-ask"]')!);
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Follow-up draft');
+  });
+
+  it('keeps a handed-over question through a host move without restoring it over later edits', async () => {
+    await mount('/settings/machines', { query: 'Handed over question' });
+    const textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(textarea.value).toBe('Handed over question');
+    await act(async () => typeText(textarea, 'Person edited this'));
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Person edited this');
+  });
+
+  it.each([
+    ['new question', 'end', null, 11, 'hello world!!'],
+    ['new question', 'middle', null, 5, 'hello!! world'],
+    ['follow-up', 'end', 's-ask', 11, 'hello world!!'],
+    ['follow-up', 'middle', 's-ask', 5, 'hello!! world'],
+  ] as const)('restores the %s caret at the %s after its host moves', async (_kind, _position, askSession, caret, expected) => {
+    if (askSession) ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')], 'answered');
+    await mount('/settings/machines', askSession ? { askSession } : undefined);
+    let textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => typeText(textarea, 'hello world'));
+    textarea.setSelectionRange(caret, caret);
+    await act(async () => textarea.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowLeft', bubbles: true })));
+
+    await act(async () => setColumnHost(true));
+    await settle();
+    textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(document.activeElement).toBe(textarea);
+    expect(textarea.selectionStart).toBe(caret);
+    expect(textarea.selectionEnd).toBe(caret);
+    await act(async () => {
+      textarea.setRangeText('!!', textarea.selectionStart, textarea.selectionEnd, 'end');
+      textarea.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: '!!' }));
+    });
+    expect(textarea.value).toBe(expected);
+  });
+
+  it('restores a saved caret when the moved draft is focused later, without taking focus on the move', async () => {
+    await mount('/settings/machines');
+    let textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => typeText(textarea, 'hello world'));
+    textarea.setSelectionRange(5, 5);
+    await act(async () => textarea.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowLeft', bubbles: true })));
+    const outside = document.createElement('button');
+    outside.textContent = 'Outside';
+    container.appendChild(outside);
+    outside.focus();
+
+    await act(async () => setColumnHost(true));
+    await settle();
+    textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(document.activeElement).toBe(outside);
+    textarea.focus();
+    expect(textarea.selectionStart).toBe(5);
+    expect(textarea.selectionEnd).toBe(5);
+  });
+
+  it('does not reset selection while the person selects or types without a host move', async () => {
+    await mount('/settings/machines');
+    const textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    const setSelectionRange = vi.spyOn(HTMLTextAreaElement.prototype, 'setSelectionRange');
+    try {
+      await act(async () => typeText(textarea, 'hello world'));
+      textarea.setSelectionRange(7, 11, 'backward');
+      setSelectionRange.mockClear();
+      await act(async () => {
+        textarea.dispatchEvent(new Event('select', { bubbles: true }));
+        textarea.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowLeft', shiftKey: true, bubbles: true }));
+        typeText(textarea, 'X');
+      });
+      expect(setSelectionRange).not.toHaveBeenCalled();
+    } finally {
+      setSelectionRange.mockRestore();
+    }
+  });
+
+  it('keeps a backward selection and its direction through a host move', async () => {
+    await mount('/settings/machines');
+    let textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => typeText(textarea, 'hello world'));
+    textarea.setSelectionRange(7, 11, 'backward');
+    await act(async () => {
+      textarea.dispatchEvent(new Event('select', { bubbles: true }));
+      textarea.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowLeft', shiftKey: true, bubbles: true }));
+    });
+
+    await act(async () => setColumnHost(true));
+    await settle();
+    textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(textarea.selectionStart).toBe(7);
+    expect(textarea.selectionEnd).toBe(11);
+    expect(textarea.selectionDirection).toBe('backward');
+  });
+
+  it('keeps one new-question post in flight across a host move and ignores a second Enter', async () => {
+    await mount('/settings/machines');
+    let textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => typeText(textarea, 'One question'));
+    holdPost('/api/help/ask');
+    await act(async () => textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+    await settle();
+    expect(posts).toHaveLength(1);
+
+    await act(async () => setColumnHost(true));
+    await settle();
+    textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(pane().querySelector<HTMLButtonElement>('.composer-send')!.disabled).toBe(true);
+    await act(async () => textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+    expect(posts).toHaveLength(1);
+    await resolveHeldPost();
+    expect(posts).toHaveLength(1);
+  });
+
+  it('keeps one follow-up in flight across a host move, ignores a second Enter, and keeps newer text on success', async () => {
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')], 'answered');
+    await mount('/sessions/s-1', { askSession: 's-ask' });
+    let textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => typeText(textarea, 'First follow-up'));
+    holdPost('/api/help/ask/s-ask/messages');
+    await act(async () => textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+    await settle();
+    expect(posts).toHaveLength(1);
+
+    await act(async () => setColumnHost(true));
+    await settle();
+    textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(pane().querySelector<HTMLButtonElement>('.composer-send')!.disabled).toBe(true);
+    await act(async () => textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+    expect(posts).toHaveLength(1);
+    await act(async () => typeText(textarea, 'Newer follow-up'));
+    await resolveHeldPost();
+    expect(posts).toHaveLength(1);
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Newer follow-up');
+  });
+
+  it('keeps a failed follow-up draft and lets it send again after a host move', async () => {
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')], 'answered');
+    await mount('/sessions/s-1', { askSession: 's-ask' });
+    let textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => typeText(textarea, 'Retry this follow-up'));
+    holdPost('/api/help/ask/s-ask/messages');
+    await act(async () => textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+    await settle();
+    await act(async () => setColumnHost(true));
+    await settle();
+    await resolveHeldPost(503);
+
+    textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(textarea.value).toBe('Retry this follow-up');
+    expect(pane().querySelector<HTMLButtonElement>('.composer-send')!.disabled).toBe(false);
+    await act(async () => textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+    await settle();
+    expect(posts).toHaveLength(2);
+    expect((posts[1].body as { content: string }).content).toBe('Retry this follow-up');
+  });
+
+  it('keeps drafts attached to conversations picked from History', async () => {
+    historyList = { questions: [
+      { id: 's-ask', title: 'Original question', origin: 'Machines', outcome: 'answered', createdAt: AT, sentTo: null },
+      { id: 'other-ask', title: 'Other question', origin: 'Help', outcome: 'answered', createdAt: AT, sentTo: null },
+    ] };
+    ask([said('user', 'Original question'), said('assistant', 'Original answer.')], 'answered');
+    await mount('/sessions/s-1', { askSession: 's-ask' });
+    await act(async () => typeText(pane().querySelector<HTMLTextAreaElement>('textarea')!, 'Original draft'));
+    await click(button('Past conversations')!);
+    const rows = [...container.querySelectorAll<HTMLElement>('[data-guide-history] [data-help-question]')];
+    await click(rows.find((row) => row.dataset.helpQuestion === 'other-ask')!);
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('');
+    await act(async () => typeText(pane().querySelector<HTMLTextAreaElement>('textarea')!, 'Other draft'));
+    await click(button('Past conversations')!);
+    const again = [...container.querySelectorAll<HTMLElement>('[data-guide-history] [data-help-question]')];
+    await click(again.find((row) => row.dataset.helpQuestion === 's-ask')!);
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Original draft');
+  });
+
+  it('uses new question and article handoffs even when another draft exists, including the same question twice', async () => {
+    await mount('/settings/machines');
+    await act(async () => typeText(pane().querySelector<HTMLTextAreaElement>('textarea')!, 'Old draft'));
+    await click(container.querySelector<HTMLElement>('[data-testid="handoff-question"]')!);
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Handed-over question');
+    await act(async () => typeText(pane().querySelector<HTMLTextAreaElement>('textarea')!, 'Edited handoff'));
+    await click(container.querySelector<HTMLElement>('[data-testid="handoff-question"]')!);
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Handed-over question');
+
+    await act(async () => typeText(pane().querySelector<HTMLTextAreaElement>('textarea')!, 'Question draft'));
+    await click(container.querySelector<HTMLElement>('[data-testid="handoff-article"]')!);
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('');
+    expect(pane().querySelector('[data-help-ask-chip]')?.textContent).toContain('Article: A machine shows Offline');
+  });
+
+  it('keeps a deleted handed-over question empty through a move and gives a different handed-over article its chip', async () => {
+    await mount('/settings/machines', { query: 'Delete this handoff' });
+    const textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => typeText(textarea, ''));
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('');
+
+    await click(container.querySelector<HTMLElement>('[data-testid="handoff-article"]')!);
+    await click(button('Remove Article: A machine shows Offline')!);
+    await click(container.querySelector<HTMLElement>('[data-testid="handoff-other-article"]')!);
+    expect(pane().querySelector('[data-help-ask-chip]')?.textContent).toContain('Article: Add a second machine');
+  });
+
+  it('does not carry a new-question draft into Explain', async () => {
+    await mount('/settings/machines');
+    await act(async () => typeText(pane().querySelector<HTMLTextAreaElement>('textarea')!, 'Before explain'));
+    await click(container.querySelector<HTMLElement>('[data-testid="explain-with-draft"]')!);
+    expect(container.querySelector('[data-help-ask-session="s-ask"]')).not.toBeNull();
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('');
+    expect(posts[0]).toMatchObject({ url: '/api/help/ask', body: { content: 'Why?', surface: 'failure-card' } });
+  });
+
+  it('keeps a follow-up draft when the column host disappears', async () => {
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')], 'answered');
+    await mount('/sessions/s-1', { askSession: 's-ask' });
+    await act(async () => typeText(pane().querySelector<HTMLTextAreaElement>('textarea')!, 'Follow-up before column closes'));
+    await act(async () => setColumnHost(true));
+    await settle();
+    await act(async () => setColumnHost(false));
+    await settle();
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Follow-up before column closes');
+  });
+
+  it('does not let an in-flight reply replace New conversation or a newly reopened draft', async () => {
+    await mount('/settings/machines');
+    let textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => typeText(textarea, 'Old in-flight question'));
+    holdPost('/api/help/ask');
+    await act(async () => textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+    await settle();
+    await click(button('New conversation')!);
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.disabled).toBe(false);
+    await resolveHeldPost();
+    expect(container.querySelector('[data-help-ask-session]')).toBeNull();
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.disabled).toBe(false);
+
+    textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => typeText(textarea, 'Question before close'));
+    holdPost('/api/help/ask');
+    await act(async () => textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+    await settle();
+    await click(button('Close assistant')!);
+    await click(container.querySelector<HTMLElement>('[data-testid="open"]')!);
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.disabled).toBe(false);
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('');
+    await act(async () => typeText(pane().querySelector<HTMLTextAreaElement>('textarea')!, 'Newer draft after reopening'));
+    await resolveHeldPost();
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.disabled).toBe(false);
+    expect(container.querySelector('[data-help-ask-session]')).toBeNull();
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Newer draft after reopening');
+  });
+
+  it('shows a late answer after close when the panel has not reopened yet', async () => {
+    await mount('/settings/machines');
+    const textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => typeText(textarea, 'Question before close'));
+    holdPost('/api/help/ask');
+    await act(async () => textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+    await settle();
+    await click(button('Close assistant')!);
+    expect(container.querySelector<HTMLTextAreaElement>('[data-help-pane="ask"] textarea')).toBeNull();
+    await resolveHeldPost();
+    await settle();
+    expect(container.querySelector<HTMLTextAreaElement>('[data-help-pane="ask"] textarea')).toBeNull();
+    await click(container.querySelector<HTMLElement>('[data-testid="open"]')!);
+    expect(container.querySelector('[data-help-ask-session="s-ask"]')).not.toBeNull();
+  });
+
+  it('reuses SessionComposer from WorkspaceView across the side panel, Getting started and help pages, with AskComposer gone', async () => {
+    const helpAskTsx = readWebFile('src/components/help/HelpAsk.tsx');
+    const helpAskCss = readWebFile('src/components/help/HelpAsk.css');
+    const firstRunCss = readWebFile('src/components/FirstRunGuide.css');
+
+    expect(helpAskTsx).toContain("import { SessionComposer } from '../WorkspaceView'");
+    expect(helpAskTsx.match(/<SessionComposer\b/g)).toHaveLength(2);
+    expect(helpAskTsx).not.toContain('AskComposer');
+    expect(helpAskTsx).not.toContain('help-ask-composer');
+    expect(helpAskCss).not.toContain('.help-ask-composer');
+    expect(helpAskCss).not.toContain('.help-ask-send');
+    expect(firstRunCss).not.toContain('.help-ask-composer');
+    expect(helpAskCss).toMatch(/\.help-ask-pane\s*>\s*\.composer-box\s*\{[^}]*margin:\s*8px 16px 12px;/);
+
+    // 1. Assistant side panel (NewAsk and AskConversation)
+    await mount('/settings/machines');
+    expect(pane().querySelector('.composer-box .composer-field textarea.orbit-textarea')).not.toBeNull();
+    expect(pane().querySelector('.composer-box .composer-mirror')).not.toBeNull();
+    expect(pane().querySelector('.help-ask-composer')).toBeNull();
+    await act(async () => root!.unmount());
+    root = null;
+    container.remove();
+
+    // 2. Getting started (/guide, FirstRunGuide): draws SessionComposer and omits the page chip
+    const fixture = JSON.parse(readWebFile('../shared/src/managed-runner-states.fixture.json')) as {
+      states: { name: string; status: ManagedRunnerStatus }[];
+    };
+    const unmapped = fixture.states.find(({ status }) => status.runnerId === null && status.actions.canEnsure)!.status;
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    const guideClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () => {
+      root!.render(
+        <QueryClientProvider client={guideClient}>
+          <MemoryRouter initialEntries={['/guide']}>
+            <FirstRunGuide managed={{ status: unmapped, display: managedRunnerDisplay(unmapped)! }} runners={[]} />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+    });
+    await settle();
+    expect(container.querySelector('.first-run-thread .composer-box textarea.orbit-textarea')).not.toBeNull();
+    expect(container.querySelector('.first-run-thread [data-help-ask-chip]')).toBeNull();
+    expect(container.querySelector('.first-run-thread .help-ask-readonly')?.textContent).toBe('Reads only · asks before changing');
+    await act(async () => root!.unmount());
+    root = null;
+    container.remove();
+
+    // 3. Help question page (/help/questions/:id, HelpQuestionPage)
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')]);
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    const helpClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () => {
+      root!.render(
+        <QueryClientProvider client={helpClient}>
+          <MemoryRouter initialEntries={['/help/questions/s-ask']}>
+            <GuideProvider>
+              <Routes>
+                <Route path="/help/questions/:id" element={<HelpQuestionPage />} />
+              </Routes>
+            </GuideProvider>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+    });
+    await settle();
+    expect(container.querySelector('.help-questions-thread .composer-box textarea.orbit-textarea')).not.toBeNull();
+    expect(container.querySelector('.help-questions-thread .help-ask-readonly')?.textContent).toBe('Reads only · asks before changing');
+  });
+
+  it('offers only text, the context chip, the read-only line and send; model, mode, effort, attachments, paste/drop, slash, references, Optimize and Stop neither appear nor act', async () => {
+    doors = (url) => {
+      if (url === '/api/users/me') {
+        return [
+          200,
+          {
+            id: 'u1',
+            email: 'ada@example.com',
+            name: 'Ada',
+            createdAt: '',
+            role: 'MEMBER',
+            preferences: { promptOptimizer: true, translationEnabled: true, agentLanguage: 'en', userLanguage: 'zh-CN' },
+          },
+        ];
+      }
+      return null;
+    };
+    await mount('/settings/machines');
+    const box = pane().querySelector<HTMLElement>('.composer-box')!;
+    const textarea = box.querySelector<HTMLTextAreaElement>('textarea')!;
+
+    // Only two buttons exist inside the composer: the context chip's remove button and Send.
+    expect([...box.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Remove Settings → Machines',
+      'Send',
+    ]);
+    expect(box.querySelector('[data-help-ask-chip]')).not.toBeNull();
+    expect(box.querySelector('.help-ask-readonly')?.textContent).toBe('Reads only · asks before changing');
+
+    // No model, mode, effort, attachment pickers, usage meters, Optimize, translation tag or Stop.
+    for (const forbidden of [
+      '.composer-model-chip',
+      '.composer-model-pill',
+      '.composer-model-effort',
+      '.orbit-select',
+      '.composer-pill-workspace',
+      '.composer-attach-btn',
+      'input[type="file"]',
+      '.composer-optimize',
+      '.composer-translation-tag',
+      '.plan-usage',
+      '.context-window',
+      '[aria-label="Stop"]',
+    ]) {
+      expect(box.querySelector(forbidden), forbidden).toBeNull();
+    }
+
+    const fetchCallsBefore = vi.mocked(fetch).mock.calls.length;
+
+    // Paste of a file and paste of a session URL do not upload or turn into chips.
+    const png = new File(['png'], 'shot.png', { type: 'image/png' });
+    await act(async () => {
+      const paste = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(paste, 'clipboardData', {
+        value: {
+          getData: (type: string) => (type === 'text/plain' ? 'https://orbit.example/sessions/12345' : ''),
+          items: [{ kind: 'file', type: 'image/png', getAsFile: () => png }],
+        },
+      });
+      textarea.dispatchEvent(paste);
+    });
+    expect(box.querySelector('.composer-attach')).toBeNull();
+
+    // Drag and drop of files are blocked cleanly with no upload or attachment chip.
+    const dragOver = new Event('dragover', { bubbles: true, cancelable: true }) as DragEvent;
+    const transfer = { types: ['Files'], files: [png], dropEffect: 'copy' };
+    Object.defineProperty(dragOver, 'dataTransfer', { value: transfer });
+    await act(async () => {
+      box.dispatchEvent(dragOver);
+    });
+    expect(dragOver.defaultPrevented).toBe(true);
+    expect(transfer.dropEffect).toBe('none');
+
+    const drop = new Event('drop', { bubbles: true, cancelable: true }) as DragEvent;
+    Object.defineProperty(drop, 'dataTransfer', { value: transfer });
+    await act(async () => {
+      box.dispatchEvent(drop);
+    });
+    expect(drop.defaultPrevented).toBe(true);
+    expect(box.querySelector('.composer-attach')).toBeNull();
+
+    // `!` shell prefix, `/` slash commands, `@` mentions and `#` project/task references open no menu and make no queries.
+    for (const sample of ['!ls -la', '/status', '@build-box', '#guide']) {
+      await act(async () => typeText(textarea, sample));
+      await settle();
+      expect(box.classList.contains('composer-box-shell'), sample).toBe(false);
+      expect(box.querySelector('.composer-shell-btn'), sample).toBeNull();
+      expect(box.querySelector('.composer-slash-menu'), sample).toBeNull();
+      expect(box.querySelector('.composer-ref-menu'), sample).toBeNull();
+    }
+
+    // Optimize keyboard shortcuts and Tab trigger no optimizer network request.
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'O', shiftKey: true, ctrlKey: true, bubbles: true, cancelable: true }));
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'O', shiftKey: true, metaKey: true, bubbles: true, cancelable: true }));
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    const extraUrls = vi.mocked(fetch).mock.calls.slice(fetchCallsBefore).map(([u]) => String(u));
+    expect(extraUrls).toEqual([]);
+
+    // Pressing Enter on `/status` sends it literally to the Assistant rather than running a local session command.
+    await act(async () => typeText(textarea, '/status'));
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ url: '/api/help/ask', body: { content: '/status' } });
+
+    // While an answer is being written, Stop still never appears: Send simply disables.
+    await act(async () => root!.unmount());
+    root = null;
+    container.remove();
+    ask([said('user', 'Why is build-box offline?')], 'working');
+    await mount('/', { askSession: 's-ask' });
+    expect(pane().querySelector('[aria-label="Stop"]')).toBeNull();
+    expect(pane().querySelector<HTMLButtonElement>('.composer-send')!.getAttribute('aria-label')).toBe('Send');
+    expect(pane().querySelector<HTMLButtonElement>('.composer-send')!.disabled).toBe(true);
+  });
+
+  it('keeps Enter, Shift+Enter, IME composition guard, 4,000-character limit, working disable, failed-send draft retention and desktop focus on open', async () => {
+    // Prefilled query over 4,000 chars is clamped, and opening the panel focuses the textarea.
+    await mount('/settings/machines', { query: 'q'.repeat(HELP_ASK_QUESTION_CHARS + 250) });
+    let textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(document.activeElement).toBe(textarea);
+    expect(textarea.maxLength).toBe(4_000);
+    expect(textarea.value).toHaveLength(4_000);
+
+    // Typing/pasting more than 4,000 chars clamps to 4,000.
+    await act(async () => typeText(textarea, 'a'.repeat(4_500)));
+    expect(textarea.value).toHaveLength(4_000);
+
+    // Shift+Enter does not send; IME composition Enter does not send.
+    await act(async () => typeText(textarea, 'Line one\nLine two'));
+    await act(async () => {
+      const shiftEnter = new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true });
+      textarea.dispatchEvent(shiftEnter);
+      expect(shiftEnter.defaultPrevented).toBe(false);
+
+      const composingEnter = new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true });
+      textarea.dispatchEvent(composingEnter);
+      expect(composingEnter.defaultPrevented).toBe(false);
+    });
+    expect(posts).toEqual([]);
+    expect(textarea.value).toBe('Line one\nLine two');
+
+    // A failed initial send keeps the user's words in the box; once the server recovers, Enter sends and clears.
+    doors = (url, init) => (url === '/api/help/ask' && init?.method === 'POST' ? [503, { message: 'DeepSeek unavailable' }] : null);
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(posts).toHaveLength(1);
+    expect(textarea.value).toBe('Line one\nLine two');
+
+    doors = () => null;
+    ask([said('user', 'Line one\nLine two'), said('assistant', 'Here is why.')], 'answered');
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(posts).toHaveLength(2);
+    expect(posts[1]).toMatchObject({ url: '/api/help/ask', body: { content: 'Line one\nLine two' } });
+
+    // Now inside AskConversation: focused once ready, follow-up failure keeps text, and working state disables the field & Enter.
+    textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(document.activeElement).toBe(textarea);
+    await act(async () => typeText(textarea, 'Still failing after wake'));
+
+    doors = (url, init) => (url === '/api/help/ask/s-ask/messages' && init?.method === 'POST' ? [503, { message: 'Temporary error' }] : null);
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(textarea.value).toBe('Still failing after wake');
+
+    // Once follow-up succeeds, the conversation moves to `working`, text clears and the composer is disabled.
+    doors = () => null;
+    posts = [];
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(posts).toEqual([{ url: '/api/help/ask/s-ask/messages', body: { content: 'Still failing after wake' } }]);
+    expect(textarea.value).toBe('');
+    expect(textarea.disabled).toBe(true);
+    expect(pane().querySelector<HTMLButtonElement>('.composer-send')!.disabled).toBe(true);
+
+    // Pressing Enter while disabled does nothing.
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(posts).toHaveLength(1);
+  });
+
+  it('never steals focus from another textarea when an answer finishes, while returning focus if focus stayed on body or in the panel', async () => {
+    ask([said('user', 'Why is build-box offline?')], 'working');
+    await mount('/sessions/s-1', { askSession: 's-ask' });
+    const otherTextarea = document.createElement('textarea');
+    otherTextarea.setAttribute('aria-label', 'Session composer');
+    container.appendChild(otherTextarea);
+    otherTextarea.focus();
+    expect(document.activeElement).toBe(otherTextarea);
+
+    // The Assistant's answer arrives while the user is typing in the session's composer.
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')], 'answered');
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: helpAskQuery('s-ask').queryKey });
+    });
+    await settle();
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.disabled).toBe(false);
+    expect(document.activeElement).toBe(otherTextarea);
+
+    // Conversely, if focus stayed on body when an answer finishes, returning focus to the Assistant's box is allowed.
+    const askTextarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    askTextarea.focus();
+    await act(async () => typeText(askTextarea, 'And after that?'));
+    await act(async () => {
+      askTextarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(askTextarea.disabled).toBe(true);
+    document.body.focus();
+
+    ask(
+      [
+        said('user', 'Why is build-box offline?'),
+        said('assistant', 'Wake build-box.'),
+        said('user', 'And after that?'),
+        said('assistant', 'Turn off sleep.'),
+      ],
+      'answered',
+    );
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: helpAskQuery('s-ask').queryKey });
+    });
+    await settle();
+    expect(document.activeElement).toBe(pane().querySelector<HTMLTextAreaElement>('textarea'));
+  });
+
+  it('does not focus on open on a touch device (coarse pointer)', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('pointer: coarse'),
+      media: query,
+      onchange: null,
+      addListener() {},
+      removeListener() {},
+      addEventListener() {},
+      removeEventListener() {},
+      dispatchEvent: () => false,
+    }));
+
+    await mount('/settings/machines');
+    expect(document.activeElement).not.toBe(pane().querySelector('textarea'));
+
+    await act(async () => root!.unmount());
+    root = null;
+    container.remove();
+
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')], 'answered');
+    await mount('/settings/machines', { askSession: 's-ask' });
+    expect(document.activeElement).not.toBe(pane().querySelector('textarea'));
+  });
+
+  it('blocks Enter with Safari IME keyCode 229 and isComposing false from sending a half-written question', async () => {
+    await mount('/settings/machines');
+    const textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => typeText(textarea, '半分'));
+
+    await act(async () => {
+      const safariCommitEnter = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        keyCode: 229,
+        which: 229,
+        isComposing: false,
+        bubbles: true,
+        cancelable: true,
+      });
+      textarea.dispatchEvent(safariCommitEnter);
+      expect(safariCommitEnter.defaultPrevented).toBe(false);
+    });
+    await settle();
+    expect(posts).toEqual([]);
+    expect(textarea.value).toBe('半分');
+
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ url: '/api/help/ask', body: { content: '半分' } });
+  });
+
+  it('sends plain text on Enter after compositionstart with no compositionend when the box was disabled and re-enabled', async () => {
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')], 'answered');
+    await mount('/settings/machines', { askSession: 's-ask' });
+    const textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+
+    await act(async () => {
+      textarea.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    });
+
+    ask(
+      [
+        said('user', 'Why is build-box offline?'),
+        said('assistant', 'Wake build-box.'),
+        said('user', 'Follow-up'),
+      ],
+      'working',
+    );
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: helpAskQuery('s-ask').queryKey });
+    });
+    await settle();
+    expect(textarea.disabled).toBe(true);
+
+    ask(
+      [
+        said('user', 'Why is build-box offline?'),
+        said('assistant', 'Wake build-box.'),
+        said('user', 'Follow-up'),
+        said('assistant', 'Done.'),
+      ],
+      'answered',
+    );
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: helpAskQuery('s-ask').queryKey });
+    });
+    await settle();
+    expect(textarea.disabled).toBe(false);
+
+    posts = [];
+    await act(async () => typeText(textarea, 'Plain question after disable'));
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, isComposing: false, bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(posts).toEqual([{ url: '/api/help/ask/s-ask/messages', body: { content: 'Plain question after disable' } }]);
+  });
+
+  it('moving an open NewAsk GuidePanel into and out of a column host never steals focus from a textarea or button, while opening from its button and moving with focus inside the panel still focus the box', async () => {
+    await mount('/sessions/s-1');
+    // Close and re-open with focus on the opener button itself (as in a real browser click).
+    await click(button('Close assistant')!);
+    const opener = container.querySelector<HTMLButtonElement>('[data-testid="open"]')!;
+    opener.focus();
+    expect(document.activeElement).toBe(opener);
+    await click(opener);
+    expect(document.activeElement).toBe(pane().querySelector('textarea'));
+
+    const otherTextarea = document.createElement('textarea');
+    otherTextarea.setAttribute('aria-label', 'Session composer');
+    const sessionRowBtn = document.createElement('button');
+    sessionRowBtn.type = 'button';
+    sessionRowBtn.textContent = 'Session row';
+    container.append(otherTextarea, sessionRowBtn);
+
+    // 1. Focus on another textarea: host appears and disappears -> focus stays on otherTextarea.
+    otherTextarea.focus();
+    expect(document.activeElement).toBe(otherTextarea);
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(container.querySelector('[data-testid="column-host"]')!.contains(pane())).toBe(true);
+    expect(document.activeElement).toBe(otherTextarea);
+
+    await act(async () => setColumnHost(false));
+    await settle();
+    expect(container.querySelector('[data-testid="column-host"]')).toBeNull();
+    expect(document.activeElement).toBe(otherTextarea);
+
+    // 2. Focus on a button outside the panel: host appears and disappears -> focus stays on sessionRowBtn.
+    sessionRowBtn.focus();
+    expect(document.activeElement).toBe(sessionRowBtn);
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(container.querySelector('[data-testid="column-host"]')!.contains(pane())).toBe(true);
+    expect(document.activeElement).toBe(sessionRowBtn);
+
+    await act(async () => setColumnHost(false));
+    await settle();
+    expect(document.activeElement).toBe(sessionRowBtn);
+
+    // 3. Focus inside the panel when host appears and disappears -> focus is restored to the remounted box.
+    pane().querySelector<HTMLTextAreaElement>('textarea')!.focus();
+    expect(document.activeElement).toBe(pane().querySelector('textarea'));
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(container.querySelector('[data-testid="column-host"]')!.contains(pane())).toBe(true);
+    expect(document.activeElement).toBe(pane().querySelector('textarea'));
+
+    await act(async () => setColumnHost(false));
+    await settle();
+    expect(document.activeElement).toBe(pane().querySelector('textarea'));
+  });
+
+  it('moving an open answered AskConversation GuidePanel into and out of a column host never steals focus from a textarea or button, and keeps focus when it was inside the panel', async () => {
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')], 'answered');
+    await mount('/sessions/s-1', { askSession: 's-ask' });
+    // Close and re-open from focused opener button on an answered conversation.
+    await click(button('Close assistant')!);
+    const opener = container.querySelector<HTMLButtonElement>('[data-testid="open"]')!;
+    opener.focus();
+    await click(opener);
+    expect(document.activeElement).toBe(pane().querySelector('textarea'));
+
+    const otherTextarea = document.createElement('textarea');
+    otherTextarea.setAttribute('aria-label', 'Session composer');
+    const sessionRowBtn = document.createElement('button');
+    sessionRowBtn.type = 'button';
+    sessionRowBtn.textContent = 'Session row';
+    container.append(otherTextarea, sessionRowBtn);
+
+    // 1. Focus on a button outside the panel (stepping through session rows): host appears & disappears -> focus stays on sessionRowBtn.
+    sessionRowBtn.focus();
+    expect(document.activeElement).toBe(sessionRowBtn);
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(container.querySelector('[data-testid="column-host"]')!.contains(pane())).toBe(true);
+    expect(document.activeElement).toBe(sessionRowBtn);
+
+    await act(async () => setColumnHost(false));
+    await settle();
+    expect(document.activeElement).toBe(sessionRowBtn);
+
+    // 2. Focus on another textarea outside the panel: host appears & disappears -> focus stays on otherTextarea.
+    otherTextarea.focus();
+    expect(document.activeElement).toBe(otherTextarea);
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(container.querySelector('[data-testid="column-host"]')!.contains(pane())).toBe(true);
+    expect(document.activeElement).toBe(otherTextarea);
+
+    await act(async () => setColumnHost(false));
+    await settle();
+    expect(document.activeElement).toBe(otherTextarea);
+
+    // 3. Focus inside the panel when host appears & disappears -> focus returns to the remounted box.
+    pane().querySelector<HTMLTextAreaElement>('textarea')!.focus();
+    expect(document.activeElement).toBe(pane().querySelector('textarea'));
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(container.querySelector('[data-testid="column-host"]')!.contains(pane())).toBe(true);
+    expect(document.activeElement).toBe(pane().querySelector('textarea'));
+
+    await act(async () => setColumnHost(false));
+    await settle();
+    expect(document.activeElement).toBe(pane().querySelector('textarea'));
+  });
+
+  it('Up-arrow in the Assistant composer recalls nothing', async () => {
+    for (const key of [
+      'orbit.composerHistory:',
+      'orbit.composerHistory:null',
+      'orbit.composerHistory:undefined',
+      'orbit.composerHistory:s-ask',
+      'orbit.composerHistory:assistant',
+      'orbit.composerHistory:guide',
+    ]) {
+      localStorage.setItem(key, JSON.stringify(['secret session prompt']));
+    }
+
+    await mount('/settings/machines');
+    let textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(textarea.value).toBe('');
+
+    await act(async () => {
+      const up = new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true });
+      textarea.dispatchEvent(up);
+      expect(up.defaultPrevented).toBe(false);
+    });
+    expect(textarea.value).toBe('');
+
+    // Send a question and verify follow-up composer in AskConversation also recalls nothing on Up-arrow.
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')], 'answered');
+    await act(async () => typeText(textarea, 'Why is build-box offline?'));
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await settle();
+
+    textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(textarea.value).toBe('');
+    await act(async () => {
+      const up = new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true });
+      textarea.dispatchEvent(up);
+      expect(up.defaultPrevented).toBe(false);
+    });
+    expect(textarea.value).toBe('');
   });
 });

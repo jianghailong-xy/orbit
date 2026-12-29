@@ -44,11 +44,12 @@ import {
   type VolumeAdmissionRequest,
   type VolumePoolAdmissionRow,
 } from './managed-runner-admission';
+import type { PersistentVolume } from './kube-client';
 import { MANAGED_RUNNER_GATE, managedRunnerDisabledError, type ManagedRunnerGate } from './managed-runner-gate';
 import { MANAGED_RUNNER_PREVIEW_GATE, MANAGED_RUNNER_PREVIEW_OFF, type ManagedRunnerPreviewGate } from './managed-runner-preview-gate';
 import { SANDBOX_NAMESPACE, SERVICE_NAMESPACE, type ManagedRunnerProfile } from './managed-runner-profile';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from './managed-runner-runtime';
-import { volumePoolIdOfClaim } from './managed-runner-resources';
+import { runnerIdOfManagedPvc, volumePoolIdOfClaim } from './managed-runner-resources';
 import { MANAGED_RUNNER_SANDBOX_GATE, MANAGED_RUNNER_SANDBOX_OFF, type ManagedRunnerSandboxGate } from './managed-runner-sandbox-gate';
 import { MANAGED_RUNNER_SERVICES_GATE, MANAGED_RUNNER_SERVICES_OFF, accountServicesEnabled, type ManagedRunnerServicesGate } from './managed-runner-services-gate';
 import { sandboxDeploymentId, sandboxPodOfName, WINDOWS_CONTAINER, WINDOWS_INIT } from './managed-sandbox-pods';
@@ -58,7 +59,9 @@ import { isWindowsSandboxPath } from './windows-sandbox-path';
 const WINDOWS_EXEC_REFUSED: PodAdmissionDecision = { allowed: false, code: 'WINDOWS_EXEC_REFUSED', message: 'The sandbox does not authorize this command.' };
 import { managedRunnerUnavailableReason } from './managed-runner-status';
 import { decideMountPeerPolicyAdmission, sandboxOfMountPeerPolicy, type PolicyAdmissionRequest } from './sandbox-mount-direct';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 import { accountPreviewsEnabled, sandboxOfExposePolicy } from './sandbox-preview';
+import { serviceVolume } from './service-components';
 
 /** A server running managed runners on Docker has no Kubernetes admission webhook to answer. */
 export const MANAGED_RUNNER_ADMISSION_NOT_APPLICABLE = 'MANAGED_RUNNER_ADMISSION_NOT_APPLICABLE';
@@ -181,13 +184,16 @@ export async function reviewPodAdmission(
   return decidePodAdmission(request, mappings, podAdmissionPolicy(profile), pool);
 }
 
+const DELETED_MAPPING_SELECT = { runnerId: true, managementState: true, pvcUid: true, pvUid: true, podUid: true } as const;
+
 /**
  * The guard's second configuration (deploy/managed-runner/admission/volume-pool-admission-webhook.template.json): the
- * manager's claim deletes in the runners' namespace and its PV updates, each with the pool row it names resolved in
- * the database — a claim by the row id in its name, a PV by its own UID — never from the object's labels.
+ * manager's claim deletes in the runners' namespace and its PV updates, each with the pool row or the mapping it names
+ * resolved in the database — a claim by the id in its name, a PV by its own UID or by the runner's claim it is bound
+ * to — never from the object's labels.
  */
 export async function reviewVolumePoolAdmission(
-  prisma: Pick<PrismaService, 'managedVolumePool'>,
+  prisma: Pick<PrismaService, 'managedVolumePool' | 'managedRunner'>,
   profile: ManagedRunnerProfile,
   request: VolumeAdmissionRequest,
 ): Promise<PodAdmissionDecision> {
@@ -196,12 +202,17 @@ export async function reviewVolumePoolAdmission(
   if (request.resource?.resource === 'persistentvolumeclaims') {
     const id = request.userInfo?.username === policy.managerUsername ? volumePoolIdOfClaim(request.name) : null;
     const row = id ? await prisma.managedVolumePool.findFirst({ where: { id, ...location }, select: VOLUME_POOL_ADMISSION_SELECT }) : null;
-    return decideVolumePoolClaimDelete(request, row, policy);
+    const runnerId = request.userInfo?.username === policy.managerUsername ? runnerIdOfManagedPvc(request.name ?? '') : null;
+    const mapping = runnerId ? await prisma.managedRunner.findFirst({ where: { runnerId, ...location }, select: DELETED_MAPPING_SELECT }) : null;
+    return decideVolumePoolClaimDelete(request, row, policy, mapping);
   }
   if (request.resource?.resource === 'persistentvolumes') {
     const uid = request.userInfo?.username === policy.managerUsername ? request.oldObject?.metadata?.uid : undefined;
     const row = uid ? await prisma.managedVolumePool.findFirst({ where: { pvUid: uid, ...location }, select: VOLUME_POOL_ADMISSION_SELECT }) : null;
-    return decideVolumePoolPvUpdate(request, row, policy);
+    const claim = uid ? (request.oldObject as PersistentVolume).spec?.claimRef?.name : undefined;
+    const runnerId = claim ? runnerIdOfManagedPvc(claim) : null;
+    const mapping = runnerId ? await prisma.managedRunner.findFirst({ where: { runnerId, ...location, managementState: 'DELETING' }, select: DELETED_MAPPING_SELECT }) : null;
+    return decideVolumePoolPvUpdate(request, row, policy, mapping);
   }
   return { allowed: false, code: 'UNEXPECTED_RESOURCE', message: `the volume guard reviews claims and PVs, not ${request.resource?.resource ?? 'nothing'}` };
 }
@@ -300,7 +311,7 @@ export async function reviewExposePolicyAdmission(
       where: { id: sandboxId, deploymentId },
       select: {
         deploymentId: true, kind: true, state: true,
-        account: { select: { preferences: true } },
+        account: { select: { preferences: true, user: { select: { preferences: true } } } },
         _count: { select: { routes: { where: { revokedAt: null } } } },
       },
     })
@@ -333,7 +344,7 @@ export async function reviewPolicyAdmission(
 
 /** Pod admission in `orbit-cloud-services`, backed by the `ManagedService` row in PostgreSQL. */
 export async function reviewServicePodAdmission(
-  prisma: Pick<PrismaService, 'managedService'>,
+  prisma: Pick<PrismaService, 'managedService' | 'managedServiceRelease'>,
   profile: ManagedRunnerProfile,
   gate: Pick<ManagedRunnerServicesGate, 'enabled'>,
   request: PodAdmissionRequest,
@@ -348,18 +359,20 @@ export async function reviewServicePodAdmission(
         deploymentId: true,
         state: true,
         queuedFrom: true,
-        sourceKind: true,
-        imageRef: true,
-        imageDigest: true,
         pvcName: true,
+        folders: true,
+        targetReleaseId: true,
+        currentReleaseId: true,
         reservedCpu: true,
         reservedMemoryMiB: true,
         reservedEphemeralMiB: true,
         reservedPods: true,
+        backupPodClaim: true,
+        backupPodWrites: true,
       },
     })
     : null;
-  return decideServicePodAdmission(request, row, {
+  return decideServicePodAdmission(request, row && { ...row, ...await serviceVolume(prisma, row) }, {
     sandbox: profile.sandbox,
     services: profile.services,
     deploymentId: sandboxDeploymentId(profile),
@@ -369,7 +382,7 @@ export async function reviewServicePodAdmission(
 
 /** `pods/exec` admission for service configuration and sandbox promotion. */
 export async function reviewServiceExecAdmission(
-  prisma: Pick<PrismaService, 'managedService'>,
+  prisma: Pick<PrismaService, 'managedService' | 'managedServiceRelease'>,
   profile: ManagedRunnerProfile,
   gate: Pick<ManagedRunnerServicesGate, 'enabled'>,
   request: PodAdmissionRequest,
@@ -381,10 +394,14 @@ export async function reviewServiceExecAdmission(
   const row = named && named.kind !== 'unpack'
     ? await prisma.managedService.findUnique({
       where: { id: named.id },
-      select: { deploymentId: true, state: true, podName: true, sourceKind: true },
+      select: {
+        id: true, deploymentId: true, state: true, podName: true,
+        pvcName: true, folders: true, targetReleaseId: true, currentReleaseId: true, backupPodClaim: true,
+      },
     })
     : null;
-  return decideServiceExecAdmission(request, row, {
+  const volume = row && named?.kind === 'copy' ? await serviceVolume(prisma, row) : undefined;
+  return decideServiceExecAdmission(request, row && { ...row, volume }, {
     services: profile.services,
     deploymentId,
     enabled: gate.enabled,
@@ -410,7 +427,7 @@ export async function reviewServiceExposePolicyAdmission(
       select: {
         deploymentId: true,
         state: true,
-        account: { select: { preferences: true } },
+        account: { select: { preferences: true, user: { select: { preferences: true } } } },
         _count: { select: { routes: { where: { revokedAt: null } } } },
       },
     })
@@ -448,6 +465,7 @@ export async function reviewServiceExposePolicyAdmission(
 @MachineProtocol()
 @UseGuards(ManagedRunnerAdmissionGuard)
 @Controller('managed-runner/admission')
+@ReadsNeither()
 export class ManagedRunnerAdmissionController {
   constructor(
     private readonly prisma: PrismaService,

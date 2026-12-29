@@ -128,7 +128,7 @@ test('managed runner manager: unique mapping and idempotent reconciliation again
   }
   type World = ReturnType<typeof world>;
 
-  const mappingOf = async (ownerId: string): Promise<ManagedRunner> => (await db.managedRunner.findUnique({ where: { ownerId } }))!;
+  const mappingOf = async (ownerId: string): Promise<ManagedRunner> => (await db.managedRunner.findFirst({ where: { ownerId } }))!;
   const countsOf = async (ownerId: string) => ({
     mappings: await db.managedRunner.count({ where: { ownerId } }),
     runners: await db.runner.count({ where: { ownerId } }),
@@ -595,10 +595,11 @@ test('managed runner manager: unique mapping and idempotent reconciliation again
       `SELECT conname, confdeltype FROM pg_constraint WHERE conrelid = 'managed_runner'::regclass AND contype = 'f' ORDER BY conname`,
     );
     assert.deepEqual(references.rows, [
+      { conname: 'managed_runner_assigned_to_fkey', confdeltype: 'n' },
       { conname: 'managed_runner_default_workspace_fkey', confdeltype: 'r' },
       { conname: 'managed_runner_owner_id_fkey', confdeltype: 'r' },
       { conname: 'managed_runner_runner_fkey', confdeltype: 'r' },
-    ], 'every reference from the mapping restricts deletion; none cascades');
+    ], 'every reference from the mapping restricts deletion, and a deleted member only leaves the machine nobody’s; none cascades');
     await assert.rejects(sql.query('DELETE FROM runner WHERE id = $1', [mapping.runnerId]), (e: { code?: string; constraint?: string }) =>
       e.code === '23503' && /^managed_runner_/.test(e.constraint ?? ''));
     await assert.rejects(sql.query('DELETE FROM workspace WHERE id = $1', [legacy.id]), (e: { code?: string }) => e.code === '23503');

@@ -34,9 +34,11 @@ import { RunnerBrowserPage } from './pages/RunnerBrowserPage';
 import { GeneralSettingsPage } from './pages/settings/GeneralPage';
 import { NotificationsSettingsPage } from './pages/settings/NotificationsPage';
 import { SandboxesSettingsPage } from './pages/settings/SandboxesPage';
+import { TeamAuditLogPage } from './pages/settings/TeamAuditLogPage';
 import { ServicesSettingsPage } from './pages/settings/ServicesPage';
 import { AppearanceSettingsPage } from './pages/settings/AppearancePage';
 import { StorageSettingsPage } from './pages/drive/StoragePage';
+import { TeamMembersPage, TeamPushPage, TeamVisibilityPage } from './pages/settings/TeamPages';
 import { ModelRoutingPage } from './pages/settings/ModelRoutingPage';
 import { StorageFilesPage } from './pages/drive/StorageFilesPage';
 import { AdminUsersPage } from './pages/AdminUsersPage';
@@ -51,9 +53,12 @@ import { AdminSandboxesPage } from './pages/AdminSandboxesPage';
 import { AdminServicesPage } from './pages/AdminServicesPage';
 import { ProviderConnectPage, ProviderPickPage } from './pages/ProviderConnectPage';
 import { ProviderPoolPage } from './pages/ProviderPoolPage';
+import { TeamMachineSetup } from './components/accounts/TeamAdminOnly';
+import { AccountWaitingPage } from './pages/AccountWaitingPage';
 import { CliLoginPage } from './pages/CliLoginPage';
 import { GuidePanel } from './components/GuidePanel';
 import { HelpDrawer } from './components/HelpDrawer';
+import { TeamInvitePage } from './pages/TeamInvitePage';
 import { EnrollPage } from './pages/EnrollPage';
 import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
@@ -67,6 +72,7 @@ import { ProjectDetailPage, ProjectsPage } from './pages/ProjectsPage';
 import { SharedLinksPage } from './pages/SharedLinksPage';
 import { AccessTokensPage } from './pages/AccessTokensPage';
 import { SecretsPage } from './pages/SecretsPage';
+import { DingTalkConnectGroupPage } from './pages/DingTalkConnectGroupPage';
 import { DingTalkIntegrationPage } from './pages/DingTalkIntegrationPage';
 import { FeishuConnectGroupPage } from './pages/FeishuConnectGroupPage';
 import { FeishuIntegrationPage } from './pages/FeishuIntegrationPage';
@@ -385,6 +391,9 @@ export function App() {
           )
         }
       />
+      {/* The link in a team invitation, whose token is after the `#`: the page says itself when to sign in, and keeps the
+          token through it. */}
+      <Route path="/team-invite" element={<TeamInvitePage />} />
       {/* The browser half of `orbit login`, signed in like /enroll: approving issues the terminal a
           personal access token for this account. */}
       <Route
@@ -421,7 +430,7 @@ export function App() {
             <Route path="model-tiers" element={<AdminModelTiersPage />} />
             {/* The largest sandbox (docs/sandbox-design.md §5): not found on a server without sandboxes. */}
             <Route path="sandboxes" element={<SandboxesGate notFound={notFound}><AdminSandboxesPage /></SandboxesGate>} />
-            <Route path="services" element={<ServicesGate notFound={notFound}><AdminServicesPage /></ServicesGate>} />
+            <Route path="apps" element={<ServicesGate notFound={notFound}><AdminServicesPage /></ServicesGate>} />
             <Route path="integrations" element={<AdminIntegrationsPage />} />
             <Route path="help-feedback" element={<AdminHelpFeedbackPage />} />
             <Route path="integrations/github" element={<AdminGithubPage />} />
@@ -440,7 +449,7 @@ export function App() {
             <Route path="storage/:kind/:id" element={<DriveGate notFound={notFound}><StorageFilesPage /></DriveGate>} />
             {/* The account's Orbit Cloud sandboxes (docs/sandbox-design.md §9): not found on a server without them. */}
             <Route path="sandboxes" element={<SandboxesGate notFound={notFound}><SandboxesSettingsPage /></SandboxesGate>} />
-            <Route path="services" element={<ServicesGate notFound={notFound}><ServicesSettingsPage /></ServicesGate>} />
+            <Route path="apps" element={<ServicesGate notFound={notFound}><ServicesSettingsPage /></ServicesGate>} />
             <Route path="profile" element={<ProfilePage />} />
             {/* Old account-settings link, now Profile. Keep the redirect so existing
                 bookmarks/deep links don't 404. */}
@@ -451,6 +460,8 @@ export function App() {
             <Route path="access-tokens" element={<AccessTokensPage />} />
             {/* Every copy of a secret on a machine, and the saved secrets (project "Secrets management page"). */}
             <Route path="secrets" element={<SecretsPage />} />
+            {/* A team's audit log (docs/team-design.md §8), for its owners and admins. */}
+            <Route path="team/audit-log" element={<TeamAuditLogPage />} />
             {/* The Routing report's old address: it is on Providers → Model routing now, its view and filters kept. */}
             <Route path="routing-report" element={<KeepQueryRedirect to="/settings/providers/routing" />} />
             {/* The account's own Feishu or Lark app (docs/feishu-bot-design.md §4.1, §4.2). */}
@@ -459,6 +470,12 @@ export function App() {
             <Route path="integrations/feishu/connect-group" element={<FeishuConnectGroupPage />} />
             {/* The account's own DingTalk app (docs/design/dingtalk-bot.md). */}
             <Route path="integrations/dingtalk" element={<DingTalkIntegrationPage />} />
+            <Route path="integrations/dingtalk/connect-group" element={<DingTalkConnectGroupPage />} />
+            {/* The team's own part: a personal account has none, and these lead to General there. */}
+            <Route path="team" element={<Navigate to="/settings/team/members" replace />} />
+            <Route path="team/members" element={<TeamMembersPage />} />
+            <Route path="team/visibility" element={<TeamVisibilityPage />} />
+            <Route path="team/github" element={<TeamPushPage />} />
             {/* The account's GitHub connection (docs/github-workspace-design.md §8). */}
             <Route path="integrations/github" element={<GithubIntegrationPage />} />
             {/* Adding a machine from Settings stays in Settings; a new account's first sign-in still lands on the welcome card at /runners/register. */}
@@ -545,6 +562,15 @@ export function App() {
             <Route path="files/*" element={<FilesRedirect />} />
             {/* The Waiting on you inbox is gone; its old address opens the session that filed the request. */}
             <Route path="waiting" element={<OwnerRequestRedirect />} />
+            {/* What waits on a person in several accounts, from the account menu (docs/mocks/team-accounts ⑦). */}
+            <Route
+              path="account/waiting"
+              element={
+                <DocView>
+                  <AccountWaitingPage />
+                </DocView>
+              }
+            />
             {/* The Following page is gone; its old address opens home. */}
             <Route path="following" element={<Navigate to="/" replace />} />
             <Route
@@ -695,7 +721,7 @@ export function App() {
               path="runners/register"
               element={
                 <FlushView>
-                  <RunnerRegisterGuide />
+                  <TeamMachineSetup><RunnerRegisterGuide /></TeamMachineSetup>
                 </FlushView>
               }
             />

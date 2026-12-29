@@ -264,9 +264,9 @@ func runShellStopSession(t *testing.T, engine shellStopEngine, s *shellStopSessi
 }
 
 // longShellCommand is a `!` command that would run for 30 seconds: a shell with a child of its own, whose two pids it
-// writes to pidFile once both exist.
+// writes to pidFile once both exist and it has printed `started`: a test stops it as soon as it can read them.
 func longShellCommand(pidFile string) string {
-	return fmt.Sprintf(`sleep 30 & echo "$$ $!" > %[1]s.tmp; mv %[1]s.tmp %[1]s; echo started; wait; echo finished-on-its-own`, pidFile)
+	return fmt.Sprintf(`sleep 30 & echo started; echo "$$ $!" > %[1]s.tmp; mv %[1]s.tmp %[1]s; wait; echo finished-on-its-own`, pidFile)
 }
 
 // awaitShellPIDs waits for the command to have started, and returns the pids it wrote.

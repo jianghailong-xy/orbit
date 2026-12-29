@@ -13,6 +13,7 @@ import { derivedDoneRecord, NO_REOPEN_RECORD, readDerivedProjectStatusWrite } fr
 import { readDeliveredIdentity } from './project-integration-job';
 import { prerequisiteLandedOtherwiseSql } from '../tasks/task-dependencies';
 import { DELIVERY_REVIEW_KIND, deliveryReviewKey } from './project-open-item';
+import { endStagingAfterDone } from './settled-project-staging';
 
 /**
  * The repair of what §12.15 P-M1's first reading wrote, run on every start of the API server after the
@@ -276,6 +277,7 @@ export async function storeDoneOverOpen(prisma: PrismaService, ownerId: string, 
     },
     data: { ...derivedDoneRecord(decision.seal), ...NO_REOPEN_RECORD },
   });
+  if (written.count === 1) await endStagingAfterDone(prisma, projectId);
   return { decision, wrote: written.count === 1 };
 }
 

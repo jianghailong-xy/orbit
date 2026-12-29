@@ -4,10 +4,13 @@ import { Inject, Injectable, Logger, Optional, type OnApplicationBootstrap, type
 import { HttpAdapterHost, type ModuleRef } from '@nestjs/core';
 import type { Prisma, PrismaClient } from '@prisma/client';
 
+import { ACCOUNT_OFF } from '../auth/disabled-accounts';
 import { serviceKubeClientFromProfile } from './kube-http-client';
 import type { ManagedRunnerRuntime } from './managed-runner-runtime';
 import { RegistryImageResolver } from './sandbox-registry';
 import type { SandboxRuntime } from './sandbox-worker';
+import { S3ServiceBackupBucket, type ServiceBackupConfig } from './service-backup-bucket';
+import { SERVICE_BACKUPS, ServiceBackups } from './service-backups';
 import { ServiceLifecycle } from './service-lifecycle';
 
 export const SERVICE_LIFECYCLE = Symbol('SERVICE_LIFECYCLE');
@@ -20,8 +23,8 @@ export function createServiceLifecycle(
   runtime: ManagedRunnerRuntime | null,
   sandboxes: SandboxRuntime | null,
   enabled: boolean,
-  allowlist: string | undefined,
   moduleRef: Pick<ModuleRef, 'get'>,
+  backups = false,
 ): ServiceLifecycle | null {
   if (!runtime?.available) return null;
   const profile = runtime.profile;
@@ -30,14 +33,11 @@ export function createServiceLifecycle(
     return new ServiceLifecycle(prisma, serviceKubeClientFromProfile(profile), sandboxes.lifecycle.kube,
       profile.sandbox, profile.environmentId, new RegistryImageResolver(), {
         enabled: enabled && !!profile.sandbox.preview,
-        allowlist: new Set((allowlist ?? '').split(',').map((email) => email.trim().toLowerCase()).filter(Boolean)),
-        notifyCrashLoop: async (row) => {
+        backups,
+        notify: async (accountId, { serviceId, kind, title, message }) => {
           const { PushService } = await import('../push/push.service.js');
-          await moduleRef.get(PushService, { strict: false }).notifyOwner(row.accountId, {
-            title: 'Hosted service stopped',
-            message: `${row.name} stopped after five Pod failures in ten minutes.`,
-            priority: 'normal',
-          });
+          const sent = await moduleRef.get(PushService, { strict: false }).notifyOwner(accountId, { title, message, priority: 'normal' });
+          if (!sent.delivered) log.warn(`The ${kind} notice of hosted service ${serviceId} reached no device: ${sent.reason}.`);
         },
       });
   } catch {
@@ -46,7 +46,12 @@ export function createServiceLifecycle(
   }
 }
 
-/** No session, idle or TTL sweep. Each pass visits live Pods, incomplete work and disabled accounts. */
+/** Null while hosted services are off, or the bucket's settings are not there. */
+export function createServiceBackups(lifecycle: ServiceLifecycle | null, config: ServiceBackupConfig | null): ServiceBackups | null {
+  return lifecycle && config ? new ServiceBackups(lifecycle, new S3ServiceBackupBucket(config)) : null;
+}
+
+/** No session, idle or TTL sweep. Each pass visits live Pods, incomplete work, crash loops due a retry, stops not yet told, volumes to delete and disabled accounts. */
 export class ServiceSweep {
   constructor(private readonly lifecycle: ServiceLifecycle) {}
 
@@ -57,7 +62,10 @@ export class ServiceSweep {
       deletedAt: null,
       OR: [
         { state: { notIn: ['STOPPED', 'FAILED', 'CRASH_LOOP'] } },
-        { account: { disabledAt: { not: null } } },
+        { state: 'CRASH_LOOP', nextRetryAt: { lte: this.lifecycle.now() } },
+        { state: { in: ['STOPPED', 'FAILED', 'CRASH_LOOP'] }, stopNoticeAt: null },
+        { retiredPvcNames: { isEmpty: false } },
+        { account: ACCOUNT_OFF },
         { stopReason: { in: ['ACCOUNT_DISABLED', 'ACCOUNT_DELETED'] } },
       ],
     } satisfies Prisma.ManagedServiceWhereInput;
@@ -79,26 +87,33 @@ export class ServiceSweep {
 @Injectable()
 export class ServiceSweepHost implements OnApplicationBootstrap, OnModuleDestroy {
   private closed = false;
-  private timer?: ReturnType<typeof setTimeout>;
-  private pass?: Promise<void>;
+  private readonly timers = new Set<ReturnType<typeof setTimeout>>();
+  private readonly passes = new Map<string, Promise<void>>();
 
   constructor(
     @Optional() @Inject(SERVICE_LIFECYCLE) private readonly lifecycle: ServiceLifecycle | null,
     @Optional() private readonly adapterHost?: HttpAdapterHost,
+    @Optional() @Inject(SERVICE_BACKUPS) private readonly backups: ServiceBackups | null = null,
   ) {}
 
   onApplicationBootstrap(): void {
     if (!this.lifecycle) return;
     const sweep = new ServiceSweep(this.lifecycle);
-    const run = () => {
+    const loop = (what: string, work: () => Promise<void>) => {
       if (this.closed) return;
-      this.pass = sweep.sweep()
-        .catch(() => log.error('The hosted services sweep failed.'))
+      this.passes.set(what, work()
+        .catch(() => log.error(`The ${what} sweep failed.`))
         .finally(() => {
           if (this.closed) return;
-          this.timer = setTimeout(run, POLL_MS);
-          this.timer.unref();
-        });
+          const timer = setTimeout(() => { this.timers.delete(timer); loop(what, work); }, POLL_MS);
+          timer.unref();
+          this.timers.add(timer);
+        }));
+    };
+    const run = () => {
+      loop('hosted services', () => sweep.sweep());
+      // Its own loop, so that neither waits for the other.
+      if (this.backups) loop('service backups', () => this.backups!.sweep());
     };
     const server = this.adapterHost?.httpAdapter?.getHttpServer() as Server | undefined;
     if (!server || server.listening) run();
@@ -107,7 +122,8 @@ export class ServiceSweepHost implements OnApplicationBootstrap, OnModuleDestroy
 
   async onModuleDestroy(): Promise<void> {
     this.closed = true;
-    clearTimeout(this.timer);
-    await this.pass;
+    for (const timer of this.timers) clearTimeout(timer);
+    await this.backups?.close();
+    await Promise.all(this.passes.values());
   }
 }

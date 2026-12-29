@@ -413,4 +413,44 @@ class SessionRunStartTest {
         assertEquals(emptyList<String>(), SessionRunStart.blockerSourceLines(JsonObject(blocker + ("kind" to JsonPrimitive("MERGE_REFUSED")))) { null })
         assertEquals("Its baseline is a branch that doesn't exist yet", SessionRunStart.refusalProse("FIX_REF").first)
     }
+
+    // A team's session that waits for a sign-in of the member who asked for it (docs/team-design.md §6.2).
+
+    private val rule = "Not signed in to Claude Code on this runner. A session runs only on a login of the member who asked for it, "
+    private val theirsToEnd = rule + "never on another member's. It starts once they sign in on the runner's page, or with one of the team's keys."
+    private fun held(error: String, status: String = "PENDING", taskId: String? = null) =
+        JsonObject(session(status, error, taskId = taskId) + ("requestedById" to JsonPrimitive("u1")))
+
+    @Test fun aWaitForTheRequestersSignInIsTheServersWordsAndTheirsAloneToEnd() {
+        for (taskId in listOf(null, "task-1")) {
+            val mine = SessionRunStart.card(held(theirsToEnd, taskId = taskId), readerId = "u1", engine = "claude")!!
+            assertEquals("Waiting for a sign-in", mine.title)
+            assertEquals("" to theirsToEnd, mine.why to mine.body)
+            assertEquals(listOf(SessionRunStart.Action(SessionRunStart.Kind.OPEN_RUNNER, "Open the runner")), mine.actions)
+            assertNull(mine.footer)
+            for (reader in listOf("u2", null)) {
+                val theirs = SessionRunStart.card(held(theirsToEnd, taskId = taskId), readerId = reader, engine = "claude")!!
+                assertEquals(mine.copy(actions = emptyList()), theirs)
+            }
+        }
+    }
+
+    @Test fun aWaitNoSignInEndsOffersNothing() {
+        for (end in listOf("and nobody asked for this one. It starts with one of the team's keys.",
+            "and this runner is another member's own. It starts with one of the team's keys, or on another machine.")) {
+            val card = SessionRunStart.card(held(rule + end), readerId = "u1", engine = "claude")!!
+            assertEquals("Waiting for a sign-in", card.title)
+            assertEquals(rule + end, card.body)
+            assertEquals(emptyList<SessionRunStart.Action>(), card.actions)
+        }
+    }
+
+    @Test fun anySignedOutRunOfAPersonalAccountReadsAsItDid() {
+        val said = "Not signed in to Claude Code on this runner"
+        for (status in listOf("PENDING", "FAILED")) {
+            val card = SessionRunStart.card(held(said, status), readerId = "u1", engine = "claude")!!
+            assertNull(card.title)
+            assertEquals(listOf(SessionRunStart.Kind.OPEN_PROVIDERS, SessionRunStart.Kind.SEND_IT_AGAIN), card.actions.map { it.kind })
+        }
+    }
 }

@@ -25,12 +25,12 @@ const MONITORING = [
   'deploy/monitoring/alloy/config.alloy',
   'deploy/monitoring/alloy/log-targets.sh',
   'deploy/monitoring/alloy/run.sh',
-  'deploy/monitoring/grafana/dashboards/ceph.json',
-  'deploy/monitoring/grafana/dashboards/database.json',
-  'deploy/monitoring/grafana/dashboards/edge.json',
-  'deploy/monitoring/grafana/dashboards/host.json',
-  'deploy/monitoring/grafana/dashboards/overview.json',
-  'deploy/monitoring/grafana/dashboards/runners-sessions.json',
+  'deploy/monitoring/grafana/dashboards/infrastructure/ceph.json',
+  'deploy/monitoring/grafana/dashboards/infrastructure/database.json',
+  'deploy/monitoring/grafana/dashboards/infrastructure/edge.json',
+  'deploy/monitoring/grafana/dashboards/infrastructure/host.json',
+  'deploy/monitoring/grafana/dashboards/orbit/overview.json',
+  'deploy/monitoring/grafana/dashboards/orbit/runners-sessions.json',
   'deploy/monitoring/grafana/provisioning/alerting/contact-points.yml',
   'deploy/monitoring/grafana/provisioning/alerting/policies.yml',
   'deploy/monitoring/grafana/provisioning/alerting/rules.yml',
@@ -97,7 +97,11 @@ case "$side $*" in
     printf '{\n  "Ref": "%s",\n  "Descriptor": {\n    "digest": "sha256:%s"\n  }\n}\n' "$5" "$(printf %s "$5" | sha256sum | cut -c1-64)" ;;
   "build info --format "*) [ -n "${'$'}{FAKE_UNTRUSTED:-}" ] || echo "$FAKE_REGISTRY_NAME false"; echo "docker.io true" ;;
   "build inspect --format {{.Image}} orbit-web") echo "sha256:${'0'.repeat(64)}" ;;
-  "build push "*) echo "$2" >>"$FAKE_REGISTRY" ;;
+  # A registry that refuses the first pushes a case counts in the file FAKE_PUSH_REFUSALS, as during its hourly prune.
+  "build push "*)
+    left="$(cat "${'$'}{FAKE_PUSH_REFUSALS:-/dev/null}")"
+    if [ "${'$'}{left:-0}" -gt 0 ]; then echo $((left - 1)) >"$FAKE_PUSH_REFUSALS"; echo "unsupported: The operation is unsupported." >&2; exit 1; fi
+    echo "$2" >>"$FAKE_REGISTRY" ;;
   # The build host's disk, where a case gives it one: its images (FAKE_LOCAL_IMAGES), the ones a container uses
   # (FAKE_IN_USE), and its free KiB (FAKE_FREE_KB), which each removal and prune adds to as the case says.
   "build image ls --format "*) cat "$FAKE_LOCAL_IMAGES" 2>/dev/null || true ;;
@@ -1570,11 +1574,20 @@ test('publishing the hosted runners\' image refuses what is no release, and push
   assert.notEqual(run.status, 0, run.output);
   assert.match(run.stderr, /reports version "managed-0000000", not 0\.3\.0\. Nothing was pushed/);
   assert.deepEqual(pushed(run), []);
+  // A registry that takes no push for a while is asked again, up to 40 times; one that never does fails the publish.
+  const refusals = path.join(fixture.checkout, '..', 'refusals');
+  const refused = { FAKE_PUSH_REFUSALS: refusals, ORBIT_PUSH_RETRY_SECONDS: '0' };
+  writeFileSync(refusals, '99');
+  run = fixture.run(PUBLISH, ['v0.3.0'], refused);
+  assert.notEqual(run.status, 0, run.output);
+  assert.match(run.stderr, /error: could not push \S+orbit-cloud-runner:0\.3\.0/);
+  assert.equal(pushed(run).length, 40);
   // And --no-cache reaches the build.
-  run = fixture.run(PUBLISH, ['v0.3.0', '--no-cache']);
+  writeFileSync(refusals, '2');
+  run = fixture.run(PUBLISH, ['v0.3.0', '--no-cache'], refused);
   assert.equal(run.status, 0, run.output);
   assert.ok(run.build.some((call) => call.args.startsWith('build --no-cache --provenance=false -f ')), run.output);
-  assert.deepEqual(pushed(run).map((call) => call.args), [`push ${REGISTRY}/orbit-cloud-runner:0.3.0`]);
+  assert.deepEqual(pushed(run).map((call) => call.args), Array(3).fill(`push ${REGISTRY}/orbit-cloud-runner:0.3.0`));
 
   // The local tag is origin's: the publish above went on (its tags were pushed to origin first). The same tag, in the
   // registry with its label, is left as it is.

@@ -1,5 +1,6 @@
 import { ERROR_ARTICLE, parseRunFailureKind, type HelpArticle, type HelpAskMessage, type UiLanguage, type HelpAskPage } from '@orbit/shared';
 import { uiTranslator } from '../common/ui-language';
+import { EventStream } from '../wiki-worker/wiki-model-client';
 
 // One Ask answer on the server's own DeepSeek key (help-ask.ts): the prompt and the call. The rules are the ones a
 // session-based Ask was told (runner-go help_ask.go helpAskSystemPrompt), with the articles and the account state
@@ -7,8 +8,8 @@ import { uiTranslator } from '../common/ui-language';
 
 /** How long one answer may take, all of it. */
 export const HELP_ASK_ANSWER_TIMEOUT_MS = 90_000;
-/** Room for the answer: a few sentences or a short list of steps, and its sources. */
-const MAX_TOKENS = 1_500;
+/** Room for the answer: a few sentences or a short list of steps, its sources, and a drafted report (§4.9). */
+const MAX_TOKENS = 3_000;
 
 /** Why an answer did not come, in words the person reads under their question. */
 export class HelpAskAnswerFailed extends Error {}
@@ -86,10 +87,14 @@ export function helpAskChatMessages(messages: readonly HelpAskMessage[]): { role
   return messages.filter((m) => (m.role === 'user' || m.classifiedContext) && !m.error && m.text.trim() !== '').map((m) => ({ role: m.role, content: m.text }));
 }
 
-/** Ask DeepSeek. Resolves to the answer's Markdown; rejects with HelpAskAnswerFailed. */
+/**
+ * Ask DeepSeek. `onText` hears the answer so far each time it grows. Resolves to the whole answer's Markdown; rejects
+ * with HelpAskAnswerFailed, also when the answer stops part-way.
+ */
 export async function askDeepSeek(
   input: { library: string; context: string; messages: readonly HelpAskMessage[]; language?: UiLanguage },
   env: NodeJS.ProcessEnv = process.env,
+  onText?: (text: string) => void,
 ): Promise<string> {
   const { t } = uiTranslator(input.language ?? 'en');
   const apiKey = env.DEEPSEEK_API_KEY?.trim();
@@ -105,6 +110,7 @@ export async function askDeepSeek(
         model: env.DEEPSEEK_MODEL || 'deepseek-chat',
         temperature: 0.2,
         max_tokens: MAX_TOKENS,
+        stream: true,
         messages: [
           { role: 'system', content: input.library },
           { role: 'system', content: input.context },
@@ -120,8 +126,29 @@ export async function askDeepSeek(
     await resp.body?.cancel().catch(() => undefined);
     throw new HelpAskAnswerFailed(t('server.helpAskBadStatus', { status: String(resp.status) }));
   }
-  const data = (await resp.json().catch(() => null)) as { choices?: { message?: { content?: unknown } }[] } | null;
-  const content = data?.choices?.[0]?.message?.content;
-  if (typeof content !== 'string' || content.trim() === '') throw new HelpAskAnswerFailed(t('server.helpAskEmptyAnswer'));
+  let content = '';
+  let done = false;
+  const events = new EventStream((_name, data) => {
+    if (data === '[DONE]') {
+      done = true;
+      return;
+    }
+    const delta = (JSON.parse(data) as { choices?: { delta?: { content?: unknown } }[] }).choices?.[0]?.delta?.content;
+    if (typeof delta !== 'string' || delta === '') return;
+    content += delta;
+    onText?.(content);
+  });
+  try {
+    const decoder = new TextDecoder();
+    for await (const chunk of resp.body ?? []) {
+      events.push(decoder.decode(chunk, { stream: true }));
+      if (done) break;
+    }
+  } catch {
+    throw new HelpAskAnswerFailed(t('server.helpAskUnreachable'));
+  }
+  // Closed before its end: half an answer is not shown as one.
+  if (!done) throw new HelpAskAnswerFailed(t('server.helpAskUnreachable'));
+  if (content.trim() === '') throw new HelpAskAnswerFailed(t('server.helpAskEmptyAnswer'));
   return content.trim();
 }

@@ -372,7 +372,7 @@ final class ProjectsWiringTests: XCTestCase {
                                        + "\n        #else\n        SectionSidebar("),
                       "the iPad seats the drawer; macOS keeps its source list")
         let fold = try slice(main, from: "private func closeSidebarOverPortrait() {", to: "\n    }\n")
-        XCTAssertTrue(fold.contains("guard portrait, columnVisibility == .all else { return }\n        folded = true\n        columnVisibility = .doubleColumn"),
+        XCTAssertTrue(fold.contains("guard portrait else { return }\n        temporarySidebar = nil\n        columnVisibility = .doubleColumn"),
                       "a drawer tap folds the sidebar only in portrait, as a shell fold that landscape brings back")
         // Not the first block: MainView also imports AppKit under its own `#if os(macOS)`.
         let macOS = macOSOnlyBlocks(main).first { $0.contains("struct SectionSidebar: View {") } ?? ""
@@ -382,7 +382,9 @@ final class ProjectsWiringTests: XCTestCase {
         let shell = code(try appSource("Views/CompactShell.swift"))
         XCTAssertTrue(shell.contains("\nstruct NavigationDrawer: View {"), "MainView seats it, so it isn't private")
         let drawer = try slice(shell, from: "struct NavigationDrawer: View {", to: "private var actionBar: some View {")
-        XCTAssertTrue(drawer.contains("if !inSidebarColumn { drawerHeader }"), "the column draws no header of its own")
+        XCTAssertTrue(drawer.contains("if inSidebarColumn {\n                    AccountSwitchRow().padding(.horizontal, DrawerMetrics.hInset).background(drawerSurface)\n"
+                                      + "                } else {\n                    drawerHeader\n                }\n"),
+                      "the column draws the account row alone: the header is the phone's")
         XCTAssertTrue(drawer.contains("if inSidebarColumn { columnBar }"), "its header rides the column's bar")
         let app = code(try appSource("AppModel.swift"))
         let entry = try slice(app, from: "func openDrawerDestination(_ destination: DrawerDestination, inColumn: Bool) {",

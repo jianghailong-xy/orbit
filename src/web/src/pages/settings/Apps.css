@@ -1,0 +1,59 @@
+/* Settings → Apps, and the app cards in a conversation (docs/mocks/multi-component-apps). */
+.app-parts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+.app-part { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; color: var(--text-2); background: var(--bg-subtle); }
+.app-part-note { font-size: 12px; color: var(--text-3); margin-left: 2px; }
+.app-part-note[data-late] { color: var(--warning); }
+.app-row-problem { display: block; margin-top: 6px; font-size: 12px; color: var(--warning); overflow-wrap: anywhere; }
+.app-row-problem[data-tone='danger'] { color: var(--error); }
+
+.app-cards { display: flex; flex-direction: column; }
+.app-card { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-raised); }
+.app-card-icon { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 8px; font-size: 16px; background: var(--brand-tint); color: var(--brand); }
+.app-card-main { flex: 1; min-width: 0; }
+.app-card-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 2px; font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
+.app-card-title b { color: var(--text-1); font-size: 14px; }
+.app-link { min-height: 12px; margin-left: 27px; padding: 9px 0 9px 18px; border-left: 2px solid var(--brand-border); font-size: 12px; color: var(--text-2); }
+.app-link:empty { padding: 0; }
+
+.app-facts { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: 10px; }
+.app-fact { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; }
+.app-fact + .app-fact { border-top: 1px solid var(--border); }
+.app-fact-main { flex: 1; min-width: 0; }
+.app-fact .app-panel-muted { line-height: 1.4; }
+.app-fact-title { line-height: 1.4; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; font-weight: 600; color: var(--text-1); overflow-wrap: anywhere; }
+.app-value-end { flex: none; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.app-value-end[data-tone='ok'] { color: var(--success); }
+.app-value-end[data-tone='warning'] { color: var(--warning); }
+.app-disk-bar { display: block; height: 5px; margin-top: 7px; border-radius: 3px; overflow: hidden; background: var(--fill-muted); }
+.app-disk-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--brand); }
+.app-disk-bar[data-low] > span { background: var(--warning-solid); }
+
+.app-tabs { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 7px; background: var(--fill-muted); }
+.app-tabs button { padding: 2px 10px; border: 0; border-radius: 5px; background: none; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
+.app-tabs button[aria-pressed='true'] { background: var(--bg-raised); color: var(--text-1); }
+
+.app-config { display: flex; flex-direction: column; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; }
+.app-config-name { font-size: 14px; font-weight: 600; color: var(--text-1); }
+.app-config-group { display: flex; flex-direction: column; gap: 6px; }
+.app-config-title { font-size: 13px; font-weight: 600; color: var(--text-1); }
+.app-value { display: block; margin-top: 2px; font-size: 12px; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.app-secret { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.app-fact .service-secret-name, .service-list-row .settings-row-description { overflow-wrap: anywhere; }
+.app-form { display: flex; flex: 1; flex-direction: column; gap: 8px; min-width: 0; }
+.app-form-error { font-size: 12px; color: var(--error); overflow-wrap: anywhere; }
+
+.app-dialog { display: flex; flex-direction: column; gap: 12px; padding: 4px 0; }
+.app-dialog p { margin: 0; }
+.app-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-1); }
+/* The answer card's own tint would leave the facts on blue; the mockup draws them on the page's surface. */
+.approval-card .approval-body:has(> .app-approval) { background: var(--bg-raised); }
+.app-approval-lines { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.app-approval-line { font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
+.app-approval-line code { font-size: 12px; color: var(--text-1); white-space: pre-wrap; }
+.app-approval-list { margin: 0; padding-left: 18px; }
+
+@media (max-width: 600px) {
+  /* A value and its buttons on their own lines: beside each other they leave the value a few letters wide. */
+  .app-fact:has(> .service-secret-actions) { flex-wrap: wrap; }
+  .app-fact:has(> .service-secret-actions) > .app-fact-main { flex-basis: 100%; }
+}

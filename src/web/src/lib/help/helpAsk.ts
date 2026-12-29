@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import type {
-  GuideActionCard, GuideCard, GuideCheck, GuideCheckCollectBody, GuideProbeFacts, HelpArticleMeta, HelpAskConversation, HelpAskCreateBody, HelpAskList, HelpAskMessage,
+  GuideActionCard, GuideCard, GuideCheck, GuideCheckCollectBody, GuideFeedbackCard, GuideFeedbackSendBody, GuideProbeFacts, HelpArticleMeta, HelpAskConversation, HelpAskCreateBody, HelpAskList, HelpAskMessage,
   HelpAskPage,
 } from '@orbit/shared';
 import { api } from '../../api';
@@ -13,6 +13,11 @@ import { helpArticleLink, ORBIT_LINK_PREFIX } from './helpContent';
 
 /** How often an Ask being answered is read again. */
 export const HELP_ASK_POLL_MS = 1_000;
+/** How often the answer being written is read again: as often as the server saves it (`HELP_ASK_DRAFT_MS`). */
+export const HELP_ASK_DRAFT_POLL_MS = 300;
+
+/** Maximum length of one question sent to the Assistant (matches `apiserver/src/help/help-ask.ts`). */
+export const HELP_ASK_QUESTION_CHARS = 4_000;
 
 /** GET /api/help/ask/:id: one Ask, read again while the server is answering it. */
 export const helpAskQuery = (id: string) =>
@@ -21,7 +26,8 @@ export const helpAskQuery = (id: string) =>
     queryFn: () => api<HelpAskConversation>(`/help/ask/${id}`),
     // Read again while the server is answering, and while a machine is collecting checks for it.
     refetchInterval: (q) =>
-      q.state.data?.status === 'working' || q.state.data?.checks?.some((check) => check.state === 'collecting') ? HELP_ASK_POLL_MS : false,
+      q.state.data?.status === 'working' ? HELP_ASK_DRAFT_POLL_MS
+        : q.state.data?.checks?.some((check) => check.state === 'collecting') ? HELP_ASK_POLL_MS : false,
   });
 
 /** GET /api/help/ask/conversations: /help → Your questions. */
@@ -63,6 +69,10 @@ export const approveGuideAction = (askId: string, actionId: string) =>
 /** POST /api/help/ask/:id/actions/:actionId/dismiss: the owner's no; nothing is carried out. Answers the Ask. */
 export const dismissGuideAction = (askId: string, actionId: string) =>
   api<HelpAskConversation>(`/help/ask/${askId}/actions/${actionId}/dismiss`, { method: 'POST' });
+
+/** POST /api/help/ask/:id/feedback/:feedbackId: Send. The report becomes a task of an admin's. Answers the Ask. */
+export const sendGuideFeedback = (askId: string, feedbackId: string, body: GuideFeedbackSendBody) =>
+  api<HelpAskConversation>(`/help/ask/${askId}/feedback/${feedbackId}`, { method: 'POST', body });
 
 /** A fact's name as words: `signedIn` reads "signed in". */
 const factName = (key: string) => key.replace(/([a-z0-9])([A-Z])/gu, '$1 $2').toLowerCase();
@@ -218,6 +228,28 @@ export function parseAnswer(text: string): ParsedAnswer {
   return { body, sources, buttons };
 }
 
+/** A last line that may still become the "Sources:" heading or a source under it. */
+const SOURCE_STARTED = /^\s*(?:[-*]\s*)?\[\d{1,2}\]:?\s*(?:\[.*)?$/u;
+const headingStarted = (line: string) => {
+  const words = line.replace(/^[\s#*]+/u, '').toLowerCase();
+  return line.trim() !== '' && ('sources:'.startsWith(words) || /^(?:参|参考|参考来|参考来源|来|来源)[:：]?$/u.test(words));
+};
+/** A link, or a citation, the text ends inside of. */
+const LINK_STARTED = /\[[^\]\n]*(?:\](?:\([^)\n]*)?)?$/u;
+
+/**
+ * An answer still being written, as Markdown: parseAnswer's body without what is only half there — a link, the source
+ * list — and with every `[n]` a chip already, since the list that names its source comes last. Sources and buttons
+ * wait for the whole answer.
+ */
+export function parseDraft(text: string): ParsedAnswer {
+  const cut = text.lastIndexOf('\n') + 1;
+  const last = text.slice(cut);
+  const shown = SOURCE_STARTED.test(last) || headingStarted(last) ? text.slice(0, cut) : text.replace(LINK_STARTED, '');
+  const body = parseAnswer(shown).body.replace(/\[(\d{1,2})\](?![(:[])/gu, '[$1](cite:$1)');
+  return { body, sources: [], buttons: [] };
+}
+
 /** Whether a Markdown link is a citation chip made by parseAnswer. */
 export const citationOf = (href: string | undefined): number | null =>
   href?.startsWith('cite:') ? Number(href.slice('cite:'.length)) || null : null;
@@ -260,6 +292,12 @@ export function actionUnder(actions: readonly GuideActionCard[], exchange: AskEx
   const card = exchange.card;
   if (!card || !('actionId' in card)) return null;
   return actions.find((action) => action.id === card.actionId) ?? null;
+}
+
+/** The Send feedback card an answer offered, and where it stands. */
+export function feedbackUnder(feedback: readonly GuideFeedbackCard[], exchange: AskExchange): GuideFeedbackCard | null {
+  const card = exchange.card;
+  return card?.kind === 'send-feedback' ? feedback.find((f) => f.id === card.feedbackId) ?? null : null;
 }
 
 /**

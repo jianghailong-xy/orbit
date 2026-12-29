@@ -725,7 +725,7 @@ struct AgentPanes: View {
     /// The list this pane shows in `view`, and how it is read.
     private func listScope(_ view: SessionView) -> SessionListScope {
         SessionListScope(agentID: agent.id, view: view, folderID: folder?.folderID,
-                         byTag: tagFilter != nil || groupByTag)
+                         byTag: tagFilter != nil || groupByTag, whose: app.accounts.sessionScope)
     }
     /// Whether the workspace's list has no row to draw. A list read as pages may hold folder rows alone.
     private func isEmptyList(_ listing: SessionFolderListing) -> Bool {
@@ -926,9 +926,12 @@ struct AgentPanes: View {
                     scopePicker
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
+                    if app.accounts.team != nil { whoseBar.padding(.horizontal, 12).padding(.bottom, 8) }
                     Divider()
                 }
                 .background(.bar)
+            } else if app.accounts.team != nil {
+                whoseBar.padding(.horizontal, 16).padding(.vertical, 6).background(.bar)
             }
         }
         #endif
@@ -956,7 +959,7 @@ struct AgentPanes: View {
             await loadOpenFolders()
             #endif
             await app.projects?.load()
-            guard view != .open else { return }
+            guard !listScope(view).isAppOpen else { return }
             await ViewPoll.run(app, every: 4, streamDown: SessionListPage.streamDown, hints: { app.lifecycleHints }) {
                 await agents.loadSessions(listScope(view))
                 #if os(macOS)
@@ -1033,6 +1036,7 @@ struct AgentPanes: View {
         .toolbar {
             // iPhone keeps scope in this compact menu. Regular iPad exposes scope in the persistent
             // segmented control above the list, so this menu narrows to tag filter/group + settings.
+            ToolbarItem(placement: .topBarTrailing) { PageAccountChip(markOnly: true) }
             ToolbarItem(placement: .topBarTrailing) {
                 sessionOptionsMenu(includesScope: !listPresentation.showsPersistentScope)
             }
@@ -1176,7 +1180,7 @@ struct AgentPanes: View {
     }
 
     private func openFolderScope(_ folderID: String) -> SessionListScope {
-        SessionListScope(agentID: agent.id, view: view, folderID: folderID)
+        SessionListScope(agentID: agent.id, view: view, folderID: folderID, whose: app.accounts.sessionScope)
     }
 
     /// The folder's rows when it is open in place; an empty folder has nothing to open.
@@ -1413,9 +1417,9 @@ struct AgentPanes: View {
 
     private var emptyList: some View {
         ContentUnavailableView(
-            sessionsLoading ? l10n.t(OrbitL10n.Common.loading)
-                : l10n.t(view.isDrawnAsOpen ? OrbitL10n.Sessions.listNoneYet
-                         : view == .completed ? OrbitL10n.Sessions.listNoneCompleted : OrbitL10n.Sessions.listNoneTrash),
+            sessionsLoading ? l10n.t(OrbitL10n.Common.loading) : (view.isDrawnAsOpen
+                ? app.accounts.nothingShared("session", in: app.accounts.sessionScope) ?? l10n.t(OrbitL10n.Sessions.listNoneYet)
+                : l10n.t(view == .completed ? OrbitL10n.Sessions.listNoneCompleted : OrbitL10n.Sessions.listNoneTrash)),
             systemImage: "bubble.left.and.bubble.right")
     }
 
@@ -1431,6 +1435,11 @@ struct AgentPanes: View {
                        retry: { app.retryOpenList() })
     }
     #endif
+
+    /// Whose conversations the list shows, in a team.
+    private var whoseBar: some View {
+        WorkScopeBar(scope: app.accounts.sessionScope) { app.accounts.sessionScope = $0 }
+    }
 
     #if os(macOS)
     /// The list's head (board docs/mocks/macos-web-alignment, shell row "Session column header"): the workspace's
@@ -1454,6 +1463,7 @@ struct AgentPanes: View {
                         .accessibilityAddTraits(.isHeader)
                     waitingChip
                     Spacer(minLength: 8)
+                    PageAccountChip(markOnly: true)
                     scopeMenu
                 }
                 // The band that the chat's and the right-hand column's heads share.
@@ -1463,6 +1473,7 @@ struct AgentPanes: View {
                 .padding(.trailing, OrbitTokens.Space.sessionColGutter)
             }
             VStack(alignment: .leading, spacing: 8) {
+                whoseBar
                 Button {
                     if let folder {
                         app.startComposingSession(inFolder: folder.folderID, of: agent.id)
@@ -2546,12 +2557,14 @@ struct AgentSettingsSheet: View {
     let agents: AgentsModel
     let agent: Agent
     var opensAddMachine = false
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             AgentFormContent(agents: agents, agent: agents.agent(agent.id) ?? agent, opensAddMachine: opensAddMachine)
                 .navigationTitle(l10n.t(OrbitL10n.Sessions.listWorkspaceSettings, ["name": .text(agent.name)]))
         }
+        .teamAdminOnly { dismiss() }
         // A sizing hint for the macOS sheet only. On iOS a sheet is bound to the screen width, so
         // forcing a 480pt minimum overflows an iPhone (~390pt) — the form then centres wider than
         // the viewport and clips both edges (title/leading labels cut off). Let iOS size natively.
@@ -2578,6 +2591,10 @@ struct AgentConsoleDetail: View {
     @Environment(AppModel.self) private var app
     #if os(iOS)
     @Environment(\.iPadTaskSidebarWidth) private var iPadTaskSidebarWidth
+    /// The widths the reader dragged the right sidebar to, 0 while never dragged.
+    @AppStorage("orbit.iPadProjectColumnWidth") private var projectColumnWidth = 0.0
+    @AppStorage("orbit.iPadTaskSidebarWidth") private var taskSidebarWidth = 0.0
+    @State private var detailWidth = 0.0
     #else
     /// Tracks the last seen (sessionID, coordinatedProjectID) so a live promotion (`project_create`)
     /// unfolds and opens the project column beside the conversation without firing on ordinary opens.
@@ -2647,7 +2664,7 @@ struct AgentConsoleDetail: View {
     var body: some View {
         #if os(iOS)
         // Seat the docked Task right sidebar beside the conversation on a roomy iPad window, with
-        // an opaque grouped surface rather than iPadOS 26's translucent inspector glass. While an
+        // an opaque white surface, as every column's, rather than iPadOS 26's translucent inspector glass. While an
         // active conversation is showing, hide the split detail's outer nav bar because
         // `ConsoleView.iPadHeader` draws the conversation's own header (title, `Task ›`, `⋯`)
         // strictly across the conversation column.
@@ -2668,25 +2685,31 @@ struct AgentConsoleDetail: View {
                                            onClose: { app.setIPadProjectColumnFolded(true) })
                             .frame(width: projectWidth)
                             .frame(maxHeight: .infinity)
-                            .background(Color(uiColor: .systemBackground).ignoresSafeArea())
-                            .shadow(color: .black.opacity(0.18), radius: 12)
+                            // The shadow is the pane's own: on the page it falls from every row too.
+                            .background(Color(uiColor: .systemBackground)
+                                .shadow(color: .black.opacity(0.18), radius: 12).ignoresSafeArea())
                     }
                 }
             if showsActiveConversation, let sidebarWidth = iPadTaskSidebarWidth {
-                Divider()
+                IPadSidebarDivider(stored: $taskSidebarWidth, detailWidth: detailWidth, fallback: Double(sidebarWidth))
                 TaskOverPagePanel(docked: true, hereSessionID: app.selectedAgentSessionID)
-                    .frame(width: sidebarWidth)
+                    .frame(width: CGFloat(IPadRightSidebarWidth.width(
+                        stored: taskSidebarWidth, detailWidth: detailWidth, fallback: Double(sidebarWidth))))
                     .frame(maxHeight: .infinity)
-                    .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+                    .background(Color(uiColor: .systemBackground).ignoresSafeArea())
             } else if !projectOverlay, let address = projectColumn {
-                Divider()
-                SessionProjectPage(address: address, rowNavigation: .selection)
-                    .frame(width: projectWidth)
+                IPadSidebarDivider(stored: $projectColumnWidth, detailWidth: detailWidth,
+                                   fallback: AppModel.iPadProjectColumnWidth)
+                SessionProjectPage(address: address, rowNavigation: .selection,
+                                   onClose: { app.setIPadProjectColumnFolded(true) })
+                    .frame(width: CGFloat(IPadRightSidebarWidth.width(
+                        stored: projectColumnWidth, detailWidth: detailWidth, fallback: AppModel.iPadProjectColumnWidth)))
                     .frame(maxHeight: .infinity)
                     .background(Color(uiColor: .systemBackground).ignoresSafeArea())
             }
         }
         .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { width in
+            detailWidth = width
             app.updateIPadProjectColumnLayout(detailWidth: width)
         }
         .toolbar(showsActiveConversation ? .hidden : .automatic, for: .navigationBar)
@@ -2769,6 +2792,54 @@ struct AgentConsoleDetail: View {
         }
     }
 }
+
+#if os(iOS)
+/// The line between the conversation and the iPad's docked right sidebar, which drags to resize it: a
+/// grip marks the place, and a finger-wide strip over the line takes the drag.
+private struct IPadSidebarDivider: View {
+    @Binding var stored: Double
+    let detailWidth: Double
+    /// The sidebar's width while never dragged.
+    let fallback: Double
+    @State private var dragStart: Double?
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Divider().ignoresSafeArea()
+        }
+        .overlay {
+            Capsule()
+                .fill(dragStart == nil ? Color(uiColor: .tertiaryLabel) : Color.accentColor)
+                .frame(width: 5, height: 36)
+        }
+        .overlay {
+            Color.clear
+                .frame(width: 24)
+                .contentShape(Rectangle())
+                .hoverEffect(.highlight)
+                .gesture(drag)
+                // Clear the 52pt conversation header so the trailing ⋯ button stays tappable
+                // to its right edge.
+                .padding(.top, 52)
+        }
+        // Over both neighbours, whose own touches would otherwise take the strip's halves.
+        .zIndex(1)
+        .accessibilityHidden(true)
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 1, coordinateSpace: .global)
+            .onChanged { value in
+                let start = dragStart
+                    ?? IPadRightSidebarWidth.width(stored: stored, detailWidth: detailWidth, fallback: fallback)
+                if dragStart == nil { dragStart = start }
+                let range = IPadRightSidebarWidth.range(detailWidth: detailWidth, fallback: fallback)
+                stored = min(max(start - Double(value.translation.width), range.lowerBound), range.upperBound)
+            }
+            .onEnded { _ in dragStart = nil }
+    }
+}
+#endif
 
 /// The draft composer shown in the Agents detail pane while composing a new session. Mirrors the
 /// web "new session" state: an empty-transcript hint over the *same* `ComposerView` a live console
@@ -2898,6 +2969,7 @@ struct NewSessionView: View {
                                 .padding(.top, -4)
                         }
                         #endif
+                        NewSessionAudience(draft: draft)
                         if let note = engineSwitchNote {
                             engineSwitchNotePill(note.text)
                                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
@@ -3029,13 +3101,17 @@ struct NewSessionView: View {
                 if let agents = app.agents, !machineInHero {
                     WorkspaceMachinePicker(console: draft, workspace: agent, agents: agents)
                 }
-                #if os(macOS)
-                // The machine pill sits in the toolbar after the mode, as on the web.
-                ComposerView(console: draft, autoFocus: focusesComposer,
-                             machinePicker: app.agents.map { AnyView(ComposerMachinePill(console: draft, workspace: agent, agents: $0)) })
-                #else
-                ComposerView(console: draft, autoFocus: focusesComposer)
-                #endif
+                if let team = app.accounts.team, team.role == .viewer {
+                    ViewerComposer(team: team)
+                } else {
+                    #if os(macOS)
+                    // The machine pill sits in the toolbar after the mode, as on the web.
+                    ComposerView(console: draft, autoFocus: focusesComposer,
+                                 machinePicker: app.agents.map { AnyView(ComposerMachinePill(console: draft, workspace: agent, agents: $0)) })
+                    #else
+                    ComposerView(console: draft, autoFocus: focusesComposer)
+                    #endif
+                }
             }
         }
         // Start a new coordinator's draft: the Send replaces the project's coordinator, and the draft opens ready to
@@ -3430,7 +3506,7 @@ struct NewSessionView: View {
 }
 
 /// `From Scheduled` after a page chat's title (design §4.3 D4 A; the web's `.session-origin-tag`): a card left in the
-/// chat is reachable from the session list. Nothing for any other session.
+/// chat is reachable from the session list. `Feishu` or `DingTalk` after a session's opened from there. Nothing for any other session.
 struct SessionOriginTagView: View {
     @Environment(\.l10n) private var l10n
     let session: Session
@@ -3443,6 +3519,17 @@ struct SessionOriginTagView: View {
                 .padding(.horizontal, 6)
                 .padding(.vertical, 1)
                 .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                .lineLimit(1)
+                .fixedSize()
+                .accessibilityIdentifier("session-origin-tag")
+        } else if let app = SessionChat.originTag(session.chatOrigin, l10n: l10n) {
+            // Grey: blue is a running session's (docs/mocks/session-chat-origin).
+            Text(app)
+                .font(.orbitMeta)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1)
+                .background(.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                 .lineLimit(1)
                 .fixedSize()
                 .accessibilityIdentifier("session-origin-tag")
@@ -3461,6 +3548,7 @@ struct AgentSessionRow: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.showsLandedCard) private var showsLandedCard
+    @Environment(\.inProjectColumn) private var inProjectColumn
     #endif
     let session: Session
     /// True when the Trash tab is showing this row; the preview goes static because nothing in
@@ -3490,7 +3578,11 @@ struct AgentSessionRow: View {
     // other preference comes from (absent means on). The whole line is the sentence: no tags beside
     // it and no "Recap · <time>" before it (the owner, 2026-10-22). Tags are filed and filtered by.
     private var line: SessionLine {
-        SessionLine.make(for: session, live: !deleted, watching: watching,
+        // In a team, somebody else's to answer: said, and not asked of the reader.
+        if !deleted, session.waitsOnAnother, let reader = app.accounts.reader(app.user) {
+            return SessionLine(text: "Waiting on \(reader.name(session.standing?.responsibleId) ?? "another member")", tone: .preview)
+        }
+        return SessionLine.make(for: session, live: !deleted, watching: watching,
                          recaps: app.user?.preferences?.showRecaps ?? true, machine: machine,
                          cloneHeard: app.cloneLedger.heard(session.agent?.id ?? session.agentId), l10n: l10n)
     }
@@ -3516,7 +3608,9 @@ struct AgentSessionRow: View {
 
     var body: some View {
         #if os(iOS)
-        if SessionListPresentation.resolve(
+        if inProjectColumn {
+            projectColumnRow
+        } else if SessionListPresentation.resolve(
             isCompactWidth: horizontalSizeClass == .compact
         ) == .regular {
             regularIOSRow
@@ -3636,6 +3730,39 @@ struct AgentSessionRow: View {
             }
         }
         .padding(.vertical, 5)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(statusValue)
+    }
+
+    /// A row of the iPad's right-hand project column: two lines of title, since the end of a task's
+    /// title is what tells it from the next, over one line of preview.
+    private var projectColumnRow: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(SessionProjectColumn.title(for: session, l10n: l10n))
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 5) {
+                    SessionOriginTagView(session: session)
+                    SessionRowIconsView(icons: rowIcons)
+                    liveIndicator
+                    createdTasksBadge
+                    SessionAccessIconsView(session: session)
+                    if let time = SessionListTime.format(for: session) {
+                        Text(SessionProjectColumn.time(time))
+                            .font(.orbitMeta)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .fixedSize()
+            }
+            HStack(spacing: 7) {
+                preview
+                phoneMarks
+            }
+        }
+        .padding(.vertical, 4)
+        .alignmentGuide(.listRowSeparatorTrailing) { $0.width }
         .accessibilityElement(children: .combine)
         .accessibilityValue(statusValue)
     }
@@ -4292,7 +4419,7 @@ struct AgentFormContent: View {
     var body: some View {
         // The sections of the workspace's Settings page, in its order (board docs/mocks/workspace-settings-redesign):
         // General, Landing, Machines, Sessions, SubAgents, Agent environment and Danger zone.
-        Form {
+        TeamForm {
             if inSettings && (subtitle != nil || onOpenWorkspace != nil) {
                 Section {
                     HStack(spacing: 12) {

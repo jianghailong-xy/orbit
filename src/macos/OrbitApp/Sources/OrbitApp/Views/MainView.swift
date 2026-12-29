@@ -23,11 +23,16 @@ struct MainView: View {
     #endif
     /// `.doubleColumn` hides only the sidebar — `.detailOnly` would take the session list with it.
     @State private var columnVisibility: NavigationSplitViewVisibility = .doubleColumn
-    /// The first column folded for the shell rather than by the reader: while the wiki chat is a column beside the
-    /// page (wiki-chat design §9: the directory, the page and the chat), so the page keeps its width, or while an iPad
-    /// window is taller than wide, where three columns leave the detail too narrow to read. It comes back as it was
-    /// once neither holds, and is never saved as the reader's choice.
+    #if os(iOS)
+    /// What the reader chose by hand while the shell wants the first column's width (`wantsFold`). It is never saved
+    /// as their choice, and is forgotten when what wants the width changes (`IPadSidebar`).
+    @State private var temporarySidebar: Bool?
+    #else
+    /// The first column folded for the shell rather than by the reader, while a chat is a column beside the page, so
+    /// the page keeps its width. It comes back as it was once the chat closes, and is never saved as the reader's
+    /// choice.
     @State private var folded = false
+    #endif
     /// The window is taller than wide: an iPad turned to portrait, or a tall Stage Manager window.
     @State private var portrait = false
     #if os(iOS)
@@ -347,7 +352,12 @@ struct MainView: View {
             if model.taskOverPageSection != now { model.closeTaskOverPage() }
         }
         #if os(iOS)
-        .onGeometryChange(for: Bool.self) { $0.size.width < $0.size.height } action: { now in
+        .onGeometryChange(for: Bool.self) { proxy in
+            let insets = proxy.safeAreaInsets
+            return IPadSidebar.isPortrait(width: proxy.size.width, height: proxy.size.height,
+                                          horizontalInsets: insets.leading + insets.trailing,
+                                          verticalInsets: insets.top + insets.bottom)
+        } action: { now in
             portrait = now
             refold()
         }
@@ -358,26 +368,31 @@ struct MainView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { macWindowWidth = $0 }
         #endif
         .onAppear {
+            #if os(iOS)
+            columnVisibility = sidebarShows ? .all : .doubleColumn
+            #else
             columnVisibility = sidebarVisible ? .all : .doubleColumn
             refold(animated: false)
+            #endif
         }
         .onChange(of: columnVisibility) { _, now in
             #if os(iOS)
+            // The shell's own fold or return: nothing the reader chose.
+            guard (now == .all) != sidebarShows else { return }
             // A full-screen image viewer coming or going re-picks the split's columns by itself;
-            // that is not the reader's choice, so put back what they had instead of saving it. A
-            // fold the shell wants (a turn to portrait under the viewer) still goes through.
+            // that is not the reader's choice, so put back what they had instead of saving it.
             if FullScreenCoverHold.shared.holding {
-                let open = folded ? !(wikiChatColumn || taskSidebarColumn || portrait) : sidebarVisible
-                let kept: NavigationSplitViewVisibility = open ? .all : .doubleColumn
-                if now != kept {
-                    columnVisibility = kept
-                    return
-                }
+                columnVisibility = sidebarShows ? .all : .doubleColumn
+            } else if wantsFold {
+                temporarySidebar = now == .all
+            } else {
+                sidebarVisible = now == .all
             }
-            #endif
+            #else
             // Brought back by hand while folded: the reader's again, nothing to restore.
             if now == .all { folded = false }
             if !folded { sidebarVisible = (now == .all) }
+            #endif
         }
         .onChange(of: wikiChatColumn) { _, _ in refold() }
         .onChange(of: taskSidebarColumn) { _, _ in refold() }
@@ -448,12 +463,23 @@ struct MainView: View {
     }
     #endif
 
-    /// Folds an open first column while the chat column, task right sidebar, or a portrait window
-    /// wants the width, and brings it back once none does — only if the shell folded it; one hidden
-    /// by hand stays hidden.
+    /// The chat column, the task right sidebar or a portrait window wants the first column's width.
+    private var wantsFold: Bool { wikiChatColumn || portrait || taskSidebarColumn }
+
+    #if os(iOS)
+    private var sidebarShows: Bool {
+        IPadSidebar.shows(wantsFold: wantsFold, temporary: temporarySidebar, remembered: sidebarVisible)
+    }
+
+    /// What wants the first column's width changed: fold it, or bring back what the reader remembers.
+    private func refold() {
+        temporarySidebar = nil
+        columnVisibility = sidebarShows ? .all : .doubleColumn
+    }
+    #else
+    /// Folds an open first column while the shell wants the width, and brings it back once it does not — only if
+    /// the shell folded it; one hidden by hand stays hidden.
     private func refold(animated: Bool = true) {
-        let wantsFold = wikiChatColumn || portrait || taskSidebarColumn
-        #if os(macOS)
         let willChange = (wantsFold && columnVisibility == .all) || (!wantsFold && folded && columnVisibility != .all)
         if animated && willChange {
             macSidebarPeekTask?.cancel()
@@ -461,18 +487,17 @@ struct MainView: View {
             macSidebarAnimating = true
             withAnimation(macSidebarToggleAnimation) {
                 if !wantsFold, folded { macSidebarPeek = false }
-                applyRefold(wantsFold: wantsFold)
+                applyRefold()
             } completion: {
                 macSidebarAnimating = false
             }
             return
         }
         if !wantsFold, folded { macSidebarPeek = false }
-        #endif
-        applyRefold(wantsFold: wantsFold)
+        applyRefold()
     }
 
-    private func applyRefold(wantsFold: Bool) {
+    private func applyRefold() {
         if wantsFold, columnVisibility == .all {
             folded = true
             columnVisibility = .doubleColumn
@@ -480,6 +505,7 @@ struct MainView: View {
             columnVisibility = .all
         }
     }
+    #endif
 
     /// The active session conversation shown in the Agents detail pane, or nil when composing,
     /// viewing a guest/machine draft, or on another section.
@@ -562,14 +588,15 @@ struct MainView: View {
     }
     #endif
 
-    /// A drawer row tapped in portrait folds the sidebar laid over the list. It folds as the shell's
-    /// portrait fold does (`folded`), so it is not saved as the reader's choice and comes back once
-    /// the iPad turns to landscape.
+    #if os(iOS)
+    /// A drawer row tapped in portrait folds the sidebar, so the list it changed gets the room. It is not saved as
+    /// the reader's choice, which comes back once the iPad turns to landscape.
     private func closeSidebarOverPortrait() {
-        guard portrait, columnVisibility == .all else { return }
-        folded = true
+        guard portrait else { return }
+        temporarySidebar = nil
         columnVisibility = .doubleColumn
     }
+    #endif
 
     /// The first column. The iPad seats the phone's drawer here — the same rows, counts, state marks
     /// and New session / Settings bar, so the two are one rail. In landscape it closes nothing, since
@@ -716,6 +743,10 @@ struct SectionSidebar: View {
             Color.clear
                 .frame(height: MacChromeLayout.sidebarTopBarHeight)
                 .zIndex(1)
+            // Whose account this is, where the web's Orbit name was (docs/mocks/team-accounts ④).
+            AccountSwitchRow()
+                .padding(.horizontal, OrbitTokens.Space.sidebarInset)
+                .padding(.bottom, 6)
             ScrollViewReader { proxy in
             VStack(spacing: 0) {
             // The fixed rows and their line stay pinned under the brand row; only the groups below them scroll.
@@ -743,7 +774,7 @@ struct SectionSidebar: View {
                                  expanded: $workspacesExpanded, first: true) {
                         workspaceRows(shortcutIndex: shortcutIndex)
                     } trailing: { hovering in
-                        NewWorkspaceButton(machines: model.agents?.newWorkspaceMachines ?? [], visible: hovering) { model.openNewWorkspace($0) }
+                        NewWorkspaceButton(machines: model.accounts.manages ? model.agents?.newWorkspaceMachines ?? [] : [], visible: hovering) { model.openNewWorkspace($0) }
                     }
 
                     // A group, not a row: an account with no open project draws no Projects group at all.
@@ -830,6 +861,7 @@ struct SectionSidebar: View {
         }
         // The brand row adapts to macOS windowed vs. fullscreen: windowed reserves Row 1 for the traffic lights and
         // trailing search/collapse controls with the brand below; fullscreen collapses Row 1 into one 52pt row.
+        .overlay(alignment: .top) { TeamColorLine() }
         .ignoresSafeArea(.container, edges: .top)
         .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
         .trackCommandKeyHeld($commandHeld)
@@ -1812,8 +1844,8 @@ extension View {
 }
 #endif
 
-/// Pinned to the bottom of the sidebar, the web's `tp-user` footer: the account's avatar plus the
-/// signed-in user's name, and no gear (owner ruling 3, 2026-12-01). Clicking it opens the web-aligned
+/// Pinned to the bottom of the sidebar, the web's `tp-user` footer: Orbit's mark and "Settings · Help",
+/// since the sidebar's top row names the account (docs/mocks/team-accounts ②). Clicking it opens the web-aligned
 /// account menu (`TasksSidePanel.tsx` `.tp-account-menu`): Profile card, Appearance submenu,
 /// Machines submenu (Orbit Cloud pinned first, OS marks, status dots, Add a machine), Model routing,
 /// Help center, Settings, and Sign out.
@@ -1826,7 +1858,6 @@ struct AccountFooter: View {
     @State private var addingRunner = false
 
     var body: some View {
-        let display = model.user?.name ?? model.user?.email
         HStack(spacing: 0) {
             OrbitMenu(side: .top, align: .leading, minWidth: 280, maxWidth: 280, itemMinHeight: 44) {
                 let now = Date()
@@ -1850,7 +1881,7 @@ struct AccountFooter: View {
                             nowMs: RunnerPageFormat.nowMs(now),
                             latestVersion: runnersModel.latestVersion,
                             managed: false
-                        , l10n: l10n)
+                        , l10n: l10n, team: model.accounts.team != nil)
                         return !items.isEmpty
                     }()
                     return LocalMacSidebarState.resolve(
@@ -1951,14 +1982,16 @@ struct AccountFooter: View {
                                     machineMenuAction(row, runners: runners)
                                 }
                             }
-                            OrbitMenuSection {
-                                OrbitMenuAction(
-                                    AccountMenuLogic.addMachineTitle(l10n: l10n),
-                                    id: "machines-add",
-                                    icon: .system("plus", tone: .quiet),
-                                    iconInLabel: true
-                                ) {
-                                    addingRunner = true
+                            if model.accounts.manages {
+                                OrbitMenuSection {
+                                    OrbitMenuAction(
+                                        AccountMenuLogic.addMachineTitle(l10n: l10n),
+                                        id: "machines-add",
+                                        icon: .system("plus", tone: .quiet),
+                                        iconInLabel: true
+                                    ) {
+                                        addingRunner = true
+                                    }
                                 }
                             }
                         }
@@ -1997,11 +2030,12 @@ struct AccountFooter: View {
                     }
                 }
             } label: { isOpen in
-                // `.tp-user-trigger`: 44 tall, the 32pt avatar, the name at 14 medium (avatar alone when collapsed).
+                // `.tp-user-trigger`: 44 tall, a 32pt mark, the words at 14 medium (the mark alone when collapsed).
                 HStack(spacing: collapsed ? 0 : 10) {
-                    AccountAvatar(name: display)
+                    // Whose account it is stands at the sidebar's top (`AccountSwitchRow`), so its foot is Orbit's own.
+                    OrbitBrandMark(size: 24).frame(width: 32, height: 32)
                     if !collapsed {
-                        Text(display ?? l10n.t(OrbitL10n.Common.account))
+                        Text("Settings · Help")
                             .font(.orbitSidebarLabel.weight(.medium))
                             .lineLimit(1)
                             .foregroundStyle(OrbitTokens.Palette.text1)
@@ -2018,7 +2052,7 @@ struct AccountFooter: View {
                 .contentShape(Rectangle())
             }
             .onHover { hovering = $0 }
-            .orbitTooltip(collapsed ? (display ?? l10n.t(OrbitL10n.Common.account)) : "", side: .trailing)
+            .orbitTooltip(collapsed ? ("Settings · Help") : "", side: .trailing)
         }
         .padding(OrbitTokens.Space.sidebarInset)
         .sheet(isPresented: $addingRunner) { AddRunnerSheet() }
@@ -2029,7 +2063,7 @@ struct AccountFooter: View {
 
     private func machineMenuAction(_ row: AccountMenuLogic.MachineRow, runners: [Runner]) -> OrbitMenuAction {
         let icon: OrbitMenuIcon
-        if row.isManaged {
+        if row.isManaged || row.assignedLine != nil {
             icon = .system("cloud", tone: .brand)
         } else if let path = MachineOSMark.path(row.os) {
             icon = .vectorPath(path, tone: .quiet)
@@ -2056,6 +2090,7 @@ struct AccountFooter: View {
         return OrbitMenuAction(
             row.name,
             id: "machine-\(row.id)",
+            subtitle: row.assignedLine,
             icon: icon,
             trailing: trailing,
             iconInLabel: true
@@ -2627,7 +2662,8 @@ struct MacPagePanel: View {
             applyDetailWidth(detailWidth)
         }
         .onGeometryChange(for: CGFloat?.self) { proxy in
-            section == .agents ? proxy.frame(in: .global).maxX.rounded() : nil
+            // Measured inside the panel's trailing gap: the window's edge is that much further out.
+            section == .agents ? (proxy.frame(in: .global).maxX + panelInset).rounded() : nil
         } action: { windowWidth in
             if let windowWidth, projectColWindowWidth != windowWidth { projectColWindowWidth = windowWidth }
         }
@@ -3042,7 +3078,7 @@ struct SectionDetail: View {
         case .agents:
             AgentConsoleDetail()
         case .runners:
-            RunnerDetailView()
+            RunnerDetailView().teamMachinePage()
         case .settings:
             #if os(iOS)
             // A sheet on iOS, never the section — see `SectionContent`.

@@ -337,7 +337,7 @@ final class RunnerSelfUpdateTests: XCTestCase {
                       "a failed update's card presses Update Runner Now")
         let about = try slice(page, from: "private func aboutSection(", to: "private var rotateSection: some View {")
         var from = about.startIndex
-        for piece in ["let lastUpdate = managedRow == nil ? RunnerPageFormat.lastUpdate(runner, l10n: l10n) : nil",
+        for piece in ["let lastUpdate = !isCloudMachine ? RunnerPageFormat.lastUpdate(runner, l10n: l10n) : nil",
                       "aboutRow(RunnerPageCopy.aboutVersion(l10n),", "details: [lastUpdate])",
                       "aboutRow(RunnerPageCopy.aboutVersion(l10n), version?.version, details: [lastUpdate, version?.waiting])",
                       "if RunnerPageFormat.isBehindLatest(runner, latest: runners.latestVersion),",
@@ -456,9 +456,10 @@ final class RunnerSelfUpdateTests: XCTestCase {
         let page = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/SkillsRunnersView.swift")
         for piece in [".navigationTitle(RunnerPageFormat.displayName(runner, managedRunnerID: managedRow?.runnerID, l10n: l10n))",
                       "Text(RunnerPageFormat.displayName(runner, managedRunnerID: managedRow?.runnerID, l10n: l10n))",
-                      "RunnerPageFormat.hostLine(runner, managed: managedRow != nil, l10n: l10n)",
-                      "RunnerPageFormat.versionValue(runner, latest: runners.latestVersion, managed: managedRow != nil, l10n: l10n)",
-                      "managed: managed != nil, l10n: l10n)"] {
+                      "RunnerPageFormat.hostLine(runner, managed: isCloudMachine, l10n: l10n)",
+                      "RunnerPageFormat.versionValue(runner, latest: runners.latestVersion, managed: isCloudMachine, l10n: l10n)",
+                      "managed: isCloudMachine, l10n: l10n)",
+                      "private var isCloudMachine: Bool { managedRow != nil || runner.assignedTo != nil }"] {
             XCTAssertTrue(page.contains(piece), "the runner page lost `\(piece)`")
         }
         let model = try source("src/macos/OrbitApp/Sources/OrbitApp/ManagedRunnerModel.swift")

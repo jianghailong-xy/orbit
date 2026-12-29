@@ -137,6 +137,54 @@ final class TimelineMarkerTests: XCTestCase {
         }, "trimOlder must drop .head and pre-cut markers")
     }
 
+    /// A decision made while the conversation was quiet, then messages, then the app reopened: the
+    /// `after=` page starts at the first new message, so the decision's marker is on no page read so
+    /// far, and only reading the markers again places it before those messages.
+    func testMarkersReadAgainPlaceADecisionBeforeTheMessagesThatFollowedIt() {
+        func reply(_ seq: Int, _ ts: String) -> RunEvent {
+            RunEvent(seq: seq, type: .assistant, ts: ts, payload: .object(["text": .string("m\(seq)")]))
+        }
+        let decision = TimelineMarker(kind: .evidenceDecisionReceipt, refId: "task-1@1",
+                                      at: "2026-12-28T14:21:00.000Z", afterSeq: .seq(20))
+        let trimmed = TimelineMarker(kind: .ownerRequest, refId: "req-old",
+                                     at: "2026-12-28T12:00:00.000Z", afterSeq: .seq(5))
+        var reducer = TranscriptReducer()
+        reducer.applyTailPage(EventPage(events: [reply(20, "2026-12-28T14:00:00.000Z")],
+                                        markers: [], hasMore: true, before: 20, after: nil))
+        reducer.appendNewer(EventPage(events: [reply(21, "2026-12-28T20:19:00.000Z")],
+                                      markers: [], hasMore: false, before: nil, after: nil))
+        let items = reducer.state.items
+
+        reducer.adoptMarkers([trimmed, decision])
+
+        XCTAssertEqual(reducer.state.markers, [decision], "a marker above the loaded window stays out")
+        XCTAssertEqual(reducer.state.items, items)
+        XCTAssertEqual(reducer.state.maxSeq, 21)
+    }
+
+    /// The live tail is where a card waits for its marker, not where it stays: every hold asks for
+    /// the marker, and a later read of the same card does not walk it down the conversation.
+    func testACardHeldAtTheLiveTailReadsItsMarker() throws {
+        let file = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("OrbitApp/Sources/OrbitApp/ConsoleModel.swift")
+        let model = try String(contentsOf: file, encoding: .utf8)
+        func body(_ start: String) throws -> String {
+            let tail = try XCTUnwrap(model.components(separatedBy: start).dropFirst().first, start)
+            return try XCTUnwrap(tail.components(separatedBy: "\n    }\n").first)
+        }
+        let hold = try body("private func holdAtLiveTail(")
+        XCTAssertTrue(hold.contains("guard liveTailPlacements[cardID] == nil else { return }"))
+        XCTAssertTrue(hold.contains("refreshTailMarkers()"))
+        XCTAssertTrue(try body("private func refreshTailMarkers()").contains("reducer.adoptMarkers(page.markers)"))
+        for door in ["private func deliverTimeline(", "private func adoptQuestionRecord("] {
+            let text = try body(door)
+            XCTAssertTrue(text.contains("holdAtLiveTail(card.id"), door)
+            XCTAssertFalse(text.contains("liveTailPlacements["), door)
+        }
+    }
+
     func testMarkerIndexMatchesAcrossUUIDAndPublicIDSpellingsAndMergesModeChanges() {
         let mOpen = TimelineMarker(kind: .openItem, refId: itemPublic,
                                    at: "2026-12-22T02:00:00.000Z", afterSeq: .seq(15))

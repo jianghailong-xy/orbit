@@ -579,7 +579,7 @@ test('one task segment collects the DONE, integration_retry, the owner rerun, th
         UPDATE "project_integration_job" SET "heartbeat_at" = now() - interval '11 minutes'
          WHERE "id" = ${second.jobId}::uuid`);
       await stack.ownerRetry.retryIntegration(
-        { userId: w.ownerId, email: `${w.ownerId}@landing.invalid` }, w.projectId, task.taskId,
+        { ownerId: w.ownerId, actorId: w.ownerId, email: `${w.ownerId}@landing.invalid` }, w.projectId, task.taskId,
         { reason: REASON },
       );
       const third = await claimLanding(stack, w, 'lease-3');

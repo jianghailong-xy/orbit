@@ -41,9 +41,9 @@ const ctlUsage = `usage:
   init ctl tar-out PATH    (the archive on stdout)
   init ctl df
   init ctl expose PORT --edge-key PUBKEY
-  init ctl unexpose PORT
+  init ctl unexpose PORT [--release RELEASE]
   init ctl configure-service [--edge-key PUBKEY] (start spec and secrets JSON on stdin)
-  init ctl service-logs [--offset N | --tail N | --tail-bytes N] [--limit N]
+  init ctl service-logs [--component NAME] [--offset N | --tail N | --tail-bytes N] [--limit N]
   init ctl mount ID [--read-only]
   init ctl mount-attach ID
   init ctl mount-direct ID (open the mount daemon's direct listener and print its port)
@@ -72,7 +72,7 @@ func ctlMain(args []string) int {
 		return ctlMountStats(volRoot, os.Stdout, os.Stderr)
 	case op == "service-ready" && len(args) == 0:
 		var out bytes.Buffer
-		if ctlQuery(ctlSocket, ctlRequest{Op: "status"}, &out, io.Discard) != 0 {
+		if ctlQuery(controlAddr(), ctlRequest{Op: "status"}, &out, io.Discard) != 0 {
 			return 1
 		}
 		var st status
@@ -81,23 +81,23 @@ func ctlMain(args []string) int {
 		}
 		return 0
 	case (op == "status" || op == "df") && len(args) == 0:
-		return ctlQuery(ctlSocket, ctlRequest{Op: op}, os.Stdout, os.Stderr)
+		return ctlQuery(controlAddr(), ctlRequest{Op: op}, os.Stdout, os.Stderr)
 	case op == "kill" && len(args) == 1:
-		return ctlQuery(ctlSocket, ctlRequest{Op: op, ID: args[0]}, os.Stdout, os.Stderr)
+		return ctlQuery(controlAddr(), ctlRequest{Op: op, ID: args[0]}, os.Stdout, os.Stderr)
 	case op == "expose":
 		req, ok := parseExposeArgs(args)
 		if !ok {
 			fmt.Fprintln(os.Stderr, ctlUsage)
 			return 2
 		}
-		return ctlQuery(ctlSocket, req, os.Stdout, os.Stderr)
+		return ctlQuery(controlAddr(), req, os.Stdout, os.Stderr)
 	case op == "unexpose":
 		req, ok := parseUnexposeArgs(args)
 		if !ok {
 			fmt.Fprintln(os.Stderr, ctlUsage)
 			return 2
 		}
-		return ctlQuery(ctlSocket, req, os.Stdout, os.Stderr)
+		return ctlQuery(controlAddr(), req, os.Stdout, os.Stderr)
 	case op == "configure-service":
 		// Stdin carries service secrets. Protect ctl before reading any input.
 		if err := unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0); err != nil {
@@ -109,16 +109,16 @@ func ctlMain(args []string) int {
 			fmt.Fprintln(os.Stderr, ctlUsage)
 			return 2
 		}
-		return ctlConfigureService(ctlSocket, edgeKey, os.Stdin, os.Stdout, os.Stderr)
+		return ctlConfigureService(controlAddr(), edgeKey, os.Stdin, os.Stdout, os.Stderr)
 	case op == "service-logs":
 		req, ok := parseServiceLogsArgs(args)
 		if !ok {
 			fmt.Fprintln(os.Stderr, ctlUsage)
 			return 2
 		}
-		return ctlServiceLogs(ctlSocket, req, os.Stdout, os.Stderr)
+		return ctlServiceLogs(controlAddr(), req, os.Stdout, os.Stderr)
 	case (op == "tar-in" || op == "tar-out") && len(args) == 1:
-		return ctlWithFds(ctlSocket, ctlRequest{Op: op, Path: args[0]})
+		return ctlWithFds(controlAddr(), ctlRequest{Op: op, Path: args[0]})
 	case op == "run" || op == "attach":
 		req, frames, ok := parseSessionArgs(op, args)
 		if !ok {
@@ -145,7 +145,7 @@ func ctlMain(args []string) int {
 			}
 		}
 		out := bufio.NewWriterSize(os.Stdout, 1<<16)
-		return ctlSession(ctlSocket, req, frames, os.Stdin, flushWriter{out}, os.Stderr, resizes)
+		return ctlSession(controlAddr(), req, frames, os.Stdin, flushWriter{out}, os.Stderr, resizes)
 	default:
 		fmt.Fprintln(os.Stderr, ctlUsage)
 		return 2
@@ -251,16 +251,37 @@ func parseExposeArgs(args []string) (ctlRequest, bool) {
 	return req, havePort
 }
 
-// parseUnexposeArgs parses `ctl unexpose PORT`.
+// parseUnexposeArgs parses `ctl unexpose PORT [--release RELEASE]`.
 func parseUnexposeArgs(args []string) (ctlRequest, bool) {
-	if len(args) != 1 {
-		return ctlRequest{}, false
+	req := ctlRequest{Op: "unexpose"}
+	havePort := false
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--release" && i+1 < len(args):
+			i++
+			if strings.TrimSpace(args[i]) == "" {
+				return ctlRequest{}, false
+			}
+			req.Release = args[i]
+		case strings.HasPrefix(a, "--release="):
+			val := strings.TrimPrefix(a, "--release=")
+			if strings.TrimSpace(val) == "" {
+				return ctlRequest{}, false
+			}
+			req.Release = val
+		case len(a) > 0 && a[0] != '-' && !havePort:
+			p, ok := parsePortArg(a)
+			if !ok {
+				return ctlRequest{}, false
+			}
+			req.Port = p
+			havePort = true
+		default:
+			return ctlRequest{}, false
+		}
 	}
-	p, ok := parsePortArg(args[0])
-	if !ok {
-		return ctlRequest{}, false
-	}
-	return ctlRequest{Op: "unexpose", Port: p}, true
+	return req, havePort
 }
 
 // parseConfigureServiceArgs parses `ctl configure-service [--edge-key PUBKEY]`.
@@ -281,7 +302,7 @@ func parseConfigureServiceArgs(args []string) (string, bool) {
 	return edgeKey, true
 }
 
-// parseServiceLogsArgs parses `ctl service-logs [--offset N | --tail N | --tail-bytes N] [--limit N]`.
+// parseServiceLogsArgs parses `ctl service-logs [--component NAME] [--offset N | --tail N | --tail-bytes N] [--limit N]`.
 func parseServiceLogsArgs(args []string) (serviceLogsRequest, bool) {
 	var req serviceLogsRequest
 	modes := 0
@@ -298,6 +319,12 @@ func parseServiceLogsArgs(args []string) (serviceLogsRequest, bool) {
 			return "", false
 		}
 		switch {
+		case a == "--component" || strings.HasPrefix(a, "--component="):
+			name, ok := nextVal()
+			if !ok || !serviceComponentRe.MatchString(name) {
+				return req, false
+			}
+			req.Component = name
 		case a == "--offset" || strings.HasPrefix(a, "--offset="):
 			raw, ok := nextVal()
 			if !ok {
@@ -465,6 +492,14 @@ func ctlServiceLogs(addr string, req serviceLogsRequest, out, errw io.Writer) in
 			return 0
 		}
 	}
+}
+
+// controlAddr is where PID 1 listens: a hosted service's Pod has a socket file only root can reach (serve.go).
+func controlAddr() string {
+	if _, err := os.Lstat(serviceCtlSocket); err == nil {
+		return serviceCtlSocket
+	}
+	return ctlSocket
 }
 
 func dialSupervisor(addr string) (*net.UnixConn, error) {

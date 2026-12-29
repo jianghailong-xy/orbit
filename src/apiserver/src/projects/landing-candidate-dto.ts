@@ -24,6 +24,7 @@ import {
   ownerActionsFor,
   verificationOf,
 } from './landing-candidate';
+import { landedPicturesOf } from './landing-evidence-pictures';
 import { PULL_REQUEST_VIEW_SELECT, pullRequestViewOf } from './pull-request-landing';
 
 export interface LandingCandidateHydrationRow {
@@ -82,6 +83,7 @@ type HydrationPrisma = Pick<
   | 'session'
   | 'projectIntegrationJob'
   | '$queryRaw'
+  | 'task'
 >;
 
 function pickActiveJobForCandidate<
@@ -217,7 +219,9 @@ export async function hydrateLandingCandidateDtos(
     ...new Set(candidates.filter((c) => c.state === 'AWAITING_OWNER').map((c) => c.projectId)),
   ];
 
-  const [plans, steps, landings, prs, policySessions, activeJobs, replacements, policies, queuePositions] = await Promise.all([
+  const sourceTaskIds = [...new Set(candidates.flatMap((c) => c.sourceTaskIds))];
+
+  const [plans, steps, landings, prs, policySessions, activeJobs, replacements, policies, queuePositions, sourceTaskRows] = await Promise.all([
     prisma.projectLandingPlan.findMany({
       where: { candidateId: { in: candidateIds }, ownerId },
     }),
@@ -279,7 +283,16 @@ export async function hydrateLandingCandidateDtos(
     queuedSerialKeys.length > 0
       ? queuePositionsOf(prisma, queuedSerialKeys)
       : Promise.resolve(new Map<string, { queuePosition: number; queueLength: number }>()),
+    sourceTaskIds.length > 0
+      ? prisma.task.findMany({
+          where: { id: { in: sourceTaskIds }, ownerId },
+          select: { id: true, title: true },
+        })
+      : Promise.resolve([]),
   ]);
+  const landed = candidates.filter((c) => c.state === 'LANDED');
+  const pictures = await landedPicturesOf(prisma, ownerId, landed, steps);
+  const taskTitleById = new Map(sourceTaskRows.map((task) => [task.id, task.title]));
 
   const planByCandidate = new Map(plans.map((p) => [p.candidateId, p]));
   const stepsByPlan = new Map<string, typeof steps>();
@@ -443,6 +456,11 @@ export async function hydrateLandingCandidateDtos(
       ? verificationOf(planStepsRows)
       : isTerminalCandidateState(c.state) ? 'INCOMPLETE' : 'IN_PROGRESS';
 
+    const sourceTasks = c.sourceTaskIds.flatMap((id) => {
+      const title = taskTitleById.get(id);
+      return title === undefined ? [] : [{ id, title }];
+    });
+
     return {
       id: c.id,
       projectId: c.projectId,
@@ -455,6 +473,13 @@ export async function hydrateLandingCandidateDtos(
       policyRevision: c.policyRevision,
       upstreamRef: c.upstreamRef,
       sourceTaskIds: c.sourceTaskIds,
+      sourceTasks,
+      ...(c.state === 'LANDED'
+        ? {
+            sourceTaskTitles: sourceTasks.map((task) => task.title),
+            evidencePictures: pictures.get(c.id) ?? [],
+          }
+        : {}),
       sourceCommits: Array.isArray(c.sourceCommits)
         ? (c.sourceCommits as unknown as ProjectLandingCandidateDto['sourceCommits'])
         : [],

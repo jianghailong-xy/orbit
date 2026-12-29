@@ -153,13 +153,20 @@ public struct RunnerAttentionInput: Decodable, Equatable, Sendable {
     /// The account's managed runner (Orbit Cloud): Orbit rolls its image, so it is never told to update
     /// itself. Optional in the case file, where a case without it is any other runner.
     public let managed: Bool?
+    /// The reader is in a team: a sign-in here is theirs alone. Nil in the case file, which is a personal account.
+    public let team: Bool?
+    /// A team's Cloud Machine that is not the reader's own.
+    public let anothersMachine: Bool?
 
-    public init(runner: Runner, workspaces: [Agent], nowMs: Int64, latestVersion: String?, managed: Bool = false) {
+    public init(runner: Runner, workspaces: [Agent], nowMs: Int64, latestVersion: String?, managed: Bool = false,
+                team: Bool = false) {
         self.runner = RunnerAttentionRunner(runner)
         self.workspaces = workspaces.map { RunnerAttentionWorkspace($0, runnerID: runner.id) }
         self.nowMs = nowMs
         self.latestVersion = latestVersion
         self.managed = managed
+        self.team = team || runner.assignedTo != nil
+        self.anothersMachine = runner.assignedTo != nil && !TeamMachines.isReaders(runner)
     }
 }
 
@@ -609,13 +616,21 @@ public enum RunnerAttention {
         return RunnerPageCopy.attentionNoCliSignedInDetailMany(clis: all, l10n: l10n)
     }
 
+    /// The reader's own words when a team runner has none of their sign-ins.
+    public static let teamNotSignedIn = "You're not signed in here"
+    public static let teamNotSignedInDetail = "Your sessions can't run on a subscription here until you sign in."
+
     /// One item for the machine `noCliSignedIn` names, listing every CLI it has and signing in the first.
-    private static func noCliSignedInItem(_ engines: [LoginEngine], l10n: OrbitL10n) -> RunnerAttentionItem {
-        RunnerAttentionItem(
+    private static func noCliSignedInItem(_ engines: [LoginEngine], l10n: OrbitL10n, team: Bool = false) -> RunnerAttentionItem {
+        let installed = noCliSignedInDetail(engines, l10n: l10n)
+        let names = engines.map(\.displayName)
+        let listed = names.count == 1 ? "\(names[0]) is installed here."
+            : "\(RunnerPageCopy.runnerNamesTwo(first: names.dropLast().joined(separator: ", "), second: names.last ?? "", l10n: OrbitL10n(.en))) are installed here."
+        return RunnerAttentionItem(
             kind: .noCliSignedIn, tone: .bad,
-            short: RunnerPageCopy.attentionNoCliSignedInShort(l10n),
-            title: RunnerPageCopy.attentionNoCliSignedIn(l10n),
-            detail: noCliSignedInDetail(engines, l10n: l10n),
+            short: team ? teamNotSignedIn : RunnerPageCopy.attentionNoCliSignedInShort(l10n),
+            title: team ? teamNotSignedIn : RunnerPageCopy.attentionNoCliSignedIn(l10n),
+            detail: team ? "\(teamNotSignedInDetail) \(listed)" : installed,
             action: RunnerAttentionAction(kind: .signIn, engine: engines.first?.rawValue,
                                           workspaceId: nil, command: nil),
             params: ["engines": .array(engines.map { .string($0.rawValue) })])
@@ -725,7 +740,7 @@ public enum RunnerAttention {
 
     /// Strict Antigravity bucket matching for a model (shared `antigravitySpentBuckets`): empty
     /// when no bucket for that model's group was reported.
-    private static func antigravitySpentBuckets(_ buckets: [PlanUsageBucket], model: String) -> [PlanUsageBucket] {
+    static func antigravitySpentBuckets(_ buckets: [PlanUsageBucket], model: String) -> [PlanUsageBucket] {
         let name = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !name.isEmpty else { return buckets }
         let family = name.hasPrefix("gemini-") ? "gemini" : "3p"
@@ -1031,9 +1046,11 @@ public enum RunnerAttention {
         if offline {
             items.append(offlineItem(runner, nowMs: input.nowMs, l10n: l10n))
         } else {
-            if let engines = noCliSignedIn(engines: runner.engines, workspaces: input.workspaces,
+            if input.anothersMachine == true {
+                items += signedOutItems(runner, input.workspaces, l10n: l10n)
+            } else if let engines = noCliSignedIn(engines: runner.engines, workspaces: input.workspaces,
                                            region: runner.region) {
-                items.append(noCliSignedInItem(engines, l10n: l10n))
+                items.append(noCliSignedInItem(engines, l10n: l10n, team: input.team == true))
             } else {
                 items += signedOutItems(runner, input.workspaces, l10n: l10n)
             }
@@ -1053,10 +1070,11 @@ public enum RunnerAttention {
     /// `managed` nil reads it from the account's managed runner (`RunnerPageFormat.isManaged`).
     public static func runnerAttention(runner: Runner, workspaces: [Agent], nowMs: Int64,
                                        latestVersion: String?, managed: Bool? = nil,
-                                       l10n: OrbitL10n = OrbitL10n(.en)) -> [RunnerAttentionItem] {
+                                       l10n: OrbitL10n = OrbitL10n(.en), team: Bool = false) -> [RunnerAttentionItem] {
         runnerAttention(RunnerAttentionInput(runner: runner, workspaces: workspaces, nowMs: nowMs,
                                              latestVersion: latestVersion,
-                                             managed: managed ?? RunnerPageFormat.isManaged(runner)), l10n: l10n)
+                                             managed: managed ?? RunnerPageFormat.isManaged(runner),
+                                             team: team), l10n: l10n)
     }
 
     /// Whether Update Runner Now can do anything here. Only a runner that reports its updates takes

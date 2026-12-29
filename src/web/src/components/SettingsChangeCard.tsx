@@ -15,8 +15,10 @@ import {
 } from '../lib/settingsChange';
 import type { createTranslator } from '@orbit/shared';
 import { sameResourceId } from '../lib/watches';
+import { AnsweredBy, useAnswersToAnother } from './accounts/WorkInCharge';
 import { CardActionButton, CardActions } from './CardAction';
 import { ENTER_HINT, useDecisionCardKeys } from './CardHotkey';
+import { OwnerRequestDetails } from './OwnerRequestDetails';
 import { Alert } from './ui/Alert';
 import { Textarea } from './ui/Textarea';
 import './SettingsChange.css';
@@ -31,10 +33,15 @@ type TranslateFn = ReturnType<typeof createTranslator>['t'];
  * Always allow: every change to Settings asks (§2, Q3).
  */
 export function SettingsChangeCard({ request }: { request: OwnerRequest }): JSX.Element {
+  return <AnsweredBy decider={request.decider}><SettingsChangeBody request={request} /></AnsweredBy>;
+}
+
+function SettingsChangeBody({ request }: { request: OwnerRequest }): JSX.Element {
   const { t } = useLocale();
   const COPY = useMemo(() => settingsChangeCopy(t), [t]);
   const qc = useQueryClient();
   const anchor = useRef<HTMLDivElement>(null);
+  const theirs = useAnswersToAnother();
   const changes = settingsChangesOf(request.payload);
   const [stale, setStale] = useState(false);
   const [declining, setDeclining] = useState(false);
@@ -68,7 +75,7 @@ export function SettingsChangeCard({ request }: { request: OwnerRequest }): JSX.
         <button
           type="button"
           className="owner-request-link"
-          disabled={decline.isPending}
+          disabled={decline.isPending || theirs}
           // The reason is read by the agent that asked, so it goes in English whatever the UI is in.
           onClick={() => decline.mutate(SETTINGS_CHANGE_COPY.stale)}
         >
@@ -83,13 +90,7 @@ export function SettingsChangeCard({ request }: { request: OwnerRequest }): JSX.
     <div ref={anchor} className="approval-card settings-change-card" id={`owner-request-${request.id}`} data-kind="SETTINGS_CHANGE">
       <div className="approval-head">{COPY.heading(changes.length)}</div>
       <div className="approval-body is-plan settings-change-body">
-        {groups(changes, t).map(({ path, entries }, index) => (
-          <Fragment key={`${path ?? ''}-${index}`}>
-            {path ? <div className="settings-change-path">{path}</div> : null}
-            {entries.map((entry) => <ChangeRow key={entry.key} entry={entry} />)}
-          </Fragment>
-        ))}
-        {request.why ? <p className="settings-change-why">{COPY.agentSays(request.why)}</p> : null}
+        <SettingsChangeAsked request={request} />
         <p className="settings-change-foot">{COPY.foot}</p>
       </div>
       {failure ? <Alert type="error" title={COPY.notRecorded} description={failure.message} /> : null}
@@ -99,6 +100,7 @@ export function SettingsChangeCard({ request }: { request: OwnerRequest }): JSX.
             value={reason}
             maxLength={2000}
             autoSize={{ minRows: 2, maxRows: 6 }}
+            disabled={theirs}
             placeholder={COPY.declinePlaceholder}
             aria-label={COPY.declineReason}
             onChange={(event) => setReason(event.target.value)}
@@ -126,6 +128,22 @@ export function SettingsChangeCard({ request }: { request: OwnerRequest }): JSX.
         </CardActions>
       )}
     </div>
+  );
+}
+
+/** What was asked: every setting with its value then and the one proposed, and the agent's reason. */
+function SettingsChangeAsked({ request }: { request: OwnerRequest }): JSX.Element {
+  const { t } = useLocale();
+  return (
+    <>
+      {groups(settingsChangesOf(request.payload), t).map(({ path, entries }, index) => (
+        <Fragment key={`${path ?? ''}-${index}`}>
+          {path ? <div className="settings-change-path">{path}</div> : null}
+          {entries.map((entry) => <ChangeRow key={entry.key} entry={entry} />)}
+        </Fragment>
+      ))}
+      {request.why ? <p className="settings-change-why">{settingsChangeCopy(t).agentSays(request.why)}</p> : null}
+    </>
   );
 }
 
@@ -159,7 +177,7 @@ function ChangeRow({ entry }: { entry: SettingsChangeEntry }): JSX.Element {
 /**
  * An answered SETTINGS_CHANGE card, folded to one line (§8.1): `✓ Changed 2 settings · Undo` or `Declined`. Undo sends
  * the owner's own PATCH with each `from` (§5.3), for the keys this card still marks — a setting the owner has changed
- * since is theirs, and is left alone.
+ * since is theirs, and is left alone. What was asked stays one press away under it.
  */
 export function SettingsChangeFolded({ request }: { request: OwnerRequest }): JSX.Element {
   const { t } = useLocale();
@@ -183,6 +201,7 @@ export function SettingsChangeFolded({ request }: { request: OwnerRequest }): JS
     return (
       <div className="settings-change-folded is-declined" id={`owner-request-${request.id}`} data-kind="SETTINGS_CHANGE">
         <span>{COPY.declined}</span>
+        <OwnerRequestDetails><SettingsChangeAsked request={request} /></OwnerRequestDetails>
       </div>
     );
   }
@@ -203,6 +222,7 @@ export function SettingsChangeFolded({ request }: { request: OwnerRequest }): JS
         </>
       ) : null}
       {undo.isError ? <span className="owner-request-resolved-error">{(undo.error as Error).message}</span> : null}
+      <OwnerRequestDetails><SettingsChangeAsked request={request} /></OwnerRequestDetails>
     </div>
   );
 }

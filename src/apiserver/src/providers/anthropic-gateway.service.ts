@@ -4,7 +4,8 @@ import type { IncomingHttpHeaders, IncomingMessage, OutgoingHttpHeaders } from '
 import { Agent as HttpsAgent } from 'node:https';
 import { StringDecoder } from 'node:string_decoder';
 import { AgentProvider, providerPreset } from '@orbit/shared';
-import { ACCOUNT_DISABLED, ACCOUNT_DISABLED_MESSAGE, DisabledAccounts } from '../auth/disabled-accounts';
+import { ACCOUNT_DISABLED, ACCOUNT_DISABLED_MESSAGE, ACCOUNT_STATE, accountOff, DisabledAccounts } from '../auth/disabled-accounts';
+import { askerInSession } from '../auth/work-people';
 import { sha256 } from '../common/crypto.util';
 import { isHeld } from '../common/session-release';
 import { PrismaService } from '../prisma/prisma.service';
@@ -152,7 +153,7 @@ export class AnthropicGatewayService {
           select: {
             finishedAt: true, ownerId: true, provider: true, engine: true, model: true, completedAt: true, deletedAt: true,
             cancelRequestedAt: true, endReason: true,
-            owner: { select: { disabledAt: true } },
+            owner: { select: { kind: true, ...ACCOUNT_STATE } },
           },
         },
       },
@@ -168,18 +169,19 @@ export class AnthropicGatewayService {
       !session.endReason;
     const current =
       !session.deletedAt &&
-      session.ownerId === row.userId &&
+      (session.ownerId === row.userId || session.owner.kind === 'TEAM') &&
       session.provider === provider.slug &&
       session.engine === AgentProvider.CLAUDE &&
       provider.enabled &&
       dialect !== null &&
-      // A personal key is its owner's alone; a shared one (no owner) an admin's, as dispatch scopes it.
-      (provider.ownerId === null || provider.ownerId === row.userId);
+      // An account's key runs that account's sessions alone, a team's among them; a shared one (no owner) an
+      // admin's, as dispatch scopes it.
+      (provider.ownerId === null || provider.ownerId === session.ownerId);
     if (!current || dialect === null) return null;
     // A session no longer open serves on only while its handover left a SubAgent running on its tokens.
     if (!open && !(await servesKeptSubagent(this.prisma, row.sessionId))) return null;
     // Asked last, as the pool gateway asks it: the token itself is good, and works again once enabled.
-    if (session.owner.disabledAt || this.disabled.has(row.userId)) return ACCOUNT_DISABLED;
+    if (accountOff(session.owner) || this.disabled.has(row.userId)) return ACCOUNT_DISABLED;
     return {
       sessionId: row.sessionId,
       userId: row.userId,
@@ -390,11 +392,14 @@ export class AnthropicGatewayService {
     const costMicros = responseCostMicros(model, outcome.serviceTier, usage);
     const costUsd = costMicros / 1_000_000;
     try {
+      const actorId = (typeof this.prisma.session?.findUnique === 'function'
+        ? await askerInSession(this.prisma, caller.sessionId)
+        : undefined) ?? caller.userId ?? null;
       await this.prisma.session.update({
         where: { id: caller.sessionId },
         data: {
           costUsd: { increment: costUsd },
-          llmUsage: { create: { model, inputTokens: input - cached, cacheReadInputTokens: cached, outputTokens: output, costUsd } },
+          llmUsage: { create: { actorId, model, inputTokens: input - cached, cacheReadInputTokens: cached, outputTokens: output, costUsd } },
           keyGatewayUsage: {
             create: {
               providerId: caller.key.id, model, serviceTier: outcome.serviceTier ?? null,

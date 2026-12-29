@@ -305,8 +305,9 @@ test('the capacity gauges read the pools, the sandboxes, the store and the Drive
     const drive = async (bytes: number, quota: { custom?: number; unlimited?: boolean; closed?: boolean } = {}) => {
       const id = await account();
       await sql.query(
-        `UPDATE "user" SET drive_quota_bytes = $2, drive_quota_unlimited = $3, closed_at = CASE WHEN $4 THEN now() END WHERE id = $1`,
-        [id, quota.custom ?? null, quota.unlimited ?? false, quota.closed ?? false]);
+        `UPDATE account SET drive_quota_bytes = $2, drive_quota_unlimited = $3 WHERE id = $1`,
+        [id, quota.custom ?? null, quota.unlimited ?? false]);
+      if (quota.closed) await sql.query(`UPDATE "user" SET closed_at = now() WHERE id = $1`, [id]);
       await sql.query(`INSERT INTO drive_usage (owner_id, drive_bytes, computed_at) VALUES ($1, $2, now())`, [id, bytes]);
     };
     await drive(799); // under 80% of the default

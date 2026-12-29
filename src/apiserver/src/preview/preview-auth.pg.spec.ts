@@ -25,7 +25,6 @@ import {
   PREVIEW_COOKIE,
   PREVIEW_COOKIE_SECONDS,
   PREVIEW_NONCE_COOKIE,
-  PREVIEW_PUBLIC_ACK_COOKIE,
   signPreviewCookie,
 } from './preview-auth';
 import { PreviewService } from './preview.service';
@@ -56,20 +55,24 @@ test('owner-only preview authorization and cross-origin handshake', { skip: !PG_
   });
   await verifyCoordinatorPgIdentity(sql);
 
-  const fixture = async () => {
+  const fixture = async (work = false) => {
     const w = await sandboxWorld(db, { previews: true });
     await w.sweepNow();
     assert.equal(await w.readiness?.refusal(), null, 'the fixture cluster is ready');
     const ownerId = await w.account();
+    if (work) {
+      w.sandbox.preview!.domain = 'orbitd.app';
+      await db.user.update({ where: { id: ownerId }, data: { signupSite: 'orbitd.work' } });
+    }
     const sessionId = await w.session(ownerId);
     const sandbox = await w.running(ownerId, sessionId);
-    await w.lifecycle.previews.expose({ accountId: ownerId, sandboxId: sandbox.id, sessionId, port: 3000 });
+    const view = await w.lifecycle.previews.expose({ accountId: ownerId, sandboxId: sandbox.id, sessionId, port: 3000 });
     w.cluster.mutate<Pod>('pods', sandboxRunPodName(sandbox.id), (pod) => { pod.status = { ...pod.status, podIP: '10.42.0.17' }; });
     const service = serviceFor(w);
     service.now = () => w.clock.now;
     const host = previewHost(sandbox.id, 3000, w.sandbox.preview!.domain);
     const route = await db.managedSandboxRoute.findUniqueOrThrow({ where: { host } });
-    return { w, ownerId, sessionId, sandbox, service, host, route };
+    return { w, ownerId, sessionId, sandbox, service, host, route, view };
   };
 
   const challenge = async (service: PreviewService, host: string, rt = '/app?tab=one') => {
@@ -158,6 +161,24 @@ test('owner-only preview authorization and cross-origin handshake', { skip: !PG_
     assert.equal(await db.managedSandboxRouteAuthCode.count({ where: { codeHash: sha256(granted.code), consumedAt: { not: null } } }), 1);
   });
 
+  await t.test('a work account gets the same route through the alias with independent browser credentials', async () => {
+    const f = await fixture(true);
+    const alias = previewHost(f.sandbox.id, 3000, 'orbitd.cn');
+    assert.equal(f.view.url, `https://${alias}`);
+    const views = await f.w.lifecycle.previews.viewsOf([f.sandbox]);
+    assert.equal(views.get(f.sandbox.id)?.[0].url, f.view.url);
+    const started = await challenge(f.service, alias);
+    assert.equal(new URL(started.location).origin, 'https://orbitd.work');
+    const granted = await grant(f.service, f.ownerId, alias, started.state);
+    assert.equal(new URL(granted.authorizationUrl).hostname, alias);
+    await refused(f.service.redeem(f.host, granted.code, started.state, started.nonce), 401);
+    const opened = await f.service.redeem(alias, granted.code, started.state, started.nonce);
+    if (opened.kind !== 'OPEN') assert.fail('expected the alias to open');
+    const request = { method: 'GET', accept: 'text/html', cookie: opened.cookie.split(';')[0] };
+    assert.equal((await f.service.authorize({ ...request, host: alias })).kind, 'ALLOW');
+    assert.equal((await f.service.authorize({ ...request, host: f.host })).kind, 'CHALLENGE');
+  });
+
   await t.test('only the route owner’s cookie gets a signed target; tenant cookies survive, Orbit cookies do not, and WS Origin is checked', async () => {
     const f = await fixture();
     const started = await challenge(f.service, f.host);
@@ -234,20 +255,11 @@ test('owner-only preview authorization and cross-origin handshake', { skip: !PG_
     await refused(f.service.authorize({ host: f.host, method: 'GET', accept: '*/*', cookie: opened.cookie.split(';')[0] }), 503, 'PREVIEW_NOT_READY');
   });
 
-  await t.test('public HTML first visits warn, acknowledgement lasts 24 hours, and webhook POST and JSON requests pass', async () => {
+  await t.test('a public preview opens at once for a browser, a webhook POST and a JSON request', async () => {
     const f = await fixture();
     await makePublic(f);
-    const warning = await f.service.authorize({ host: f.host, method: 'GET', accept: 'text/html', cookie: undefined, rt: '/welcome?x=1' });
-    if (warning.kind !== 'PUBLIC_WARNING') assert.fail(`expected a public warning, got ${warning.kind}`);
-    assert.match(warning.html, /User-hosted content on Orbit Cloud — not affiliated with Orbit\. Never enter your Orbit credentials here\./);
-    assert.match(warning.html, /Continue/);
-    assert.match(warning.html, /\/.orbit\/report/);
-
-    const ack = await f.service.publicAck(f.host, '/welcome?x=1');
-    assert.equal(ack.location, '/welcome?x=1');
-    assert.match(ack.cookie, new RegExp(`^${PREVIEW_PUBLIC_ACK_COOKIE}=1; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=86400$`));
     const opened = await f.service.authorize({
-      host: f.host, method: 'GET', accept: 'text/html', cookie: `tenant=one; ${ack.cookie.split(';')[0]}`,
+      host: f.host, method: 'GET', accept: 'text/html', cookie: 'tenant=one; __Host-orbit_public_ack=1',
     });
     if (opened.kind !== 'ALLOW') assert.fail(`expected a public target, got ${opened.kind}`);
     assert.equal(opened.cookie, 'tenant=one');
@@ -255,6 +267,7 @@ test('owner-only preview authorization and cross-origin handshake', { skip: !PG_
     assert.equal(target.auth, 'public');
 
     for (const input of [
+      { method: 'GET', accept: 'text/html', cookie: undefined },
       { method: 'POST', accept: 'text/html', cookie: undefined },
       { method: 'POST', accept: 'application/json', cookie: undefined },
       { method: 'GET', accept: 'application/json', cookie: undefined },
@@ -296,7 +309,7 @@ test('owner-only preview authorization and cross-origin handshake', { skip: !PG_
     const adminId = await f.w.account();
     await db.user.update({ where: { id: adminId }, data: { role: 'ADMIN' } });
     const admin = new AdminController(db as unknown as PrismaService, undefined as never, undefined as never);
-    await admin.setDisabled({ userId: adminId, email: 'admin@preview.invalid', credential: { kind: 'LOGIN' } }, f.ownerId, { disabled: true });
+    await admin.setDisabled({ ownerId: adminId, actorId: adminId, email: 'admin@preview.invalid', credential: { kind: 'LOGIN' } }, f.ownerId, { disabled: true });
     assert.ok((await db.managedSandboxRoute.findUniqueOrThrow({ where: { id: f.route.id } })).revokedAt);
     await refused(f.service.authorize({ host: f.host, method: 'POST', accept: '*/*', cookie: undefined }), 404);
   });
@@ -328,6 +341,14 @@ test('owner-only preview authorization and cross-origin handshake', { skip: !PG_
     assert.deepEqual([payload.routeId, payload.host, payload.reason, payload.details, payload.reporterIpHash], [f.route.id, f.host, 'phishing', 'asks for Orbit credentials', sha256('203.0.113.4')]);
     assert.match(f.service.reportReceivedPage().html, /Report received/);
   });
+
+  await t.test('grant answers 404 while the person has previewsEnabled turned off in Settings', async () => {
+    const f = await fixture();
+    await db.user.update({ where: { id: f.ownerId }, data: { preferences: { previewsEnabled: false } } });
+    await refused(f.service.grant(f.ownerId, { host: f.host }), 404);
+    await db.user.update({ where: { id: f.ownerId }, data: { preferences: {} } });
+    assert.ok((await f.service.grant(f.ownerId, { host: f.host })).authorizationUrl);
+  });
 });
 
 function serviceFor(w: SandboxWorld, limits = new PreviewRateLimiter()): PreviewService {
@@ -348,4 +369,3 @@ function wWithoutPodAddress(w: SandboxWorld, sandboxId: string): void {
     if (pod.status) delete pod.status.podIP;
   });
 }
-

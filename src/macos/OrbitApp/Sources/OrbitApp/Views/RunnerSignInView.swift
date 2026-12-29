@@ -86,7 +86,8 @@ struct RunnerSignInView: View {
             guard let baseURL = app.baseURL else { return }
             let fresh = model == nil
             let m = model ?? RunnerSignInModel(runnerID: runnerID, engine: engine, account: account,
-                                               adding: accountName != nil, since: since,
+                                               adding: accountName != nil,
+                                               inTeam: app.accounts.team != nil, since: since,
                                                baseURL: baseURL, tokenStore: app.tokenStore)
             model = m
             // Started by the card's first appearance only: a later one picks the relay back up. A card
@@ -309,6 +310,21 @@ struct RunnerSignInView: View {
         }
     }
 
+    /// Why the last attempt failed, with the page the CLI asks the person to open before trying again,
+    /// such as Google's account verification (web `failureNote`).
+    @ViewBuilder
+    private func failureNote(_ model: RunnerSignInModel) -> some View {
+        if model.status == .failed, let m = model.relayMessage {
+            Text(m).font(.orbitLabel).foregroundStyle(.orange)
+            if let url = model.url {
+                Button { openURL(url) } label: {
+                    Label(l10n.t(OrbitL10n.Sessions.readerLinkOpen), systemImage: "arrow.up.forward.square")
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+    }
+
     @ViewBuilder private var useApiKeyButton: some View {
         if let onUseApiKey {
             Button(MachineSetupCopy.useApiKey(l10n), action: onUseApiKey)
@@ -324,9 +340,7 @@ struct RunnerSignInView: View {
     @ViewBuilder
     private func kimiSites(_ model: RunnerSignInModel) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            if model.status == .failed, let m = model.relayMessage {
-                Text(m).font(.orbitLabel).foregroundStyle(.orange)
-            }
+            failureNote(model)
             Text(KimiSite.question(l10n)).font(.orbitLabel)
             ForEach(KimiSite.allCases) { site in
                 Button {
@@ -363,9 +377,7 @@ struct RunnerSignInView: View {
     private func signInButton(_ model: RunnerSignInModel) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             if engine == .antigravity { GoogleSignInTermsView() }
-            if model.status == .failed, let m = model.relayMessage {
-                Text(m).font(.orbitLabel).foregroundStyle(.orange)
-            }
+            failureNote(model)
             HStack(spacing: 8) {
                 Button {
                     Task { await model.begin(accountName: accountName) }

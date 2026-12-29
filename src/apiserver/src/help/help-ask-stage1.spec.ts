@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ERROR_ARTICLE, RunFailureKind } from '@orbit/shared';
 import type { PrismaService } from '../prisma/prisma.service';
+import { renderRawQuery } from '../test-support/prisma-transaction-double';
 import { HelpAsk } from './help-ask';
 import { fixedFailureAnswer } from './help-failure-answer';
 import { HelpLibrary } from './help-library';
@@ -30,7 +31,7 @@ test('the first explanation uses the stored session kind; only the follow-up rea
       return session;
     }, findMany: async () => [session] },
     task: { findMany: async () => [] },
-    runner: { findMany: async () => [{ name: 'box', engines: [], planUsage: { antigravity: {
+    runner: { findMany: async () => [{ name: 'box', ownerId: 'owner', logins: [], engines: [], planUsage: { antigravity: {
       accounts: { default: { readError: { message: upstream }, primary: { utilization: 77 } } },
     } } }] },
     user: { findUnique: async () => ({ role: 'MEMBER' }) },
@@ -43,8 +44,10 @@ test('the first explanation uses the stored session kind; only the follow-up rea
     },
     $transaction: async (fn: (tx: unknown) => unknown) => fn(db),
     $queryRaw: async () => [{ count: 0 }],
-    $executeRaw: async (_sql: unknown, message: string) => {
-      rows[0].messages.push(JSON.parse(message));
+    $executeRaw: async (...args: unknown[]) => {
+      const statement = renderRawQuery(args);
+      if (!statement.text.includes('jsonb_build_array')) return 1;
+      rows[0].messages.push(JSON.parse(statement.values[0] as string));
       return 1;
     },
   };
@@ -54,7 +57,7 @@ test('the first explanation uses the stored session kind; only the follow-up rea
   const requests: string[] = [];
   t.mock.method(globalThis, 'fetch', async (_url: unknown, init: RequestInit) => {
     requests.push(String(init.body));
-    return Response.json({ choices: [{ message: { content: 'Follow-up answer' } }] });
+    return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: 'Follow-up answer' } }] })}\n\ndata: [DONE]\n\n`);
   });
   const service = new HelpAsk(db as unknown as PrismaService, null!, library);
   await service.create('owner', { surface: 'failure-card', failure, content: upstream, page: { errors: [upstream] } });

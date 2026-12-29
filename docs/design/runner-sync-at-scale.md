@@ -255,6 +255,8 @@ the runner beat at once. A non-empty list leaves the reconcile pending, so the n
 The runner handles a list on the claim-loop goroutine, where today's four reconciliations run and under the same two
 gates (`startupStarts.finished()`, `!claims.kept()`): it reads `reclaim?ids=` for the ids it does not hold and runs
 them through `reclaimSessions`' existing rules. Nothing about takeover, conflict handling or start order changes.
+The starts themselves run in the background, as the startup reclaim's do (`startAttached`): made on the claim loop, a
+list of 200 held every claim for 17 minutes on 2026-12-29. No reconciliation runs until they have ended.
 The session then appears in the supervised set, the merge drains on the next beat as it does today, and a cancel
 reaches the supervisor as it does today.
 

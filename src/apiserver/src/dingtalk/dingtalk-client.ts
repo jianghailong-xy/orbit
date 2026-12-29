@@ -3,7 +3,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { DingTalkLimiter } from './dingtalk-limiter';
 import {
-  BOT_MESSAGE_TOPIC, OPEN_CONNECTION_PATH, SEND_TO_USERS_PATH, TOKEN_PATH, dingtalkApiOrigin, readAnswer, undeliveredTo,
+  ADD_BOT_PATH, BOT_MESSAGE_TOPIC, CARD_CLICK_TOPIC, CREATE_CARD_PATH, CREATE_GROUP_PATH, CREATE_TEMPLATE_GROUP_PATH, OPEN_CONNECTION_PATH, SEND_TO_GROUP_PATH, SEND_TO_USERS_PATH, TOKEN_PATH, UPDATE_CARD_PATH,
+  dingtalkApiOrigin, dingtalkOldApiOrigin, readAnswer, readCardDelivery, readNewGroup, undeliveredTo,
 } from './dingtalk-protocol';
 
 export interface DingTalkCredentials {
@@ -30,10 +31,13 @@ export type DingTalkFailure =
 type Answer = { ok: true; body: Record<string, unknown> } | DingTalkFailure;
 
 export type DingTalkSendResult =
-  | { ok: true; processQueryKey: string | null }
+  /** `messageKey` is what a quoted reply names it by: a message's processQueryKey, a card's carrierId (§7.1, answer 2). */
+  | { ok: true; messageKey: string | null }
   | DingTalkFailure
   /** DingTalk took the send and did not deliver it to this person (§1, F10). */
-  | { ok: false; kind: 'undelivered'; reason: 'INVALID_RECIPIENT' | 'FLOW_CONTROLLED' };
+  | { ok: false; kind: 'undelivered'; reason: 'INVALID_RECIPIENT' | 'FLOW_CONTROLLED' }
+  /** The same for a card, for the reason DingTalk gave. */
+  | { ok: false; kind: 'undelivered'; reason: 'CARD'; message: string };
 
 /** Whether a message that failed this way may be in the chat all the same, so that sending it again could repeat it. */
 export function mayHaveArrived(failure: Exclude<DingTalkSendResult, { ok: true }>): boolean {
@@ -53,15 +57,24 @@ export function describeFailure(failure: Exclude<DingTalkSendResult, { ok: true 
     case 'unknown':
       return `Orbit got no usable answer from DingTalk: ${failure.reason}`;
     case 'undelivered':
+      if (failure.reason === 'CARD') return `DingTalk did not deliver the card: ${failure.message || 'no reason given'}`;
       return failure.reason === 'INVALID_RECIPIENT'
         ? 'DingTalk does not know this recipient in the app’s organization'
         : 'DingTalk held the message back: too many were sent to this recipient';
   }
 }
 
-/** How long one request may take: a save waits on it, and a DingTalk that does not answer is a failure. */
-const REQUEST_TIMEOUT_MS = 10_000;
-/** Tries after a limit per second, a second apart as DingTalk advises. It did nothing with the refused call. */
+/**
+ * How long one request may take: a save waits on it, and a DingTalk that does not answer is a failure. Clearly longer than
+ * the 10 to 11 seconds `fetch` gives a connection, so one that is never made (its packets are dropped) ends as
+ * UND_ERR_CONNECT_TIMEOUT, which proves that nothing was sent, and not as an answer that did not come.
+ */
+const REQUEST_TIMEOUT_MS = 15_000;
+/**
+ * Tries after a limit per second, a second apart as DingTalk advises. It did nothing with the refused call. None starts
+ * later than REQUEST_TIMEOUT_MS after the first asked for its turn: a send is up to four of these calls, and has to be over
+ * well within `outboxLeaseMs`.
+ */
 const THROTTLE_RETRIES = 2;
 /** A cached access token is replaced this long before it runs out. */
 const TOKEN_MARGIN_MS = 5 * 60_000;
@@ -94,7 +107,7 @@ export class DingTalkClient {
     const answer = await this.request(app.clientId, OPEN_CONNECTION_PATH, {
       clientId: app.clientId,
       clientSecret: app.clientSecret,
-      subscriptions: [{ type: 'CALLBACK', topic: BOT_MESSAGE_TOPIC }],
+      subscriptions: [BOT_MESSAGE_TOPIC, CARD_CLICK_TOPIC].map((topic) => ({ type: 'CALLBACK', topic })),
       ua: 'orbit-apiserver/1',
     });
     if (!answer.ok) return answer;
@@ -124,13 +137,100 @@ export class DingTalkClient {
       msgParam: JSON.stringify(message.msgParam),
     });
     if (!answer.ok) return answer;
-    await this.prisma.$executeRaw`
-      UPDATE "dingtalk_app" SET "quota_exceeded_at" = NULL WHERE "client_id" = ${app.clientId} AND "quota_exceeded_at" IS NOT NULL`;
+    await this.tookASend(app.clientId);
     const { invalid, flowControlled } = undeliveredTo(answer.body);
     if (invalid.includes(staffId)) return { ok: false, kind: 'undelivered', reason: 'INVALID_RECIPIENT' };
     if (flowControlled.includes(staffId)) return { ok: false, kind: 'undelivered', reason: 'FLOW_CONTROLLED' };
     const { processQueryKey } = answer.body;
-    return { ok: true, processQueryKey: typeof processQueryKey === 'string' ? processQueryKey : null };
+    return { ok: true, messageKey: typeof processQueryKey === 'string' ? processQueryKey : null };
+  }
+
+  /** One message to a group the bot is in, by the id its messages name it by. What is said of `sendToUser` holds here too. */
+  async sendToGroup(
+    app: DingTalkCredentials & { robotCode: string | null },
+    conversationId: string,
+    message: { msgKey: string; msgParam: Record<string, unknown> },
+  ): Promise<DingTalkSendResult> {
+    const answer = await this.withToken(app, SEND_TO_GROUP_PATH, {
+      robotCode: app.robotCode ?? app.clientId,
+      openConversationId: conversationId,
+      msgKey: message.msgKey,
+      msgParam: JSON.stringify(message.msgParam),
+    });
+    if (!answer.ok) return answer;
+    await this.tookASend(app.clientId);
+    const { processQueryKey } = answer.body;
+    return { ok: true, messageKey: typeof processQueryKey === 'string' ? processQueryKey : null };
+  }
+
+  /**
+   * Make a group whose owner and only member is `staffId`: from the template, whose bots join with it, or without one, in which
+   * case the bot is not in it. Only a template's takes a `uuid` to be made once by, so an `unknown` result must not be asked for again.
+   */
+  async createGroup(
+    app: DingTalkCredentials, group: { name: string; staffId: string; templateId: string | null; uuid: string },
+  ): Promise<{ ok: true; conversationId: string } | DingTalkFailure> {
+    const { name, staffId, templateId, uuid } = group;
+    const answer = templateId === null
+      ? await this.withToken(app, (token) => `${dingtalkOldApiOrigin()}${CREATE_GROUP_PATH}?access_token=${encodeURIComponent(token)}`, { name, owner: staffId, useridlist: [staffId] })
+      : await this.withToken(app, CREATE_TEMPLATE_GROUP_PATH, { title: name, template_id: templateId, owner_user_id: staffId, user_ids: [staffId], uuid });
+    if (!answer.ok) return answer;
+    const conversationId = readNewGroup(answer.body);
+    return conversationId === null ? { ok: false, kind: 'unknown', reason: 'an answer without the group’s id' } : { ok: true, conversationId };
+  }
+
+  /** Add the app's bot to a group (ADD_BOT_PATH). Whether it is in it then is for a message there to show. */
+  async addBot(app: DingTalkCredentials & { robotCode: string | null }, conversationId: string): Promise<{ ok: true } | DingTalkFailure> {
+    const answer = await this.withToken(app, ADD_BOT_PATH, { openConversationId: conversationId, robotCode: app.robotCode ?? app.clientId });
+    return answer.ok ? { ok: true } : answer;
+  }
+
+  /**
+   * One JSON card to one person in their chat with the bot, whose clicks come back over the app's connection. A create
+   * sent again delivers a second card (§1, F10), so an `unknown` result must not be. `messages` are the A2UI messages that
+   * draw it; `summary` stands for it in the chat list and in the phone's banner.
+   */
+  async sendCard(
+    app: DingTalkCredentials & { robotCode: string | null },
+    staffId: string,
+    card: { outTrackId: string; summary: string; messages: Record<string, unknown>[] },
+  ): Promise<DingTalkSendResult> {
+    const answer = await this.withToken(app, CREATE_CARD_PATH, {
+      outTrackId: card.outTrackId,
+      openSpaceId: `dtv1.card//im_robot.${staffId}`,
+      protocolVersion: '1.0',
+      flowStatus: 'PROCESSING',
+      callbackType: 'STREAM',
+      userIdType: 1,
+      summary: card.summary,
+      a2uiMessages: card.messages.map((message) => JSON.stringify(message)),
+      imRobotOpenSpaceModel: {
+        supportForward: false,
+        lastMessageI18n: { ZH_CN: card.summary, EN_US: card.summary },
+        notification: { alertContent: card.summary, notificationOff: false },
+      },
+      imRobotOpenDeliverModel: { robotCode: app.robotCode ?? app.clientId },
+    });
+    if (!answer.ok) return answer;
+    await this.tookASend(app.clientId);
+    const delivery = readCardDelivery(answer.body);
+    return delivery.ok
+      ? { ok: true, messageKey: delivery.carrierId }
+      : { ok: false, kind: 'undelivered', reason: 'CARD', message: delivery.reason };
+  }
+
+  /** Draw a card that is in the chat once more. Safe to repeat: DingTalk applies one `outUpdateId` once (§1, F10). */
+  async finishCard(app: DingTalkCredentials, outTrackId: string, outUpdateId: string, messages: Record<string, unknown>[]): Promise<{ ok: true } | DingTalkFailure> {
+    const answer = await this.withToken(app, UPDATE_CARD_PATH, {
+      outTrackId, outUpdateId, flowStatus: 'FINISH', a2uiMessages: messages.map((message) => JSON.stringify(message)),
+    }, 'PUT');
+    return answer.ok ? { ok: true } : answer;
+  }
+
+  /** DingTalk took a send, so the organization is not over its quota. */
+  private async tookASend(clientId: string): Promise<void> {
+    await this.prisma.$executeRaw`
+      UPDATE "dingtalk_app" SET "quota_exceeded_at" = NULL WHERE "client_id" = ${clientId} AND "quota_exceeded_at" IS NOT NULL`;
   }
 
   /**
@@ -155,13 +255,13 @@ export class DingTalkClient {
   }
 
   /** A call as the app; a cached token DingTalk no longer takes is replaced, once. */
-  private async withToken(app: DingTalkCredentials, path: string, body: Record<string, unknown>): Promise<Answer> {
+  private async withToken(app: DingTalkCredentials, path: string | ((token: string) => string), body: Record<string, unknown>, method: 'POST' | 'PUT' = 'POST'): Promise<Answer> {
     for (let attempt = 0; ; attempt++) {
       const token = await this.accessToken(app);
       // Without a token the call was never made, whatever became of the token's own.
       if (!token.ok) return notMade(token);
       let stale = false;
-      const answer = await this.request(app.clientId, path, body, { token: token.token, onStaleToken: () => { stale = true; } });
+      const answer = await this.request(app.clientId, typeof path === 'string' ? path : path(token.token), body, { method, token: token.token, onStaleToken: () => { stale = true; } });
       if (!stale || attempt > 0) return answer;
       this.tokens.delete(app.clientId);
     }
@@ -171,8 +271,9 @@ export class DingTalkClient {
     clientId: string,
     path: string,
     body: Record<string, unknown>,
-    auth?: { token: string; onStaleToken: () => void },
+    auth?: { method: 'POST' | 'PUT'; token: string; onStaleToken: () => void },
   ): Promise<Answer> {
+    const asked = Date.now();
     for (let attempt = 0; ; attempt++) {
       const admission = await this.limiter.admit(clientId);
       if (admission.kind === 'banned') return { ok: false, kind: 'banned', until: admission.until };
@@ -181,7 +282,7 @@ export class DingTalkClient {
       let raw: string;
       try {
         response = await fetch(new URL(path, dingtalkApiOrigin()), {
-          method: 'POST',
+          method: auth?.method ?? 'POST',
           headers: {
             'content-type': 'application/json',
             // Without it the gateway answers XML.
@@ -207,7 +308,7 @@ export class DingTalkClient {
           await this.prisma.$executeRaw`UPDATE "dingtalk_app" SET "quota_exceeded_at" = now() WHERE "client_id" = ${clientId}`;
           return { ok: false, kind: 'quota', code: verdict.code, message: verdict.message };
         case 'throttled':
-          if (attempt < THROTTLE_RETRIES) {
+          if (attempt < THROTTLE_RETRIES && Date.now() - asked < REQUEST_TIMEOUT_MS) {
             await sleep(1_000 + Math.random() * 250);
             continue;
           }
@@ -228,7 +329,10 @@ export class DingTalkClient {
   }
 }
 
-/** The transport's codes for a connection that was never made, so nothing was sent on it. */
+/**
+ * The transport's codes for a connection that was never made, so nothing was sent on it. `fetch` tries every address of the
+ * host and answers one of these when none connects. ETIMEDOUT is not one: a connection that was made can end with it too.
+ */
 const NOT_CONNECTED: ReadonlySet<string> = new Set([
   'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT',
 ]);

@@ -25,6 +25,8 @@ import {
   type LatestClientsResponse,
 } from '@orbit/shared';
 import {
+  createContext,
+  useContext,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -42,7 +44,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { EngineTile } from '../components/ProviderGallery';
 import { OrbitMark } from '../components/OrbitMark';
 import { copyText } from '../lib/clipboard';
-import { HOME_SEO } from '../lib/homeSeo';
+import { homeSeo } from '../lib/homeSeo';
+import { homeTranslator } from '@orbit/shared/i18n/home';
 import { encodeQr, qrSvgPath } from '../lib/qrCode';
 import { runnerInstallCommandUnix, runnerInstallCommandWindows } from '../lib/runnerCopy';
 import { detectVisitorPlatform, type VisitorPlatform } from '../lib/visitorPlatform';
@@ -58,6 +61,9 @@ declare const __PUBLIC_ORIGIN__: string;
  */
 const INSTALL_ORIGIN = typeof window !== 'undefined' ? window.location.origin : __PUBLIC_ORIGIN__;
 
+const HomeLanguage = createContext(homeTranslator('en'));
+type HomeTranslator = ReturnType<typeof homeTranslator>;
+
 const INTERACTIVE_FOR_SPACE =
   'button, summary, input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="button"], [role="tab"], [role="checkbox"], [role="radio"], [role="switch"], [role="menuitem"], [role="dialog"]';
 const EDITABLE_FOR_PAGE =
@@ -68,16 +74,15 @@ type PinSpan = { start: number; travel: number; stageHeight: number; stageFits: 
 type Scene = 'project' | 'machines' | 'cloud' | 'you';
 
 /** The four views the hero's window can show, and the line under each. */
-const SCENES: Array<{ id: Scene; label: string; caption: string }> = [
-  { id: 'project', label: 'A project', caption: 'One project, three agents, three machines, one question for you.' },
+const getScenes = (t: HomeTranslator): Array<{ id: Scene; label: string; caption: string }> => [
+  { id: 'project', label: t('projectTab'), caption: t('projectCaption') },
   {
     id: 'cloud',
     label: 'Orbit Cloud',
-    caption:
-      'A session on your cloud machine claims a 4-core sandbox on demand, runs the suite, writes the report to Drive and returns the compute.',
+    caption: t('cloudCaption'),
   },
-  { id: 'machines', label: 'Your machines', caption: 'Every machine you register, the sessions on it, and the command that adds the next one.' },
-  { id: 'you', label: 'What needs you', caption: 'Six sessions open, three of them waiting on you, each saying what it wants.' },
+  { id: 'machines', label: t('yourMachines'), caption: t('machinesCaption') },
+  { id: 'you', label: t('whatNeedsYou'), caption: t('attentionCaption') },
 ];
 
 type DotKind = 'idle' | 'on' | 'run' | 'wait';
@@ -132,6 +137,7 @@ function Choices({
   onSelect: (choice: ChoiceOption) => void;
   onSubmit: () => void;
 }) {
+  const t = useContext(HomeLanguage);
   if (answered) {
     return (
       <div className="home-choice-done">
@@ -150,7 +156,7 @@ function Choices({
 
   return (
     <>
-      <div className="home-choices" role="radiogroup" aria-label="Decision options">
+      <div className="home-choices" role="radiogroup" aria-label={t('decisionOptions')}>
         <button
           type="button"
           role="radio"
@@ -161,7 +167,7 @@ function Choices({
         >
           <i aria-hidden="true" />
           <span>{recommended}</span>
-          <span className="home-tag">Recommended</span>
+          <span className="home-tag">{t('recommended')}</span>
         </button>
         <button
           type="button"
@@ -177,7 +183,7 @@ function Choices({
       </div>
       <div className="home-opts">
         <button type="button" className="home-btn home-btn--pri" onClick={onSubmit}>
-          Send answer
+          {t('sendAnswer')}
         </button>
       </div>
     </>
@@ -210,27 +216,27 @@ function DemoTranscript({ entries }: { entries: DemoEntry[] }) {
   );
 }
 
-function projectDemoReply(input: string, answered: ChoiceOption | null): { work: string; body: ReactNode } {
+function projectDemoReply(t: HomeTranslator, input: string, answered: ChoiceOption | null): { work: string; body: ReactNode } {
   const lower = input.toLowerCase();
   const signInCta = (
     <>
       {' '}
       <Link className="home-demo-link" to="/login">
-        Start for free in Orbit Cloud →
+        {t('startForFreeInOrbit')}
       </Link>
     </>
   );
 
   if (/\b(v1|webhook|keep|remove|deprecat)/.test(lower)) {
     return {
-      work: 'Preview · routed to build-server',
+      work: t('previewRoutedToBuildServer'),
       body: (
         <>
           {answered
-            ? 'Noted—forwarding that constraint to Codex on '
-            : 'Use the decision card above to lock in v1 webhooks, or send any extra guidance and Codex on '}
+            ? t('webhookForward')
+            : t('webhookGuidance')}
           <code>build-server</code>
-          {answered ? ' alongside your webhook decision.' : ' will pick it up once you answer.'}
+          {answered ? t('webhookForwardEnd') : t('webhookGuidanceEnd')}
           {signInCta}
         </>
       ),
@@ -238,11 +244,11 @@ function projectDemoReply(input: string, answered: ChoiceOption | null): { work:
   }
   if (/\b(test|postgres|pg|ios|mobile|mac|cloud|docs?)/.test(lower)) {
     return {
-      work: 'Preview · checked active sessions',
+      work: t('previewCheckedActiveSessions'),
       body: (
         <>
-          The Postgres 16 run is in a 4-core Orbit Cloud sandbox and the iOS suite is running on <code>mac-studio</code>
-          —both stream back here without interrupting your other tasks.
+          {t('testLocations')} <code>mac-studio</code>
+          {t('testLocationsEnd')}
           {signInCta}
         </>
       ),
@@ -250,11 +256,10 @@ function projectDemoReply(input: string, answered: ChoiceOption | null): { work:
   }
   if (/\b(pause|stop|hold|cancel|wait)/.test(lower)) {
     return {
-      work: 'Preview · steering coordinator',
+      work: t('previewSteeringCoordinator'),
       body: (
         <>
-          In a live project, the coordinator would hold the queued tasks and steer running agents without losing their
-          branches or checkouts.
+          {t('pauseReply')}
           {signInCta}
         </>
       ),
@@ -262,22 +267,21 @@ function projectDemoReply(input: string, answered: ChoiceOption | null): { work:
   }
   if (/\b(status|progress|how|eta|done|finish)/.test(lower)) {
     return {
-      work: 'Preview · checked 6 tasks',
+      work: t('previewChecked6Tasks'),
       body: (
         <>
-          Rate limits are done. Webhooks (<code>build-server</code>), Postgres 16 tests (Orbit Cloud) and iOS (
-          <code>mac-studio</code>) are running in parallel; docs and the final suite start automatically next.
+          {t('statusReply')}<code>build-server</code>{t('statusReplyTests')}
+          <code>mac-studio</code>{t('statusReplyEnd')}
           {signInCta}
         </>
       ),
     };
   }
   return {
-    work: 'Preview · queued for coordinator',
+    work: t('previewQueuedForCoordinator'),
     body: (
       <>
-        In a live project, the coordinator would turn that into tasks on the right machines and come back only when a
-        decision is yours.
+        {t('coordinatorReply')}
         {signInCta}
       </>
     ),
@@ -296,6 +300,7 @@ function Composer({
   /** Set where the composer sits inside a drawn device, which is tighter; a phone's row also drops the mode. */
   device?: 'desktop' | 'phone';
 }) {
+  const t = useContext(HomeLanguage);
   const [draft, setDraft] = useState('');
   const canSend = draft.trim().length > 0;
 
@@ -322,9 +327,9 @@ function Composer({
       />
       <div className={device ? 'home-mcomposer-row' : 'home-composer-row'}>
         <span aria-hidden="true">+</span>
-        {device !== 'phone' && <span>Auto</span>}
+        {device !== 'phone' && <span>{t('auto')}</span>}
         <span className="home-mono">Claude Code</span>
-        <button type="submit" className="home-send" disabled={!canSend} aria-label="Send message">
+        <button type="submit" className="home-send" disabled={!canSend} aria-label={t('sendMessage')}>
           <ArrowUpOutlined />
         </button>
       </div>
@@ -344,10 +349,10 @@ const CLOUD_MORE_ENGINES = ALL_ENGINES.length - CLOUD_PREVIEW_ENGINES.length;
 const WIKI_PREVIEW_ENGINES = ALL_ENGINES.slice(0, 5);
 
 /** The sessions the Wiki section's picture starts from: each on its own engine and machine, each learning one thing. */
-const WIKI_SESSIONS: Array<{ engine: AgentProvider; title: string; machine: string; verb: string; kind: string }> = [
-  { engine: AgentProvider.OPENCODE, title: 'Fix the flaky checkout test', machine: 'build-server', verb: 'learned a', kind: 'pitfall' },
-  { engine: AgentProvider.CODEX, title: 'Smoke-test the Windows installer', machine: 'win-dev', verb: 'learned a', kind: 'recipe' },
-  { engine: AgentProvider.CLAUDE, title: 'Move webhooks to the job queue', machine: 'mac-studio', verb: 'made a', kind: 'decision' },
+const getWikiSessions = (t: HomeTranslator): Array<{ engine: AgentProvider; title: string; machine: string; verb: string; kind: string }> => [
+  { engine: AgentProvider.OPENCODE, title: t('fixTheFlakyCheckoutTest'), machine: 'build-server', verb: t('learned'), kind: t('pitfall') },
+  { engine: AgentProvider.CODEX, title: t('smokeTestTheWindowsInstaller'), machine: 'win-dev', verb: t('learned'), kind: t('recipe') },
+  { engine: AgentProvider.CLAUDE, title: t('queueWebhooks'), machine: 'mac-studio', verb: t('made'), kind: t('decision') },
 ];
 const CLOUD_POOL_SEGMENTS = Array.from({ length: 16 }, (_, i) => (i < 8 ? 'hi' : i < 12 ? 'mid' : 'idle'));
 
@@ -357,6 +362,7 @@ function OrbitHomeMark() {
 }
 
 function Sidebar({ on }: { on: string }) {
+  const t = useContext(HomeLanguage);
   const item = (label: string, icon: ReactNode) => (
     <div className={`home-item${on === label ? ' home-item--on' : ''}`}>
       {icon}
@@ -369,13 +375,13 @@ function Sidebar({ on }: { on: string }) {
         <OrbitHomeMark />
         Orbit
       </div>
-      {item('Sessions', <MessageOutlined />)}
-      {item('Projects', <AppstoreOutlined />)}
-      {item('Tasks', <UnorderedListOutlined />)}
-      {item('Scheduled', <CalendarOutlined />)}
-      {item('Wiki', <BookOutlined />)}
-      {item('Drive', <FolderOutlined />)}
-      <div className="home-group">Machines</div>
+      {item(t('sessions'), <MessageOutlined />)}
+      {item(t('projects'), <AppstoreOutlined />)}
+      {item(t('tasks'), <UnorderedListOutlined />)}
+      {item(t('scheduled'), <CalendarOutlined />)}
+      {item(t('wiki'), <BookOutlined />)}
+      {item(t('drive'), <FolderOutlined />)}
+      <div className="home-group">{t('machines')}</div>
       {MACHINES.map((m) => (
         <div key={m.name} className={`home-item${on === m.name ? ' home-item--on' : ''}`}>
           <Dot kind="on" />
@@ -388,16 +394,18 @@ function Sidebar({ on }: { on: string }) {
 }
 
 /** The project's tasks: where each one sits in the graph (percent across, and vertical midpoint in the 494-unit viewBox). */
-const TASKS: Array<{ title: string; state: 'done' | 'run' | 'idle'; left: string; midY: number; detail: ReactNode }> = [
-  { title: 'Per-key rate limits on the API', state: 'done', left: '2.2%', midY: 247, detail: 'Done · evidence confirmed' },
-  { title: 'Move webhooks to the job queue', state: 'run', left: '35%', midY: 117, detail: <Chip>build-server · Codex</Chip> },
-  { title: 'Integration tests on Postgres 16', state: 'run', left: '35%', midY: 247, detail: <Chip>Orbit Cloud · Claude Code</Chip> },
-  { title: 'Build and test the iOS client', state: 'run', left: '35%', midY: 377, detail: <Chip>mac-studio · Claude Code</Chip> },
-  { title: 'Update the API docs', state: 'idle', left: '67.8%', midY: 182, detail: 'Waits for 1 task' },
-  { title: 'Final check: the full suite', state: 'idle', left: '67.8%', midY: 332, detail: 'Waits for 3 tasks' },
+const getTasks = (t: HomeTranslator): Array<{ title: string; state: 'done' | 'run' | 'idle'; left: string; midY: number; detail: ReactNode }> => [
+  { title: t('apiRateLimits'), state: 'done', left: '2.2%', midY: 247, detail: t('doneEvidenceConfirmed') },
+  { title: t('queueWebhooks'), state: 'run', left: '35%', midY: 117, detail: <Chip>build-server · Codex</Chip> },
+  { title: t('integrationTestsOnPostgres16'), state: 'run', left: '35%', midY: 247, detail: <Chip>Orbit Cloud · Claude Code</Chip> },
+  { title: t('buildIosClient'), state: 'run', left: '35%', midY: 377, detail: <Chip>mac-studio · Claude Code</Chip> },
+  { title: t('updateTheAPIDocs'), state: 'idle', left: '67.8%', midY: 182, detail: t('waitsFor1Task') },
+  { title: t('finalCheckTheFullSuite'), state: 'idle', left: '67.8%', midY: 332, detail: t('waitsFor3Tasks') },
 ];
 
 function ProjectScene() {
+  const t = useContext(HomeLanguage);
+  const tasks = useMemo(() => getTasks(t), [t]);
   const [selected, setSelected] = useState<ChoiceOption>('recommended');
   const [answered, setAnswered] = useState<ChoiceOption | null>(null);
   const [entries, setEntries] = useState<DemoEntry[]>([]);
@@ -418,17 +426,16 @@ function ProjectScene() {
       {
         id,
         role: 'agent',
-        work: 'Decision recorded · sent to build-server',
+        work: t('decisionRecorded'),
         body:
           selected === 'recommended' ? (
             <>
-              Keeping the v1 webhook endpoint for one more release with a deprecation header. Codex on{' '}
-              <code>build-server</code> has the update and the docs task will note the sunset window.
+              {t('keepWebhook')}{' '}
+              <code>build-server</code> {t('keepWebhookDetails')}
             </>
           ) : (
             <>
-              Removing the v1 webhook endpoint now. Codex on <code>build-server</code> is updating the routes and tests,
-              and the docs task will call out the breaking change.
+              {t('removeWebhook')} <code>build-server</code> {t('removeWebhookDetails')}
             </>
           ),
       },
@@ -438,7 +445,7 @@ function ProjectScene() {
   const handleSend = (text: string) => {
     const userId = nextIdRef.current++;
     const replyId = nextIdRef.current++;
-    const reply = projectDemoReply(text, answered);
+    const reply = projectDemoReply(t, text, answered);
     setEntries((prev) => [
       ...prev,
       { id: userId, role: 'user', body: text },
@@ -456,20 +463,20 @@ function ProjectScene() {
 
   return (
     <>
-      <Sidebar on="Projects" />
+      <Sidebar on={t('projects')} />
       <section className="home-main">
         <div className="home-head">
-          <span className="home-crumb">Projects ›</span>
-          <b>Billing API v2</b>
+          <span className="home-crumb">{t('projectsCrumb')}</span>
+          <b>{t('billingAPIV2')}</b>
           <div className="home-counts">
             <span>
-              <Dot kind="on" />1 done
+              <Dot kind="on" />{t('status1Done')}
             </span>
             <span>
-              <Dot kind="run" />3 running
+              <Dot kind="run" />{t('status3Running')}
             </span>
             <span>
-              <Dot />2 waiting on others
+              <Dot />{t('status2WaitingOnOthers')}
             </span>
           </div>
         </div>
@@ -484,7 +491,7 @@ function ProjectScene() {
             <path d="M65 247 H66.4 V332 H67.8" />
             <path d="M65 377 H66.4 V332 H67.8" />
           </svg>
-          {TASKS.map((t) => (
+          {tasks.map((t) => (
             <div
               key={t.title}
               className={`home-node home-node--${t.state}`}
@@ -499,7 +506,7 @@ function ProjectScene() {
           ))}
         </div>
         <div className="home-foot">
-          <span className="home-foot-label">Running on</span>
+          <span className="home-foot-label">{t('runningOn')}</span>
           <span>
             <Dot kind="run" />
             build-server
@@ -514,38 +521,37 @@ function ProjectScene() {
           </span>
           <span>
             <Dot kind="on" />
-            win-dev idle
+            {t('winDevIdle')}
           </span>
         </div>
       </section>
       <section className="home-chat">
         <div className="home-head">
-          <b>Coordinator</b>
+          <b>{t('coordinator')}</b>
           {hasInteracted ? (
             <button type="button" className="home-demo-reset" onClick={handleReset}>
-              Reset
+              {t('reset')}
             </button>
           ) : (
             <span className="home-tag home-tag--live">
-              <Dot kind="run" />3 agents working
+              <Dot kind="run" />{t('status3AgentsWorking')}
             </span>
           )}
         </div>
         <div ref={threadRef} className="home-thread">
           <div className="home-me">
-            Ship v2 of the billing API: rate limits, webhooks on the job queue, tests on Postgres 16, and the iOS client
-            updated.
+            {t('billingGoal')}
           </div>
-          <p className="home-work">Worked for 42s · filed 6 tasks, started 3</p>
+          <p className="home-work">{t('billingProgress')}</p>
           <p>
-            Six tasks. Rate limits are done and confirmed. Three are running in parallel on <code>build-server</code>,{' '}
-            <code>mac-studio</code> and Orbit Cloud; the docs and the final check start when they finish.
+            {t('billingSummary')} <code>build-server</code>,{' '}
+            <code>mac-studio</code> {t('billingSummaryEnd')}
           </p>
-          <RequestCard kind={answered ? 'Decision answered' : 'Decision for you'} settled={answered !== null}>
-            <p>Webhooks: keep the v1 endpoint for one more release, or remove it now?</p>
+          <RequestCard kind={answered ? t('decisionAnswered') : t('decisionForYou')} settled={answered !== null}>
+            <p>{t('webhookQuestion')}</p>
             <Choices
-              recommended="Keep it for one release"
-              other="Remove it now"
+              recommended={t('keepItForOneRelease')}
+              other={t('removeItNow')}
               selected={selected}
               answered={answered}
               onSelect={setSelected}
@@ -554,13 +560,14 @@ function ProjectScene() {
           </RequestCard>
           <DemoTranscript entries={entries} />
         </div>
-        <Composer placeholder="Message the coordinator" onSend={handleSend} />
+        <Composer placeholder={t('messageTheCoordinator')} onSend={handleSend} />
       </section>
     </>
   );
 }
 
 function MachinesScene() {
+  const t = useContext(HomeLanguage);
   const [approved, setApproved] = useState(false);
 
   return (
@@ -568,124 +575,124 @@ function MachinesScene() {
       <Sidebar on="build-server" />
       <section className="home-main">
         <div className="home-head">
-          <span className="home-crumb">Machines ›</span>
+          <span className="home-crumb">{t('machinesCrumb')}</span>
           <b>build-server</b>
           <div className="home-counts">
             <span>
               <Dot kind="on" />
-              Online
+              {t('online')}
             </span>
             <span>Linux</span>
-            <span>4 sessions</span>
+            <span>{t('fourSessions')}</span>
           </div>
         </div>
         <div className="home-specs">
           <div className="home-spec">
-            <span>Host</span>
-            <strong>Ubuntu 24.04 · 16 cores</strong>
+            <span>{t('host')}</span>
+            <strong>{t('ubuntu240416Cores')}</strong>
           </div>
           <div className="home-spec">
-            <span>Connection</span>
-            <strong>Outbound · runner v0.4.2</strong>
+            <span>{t('connection')}</span>
+            <strong>{t('outboundRunnerV042')}</strong>
           </div>
           <div className="home-spec">
-            <span>Workspaces</span>
-            <strong>3 git checkouts ready</strong>
+            <span>{t('workspaces')}</span>
+            <strong>{t('status3GitCheckoutsReady')}</strong>
           </div>
           <div className="home-spec">
-            <span>Toolchains</span>
+            <span>{t('toolchains')}</span>
             <strong>Docker · Postgres 16 · Go</strong>
           </div>
         </div>
         <div className="home-rows">
-          <div className="home-list-group">Active &amp; scheduled sessions</div>
+          <div className="home-list-group">{t('activeSessions')}</div>
           <div className="home-row">
             <Dot kind="run" />
-            <b>Move webhooks to the job queue</b>
+            <b>{t('queueWebhooks')}</b>
             <Chip>Codex</Chip>
             <span className="home-row-sub">billing-api · orbit/webhooks-queue</span>
-            <span className="home-row-right">Running · 12 min</span>
+            <span className="home-row-right">{t('running12Min')}</span>
           </div>
           <div className="home-row">
             <Dot kind="run" />
-            <b>Fix the flaky checkout test</b>
+            <b>{t('fixTheFlakyCheckoutTest')}</b>
             <Chip>Claude Code</Chip>
             <span className="home-row-sub">billing-api · orbit/fix-checkout</span>
-            <span className="home-row-right">Running · 3 min</span>
+            <span className="home-row-right">{t('running3Min')}</span>
           </div>
           <div className="home-row">
             <Dot kind="wait" />
-            <b>Rotate the staging deploy key</b>
+            <b>{t('rotateTheStagingDeployKey')}</b>
             <Chip>Claude Code</Chip>
-            <span className="home-row-sub">infra · awaiting secret</span>
-            <span className="home-row-right home-row-right--wait">Key needed</span>
+            <span className="home-row-sub">{t('infraAwaitingSecret')}</span>
+            <span className="home-row-right home-row-right--wait">{t('keyNeeded')}</span>
           </div>
           <div className="home-row">
             <Dot />
-            <b>Nightly dependency check</b>
+            <b>{t('nightlyDependencyCheck')}</b>
             <Chip>OpenCode</Chip>
             <span className="home-row-sub">docs-site · main</span>
-            <span className="home-row-right">Scheduled · finished 02:10</span>
+            <span className="home-row-right">{t('scheduledFinished0210')}</span>
           </div>
-          <div className="home-list-group">Attached workspaces</div>
+          <div className="home-list-group">{t('attachedWorkspaces')}</div>
           <div className="home-row">
             <FolderOutlined />
             <b>~/src/billing-api</b>
-            <Chip>3 worktrees</Chip>
+            <Chip>{t('threeWorktrees')}</Chip>
             <span className="home-row-sub">git@github.com:acme/billing-api</span>
-            <span className="home-row-right">2 running · clean</span>
+            <span className="home-row-right">{t('status2RunningClean')}</span>
           </div>
           <div className="home-row">
             <FolderOutlined />
             <b>~/src/infra</b>
-            <Chip>1 worktree</Chip>
-            <span className="home-row-sub">staging environment &amp; runners</span>
-            <span className="home-row-right">1 waiting on you</span>
+            <Chip>{t('oneWorktree')}</Chip>
+            <span className="home-row-sub">{t('stagingEnvironmentRunners')}</span>
+            <span className="home-row-right">{t('oneWaiting')}</span>
           </div>
         </div>
         <div className="home-foot">
-          <span className="home-foot-label">Engines on this machine</span>
+          <span className="home-foot-label">{t('enginesOnThisMachine')}</span>
           <Chip>Claude Code</Chip>
           <Chip>Codex</Chip>
           <Chip>OpenCode</Chip>
-          <span>Their sign-ins stay here.</span>
+          <span>{t('theirSignInsStayHere')}</span>
         </div>
       </section>
       <section className="home-chat">
         <div className="home-head">
-          <b>Add a machine</b>
+          <b>{t('addAMachine')}</b>
           {approved && (
             <button type="button" className="home-demo-reset" onClick={() => setApproved(false)}>
-              Reset
+              {t('reset')}
             </button>
           )}
         </div>
         <div className="home-stack">
-          <div className="home-stack-head">Run this on the new Mac or Linux machine</div>
+          <div className="home-stack-head">{t('installOnUnix')}</div>
           <div className="home-cmd">{runnerInstallCommandUnix(INSTALL_ORIGIN)}</div>
-          <div className="home-stack-head">On Windows, in PowerShell</div>
+          <div className="home-stack-head">{t('onWindowsInPowerShell')}</div>
           <div className="home-cmd">{runnerInstallCommandWindows(INSTALL_ORIGIN)}</div>
-          <div className="home-stack-head">Or ask the agent already on it</div>
-          <p>Paste a prompt into Claude Code, Codex or Kimi there, and it installs the runner and checks its engines.</p>
-          <RequestCard kind={approved ? 'Machine approved' : 'Approve this machine?'} settled={approved}>
+          <div className="home-stack-head">{t('installWithAgent')}</div>
+          <p>{t('agentSetupInstructions')}</p>
+          <RequestCard kind={approved ? t('machineApproved') : t('approveMachineQuestion')} settled={approved}>
             {approved ? (
               <div className="home-choice-done">
                 <CheckOutlined />
                 <span>
-                  <b>mac-mini</b> is approved and online.
+                  <b>mac-mini</b> {t('isApprovedAndOnline')}
                 </span>
               </div>
             ) : (
               <>
                 <p>
-                  <b>mac-mini</b> ran the command and is waiting. Approve only if that was you, just now.
+                  <b>mac-mini</b> {t('machineApprovalWarning')}
                 </p>
                 <div className="home-opts">
                   <button type="button" className="home-btn home-btn--pri" onClick={() => setApproved(true)}>
-                    Approve
+                    {t('approve')}
                   </button>
                 </div>
-                <p className="home-rec">Approving a machine is always your step. An agent cannot do it for you.</p>
+                <p className="home-rec">{t('machineApprovalRequired')}</p>
               </>
             )}
           </RequestCard>
@@ -696,6 +703,7 @@ function MachinesScene() {
 }
 
 function CloudScene() {
+  const t = useContext(HomeLanguage);
   const [entries, setEntries] = useState<DemoEntry[]>([]);
   const nextIdRef = useRef(1);
   const talkRef = useRef<HTMLDivElement>(null);
@@ -715,13 +723,12 @@ function CloudScene() {
       {
         id: replyId,
         role: 'agent',
-        work: 'Preview · Orbit Cloud',
+        work: t('previewOrbitCloud'),
         body: (
           <>
-            In a live session, Orbit wakes your Cloud Machine, claims a sandbox if needed, and streams every step back
-            here.{' '}
+            {t('cloudDemoReply')}{' '}
             <Link className="home-demo-link" to="/login">
-              Try Orbit Cloud →
+              {t('tryOrbitCloud')}
             </Link>
           </>
         ),
@@ -734,83 +741,82 @@ function CloudScene() {
       <Sidebar on="Orbit Cloud" />
       <section className="home-main">
         <div className="home-head">
-          <span className="home-crumb">Orbit Cloud ›</span>
-          <b>Integration tests on Postgres 16</b>
+          <span className="home-crumb">{t('orbitCloud')}</span>
+          <b>{t('integrationTestsOnPostgres16')}</b>
           {entries.length > 0 ? (
             <button type="button" className="home-demo-reset" onClick={() => setEntries([])}>
-              Reset
+              {t('reset')}
             </button>
           ) : (
             <span className="home-tag home-tag--live">
               <Dot kind="run" />
-              Running
+              {t('running')}
             </span>
           )}
         </div>
         <div ref={talkRef} className="home-talk">
-          <div className="home-me">Run the integration tests against Postgres 16 and tell me what breaks.</div>
-          <p className="home-work">Worked for 6m 12s</p>
-          <Step tool="sandbox_create">Claimed a 4-core Linux sandbox (16 GB RAM), ready in 40s</Step>
-          <Step>Started Postgres 16 and ran 214 tests: 212 passed, 2 failed</Step>
+          <div className="home-me">{t('postgresRequest')}</div>
+          <p className="home-work">{t('workedFor6m12s')}</p>
+          <Step tool="sandbox_create">{t('sandboxClaimed')}</Step>
+          <Step>{t('postgresResult')}</Step>
           <Step tool="drive_put">Reports/pg16-run.md</Step>
-          <Step tool="sandbox_stop">Returned the sandbox compute (disk kept 30 days)</Step>
+          <Step tool="sandbox_stop">{t('returnedTheSandboxComputeDisk')}</Step>
           <p className="home-say">
-            Two failures, both in the invoice rounding tests. The report in your Drive has the failing queries and the
-            fix I would make. The sandbox is stopped and its compute returned.
+            {t('invoiceFailures')}
           </p>
           <div className="home-talk-artifact">
             <FolderOutlined />
             <b>Reports/pg16-run.md</b>
             <Chip>~/Drive</Chip>
-            <span className="home-row-right">212 passed · 2 failed</span>
+            <span className="home-row-right">{t('status212Passed2Failed')}</span>
           </div>
           <DemoTranscript entries={entries} />
         </div>
-        <Composer placeholder="Reply" onSend={handleSend} />
+        <Composer placeholder={t('reply')} onSend={handleSend} />
       </section>
       <section className="home-chat">
         <div className="home-head">
           <b>Orbit Cloud</b>
           <span className="home-tag home-tag--ok">
             <Dot kind="on" />
-            Awake
+            {t('awake')}
           </span>
         </div>
         <div className="home-stack">
-          <div className="home-stack-head">Cloud Machine</div>
+          <div className="home-stack-head">{t('cloudMachine')}</div>
           <div className="home-row">
-            <span className="home-meta">Environment</span>
-            <span className="home-row-right home-row-right--strong">repos, sign-ins &amp; 9 CLIs</span>
+            <span className="home-meta">{t('environment')}</span>
+            <span className="home-row-right home-row-right--strong">{t('reposSignIns9CLIs')}</span>
           </div>
           <div className="home-row">
-            <span className="home-meta">When idle</span>
-            <span className="home-row-right home-row-right--strong">sleeps after an hour</span>
+            <span className="home-meta">{t('whenIdle')}</span>
+            <span className="home-row-right home-row-right--strong">{t('sleepsAfterAnHour')}</span>
           </div>
           <div className="home-row">
-            <span className="home-meta">Wakes on</span>
-            <span className="home-row-right home-row-right--strong">a message, a task, a schedule</span>
+            <span className="home-meta">{t('wakesOn')}</span>
+            <span className="home-row-right home-row-right--strong">{t('wakeTriggers')}</span>
           </div>
-          <div className="home-stack-head">Sandboxes</div>
+          <div className="home-stack-head">{t('sandboxes')}</div>
           <div className="home-row">
             <Dot />
-            <Chip>linux · 4 cores</Chip>
-            <span className="home-row-right">returned · disk kept 30d</span>
+            <Chip>{t('linux4Cores')}</Chip>
+            <span className="home-row-right">{t('returnedDiskKept30d')}</span>
           </div>
           <div className="home-row">
             <Dot />
             <Chip>android</Chip>
-            <span className="home-row-right">returned after APK check</span>
+            <span className="home-row-right">{t('returnedAfterAPKCheck')}</span>
           </div>
-          <div className="home-stack-head">Drive</div>
+          <div className="home-stack-head">{t('drive')}</div>
           <div className="home-row">
             <FolderOutlined />
-            <b>Reports</b>
-            <span className="home-row-right">pg16-run.md · just now</span>
+            <b>{t('reports')}</b>
+            <span className="home-row-right">{t('pg16RunMdJustNow')}</span>
           </div>
           <div className="home-row">
             <FolderOutlined />
-            <b>Specs</b>
-            <span className="home-row-right">2 items · today</span>
+            <b>{t('specs')}</b>
+            <span className="home-row-right">{t('status2ItemsToday')}</span>
           </div>
         </div>
       </section>
@@ -819,6 +825,7 @@ function CloudScene() {
 }
 
 function YouScene() {
+  const t = useContext(HomeLanguage);
   const [confirmed, setConfirmed] = useState(false);
   const [entries, setEntries] = useState<DemoEntry[]>([]);
   const nextIdRef = useRef(1);
@@ -839,8 +846,8 @@ function YouScene() {
       {
         id,
         role: 'agent',
-        work: 'Task confirmed · unblocked downstream work',
-        body: 'Marked done. The coordinator picked up the confirmation and cleared it from what needs you.',
+        work: t('taskConfirmedUnblockedDownstreamWork'),
+        body: t('taskConfirmedReply'),
       },
     ]);
   };
@@ -854,12 +861,12 @@ function YouScene() {
       {
         id: replyId,
         role: 'agent',
-        work: 'Preview · routed to session',
+        work: t('previewRoutedToSession'),
         body: (
           <>
-            In a live session, your follow-up stays attached to this card so the agent revises before you confirm.{' '}
+            {t('followUpReply')}{' '}
             <Link className="home-demo-link" to="/login">
-              Sign in to try Orbit →
+              {t('signInToTryOrbit')}
             </Link>
           </>
         ),
@@ -876,123 +883,122 @@ function YouScene() {
 
   return (
     <>
-      <Sidebar on="Sessions" />
+      <Sidebar on={t('sessions')} />
       <section className="home-main">
         <div className="home-head">
-          <b>Open sessions</b>
+          <b>{t('openSessions')}</b>
           <div className="home-counts">
             <span>
               <Dot kind="wait" />
-              {confirmed ? '2 need you' : '3 need you'}
+              {confirmed ? t('twoNeedYou') : t('threeNeedYou')}
             </span>
             <span>
-              <Dot kind="run" />3 running
+              <Dot kind="run" />{t('status3Running')}
             </span>
           </div>
         </div>
         <div className="home-rows">
-          <div className="home-list-group">Waiting on you</div>
+          <div className="home-list-group">{t('waitingOnYou')}</div>
           <div className="home-row">
             <Dot kind="wait" />
-            <b>Billing API v2 · coordinator</b>
+            <b>{t('billingCoordinator')}</b>
             <Chip>Orbit Cloud · Claude Code</Chip>
-            <span className="home-row-sub">v1 webhook deprecation choice</span>
-            <span className="home-row-right home-row-right--wait">Decision for you</span>
+            <span className="home-row-sub">{t('v1WebhookDeprecationChoice')}</span>
+            <span className="home-row-right home-row-right--wait">{t('decisionForYou')}</span>
           </div>
           <div className="home-row">
             <Dot kind="wait" />
-            <b>Rotate the staging deploy key</b>
+            <b>{t('rotateTheStagingDeployKey')}</b>
             <Chip>build-server · Claude Code</Chip>
-            <span className="home-row-sub">staging SSH deploy key</span>
-            <span className="home-row-right home-row-right--wait">Key needed</span>
+            <span className="home-row-sub">{t('stagingSSHDeployKey')}</span>
+            <span className="home-row-right home-row-right--wait">{t('keyNeeded')}</span>
           </div>
           <div className="home-row home-item--on">
             <Dot kind={confirmed ? 'on' : 'wait'} />
-            <b>Per-key rate limits on the API</b>
+            <b>{t('apiRateLimits')}</b>
             <Chip>build-server · Codex</Chip>
-            <span className="home-row-sub">3 acceptance checks ready</span>
+            <span className="home-row-sub">{t('status3AcceptanceChecksReady')}</span>
             <span className={confirmed ? 'home-row-right' : 'home-row-right home-row-right--wait'}>
-              {confirmed ? 'Confirmed done' : 'Confirm for you'}
+              {confirmed ? t('confirmedDone') : t('confirmForYou')}
             </span>
           </div>
-          <div className="home-list-group">Running autonomously</div>
+          <div className="home-list-group">{t('runningAutonomously')}</div>
           <div className="home-row">
             <Dot kind="run" />
-            <b>Move webhooks to the job queue</b>
+            <b>{t('queueWebhooks')}</b>
             <Chip>build-server · Codex</Chip>
-            <span className="home-row-sub">worker retry &amp; dead-letter tests</span>
-            <span className="home-row-right">Running</span>
+            <span className="home-row-sub">{t('workerRetryDeadLetterTests')}</span>
+            <span className="home-row-right">{t('running')}</span>
           </div>
           <div className="home-row">
             <Dot kind="run" />
-            <b>Integration tests on Postgres 16</b>
+            <b>{t('integrationTestsOnPostgres16')}</b>
             <Chip>Orbit Cloud · Claude Code</Chip>
-            <span className="home-row-sub">4-core Linux sandbox · 214 specs</span>
-            <span className="home-row-right">Running</span>
+            <span className="home-row-sub">{t('status4CoreLinuxSandbox214')}</span>
+            <span className="home-row-right">{t('running')}</span>
           </div>
           <div className="home-row">
             <Dot kind="run" />
-            <b>Build and test the iOS client</b>
+            <b>{t('buildIosClient')}</b>
             <Chip>mac-studio · Claude Code</Chip>
-            <span className="home-row-sub">Xcode Simulator · 148 passed</span>
-            <span className="home-row-right">Running</span>
+            <span className="home-row-sub">{t('xcodeSimulator148Passed')}</span>
+            <span className="home-row-right">{t('running')}</span>
           </div>
         </div>
         <div className="home-foot">
-          <span>There is no separate inbox. A request waits in the session that asked.</span>
+          <span>{t('thereIsNoSeparateInbox')}</span>
         </div>
       </section>
       <section className="home-chat">
         <div className="home-head">
-          <b>Per-key rate limits on the API</b>
+          <b>{t('apiRateLimits')}</b>
           {hasInteracted && (
             <button type="button" className="home-demo-reset" onClick={handleReset}>
-              Reset
+              {t('reset')}
             </button>
           )}
         </div>
         <div ref={threadRef} className="home-thread">
-          <p className="home-work">Worked for 18m · 3 commits</p>
+          <p className="home-work">{t('workedFor18m3Commits')}</p>
           <p>
-            Limits are counted per API key, and a request over the limit gets a <code>429</code>. The tests and the docs
-            are in.
+            {t('limitsReply')} <code>429</code>{t('limitsReplyEnd')}
           </p>
-          <RequestCard kind={confirmed ? 'Confirmed done' : 'Confirm for you'} settled={confirmed}>
-            <p>Confirm this task is done?</p>
-            <span className="home-card-label">WHAT COUNTS AS DONE</span>
+          <RequestCard kind={confirmed ? t('confirmedDone') : t('confirmForYou')} settled={confirmed}>
+            <p>{t('confirmThisTaskIsDone')}</p>
+            <span className="home-card-label">{t('acceptanceCriteria')}</span>
             <ul>
               <li>
                 <CheckOutlined />
-                Requests over the limit get a 429
+                {t('overLimitCheck')}
               </li>
               <li>
                 <CheckOutlined />
-                Limits are counted per API key
+                {t('perKeyCheck')}
               </li>
               <li>
                 <CheckOutlined />
-                The API docs state the limits
+                {t('limitsDocsCheck')}
               </li>
             </ul>
             {confirmed ? (
               <div className="home-choice-done">
                 <CheckOutlined />
-                <span>Confirmed done</span>
+                <span>{t('confirmedDone')}</span>
               </div>
             ) : (
               <div className="home-opts">
                 <button type="button" className="home-btn home-btn--pri" onClick={handleConfirm}>
-                  Confirm done
+                  {t('confirmDone')}
                 </button>
                 <button type="button" className="home-btn" onClick={() => inputRef.current?.focus()}>
-                  Chat about this
+                  {t('chatAboutThis')}
                 </button>
               </div>
             )}
           </RequestCard>
           <DemoTranscript entries={entries} />
         </div>
-        <Composer placeholder="Reply" onSend={handleSend} inputRef={inputRef} />
+        <Composer placeholder={t('reply')} onSend={handleSend} inputRef={inputRef} />
       </section>
     </>
   );
@@ -1010,6 +1016,7 @@ const SERVICE_HOST = 'p-8080-bb703218….orbitd.app';
 
 /** An address bar as a panel draws one: the padlock, the HTTPS address, and what stands beside it. */
 function UrlBar({ host, children }: { host: string; children?: ReactNode }) {
+  const t = useContext(HomeLanguage);
   return (
     <div className="home-url">
       <svg viewBox="0 0 12 14" width="10" height="12" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
@@ -1021,14 +1028,15 @@ function UrlBar({ host, children }: { host: string; children?: ReactNode }) {
       </span>
       <span className="home-url-end">
         {children}
-        <span className="home-url-open">Open ↗</span>
+        <span className="home-url-open">{t('open')}</span>
       </span>
     </div>
   );
 }
 
-/** The two ways a sandbox gets an address: a preview you may open to others, and a service that stays up. */
+/** The two ways a sandbox gets an address: a preview you may open to others, and an app that stays up. */
 function DeploysDemo() {
+  const t = useContext(HomeLanguage);
   const [access, setAccess] = useState<'asking' | 'public' | 'owner'>('asking');
   const isPublic = access === 'public';
 
@@ -1036,88 +1044,88 @@ function DeploysDemo() {
     <div className="home-two">
       <div className="home-panel">
         <div className="home-panel-head home-deploy-head">
-          <b>Preview URL</b>
-          <span className="home-deploy-name">billing-ui · Linux sandbox</span>
+          <b>{t('previewURL')}</b>
+          <span className="home-deploy-name">{t('billingUiLinuxSandbox')}</span>
           {access !== 'asking' && (
             <button type="button" className="home-demo-reset" onClick={() => setAccess('asking')}>
-              Reset
+              {t('reset')}
             </button>
           )}
           <span className={isPublic ? 'home-tag home-tag--live' : 'home-tag home-tag--ok'}>
             <Dot kind={isPublic ? 'run' : 'on'} />
-            {isPublic ? 'Public · 30m' : 'Owner-only'}
+            {isPublic ? t('public30m') : t('ownerOnly')}
           </span>
         </div>
         <div className="home-panel-body home-deploy-body">
-          <Step tool="sandbox_expose">Port 5173 live · Vite HMR, WebSocket &amp; SSE</Step>
+          <Step tool="sandbox_expose">{t('port5173LiveViteHMR')}</Step>
           <UrlBar host={PREVIEW_HOST} />
           <RequestCard
-            kind={access === 'asking' ? 'Make preview public?' : isPublic ? 'Preview is public' : 'Kept owner-only'}
+            kind={access === 'asking' ? t('makePreviewPublic') : isPublic ? t('previewIsPublic') : t('keptOwnerOnly')}
             settled={access !== 'asking'}
           >
             {access === 'asking' ? (
               <>
                 <p>
-                  Open <code>{PREVIEW_HOST}</code> to anyone with the link for 30 minutes?
+                  {t('openPreview')} <code>{PREVIEW_HOST}</code> {t('toAnyoneWithTheLink')}
                 </p>
                 <div className="home-opts">
                   <button type="button" className="home-btn home-btn--pri" onClick={() => setAccess('public')}>
-                    Allow public (30m)
+                    {t('allowPublic30m')}
                   </button>
                   <button type="button" className="home-btn" onClick={() => setAccess('owner')}>
-                    Keep owner-only
+                    {t('keepPrivate')}
                   </button>
                 </div>
               </>
             ) : (
               <p>
-                {isPublic ? 'Anyone with the link can open ' : 'Only you can open '}
+                {isPublic ? t('anyoneWithTheLinkCan') : t('onlyYouCanOpen')}
                 <code>{PREVIEW_HOST}</code>
-                {isPublic ? ' for 30 minutes.' : '.'}
+                {isPublic ? t('for30Minutes') : '.'}
               </p>
             )}
-            <p className="home-rec">Public links always need your confirmation and expire automatically.</p>
+            <p className="home-rec">{t('publicLinkWarning')}</p>
           </RequestCard>
         </div>
         <div className="home-panel-foot">
-          Served on a dedicated preview domain — your Orbit login never enters the sandbox
+          {t('previewIsolation')}
         </div>
       </div>
       <div className="home-panel">
         <div className="home-panel-head home-deploy-head">
-          <b>Hosted Service</b>
+          <b>{t('hostedApp')}</b>
           <span className="home-deploy-name">invoice-webhook</span>
           <span className="home-tag home-tag--ok">
             <Dot kind="on" />
-            Healthy
+            {t('healthy')}
           </span>
         </div>
         <div className="home-panel-body home-deploy-body">
           <UrlBar host={SERVICE_HOST}>
-            <Chip>v2 live</Chip>
+            <Chip>{t('v2Live')}</Chip>
           </UrlBar>
           <div className="home-deploy-rows">
             <div className="home-row">
               <Dot kind="on" />
-              <span className="home-deploy-key">Lifecycle</span>
-              <span className="home-row-right home-row-right--strong">Outlives session · auto-restarts</span>
+              <span className="home-deploy-key">{t('lifecycle')}</span>
+              <span className="home-row-right home-row-right--strong">{t('outlivesSessionAutoRestarts')}</span>
             </div>
             <div className="home-row">
               <Dot kind="run" />
-              <span className="home-deploy-key">Secrets</span>
+              <span className="home-deploy-key">{t('secrets')}</span>
               <Chip>STRIPE_SECRET</Chip>
-              <span className="home-row-right">Write-only · in RAM</span>
+              <span className="home-row-right">{t('writeOnlyInRAM')}</span>
             </div>
             <div className="home-row">
               <Dot />
-              <span className="home-deploy-key">Deploy</span>
-              <span className="home-row-right">Recreate cutover · brief 503 Retry-After</span>
+              <span className="home-deploy-key">{t('deploy')}</span>
+              <span className="home-row-right">{t('recreateCutoverBrief503Retry')}</span>
             </div>
           </div>
           <div className="home-log">
             <div className="home-log-head">
-              <span>service_logs · live tail</span>
-              <span>redacted in container</span>
+              <span>{t('serviceLogsLiveTail')}</span>
+              <span>{t('redactedInContainer')}</span>
             </div>
             <div className="home-log-line">02:14:21Z APP_BOOT version=v2 port=8080</div>
             <div className="home-log-line">
@@ -1125,13 +1133,11 @@ function DeploysDemo() {
             </div>
           </div>
         </div>
-        <div className="home-panel-foot">Creating, deleting, or entering secrets always asks you on a card</div>
+        <div className="home-panel-foot">{t('secretsNotice')}</div>
       </div>
     </div>
   );
 }
-
-const QUEUED_MESSAGE = 'After merge, cap webhook retry backoff at 5m.';
 
 const LANDING_DIFF: Array<{ kind: 'file' | 'del' | 'add'; text: string }> = [
   { kind: 'file', text: 'src/billing/limits.ts' },
@@ -1144,6 +1150,7 @@ type Device = 'desktop' | 'phone';
 
 /** One Coordinator session drawn on a computer and a phone. Both read the same state, so an answer on either settles both. */
 function AnywhereDemo() {
+  const t = useContext(HomeLanguage);
   const [merged, setMerged] = useState(false);
   const [queued, setQueued] = useState(true);
   const [entries, setEntries] = useState<DemoEntry[]>([]);
@@ -1188,8 +1195,8 @@ function AnywhereDemo() {
     setDiffOpen({ desktop: false, phone: false });
     const landed: Omit<DemoEntry, 'id'> = {
       role: 'agent',
-      work: 'Landed 8c4e12a on main',
-      body: 'Merged. Webhooks are still finishing on build-server.',
+      work: t('landed8c4e12aOnMain'),
+      body: t('mergedWebhooksAreStillFinishing'),
     };
     if (!queued) {
       append([landed]);
@@ -1199,16 +1206,16 @@ function AnywhereDemo() {
     setQueued(false);
     append([
       landed,
-      { role: 'user', body: QUEUED_MESSAGE },
-      { role: 'agent', body: 'On it: capping webhook retry backoff at 5m.' },
+      { role: 'user', body: t('queuedMessage') },
+      { role: 'agent', body: t('retryReply') },
     ]);
   };
 
   const handleSteer = () => {
     setQueued(false);
     append([
-      { role: 'user', body: QUEUED_MESSAGE },
-      { role: 'agent', work: 'Steered into the running turn', body: 'Got it. I will cap the backoff at 5m once this lands.' },
+      { role: 'user', body: t('queuedMessage') },
+      { role: 'agent', work: t('steeredIntoTheRunningTurn'), body: t('steerReply') },
     ]);
   };
 
@@ -1217,12 +1224,12 @@ function AnywhereDemo() {
       { role: 'user', body: text },
       {
         role: 'agent',
-        work: 'Preview · same session on both screens',
+        work: t('previewSameSessionOnBoth'),
         body: (
           <>
-            In a live session, the coordinator would pick this up from whichever device you sent it.{' '}
+            {t('deviceReply')}{' '}
             <Link className="home-demo-link" to="/login">
-              Sign in to try Orbit →
+              {t('signInToTryOrbit')}
             </Link>
           </>
         ),
@@ -1241,7 +1248,7 @@ function AnywhereDemo() {
   const hasInteracted = merged || entries.length > 0;
   const resetButton = (
     <button type="button" className="home-demo-reset" onClick={handleReset}>
-      Reset
+      {t('reset')}
     </button>
   );
 
@@ -1251,15 +1258,15 @@ function AnywhereDemo() {
       : { className: 'home-mbody' };
 
   const landingCard = (device: Device) => (
-    <RequestCard kind={merged ? 'Landed' : 'Ready to land'} settled={merged}>
+    <RequestCard kind={merged ? t('landed') : t('readyToLand')} settled={merged}>
       {merged ? (
         <p>
-          Merged <code>orbit/billing-v2</code> into <code>main</code>.
+          {t('merged')} <code>orbit/billing-v2</code> {t('into')} <code>main</code>.
         </p>
       ) : (
         <>
           <p>
-            Merge <code>orbit/billing-v2</code> into <code>main</code>?
+            {t('merge')} <code>orbit/billing-v2</code> {t('into')} <code>main</code>?
           </p>
           {diffOpen[device] && (
             <div className="home-mdiff">
@@ -1272,7 +1279,7 @@ function AnywhereDemo() {
           )}
           <div className="home-opts">
             <button type="button" className="home-btn home-btn--pri" onClick={handleMerge}>
-              Merge to main
+              {t('mergeToMain')}
             </button>
             <button
               type="button"
@@ -1280,7 +1287,7 @@ function AnywhereDemo() {
               aria-expanded={diffOpen[device]}
               onClick={() => setDiffOpen((prev) => ({ ...prev, [device]: !prev[device] }))}
             >
-              {diffOpen[device] ? 'Hide diff' : 'Inspect diff'}
+              {diffOpen[device] ? t('hideDiff') : t('inspectDiff')}
             </button>
           </div>
         </>
@@ -1299,95 +1306,92 @@ function AnywhereDemo() {
               <i />
             </span>
             <span className="home-desktop-title">Orbit</span>
-            <span className="home-handset-net">Mac &amp; Web · Live</span>
+            <span className="home-handset-net">{t('macWebLive')}</span>
           </div>
           <div className="home-desktop-split">
             <div className="home-desktop-list">
               <div className="home-mhead">
-                <b>Billing API v2</b>
-                <span className="home-meta home-mhead-right">{merged ? 'All clear' : '1 needs you'}</span>
+                <b>{t('billingAPIV2')}</b>
+                <span className="home-meta home-mhead-right">{merged ? t('allClear') : t('oneNeedsYou')}</span>
               </div>
               <div className="home-desktop-rows">
                 <div className="home-desktop-row home-item--on">
                   <Dot kind={merged ? 'on' : 'wait'} />
                   <div>
-                    <b>Coordinator</b>
+                    <b>{t('coordinator')}</b>
                     <span className={merged ? 'home-meta' : 'home-row-right--wait'}>
-                      {merged ? 'Merged to main' : 'Merge to main?'}
+                      {merged ? t('mergedToMain') : t('mergeQuestion')}
                     </span>
                   </div>
                 </div>
                 <div className="home-desktop-row">
                   <Dot kind="on" />
                   <div>
-                    <b>Per-key rate limits</b>
-                    <span className="home-meta">Confirmed done</span>
+                    <b>{t('perKeyRateLimits')}</b>
+                    <span className="home-meta">{t('confirmedDone')}</span>
                   </div>
                 </div>
                 <div className="home-desktop-row">
                   <Dot kind="run" />
                   <div>
-                    <b>Webhooks job queue</b>
+                    <b>{t('webhooksJobQueue')}</b>
                     <span className="home-meta">build-server · Codex</span>
                   </div>
                 </div>
                 <div className="home-desktop-row">
                   <Dot kind="run" />
                   <div>
-                    <b>Postgres 16 suite</b>
+                    <b>{t('postgres16Suite')}</b>
                     <span className="home-meta">Orbit Cloud · Claude</span>
                   </div>
                 </div>
                 <div className="home-desktop-row">
                   <Dot kind="run" />
                   <div>
-                    <b>Mobile client update</b>
+                    <b>{t('mobileClientUpdate')}</b>
                     <span className="home-meta">mac-studio · Claude</span>
                   </div>
                 </div>
               </div>
               <div className="home-desktop-foot">
                 <FolderOutlined />
-                <span>Drive · 3 reports today</span>
+                <span>{t('drive3ReportsToday')}</span>
               </div>
             </div>
             <div className="home-desktop-detail">
               <div className="home-mhead">
-                <b>Billing API v2 · Coordinator</b>
+                <b>{t('billingCoordinatorTitle')}</b>
                 {hasInteracted ? (
                   resetButton
                 ) : (
                   <span className="home-tag home-tag--ok">
                     <Dot kind="on" />
-                    Checks green
+                    {t('checksGreen')}
                   </span>
                 )}
               </div>
               <div ref={deskRef} {...bodyProps('desktop')}>
                 <div className="home-me home-me--desk">
-                  Ship Billing API v2 across build-server, mac-studio and Orbit Cloud, and ask before merging to
-                  main.
+                  {t('mobileGoal')}
                 </div>
-                <p className="home-work">3 machines working · candidate 8c4e12a verified</p>
+                <p className="home-work">{t('desktopCandidate')}</p>
                 <p className="home-msay home-msay--top">
-                  Rate limits and the Postgres 16 migration passed policy checks in an Orbit Cloud sandbox. Ready
-                  to land while webhooks finish on <code>build-server</code>.
+                  {t('mergeSummary')} <code>build-server</code>.
                 </p>
                 <div className="home-mfile">
                   <FolderOutlined />
                   <b>Reports/pg16-run.md</b>
-                  <span className="home-row-right">214 / 214 passed</span>
+                  <span className="home-row-right">{t('status214214Passed')}</span>
                 </div>
                 {landingCard('desktop')}
                 <DemoTranscript entries={entries} />
               </div>
-              <Composer placeholder="Message the coordinator" onSend={handleSend} device="desktop" />
+              <Composer placeholder={t('messageTheCoordinator')} onSend={handleSend} device="desktop" />
             </div>
           </div>
         </div>
         <p className="home-note">
-          <b>On your computer.</b> Plan projects, inspect diffs and read Drive reports side by side in the native
-          Mac app or any desktop browser.
+          <b>{t('onYourComputer')}</b> {t('desktopDescription')}
         </p>
       </div>
 
@@ -1398,19 +1402,19 @@ function AnywhereDemo() {
             <span className="home-handset-net">5G</span>
           </div>
           <div className="home-mhead">
-            <span className="home-crumb">‹ Billing API v2</span>
-            <b>Coordinator</b>
+            <span className="home-crumb">{t('billingBack')}</span>
+            <b>{t('coordinator')}</b>
             {hasInteracted ? (
               resetButton
             ) : (
               <span className="home-tag home-tag--ok">
                 <Dot kind="on" />
-                Synced
+                {t('synced')}
               </span>
             )}
           </div>
           <div ref={phoneRef} {...bodyProps('phone')}>
-            <p className="home-work home-work--top">3 machines working · candidate 8c4e12a</p>
+            <p className="home-work home-work--top">{t('mobileCandidate')}</p>
             <div className="home-mfile home-mfile--top">
               <FolderOutlined />
               <b>Reports/pg16-run.md</b>
@@ -1422,20 +1426,19 @@ function AnywhereDemo() {
               <div className="home-mtray">
                 <div className="home-mtray-top">
                   <Dot kind="wait" />
-                  <span>Queued for next turn</span>
+                  <span>{t('queuedForNextTurn')}</span>
                   <button type="button" className="home-mtray-act" onClick={handleSteer}>
-                    Steer
+                    {t('steer')}
                   </button>
                 </div>
-                <p>{QUEUED_MESSAGE}</p>
+                <p>{t('queuedMessage')}</p>
               </div>
             )}
           </div>
-          <Composer placeholder="Reply or share a screenshot" onSend={handleSend} device="phone" />
+          <Composer placeholder={t('replyOrShareAScreenshot')} onSend={handleSend} device="phone" />
         </div>
         <p className="home-note">
-          <b>On your phone.</b> Open the same live stream away from your desk to answer approvals, share a
-          screenshot or steer a running turn.
+          <b>{t('onYourPhone')}</b> {t('phoneDescription')}
         </p>
       </div>
     </div>
@@ -1513,6 +1516,7 @@ interface HomeCtaProps {
 }
 
 function HeroCta({ visitor, clients, loaded, ensureClients, onDirectDownload }: HomeCtaProps) {
+  const t = useContext(HomeLanguage);
   const [appsOpen, setAppsOpen] = useState(false);
   const popWrapRef = useRef<HTMLDivElement>(null);
 
@@ -1554,14 +1558,14 @@ function HeroCta({ visitor, clients, loaded, ensureClients, onDirectDownload }: 
     return (
       <div className="home-cta" onPointerEnter={prefetch} onFocus={prefetch}>
         <Link className="home-pill home-pill--solid home-pill--lg" to="/login">
-          Start on the web
+          {t('startOnTheWeb')}
         </Link>
         <a className="home-pill home-pill--lg" href={iosUrl} target="_blank" rel="noopener noreferrer">
           <AppleMark className="home-cta-mark home-cta-mark--apple" />
           App Store
         </a>
         <span className="home-cta-also">
-          Also for <Link to="/download">Mac and Android</Link>
+          {t('alsoFor')} <Link to="/download">{t('macAndAndroid')}</Link>
         </span>
       </div>
     );
@@ -1571,7 +1575,7 @@ function HeroCta({ visitor, clients, loaded, ensureClients, onDirectDownload }: 
     return (
       <div className="home-cta" onPointerEnter={prefetch} onFocus={prefetch}>
         <Link className="home-pill home-pill--solid home-pill--lg" to="/login">
-          Start on the web
+          {t('startOnTheWeb')}
         </Link>
         <a
           className="home-pill home-pill--lg"
@@ -1579,22 +1583,22 @@ function HeroCta({ visitor, clients, loaded, ensureClients, onDirectDownload }: 
           onClick={(e) => onDirectDownload('android', e)}
         >
           <AndroidOutlined className="home-cta-mark" />
-          Download APK
+          {t('downloadAPK')}
         </a>
         <span className="home-cta-also">
-          Also for <Link to="/download">Mac, iPhone &amp; iPad</Link>
+          {t('alsoFor')} <Link to="/download">{t('macIPhoneIPad')}</Link>
         </span>
       </div>
     );
   }
 
   const isMac = visitor === 'macos';
-  const popTitle = isMac ? 'Get Orbit on your phone' : 'Get Orbit on your devices';
+  const popTitle = isMac ? t('getOrbitOnYourPhone') : t('getOrbitOnYourDevices');
 
   return (
     <div className="home-cta" onPointerEnter={prefetch} onFocus={prefetch}>
       <Link className="home-pill home-pill--solid home-pill--lg" to="/login">
-        Start on the web
+        {t('startOnTheWeb')}
       </Link>
       {isMac && (
         <a
@@ -1603,7 +1607,7 @@ function HeroCta({ visitor, clients, loaded, ensureClients, onDirectDownload }: 
           onClick={(e) => onDirectDownload('macos', e)}
         >
           <AppleMark className="home-cta-mark home-cta-mark--apple" />
-          Download for Mac
+          {t('downloadForMac')}
         </a>
       )}
       <div ref={popWrapRef} className="home-cta-pop-wrap">
@@ -1615,7 +1619,7 @@ function HeroCta({ visitor, clients, loaded, ensureClients, onDirectDownload }: 
           onClick={togglePopover}
         >
           <QrcodeOutlined className="home-cta-mark" />
-          {isMac ? 'iPhone & Android' : 'Mobile & Mac apps'}
+          {isMac ? t('iphoneAndroid') : t('mobileMacApps')}
           <DownOutlined className={`home-cta-caret${appsOpen ? ' home-cta-caret--open' : ''}`} />
         </button>
 
@@ -1627,14 +1631,14 @@ function HeroCta({ visitor, clients, loaded, ensureClients, onDirectDownload }: 
           >
             <div className="home-pop-head">
               <b>{popTitle}</b>
-              <span>Point camera to install</span>
+              <span>{t('pointCameraToInstall')}</span>
             </div>
             <div className="home-pop-qrs">
               <a className="home-pop-qr" href={iosUrl} target="_blank" rel="noopener noreferrer">
-                <HomeQr value={iosUrl} label="QR code for Orbit on the Apple App Store" />
+                <HomeQr value={iosUrl} label={t('appStoreQr')} />
                 <strong>
                   <AppleMark className="home-pop-plat home-cta-mark--apple" />
-                  iPhone &amp; iPad
+                  {t('iphoneIPad')}
                 </strong>
                 <span>App Store · {iosMinOs}</span>
               </a>
@@ -1648,14 +1652,14 @@ function HeroCta({ visitor, clients, loaded, ensureClients, onDirectDownload }: 
               >
                 <HomeQr
                   value={androidQrUrl}
-                  label={android ? 'QR code to download Orbit for Android' : 'QR code for Orbit downloads page'}
+                  label={android ? t('androidQr') : t('downloadsQr')}
                 />
                 <strong>
                   <AndroidOutlined className="home-pop-plat" />
                   Android
                 </strong>
                 <span>
-                  {android ? `Signed APK · ${android.minOs ?? ANDROID_MIN_OS}` : loaded ? 'APK on download page' : `Signed APK · ${ANDROID_MIN_OS}`}
+                  {!android && loaded ? t('apkOnDownloadPage') : t('signedApk', { os: android?.minOs ?? ANDROID_MIN_OS })}
                 </span>
               </a>
             </div>
@@ -1684,14 +1688,14 @@ function HeroCta({ visitor, clients, loaded, ensureClients, onDirectDownload }: 
                 {stable?.version ? (
                   <>
                     <Dot kind="on" />
-                    Stable · v{stable.version}
+                    {t('stableV')}{stable.version}
                   </>
                 ) : (
-                  'Native apps'
+                  t('nativeApps')
                 )}
               </span>
               <Link className="home-pop-all" to="/download" onClick={() => setAppsOpen(false)}>
-                All downloads &amp; SHA-256 →
+                {t('allDownloadsSHA256')}
               </Link>
             </div>
           </div>
@@ -1702,6 +1706,7 @@ function HeroCta({ visitor, clients, loaded, ensureClients, onDirectDownload }: 
 }
 
 function ClosingCta({ visitor, clients, ensureClients, onDirectDownload }: Omit<HomeCtaProps, 'loaded'>) {
+  const t = useContext(HomeLanguage);
   const macos = clients?.stable?.macos ?? null;
   const android = clients?.stable?.android ?? null;
   const iosUrl = clients?.ios?.appStoreUrl ?? IOS_APP_STORE_URL;
@@ -1712,7 +1717,7 @@ function ClosingCta({ visitor, clients, ensureClients, onDirectDownload }: Omit<
   return (
     <div className="home-cta" onPointerEnter={prefetch} onFocus={prefetch}>
       <Link className="home-pill home-pill--solid home-pill--lg" to="/login">
-        Start on the web
+        {t('startOnTheWeb')}
       </Link>
       {visitor === 'macos' ? (
         <a
@@ -1721,7 +1726,7 @@ function ClosingCta({ visitor, clients, ensureClients, onDirectDownload }: Omit<
           onClick={(e) => onDirectDownload('macos', e)}
         >
           <AppleMark className="home-cta-mark home-cta-mark--apple" />
-          Download for Mac
+          {t('downloadForMac')}
         </a>
       ) : visitor === 'ios' ? (
         <a className="home-pill home-pill--lg" href={iosUrl} target="_blank" rel="noopener noreferrer">
@@ -1735,11 +1740,11 @@ function ClosingCta({ visitor, clients, ensureClients, onDirectDownload }: Omit<
           onClick={(e) => onDirectDownload('android', e)}
         >
           <AndroidOutlined className="home-cta-mark" />
-          Download APK
+          {t('downloadAPK')}
         </a>
       ) : (
         <Link className="home-pill home-pill--lg" to="/download">
-          Download apps
+          {t('downloadApps')}
         </Link>
       )}
     </div>
@@ -1748,7 +1753,7 @@ function ClosingCta({ visitor, clients, ensureClients, onDirectDownload }: Omit<
 
 type InstallMode = 'unix' | 'windows' | 'agent';
 
-const INSTALL_MODES: Record<
+const getInstallModes = (t: HomeTranslator): Record<
   InstallMode,
   {
     label: string;
@@ -1756,7 +1761,7 @@ const INSTALL_MODES: Record<
     value: string;
     prose?: boolean;
   }
-> = {
+> => ({
   unix: {
     label: 'macOS & Linux',
     prompt: '$',
@@ -1768,12 +1773,12 @@ const INSTALL_MODES: Record<
     value: runnerInstallCommandWindows(INSTALL_ORIGIN),
   },
   agent: {
-    label: 'Ask an agent',
+    label: t('askAnAgent'),
     prompt: '✦',
     value: welcomeAgentPrompt(INSTALL_ORIGIN),
     prose: true,
   },
-};
+});
 
 function detectInstallMode(): InstallMode {
   if (typeof navigator !== 'undefined' && /\bWindows\b/i.test(navigator.userAgent)) {
@@ -1783,13 +1788,15 @@ function detectInstallMode(): InstallMode {
 }
 
 function MachineInstallBar() {
+  const t = useContext(HomeLanguage);
+  const installModes = useMemo(() => getInstallModes(t), [t]);
   const [mode, setMode] = useState<InstallMode>(detectInstallMode);
   const [copied, setCopied] = useState(false);
   const copiedResetRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => () => clearTimeout(copiedResetRef.current), []);
 
-  const active = INSTALL_MODES[mode];
+  const active = installModes[mode];
 
   const handleCopy = () => {
     void copyText(active.value).then((ok) => {
@@ -1802,7 +1809,7 @@ function MachineInstallBar() {
 
   return (
     <div className="home-cmdbar">
-      <div className="home-cmdbar-tabs" role="group" aria-label="Machine registration method">
+      <div className="home-cmdbar-tabs" role="group" aria-label={t('machineRegistrationMethod')}>
         {(['unix', 'windows', 'agent'] as const).map((key) => (
           <button
             key={key}
@@ -1814,7 +1821,7 @@ function MachineInstallBar() {
               setCopied(false);
             }}
           >
-            {INSTALL_MODES[key].label}
+            {installModes[key].label}
           </button>
         ))}
       </div>
@@ -1829,16 +1836,21 @@ function MachineInstallBar() {
         <button
           type="button"
           className={`home-cmdbar-copy${copied ? ' home-cmdbar-copy--done' : ''}`}
-          aria-label={active.prose ? 'Copy agent setup prompt' : `Copy ${active.label} install command`}
+          aria-label={active.prose ? t('copyAgentSetupPrompt') : t('copyInstall', { platform: active.label })}
           onClick={handleCopy}
         >
           {copied ? <CheckOutlined /> : <CopyOutlined />}
-          <span>{copied ? 'Copied' : 'Copy'}</span>
+          <span>{copied ? t('copied') : t('copy')}</span>
         </button>
       </div>
     </div>
   );
 }
+
+/** Opens a ready-to-send early access request for the Team plan, which has no sign-up yet. */
+const teamEarlyAccessMailto = (t: HomeTranslator) => `mailto:jianghailong.rd@gmail.com?subject=${encodeURIComponent(
+  t('teamSubject'),
+)}&body=${encodeURIComponent(t('teamBody'))}`;
 
 /**
  * Orbit's public front page: what a signed-out visitor sees at the root of a deployment with ORBIT_HOMEPAGE on
@@ -1847,6 +1859,19 @@ function MachineInstallBar() {
 export function HomePage({
   currency = typeof window !== 'undefined' && window.location.hostname === 'orbitd.work' ? 'CNY' : 'USD',
 }: { currency?: 'USD' | 'CNY' }) {
+  const seo = homeSeo(currency);
+  return (
+    <HomeLanguage.Provider value={homeTranslator(seo.language)}>
+      <HomeContent seo={seo} />
+    </HomeLanguage.Provider>
+  );
+}
+
+function HomeContent({ seo }: { seo: ReturnType<typeof homeSeo> }) {
+  const t = useContext(HomeLanguage);
+  const { language, currency } = seo;
+  const scenes = useMemo(() => getScenes(t), [t]);
+  const wikiSessions = useMemo(() => getWikiSessions(t), [t]);
   const price = currency === 'CNY'
     ? { zero: '¥0', trial: '¥1', pro: '¥99', team: '¥149', overage: '¥0.2' }
     : { zero: '$0', trial: '$1', pro: '$15', team: '$20', overage: '$0.04' };
@@ -1854,8 +1879,8 @@ export function HomePage({
   const { hash } = useLocation();
   const [scene, setScene] = useState<Scene>('project');
   const SceneView = SCENE_VIEW[scene];
-  const sceneIndex = SCENES.findIndex((s) => s.id === scene);
-  const current = SCENES[sceneIndex >= 0 ? sceneIndex : 0]!;
+  const sceneIndex = scenes.findIndex((s) => s.id === scene);
+  const current = scenes[sceneIndex >= 0 ? sceneIndex : 0]!;
 
   const visitor = useMemo(
     () =>
@@ -1885,8 +1910,10 @@ export function HomePage({
   );
 
   useEffect(() => {
+    const prevLang = document.documentElement.lang;
+    document.documentElement.lang = language;
     const prevTitle = document.title;
-    document.title = HOME_SEO.title;
+    document.title = seo.title;
 
     let descTag = document.head.querySelector('meta[name="description"]');
     const createdDesc = !descTag;
@@ -1896,9 +1923,10 @@ export function HomePage({
       descTag.setAttribute('name', 'description');
       document.head.appendChild(descTag);
     }
-    descTag.setAttribute('content', HOME_SEO.description);
+    descTag.setAttribute('content', seo.description);
 
     return () => {
+      document.documentElement.lang = prevLang;
       document.title = prevTitle;
       if (createdDesc) {
         descTag?.remove();
@@ -1906,7 +1934,7 @@ export function HomePage({
         descTag.setAttribute('content', prevDesc);
       }
     };
-  }, []);
+  }, [language, seo.title, seo.description]);
 
   // The page is its own scroller. Once it leaves the top, the bar behind the nav turns frosted.
   const pageRef = useRef<HTMLDivElement>(null);
@@ -1983,16 +2011,16 @@ export function HomePage({
   const sceneTop = (span: PinSpan, index: number): number => {
     // On the last scene, land at the end of the sticky travel whenever the stage fits with room below it so
     // the engines strip sits right under the caption instead of a full scene-stretch away on tall viewports.
-    if (index === SCENES.length - 1 && span.stageFits) {
+    if (index === scenes.length - 1 && span.stageFits) {
       return Math.ceil(span.start + span.travel);
     }
-    return Math.ceil(span.start + (span.travel * index) / SCENES.length) + 1;
+    return Math.ceil(span.start + (span.travel * index) / scenes.length) + 1;
   };
 
   const sceneIndexAt = (span: PinSpan, scrollTop: number): number => {
     const along = (scrollTop - span.start) / span.travel;
-    const at = Math.min(Math.max(along, 0), 1) * SCENES.length;
-    return Math.min(Math.floor(at), SCENES.length - 1);
+    const at = Math.min(Math.max(along, 0), 1) * scenes.length;
+    return Math.min(Math.floor(at), scenes.length - 1);
   };
 
   const resetHeroShrink = (pin: HTMLDivElement) => {
@@ -2039,10 +2067,10 @@ export function HomePage({
       resetHeroShrink(pin);
     }
     const along = (page.scrollTop - span.start) / span.travel;
-    const at = Math.min(Math.max(along, 0), 1) * SCENES.length;
-    const index = Math.min(Math.floor(at), SCENES.length - 1);
+    const at = Math.min(Math.max(along, 0), 1) * scenes.length;
+    const index = Math.min(Math.floor(at), scenes.length - 1);
     if (syncScene) {
-      setScene(SCENES[index].id);
+      setScene(scenes[index].id);
     }
     const win = windowRef.current;
     if (!win) return;
@@ -2054,7 +2082,7 @@ export function HomePage({
   /** A tab scrolls the page to the start of its scene's stretch; where there is no stretch, it just shows it. */
   const showScene = (index: number) => {
     const span = measurePin();
-    if (!span) return setScene(SCENES[index].id);
+    if (!span) return setScene(scenes[index].id);
     const top = sceneTop(span, index);
     scrollTargetRef.current = { stop: index, top, at: performance.now() };
     pageRef.current!.scrollTo({ top });
@@ -2110,21 +2138,21 @@ export function HomePage({
         } else if (page.scrollTop <= span.start + span.travel + 4) {
           currentStop = sceneIndexAt(span, page.scrollTop);
         } else if (page.scrollTop <= afterPin + 48) {
-          currentStop = SCENES.length;
+          currentStop = scenes.length;
         } else {
           currentStop = null;
         }
       }
 
       if (currentStop === null) return;
-      if (step > 0 && currentStop >= SCENES.length) return;
+      if (step > 0 && currentStop >= scenes.length) return;
       if (step < 0 && currentStop <= -1) return;
 
       event.preventDefault();
       if (event.repeat) return;
 
       const nextStop = currentStop + step;
-      const nextTop = nextStop < 0 ? 0 : nextStop >= SCENES.length ? afterPin : sceneTop(span, nextStop);
+      const nextTop = nextStop < 0 ? 0 : nextStop >= scenes.length ? afterPin : sceneTop(span, nextStop);
       scrollTargetRef.current = { stop: nextStop, top: nextTop, at: performance.now() };
       if (document.activeElement === document.body || document.activeElement === document.documentElement) {
         page.focus({ preventScroll: true });
@@ -2196,7 +2224,7 @@ export function HomePage({
   }, [hash]);
 
   return (
-    <div ref={pageRef} tabIndex={-1} className={motion ? 'home-page home-page--motion' : 'home-page'}>
+    <div lang={language} ref={pageRef} tabIndex={-1} className={motion ? 'home-page home-page--motion' : 'home-page'}>
       <header className={scrolled ? 'home-bar home-bar--scrolled' : 'home-bar'}>
         <div className="home-wrap">
           <nav className="home-nav" aria-label="Orbit">
@@ -2205,16 +2233,16 @@ export function HomePage({
               Orbit
             </Link>
             <div className="home-nav-links">
-              <Link to="/download">Download</Link>
-              <Link to="/help">Docs</Link>
-              <a href="#pricing">Pricing</a>
+              <Link to="/download">{t('download')}</Link>
+              <Link to="/help">{t('docs')}</Link>
+              <a href="#pricing">{t('pricing')}</a>
             </div>
             <div className="home-nav-right">
               <Link className="home-pill" to="/login">
-                Sign in
+                {t('signIn')}
               </Link>
               <Link className="home-pill home-pill--solid" to="/login">
-                Get started
+                {t('getStarted')}
               </Link>
             </div>
           </nav>
@@ -2223,13 +2251,12 @@ export function HomePage({
 
       <div className="home-wrap">
         <main>
-        <section className="home-hero" aria-label="Overview">
+        <section className="home-hero" aria-label={t('overview')}>
           <h1>
-            Distributed machines. Collaborating agents. <span>Complex projects.</span>
+            {t('heroTitle')}<wbr />{t('heroAction')}<span>{t('heroEmphasis')}</span>
           </h1>
           <p className="home-sub">
-            Orbit links your machines and its cloud into one control plane—coding agents run project graphs in parallel
-            and bring you only the decisions that are yours.
+            {t('heroDescription')}
           </p>
           <HeroCta
             visitor={visitor}
@@ -2239,7 +2266,7 @@ export function HomePage({
             onDirectDownload={onDirectDownload}
           />
 
-          <div ref={pinRef} className="home-pin" style={{ '--home-scenes': SCENES.length } as CSSProperties}>
+          <div ref={pinRef} className="home-pin" style={{ '--home-scenes': scenes.length } as CSSProperties}>
             <div className="home-pin-stage">
               <div className="home-stage-mat">
                 <div className="home-scenes">
@@ -2249,10 +2276,10 @@ export function HomePage({
                       <i />
                       <i />
                     </span>
-                    <span>Orbit Control Plane</span>
+                    <span>{t('orbitControlPlane')}</span>
                   </div>
-                  <div className="home-seg" role="tablist" aria-label="What the picture shows">
-                    {SCENES.map((s, i) => (
+                  <div className="home-seg" role="tablist" aria-label={t('whatThePictureShows')}>
+                    {scenes.map((s, i) => (
                       <button
                         key={s.id}
                         type="button"
@@ -2265,8 +2292,8 @@ export function HomePage({
                     ))}
                   </div>
                   <div className="home-stage-step" aria-hidden="true">
-                    <span className="home-mono">{`0${sceneIndex + 1} / 0${SCENES.length}`}</span>
-                    <span>Scroll or Space</span>
+                    <span className="home-mono">{`0${sceneIndex + 1} / 0${scenes.length}`}</span>
+                    <span>{t('scrollOrSpace')}</span>
                   </div>
                 </div>
                 <div ref={windowRef} key={scene} className="home-window" role="tabpanel" aria-label={current.label}>
@@ -2278,7 +2305,7 @@ export function HomePage({
           </div>
 
           <div className="home-engines">
-            <p className="home-engines-label">Runs the agents you already use</p>
+            <p className="home-engines-label">{t('enginesTitle')}</p>
             <ul className="home-engines-list">
               {ALL_ENGINES.map((engine) => (
                 <li key={engine} className="home-engine">
@@ -2294,9 +2321,9 @@ export function HomePage({
 
         <section className="home-sec" id="machines">
           <h2>
-            Every machine you have.{' '}
+            {t('machinesTitle')}{' '}
             <span>
-              Register a Mac, Linux or Windows machine with one command, or let an agent set it up.
+              {t('machinesIntro')}
             </span>
           </h2>
           <MachineInstallBar />
@@ -2307,19 +2334,19 @@ export function HomePage({
                 <span>macOS</span>
                 <span className="home-tag home-tag--ok">
                   <Dot kind="on" />
-                  Approved &amp; online
+                  {t('approvedOnline')}
                 </span>
               </div>
               <div className="home-row">
                 <CheckOutlined />
-                Runner started as a background service
+                {t('runnerStarted')}
                 <span className="home-row-right">
-                  <Chip>outbound only</Chip>
+                  <Chip>{t('outboundOnly')}</Chip>
                 </span>
               </div>
               <div className="home-row">
                 <CheckOutlined />
-                Found the coding CLIs already signed in
+                {t('cliDetected')}
                 <span className="home-row-right">
                   <Chip>Claude Code</Chip>
                   <Chip>Cursor CLI</Chip>
@@ -2327,25 +2354,25 @@ export function HomePage({
               </div>
               <div className="home-row">
                 <CheckOutlined />
-                Confirmed by you in the browser tab
+                {t('browserConfirmed')}
                 <span className="home-row-right">
                   <Chip>K7QFM-2XDPA</Chip>
                 </span>
               </div>
               <div className="home-row">
                 <CheckOutlined />
-                Ready to take sessions and delegated tasks
-                <span className="home-row-right">2 sessions</span>
+                {t('machineReady')}
+                <span className="home-row-right">{t('twoSessions')}</span>
               </div>
               <div className="home-panel-foot">
-                Approving a machine is always your step — an agent cannot do it for you
+                {t('machineApprovalNote')}
               </div>
             </div>
             <div className="home-panel">
               <div className="home-panel-head">
-                <b>Machines</b>
-                <span>4 online</span>
-                <span className="home-panel-head-right">Add a machine +</span>
+                <b>{t('machines')}</b>
+                <span>{t('status4Online')}</span>
+                <span className="home-panel-head-right">{t('addMachineButton')}</span>
               </div>
               <div className="home-row">
                 <Dot kind="on" />
@@ -2354,7 +2381,7 @@ export function HomePage({
                 <span className="home-row-right">
                   <Chip>Claude Code</Chip>
                   <Chip>Codex</Chip>
-                  <Chip>OpenCode</Chip>4 sessions
+                  <Chip>OpenCode</Chip>{t('fourSessions')}
                 </span>
               </div>
               <div className="home-row">
@@ -2363,7 +2390,7 @@ export function HomePage({
                 <span className="home-meta">macOS</span>
                 <span className="home-row-right">
                   <Chip>Claude Code</Chip>
-                  <Chip>Cursor CLI</Chip>2 sessions
+                  <Chip>Cursor CLI</Chip>{t('twoSessions')}
                 </span>
               </div>
               <div className="home-row">
@@ -2372,85 +2399,85 @@ export function HomePage({
                 <span className="home-meta">Windows</span>
                 <span className="home-row-right">
                   <Chip>Codex</Chip>
-                  idle
+                  {t('idle')}
                 </span>
               </div>
               <div className="home-row">
                 <Dot kind="on" />
                 <b>Orbit Cloud</b>
-                <span className="home-meta">Cloud Machine</span>
+                <span className="home-meta">{t('cloudMachine')}</span>
                 <span className="home-row-right">
                   <Chip>Claude Code</Chip>
-                  <Chip>Kimi Code</Chip>1 session
+                  <Chip>Kimi Code</Chip>{t('oneSession')}
                 </span>
               </div>
               <div className="home-row">
                 <Dot />
                 <b>old-laptop</b>
                 <span className="home-meta">macOS</span>
-                <span className="home-row-right">Offline · its sessions wait for it</span>
+                <span className="home-row-right">{t('offlineDescription')}</span>
               </div>
             </div>
           </div>
           <div className="home-points">
             <p>
-              <b>Nothing listens on your machine.</b>
-              The runner is a small service that connects out to Orbit. You open no port and forward nothing.
+              <b>{t('nothingListensOnYourMachine')}</b>
+              {t('outboundDescription')}
             </p>
             <p>
-              <b>Sign-ins stay where they are.</b>
-              Each engine keeps its own login on the machine it runs on. The Orbit server runs no agents.
+              <b>{t('loginsTitle')}</b>
+              {t('loginsDescription')}
             </p>
             <p>
-              <b>Work happens where the access is.</b>
-              The repository, the VPN, the Xcode licence: an agent uses what that machine already has.
+              <b>{t('accessTitle')}</b>
+              {t('accessDescription')}
             </p>
           </div>
         </section>
 
         <section className="home-sec" id="agents">
           <h2>
-            Many agents, working at once.{' '}
-            <span>Each session gets its own engine, machine and checkout, so ten of them never step on each other.</span>
+            {t('manyAgentsWorkingAtOnce')}{' '}
+            <span>{t('agentsIntro')}</span>
           </h2>
           <div className="home-two">
             <div className="home-panel">
               <div className="home-panel-head">
-                <b>Sessions</b>
-                <span>5 running</span>
-                <span className="home-panel-head-right">on 4 machines</span>
+                <b>{t('sessions')}</b>
+                <span>{t('status5Running')}</span>
+                <span className="home-panel-head-right">{t('on4Machines')}</span>
               </div>
               <div className="home-row">
                 <Dot kind="run" />
-                <b>Move webhooks to the job queue</b>
+                <b>{t('queueWebhooks')}</b>
                 <span className="home-row-right">
                   <Chip>build-server · Codex</Chip>
                 </span>
               </div>
               <div className="home-row">
                 <Dot kind="run" />
-                <b>Integration tests on Postgres 16</b>
+                <b>{t('integrationTestsOnPostgres16')}</b>
                 <span className="home-row-right">
                   <Chip>Orbit Cloud · Claude Code</Chip>
                 </span>
               </div>
               <div className="home-row">
                 <Dot kind="run" />
-                <b>Build and test the iOS client</b>
+                <b>{t('buildIosClient')}</b>
                 <span className="home-row-right">
                   <Chip>mac-studio · Claude Code</Chip>
                 </span>
               </div>
               <div className="home-row">
                 <Dot kind="run" />
-                <b>Fix the flaky checkout test</b>
+                <b>{t('fixTheFlakyCheckoutTest')}</b>
                 <span className="home-row-right">
                   <Chip>build-server · OpenCode</Chip>
                 </span>
               </div>
               <div className="home-row">
                 <Dot kind="run" />
-                <b>Smoke-test the Windows installer</b>
+                <b>{t('smokeTestTheWindowsInstaller')}</b>
                 <span className="home-row-right">
                   <Chip>win-dev · Codex</Chip>
                 </span>
@@ -2458,95 +2485,95 @@ export function HomePage({
             </div>
             <div className="home-panel">
               <div className="home-panel-head">
-                <b>Package the macOS release</b>
+                <b>{t('packageTheMacOSRelease')}</b>
                 <span className="home-panel-head-right">build-server · Claude Code</span>
               </div>
               <div className="home-panel-body">
-                <p>This machine is Linux and has no Xcode, so the build goes to a Mac.</p>
+                <p>{t('delegateBuild')}</p>
                 <Step tool="delegate">
-                  <span className="home-mono">needs: ["os:darwin"]</span> picked mac-studio
+                  <span className="home-mono">needs: ["os:darwin"]</span> {t('pickedMacStudio')}
                 </Step>
-                <Step>Subagent on mac-studio built the app and ran 148 tests</Step>
-                <Step>Result came back to this session</Step>
-                <p className="home-say">The Mac build is green. Carrying on with the release notes.</p>
+                <Step>{t('macResult')}</Step>
+                <Step>{t('resultReceived')}</Step>
+                <p className="home-say">{t('releaseReply')}</p>
               </div>
             </div>
           </div>
           <div className="home-points">
             <p>
-              <b>Nine engines, chosen per session.</b>
-              Claude Code, Codex, Cursor CLI and six more, on the subscriptions and API keys you already have.
+              <b>{t('nineEnginesChosenPerSession')}</b>
+              {t('engineOptions')}
             </p>
             <p>
-              <b>Accounts in a pool.</b>
-              Put several subscriptions or keys under one name, and Orbit picks the account for each session.
+              <b>{t('accountsInAPool')}</b>
+              {t('poolDescription')}
             </p>
             <p>
-              <b>Agents call on each other.</b>
-              A session can hand one step to another machine, or ask another session a question and wait for the reply.
+              <b>{t('agentsCallOnEachOther')}</b>
+              {t('delegationDescription')}
             </p>
           </div>
         </section>
 
         <section className="home-sec" id="projects">
           <h2>
-            Give them a project, not a prompt.{' '}
+            {t('projectsTitle')}{' '}
             <span>
-              A coordinator splits the goal into a task graph, dispatches the work in order and checks what comes back.
+              {t('projectsIntro')}
             </span>
           </h2>
           <div className="home-two">
             <div className="home-panel">
               <div className="home-panel-head">
-                <b>Per-key rate limits on the API</b>
+                <b>{t('apiRateLimits')}</b>
                 <span className="home-tag home-tag--ok">
                   <Dot kind="on" />
-                  Confirmed done
+                  {t('confirmedDone')}
                 </span>
               </div>
               <div className="home-row">
-                <span className="home-card-label">WHAT COUNTS AS DONE</span>
-                <span className="home-card-label">WHAT THE AGENT SHOWED</span>
+                <span className="home-card-label">{t('acceptanceCriteria')}</span>
+                <span className="home-card-label">{t('evidenceTitle')}</span>
               </div>
               <div className="home-row">
                 <CheckOutlined />
-                Requests over the limit get a 429
+                {t('overLimitCheck')}
                 <span className="home-row-right">
-                  <Chip>test output</Chip>
-                </span>
-              </div>
-              <div className="home-row">
-                <CheckOutlined />
-                Limits are counted per API key
-                <span className="home-row-right">
-                  <Chip>test output</Chip>
+                  <Chip>{t('testOutput')}</Chip>
                 </span>
               </div>
               <div className="home-row">
                 <CheckOutlined />
-                The API docs state the limits
+                {t('perKeyCheck')}
                 <span className="home-row-right">
-                  <Chip>commit 4f2a91c</Chip>
+                  <Chip>{t('testOutput')}</Chip>
                 </span>
               </div>
               <div className="home-row">
                 <CheckOutlined />
-                Rate-limit headers pass Postgres 16 suite
+                {t('limitsDocsCheck')}
                 <span className="home-row-right">
-                  <Chip>214 / 214 passed</Chip>
+                  <Chip>{t('commit4f2a91c')}</Chip>
+                </span>
+              </div>
+              <div className="home-row">
+                <CheckOutlined />
+                {t('headersPassed')}
+                <span className="home-row-right">
+                  <Chip>{t('status214214Passed')}</Chip>
                 </span>
               </div>
               <div className="home-panel-foot">
-                Checked by the coordinator, then confirmed by you
+                {t('evidenceVerified')}
               </div>
             </div>
             <div className="home-panel">
               <div className="home-panel-head">
-                <b>Landing</b>
-                <span>3 tasks into main</span>
+                <b>{t('landing')}</b>
+                <span>{t('status3TasksIntoMain')}</span>
                 <span className="home-tag home-tag--live">
                   <Dot kind="run" />
-                  Judging
+                  {t('judging')}
                 </span>
               </div>
               <div className="home-stage home-stage--done">
@@ -2556,8 +2583,8 @@ export function HomePage({
                   </i>
                 </span>
                 <div className="home-stage-text">
-                  <b>Staging</b>
-                  <p>The tasks' commits are put together as one candidate.</p>
+                  <b>{t('staging')}</b>
+                  <p>{t('stagingDescription')}</p>
                 </div>
               </div>
               <div className="home-stage home-stage--done">
@@ -2567,8 +2594,8 @@ export function HomePage({
                   </i>
                 </span>
                 <div className="home-stage-text">
-                  <b>Planning</b>
-                  <p>A separate Policy Agent reads your landing policy and picks the checks.</p>
+                  <b>{t('planning')}</b>
+                  <p>{t('policyDescription')}</p>
                 </div>
               </div>
               <div className="home-stage home-stage--done">
@@ -2578,8 +2605,8 @@ export function HomePage({
                   </i>
                 </span>
                 <div className="home-stage-text">
-                  <b>Verifying</b>
-                  <p>The checks run on the candidate itself.</p>
+                  <b>{t('verifying')}</b>
+                  <p>{t('verificationDescription')}</p>
                 </div>
               </div>
               <div className="home-stage home-stage--now">
@@ -2587,8 +2614,8 @@ export function HomePage({
                   <i />
                 </span>
                 <div className="home-stage-text">
-                  <b>Judging</b>
-                  <p>It signs a verdict on what the checks showed.</p>
+                  <b>{t('judging')}</b>
+                  <p>{t('verdictDescription')}</p>
                 </div>
               </div>
               <div className="home-stage home-stage--next">
@@ -2596,38 +2623,38 @@ export function HomePage({
                   <i />
                 </span>
                 <div className="home-stage-text">
-                  <b>On main</b>
-                  <p>Only the tree that was checked lands, by itself or after you say so.</p>
+                  <b>{t('onMain')}</b>
+                  <p>{t('landingDescription')}</p>
                 </div>
               </div>
             </div>
           </div>
           <div className="home-points">
             <p>
-              <b>A graph, not a list.</b>
-              Tasks carry their dependencies. One starts when the tasks it waits for are done, on the agent it was given.
+              <b>{t('aGraphNotAList')}</b>
+              {t('dependencyDescription')}
             </p>
             <p>
-              <b>Done is shown, not said.</b>
-              An agent attaches what it ran and what came out: commands, output, screenshots, commits.
+              <b>{t('doneIsShownNotSaid')}</b>
+              {t('evidenceDescription')}
             </p>
             <p>
-              <b>The record outlives the run.</b>
-              The plan, the history and every decision live on the server, so the work survives any one session.
+              <b>{t('theRecordOutlivesTheRun')}</b>
+              {t('historyDescription')}
             </p>
           </div>
         </section>
 
         <section className="home-sec" id="wiki">
           <h2>
-            Agents that don&rsquo;t start from zero.{' '}
-            <span>Every new session starts with what earlier ones learned, on any engine or machine.</span>
+            {t('wikiTitle')}{' '}
+            <span>{t('wikiIntro')}</span>
           </h2>
           <div className="home-wk-flow">
             <div className="home-wk-col">
-              <div className="home-wk-label">Sessions do the work</div>
+              <div className="home-wk-label">{t('sessionsDoTheWork')}</div>
               <div className="home-wk-stack">
-                {WIKI_SESSIONS.map((s) => (
+                {wikiSessions.map((s) => (
                   <div key={s.title} className="home-wk-card home-wk-sess">
                     <EngineTile engine={s.engine} size={26} />
                     <b>{s.title}</b>
@@ -2650,62 +2677,62 @@ export function HomePage({
                 <path d="M 20 0 L 20 62" />
                 <path d="M 15 56 L 20 63 L 25 56" />
               </svg>
-              <span className="home-wk-pill">written down as they go</span>
+              <span className="home-wk-pill">{t('writtenDownAsTheyGo')}</span>
             </div>
 
             <div className="home-wk-col">
-              <div className="home-wk-label">A wiki that keeps itself</div>
+              <div className="home-wk-label">{t('aWikiThatKeepsItself')}</div>
               <div className="home-wk-stack">
                 <div className="home-wk-hub">
                   <div className="home-wk-hub-head">
                     <BookOutlined />
-                    <b>Wiki</b>
+                    <b>{t('wiki')}</b>
                     <span>api-server</span>
-                    <small>12 documents</small>
+                    <small>{t('status12Documents')}</small>
                   </div>
                   <div className="home-wk-dir">
                     <div className="home-wk-ch">
-                      <i>1</i>Architecture
+                      <i>1</i>{t('architecture')}
                     </div>
                     <div className="home-wk-pg">
                       <i>1.1</i>
-                      <b>Request lifecycle</b>
+                      <b>{t('requestLifecycle')}</b>
                       <em className="home-wk-ok">
                         <CheckOutlined />
-                        Checked · 4db4f9f
+                        {t('checked4db4f9f')}
                       </em>
                     </div>
                     <div className="home-wk-pg home-wk-pg--live">
                       <i>1.2</i>
-                      <b>Webhook delivery</b>
+                      <b>{t('webhookDelivery')}</b>
                       <em>
                         <span className="home-wk-spin" />
-                        Rewriting · 3 sessions
+                        {t('rewriting3Sessions')}
                       </em>
                     </div>
                     <div className="home-wk-ch">
-                      <i>2</i>Payments
+                      <i>2</i>{t('payments')}
                     </div>
                     <div className="home-wk-pg">
                       <i>2.1</i>
-                      <b>Checkout flow</b>
+                      <b>{t('checkoutFlow')}</b>
                       <em className="home-wk-ok">
                         <CheckOutlined />
-                        Checked · 4db4f9f
+                        {t('checked4db4f9f')}
                       </em>
                     </div>
                     <div className="home-wk-pg home-wk-pg--held">
                       <i>2.2</i>
-                      <b>Refund retries</b>
-                      <em>Code changed · re-checking</em>
+                      <b>{t('refundRetries')}</b>
+                      <em>{t('codeChangedReChecking')}</em>
                     </div>
                     <div className="home-wk-ch">
-                      <i>3</i>Releases
+                      <i>3</i>{t('releases')}
                     </div>
                     <div className="home-wk-pg home-wk-pg--new">
                       <i>3.1</i>
-                      <b>Windows installer</b>
-                      <em>New · from win-dev</em>
+                      <b>{t('windowsInstaller')}</b>
+                      <em>{t('newFromWinDev')}</em>
                     </div>
                   </div>
                   <div className="home-wk-self">
@@ -2714,7 +2741,7 @@ export function HomePage({
                         &#8635;
                       </span>
                       <span>
-                        <b>Maintains itself.</b> Finished sessions are read, and the pages they touched are rewritten.
+                        <b>{t('maintainsItself')}</b> {t('wikiRewrite')}
                       </span>
                     </div>
                     <div>
@@ -2724,7 +2751,7 @@ export function HomePage({
                         <i />
                       </span>
                       <span>
-                        <b>Checks itself.</b> After every commit to main. What the code outgrew is held back.
+                        <b>{t('checksItself')}</b> {t('afterEveryCommitToMain')}
                       </span>
                     </div>
                   </div>
@@ -2741,56 +2768,54 @@ export function HomePage({
                 <path d="M 20 0 L 20 62" />
                 <path d="M 15 56 L 20 63 L 25 56" />
               </svg>
-              <span className="home-wk-pill">into every new session</span>
+              <span className="home-wk-pill">{t('intoEveryNewSession')}</span>
             </div>
 
             <div className="home-wk-col">
-              <div className="home-wk-label">The next one starts knowing</div>
+              <div className="home-wk-label">{t('theNextOneStartsKnowing')}</div>
               <div className="home-wk-stack">
                 <div className="home-wk-card home-wk-next">
                   <div className="home-wk-next-head">
                     <EngineTile engine={AgentProvider.CURSOR} size={26} />
-                    <b>Add Apple Pay to checkout</b>
+                    <b>{t('addApplePayToCheckout')}</b>
                     <small>Orbit Cloud</small>
                   </div>
                   <div className="home-wk-ctx">
-                    <span>Started with</span>
+                    <span>{t('startedWith')}</span>
                     <div>
                       <CheckOutlined />
-                      Reset the payment mock between tests
+                      {t('resetPaymentMock')}
                     </div>
                     <div>
                       <CheckOutlined />
-                      Webhooks use the job queue
+                      {t('webhooksUseTheJobQueue')}
                     </div>
                   </div>
                 </div>
                 <div className="home-wk-card home-wk-any">
-                  <span>Same wiki for</span>
+                  <span>{t('sameWikiFor')}</span>
                   <span className="home-wk-any-tiles" aria-hidden="true">
                     {WIKI_PREVIEW_ENGINES.map((engine) => (
                       <EngineTile key={engine} engine={engine} size={22} />
                     ))}
                   </span>
-                  <span>and the rest</span>
+                  <span>{t('andTheRest')}</span>
                 </div>
               </div>
             </div>
           </div>
           <div className="home-points">
             <p>
-              <b>Nobody has to write it.</b>
-              Agents write down what they learn while they work. You review what goes in, or let it apply on its own.
+              <b>{t('nobodyHasToWriteIt')}</b>
+              {t('wikiReview')}
             </p>
             <p>
-              <b>One memory for every engine.</b>
-              Not a CLAUDE.md here and an AGENTS.md there, drifting apart. Every engine on every machine reads the same
-              wiki.
+              <b>{t('oneMemoryForEveryEngine')}</b>
+              {t('wikiSharing')}
             </p>
             <p>
-              <b>It doesn&rsquo;t go stale.</b>
-              Entries are tied to the files they describe. When that code changes, agents stop getting the entry until it
-              is re-checked.
+              <b>{t('wikiFreshness')}</b>
+              {t('wikiRecheck')}
             </p>
           </div>
         </section>
@@ -2799,22 +2824,21 @@ export function HomePage({
           <h2>
             Orbit Cloud.{' '}
             <span>
-              A cloud development environment ready when you sign up, and elastic compute your agents use on demand and
-              return at any time.
+              {t('cloudIntro')}
             </span>
           </h2>
           <div className="home-cloud-stage">
             <div className="home-cloud-left">
               <div className="home-cloud-card">
                 <div className="home-panel-head">
-                  <b>Cloud Machine</b>
+                  <b>{t('cloudMachine')}</b>
                   <span className="home-tag home-tag--ok">
                     <Dot kind="on" />
-                    Awake
+                    {t('awake')}
                   </span>
                 </div>
                 <div className="home-cloud-body">
-                  <div className="home-cloud-kicker">Your cloud dev environment</div>
+                  <div className="home-cloud-kicker">{t('yourCloudDevEnvironment')}</div>
                   <div className="home-cloud-engines" aria-hidden="true">
                     {CLOUD_PREVIEW_ENGINES.map((engine) => (
                       <EngineTile key={engine} engine={engine} size={22} />
@@ -2822,12 +2846,12 @@ export function HomePage({
                     {CLOUD_MORE_ENGINES > 0 && <span className="home-cloud-more">+{CLOUD_MORE_ENGINES}</span>}
                   </div>
                   <div className="home-cloud-kv">
-                    <span>Persistent disk</span>
-                    <strong>3 repos · sign-ins · ~/Drive</strong>
+                    <span>{t('persistentDisk')}</span>
+                    <strong>{t('status3ReposSignInsDrive')}</strong>
                   </div>
                   <div className="home-cloud-kv">
-                    <span>Lifecycle</span>
-                    <strong>Sleeps idle · wakes on task</strong>
+                    <span>{t('lifecycle')}</span>
+                    <strong>{t('sleepsIdleWakesOnTask')}</strong>
                   </div>
                 </div>
               </div>
@@ -2835,10 +2859,10 @@ export function HomePage({
                 <div className="home-cloud-local">
                   <div className="home-cloud-local-top">
                     <LaptopOutlined />
-                    <b>Your own machines</b>
+                    <b>{t('yourOwnMachines')}</b>
                     <Chip>mac-studio</Chip>
                   </div>
-                  <div className="home-cloud-local-sub">Local agents can burst into cloud sandboxes too</div>
+                  <div className="home-cloud-local-sub">{t('localSandboxes')}</div>
                 </div>
               </div>
             </div>
@@ -2919,7 +2943,7 @@ export function HomePage({
                   />
                 </svg>
                 <span className="home-cloud-pill home-cloud-pill--claim">
-                  <span className="home-cloud-arr-v">↓ </span>claim on demand
+                  <span className="home-cloud-arr-v">↓ </span>{t('claimOnDemand')}
                   <span className="home-cloud-arr-h"> →</span>
                 </span>
               </div>
@@ -2945,17 +2969,17 @@ export function HomePage({
                 </svg>
                 <span className="home-cloud-pill home-cloud-pill--return">
                   <span className="home-cloud-arr-h">← </span>
-                  <span className="home-cloud-arr-v">↑ </span>return any time
+                  <span className="home-cloud-arr-v">↑ </span>{t('returnAnyTime')}
                 </span>
               </div>
             </div>
 
             <div className="home-cloud-pool">
               <div className="home-cloud-pool-head">
-                <b>Elastic Sandboxes</b>
+                <b>{t('elasticSandboxes')}</b>
                 <span className="home-tag home-tag--live">
                   <Dot kind="run" />
-                  12 cores active
+                  {t('status12CoresActive')}
                 </span>
               </div>
               <div className="home-cloud-meter" aria-hidden="true">
@@ -2967,39 +2991,39 @@ export function HomePage({
                 <div className="home-cloud-sb home-cloud-sb--run">
                   <div className="home-cloud-sb-top">
                     <Dot kind="run" />
-                    <b>Postgres 16 integration suite</b>
+                    <b>{t('postgres16IntegrationSuite')}</b>
                     <span className="home-cloud-spec">8 CPU · 32 GB</span>
                   </div>
                   <div className="home-cloud-sb-sub">
                     <Chip>linux · root</Chip>
                     <span>
-                      from Cloud Machine<span className="home-cloud-sub-extra"> · auto-returns</span>
+                      {t('fromCloudMachine')}<span className="home-cloud-sub-extra"> {t('autoReturns')}</span>
                     </span>
                   </div>
                 </div>
                 <div className="home-cloud-sb home-cloud-sb--run">
                   <div className="home-cloud-sb-top">
                     <Dot kind="run" />
-                    <b>Smoke-test Windows installer</b>
+                    <b>{t('smokeTestWindowsInstaller')}</b>
                     <span className="home-cloud-spec">4 CPU · 16 GB</span>
                   </div>
                   <div className="home-cloud-sb-sub">
                     <Chip>windows 11</Chip>
                     <span>
-                      from mac-studio<span className="home-cloud-sub-extra"> · auto-returns</span>
+                      {t('fromMac')}<span className="home-cloud-sub-extra"> {t('autoReturns')}</span>
                     </span>
                   </div>
                 </div>
                 <div className="home-cloud-sb home-cloud-sb--returned">
                   <div className="home-cloud-sb-top">
                     <CheckOutlined />
-                    <b>Android release APK</b>
-                    <span className="home-cloud-spec home-cloud-spec--returned">0 CPU · returned</span>
+                    <b>{t('androidReleaseAPK')}</b>
+                    <span className="home-cloud-spec home-cloud-spec--returned">{t('status0CPUReturned')}</span>
                   </div>
                   <div className="home-cloud-sb-sub">
                     <Chip>android</Chip>
                     <span>
-                      <span className="home-cloud-sub-extra">compute </span>freed 2m ago
+                      <span className="home-cloud-sub-extra">{t('compute')} </span>{t('freed2mAgo')}
                     </span>
                   </div>
                 </div>
@@ -3055,175 +3079,163 @@ export function HomePage({
                   strokeLinejoin="round"
                 />
               </svg>
-              <span className="home-cloud-pill home-cloud-pill--out">↓ outputs persist to ~/Drive</span>
+              <span className="home-cloud-pill home-cloud-pill--out">{t('outputsPersistToDrive')}</span>
             </div>
 
             <div className="home-cloud-drive">
               <div className="home-cloud-card">
                 <div className="home-panel-head">
-                  <b>Drive</b>
+                  <b>{t('drive')}</b>
                   <span className="home-mono">~/Drive</span>
-                  <span className="home-panel-head-right">Web &amp; Phone</span>
+                  <span className="home-panel-head-right">{t('webPhone')}</span>
                 </div>
                 <div className="home-cloud-files">
                   <div className="home-cloud-file">
                     <span className="home-cloud-ext">MD</span>
                     <div className="home-cloud-file-info">
                       <b>Specs/billing-v2.md</b>
-                      <span>From your phone</span>
+                      <span>{t('fromYourPhone')}</span>
                     </div>
                   </div>
                   <div className="home-cloud-file">
                     <span className="home-cloud-ext home-cloud-ext--report">RPT</span>
                     <div className="home-cloud-file-info">
                       <b>Reports/pg16-run.md</b>
-                      <span>From Linux sandbox</span>
+                      <span>{t('fromLinuxSandbox')}</span>
                     </div>
                   </div>
                   <div className="home-cloud-file">
                     <span className="home-cloud-ext home-cloud-ext--bin">APK</span>
                     <div className="home-cloud-file-info">
                       <b>Builds/orbit-0.4.2.apk</b>
-                      <span>From Android sandbox</span>
+                      <span>{t('fromAndroidSandbox')}</span>
                     </div>
                   </div>
                 </div>
-                <div className="home-cloud-drive-foot">Outlives returned sandboxes</div>
+                <div className="home-cloud-drive-foot">{t('outlivesReturnedSandboxes')}</div>
               </div>
             </div>
           </div>
           <div className="home-points">
             <p>
-              <b>Cloud Machine: your cloud dev environment.</b>A cloud-based development environment for your agents:
-              repositories, tools and sign-ins stay on a persistent volume, sleeping when idle and waking on any
-              message, task or schedule, even with your laptop closed.
+              <b>{t('cloudMachineTitle')}</b>{t('cloudMachineDescription')}
             </p>
             <p>
-              <b>Sandboxes: elastic compute on demand.</b>
-              Elastic compute available at any time: agents on the cloud or on your own machines spin up isolated Linux,
-              Windows or Android machines for heavy builds, parallel test suites, databases or untrusted code, and
-              return them as soon as the job is done. Billed per minute while running, nothing once stopped.
+              <b>{t('sandboxesElasticComputeOnDemand')}</b>
+              {t('sandboxDescription')}
             </p>
             <p>
-              <b>Drive: shared files that stay put.</b>
-              Drop in specs from the web or your phone and pick up the reports and builds your agents write, mounted at{' '}
-              <code>~/Drive</code> on your cloud machine and kept after sandboxes stop.
+              <b>{t('driveTitle')}</b>
+              {t('driveDescription')}{' '}
+              <code>~/Drive</code> {t('driveDescriptionEnd')}
             </p>
           </div>
         </section>
 
         <section className="home-sec" id="deploys" aria-labelledby="deploys-heading">
           <h2 id="deploys-heading">
-            Live URLs, straight from your agents.{' '}
+            {t('deployTitle')}{' '}
             <span>
-              Preview a running sandbox over HTTPS while you build, or promote it to a hosted service that stays up
-              after the session ends.
+              {t('deployIntro')}
             </span>
           </h2>
           <DeploysDemo />
           <div className="home-points">
             <p>
-              <b>Preview any port in seconds.</b>
-              Agents expose a dev server from a running Linux sandbox and hand you an HTTPS URL with WebSocket and SSE.
-              Owner-only by default, isolated on its own domain, and public only when you confirm a card.
+              <b>{t('previewAnyPortInSeconds')}</b>
+              {t('previewDescription')}
             </p>
             <p>
-              <b>Promote to a service that stays up.</b>
-              Turn a working sandbox into a hosted service that keeps running after the session ends, comes back
-              automatically if its container dies, and redeploys cleanly in place.
+              <b>{t('hostingTitle')}</b>
+              {t('hostingDescription')}
             </p>
             <p>
-              <b>Write-only secrets and clear limits.</b>
-              Enter API keys and webhook secrets on an owner card—Orbit delivers them in memory only, never writes them
-              to the Pod spec or disk, and scrubs them from logs before they leave the container.
+              <b>{t('secretsTitle')}</b>
+              {t('secretsDescription')}
             </p>
           </div>
         </section>
 
         <section className="home-sec" id="anywhere" aria-labelledby="anywhere-heading">
           <h2 id="anywhere-heading">
-            Work from anywhere.{' '}
+            {t('workFromAnywhere')}{' '}
             <span>
-              One live workspace on Mac, web and phone—step away from your desk while your machines keep running.
+              {t('anywhereIntro')}
             </span>
           </h2>
           <AnywhereDemo />
           <div className="home-points">
             <p>
-              <b>One live workspace, every screen.</b>
-              Keep the same session open on your computer and your phone at once. Answer a card on your phone and it
-              settles on your desktop immediately.
+              <b>{t('oneLiveWorkspaceEveryScreen')}</b>
+              {t('syncDescription')}
             </p>
             <p>
-              <b>Your laptop can stay closed.</b>
-              Agents run on your registered machines and Orbit Cloud, never on the client device. Shut your laptop, step
-              out, and every task keeps moving.
+              <b>{t('yourLaptopCanStayClosed')}</b>
+              {t('remoteDescription')}
             </p>
             <p>
-              <b>Full control in your pocket.</b>
-              Start sessions, attach photos, switch models, steer a running turn and read Drive reports—not a read-only
-              status feed.
+              <b>{t('fullControlInYourPocket')}</b>
+              {t('mobileDescription')}
             </p>
           </div>
           <p className="home-aside">
-            Available in any browser and as native apps for Mac, iPhone, iPad and Android on the{' '}
-            <Link to="/download">downloads page</Link>.
+            {t('availablePlatforms')}{' '}
+            <Link to="/download">{t('downloadsPage')}</Link>.
           </p>
         </section>
 
         <section className="home-sec home-sec--band" id="pricing" aria-labelledby="pricing-heading">
           <h2 id="pricing-heading">
-            Pay for cloud hardware, not for agents.{' '}
+            {t('pricingTitle')}{' '}
             <span>
-              Zero markup on your own AI logins. Start free, or try Pro for {price.trial} your first month.
+              {t('pricingIntro', price)}
             </span>
           </h2>
           <div className="home-three home-plans">
             <article className="home-panel home-plan">
               <div className="home-plan-top">
                 <div className="home-plan-head">
-                  <b>Free</b>
-                  <span className="home-tag">{currency === 'CNY' ? 'orbitd.work' : 'orbitd.io'}</span>
+                  <b>{t('free')}</b>
                 </div>
                 <p className="home-plan-price">
                   <strong>{price.zero}</strong>
-                  <span>forever</span>
+                  <span>{t('forever')}</span>
                 </p>
-                <p className="home-plan-desc">Start on Orbit Cloud and connect up to two of your own machines.</p>
+                <p className="home-plan-desc">{t('freeDescription')}</p>
               </div>
               <div className="home-plan-rows">
                 <div className="home-row">
-                  <span className="home-meta">AI models</span>
-                  <span className="home-row-right home-row-right--strong">Own logins · {price.zero} markup</span>
+                  <span className="home-meta">{t('aiModels')}</span>
+                  <span className="home-row-right home-row-right--strong">{t('ownLogins', price)}</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Your machines</span>
-                  <span className="home-row-right home-row-right--strong">Up to 2 registered</span>
+                  <span className="home-meta">{t('yourMachines')}</span>
+                  <span className="home-row-right home-row-right--strong">{t('upTo2Registered')}</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Cloud Machine</span>
-                  <span className="home-row-right home-row-right--strong">2 cores · 4 GiB · 256 GiB disk</span>
+                  <span className="home-meta">{t('cloudMachine')}</span>
+                  <span className="home-row-right home-row-right--strong">{t('freeMachine')}</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Sandboxes</span>
-                  <span className="home-row-right home-row-right--strong">10 core-h / mo</span>
+                  <span className="home-meta">{t('sandboxes')}</span>
+                  <span className="home-row-right home-row-right--strong">{t('freeHours')}</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Sandbox cap</span>
-                  <span className="home-row-right home-row-right--strong">Up to 2 cores · kept 7d</span>
+                  <span className="home-meta">{t('sandboxCap')}</span>
+                  <span className="home-row-right home-row-right--strong">{t('freeSandboxLimit')}</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Orbit Drive</span>
                   <span className="home-row-right home-row-right--strong">50 GiB</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Past the limit</span>
-                  <span className="home-row-right home-row-right--strong">Cloud pauses · {price.zero}</span>
+                  <span className="home-meta">{t('pastTheLimit')}</span>
+                  <span className="home-row-right home-row-right--strong">{t('cloudPauses', price)}</span>
                 </div>
               </div>
               <div className="home-plan-foot">
                 <Link className="home-pill" to="/login">
-                  Start for free
+                  {t('startForFree')}
                 </Link>
               </div>
             </article>
@@ -3232,49 +3244,49 @@ export function HomePage({
               <div className="home-plan-top">
                 <div className="home-plan-head">
                   <b>Pro</b>
-                  <span className="home-tag home-tag--live">First month {price.trial}</span>
+                  <span className="home-tag home-tag--live">{t('firstMonth', price)}</span>
                 </div>
                 <p className="home-plan-price">
                   <strong>{price.trial}</strong>
-                  <span>first month · then {price.pro} / mo</span>
+                  <span>{t('renewal', price)}</span>
                 </p>
                 <p className="home-plan-desc">
-                  Unlimited machines, a larger Cloud Machine and serious sandbox headroom.
+                  {t('proDescription')}
                 </p>
               </div>
               <div className="home-plan-rows">
                 <div className="home-row">
-                  <span className="home-meta">AI models</span>
-                  <span className="home-row-right home-row-right--strong">Own logins · {price.zero} markup</span>
+                  <span className="home-meta">{t('aiModels')}</span>
+                  <span className="home-row-right home-row-right--strong">{t('ownLogins', price)}</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Your machines</span>
-                  <span className="home-row-right home-row-right--strong">Unlimited</span>
+                  <span className="home-meta">{t('yourMachines')}</span>
+                  <span className="home-row-right home-row-right--strong">{t('unlimited')}</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Cloud Machine</span>
-                  <span className="home-row-right home-row-right--strong">4 cores · 8 GiB · 512 GiB disk</span>
+                  <span className="home-meta">{t('cloudMachine')}</span>
+                  <span className="home-row-right home-row-right--strong">{t('proMachine')}</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Sandboxes</span>
-                  <span className="home-row-right home-row-right--strong">100 core-h / mo · then {price.overage}/core-h</span>
+                  <span className="home-meta">{t('sandboxes')}</span>
+                  <span className="home-row-right home-row-right--strong">{t('proHours', price)}</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Sandbox cap</span>
-                  <span className="home-row-right home-row-right--strong">Up to 16 cores · kept 30d</span>
+                  <span className="home-meta">{t('sandboxCap')}</span>
+                  <span className="home-row-right home-row-right--strong">{t('paidSandboxLimit')}</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Orbit Drive</span>
                   <span className="home-row-right home-row-right--strong">500 GiB</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Past the limit</span>
-                  <span className="home-row-right home-row-right--strong">Pauses, or spend cap</span>
+                  <span className="home-meta">{t('pastTheLimit')}</span>
+                  <span className="home-row-right home-row-right--strong">{t('pausesOrSpendCap')}</span>
                 </div>
               </div>
               <div className="home-plan-foot">
                 <Link className="home-pill home-pill--solid" to="/login">
-                  Try Pro for {price.trial}
+                  {t('tryPro', price)}
                 </Link>
               </div>
             </article>
@@ -3283,80 +3295,75 @@ export function HomePage({
               <div className="home-plan-top">
                 <div className="home-plan-head">
                   <b>Team</b>
-                  <span className="home-tag">Coming soon</span>
+                  <span className="home-tag">{t('comingSoon')}</span>
                 </div>
                 <p className="home-plan-price">
                   <strong>{price.team}</strong>
-                  <span>/ seat / month</span>
+                  <span>{t('seatMonth')}</span>
                 </p>
                 <p className="home-plan-desc">
-                  Shared projects, runners, approvals and pooled Orbit Cloud for a team.
+                  {t('teamDescription')}
                 </p>
               </div>
               <div className="home-plan-rows">
                 <div className="home-row">
-                  <span className="home-meta">AI models</span>
-                  <span className="home-row-right home-row-right--strong">Shared pools · {price.zero} markup</span>
+                  <span className="home-meta">{t('aiModels')}</span>
+                  <span className="home-row-right home-row-right--strong">{t('sharedPools', price)}</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Your machines</span>
-                  <span className="home-row-right home-row-right--strong">Unlimited · shared fleet</span>
+                  <span className="home-meta">{t('yourMachines')}</span>
+                  <span className="home-row-right home-row-right--strong">{t('unlimitedSharedFleet')}</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Cloud Machine</span>
-                  <span className="home-row-right home-row-right--strong">4 cores · 8 GiB · 512 GiB disk / seat</span>
+                  <span className="home-meta">{t('cloudMachine')}</span>
+                  <span className="home-row-right home-row-right--strong">{t('teamMachine')}</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Sandboxes</span>
-                  <span className="home-row-right home-row-right--strong">200 core-h/seat pooled · +{price.overage}/core-h</span>
+                  <span className="home-meta">{t('sandboxes')}</span>
+                  <span className="home-row-right home-row-right--strong">{t('teamHours', price)}</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Shared infra</span>
-                  <span className="home-row-right home-row-right--strong">Team runners, pools &amp; secrets</span>
+                  <span className="home-meta">{t('sandboxCap')}</span>
+                  <span className="home-row-right home-row-right--strong">{t('paidSandboxLimit')}</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Orbit Drive</span>
-                  <span className="home-row-right home-row-right--strong">1 TiB / seat · shared pool</span>
+                  <span className="home-row-right home-row-right--strong">{t('teamStorage')}</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Past the limit</span>
-                  <span className="home-row-right home-row-right--strong">Pauses, or team cap</span>
+                  <span className="home-meta">{t('pastTheLimit')}</span>
+                  <span className="home-row-right home-row-right--strong">{t('pausesOrTeamCap')}</span>
                 </div>
               </div>
               <div className="home-plan-foot">
-                <Link className="home-pill" to="/login">
-                  Request early access
-                </Link>
+                <a className="home-pill" href={teamEarlyAccessMailto(t)}>
+                  {t('requestEarlyAccess')}
+                </a>
               </div>
             </article>
           </div>
           <div className="home-points">
             <p>
-              <b>Zero markup on AI.</b>
-              Bring the Claude Code, Codex, Cursor or API keys you already have. Orbit never meters tokens or proxies
-              your logins.
+              <b>{t('zeroMarkupOnAI')}</b>
+              {t('markupDescription')}
             </p>
             <p>
-              <b>Every feature in every plan.</b>
-              All nine engines, projects, task graphs, landing checks, schedules, wiki, and the Mac, iPhone and Android
-              apps are included everywhere.
+              <b>{t('everyFeatureInEveryPlan')}</b>
+              {t('featuresDescription')}
             </p>
             <p>
-              <b>Limits pause, never surprise.</b>
-              When cloud hours or Drive fill up, new cloud runs wait for you and existing files stay readable. Overage
-              stays off unless you set a spend cap.
+              <b>{t('limitsPauseNeverSurprise')}</b>
+              {t('limitDescription')}
             </p>
           </div>
           <p className="home-aside">
-            First-month {price.trial} trial applies once per new Pro account and renews at {price.pro} / month unless cancelled. Extra
-            sandbox compute on Pro and Team is {price.overage} per core-hour (4 GiB RAM and 8 GiB disk per core, billed per
-            minute while running; stopped sandboxes cost {price.zero}), off by default until you set a monthly spend cap.
+            {t('terms', price)}
           </p>
         </section>
 
         <section className="home-close">
-          <h2>Start in Orbit Cloud.</h2>
-          <p>Sign up and start your first session with nothing to install. Add your own machines whenever you want.</p>
+          <h2>{t('startInOrbitCloud')}</h2>
+          <p>{t('closingDescription')}</p>
           <ClosingCta
             visitor={visitor}
             clients={clients}
@@ -3371,11 +3378,11 @@ export function HomePage({
             <OrbitHomeMark />
             Orbit
           </span>
-          <nav aria-label="More">
-            <Link to="/download">Download</Link>
-            <Link to="/help">Docs</Link>
-            <a href="#pricing">Pricing</a>
-            <Link to="/privacy">Privacy</Link>
+          <nav aria-label={t('more')}>
+            <Link to="/download">{t('download')}</Link>
+            <Link to="/help">{t('docs')}</Link>
+            <a href="#pricing">{t('pricing')}</a>
+            <Link to="/privacy">{t('privacy')}</Link>
           </nav>
         </footer>
       </div>

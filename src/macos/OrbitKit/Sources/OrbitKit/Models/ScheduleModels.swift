@@ -371,6 +371,8 @@ public struct ScheduleView: Codable, Equatable, Hashable, Sendable, Identifiable
     public var pausedAt: String? = nil
     /// A WHEN rule's condition and its newest reading; nil for a timed schedule.
     public var condition: ScheduleConditionReading? = nil
+    /// Who sees it, asked for it and is in charge of it, in a team only.
+    public private(set) var standing: WorkStanding? = nil
 
     public init(id: String, title: String, intent: String = "", prompt: String = "", rule: ScheduleRule,
                 timezone: String, workspaceId: String, workspaceName: String? = nil, agentId: String? = nil,
@@ -451,6 +453,7 @@ public struct ScheduleView: Codable, Equatable, Hashable, Sendable, Identifiable
         lastRun = try? c.decodeIfPresent(ScheduleRunView.self, forKey: .lastRun)
         pausedAt = try? c.decodeIfPresent(String.self, forKey: .pausedAt)
         condition = try? c.decodeIfPresent(ScheduleConditionReading.self, forKey: .condition)
+        standing = WorkStanding.beside(decoder)
     }
 }
 
@@ -864,6 +867,8 @@ public struct ScheduleCard: Codable, Equatable, Sendable, Identifiable {
     public var notice: String? = nil
     public let proposed: [String: JSONValue]?
     public let envelope: ScheduleCardEnvelope?
+    /// Who answers it, in a team only.
+    public private(set) var decider: CardDecider? = nil
 
     public var isCreate: Bool { kind == "CREATE" }
     public var isPending: Bool { state == "PENDING" }
@@ -900,7 +905,7 @@ public struct ScheduleCard: Codable, Equatable, Sendable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, kind, state, askedBy, askedBySessionId, scheduleId, createdAt, decidedAt, resultRevision
-        case decision, title, readBack, intent, when, runsIn, may, costs, today, notice, proposed, envelope
+        case decision, title, readBack, intent, when, runsIn, may, costs, today, notice, proposed, envelope, decider
     }
 
     public init(from decoder: Decoder) throws {
@@ -926,6 +931,7 @@ public struct ScheduleCard: Codable, Equatable, Sendable, Identifiable {
         notice = try? c.decodeIfPresent(String.self, forKey: .notice)
         proposed = try? c.decodeIfPresent([String: JSONValue].self, forKey: .proposed)
         envelope = try? c.decodeIfPresent(ScheduleCardEnvelope.self, forKey: .envelope)
+        decider = try? c.decodeIfPresent(CardDecider.self, forKey: .decider)
     }
 }
 

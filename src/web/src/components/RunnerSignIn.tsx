@@ -14,9 +14,11 @@ import {
   type RunnerLoginState,
 } from '@orbit/shared';
 import { api } from '../api';
+import { useTeam } from '../lib/accounts';
 import { copyText } from '../lib/clipboard';
 import { runnersQuery } from '../lib/queries';
 import { openRunnerBrowserTab, runnerBrowserQuery } from '../lib/runnerBrowser';
+import { isMyMachine, type WhoseMachine } from '../lib/teamMachines';
 import { t as englishT, type createTranslator } from '@orbit/shared';
 import { type PlainMessageKey } from '@orbit/shared';
 import { renderSegments, useLocale } from '../lib/locale';
@@ -83,7 +85,7 @@ export const inFlight = (s: RunnerLoginState['status'] | null | undefined) =>
 
 /** The slice of GET /runners this card reads back: whether that machine's probe has caught up, and
  *  for Kimi whether it can be told a site and which one its login is on. */
-type ProbedRunner = { id: string; engines?: RunnerEngineHealth[] | null; capabilities?: string[] | null; managed?: boolean };
+type ProbedRunner = { id: string; engines?: RunnerEngineHealth[] | null; capabilities?: string[] | null; managed?: boolean } & WhoseMachine;
 
 /** Does the runner's own probe now say this engine is signed in? "unknown" is not a yes — the
  *  wait below is bounded precisely because a CLI that won't answer never becomes one. Given an
@@ -236,6 +238,9 @@ export function RunnerSignIn({
     return () => clearTimeout(t);
   }, [copiedCode]);
   const adding = accountName !== undefined;
+  // On a team's runner a sign-in that names no account goes to one of the member's own, which the server picks.
+  const team = useTeam();
+  const unnamed = account === undefined || (!!team && account === 'default');
   // The tab parked by the click, waiting for a URL to point at. Cleared once it has one.
   const tab = useRef<Window | null>(null);
   const dropTab = () => {
@@ -338,8 +343,8 @@ export function RunnerSignIn({
   // names the slot it added, that sign-in names no account at all.
   const ownAccount = adding
     ? startedHere
-    : account === undefined
-      ? !s?.account || s.account === 'default'
+    : unnamed
+      ? !!team || !s?.account || s.account === 'default'
       : (s?.account ?? 'default') === account;
   const mine = !s?.engine || (s.engine === engine && ownAccount);
   const reported = mine ? (s?.status ?? null) : null;
@@ -382,8 +387,9 @@ export function RunnerSignIn({
     enabled: linkWaiting,
     select: (list): string | null => {
       const runners = list as ProbedRunner[];
-      if (runners.find((r) => r.id === runnerId)?.capabilities?.includes(LOGIN_RUNNER_BROWSER_V1)) return runnerId;
-      const cloud = runners.find((r) => r.managed && r.id !== runnerId);
+      const here = runners.find((r) => r.id === runnerId);
+      if (here?.capabilities?.includes(LOGIN_RUNNER_BROWSER_V1) && isMyMachine(here)) return runnerId;
+      const cloud = runners.find((r) => r.managed && r.id !== runnerId && isMyMachine(r));
       return cloud?.capabilities?.includes(LOGIN_CLOUD_BROWSER_V1) ? cloud.id : null;
     },
   }).data ?? null;
@@ -507,7 +513,7 @@ export function RunnerSignIn({
         runnerId,
         engine,
         // A new account's slot is the one the runner reported adding for this sign-in.
-        account ?? (adding ? (s?.account ?? undefined) : undefined),
+        team && unnamed && s?.account ? s.account : account ?? (adding ? (s?.account ?? undefined) : undefined),
         // Until the runner reports the new slot, its login state may not have an account id yet.
         // The name is still known locally and keeps the poll from mistaking Default's auth for the
         // new account's sign-in.
@@ -820,6 +826,20 @@ export function RunnerSignIn({
     );
   }
 
+  const failureNote = status === 'failed' && failure && (
+    <>
+      <div className="rsi-warn">{failure}</div>
+      {/* What the CLI asks for before it will sign in, such as Google's account verification. */}
+      {page && !refused && (
+        <div className="rsi-actions">
+          <a className="rsi-open" href={page} target="_blank" rel="noopener noreferrer">
+            <ExportOutlined /> {t('sessions.readerLinkOpen')}
+          </a>
+        </div>
+      )}
+    </>
+  );
+
   // Idle, or a failed attempt the user can retry. The two ways back in sit side by side here:
   // signing in fixes this one machine with the account the user already pays for; a key fixes
   // every runner at once but has to be issued and pasted. Neither is the obvious default, so
@@ -831,7 +851,7 @@ export function RunnerSignIn({
   if (engine === 'kimi') {
     return (
       <div className="rsi">
-        {status === 'failed' && failure && <div className="rsi-warn">{failure}</div>}
+        {failureNote}
         {err && <div className="rsi-warn">{err.message}</div>}
         <div className="rsi-q">{t('projects.runnerSignInWhichKimi')}</div>
         <div className="rsi-sites">
@@ -873,7 +893,7 @@ export function RunnerSignIn({
   return (
     <div className="rsi">
       {engine === 'antigravity' && <GoogleSignInTerms />}
-      {status === 'failed' && failure && <div className="rsi-warn">{failure}</div>}
+      {failureNote}
       {err && <div className="rsi-warn">{err.message}</div>}
       <div className="rsi-actions">
         <button

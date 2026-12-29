@@ -120,7 +120,30 @@ test('the 0150/0172 gate triggers and 0141 verdict functions are not touched by 
 });
 
 test('the ledger stays append-only, and every later migration is accounted for', () => {
-  const dirs = readdirSync(MIGRATIONS).filter((dir) => /^\d{4}_/.test(dir)).sort();
+  const all = readdirSync(MIGRATIONS).filter((dir) => /^\d{4}_/.test(dir)).sort();
+  // The migrations of the Apps project line, stated here rather than at the end of the list below: main appends to
+  // that end about every hour, and each append would conflict with these. Each was read against the claims in this
+  // file like the ones below, and each must exist.
+  const APPS_LINE = [
+    // 2470 creates three enum types and three tables for the copies of a hosted service, and adds eleven columns to
+    // `managed_service`. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+    '2470_service_backups',
+    // 2471 adds six columns to the hosted service tables, and widens the unique index of `managed_service_secret` by the
+    // component. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+    '2471_service_components',
+    // 2472 creates one table for the log of a hosted service's database, and adds six columns to the hosted service
+    // tables. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+    '2472_service_database_log',
+    // 2480 adds five columns to the hosted service and sandbox tables, one of them with a constant default. No row is
+    // written, and no task, preserved relation, trigger, function, or DONE fence is named.
+    '2480_service_disks',
+    // 2481 adds two columns and a check to `managed_sandbox_route`, and a partial index of `activity` over the abuse
+    // reports alone. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+    '2481_service_public_until_turned_off',
+  ];
+  assert.deepEqual(all.filter((dir) => APPS_LINE.includes(dir)), APPS_LINE,
+    'a migration of the Apps project line is missing');
+  const dirs = all.filter((dir) => !APPS_LINE.includes(dir));
   // 0228 is no longer the newest, and each later migration below was read against the claims in
   // this file before being added to the list. Anything ADDED after it is one that has not been,
   // which is what this assertion is for.
@@ -4100,10 +4123,28 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // changes only: no row of `task`, `task_dependency` or a ledger table is written, and no preserved trigger,
       // function or DONE fence is named.
       '2341_retire_task_dependency_revision',
+      // 2342 creates `account` and `account_member` with three enums, one PERSONAL account per user, and four triggers on
+      // `user` that make, rename and delete it. Only the two new tables are written: no `task`, `session`, ledger table or
+      // preserved trigger/function is named, so it is not another writer of the DONE fence.
+      '2342_account',
       // 2343 replaces session_merge_receipt_immutable() (0128) so that a receipt's own foreign key may clear
       // `checkpoint_id` (0152) as it may clear `task_id`. The function only: no row, table, column or trigger changes,
       // and no `task`, ledger table, preserved relation or DONE fence is named.
       '2343_merge_receipt_checkpoint_clear',
+      // 2344 to 2353 swap one foreign key on each table with an `owner_id`: it references `account`(id) where it
+      // referenced `user`(id), under the same name and with the same ON DELETE. Of the preserved relations that is
+      // `task` (2345), `session` and `session_merge_receipt` (2346) and `project` (2347). No row is written, no column,
+      // trigger, function or type changes, and neither 0177 relation is named, so none is another writer of the DONE fence.
+      '2344_owner_account_machines',
+      '2345_owner_account_tasks',
+      '2346_owner_account_sessions',
+      '2347_owner_account_projects',
+      '2348_owner_account_providers',
+      '2349_owner_account_automation',
+      '2350_owner_account_access',
+      '2351_owner_account_integrations',
+      '2352_owner_account_drive_files',
+      '2353_owner_account_drive_activity',
       // 2354 adds the nullable `project_landing_candidate.approval_queued_by` with its CHECK, and sets it to OWNER on the
       // candidates queued already. No `task`, `session`, ledger table or preserved trigger/function is named, so it is
       // not another writer of the DONE fence.
@@ -4114,6 +4155,30 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // `task`, `session`, ledger table or preserved trigger/function is named, so it is not another writer of the
       // DONE fence.
       '2355_landing_candidate_queued_to_land',
+      // 2356 creates `account_invite` and gives `email_outbox` an invitation and a third kind. Neither table names a task,
+      // a judgment, a verification or an acceptance object, and it adds no trigger.
+      '2356_account_invite',
+      // 2357 (written as 2343, which main took first) puts three triggers on `account_member` that only announce a change
+      // (pg_notify), and one nullable column with its foreign key and index on `personal_access_token` and on
+      // `pat_device_login`. No row is written, and no `task`, `session`, ledger table or preserved trigger/function is
+      // named, so it is not another writer of the DONE fence.
+      '2357_account_membership',
+      // 2360 adds three columns to `session`, `task`, `project` and `schedule` (two nullable, one with a constant default)
+      // and one to `conversation_turn`, each person's a key to `user`, and a BEFORE INSERT trigger on the four that fills
+      // the two people. 2361 fills them on the rows there were, writing those two columns of `task` and nothing else of
+      // it: no status, no judgment column, no ledger table. 2362 puts one AFTER UPDATE trigger on each of the four, which
+      // only announces (pg_notify). None names or replaces a preserved trigger or function, so none is another writer of
+      // the DONE fence.
+      '2360_work_people',
+      '2361_work_people_backfill',
+      '2362_work_visibility_changed',
+      // 2363 drops one CHECK of the preserved ledger `task_legacy_evidence_import`: that the person who imported a comment
+      // is the task's owner, which in a team is no person. Its rows, columns, keys and append-only trigger are as they were.
+      '2363_legacy_evidence_importer',
+      // 2370 creates `feishu_member`, which member of a team a Feishu open_id is, and gives `feishu_connect_code` the
+      // person who generated it. Neither table names a task, a judgment, a verification or an acceptance object, and it
+      // adds no trigger and writes no row.
+      '2370_feishu_member',
       // 2375 restates the CHECK on `wiki_plan_job`.`trigger` with a fourth value, and corrects that column and the
       // requester of the builds maintenance asked for. No `task`, ledger table or preserved trigger/function is named.
       '2375_wiki_plan_job_maintenance_trigger',
@@ -4136,17 +4201,50 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // with two-step CHECK constraints (FK-free `approved_by_user_id`). Catalog only: no row is written, and no `task`,
       // `session`, ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
       '2381_landing_candidate_durable_approval',
+      // 2382 (written as 2380, which main took first) does for `help_ask_probe` (2329) what 2344 to 2353 did for the
+      // rest: one foreign key references `account`(id) where it referenced `user`(id). No row is written, and no `task`
+      // or ledger table is touched.
+      '2382_owner_account_help_ask_probe',
+      // 2385 adds member visibility preferences, a move-request table and a constant-default handover flag on
+      // `session`, `task`, `project` and `schedule`. No existing row is rewritten; neither the 0177 pair nor any
+      // preserved ledger, enum, constraint, trigger or function is changed. It is not another writer of the DONE fence.
+      '2385_member_work_visibility',
+      // 2390 adds nullable columns naming who decided, on `project` and three tables of a project's decisions, and
+      // replaces the CHECK on `task_owner_decision` that held its decider to the account. No `task`, evidence or
+      // preserved trigger/function is named, and no row is written.
+      '2390_decided_by_a_person',
+      // 2391 adds two nullable columns and their CHECK to `account_member`: a member's answer to Push as me. No row is
+      // written, no trigger is added, and no `task` or ledger table is touched.
+      '2391_member_push_as_me_answer',
       // 2392 adds the nullable `github_pull_request.head_branch_deleted_at` with a partial index, settles landings whose
       // candidate ended or whose task is gone (`project_landing`, and the turn_state, completed_at and finished_at of its
       // LANDING `session`), and cancels their `project_integration_job` rows left in PULL_REQUEST. `task` is read, never
       // written, and no ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
       '2392_landing_leftovers_cleanup',
+      // 2400 drops NOT NULL from `session`.`creator_id` and the foreign keys to `user` of `project_promotion`.
+      // `confirmed_by_user_id` and `task_legacy_evidence_import`.`imported_by_id`, whose ids stay. The import's rows, its
+      // immutability trigger and its other keys are as they were; no row is written and no preserved trigger/function changes.
+      '2400_purge_leaves_team_work',
+      // 2401 keeps a team's Codex pools' people equal to its members, by triggers on `account_member` and
+      // `provider_pool`, and exchanges `pool_usage`'s key to `user` for a trigger there. It writes `provider_pool` and
+      // `provider_pool_person` rows only; no `task` or ledger table is touched.
+      '2401_team_pool_people',
       // 2402 clears `attachment`.expired_at on agents' files that had expired and still have their bytes, and flags their
       // accounts' drive_usage. It writes nothing of a task or its evidence.
       '2402_files_do_not_expire',
+      // 2410 makes `added_runner`, a member's own runner added to a team, adds `person_id` and the generated
+      // `runner_owner_id` to `workspace_machine`, and re-points the runner keys of that table and of
+      // `owner_request_secret`. No trigger or function is added, and no `task`, evidence or preserved ledger table is
+      // touched.
+      '2410_added_runner',
+      // 2411 is one index on `session`, built CONCURRENTLY. No row is written.
+      '2411_session_requester_claimed_idx',
       // 2412 creates the DingTalk bot's five tables, three of them keyed to a new dingtalk_app row that references
       // "user" alone. No `task`, ledger table or preserved trigger/function is named, and no existing table changes.
       '2412_dingtalk_app',
+      // 2413 replaces four acquisition guards of `session` (Cursor, DSH, Grok, Pi) with their own bodies without the
+      // comparison of the runner's account. No trigger is added or dropped, and no row is written.
+      '2413_engine_guards_added_runner',
       // 2420 adds the MACOS value to managed_sandbox_kind; 2421 adds the nullable managed_sandbox.macos_profile and
       // mac_host and replaces managed_sandbox_kind_shape with a macOS branch. Only managed_sandbox's catalog changes; no
       // row is written, and no preserved relation, trigger, function or DONE fence is named.
@@ -4162,6 +4260,16 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2424_public_preview_controls',
       // Adds nullable runner.worktree_reclaim_* columns with no judgment or ledger change.
       '2430_runner_worktree_reclaim',
+      // 2431 makes `runner_login`, whose login each one on a team's runner is, and adds a nullable column to `runner`. No
+      // row is written, no trigger is added, and no `task` or ledger table is touched.
+      '2431_runner_login',
+      // 2432 adds two columns to `managed_runner`, which of its account's machines a row is and the member it is assigned to,
+      // and replaces two unique indexes. No row is rewritten, and no `task` or ledger table is touched.
+      '2432_team_cloud_machines',
+      // 2433 adds nullable spend/member caps, sandbox allowance hold and per-actor attribution columns across account,
+      // account_member, drive_*, usage and managed_sandbox*, with three NOT VALID + VALIDATE CHECKs. Pure catalog addition;
+      // no row is written, and no `task`, `project_acceptance_*` or DONE fence object is touched.
+      '2433_team_seats_and_usage',
       // 2440 creates four tables keyed to dingtalk_app and adds nullable columns to dingtalk_app and
       // dingtalk_inbound_event. 2441 admits DINGTALK in three closed CHECKs: "session".opened_by, "activity".credential_kind
       // and "approval".decided_credential_kind; 2442 validates them. 2443 and 2444 replace one partial index
@@ -4175,7 +4283,73 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2445 adds four new hosted service tables (`managed_service`, `managed_service_release`, `managed_service_secret`,
       // `managed_service_run`) and generalizes `managed_sandbox_route` to accept nullable `sandbox_id` or `service_id`.
       // No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
-      '2445_managed_services', '2446_service_reconcile', '2447_service_admin_settings'],
+      '2445_managed_services', '2446_service_reconcile', '2447_service_admin_settings',
+      // 2448 adds one enum type and ten columns to `managed_service`, and writes the stop notice and next retry of the
+      // rows already stopped. No task, preserved relation, trigger, function, or DONE fence is named.
+      '2448_service_recovery',
+      // 2449 is 2382 again for `managed_sandbox`.`account_id`: one foreign key references `account`(id) where it
+      // referenced `user`(id). No row is written, and no `task` or ledger table is touched.
+      '2449_managed_sandbox_account_key',
+      // 2450 adds one nullable column to `main_checkout_request`, who asked for it. No row is written, and
+      // `main_checkout_request` is none of the preserved relations.
+      '2450_main_checkout_asked_by',
+      // 2451 is 2344/2449 again for the four account-owning keys main added in 2379, 2412 and 2445
+      // (`dingtalk_app`.`owner_id`, `managed_sandbox_route_auth_code`.`user_id`, `managed_service`.`account_id`,
+      // `managed_service_secret`.`owner_id`): each references `account`(id) where it referenced `user`(id).
+      // No row is written, and no `task`, preserved relation, trigger, function, or DONE fence is touched.
+      '2451_owner_account_dingtalk_services',
+      // 2452 adds seven columns to `managed_service` and three to `managed_service_release`, and fills them from the
+      // releases already there. No task, preserved relation, trigger, function, or DONE fence is named.
+      '2452_service_safe_deploys',
+      // 2453 adds two default-false switches and the owner's chat to dingtalk_app, and lets dingtalk_outbox carry alerts and
+      // approval cards (nullable columns, one CHECK, three indexes). The one UPDATE fills the new chat column of dingtalk_app.
+      // No task, preserved relation, trigger, function or DONE fence is named: its approval_id is only a pointer.
+      '2453_dingtalk_alerts',
+      // 2454 creates dingtalk_chat_route, keyed to dingtalk_app and workspace, adds a default-false flag to dingtalk_thread and a
+      // nullable column to dingtalk_inbound_event, and admits DINGTALK in the closed CHECKs of "conversation_turn"'s external
+      // sender and "session"'s copy of it; 2455 validates them. No row is written, and no task, preserved relation,
+      // trigger, function or DONE fence is named.
+      '2454_dingtalk_groups', '2455_dingtalk_external_sender_validate',
+      // 2456 adds a nullable column to dingtalk_chat_route. No row is written, and no task, preserved relation, trigger, function or
+      // DONE fence is named: its session_id is only a pointer.
+      '2456_dingtalk_group_follows',
+      // 2457 creates dingtalk_setup_session with its indexes and a foreign key to "user". No row is written, and no task,
+      // preserved relation, trigger, function or DONE fence is named.
+      '2457_dingtalk_setup_session',
+      // 2458 adds a nullable column to dingtalk_app and widens two CHECKs of the dingtalk_ tables. No row is written, and no task,
+      // preserved relation, trigger, function or DONE fence is named.
+      '2458_dingtalk_make_group',
+      // 2459 resolves the open SOURCE_UNRESOLVED rows of "project_blocker", as 0266 did for its kind. No task row is written,
+      // and no preserved relation, trigger, function or DONE fence is named.
+      '2459_resolve_source_unresolved_blockers',
+      // 2460 is one index on `activity`, built CONCURRENTLY. No row is written.
+      '2460_team_audit_idx',
+      // 2461 adds the nullable dingtalk_setup_session.account_id, the account a setup was decided in. No row is written.
+      '2461_dingtalk_setup_session_account',
+      // 2473 adds statement triggers on project_landing_candidate and managed_sandbox and the three functions they need, so the
+      // Open list's version moves when either changes a row; they write `open_list_epoch` alone. No row is written at apply time,
+      // and no preserved relation, trigger, function or DONE fence is named.
+      '2473_open_list_landing_and_sandbox',
+      // 2474 adds five nullable columns to `managed_sandbox_route` (`start_command`, `start_cwd`, `start_failure`, `start_claim_id`, `start_claim_until`), and names nothing else.
+      '2474_preview_start_command',
+      // 2475 creates `run_event_ping_sweep`, the saved position of the sweep that deletes run_event's stored progress
+      // pings: at most one row, no foreign key. No existing table, row, trigger, function or DONE fence is touched.
+      '2475_run_event_ping_sweep',
+      // 2482 adds help_ask_conversation.draft, nullable with no default. No task or judgment data changes, and it creates
+      // or replaces no function.
+      '2482_help_ask_draft',
+      // 2483 creates `help_ask_feedback`, the reports people send an admin from the assistant: a new table and its
+      // indexes, with a foreign key to `task` that is set null when the task goes. No existing row, trigger, function
+      // or DONE fence is touched.
+      '2483_help_ask_feedback',
+      // 2484 adds nullable user.signup_site without a default. No task, judgment, trigger or existing row changes.
+      '2484_user_signup_site',
+      // 2485 widens a CHECK on `oauth_login_flow`, the short-lived sign-ins in flight, to a third intent. It writes no
+      // row and reads no judgment.
+      '2485_google_password_flow',
+      // 2486 adds account.closed_at, nullable with no default: when an owner deleted the team. No row is written, and no task,
+      // preserved relation, trigger, function or DONE fence is named.
+      '2486_team_closed_at'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

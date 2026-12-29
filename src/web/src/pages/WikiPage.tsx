@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { AppstoreOutlined, ArrowLeftOutlined, CheckOutlined, DownOutlined, HistoryOutlined, PlusOutlined, SearchOutlined, SettingOutlined } from '@ant-design/icons';
 import { Menu, type MenuItem } from '../components/ui/Menu';
+import { PageAccountChip } from '../components/accounts/AccountMark';
 import { OrbitLinkCardsProvider } from '../components/OrbitLinkCard';
 import { statusLabel } from '../components/WorkspaceView';
 import { WikiActivityButton, WikiActivityPage } from '../components/WikiActivityPage';
@@ -373,10 +374,14 @@ function WikiFrame({
             </Link>
             <h1 className="page-title wk-name-title">
               <WikiHeadSpace space={space} spaces={rows} />
+              <PageAccountChip />
             </h1>
           </div>
         ) : (
-          <h1 className="page-title">{currentTranslator().t('wiki.title')}</h1>
+          <div className="tasks-title-row">
+            <h1 className="page-title">{currentTranslator().t('wiki.title')}</h1>
+            <PageAccountChip />
+          </div>
         )}
         <div className="wk-actions">
           {space && at && <WikiContentsButton />}

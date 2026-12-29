@@ -741,7 +741,9 @@ from their own terminal (S17) runs for no session.
   records. Processes end. A wake starts a new run Pod, and the agent starts its services again.
 - **A wake** (`sandbox_wake <id>`) reserves compute again, waits for the volume's old attachment to go, starts a run
   Pod on the same PVC, and starts a fresh TTL. It runs for the waking session, which may be any session of the account
-  (S9), or for none (S17). A wake past the purge is refused with "This sandbox was deleted on <date>."
+  (S9), or for none (S17). The owner's wake of a sandbox with a preview that is not revoked keeps the session it ran
+  for, so its page still lists it, and tells that session nothing; it is refused `SANDBOX_SESSION_ENDED` when that
+  session was deliberately ended, since the next sweep would stop it again. A wake past the purge is refused with "This sandbox was deleted on <date>."
 - **Ending a session never deletes storage.** Its sandboxes only stop.
 - **Idle (S12):**
   - a sandbox is active while the supervisor runs any command or a client is attached;
@@ -1538,7 +1540,7 @@ amendment says so.
     request, by the gate or the skip, whatever it waits for: a Linux request counts as smaller. Its Pod needs no KVM
     slot and less ephemeral storage, and requests a part of its nominal CPU and memory (§4.3), so it can fit where a
     KVM one of as many cores does not. Android and Windows share the KVM slots, so each waits behind the other in the
-    order of asking, except behind one that waits for its canary (`BEHIND`, §16.6) and could not use a slot yet. In a
+    order of asking, whatever their sizes (a 4-core Windows machine is not passed by a 2-core device), except behind one that waits for its canary (`BEHIND`, §16.6) and could not use a slot yet. In a
     pass, once one finds no free slot, the later ones of both kinds are not tried and wait for a slot too
     (`SCHEDULER`).
   - **The skip.** A queue pass (§16.3) tries the queued requests in order. Once one is refused, later ones that are
@@ -1847,7 +1849,7 @@ nothing, and the dashboard takes `max by`.
   against the quota's, and `orbit_sandbox_queue_requested` is the demand beside it.
 - The two cumulative series count history lines. They fall only when an account is deleted with its sandboxes,
   which Prometheus reads as a counter reset.
-- **Grafana:** a "Sandbox queue" row on the capacity dashboard (`deploy/monitoring/grafana/dashboards/capacity.json`)
+- **Grafana:** a "Sandbox queue" row on the capacity dashboard (`deploy/monitoring/grafana/dashboards/orbit/capacity.json`)
   with queue length, oldest wait, CPU waiting against CPU reserved, the wait's p50 and p95, and timeouts an hour. An
   oldest wait that stays above 20 minutes is the sign that the quota is too small.
 - *Why from the database:* the existing series are, and a counter kept in one process would differ between two

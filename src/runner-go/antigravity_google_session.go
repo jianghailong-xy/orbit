@@ -75,10 +75,26 @@ func placeAntigravityToken(geminiDir, accountDir string) error {
 
 // removeAntigravityToken removes the sign-in copy from a session's Gemini directory, if it holds one.
 func removeAntigravityToken(geminiDir string) error {
-	if err := os.Remove(antigravityTokenFile(geminiDir)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+	_, err := removeAntigravityTokenFiles(antigravityTokenFile(geminiDir))
+	return err
+}
+
+// removeAntigravityTokenFiles removes the sign-in kept at path, under each name agy keeps it by, and
+// says whether there was one. agy 1.6.4 saves a refreshed "unified" sign-in beside path, as
+// path-unified with an empty path-unified-session, and from then on reads that one before path: left
+// in a session's directory, it is the account every later agy of the session runs on, whichever
+// account the session was moved to (contract §16.15).
+func removeAntigravityTokenFiles(path string) (bool, error) {
+	removed := false
+	var failed error
+	for _, name := range []string{path, path + "-unified", path + "-unified-session"} {
+		if err := os.Remove(name); err == nil {
+			removed = true
+		} else if !errors.Is(err, os.ErrNotExist) {
+			failed = errors.Join(failed, err)
+		}
 	}
-	return nil
+	return removed, failed
 }
 
 // pruneAntigravityTokenCopies removes the sign-in copies a runner that stopped without reaping its agy
@@ -94,9 +110,11 @@ func pruneAntigravityTokenCopies() {
 			continue
 		}
 		path := antigravityTokenFile(filepath.Join(runsDir(), entry.Name(), "antigravity"))
-		if err := os.Remove(path); err == nil {
+		found, err := removeAntigravityTokenFiles(path)
+		if found {
 			removed++
-		} else if !errors.Is(err, os.ErrNotExist) {
+		}
+		if err != nil {
 			logln("antigravity: removing a leftover Google sign-in copy failed:", err)
 		}
 	}
@@ -109,7 +127,7 @@ func pruneAntigravityTokenCopies() {
 // (antigravityEnv): no variable that names another sign-in or endpoint (antigravityCredentialEnvKey),
 // and a D-Bus address that reaches nothing, so agy keeps to the token file in the session's directory
 // instead of a desktop keyring, whose sign-in is filed under one key for every agy on the machine
-// (contract §16.2) — and on macOS the variable that keeps it off the Keychain (antigravityTokenFileOnlyEnv).
+// (contract §16.2) — and on macOS the variables that keep it off the Keychain (antigravityTokenFileOnlyEnv).
 // The agent's commands inherit them (§3.2).
 func antigravityGoogleEnv(env []string, geminiDir string) []string {
 	kept := make([]string, 0, len(env))
@@ -127,13 +145,20 @@ func antigravityGoogleEnv(env []string, geminiDir string) []string {
 // antigravitySSHConnection is the SSH_CONNECTION a Google-mode agy is given where it must not reach a
 // keychain: any non-empty value makes agy store its sign-in in the token file of its Gemini directory
 // ("Using file-based token storage because SSH session detected"), and skip opening a browser.
+// agy 1.6.4 over SSH on a Mac reads the login Keychain after all while it is
+// unlocked, so this alone no longer keeps it out (antigravityForceTokenFileVar).
 const antigravitySSHConnection = "127.0.0.1 1 127.0.0.1 2"
+
+// antigravityForceTokenFileVar, set to 1, is agy's own switch for the token file of its Gemini directory
+// over any keychain (contract §16.16). An agy too old to know it ignores it, and keeps to the token file
+// for SSH_CONNECTION.
+const antigravityForceTokenFileVar = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE"
 
 // antigravityKeychainPlatform is whether agy here would otherwise keep a Google sign-in in a keychain
 // the runner's own user can reach. On macOS agy (go-keyring, through /usr/bin/security) reads the
 // login Keychain item gemini/antigravity first, and only falls back to the token file when there is
 // none (contract §16.12): one sign-in made by hand on the Mac would be every session's account. On
-// Windows the store is the user's Credential Manager, and the same variable keeps agy (1.5.23) to the
+// Windows the store is the user's Credential Manager, and SSH_CONNECTION keeps agy (1.5.23) to the
 // token file (§16.13). A variable only so a test on Linux can stand in for a Mac.
 var antigravityKeychainPlatform = runtime.GOOS == "darwin" || runtime.GOOS == "windows"
 
@@ -142,6 +167,7 @@ var antigravityKeychainPlatform = runtime.GOOS == "darwin" || runtime.GOOS == "w
 func antigravityTokenFileOnlyEnv(vars map[string]string) map[string]string {
 	if antigravityKeychainPlatform {
 		vars["SSH_CONNECTION"] = antigravitySSHConnection
+		vars[antigravityForceTokenFileVar] = "1"
 	}
 	return vars
 }

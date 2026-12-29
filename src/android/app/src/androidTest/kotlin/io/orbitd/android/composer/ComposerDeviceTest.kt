@@ -115,18 +115,15 @@ class ComposerDeviceTest {
         awaitText("Fixture Two"); appClick("Fixture Two")
         compose.waitUntil(5000) { stats()["config"]!!.jsonObject["model"]?.jsonPrimitive?.content == "fixture-model-2" }
         ready()
-        // Pressed through its click action once pressable, as appClick does: the menu re-lays out when the model change is read back
-        // (Fixture Two has no Effort section), and a touch injected meanwhile can land between rows.
-        val second = hasText("Second account") and hasClickAction()
-        compose.waitUntil(10000) { compose.onAllNodes(second and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNode(second).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        // Each pick closes the menu; the accounts are the rows of its Provider submenu.
+        pickProvider("Second account")
         compose.waitUntil(10000) { stats()["config"]!!.jsonObject["account"]?.jsonPrimitive?.content == "1a2b3c4d" }
-        // The menu's rows are pressable again once the move the fixture just took is settled in the app and the session read again.
-        // A signed-out account is not one the runner can run, so it has no row.
-        compose.waitUntil(10000) { compose.onAllNodes(second and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNode(second).performScrollTo().assertIsEnabled()
+        // Opened again once the move is settled, the account is the current one. A signed-out account is not one the runner can
+        // run, so it has no row.
+        ready(); openProviders()
+        compose.waitUntil(10000) { compose.onAllNodes(providerRow("Second account") and isEnabled() and isSelected()).fetchSemanticsNodes().isNotEmpty() }
         assertTrue(compose.onAllNodes(hasText("Expired account")).fetchSemanticsNodes().isEmpty())
-        compose.onNodeWithText("Close").performClick()
+        closeSheet()
         control("""{"status":"RUNNING"}"""); compose.runOnIdle { app.realtime.refreshSession() }
         // Send turns into Stop: an icon, said aloud as "Stop" (the composer toolbar as iOS draws it).
         compose.waitUntil(15000) { compose.onAllNodesWithContentDescription("Stop").fetchSemanticsNodes().isNotEmpty() }
@@ -495,6 +492,53 @@ class ComposerDeviceTest {
         SystemClock.sleep(1500)
         shot("sent")
     }
+    /** From Drive: files picked in a folder and by going back up to another join the draft as their mount paths, in the order picked, and Send uploads nothing. */
+    @Test fun fromDriveAddsPickedPathsAndSendsThem() = journey("from-drive") {
+        login()
+        compose.runOnIdle { model.edit("Compare these:", 14, 14) }
+        compose.onNodeWithTag("composer-plus").performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("composer-from-drive").fetchSemanticsNodes().isNotEmpty() }
+        capture("from-drive-menu")
+        compose.onNodeWithTag("composer-from-drive").performClick()
+        fun awaitTag(tag: String) = compose.waitUntil(15000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+        awaitTag("drive-picker-folder:Scans")
+        compose.onNodeWithTag("drive-picker-add").assertIsNotEnabled()
+        capture("from-drive-root")
+        compose.onNodeWithTag("drive-picker-folder:Scans").performClick()
+        compose.waitUntil(15000) { compose.onAllNodes(hasText("IMG_4821.jpg")).fetchSemanticsNodes().isNotEmpty() }
+        // A small screen shows only part of a folder, so each row is scrolled to.
+        fun row(node: SemanticsMatcher): SemanticsNodeInteraction {
+            compose.onNode(hasScrollToNodeAction() and hasAnyAncestor(hasTestTag("drive-picker"))).performScrollToNode(node)
+            return compose.onNode(node)
+        }
+        row(hasTestTag("drive-picker-file:lease-2026.pdf")).performClick()
+        // A second tap takes a file back out.
+        row(hasTestTag("drive-picker-file:scan 12.pdf")).performClick()
+        row(hasTestTag("drive-picker-file:scan 12.pdf")).performClick()
+        row(hasText("Drive") and hasClickAction() and hasAnyAncestor(hasTestTag("drive-picker"))).performClick()
+        awaitTag("drive-picker-folder:Receipts 2026")
+        compose.onNodeWithTag("drive-picker-folder:Receipts 2026").performClick()
+        awaitTag("drive-picker-folder:2026-10")
+        row(hasTestTag("drive-picker-file:2026 totals.xlsx")).performClick()
+        awaitText("Add 2"); compose.waitForIdle()
+        capture("from-drive-picked")
+        compose.onNodeWithTag("drive-picker-add").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithTag("drive-picker").fetchSemanticsNodes().isEmpty() }
+        val paths = listOf("/home/orbit/Drive/Scans/lease-2026.pdf", "/home/orbit/Drive/Receipts 2026/2026 totals.xlsx")
+        val draft = model.state.value.draft
+        assertEquals("Compare these: ${paths.joinToString(" ")} ", draft.text)
+        assertTrue(draft.attachments.isEmpty())
+        capture("from-drive-draft")
+        ready()
+        clickSendWhenEnabled()
+        compose.waitUntil(10000) { stats()["uniqueTurns"]!!.jsonPrimitive.int == 1 }
+        val sent = stats()["turns"]!!.jsonObject.values.single().jsonObject["request"]!!.jsonObject["content"]!!.jsonPrimitive.content
+        assertEquals("Compare these: ${paths.joinToString(" ")}", sent)
+        assertTrue(stats()["attachments"]!!.jsonObject.isEmpty())
+        compose.waitUntil(10000) { model.state.value.draft.pending == null && model.state.value.draft.text.isEmpty() }
+        SystemClock.sleep(1500); compose.waitForIdle()
+        capture("from-drive-sent")
+    }
     /**
      * Files → Storage with a full Drive (docs/mocks/drive-account-quota/02-storage): 52.1 GiB of a 50 GiB Drive quota, 8.3 GiB of
      * everything else. The attachments read still carries the 50 GiB attachment quota production had before the Drive quota, so
@@ -530,7 +574,7 @@ class ComposerDeviceTest {
         compose.waitUntil(15000) { app.session.state.value is AuthState.SignedIn && app.realtime.state.value.directoryFresh }
         awaitText("Composer conversation")
         compose.onNodeWithText("Composer conversation").performClick()
-        compose.waitUntil(10000) { app.realtime.state.value.session?.fresh == true && model.state.value.loaded && (setup != null || app.realtime.state.value.session?.transcript?.seeded == true) }
+        compose.waitUntil(30000) { app.realtime.state.value.session?.fresh == true && model.state.value.loaded && (setup != null || app.realtime.state.value.session?.transcript?.seeded == true) }
     }
     /** A new session's first message waits as the bubble in the engine picker's place (docs/mocks/composer-sending-bubble/03-new-session.html):
      * Sending… while the create is out; past 20 s Not sent, and Retry resends the same clientRequestId — one session, never two. */
@@ -580,9 +624,7 @@ class ComposerDeviceTest {
         // The recreated page names the workspace's model, and lets the chip be pressed, once it is connected again: until then the
         // chip says "Model" and the box "Reconnect to send" (A15 F-20: pressed at once, 3 of 5 API 36 runs found nothing to press).
         compose.waitUntil(15000) { compose.onAllNodes(hasTestTag("composer-model") and hasClickAction() and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
-        modelChip(); awaitText("Automatic")
-        compose.onAllNodesWithText("Automatic").onLast().performScrollTo().performClick()
-        compose.onNodeWithText("Close").performClick()
+        pickProvider("Automatic")
         compose.waitUntil(10000) { compose.onNodeWithTag("composer-send").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Disabled)==null }
         clickSendWhenEnabled()
         awaitCreatedSession()
@@ -712,7 +754,13 @@ class ComposerDeviceTest {
         compose.waitUntil(10000) { model.state.value.notSentReason == "the session has ended" }
         compose.waitUntil(3000) { compose.onAllNodesWithText("the session has ended").fetchSemanticsNodes().isNotEmpty() }
         SystemClock.sleep(800); compose.waitForIdle(); capture("bubble-refused")
-        compose.onNodeWithTag("pending-send:put-back").performClick()
+        // The ended session's failure card comes in under the bubble; a small screen holds both once the keyboard is away.
+        awaitText("This run never started")
+        compose.runOnIdle { compose.activity.window.decorView.let { ViewCompat.getWindowInsetsController(it)!!.hide(WindowInsetsCompat.Type.ime()) } }
+        compose.waitUntil(10000) { ViewCompat.getRootWindowInsets(compose.activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) != true }
+        compose.waitForIdle()
+        compose.onNodeWithTag("pending-send:put-back").performScrollTo().assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
         compose.waitUntil(10000) { model.state.value.draft.pending == null }
         compose.onNodeWithTag("composer-input").assertTextContains("Ship the quarterly report again")
         SystemClock.sleep(800); compose.waitForIdle(); capture("bubble-put-back")
@@ -733,7 +781,7 @@ class ComposerDeviceTest {
         compose.onNodeWithTag("composer-input").assertTextContains("正文过大，拒绝后可以缩短")
         assertEquals(attachment,model.state.value.draft.attachments.single())
         assertEquals(0,stats()["uniqueTurns"]!!.jsonPrimitive.int)
-        ready(); compose.onNodeWithTag("composer-input").performScrollTo().assertIsDisplayed()
+        ready(); compose.onNodeWithTag("composer-input").assertIsDisplayed()
         capture("413-restored")
         compose.onNodeWithTag("composer-input").performTextReplacement("缩短正文")
         ready(); clickSendWhenEnabled()
@@ -751,36 +799,23 @@ class ComposerDeviceTest {
         login(); compose.onNodeWithContentDescription("Back").performClick()
         compose.startNewSession()
         compose.onNodeWithTag("composer-input").performTextInput("账户草稿")
-        // The Provider section lists the draft's engine's accounts alone (A07-10 on the provider/engine split): Codex's first, the
-        // workspace's engine; Claude Code's once the Engine list moves the draft there. Rows below its heading only: the Effort
-        // section above it has a "Default" of its own, and so does the heading's current credential, a line of text that is no row.
-        fun inSection(label:String):List<Int> {
-            val all=compose.onAllNodes(hasAnyAncestor(isDialog()) and hasText("",substring=true)).fetchSemanticsNodes()
-            val heading=all.indexOfFirst { node -> node.config.getOrNull(SemanticsProperties.Text)?.any { it.text=="Provider" }==true }
-            if (heading<0) return emptyList()
-            val below=all.drop(heading+1).filter { it.config.contains(SemanticsActions.OnClick) }.map { it.id }.toSet()
-            return compose.onAllNodesWithText(label).fetchSemanticsNodes().withIndex().filter { it.value.id in below }.map { it.index }
-        }
-        fun choose(label:String) {
-            modelChip(); compose.waitUntil(15000) { inSection(label).isNotEmpty() }
-            compose.onAllNodesWithText(label)[inSection(label).single()].performScrollTo().performClick()
-            compose.onNodeWithText("Close").performClick()
-        }
+        // The Provider submenu lists the draft's engine's accounts alone (A07-10 on the provider/engine split): Codex's first, the
+        // workspace's engine; Claude Code's once the Engine list moves the draft there.
         fun quota(label:String) {
             compose.onNodeWithTag("composer-context").performClick(); awaitText(label)
             compose.onNodeWithText(label).assertIsDisplayed(); capture("usage-${label.hashCode()}")
             closeSheet()
         }
-        choose("Second account"); quota("71%")
-        choose("Default"); quota("23%")
-        choose("Automatic"); quota("No quota reported for this account.")
+        pickProvider("Second account"); quota("71%")
+        pickProvider("Default"); quota("23%")
+        pickProvider("Automatic"); quota("No quota reported for this account.")
         // Claude Code's accounts are under Claude Code: the engine first, then the account — the draft lands on its Default.
         compose.onNodeWithTag("new-session-engine").performClick()
         compose.waitUntil(15000) { compose.onAllNodesWithTag("engine:claude").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("engine:claude").performClick(); awaitEngine("Claude Code")
         quota("11%")
-        choose("Claude account"); quota("No quota reported for this account.")
-        choose("Automatic"); clickSendWhenEnabled()
+        pickProvider("Claude account"); quota("No quota reported for this account.")
+        pickProvider("Automatic"); clickSendWhenEnabled()
         awaitCreatedSession()
         val request=stats()["creations"]!!.jsonArray.single().jsonObject
         assertEquals("claude",request["engine"]!!.jsonPrimitive.content)
@@ -951,6 +986,7 @@ class ComposerDeviceTest {
         compose.onNodeWithContentDescription("Back").performClick()
         compose.startNewSession()
         fun engineList() {
+            compose.waitUntil(15000) { compose.onAllNodes(hasTestTag("new-session-engine") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("new-session-engine").performClick()
             compose.waitUntil(15000) { compose.onAllNodesWithTag("engine:dsh").fetchSemanticsNodes().isNotEmpty() }
             compose.waitForIdle()
@@ -1145,14 +1181,15 @@ class ComposerDeviceTest {
         awaitText("Sends “Continue where you left off.”"); awaitText("Continue when the quota resets")
         capture("a07c-continue-card")
         appClick("Continue")
-        compose.waitUntil(15000) { model.state.value.draft.pending != null && !model.state.value.busy }
-        capture("a07c-continue-unconfirmed")
-        ready(); appClick("Retry saved send")
-        compose.waitUntil(15000) { model.state.value.draft.pending == null && !model.state.value.busy }
+        // The answer is lost, but the message arrived: its echo in the conversation settles the saved send, with nothing to press.
+        compose.waitUntil(15000) { stats()["uniqueTurns"]!!.jsonPrimitive.int == 1 }
+        compose.waitUntil(30000) { model.state.value.draft.pending == null && !model.state.value.busy }
+        compose.waitUntil(10000) { compose.onAllNodesWithTag("pending-send:not-sent").fetchSemanticsNodes().isEmpty() }
         val turns = stats()["turns"]!!.jsonObject
-        assertEquals(1, turns.size)
         assertEquals("Continue where you left off.", turns.values.single().jsonObject["request"]!!.jsonObject["content"]!!.jsonPrimitive.content)
-        assertEquals("the lost attempt and its replay, one key", 2, stats()["attempts"]!!.jsonObject.values.single().jsonPrimitive.int)
+        assertEquals("sent once, under one key", 1, stats()["attempts"]!!.jsonObject.values.single().jsonPrimitive.int)
+        awaitText("Continue where you left off.")
+        assertEquals(1, compose.onAllNodesWithText("Continue where you left off.").fetchSemanticsNodes().size)
         capture("a07c-continue-sent")
     }
 
@@ -1167,8 +1204,9 @@ class ComposerDeviceTest {
             appClick("Open Task")
             compose.waitUntil(15000) { compose.onAllNodesWithTag("task-run-card").fetchSemanticsNodes().isNotEmpty() }
             awaitText(words)
-            compose.waitUntil(15000) { compose.onAllNodesWithTag("task-card-done-means").fetchSemanticsNodes().isNotEmpty() }
             capture("task-card-$state")
+            // Below the fold on a small screen, where the list has not composed it yet.
+            compose.waitUntil(15000) { runCatching { compose.onNodeWithTag("task-detail").performScrollToNode(hasTestTag("task-card-done-means")) }.isSuccess }
             compose.onNodeWithTag("task-detail").performScrollToNode(hasTestTag("task-card-activity"))
             compose.waitForIdle()
             capture("task-card-$state-end")
@@ -1210,18 +1248,17 @@ class ComposerDeviceTest {
             "pools":[{"id":"01a0cca7-8609-70ed-a0e2-d4b55b832b71","slug":"codex-pool","label":"Codex pool","engine":"codex","logins":[
               {"email":"first@example.test","fingerprint":"…AB12","plan":"plus","state":"ACTIVE","usage":{"provider":"codex","primary":{"utilization":100,"windowDurationMins":300,"resetsAt":"${now(3600)}"}}},
               {"email":"second@example.test","fingerprint":"…CD34","plan":"pro","state":"ACTIVE","usage":{"provider":"codex","primary":{"utilization":41,"windowDurationMins":300}}}]}]}""")
-        compose.waitUntil(15000) { compose.onAllNodesWithTag("composer-pool-account").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("composer-pool-account").assertTextEquals("second@example.test")
-        capture("a07c-pool-account")
+        // The account is named in the usage sheet alone: the phone toolbar has no room for it.
         compose.onNodeWithTag("composer-context").performClick(); awaitText("41%"); awaitText("Account")
+        compose.onNodeWithTag("composer-pool-account").assertTextEquals("second@example.test")
         capture("a07c-pool-usage-sheet")
         closeSheet()
         fun resetRunner(available: Int) = """{"runnerExtra":{"capabilities":["codex-account-move/v1","codex-rate-limit-reset-v1"],
             "heartbeatLeaseOwner":"7c9e6679-7425-40de-944b-e07fc1f90ae7","heartbeatDraining":false,
             "planUsage":{"codex":{"provider":"codex","primary":{"utilization":23},"rateLimitReset":{"protocolVersion":1,"support":"SUPPORTED",
               "accountFingerprint":"cxa1_0123456789abcdef0123456789abcdef","rateLimitResetCredits":{"availableCount":$available,"credits":[
-                {"id":"c1","resetType":"weekly","status":"available","grantedAt":"2026-10-01T00:00:00Z","expiresAt":"2026-12-24T09:30:00Z"},
-                {"id":"c2","resetType":"weekly","status":"available","grantedAt":"2026-10-02T00:00:00Z","expiresAt":"2027-01-05T09:30:00Z"}]},
+                {"id":"c1","resetType":"weekly","status":"available","grantedAt":"2026-10-01T00:00:00Z","expiresAt":"${now(7 * 86400)}"},
+                {"id":"c2","resetType":"weekly","status":"available","grantedAt":"2026-10-02T00:00:00Z","expiresAt":"${now(14 * 86400)}"}]},
               "fetchedAt":"${now(-120)}","generation":"3f2b8c1e-9d4a-4b7e-8c2f-1a2b3c4d5e6f","sequence":3}}}}}"""
         login(resetRunner(2))
         compose.onNodeWithTag("composer-context").performClick(); awaitText("Reset credit"); awaitText("2 available")
@@ -1234,7 +1271,7 @@ class ComposerDeviceTest {
         compose.waitUntil(10000) { controls().any { it["action"]?.jsonPrimitive?.content == "codex-rate-limit-reset" } }
         awaitText("Waiting for the runner…")
         capture("a07c-reset-pending")
-        compose.onNodeWithText("Close").performClick()
+        closeSheet()
         login(resetRunner(0))
         compose.onNodeWithTag("composer-context").performClick(); awaitText("23%")
         assertTrue("A07-9: no reset section for an account with no credit left", compose.onAllNodesWithText("Reset credit").fetchSemanticsNodes().isEmpty())
@@ -1245,10 +1282,9 @@ class ComposerDeviceTest {
     @Test fun a07cRetryCarriesTheProviderPick() = journey("a07c-retry-provider") {
         login("""{"status":"FAILED","retryAttempts":3,"rows":[{"seq":1,"type":"user","payload":{"text":"Run the migration"}},
             {"seq":2,"type":"assistant","payload":{"text":"API Error: 529 {\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}"}}]}""")
-        modelChip(); awaitText("Custom account"); appClick("Custom account")
+        pickProvider("Custom account")
         // What the pick will do, and when (A07-19 (a)): the session has ended, so its next message.
         awaitText("Your next message uses Custom account.")
-        compose.onNodeWithText("Close").performClick()
         awaitText("Retry now")
         compose.onNode(hasText("Retry now") and hasClickAction()).performScrollTo().performClick()
         compose.waitUntil(10000) { controls().any { it["action"]?.jsonPrimitive?.content == "retry-message" } }
@@ -1366,6 +1402,21 @@ class ComposerDeviceTest {
     /** The composer's model chip, by its tag: it reads the model's id until the catalogue is in, then the catalogue's name. */
     private fun modelChip() {
         compose.onNode(hasTestTag("composer-model") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
+    }
+    /** A row of the model menu's Provider submenu, not the submenu's own heading, which names the current one too. */
+    private fun providerRow(label: String) = hasText(label) and hasClickAction() and !hasTestTag("composer-submenu-back") and hasAnyAncestor(hasTestTag("composer-model-menu"))
+    private fun openProviders() {
+        modelChip()
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("composer-provider").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("composer-provider").performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("composer-submenu-back").fetchSemanticsNodes().isNotEmpty() }
+    }
+    /** Picks an account or a key in the Provider submenu; the menu closes on the pick. */
+    private fun pickProvider(label: String) {
+        openProviders()
+        compose.waitUntil(15000) { compose.onAllNodes(providerRow(label) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(providerRow(label)).performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
+        compose.waitUntil(10000) { compose.onAllNodesWithTag("composer-model-menu").fetchSemanticsNodes().isEmpty() }
     }
     private fun appClick(label:String) {
         compose.onNode((hasText(label) or hasContentDescription(label)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }

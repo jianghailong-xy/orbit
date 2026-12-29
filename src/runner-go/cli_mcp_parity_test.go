@@ -41,6 +41,7 @@ var cliParityParamAlias = map[string]string{
 	"projectId":     "--project",
 	"visibility":    "--public",
 	"publicMinutes": "--minutes",
+	"diskGiB":       "--disk",
 	// Singular at a terminal for the same reason --label is: one flag carries one path and
 	// repeats, and a separator that can occur inside a value is a parser that would silently split
 	// a filename in half.
@@ -63,7 +64,10 @@ var cliParityParamAlias = map[string]string{
 	"blocksTaskIds":   "--blocks-task-id",
 	"from":            "--from-image",
 	"requiredSecrets": "--secret",
+	"environment":     "--env",
 	"names":           "--name",
+	// Singular at a terminal: --folder carries one NAME=PATH and repeats.
+	"folders": "--folder",
 }
 
 // Tools whose command takes the whole MCP input as ONE JSON document (`--input JSON | --input-file -`),

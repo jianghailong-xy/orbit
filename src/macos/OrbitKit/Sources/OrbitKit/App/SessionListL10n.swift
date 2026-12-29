@@ -97,6 +97,7 @@ extension SessionOwnerRequestKind {
         case .confirm:    return l10n.t(OrbitL10n.Sessions.lineConfirmForYou)
         case .wikiCreate: return l10n.t(OrbitL10n.Sessions.lineCreateWiki)
         case .landingPolicyChange: return l10n.t(OrbitL10n.Sessions.lineLandingPolicy)
+        case .publicPreview: return l10n.t(OrbitL10n.Sessions.linePublicPreview)
         case .unknown:    return nil
         }
     }

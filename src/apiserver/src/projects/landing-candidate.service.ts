@@ -23,6 +23,7 @@ import {
   type SubmitLandingCandidateCommitInput,
   type SubmitLandingCandidateResponse,
 } from '@orbit/shared';
+import { assertInCharge } from '../auth/work-decisions';
 import { timeLoopTick, type LoopTick } from '../common/background-loop-metrics';
 import { isReleased } from '../common/session-release';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -107,6 +108,7 @@ import { ProjectMergedProducer } from './project-merged.producer';
 import { ProjectOpenItemService } from './project-open-item.service';
 import { CompletionInputRouter } from './completion-input-router.service';
 import { REQUEST_REOPEN_NEXT_STEP } from './project-acceptance';
+import { runSettledStagingPass } from './settled-project-staging';
 
 /**
  * Injectable holding-ref teardown callback for `refs/heads/orbit/candidate/<candidateId>`
@@ -136,6 +138,7 @@ interface LockedLandingCandidate {
   state: string;
   gateVerdict: string | null;
   needsOwnerReason: string | null;
+  decidedById: string | null;
   candidatePatchDigest: string | null;
   approvedPatchDigest: string | null;
   approvedPolicyRevision: number | null;
@@ -167,7 +170,7 @@ const LOCKED_CANDIDATE_COLUMNS = Prisma.raw(`
   "approved_gate_verdict" AS "approvedGateVerdict",
   "approved_needs_owner_reason" AS "approvedNeedsOwnerReason",
   "fast_carried" AS "fastCarried",
-  "queued_to_land_at" AS "queuedToLandAt", "queued_by" AS "queuedBy",
+  "queued_to_land_at" AS "queuedToLandAt", "queued_by" AS "queuedBy", "decided_by_id" AS "decidedById",
   "catch_up_from_id" AS "catchUpFromId", "catch_up_attempt" AS "catchUpAttempt"`);
 
 /** Lock one candidate `FOR UPDATE` by (id, project, owner), rank 60. */
@@ -353,7 +356,9 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     this.reaperTimer = setInterval(() => {
       if (this.reapingOrphans) return;
       this.reapingOrphans = true;
-      void timeLoopTick('landing_candidate_reaper', (tick) => this.reconcileCandidateJobs(undefined, tick)
+      void timeLoopTick('landing_candidate_reaper', (tick) => runSettledStagingPass(this.prisma)
+        .catch((error) => this.logger.warn(`settled staging pass failed: ${(error as Error)?.message ?? error}`))
+        .then(() => this.reconcileCandidateJobs(undefined, tick))
         .then(() => this.reapOrphanedPolicyGateCandidates({}, tick))
         .then(() => this.surfaceOwnerReviewsDue(undefined, tick))
         .then(() => this.promoteQueues(tick))
@@ -1492,7 +1497,16 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       };
     }, loggedRetry(this.logger, 'landingCandidate.onShellStepCompleted'));
 
-    if (!committed) return { stepId: null, candidateId: null, stepStatus: null };
+    if (!committed) {
+      // The candidate ended before this job did (a sibling step failed it, or it was superseded). Nothing is recorded,
+      // but this job's sandbox still goes (§6.4.1): one left QUEUED would start later and idle for nobody.
+      const late = await this.prisma.projectLandingPlanStep.findFirst({
+        where: { integrationJobId: input.integrationJobId, ownerId: input.ownerId },
+        select: { id: true },
+      });
+      if (late) await this.verifiers.deleteShellStepSandboxes(input.ownerId, late.id);
+      return { stepId: null, candidateId: null, stepStatus: null };
+    }
     // §6.4.1: a sandboxed step's sandbox goes with its result, deleted rather than stopped (a no-op for a host step).
     await this.verifiers.deleteShellStepSandboxes(input.ownerId, committed.stepId);
     if (!committed.alreadySettled && committed.stepStatus !== 'CANCELLED') {
@@ -1553,6 +1567,8 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
    */
   async approveCandidate(input: {
     ownerId: string;
+    /** The person approving; the account itself when none is named. */
+    actorId?: string;
     projectId: string;
     candidateId: string;
     actingSessionId: string | undefined;
@@ -1576,8 +1592,9 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         message: 'approve requires candidateTreeSha (40-char hex) and policyRevision (positive integer).',
       });
     }
+    const approvedById = await this.assertDecides(input);
 
-    const committed = await this.approveOnce(input);
+    const committed = await this.approveOnce({ ...input, approvedById });
     const landed = await this.promoteQueue(committed.serialKey, committed.candidateId);
     const landJobId = landed?.candidateId === committed.candidateId ? landed.landJobId : null;
     this.push?.scheduleBadgeSync(input.ownerId);
@@ -1617,9 +1634,17 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  /** The person deciding a landing, who must be the one its project answers to. */
+  private async assertDecides(input: { ownerId: string; actorId?: string; projectId: string }): Promise<string> {
+    const personId = input.actorId ?? input.ownerId;
+    await assertInCharge(this.prisma, input.ownerId, personId, { projectId: input.projectId });
+    return personId;
+  }
+
   /** The one transaction of `approveCandidate`. Pressing again while the approval waits in the queue changes nothing. */
   private async approveOnce(input: {
     ownerId: string;
+    approvedById: string;
     projectId: string;
     candidateId: string;
     candidateTreeSha: string;
@@ -1669,7 +1694,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           candidateId: candidate.id,
           resolution: 'APPROVED',
           resolvedBy: 'USER',
-          resolvedByUserId: input.ownerId,
+          resolvedByUserId: input.approvedById,
           note: 'The account owner approved this landing candidate.',
           now,
         });
@@ -1682,13 +1707,14 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
             state: 'QUEUED_TO_LAND',
             queuedToLandAt,
             queuedBy: 'OWNER',
+            decidedById: input.approvedById,
             ...(durable
               ? {
                   approvedPatchDigest: candidate.candidatePatchDigest,
                   approvedPolicyRevision: policy!.policyRevision,
                   approvedRiskLevel: plan!.riskLevel,
                   approvedAt: now,
-                  approvedByUserId: input.ownerId,
+                  approvedByUserId: input.approvedById,
                   approvedGateVerdict: candidate.gateVerdict,
                   approvedNeedsOwnerReason:
                     candidate.gateVerdict === 'NEEDS_OWNER' && candidate.needsOwnerReason === 'OWNER_JUDGMENT'
@@ -1778,7 +1804,8 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         jobId: landJobId,
         key: 'owner-approved',
         kind: 'ENQUEUED',
-        actor: { type: 'OWNER', userId: candidate.ownerId },
+        // An approval from before 2390 has nobody stored with it. It is a personal account's, whose id is its person's.
+        actor: { type: 'OWNER', userId: candidate.decidedById ?? candidate.ownerId },
         data: {
           cause: 'DECISION',
           approvalSource: inherited ? 'INHERITED_OWNER_APPROVAL' : waited ? 'QUEUED_OWNER_APPROVAL' : 'OWNER_APPROVED',
@@ -1873,7 +1900,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           assertValidCandidateTransition(candidate.state, 'AWAITING_OWNER');
           await tx.projectLandingCandidate.update({
             where: { id: candidate.id },
-            data: { state: 'AWAITING_OWNER', queuedBy: null },
+            data: { state: 'AWAITING_OWNER', queuedBy: null, decidedById: null },
             select: { id: true },
           });
           return { candidate, landJobId: null, wakeRunnerIds: [] };
@@ -1933,11 +1960,13 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
    */
   async clearInjection(input: {
     ownerId: string;
+    actorId?: string;
     projectId: string;
     candidateId: string;
     actingSessionId: string | undefined;
   }): Promise<{ candidateId: string; state: 'FAILED'; failureCode: 'VERIFICATION_INCOMPLETE'; openItemId: string }> {
     refuseLandingCandidateActingSession(input.actingSessionId);
+    const clearedById = await this.assertDecides(input);
     const committed = await withTransactionRetry(this.prisma, async (tx) => {
       const candidate = await lockCandidateForLandingInTx(tx, input);
       if (!candidate) throw new NotFoundException('landing candidate not found');
@@ -1966,7 +1995,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         detail: `The owner reviewed the content the Policy Gate flagged on tree ${candidate.candidateTreeSha?.slice(0, 7) ?? 'unknown'} `
           + `and cleared it at ${now.toISOString()}. ${unfinished.length} check(s) had not finished: ${unfinished.join(', ')}. `
           + 'Agents fix them and resubmit.',
-        data: { injectionClearedAt: now, injectionClearedByUserId: input.ownerId },
+        data: { injectionClearedAt: now, injectionClearedByUserId: clearedById },
         now,
       });
       return { candidate, openItemId: opened.itemId };
@@ -1989,6 +2018,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
    */
   async declineCandidate(input: {
     ownerId: string;
+    actorId?: string;
     projectId: string;
     candidateId: string;
     actingSessionId: string | undefined;
@@ -1997,6 +2027,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     reasonKind?: unknown;
   }): Promise<{ candidateId: string; state: 'DECLINED'; landingSettled: boolean; cleanedHoldingRef: string | null }> {
     refuseLandingCandidateActingSession(input.actingSessionId);
+    const decidedById = await this.assertDecides(input);
     const committed = await withTransactionRetry(this.prisma, async (tx) => {
       const [candidate] = await tx.$queryRaw<Array<{
         id: string;
@@ -2025,6 +2056,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         data: {
           state: 'DECLINED',
           settledAt: new Date(),
+          decidedById,
           declineReason: declineReasonForWake(input.reason),
           declineReasonKind: declineReasonKindForWake(input.reasonKind),
         },
@@ -2062,14 +2094,17 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
    */
   async cancelCandidateForOwner(input: {
     ownerId: string;
+    actorId?: string;
     projectId: string;
     candidateId: string;
     actingSessionId: string | undefined;
     reason?: string;
   }): Promise<CancelCandidateOutcome> {
     refuseLandingCandidateActingSession(input.actingSessionId);
+    const decidedById = await this.assertDecides(input);
     const outcome = await this.cancelOrSupersedeCandidate({
       ownerId: input.ownerId,
+      decidedById,
       projectId: input.projectId,
       candidateId: input.candidateId,
       targetState: 'CANCELLED',
@@ -2374,6 +2409,8 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
    */
   async cancelOrSupersedeCandidate(input: {
     ownerId: string;
+    /** The person who called it back, when one did. */
+    decidedById?: string;
     projectId?: string;
     candidateId: string;
     targetState: 'CANCELLED' | 'SUPERSEDED';
@@ -2452,7 +2489,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       const now = new Date();
       await tx.projectLandingCandidate.update({
         where: { id: candidate.id },
-        data: { state: input.targetState, settledAt: now },
+        data: { state: input.targetState, settledAt: now, ...(input.decidedById ? { decidedById: input.decidedById } : {}) },
         select: { id: true },
       });
 
@@ -3146,6 +3183,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
             : {}),
           queuedToLandAt: parent.queuedToLandAt,
           queuedBy: parent.queuedBy,
+          decidedById: parent.decidedById,
           fastCarried: true,
           fastCarryFromBaseSha: carry.fromBaseSha,
           fastCarryProof: proof as unknown as Prisma.InputJsonValue,
@@ -3914,7 +3952,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
   private async settleOwnerReviewItemPostCommit(candidate: { id: string; ownerId: string; projectId: string }): Promise<void> {
     const row = await this.prisma.projectLandingCandidate.findUnique({
       where: { id: candidate.id },
-      select: { state: true },
+      select: { state: true, decidedById: true },
     });
     if (!row || row.state === 'AWAITING_OWNER') return;
     const resolution = ownerReviewResolutionFor(row.state);
@@ -3923,7 +3961,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       candidateId: candidate.id,
       resolution,
       resolvedBy: resolution === 'DECLINED' ? 'USER' : 'PLATFORM',
-      resolvedByUserId: resolution === 'DECLINED' ? candidate.ownerId : null,
+      resolvedByUserId: resolution === 'DECLINED' ? row.decidedById ?? candidate.ownerId : null,
       note: `The landing candidate is ${row.state}.`,
       now: new Date(),
     });
@@ -3938,12 +3976,14 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
    */
   async approveFromOwnerAnswer(input: {
     ownerId: string;
+    actorId?: string;
     projectId: string;
     binding: LandingApprovalBinding;
   }): Promise<LandingApprovalOutcome> {
     try {
       const approved = await this.approveCandidate({
         ownerId: input.ownerId,
+        actorId: input.actorId,
         projectId: input.projectId,
         candidateId: input.binding.candidateId,
         actingSessionId: undefined,

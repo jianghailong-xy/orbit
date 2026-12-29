@@ -1,7 +1,6 @@
 #if os(iOS)
 import SwiftUI
 import UIKit
-import PhotosUI
 import AVKit
 import Combine
 import UniformTypeIdentifiers
@@ -474,7 +473,6 @@ struct DriveRowActions {
     var newFolderText = ""
     var importing: DriveImport?
     var pickingPhotos = false
-    var photos: [PhotosPickerItem] = []
     var uploadsShown = false
     var shareFile: DriveSharedFile?
 }
@@ -677,17 +675,11 @@ private struct DriveActionSheets: ViewModifier {
                     actions.uploadsShown = true
                 }
             }
-            .photosPicker(isPresented: $actions.pickingPhotos, selection: $actions.photos,
-                          matching: .any(of: [.images, .videos]))
-            .onChange(of: actions.photos) { _, items in
-                guard !items.isEmpty else { return }
-                actions.photos = []
+            .orbitPhotoPicker(isPresented: $actions.pickingPhotos, limit: 0, videos: true) { items in
                 Task {
                     var staged: [URL] = []
                     for item in items {
-                        if let media = try? await item.loadTransferable(type: DriveStagedMedia.self) {
-                            staged.append(media.url)
-                        }
+                        if let file = try? await item.stagedForDrive() { staged.append(file) }
                     }
                     guard !staged.isEmpty else { return }
                     model.upload(staged, into: here)
@@ -700,22 +692,6 @@ private struct DriveActionSheets: ViewModifier {
 private struct DriveMoveRequest: Identifiable {
     let entries: [DriveEntry]
     var id: String { entries.map(\.id).joined(separator: ",") }
-}
-
-/// A picture or video from Photos, copied into the uploads' staging folder under the name Photos gave it.
-struct DriveStagedMedia: Transferable {
-    let url: URL
-
-    static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(importedContentType: .movie) { received in try stage(received.file) }
-        FileRepresentation(importedContentType: .image) { received in try stage(received.file) }
-    }
-
-    private static func stage(_ file: URL) throws -> DriveStagedMedia {
-        let copy = try DriveModel.stagingSlot().appendingPathComponent(file.lastPathComponent)
-        try FileManager.default.copyItem(at: file, to: copy)
-        return DriveStagedMedia(url: copy)
-    }
 }
 
 /// The system share sheet over a downloaded file: Save to Files, AirDrop, another app.

@@ -498,6 +498,14 @@ describe('a free-trial session', { timeout: 60_000 }, () => {
     expect(mounted().querySelector('.composer-model-chip')?.classList.contains('is-free-trial')).toBe(true);
   });
 
+  it("drops 'Free trial' once the session runs on the owner's own key", async () => {
+    session = { ...SESSION_BASE, provider: 'my-deepseek', engine: 'opencode', model: 'deepseek-v4.1-flash-1214', freeTrial: true };
+    await mountSession(() => expect(composer()).not.toBeNull());
+    await waitForUi(() => expect(mounted().querySelector('.composer-model-chip')).not.toBeNull());
+    expect(mounted().querySelector('.composer-model-chip')?.textContent).not.toContain('Free trial');
+    expect(mounted().querySelector('.composer-model-chip.is-free-trial')).toBeNull();
+  });
+
   it('leaves the pill of any other session alone', async () => {
     session = { ...SESSION_BASE, provider: 'opencode', engine: 'opencode', model: FREE };
     await mountSession(() => expect(composer()).not.toBeNull());

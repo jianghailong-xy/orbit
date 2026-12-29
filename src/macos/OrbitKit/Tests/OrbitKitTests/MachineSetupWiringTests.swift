@@ -229,7 +229,9 @@ final class MachineSetupWiringTests: XCTestCase {
                                  "Text(l10n.t(OrbitL10n.Projects.machineSetupFromMachine)).tag(false)", "githubField(github)", "githubMachines",
                                  "else { localFields }", "nameField.padding"],
                           "source decides which fields create the workspace")
-        XCTAssertTrue(card.contains("Button(l10n.t(OrbitL10n.Projects.machineSetupConnect))"))
+        try assertInOrder(card, ["private var machineMenu", "Menu {", "ForEach(runners)", ".pickerStyle(.inline)", "Divider()",
+                                 "Button(\"\\(l10n.t(OrbitL10n.Projects.machineSetupConnect))…\"", "} label: {"],
+                          "Connect a machine is the machine menu's last row")
         XCTAssertTrue(card.contains("Text(l10n.t(OrbitL10n.Projects.machineSetupExistingFolder)).tag(true)"))
         XCTAssertTrue(card.contains("Text(l10n.t(OrbitL10n.Sessions.folderDialogNew)).tag(false)"))
         XCTAssertTrue(card.contains("onCandidate: { setup.repository = $0 }"))
@@ -255,14 +257,14 @@ final class MachineSetupWiringTests: XCTestCase {
     func testNewWorkspaceIsTheGroupsPlusAndTheMachinePagesRow() throws {
         let drawer = try slice(try app("Views/CompactShell.swift"), from: "private var workspacesHeader: some View {", to: "\n    }\n")
         try assertInOrder(drawer, ["Text(AppSection.agents.title(l10n: l10n))",
-                                   "NewWorkspaceButton(machines: model.agents?.newWorkspaceMachines ?? []) { runnerID in",
+                                   "NewWorkspaceButton(machines: model.accounts.manages ? model.agents?.newWorkspaceMachines ?? [] : []) { runnerID in",
                                    "model.openNewWorkspace(runnerID)", "close()"], "the drawer's +")
         let sidebar = try slice(try app("Views/MainView.swift"), from: "SidebarGroup(title: AppSection.agents.title", to: "if !projects.isEmpty {")
         try assertInOrder(sidebar, ["expanded: $workspacesExpanded", "workspaceRows(", "} trailing: { hovering in",
-                                    "NewWorkspaceButton(machines: model.agents?.newWorkspaceMachines ?? [], visible: hovering) { model.openNewWorkspace($0) }"],
+                                    "NewWorkspaceButton(machines: model.accounts.manages ? model.agents?.newWorkspaceMachines ?? [] : [], visible: hovering) { model.openNewWorkspace($0) }"],
                           "the sidebar's + reveals on header hover")
         let page = try slice(try app("Views/SkillsRunnersView.swift"), from: "private func workspacesSection(", to: "} header: {")
-        try assertInOrder(page, ["ForEach(RunnerPageFormat.listedWorkspaces(workspaces, counts: runners.sessionCounts))", "if !workspaces.isEmpty {", "Button { newWorkspace() }",
+        try assertInOrder(page, ["ForEach(RunnerPageFormat.listedWorkspaces(workspaces, counts: runners.sessionCounts))", "if !workspaces.isEmpty, model.accounts.manages {", "Button { newWorkspace() }",
                                  "NewWorkspaceCopy.newWorkspace(l10n)"], "the machine page's row, after its workspaces")
         XCTAssertTrue(try app("Views/SkillsRunnersView.swift").contains("model.openNewWorkspace(runner.id)"))
         let button = try app("Views/NewWorkspaceButton.swift")

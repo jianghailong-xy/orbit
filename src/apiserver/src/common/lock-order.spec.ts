@@ -167,7 +167,7 @@ const TASK_WRITE_SOURCES: ReadonlyArray<{
     statements: ['taskDependency.deleteMany', 'taskDependency.createMany'],
     holds: ['await this.lockDependencyGraph(tx, ownerId);'],
     note:
-      'Rank 10 and nothing else since 0132. A restructure writes only edges, and an edge write no ' +
+      'The owner graph mutex (ranks 10 and 12) and nothing else since 0132. A restructure writes only edges, and an edge write no ' +
       'longer re-writes its dependent Task, so there is no second write of a task row to ' +
       're-check task_creator_session_id_fkey against and no creator Session to pre-lock. Its ' +
       'statement triggers advance the dependents\' task_dispatch_epoch rows, at rank 70.',
@@ -177,7 +177,7 @@ const TASK_WRITE_SOURCES: ReadonlyArray<{
     method: 'addDependency',
     statements: ['taskDependency.create'],
     holds: ['await this.lockDependencyGraph(tx, ownerId);'],
-    note: 'Rank 10 for the cycle check. The INSERT itself advances the dispatch epoch at rank 70.',
+    note: 'The mutex (ranks 10 and 12) for the cycle check. The INSERT itself advances the dispatch epoch at rank 70.',
   },
   {
     file: 'tasks.service.ts',
@@ -447,7 +447,7 @@ test('the Open-list counters are taken without waiting, as their compatibility a
     assert.match(bump, /nextval\('open_list_epoch_shard_seq'\)/, `${taker} keys a new counter row some other way`);
     assert.doesNotMatch(bump, /ON CONFLICT/i, 'an insert that can conflict waits for the transaction holding the key');
   }
-  for (const fn of ['open_list_bump_owner', 'open_list_bump_via_project', 'open_list_bump_via_session', 'open_list_bump_session', 'open_list_bump_watch']) {
+  for (const fn of ['open_list_bump_owner', 'open_list_bump_via_project', 'open_list_bump_via_session', 'open_list_bump_session', 'open_list_bump_watch', 'open_list_bump_landing_candidate', 'open_list_bump_sandbox']) {
     const body = lastFunctionBody(fn);
     assert.match(body, /PERFORM open_list_bump(_keys)?\(/, `${fn} no longer bumps through open_list_bump or open_list_bump_keys`);
     assert.doesNotMatch(body, /open_list_epoch/, `${fn} writes open_list_epoch itself`);

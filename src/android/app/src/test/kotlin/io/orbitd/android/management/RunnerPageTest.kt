@@ -40,7 +40,8 @@ class RunnerPageTest {
 
     private fun input(name: String) = cases.first { it.text("name") == name }["input"]!!.jsonObject
     private fun items(input: JsonObject) = RunnerPage.attention(input["runner"]!!.jsonObject, input.list("workspaces"),
-        input["nowMs"]!!.jsonPrimitive.long, input.str("latestVersion"), managed = managedIn(input))
+        input["nowMs"]!!.jsonPrimitive.long, input.str("latestVersion"), managed = managedIn(input),
+        team = input.bool("team") == true, readerId = input.str("readerId"))
     /** The case's `managed`: the account's managed runner (Orbit Cloud). */
     private fun managedIn(input: JsonObject) = (input["managed"] as? JsonPrimitive)?.booleanOrNull == true
 
@@ -418,6 +419,15 @@ class RunnerPageTest {
             assertTrue("RunnerPageCopy.swift missing OrbitL10n.Settings.$key", swift.contains("OrbitL10n.Settings.$key"))
             assertTrue("RunnerPage.kt missing Settings.$key", kt.contains("Settings.$key"))
         }
+
+        val teamConstants = mapOf("RUNNER_TEAMS" to RunnerCopy.TEAMS, "RUNNER_TEAM_ADD" to RunnerCopy.TEAM_ADD, "RUNNER_TEAM_SAVE" to RunnerCopy.TEAM_SAVE,
+            "RUNNER_TEAM_TAKE_BACK" to RunnerCopy.TEAM_TAKE_BACK)
+        for ((name, said) in teamConstants) {
+            assertTrue("RunnerPageCopy.$name is not \"$said\"", Regex("static let $name =\\s*\"${Regex.escape(said)}\"").containsMatchIn(swift))
+        }
+        val teamTitle = RunnerCopy.teamAddTitle("\\(team)")
+        val body = Regex("static func runnerTeamAddTitle\\(team: String\\) -> String \\{\\s*\"((?:[^\"\\\\]|\\\\.)*)\"\\s*\\}").find(swift)?.groupValues?.get(1)
+        assertEquals("runnerTeamAddTitle(team: String)", teamTitle, body)
         assertEquals("No coding CLI signed in", RunnerCopy.NO_CLI_SIGNED_IN_SHORT)
         assertEquals("No coding CLI is signed in", RunnerCopy.NO_CLI_SIGNED_IN)
         assertEquals(", ", RunnerCopy.NAMES_COMMA)

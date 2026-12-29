@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -156,6 +159,27 @@ func TestEveryGuideStepIsACatalogOperation(t *testing.T) {
 	enum := mcpToolProps(toolDescriptors(false, false), "guide")["topic"].(map[string]interface{})["enum"]
 	if !reflect.DeepEqual(enum, guideTopicIDs()) {
 		t.Errorf("the guide tool's topic enum %v is not the guide's topics %v", enum, guideTopicIDs())
+	}
+}
+
+// The guide index lists the deploy/preview route that sends an agent to Orbit Cloud hosting.
+func TestGuideIndexListsThePreviewAndHostRoute(t *testing.T) {
+	facts := guideFacts{context: guideContext{Surface: "mcp", Orchestration: true, Watches: true, Wiki: true}}
+	answer, err := guideAnswer(facts, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var route *guideRouteView
+	for i, r := range answer.(guideIndexDocument).Routes {
+		if r.Route == "R1.16" {
+			route = &answer.(guideIndexDocument).Routes[i]
+		}
+	}
+	if route == nil {
+		t.Fatal("the guide's index has no route R1.16")
+	}
+	if route.Topic != "service" || strings.Join(route.Operations, ",") != "sandbox_expose,service_create,service_deploy" {
+		t.Fatalf("R1.16 = %+v", *route)
 	}
 }
 
@@ -352,4 +376,137 @@ func TestGuideSandboxesTopicFormatsSandboxesEnabledLink(t *testing.T) {
 	if strings.Contains(text, "at orbit-settings:sandboxesEnabled") {
 		t.Errorf("sandboxes topic still contains bare orbit-settings:sandboxesEnabled URI:\n%s", text)
 	}
+}
+
+// The sandbox topic's two ways to show the user a web app, and who it says can open the link.
+func TestGuideSandboxTopicHasTheTwoPreviewRecipes(t *testing.T) {
+	topic := guideTopicByID("sandbox")
+	rules := strings.Join(topic.Rules, "\n")
+	inOrder := func(name, recipe string, steps ...string) {
+		t.Helper()
+		if !strings.Contains(rules, recipe) {
+			t.Errorf("the sandbox topic does not carry the %s recipe", name)
+		}
+		if strings.Contains(recipe, "seed checkout") || strings.Contains(recipe, "seed: checkout") {
+			t.Errorf("the %s recipe seeds the checkout: %s", name, recipe)
+		}
+		at := 0
+		for _, step := range steps {
+			i := strings.Index(recipe[at:], step)
+			if i < 0 {
+				t.Errorf("the %s recipe lacks %q, or has it out of order: %s", name, step, recipe)
+				return
+			}
+			at += i + len(step)
+		}
+	}
+	inOrder("static", staticPreviewRecipe, "build it on this machine", "sandbox_create with no seed", "copy only the build output",
+		"orbit sandbox cp dist <id>:/work", "sandbox_expose with port 8080", "python3 -m http.server 8080 --directory /work/dist")
+	inOrder("server", serverPreviewRecipe, "sandbox_create with no seed", "without .env and .git", "--exclude='.env*' --exclude=.git",
+		"install and build inside the sandbox", "one start script", "starts the database, then runs the server", "sandbox_expose", "that script as the command")
+	for _, want := range []string{"\"Only you can open this link, signed in to Orbit.\"", "Call a link public only when a tool result says",
+		"PREVIEW_PUBLIC_OFF", "never a localhost link", previewCommandSecretAdvice} {
+		if !strings.Contains(rules, want) {
+			t.Errorf("the sandbox topic's rules do not say %q", want)
+		}
+	}
+	if strings.Contains(rules, "unless the owner approves public access") {
+		t.Error("the sandbox topic still promises public access for the owner's approval")
+	}
+}
+
+// liveEditCommand is the start command of the guide's live-edit recipe.
+const liveEditCommand = "exec env CHOKIDAR_USEPOLLING=1 CHOKIDAR_INTERVAL=300 __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=.orbitd.app " +
+	"node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173 --strictPort"
+
+// The sandbox topic's live-edit recipe: what the check of a mounted worktree proved necessary, in the order it is done, and
+// what ends it. The live test of 2026-12-29 took the text as it stands here.
+func TestGuideSandboxTopicHasTheLiveEditRecipe(t *testing.T) {
+	topic := guideTopicByID("sandbox")
+	for _, recipe := range []string{liveEditRecipe, liveEditRecovery} {
+		if !slices.Contains(topic.Rules, recipe) {
+			t.Errorf("the sandbox topic does not carry %q", recipe)
+		}
+	}
+	if !slices.Contains(topic.Asks, "I want to see my changes as I edit.") {
+		t.Error("the sandbox topic does not list the person's own words for a live edit")
+	}
+	inOrder := func(name, text string, steps ...string) {
+		t.Helper()
+		at := 0
+		for _, step := range steps {
+			i := strings.Index(text[at:], step)
+			if i < 0 {
+				t.Errorf("the live-edit %s lacks %q, or has it out of order: %s", name, step, text)
+				return
+			}
+			at += i + len(step)
+		}
+	}
+	inOrder("recipe", liveEditRecipe,
+		"see changes as they are made", "for a finished result use the recipes above",
+		"first look for secret files", "ignored ones too", "sandbox_create with no seed",
+		"sandbox_mount with readOnly true", "local [`APP/node_modules`]", "exclude [`.env`, `.env.*`, `*.pem`, `*.key`]", "every other secret file found, by name",
+		"install with bg_run {sandbox}", "npm ci", "sandbox_expose with port 5173", "command `"+liveEditCommand+"`",
+		"No file events reach a mount", "1000 for a large app", "are Vite's", "another dev server its own polling and allowed-host settings",
+		"Never run `python3 -m http.server` on a mount")
+	inOrder("recovery", liveEditRecovery, "sandbox stops", "a run fails for good", "the session ends",
+		"sandbox_wake if stopped", "sandbox_mount and sandbox_expose", "no reinstall", "Tell the user so in one sentence")
+	// What the recipe leaves to the rule every recipe shares.
+	rules := strings.Join(topic.Rules, "\n")
+	for _, want := range []string{"In every recipe", previewCommandSecretAdvice, "The link is owner-only."} {
+		if !strings.Contains(rules, want) {
+			t.Errorf("the sandbox topic's rules do not say %q", want)
+		}
+	}
+	if !strings.Contains(cloudLocalhostInstructionLine, "live-edit recipe in guide topic sandbox") {
+		t.Error("the Cloud runner line does not point to the live-edit recipe")
+	}
+}
+
+// The recipe's search for secret files finds each kind by name, in the worktree and ignored alike, and passes the rest.
+func TestLiveEditSecretSearchFindsSecretFilesByName(t *testing.T) {
+	command := regexp.MustCompile("`(find [^`]+)`").FindStringSubmatch(liveEditRecipe)
+	if command == nil {
+		t.Fatalf("the recipe gives no find command: %s", liveEditRecipe)
+	}
+	if _, err := exec.LookPath("sh"); err != nil || runtime.GOOS == "windows" {
+		t.Skip("needs a POSIX shell")
+	}
+	dir := t.TempDir()
+	secret := []string{".env", ".env.local", "app/prod.env", "app/credentials.json", "app/client_secret.json", "app/.npmrc", "app/server.pem", "app/server.key", "app/cert.p12", "app/token.txt"}
+	for _, file := range append([]string{"app/main.jsx", "app/index.html", "app/node_modules/x/.env"}, secret...) {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, file)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, file), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("sh", "-c", command[1])
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := strings.Split(strings.ReplaceAll(strings.TrimSpace(string(out)), "./", ""), "\n")
+	slices.Sort(found)
+	slices.Sort(secret)
+	if !slices.Equal(found, secret) {
+		t.Errorf("the search found %v, want %v", found, secret)
+	}
+}
+
+// The sandbox topic, the longest a preview's agent reads, comes back whole on both doors.
+func TestGuideSandboxTopicFitsOneAnswer(t *testing.T) {
+	catalogFullestCLIContext(t)
+	doc, err := guideAnswer(cliGuideFacts(discoveryLongExe), "sandbox")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkDiscoveryAnswer(t, "guide sandbox", raw)
 }

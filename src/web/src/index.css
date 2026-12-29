@@ -167,8 +167,7 @@
 }
 /* New session is a plain bordered button: in dark, blue already means the selected row, your own
    messages and links. */
-:root[data-theme='dark'] .session-new,
-:root[data-theme='dark'] .session-new.active {
+:root[data-theme='dark'] .session-new {
   background: transparent;
   border-color: var(--border);
   color: var(--text-1);
@@ -762,10 +761,11 @@ button.toast--pill:focus-visible {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 52px;
+  height: 56px;
   flex: none;
-  padding: 0 16px;
+  padding: 0 12px 0 8px;
 }
+/* The Mac's brand row still takes its sizes from these two (scripts/gen-mac-tokens.mjs); nothing here draws them. */
 .tp-brand-logo {
   font-size: 22px;
   line-height: 1;
@@ -1503,6 +1503,12 @@ button.toast--pill:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: -2px;
 }
+.tp-user-mark {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  color: var(--text-1);
+}
 .tp-user-name {
   flex: 1;
   min-width: 0;
@@ -1823,8 +1829,6 @@ button.toast--pill:focus-visible {
   }
   .app-nav.collapsed .tp-scroll,
   .app-nav.collapsed .tp-resizer,
-  .app-nav.collapsed .tp-brand-logo,
-  .app-nav.collapsed .tp-brand-name,
   .app-nav.collapsed .tp-user-name {
     display: none;
   }
@@ -1841,9 +1845,13 @@ button.toast--pill:focus-visible {
   .app-nav.collapsed .tp-rail::-webkit-scrollbar {
     display: none;
   }
+  /* The account's mark over the button: its shape and colour still say whose account this is. */
   .app-nav.collapsed .tp-brand {
+    flex-direction: column;
     justify-content: center;
-    padding: 0;
+    gap: 2px;
+    height: auto;
+    padding: 6px 0 0;
   }
   .app-nav.collapsed .tp-collapse-btn {
     margin-left: 0;
@@ -3411,6 +3419,7 @@ button.toast--pill:focus-visible {
   border-radius: 8px;
   background: var(--brand-tint);
   color: var(--brand);
+  font: inherit;
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
@@ -3430,13 +3439,35 @@ button.toast--pill:focus-visible {
   color: var(--brand);
   opacity: 0.6;
 }
-.session-new.active {
-  background: var(--brand-tint);
-  border-color: var(--brand-border);
+.session-col-head:has(.session-new) {
+  container: session-head / inline-size;
 }
-/* Search row. Shaped like the field it opens instead of a bare magnifier, so it reads as
-   "search" without a tooltip, and full-width so it's a real target on touch — the one place
-   ⌘K can't be pressed. Sits under New session and stays quiet: same column, lower priority. */
+.session-col-head .session-new {
+  height: 32px;
+  margin: 0 0 0 auto;
+  gap: 5px;
+  padding: 0 9px;
+  background: var(--brand-strong);
+  border-color: transparent;
+  color: var(--on-brand, #fff);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.session-col-head .session-new:hover {
+  background: var(--brand);
+}
+.session-col-head .session-new-kbd {
+  margin-left: 3px;
+  color: inherit;
+  opacity: 1;
+}
+@container session-head (width < 360px) {
+  .session-new-kbd { display: none; }
+}
+@container session-head (width < 255px) {
+  .session-new-label { display: none; }
+  .session-new { width: 32px; justify-content: center; }
+}
 /* Rows picked with Shift/⌘-click (docs/mocks/session-multi-select-trash): the bar in the search field's place,
    and the picked rows tinted as the open one is. */
 .session-picked-bar {
@@ -3495,13 +3526,24 @@ button.toast--pill:focus-visible {
 .session-trash-empty:hover {
   text-decoration: underline;
 }
+.session-search-row {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  margin: 0 0 8px;
+  container: search-row / inline-size;
+}
+.session-col-head:has(.session-new) + .session-search-row {
+  margin-top: 6px;
+}
 .session-search {
+  container: session-search / inline-size;
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex: none;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
   height: 34px;
-  margin: 0 0 8px;
   padding: 0 8px;
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
@@ -3564,6 +3606,7 @@ button.toast--pill:focus-visible {
   font-size: 10px;
 }
 .session-search-kbd {
+  white-space: nowrap;
   margin-left: auto;
   padding: 1px 6px;
   border: 1px solid var(--border);
@@ -3582,6 +3625,17 @@ button.toast--pill:focus-visible {
      surface a stray horizontal scrollbar along the bottom. Pin it hidden — a vertical
      list never scrolls sideways (titles/previews already ellipsize). */
   overflow-x: hidden;
+}
+/* Where the scrollbar takes its 8px (the ::-webkit-scrollbar rules at the top), it stands in the column's
+   right gutter rather than in the rows, so the rows end where the head's buttons do. The room is kept on a
+   list too short to scroll as well, or its rows would run past them. */
+@media (hover: hover) and (pointer: fine) {
+  @supports selector(::-webkit-scrollbar) {
+    .session-col > .session-col-list {
+      margin-right: -8px;
+      scrollbar-gutter: stable;
+    }
+  }
 }
 /* Recency ("Today", "2–7 days ago", …) / tag section headings over the rows below them.
    Sticky so the heading of the group being scrolled through stays legible, and light enough
@@ -3682,6 +3736,27 @@ button.toast--pill:focus-visible {
 .session-scope-menu .anticon {
   font-size: 10px;
   color: var(--text-4);
+}
+.session-search-row .session-scope-menu {
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-1);
+  white-space: nowrap;
+}
+.session-search-row .anticon-filter {
+  font-size: 13px;
+  color: var(--text-2);
+}
+@container search-row (width < 290px) {
+  .session-scope-menu .anticon-filter { display: none; }
+}
+@container session-search (width < 185px) {
+  .session-search-kbd { display: none; }
+}
+@container session-search (width < 75px) {
+  .session-search-label { position: absolute; width: 1px; clip-path: inset(50%); }
+  .anticon-search { margin: auto; }
 }
 .session-scope-menu:hover {
   background: var(--bg-sunken);
@@ -4158,6 +4233,12 @@ button.toast--pill:focus-visible {
   max-height: 480px;
 }
 .job-out-line {
+  --ansi-1: var(--error);
+  --ansi-2: var(--success);
+  --ansi-3: var(--warning);
+  --ansi-4: var(--brand-strong);
+  --ansi-5: #8a3ffc;
+  --ansi-6: #0b7285;
   min-height: 17.6px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -4165,6 +4246,28 @@ button.toast--pill:focus-visible {
 .job-out-line:last-child {
   color: var(--text-1);
 }
+/* The colours a program printed (lib/ansi.ts): the terminal's eight, and grey, in this theme's own. */
+[data-theme='dark'] .job-out-line {
+  --ansi-5: #c39bff;
+  --ansi-6: #4fc3d9;
+}
+.ansi-fg-0, .ansi-fg-7 { color: var(--text-1); }
+.ansi-fg-1 { color: var(--ansi-1); }
+.ansi-fg-2 { color: var(--ansi-2); }
+.ansi-fg-3 { color: var(--ansi-3); }
+.ansi-fg-4 { color: var(--ansi-4); }
+.ansi-fg-5 { color: var(--ansi-5); }
+.ansi-fg-6 { color: var(--ansi-6); }
+.ansi-fg-8 { color: var(--text-3); }
+[class*='ansi-bg-'] { border-radius: 3px; background: var(--text-2); color: var(--bg-raised); }
+.ansi-bg-1 { background: var(--ansi-1); }
+.ansi-bg-2 { background: var(--ansi-2); }
+.ansi-bg-3 { background: var(--ansi-3); }
+.ansi-bg-4 { background: var(--ansi-4); }
+.ansi-bg-5 { background: var(--ansi-5); }
+.ansi-bg-6 { background: var(--ansi-6); }
+.ansi-bold { font-weight: 600; }
+.ansi-dim { opacity: 0.7; }
 .job-out-note,
 .job-out-alike,
 .job-out-fold {
@@ -6751,6 +6854,16 @@ button.toast--pill:focus-visible {
   flex: none; margin-left: 6px; padding: 0 6px; border-radius: 4px; font-size: 11px; line-height: 16px;
   background: var(--brand-tint); color: var(--brand); white-space: nowrap;
 }
+/* A session opened from Feishu or DingTalk (docs/mocks/session-chat-origin): grey, as blue is running. */
+.session-origin-tag:is([data-origin='FEISHU'], [data-origin='DINGTALK']) { background: var(--bg-hover-strong); color: var(--text-2); }
+.session-chat-badge {
+  display: inline-block; flex: none; box-sizing: border-box; max-width: 240px; height: 20px; padding: 0 8px;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--bg-subtle); color: var(--text-2);
+  font-size: 11.5px; font-weight: 500; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.session-chat-badge-row { padding-top: 12px; }
+.session-answers-to { display: flex; gap: 6px; margin-bottom: 8px; padding: 0 2px; color: var(--text-2); font-size: 12px; line-height: 1.45; }
+.session-answers-to b { color: var(--text-1); font-weight: 600; overflow-wrap: anywhere; }
 .session-merge-badge {
   flex: none;
   font-size: 12.5px;
@@ -7477,7 +7590,7 @@ button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
 .session-folder-head + .session-folder-error {
   margin: -4px 0 6px 30px;
 }
-/* A folder's page: back to the list · the folder, over the workspace it is in · its ⋯. */
+/* A folder's page: back to the list · the folder, over the workspace it is in. */
 .session-folder-head {
   gap: 4px;
 }
@@ -7512,16 +7625,13 @@ button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
   flex-direction: column;
   min-width: 0;
 }
-/* A folder's `N waiting` sits beside its title, as it does beside the workspace's; Open keeps the right edge
-   by its own auto margin. While the name is being edited, the field keeps the whole row. */
+/* A folder's `N waiting` sits beside its title, as it does beside the workspace's; New session keeps the right
+   edge by its own auto margin. While the name is being edited, the field keeps the whole row. */
 .session-folder-titles:has(+ .session-waiting-chip):not(:has(.folder-name-input)) {
   flex: 0 1 auto;
 }
 .session-folder-titles + .session-waiting-chip {
   margin-left: 6px;
-}
-.session-folder-head .session-scope-menu ~ .session-folder-head-more {
-  margin-left: 0;
 }
 .session-folder-title {
   font-size: 15px;
@@ -8218,8 +8328,9 @@ button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
    row of controls pinned to its foot (`.composer-toolbar`), so the text grows upward and never
    moves the `+` or Send. 24px corners, and 24px is also where everything inside starts: the
    corner's curve meets the straight edge 24px in, and the thumbnails, the text and the `+`'s left
-   arm all begin on that line (see `.composer-field` and `.composer-toolbar`). Focus deepens
-   the rim instead of turning it blue: the only coloured rim a composer has is shell mode's.
+   arm all begin on that line (see `.composer-field` and `.composer-toolbar`). Focus leaves
+   the rim as it is, so two composers side by side (a session's and the Assistant's) always match:
+   the caret says where typing goes, and the only rim that differs is shell mode's.
    Its edge is the panels' (docs/mocks/composer-shadow, option 3): the subtle rim and the panel
    elevation, which is no shadow below the drawer breakpoint, where `--panel-shadow` is unset. */
 .composer-box {
@@ -8232,19 +8343,10 @@ button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
   box-shadow: var(--panel-shadow);
   transition: border-color 0.15s;
 }
-.composer-box:focus-within,
-/* Its `+`, its model control or one of its pickers open: focus is in that control's popup, still the
-   box's own, so the box keeps the rim it had when the control was pressed. */
-.composer-box:has(.composer-attach-btn[data-popup-open], .composer-model-chip[data-popup-open], .orbit-select[data-open]) {
-  border-color: color-mix(in srgb, var(--text-1) 28%, var(--border));
-}
-/* `!cmd` shell mode: the whole box reads as a command line, not a message box. Unlike the
-   focus rim above this holds whether or not the composer is focused — the mode is a property
-   of the draft, so clicking away and back must not make it look like an ordinary message
-   again. Listed after :focus-within (equal specificity) so it wins over the focused rim. */
-.composer-box-shell,
-.composer-box-shell:focus-within,
-.composer-box-shell:has(.composer-model-chip[data-popup-open], .orbit-select[data-open]) {
+/* `!cmd` shell mode: the whole box reads as a command line, not a message box. This holds whether
+   or not the composer is focused — the mode is a property of the draft, so clicking away and back
+   must not make it look like an ordinary message again. */
+.composer-box-shell {
   border-color: var(--error);
 }
 /* The messages nothing has read yet (PendingTray), one row each (docs/mocks/steer-tray): the band's
@@ -8631,8 +8733,8 @@ button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
   -webkit-text-fill-color: var(--text-1);
 }
 /* A borderless textarea has its own brand-coloured `:focus-visible` outline. Inside the composer
-   that paints a second blue ring around the textarea, nested inside the box's own `:focus-within`
-   border — one focus affordance, drawn twice. The box border stays; this one goes. */
+   that paints a blue ring around the textarea, nested inside the box's own border. The composer
+   shows focus by its caret alone, so this one goes. */
 .composer-field textarea.orbit-textarea:focus-visible {
   outline: none;
 }
@@ -9261,8 +9363,8 @@ button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
 .composer-model-chip.is-smart .composer-model-name {
   color: var(--brand-strong);
 }
-/* A free-model trial session (board free-model-trial/01 ③): "<label> · Free trial" on a green ground, for the
-   whole session, so weaker results are understood. */
+/* A free-model trial session (board free-model-trial/01 ③): "<label> · Free trial" on a green ground, while
+   it runs a free model, so weaker results are understood. */
 .composer-model-chip.is-free-trial {
   border: 1px solid var(--success-border);
   background: var(--success-bg);
@@ -14135,6 +14237,9 @@ a.md-reference:hover .md-reference-name {
    specificity war .rsi-btn-alt lost once already. */
 .chat-quota[data-needs-you='true'] .chat-quota-retry:not([data-primary='true']) {
   background: var(--bg-base);
+}
+a.chat-quota-retry {
+  text-decoration: none;
 }
 .chat-quota-retry:hover {
   border-color: var(--brand-border);
@@ -22323,7 +22428,7 @@ a.evidence-decision-receipt-title:hover {
 .guest-composer-wrap.is-dragging .composer-box {
   border-color: var(--brand);
 }
-/* One read-only limits line in SessionComposer's guest role (project 3504qZwKVUy7ccEQYo3HR, D3). */
+/* One read-only limits line in SessionComposer's guest and assistant roles (project 3504qZwKVUy7ccEQYo3HR, D3). */
 .composer-guest-limits {
   flex: 1;
   min-width: 0;
@@ -22334,6 +22439,15 @@ a.evidence-decision-receipt-title:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* With no leading attach button (the Assistant's role), start on the text's 24px line (1px border + toolbar padding + left pad). */
+.composer-toolbar > .composer-guest-limits:first-child {
+  padding-left: 9.57px;
+}
+@media (max-width: 600px) {
+  .composer-toolbar > .composer-guest-limits:first-child {
+    padding-left: 11.57px;
+  }
 }
 /* Opt-in Reply action on transcript messages when TranscriptReplyCtx is provided (guest view). */
 .chat-assistant-reply-wrap {
@@ -23977,7 +24091,8 @@ a.evidence-decision-receipt-title:hover {
   gap: 16px;
   margin: 10px 0 16px;
 }
-.pool-danger {
+.pool-danger,
+.pool-move {
   margin-top: 16px;
 }
 
@@ -25422,6 +25537,11 @@ a.evidence-decision-receipt-title:hover {
   color: var(--brand);
   text-decoration: none;
 }
+.np-audience {
+  margin: 12px 0 0;
+  color: var(--text-3);
+  font-size: 13px;
+}
 .np-note {
   margin-top: 9px;
   padding: 4px 10px;
@@ -25885,15 +26005,19 @@ a.evidence-decision-receipt-title:hover {
   font-weight: 600;
   color: var(--text-2);
 }
-.project-details-nav a {
+.project-details-nav a,
+.project-details-nav button {
   padding: 3px 10px;
   border: 1px solid var(--border-subtle);
   border-radius: 7px;
   background: var(--bg-raised);
   color: var(--text-2);
+  font: inherit;
   text-decoration: none;
+  cursor: pointer;
 }
-.project-details-nav a:hover {
+.project-details-nav a:hover,
+.project-details-nav button:hover {
   color: var(--text-1);
 }
 .project-details-anchor {
@@ -28057,6 +28181,10 @@ a.evidence-decision-receipt-title:hover {
 }
 .feishu-agent-setup {
   margin-bottom: 16px;
+}
+/* Under a request to approve: the settings pages take a card's own margin away. */
+.feishu-setup-approval + .feishu-agent-setup {
+  margin-top: 28px;
 }
 .feishu-agent-launch {
   display: flex;
@@ -35605,6 +35733,11 @@ td > .routing-report-tier + .model-routing-flag {
   font-size: 12px;
   color: var(--text-3);
 }
+.re-health-text a {
+  color: var(--brand);
+  text-decoration: none;
+  white-space: nowrap;
+}
 .re-health-text.needs-action {
   color: var(--orange, #d46b08);
 }
@@ -35827,17 +35960,24 @@ td > .routing-report-tier + .model-routing-flag {
   }
   /* Shell-level columns beside the main view sit directly on the canvas. */
   .app-shell > .task-detail-panel.panel,
+  .app-shell > .project-task-slot,
   .settings-shell:not(.settings-shell--narrow) > .settings-main,
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel, .app-panel),
   .app-shell > .app-html-column {
     margin: var(--panel-gap) var(--panel-gap) var(--panel-gap) 0;
   }
   .app-shell > .task-detail-panel.panel,
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
+  .app-shell > .project-task-slot,
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel, .app-panel),
   .app-shell > .app-html-column {
     height: auto;
   }
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
+  .app-shell > .project-task-slot {
+    display: flex;
+    min-height: 0;
+  }
+  .app-shell :is(.help-drawer, .guide-panel),
+  .settings-shell:not(.settings-shell--narrow) > :is(.help-drawer, .guide-panel, .app-panel),
   .app-shell > .app-html-column {
     overflow: hidden;
   }
@@ -35887,16 +36027,18 @@ td > .routing-report-tier + .model-routing-flag {
        few frames and then a ghost of the panel, which read as the page flickering (owner 11-27). */
     animation: none;
   }
-  /* Over an open project column it draws inside that column (docs/mocks/right-panel-stack, owner 11-29): the
-     column's own box, width and divider stay, so going from the coordinator to a run moves nothing. */
-  .app-shell .session-project-column.is-task-host {
-    padding: 0;
+  /* Over an open right-hand column it draws inside that column (docs/mocks/right-panel-stack, owner 11-29): the
+     column's own width and divider stay, and a portalled Help drawer or Assistant panel takes its full frame. */
+  .app-shell :is(.session-col, .app-html-column).is-task-host:not(.panel--float):has(> .session-project-task-host > :is(.help-drawer, .guide-panel)) {
+    border: 0;
+    background: none;
+    box-shadow: none;
   }
-  .app-shell .session-project-task-host {
-    display: flex;
-    flex: 1;
-    min-height: 0;
-    min-width: 0;
+  .settings-shell .app-panel.is-task-host > .session-project-task-host > :is(.help-drawer, .guide-panel),
+  .app-shell :is(.session-col, .app-html-column).is-task-host.panel--float > .session-project-task-host > :is(.help-drawer, .guide-panel) {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
   }
   .app-shell .project-task-panel.is-docked.is-in-column > .task-detail-panel {
     flex: 1;
@@ -35909,6 +36051,33 @@ td > .routing-report-tier + .model-routing-flag {
     box-shadow: none;
     background: none;
   }
+}
+
+/* In the project column the column itself stays, so a landing's details, or a task the reader pressed, slide into its
+   list's place, and "‹" slides the list back in from the other side. A task the page shows by itself (its own run's
+   conversation) does not move: it would on every switch of conversation. */
+@media (min-width: 961px) and (prefers-reduced-motion: no-preference) {
+  .app-shell .project-task-panel.is-docked.is-in-column > .landing-details-panel,
+  .app-shell .project-task-panel.is-docked.is-in-column.is-pressed-open > .task-detail-panel {
+    animation: tdp-slide-in 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .app-shell .session-project-column.is-back-to-list > * {
+    animation: column-list-return 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+}
+@keyframes column-list-return {
+  from { transform: translateX(-24px); opacity: 0; }
+}
+
+.app-shell :is(.session-col, .app-html-column).is-task-host {
+  padding: 0;
+  overflow: hidden;
+}
+:is(.app-shell, .settings-shell) .session-project-task-host {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
 }
 
 /* Keep the desktop values first for gen-mac-tokens, then flatten mobile panels. */
@@ -36040,6 +36209,21 @@ td > .routing-report-tier + .model-routing-flag {
   align-items: center;
   gap: 8px;
   margin-left: auto;
+}
+.sandbox-preview-progress {
+  color: var(--text-2);
+}
+.sandbox-preview-note {
+  flex-basis: 100%;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.sandbox-preview-note.is-error {
+  color: var(--error);
+}
+/* A table wider than its card (a phone) scrolls sideways inside it, not the whole page. */
+.admin-previews-scroll {
+  overflow-x: auto;
 }
 .admin-previews-table {
   width: 100%;

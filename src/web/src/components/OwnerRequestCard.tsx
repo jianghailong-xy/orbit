@@ -56,10 +56,13 @@ import { accountSecretsQuery, ownerRequestsQuery, runnersQuery } from '../lib/qu
 import { openRunnerBrowserTab } from '../lib/runnerBrowser';
 import { WIKI_CREATE_NOT_HERE, wikiCreateCardFacts } from '../lib/wikiStart';
 import { linkId, sameResourceId } from '../lib/watches';
+import { useTeam } from '../lib/accounts';
+import { AnsweredBy, answersToMe, useAnswersToAnother, useWaitingOn } from './accounts/WorkInCharge';
 import { CardActionButton, CardActions } from './CardAction';
-import { QuestionOptions, optionIndex, type Choice } from './CoordinatorQuestionCard';
+import { QuestionOptions, RecordOption, optionIndex, type Choice } from './CoordinatorQuestionCard';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import Markdown from './Markdown';
+import { OwnerRequestDetails } from './OwnerRequestDetails';
 import { MarkdownImage, MarkdownLink, transcriptUrlTransform, type TranscriptInsert } from './Transcript';
 import { RefusedAnswerFoot, useOwnerCardTranslation } from './TranslationParts';
 import { Alert } from './ui/Alert';
@@ -73,7 +76,7 @@ import { WikiCreateDialog, sameId, useWikiWorkspaceChoices } from './WikiSetUpDi
 import { ScheduleWaitingCard, isScheduleWaitingKind } from './ScheduleWaitingCard';
 import { ConditionWaitingCard, isConditionWaitingKind } from './ConditionWaitingCard';
 import { SettingsChangeCard, SettingsChangeFolded } from './SettingsChangeCard';
-import { LandingPolicyChangeCard, LandingPolicyChangeFolded } from './LandingPolicyChangeCard';
+import { LandingPolicyChangeAsked, LandingPolicyChangeCard, LandingPolicyChangeFolded } from './LandingPolicyChangeCard';
 import { ProjectReopenCard, ProjectReopenFolded } from './ProjectReopenCard';
 import './OwnerRequest.css';
 import { useMachineName } from '../lib/managedRunner';
@@ -82,7 +85,7 @@ import { useMachineName } from '../lib/managedRunner';
  * What a session asked the owner to do, as a card in the conversation that asked and in the
  * "Waiting on you" inbox: one component reading one door (`/owner-requests`), so the two cannot say
  * different things. Pending it is the whole request; once it has ended it is one line saying how,
- * who and when, at the same place.
+ * who and when, at the same place, with what was asked folded under it.
  */
 
 type TranslateFn = LocaleContextValue['t'];
@@ -342,6 +345,111 @@ function Steps({ steps }: { steps: readonly OwnerRequestStep[] }): JSX.Element {
         );
       })}
     </ol>
+  );
+}
+
+/** The agent's reason. A sign-in's is quoted as its own words, with the session that asked and what signing in means. */
+function RequestWhy({ request }: { request: OwnerRequest }): JSX.Element {
+  const { t } = useLocale();
+  const signIn = browserSignInCopy(t);
+  return request.kind === 'BROWSER_SIGN_IN' ? (
+    // The agent's reason, quoted as its own words; the session that asked; what signing in here means.
+    <>
+      <div className="owner-request-why">{t('sessions.ownerRequestQuoted', { text: request.why })}</div>
+      {request.askedBySessionTitle?.trim() ? (
+        <p className="owner-request-notice">{signIn.fromSession(request.askedBySessionTitle.trim())}</p>
+      ) : null}
+      <p className="owner-request-notice">{signIn.note}</p>
+    </>
+  ) : (
+    <div className="owner-request-why md">
+      <Markdown
+        remarkPlugins={[remarkGfm]}
+        rehypePlugins={[rehypeCodeWords, rehypeReferenceGaps]}
+        urlTransform={transcriptUrlTransform}
+        components={{ a: MarkdownLink, img: MarkdownImage }}
+      >
+        {request.why}
+      </Markdown>
+    </div>
+  );
+}
+
+/** What the request holds up, and where a key goes and when it is removed. */
+function RequestFacts({ request, runner }: { request: OwnerRequest; runner: string }): JSX.Element | null {
+  const { t } = useLocale();
+  const keys = multiSecretKeys(request);
+  return request.blocksTaskIds.length > 0 || request.secretSpec ? (
+    <dl className="owner-request-facts">
+      {request.blocksTaskIds.length > 0 ? (
+        <Fact label={t('sessions.ownerRequestHoldingUp')}><HoldingUp taskIds={request.blocksTaskIds} /></Fact>
+      ) : null}
+      {request.secretSpec ? (
+        <>
+          <Fact label={t('sessions.ownerRequestDeliveredTo')}>
+            <Destination keys={keys ?? [request.secretSpec]} runner={runner} />
+          </Fact>
+          <Fact label={t('sessions.ownerRequestRemoved')}>
+            {t(request.secretScope === 'SESSION' ? 'sessions.ownerRequestRemovedWithSession' : 'sessions.ownerRequestRemovedWithTask')}
+          </Fact>
+        </>
+      ) : null}
+    </dl>
+  ) : null;
+}
+
+/**
+ * What an ended request asked, to read again: the card's own parts with nothing left to press but a step's Copy and
+ * Open. A decision's options are the coordinator question's record rows, the one picked ticked.
+ */
+function RequestAsked({ request: given, runner }: { request: OwnerRequest; runner: string }): JSX.Element {
+  const { t } = useLocale();
+  const translated = useOwnerCardTranslation(given.translation);
+  const request = shownRequest(given, translated.shown);
+  const options = request.options ?? [];
+  const picked = request.answer?.option;
+  const said = request.answer?.text?.trim() || null;
+  const git = request.kind === 'GIT_IDENTITY' ? (request.payload as GitIdentityPayload | null) : null;
+  return (
+    <>
+      {request.kind === 'LANDING_POLICY_CHANGE'
+        ? <LandingPolicyChangeAsked request={request} />
+        : <RequestWhy request={request} />}
+      {request.kind === 'CHANGE' && request.changeSpec ? (
+        <p className="owner-request-notice">
+          {changeCopy(t).setting(runner)}: {request.changeSpec.before} → {request.changeSpec.requested}
+        </p>
+      ) : null}
+      {git ? <p className="owner-request-notice">{gitIdentityCopy(t).where(git.runnerName, git.root)}</p> : null}
+      <RequestFacts request={request} runner={runner} />
+      {request.kind === 'WIKI_CREATE' ? <WikiCreateFacts request={request} /> : null}
+      {request.steps?.length ? <Steps steps={request.steps} /> : null}
+      {options.length > 0 ? (
+        <div>
+          {options.map((option, index) => (
+            <RecordOption
+              key={`${index}-${option.label}`}
+              label={option.label}
+              why={option.description}
+              recommended={index === request.recommendedOption}
+              chosen={index === picked}
+              said={index === picked ? said : null}
+              saidLabel={t('sessions.approvalCoordinatorYourNote')}
+            />
+          ))}
+          {picked === undefined && said ? (
+            <RecordOption label={t('sessions.approvalCoordinatorOther')} recommended={false} chosen said={said} saidLabel={null} />
+          ) : null}
+        </div>
+      ) : null}
+      {request.verifyHint ? <p className="owner-request-hint">{t('sessions.ownerRequestHowToCheck', { hint: request.verifyHint })}</p> : null}
+      {request.ifUnanswered ? (
+        <p className="owner-request-unanswered">
+          <strong>{t('sessions.ownerRequestIfNobodyAnswers')}</strong> {request.ifUnanswered}
+        </p>
+      ) : null}
+      {translated.foot}
+    </>
   );
 }
 
@@ -623,13 +731,18 @@ function RemindLater({ request, now }: { request: OwnerRequest; now: number }): 
 type ChatAbout = (request: OwnerRequest) => void;
 
 /** A pending request, whole. */
-export function OwnerRequestCard(props: {
+interface OwnerRequestCardProps {
   request: OwnerRequest;
   now?: number;
   onChat?: ChatAbout;
   /** The conversation drawing the card, so a PROJECT_REOPEN names its askers only outside the asking session. */
   viewedFromSessionId?: string | null;
-}): JSX.Element {
+}
+export function OwnerRequestCard(props: OwnerRequestCardProps): JSX.Element {
+  return <AnsweredBy decider={props.request.decider}><RequestCard {...props} /></AnsweredBy>;
+}
+
+function RequestCard(props: OwnerRequestCardProps): JSX.Element {
   const { t } = useLocale();
   // A scheduled task's items (failed, held, a run's approval, a run's wider envelope) are answered through the door of
   // what they point at, so they draw their own body in the same frame.
@@ -674,6 +787,8 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
   const qc = useQueryClient();
   const { t } = useLocale();
   const door = useSecretDoor(given);
+  const waitingOn = useWaitingOn();
+  const theirs = useAnswersToAnother();
   const translated = useOwnerCardTranslation(door.current.translation);
   const request = shownRequest(door.current, translated.shown);
   const [draft, setDraft] = useState<SecretDraft>(() => emptyDraft(request.secretSpec));
@@ -760,7 +875,7 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
     <section className="owner-request-card" id={`owner-request-${request.id}`} data-kind={request.kind}>
       <header className="owner-request-head">
         <span className="owner-request-dot" aria-hidden="true" />
-        <span className="owner-request-waiting">{t('sessions.ownerRequestWaitingOnYou')}</span>
+        <span className="owner-request-waiting">{waitingOn}</span>
         <span className="owner-request-age">
           {askedText(request, now, t)}{expiry ? ` · ${expiry}` : ''}
         </span>
@@ -771,56 +886,38 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
           <h3 className="owner-request-title">{ownerRequestDisplayTitle(request, t)}</h3>
           <span className="owner-request-kind">{kindTags(t)[request.kind]}</span>
         </div>
-        {request.kind === 'BROWSER_SIGN_IN' ? (
-          // The agent's reason, quoted as its own words; the session that asked; what signing in here means.
-          <>
-            <div className="owner-request-why">{t('sessions.ownerRequestQuoted', { text: request.why })}</div>
-            {request.askedBySessionTitle?.trim() ? (
-              <p className="owner-request-notice">{signIn.fromSession(request.askedBySessionTitle.trim())}</p>
-            ) : null}
-            <p className="owner-request-notice">{signIn.note}</p>
-          </>
-        ) : (
-          <div className="owner-request-why md">
-            <Markdown
-              remarkPlugins={[remarkGfm]}
-              rehypePlugins={[rehypeCodeWords, rehypeReferenceGaps]}
-              urlTransform={transcriptUrlTransform}
-              components={{ a: MarkdownLink, img: MarkdownImage }}
-            >
-              {request.why}
-            </Markdown>
-          </div>
-        )}
+        <RequestWhy request={request} />
         {request.kind === 'CHANGE' && request.changeSpec ? (
-          <ChangeSetting spec={request.changeSpec} value={maxValue} onValue={setMaxValue} />
+          theirs ? (
+            <fieldset disabled className="card-not-mine">
+              <ChangeSetting spec={request.changeSpec} value={maxValue} onValue={setMaxValue} />
+            </fieldset>
+          ) : (
+            <ChangeSetting spec={request.changeSpec} value={maxValue} onValue={setMaxValue} />
+          )
         ) : null}
         {request.kind === 'GIT_IDENTITY' && request.payload ? (
-          <GitIdentityForm
-            payload={request.payload as GitIdentityPayload}
-            name={gitName}
-            email={gitEmail}
-            onName={setGitName}
-            onEmail={setGitEmail}
-          />
+          theirs ? (
+            <fieldset disabled className="card-not-mine">
+              <GitIdentityForm
+                payload={request.payload as GitIdentityPayload}
+                name={gitName}
+                email={gitEmail}
+                onName={setGitName}
+                onEmail={setGitEmail}
+              />
+            </fieldset>
+          ) : (
+            <GitIdentityForm
+              payload={request.payload as GitIdentityPayload}
+              name={gitName}
+              email={gitEmail}
+              onName={setGitName}
+              onEmail={setGitEmail}
+            />
+          )
         ) : null}
-        {request.blocksTaskIds.length > 0 || request.secretSpec ? (
-          <dl className="owner-request-facts">
-            {request.blocksTaskIds.length > 0 ? (
-              <Fact label={t('sessions.ownerRequestHoldingUp')}><HoldingUp taskIds={request.blocksTaskIds} /></Fact>
-            ) : null}
-            {request.secretSpec ? (
-              <>
-                <Fact label={t('sessions.ownerRequestDeliveredTo')}>
-                  <Destination keys={keys ?? [request.secretSpec]} runner={runner} />
-                </Fact>
-                <Fact label={t('sessions.ownerRequestRemoved')}>
-                  {t(request.secretScope === 'SESSION' ? 'sessions.ownerRequestRemovedWithSession' : 'sessions.ownerRequestRemovedWithTask')}
-                </Fact>
-              </>
-            ) : null}
-          </dl>
-        ) : null}
+        <RequestFacts request={request} runner={runner} />
 
         {request.kind === 'WIKI_CREATE' ? <WikiCreateFacts request={request} /> : null}
         {request.kind === 'MANUAL_STEP' ? <Steps steps={request.steps ?? []} /> : null}
@@ -860,33 +957,69 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
                 <p className="owner-request-notice">{grantLine(grant!, runner, now, t)}</p>
               ) : null}
               {keys ? (
-                <SecretKeysEntry keys={keys} runner={runner} drafts={keyDrafts} onDrafts={setKeyDrafts} />
+                theirs ? (
+                  <fieldset disabled className="card-not-mine">
+                    <SecretKeysEntry keys={keys} runner={runner} drafts={keyDrafts} onDrafts={setKeyDrafts} />
+                  </fieldset>
+                ) : (
+                  <SecretKeysEntry keys={keys} runner={runner} drafts={keyDrafts} onDrafts={setKeyDrafts} />
+                )
               ) : (
-                <SecretEntry spec={request.secretSpec} runner={runner} draft={draft} onDraft={setDraft} />
+                theirs ? (
+                  <fieldset disabled className="card-not-mine">
+                    <SecretEntry spec={request.secretSpec} runner={runner} draft={draft} onDraft={setDraft} />
+                  </fieldset>
+                ) : (
+                  <SecretEntry spec={request.secretSpec} runner={runner} draft={draft} onDraft={setDraft} />
+                )
               )}
             </>
           )
         ) : null}
         {request.kind === 'DECISION' ? (
-          <div className="owner-request-decision">
-            <QuestionOptions
-              name={`owner-request-${request.id}`}
-              options={options}
-              recommendedOption={request.recommendedOption}
-              chosen={chosen}
-              onChoose={setChosen}
-            />
-            <Textarea
-              className="coordinator-question-free"
-              value={text}
-              maxLength={4000}
-              autoSize={{ minRows: 2, maxRows: 8 }}
-              placeholder={t(options.length === 0
-                ? 'sessions.ownerRequestYourAnswer'
-                : chosenOption !== null ? 'sessions.ownerRequestAddNote' : 'sessions.ownerRequestOwnAnswer')}
-              onChange={(event) => setText(event.target.value)}
-            />
-          </div>
+          theirs ? (
+            <fieldset disabled className="card-not-mine">
+              <div className="owner-request-decision">
+                <QuestionOptions
+                  name={`owner-request-${request.id}`}
+                  options={options}
+                  recommendedOption={request.recommendedOption}
+                  chosen={chosen}
+                  onChoose={setChosen}
+                />
+                <Textarea
+                  className="coordinator-question-free"
+                  value={text}
+                  maxLength={4000}
+                  autoSize={{ minRows: 2, maxRows: 8 }}
+                  placeholder={t(options.length === 0
+                    ? 'sessions.ownerRequestYourAnswer'
+                    : chosenOption !== null ? 'sessions.ownerRequestAddNote' : 'sessions.ownerRequestOwnAnswer')}
+                  onChange={(event) => setText(event.target.value)}
+                />
+              </div>
+            </fieldset>
+          ) : (
+            <div className="owner-request-decision">
+              <QuestionOptions
+                name={`owner-request-${request.id}`}
+                options={options}
+                recommendedOption={request.recommendedOption}
+                chosen={chosen}
+                onChoose={setChosen}
+              />
+              <Textarea
+                className="coordinator-question-free"
+                value={text}
+                maxLength={4000}
+                autoSize={{ minRows: 2, maxRows: 8 }}
+                placeholder={t(options.length === 0
+                  ? 'sessions.ownerRequestYourAnswer'
+                  : chosenOption !== null ? 'sessions.ownerRequestAddNote' : 'sessions.ownerRequestOwnAnswer')}
+                onChange={(event) => setText(event.target.value)}
+              />
+            </div>
+          )
         ) : null}
         {request.verifyHint ? <p className="owner-request-hint">{t('sessions.ownerRequestHowToCheck', { hint: request.verifyHint })}</p> : null}
         {translated.foot}
@@ -1183,6 +1316,7 @@ function AgentRequestResolved({ request: given, now }: { request: OwnerRequest; 
         {progress && via ? <Tooltip content={via} align="end"><span>{by}</span></Tooltip> : <span>{by}</span>}
         {progress ? <ResolutionProgressLine progress={progress} now={now} /> : via ? <span>{via}</span> : null}
       </span>
+      <OwnerRequestDetails><RequestAsked request={request} runner={runner} /></OwnerRequestDetails>
     </div>
   );
 }
@@ -1222,10 +1356,13 @@ export function useSessionOwnerRequestInserts(
 ): TranscriptInsert[] {
   const open = useQuery({ ...ownerRequestsQuery('open'), enabled: Boolean(sessionId) });
   const all = useQuery({ ...ownerRequestsQuery('all'), enabled: Boolean(sessionId) });
+  // In a shared conversation the cards of whoever is in charge of it are drawn too, with their buttons off.
+  const team = useTeam();
+  const theirs = useQuery({ ...ownerRequestsQuery('open', 'team'), enabled: Boolean(sessionId) && !!team });
   return useMemo(() => {
     if (!sessionId) return [];
     const byId = new Map<string, OwnerRequest>();
-    for (const request of [...(all.data?.requests ?? []), ...(open.data?.requests ?? [])]) {
+    for (const request of [...(all.data?.requests ?? []), ...(theirs.data?.requests ?? []), ...(open.data?.requests ?? [])]) {
       if (sameResourceId(request.askedBySessionId, sessionId)) byId.set(request.id, request);
     }
     // Oldest first — the read is newest first — so two filed between the same two events read in the order they were asked.
@@ -1249,7 +1386,7 @@ export function useSessionOwnerRequestInserts(
             element: <ConversationRequest request={request} onChat={onChat} />,
           }];
     });
-  }, [sessionId, placement, open.data, all.data, onChat]);
+  }, [sessionId, placement, open.data, all.data, theirs.data, onChat]);
 }
 
 /** One of this session's requests still waiting on its card, for the pinned strip to point at. */
@@ -1276,6 +1413,7 @@ export function useSessionOwnerRequestPointers(sessionId: string | null | undefi
     return (open.data?.requests ?? [])
       .filter((request) => sameResourceId(request.askedBySessionId, sessionId)
         && request.state === 'PENDING'
+        && answersToMe(request)
         && !((snoozes[request.id] ?? 0) > now)
         && Number.isFinite(Date.parse(request.createdAt)))
       .sort((x, y) => Date.parse(x.createdAt) - Date.parse(y.createdAt))
@@ -1293,7 +1431,7 @@ export function WaitingOnYouTaskBadge({ taskId }: { taskId: string }): JSX.Eleme
   const { t } = useLocale();
   const held = useQuery({
     ...ownerRequestsQuery('open'),
-    select: (data) => isTaskHeld(data.requests, taskId),
+    select: (data) => isTaskHeld(data.requests.filter(answersToMe), taskId),
   });
   return held.data ? <span className="owner-request-task-badge">{t('sessions.ownerRequestWaitingOnYou')}</span> : null;
 }

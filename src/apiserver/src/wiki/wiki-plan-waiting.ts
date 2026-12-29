@@ -1,6 +1,7 @@
 import { wikiSpaceSettings, type WikiPlanJob, type WikiPlanVersion } from '@orbit/shared';
 import { primaryAutoMachine } from '../workspaces/workspace-machine';
 import { PrismaService } from '../prisma/prisma.service';
+import { runnersIn } from '../runners/added-runner';
 import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
 import { wikiPlanJobRowOfSpace, wikiPlanJobStateOf } from './wiki-plan-job';
 
@@ -117,7 +118,7 @@ async function maintenanceRunnersOnline(
   const runnerIds = [...new Set(machines.flatMap((machine) => machine ? [machine.runnerId] : []))];
   const runners = runnerIds.length === 0
     ? []
-    : await prisma.runner.findMany({ where: { ownerId, id: { in: runnerIds } }, select: { id: true, status: true, ...RUNNER_BEATS } });
+    : await prisma.runner.findMany({ where: { ...runnersIn(ownerId), id: { in: runnerIds } }, select: { id: true, status: true, ...RUNNER_BEATS } });
   const runnerById = new Map(runners.map((runner) => [runner.id, runner]));
   const online = new Map<string, boolean>();
   for (const [spaceId, workspaceId] of named) {

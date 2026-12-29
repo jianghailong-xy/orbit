@@ -18,6 +18,8 @@ import io.orbitd.android.core.cards.OwnerRequests
 import io.orbitd.android.core.cards.ProjectReopenWords
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.core.cards.ProjectReopenFacts
+import io.orbitd.android.teams.AnswersToStrip
+import io.orbitd.android.teams.LocalCardAnswerer
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.launch
 
@@ -36,7 +38,10 @@ fun ProjectReopenCard(request: OwnerRequest, store: OwnerRequestStore, discuss: 
     val tag = "owner-request:${request.id}"
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     if (!request.pending) {
-        ProjectReopenFolded(request, tag)
+        Column(Modifier.fillMaxWidth()) {
+            ProjectReopenFolded(request, tag)
+            OwnerRequestDetails(tag) { ProjectReopenAsked(request, tag) }
+        }
         return
     }
     val scope = rememberCoroutineScope()
@@ -44,6 +49,7 @@ fun ProjectReopenCard(request: OwnerRequest, store: OwnerRequestStore, discuss: 
     var declining by remember(request.id) { mutableStateOf(false) }
     var reason by remember(request.id) { mutableStateOf("") }
     var busy by remember(request.id) { mutableStateOf(false) }
+    val answersHere = LocalCardAnswerer.current == null
     var failure by remember(request.id) { mutableStateOf<String?>(null) }
     val tone = LocalOrbitColors.current.needsYou
     Column(Modifier.fillMaxWidth().testTag(tag).background(tone.copy(alpha = 0.03f), RoundedCornerShape(12.dp))
@@ -51,15 +57,13 @@ fun ProjectReopenCard(request: OwnerRequest, store: OwnerRequestStore, discuss: 
         if (onProjectPage) Text(reopenWords.projectPageRow, Modifier.testTag("$tag:row-label"),
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = secondary)
         Text(reopenWords.heading(request.title), Modifier.testTag("$tag:title"), style = MaterialTheme.typography.titleMedium)
-        if (facts != null) Text(reopenWords.settledLine(facts.statusAtAsk, facts.settledAt), Modifier.testTag("$tag:settled"),
-            style = MaterialTheme.typography.bodySmall, color = secondary)
-        if (request.why.isNotEmpty()) Labelled(reopenWords.whyLabel, reopenWords.agentSays(request.why), "$tag:why")
-        facts?.plannedWork?.takeIf { it.isNotEmpty() }?.let { Labelled(reopenWords.plannedWorkLabel, it, "$tag:planned") }
+        ProjectReopenAsked(request, tag)
         val others = facts?.otherAskerTitles(request.askedBySessionId).orEmpty()
         listOfNotNull(if (onProjectPage) reopenWords.askedBy(request.askedBySessionTitle) else null, reopenWords.alsoAskedBy(others))
             .takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · "), Modifier.testTag("$tag:askers"), style = MaterialTheme.typography.labelMedium, color = secondary) }
         failure?.let { Text("${OwnerRequests.notRecorded}: $it", Modifier.testTag("$tag:error"), style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.error) }
+        AnswersToStrip()
         if (declining) {
             OutlinedTextField(reason, { reason = it.take(2000) }, Modifier.fillMaxWidth().testTag("$tag:reason"),
                 placeholder = { Text(reopenWords.declinePlaceholder) }, minLines = 2, maxLines = 6)
@@ -67,7 +71,7 @@ fun ProjectReopenCard(request: OwnerRequest, store: OwnerRequestStore, discuss: 
                 Button(onClick = {
                     busy = true; failure = null
                     scope.launch { failure = store.act { decline(request.id, reason.trim()) }; busy = false }
-                }, Modifier.testTag("$tag:decline-send"), enabled = reason.isNotBlank() && !busy) { Text(reopenWords.decline) }
+                }, Modifier.testTag("$tag:decline-send"), enabled = reason.isNotBlank() && !busy && answersHere) { Text(reopenWords.decline) }
                 TextButton(onClick = { declining = false }, Modifier.testTag("$tag:keep")) { Text(reopenWords.keep) }
             }
         } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -79,12 +83,23 @@ fun ProjectReopenCard(request: OwnerRequest, store: OwnerRequestStore, discuss: 
                     if (failure == null) reopened()
                     busy = false
                 }
-            }, Modifier.fillMaxWidth().testTag("$tag:primary"), enabled = !busy) { Text(reopenWords.reopen, fontWeight = FontWeight.Bold) }
+            }, Modifier.fillMaxWidth().testTag("$tag:primary"), enabled = !busy && answersHere) { Text(reopenWords.reopen, fontWeight = FontWeight.Bold) }
             OutlinedButton(onClick = { if (discuss != null) discuss(OwnerRequests.chatContext(request) + "\n\n") else declining = true },
-                Modifier.fillMaxWidth().testTag("$tag:chat"), enabled = !busy) { Text(reopenWords.chat) }
+                Modifier.fillMaxWidth().testTag("$tag:chat"), enabled = !busy && answersHere) { Text(reopenWords.chat) }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     }
+}
+
+/** What was asked: when the project was settled, the agent's reason, and the planned work. */
+@Composable
+private fun ProjectReopenAsked(request: OwnerRequest, tag: String) {
+    val reopenWords = ProjectReopenWords(LocalOrbitL10n.current)
+    val facts = remember(request) { ProjectReopenFacts.of(request) }
+    if (facts != null) Text(reopenWords.settledLine(facts.statusAtAsk, facts.settledAt), Modifier.testTag("$tag:settled"),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (request.why.isNotEmpty()) Labelled(reopenWords.whyLabel, reopenWords.agentSays(request.why), "$tag:why")
+    facts?.plannedWork?.takeIf { it.isNotEmpty() }?.let { Labelled(reopenWords.plannedWorkLabel, it, "$tag:planned") }
 }
 
 @Composable

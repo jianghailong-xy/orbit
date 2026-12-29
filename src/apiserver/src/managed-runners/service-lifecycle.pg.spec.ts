@@ -19,7 +19,7 @@ import { asTheApiServerSendsIt, POSTGRES, sandboxWorld } from '../test-support/s
 import { AdminController } from '../users/admin.controller';
 import type { Pod } from './kube-client';
 import { reviewServiceExecAdmission, reviewServiceExposePolicyAdmission, reviewServicePodAdmission } from './managed-runner-admission.controller';
-import { SERVICE_CONFIGURE_COMMAND, SERVICE_EXPORT_COMMAND, SERVICE_IMPORT_COMMAND, serviceCopyPodName, serviceRunPodName, serviceUnpackPodName } from './managed-service-pods';
+import { SERVICE_CONFIGURE_COMMAND, SERVICE_EXPORT_COMMAND, SERVICE_STATUS_COMMAND, serviceCopyPodName, serviceRunPodName, serviceUnpackPodName } from './managed-service-pods';
 import { SandboxControl } from './sandbox-control';
 import type { SandboxRuntime } from './sandbox-worker';
 import { ServiceLifecycle } from './service-lifecycle';
@@ -67,12 +67,18 @@ test('hosted services reconcile across cutover, Pod loss and account deletion', 
   };
   cluster.onExec = (exec) => {
     if (exec.closed) return;
+    if (exec.command[2] === 'status') {
+      assert.deepEqual(exec.command, SERVICE_STATUS_COMMAND);
+      exec.stdout(JSON.stringify({ service: { health: 'healthy' } }));
+      exec.exit(0);
+      return;
+    }
     if (!exec.stdinClosed) {
       setImmediate(() => cluster.onExec!(exec));
       return;
     }
-    if (exec.command[1] === 'service-import') {
-      assert.deepEqual(exec.command, SERVICE_IMPORT_COMMAND);
+    if (exec.command[1] === 'import-release') {
+      assert.deepEqual(exec.command.slice(2, 3), ['--root']);
       assert.equal(Buffer.concat(exec.stdin).toString(), 'sandbox rootfs archive');
     } else {
       assert.deepEqual(exec.command, SERVICE_CONFIGURE_COMMAND);
@@ -83,8 +89,8 @@ test('hosted services reconcile across cutover, Pod loss and account deletion', 
   const lifecycleOf = () => new ServiceLifecycle(db, serviceKube, world.lifecycle.kube, profile.sandbox!, profile.environmentId, {
     resolve: async () => POSTGRES,
   }, {
-    enabled: true, now: () => world.clock.now, allowlist: new Set(['allowed@example.invalid', 'disabled@example.invalid']),
-    notifyCrashLoop: async (row) => { notices.push(row.id); },
+    enabled: true, now: () => world.clock.now,
+    notify: async (_accountId, notice) => { if (notice.kind === 'STOPPED') notices.push(notice.serviceId); },
   });
   let lifecycle = lifecycleOf();
   let sweep = new ServiceSweep(lifecycle);
@@ -129,7 +135,7 @@ test('hosted services reconcile across cutover, Pod loss and account deletion', 
     await sweep.sweep();
     assert.equal((await read(image.id)).state, 'AWAITING_SECRETS');
     assert.equal(await kube.persistentVolumeClaims.get(image.pvcName), null);
-    await lifecycle.secrets.putSecret({ serviceId: image.id, ownerId: owner.id, name: 'PASSWORD', plaintext: SECRET });
+    await lifecycle.secrets.putSecret({ serviceId: image.id, ownerId: owner.id, component: 'web', name: 'PASSWORD', plaintext: SECRET });
     await step(image.id);
     const unpack = await kube.pods.get(serviceUnpackPodName(image.id));
     const containers = unpack?.spec.containers as { image: string }[];
@@ -139,7 +145,7 @@ test('hosted services reconcile across cutover, Pod loss and account deletion', 
     const pod = await kube.pods.get(serviceRunPodName(image.id));
     assert.equal(pod?.spec.runtimeClassName, 'gvisor');
     assert.equal(JSON.stringify(pod).includes(SECRET), false);
-    assert.deepEqual(JSON.parse(Buffer.concat(cluster.execs.at(-1)!.stdin).toString()).secrets, { PASSWORD: SECRET });
+    assert.deepEqual(JSON.parse(Buffer.concat(cluster.execs.at(-1)!.stdin).toString()).components[0].secrets, { PASSWORD: SECRET });
     assert.equal((await kube.networkPolicies.get(`expose-${image.id}`))?.metadata.ownerReferences?.[0].uid, image.podUid);
     claimUid = (await kube.persistentVolumeClaims.get(image.pvcName))?.metadata.uid;
     const route = await db.managedSandboxRoute.findUniqueOrThrow({ where: { serviceId: image.id } });
@@ -152,7 +158,7 @@ test('hosted services reconcile across cutover, Pod loss and account deletion', 
     assert.equal((await preview.authorize({ host, cookie, method: 'GET', accept: '*/*' })).kind, 'ALLOW');
   });
 
-  await t.test('deploy removes the old Pod, waits out its attachment, reuses its PVC and answers 503 with Retry-After until healthy', async () => {
+  await t.test('deploy removes the old Pod, waits out its attachment, clones its PVC, keeps using it and answers 503 with Retry-After until healthy', async () => {
     const assertRetry = async (authRequest?: string) => {
       const headers = new Map<string, string>();
       let status: number | undefined;
@@ -190,7 +196,8 @@ test('hosted services reconcile across cutover, Pod loss and account deletion', 
     world.clock.now = new Date(world.clock.now.getTime() + 60_000);
     image = await until(image.id, 'RUNNING');
     assert.equal((await kube.persistentVolumeClaims.get(image.pvcName))?.metadata.uid, claimUid);
-    assert.equal(cluster.calls.filter((call) => call.op === 'create' && call.kind === 'persistentvolumeclaims').length, 1);
+    assert.deepEqual(cluster.calls.filter((call) => call.op === 'create' && call.kind === 'persistentvolumeclaims').map(({ name }) => name),
+      [image.pvcName, `${image.pvcName}-r2`]);
     assert.equal((await preview.authorize({ host, cookie, method: 'GET', accept: '*/*' })).kind, 'ALLOW');
     assert.deepEqual((await db.managedServiceRelease.findMany({
       where: { serviceId: image.id }, orderBy: { sequence: 'asc' }, select: { state: true },
@@ -240,7 +247,15 @@ test('hosted services reconcile across cutover, Pod loss and account deletion', 
       exec.stdout('sandbox rootfs archive');
       exec.exit(0);
     };
-    await assert.rejects(lifecycle.create({ accountId: outsider }, { ...request, name: 'Ineligible' }), /unavailable/);
+    // Any account may have one, an ordinary member's included, unless it turned hosted apps off in Settings.
+    assert.equal((await db.user.findUniqueOrThrow({ where: { id: outsider } })).role, 'MEMBER');
+    await db.user.update({ where: { id: outsider }, data: { preferences: { servicesEnabled: false } } });
+    await assert.rejects(lifecycle.create({ accountId: outsider }, { ...request, name: 'Turned off' }), /unavailable/);
+    await db.user.update({ where: { id: outsider }, data: { preferences: {} } });
+    const members = await lifecycle.create({ accountId: outsider }, { ...request, name: 'Member' });
+    await until(members.id, 'RUNNING');
+    await lifecycle.delete({ accountId: outsider }, members.id);
+    await until(members.id, 'DELETED');
     const promoted = await lifecycle.create(caller, { ...request, name: 'Promoted', from: { sandboxId: source.id } });
     promotedId = promoted.id;
     await until(promoted.id, 'RUNNING');
@@ -265,7 +280,7 @@ test('hosted services reconcile across cutover, Pod loss and account deletion', 
 
   await t.test('admin account deletion purges service resources and rows', async () => {
     const admin = new AdminController(prisma, undefined as never, undefined as never, undefined, undefined, undefined, { ...sandboxRuntime, lifecycle: world.lifecycle }, lifecycle);
-    assert.deepEqual(await admin.deleteUser({ userId: outsider, email: 'admin@example.invalid' }, owner.id), { id: owner.id, deleted: true });
+    assert.deepEqual(await admin.deleteUser({ ownerId: outsider, actorId: outsider, email: 'admin@example.invalid' }, owner.id), { id: owner.id, deleted: true });
     assert.equal(await db.managedService.count({ where: { accountId: owner.id } }), 0);
     assert.equal(await db.managedSandboxRoute.count({ where: { serviceId: promotedId } }), 0);
     assert.equal(await db.managedServiceSecret.count({ where: { serviceId: image.id } }), 0);
@@ -279,7 +294,7 @@ test('hosted services reconcile across cutover, Pod loss and account deletion', 
     const service = await lifecycle.create({ accountId: user.id }, { ...request, name: 'Disable test' });
     await until(service.id, 'RUNNING');
     const admin = new AdminController(prisma, undefined as never, undefined as never);
-    const actor = { userId: outsider, email: 'admin@example.invalid' };
+    const actor = { ownerId: outsider, actorId: outsider, email: 'admin@example.invalid' };
     await admin.setDisabled(actor, user.id, { disabled: true });
     assert.equal((await read(service.id)).stopReason, 'ACCOUNT_DISABLED');
     await admin.setDisabled(actor, user.id, { disabled: false });

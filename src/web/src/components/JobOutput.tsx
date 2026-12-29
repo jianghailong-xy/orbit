@@ -1,4 +1,5 @@
 import { Fragment, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { ansiSpans } from '../lib/ansi';
 import { foldRuns } from '../lib/jobOutput';
 import { useLocale } from '../lib/locale';
 import { ExportCtx } from './ToolBlocks';
@@ -10,7 +11,7 @@ import { ExportCtx } from './ToolBlocks';
  * opens on the lines the runner sent and says how many more it only counted; one sent as its newest line alone says
  * so and has nothing to press.
  */
-export function JobOutput({ lines, counts, empty, note, earlier, tall }: {
+export function JobOutput({ lines, counts, empty, note, earlier, tall, drawText = (text) => text, isBad }: {
   lines: readonly string[];
   /** How many lines each of `lines` stands for (the tail route's `lineCounts`); one each when absent. */
   counts?: readonly number[];
@@ -21,6 +22,10 @@ export function JobOutput({ lines, counts, empty, note, earlier, tall }: {
   /** Older lines exist that are not among `lines`. */
   earlier?: boolean;
   tall?: boolean;
+  /** How a piece of a line's text is drawn; as it is when absent. */
+  drawText?: (text: string) => ReactNode;
+  /** Lines to draw in the error colour, where the program gave them none. */
+  isBad?: (line: string) => boolean;
 }) {
   const { t } = useLocale();
   const exp = useContext(ExportCtx);
@@ -70,8 +75,10 @@ export function JobOutput({ lines, counts, empty, note, earlier, tall }: {
                 {t('sessions.jobOutputEarlierAlike', { count: line.unsent })}
               </div>
             )}
-            <div className="job-out-line">
-              {line.text}
+            <div className={`job-out-line${isBad?.(line.text) ? ' is-bad' : ''}`}>
+              {ansiSpans(line.text).map((span, n) => (
+                span.className ? <span key={n} className={span.className}>{drawText(span.text)}</span> : <Fragment key={n}>{drawText(span.text)}</Fragment>
+              ))}
               {line.hidden > 0 && !line.openable && (
                 <span className="job-out-alike">{t('sessions.jobOutputAlikeNotShown', { count: String(line.hidden) })}</span>
               )}

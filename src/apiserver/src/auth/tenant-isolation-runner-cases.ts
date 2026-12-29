@@ -945,8 +945,12 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
   'POST /runner/services/:id/deploy':
     "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /runner/services/:id/rollback':
+    "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
   'POST /runner/services/:id/restart':
     "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /runner/services/:id/disk':
+    "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before a card is claimed or anything is written (managed-runners/service-control.ts:508 (growDisk)); service-control.pg.spec.ts sends another account's service",
   'POST /runner/services/:id/stop':
     "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
   'POST /runner/services/:id/start':
@@ -963,7 +967,7 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     + "404 LANDING_NOT_THIS_SESSIONS_TASK and nothing is written; landing-fix-reads.pg.spec.ts case 5 sends its own landing, "
     + "another task's, another session's id, another runner and a session of no task",
   'GET /runner/help-ask/:read':
-    ':read names one of four account reads, never an object; the reads answer only an Ask session found by (the session header, the runner\'s owner, this runner) and read only that owner\'s rows (help/help-ask-reads.ts:224); help-ask.pg.spec.ts 6 sends them from another machine and another account',
+    ':read names one of four account reads, never an object; the reads answer only an Ask session found by (the session header, the runner\'s owner, this runner) and read only that owner\'s rows (help/help-ask-reads.ts:260); help-ask.pg.spec.ts 6 sends them from another machine and another account',
   // ── scheduled tasks: a session's schedule_* tools (runner-api/runner-schedules.controller.ts) ─────────
   'GET /runner/schedules/:id':
     "read by (id, the runner's owner) and nothing else, 404 for another account's id (schedules/schedule-reads.service.ts:98)",
@@ -1916,10 +1920,18 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     "claimed strictly by (id, session_id = caller session, tool_name, status = ALLOWED, decided_by_id IS NOT NULL, writeDigest) (managed-runners/service-approval.ts:264)",
   'POST /runner/services/:id/deploy body from.sandboxId':
     "looked up strictly by (id, accountId = caller.accountId, deploymentId, kind = LINUX, state = RUNNING) in ServiceLifecycle.sourceSandbox so another account's sandbox answers 404 (managed-runners/service-lifecycle.ts:587)",
+  'POST /runner/services/:id/rollback header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
   'POST /runner/services/:id/restart header x-orbit-session-id':
     "must name a live session of the runner's owner that this runner hosts, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
+  'POST /runner/services/:id/rollback body approvalId':
+    "claimed strictly by (id, session_id = caller session, tool_name, status = ALLOWED, decided_by_id IS NOT NULL, writeDigest) (managed-runners/service-approval.ts:264)",
   'POST /runner/services/:id/restart body approvalId':
     "claimed strictly by (id, session_id = caller session, tool_name, status = ALLOWED, decided_by_id IS NOT NULL, writeDigest) (managed-runners/service-approval.ts:264)",
+  'POST /runner/services/:id/disk header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:305 (callingSession)); service-control.pg.spec.ts sends another account's session",
+  'POST /runner/services/:id/disk body approvalId':
+    "claimed strictly by (id, session_id = caller session, tool_name, status = ALLOWED, decided_by_id IS NOT NULL, writeDigest) (managed-runners/service-approval.ts:355 (claimServiceApproval))",
   'POST /runner/services/:id/stop header x-orbit-session-id':
     "must name a live session of the runner's owner that this runner hosts, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
   'POST /runner/services/:id/stop body approvalId':
@@ -1985,7 +1997,7 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   // ── the managed runner browser (docs/runner-browser-design.md §5) ─────────────────────────────────────
   'POST /runner/heartbeat body browser.holderSessionId':
     "the runner's own word about which of its sessions holds its browser, stored as text in the calling runner's own "
-    + 'runner.browser_state (runner-api/runner-api.controller.ts:2285) and shown only to that runner\'s owner (managed-runners/browser-state.ts:122); no session is '
+    + 'runner.browser_state (runner-api/runner-api.controller.ts:2674) and shown only to whoever has that runner (managed-runners/browser-state.ts:185); no session is '
     + 'read, written or authorized by it, so another account\'s session id there names nothing of anybody\'s',
   // ── conditions (docs/condition-triggers-design.md §4.2) ──────────────────────────────────────────
   'POST /runner/heartbeat body conditionSamples[].conditionId':
@@ -2015,7 +2027,7 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   'PATCH /runner/schedules/:id body workspaceId':
     "read by (id, the runner's owner, not deleted) before anything is written; another account's workspace answers 404 WORKSPACE_NOT_FOUND (schedules/schedules.service.ts:899)",
   'POST /runner/guide-probe-result body id':
-    'a collection of the guide\'s machine checks, read by (id, the calling runner) while that runner still owes its answer; another account\'s, or another machine\'s, matches nothing and is answered applied: false with nothing stored (help/help-ask-probes.ts:392); help-ask-probes.pg.spec.ts section 4 sends the owner\'s collection from another account\'s machine',
+    'a collection of the guide\'s machine checks, read by (id, the calling runner) while that runner still owes its answer; another account\'s, or another machine\'s, matches nothing and is answered applied: false with nothing stored (help/help-ask-probes.ts:394); help-ask-probes.pg.spec.ts section 4 sends the owner\'s collection from another account\'s machine',
   'POST /runner/guide-probe-result body outputs[].workspaceId':
     'never looked up: compared with the workspace ids the collection itself asked about, and an output naming any other is dropped (help/help-ask-probes.ts:139)',
   'POST /runner/main-checkout/:id/result body requestId':
@@ -2060,29 +2072,31 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   // ── the Orbit Cloud browser's agent tools ─────────────────────────────────────────────────────────
   'POST /runner/browser/sign-in-result body runnerId':
     'only the caller\'s own managed runner may send it (403 otherwise), and the runner it names is read by (id, the '
-    + 'caller\'s owner) and must not be the caller, else 404 before anything is read or written '
-    + '(runner-api/runner-browser.controller.ts:100); another account\'s runner answers as an id that names nothing',
+    + 'caller\'s owner), in a team only while its own member is the one signing in there, and must not be the caller, else '
+    + '404 before anything is read or written (runner-api/runner-browser.controller.ts:103); another account\'s runner '
+    + 'answers as an id that names nothing',
   'POST /runner/browser/sign-in-requests body clientRequestId':
     'the caller\'s own idempotency key, unique per asking session, and read back only by (the runner\'s owner, the asking session, the key) (owner-requests/owner-requests.service.ts:505, read at :309); it names nothing of anybody else\'s',
   'GET /runner/browser header x-orbit-session-id':
-    'must be a session of the runner\'s owner that this runner hosts, else 403 (runner-api/runner-browser.controller.ts:138), '
-    + 'and what is read is that owner\'s own managed runner, found by the owner (managed-runners/browser-state.ts accountStatus); '
+    'must be a session of the runner\'s owner that this runner hosts, else 403 (runner-api/runner-browser.controller.ts:203), '
+    + 'and what is read is the managed runner of whoever asked for it in that account (managed-runners/browser-state.ts accountStatus); '
     + 'runner-browser-status.pg.spec.ts (3) sends another account\'s session both ways',
   'POST /runner/browser/clear header x-orbit-session-id':
-    'must be a session of the runner\'s owner that this runner hosts, else 403 (runner-api/runner-browser.controller.ts:138), '
-    + 'and what is cleared is that owner\'s own managed runner, found by the owner (runner-api/runner-browser-clear-approval.ts '
+    'must be a session of the runner\'s owner that this runner hosts, else 403 (runner-api/runner-browser.controller.ts:203), '
+    + 'and what is cleared is the managed runner of whoever asked for it in that account (runner-api/runner-browser-clear-approval.ts '
     + 'accountBrowserRunner); runner-browser-clear-logins.pg.spec.ts (4) sends another account\'s session',
   'POST /runner/browser/clear body approvalId':
     'spent only when it names a card filed by the asking session, under orbit_browser_clear_logins, ALLOWED by a person, about '
-    + 'that owner\'s managed runner and not spent before (runner-api/runner-browser-clear-approval.ts:86, the WHERE of claimBrowserClearApproval); '
+    + 'that managed runner and not spent before (runner-api/runner-browser-clear-approval.ts:91, the WHERE of claimBrowserClearApproval); '
     + 'anything else is 403 and nothing is sent; runner-browser-clear-logins.pg.spec.ts (4) sends another session\'s card',
   'POST /runner/browser/open header x-orbit-session-id':
-    'must be a session of the runner\'s owner that this runner hosts, else 403 (runner-api/runner-browser.controller.ts:138), '
-    + 'and what is opened is that owner\'s own managed runner, found by the owner (managed-runners/browser-state.ts open); '
+    'must be a session of the runner\'s owner that this runner hosts, else 403 (runner-api/runner-browser.controller.ts:203), '
+    + 'and what is opened is the managed runner of whoever asked for it in that account (managed-runners/browser-state.ts open); '
     + 'runner-browser-open.pg.spec.ts (3) sends another account\'s session both ways',
   'POST /runner/browser/sign-in-requests header x-orbit-session-id':
-    'must be a session of the runner\'s owner that this runner hosts, else 403 (runner-api/runner-browser.controller.ts:138), '
-    + 'and the runner must be that owner\'s own managed runner, else 403 BROWSER_SIGN_IN_NOT_ORBIT_CLOUD (runner-browser.controller.ts:138); '
+    'must be a session of the runner\'s owner that this runner hosts, else 403 (runner-api/runner-browser.controller.ts:203), '
+    + 'and the runner must be the managed runner of whoever asked for it in that account, else 403 BROWSER_SIGN_IN_NOT_ORBIT_CLOUD '
+    + '(runner-browser.controller.ts:175); '
     + 'the card is filed for that owner and session only (owner-requests/owner-requests.service.ts:467); '
     + 'runner-browser-sign-in.pg.spec.ts (3) sends another account\'s session both ways',
   // ── the wiki's import on the server ──────────────────────────────────────────────────────────────
@@ -2596,8 +2610,8 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     'a constant `{status:"ok"}` that touches no table — health/health.controller.ts:27',
   'GET /preview/authorize':
     'the preview gateway\'s auth door: Host selects a route, and only a live time-boxed public grant or an unexpired HMAC '
-    + 'cookie whose route, host and user are the sandbox\'s owner receives a signed target; public HTML first visits receive '
-    + 'only the warning, while anyone else is challenged or refused — preview/preview.service.ts:130',
+    + 'cookie whose route, host and user are the sandbox\'s owner receives a signed target; '
+    + 'anyone else is challenged or refused — preview/preview.service.ts:130',
   'GET /.orbit/auth':
     'the preview callback: the one-time code is read by SHA-256 hash, is atomically consumed once, must match the host and '
     + 'the browser\'s nonce, and its current route owner must be the user the grant named; no other account is read or written '
@@ -2605,12 +2619,6 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
   'GET /.orbit/stopped':
     'Host selects only the stopped route\'s Orbit session link; no tenant response, auth cookie or signed target is returned '
     + '— preview/preview.service.ts:208',
-  'GET /.orbit/public-ack':
-    'the acknowledgement sets only the anonymous public-warning cookie and redirects to a validated relative path; it returns '
-    + 'no tenant response or routing credential and is fenced to an active public route — preview/preview.service.ts:226',
-  'GET /.orbit/public-warning':
-    'Host selects only the active public route\'s warning page; no tenant response, auth cookie or signed target is returned '
-    + '— preview/preview.service.ts:264',
   'GET /.orbit/report':
     'Host selects a route only to render its abuse-report form; no account data or tenant content is returned '
     + '— preview/preview.service.ts:235',
@@ -2639,7 +2647,7 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     'the same gateway, for every path under it; one outside its two paths is refused before anything is forwarded — '
     + 'anthropic-gateway.controller.ts:36',
   'POST /auth/login':
-    'email and password; finds the one user by email and answers a wrong pair as an unknown one — auth.service.ts:32',
+    'email and password; finds the one user by email and answers a wrong pair as an unknown one. The login site is recorded only for the verified user — auth.service.ts:66, :90',
   'GET /auth/methods':
     'which sign-in methods the deployment offers; reads the one sign-in setting, nobody\'s object — '
     + 'sign-in-providers.service.ts:80',
@@ -2647,7 +2655,7 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     'whether any user exists yet (a count) — auth.service.ts:52',
   'POST /auth/bootstrap':
     'the first-run setup: refused once any user exists, so it can only ever create the first account — '
-    + 'auth.service.ts:64',
+    + 'auth.service.ts:109 records the site for the new user alone through completeLogin',
   'POST /auth/refresh':
     'the refresh token is the credential, found by its hash; it mints tokens only for the user it was issued to — '
     + 'auth.service.ts:125',
@@ -2667,11 +2675,18 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     'the 256-bit pollToken is the credential, found by its SHA-256 hash; once approved it reads only the single '
     + 'feishu_app row matching (decidedById, appId) and returns safe status booleans only — '
     + 'feishu/feishu-setup-sessions.service.ts:138',
+  'POST /integrations/dingtalk/setup-sessions':
+    'opens an agent-first DingTalk setup (docs/design/dingtalk-bot.md §10): writes a new dingtalk_setup_session row of its own, '
+    + 'asks DingTalk nothing and names no existing account object — dingtalk/dingtalk-setup-sessions.service.ts:81',
+  'POST /integrations/dingtalk/setup-sessions/poll':
+    'the 256-bit pollToken is the credential, found by its SHA-256 hash; once approved it reads only the approver\'s own app, '
+    + 'and only while that is the Client ID it staged — dingtalk/dingtalk-setup-sessions.service.ts:113',
   'GET /auth/google/start':
     'starts a Google sign-in flow of its own (a new row, a browser cookie); takes no id — google-login.service.ts:277',
   'GET /auth/google/callback':
-    'Google\'s return: the state is found by its hash and must match the browser cookie the start set — '
-    + 'google-login.service.ts:390',
+    'Google\'s return: the state is found by its hash and must match the browser cookie the start set; a first-password ticket also '
+    + 'requires that Google confirmed the same person who opened the flow — '
+    + 'google-login.service.ts:464, :515',
   'POST /integrations/github/webhook':
     'GitHub\'s webhook deliveries (docs/design/protected-branch-landing.md §4.7): no session and no token; the credential '
     + 'is the HMAC-SHA256 of the raw bytes under the deployment\'s saved secret, compared in constant time before '
@@ -2684,7 +2699,7 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     + 'Without a state it only redirects — github-connection.service.ts:151',
   'POST /auth/apple':
     'it reaches only the account the Apple identity token names, and that token must be signed by Apple for this app '
-    + 'and carry the hash of the nonce sent with it — apple-login.service.ts:171',
+    + 'and carry the hash of the nonce sent with it; only that user can receive the login site — apple-login.service.ts:195',
   'GET /auth/apple/start':
     'opens a web Sign in with Apple OAuth flow of its own: writes a new oauth_login_flow row naming no account — '
     + 'apple-login.service.ts:190',
@@ -2693,10 +2708,10 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     + 'identity token must be signed by Apple for this Services ID with the flow\'s nonce — apple-login.service.ts:224',
   'POST /auth/apple/exchange':
     'the one-time ticket is found by its hash for provider=apple and must come with the PKCE verifier of the browser '
-    + 'tab that started the flow — apple-login.service.ts:259',
+    + 'tab that started the flow; only the user reached by that flow can receive the login site — apple-login.service.ts:299',
   'POST /auth/google/exchange':
-    'the ticket is found by its hash and must come with the code verifier of the flow that made it — '
-    + 'google-login.service.ts:455',
+    'the ticket is found by its hash and must come with the code verifier of the LOGIN flow that made it. Only that '
+    + 'flow’s user can receive the login site — google-login.service.ts:531',
   'POST /runner/register':
     'the one-time enrollment token is the credential, found by its hash; the runner it makes or renews belongs to '
     + 'that token\'s owner — runner-api.controller.ts:802, :813',

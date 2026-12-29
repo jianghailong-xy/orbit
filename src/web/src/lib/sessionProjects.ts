@@ -153,7 +153,7 @@ export const sessionProjectCopy = (t: TranslateFn = englishT) => ({
   /** The progress mark on a member's own row, where its project has no row (owner 2026-11-07). */
   markHint: (title: string) => t('sessions.projectMarkHint', { title }),
   /** The same, for a project the sidebar lists: its progress, which the mark itself no longer draws. */
-  markProgressHint: (title: string, done: number, total: number) => 
+  markProgressHint: (title: string, done: number, total: number) =>
     t('sessions.projectMarkProgressHint', { title, done: String(done), total: String(total) }),
   waitingSession: (text: string, title: string) => `${text} · ${title}`,
   noCoordinator: t('sessions.projectNoCoordinator'),

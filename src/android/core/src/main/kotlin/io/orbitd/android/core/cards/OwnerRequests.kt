@@ -11,6 +11,7 @@ import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.net.HttpMethod
 import io.orbitd.android.core.protocol.Wire
+import io.orbitd.android.core.teams.CardDecider
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -101,6 +102,8 @@ data class OwnerRequest(
     /** The agent-written fields in the owner's language (Settings › Translation; `OwnerCardTranslation`); absent until translated. */
     val translation: JsonElement? = null,
     val createdAt: String,
+    /** In a team, the member the request answers to. */
+    val decider: CardDecider? = null,
 ) {
     val pending get() = state == OwnerRequests.PENDING
 }
@@ -135,7 +138,9 @@ object OwnerRequests {
     const val GIT_IDENTITY = "GIT_IDENTITY"
     /** A project coordinator proposing an edit to the sealed ProjectLandingPolicy (agent-first-landing.md §9.3, §10.3). */
     const val LANDING_POLICY_CHANGE = "LANDING_POLICY_CHANGE"
-    val kinds = setOf(DECISION, SECRET, MANUAL_STEP, CONFIRM, WIKI_CREATE, SETTINGS_CHANGE, BROWSER_SIGN_IN, CHANGE, PROJECT_REOPEN, GIT_IDENTITY, LANDING_POLICY_CHANGE)
+    /** An agent asking the owner to make a sandbox preview or hosted service public for a bounded time. */
+    const val PUBLIC_PREVIEW = "PUBLIC_PREVIEW"
+    val kinds = setOf(DECISION, SECRET, MANUAL_STEP, CONFIRM, WIKI_CREATE, SETTINGS_CHANGE, BROWSER_SIGN_IN, CHANGE, PROJECT_REOPEN, GIT_IDENTITY, LANDING_POLICY_CHANGE, PUBLIC_PREVIEW)
     /** An agent asking the owner to sign in to a site in the Orbit Cloud runner's browser. I'm signed in answers it, on the card or the browser tab. */
     const val BROWSER_SIGN_IN = "BROWSER_SIGN_IN"
 
@@ -250,6 +255,7 @@ object OwnerRequests {
         PROJECT_REOPEN -> l10n.t(Sessions.ownerRequestTagReopen)
         GIT_IDENTITY -> l10n.t(Sessions.ownerRequestTagGit)
         LANDING_POLICY_CHANGE -> l10n.t(Sessions.ownerRequestTagLandingPolicy)
+        PUBLIC_PREVIEW -> l10n.t(Sessions.ownerRequestTagPublicPreview)
         else -> kind
     }
     /** The card's primary button. */
@@ -264,6 +270,7 @@ object OwnerRequests {
         PROJECT_REOPEN -> l10n.t(Sessions.ownerRequestReopen)
         GIT_IDENTITY -> l10n.t(Sessions.ownerRequestSaveAndContinue)
         LANDING_POLICY_CHANGE -> l10n.t(Sessions.ownerRequestConfirmPolicy)
+        PUBLIC_PREVIEW -> l10n.t(Sessions.ownerRequestMakePublic)
         else -> l10n.t(Sessions.ownerRequestConfirm)
     }
     /** A push's primary action, which opens the card on its input. */
@@ -272,7 +279,7 @@ object OwnerRequests {
         SECRET -> l10n.t(Notifications.provideKey)
         DECISION -> l10n.t(Notifications.answer)
         MANUAL_STEP -> l10n.t(Notifications.markDone)
-        CONFIRM, WIKI_CREATE, SETTINGS_CHANGE, CHANGE, PROJECT_REOPEN, GIT_IDENTITY, LANDING_POLICY_CHANGE -> l10n.t(Notifications.review)
+        CONFIRM, WIKI_CREATE, SETTINGS_CHANGE, CHANGE, PROJECT_REOPEN, GIT_IDENTITY, LANDING_POLICY_CHANGE, PUBLIC_PREVIEW -> l10n.t(Notifications.review)
         BROWSER_SIGN_IN -> l10n.t(Notifications.signIn)
         else -> null
     }
@@ -504,6 +511,7 @@ object OwnerRequests {
                     if (name != null && email != null) GitIdentityCopy.saved(name, email, l10n) else null
                 } ?: l10n.t(Sessions.ownerRequestSaved)
                 request.kind == LANDING_POLICY_CHANGE -> l10n.t(Sessions.ownerRequestPolicyUpdated)
+                request.kind == PUBLIC_PREVIEW -> l10n.t(Sessions.ownerRequestPublicPreviewApproved)
                 else -> l10n.t(Sessions.ownerRequestMarkedDone)
             }
         }
@@ -715,6 +723,10 @@ class OwnerRequestsApi(private val api: OrbitApi, private val handle: SessionHan
     /** LANDING_POLICY_CHANGE's Confirm (docs/design/agent-first-landing.md §9.3, §10.3): applies the coordinator's proposed
      * landing policy edit, bumps policyRevision, and settles the card DONE. */
     suspend fun applyLandingPolicy(id: String): OwnerRequest = post(id, listOf("apply-landing-policy"), null)
+
+    /** PUBLIC_PREVIEW's Make public: the only door that grants public access, for the time written on the card. Settles the card
+     * DONE; the ordinary done door refuses this kind. */
+    suspend fun confirmPublicPreview(id: String): OwnerRequest = post(id, listOf("confirm-public-preview"), null)
 
     /** CHANGE's Apply (design §3): writes the runner's Max Concurrent with [maxConcurrent] and settles the card DONE. */
     suspend fun applyChange(id: String, maxConcurrent: Int): OwnerRequest =

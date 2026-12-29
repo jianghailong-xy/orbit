@@ -33,7 +33,11 @@ import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.i18n.generated.Common
 import io.orbitd.android.directory.orderedWorkspaceRows
+import io.orbitd.android.core.teams.WorkScope
 import io.orbitd.android.navigation.*
+import io.orbitd.android.teams.LocalAccounts
+import io.orbitd.android.teams.LocalWorkScope
+import io.orbitd.android.teams.WorkScopeBar
 import io.orbitd.android.taskprojects.RefreshNudge
 import io.orbitd.android.taskprojects.canWrite
 import io.orbitd.android.taskprojects.writable
@@ -55,6 +59,8 @@ private class TaskListData {
     var rows by mutableStateOf<List<JsonObject>>(emptyList())
     var cursor by mutableStateOf<String?>(null)
     var overview by mutableStateOf<TaskOverview?>(null)
+    /** How many tasks the team shares in this scope; null in a person's own account. */
+    var teamTotal by mutableStateOf<Int?>(null)
     var pinned by mutableStateOf<List<JsonObject>>(emptyList())
     var pinnedTotal by mutableIntStateOf(0)
     var labels by mutableStateOf<JsonObject?>(null)
@@ -108,7 +114,10 @@ internal fun TaskBrowser(app: OrbitApplication, handle: SessionHandle, route: Or
     var directoryOpen by rememberSaveable { mutableStateOf(false) }
     var labelsOpen by rememberSaveable { mutableStateOf(false) }
     val data = remember(handle) { TaskListData() }
-    val query = TaskQuery(listId, filter, search, labels)
+    val accounts = LocalAccounts.current
+    // Every list opens on Mine.
+    var workScope by rememberSaveable { mutableStateOf(WorkScope.MINE) }
+    val query = TaskQuery(listId, filter, search, labels, workScope = workScope)
     data.query = query
     DisposableEffect(data) { data.attached = true; onDispose { data.attached = false } }
 
@@ -131,11 +140,12 @@ internal fun TaskBrowser(app: OrbitApplication, handle: SessionHandle, route: Or
         val generation = ++data.generation
         data.reading = key; data.again = false
         fun current() = generation == data.generation && key == data.query
-        if (reset) { data.rows = emptyList(); data.cursor = null; data.overview = null; data.pinned = emptyList(); data.pinnedTotal = 0; data.labels = null; data.loaded = false }
+        if (reset) { data.rows = emptyList(); data.cursor = null; data.overview = null; data.teamTotal = null; data.pinned = emptyList(); data.pinnedTotal = 0; data.labels = null; data.loaded = false }
         data.loading = true
         try {
             coroutineScope {
                 val counts = async { runCatching { api.counts(key) }.getOrNull() }
+                val teamTotal = async { if (handle.account.accountId != null) runCatching { api.teamTotal(key) }.getOrNull() else null }
                 val pinned = async { if (TaskListLogic.pinsHappeningNow(key.filter, null, key.labels)) runCatching { api.active(key) }.getOrNull() else null }
                 val labelTable = async { runCatching { api.labels(key) }.getOrNull() }
                 val header = async { key.listId?.takeIf { it != "none" && data.lists.none { list -> ObjectId.same(list.text("id"), it) } }
@@ -149,6 +159,7 @@ internal fun TaskBrowser(app: OrbitApplication, handle: SessionHandle, route: Or
                 if (reset || data.rows.size <= 200) data.cursor = page.text("nextCursor")
                 data.error = null; data.loaded = true
                 counts.await()?.let { if (current()) data.overview = TaskOverview.of(it) }
+                teamTotal.await()?.let { if (current()) data.teamTotal = it }
                 pinned.await().let { if (current()) { data.pinned = it?.objects("items").orEmpty(); data.pinnedTotal = it?.number("total") ?: 0 } }
                 labelTable.await()?.let { if (current()) data.labels = it }
                 header.await()?.let { if (current()) data.header = it }
@@ -198,12 +209,14 @@ internal fun TaskBrowser(app: OrbitApplication, handle: SessionHandle, route: Or
         else -> data.lists.firstOrNull { ObjectId.same(it.text("id"), listId) }?.text("title") ?: data.header?.text("title") ?: listWords.untitledList
     }
     val overview = data.overview ?: TaskOverview()
+    // The tallies are the reader's own tasks, so the team's list shows none of them.
+    val tallies = workScope == WorkScope.MINE
     val pinnedShown = if (!batches && TaskListLogic.pinsHappeningNow(filter, null, labels)) TaskListLogic.sorted(data.pinned, TaskSort.STATUS, false) else emptyList()
     val pinnedIds = pinnedShown.mapNotNull { it.text("id")?.let(ObjectId::canonical) }.toSet()
     val rest = TaskListLogic.sorted(data.rows, sort, descending).filter { ObjectId.canonical(it.text("id").orEmpty()) !in pinnedIds }
     val allIds = (pinnedShown + rest).mapNotNull { it.text("id") }
 
-    Column(Modifier.fillMaxSize()) {
+    CompositionLocalProvider(LocalWorkScope provides workScope) { Column(Modifier.fillMaxSize()) {
         // The bar: the scope switcher and the one options menu — or, while selecting, the bulk bar.
         if (selecting) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             val all = allIds.isNotEmpty() && selected.containsAll(allIds)
@@ -220,6 +233,9 @@ internal fun TaskBrowser(app: OrbitApplication, handle: SessionHandle, route: Or
                 view = { batches = it; selecting = false; selected = emptyList() },
                 pickSort = { sort = it; descending = it == TaskSort.CREATED }, order = { descending = it },
                 labels = { labelsOpen = true }, refresh = { scope.launch { navigation(); load(reset = false) } })
+        }
+        if (!selecting) WorkScopeBar(workScope, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), mine = data.overview?.total, team = data.teamTotal) {
+            workScope = it; selected = emptyList()
         }
         if (batches) OutlinedTextField(labelQuery, { labelQuery = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("task-label-search"),
             label = { Text(listWords.searchLabels) }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search))
@@ -240,9 +256,9 @@ internal fun TaskBrowser(app: OrbitApplication, handle: SessionHandle, route: Or
                                 catch (failure: Exception) { data.error = taskError(failure, l10n) }
                             }
                         } }
-                        if (overview.total > 0) TaskProgressLine(overview)
+                        if (tallies && overview.total > 0) TaskProgressLine(overview)
                         val inProjects = overview.inProjectsTasks ?: 0
-                        if (query.projectId != null && inProjects > 0) Text("${listWords.scopeNote(inProjects, overview.inProjectsProjects ?: 0)} ${listWords.projectsLink}",
+                        if (tallies && query.projectId != null && inProjects > 0) Text("${listWords.scopeNote(inProjects, overview.inProjectsProjects ?: 0)} ${listWords.projectsLink}",
                             Modifier.clickable(role = Role.Button) { open(OrbitRoute(Destination.PROJECTS, origin = Origin.LIST)) }.testTag("tasks-scope-note"),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -252,7 +268,7 @@ internal fun TaskBrowser(app: OrbitApplication, handle: SessionHandle, route: Or
                         TaskListLogic.availableFilters(overview, filter).forEach { option ->
                             val count = overview.count(option)
                             FilterChip(filter == option, { filter = option; preferences.edit().putString(FILTER_PREFERENCE, option.name).apply() },
-                                label = { Text("${option.title(l10n)} $count") }, modifier = Modifier.testTag("task-filter:${option.name}"))
+                                label = { Text(if (tallies) "${option.title(l10n)} $count" else option.title(l10n)) }, modifier = Modifier.testTag("task-filter:${option.name}"))
                         }
                     }
                 }
@@ -308,7 +324,8 @@ internal fun TaskBrowser(app: OrbitApplication, handle: SessionHandle, route: Or
                     }
                     if (data.loaded && pinnedShown.isEmpty() && rest.isEmpty()) item {
                         val q = search.trim()
-                        EmptyState(if (q.isEmpty()) TaskListLogic.emptyTitle(listId, filter, l10n) else listWords.noneMatch(q), null)
+                        EmptyState(if (q.isEmpty()) accounts.nothingShared("task", workScope)?.takeIf { filter == TaskFilter.ALL } ?: TaskListLogic.emptyTitle(listId, filter, l10n)
+                            else listWords.noneMatch(q), null)
                     }
                 }
             }
@@ -327,7 +344,7 @@ internal fun TaskBrowser(app: OrbitApplication, handle: SessionHandle, route: Or
             TextButton(onClick = { batchAction = TaskBatchAction.ASSIGN }, enabled = enabled) { Text(listWords.setAssignee) }
             TextButton(onClick = { batchAction = TaskBatchAction.DELETE }, enabled = enabled) { Text(listWords.delete, color = MaterialTheme.colorScheme.error) }
         }
-    }
+    } }
 
     batchAction?.let { action ->
         val ids = selected.toList()

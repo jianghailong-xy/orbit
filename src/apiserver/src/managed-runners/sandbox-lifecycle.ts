@@ -29,6 +29,7 @@ import {
   lockSandboxAccount,
   releaseSandboxCompute,
   releaseSandboxDisk,
+  sandboxAllowanceHold,
   SANDBOX_KEPT_CAP,
   SANDBOX_UNKEPT_WHERE,
   wakeSandbox,
@@ -48,8 +49,8 @@ import {
   WINDOWS_CONTAINER,
   WINDOWS_INIT,
 } from './managed-sandbox-pods';
-import { WINDOWS_DEFAULT_PROFILE, windowsProfiles } from './windows-sandbox-profile';
-import { closeSandboxRun, openSandboxRun, recordSandboxEvent } from './sandbox-history';
+import { WINDOWS_DEFAULT_PROFILE, windowsCoresOf, windowsDefaultCores, windowsProfiles, type WindowsCores } from './windows-sandbox-profile';
+import { closeSandboxRun, openSandboxRun, recordSandboxEvent, wokenByOwner } from './sandbox-history';
 import { supervisorMounts, type SupervisorMount } from './sandbox-mount-records';
 import { SandboxPreviews } from './sandbox-preview';
 import { deadlineOf, sandboxDeadlines, seedingDeadlineAfterProgress, spokenDuration, type SandboxDeadlines } from './sandbox-deadlines';
@@ -240,6 +241,8 @@ export interface SandboxCreateRequest {
   kind?: 'LINUX' | 'ANDROID' | 'WINDOWS' | 'MACOS';
   profile?: string;
   accountId: string;
+  /** Who started the run, copied onto ManagedSandboxRun.actorId (2433). */
+  runActorId?: string | null;
   createdBySessionId: string | null;
   /** Null: the owner's own terminal (S17). */
   runsForSessionId: string | null;
@@ -265,6 +268,8 @@ export interface SandboxCreateRequest {
 export interface SandboxWakeRequest {
   accountId: string;
   sandboxId: string;
+  /** Who woke the sandbox for this run, copied onto ManagedSandboxRun.actorId (2433). */
+  runActorId?: string | null;
   runsForSessionId: string | null;
   cpuMillis?: number;
   memoryMiB?: number;
@@ -302,7 +307,7 @@ export interface SandboxQueuePass {
 }
 
 /** The columns a sandbox has only while it is QUEUED, cleared when it leaves the queue. */
-const NOT_QUEUED = { queuedFrom: null, queuedAt: null, queueEmptyRefusedAt: null, queueCause: null } as const;
+const NOT_QUEUED = { queuedFrom: null, queuedAt: null, queueEmptyRefusedAt: null, queueCause: null, allowanceHold: null } as const;
 
 /** What the supervisor's `ctl status` says (T4, serve.go): its state, and every probe target a re-probe reached. */
 export interface SupervisorStatus {
@@ -422,6 +427,7 @@ export class SandboxLifecycle {
     const windows = request.kind === 'WINDOWS';
     const macos = request.kind === 'MACOS';
     let macosImage: MacosImage | undefined;
+    let windowsCores: WindowsCores | undefined;
     let imageRef = request.imageRef ?? this.sandbox.defaultImage.image;
     let noRoom: boolean;
     const profile = request.profile ?? (windows ? WINDOWS_DEFAULT_PROFILE : macos ? MACOS_DEFAULT_PROFILE : 'api36-phone');
@@ -429,7 +435,7 @@ export class SandboxLifecycle {
       ({ image: macosImage, noRoom } = await this.macosGate(request, profile));
       imageRef = macosImage.image;
     } else if (windows) {
-      ({ imageRef, noRoom } = await this.windowsGate(request, profile));
+      ({ imageRef, noRoom, cores: windowsCores } = await this.windowsGate(request, profile));
     } else if (android) {
       if (request.seed) throw new BadRequestException({ code: 'SANDBOX_ANDROID_ACTION_UNSUPPORTED', operation: 'seed', message: 'Checkout seeding requires a Linux sandbox. Install the APK with adb.' });
       if ([request.imageRef, request.cpuMillis, request.memoryMiB, request.diskGiB].some(value => value !== undefined)) {
@@ -463,6 +469,7 @@ export class SandboxLifecycle {
     const { created: row, recycled } = await createSandbox(this.prisma, {
       id,
       accountId: request.accountId,
+      runActorId: request.runActorId,
       createdBySessionId: request.createdBySessionId,
       runsForSessionId: request.runsForSessionId,
       createdByRunnerId: request.createdByRunnerId,
@@ -476,7 +483,7 @@ export class SandboxLifecycle {
       stateDeadlineAt: deadlineOf(this.deadlines, android || windows || macos ? 'STARTING' : 'RESOLVING', now),
       seedRequested: request.seed === true,
       ttlMinutes,
-      cpuMillis: request.cpuMillis,
+      cpuMillis: windowsCores ? windowsCores * 1000 : request.cpuMillis,
       memoryMiB: request.memoryMiB,
       diskGiB: request.diskGiB,
       at: now,
@@ -492,20 +499,24 @@ export class SandboxLifecycle {
    * and never by Linux or Android readiness. Passed, its image is the profile's, pinned by digest, and it is queued at
    * the call (BEHIND) while that profile's canary waits for room. A seed is accepted.
    */
-  private async windowsGate(request: SandboxCreateRequest, profile: string): Promise<{ imageRef: string; noRoom: boolean }> {
-    if ([request.imageRef, request.cpuMillis, request.memoryMiB, request.diskGiB].some(value => value !== undefined)) {
-      throw new BadRequestException({ code: 'WINDOWS_PROFILE_FIXED', message: "A Windows sandbox's image and size come from its profile." });
+  private async windowsGate(request: SandboxCreateRequest, profile: string): Promise<{ imageRef: string; noRoom: boolean; cores: WindowsCores }> {
+    if ([request.imageRef, request.memoryMiB, request.diskGiB].some(value => value !== undefined)) {
+      throw new BadRequestException({ code: 'WINDOWS_PROFILE_FIXED', message: "A Windows sandbox's image comes from its profile, and its memory follows cpu." });
     }
     if (!this.enabled) throw new NotFoundException({ code: SANDBOXES_OFF, message: 'This Orbit server has no sandboxes.' });
     const refusal = this.readiness?.windowsRefusal ? await this.readiness.windowsRefusal(request.profile)
       : { code: 'WINDOWS_SANDBOX_DISABLED' as const, message: 'Windows sandboxes are turned off on this deployment.' };
     if (refusal?.code === 'WINDOWS_SANDBOX_DISABLED') throw new ForbiddenException(refusal);
     if (refusal?.code === 'WINDOWS_PROFILE_UNKNOWN') throw new BadRequestException(refusal);
-    if (refusal) throw new ServiceUnavailableException(refusal);
     const name = windowsProfiles.find(known => known === profile);
     const config = this.sandbox.windows;
-    if (!config?.enabled || !name) throw new BadRequestException({ code: 'WINDOWS_PROFILE_UNKNOWN', message: 'The Windows profile is win11-dev.' });
-    return { imageRef: config.profiles[name].image, noRoom: this.readiness?.windowsWaitingForRoom?.(name) ?? false };
+    const cores = request.cpuMillis === undefined && config?.enabled && name ? windowsDefaultCores(config.profiles[name]) : windowsCoresOf(request.cpuMillis);
+    if (config?.enabled && name && (!cores || !config.profiles[name].cores.includes(cores))) {
+      throw new BadRequestException({ code: 'WINDOWS_SIZE_UNKNOWN', message: `A Windows sandbox has ${config.profiles[name].cores.join(' or ')} cores.` });
+    }
+    if (refusal) throw new ServiceUnavailableException(refusal);
+    if (!config?.enabled || !name || !cores) throw new BadRequestException({ code: 'WINDOWS_PROFILE_UNKNOWN', message: 'The Windows profile is win11-dev.' });
+    return { imageRef: config.profiles[name].image, cores, noRoom: this.readiness?.windowsWaitingForRoom?.(name) ?? false };
   }
 
   /**
@@ -550,6 +561,7 @@ export class SandboxLifecycle {
     const row = await wakeSandbox(this.prisma, {
       accountId: request.accountId,
       sandboxId: request.sandboxId,
+      runActorId: request.runActorId,
       runsForSessionId: request.runsForSessionId,
       stateDeadlineAt: deadlineOf(this.deadlines, 'WAKING', now),
       cpuMillis: request.cpuMillis,
@@ -829,6 +841,7 @@ export class SandboxLifecycle {
       imageDigest: image.digest,
       imageEnv: image.env,
       imageWorkingDir: image.workingDir,
+      imageVolumes: image.volumes ?? [],
       imageSizeBytes: BigInt(image.sizeBytes),
       stateDeadlineAt: deadlineOf(this.deadlines, 'PROVISIONING', this.now()),
     });
@@ -1114,7 +1127,7 @@ export class SandboxLifecycle {
         stateDeadlineAt: seeding ? deadlineOf(this.deadlines, 'SEEDING', now) : null,
       });
       // The run its core-hours are metered from, at the size this run asked for: nothing is counted for a wait (§16.1).
-      if (started) await openSandboxRun(tx, row.id, row.cpu, now);
+      if (started) await openSandboxRun(tx, row.id, row.cpu, now, row.runActorId);
       // A request that waited for room has run: its waiting is over, and this is how long it was in all.
       if (started && row.queuedMs > 0) await recordSandboxEvent(tx, { sandboxId: row.id, kind: 'QUEUE_ENDED', queueOutcome: 'STARTED', waitedMs: row.queuedMs, at: now });
       return started;
@@ -1801,6 +1814,15 @@ export class SandboxLifecycle {
         where: { deploymentId: this.deploymentId, state: 'QUEUED' },
         orderBy: [{ requestedAt: 'asc' }, { id: 'asc' }],
       });
+      const accountIds = [...new Set(queued.map((row) => row.accountId))];
+      const teamAccounts = new Set(
+        accountIds.length === 0
+          ? []
+          : (await this.prisma.account.findMany({
+              where: { id: { in: accountIds }, kind: 'TEAM' },
+              select: { id: true },
+            })).map(({ id }) => id),
+      );
       // The skip (§16.2): what was not given room in this pass, by the kind of room it waits for.
       const waiting: Record<SandboxRoom | 'kvm', SandboxAsk[]> = { compute: [], volume: [], kvm: [] };
       let macsFull = false;
@@ -1810,6 +1832,13 @@ export class SandboxLifecycle {
         return macsConsoleLocked;
       };
       for (const row of [...queued.filter(({ kind }) => kind !== 'MACOS'), ...queued.filter(({ kind }) => kind === 'MACOS')]) {
+        if (row.allowanceHold !== null || teamAccounts.has(row.accountId)) {
+          if (!(await this.renewPassLease())) break;
+          if (await this.heldByAllowanceInQueue(row)) {
+            pass.tried.push(row.id);
+            continue;
+          }
+        }
         if (row.kind === 'MACOS') {
           if (await allMacsConsoleLocked()) {
             if (!(await this.renewPassLease())) break;
@@ -1876,6 +1905,35 @@ export class SandboxLifecycle {
       await this.clearPassLease(retryNow);
       void this.readiness?.afterQueuePass?.(gating);
     }
+  }
+
+  /**
+   * Re-checks a queued team sandbox against its team's and member's allowances under the account's lock (§8.1). While
+   * held, it stays QUEUED without blocking other accounts' sandboxes in `waiting`; once free, `allowanceHold` is cleared
+   * so its active slot is counted before the next queued sandbox of the same team is checked.
+   */
+  private async heldByAllowanceInQueue(row: ManagedSandbox): Promise<boolean> {
+    const now = this.now();
+    return inSandboxAccount(this.prisma, row.accountId, async (tx) => {
+      const fresh = await tx.managedSandbox.findFirst({ where: { id: row.id, state: 'QUEUED' } });
+      if (!fresh) return false;
+      const hold = await sandboxAllowanceHold(tx, {
+        accountId: fresh.accountId,
+        excludeSandboxId: fresh.id,
+        runActorId: fresh.runActorId,
+        at: now,
+      });
+      if (hold !== null) {
+        if (fresh.allowanceHold !== hold || fresh.queueCause !== 'QUOTA') {
+          await this.move(tx, fresh, { allowanceHold: hold, queueCause: 'QUOTA', queueEmptyRefusedAt: null });
+        }
+        return true;
+      }
+      if (fresh.allowanceHold !== null) {
+        await this.move(tx, fresh, { allowanceHold: null });
+      }
+      return false;
+    });
   }
 
   /**
@@ -2047,7 +2105,7 @@ export class SandboxLifecycle {
   private async tell(sandboxId: string, event: SandboxEvent): Promise<void> {
     try {
       const row = await this.prisma.managedSandbox.findUnique({ where: { id: sandboxId } });
-      if (row) this.onEvent(row, event);
+      if (row && !(await wokenByOwner(this.prisma, row))) this.onEvent(row, event);
     } catch (error) {
       this.log.error(`sandbox ${sandboxId}: its ${event} notice was not sent: ${(error as Error).message}`);
     }

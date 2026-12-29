@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
@@ -13,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -91,14 +93,70 @@ func serviceTestHelperMain(args []string) int {
 		_ = srv.Serve(ln)
 		return 0
 
-	case "tcp":
-		// args: tcp <port> <delayMs>
+	case "peer":
+		// args: peer <name> <port> <eventFile>: writes its environment to <eventFile>.<name>.env, listens, and records
+		// the first signal it gets before it exits.
+		name, events := args[1], args[3]
+		_ = os.WriteFile(events+"."+name+".env", []byte(strings.Join(os.Environ(), "\n")), 0o644)
+		got := make(chan os.Signal, 4)
+		signal.Notify(got, unix.SIGTERM, unix.SIGINT, unix.SIGQUIT)
+		ln, err := net.Listen("tcp", "127.0.0.1:"+args[2])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		go func() {
+			for {
+				if c, err := ln.Accept(); err == nil {
+					_ = c.Close()
+				}
+			}
+		}()
+		sig := <-got
+		time.Sleep(50 * time.Millisecond)
+		if f, err := os.OpenFile(events, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o666); err == nil {
+			_, _ = fmt.Fprintf(f, "%s %s\n", name, unix.SignalName(sig.(unix.Signal)))
+			_ = f.Close()
+		}
+		return 0
+
+	case "spy":
+		// args: spy <port> <pid> <path>: what another component could try on this one, one result for each line.
+		say := func(what string, err error) {
+			result := "ALLOWED"
+			if err != nil {
+				result = "refused"
+			}
+			_, _ = fmt.Fprintf(os.Stdout, "%s: %s\n", what, result)
+		}
+		pid, _ := strconv.Atoi(args[2])
+		_, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid))
+		say("environment", err)
+		_, err = os.ReadDir(fmt.Sprintf("/proc/%d/root/", pid))
+		say("root", err)
+		_, err = os.Stat(args[3])
+		say("files", err)
+		say("signal", unix.Kill(pid, unix.SIGTERM))
+		say("chroot", unix.Chroot("/tmp"))
+		say("root user", unix.Setuid(0))
+		_, _ = fmt.Fprintf(os.Stdout, "uid %d gid %d\nSPY_DONE\n", os.Getuid(), os.Getgid())
+		if args[1] == "none" {
+			return 0
+		}
+		return serviceTestHelperMain([]string{"tcp", args[1], "0"})
+
+	case "tcp", "tcp6":
+		// args: tcp|tcp6 <port> <delayMs>
 		port, _ := strconv.Atoi(args[1])
 		delayMs, _ := strconv.Atoi(args[2])
 		if delayMs > 0 {
 			time.Sleep(time.Duration(delayMs) * time.Millisecond)
 		}
-		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		host, network := "127.0.0.1", "tcp4"
+		if args[0] == "tcp6" {
+			host, network = "[::1]", "tcp6"
+		}
+		ln, err := net.Listen(network, fmt.Sprintf("%s:%d", host, port))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
@@ -205,7 +263,21 @@ func freeTCPPort(t *testing.T) int {
 	return port
 }
 
-func callConfigureService(t *testing.T, addr, edgeKey string, cfg serviceConfig) (int, *configureServiceResult, string) {
+// singleConfig is the start configuration from before components: one process, at the top level.
+type singleConfig struct {
+	Release     string            `json:"release,omitempty"`
+	Generation  int64             `json:"generation,omitempty"`
+	Command     []string          `json:"command"`
+	Cwd         string            `json:"cwd,omitempty"`
+	Port        int               `json:"port"`
+	HealthPath  string            `json:"healthPath,omitempty"`
+	Environment map[string]string `json:"environment,omitempty"`
+	Env         []string          `json:"env,omitempty"`
+	Secrets     map[string]string `json:"secrets,omitempty"`
+	EdgeKey     string            `json:"edgeKey,omitempty"`
+}
+
+func callConfigureService(t *testing.T, addr, edgeKey string, cfg any) (int, *configureServiceResult, string) {
 	t.Helper()
 	raw, err := json.Marshal(cfg)
 	if err != nil {
@@ -296,7 +368,7 @@ func TestConfigureServiceRefusedBeforeEgressProofAndOnBadConfig(t *testing.T) {
 		s.state = "proving"
 	})
 	port := freeTCPPort(t)
-	code, _, errMsg := callConfigureService(t, addr, "", serviceConfig{
+	code, _, errMsg := callConfigureService(t, addr, "", singleConfig{
 		Command: []string{"true"},
 		Port:    port,
 		Secrets: map[string]string{"SECRET": "must-never-touch-disk"},
@@ -318,17 +390,17 @@ func TestConfigureServiceRefusedBeforeEgressProofAndOnBadConfig(t *testing.T) {
 
 	badCases := []struct {
 		name string
-		cfg  serviceConfig
+		cfg  singleConfig
 		want string
 	}{
-		{"missing command", serviceConfig{Port: port}, "needs a command"},
-		{"relative cwd", serviceConfig{Command: []string{"true"}, Cwd: "rel", Port: port}, "absolute"},
-		{"port zero", serviceConfig{Command: []string{"true"}, Port: 0}, "invalid port"},
-		{"port 7421 reserved", serviceConfig{Command: []string{"true"}, Port: ingressPort}, "reserved"},
-		{"bad healthPath", serviceConfig{Command: []string{"true"}, Port: port, HealthPath: "healthz"}, "start with /"},
-		{"whitespace healthPath", serviceConfig{Command: []string{"true"}, Port: port, HealthPath: "/a b"}, "whitespace"},
-		{"bad secret key", serviceConfig{Command: []string{"true"}, Port: port, Secrets: map[string]string{"A=B": "1"}}, "invalid secret"},
-		{"nul secret val", serviceConfig{Command: []string{"true"}, Port: port, Secrets: map[string]string{"A": "x\x00y"}}, "invalid secret"},
+		{"missing command", singleConfig{Port: port}, "needs a command"},
+		{"relative cwd", singleConfig{Command: []string{"true"}, Cwd: "rel", Port: port}, "absolute"},
+		{"port zero", singleConfig{Command: []string{"true"}, Port: 0}, "invalid port"},
+		{"port 7421 reserved", singleConfig{Command: []string{"true"}, Port: ingressPort}, "reserved"},
+		{"bad healthPath", singleConfig{Command: []string{"true"}, Port: port, HealthPath: "healthz"}, "start with /"},
+		{"whitespace healthPath", singleConfig{Command: []string{"true"}, Port: port, HealthPath: "/a b"}, "whitespace"},
+		{"bad secret key", singleConfig{Command: []string{"true"}, Port: port, Secrets: map[string]string{"A=B": "1"}}, "invalid secret"},
+		{"nul secret val", singleConfig{Command: []string{"true"}, Port: port, Secrets: map[string]string{"A": "x\x00y"}}, "invalid secret"},
 	}
 	for _, tc := range badCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -359,7 +431,7 @@ func TestServiceChrootInMemorySecretsNonDumpableAnd7421Forwarder(t *testing.T) {
 		"SHARED_KEY": "from-secret",
 	}
 
-	config := serviceConfig{
+	config := singleConfig{
 		Release:    "release-1",
 		Command:    []string{exe, "__service-test", "http", strconv.Itoa(port)},
 		Cwd:        workDir,
@@ -485,7 +557,7 @@ func TestServiceChrootInMemorySecretsNonDumpableAnd7421Forwarder(t *testing.T) {
 
 	// Reconfiguring to a new port via --edge-key flag unexposes the old port and exposes the new one.
 	newPort := freeTCPPort(t)
-	code2, res2, errMsg2 := callConfigureService(t, addr, hex.EncodeToString(edgePub), serviceConfig{
+	code2, res2, errMsg2 := callConfigureService(t, addr, hex.EncodeToString(edgePub), singleConfig{
 		Command:    []string{exe, "__service-test", "http", strconv.Itoa(newPort)},
 		Cwd:        workDir,
 		Port:       newPort,
@@ -542,7 +614,7 @@ func TestServiceHTTPAndTCPHealthProbesViaStatus(t *testing.T) {
 	if err := os.WriteFile(stateFile, []byte("503"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	code, _, msg := callConfigureService(t, addr, "", serviceConfig{
+	code, _, msg := callConfigureService(t, addr, "", singleConfig{
 		Command:    []string{exe, "__service-test", "http", strconv.Itoa(httpPort), stateFile},
 		Port:       httpPort,
 		HealthPath: "/healthz",
@@ -571,7 +643,7 @@ func TestServiceHTTPAndTCPHealthProbesViaStatus(t *testing.T) {
 
 	// 2. Reconfigure to TCP health probe (HealthPath == ""): starts unhealthy while delayed, then healthy.
 	tcpPort := freeTCPPort(t)
-	code, _, msg = callConfigureService(t, addr, "", serviceConfig{
+	code, _, msg = callConfigureService(t, addr, "", singleConfig{
 		Command: []string{exe, "__service-test", "tcp", strconv.Itoa(tcpPort), "120"},
 		Port:    tcpPort,
 	})
@@ -613,7 +685,7 @@ func TestServiceExponentialBackoffRestartAndReset(t *testing.T) {
 		counterFile := filepath.Join(t.TempDir(), "attempts")
 		port := freeTCPPort(t)
 
-		code, _, msg := callConfigureService(t, addr, "", serviceConfig{
+		code, _, msg := callConfigureService(t, addr, "", singleConfig{
 			Command: []string{exe, "__service-test", "crash", "42", counterFile},
 			Port:    port,
 		})
@@ -665,7 +737,7 @@ func TestServiceExponentialBackoffRestartAndReset(t *testing.T) {
 		port2 := freeTCPPort(t)
 		// Attempt 1 crashes immediately (25ms), attempt 2 crashes immediately (50ms),
 		// attempt 3 stays alive 220ms >= 150ms then crashes -> backoff resets to 25ms!
-		code, _, msg := callConfigureService(t, addr2, "", serviceConfig{
+		code, _, msg := callConfigureService(t, addr2, "", singleConfig{
 			Command: []string{exe, "__service-test", "crash", "7", counter2, "3", "220"},
 			Port:    port2,
 		})
@@ -700,7 +772,7 @@ func TestServiceStreamingLogRedactionAndNoSecretOnDisk(t *testing.T) {
 	secret := "s3cr?t/+\xff\xfe val=1&2!"
 	secrets := map[string]string{"API_SECRET": secret}
 
-	code, _, msg := callConfigureService(t, addr, "", serviceConfig{
+	code, _, msg := callConfigureService(t, addr, "", singleConfig{
 		Command:     []string{exe, "__service-test", "leak-secrets", "stay"},
 		Port:        port,
 		Environment: map[string]string{"PUBLIC_VAR": "visible-value"},
@@ -768,7 +840,7 @@ func TestServiceLogRotationAndOffsetTailViaCtl(t *testing.T) {
 	secret := "rotate-secret-token-987654321"
 	secrets := map[string]string{"API_SECRET": secret}
 
-	code, _, msg := callConfigureService(t, addr, "", serviceConfig{
+	code, _, msg := callConfigureService(t, addr, "", singleConfig{
 		Command: []string{exe, "__service-test", "flood", "200"},
 		Port:    port,
 		Secrets: secrets,
@@ -783,7 +855,7 @@ func TestServiceLogRotationAndOffsetTailViaCtl(t *testing.T) {
 	})
 
 	// Disk usage in service-logs must never exceed logCap (1024 bytes).
-	if onDisk := dirTotalBytes(t, s.service.logDir); onDisk > 1024 {
+	if onDisk := dirTotalBytes(t, filepath.Join(s.service.logDir, "web")); onDisk > 1024 {
 		t.Fatalf("rotated service logs on disk = %d, exceeded cap 1024", onDisk)
 	}
 
@@ -872,7 +944,7 @@ func TestServiceConcurrentStatusAndLogsUnderRace(t *testing.T) {
 		t.Fatal(err)
 	}
 	port := freeTCPPort(t)
-	code, _, msg := callConfigureService(t, addr, "", serviceConfig{
+	code, _, msg := callConfigureService(t, addr, "", singleConfig{
 		Command:    []string{exe, "__service-test", "http", strconv.Itoa(port)},
 		Port:       port,
 		HealthPath: "/healthz",
@@ -901,4 +973,121 @@ func TestServiceConcurrentStatusAndLogsUnderRace(t *testing.T) {
 	})
 	done.Store(true)
 	wg.Wait()
+}
+
+func TestSandboxPreviewServiceExcludesCommandsRunningStopsOnUnexposeAndProbesIPv6(t *testing.T) {
+	_, addr, edgePub, _ := testIngressSetup(t, func(s *supervisor) {
+		s.service.healthInterval = 20 * time.Millisecond
+		s.service.stopGrace = 100 * time.Millisecond
+	})
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := freeTCPPort(t)
+	code, res, msg := callConfigureService(t, addr, "", singleConfig{
+		Release: "preview-1",
+		Command: []string{exe, "__service-test", "http", strconv.Itoa(port)},
+		Port:    port,
+		EdgeKey: hex.EncodeToString(edgePub),
+	})
+	if code != 0 || res.State != "healthy" {
+		t.Fatalf("configure-service: code=%d res=%+v msg=%s", code, res, msg)
+	}
+
+	// A supervised preview app must not count as an active runner command in ctl status (so sandbox idle still fires),
+	// and ctl status echoes the running service release.
+	st := ctlStatus(t, addr)
+	if st.CommandsRunning != 0 || st.Service == nil || st.Service.Release != "preview-1" || st.Service.State != "running" || st.Service.Health != "healthy" {
+		t.Fatalf("expected commandsRunning=0 with healthy release preview-1, got commandsRunning=%d service=%+v", st.CommandsRunning, st.Service)
+	}
+
+	// Advancing to generation 2 succeeds; a late out-of-order generation 1 configure-service is refused without
+	// stopping generation 2, and unexpose --release preview-1 leaves preview-2 untouched.
+	code, res, msg = callConfigureService(t, addr, "", singleConfig{
+		Release:    "preview-2",
+		Generation: 2,
+		Command:    []string{exe, "__service-test", "http", strconv.Itoa(port)},
+		Port:       port,
+		EdgeKey:    hex.EncodeToString(edgePub),
+	})
+	if code != 0 || res.State != "healthy" {
+		t.Fatalf("configure-service gen 2: code=%d res=%+v msg=%s", code, res, msg)
+	}
+	pidGen2 := ctlStatus(t, addr).Service.Pid
+	staleCode, _, staleMsg := callConfigureService(t, addr, "", singleConfig{
+		Release:    "preview-stale-1",
+		Generation: 1,
+		Command:    []string{exe, "__service-test", "http", strconv.Itoa(port)},
+		Port:       port,
+		EdgeKey:    hex.EncodeToString(edgePub),
+	})
+	if staleCode == 0 || !strings.Contains(staleMsg, "superseded") {
+		t.Fatalf("expected stale generation to be refused, got code=%d msg=%q", staleCode, staleMsg)
+	}
+	var uOut, uErr bytes.Buffer
+	if rc := ctlQuery(addr, ctlRequest{Op: "unexpose", Port: port, Release: "preview-1"}, &uOut, &uErr); rc != 0 {
+		t.Fatalf("scoped unexpose wrong release: rc=%d err=%s", rc, uErr.String())
+	}
+	st = ctlStatus(t, addr)
+	if st.Service == nil || st.Service.Release != "preview-2" || st.Service.Pid != pidGen2 || st.Ingress == nil || len(st.Ingress.Ports) != 1 {
+		t.Fatalf("expected preview-2 untouched by stale configure/unexpose, got service=%+v ingress=%+v", st.Service, st.Ingress)
+	}
+
+	// Scoped ctl unexpose with the active release stops the supervised process and closes the port.
+	uOut.Reset()
+	uErr.Reset()
+	if rc := ctlQuery(addr, ctlRequest{Op: "unexpose", Port: port, Release: "preview-2"}, &uOut, &uErr); rc != 0 {
+		t.Fatalf("scoped unexpose active release: rc=%d err=%s", rc, uErr.String())
+	}
+	st = ctlStatus(t, addr)
+	if st.Service != nil || st.CommandsRunning != 0 || (st.Ingress != nil && len(st.Ingress.Ports) != 0) {
+		t.Fatalf("expected service and port cleared after active unexpose, got %+v", st)
+	}
+
+	// Reconfiguring after unexpose works, including for an IPv6-only ([::1]) listener when IPv6 loopback is available.
+	if ln6, err := net.Listen("tcp6", "[::1]:0"); err == nil {
+		p6 := ln6.Addr().(*net.TCPAddr).Port
+		_ = ln6.Close()
+		code, res, msg = callConfigureService(t, addr, "", singleConfig{
+			Release: "preview-v6",
+			Command: []string{exe, "__service-test", "tcp6", strconv.Itoa(p6), "0"},
+			Port:    p6,
+			EdgeKey: hex.EncodeToString(edgePub),
+		})
+		if code != 0 || res.State != "healthy" {
+			t.Fatalf("ipv6 configure-service: code=%d res=%+v msg=%s", code, res, msg)
+		}
+		if st := ctlStatus(t, addr); st.CommandsRunning != 0 {
+			t.Fatalf("ipv6 commandsRunning=%d", st.CommandsRunning)
+		}
+	}
+}
+
+// The components of a hosted service reach each other on 127.0.0.1 (componentHosts), so one that listens on [::1] alone
+// is not healthy there. A preview app is: only the forwarder has to reach it, and that tries both.
+func TestOnlyAPreviewAppIsHealthyOnIPv6LoopbackAlone(t *testing.T) {
+	ln, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		t.Skip("no IPv6 loopback")
+	}
+	defer ln.Close()
+	s, _ := testSupervisor(t)
+	s.service.healthInterval = 10 * time.Millisecond
+	for _, tc := range []struct {
+		volume *serviceVolume
+		want   string
+	}{{nil, "healthy"}, {&serviceVolume{component: "db"}, "unhealthy"}} {
+		c := &serviceComponent{
+			m: s.service, volume: tc.volume, wasHealthy: make(chan struct{}),
+			cfg: componentConfig{Name: "db", Port: ln.Addr().(*net.TCPAddr).Port},
+		}
+		// Cancelled, not timed out: a dial inherits a deadline, and would fail at it.
+		ctx, cancel := context.WithCancel(context.Background())
+		time.AfterFunc(100*time.Millisecond, cancel)
+		c.probeLoop(ctx)
+		if c.health != tc.want {
+			t.Fatalf("volume %+v: health %q (%s), want %q", tc.volume, c.health, c.healthDetail, tc.want)
+		}
+	}
 }

@@ -1,5 +1,7 @@
 package io.orbitd.android.reader
 
+import io.orbitd.android.core.teams.WorkRef
+import io.orbitd.android.directory.SessionChat
 import io.orbitd.android.directory.QueuedCapacity
 import io.orbitd.android.directory.RunningOverLimit
 import io.orbitd.android.management.int
@@ -140,6 +142,9 @@ import io.orbitd.android.projects.CrossingCards
 import io.orbitd.android.taskprojects.canWrite
 import io.orbitd.android.cards.runnerNames
 import io.orbitd.android.core.cards.OwnerRequests
+import io.orbitd.android.teams.PageAccountChip
+import io.orbitd.android.teams.SessionAudienceSheet
+import io.orbitd.android.teams.SessionTitleCapsule
 import io.orbitd.android.watch.SessionWatches
 import io.orbitd.android.watch.WatchStore
 import io.orbitd.android.watch.rememberSessionTitles
@@ -519,9 +524,11 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     val permissionModeLines = remember(snapshotDetail, heldModeChanges, composerState.catalog, state.window.events) {
         modeLines(snapshotDetail, heldModeChanges, composerState.catalog, state.window.events)
     }
+    // In a team, the work this conversation goes by: who sees it, and who its cards answer to.
+    val work = remember(snapshotDetail) { WorkRef.of(snapshotDetail) }
     val drawSchedule: @Composable (ScheduleInsert) -> Unit = { insert ->
         key(insert.key) { Box(Modifier.conversationCard()) {
-            ScheduleConversationInsert(insert, scheduled, route.id!!) { id ->
+            ScheduleConversationInsert(insert, scheduled, route.id!!, work) { id ->
                 open(OrbitRoute(Destination.SCHEDULED, ObjectId.canonical(id) ?: id, origin = Origin.LINK))
             } }
         }
@@ -1308,6 +1315,9 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         val menuDetail by rememberUpdatedState(snapshotDetail)
         val menuWritable by rememberUpdatedState(state.session?.fresh == true && data.fresh)
         val menuProjectId by rememberUpdatedState(projectId)
+        val headerWork by rememberUpdatedState(work)
+        var audience by rememberSaveable(route.id) { mutableStateOf(false) }
+        if (audience && work != null) SessionAudienceSheet(work) { audience = false }
         if (chat == null) PageBar.Bind(route, title = null, folds = foldsForFind, floats = true, center = {
             // One capsule changing between them (08-motion ⑤): the old words leave upward, the new come in from below.
             val saysWaiting = !handingOver && here != null && (here.side == ReaderSide.ABOVE || offTail)
@@ -1316,9 +1326,13 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
             }, label = "header-capsule") { (handing, waitingNow) ->
                 if (handing) HandingOverCapsule()
                 else if (waitingNow && here != null) WaitingCapsule(here) { showWaiting(here.rowId) }
-                else if (offTail) question.value?.let { QuestionCapsule(it) { row -> model.show(row.event.seq, highlight = false) } }
+                else if (offTail && question.value != null) question.value?.let { QuestionCapsule(it) { row -> model.show(row.event.seq, highlight = false) } }
+                // In a team the middle names the session, with the lock of a private one, and opens who can see it.
+                else headerWork?.let { SessionTitleCapsule(menuSession?.title?.takeIf(String::isNotBlank) ?: "Session", it) { audience = true } }
             }
         }, actions = {
+            // Beside the project's sessions button the bar has room for the account's mark alone.
+            PageAccountChip(Modifier.padding(start = 6.dp), maxWidth = 92.dp, markOnly = menuProjectId != null)
             if (menuProjectId != null) ProjectSessionsButton(projectButton.count ?: sheetCount, projectButton.active) { projectSheet = true }
             SessionMenu(menuSession, menuDetail, link, menuWritable, actions, open, { action = it }, { settings = true }, leave, find = { findState.open() })
         })
@@ -1330,6 +1344,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         Column(Modifier.fillMaxSize()) {
             val session = state.session
             val detail = session?.snapshot?.detail
+            val chatBadge = SessionChat.badge(detail?.text("chatOrigin"), SessionChat.parse(detail?.get("chatPlace")), l10n)
             var renamedWorkspaceName by remember(handle, route.id) { mutableStateOf<String?>(null) }
             // When the detail the created line draws from was read: a clone frame heard before it is older news than its cloneState.
             val madeReadAt = remember(worktreeState.detail ?: detail) { System.currentTimeMillis() }
@@ -1526,6 +1541,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                             )
                         }
                     }
+                    // Opened from Feishu or DingTalk: the badge starts the conversation, as a phone's header has no title row for it.
+                    if (chatBadge != null && !displayedWindow.hasOlder) rowItem(key = "chat-badge") { SessionChatBadge(chatBadge) }
                     // Pre-window live cards follow the older-page boundary; records wait for their page.
                     headCardsIndex[0] = itemIdx
                     if (hasHeadDecisionCards) {
@@ -1547,7 +1564,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                                 if (!displayedWindow.hasOlder) modePlaced[-1]?.forEach { key(it.key) { PermissionModeLineView(it) } }
                                 headSchedule.forEach { drawSchedule(it) }
-                                headOwner.forEach { key(it.id) { Box(Modifier.conversationCard()) { OwnerRequestInConversation(it, ownerStore, ownerRunner, openLink, route.id, discussCard) } } }
+                                headOwner.forEach { key(it.id) { Box(Modifier.conversationCard()) { OwnerRequestInConversation(it, ownerStore, ownerRunner, openLink, route.id, discussCard, work) } } }
                                 headCrossings.forEach { key(it.id) { Box(Modifier.conversationCard()) { CrossingCardView(it, crossingState) { approve -> crossingStore.decide(coordinated, route.id, it, approve) } } } }
                             }
                         }
@@ -1656,7 +1673,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                                 modeChanges?.forEach { key(it.key) { PermissionModeLineView(it) } }
                                 chatThings?.forEach { key(it.key) { it.content() } }
                                 scheduleThings?.forEach { drawSchedule(it) }
-                                asked?.forEach { key(it.id) { Box(Modifier.conversationCard()) { OwnerRequestInConversation(it, ownerStore, ownerRunner, openLink, route.id, discussCard) } } }
+                                asked?.forEach { key(it.id) { Box(Modifier.conversationCard()) { OwnerRequestInConversation(it, ownerStore, ownerRunner, openLink, route.id, discussCard, work) } } }
                                 crossings?.forEach { key(it.id) { Box(Modifier.conversationCard()) { CrossingCardView(it, crossingState) { approve -> crossingStore.decide(coordinated, route.id, it, approve) } } } }
                                 cardsEnv?.let { env ->
                                     decisionThings?.forEach { card -> key(cards.handle, card.key, card.binding) { SessionCardItem(card, cards, env, openLink, discussCard) } }
@@ -2038,6 +2055,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         app.realtime.state.value.directory?.sessions?.values?.asSequence()?.flatten()
                             ?.firstOrNull { ObjectId.same(it.string("id"), route.id) }
                     }
+                    if (handoff?.locksComposer != true) SessionChat.parse(detail?.get("answersTo"))?.let { SessionAnswersToLine(it) }
                     Box(Modifier.typingFold(findState.isOpen).heightIn(max = composerHeight).then(if (composerHeight == 0.dp) Modifier.clipToBounds() else Modifier)) { SessionComposer(app, handle, route.id!!, state.session,
                     seedDetail = worktreeState.detail ?: seedDetail,
                     focusRequest = composeFocus, inputFocusChanged = { composerFocused = it },

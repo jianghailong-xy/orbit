@@ -11,10 +11,10 @@
  *   (5) rule 3: /new starts another, which becomes the current one;
  *   (6) rule 1: a quote goes to the quoted message's session, which becomes the current one;
  *   (7) rule 2: a quote without an id, or with one that is unknown or another chat's, goes nowhere and is answered so;
- *   (8) rules 4 and 6: after two sessions posted in turn an unquoted message reaches neither; nor does one written within
- *       seconds of another session's post, or while such a post is being sent;
- *   (9) rule 5 again: with the current session ended a message starts one, unless a session posted since; a quote of an ended
- *       session revives it, and one of a session in Trash is refused;
+ *   (8) rules 4 and 5: after two sessions posted in turn an unquoted message reaches neither and starts one; so does one
+ *       written within seconds of another session's post, or while such a post is being sent;
+ *   (9) rule 5 again: with the current session ended a message starts one, also when a session posted since; a quote of an
+ *       ended session revives it, and one of a session in Trash is refused;
  *   (10) a message routed twice has one session, one turn, one binding and one answer;
  *   (11) nothing a message names reaches another account's;
  *   (12) a message that is not text, one over the quota and one of an app switched off reach no session; no log line has a
@@ -33,13 +33,14 @@ import { call } from '../auth/pat-test-apiserver';
 import { sha256 } from '../common/crypto.util';
 import { startDeepSeekStub } from '../test-support/deepseek-stub';
 import { DINGTALK_DIRECT_REPLIES as SAYS, dingtalkSessionId } from './dingtalk-direct.service';
+import { DINGTALK_GROUP_REPLIES } from './dingtalk-group.service';
 import { DINGTALK_OWNER_REPLIES as OWNER } from './dingtalk-owner.service';
 import { directChat, type ChatAccount } from './test-support/direct-chat';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
 
-test('DingTalk: the owner starts and continues sessions by direct message, and an ambiguous message reaches none', {
+test('DingTalk: the owner starts and continues sessions by direct message, and an ambiguous message starts a new one', {
   skip: !URL, concurrency: 1, timeout: 600_000,
 }, async (t) => {
   // The translator, for (13): what it answers a message with, or the status it fails with. Nothing else is answered.
@@ -65,7 +66,13 @@ test('DingTalk: the owner starts and continues sessions by direct message, and a
     return reply.json.code;
   };
   const said = (a: ChatAccount, where = a.chat) => fake.answersIn(where).at(-1);
-  /** An unquoted or quoting message reaches no session, and the bot says `words`. */
+  /** An unquoted message starts a session of its own, and no other session gets a turn. */
+  const startsOne = async (row: Awaited<ReturnType<typeof dm>>, a: ChatAccount, before: number) => {
+    assert.deepEqual([row.decision, row.sessionId, row.answer], ['START', dingtalkSessionId(a.appId, row.msgId), null]);
+    assert.ok((await sessions(a)).some((s) => s.id === row.sessionId), 'the session was made');
+    assert.equal(await db.conversationTurn.count(), before, 'no session got a turn');
+  };
+  /** A message reaches no session, and the bot says `words`. */
   const nowhere = async (row: Awaited<ReturnType<typeof dm>>, words: string, before: number) => {
     assert.deepEqual([row.decision, row.sessionId, row.answer, row.answerState], ['ANSWER', null, words, 'SENT']);
     assert.equal(await db.conversationTurn.count(), before, 'no session got a turn');
@@ -111,7 +118,7 @@ test('DingTalk: the owner starts and continues sessions by direct message, and a
       assert.deepEqual([row.decision, row.answer], ['ANSWER', OWNER.stranger], text);
       assert.deepEqual(fake.answersIn('chat-stranger').slice(at), [OWNER.stranger], 'one line');
     }
-    assert.equal((await dm(alice, 'hello', { group: true, chat: 'group-1' })).answer, SAYS.groups);
+    assert.equal((await dm(alice, 'hello', { group: true, chat: 'group-1' })).answer, DINGTALK_GROUP_REPLIES.notConnected);
     assert.deepEqual(await state(), before);
 
     await sql.query('UPDATE dingtalk_app SET owner_staff_id = NULL WHERE id = $1', [third.appId]);
@@ -187,36 +194,45 @@ test('DingTalk: the owner starts and continues sessions by direct message, and a
     }
   });
 
-  await t.test('(8) rules 4 and 6: an unquoted message another session’s post makes ambiguous reaches neither', async () => {
+  await t.test('(8) rules 4 and 5: an unquoted message another session’s post makes ambiguous reaches neither, and starts one', async () => {
     // The owner spoke to a; then both posted, one after the other.
     await age(alice, 60);
     await post(alice, a);
     await post(alice, b);
     let before = await db.conversationTurn.count();
-    await nowhere(await dm(alice, 'yes, go ahead'), SAYS.whichSession, before);
-    await nowhere(await dm(alice, 'yes!'), SAYS.whichSession, before);
+    const fresh = await dm(alice, 'yes, go ahead');
+    await startsOne(fresh, alice, before);
+    // It is the current one now, so what follows goes to it.
+    await age(alice, 60);
+    assert.equal((await dm(alice, 'yes!')).sessionId, fresh.sessionId);
+    assert.deepEqual((await turns(fresh.sessionId!)).map((x) => x.content), ['yes!']);
 
     // b posted, the owner quoted a a second later and wrote on: they may not have seen b's post.
     const key = await post(alice, a);
     await post(alice, b);
     await dm(alice, 'this one', { quote: key });
     before = await db.conversationTurn.count();
-    await nowhere(await dm(alice, 'and another thing'), SAYS.whichSession, before);
-    // The same words written a minute after that post are for a.
+    await startsOne(await dm(alice, 'and another thing'), alice, before);
+    // The same words written a minute after that post are for a, once a is current again.
+    await age(alice, 60);
+    await dm(alice, 'back to this one', { quote: key });
+    before = await db.conversationTurn.count();
     await sql.query(`UPDATE dingtalk_message SET posted_at = posted_at - interval '1 minute' WHERE app_id = $1`, [alice.appId]);
     assert.deepEqual([(await dm(alice, 'and another thing')).sessionId, await db.conversationTurn.count()], [a, before + 1]);
     // It is the message's own time that counts, not when it was handled: this one was written just after b's post.
     await age(alice, 120);
     const [{ at }] = (await sql.query('SELECT max(posted_at) AS at FROM dingtalk_message WHERE session_id = $1', [b])).rows;
     await sql.query('UPDATE dingtalk_thread SET last_spoken_at = $2 WHERE session_id = $1', [a, new Date(at.getTime() + 1_000)]);
-    await nowhere(await dm(alice, 'late', { createAt: at.getTime() + 2_000 }), SAYS.whichSession, before + 1);
+    await startsOne(await dm(alice, 'late', { createAt: at.getTime() + 2_000 }), alice, before + 1);
 
     // A post still on its way counts: whether it is in the chat already is not known.
     await age(alice, 60);
+    await dm(alice, 'this one again', { quote: key });
+    await age(alice, 60);
+    before = await db.conversationTurn.count();
     const under = await db.dingTalkMessage.create({ data: { id: randomUUID(), appId: alice.appId, conversationId: alice.chat, sessionId: b } });
-    await nowhere(await dm(alice, 'go on'), SAYS.whichSession, before + 1);
+    await startsOne(await dm(alice, 'go on'), alice, before);
     await db.dingTalkMessage.delete({ where: { id: under.id } });
-    assert.equal((await dm(alice, 'go on')).sessionId, a);
   });
 
   await t.test('(9) an ended current session is not continued unquoted; a quote revives it, but not from Trash', async () => {
@@ -228,9 +244,7 @@ test('DingTalk: the owner starts and continues sessions by direct message, and a
     const endedLater = await session(other, 'ended after it posted', { ended: true, spokenAgo: 0 });
     const key = await post(other, endedLater);
     const before = await db.conversationTurn.count();
-    const count = (await sessions(other)).length;
-    await nowhere(await dm(other, 'thanks'), SAYS.whichSession, before);
-    assert.equal((await sessions(other)).length, count, 'nor was one started');
+    await startsOne(await dm(other, 'thanks'), other, before);
 
     assert.deepEqual((await dm(other, 'one more thing', { quote: key })).sessionId, endedLater);
     assert.equal((await db.session.findUniqueOrThrow({ where: { id: endedLater } })).finishedAt, null, 'revived');
@@ -293,7 +307,7 @@ test('DingTalk: the owner starts and continues sessions by direct message, and a
     assert.equal((await dm(alice, code, { staffId: 'staff-mallory', chat: 'chat-mallory' })).answer, OWNER.invalid);
     assert.equal((await chat.app(alice)).ownerStaffId, alice.staff);
     // [isolation:group-code] nor is it dropped when it is seen in a group of this bot's.
-    assert.equal((await dm(alice, code, { group: true, chat: 'group-1' })).answer, SAYS.groups);
+    assert.equal((await dm(alice, code, { group: true, chat: 'group-1' })).answer, DINGTALK_GROUP_REPLIES.notConnected);
     assert.equal(await db.dingTalkConnectCode.count({ where: { appId: other.appId } }), 1);
 
     // [isolation:continue] the id of a message another account's bot sent, even in a chat of the same name.
@@ -434,10 +448,7 @@ test('DingTalk: the owner starts and continues sessions by direct message, and a
     for (const words of [...translations.keys(), ...translations.values(), '翻译不了这一条', '原样发送']) assert.ok(!logs.includes(words), 'the log has a message’s words');
   });
 
-  await t.test('(14) the answers to an unknown quote and to an ambiguous message say whose message to quote', () => {
-    for (const words of [SAYS.unknownQuote, SAYS.whichSession]) {
-      assert.match(words, /Quote (one of this bot's replies|the bot's reply)/);
-      assert.match(words, /not a message of your own/);
-    }
+  await t.test('(14) the answer to an unknown quote says whose message to quote', () => {
+    assert.match(SAYS.unknownQuote, /Quote one of this bot's replies, not a message of your own/);
   });
 });

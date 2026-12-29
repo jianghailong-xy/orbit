@@ -27,7 +27,7 @@ async function claimWithOpenedBy(openedBy: string | null): Promise<ClaimedSessio
     taskId: null,
     openedBy,
     assignedRunner: { runtimeDefaultModels: {}, modelCatalog: {} },
-    owner: { preferences: {} },
+    owner: { user: { preferences: {} } },
     workspace: {
       provider: AgentProvider.CODEX,
       model: null,

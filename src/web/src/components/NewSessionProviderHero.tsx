@@ -2,6 +2,7 @@ import { CodeOutlined, FolderOutlined, SearchOutlined } from '@ant-design/icons'
 import { useState, type ComponentPropsWithRef, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { AgentProvider } from '@orbit/shared';
+import { useManagesAccount } from '../lib/accounts';
 import { encodeId } from '../lib/idCodec';
 import { renderSegments, useLocale } from '../lib/locale';
 import { PROVIDER_GLYPHS } from '../lib/providerGlyphs';
@@ -212,6 +213,7 @@ export function NewSessionProviderHero({
   machine,
   cantRun = false,
   place = null,
+  audience = null,
 }: {
   /** The engine the draft runs on, landing on the provider it will spend. */
   current: EngineChoice;
@@ -238,8 +240,12 @@ export function NewSessionProviderHero({
   projectIntent?: boolean;
   /** Where the session runs, said and picked under the engine; none before the workspace is known. */
   place?: NewSessionPlace | null;
+  /** In a team, who will see the session. */
+  audience?: string | null;
 }) {
   const { t, segments } = useLocale();
+  // A team's keys are its owners' and admins' to add.
+  const manages = useManagesAccount();
   const [open, setOpen] = useState(false);
   const displayed = engines.some((engine) => engine.slug === current.slug) ? engines : [current, ...engines];
 
@@ -296,11 +302,15 @@ export function NewSessionProviderHero({
   const list = (
     <div className="np-list">
       {displayed.map(row)}
-      <div className="np-sep" />
-      <Link to="/settings/providers/new" className="np-row np-connect" data-row-focus="" onClick={() => setOpen(false)}>
-        <span className="np-plus">+</span>
-        <span className="np-row-name">{t('sessions.listConnectProvider')}</span>
-      </Link>
+      {manages && (
+        <>
+          <div className="np-sep" />
+          <Link to="/settings/providers/new" className="np-row np-connect" data-row-focus="" onClick={() => setOpen(false)}>
+            <span className="np-plus">+</span>
+            <span className="np-row-name">{t('sessions.listConnectProvider')}</span>
+          </Link>
+        </>
+      )}
     </div>
   );
 
@@ -381,6 +391,23 @@ export function NewSessionProviderHero({
       </Link>
     </div>
   );
+  // Claude Code on a key while the machine's own Claude sign-in is out (docs/mocks/claude-account-on-hold B): which key it
+  // spends, and the way to sign in. Quiet, since the key runs; said for as long as Claude is signed out.
+  const ownClaude = current.slug === 'claude' ? current.providers.find((choice) => choice.kind === 'login') : undefined;
+  const keySummary = !disabled && machine && current.provider && current.provider.kind !== 'login'
+    && ownClaude?.unavailable === t('settings.poolNotSignedIn') && (
+    <div className="np-summary">
+      <span>
+        {renderSegments(segments('sessions.pickerUsing', { provider: providerNameOn(current.slug, current.provider) }), {
+          0: (name) => <b>{name}</b>,
+        })}
+      </span>
+      <span className="np-dot">·</span>
+      <span>{renderSegments(segments('sessions.pickerNotSignedInOn', { engine: current.label, machine }), machineName)}</span>
+      <span className="np-dot">·</span>
+      <Link to={fixLink({ slug: current.slug, fixEngine: ownClaude?.fixEngine })}>{t('sessions.composerSignIn')}</Link>
+    </div>
+  );
   // Nothing here runs it (board ④): another provider's key is the way out on this machine.
   const cantRunNote = cantRun && (
     <div className="np-cant-run">
@@ -415,9 +442,10 @@ export function NewSessionProviderHero({
         </Popover>
       )}
       {place && <PlacePill place={place} />}
+      {audience && <p className="np-audience">{audience}</p>}
       {fixSummary ??
         fallbackSummary ??
-        (projectIntent ? (
+        (keySummary || (projectIntent ? (
           <div className="np-summary">
             <b>{current.provider ? providerNameOn(current.slug, current.provider) : current.label}</b>
             <span className="np-dot">·</span>
@@ -425,7 +453,7 @@ export function NewSessionProviderHero({
             <span className="np-dot">·</span>
             <Link to={`/settings/machines/${encodeId(runnerId)}`}>{t('common.menuBarManage')}</Link>
           </div>
-        ) : null)}
+        ) : null))}
       {cantRunNote}
       {note && <div className="np-note">{note}</div>}
     </div>

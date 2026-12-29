@@ -67,7 +67,7 @@ export function includeChips(
         label: link.root?.port
           ? t('settings.shareLayerPreviewPort', { port: String(link.root.port) })
           : link.kind === 'SERVICE'
-            ? 'Hosted service'
+            ? 'Hosted app'
             : t('settings.shareLayerLivePreview'),
       },
     ];

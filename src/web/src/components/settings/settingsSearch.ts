@@ -6,6 +6,8 @@ import {
   PERSONAL_SETTINGS,
   PROFILE_PAGE,
   RESOURCE_PAGES,
+  TEAM_AUDIT_PAGE,
+  TEAM_PAGES,
 } from '../../pages/settings/settingsIndex';
 import { vendorName, vendorOf } from '../ProviderGallery';
 import { machineName } from '../../lib/machineSetup';
@@ -64,6 +66,10 @@ export type SettingsSearchSources = {
   drive?: boolean;
   /** The server has Orbit Cloud sandboxes, so Sandboxes is a page of Settings. */
   sandboxes?: boolean;
+  /** The reader is an owner or an admin of a team, so its audit log is a page of Settings. */
+  audited?: boolean;
+  /** The team this Settings window is in, and whether the reader is an owner or an admin of it. */
+  team?: { name: string; manages: boolean } | null;
   /** The server has Orbit Cloud hosted services, so Services is a page of Settings. */
   services?: boolean;
   /** The account's wikis, each a page of the Wikis group, by the name it has everywhere. */
@@ -98,7 +104,7 @@ export function searchSettings(query: string, sources: SettingsSearchSources, t 
   const resourceOff = (path: string) =>
     (path === '/settings/storage' && !sources.drive) ||
     (path === '/settings/sandboxes' && !sources.sandboxes) ||
-    (path === '/settings/services' && !sources.services);
+    (path === '/settings/apps' && !sources.services);
   const profile: SettingsHit[] = pageMatches(PROFILE_PAGE)
     ? [{ key: PROFILE_PAGE.path, label: labelOf(PROFILE_PAGE), to: PROFILE_PAGE.path }]
     : [];
@@ -107,6 +113,14 @@ export function searchSettings(query: string, sources: SettingsSearchSources, t 
     label: labelOf(page),
     to: page.path,
   }));
+  const teamPages = sources.team
+    ? [...TEAM_PAGES, ...(sources.team.manages ? [TEAM_AUDIT_PAGE] : [])]
+    : sources.audited
+      ? [TEAM_AUDIT_PAGE]
+      : [];
+  const team: SettingsHit[] = teamPages
+    .filter((page) => has(page.label, q))
+    .map((page) => ({ key: page.path, label: page.label, to: page.path }));
   const resources: SettingsHit[] = RESOURCE_PAGES.filter((page) => !resourceOff(page.path) && pageMatches(page)).map(
     (page) => ({
       key: page.path,
@@ -228,11 +242,12 @@ export function searchSettings(query: string, sources: SettingsSearchSources, t 
 
   const groups: SettingsHitGroup[] = [
     { title: t('settings.groupProfile'), hits: profile },
-    { title: t('settings.groupPersonal'), hits: personal },
+    { title: sources.team ? 'You' : t('settings.groupPersonal'), hits: personal },
+    { title: sources.team?.name ?? 'Team', hits: team },
     { title: t('settings.groupResources'), hits: resources },
     { title: t('settings.groupIntegrations'), hits: integrations },
-    { title: t('settings.groupMachines'), hits: machines },
     { title: t('settings.groupProviders'), hits: providers },
+    { title: t('settings.groupMachines'), hits: machines },
     { title: t('settings.groupWorkspaces'), hits: workspaces },
     { title: t('settings.groupWikis'), hits: wikis },
   ];

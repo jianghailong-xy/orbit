@@ -18,7 +18,7 @@ const root = fileURLToPath(new URL('../../../../', import.meta.url));
 describe('i18n catalog', () => {
   it('has exactly matching namespaces, key sets and non-empty messages', () => {
     const catalogs = readCatalogs();
-    expect(Object.keys(catalogs.en)).toHaveLength(11);
+    expect(Object.keys(catalogs.en)).toHaveLength(12);
     expect(Object.keys(catalogs.en)).toEqual(Object.keys(catalogs['zh-Hans']));
     for (const namespace of Object.keys(catalogs.en)) {
       expect(Object.keys(catalogs.en[namespace]).sort()).toEqual(Object.keys(catalogs['zh-Hans'][namespace]).sort());
@@ -64,9 +64,12 @@ describe('i18n catalog', () => {
     const catalogs = readCatalogs();
     for (const locale of ['en', 'zh-Hans']) {
       const lines = readFileSync(root + `src/shared/src/i18n/generated/${locale}.ts`, 'utf8').split('\n');
-      const entries = Object.entries(catalogs[locale]).flatMap(([namespace, messages]) =>
+      const { home, ...app } = catalogs[locale];
+      const entries = Object.entries(app).flatMap(([namespace, messages]) =>
         Object.entries(messages as Record<string, unknown>).map(([key, nodes]) =>
           `  "${namespace}.${key}": ${JSON.stringify(nodes)},`));
+      const homepage = readFileSync(root + 'src/shared/src/i18n/generated/home.ts', 'utf8');
+      for (const [key, nodes] of Object.entries(home)) expect(homepage).toContain(`  "${key}": ${JSON.stringify(nodes)},`);
       expect(lines.filter(line => line.startsWith('  '))).toEqual(entries);
     }
   });

@@ -1,4 +1,4 @@
-import type { ManagedSandbox, ManagedSandboxState, Prisma } from '@prisma/client';
+import { type ManagedSandbox, ManagedSandboxState, type Prisma } from '@prisma/client';
 
 import { KubeApiError, type Pod, type SandboxKubeClient } from './kube-client';
 import { quantityUnits } from './managed-runner-capacity';
@@ -164,10 +164,11 @@ const needsKvm = (ask: SandboxAsk) => ask.kind === 'ANDROID' || ask.kind === 'WI
 /**
  * Whether `ask` is no smaller than `than` in `room`: as much CPU and memory or more; for a volume, as many GiB or more.
  * A Linux request is always smaller than an Android or Windows one: its Pod needs no KVM slot and less ephemeral
- * storage, and requests only a part of its CPU and memory (`cpuRequestFactor`, `memoryRequestFactor`).
+ * storage, and requests only a part of its CPU and memory (`cpuRequestFactor`, `memoryRequestFactor`). Android and
+ * Windows requests of any size count as equal: each takes one KVM slot, and those go in the order of asking.
  */
 export function noSmaller(room: SandboxRoom, ask: SandboxAsk, than: SandboxAsk): boolean {
-  if (needsKvm(than) && !needsKvm(ask)) return false;
+  if (needsKvm(than)) return needsKvm(ask);
   return room === 'volume' ? ask.diskGiB >= than.diskGiB : ask.reservedCpu >= than.reservedCpu && ask.reservedMemoryMiB >= than.reservedMemoryMiB;
 }
 
@@ -176,7 +177,7 @@ export function noSmaller(room: SandboxRoom, ask: SandboxAsk, than: SandboxAsk):
  * sandbox's own place in the order; absent, at a create or wake call, every queued request was asked for earlier.
  *
  * An Android or Windows request holds back no Linux one, whatever it waits for (`noSmaller`). The two share the KVM
- * slots, so each waits behind the other, except behind one that waits for its canary (BEHIND) and could not use the
+ * slots, so each waits behind the other whatever their sizes, except behind one that waits for its canary (BEHIND) and could not use the
  * room yet. A macOS request takes a Mac's slot and nothing of the cluster: it waits behind every earlier macOS one, and
  * no other kind waits behind it.
  */
@@ -191,11 +192,16 @@ export async function queuedAheadNoLarger(
     where: {
       deploymentId,
       state: 'QUEUED',
+      // A sandbox waiting on its own team's or member's allowance does not hold back other accounts in the cluster queue.
+      allowanceHold: null,
       ...(needsKvm(ask) ? { kind: { not: 'MACOS' }, NOT: { kind: ask.kind === 'ANDROID' ? 'WINDOWS' : 'ANDROID', queueCause: 'BEHIND' } }
         : { kind: ask.kind === 'MACOS' ? 'MACOS' : 'LINUX' }),
       ...(room === 'volume'
         ? { queuedFrom: 'PROVISIONING', diskGiB: { lte: ask.diskGiB } }
-        : { queuedFrom: { in: COMPUTE_FROM }, reservedCpu: { lte: ask.reservedCpu }, reservedMemoryMiB: { lte: ask.reservedMemoryMiB } }),
+        : { queuedFrom: { in: COMPUTE_FROM }, AND: [{ OR: [
+          { reservedCpu: { lte: ask.reservedCpu }, reservedMemoryMiB: { lte: ask.reservedMemoryMiB } },
+          ...(needsKvm(ask) ? [{ kind: { in: ['ANDROID' as const, 'WINDOWS' as const] } }] : []),
+        ] }] }),
       ...(before ? { OR: [{ requestedAt: { lt: before.requestedAt } }, { requestedAt: before.requestedAt, id: { lt: before.id } }] } : {}),
     },
     select: { id: true },
@@ -203,8 +209,12 @@ export async function queuedAheadNoLarger(
   return found !== null;
 }
 
-/** States a sandbox no longer runs or waits in: what a session's list row leaves out (sandboxQueuedSessions). */
-const SANDBOX_AT_REST: ManagedSandboxState[] = ['STOPPED', 'CANCELLED', 'FAILED', 'PURGED'];
+/** States a sandbox no longer runs or waits in: what a session's list row leaves out (sandboxQueuedSessions). Migration
+ *  2473's `open_list_sandbox_shown` names them too, so the Open list's version moves when one is entered or left. */
+export const SANDBOX_AT_REST: ManagedSandboxState[] = ['STOPPED', 'CANCELLED', 'FAILED', 'PURGED'];
+/** Every other state. Naming these reads an account's few live sandboxes through its (account_id, state) index; leaving
+ *  out the ones at rest reads every sandbox it ever had, as a purged row is kept. */
+export const SANDBOX_NOT_AT_REST = Object.values(ManagedSandboxState).filter((state) => !SANDBOX_AT_REST.includes(state));
 
 /**
  * The sessions, of `sessionIds`, whose sandboxes that run or wait are all waiting for room: their list row reads

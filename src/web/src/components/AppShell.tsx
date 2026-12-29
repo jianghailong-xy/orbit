@@ -9,6 +9,8 @@ import { Outlet, useLocation } from 'react-router-dom';
  *  coordinator conversation). Null outside `AppShell`. */
 export const MobileNavContext = createContext<(() => void) | null>(null);
 export const useOpenMobileNav = (): (() => void) | null => useContext(MobileNavContext);
+import { useCurrentAccount, useSeveralAccounts } from '../lib/accounts';
+import { AccountChip } from './accounts/AccountMark';
 import { TasksSidePanel } from './TasksSidePanel';
 import { ImpersonationBanner } from './ImpersonationBanner';
 import { WebPushOffer } from './WebPushOffer';
@@ -25,6 +27,7 @@ import {
   useOpenHtmlFile,
   useShellHtmlFilePanelActive,
 } from '../lib/htmlFilePanel';
+import { useOpenLanding } from '../lib/landingPanel';
 import { useIsMobile } from '../lib/useMediaQuery';
 
 // A task open over the page its link was pressed on (lib/taskInPlace). Lazy, like the project
@@ -32,6 +35,12 @@ import { useIsMobile } from '../lib/useMediaQuery';
 const LazyTaskOverPagePanel = lazy(async () => {
   const module = await import('./TaskOverPagePanel');
   return { default: module.TaskOverPagePanel };
+});
+
+// A landing's details, opened from its card (lib/landingPanel).
+const LazyLandingDetailsPanel = lazy(async () => {
+  const module = await import('./LandingDetailsPanel');
+  return { default: module.LandingDetailsPanel };
 });
 
 // Fallback right-hand file preview panel for pages that do not mount their own column (such as
@@ -52,6 +61,8 @@ export function AppShell() {
   const htmlMode = useSideFit(shell, { width: 560, keepMain: 400, dockAt: PANEL_BREAKPOINT.desktop });
   const loc = useLocation();
   const isMobile = useIsMobile();
+  const several = useSeveralAccounts();
+  const account = useCurrentAccount();
   const slot = useRightSlot();
   const [navOpen, setNavOpen] = useState(false);
   const [htmlExpanded, setHtmlExpanded] = useState(false);
@@ -76,6 +87,7 @@ export function AppShell() {
   useTaskLinksOpenInPlace();
   const taskParam = useTaskOverPage();
   const overPage = taskParam && !isTaskHome(loc.pathname) ? taskParam : null;
+  const landing = useOpenLanding();
   return (
     // ControlPlaneProvider opens the one per-tab control-plane SSE and exposes its liveness, so the
     // session lists below can stop polling while it's connected (see useControlPlane). Mounted here,
@@ -94,7 +106,7 @@ export function AppShell() {
         >
           <MenuOutlined />
         </button>
-        <span className="app-topbar-name">Orbit</span>
+        {several && account ? <AccountChip account={account} /> : <span className="app-topbar-name">Orbit</span>}
       </header>
       <TasksSidePanel open={navOpen} onNavigate={() => setNavOpen(false)} />
       {navOpen && <div className="app-nav-backdrop" onClick={() => setNavOpen(false)} />}
@@ -106,10 +118,10 @@ export function AppShell() {
       </MobileNavContext.Provider>
       {(shellHtmlShown || shellHtmlSuspended) && htmlFile && (
         <SidePanel mode={htmlExpanded ? 'docked' : htmlMode} onClose={shellHtmlShown ? closeHtmlFile : undefined}
-          className={`app-html-column${htmlExpanded ? ' is-expanded' : ''}`}
-          label={htmlFile.name}
+          className={`app-html-column${htmlExpanded ? ' is-expanded' : ''}${shellHtmlSuspended ? ' is-task-host' : ''}`}
+          label={shellHtmlShown ? htmlFile.name : undefined}
         >
-          {shellHtmlSuspended ? <div ref={setPreviewHost} style={{ flex: 1, minHeight: 0 }} /> : <LazyBoundary fallback={null}>
+          {shellHtmlSuspended ? <div className="session-project-task-host" ref={setPreviewHost} /> : <LazyBoundary fallback={null}>
             <LazyHtmlFilePanel
               file={htmlFile}
               onClose={closeHtmlFile}
@@ -126,6 +138,11 @@ export function AppShell() {
       {overPage && (
         <LazyBoundary fallback={null}>
           <LazyTaskOverPagePanel taskId={overPage} />
+        </LazyBoundary>
+      )}
+      {landing && (
+        <LazyBoundary fallback={null}>
+          <LazyLandingDetailsPanel landing={landing} />
         </LazyBoundary>
       )}
     </div>

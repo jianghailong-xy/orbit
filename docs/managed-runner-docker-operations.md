@@ -239,9 +239,11 @@ runner stays `PVC_MISSING`, and the `detail` says what is wrong with the volume 
 ## Delete a runner's volume
 
 Deleting a data volume deletes the account's checkouts, sessions, uploads and engine sign-ins for good, unless a
-backup holds them. Nothing in Orbit does it: the manager never removes a data volume, and the channel refuses to
-(`403 REMOVAL_REFUSED`) unless an operator turns removal on. Delete one only for an account that will not use its
-runner again, and in this order:
+backup holds them. Orbit does it itself only for a closed account or a deleted team, when the purge erases it after 7
+days, and the channel refuses that too (`403 REMOVAL_REFUSED`) unless an operator turned removal on: **keep
+`"allowVolumeRemoval": true` on a host whose closed accounts are to be erased.** While it is off, the purge logs
+`ACCOUNT_MACHINES_LEFT` every hour and keeps the account. To delete one by hand, only for an account that will not use
+its runner again, in this order:
 
 1. **Hold the runner asleep.** Disable the account (**Admin → Users → Disable**), as for a restore.
 2. **Check that it sleeps** and that nothing refers to the volume: the query above shows `SLEEPING`, and
@@ -266,7 +268,7 @@ runner again, and in this order:
 
    `HTTP 204` is done. `VOLUME_IN_USE`, `UID_MISMATCH` or `NOT_FOUND` mean that this is not the volume, or not yet:
    look again before anything else.
-6. **Turn removal off again.** Remove the line, check the file and recreate `docker-channel` as in step 4.
+6. **Put `allowVolumeRemoval` back** as it was, check the file and recreate `docker-channel` as in step 4.
 
 The account stays disabled. Its runner's record still names the volume, so a wake would fail it with `PVC_MISSING`,
 and only a restore of that volume from a backup makes it retryable again (After `PVC_MISSING`, above).

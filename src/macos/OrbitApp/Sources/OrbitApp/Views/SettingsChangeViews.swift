@@ -14,6 +14,7 @@ struct SettingsChangeCardView: View {
     let request: OwnerRequest
 
     @State private var stale = false
+    @State private var open = false
     @State private var declining = false
     @State private var reason = ""
     @State private var busy = false
@@ -26,7 +27,11 @@ struct SettingsChangeCardView: View {
             if request.state == .declined {
                 folded(l10n.t(OrbitL10n.Sessions.ownerRequestDeclined), symbol: "xmark.circle.fill", tint: .red)
             } else if request.state == .done {
-                SettingsChangeDoneLine(request: request)
+                VStack(alignment: .leading, spacing: 4) {
+                    SettingsChangeDoneLine(request: request)
+                    OwnerRequestDetails(open: $open) { asked }
+                }
+                .foldedRequestRow(done: true)
             } else if stale {
                 staleLine
             } else {
@@ -59,17 +64,7 @@ struct SettingsChangeCardView: View {
     #endif
 
     @ViewBuilder private var details: some View {
-            ForEach(Array(SettingsFromConversation.groups(entries, l10n: l10n).enumerated()), id: \.offset) { _, group in
-                VStack(alignment: .leading, spacing: 8) {
-                    if let path = group.path { Text(path).font(.orbitLabel).foregroundStyle(.secondary) }
-                    ForEach(group.entries, id: \.key) { entry in changeRow(entry) }
-                }
-            }
-            if !request.why.isEmpty {
-                Text(SettingsChangeCopy.agentSays(request.why, l10n: l10n))
-                    .font(.orbitLabel).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            asked
             Text(l10n.t(OrbitL10n.Sessions.approvalSettingsFoot)).font(.orbitLabel).foregroundStyle(.secondary)
             if let failure {
                 Label { Text("\(l10n.t(OrbitL10n.Sessions.ownerRequestNotRecorded)): \(failure)") } icon: {
@@ -77,6 +72,21 @@ struct SettingsChangeCardView: View {
                 }
                 .font(.orbitLabel).foregroundStyle(.red)
             }
+    }
+
+    /// What was asked: every setting with its value then and the one proposed, and the agent's reason.
+    @ViewBuilder private var asked: some View {
+        ForEach(Array(SettingsFromConversation.groups(entries, l10n: l10n).enumerated()), id: \.offset) { _, group in
+            VStack(alignment: .leading, spacing: 8) {
+                if let path = group.path { Text(path).font(.orbitLabel).foregroundStyle(.secondary) }
+                ForEach(group.entries, id: \.key) { entry in changeRow(entry) }
+            }
+        }
+        if !request.why.isEmpty {
+            Text(SettingsChangeCopy.agentSays(request.why, l10n: l10n))
+                .font(.orbitLabel).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private func changeRow(_ entry: SettingsChangeEntry) -> some View {
@@ -148,12 +158,15 @@ struct SettingsChangeCardView: View {
     }
 
     private func folded(_ text: String, symbol: String, tint: Color) -> some View {
-        #if os(macOS)
-        Text(text).foldedRequestRow()
-        #else
-        Label { Text(text) } icon: { Image(systemName: symbol).foregroundStyle(tint) }
-            .foldedRequestRow()
-        #endif
+        VStack(alignment: .leading, spacing: 4) {
+            #if os(macOS)
+            Text(text)
+            #else
+            Label { Text(text) } icon: { Image(systemName: symbol).foregroundStyle(tint) }
+            #endif
+            OwnerRequestDetails(open: $open) { asked }
+        }
+        .foldedRequestRow()
     }
 
     private func save() {
@@ -214,7 +227,6 @@ struct SettingsChangeDoneLine: View {
             }
             if let failure { Text(failure).font(.orbitLabel).foregroundStyle(.red) }
         }
-        .foldedRequestRow(done: true)
     }
 }
 

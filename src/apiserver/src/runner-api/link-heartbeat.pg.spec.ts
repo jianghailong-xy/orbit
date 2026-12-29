@@ -513,7 +513,7 @@ test('a link heartbeat answered from runner_presence', { skip: !URL_, concurrenc
     await t3.test('codexRateLimitResetRequest (CodexRateLimitResetService.create)', async () => {
       const created = { id: '' };
       const command = await deliveredAfter(async () => {
-        const { operation } = await codexResets.create(ownerId, runnerId, { clientRequestId: randomUUID(), accountFingerprint: FINGERPRINT });
+        const { operation } = await codexResets.create(ownerId, runnerId, { clientRequestId: randomUUID(), accountFingerprint: FINGERPRINT }, ownerId);
         created.id = operation.id;
       }, (a) => a.codexRateLimitResetRequest);
       assert.equal(command?.operationId, created.id);

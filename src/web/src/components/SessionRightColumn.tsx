@@ -56,7 +56,7 @@ function sessionResize(panel: { handleProps: ComponentProps<'div'>; resizing: bo
  * (which also hosts a docked task panel via portal).
  */
 export function SessionRightColumn({ html, settings, project, setDetailHost }: SessionRightColumnProps) {
-  const { top, below } = useRightSlot();
+  const { top, below, returnedFrom, back } = useRightSlot();
   const active = top?.id;
   const showingHtml = active === 'html';
   const suspended = below?.id;
@@ -74,19 +74,19 @@ export function SessionRightColumn({ html, settings, project, setDetailHost }: S
         mode={overlay ? 'over' : 'docked'}
         onClose={showingHtml ? html.onClose : undefined}
         resize={html.expanded ? undefined : sessionResize(html, 'Resize HTML preview')}
-        className={`session-col session-project-column session-html-column${overlay ? ' session-project-column-over' : ''}${html.expanded ? ' is-expanded' : ''}`}
+        className={`session-col session-project-column session-html-column${overlay ? ' session-project-column-over' : ''}${html.expanded ? ' is-expanded' : ''}${showingHtml ? '' : ' is-task-host'}`}
         width={html.expanded ? undefined : html.width}
-        label={html.file.name}
+        label={showingHtml ? html.file.name : undefined}
       >
-        {showingHtml ? preview : <div ref={setDetailHost} style={{ flex: 1, minHeight: 0 }} />}
+        {showingHtml ? preview : <div className="session-project-task-host" ref={setDetailHost} />}
       </SidePanel>
     );
   }
 
   if (suspended === 'settings') {
     return <SidePanel mode={settings.crowds ? 'over' : 'docked'} width={settingsWidth}
-      className="session-col" resize={settingsResize}>
-      <div ref={setDetailHost} style={{ flex: 1, minHeight: 0 }} />
+      className="session-col is-task-host" resize={settingsResize}>
+      <div className="session-project-task-host" ref={setDetailHost} />
     </SidePanel>;
   }
   if (active === 'settings' && settings.props) {
@@ -106,14 +106,14 @@ export function SessionRightColumn({ html, settings, project, setDetailHost }: S
     return (
       <SidePanel
         mode={project.onDemand ? 'over' : 'docked'}
-        onClose={hosting ? undefined : project.onClose}
+        onClose={active === 'landing' ? back : hosting ? undefined : project.onClose}
         resize={sessionResize(project, 'Resize project column')}
-        className={`session-col session-project-column${project.onDemand ? ' session-project-column-over' : ''}${hosting && !showingHtml ? ' is-task-host' : ''}`}
+        className={`session-col session-project-column${project.onDemand ? ' session-project-column-over' : ''}${hosting && !showingHtml ? ' is-task-host' : ''}${!hosting && (returnedFrom === 'landing' || returnedFrom === 'task') ? ' is-back-to-list' : ''}`}
         width={project.width}
         label={hosting ? undefined : project.label}
       >
-        {/* A task docked beside the conversation draws here, in the project column's place (TaskOverPagePanel
-            portals into it): the column stays, its width and its divider with it, and its head leads back. */}
+        {/* A task docked beside the conversation, or a landing's details, draws here, in the project column's
+            place (TaskOverPagePanel and LandingDetailsPanel portal into it): the column stays, its width and its divider with it, and its head leads back. */}
         {showingHtml ? preview : hosting ? (
           <div className="session-project-task-host" ref={project.setSlotHost} />
         ) : (

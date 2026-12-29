@@ -26,7 +26,7 @@ import (
 
 // agentGuideVersion is the version of the guide's content and shape. A topic added, removed or rewritten
 // is a new version.
-const agentGuideVersion = "1.3.0"
+const agentGuideVersion = "1.5.0"
 
 // guideObject is one of the contract's five objects (§1.1) and the question it answers.
 type guideObject struct {
@@ -69,6 +69,7 @@ var guideRoutes = []guideRoute{
 	{"R1.13", "Which agent should run this, or change an agent's defaults", "agent", "agent", []string{"agent_list", "agent_create", "agent_update"}},
 	{"R1.14", "Answer, explain, or edit code", "none", "", nil},
 	{"R1.15", "Change a runner's capacity (its Max Concurrent)", "owner_request", "owner-request", []string{"runner_list", "request_owner_action"}},
+	{"R1.16", "Preview a sandbox app, or host a persistent service on Orbit Cloud", "none", "service", []string{"sandbox_expose", "service_create", "service_deploy"}},
 }
 
 // guideRules are the contract's routing rules R2–R5, as contracts/orbit-agent.contract.json states them.
@@ -78,6 +79,27 @@ var guideRules = []string{
 	"R4: Read before write when the destination is uncertain: task_list --project-id, project_get, or task_create_batch dryRun.",
 	"R5: An engine plan/todo is private scratch; never call it an Orbit record, never claim a task without its id, never refuse to record work because a private plan covers it.",
 }
+
+// The ways to show the user a web app from a sandbox. None seeds the checkout, which can carry a .env: the first two copy
+// what a finished result needs, and live edits mount the worktree with its secret files left out.
+const (
+	staticPreviewRecipe = "Static app (plain files, or a build that outputs them): build it on this machine; sandbox_create with no seed; once it is RUNNING, copy only the build output, " +
+		"such as `orbit sandbox cp dist <id>:/work`; then sandbox_expose with port 8080 and command `python3 -m http.server 8080 --directory /work/dist`. " +
+		"With no build step, first put just the files the page loads in a folder of their own and copy that."
+	serverPreviewRecipe = "App with a server or database: sandbox_create with no seed; put the source it needs in a folder outside the checkout, without .env and .git, " +
+		"such as `mkdir -p /tmp/app && tar -c --exclude='.env*' --exclude=.git --exclude=node_modules . | tar -x -C /tmp/app`, and copy it with `orbit sandbox cp /tmp/app <id>:/work`; " +
+		"install and build inside the sandbox with bg_run {sandbox}; write one start script there that starts the database, then runs the server in the foreground, and that can run again after a wake " +
+		"(Postgres does not run as root: start it as the postgres user); then sandbox_expose with the server's port and that script as the command, such as `bash /work/app/start.sh`."
+	liveEditRecipe = "Live edits, when the user wants to see changes as they are made (for a finished result use the recipes above): " +
+		"first look for secret files (not source code), ignored ones too: `find . -name node_modules -prune -o -type f -print | grep -iE '\\.env|secret|credential|token|npmrc|\\.(pem|key|p12)$'`. " +
+		"sandbox_create with no seed; sandbox_mount with readOnly true, local [`APP/node_modules`] and exclude [`.env`, `.env.*`, `*.pem`, `*.key`] plus every other secret file found, by name; " +
+		"install with bg_run {sandbox}: `cd /mnt/worktree/APP && npm ci`; sandbox_expose with port 5173, cwd `/mnt/worktree/APP` and command " +
+		"`exec env CHOKIDAR_USEPOLLING=1 CHOKIDAR_INTERVAL=300 __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=.orbitd.app node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173 --strictPort`. " +
+		"No file events reach a mount, so the dev server must poll (interval 1000 for a large app). The allowed host and flags are Vite's: give another dev server its own polling and allowed-host settings, " +
+		"and put its build folder in local too. For a plain page, install vite in /work/tools and run it from there, with a --config file there that sets cacheDir to /work/vite-cache. Never run `python3 -m http.server` on a mount: it serves every file."
+	liveEditRecovery = "Live edits end when the sandbox stops, a run fails for good or the session ends. To recover: sandbox_wake if stopped, then the same sandbox_mount and sandbox_expose; no reinstall, same link. " +
+		"Tell the user so in one sentence: \"Your edits show up here until the sandbox stops or this session ends; then ask me to start it again.\""
+)
 
 // guideStep is one step of a recipe: a catalogued operation, why it is there, and the arguments that make
 // the catalogue's minimal example this recipe's. A nil value leaves that field out of the example.
@@ -370,19 +392,20 @@ var guideTopics = []guideTopic{
 	},
 	{
 		ID:     "sandbox",
-		Asks:   []string{"Run the database tests as root on a clean Linux machine.", "Check this on a machine with Postgres."},
-		Intent: "Run a check on cloud computing resources in an isolated Orbit Cloud sandbox, apart from this machine: untrusted code, root, another OS, a service such as Postgres, or a heavy check such as a full test suite. Cite the job.",
+		Asks:   []string{"Run the database tests as root on a clean Linux machine.", "Check this on a machine with Postgres.", "Build me a web app I can open on my phone.", "I want to see my changes as I edit."},
+		Intent: "Run a check on cloud computing resources in an isolated Orbit Cloud sandbox, apart from this machine: untrusted code, root, another OS, a service such as Postgres, or a heavy check such as a full test suite. Cite the job. Or show the user a web app at a link they can open.",
 		Steps: []guideStep{
 			{Op: "sandbox_list", Optional: true, Why: "A sandbox you already made may be running, or stopped and wakeable: read before creating another."},
-			{Op: "sandbox_create", Why: "purpose is required: the owner's title. Answers RESOLVING; woken when RUNNING or FAILED. seed checkout copies into /work (C:\\work on Windows, /Users/orbit/work on macOS)."},
+			{Op: "sandbox_create", Why: "purpose is required: the owner's title. Answers RESOLVING; woken when RUNNING or FAILED. For a web app preview leave seed out. seed checkout copies into /work (C:\\work on Windows, /Users/orbit/work on macOS)."},
 			{Op: "sandbox_wake", Optional: true, Why: "Bring a stopped sandbox back as it was; the wake does not reseed /work and does not restart its services."},
 			{Op: "sandbox_mount", Optional: true, Why: "Expose this session's worktree at /mnt/worktree for the run. Choose readOnly, or use bg_run with mount for one command."},
 			{Op: "bg_run", Why: "Run the check in it with the sandbox argument; the job is recorded like any other and is what evidence cites as a TOOL_CALL."},
-			{Op: "sandbox_expose", Optional: true, Why: "Expose a port (1024-65535) of a running Linux sandbox on an HTTPS preview URL; bind any address including 127.0.0.1 and verify with `orbit sandbox exec <id> -- curl localhost:<port>`."},
+			{Op: "sandbox_expose", Optional: true, Why: "Show the user a web app: expose a port (1024-65535) of a running Linux sandbox on an HTTPS preview URL, with the command that starts the app. The recipes are in the rules.",
+				Example: map[string]interface{}{"id": "sbx_1", "port": 8080, "command": "python3 -m http.server 8080 --directory /work/dist"}},
 			{Op: "sandbox_unexpose", Optional: true, Why: "Close an exposed preview port and tear down its active connections."},
 			{Op: "sandbox_extend", Optional: true, Why: "A long run needs more time than its TTL (default 120 minutes), up to 8 hours per run."},
 			{Op: "sandbox_unmount", Optional: true, Why: "End the mount while the sandbox keeps running."},
-			{Op: "sandbox_stop", Why: "Stop it when you are done. Linux files are kept until the purge date. Stopping one that has not run yet cancels it: nothing is kept and it cannot be woken. Android apps and data are discarded."},
+			{Op: "sandbox_stop", Why: "Stop it when you are done, but not while the user is to open its preview: stopping it stops the link. Linux files are kept until the purge date. Stopping one that has not run yet cancels it: nothing is kept and it cannot be woken. Android apps and data are discarded."},
 			{Op: "sandbox_delete", Optional: true, Why: "Delete it and its storage when nothing in it is worth keeping."},
 		},
 		Rules: []string{
@@ -390,39 +413,60 @@ var guideTopics = []guideTopic{
 			sandboxMacosGuide,
 			"seed checkout copies whatever the checkout holds, a .env included, into the sandbox, and it stays there for up to 30 days after the sandbox stops. Seed only a checkout you would put there.",
 			"A wake does not reseed: /work is as the sandbox left it, so copy newer changes in with `orbit sandbox cp`, and start its services again (Postgres included).",
-			sandboxMemoryAdvice,
+			sandboxMemoryGuide,
 			"Run services as root or on high ports: file capabilities are not kept.",
-			"To preview an app in a Linux sandbox, bind any address including 127.0.0.1, use a port 1024-65535 (not 7420 or 7421), verify it is listening with `orbit sandbox exec <id> -- curl localhost:<port>`, and call sandbox_expose. Treat the URL as owner-only unless the owner approves public access (a public request reports pendingPublicApproval and waits for the owner to confirm a card).",
+			staticPreviewRecipe,
+			serverPreviewRecipe,
+			liveEditRecipe,
+			liveEditRecovery,
+			"In every recipe bind any address including 127.0.0.1 and use a port 1024-65535 (not 7420 or 7421). Pass the command to sandbox_expose rather than starting the app with bg_run, which is stopped 10 minutes after its last client detaches: " +
+				"Orbit keeps the exposed command running and starts it again after each wake. state LIVE says the app answers on its port; FAILED or PREVIEW_START_FAILED says why it does not. " +
+				"To look inside, run `orbit sandbox exec <id> -- curl localhost:<port>`. " + previewCommandSecretAdvice,
+			"Give the user the URL sandbox_expose returned, never a localhost link to an Orbit Cloud runner or a sandbox, and say who can open it: \"" + previewWhoCanOpen + "\" The link is owner-only. " + previewPublicAdvice,
 			"sandbox_create and sandbox_wake are refused in Plan and Don't Ask modes. Where the tools are absent, this server has no sandboxes.",
 			"The account's owner can turn sandboxes off in Settings. Then sandbox_create and sandbox_wake are refused SANDBOXES_TURNED_OFF, and a sandbox that was running stopped with the reason TURNED_OFF_IN_SETTINGS, its files kept as after any stop. Only the owner turns them on again, at [Sandboxes](orbit-settings:sandboxesEnabled): say so and do not retry. settings_propose can ask to turn them off, never on.",
-			sandboxQueueAdvice + " A receipt that says QUEUED gives its position; it waits until room frees unless it is stopped, and nothing is stopped to make room. One too large for Orbit Cloud even with nothing else running says SANDBOX_NO_CAPACITY: a create ends FAILED with nothing kept, and a wake leaves it STOPPED with its files. Ask for less cpu.",
-			sandboxLimitsAdvice,
+			sandboxQueueAdvice + " A receipt that says QUEUED gives its position; nothing is stopped to make room. One too large for Orbit Cloud even with nothing else running says SANDBOX_NO_CAPACITY: a create ends FAILED with nothing kept, and a wake leaves it STOPPED with its files. Ask for less cpu.",
+			sandboxKeptLimitNote,
 			mountAvailability + " Mounts expose the session's worktree at `/mnt/worktree` (read-only or read-write); keep bulk writes, caches and binaries in `/work`, `$HOME`, `$TMPDIR` or `mountLocal` directories. See `sandbox_mount` for the full mount contract.",
 		},
-		Done:    "bg_run returned a job id for the check inside the sandbox, and the sandbox is stopped.",
+		Done:    "bg_run returned a job id for the check inside the sandbox, and the sandbox is stopped. For a web app: sandbox_expose returned a url with state LIVE, the user has that url, and the sandbox is left running.",
 		Related: []string{"service", "finish-task"},
 	},
 	{
 		ID:     "service",
 		Asks:   []string{"Deploy this web app as a persistent hosted service.", "Check the logs or restart my hosted service."},
-		Intent: "Run a persistent Orbit Cloud hosted service with its own HTTPS URL, write-only secrets, and redacted logs.",
+		Intent: "Run a persistent Orbit Cloud hosted service, of one program or several components such as a web server and its Postgres, with one HTTPS URL, write-only secrets, and redacted logs.",
 		Steps: []guideStep{
 			{Op: "service_list", Optional: true, Why: "Check existing hosted services first (an account is capped at 3 hosted services)."},
-			{Op: "service_create", Why: "Create the service from a running Linux sandbox or a public OCI image. Always files an owner confirmation card in every permission mode (standing compute cost)."},
-			{Op: "service_secret_request", Optional: true, Why: "When the service needs credentials, file a write-only SECRET owner card; values go straight into ManagedServiceSecret and supervisor RAM, and agents see names and set/missing only."},
-			{Op: "service_get", Optional: true, Why: "Inspect state, URL, visibility, and whether required secrets are set or missing."},
-			{Op: "service_logs", Optional: true, Why: "Read bounded, secret-redacted stdout/stderr logs from the service's rotated ring buffer."},
-			{Op: "service_deploy", Optional: true, Why: "Deploy a new release onto the single chrooted volume (recreate cutover with brief 503 + Retry-After)."},
-			{Op: "service_restart", Optional: true, Why: "Restart on a fresh Pod (e.g. to pick up updated secrets)."},
+			{Op: "service_create", Why: "Create the service from a running Linux sandbox or a public OCI image. List the folders the app writes data to in `folders`, beside those its image declares, and choose the disk's size. Always files an owner confirmation card in every permission mode (standing compute cost).",
+				Example: map[string]interface{}{"name": "photos", "from": map[string]interface{}{"image": "ghcr.io/example/photos:1"}, "command": "node server.js", "port": 8080, "diskGiB": 10,
+					"folders": []interface{}{map[string]interface{}{"name": "uploads", "path": "/app/uploads"}}}},
+			{Op: "service_create", Optional: true, Why: "An app with a database, on one card: list its components. web gets DATABASE_URL and reaches the database at db:5432; nothing outside the app does.",
+				Example: map[string]interface{}{"name": "shop", "cpu": 0.5, "components": []interface{}{
+					map[string]interface{}{"name": "db", "preset": "postgres"},
+					map[string]interface{}{"name": "web", "from": map[string]interface{}{"image": "ghcr.io/example/shop:1"}, "command": "node server.js", "port": 8080,
+						"environment": map[string]interface{}{"LOG_LEVEL": "info"}, "requiredSecrets": []interface{}{"STRIPE_KEY"}}}}},
+			{Op: "service_secret_request", Optional: true, Why: "When the service needs credentials, file a write-only SECRET owner card, naming the component that gets them; values go straight into ManagedServiceSecret and supervisor RAM, and agents see names and set/missing only."},
+			{Op: "service_get", Optional: true, Why: "Inspect state, URL, each component's health and variables, whether required secrets are set, how full the disk is and what fills it, and pendingChanges: what waits for the next start."},
+			{Op: "service_logs", Optional: true, Why: "Read bounded, secret-redacted stdout/stderr logs, one component at a time."},
+			{Op: "service_deploy", Optional: true, Why: "Deploy a new release. The app stops, its volume is cloned, and the release starts; if it is not healthy within 5 minutes, the previous release and its data come back. In an app of several components, name only those that change. Read service_get after it: RUNNING with lastDeployFailure set means the deploy failed."},
+			{Op: "service_rollback", Optional: true, Why: "Run the previous version again when a release that did become healthy turns out wrong. It changes the code and its environment variables; the data and the secrets stay as they are now."},
+			{Op: "service_restart", Optional: true, Why: "Restart every component on a fresh Pod, so that pendingChanges take effect."},
 			{Op: "service_stop", Optional: true, Why: "Stop compute metering while keeping the volume and secrets."},
 			{Op: "service_start", Optional: true, Why: "Start a stopped, failed, or crash-looped service again."},
-			{Op: "service_delete", Optional: true, Why: "Permanently delete the service, its volume, route, and stored secrets. Always files an owner confirmation card in every permission mode."},
+			{Op: "service_grow_disk", Optional: true, Why: "Make the disk larger before it is full: the app restarts and its data stays. Always files an owner confirmation card in every permission mode.",
+				Example: map[string]interface{}{"id": "svc-1", "diskGiB": 20}},
+			{Op: "service_delete", Optional: true, Why: "Permanently delete the service, its volume with the data in it, route, and stored secrets. Always files an owner confirmation card in every permission mode."},
 		},
 		Rules: []string{
+			serviceComponentsRule,
+			serviceEnvironmentRule + " Variables belong to a version, so a return brings its own back; secrets do not, and keep their current values. A change to either waits for the next start.",
+			serviceFoldersRule + " A folder listed for the first time takes the files the running release has there; one left out of a later deploy is no longer mounted, and its data stays on the disk.",
+			serviceDiskRule + " The owner is told once when the disk is 85% full.",
 			"Beta limits: hosted services run on a single node with no backups and a shared egress address. Treat them as best-effort rather than high-availability infrastructure.",
 			"There is no exec or cp into a hosted service: develop, build, and test inside a Linux sandbox first, then promote it with `from: { sandboxId }` (or unpack a public OCI image). Inspect runtime output only with service_logs (bounded and secret-redacted).",
-			"Capacity and metering: each account is capped at 3 hosted services, sized from 0.25 to 2 CPU cores in 0.25-core steps (1 GiB RAM and 4 GiB disk per 0.25 core), metered in core-hours until stopped or deleted.",
-			"Owner cards and permission modes: service_create and service_delete always require an owner confirmation card in every permission mode; service_deploy, service_restart, service_stop, and service_start require a card in Default and Accept Edits and run directly in Auto and Bypass; all writes are refused in Plan and Don't Ask; service_list, service_get, and service_logs are read-only.",
+			"Capacity and metering: each account is capped at 3 hosted services, however many components each has, sized from 0.25 to 2 CPU cores in 0.25-core steps (1 GiB RAM and, by default, 4 GiB disk per 0.25 core), metered in core-hours until stopped or deleted.",
+			"Owner cards and permission modes: service_create, service_grow_disk and service_delete always require an owner confirmation card in every permission mode; service_deploy, service_rollback, service_restart, service_stop, and service_start require a card in Default and Accept Edits and run directly in Auto and Bypass; all writes are refused in Plan and Don't Ask; service_list, service_get, and service_logs are read-only.",
 			"Secrets are write-only: request them with service_secret_request (names and why only). No route or tool ever returns a secret value.",
 			"Public visibility uses the Phase 1 owner confirmation card in every mode: requesting visibility public keeps the URL owner-only until the owner confirms the card.",
 		},

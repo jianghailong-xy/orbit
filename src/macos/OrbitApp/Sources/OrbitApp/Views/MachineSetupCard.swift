@@ -347,19 +347,7 @@ private struct MachineSetupCard: View {
 
     private var localFields: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Picker(l10n.t(OrbitL10n.Settings.secretsColMachine), selection: Binding(get: { runner.id }, set: {
-                setup.localRunnerID = $0
-                setup.typed = ""
-                setup.name = WorkspaceNameField()
-            })) {
-                ForEach(runners) { row in
-                    let presence = ManagedRunnerLogic.row(runnerID: row.id, status: app.managedRunner?.status, l10n: l10n)?.label
-                        ?? (AgentListLogic.isOnline(row) ? RunnerPageCopy.online(l10n) : RunnerPageCopy.offline(l10n))
-                    Text("\(machineLabel(row)) · \(presence)").tag(row.id)
-                }
-            }
-            Button(l10n.t(OrbitL10n.Projects.machineSetupConnect)) { addingRunner = true }
-                .buttonStyle(.borderless)
+            machineMenu
             Picker(l10n.t(OrbitL10n.Projects.machineSetupFolderType), selection: Binding(get: { fullPath }, set: {
                 setup.existingFolder = $0
                 setup.typed = ""
@@ -373,12 +361,41 @@ private struct MachineSetupCard: View {
         .padding(.top, 10)
     }
 
+    /// Every machine with how it stands, then Connect a machine: a menu, as a picker cannot hold an action.
+    private var machineMenu: some View {
+        LabeledContent(l10n.t(OrbitL10n.Settings.secretsColMachine)) {
+            Menu {
+                Picker(l10n.t(OrbitL10n.Settings.secretsColMachine), selection: Binding(get: { runner.id }, set: {
+                    // Picking the machine already chosen keeps what is typed.
+                    guard $0 != runner.id else { return }
+                    setup.localRunnerID = $0
+                    setup.typed = ""
+                    setup.name = WorkspaceNameField()
+                })) {
+                    ForEach(runners) { row in Text(machineLine(row)).tag(row.id) }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+                Divider()
+                Button("\(l10n.t(OrbitL10n.Projects.machineSetupConnect))…", systemImage: "plus") { addingRunner = true }
+            } label: {
+                Text(machineLine(runner))
+            }
+        }
+    }
+
+    private func machineLine(_ row: Runner) -> String {
+        let presence = ManagedRunnerLogic.row(runnerID: row.id, status: app.managedRunner?.status, l10n: l10n)?.label
+            ?? (AgentListLogic.isOnline(row) ? RunnerPageCopy.online(l10n) : RunnerPageCopy.offline(l10n))
+        return [machineLabel(row), presence, TeamMachines.listLine(row)].compactMap { $0 }.joined(separator: " · ")
+    }
+
     @ViewBuilder private var githubMachines: some View {
         if runners.count > 1 {
             VStack(alignment: .leading, spacing: 4) {
                 Text(l10n.t(OrbitL10n.Projects.machineSetupRunOn)).fontWeight(.semibold)
                 ForEach(RunnerPageFormat.managedFirst(runners, managedRunnerID: app.managedRunner?.status?.runnerId)) { row in
-                    Toggle(machineLabel(row), isOn: Binding(get: { githubRunnerIDs.contains(row.id) }, set: { selected in
+                    Toggle([machineLabel(row), TeamMachines.listLine(row)].compactMap { $0 }.joined(separator: " · "), isOn: Binding(get: { githubRunnerIDs.contains(row.id) }, set: { selected in
                         setup.githubRunnerIDs = githubRunnerIDs.filter { $0 != row.id }
                         if selected { setup.githubRunnerIDs.append(row.id) }
                     }))

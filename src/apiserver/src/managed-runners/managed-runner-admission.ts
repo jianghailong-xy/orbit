@@ -13,6 +13,7 @@ import {
   RUNNER_ANNOTATION,
   TMP_SUBPATH,
   managedPodName,
+  managedPvcName,
   managedSecretName,
   reservedClaimRef,
   runnerIdOfManagedPvc,
@@ -31,8 +32,9 @@ import {
 } from './managed-sandbox-pods';
 import {
   SERVICE_CONFIGURE_COMMAND,
+  SERVICE_STATUS_COMMAND,
   SERVICE_COPY_CONTAINER,
-  SERVICE_IMPORT_COMMAND,
+  serviceImportCommand,
   buildServiceCopyPod,
   SERVICE_RUN_CONTAINER,
   buildServiceExposePolicy,
@@ -41,11 +43,16 @@ import {
   isValidServiceLogsCommand,
   serviceOfExposePolicy,
   servicePodOfName,
-  servicePvcName,
+  buildServiceBackupPod,
+  SERVICE_BACKUP_COMMAND,
+  SERVICE_LOG_COLLECT_COMMAND,
+  isServicePvcName,
+  type ServicePodKind,
   type ServicePodRow,
 } from './managed-service-pods';
 import { policyDifference, type PolicyAdmissionRequest } from './sandbox-mount-direct';
 import { buildExposePolicy, sandboxOfExposePolicy } from './sandbox-preview';
+import type { ServiceVolume } from './service-components';
 import { windowsProfiles } from './windows-sandbox-profile';
 
 /**
@@ -492,17 +499,37 @@ function decideVolumePoolPod(request: PodAdmissionRequest, poolId: string, row: 
   return problem ? deny('NOT_THE_TEMPLATE', `the Pod is not a pool volume's init Pod: ${problem}`) : { allowed: true, reason: 'AUTHORIZED' };
 }
 
+/** What the decisions on a runner's own claim and PV read of the mapping that owns them. */
+export interface DeletedMappingAdmissionRow {
+  runnerId: string;
+  managementState: ManagedRunnerManagementState;
+  pvcUid: string | null;
+  pvUid: string | null;
+  podUid: string | null;
+}
+
+/** Only a mapping that is DELETING, with no Pod: its account is purged (managed-runner-manager.ts `deleteForClosedAccount`). */
+const deletesItsVolume = (mapping: DeletedMappingAdmissionRow | null): mapping is DeletedMappingAdmissionRow =>
+  mapping !== null && mapping.managementState === 'DELETING' && mapping.podUid === null;
+
 /**
  * The manager's delete of a claim in the runners' namespace (the second configuration sends only the manager's, by its
- * `matchConditions`). It never deletes a runner's data volume; it deletes a pool volume's own claim only once that
+ * `matchConditions`). It deletes a runner's data volume only while its mapping is DELETING, and only the claim the
+ * mapping recorded; it deletes a pool volume's own claim only once that
  * volume is initialized and its init Pod done with it (the PV, retained, is what the pool keeps), or once the row has
  * FAILED, and only the claim the row recorded.
  */
-export function decideVolumePoolClaimDelete(request: VolumeAdmissionRequest, row: VolumePoolAdmissionRow | null, policy: PodAdmissionPolicy): PodAdmissionDecision {
+export function decideVolumePoolClaimDelete(request: VolumeAdmissionRequest, row: VolumePoolAdmissionRow | null, policy: PodAdmissionPolicy, mapping: DeletedMappingAdmissionRow | null = null): PodAdmissionDecision {
   if (request.userInfo?.username !== policy.managerUsername || request.namespace !== policy.namespace) return { allowed: true, reason: 'NOT_MANAGED' };
   if (request.operation !== 'DELETE') return deny('UNEXPECTED_OPERATION', `the manager may not ${request.operation} a claim here`);
   const name = request.name ?? '';
-  if (runnerIdOfManagedPvc(name) !== null) return deny('DATA_VOLUME', 'the manager never deletes a runner\'s data volume claim');
+  const runnerId = runnerIdOfManagedPvc(name);
+  if (runnerId !== null) {
+    const uid = request.oldObject?.metadata?.uid;
+    return deletesItsVolume(mapping) && mapping.runnerId === runnerId && (mapping.pvcUid === null || uid === mapping.pvcUid)
+      ? { allowed: true, reason: 'AUTHORIZED' }
+      : deny('DATA_VOLUME', 'the manager deletes a runner\'s data volume claim only while its purged account\'s mapping is DELETING');
+  }
   const poolId = volumePoolIdOfClaim(name);
   if (!poolId) return deny('NOT_A_POOL_CLAIM', `the manager deletes only a pool volume's own claim, not ${JSON.stringify(name)}`);
   if (!row || row.id !== poolId) return deny('NO_SUCH_POOL_VOLUME', `no pool volume ${poolId} holds this claim`);
@@ -520,10 +547,11 @@ const sameShape = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON
  * The manager's update of a PV (the second configuration sends only the manager's). The one it may make: reserving a
  * CLAIMED pool volume's PV for the mapping that claimed it — the claimRef moved from the pool's own deleted claim to
  * `mr-data-<runner uuid>` of the row's runner in the runners' namespace, with no UID, and nothing else of the PV
- * changed. Any other PV, any other claim name, a claimRef already bound to a claim's UID, any other change: refused.
+ * changed. The one other: the reclaim policy of a DELETING mapping's recorded PV changed to Delete, and nothing else.
+ * Any other PV, any other claim name, a claimRef already bound to a claim's UID, any other change: refused.
  * Without this, the cluster-scoped patch the pool needs could move any tenant's volume to another's claim.
  */
-export function decideVolumePoolPvUpdate(request: VolumeAdmissionRequest, row: VolumePoolAdmissionRow | null, policy: PodAdmissionPolicy): PodAdmissionDecision {
+export function decideVolumePoolPvUpdate(request: VolumeAdmissionRequest, row: VolumePoolAdmissionRow | null, policy: PodAdmissionPolicy, mapping: DeletedMappingAdmissionRow | null = null): PodAdmissionDecision {
   if (request.userInfo?.username !== policy.managerUsername) return { allowed: true, reason: 'NOT_MANAGED' };
   if (request.operation !== 'UPDATE' || request.subResource) {
     return deny('UNEXPECTED_OPERATION', `the manager may not ${request.operation}${request.subResource ? ` ${request.subResource}` : ''} a PV`);
@@ -531,13 +559,22 @@ export function decideVolumePoolPvUpdate(request: VolumeAdmissionRequest, row: V
   const before = request.oldObject as PersistentVolume | null | undefined;
   const after = request.object as PersistentVolume | null | undefined;
   if (!before?.metadata || !after?.metadata || !before.spec || !after.spec) return deny('MALFORMED_REQUEST', 'an update needs the PV before and after');
+  const meta = (pv: PersistentVolume) => [pv.metadata.name, pv.metadata.uid, pv.metadata.labels, pv.metadata.annotations, pv.metadata.finalizers, pv.metadata.ownerReferences];
+  if (deletesItsVolume(mapping)) {
+    const { persistentVolumeReclaimPolicy: _was, ...kept } = before.spec;
+    const { persistentVolumeReclaimPolicy: asked, ...left } = after.spec;
+    return before.spec.claimRef?.namespace === policy.namespace && before.spec.claimRef.name === managedPvcName(mapping.runnerId)
+      && (mapping.pvUid === null || mapping.pvUid === before.metadata.uid)
+      && asked === 'Delete' && sameShape(kept, left) && sameShape(meta(before), meta(after))
+      ? { allowed: true, reason: 'AUTHORIZED' }
+      : deny('IMMUTABLE_IDENTITY', 'of a DELETING mapping\'s PV only the reclaim policy may change, to Delete');
+  }
   if (!row || row.pvUid !== before.metadata.uid || row.pvName !== before.metadata.name) {
     return deny('NOT_A_POOL_VOLUME', `the manager changes only a claimed pool volume's PV, not ${before.metadata.name}`);
   }
   if (row.state !== 'CLAIMED' || !row.runnerId) return deny('NOT_CLAIMED', `pool volume ${row.id} is ${row.state}: its PV is reserved only once claimed`);
   const { claimRef: beforeRef, ...beforeRest } = before.spec;
   const { claimRef: afterRef, ...afterRest } = after.spec;
-  const meta = (pv: PersistentVolume) => [pv.metadata.name, pv.metadata.uid, pv.metadata.labels, pv.metadata.annotations, pv.metadata.finalizers, pv.metadata.ownerReferences];
   if (!sameShape(beforeRest, afterRest) || !sameShape(meta(before), meta(after))) return deny('IMMUTABLE_IDENTITY', 'an update may change only the PV\'s claimRef');
   const reserved = reservedClaimRef(row.runnerId, policy.namespace);
   if (sameShape(beforeRef, afterRef)) return { allowed: true, reason: 'UNCHANGED' };
@@ -813,11 +850,12 @@ export function decideExposePolicyAdmission(
 
 /** What the service Pod admission decision reads of a `ManagedService` row. */
 export interface ServiceAdmissionRow extends ServicePodRow {
-  sourceKind?: 'SANDBOX' | 'IMAGE';
   state: ManagedServiceState;
   queuedFrom?: ManagedServiceState | null;
-  pvcName: string;
   reservedPods: number;
+  /** The volume a backup job's Pod may mount now, and whether it may write to it; null while there is no job. */
+  backupPodClaim?: string | null;
+  backupPodWrites?: boolean;
 }
 
 export interface ServiceAdmissionPolicy {
@@ -828,7 +866,7 @@ export interface ServiceAdmissionPolicy {
   enabled: boolean;
 }
 
-const SERVICE_POD_CREATED_IN: Readonly<Record<'unpack' | 'copy' | 'run', readonly ManagedServiceState[]>> = {
+const SERVICE_POD_CREATED_IN: Readonly<Record<Exclude<ServicePodKind, 'backup'>, readonly ManagedServiceState[]>> = {
   unpack: ['PROVISIONING', 'DEPLOYING'],
   copy: ['PROVISIONING', 'DEPLOYING'],
   run: ['DEPLOYING', 'RUNNING'],
@@ -903,7 +941,8 @@ export function decideServicePodAdmission(
   if (!named) return deny('NOT_A_SERVICE_POD_NAME', `${JSON.stringify(name ?? '')} is not the name of a hosted service Pod`);
   if (!row || row.id !== named.id) return deny('NO_SUCH_SERVICE', `no hosted service ${named.id} expects this Pod`);
   if (row.deploymentId !== policy.deploymentId) return deny('NOT_THIS_DEPLOYMENT', `service ${row.id} belongs to another deployment`);
-  if (row.pvcName !== servicePvcName(row.id)) return deny('NOT_THE_VOLUME', `service ${row.id} has no volume of the service shape`);
+  if (!isServicePvcName(row.id, row.pvcName)) return deny('NOT_THE_VOLUME', `service ${row.id} has no volume of the service shape`);
+  if (named.kind === 'backup') return decideServiceBackupPod(pod, row, policy);
   const effectiveState = row.state === 'QUEUED' && row.queuedFrom ? row.queuedFrom : row.state;
   if (!SERVICE_POD_CREATED_IN[named.kind].includes(effectiveState)) {
     const queued = row.state === 'QUEUED' ? ` (queued from ${row.queuedFrom ?? 'no state'})` : '';
@@ -913,10 +952,10 @@ export function decideServicePodAdmission(
     );
   }
   if (row.reservedPods !== 1) return deny('NOT_RESERVED', `service ${row.id} holds no compute reservation`);
-  if (named.kind === 'unpack' && (!row.imageRef || !row.imageDigest)) {
-    return deny('NO_DIGEST', `service ${row.id} has no resolved image digest`);
+  if (named.kind === 'unpack' && (!row.next?.imageRef || !row.next.imageDigest)) {
+    return deny('NO_DIGEST', `service ${row.id} has no component waiting for an image with a resolved digest`);
   }
-  if (named.kind === 'copy' && row.sourceKind !== 'SANDBOX') {
+  if (named.kind === 'copy' && row.next?.sourceKind !== 'SANDBOX') {
     return deny('NOT_A_SANDBOX_SOURCE', 'the copier needs a sandbox source');
   }
   const secretProblem = serviceSecretSpecProblem(pod);
@@ -931,6 +970,22 @@ export function decideServicePodAdmission(
   return problem ? deny('NOT_THE_SERVICE_SHAPE', `the Pod is not the service ${named.kind} Pod: ${problem}`) : { allowed: true, reason: 'AUTHORIZED' };
 }
 
+/** A backup Pod runs beside the app or while it is stopped, on the volume its job names and no other (§9.8). */
+function decideServiceBackupPod(pod: Pod, row: ServiceAdmissionRow, policy: ServiceAdmissionPolicy): PodAdmissionDecision {
+  const claim = row.backupPodClaim;
+  if (!claim || row.state === 'DELETED') return deny('NOT_EXPECTED_NOW', `service ${row.id} has no backup job at work`);
+  if (!isServicePvcName(row.id, claim)) return deny('NOT_THE_VOLUME', `the backup job of service ${row.id} names no volume of the service shape`);
+  if (row.backupPodWrites && claim === row.pvcName) return deny('NOT_THE_VOLUME', "a backup job may not write to the app's own volume");
+  const secretProblem = serviceSecretSpecProblem(pod);
+  if (secretProblem) return deny('SERVICE_SECRET_IN_POD_SPEC', `the Pod violates service secret isolation: ${secretProblem}`);
+  const expected = buildServiceBackupPod(
+    { id: row.id, deploymentId: row.deploymentId, backupPodClaim: claim, backupPodWrites: row.backupPodWrites ?? false },
+    policy.sandbox, policy.services.context.namespace,
+  );
+  const problem = sandboxShapeProblem(pod, expected);
+  return problem ? deny('NOT_THE_SERVICE_SHAPE', `the Pod is not the service backup Pod: ${problem}`) : { allowed: true, reason: 'AUTHORIZED' };
+}
+
 /** A Pod request in `orbit-cloud-services` on a deployment whose profile has no `services` section: refused, closed. */
 export function noServicesDecision(): PodAdmissionDecision {
   return deny('NO_SERVICES', 'this deployment has no hosted services, so no Pod is admitted in the services namespace');
@@ -938,10 +993,12 @@ export function noServicesDecision(): PodAdmissionDecision {
 
 /** What `decideServiceExecAdmission` reads of the target service row. */
 export interface ServiceExecRow {
-  sourceKind?: 'SANDBOX' | 'IMAGE';
   deploymentId: string;
   state: ManagedServiceState;
   podName: string | null;
+  /** What the copier is told; read for a copier alone. */
+  volume?: ServiceVolume;
+  backupPodClaim?: string | null;
 }
 
 /**
@@ -952,8 +1009,11 @@ export interface ServiceExecRow {
  *   - refuses `pods/attach` and `pods/portforward` everywhere;
  *   - refuses any namespace outside `orbit-cloud-services`;
  *   - admits `/.orbit/init ctl configure-service` on the active run Pod and
- *     `/.orbit/init service-import` on the sandbox promotion copier;
- *   - both commands require the exact argv, their designated container, stdin, stdout, stderr and no TTY.
+ *     `/.orbit/init import-release`, with the release and folders of the row, on the sandbox promotion copier;
+ *   - admits `/.orbit/init service-backup` on the backup Pod while its job is at work;
+ *   - admits `/.orbit/init service-wal` on the active run Pod;
+ *   - these commands require the exact argv, their designated container, stdin, stdout, stderr and no TTY;
+ *   - admits the reads `/.orbit/init ctl service-logs` and `/.orbit/init ctl status` on the active run Pod, without stdin.
  */
 export function decideServiceExecAdmission(
   request: PodAdmissionRequest,
@@ -973,7 +1033,15 @@ export function decideServiceExecAdmission(
   if (!policy.enabled) return deny('SERVICES_OFF', 'hosted services are switched off on this deployment');
   const named = servicePodOfName(request.name);
   if (!named || named.kind === 'unpack') {
-    return deny('NOT_A_SERVICE_RUN_POD', `only run and promotion copier Pods accept service manager exec: ${JSON.stringify(request.name ?? '')} is refused`);
+    return deny('NOT_A_SERVICE_RUN_POD', `only run, backup and promotion copier Pods accept service manager exec: ${JSON.stringify(request.name ?? '')} is refused`);
+  }
+  if (named.kind === 'backup') {
+    const exec = request.object as unknown as Record<'container' | 'tty' | 'stdin' | 'stdout' | 'stderr' | 'command', unknown> | undefined;
+    return row && row.deploymentId === policy.deploymentId && row.backupPodClaim && row.state !== 'DELETED'
+      && exec?.container === SERVICE_COPY_CONTAINER && exec.tty !== true && exec.stdin === true && exec.stdout === true
+      && exec.stderr === true && sameJson(exec.command, SERVICE_BACKUP_COMMAND)
+      ? { allowed: true, reason: 'AUTHORIZED' }
+      : deny('SERVICE_EXEC_REFUSED', `service ${named.id} has no backup job that runs this command`);
   }
   if (!row || row.deploymentId !== policy.deploymentId || row.podName !== request.name || (row.state !== 'DEPLOYING' && row.state !== 'RUNNING')) {
     return deny('SERVICE_EXEC_REFUSED', `service ${named.id} does not authorize exec in its current state`);
@@ -988,13 +1056,13 @@ export function decideServiceExecAdmission(
   } | undefined;
   const argv = options?.command;
   const copier = named.kind === 'copy';
-  if (copier && (row.sourceKind !== 'SANDBOX' || row.state !== 'DEPLOYING')) {
+  const fill = row.volume?.next;
+  if (copier && (fill?.sourceKind !== 'SANDBOX' || row.state !== 'DEPLOYING')) {
     return deny('SERVICE_EXEC_REFUSED', 'the copier only accepts a sandbox promotion during deployment');
   }
   if (copier) {
-    const exactImport = Array.isArray(argv)
-      && argv.length === SERVICE_IMPORT_COMMAND.length
-      && SERVICE_IMPORT_COMMAND.every((part, i) => argv[i] === part);
+    const exactImport = [false, true].some((dropPrevious) =>
+      (!dropPrevious || fill!.previousRootDir !== null) && sameJson(argv, serviceImportCommand(fill!, dropPrevious)));
     if (
       options?.container !== SERVICE_COPY_CONTAINER
       || options.tty === true
@@ -1014,18 +1082,21 @@ export function decideServiceExecAdmission(
     && argv.length === SERVICE_CONFIGURE_COMMAND.length
     && SERVICE_CONFIGURE_COMMAND.every((part, i) => argv[i] === part);
   const validLogs = isValidServiceLogsCommand(argv);
-  const validConfigureOpts = exactConfigure && options?.stdin === true;
-  const validLogsOpts = validLogs && options?.stdin !== true;
+  const exactStatus = Array.isArray(argv)
+    && argv.length === SERVICE_STATUS_COMMAND.length
+    && SERVICE_STATUS_COMMAND.every((part, i) => argv[i] === part);
+  const validConfigureOpts = (exactConfigure || sameJson(argv, SERVICE_LOG_COLLECT_COMMAND)) && options?.stdin === true;
+  const validReadOpts = (validLogs || exactStatus) && options?.stdin !== true;
   if (
     options?.container !== SERVICE_RUN_CONTAINER
     || options.tty === true
     || options.stdout !== true
     || options.stderr !== true
-    || (!validConfigureOpts && !validLogsOpts)
+    || (!validConfigureOpts && !validReadOpts)
   ) {
     return deny(
       'SERVICE_EXEC_REFUSED',
-      'the service manager must use an admitted Pod command (configure-service or service-logs) without a TTY',
+      'the service manager must use an admitted Pod command (configure-service, service-logs, status or service-wal) without a TTY',
     );
   }
   return { allowed: true, reason: 'AUTHORIZED' };

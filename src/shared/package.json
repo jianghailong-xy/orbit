@@ -9,6 +9,10 @@
       "types": "./src/index.ts",
       "default": "./dist/index.js"
     },
+    "./i18n/home": {
+      "types": "./src/i18n/generated/home.ts",
+      "default": "./dist/i18n/generated/home.js"
+    },
     "./i18n/zh-Hans": {
       "types": "./src/i18n/generated/zh-Hans.ts",
       "default": "./dist/i18n/generated/zh-Hans.js"

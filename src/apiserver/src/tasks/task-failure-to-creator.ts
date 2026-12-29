@@ -21,8 +21,9 @@ import { replacementOf } from './refused-run-replacement';
  * Unified failure delivery for standalone tasks (`projectId === null`), handed to the session that
  * created the task (`creatorSessionId`).
  *
- * Inside a project, task failures open a `TASK_FAILED` / `SOURCE_UNRESOLVED` open item and wake
- * the project's coordinator (`recordTaskFailure`, `TaskExceptionInputProducer`). Outside a project,
+ * Inside a project, task failures open a `TASK_FAILED` open item and refused starts are recorded on
+ * the task; both reach the project's coordinator (`recordTaskFailure`, `TaskExceptionInputProducer`,
+ * `TaskDispatchRefusalProducer`). Outside a project,
  * `creatorSessionId` plays the coordinator's role for evidence and confirmation reviews, but had no
  * failure counterpart — so failed acceptance checks, crashed turn-1 runs (which leave the task
  * `OPEN`), dispatch refusals, and work sessions calling `task_update(status: 'FAILED')` all went

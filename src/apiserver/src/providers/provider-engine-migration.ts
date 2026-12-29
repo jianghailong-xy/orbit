@@ -419,8 +419,8 @@ async function migrateOwner(
 }
 
 /**
- * The unit's locks, in the canonical order (common/lock-order.ts): the accounts it writes for (rank 10,
- * the owner graph mutex, FOR UPDATE); the workspaces whose fallbacks name a row it folds, then the
+ * The unit's locks, in the canonical order (common/lock-order.ts): the accounts it writes for (rank 10 and
+ * 12, the owner graph mutex, `lockOwnerTaskGraph`); the workspaces whose fallbacks name a row it folds, then the
  * owner's keys (rank 15); the sessions (30) and task pins (50) it may rewrite, each sorted by id in one
  * statement at the mode its UPDATE takes; the Wiki spaces whose maintenance setting names one. The rows
  * are read back under those locks.
@@ -452,7 +452,7 @@ async function lockUnit(
     OR (strpos(${key}, ':') > 0 AND substr(${key}, strpos(${key}, ':') + 1) = ANY(${slugs}::text[]))
     OR (${key} LIKE 'opencode/%' AND substr(${key}, 10) = ANY(${slugs}::text[])))`;
 
-  // Rank 10: the owner; for shared rows, every account whose rows or preferences name one.
+  // Rank 10 and 12: the owner; for shared rows, every account whose rows or preferences name one.
   const accounts = ownerId !== null ? [ownerId] : (await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT s."owner_id" AS "id" FROM "session" s WHERE ${sessionsWhere}
       UNION SELECT t."owner_id" FROM "task" t WHERE ${tasksWhere}
@@ -463,7 +463,10 @@ async function lockUnit(
                         OR (e."k" = 'opencode' AND EXISTS (
                               SELECT 1 FROM unnest(${prefixes}::text[]) p WHERE starts_with(e."v", p))))`)).map((row) => row.id);
   const users = accounts.length === 0 ? [] : await tx.$queryRaw<Array<{ id: string; preferences: unknown }>>(Prisma.sql`
-      SELECT "id", "preferences" FROM "user" WHERE "id" = ANY(${accounts}::uuid[]) ORDER BY "id" FOR UPDATE`);
+      SELECT "id", "preferences" FROM "user" WHERE "id" = ANY(${accounts}::uuid[]) ORDER BY "id" FOR NO KEY UPDATE`);
+  if (accounts.length > 0) {
+    await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "account" WHERE "id" = ANY(${accounts}::uuid[]) ORDER BY "id" FOR UPDATE`);
+  }
   // Rank 15: workspaces whose fallbacks name a row about to fold, then the owner's keys.
   const workspaces = slugs.length === 0 ? [] : await tx.$queryRaw<Array<{ id: string; ownerId: string; fallbacks: unknown }>>(Prisma.sql`
       SELECT w."id", w."owner_id" AS "ownerId", w."provider_fallbacks" AS "fallbacks" FROM "workspace" w

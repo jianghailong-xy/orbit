@@ -87,6 +87,19 @@ describe('public/theme-boot.js', () => {
     document.body.innerHTML = '';
   });
 
+  it.each([
+    ['orbitd.work', null, 'zh-Hans'],
+    ['orbitd.work', 'en', 'en'],
+    ['orbitd.work', 'system', 'en'],
+    ['www.orbitd.work', null, 'en'],
+  ])('paints %s with language preference %s', (host, choice, expected) => {
+    vi.stubGlobal('location', new URL(`https://${host}/login`));
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en-US']);
+    if (choice) localStorage.setItem('orbit-ui-language', choice);
+    run();
+    expect(document.documentElement.lang).toBe(expected);
+  });
+
   it('leaves the page to the app when storage is refused', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new DOMException('denied', 'SecurityError');
@@ -109,6 +122,7 @@ describe('public/theme-boot.js', () => {
     ['on', '/help', null, 'public'],
     ['on', '/help/start/welcome', 'token', 'public'],
     ['on', '/s/tok123', null, 'public'],
+    ['on', '/team-invite', null, 'public'],
     ['on', '/settings', null, null],
   ])('with data-homepage=%s, %s with token %s sets data-boot=%s', (homepage, path, token, expected) => {
     vi.stubGlobal('location', { pathname: path });
@@ -123,9 +137,9 @@ describe('public/theme-boot.js', () => {
 
   it('marks the same routes BootGate lets through', () => {
     const gate = readFileSync(resolve(process.cwd(), 'src/components/BootGate.tsx'), 'utf8');
-    expect(gate).toContain("const BYPASS = ['/login', '/enroll', '/setup', '/privacy', '/delete-account', '/delete-data', '/download'];");
+    expect(gate).toContain("const BYPASS = ['/login', '/enroll', '/setup', '/team-invite', '/privacy', '/delete-account', '/delete-data', '/download'];");
     expect(gate).toContain("pathname.startsWith('/s/') || pathname === '/help' || pathname.startsWith('/help/')");
-    expect(readFileSync(themeBoot, 'utf8')).toContain("['/login', '/enroll', '/setup', '/privacy', '/delete-account', '/delete-data', '/download']");
+    expect(readFileSync(themeBoot, 'utf8')).toContain("['/login', '/enroll', '/setup', '/team-invite', '/privacy', '/delete-account', '/delete-data', '/download']");
   });
 
   it('hides only the splash bar on a public page', () => {

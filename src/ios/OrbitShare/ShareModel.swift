@@ -137,7 +137,8 @@ final class ShareModel {
 
     private static func load(_ provider: NSItemProvider, index: Int, into dir: URL) async -> Loaded {
         let types = provider.registeredTypeIdentifiers.compactMap(UTType.init)
-        let fallbackName = provider.suggestedName ?? "item"
+        let suggestedName = provider.suggestedName
+        let fallbackName = suggestedName ?? "item"
         // A web link: into the composer text (§3.4, D3).
         if !types.contains(where: { $0.conforms(to: .fileURL) }),
            types.contains(where: { $0.conforms(to: .url) }),
@@ -173,7 +174,7 @@ final class ShareModel {
                                                   file: nil))
                     return
                 }
-                var name = provider.suggestedName ?? url.deletingPathExtension().lastPathComponent
+                var name = suggestedName ?? url.deletingPathExtension().lastPathComponent
                 let ext = url.pathExtension.isEmpty ? (picked.preferredFilenameExtension ?? "") : url.pathExtension
                 if !ext.isEmpty, (name as NSString).pathExtension.lowercased() != ext.lowercased() {
                     name += "." + ext

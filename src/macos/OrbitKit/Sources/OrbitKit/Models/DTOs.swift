@@ -412,6 +412,14 @@ public struct Runner: Codable, Equatable, Sendable, Identifiable {
     /// The newer beta the account's Beta updates holds this self-managed runner back from
     /// (docs/runner-beta-updates-design.md, "What the owner sees"). Nil when nothing is held back, and from an older server.
     public var betaHeld: RunnerBetaHeld? = nil
+    /// What the page says where other members' agents run on the machine too (docs/team-design.md §6.1): a team's own runner,
+    /// or one of the person's own that is open to a team. Nil on any other, and from an older server.
+    public var sharedNotice: String? = nil
+    /// Whose a team's Cloud Machine is (docs/team-design.md §6.1). Absent, which is not the same as nobody's, on every other
+    /// machine and in a personal account.
+    public var assignedTo: RunnerAssignment? = nil
+    /// The members' sign-ins on a team's runner, for its owners and admins alone (§6.2).
+    public var memberLogins: [RunnerMemberLogin]? = nil
     /// Number of queued session turns (including LANDING_VERIFIER and online queued subagent runs).
     /// Nil from an older server.
     public var queuedSessions: Int? = nil
@@ -427,6 +435,111 @@ public struct Runner: Codable, Equatable, Sendable, Identifiable {
     /// This runner's last probe of one engine, if it reported that engine at all.
     public func engineHealth(_ engine: LoginEngine) -> RunnerEngineHealth? {
         engines?.first { $0.engine == engine.rawValue }
+    }
+}
+
+/// A member of a team as a runner names them.
+public struct RunnerPerson: Codable, Equatable, Sendable {
+    public let id: String
+    public let name: String?
+
+    public init(id: String, name: String?) {
+        self.id = id
+        self.name = name
+    }
+
+    public var shownName: String { name.flatMap { $0.isEmpty ? nil : $0 } ?? "A member" }
+}
+
+/// Whose a team's Cloud Machine is: a member's, or nobody's, which the server writes as null.
+public enum RunnerAssignment: Codable, Equatable, Sendable {
+    case nobody
+    case member(RunnerPerson)
+
+    public init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        self = value.decodeNil() ? .nobody : .member(try value.decode(RunnerPerson.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var value = encoder.singleValueContainer()
+        switch self {
+        case .nobody: try value.encodeNil()
+        case .member(let person): try value.encode(person)
+        }
+    }
+}
+
+extension KeyedDecodingContainer {
+    /// Read for `Runner.assignedTo` in place of the standard one, which answers nil for a null as for a missing key.
+    func decodeIfPresent(_ type: RunnerAssignment.Type, forKey key: Key) throws -> RunnerAssignment? {
+        contains(key) ? try decode(type, forKey: key) : nil
+    }
+}
+
+/// One member's sign-in on a team's runner. No member: somebody who left, whose login the runner has still to sign out.
+public struct RunnerMemberLogin: Codable, Equatable, Sendable {
+    public let engine: String
+    public let member: RunnerPerson?
+    public let signedInAt: String?
+
+    public init(engine: String, member: RunnerPerson?, signedInAt: String?) {
+        self.engine = engine
+        self.member = member
+        self.signedInAt = signedInAt
+    }
+}
+
+/// PUT /runners/:id/assignee.
+public struct RunnerAssigneeAnswer: Codable, Equatable, Sendable {
+    public let id: String
+    public let assignedTo: RunnerPerson?
+}
+
+/// What a runner of the person's own does for one team they are in (@orbit/shared `RunnerTeamView`). `line` says it, as the
+/// server words it; `addedAt` is nil while the runner is not added, and `opened` whether it takes every member's work.
+public struct RunnerTeamView: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let name: String
+    public let addedAt: String?
+    public let opened: Bool
+    public let line: String
+
+    public init(id: String, name: String, addedAt: String?, opened: Bool, line: String) {
+        self.id = id
+        self.name = name
+        self.addedAt = addedAt
+        self.opened = opened
+        self.line = line
+    }
+}
+
+/// GET /runners/:id/teams (@orbit/shared `RunnerTeamsAnswer`): a row for each team, and what the card that changes one says.
+public struct RunnerTeamsAnswer: Codable, Equatable, Sendable {
+    public let teams: [RunnerTeamView]
+    public let card: Card
+
+    public struct Card: Codable, Equatable, Sendable {
+        public let files: String
+        /// Said while the switch is off.
+        public let own: String
+        /// The switch, and what turning it on gives the other members.
+        public let open: String
+        public let openHint: String
+        public let takeBack: String
+
+        public init(files: String, own: String, open: String, openHint: String, takeBack: String) {
+            self.files = files
+            self.own = own
+            self.open = open
+            self.openHint = openHint
+            self.takeBack = takeBack
+        }
+    }
+
+    public init(teams: [RunnerTeamView], card: Card) {
+        self.teams = teams
+        self.card = card
     }
 }
 
@@ -856,7 +969,18 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         get { storage.fields.coordinatorHandoffReceived }
         set { ensureUnique(); storage.fields.coordinatorHandoffReceived = newValue }
     }
-    public var pendingApprovals: Int? { storage.fields.pendingApprovals }
+    /// How many answers it waits for from the person reading: none where they are another member's to give.
+    public var pendingApprovals: Int? { asksAnother ? 0 : storage.fields.pendingApprovals }
+    /// The count whoever it waits on.
+    var allPendingApprovals: Int? { storage.fields.pendingApprovals }
+    var asksAnother: Bool { storage.fields.standing != nil && AccountReader.isAnother(storage.fields.standing) }
+    /// Whether it waits, on somebody else in the team.
+    public var waitsOnAnother: Bool { (storage.fields.pendingApprovals ?? 0) > 0 && asksAnother }
+    /// Who sees it, asked for it and is in charge of it, in a team only.
+    public var standing: WorkStanding? {
+        get { storage.fields.standing }
+        set { ensureUnique(); storage.fields.standing = newValue }
+    }
     /// What `pendingApprovals` is counting, when one word says it better than "approval":
     /// `OWNER_CONFIRMATION` when everything counted is an OWNER_CONFIRMED task's run waiting for its
     /// owner. Absent from an older control plane, and unknown values read as none. The session's row
@@ -868,7 +992,8 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
     /// coordinator's question, the exception that became yours, the pause to lift (§7.6 V13). They
     /// are already inside `pendingApprovals`; this says which they are, so the bar can name one and
     /// open its card. Empty (or nil, from an older control plane) when none.
-    public var ownerItems: [SessionOwnerItem]? { storage.fields.ownerItems }
+    public var ownerItems: [SessionOwnerItem]? { asksAnother ? nil : storage.fields.ownerItems }
+    var allOwnerItems: [SessionOwnerItem]? { storage.fields.ownerItems }
     /// The open owner requests this session asked (`request_owner_action`), oldest first — already
     /// inside `pendingApprovals`, and what the row's `OWNER_REQUEST` word names. Empty (or nil,
     /// from an older control plane) when none.
@@ -890,6 +1015,10 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
     /// question it may have to draw a card for (`OwnerConfirmation.swift`) — a card is drawn in the
     /// run's own session, and only there.
     public var taskId: String? { storage.fields.taskId }
+    public var taskTitle: String? {
+        get { storage.fields.taskTitle }
+        set { ensureUnique(); storage.fields.taskTitle = newValue }
+    }
     public var branch: String? { storage.fields.branch }
     public var updatedAt: String? { storage.fields.updatedAt }
     /// When the session was created / last had a turn (ISO-8601 strings). These drive the Agent
@@ -948,12 +1077,18 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         get { storage.fields.scheduleRunId }
         set { ensureUnique(); storage.fields.scheduleRunId = newValue }
     }
-    /// The chat door that opened this session (`chatOrigin`: `WIKI_CHAT`, `DRIVE_CHAT`, `SCHEDULE_CHAT`), nil for every
+    /// The chat door that opened this session (`chatOrigin`: `WIKI_CHAT`, `DRIVE_CHAT`, `SCHEDULE_CHAT`, `FEISHU`, `DINGTALK`), nil for every
     /// other session and from an older server. A Scheduled page chat's row is tagged From Scheduled.
     public var chatOrigin: String? {
         get { storage.fields.chatOrigin }
         set { ensureUnique(); storage.fields.chatOrigin = newValue }
     }
+    /// Where a session opened from Feishu or DingTalk was started, when others read there; the detail read's alone.
+    public var chatPlace: SessionChatPlace? { storage.fields.chatPlace }
+    /// Who besides the owner is sent the answer to a message written here; the detail read's alone.
+    public var answersTo: SessionChatPlace? { storage.fields.answersTo }
+    /// Whether the read said `answersTo` at all: a list row does not, and its silence is no "nobody".
+    public var saysAnswersTo: Bool { storage.fields.saysAnswersTo ?? false }
     /// The Project this Session coordinates, projected from the Project-owned pointer. Both are
     /// nil for ordinary Sessions and when talking to an older server.
     public var projectId: String? { storage.fields.projectId }
@@ -1402,6 +1537,9 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         var runSource: String? = nil
         var scheduleRunId: String? = nil
         var chatOrigin: String? = nil
+        var chatPlace: SessionChatPlace? = nil
+        var answersTo: SessionChatPlace? = nil
+        var saysAnswersTo: Bool? = nil
         var projectId: String? = nil
         var projectTitle: String? = nil
         var projectMembership: SessionProjectMembership? = nil
@@ -1439,6 +1577,8 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         var hasGuests: Bool? = nil
         var sessionKind: String? = nil
         var landing: SessionLandingView? = nil
+        var standing: WorkStanding? = nil
+        var taskTitle: String? = nil
 
         init(id: String, status: RunStatus) {
             self.id = id
@@ -1535,6 +1675,9 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
             runSource = try values.decodeIfPresent(String.self, forKey: .runSource)
             scheduleRunId = try? values.decodeIfPresent(String.self, forKey: .scheduleRunId)
             chatOrigin = try? values.decodeIfPresent(String.self, forKey: .chatOrigin)
+            chatPlace = try? values.decodeIfPresent(SessionChatPlace.self, forKey: .chatPlace)
+            answersTo = try? values.decodeIfPresent(SessionChatPlace.self, forKey: .answersTo)
+            saysAnswersTo = values.contains(.answersTo) ? true : try? values.decodeIfPresent(Bool.self, forKey: .saysAnswersTo)
             projectId = try values.decodeIfPresent(String.self, forKey: .projectId)
             projectTitle = try values.decodeIfPresent(String.self, forKey: .projectTitle)
             projectMembership = try values.decodeIfPresent(SessionProjectMembership.self, forKey: .projectMembership)
@@ -1581,6 +1724,10 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
             // out, and a shape this build cannot read is that same absence rather than a failed read.
             sessionKind = try? values.decodeIfPresent(String.self, forKey: .sessionKind)
             landing = try? values.decodeIfPresent(SessionLandingView.self, forKey: .landing)
+            // On the row itself from the server; whole under its own key in the launch snapshot.
+            standing = WorkStanding.beside(decoder)
+                ?? (try? values.decodeIfPresent(WorkStanding.self, forKey: .standing))
+            taskTitle = try? values.decodeIfPresent(String.self, forKey: .taskTitle)
         }
     }
 }
@@ -2231,6 +2378,8 @@ public struct CreateSessionRequest: Codable, Sendable {
     /// session the first made (migration 1730), so Retry sends the same one and never makes a second
     /// session. Nil omits it — a `!cmd` first message and every create that is not a first-message send.
     public let clientRequestId: String?
+    /// In a team, who sees the session: nil leaves it to the reader's own choice for new work there.
+    public let visibility: WorkVisibility?
     public init(prompt: String, title: String? = nil, agentId: String? = nil, assignedRunnerId: String? = nil,
                 engine: String? = nil, provider: String? = nil,
                 model: String? = nil, permissionMode: String? = nil, effort: String? = nil,
@@ -2239,7 +2388,9 @@ public struct CreateSessionRequest: Codable, Sendable {
                 claudeAccount: String? = nil, antigravityAccount: String? = nil, kimiAccount: String? = nil,
                 cursorAccount: String? = nil, folderId: String? = nil,
                 newWorkspace: NewWorkspaceRequest? = nil, skipTranslation: Bool? = nil,
-                optimizedTranslation: String? = nil, clientRequestId: String? = nil) {
+                optimizedTranslation: String? = nil, clientRequestId: String? = nil,
+                visibility: WorkVisibility? = nil) {
+        self.visibility = visibility
         self.clientRequestId = clientRequestId
         self.skipTranslation = skipTranslation
         self.optimizedTranslation = optimizedTranslation
@@ -2285,6 +2436,8 @@ public struct ApprovalInfo: Codable, Equatable, Sendable, Identifiable {
     /// Settings › Translation (3A): what the card shows in the owner's language. Raw, read by
     /// `ApprovalTranslation.parse`.
     public let translation: JSONValue?
+    /// Who answers it, in a team only.
+    public let decider: CardDecider?
 }
 
 /// One background shell from GET /sessions/:id/background — the server's authoritative, complete
@@ -2656,6 +2809,8 @@ public struct SessionDetail: Codable, Equatable, Sendable, Identifiable {
     /// §2.7) — what the Agent Tools sheet draws. Nil until its runner sends one, from an older server,
     /// and for a value this build cannot read, which never costs the rest of the detail.
     public let agentTools: AgentToolsReport?
+    /// Who sees it, asked for it and is in charge of it, in a team only.
+    public private(set) var standing: WorkStanding? = nil
 
     /// Whether this detail is a landing session, which is what chooses its renderer.
     public var isLanding: Bool { sessionKind == "LANDING" }
@@ -2730,6 +2885,8 @@ public struct SessionDetail: Codable, Equatable, Sendable, Identifiable {
         sourceLanding = try? values.decodeIfPresent(SessionSourceLanding.self,
                                                     forKey: .sourceLanding)
         agentTools = try? values.decodeIfPresent(AgentToolsReport.self, forKey: .agentTools)
+        standing = WorkStanding.beside(decoder)
+            ?? (try? values.decodeIfPresent(WorkStanding.self, forKey: .standing))
     }
 
     public init(id: String, status: RunStatus? = nil, runStatus: RunStatus? = nil,

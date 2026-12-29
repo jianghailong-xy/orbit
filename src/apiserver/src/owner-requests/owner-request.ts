@@ -217,6 +217,8 @@ export type StoredOwnerRequestSecretSpec = Omit<OwnerRequestSecretSpec, 'runnerI
   runnerId?: string;
   serviceId?: string;
   serviceName?: string;
+  /** The component of the service that gets the values. A card from before components means `web`. */
+  component?: string;
   keys?: OwnerRequestSecretKey[];
 };
 

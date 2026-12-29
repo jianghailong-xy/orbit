@@ -169,6 +169,15 @@ public struct DeliveredDecisionCard: Identifiable, Equatable, Sendable {
         /// (`PermissionModeLine.lines`), placed at its moment.
         case permissionModeLine(PermissionModeLine)
 
+        /// Whether what the card draws carries who answers it (`CardDecider`). Any other card answers to whoever is in
+        /// charge of the work the conversation is about.
+        public var saysWhoAnswers: Bool {
+            switch self {
+            case .ownerRequest, .scheduleCard: return true
+            default: return false
+            }
+        }
+
         /// Historical records obey the conversation's creation boundary when placed by moment.
         /// A promotion approval placed by moment is a blocked candidate's record; a `projectDone`
         /// placed by moment is a recorded done receipt.
@@ -384,6 +393,8 @@ public enum TranscriptRow: Identifiable, Equatable, Sendable {
     /// A scheduled task's run strip (and optional not-started status card) at the head of its run
     /// session (§7.4): explicit prologue row shown only once page 1 is loaded (`!canPageOlder`).
     case scheduleRunStrip(runID: String)
+    /// A phone's badge of a session opened from Feishu or DingTalk (`SessionChat.badge`), which a wider window's header has.
+    case chatBadge(String)
     case loadOlder(cursor: Int, hiddenRecords: Int = 0)
     /// Section header introducing live actionable mid-stream blockers whose timestamp predates the
     /// loaded window while `canPageOlder == true`, keeping them reachable at the tail instead of
@@ -431,6 +442,7 @@ public enum TranscriptRow: Identifiable, Equatable, Sendable {
         case .handoffReceived:       return "coordinator-handoff-received"
         case .scheduleChangeOpening: return "schedule-change-opening"
         case .scheduleRunStrip(let runID): return "schedule-run-strip-\(PublicID.storageKey(runID))"
+        case .chatBadge:             return "chat-badge"
         case .loadOlder(let cursor, _): return "load-older-\(cursor)"
         case .earlierBlockersHeader:    return "earlier-blockers-header"
         case .item(let item):        return item.id
@@ -461,7 +473,7 @@ public enum TranscriptRow: Identifiable, Equatable, Sendable {
         switch self {
         case .loadOlder, .working, .bottom:
             return false
-        case .createdWorkspace, .handoffReceived, .scheduleChangeOpening, .scheduleRunStrip,
+        case .createdWorkspace, .handoffReceived, .scheduleChangeOpening, .scheduleRunStrip, .chatBadge,
              .earlierBlockersHeader, .item, .turnHead,
              .steps, .agents, .transfer, .exchanges, .statusCard, .chatCard, .decisionCard,
              .approval, .recap, .queued:
@@ -595,11 +607,13 @@ public enum TranscriptRows {
                              createdWorkspace: CreatedWorkspaceLine? = nil,
                              scheduleChangeOpening: Bool = false,
                              scheduleRunStripID: String? = nil,
+                             chatBadge: String? = nil,
                              undeliveredRetry: UserBubble? = nil,
                              replacedAcceptedID: String? = nil,
                              chatCards: [TranscriptChatCard] = []) -> [TranscriptRow] {
         var rows: [TranscriptRow] = []
         rows.reserveCapacity(max(16, state.items.count / 4 + 8))
+        if let chatBadge, !canPageOlder { rows.append(.chatBadge(chatBadge)) }
         if let createdWorkspace, !canPageOlder { rows.append(.createdWorkspace(createdWorkspace)) }
         // The note the conversation opened with, by the same rule: first, once the first page is in.
         if let handoffReceived, !canPageOlder { rows.append(.handoffReceived(handoffReceived)) }

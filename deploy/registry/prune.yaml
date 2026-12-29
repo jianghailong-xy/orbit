@@ -10,7 +10,11 @@
 #     an older release keeps that image after the profile has moved on, and must still be able to pull it;
 #   - delete the rest by digest through the registry's API, then garbage-collect (never with -m: it deletes buildx
 #     OCI index child manifests) and restart the registry, whose in-memory blob cache still holds what was deleted;
-#   - collect nothing while an upload is in flight, and neither collect nor restart when nothing was deleted.
+#   - collect nothing while an upload is in flight, and neither collect nor restart when nothing was deleted;
+#   - collect only while the registry refuses uploads. A manifest pushed during a collection is taken for garbage: two
+#     releases were lost that way in December 2026. So the registry restarts read-only for the collection (pulls go on,
+#     a push gets 405 and is tried again by push_image in deploy/two-stage/registry.sh), then as it was. A run that is
+#     killed in between puts it back on its way out, or the next run does.
 #
 # A release is more than the manifest its tag names. buildx pushes an index, and under it one manifest per platform and
 # one attestation manifest per platform, none of them tagged. Garbage collection without -m keeps the layers of every
@@ -20,7 +24,9 @@
 # production pulled in the last 7 days, or anything under either. Two releases built from the same cache can share a
 # platform manifest, and the kept one keeps it. A tag stays whole for as long as the pull record holds any manifest of
 # it, so no run deletes an index and has to leave a platform manifest behind. A repository with a tag that cannot be
-# read is left alone for that run: what is unknown is never taken for unreferenced.
+# read is left alone for that run: what is unknown is never taken for unreferenced. A tag the registry answers 404 for
+# is known: its manifest is gone, as when a push lands while a collection runs. It has nothing to keep or delete, so it
+# is passed over; until 2026-12-29 two such releases kept orbit-apiserver and orbit-web from being pruned for 13 days.
 #
 # One exception to what the pull record keeps, in orbit-apiserver and orbit-web (decision of 2026-12-03, Orbit task
 # 3584oEjn4AzyaLzj57WnT). Production names those two by commit tag and never by digest (docker-compose.yml,
@@ -37,8 +43,9 @@
 #
 # What production pulled is read from the registry Pod's log. A restart starts a new Pod and that log goes with it,
 # so every run writes what it read to a pull record on the registry's own volume (orbit-prune/prod-pulls, lines of
-# "<epoch> <repository> <tag or digest>", folded to 7 days) and protects from the record. The run reads 2 hours of
-# log, so an hourly run overlaps the last. Its own log is orbit-prune/prune.log on the same volume.
+# "<epoch> <repository> <tag or digest>", folded to 7 days) and protects from the record. A run reads the log
+# from an hour before the last run, however long ago that was, and once more before each
+# restart around a collection: a release deployed meanwhile is in no later log. Its own log is orbit-prune/prune.log on the same volume.
 #
 # The Service keeps clients' addresses (externalTrafficPolicy: Local in registry.yaml): without it the log would show
 # the node's address for every pull, and nothing would be protected. The run itself asks the registry from inside
@@ -75,7 +82,7 @@ metadata:
   name: registry-prune
   namespace: orbit-registry
 rules:
-  # Read the registry's log, garbage-collect in its Pod, restart it and wait for the new Pod.
+  # Read the registry's log, garbage-collect in its Pod, restart it read-only and back, and wait for the new Pod.
   - apiGroups: [""]
     resources: [pods]
     verbs: [get, list, watch]
@@ -183,12 +190,43 @@ data:
     }
 
     mkdir -p "$STATE"
+    last=$(stat -c %Y "$RECORD" 2>/dev/null || echo 0)
     touch "$RECORD"
     log() { echo "$(date -Is) $*" | tee -a "$STATE/prune.log"; }
 
     digest_of() { # repo ref -> digest (empty on failure)
       curl -s -I -H "Accept: $ACCEPT" "$R/v2/$1/manifests/$2" | tr -d '\r' \
         | grep -i '^docker-content-digest:' | awk '{print $2}'
+    }
+
+    # Whether the registry says that a tag's manifest does not exist, rather than failing to answer.
+    is_gone() { # repo tag
+      [ "$(curl -s -o /dev/null -w '%{http_code}' -H "Accept: $ACCEPT" "$R/v2/$1/manifests/$2")" = 404 ]
+    }
+
+    # Give the registry an environment variable, or take one away ("NAME-"), and wait for the Pod that has it. The old
+    # Pod's log goes with it, so what production pulled from it is recorded first.
+    READONLY=REGISTRY_STORAGE_MAINTENANCE_READONLY
+    set_registry() {
+      record_pulls $(($(date +%s) - now + 60)) || log "could not read the registry's log before the restart"
+      $K set env deploy/registry "$1" && $K rollout status deploy/registry --timeout=300s
+    }
+    is_readonly() { $K set env deploy/registry --list | grep -q "^$READONLY="; }
+    # Whether the registry says no to an upload. Just after a restart the cluster can still send a connection to the Pod
+    # that is gone, where it hangs for 2 minutes: so a short wait for each answer, and another try when there is none.
+    refuses_uploads() {
+      local code
+      for _ in $(seq 30); do
+        code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST "$R/v2/orbit-registry-prune/blobs/uploads/")
+        [ "$code" = 000 ] || break
+        sleep 2
+      done
+      [ "$code" = 405 ]
+    }
+    accept_uploads() {
+      set_registry "$READONLY-" && ! is_readonly && return 0
+      log "the registry may still refuse uploads: kubectl -n orbit-registry set env deploy/registry $READONLY-"
+      return 1
     }
 
     # The manifests an index lists, a digest a line: none for an image's own manifest, and none for a digest the
@@ -235,25 +273,43 @@ data:
       fi
     }
 
+    # Whether an upload is in flight. The layers and manifests a repository links are tens of thousands of directories,
+    # which took this volume 16 minutes to walk: only the upload directories are entered.
+    uploading() {
+      find "$BASE" \( -name _layers -o -name _manifests \) -prune -o -path '*/_uploads/*' -type f -print 2>/dev/null | grep -q .
+    }
+
     curl -sf "$R/v2/" >/dev/null || { log "registry not answering; skip"; exit 0; }
-    if [ "$SWEEP" = 1 ] && find "$BASE" -path '*/_uploads/*' -type f 2>/dev/null | grep -q .; then
+    if [ "$SWEEP" = 1 ] && uploading; then
       log "uploads in progress; a sweep needs a window with no push. Nothing done"
       exit 0
     fi
 
     # 1. What production pulled, into the record; then the record folded to its newest line per reference, 7 days.
+    record_pulls() { # seconds of log
+      local pulls
+      pulls=$($K logs deploy/registry --since="$1s" 2>/dev/null) || return 1
+      printf '%s\n' "$pulls" \
+        | grep -oE "^${PROD//./\\.} - - \[[^]]*\] \"GET /v2/[^ ]+/manifests/[^ \"]+ " \
+        | sed -E 's#.*"GET /v2/(.+)/manifests/([^ ]+) $#\1 \2#' \
+        | grep -v ' sha256-' \
+        | awk -v now="$(date +%s)" '{print now, $1, $2}' >> "$RECORD"
+      return 0
+    }
     now=$(date +%s)
-    if ! pulls=$($K logs deploy/registry --since=2h 2>/dev/null); then
+    if ! record_pulls $((now - last + 3600)); then
+      touch -d "@$last" "$RECORD"
       log "could not read the registry's log; skip"
       exit 0
     fi
-    printf '%s\n' "$pulls" \
-      | grep -oE "^${PROD//./\\.} - - \[[^]]*\] \"GET /v2/[^ ]+/manifests/[^ \"]+ " \
-      | sed -E 's#.*"GET /v2/(.+)/manifests/([^ ]+) $#\1 \2#' \
-      | grep -v ' sha256-' \
-      | awk -v now="$now" '{print now, $1, $2}' >> "$RECORD"
     awk -v cut=$((now - WINDOW)) '$1 >= cut { k = $2 " " $3; if (!(k in t) || $1 > t[k]) t[k] = $1 }
       END { for (k in t) print t[k], k }' "$RECORD" | sort -n > "$RECORD.new" && mv "$RECORD.new" "$RECORD"
+
+    # What a run killed during its collection could not put back. No other run is collecting: the CronJob forbids it.
+    if [ "$DRY" != 1 ] && is_readonly; then
+      log "the registry was left read-only by an earlier run; accepting uploads again"
+      accept_uploads || exit 1
+    fi
 
     catalog=$(curl -sf "$R/v2/_catalog?n=1000") || { log "catalog fetch failed; skip"; exit 0; }
     repos=$(printf '%s' "$catalog" | jq -r '.repositories[]')
@@ -322,6 +378,10 @@ data:
       unread=""
       for t in $all; do
         d=$(digest_of "$repo" "$t")
+        if [ -z "$d" ] && is_gone "$repo" "$t"; then
+          log "$repo:$t names a manifest the registry no longer has; passed over"
+          continue
+        fi
         if [ -z "$d" ] || ! under_of[$t]=$(closure_of "$repo" "$d"); then
           unread="$unread $t"
           continue
@@ -359,6 +419,7 @@ data:
       sweep=$SWEEP
       for t in $all; do
         case " $stay " in *" $t "*) continue ;; esac
+        [ -n "${under_of[$t]:-}" ] || continue
         under=(${under_of[$t]})
         # A tag of a kept manifest stays with it.
         case "$keep " in *" ${under[0]} "*) continue ;; esac
@@ -390,14 +451,25 @@ data:
 
     # 3. Collect and restart, only when something went.
     if [ "$deleted" -gt 0 ]; then
-      if find "$BASE" -path '*/_uploads/*' -type f 2>/dev/null | grep -q .; then
+      if uploading; then
         log "uploads in progress; deferring GC"
       else
-        log "GC start (deleted $deleted manifests)"
-        $K exec deploy/registry -- registry garbage-collect /etc/docker/registry/config.yml >> "$STATE/prune.log" 2>&1
-        $K rollout restart deploy/registry
-        $K rollout status deploy/registry --timeout=300s
-        log "GC done, registry restarted"
+        # A signal ends the run at once, collection or not: bash runs a trap only between commands or in a wait.
+        trap accept_uploads EXIT
+        gc=""
+        trap '[ -z "$gc" ] || kill "$gc"; exit 1' TERM INT
+        outcome="GC deferred"
+        if set_registry "$READONLY={\"enabled\":true}" && refuses_uploads; then
+          log "GC start (deleted $deleted manifests), uploads refused"
+          $K exec deploy/registry -- registry garbage-collect /etc/docker/registry/config.yml >> "$STATE/prune.log" 2>&1 &
+          gc=$!
+          if wait "$gc"; then outcome="GC done"; else outcome="GC failed"; fi
+        else
+          log "the registry does not refuse uploads"
+        fi
+        trap - EXIT
+        accept_uploads || exit 1
+        log "$outcome, uploads accepted again"
       fi
     elif [ "$DRY" = 1 ]; then
       log "DRY run done"

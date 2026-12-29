@@ -26,7 +26,7 @@ import { api } from '../api';
 import { agentFixView, engineNotUpdatingFixTarget, installFixTarget } from '../lib/agentFix';
 import { AgentFixButton, AgentFixLine } from './AgentFix';
 import { accountIsPaused, usePauseClock } from '../lib/accountPause';
-import { AccountHealthLine } from './AccountHealthLine';
+import { AccountHealthLine, useClaudeHolds } from './AccountHealthLine';
 import { AccountPauseActions, AccountPauseStatus, type AccountPauseControls } from './AccountPause';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
@@ -117,6 +117,8 @@ import { ProviderTile } from './ProviderGallery';
 import { GoogleSignInTerms, KIMI_SITE, RunnerSignIn } from './RunnerSignIn';
 import type { Runner } from './TasksSidePanel';
 import { useMachineName } from '../lib/managedRunner';
+import { useTeam } from '../lib/accounts';
+import { teamRemoveDetail, useManagesMachines } from '../lib/teamMachines';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { t as englishT, type createTranslator, type UiLanguage } from '@orbit/shared';
 import { type PlainMessageKey } from '@orbit/shared';
@@ -437,6 +439,9 @@ function statusOf(
   return { color: 'orange', label: resetsAt ? t('settings.poolStatusSpentResets', { when: formatResetTime(resetsAt, now, locale, t) }) : t('settings.poolStatusSpent') };
 }
 
+/** A sign-in Anthropic has on hold: signed in, and refused (AccountHealthLine says so and links to the appeal). */
+const heldStatus = (t: TranslateFn) => ({ color: 'orange', label: t('settings.accountHealthClaudeHoldStatus') });
+
 /** Whether a login can take a session now: signed in, and no window of its spent. */
 function available(kind: RowKind, quota: Quota): boolean {
   return kind === 'in' && !quota.cursor?.spent && (bindingPlanUsageRow(quota.windows)?.window.utilization ?? 0) < 100;
@@ -543,7 +548,9 @@ function useDefaultSignOut(runner: Runner, engine: RowEngine, isDefault: boolean
     if (outcome.sessions?.length) setRunning(outcome.sessions.length);
     else message.error(runnerDefaultSignOutFailed(name, t), outcome.message ?? undefined);
   }, [awaiting, outcome, message, name, t]);
-  const available = signedIn && !!runner.capabilities?.includes(`${engine}-default-sign-out/v1`);
+  // Grok keeps one login on a machine: on a team's runner it is one member's, and theirs to sign out.
+  const grokInTeam = !!useTeam() && engine === 'grok';
+  const available = signedIn && !!runner.capabilities?.includes(grokInTeam ? 'account-sign-out/v1' : `${engine}-default-sign-out/v1`);
   // The relayed sign-out is Default's alone: an added account's row on the same engine is not signing out.
   const pending = send.isPending || (isDefault && signingOutDefault(runner, engine));
   const machine = machineNameOf(runner);
@@ -554,7 +561,7 @@ function useDefaultSignOut(runner: Runner, engine: RowEngine, isDefault: boolean
       <Popconfirm
         {...common}
         title={runnerDefaultSignOutTitle(name, t)}
-        description={`${runnerDefaultSignOutDetail(machine, t)}${command ? ` ${runnerDefaultSignOutTerminal(machine, command, t)}` : ''}`}
+        description={grokInTeam ? teamRemoveDetail(machine) : `${runnerDefaultSignOutDetail(machine, t)}${command ? ` ${runnerDefaultSignOutTerminal(machine, command, t)}` : ''}`}
         open={confirming}
         onOpenChange={(open) => { if (!open) setConfirming(false); }}
         onCancel={() => setConfirming(false)}
@@ -609,8 +616,10 @@ function RunnerAccountMenu({ onRename, onSignIn, signInLabel, onSetDefault, setD
   }, []);
   const rename = () => {
     renameOnFocus.current = true;
-    // Chosen before focus entered the menu: More still has it, so its return is made a real move.
-    if (moreRef?.current && document.activeElement === moreRef.current) moreRef.current.blur();
+    // Chosen before focus entered the menu: More still has it, or whatever had it before More was pressed. The
+    // closing menu hands focus to More only from inside itself or from nowhere, so whatever has it lets go.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && !focused.closest('[role="menu"]')) focused.blur();
     // If the closing menu never returns focus to More (for example, focus had not entered the
     // menu yet after another row's menu closed), open the editor once the close microtask settles.
     if (renameTimer.current !== null) window.clearTimeout(renameTimer.current);
@@ -686,6 +695,7 @@ function FoldedAccounts({
   health,
   accounts,
   next,
+  held,
   usage,
   now,
 }: {
@@ -695,6 +705,8 @@ function FoldedAccounts({
   /** The group's accounts, less any on its way out. */
   accounts: RunnerEngineAccount[];
   next?: string | null;
+  /** One of them is on hold: what the head says when none is next. */
+  held: boolean;
   usage: PlanUsage | null;
   now: number;
 }) {
@@ -711,7 +723,11 @@ function FoldedAccounts({
   const binding = bindingPlanUsageRow(quota.windows);
   return (
     <>
-      {signedOut > 0 ? (
+      {held && !account ? (
+        <div className="re-status">
+          <Badge tone="orange">{heldStatus(t).label}</Badge>
+        </div>
+      ) : signedOut > 0 ? (
         <div className="re-status">
           <Badge tone="orange">{t('projects.runnerAccountsSignedOut', { signedOut: String(signedOut) })}</Badge>
         </div>
@@ -770,6 +786,8 @@ function EngineRow({
   const message = useToast();
   const qc = useQueryClient();
   const kind = rowKindOf(health, runner.install, engine);
+  const team = useTeam();
+  const manages = useManagesMachines();
   const menuAnchor = useRef<HTMLSpanElement>(null);
   const more = useRef<HTMLButtonElement>(null);
   // This row's engine, where it is one this page signs in. OpenCode is the one row here without a
@@ -829,7 +847,7 @@ function EngineRow({
     onSuccess: () => void qc.invalidateQueries({ queryKey: runnersQuery().queryKey }),
   });
   // Fix with an agent on this row's Install failed panel: where it would run, or why it can't.
-  const installFixView = kind === 'install-failed' ? agentFixView(runner.agentFix, installFixTarget(engine), 'panel') : null;
+  const installFixView = manages && kind === 'install-failed' ? agentFixView(runner.agentFix, installFixTarget(engine), 'panel') : null;
 
   // Only one runtime's quota is this engine's; the others belong to the other rows. Antigravity's
   // comes with its engine's health, folded in beside the rest.
@@ -843,10 +861,13 @@ function EngineRow({
   // The engine's one account, which this row is when it stands alone — not when it heads a group of
   // one, as it does while Default is removed from Orbit (accountRowsOf).
   const single = !grouped && engineKeepsAccounts(engine) && health?.accounts?.length === 1 ? health.accounts[0] : undefined;
-  const signOut = useDefaultSignOut(runner, engine, single?.id === 'default', single ? accountNameOf(single, t) : '', single?.id === 'default' && kind === 'in' && !envKey && !regionBlocked, menuAnchor, more);
+  const ownLogin = single?.id === 'default' || (!!team && engine === 'grok');
+  const signOut = useDefaultSignOut(runner, engine, ownLogin, single ? accountNameOf(single, t) : ownLogin ? engineNameOf(engine) : '', ownLogin && kind === 'in' && !envKey && !regionBlocked, menuAnchor, more);
   // What the head says for its group: how many of its accounts could take a session now, out of
   // those staying — one being removed is counted as gone already.
   const kept = accounts.filter((account) => !beingRemoved(runner, engine, account.id));
+  const onHold = useClaudeHolds(runner.id);
+  const held = onHold(engine, single);
   // A group's head counts its paused accounts out, and folded there are no account rows to keep
   // time for them: it keeps the earliest pause's itself.
   const now = usePauseClock(
@@ -860,7 +881,7 @@ function EngineRow({
     const own = runsOnEnvKey(health, account) ? 'in' : accountKindOf(account);
     // An account's quota is its engine's to read, and only an engine with a sign-in has accounts.
     const accountQuota = loginEngine === null ? null : accountPlanUsage(usage, loginEngine, account.id);
-    return !accountIsPaused(account.pausedUntil, now) && available(own, quotaOf(own, accountQuota, !!runner.online, now, engine, t, resolved));
+    return !accountIsPaused(account.pausedUntil, now) && !onHold(engine, account) && available(own, quotaOf(own, accountQuota, !!runner.online, now, engine, t, resolved));
   }).length;
   // The accounts whose sign-in check got no answer. The head counts them out of "available" and
   // names them after it, because "0 of N accounts available" reads as "nothing is logged in" — a
@@ -895,11 +916,13 @@ function EngineRow({
   const warn = note?.tone === 'warn' && !offline;
   const dismissWarning = useDismissEngineUpdateWarning(runner.id);
   // Fix with an agent on this row's update warning: the same fix the machine's Needs Attention card starts.
-  const updateFixView = warn ? agentFixView(runner.agentFix, engineNotUpdatingFixTarget(engine), 'panel') : null;
+  const updateFixView = manages && warn ? agentFixView(runner.agentFix, engineNotUpdatingFixTarget(engine), 'panel') : null;
 
   const action = () => {
     if (antigravity?.supported === false) return null;
     if (regionBlocked) return null;
+    // Installing and adding keys are an admin's on a team's runner.
+    if (!manages && (loginEngine === null || cursorState === 'unsupportedVersion' || kind === 'missing' || kind === 'installing' || kind === 'install-failed')) return null;
     // A build other than the pinned one is put back the way a missing one is put there; a runner too
     // old for Cursor CLI, or on a platform it doesn't run on, has nothing here to press.
     if (cursorState === 'unsupportedVersion') {
@@ -1063,7 +1086,7 @@ function EngineRow({
           <div style={{ minWidth: 0 }}>
             <div className="re-name">{engineNameOf(engine)}</div>
             {meta && <div className="re-meta">{meta}</div>}
-            <AccountHealthLine runnerId={runner.id} engine={engine} account={single?.id ?? 'default'} />
+            {!(team && engineKeepsAccounts(engine)) && <AccountHealthLine runnerId={runner.id} engine={engine} account={single?.id ?? 'default'} />}
             {/* Under the row's own words, not in .re-act: that column is the row's actions. A runner too old for
                 Antigravity already says what to do, and offers nothing to press. */}
             {helpError && antigravity?.supported !== false && (
@@ -1101,16 +1124,16 @@ function EngineRow({
           {signOut.pending ? (
             <div className="re-status"><Badge tone="info" icon={<LoadingOutlined />}>{t('settings.runnerDefaultSigningOut')}</Badge></div>
           ) : (
-            <AccountPauseStatus until={single?.pausedUntil} now={now} detail={kind === 'in' ? t('settings.runnerEngineSignedIn') : undefined} status={antigravity?.supported === false ? { color: 'orange', label: t('settings.runnerResourcesUpdate') } : statusOf(kind, quota, now, loginEngine !== null, health, t, resolved)} />
+            <AccountPauseStatus until={single?.pausedUntil} now={now} detail={kind === 'in' ? t('settings.runnerEngineSignedIn') : undefined} status={held ? heldStatus(t) : antigravity?.supported === false ? { color: 'orange', label: t('settings.runnerResourcesUpdate') } : statusOf(kind, quota, now, loginEngine !== null, health, t, resolved)} />
           )}
           {envKey ? <div className="re-quota re-meta">{t('settings.accountCopyEnvKeyLine')}</div> : <QuotaCell kind={kind} quota={quota} signIn={loginEngine !== null} />}
         </>
       )}
       {folded && !regionBlocked && loginEngine !== null && (
-        <FoldedAccounts runner={runner} engine={loginEngine} health={health} accounts={kept} next={next} usage={usage} now={now} />
+        <FoldedAccounts runner={runner} engine={loginEngine} health={health} accounts={kept} next={next} held={kept.some((account) => onHold(engine, account))} usage={usage} now={now} />
       )}
       <div className="re-act">
-        {regionBlocked && (
+        {regionBlocked && manages && (
           <Button
             size="small"
             className="re-action"
@@ -1239,7 +1262,7 @@ function EngineRow({
             </div>
           )}
           {/* Fix with an agent, before Dismiss; the row's Retry stays where it is (lib/agentFix.ts). */}
-          <div className="re-panel-hint agent-fix-row">
+          {manages && <div className="re-panel-hint agent-fix-row">
             {installFixView?.state !== 'fixing' && (
               <AgentFixButton view={installFixView} target={installFixTarget(engine)} runnerId={runner.id} />
             )}
@@ -1247,7 +1270,7 @@ function EngineRow({
             <button className="re-link" type="button" onClick={() => dismissInstall.mutate()}>
               {t('common.dismiss')}
             </button>
-          </div>
+          </div>}
           {installFixView?.state !== 'fixing' && <AgentFixLine view={installFixView} />}
         </div>
       )}
@@ -1275,7 +1298,7 @@ function EngineRow({
           <div className="re-panel-hint">
             {t('projects.runnerEngineUpdateRetries')}
             {/* Until the next release: only a warning against a known latest has one to wait for. */}
-            {health?.update?.latest && (
+            {manages && health?.update?.latest && (
               <>
                 {' '}
                 <button
@@ -1499,6 +1522,7 @@ function AccountRow({
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [confirmingDefault, setConfirmingDefault] = useState(false);
   const isDefault = account.id === 'default';
+  const team = useTeam();
   // What became of the last removal asked for here, if it was this account's of this engine's: the
   // button says it is under way, and a machine that refused says why.
   const removal = runner.accountRemove;
@@ -1527,7 +1551,7 @@ function AccountRow({
   });
   // Set as default (Claude Code, added accounts): the runner swaps this login with the one in ~/.claude,
   // after any turn in progress on either account ends. One swap per runner at a time.
-  const swap = engine === 'claude' ? runner.claudeAccountSwap : null;
+  const swap = engine === 'claude' && !team ? runner.claudeAccountSwap : null;
   const swapping = swap?.status === 'pending';
   const swapMine = swap?.account === account.id ? swap : null;
   const setDefault = useMutation({
@@ -1546,7 +1570,7 @@ function AccountRow({
     onSettled: () => void qc.invalidateQueries({ queryKey: runnersQuery().queryKey }),
     onError: (e: Error) => message.error(t('projects.runnerAccountDismissFailed'), e.message),
   });
-  const canSetDefault = engine === 'claude' && !isDefault;
+  const canSetDefault = engine === 'claude' && !isDefault && !team;
   const setDefaultBlocked = !runner.online
     ? t('settings.runnerAccountSetDefaultOffline')
     : !CLAUDE_ACCOUNT_SWAP_CAPABILITIES.every((c) => runner.capabilities?.includes(c))
@@ -1554,6 +1578,7 @@ function AccountRow({
       : swapping || setDefault.isPending
         ? t('settings.runnerAccountSetDefaultBusy')
         : null;
+  const held = useClaudeHolds(runner.id)(engine, account);
   // Each account's quota is its own: the runner reads every account in that account's CODEX_HOME,
   // and an account it has not read shows none rather than borrowing another's limit.
   const now = usePauseClock(account.pausedUntil);
@@ -1570,7 +1595,9 @@ function AccountRow({
   // offered — anchored to More once its menu has closed, or to the duplicate panel's own Remove.
   const removeQuestion = {
     title: runnerAccountRemoveTitle(accountNameOf(account, t), t),
-    description: isDefault
+    description: team
+      ? teamRemoveDetail(runnerName)
+      : isDefault
       ? runnerDefaultRemoveDetail(runnerName, engineNameOf(engine), t)
       : !defaultRemoved
         ? t('settings.runnerAccountRemoveDetail')
@@ -1663,7 +1690,7 @@ function AccountRow({
       ) : (
         // On a machine blocked for its region the account can take no session there: its sign-in is all
         // there is to say, never Available.
-        <AccountPauseStatus until={account.pausedUntil} now={now} detail={kind === 'in' ? t('settings.runnerEngineSignedIn') : undefined} status={statusOf(kind, regionBlocked ? NO_QUOTA : quota, now, undefined, undefined, t, resolved)} />
+        <AccountPauseStatus until={account.pausedUntil} now={now} detail={kind === 'in' ? t('settings.runnerEngineSignedIn') : undefined} status={held ? heldStatus(t) : statusOf(kind, regionBlocked ? NO_QUOTA : quota, now, undefined, undefined, t, resolved)} />
       )}
       {/* What the engine's own row says for the same key when it is the machine's one account. */}
       {envKey ? (
@@ -2035,6 +2062,8 @@ export function MachineEngines({
   fleet?: readonly CursorRunnerFacts[];
 }) {
   const { t } = useLocale();
+  const onHold = useClaudeHolds(runner.id);
+  const team = useTeam();
   const engines = runner.engines ?? null;
   if (!engines) {
     // Never three rows of "Unknown": this runner hasn't told us anything, which is a
@@ -2054,7 +2083,9 @@ export function MachineEngines({
         // A runner that can't run Cursor CLI at all says so on the engine's row, which no account under
         // it would change.
         const cursorBlocked = engine === 'cursor' && cursorRunnerState(runner) !== 'ready' && cursorRunnerState(runner) !== 'notInstalled';
-        const accounts = cursorBlocked ? [] : accountRowsOf(engine, health, runner.install);
+        const listed = cursorBlocked ? [] : accountRowsOf(engine, health, runner.install);
+        // The machine's own login is nobody's on a team's runner.
+        const accounts = team ? listed.filter((account) => account.id !== 'default') : listed;
         // Read across the whole group, since a repeat is a fact about two of its rows.
         const repeats = duplicateAccounts(accounts);
         // The accounts under a row are an engine's own, and only an engine that keeps them has
@@ -2064,17 +2095,19 @@ export function MachineEngines({
         // group of one, as a removed Default can leave, answers with that one.
         // No session starts on any of them on a machine blocked for its Claude region.
         const blockedForRegion = engine === 'claude' && claudeRegionBlocked(runner);
+        // An account on hold is passed over, as the server passes it over: the one left is next if it is not signed out.
+        const startable = accounts.filter((account) => !onHold(engine, account));
         const next =
-          accountEngine && accounts.length > 0 && !blockedForRegion
-            ? accounts.length === 1
-              ? accounts[0].id
-              : accountToStartOn(accountEngine, accounts, withEnginePlanUsage(runner.planUsage, runner.engines), new Date())
+          accountEngine && startable.length > 0 && !blockedForRegion
+            ? startable.length === 1
+              ? accounts.length === 1 || startable[0].auth !== 'no' ? startable[0].id : null
+              : accountToStartOn(accountEngine, startable, withEnginePlanUsage(runner.planUsage, runner.engines), new Date())
             : null;
         const open = openAccounts.includes(accountsGroup(runner.id, engine));
         // A Default removed from Orbit ends its engine's group (RemovedDefault).
         const removed = accounts.length > 0 ? health?.removedDefault : undefined;
         // Its line goes once the login is off the machine (auth `no`); an absent auth shows it.
-        const removedLine = removed?.auth === 'no' ? undefined : removed;
+        const removedLine = team || removed?.auth === 'no' ? undefined : removed;
         // What a removal leaves: an account on its way out is as good as gone.
         const staying = accounts.filter((account) => !beingRemoved(runner, engine, account.id));
         return (

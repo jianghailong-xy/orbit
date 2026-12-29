@@ -1,4 +1,5 @@
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import { askerSql } from '../auth/work-people';
 
 /**
  * Messages sent while a turn was starting go into that turn once it runs (owner, 2026-12-14).
@@ -13,7 +14,8 @@ import type { Prisma } from '@prisma/client';
  * Only what the server was left to place: a message the owner typed (`by_person`), sent with no intent.
  * Explicit NEXT_TURN — "queue for next turn" — waits as asked, and so does whatever stands behind it:
  * the run of joining messages ends at the first turn that is not one (a `!` command, a message Orbit or
- * another session sent, one held for its translation, a reload, an interrupt). The caller holds the
+ * another session sent, one held for its translation, a reload, an interrupt, and in a team another
+ * member's message, which waits for a turn of its own: docs/team-design.md §5.1). The caller holds the
  * Session row lock and asks only where the runtime and its runner take an exact-target steer.
  *
  * Answers how many messages joined.
@@ -23,6 +25,7 @@ export async function joinStartingTurn(
   sessionId: string,
   started: { id: string; seq: number },
 ): Promise<number> {
+  const ofItsSender = (turn: Prisma.Sql) => Prisma.sql`(${turn}."sent_by_id" IS NULL OR ${turn}."sent_by_id" = ${askerSql(sessionId)})`;
   return tx.$executeRaw`
     UPDATE "conversation_turn" t
     SET kind = 'steer', "send_intent" = 'CURRENT_WORK', "target_turn_id" = ${started.id}::uuid
@@ -30,13 +33,15 @@ export async function joinStartingTurn(
       AND t.seq > ${started.seq}
       AND t.kind = 'message' AND t.status = 'PENDING' AND t."send_intent" IS NULL
       AND t."by_person" AND t."sender_session_id" IS NULL
+      AND ${ofItsSender(Prisma.sql`t`)}
       AND NOT EXISTS (
         SELECT 1 FROM "conversation_turn" b
         WHERE b."session_id" = ${sessionId}::uuid
           AND b.seq > ${started.seq} AND b.seq < t.seq
           AND b.kind IN ('message', 'shell', 'reload', 'interrupt', 'end')
           AND NOT (b.kind = 'message' AND b.status = 'PENDING' AND b."send_intent" IS NULL
-            AND b."by_person" AND b."sender_session_id" IS NULL)
+            AND b."by_person" AND b."sender_session_id" IS NULL
+            AND ${ofItsSender(Prisma.sql`b`)})
       )
   `;
 }

@@ -98,7 +98,7 @@ Module._load = function (request) {
     exported.createServiceLifecycle = (prisma) => {
       const { ServiceLifecycle } = require(process.env.SPEC_BUILD_DIR + '/managed-runners/service-lifecycle.js');
       const none = new Proxy({}, { get: (_t, key) => { throw new Error('no cluster in this spec: ' + String(key)); } });
-      return new ServiceLifecycle(prisma, none, none, {}, process.env.SPEC_SERVICE_DEPLOYMENT, none, { enabled: true, allowlist: new Set() });
+      return new ServiceLifecycle(prisma, none, none, {}, process.env.SPEC_SERVICE_DEPLOYMENT, none, { enabled: true });
     };
   }
   return exported;
@@ -266,6 +266,20 @@ test('the owner channel refuses a personal access token door by door and field b
   const chatToChange = await connectedChat('to-change');
   const chatToRemove = await connectedChat('to-remove');
   const chatRow = (id: string) => db.feishuChatRoute.findUnique({ where: { id } });
+  // The same of a DingTalk app (docs/design/dingtalk-bot.md §5).
+  // On, so that its setup door answers what it says of the runner rather than of the switch.
+  await db.dingTalkDeploymentSetting.create({ data: { id: 1, allowed: true } });
+  const dingtalkApp = await db.dingTalkApp.create({
+    data: { ownerId: userId, clientId: `ding-owner-channel-${RUN}`, clientSecretEnc: 'owner:channel:not-a-secret', enabled: false, ownerStaffId: 'staff-owner', ownerCorpId: 'corp-1' },
+  });
+  const dingtalkChat = async (chat: string, data: Record<string, unknown> = { workspaceId, permissionMode: 'default', enabled: true, confirmedAt: new Date() }) =>
+    (await db.dingTalkChatRoute.create({ data: { appId: dingtalkApp.id, conversationId: `cid-${chat}-${RUN}`, ...data } })).id;
+  const pendingDingtalk = await dingtalkChat('pending', {
+    ticketHash: hashChatTicket(chatTicket), ticketStaffId: 'staff-owner', ticketExpiresAt: new Date(Date.now() + 30 * 60_000),
+  });
+  const dingtalkToChange = await dingtalkChat('to-change');
+  const dingtalkToRemove = await dingtalkChat('to-remove');
+  const dingtalkRow = (id: string) => db.dingTalkChatRoute.findUnique({ where: { id } });
 
   // A hosted service of the account's (docs/cloud-services-design.md §5.2, §6), stopped so that no sweep acts on it: public
   // now, with one secret to delete.
@@ -274,10 +288,11 @@ test('the owner channel refuses a personal access token door by door and field b
       accountId: userId, deploymentId: SERVICE_DEPLOYMENT, name: `service ${RUN}`, pvcName: `svc-${randomUUID()}`, state: 'STOPPED',
       sourceKind: 'IMAGE', imageRef: 'registry.invalid/web:latest', command: 'node server.js', port: 8080, cpu: 250, memoryMiB: 1024, diskGiB: 4,
       routes: { create: { port: 8080, host: `svc-${RUN}.preview.invalid`, visibility: 'PUBLIC', publicUntil: new Date(Date.now() + 60 * 60_000) } },
+      releases: { create: { sequence: 1, sourceKind: 'IMAGE', command: 'node server.js', port: 8080 } },
       secrets: { create: { ownerId: userId, name: 'TO_DELETE', valueEnc: 'not:a:secret' } },
     },
   });
-  const serviceSecret = (name: string) => db.managedServiceSecret.findUnique({ where: { serviceId_name: { serviceId: service.id, name } } });
+  const serviceSecret = (name: string) => db.managedServiceSecret.findUnique({ where: { serviceId_component_name: { serviceId: service.id, component: 'web', name } } });
 
   // Two other accounts: one to invite through the guest door, one already invited for the remove door to take out.
   const guestEmail = `owner-channel-guest-${RUN}@personal-access-token.invalid`;
@@ -342,6 +357,11 @@ test('the owner channel refuses a personal access token door by door and field b
     { route: 'POST /help/ask/:id/checks/:checkId/discard', path: `/help/ask/${nobody()}/checks/${nobody()}/discard`, login: 404 },
     { route: 'POST /help/ask/:id/actions/:actionId/approve', path: `/help/ask/${nobody()}/actions/${nobody()}/approve`, login: 404 },
     { route: 'POST /help/ask/:id/actions/:actionId/dismiss', path: `/help/ask/${nobody()}/actions/${nobody()}/dismiss`, login: 404 },
+    // Send feedback; help-ask-feedback.pg.spec.ts presses it for real, with a token and for a session.
+    {
+      route: 'POST /help/ask/:id/feedback/:feedbackId', path: `/help/ask/${nobody()}/feedback/${nobody()}`,
+      body: { feedback: 'bug', title: 'x', report: 'x', includePage: false }, login: 404,
+    },
     { route: 'GET /account-secrets', path: '/account-secrets', login: 200 },
     { route: 'GET /account-secrets/grants', path: '/account-secrets/grants?removed=30d', login: 200 },
     {
@@ -377,6 +397,8 @@ test('the owner channel refuses a personal access token door by door and field b
       body: { behavior: 'allow' },
       login: 404,
     },
+    { route: 'GET /account/approvals', path: '/account/approvals', login: 200 },
+    { route: 'POST /account/approvals/:approvalId/decision', path: `/account/approvals/${nobody()}/decision`, body: { behavior: 'allow' }, login: 404 },
     // Session guests (docs/session-guests-design.md §3): the People list, inviting by email, removing.
     // Run now: this session's runner never beat, so the door itself refuses the login, 409 RUN_NOW_REFUSED (a free slot
     // would not start it); queued-run-now.pg.spec.ts presses it for real.
@@ -651,6 +673,27 @@ test('the owner channel refuses a personal access token door by door and field b
       login: 200,
       observe: async () => (await chatRow(chatToRemove)) !== null,
     },
+    // And a DingTalk group.
+    {
+      route: 'POST /integrations/dingtalk/chats/confirm',
+      path: '/integrations/dingtalk/chats/confirm',
+      body: { ticket: chatTicket, workspaceId, permissionMode: 'acceptEdits', allowedStaffIds: ['staff-member'], maxConcurrentSessions: 3, sessionsPerDay: 7 },
+      login: 201,
+      observe: async () => (await dingtalkRow(pendingDingtalk))?.confirmedAt ?? null,
+    },
+    {
+      route: 'PATCH /integrations/dingtalk/chats/:id',
+      path: `/integrations/dingtalk/chats/${dingtalkToChange}`,
+      body: { maxConcurrentSessions: 5 },
+      login: 200,
+      observe: async () => (await dingtalkRow(dingtalkToChange))?.maxConcurrentSessions,
+    },
+    {
+      route: 'DELETE /integrations/dingtalk/chats/:id',
+      path: `/integrations/dingtalk/chats/${dingtalkToRemove}`,
+      login: 200,
+      observe: async () => (await dingtalkRow(dingtalkToRemove)) !== null,
+    },
     // Opening the Feishu bot to everyone the app is available to (§14.1): the token writes no column of the app.
     {
       route: 'PUT /integrations/feishu/access',
@@ -673,6 +716,16 @@ test('the owner channel refuses a personal access token door by door and field b
       login: 404,
     },
     { route: 'POST /integrations/feishu/setup-sessions/:userCode/deny', path: '/integrations/feishu/setup-sessions/ZZZZ2-ZZZZ3/deny', login: 404 },
+    // And the DingTalk ones (docs/design/dingtalk-bot.md §10).
+    { route: 'POST /integrations/dingtalk/agent-setup', path: '/integrations/dingtalk/agent-setup', login: 409 },
+    { route: 'GET /integrations/dingtalk/setup-sessions/:userCode', path: '/integrations/dingtalk/setup-sessions/ZZZZ2-ZZZZ3', login: 404 },
+    {
+      route: 'POST /integrations/dingtalk/setup-sessions/:userCode/approve',
+      path: '/integrations/dingtalk/setup-sessions/ZZZZ2-ZZZZ3/approve',
+      body: { clientSecret: 'not-used' },
+      login: 404,
+    },
+    { route: 'POST /integrations/dingtalk/setup-sessions/:userCode/deny', path: '/integrations/dingtalk/setup-sessions/ZZZZ2-ZZZZ3/deny', login: 404 },
     // A scheduled task's create cards, pressed for real: the token writes nothing, the login's press decides the card.
     {
       route: 'POST /schedule-requests/:id/allow', path: `/schedule-requests/${cardToAllow}/allow`, body: {},

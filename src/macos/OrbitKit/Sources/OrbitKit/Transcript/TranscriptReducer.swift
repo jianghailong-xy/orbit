@@ -735,6 +735,13 @@ public struct TranscriptReducer: Sendable, Codable {
         state.markers = TimelineMarker.merge([], with: page.markers, canPageOlder: state.hasMoreOlder)
     }
 
+    /// Take in markers read again for the loaded window, leaving its events alone: a card recorded
+    /// after its page was read has its marker on no page the window holds.
+    public mutating func adoptMarkers(_ markers: [TimelineMarker]) {
+        state.markers = TimelineMarker.merge(state.markers, with: markers, canPageOlder: state.hasMoreOlder,
+                                             minSeq: state.hasMoreOlder ? state.oldestSeq : nil)
+    }
+
     /// Make the page around one record the whole window — a link to that record (`SessionRecordLink`).
     ///
     /// The window is re-seeded the way a `resync` re-seeds it, from this page instead of the tail: its
@@ -2445,6 +2452,10 @@ public struct TranscriptReducer: Sendable, Codable {
                 // The listing may hold the card's translation (3A) that a missed re-publish carried.
                 if state.pendingApprovals[i].translation == nil, let t = appr.translation {
                     state.pendingApprovals[i].translation = t
+                }
+                // The live card named nobody, and whoever is in charge may have changed since.
+                if state.pendingApprovals[i].decider != appr.decider {
+                    state.pendingApprovals[i].decider = appr.decider
                 }
             } else {
                 state.pendingApprovals.append(appr)

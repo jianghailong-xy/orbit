@@ -4,6 +4,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/rea
 import { PlusOutlined, RightOutlined } from '@ant-design/icons';
 import { api } from '../../api';
 import { isLoginPool } from '../../lib/codexLogin';
+import { useManagesAccount } from '../../lib/accounts';
 import { routeId } from '../../lib/idCodec';
 import { useLocale } from '../../lib/locale';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../../lib/providerAdmin';
@@ -44,8 +45,9 @@ function Loading() {
 /** /settings/providers: every key (SettingsKeysPage), or with no key at all, connecting one. */
 export function SettingsProvidersHome() {
   const keys = useKeys();
+  const manages = useManagesAccount();
   if (keys.isPending) return <Loading />;
-  return keys.data?.length ? <SettingsKeysPage /> : <Navigate to="/settings/providers/new" replace />;
+  return keys.data?.length || !manages ? <SettingsKeysPage /> : <Navigate to="/settings/providers/new" replace />;
 }
 
 /**
@@ -57,6 +59,8 @@ export function SettingsProvidersHome() {
  */
 export function SettingsKeysPage() {
   const { t } = useLocale();
+  // A team's keys are its owners' and admins' to change: anybody else reads which there are.
+  const manages = useManagesAccount();
   const vendor = useParams().vendor;
   const message = useToast();
   const qc = useQueryClient();
@@ -111,9 +115,11 @@ export function SettingsKeysPage() {
       <div className="sp-vendor-head">
         <h1 className="sp-vendor-title">{t('settings.providersApiKeys')}</h1>
         {/* The page's one solid button, as tall as the title beside it (settings-buttons board 03, A). */}
-        <Button variant="primary" icon={<PlusOutlined />} onClick={() => navigate('/settings/providers/new')}>
-          {t('settings.providersAddKey')}
-        </Button>
+        {manages && (
+          <Button variant="primary" icon={<PlusOutlined />} onClick={() => navigate('/settings/providers/new')}>
+            {t('settings.providersAddKey')}
+          </Button>
+        )}
       </div>
       <p className="sp-vendor-sub">{t('settings.providersApiKeysWebSubtitle')}</p>
 
@@ -147,7 +153,7 @@ export function SettingsKeysPage() {
                 {name} <span className="sp-count">{t('settings.providersKeysCount', { count: list.length })}</span>
               </span>
             }
-            action={
+            action={manages && (
               // Quiet beside the page's own Add key, the one bordered add on the page (settings-buttons board 01).
               <Button
                 size="small"
@@ -158,7 +164,7 @@ export function SettingsKeysPage() {
               >
                 {t('settings.providersAdd')}
               </Button>
-            }
+            )}
           >
             {list.length === 0 ? (
               <SettingsCard>
@@ -172,7 +178,7 @@ export function SettingsKeysPage() {
                 rows={list}
                 nowMs={nowMs}
                 poolsOf={(row) => poolsWith(row).map((pool) => pool.label)}
-                onDelete={deleteKey}
+                onDelete={manages ? deleteKey : undefined}
               />
             )}
           </SettingsSection>
@@ -210,6 +216,7 @@ export function SettingsKeysPage() {
  */
 export function SettingsPoolsPage() {
   const { t } = useLocale();
+  const manages = useManagesAccount();
   const keys = useKeys();
   // Which account is busy moves with sessions, not with provider edits, so nothing pushes it: read
   // again while the page is open.
@@ -229,7 +236,7 @@ export function SettingsPoolsPage() {
 
   return (
     <>
-      {pools.isSuccess && pools.data.length === 0 && eligible >= 2 && (
+      {manages && pools.isSuccess && pools.data.length === 0 && eligible >= 2 && (
         <PoolHint rows={keys.data ?? []} eligible={eligible} />
       )}
       {/* A pool that exists is always shown, whatever its keys have since become: hiding it would
@@ -239,12 +246,12 @@ export function SettingsPoolsPage() {
         <AccountPools
           pools={poolList}
           refusals={refusals}
-          action={
+          action={manages && (
             // The page's one solid button (settings-buttons board 03, A); the page's title says what kind of pool.
             <Button variant="primary" icon={<PlusOutlined />} onClick={() => setCreatingPool(true)}>
               {t('settings.providersNewPool')}
             </Button>
-          }
+          )}
         />
       )}
       {creatingPool && <NewPoolModal rows={keys.data ?? []} onClose={() => setCreatingPool(false)} />}

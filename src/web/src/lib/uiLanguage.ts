@@ -1,24 +1,50 @@
 import { createTranslator, englishMessages, matchUiLanguage, type UiLanguagePreference, type UiLanguage } from '@orbit/shared';
 
+type Messages = typeof englishMessages;
+
+/** Whether `message` can be formatted with what this build passes for `english`; the formatter throws otherwise. */
+function takesSameParams(message: unknown, english: unknown): boolean {
+  const params = (value: unknown) => [...JSON.stringify(value).matchAll(/\["(arg|plural)","(\w+)"/gu)];
+  const known = params(english);
+  return params(message).every(([, kind, name]) => known.some((k) => k[2] === name && (kind === 'arg' || k[1] === 'plural')));
+}
+
+/**
+ * The Chinese catalog of the build now deployed, at the one address every build serves it from (vite.config.ts). A tab
+ * opened before the last deploy reads it here, since the chunk its own build named is gone. A message that build
+ * dropped, or gave other params, stays English.
+ */
+async function deployedChineseMessages(): Promise<Messages> {
+  const response = await fetch('/i18n/zh-Hans.json');
+  if (!response.ok) throw new Error(`zh-Hans catalog: ${response.status}`);
+  const deployed = (await response.json()) as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.entries(englishMessages).map(([key, english]) => [
+      key,
+      deployed[key] && takesSameParams(deployed[key], english) ? deployed[key] : english,
+    ]),
+  ) as unknown as Messages;
+}
+
 /** Resolve the English catalog immediately and fetch the Chinese catalog only on demand. */
 export async function loadUiTranslator(language: UiLanguage) {
   if (language === 'en') return createTranslator(language, englishMessages);
-  const { messages } = await import('@orbit/shared/i18n/zh-Hans');
+  const messages = await import('@orbit/shared/i18n/zh-Hans').then((catalog) => catalog.messages, deployedChineseMessages);
   return createTranslator(language, messages);
 }
 
 export const UI_LANGUAGE_STORAGE_KEY = 'orbit-ui-language';
 
-export function isUiLanguagePreference(value: unknown): value is UiLanguagePreference {
-  return value === 'system' || value === 'en' || value === 'zh-Hans';
+export function uiLanguagePreference(value: unknown): UiLanguagePreference {
+  if (value === 'system' || value === 'en' || value === 'zh-Hans') return value;
+  return typeof location !== 'undefined' && location.hostname === 'orbitd.work' ? 'zh-Hans' : 'system';
 }
 
 export function readStoredPreference(): UiLanguagePreference {
   try {
-    const raw = localStorage.getItem(UI_LANGUAGE_STORAGE_KEY);
-    return isUiLanguagePreference(raw) ? raw : 'system';
+    return uiLanguagePreference(localStorage.getItem(UI_LANGUAGE_STORAGE_KEY));
   } catch {
-    return inMemoryPreference;
+    return uiLanguagePreference(inMemoryPreference);
   }
 }
 
@@ -33,7 +59,7 @@ export function resolveUiLanguage(preference: UiLanguagePreference, candidates: 
 }
 
 
-let inMemoryPreference: UiLanguagePreference = 'system';
+let inMemoryPreference: UiLanguagePreference | undefined;
 
 export function storeUiPreference(preference: UiLanguagePreference) {
   inMemoryPreference = preference;

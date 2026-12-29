@@ -23,6 +23,7 @@ import {
   type WikiPlanJobTrigger,
   type WikiPlanMaterials,
 } from '@orbit/shared';
+import { visibleSql } from '../auth/work-visibility';
 import { redactSecrets } from '../common/secret-redaction';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
@@ -595,6 +596,8 @@ export async function wikiPlanJobById(prisma: Db, ownerId: string, jobId: string
  * LANDING sessions are left out of both session reads (`kind = 'CONVERSATION'`): they are the
  * platform's own containers for landing work, their provider is the reserved `orbit` slug, and their
  * titles describe merges rather than anything the owner talked about (contract §2.9 LS6, errata E4).
+ *
+ * In a team all of it is what the team shares (`SpaceScope.reader`): everybody there reads the plan this drafts.
  */
 export async function wikiPlanMaterials(prisma: Db, ownerId: string, spaceId: string, now: Date = new Date()): Promise<WikiPlanMaterials> {
   const space = await prisma.wikiSpace.findFirstOrThrow({
@@ -634,6 +637,7 @@ export async function wikiPlanMaterials(prisma: Db, ownerId: string, spaceId: st
       SELECT count(*)::int AS "n" FROM "session" s
        WHERE s."owner_id" = ${ownerId}::uuid AND s."workspace_id" = ANY(${workspaceIds}::uuid[])
          AND s."created_at" > ${since} AND s."deleted_at" IS NULL
+         AND ${visibleSql(scope.reader, 'session', 's')}
          AND s."kind" = 'CONVERSATION'
          AND s."opened_by" NOT IN ('POLICY_GATE', 'LANDING_VERIFIER')`;
   const sessions = workspaceIds.length === 0
@@ -646,6 +650,7 @@ export async function wikiPlanMaterials(prisma: Db, ownerId: string, spaceId: st
         LEFT JOIN "project" p ON p."id" = t."project_id"
        WHERE s."owner_id" = ${ownerId}::uuid AND s."workspace_id" = ANY(${workspaceIds}::uuid[])
          AND s."created_at" > ${since} AND s."deleted_at" IS NULL
+         AND ${visibleSql(scope.reader, 'session', 's')}
          AND s."kind" = 'CONVERSATION'
          AND s."opened_by" NOT IN ('POLICY_GATE', 'LANDING_VERIFIER')
        ORDER BY s."created_at" DESC, s."id" DESC

@@ -1,13 +1,13 @@
-# Orbit operation catalogue v1.14.0
+# Orbit operation catalogue v1.15.0
 
 > Generated from `src/runner-go/operation_catalog.go` — do not edit by hand.
-> Content hash: `8c16f38cca8b64759171639b96cebcdf716ea4b447a73e4a64d1262d4cf4f903`.
+> Content hash: `d6ce95e30a9999b74b2797bea2fc78e14ceedec59f0de1b5b8b1a975aa4d6f65`.
 
 Every operation an Orbit agent can call is declared once in the operation catalogue. This table is that catalogue rendered for a person: `orbit capabilities --json` and the MCP `tools/list` payload are its two machine surfaces, and the leaf `--help` texts are held to it by tests. `MCP` and `CLI` say how each surface reaches the operation — `always`, an `orchestration` grant, an engine `permission_prompt` bridge, `session`-only, `headless`-only, or a `watch_switch`/`wiki_switch` — and `absent` when that surface deliberately has no door. Gates that must hold together are joined with `+` (for example `orchestration+watch_switch`). `Idempotency` is `read` (safe to repeat), `caller_key` (retry with the same key), `server_key` (a redelivered turn deduplicates) or `none` (re-read before retrying). `Plan` is what a session in Plan mode gets: the call `runs`, is `refused` with what to do instead, or its `own_gate` decides; the per-engine matrix is docs/permission-matrix.md.
 
 ## Reading it a piece at a time
 
-`orbit capabilities --json` is the whole catalogue as one process is offered it, which is larger than any engine shows a model at once. An agent that wants one operation asks for less: `--summary` (one row per command, and the commands not offered here grouped under why), `--family NAME` (one family, each command with its absolute argv, approval, success evidence and a minimal example) or `--id ID` (one operation in full, both surfaces' examples included). The `guide` MCP tool and `orbit guide [TOPIC] --json` arrange the same rows by what a person asks for: without a topic they answer the objects and the intent routes, and with one its recipe. Guide 1.3.0 has these topics (a `?` marks an optional step):
+`orbit capabilities --json` is the whole catalogue as one process is offered it, which is larger than any engine shows a model at once. An agent that wants one operation asks for less: `--summary` (one row per command, and the commands not offered here grouped under why), `--family NAME` (one family, each command with its absolute argv, approval, success evidence and a minimal example) or `--id ID` (one operation in full, both surfaces' examples included). The `guide` MCP tool and `orbit guide [TOPIC] --json` arrange the same rows by what a person asks for: without a topic they answer the objects and the intent routes, and with one its recipe. Guide 1.5.0 has these topics (a `?` marks an optional step):
 
 | Topic | Routes | Steps | Intent |
 | --- | --- | --- | --- |
@@ -24,8 +24,8 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `files` | R1.11 | `file_upload` → `file_list`? → `file_fetch`? → `drive_put`? → `drive_get`? → `drive_list`? → `drive_move`? → `drive_delete`? → `drive_sync`? | Keep a screenshot, report or log in Orbit instead of the repository, or read one back. |
 | `task-list` | R1.12 | `tasklist_list`? → `tasklist_create` → `tasklist_update`? | Give a class of work its own dispatch policy: a concurrency cap, a pause, standing instructions. |
 | `agent` | R1.13 | `agent_list` → `agent_update`? → `agent_create`? | Choose where work runs and under which identity, or change an agent's defaults. |
-| `sandbox` | — | `sandbox_list`? → `sandbox_create` → `sandbox_wake`? → `sandbox_mount`? → `bg_run` → `sandbox_expose`? → `sandbox_unexpose`? → `sandbox_extend`? → `sandbox_unmount`? → `sandbox_stop` → `sandbox_delete`? | Run a check on cloud computing resources in an isolated Orbit Cloud sandbox, apart from this machine: untrusted code, root, another OS, a service such as Postgres, or a heavy check such as a full test suite. Cite the job. |
-| `service` | — | `service_list`? → `service_create` → `service_secret_request`? → `service_get`? → `service_logs`? → `service_deploy`? → `service_restart`? → `service_stop`? → `service_start`? → `service_delete`? | Run a persistent Orbit Cloud hosted service with its own HTTPS URL, write-only secrets, and redacted logs. |
+| `sandbox` | — | `sandbox_list`? → `sandbox_create` → `sandbox_wake`? → `sandbox_mount`? → `bg_run` → `sandbox_expose`? → `sandbox_unexpose`? → `sandbox_extend`? → `sandbox_unmount`? → `sandbox_stop` → `sandbox_delete`? | Run a check on cloud computing resources in an isolated Orbit Cloud sandbox, apart from this machine: untrusted code, root, another OS, a service such as Postgres, or a heavy check such as a full test suite. Cite the job. Or show the user a web app at a link they can open. |
+| `service` | R1.16 | `service_list`? → `service_create` → `service_create`? → `service_secret_request`? → `service_get`? → `service_logs`? → `service_deploy`? → `service_rollback`? → `service_restart`? → `service_stop`? → `service_start`? → `service_grow_disk`? → `service_delete`? | Run a persistent Orbit Cloud hosted service, of one program or several components such as a web server and its Postgres, with one HTTPS URL, write-only secrets, and redacted logs. |
 | `owner-request` | R1.15 | `request_owner_action` → `runner_list`? → `request_owner_action`? → `withdraw_owner_request`? | Ask the account owner for something only they can provide or do, such as a credential or a change to a runner's capacity, and get the outcome back as a turn. |
 | `finish-task` | — | `task_get` → `task_progress_report` → `bg_run`? → `task_evidence_submit` → `task_comment`? | Carry the task this session runs to its end: progress, checks and the evidence its criterion decides by. |
 
@@ -134,13 +134,15 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `schedule_run_stop` | schedule | medium | yes | none | no | none | refused | always | absent | Stop one run of a scheduled task. |
 | `schedule_update` | schedule | high | yes | owner | no | none | runs | always | absent | Change a scheduled task; a change that grows its envelope waits on the owner's card. |
 | `schedule_wakeup` | session | medium | yes | none | no | none | runs | always | absent | Schedule a wake-up in this session, once or on a loop. |
-| `service_create` | service | high | yes | card (`orbit_service_create`) | no | none | refused | services_switch | services_switch — `orbit service create` | Create a persistent Orbit Cloud hosted service with its own HTTPS URL and single chrooted volume. |
-| `service_delete` | service | high | yes | card (`orbit_service_delete`) | yes | none | refused | services_switch | services_switch — `orbit service delete` | Permanently delete a hosted service, its volume, its route, and all stored secrets. |
-| `service_deploy` | service | high | yes | card (`orbit_service_deploy`) | no | none | refused | services_switch | services_switch — `orbit service deploy` | Deploy a new release to an existing hosted service using single-PVC recreate cutover. |
+| `service_create` | service | high | yes | card (`orbit_service_create`) | no | none | refused | services_switch | services_switch — `orbit service create` | Create a persistent Orbit Cloud hosted service, of one program or several components such as a web server and its Postgres, with one HTTPS URL and one volume. |
+| `service_delete` | service | high | yes | card (`orbit_service_delete`) | yes | none | refused | services_switch | services_switch — `orbit service delete` | Permanently delete a hosted service, its volume with the data in it, its route, and all stored secrets. |
+| `service_deploy` | service | high | yes | card (`orbit_service_deploy`) | no | none | refused | services_switch | services_switch — `orbit service deploy` | Deploy a new release to an existing hosted service or to some of its components, keeping the listed folders and those the image declares; a release that does not become healthy gives way to the previous one and its data. |
 | `service_get` | service | low | no | none | no | read | runs | services_switch | services_switch — `orbit service get` | Inspect one hosted service's state, URL, visibility, and write-only secret names (set/missing only). |
+| `service_grow_disk` | service | high | yes | card (`orbit_service_grow_disk`) | no | none | refused | services_switch | services_switch — `orbit service grow-disk` | Make a hosted service's disk larger and restart the app, keeping its data. A disk never shrinks. |
 | `service_list` | service | low | no | none | no | read | runs | services_switch | services_switch — `orbit service list` | List the account's hosted services with state, URL, visibility, and write-only secret names (set/missing only). |
-| `service_logs` | service | low | no | none | no | read | runs | services_switch | services_switch — `orbit service logs` | Read bounded, secret-redacted stdout/stderr logs from a hosted service's rotated ring buffer. |
-| `service_restart` | service | high | yes | card (`orbit_service_restart`) | no | none | refused | services_switch | services_switch — `orbit service restart` | Restart a hosted service on a fresh Pod, reloading current secrets into supervisor RAM. |
+| `service_logs` | service | low | no | none | no | read | runs | services_switch | services_switch — `orbit service logs` | Read bounded, secret-redacted stdout/stderr logs from one component of a hosted service. |
+| `service_restart` | service | high | yes | card (`orbit_service_restart`) | no | none | refused | services_switch | services_switch — `orbit service restart` | Restart a hosted service on a fresh Pod, with its current variables and secrets. |
+| `service_rollback` | service | high | yes | card (`orbit_service_rollback`) | no | none | refused | services_switch | services_switch — `orbit service rollback` | Return a hosted service to its previous version: its code and environment variables, on the data and secrets it has now. |
 | `service_secret_request` | service | high | yes | owner | no | none | refused | services_switch | services_switch — `orbit service secret-request` | File a write-only SECRET owner card storing values in ManagedServiceSecret; agents see names and set/missing only. |
 | `service_start` | service | high | yes | card (`orbit_service_start`) | no | none | refused | services_switch | services_switch — `orbit service start` | Start a stopped, failed, or crash-looped hosted service using its existing volume and secrets. |
 | `service_stop` | service | high | yes | card (`orbit_service_stop`) | no | none | refused | services_switch | services_switch — `orbit service stop` | Stop a hosted service (ending compute metering while preserving its volume and secrets). |
@@ -159,8 +161,8 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `session_search` | session | low | no | none | no | read | runs | orchestration | orchestration — `orbit session search` | Search sessions by their text. |
 | `session_send` | session | medium | yes | none | no | caller_key | refused | orchestration | orchestration — `orbit session send` | Send a message to a session. |
 | `session_turns` | session | low | no | none | no | read | runs | orchestration | absent | Read a range of a session's turns. |
-| `settings_get` | account | low | no | none | no | read | runs | always | session — `orbit settings get` | Read the owner's Settings a conversation can propose a change to, with their tiers. |
-| `settings_propose` | account | high | yes | owner | no | none | runs | always | session — `orbit settings propose` | Propose a change to the owner's own Settings, on a card only they can save. |
+| `settings_get` | account | low | no | none | no | read | runs | always | session — `orbit settings get` | Read person and account Settings a conversation can propose, with their scopes and tiers. |
+| `settings_propose` | account | high | yes | owner | no | none | runs | always | session — `orbit settings propose` | Propose a change to person or account Settings, on a card the appropriate member or administrator confirms. |
 | `subagent_rate` | subagent | medium | yes | none | no | none | runs | always | session — `orbit subagent rate` | Rate how useful a SubAgent's result was. |
 | `task_attribution` | task | low | no | none | no | read | runs | always | always — `orbit task attribution` | Read where a task counts, where it was noticed, and what is blocking it. |
 | `task_await` | watch | medium | yes | none | no | caller_key | runs | watch_switch | session+watch_switch — `orbit task await` | Be woken when tasks finish, or as soon as one fails. |
@@ -227,7 +229,7 @@ Plan reads, waits and asks the owner, and refuses every other write. These are t
 | `schedule_update` | runs | changes a schedule inside what the owner allowed, or asks them on a card; it changes no code |
 | `schedule_wakeup` | runs | schedules this session's own next turn; it changes no work |
 | `session_await` | runs | waits on Orbit's own work for this session; a wait changes no work |
-| `settings_propose` | runs | puts a settings card in front of the owner; nothing is written until they save it |
+| `settings_propose` | runs | puts up a settings card; the person or an account administrator confirms it |
 | `subagent_rate` | runs | records what this session made of a SubAgent's result; it changes no work |
 | `task_await` | runs | waits on Orbit's own work for this session; a wait changes no work |
 | `watch_cancel` | runs | stops a wait of this session's own |

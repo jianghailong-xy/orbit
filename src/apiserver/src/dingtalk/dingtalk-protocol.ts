@@ -15,12 +15,33 @@ export function dingtalkApiOrigin(): string {
   return fake ? fake.replace(/\/+$/, '') : 'https://api.dingtalk.com';
 }
 
+/** The old API's address, which only making a group without a template needs; the fake answers for it too. */
+export function dingtalkOldApiOrigin(): string {
+  const origin = dingtalkApiOrigin();
+  return origin === 'https://api.dingtalk.com' ? 'https://oapi.dingtalk.com' : origin;
+}
+
 export const TOKEN_PATH = '/v1.0/oauth2/accessToken';
 export const OPEN_CONNECTION_PATH = '/v1.0/gateway/connections/open';
 export const SEND_TO_USERS_PATH = '/v1.0/robot/oToMessages/batchSend';
+export const SEND_TO_GROUP_PATH = '/v1.0/robot/groupMessages/send';
+export const CREATE_CARD_PATH = '/v1.0/card/ai/instances/createAndDeliver';
+export const UPDATE_CARD_PATH = '/v1.0/card/ai/instances/update';
+/** Make a group from a template (`development/create-a-scene-group`), and without one: the old API's, which takes the token in the URL. */
+export const CREATE_TEMPLATE_GROUP_PATH = '/v1.0/im/sceneGroup/create';
+export const CREATE_GROUP_PATH = '/chat/create';
+/**
+ * Add a bot to a group. DingTalk's own SDK has it (im_1.0, AddRobotToConversation) and its documentation does not, so what it
+ * needs is not known and a refusal is expected.
+ */
+export const ADD_BOT_PATH = '/v1.0/im/conversations/robots';
+/** The longest name each gives a group. */
+export const TEMPLATE_GROUP_NAME_MAX = 30;
+export const GROUP_NAME_MAX = 20;
 
-/** The Stream topic a message to the bot arrives on, the only one Orbit subscribes to so far. */
+/** The Stream topics Orbit subscribes to: a message to the bot, and a click on a card of it. */
 export const BOT_MESSAGE_TOPIC = '/v1.0/im/bot/messages/get';
+export const CARD_CLICK_TOPIC = '/v1.0/card/instances/callback';
 
 type Json = Record<string, unknown>;
 const objectOf = (v: unknown): Json | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : null);
@@ -58,6 +79,14 @@ const THROTTLE_CODES: ReadonlySet<string> = new Set([
   'Forbidden.AccessDenied.QpsLimitForAppkeyAndApi', '90018', 'Forbidden.AccessDenied.QpsLimitForApi', '90002',
 ]);
 const TOKEN_CODES: ReadonlySet<string> = new Set(['InvalidAuthentication', '40014']);
+/**
+ * What `development/the-robot-sends-a-group-message` answers when the group is gone or the bot is no longer in it. Nothing
+ * else says so: DingTalk has no event for a bot that was removed. The first is what a removed bot was really answered; the
+ * document does not list it.
+ */
+export const GROUP_GONE_CODES: ReadonlySet<string> = new Set([
+  'resource.not.found', 'group.disbanded', 'bot.stopped', 'resource.unavailable', 'invalid.openConversationId',
+]);
 
 /**
  * Read an HTTP answer. The ban is documented both as an HTML page and as `{"status":1111,…}`, with no HTTP status given,
@@ -102,7 +131,7 @@ export function readFrame(raw: string): StreamFrame | null {
 export function frameReply(messageId: string, code: 200 | 404, data: string): string {
   return JSON.stringify({ code, headers: { contentType: 'application/json', messageId }, message: code === 200 ? 'OK' : 'topic not found', data });
 }
-/** What a bot message is acknowledged with. */
+/** What a bot message and a click are acknowledged with. */
 export const MESSAGE_ACK = '{"response": null}';
 
 /** What Orbit reads of a message to the bot as it arrives. */
@@ -139,6 +168,8 @@ export interface InboundQuote {
 /** What the router reads of a message, beyond what `readInbound` keeps on the app. */
 export interface InboundMessage {
   conversationId: string | null;
+  /** The group's name; a direct message has none. */
+  chatName: string | null;
   /** The sender's userId in the app's organization. Empty until the app is published and for people outside it (F11). */
   staffId: string | null;
   corpId: string | null;
@@ -171,6 +202,7 @@ export function readMessage(data: unknown, now: Date = new Date()): InboundMessa
   const usable = !Number.isFinite(expires) || expires > now.getTime();
   return {
     conversationId: field(d.conversationId),
+    chatName: field(d.conversationTitle, 200),
     staffId: field(d.senderStaffId, 200),
     corpId: field(d.senderCorpId, 200),
     nick: field(d.senderNick, 200),
@@ -194,4 +226,51 @@ function webhookUrl(value: unknown): string | null {
 export function undeliveredTo(body: Json): { invalid: string[]; flowControlled: string[] } {
   const ids = (v: unknown) => (Array.isArray(v) ? v.map(text).filter((id) => id !== '') : []);
   return { invalid: ids(body.invalidStaffIdList), flowControlled: ids(body.flowControlledStaffIdList) };
+}
+
+/** The id of a group just made, as its messages will name it. The two APIs spell the field differently. */
+export function readNewGroup(body: Json): string | null {
+  return text(body.open_conversation_id) || text(body.openConversationId) || null;
+}
+
+/** Whether DingTalk took a card for the one person it was for: `success` on top does not say so (§7.1, answer 4). */
+export function readCardDelivery(body: Json): { ok: true; carrierId: string | null } | { ok: false; reason: string } {
+  const result = objectOf(body.result);
+  const [delivery] = Array.isArray(result?.deliverResults) ? result.deliverResults.map(objectOf) : [];
+  if (delivery?.success === true) return { ok: true, carrierId: text(delivery.carrierId) || null };
+  return { ok: false, reason: text(delivery?.errorMsg).slice(0, MAX_TEXT) };
+}
+
+/** A click on a card, read. */
+export interface CardClick {
+  /** The card, by the outTrackId Orbit gave it. */
+  outTrackId: string | null;
+  /** Who clicked, and in which organization: the callback's outer fields, which DingTalk writes. */
+  staffId: string | null;
+  corpId: string | null;
+  /** The button's name. */
+  action: string | null;
+  /** Everything the button itself sent, unread: what it carries beside its name is never followed. */
+  sent: unknown;
+}
+
+/**
+ * A click as it arrives (§7.1, answer 1). `value` and `content` are what the card sent, so nothing about who clicked is
+ * read from them. A clicker's id of another kind than the owner was bound by (`userIdType` 1) names nobody.
+ */
+export function readClick(data: unknown): CardClick {
+  const d = objectOf(data) ?? {};
+  const id = (v: unknown): string | null => {
+    const value = text(v).trim();
+    return value !== '' && value.length <= 200 ? value : null;
+  };
+  const value = parseObject(text(d.value));
+  const action = objectOf(objectOf(value?.a2uiEvent)?.action);
+  return {
+    outTrackId: id(d.outTrackId),
+    staffId: text(d.userIdType) === '1' ? id(d.userId) : null,
+    corpId: id(d.corpId),
+    action: id(action?.name),
+    sent: [value, parseObject(text(d.content))],
+  };
 }

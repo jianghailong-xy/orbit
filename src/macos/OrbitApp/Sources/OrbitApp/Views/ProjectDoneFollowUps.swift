@@ -1,5 +1,4 @@
 import SwiftUI
-import PhotosUI
 import OrbitKit
 
 // MARK: - The done card's follow-ups
@@ -394,7 +393,7 @@ struct ConfirmCriterionSheet: View {
     var upload: ((_ data: Data, _ filename: String, _ mimeType: String) async throws -> String)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var note = ""
-    @State private var photo: PhotosPickerItem?
+    @State private var pickingPhoto = false
     @State private var shotID: String?
     @State private var uploading = false
     @State private var shotError: String?
@@ -427,11 +426,11 @@ struct ConfirmCriterionSheet: View {
                             HStack {
                                 Label(done.confirmSheetScreenshot, systemImage: "photo")
                                 Spacer()
-                                Button(done.confirmSheetRemove) { shotID = nil; photo = nil }
+                                Button(done.confirmSheetRemove) { shotID = nil }
                                     .linkButtonStyle()
                             }
                         } else {
-                            PhotosPicker(selection: $photo, matching: .images) {
+                            Button { pickingPhoto = true } label: {
                                 Label(uploading ? done.confirmSheetUploading : done.confirmSheetAttach,
                                       systemImage: "plus")
                             }
@@ -468,8 +467,8 @@ struct ConfirmCriterionSheet: View {
                         .accessibilityIdentifier("confirm-press")
                 }
             }
-            .onChange(of: photo) { _, item in
-                guard let item, let upload else { return }
+            .orbitPhotoPicker(isPresented: $pickingPhoto) { items in
+                guard let item = items.first, let upload else { return }
                 Task { await take(item, upload) }
             }
         }
@@ -478,13 +477,12 @@ struct ConfirmCriterionSheet: View {
         #endif
     }
 
-    private func take(_ item: PhotosPickerItem,
+    private func take(_ item: PickedMedia,
                       _ upload: (Data, String, String) async throws -> String) async {
         uploading = true
         defer { uploading = false }
         do {
-            guard let data = try await item.loadTransferable(type: Data.self) else { return }
-            shotID = try await upload(data, "screenshot.png", "image/png")
+            shotID = try await upload(try await item.data(), "screenshot.png", "image/png")
             shotError = nil
         } catch {
             shotError = APIClient.failureReason(error)

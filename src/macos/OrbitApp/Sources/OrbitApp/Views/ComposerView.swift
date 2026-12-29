@@ -5,7 +5,6 @@ import OrbitKit
 import AppKit
 #elseif os(iOS)
 import UIKit
-import PhotosUI
 #endif
 
 #if os(macOS)
@@ -205,16 +204,16 @@ extension View {
         modifier(ComposerBandWash(tint: tint, opacity: opacity))
     }
 
-    /// The composer card's own surface, under its hairline: an elevated fill with a soft drop shadow
-    /// that lifts a touch on focus — or, on iOS 26, glass, for the reason `composerBandCard` gives.
-    @ViewBuilder fileprivate func composerCardSurface(cornerRadius: CGFloat, focused: Bool) -> some View {
+    /// The composer card's own surface, under its hairline: an elevated fill with a soft drop shadow,
+    /// the same focused or not — or, on iOS 26, glass, for the reason `composerBandCard` gives.
+    @ViewBuilder fileprivate func composerCardSurface(cornerRadius: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         #if os(iOS)
         if #available(iOS 26.0, *) {
             modifier(ComposerGlassSurface(cornerRadius: cornerRadius))
         } else {
             background(shape.fill(Color.editorSurface)
-                .shadow(color: .black.opacity(focused ? 0.12 : 0.06), radius: focused ? 7 : 4, y: 1.5))
+                .shadow(color: .black.opacity(0.06), radius: 4, y: 1.5))
         }
         #else
         // Web parity (`.composer-box`, board docs/mocks/composer-shadow option 3): `--bg-raised`
@@ -423,7 +422,6 @@ struct ComposerView: View {
     private static let editingChange = Animation.easeInOut(duration: 0.25)
     @State private var showPhotoPicker = false
     @State private var showFileImporter = false
-    @State private var pickedPhotos: [PhotosPickerItem] = []
     /// iOS: the `+` button's popover is open.
     @State private var showAddMenu = false
     /// iOS: a modal `+` action (File, Image, Drive) deferred until the popover finishes dismissing,
@@ -531,6 +529,8 @@ struct ComposerView: View {
         if console.welcomes, console.replyContext == nil { return WelcomeCopy.Words(l10n).placeholder }
         // A wiki chat's panel says what to ask, unless a reply has its own words.
         if console.replyContext == nil, let emptyPlaceholder { return emptyPlaceholder }
+        // A person in several accounts is told which one they are asking in (docs/mocks/team-accounts ⑬).
+        if console.replyContext == nil, app.accounts.several, let account = app.accounts.current { return TeamAccounts.ask(account) }
         return console.replyContext.map { words.word($0.placeholder) } ?? l10n.t(Self.idlePlaceholder)
     }
 
@@ -657,7 +657,7 @@ struct ComposerView: View {
     }
     #endif
 
-    // Whether the composer box should draw its focused ring/shadow. macOS keys off the field's
+    // Whether the composer's field has focus. macOS keys off the field's
     // @FocusState; iOS off the UITextView editor's begin/end-editing (mirrored into `composerEditing`).
     private var boxFocused: Bool {
         #if os(iOS)
@@ -874,20 +874,18 @@ struct ComposerView: View {
             #endif
             // Elevated, softly-rounded surface so the card reads as a premium floating surface rather
             // than a hairline box: a `.continuous` (squircle) curve, an own fill, and a soft drop
-            // shadow. Focus deepens the border toward the accent and lifts the shadow a touch instead
-            // of flipping to a hard blue outline. The corner is `cardRadius` because the toolbar's two
-            // round ends sit 8pt in from the edges with their centres 24pt from both — on the
-            // corner's own centre. On iOS 26 the surface is glass instead (`composerCardSurface`).
-            .composerCardSurface(cornerRadius: Self.cardRadius, focused: boxFocused)
+            // shadow. As on the web, focus leaves both as they are. The corner is `cardRadius` because
+            // the toolbar's two round ends sit 8pt in from the edges with their centres 24pt from both
+            // — on the corner's own centre. On iOS 26 the surface is glass instead
+            // (`composerCardSurface`).
+            .composerCardSurface(cornerRadius: Self.cardRadius)
             .overlay {
                 #if os(macOS)
                 RoundedRectangle(cornerRadius: Self.cardRadius, style: .continuous)
-                    .strokeBorder(boxFocused ? OrbitTokens.Palette.composerBorderFocused
-                                             : OrbitTokens.Palette.borderSubtle,
-                                  lineWidth: 1)
+                    .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1)
                 #else
                 RoundedRectangle(cornerRadius: Self.cardRadius, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(boxFocused ? 0.22 : 0.10), lineWidth: 1)
+                    .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
                 #endif
             }
             .animation(.easeOut(duration: 0.15), value: boxFocused)
@@ -2408,11 +2406,8 @@ struct ComposerView: View {
         }
         .help(l10n.t(OrbitL10n.Sessions.composerAddHelp))
         .accessibilityLabel(l10n.t(OrbitL10n.Sessions.composerAddAttachment))
-        .photosPicker(isPresented: $showPhotoPicker, selection: $pickedPhotos,
-                      maxSelectionCount: 5, matching: .any(of: [.images, .videos]))
-        .onChange(of: pickedPhotos) { _, items in
-            guard !items.isEmpty else { return }
-            Task { await attachPhotos(items); pickedPhotos = [] }
+        .orbitPhotoPicker(isPresented: $showPhotoPicker, limit: 5, videos: true) { items in
+            Task { await attachPhotos(items) }
         }
         .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.item],
                       allowsMultipleSelection: true) { result in
@@ -3064,7 +3059,7 @@ struct ComposerView: View {
         let toDrive = Self.driveUpload(app.drive)
         for url in panel.urls { Task { await console.attachFile(url: url, toDrive: toDrive) } }
         #endif
-        // iOS uses the SwiftUI `.photosPicker` / `.fileImporter` on the + menu (see addMenu) rather
+        // iOS uses `.orbitPhotoPicker` / `.fileImporter` on the + menu (see addMenu) rather
         // than an imperative panel — the pick is handled by attachPhotos / attachFiles below.
     }
 
@@ -3072,13 +3067,13 @@ struct ComposerView: View {
     /// Photos-library picks: PhotosUI hands back the original bytes (often HEIC/JPEG);
     /// `orbitPhotoUpload` turns them into an inline image under the cap before the shared attach path.
     /// A video is too big to go inline, so it goes up to Drive instead (`attachVideo`).
-    private func attachPhotos(_ items: [PhotosPickerItem]) async {
+    private func attachPhotos(_ items: [PickedMedia]) async {
         for item in items {
-            if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+            if item.isVideo {
                 Task { await attachVideo(item) }
                 continue
             }
-            guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
+            guard let data = try? await item.data() else { continue }
             guard let photo = orbitPhotoUpload(data) else {
                 console.statusMessage = l10n.t(OrbitL10n.Sessions.composerPhotoUnreadable)
                 continue
@@ -3094,16 +3089,16 @@ struct ComposerView: View {
     /// A video from Photos: staged as a chip like any video's (first frame, tap to play) while it goes up to
     /// the drive's root through Drive's resumable queue (it shows in Drive's Uploads); the message carries its
     /// path on the agent's mount, as Drive's picker would type it (`ConsoleModel.attachDriveVideo`).
-    private func attachVideo(_ item: PhotosPickerItem) async {
+    private func attachVideo(_ item: PickedMedia) async {
         guard let drive = app.drive, drive.shown else {
             console.statusMessage = l10n.t(OrbitL10n.Sessions.composerVideoNeedsDrive)
             return
         }
-        guard let media = try? await item.loadTransferable(type: DriveStagedMedia.self) else {
+        guard let file = try? await item.stagedForDrive() else {
             console.statusMessage = l10n.t(OrbitL10n.Sessions.composerVideoUnreadable)
             return
         }
-        console.attachDriveVideo(file: media.url) { url in
+        console.attachDriveVideo(file: file) { url in
             await drive.uploadToRoot(url).map { DriveLogic.agentPath(entryPath: $0.path, name: $0.name) }
         }
     }
@@ -4096,11 +4091,11 @@ struct PlanUsageIndicator: View {
                                        : OrbitL10n.Sessions.composerPlanUsageReading, ["reading": .text(reading)]))
             #if os(macOS)
             .modifier(PlanUsageDetailPresentation(isPresented: $showDetail, popoverID: popoverID,
-                                                   usage: plan.usage, account: plan.account,
+                                                   usage: plan.usage, model: plan.model, account: plan.account,
                                                    resetConsole: plan.resetConsole,
                                                    onSignIn: plan.onSignIn))
             #else
-            .modifier(PlanUsageDetailPresentation(isPresented: $showDetail, usage: plan.usage,
+            .modifier(PlanUsageDetailPresentation(isPresented: $showDetail, usage: plan.usage, model: plan.model,
                                                    account: plan.account, resetConsole: plan.resetConsole,
                                                    onSignIn: plan.onSignIn))
             #endif
@@ -4526,6 +4521,7 @@ private struct PlanUsageDetailPresentation: ViewModifier {
     @State private var resetConfirmationPresented = false
     #endif
     let usage: PlanUsageSnapshot
+    let model: String
     let account: PlanUsageAccount?
     let resetConsole: ConsoleModel?
     var onSignIn: () -> Void = {}
@@ -4583,6 +4579,7 @@ private struct PlanUsageDetailPresentation: ViewModifier {
                     if let resetConsole, !otherAccounts.isEmpty {
                         PlanUsageOtherAccountsSection(
                             accounts: otherAccounts,
+                            model: model,
                             canSwitch: resetConsole.canSwitchPlanUsageAccount,
                             switchingID: resetConsole.switchingAccountID,
                             onSwitch: { id in
@@ -4715,6 +4712,8 @@ struct PlanUsageAccountRow: View {
 struct PlanUsageOtherAccountsSection: View {
     @Environment(\.l10n) private var l10n
     let accounts: [PlanUsageOtherAccount]
+    /// The session's model: of an Antigravity account, only the buckets it spends are weighed.
+    var model: String? = nil
     let canSwitch: Bool
     let switchingID: String?
     let onSwitch: (String) -> Void
@@ -4735,7 +4734,7 @@ struct PlanUsageOtherAccountsSection: View {
     }
 
     private func row(for account: PlanUsageOtherAccount) -> some View {
-        let binding = account.usage?.bindingRow()
+        let binding = account.usage?.bindingRow(model: model)
         let spent = binding?.spent ?? false
         let name = ComposerWords(l10n).word(account.label)
         return HStack(spacing: 8) {

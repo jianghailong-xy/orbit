@@ -53,7 +53,7 @@ test('Windows rows on the PVC paths', { skip: !URL, concurrency: 1, timeout: 600
     const id = randomUUID();
     return createSandbox(db, {
       id, accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, deploymentId: w.lifecycle.deploymentId,
-      purpose: 'Windows PVC paths', imageRef: IMAGE, kind: 'WINDOWS', windowsProfile: profile, imageDigest: IMAGE.split('@')[1],
+      purpose: 'Windows PVC paths', imageRef: IMAGE, kind: 'WINDOWS', cpuMillis: 2000, windowsProfile: profile, imageDigest: IMAGE.split('@')[1],
       podName: sandboxRunPodName(id), pvcName: null, stateDeadlineAt: null, seedRequested: true, ttlMinutes: 120, at: w.clock.now,
     }, sandboxSizes(w.sandbox), keptLimit);
   };

@@ -11,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // The Orbit Cloud sandbox tools (docs/sandbox-design.md §7.1): sandbox_create, sandbox_wake, sandbox_list,
@@ -23,6 +24,10 @@ import (
 // reaches a process with them off anyway is refused with sandboxesOffMessage.
 const envSandbox = "ORBIT_SANDBOX"
 const envPreview = "ORBIT_PREVIEW"
+
+// sandboxExposeTimeout gives clear headroom above the apiserver's 45s preview startup budget (DEFAULT_START_TIMEOUT_MS)
+// plus 15s supervisor ctl overhead, while staying below the 120s gateway read timeout.
+const sandboxExposeTimeout = 90 * time.Second
 
 // sandboxesOffMessage is what a sandbox call says on a server without sandboxes, from the switch or from the
 // server's own 404 (it answers the routes as a path it does not have while the switch is off).
@@ -122,18 +127,35 @@ const sandboxInstructionLine = "An Orbit Cloud sandbox gives you cloud computing
 	"check (a full test suite, a large build): create it and run the check there with `bg_run {sandbox}`. Stop it when you are done; it is kept for 30 days and `sandbox_wake` " +
 	"brings it back as it was, but you must start its services again. Run services as root or on high ports: file capabilities are not kept."
 
-// sandboxLimitsAdvice is the limit an account's sandboxes are held to (docs/sandbox-design.md §5): there is no
-// per-account running cap, and the kept limit recycles instead (the owner's decisions of 2026-12-04 and 2026-12-06).
-const sandboxLimitsAdvice = "An account keeps at most 1000 sandboxes, running and stopped, and no create is refused while any stopped one can be recycled: " +
-	"at 1000 kept, sandbox_create deletes the account's oldest stopped sandbox (by its last stop) with its files to make room, " +
-	"never a running or queued one, and sandbox_wake deletes nothing. So a stopped sandbox is kept for its 30 days only while the account stays under 1000."
+// sandboxPreviewInstructionLine is the always-on line for a session served sandbox_expose (the sandbox.preview unit).
+const sandboxPreviewInstructionLine = "You can expose any port (1024-65535) of a running Linux sandbox on a live HTTPS preview URL with sandbox_expose " +
+	"(only the account's owner can open it, signed in to Orbit; call it public only when a tool result says so). Call guide with topic sandbox. " +
+	"When the user asks how to preview, deploy, or host an app, mention Orbit Cloud previews alongside external options."
+
+// previewWhoCanOpen is how an agent tells the person who can open a preview link that no tool result calls public.
+const previewWhoCanOpen = "Only you can open this link, signed in to Orbit."
+
+// cloudLocalhostInstructionLine is the always-on line for a session on an Orbit Cloud runner that is served
+// sandbox_expose (the sandbox.cloud-localhost unit).
+const cloudLocalhostInstructionLine = "This session runs on an Orbit Cloud runner: the user cannot open this machine's localhost, so never give them a localhost link. " +
+	"To show them a web app, run it in a sandbox, give the URL sandbox_expose returns and say: \"" + previewWhoCanOpen + "\" " +
+	"Leave that sandbox running: stopping it stops the link. To let them see changes as they edit, follow the live-edit recipe in guide topic sandbox."
+
+// previewCommandSecretAdvice says where an app's secrets go, in every text that offers a preview's start command.
+const previewCommandSecretAdvice = "The command is stored as plain text and shown to the owner: keep secrets out of it, in a file inside the sandbox that the app reads."
+
+// previewPublicAdvice is what an agent may say about public access to a preview.
+const previewPublicAdvice = "Call a link public only when a tool result says its visibility is public. The server may refuse public access altogether (PREVIEW_PUBLIC_OFF); " +
+	"where it is allowed, a public request reports pendingPublicApproval and the link stays owner-only until the owner confirms a card."
 
 // sandboxQueueAdvice is what a caller is told about the no-room queue (docs/sandbox-design.md §16.5): in both tools'
 // descriptions and the guide's sandbox topic.
 const sandboxQueueAdvice = "When Orbit Cloud is full, a create or a wake is queued until room frees, and you are told when it starts. " +
 	"Do not create a duplicate while you wait; stop a queued sandbox if you no longer need it."
 
-// sandboxKeptLimitNote is the same, in one sentence, in sandbox_create's description.
+// sandboxKeptLimitNote is the limit an account's sandboxes are held to (docs/sandbox-design.md §5), in sandbox_create's
+// description and the guide's sandbox topic: there is no per-account running cap, and the kept limit recycles instead
+// (the owner's decisions of 2026-12-04 and 2026-12-06).
 const sandboxKeptLimitNote = "An account keeps at most 1000 sandboxes: at that limit a create deletes the account's oldest stopped one to make room, never a running one."
 
 // sandboxPurposeAdvice is what sandbox_create's required purpose is, in the tool's description, its input's and the
@@ -142,7 +164,7 @@ const sandboxPurposeAdvice = "say what you will do in the sandbox, in one short 
 
 // sandboxWindowsAdvice is how a Windows sandbox is used (docs/windows-sandbox-design.md §8), in sandbox_create's
 // description and the guide's sandbox topic.
-const sandboxWindowsAdvice = "For Windows, create with kind windows (profile " + windowsProfile + ", the default and only one; its size is fixed). " +
+const sandboxWindowsAdvice = "For Windows, create with kind windows (profile " + windowsProfile + ", the default and only one). Its cpu is 4 (the default: 16 GiB of memory, 14 GiB of it Windows') or 2 (8 GiB, 6 GiB Windows'), and its disk is the same for both. " +
 	"bg_run {sandbox} runs the command as a PowerShell 7 script (pwsh -NoLogo -NoProfile -NonInteractive -Command) in C:\\work when it exists, " +
 	"and the job exits with $LASTEXITCODE when a native command set one, else 1 when the command threw or its last statement failed; use cmd /c for batch files. Windows paths are C:/work/…: " +
 	"orbit sandbox cp ID:C:/work/out.txt ./out and orbit sandbox exec ID -w C:/work. seed checkout clones the checkout into C:\\work. " +
@@ -180,6 +202,12 @@ var sandboxActiveStates = map[string]bool{
 	"RESOLVING": true, "PROVISIONING": true, "UNPACKING": true, "STARTING": true,
 	"SEEDING": true, "RUNNING": true, "STOPPING": true, "WAKING": true, "QUEUED": true,
 }
+
+// sandboxMemoryGuide is sandboxMemoryAdvice in short, for the sandbox guide topic's graded-answer budget.
+const sandboxMemoryGuide = "A sandbox's size is its cpu, in steps of 0.5 cores: memory follows cpu at 4 GiB per core and disk at 8 GiB per core. " +
+	"A wake with more cpu grows the disk to what that cpu gives; one with less never shrinks the disk. " +
+	"The administrator sets the largest (16 cores unless they changed it). A sandbox over its memory limit stops whole, its files kept, and can be woken with more cpu. " +
+	"For this repository's apiserver pg specs, see sandbox_create's description."
 
 // sandboxMemoryAdvice is how a sandbox is sized and what a size costs (docs/sandbox-design.md §4.3, §5; the owner's
 // decisions of 2026-12-04 and 2026-12-05): cpu is the one size chosen, memory and disk follow it, and the largest
@@ -297,8 +325,11 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		"sandboxId":             str,
 		"url":                   str,
 		"port":                  integer("The exposed port in the sandbox (1024-65535)."),
+		"command":               map[string]interface{}{"type": []string{"string", "null"}, "description": "The start command Orbit runs and supervises for this preview, or null."},
+		"cwd":                   map[string]interface{}{"type": []string{"string", "null"}, "description": "The command's working directory; null is /work."},
+		"failure":               map[string]interface{}{"type": []string{"string", "null"}, "description": "Why the command failed to start, when state is FAILED."},
 		"visibility":            map[string]interface{}{"type": "string", "enum": []string{"owner", "public"}},
-		"state":                 map[string]interface{}{"type": "string", "enum": []string{"LIVE", "STARTING", "STOPPED", "REVOKED"}},
+		"state":                 map[string]interface{}{"type": "string", "enum": []string{"LIVE", "STARTING", "FAILED", "STOPPED", "REVOKED"}},
 		"publicUntil":           map[string]interface{}{"type": []string{"string", "null"}},
 		"pendingPublicApproval": map[string]interface{}{"type": "boolean", "description": "True when public access was requested and the owner must confirm a card before public access is turned on."},
 	}, "id", "sandboxId", "url", "port", "visibility", "state")
@@ -327,7 +358,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				"purpose": map[string]interface{}{"type": "string", "minLength": 1, "maxLength": sandboxPurposeMax,
 					"description": "Required: " + sandboxPurposeAdvice + ". The owner sees it as the sandbox's title. At most 200 characters."},
 				"image":      map[string]interface{}{"type": "string", "description": "Linux only: the image to start from. Default orbit-sandbox."},
-				"cpu":        num("Linux only: cores, in steps of 0.5. Default 1. Memory follows at 4 GiB per core and disk at 8 GiB per core: ask for 2 for the apiserver pg specs (specs-only compile)."),
+				"cpu":        num("Cores. Windows: 4 (default) or 2. Not for Android or macOS. Linux: in steps of 0.5, default 1. Memory follows at 4 GiB per core and, on Linux, disk at 8 GiB per core: ask for 2 for the apiserver pg specs (specs-only compile)."),
 				"ttlMinutes": integer("Minutes before this run stops by itself. Default 120; sandbox_extend adds time up to 8 hours per run."),
 				"seed":       map[string]interface{}{"type": "string", "enum": []string{"checkout", "none"}, "description": "checkout copies this session's checkout into /work, C:\\work on Windows, or /Users/orbit/work on macOS (read the warning above); none, the default, copies nothing. Not for Android."},
 			}, "purpose"),
@@ -406,9 +437,9 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 			"name": "sandbox_expose",
 			"description": "Expose a port (1024-65535) of a Linux sandbox on a live HTTPS preview URL. " +
 				"Bind any address including 127.0.0.1, use a port 1024-65535 (7420 and 7421 are reserved by the sandbox supervisor), " +
-				"and verify the app is listening with `orbit sandbox exec <id> -- curl localhost:<port>` before or after exposing. " +
-				"Treat the returned URL as owner-only unless the owner approves public access: visibility defaults to \"owner\" (no card); " +
-				"requesting visibility \"public\" keeps the URL owner-only with pendingPublicApproval=true until the owner confirms a card. " +
+				"and pass command to have Orbit start the app, keep it running with nothing attached, and start it again after each wake. " +
+				"Without command, start the app yourself and verify it is listening with `orbit sandbox exec <id> -- curl localhost:<port>`. " +
+				"The returned URL is owner-only (no card): tell the user \"" + previewWhoCanOpen + "\" " + previewPublicAdvice + " " +
 				"Refused in Plan and Don't Ask modes.",
 			"inputSchema": obj(map[string]interface{}{
 				"id": idProp,
@@ -422,11 +453,20 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 					"type":        "string",
 					"description": "Optional short label for this preview.",
 				},
+				"command": map[string]interface{}{
+					"type": "string",
+					"description": "Optional shell command that starts the app on port, such as `python3 -m http.server 8080 --directory /work/dist`. It must stay in the foreground and listen within 45 seconds, " +
+						"or the call answers PREVIEW_START_FAILED. A sandbox supervises one preview command: start several programs from one script. " + previewCommandSecretAdvice,
+				},
+				"cwd": map[string]interface{}{
+					"type":        "string",
+					"description": "Optional absolute directory in the sandbox to run command in (default /work).",
+				},
 				"visibility": map[string]interface{}{
 					"type":        "string",
 					"enum":        []string{"owner", "public"},
 					"default":     "owner",
-					"description": "\"owner\" (default): only the account owner can open it. \"public\": asks the owner to confirm a card; until confirmed, pendingPublicApproval is true and the URL stays owner-only.",
+					"description": "\"owner\" (default): only the account owner can open it. \"public\": asks the owner to confirm a card, or is refused PREVIEW_PUBLIC_OFF where the server allows no public previews; until confirmed, pendingPublicApproval is true and the URL stays owner-only.",
 				},
 				"publicMinutes": map[string]interface{}{
 					"type":        "integer",
@@ -630,9 +670,12 @@ func sandboxRequest(name string, args map[string]interface{}) (method, path stri
 					return "", "", nil, errors.New(sandboxWindowsMountMessage)
 				}
 			}
-			for _, key := range []string{"image", "cpu"} {
-				if _, ok := args[key]; ok {
-					return "", "", nil, errors.New(sandboxWindowsFixedMessage)
+			if _, ok := args["image"]; ok {
+				return "", "", nil, errors.New(sandboxWindowsFixedMessage)
+			}
+			if raw, ok := args["cpu"]; ok {
+				if cpu := fmt.Sprint(raw); cpu != "2" && cpu != "4" {
+					return "", "", nil, errors.New(sandboxWindowsSizeMessage)
 				}
 			}
 		}
@@ -671,7 +714,8 @@ func sandboxRequest(name string, args map[string]interface{}) (method, path stri
 		if !present {
 			return "", "", nil, errors.New("sandbox_expose needs port (1024-65535)")
 		}
-		body := map[string]interface{}{"port": port}
+		body := pick("command", "cwd")
+		body["port"] = port
 		if previewName := strings.TrimSpace(getString(args, "name")); previewName != "" {
 			body["name"] = previewName
 		}
@@ -780,7 +824,11 @@ func runSandboxTool(t *Transport, sessionID, name string, args map[string]interf
 	if body != nil {
 		reqBody = body
 	}
-	err = t.doHeaders(nil, method, path, reqBody, &raw, taskOpTimeout, sessionHeader(strings.TrimSpace(sessionID)))
+	timeout := taskOpTimeout
+	if name == "sandbox_expose" {
+		timeout = sandboxExposeTimeout
+	}
+	err = t.doHeaders(nil, method, path, reqBody, &raw, timeout, sessionHeader(strings.TrimSpace(sessionID)))
 	var httpErr *transportHTTPError
 	// The collection routes answer 404 only while the server's switch is off; a sandbox id's 404 is "not yours".
 	if errors.As(err, &httpErr) && httpErr.statusCode == http.StatusNotFound && (name == "sandbox_create" || name == "sandbox_list") {

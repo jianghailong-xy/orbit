@@ -12,6 +12,7 @@ import type {
 } from '@orbit/shared';
 import { openItemBeingRedone, openItemRedoSession } from './project-open-item';
 import { GIT_IDENTITY_MISSING_CODE } from '@orbit/shared';
+import { everybodySeesSql } from '../auth/work-visibility';
 import { PrismaService } from '../prisma/prisma.service';
 import { runnerOfflineSql } from '../runners/runner-presence';
 import { branchNameSql, hasWorkToLandSql, lineStartedSql, taskLandingSql } from './project-criterion-landing';
@@ -96,6 +97,8 @@ interface TaskIntegrationRow {
   landing: string;
   isCode: boolean;
   lineStarted: boolean;
+  /** The project is DONE under a sealed landing policy: it stages nothing more (`settled-project-staging.ts`). */
+  stagingOver?: boolean;
   jobId: string | null;
   jobState: string | null;
   jobPhase: string | null;
@@ -438,6 +441,8 @@ export function taskIntegrationOf(row: TaskIntegrationRow, now: Date): TaskInteg
     // Paused on a missing git identity (owner-requests/git-identity.ts): between attempts, waiting on the owner's request
     // rather than on the queue. `landTask` says why.
     if (row.jobState === 'ERROR' && row.jobErrorCode === GIT_IDENTITY_MISSING_CODE) return none;
+    // No enqueue comes next in a project whose staging ended with it: the row is done, and does not say landed.
+    if (row.stagingOver) return none;
     // Done code work on a started line with no job yet: the enqueue is the next thing that happens
     // to it (§2.3 J-T1d backfills the ones that predate the line). Queued is what it IS about to
     // be, and the lane it belongs in either way — the alternative, filing it under "Landed", would
@@ -459,6 +464,14 @@ export function taskIntegrationOf(row: TaskIntegrationRow, now: Date): TaskInteg
   };
 }
 
+/**
+ * Whose the job or item `holder` is that another waits behind, for the sentence that names it to whoever sees the one
+ * waiting: nobody's, as another account's is, when it is of another project that not everybody in the account sees.
+ */
+export const blockerOwnerSql = (holder: string, waitingProject: Prisma.Sql): Prisma.Sql => Prisma.sql`(
+  SELECT bp."owner_id" FROM "project" bp
+   WHERE bp."id" = ${Prisma.raw(holder)}."project_id" AND (bp."id" = ${waitingProject} OR ${everybodySeesSql('project', 'bp')}))`;
+
 export async function readTaskIntegrationViews(
   prisma: Pick<PrismaService, '$queryRaw'>,
   ownerId: string,
@@ -478,6 +491,9 @@ export async function readTaskIntegrationViews(
              (${landing})::text AS "landing",
              (${isCode}) AS "isCode",
              (${lineStarted}) AS "lineStarted",
+             EXISTS (SELECT 1 FROM "project" p JOIN "project_landing_policy" policy ON policy."project_id" = p."id"
+                      WHERE p."id" = t."project_id" AND p."status" = 'DONE'
+                        AND policy."confirmed_at" IS NOT NULL) AS "stagingOver",
              t."delivered_sha" AS "deliveredSha", t."delivered_at" AS "deliveredAt"
         FROM "task" t
        WHERE t."id" IN (${ids})
@@ -530,6 +546,7 @@ export async function readTaskIntegrationViews(
        GROUP BY r."task_id"
     )
     SELECT scoped."taskId", scoped."taskStatus", scoped."landing", scoped."isCode", scoped."lineStarted",
+           scoped."stagingOver",
            scoped."deliveredSha", scoped."deliveredAt",
            newest_job."id" AS "jobId", newest_job."state" AS "jobState",
            newest_job."phase" AS "jobPhase", newest_job."generation" AS "jobGeneration",
@@ -643,7 +660,7 @@ export async function readTaskIntegrationViews(
       -- (WAITING_MAIN_SYNC) and names the generation that is resolving it, rather than reporting a
       -- queue that would take it on the next heartbeat and will not.
       LEFT JOIN LATERAL (
-        SELECT f."id" AS "jobId", i."id" AS "openItemId", i."owner_id" AS "ownerId",
+        SELECT f."id" AS "jobId", i."id" AS "openItemId", ${blockerOwnerSql('i', Prisma.sql`${projectId}::uuid`)} AS "ownerId",
                -- The line-sync item is about the line, not the task that happened to land next.
                CASE WHEN i."task_id" IS NOT NULL THEN ft."title" END AS "taskTitle",
                CASE WHEN handling."id" IS NOT NULL AND handling."state" IN ${IN_FLIGHT_JOB_STATES_SQL}
@@ -666,7 +683,7 @@ export async function readTaskIntegrationViews(
       ) baseline_block ON true
       -- J1: one RUNNING job per repository and target ref.
       LEFT JOIN LATERAL (
-        SELECT r."id" AS "jobId", r."owner_id" AS "ownerId", r."kind" AS "kind", rt."title" AS "taskTitle"
+        SELECT r."id" AS "jobId", ${blockerOwnerSql('r', Prisma.sql`${projectId}::uuid`)} AS "ownerId", r."kind" AS "kind", rt."title" AS "taskTitle"
           FROM "project_integration_job" r
           LEFT JOIN "task" rt ON rt."id" = r."task_id"
          WHERE newest_job."state" = 'QUEUED'

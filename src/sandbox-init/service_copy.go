@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,9 +14,7 @@ import (
 
 // A promotion streams only the source rootfs. Supervisor data and live mounts
 // (proc, devices, worktrees) do not become part of the hosted service.
-func serviceCopyMain(mode string) int {
-	const target = "/target/rootfs"
-	const staging = target + ".unpacking"
+func serviceCopyMain(mode string, args []string) int {
 	var err error
 	switch mode {
 	case "service-export":
@@ -32,11 +32,28 @@ func serviceCopyMain(mode string) int {
 				err = tarOutTree(os.Stdout, "/", excluded)
 			}
 		}
-	case "service-import":
-		err = importServiceTree(target, staging)
+	case "import-release":
+		v, rest, perr := parseServiceVolume("/target", args)
+		if perr != nil || len(rest) > 0 || v.root == "" {
+			fmt.Fprintln(os.Stderr, "usage: init import-release "+serviceVolumeUsage)
+			return 2
+		}
+		code := releaseExit(v.populate(importServiceTree))
+		if code == 0 {
+			v.reportSkipped()
+			// A copy already made reads nothing. Its sender still ends normally.
+			_, _ = io.Copy(io.Discard, os.Stdin)
+		}
+		return code
 	case "service-extract":
-		if err = enterCopyRoot(staging); err == nil {
+		if len(args) != 1 {
+			return 2
+		}
+		if err = enterCopyRoot(args[0]); err == nil {
 			err = tarInTree(os.Stdin, "/", true)
+		}
+		if errors.Is(err, unix.ENOSPC) || errors.Is(err, unix.EDQUOT) {
+			return 3
 		}
 	}
 	if err != nil {
@@ -53,10 +70,8 @@ func enterCopyRoot(root string) error {
 	return os.Chdir("/")
 }
 
-func importServiceTree(target, staging string) error {
-	if err := os.RemoveAll(target); err != nil {
-		return err
-	}
+func importServiceTree(target string) error {
+	staging := target + ".unpacking"
 	if err := os.RemoveAll(staging); err != nil {
 		return err
 	}
@@ -67,10 +82,13 @@ func importServiceTree(target, staging string) error {
 	if err != nil {
 		return err
 	}
-	extract := exec.Command(binary, "service-extract")
+	extract := exec.Command(binary, "service-extract", staging)
 	extract.Stdin = os.Stdin
 	extract.Stderr = os.Stderr
 	if err := extract.Run(); err != nil {
+		if extract.ProcessState != nil && extract.ProcessState.ExitCode() == 3 {
+			return errImageTooLarge
+		}
 		return err
 	}
 	return os.Rename(staging, target)

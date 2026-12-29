@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import type { RunnerIntegrationJobs, RunnerQueuedHoldReason } from '@orbit/shared';
+import { seesAll, viewerFrom, visibleSql, type WorkReader } from '../auth/work-visibility';
 import { RUNNER_DISK_BELOW_FLOOR, sessionDiskHoldSql } from '../common/runner-disk-gate';
 import { RUNNER_MEMORY_LOW, runnerMemoryLowSql } from '../common/runner-memory-gate';
 import { runnerDrainIsStop, sanitizeRunnerSelfUpdate } from '../common/runner-self-update';
@@ -66,9 +67,14 @@ export async function queuedSessionGatesByRunner(
   prisma: Pick<PrismaService, '$queryRaw'>,
   runners: readonly RunnerForCapacity[],
   now: number,
+  reader?: WorkReader,
 ): Promise<Map<string, QueuedSessionGateRow>> {
   if (runners.length === 0) return new Map();
   const runnerIds = runners.map((r) => r.id);
+  const visibleSession =
+    reader === undefined || seesAll(viewerFrom(reader))
+      ? Prisma.empty
+      : Prisma.sql`AND ${visibleSql(reader, 'session', 's')}`;
   // Exclude sessions already counted in `activeSessions` via online `presence.backgroundJobSessionIds`
   // so a session with a running background job and a queued follow-up turn is never double-counted.
   const heldRunnerIds: string[] = [];
@@ -106,6 +112,7 @@ export async function queuedSessionGatesByRunner(
         AND s."kind" = 'CONVERSATION'
         AND s."cancel_requested_at" IS NULL
         AND s."deleted_at" IS NULL
+        ${visibleSession}
         ${excludeHeldSql}
     ),
     queued_by_runner AS (
@@ -197,10 +204,20 @@ export function resolveRunnerQueuedCapacity(
  */
 export async function runnerIntegrationJobCounts(
   prisma: Pick<PrismaService, '$queryRaw'>,
-  ownerId: string,
+  reader: WorkReader,
   runners: readonly Pick<RunnerForCapacity, 'id'>[],
 ): Promise<Map<string, { running: number; queued: number }>> {
   if (runners.length === 0) return new Map();
+  const viewer = viewerFrom(reader);
+  const { ownerId } = viewer;
+  const visibleProject = (alias: string) =>
+    seesAll(viewer)
+      ? Prisma.empty
+      : Prisma.sql`AND EXISTS (
+          SELECT 1 FROM "project" jp
+           WHERE jp."id" = ${Prisma.raw(alias)}."project_id"
+             AND ${visibleSql(viewer, 'project', 'jp')}
+        )`;
   const runnerIds = runners.map((r) => r.id);
   const rows = await prisma.$queryRaw<RunnerIntegrationJobCountRow[]>(Prisma.sql`
     WITH running_jobs AS (
@@ -209,6 +226,7 @@ export async function runnerIntegrationJobCounts(
        WHERE j."owner_id" = ${ownerId}::uuid
          AND j."runner_id" = ANY(${runnerIds}::uuid[])
          AND j."state" = 'RUNNING'
+         ${visibleProject('j')}
          AND COALESCE(j."heartbeat_at", j."claimed_at")
              >= now() - (${INTEGRATION_CLAIM_STALE_MS}::int * interval '1 millisecond')
        GROUP BY j."runner_id"
@@ -231,6 +249,7 @@ export async function runnerIntegrationJobCounts(
               ON c."session_id" IS NULL
            WHERE c."owner_id" = ${ownerId}::uuid
              AND c."state" = 'QUEUED'
+             ${visibleProject('c')}
              AND c."cancel_requested_at" IS NULL
              AND (c."not_before_at" IS NULL OR c."not_before_at" <= now())
              AND (c."kind" NOT IN ('LAND_TASK', 'STAGE_TASK', 'CHECK_PROMOTION') OR NOT EXISTS (

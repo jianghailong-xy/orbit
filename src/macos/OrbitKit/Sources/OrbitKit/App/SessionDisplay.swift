@@ -300,7 +300,9 @@ public enum SessionDisplay {
 
 extension Session {
     public var displayFacts: SessionDisplayFacts {
-        SessionDisplayFacts(phase: phase, released: released, lastTurnOutcome: lastTurnOutcome,
+        // In a team, a person it waits on is not the reader where another member is in charge.
+        let waitingOn = asksAnother && waitingOn == .person ? nil : waitingOn
+        return SessionDisplayFacts(phase: phase, released: released, lastTurnOutcome: lastTurnOutcome,
                             waitingOn: waitingOn, endReason: endReason, workFinished: workFinished,
                             activity: activity, pendingApprovals: pendingApprovals,
                             runningBgCount: runningBgCount, runnerUnreachable: runnerUnreachable,
@@ -310,9 +312,13 @@ extension Session {
 }
 
 extension SessionRef {
-    public var displayFacts: SessionDisplayFacts {
+    public var displayFacts: SessionDisplayFacts { displayFacts(asksAnother: false) }
+
+    /// A run says nothing of who is in charge; its task does. `asksAnother`: another member is, so a person it waits on
+    /// is not the reader.
+    public func displayFacts(asksAnother: Bool) -> SessionDisplayFacts {
         SessionDisplayFacts(phase: phase, released: released, lastTurnOutcome: lastTurnOutcome,
-                            waitingOn: waitingOn, endReason: endReason, workFinished: workFinished,
+                            waitingOn: asksAnother && waitingOn == .person ? nil : waitingOn, endReason: endReason, workFinished: workFinished,
                             activity: activity, runningBgCount: runningBgCount, holdReason: holdReason)
     }
 }

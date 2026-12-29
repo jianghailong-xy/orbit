@@ -89,8 +89,8 @@ async function ownerFromMintedCredential() {
     query: {},
   };
   await new JwtAuthGuard(jwt, {} as never).canActivate(httpContext(request));
-  assert.deepEqual(request.user, { userId: OWNER, email: 'owner@example.test', credential: { kind: 'LOGIN' } });
-  return request.user as { userId: string; email: string };
+  assert.deepEqual(request.user, { ownerId: OWNER, actorId: OWNER, role: 'OWNER', email: 'owner@example.test', credential: { kind: 'LOGIN' } });
+  return request.user as { ownerId: string; actorId: string; email: string };
 }
 
 /** The ordinary opaque runner credential an agent already holds, through the real runner guard. */
@@ -101,7 +101,7 @@ async function runnerFromAgentCredential(): Promise<Runner> {
     runner: {
       findFirst: async ({ where }: { where: { tokenHash: string } }) => {
         assert.equal(where.tokenHash, expectedHash);
-        return { id: RUN, ownerId: OWNER, owner: { disabledAt: null } };
+        return { id: RUN, ownerId: OWNER, owner: { user: { disabledAt: null } } };
       },
     },
     // A self-managed runner: no managed runner mapping binds its credential to an instance.

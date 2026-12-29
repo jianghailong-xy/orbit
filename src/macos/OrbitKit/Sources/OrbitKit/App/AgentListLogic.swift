@@ -199,7 +199,7 @@ public enum AgentListLogic {
         let available = runners.filter { !taken.contains($0.id) && (isOnline($0) || ManagedRunnerLogic.managedSetupState(runnerID: $0.id, status: managedStatus) != nil) }
         return RunnerPageFormat.managedFirst(available, managedRunnerID: managedID).map {
             MachineToSetUp(id: $0.id, name: RunnerPageFormat.displayName($0, managedRunnerID: managedID),
-                           isManaged: RunnerPageFormat.isManaged($0, managedRunnerID: managedID))
+                           isManaged: RunnerPageFormat.isOwnManaged($0, managedRunnerID: managedID))
         }
     }
 

@@ -20,7 +20,8 @@ export const DINGTALK_OWNER_REPLIES = {
   /** DingTalk named nobody Orbit can recognise again (§1, F11). The code still works. */
   publishFirst:
     "DingTalk didn't say who you are, so nobody was connected. Publish the app in the DingTalk developer console first, then send this code again from an account in the app's organization.",
-  group: `Codes only work in a direct message with the bot. This one no longer works. ${NEW_CODE} and send it to the bot directly.`,
+  /** The whole group reads it, so it does not say where a code is made. */
+  group: 'Codes only work in a direct message with the bot. This one no longer works. Generate a new one and send it to the bot directly.',
   /** Anyone may read these two, so they say nothing of how to become the owner. */
   noOwner: "This bot isn't set up yet.",
   stranger: 'Only the owner of this bot can use it.',
@@ -77,7 +78,7 @@ export class DingTalkOwnerService {
     if (count === 0) return DINGTALK_OWNER_REPLIES.invalid;
     await tx.dingTalkApp.update({
       where: { id: app.id },
-      data: { ownerStaffId: message.staffId, ownerCorpId: message.corpId, ownerName: message.nick, lastError: null },
+      data: { ownerStaffId: message.staffId, ownerCorpId: message.corpId, ownerName: message.nick, ownerConversationId: message.conversationId, lastError: null },
     });
     this.logger.log(`the owner of DingTalk app ${app.id} was connected with a code`);
     return DINGTALK_OWNER_REPLIES.connected;

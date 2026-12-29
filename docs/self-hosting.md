@@ -800,10 +800,13 @@ runs as `nobody`, with every capability dropped, and the socket belongs to root 
 
 #### Grafana
 
-Grafana shows what Prometheus collects, in eight dashboards that ship in the repository
+Grafana shows what Prometheus collects, in fifteen dashboards that ship in the repository
 (`deploy/monitoring/grafana/dashboards/`) and load by themselves. Prometheus and [Loki](#logs) are its data sources,
 provisioned (`deploy/monitoring/grafana/provisioning/`); none of these can be changed or deleted from Grafana's UI. To change a dashboard,
-edit its file: Grafana picks the change up within a minute.
+edit its file: Grafana picks the change up within a minute. Those in `infrastructure/` (Ceph, Kubernetes, the database, the host and
+the edge) are in Grafana's Infrastructure folder, and those in `orbit/` in its Orbit folder, with the alert rules. Which
+directory goes in which folder is provisioning, which Grafana reads only as it starts:
+`docker compose restart grafana` applies a change to it.
 
 **It is never on the Orbit origin.** Grafana is published as `127.0.0.1:3030` (`GRAFANA_PORT`) and nowhere else, and
 neither the web gateway nor `gateway/nginx.conf` has a location for it. That is on purpose: the web app keeps its login
@@ -843,6 +846,13 @@ docker compose exec grafana grafana cli admin reset-admin-password "$GRAFANA_ADM
 | Ceph | Health and the active health checks; OSDs up and in; raw and per-pool usage and what each pool can still take; client throughput and operations; OSD apply and commit latency. Empty without a [ceph target](#ceph). |
 | Kubernetes | Are the cluster's metrics targets up and its nodes Ready; Pods by phase and namespace; container restarts; how full each mounted volume claim is; each ResourceQuota against its limit; node conditions; CPU and memory by namespace. Empty without [Kubernetes targets](#kubernetes). |
 | Orbit capacity | How full each limit is ([the capacity gauges](#capacity-metrics)): the managed runner pool by resource, the runners' storage pool and volumes, sandboxes by state and what they hold, the sandbox quota `sandbox-budget` (storage and volume claims used against their hard limits over time) and the sandboxes queued for room, the files and Drive store against its quota, and the Drive accounts near or at their quota. A panel is empty where the deployment has no such limit. |
+| Orbit Cloud runners | [Managed runners](#managed-runners) on Kubernetes: how many are awake and asleep; what the budget still admits; the CPU and memory they use against what they reserve, together and by runner; how full each awake runner's volume is, and the storage pool. Its budget panels are empty without managed runners, the others without [Kubernetes targets](#kubernetes). |
+| Orbit sandboxes | Why a sandbox waits: every resource of the sandbox quota `sandbox-budget` against its hard limit, and what it still admits; sandboxes by state; the queue by cause, its oldest wait and how requests leave it; the sandbox Pods by node, with what each reserves. It shows reservations, not measured use. Empty without [Kubernetes targets](#kubernetes) or sandboxes. |
+| Orbit Hosted apps | Which hosted apps run and are ready, their CPU, memory and volumes, their quota `service-budget`, and the edge that serves them. The apps' own traffic is not measured. Empty without [Kubernetes targets](#kubernetes). |
+| Orbit Drive | The files and Drive store against its capacity; accounts near their quota; Drive requests by status, latency and route; the direct transfer probe; the object store's throughput, with a [ceph target](#ceph); the plugin that mounts Drive in cloud runners, with [Kubernetes targets](#kubernetes). |
+| Orbit watches | How late [watches](watch-operations.md) are evaluated and delivered; watches and deliveries by state; dead letters by cause; evaluations, attempts, wakes, refusals and repairs an hour. |
+| Orbit wiki | The wiki worker's heartbeat and the System model's state; the model queue; how long calls wait and run; calls by outcome and HTTP status; tokens. |
+| Orbit runner link | Runners connected through the [runner link](#runner-link), disconnects, refused handshakes, round trips and request times; the event queue; heartbeats by answer; hints and NATS reconnects; the apiservers' background loops. The link's own panels are empty without the runner link. |
 
 The runner, session, task and capacity gauges are read from the database by every apiserver, so their panels combine them with
 `max`; counters and histograms that each apiserver keeps for its own requests are combined with `sum`. Query the
@@ -874,6 +884,7 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | High p95 latency | The p95 of the last 5 minutes is over 2.5 s. The merge routes, the provider key checks and the runners' Drive change feed, which hold a request open on purpose, are left out. | 10 min |
 | Work queued with no runner online | Sessions are queued, no runner is `online`, and the gauges could be read. | 10 min |
 | Disk over 85% | A filesystem on any monitored machine (tmpfs, overlay and the like left out) is over 85% full and has less than 50 GiB free, so a very large disk with room to spare does not alert. Each machine and mount point alerts on its own. | 5 min |
+| Cluster database disk below 200 GiB free | A filesystem mounted at `/mnt/develop`, where the k3s server keeps its datastore ([K3s deployment](managed-runner-k3s-xfs-deployment.md)), has less than 200 GiB free. No machine with that mount means no data, which is OK. | 5 min |
 | Base backup older than its interval | The newest base backup is older than `ORBIT_BASE_BACKUP_INTERVAL` plus an hour. | 10 min |
 | WAL archiving failing | `pg_stat_archiver`'s last failure is newer than its last success. | 5 min |
 | Off-host backup mirror failing | A poll's off-host copy failed in the last hour. | at once |
@@ -899,7 +910,7 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | Pod stuck Pending | A Pod has not left `Pending`: it cannot be scheduled, pull its image or attach its volume. | 10 min |
 | Pod failed | A Pod is in the `Failed` phase. It fires until the Pod is deleted. | 5 min |
 | Volume claim over 85% | A mounted PersistentVolumeClaim is over 85% full and has less than 10 GiB free. | 5 min |
-| ResourceQuota over 90% | More than 90% of a resource of a ResourceQuota is used. One alert for each resource. | 15 min |
+| ResourceQuota over 90% | More than 90% of a resource of a ResourceQuota is used. One alert for each resource. The volume claims of `sandbox-budget` are left out: when they run out, Orbit deletes the oldest stopped sandboxes to make room. | 15 min |
 | Sandbox storage quota over 80% | The volumes of Orbit Cloud sandboxes request more than 80% of `requests.storage` in the ResourceQuota `sandbox-budget` (namespace `orbit-cloud-sandboxes`). At 100% every new sandbox queues for room. The volumes are thin Ceph RBD images, so a quota can promise more than Ceph holds: read it beside "Ceph pool over 80%" before raising it. | 15 min |
 | Sandbox storage quota over 95% | The same, over 95%. Critical. | 5 min |
 | Sandboxes queued for room over 10 minutes | `orbit_sandbox_queue_oldest_wait_seconds` is over 600: a sandbox create or wake has waited for room for more than 10 minutes. The capacity dashboard's queue panels say how many wait and why. Critical. | 1 min |
@@ -920,7 +931,7 @@ The standby, Ceph, registry and capacity rules treat no data as OK, so a deploym
 standby, ceph or registry target, managed runners off, or no store quota set, their gauges are not served and the rule stays quiet. No
 rule compares `orbit_sandbox_reserved` with a total, because Orbit does not know it; the sandbox quota rules read the
 ResourceQuota `sandbox-budget` from kube-state-metrics instead, and with no such quota they stay quiet. The sandbox
-storage rules overlap "ResourceQuota over 90%", which covers every quota; they add the early warning
+storage rules overlap "ResourceQuota over 90%", which covers every quota but the sandboxes' volume claims; they add the early warning
 and the page.
 
 A rule that cannot read Prometheus raises a "DatasourceError" alert of its own, so a broken Prometheus is not silent.
@@ -3150,6 +3161,74 @@ docker image inspect -f '{{.Id}}' orbit-cloud-runner:local
 docker compose up -d --wait --no-deps --force-recreate apiserver
 docker compose up -d --wait --no-deps --force-recreate docker-channel
 ```
+
+### Stored progress pings after an upgrade
+
+Progress pings have not been stored in `run_event` since 2026-09-18. The ones stored before then are deleted by a
+background sweep in the apiserver (`src/apiserver/src/realtime/run-event-ping-sweep.ts`). An upgrade needs no step of
+its own: the control plane applies migration `2475_run_event_ping_sweep` on start, which creates the sweep's one-row
+state table and reads and writes no row of `run_event`. About one minute after the apiserver starts (`tickMs` is
+60 000), the process that holds the singleton lock begins deleting those old ping rows, once.
+
+**Who has anything to delete.** An install that ran a release from before 2026-09-18 still holds the pings that
+release stored. A newer install finishes in one quick pass: the sweep still walks the heap, finds nothing to delete,
+and records that it is done. After a completed sweep, `scripts/pg-run-event-pings.sh` can still report `noise_rows`
+larger than `sessions_ending_on_a_ping`: each session's highest-seq row stays if it is a ping, a ping that was locked
+when its page was passed stays, a ping kept as the highest-seq row stays even if that session later stores more
+events (the table is walked once), and a `system` row whose payload is not a JSON object is left.
+
+If you upgrade straight from a release of 2026-08-02 to 2026-09-18, let running OpenCode turns finish first. Those
+releases stored OpenCode's bare `step_start`, which the re-delivery guard reads; the sweep deletes it once the
+session has a later row, and an unanswered turn handed out again after that gets the original message instead of the
+continuation.
+
+**What it costs.** The sweep holds the WAL of its own batches to about 250 MB an hour, so the archive and any replica
+see that much from the sweep itself. That pace is `walBytesPerHour` 250 000 000 in `run-event-ping-sweep.ts`
+(`pagesPerBatch` is 256, `minPauseMs` is 250, and `tickMs` is 60 000). A million pings take about 1.5 hours: that
+duration is from the rehearsal at this pace, which deleted 680,880 rows an hour. The autovacuum that follows the
+deletes (heap pruning, and the entries leaving `run_event_pkey`, `run_event_session_id_seq_key` and
+`run_event_turn_id_idx`) writes about 0.70 to 0.91 byte for each byte the sweep writes, in bursts the pace does not
+control. Sweep and vacuum together write about 0.54 to 0.60 GB per million pings.
+
+**On disk.** The table file does not shrink. Postgres keeps the freed space and reuses it.
+
+**How to see progress.** The apiserver logs these lines (Nest prefixes them with `[RunEventPingSweep]`). `P`, `M`,
+`N`, `X` and the timestamp are filled in from the sweep's state:
+
+```text
+off (ORBIT_RUN_EVENT_PING_SWEEP=off): stored progress pings stay in run_event
+ORBIT_RUN_EVENT_PING_SWEEP="false" is none of on, off: the sweep is off
+off: stored progress pings stay in run_event
+on: not started yet; the process that runs the singleton sweeps starts it
+resuming at page P of M (N row(s) deleted, X MB of WAL so far)
+page P of M done: N row(s) deleted, X MB of WAL
+complete since TIMESTAMP: M page(s) scanned, N row(s) deleted, X MB of WAL
+failed, and the next try goes on from the saved page: ERROR
+```
+
+The off line names the container variable `ORBIT_RUN_EVENT_PING_SWEEP`. On the host you set
+`ORBIT_RUN_EVENT_PING_SWEEP_MODE` in `.env`. The first-start line is
+`on: not started yet; the process that runs the singleton sweeps starts it`. A progress line is written every five
+minutes while a pass is running.
+
+To count remaining pings, run the read-only measurement from this checkout (it talks to the `orbit-postgres`
+container by default):
+
+```bash
+scripts/pg-run-event-pings.sh
+```
+
+**How to turn it off.** Set `ORBIT_RUN_EVENT_PING_SWEEP_MODE=off` in `.env` and recreate the apiserver so Compose
+passes the new value:
+
+```bash
+docker compose up -d apiserver
+```
+
+`docker-compose.override.yml` ([Several apiservers](#several-apiservers)) is the other documented way to set an
+apiserver environment value. Turning the sweep off does not undo deletes already committed. Turning it back on
+resumes from the saved page. A value that is neither `on` nor `off` is read as off, and the apiserver logs the
+warning quoted above.
 
 ### The runner protocol switch
 

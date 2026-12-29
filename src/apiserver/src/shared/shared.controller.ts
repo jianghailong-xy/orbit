@@ -31,6 +31,7 @@ import { PublicSurfaceGuard } from './public-surface.guard';
 import { shareCardHead } from './share-card';
 import { SHARED_STREAM_TARGET, SharedStreamGuard, type SharedStreamTarget } from './shared-stream.guard';
 import { videoTypeOf } from '../drive/drive-video-types';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 const num = (s?: string): number | undefined => {
   const n = Number(s);
@@ -47,6 +48,7 @@ const num = (s?: string): number | undefined => {
  */
 @Controller('shared')
 @UseGuards(PublicSurfaceGuard)
+@ReadsNeither()
 export class SharedController {
   constructor(
     private readonly links: ShareLinksService,

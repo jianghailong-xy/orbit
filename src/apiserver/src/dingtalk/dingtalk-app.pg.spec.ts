@@ -46,9 +46,12 @@ process.env.PROVIDER_SECRET_KEY = `dingtalk-app-${randomUUID()}`;
 const RUN = randomUUID().slice(0, 8);
 const MIGRATION = readFileSync(path.resolve(__dirname, '../../prisma/migrations/2412_dingtalk_app/migration.sql'), 'utf8');
 const TABLES = [
-  'dingtalk_app', 'dingtalk_call_limit', 'dingtalk_connect_code', 'dingtalk_deployment_setting', 'dingtalk_inbound_event', 'dingtalk_link',
+  'dingtalk_app', 'dingtalk_call_limit', 'dingtalk_chat_route', 'dingtalk_connect_code', 'dingtalk_deployment_setting', 'dingtalk_inbound_event', 'dingtalk_link',
   // 2440's, with dingtalk_connect_code.
-  'dingtalk_message', 'dingtalk_outbox', 'dingtalk_thread',
+  'dingtalk_message', 'dingtalk_outbox',
+  // 2457's.
+  'dingtalk_setup_session',
+  'dingtalk_thread',
 ];
 const ROUTE = '/api/integrations/dingtalk';
 
@@ -59,7 +62,7 @@ const WRONG = `wrong-secret-${randomUUID()}`;
 const SECRETS = [X.clientSecret, X_ROTATED, Y.clientSecret, WRONG];
 
 const APP_KEYS = [
-  'clientId', 'connection', 'createdAt', 'defaultWorkspaceId', 'defaultWorkspacePublicId', 'enabled', 'hasSecret', 'lastConnectedAt', 'lastError', 'lastMessageAt', 'nextAttemptAt',
+  'alertsInDingTalk', 'approvalsInDingTalk', 'clientId', 'connection', 'createdAt', 'defaultWorkspaceId', 'defaultWorkspacePublicId', 'enabled', 'groupTemplateId', 'hasSecret', 'lastConnectedAt', 'lastError', 'lastMessageAt', 'nextAttemptAt',
   'ownerName', 'ownerStaffId', 'quotaExceededAt', 'secretUnreadable', 'undelivered', 'updatedAt',
 ];
 
@@ -128,8 +131,10 @@ test('DingTalk apps: saved only once DingTalk trades the credentials, one accoun
       `SELECT indexname FROM pg_indexes WHERE tablename LIKE 'dingtalk%' AND indexdef LIKE 'CREATE UNIQUE INDEX%' AND indexname NOT LIKE '%_pkey' ORDER BY 1`,
     );
     assert.deepEqual(unique.rows.map((r) => r.indexname), [
-      'dingtalk_app_client_id_key', 'dingtalk_app_owner_id_key', 'dingtalk_inbound_event_app_id_msg_id_key',
-      'dingtalk_message_app_id_message_key_key', 'dingtalk_outbox_turn_id_key',
+      'dingtalk_app_client_id_key', 'dingtalk_app_owner_id_key', 'dingtalk_chat_route_app_id_conversation_id_key',
+      'dingtalk_chat_route_ticket_hash_key', 'dingtalk_inbound_event_app_id_msg_id_key',
+      'dingtalk_message_app_id_message_key_key', 'dingtalk_outbox_app_id_alert_key_key', 'dingtalk_outbox_app_id_approval_id_key',
+      'dingtalk_outbox_turn_id_key', 'dingtalk_setup_session_poll_token_hash_key', 'dingtalk_setup_session_user_code_key',
     ]);
 
     server = await startApiserver(url, jwtSecret, { [DINGTALK_TEST_API_ENV]: fakeUrl, NODE_ENV: 'test' });
@@ -216,7 +221,13 @@ test('DingTalk apps: saved only once DingTalk trades the credentials, one accoun
     assert.equal(decryptSecret(kept.client_secret_enc), X_ROTATED);
 
     assertApp(await ask('PATCH', ROUTE, a.bearer, { enabled: false }), { enabled: false }, 'switched off');
-    assertApp(await ask('PUT', ROUTE, a.bearer, Y), { clientId: Y.clientId, ownerStaffId: null, ownerName: null, enabled: false }, 'another app');
+    const both = { alertsInDingTalk: true, approvalsInDingTalk: true };
+    assertApp(await ask('PATCH', ROUTE, a.bearer, both), both, 'alerts and approvals on');
+    // DingTalk's id can look like one of Orbit's, and is answered as it was given.
+    const groupTemplateId = randomUUID();
+    assertApp(await ask('PATCH', ROUTE, a.bearer, { groupTemplateId: ` ${groupTemplateId} ` }), { groupTemplateId, ...both }, 'a group template');
+    assertApp(await ask('PATCH', ROUTE, a.bearer, { enabled: false }), { groupTemplateId }, 'left as it is');
+    assertApp(await ask('PUT', ROUTE, a.bearer, Y), { clientId: Y.clientId, ownerStaffId: null, ownerName: null, groupTemplateId: null, enabled: false, ...both }, 'another app');
     assert.notEqual((await appRows())[0].id, row.id);
     assertApp(await ask('PUT', ROUTE, b.bearer, { ...X, clientSecret: X_ROTATED }), { clientId: X.clientId, enabled: true }, "the old Client ID, now B's");
     assertApp(await ask('PATCH', ROUTE, a.bearer, { enabled: true }), { enabled: true }, 'switched on');
@@ -243,6 +254,8 @@ test('DingTalk apps: saved only once DingTalk trades the credentials, one accoun
 
     assert.equal((await ask('PATCH', ROUTE, c.bearer, { enabled: false })).status, 404);
     assert.equal((await ask('PATCH', ROUTE, a.bearer, { enabled: 'yes' })).status, 400);
+    assert.equal((await ask('PATCH', ROUTE, a.bearer, { approvalsInDingTalk: 'yes' })).status, 400);
+    for (const groupTemplateId of [1, 'x'.repeat(201)]) assert.equal((await ask('PATCH', ROUTE, a.bearer, { groupTemplateId })).status, 400);
 
     const pats = new PatService(db as unknown as PrismaService);
     const token = (await pats.issue(a.id, { name: `every scope ${RUN}`, scopes: [...PAT_SCOPES], expiresInDays: 90, createdVia: 'WEB' })).token;

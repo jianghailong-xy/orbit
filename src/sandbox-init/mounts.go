@@ -35,12 +35,16 @@ var startMounts = []sandboxMount{
 	{target: "etc/hosts", file: true, source: "/etc/hosts", flags: unix.MS_BIND},
 }
 
-func setupMounts(rootfs string) error {
+// setupMounts makes them under rootfs, with hosts as its /etc/hosts.
+func setupMounts(rootfs, hosts string) error {
 	var st unix.Stat_t
 	if err := unix.Lstat(rootfs, &st); err != nil || st.Mode&unix.S_IFMT != unix.S_IFDIR {
 		return fmt.Errorf("ROOTFS_MISSING: %s is not a directory; the sandbox was never unpacked", rootfs)
 	}
 	for _, m := range startMounts {
+		if m.target == "etc/hosts" {
+			m.source = hosts
+		}
 		dst, err := prepareMountTarget(rootfs, m.target, m.file)
 		if err != nil {
 			return err

@@ -206,11 +206,15 @@ export interface HelpAskConversation {
   page: HelpAskPage | null;
   status: HelpAskStatus;
   messages: HelpAskMessage[];
+  /** While `working`: the answer's Markdown as far as it is written. Absent before its first words. */
+  draft?: string;
   createdAt: string;
   /** The machine checks collected in this Ask, oldest first; a discarded one keeps no output. */
   checks: GuideCheck[];
   /** The action cards this Ask filed for the owner's approval, oldest first. */
   actions: GuideActionCard[];
+  /** The Send feedback cards this Ask offered, oldest first. */
+  feedback: GuideFeedbackCard[];
 }
 
 /** `with-admin`: the person pressed Still stuck → Ask your admin, and an admin has the question as a task. */
@@ -236,12 +240,12 @@ export interface HelpAskList {
 
 // ── Still stuck (board 02 ② right frame, side note 5) ───────────────────────────────────────────────────────────
 
-/** Where the release this instance runs came from, when the server is not told otherwise (ORBIT_RELEASE_REPOSITORY). */
+/** Orbit's own repository on GitHub, as `owner/repo`. */
 export const ORBIT_RELEASE_REPOSITORY_DEFAULT = 'jianghailong-xy/orbit';
 
 /** POST /api/help/ask/:id/stuck: which way out of Still stuck the person took. */
 export interface HelpAskStuckBody {
-  choice: 'github' | 'retry';
+  choice: 'retry';
 }
 
 /** GET /api/help/ask/:id/stuck: what the Still stuck card offers for this Ask. */
@@ -250,15 +254,6 @@ export interface HelpAskStuck {
   admin: { name: string } | null;
   /** Already sent: to whom, and when. */
   sentToAdmin: { adminName: string; at: string } | null;
-  report: {
-    /** `owner/repo` on GitHub: where the instance's release came from. */
-    repository: string;
-    /**
-     * Words a report must not carry because they name the person's code: their workspaces' names, folders and
-     * repositories. Never shown; the report builder takes them out.
-     */
-    privateNames: string[];
-  };
 }
 
 /** POST /api/help/ask/:id/admin: the conversation, as the person saw it. */
@@ -414,7 +409,7 @@ export interface GuideCheck {
 // it signed in: never by an access token, and never by a request acting for a session.
 
 /** The actions the guide may propose. This is the whole list. */
-export const GUIDE_ACTION_KINDS = ['check-machine', 'copy-command', 'change-setting', 'resend-message'] as const;
+export const GUIDE_ACTION_KINDS = ['check-machine', 'copy-command', 'change-setting', 'resend-message', 'send-feedback'] as const;
 export type GuideActionKind = (typeof GUIDE_ACTION_KINDS)[number];
 
 /** The actions that change something, and so wait for the owner's approval. */
@@ -429,6 +424,11 @@ export type GuideCommand = (typeof GUIDE_COMMANDS)[number];
 export type GuideCard =
   | { kind: 'check-machine'; offer: GuideCheckOffer }
   | { kind: 'copy-command'; title: string; command: string; note: string }
+  /**
+   * A bug report or a feature request the guide drafted, which the person edits and sends to an admin. Where it stands
+   * is read from HelpAskConversation.feedback, by this id.
+   */
+  | { kind: 'send-feedback'; feedbackId: string; feedback: GuideFeedbackKind; title: string; report: string }
   /** A card that waits for approval. Its words and its state are read from HelpAskConversation.actions, by this id. */
   | { kind: GuideApprovedActionKind; actionId: string };
 
@@ -449,4 +449,39 @@ export interface GuideActionCard {
   /** `resend-message`: the session and the message a re-send sends again. */
   resend?: { sessionId: string; sessionTitle: string; text: string };
   decidedAt: string | null;
+}
+
+// ── The guide's Send feedback card (docs/guide-in-ask-design.md §4.9, board docs/mocks/guide-in-ask 08) ─────────────
+
+export const GUIDE_FEEDBACK_KINDS = ['bug', 'request'] as const;
+export type GuideFeedbackKind = (typeof GUIDE_FEEDBACK_KINDS)[number];
+
+/** The longest title and report a card takes. */
+export const GUIDE_FEEDBACK_TITLE_CHARS = 120;
+export const GUIDE_FEEDBACK_REPORT_CHARS = 4_000;
+
+/** `offered` until Send; `saved` when the report was kept but its task was not made yet; `sent` once it was. */
+export type GuideFeedbackState = 'offered' | 'saved' | 'sent';
+
+/** One Send feedback card: the draft while it is offered, and the words as they were sent afterwards. */
+export interface GuideFeedbackCard {
+  id: string;
+  state: GuideFeedbackState;
+  feedback: GuideFeedbackKind;
+  title: string;
+  report: string;
+  /** Who receives it, or received it. `self` when the sender is the admin. Null when no admin can. */
+  to: { name: string; self: boolean } | null;
+  sentAt: string | null;
+  /** The task it became, for a sender whose own task it is. */
+  taskId: string | null;
+}
+
+/** POST /api/help/ask/:id/feedback/:feedbackId: the person's Send. Answers the Ask. */
+export interface GuideFeedbackSendBody {
+  feedback: GuideFeedbackKind;
+  title: string;
+  report: string;
+  /** Whether the report names the page the Ask was opened from. */
+  includePage: boolean;
 }

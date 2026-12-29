@@ -58,6 +58,18 @@ test('local links validate GitHub headings, reference links, images, HTML IDs, a
   assert.match((await check('[untracked](docs/untracked.md)'))[0], /missing tracked local target/);
   assert.match((await check('[directory](docs/#untracked)'))[0], /missing tracked local target/);
   assert.deepEqual(await check('`[example](missing.md)`\n\n```md\n[example](missing.md)\n```'), []);
+  assert.deepEqual(await check('`<a href="missing.md">x</a>`\n\n```html\n<img src="missing.png">\n```\n\n    <a href="missing.md">x</a>\n\n' +
+    '<!-- <a href="missing.md">x</a> -->'), []);
+  assert.deepEqual(await check('<p><a title="a > b" href="docs/guide.md#custom">x</a> <img alt=\'x\' src=docs/image.png></p>\n\n' +
+    'Inline <A HREF = \'docs/guide.md\'>x</A> <a data-href="missing.md" name="n">x</a>'), []);
+  assert.deepEqual(await check('<a href="docs/missing.md">x</a>\n\ntext <img\n  alt="a > b" src=docs/missing.png>\n\n' +
+    '<a href="docs/guide.md#missing">x</a> <a href="#missing">x</a> <a href="docs/a&amp;b.md">x</a>'), [
+    'README.md: missing tracked local target: docs/missing.md',
+    'README.md: missing tracked local target: docs/missing.png',
+    'README.md: missing local anchor: docs/guide.md#missing',
+    'README.md: missing local anchor: #missing',
+    'README.md: missing tracked local target: docs/a&b.md',
+  ]);
   assert.match((await check('<img alt="x" src="docs/missing.png">'))[0], /missing tracked local target/);
   assert.deepEqual(await check('<!-- <a href="missing.md">example</a> -->'), []);
   assert.deepEqual(await check('[external](https://example.invalid/private) [mail](mailto:nobody@example.invalid)'), []);

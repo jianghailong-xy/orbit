@@ -1,14 +1,17 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useId, useState, type FormEvent } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   DINGTALK_APP_PERMISSIONS,
   DINGTALK_CONSOLE_URL,
+  DINGTALK_GROUP_TEMPLATE_ID_MAX_LENGTH,
   formatUiDate,
   formatUiTime,
   type DingTalkAppChange,
   type DingTalkAppConnect,
   type DingTalkAppSettings,
+  type DingTalkChatChange,
+  type DingTalkChatRoute,
   type DingTalkConnectCode,
   type DingTalkIntegration,
   type DingTalkTestMessageResult,
@@ -26,9 +29,14 @@ import { Spinner } from '../components/ui/Spinner';
 import { Switch } from '../components/ui/Switch';
 import '../components/ui/Card.css';
 import { copyText } from '../lib/clipboard';
+import { roleAtLeast, useTeam } from '../lib/accounts';
 import { englishTranslator, renderSegments, useLocale, type Translator } from '../lib/locale';
 import { workspacesQuery } from '../lib/queries';
 import { useToast } from '../lib/toast';
+import { DingTalkAgentCard, DingTalkSetupApprovalCard, DingTalkSetupProgress } from './DingTalkAgentSetup';
+import { dingtalkChatsQuery } from './DingTalkConnectGroupPage';
+import { feishuSetupCodeOf } from './FeishuAgentSetup';
+import { modeLabel } from './FeishuConnectGroupPage';
 
 const enT = englishTranslator.t;
 type TranslateFn = Translator['t'];
@@ -76,13 +84,17 @@ export function connectionBadge(
 }
 
 /** The app as it stands: its connection and last error, its switch, the test message, and its removal. */
-function AppSummary({ app, allowed, onReplace }: { app: DingTalkAppSettings; allowed: boolean; onReplace: () => void }) {
+function AppSummary({
+  app, allowed, canManage = true, canWork = true, onReplace,
+}: { app: DingTalkAppSettings; allowed: boolean; canManage?: boolean; canWork?: boolean; onReplace: () => void }) {
   const { t, resolved } = useLocale();
   const qc = useQueryClient();
   const message = useToast();
   const switchId = useId();
   const testId = useId();
   const workspaceId = useId();
+  const alertsId = useId();
+  const approvalsId = useId();
   const workspaces = useQuery(workspacesQuery());
   const change = useMutation({
     mutationFn: (body: DingTalkAppChange) => api<DingTalkIntegration>('/integrations/dingtalk', { method: 'PATCH', body }),
@@ -151,6 +163,7 @@ function AppSummary({ app, allowed, onReplace }: { app: DingTalkAppSettings; all
           <Switch
             aria-labelledby={switchId}
             checked={app.enabled}
+            disabled={!canManage}
             loading={change.isPending && change.variables?.enabled !== undefined}
             onCheckedChange={(enabled) => change.mutate({ enabled })}
           />
@@ -168,12 +181,47 @@ function AppSummary({ app, allowed, onReplace }: { app: DingTalkAppSettings; all
             placeholder={t('common.none')}
             clearable
             clearLabel={t('settings.feishuNoDefaultWorkspace')}
+            disabled={!canManage}
             loading={workspaces.isPending || (change.isPending && change.variables?.defaultWorkspaceId !== undefined)}
             value={app.defaultWorkspaceId}
             onValueChange={(defaultWorkspaceId) => change.mutate({ defaultWorkspaceId })}
             options={(workspaces.data ?? []).map((w: { id: string; name: string }) => ({ value: w.id, label: w.name }))}
           />
         </div>
+        <GroupTemplateField key={app.groupTemplateId ?? ''} saved={app.groupTemplateId ?? ''} canManage={canManage} />
+        <div className="admin-signin-row">
+          <div>
+            <div className="admin-signin-label" id={alertsId}>
+              {t('settings.dingtalkSendAlerts')}
+            </div>
+            <div className="admin-signin-hint">{t('settings.dingtalkAlertsHint')}</div>
+          </div>
+          <Switch
+            aria-labelledby={alertsId}
+            checked={app.alertsInDingTalk}
+            disabled={!canManage}
+            loading={change.isPending && change.variables?.alertsInDingTalk !== undefined}
+            onCheckedChange={(alertsInDingTalk) => change.mutate({ alertsInDingTalk })}
+          />
+        </div>
+        {/* It only shapes approval cards, so it is shown only while alerts are sent; its value is kept. */}
+        {app.alertsInDingTalk && (
+          <div className="admin-signin-row">
+            <div>
+              <div className="admin-signin-label" id={approvalsId}>
+                {t('settings.dingtalkAnswerApprovals')}
+              </div>
+              <div className="admin-signin-hint">{t('settings.dingtalkApprovalsHint')}</div>
+            </div>
+            <Switch
+              aria-labelledby={approvalsId}
+              checked={app.approvalsInDingTalk}
+              disabled={!canManage}
+              loading={change.isPending && change.variables?.approvalsInDingTalk !== undefined}
+              onCheckedChange={(approvalsInDingTalk) => change.mutate({ approvalsInDingTalk })}
+            />
+          </div>
+        )}
         <div className="admin-signin-row">
           <div>
             <div className="admin-signin-label">{t('settings.dingtalkTestMessageLabel')}</div>
@@ -185,37 +233,92 @@ function AppSummary({ app, allowed, onReplace }: { app: DingTalkAppSettings; all
           </div>
           <Button
             aria-describedby={testId}
-            disabled={!allowed || !app.enabled || app.secretUnreadable || !app.ownerStaffId}
+            disabled={!allowed || !canWork || !app.enabled || app.secretUnreadable || !app.ownerStaffId}
             loading={test.isPending}
             onClick={() => test.mutate()}
           >
             {t('settings.feishuSendTest')}
           </Button>
         </div>
-        <div className="feishu-actions">
-          <Button onClick={onReplace} disabled={!allowed}>
-            {t('settings.feishuReplaceCredentials')}
-          </Button>
-          <Popconfirm
-            title={t('settings.dingtalkRemoveAppTitle')}
-            description={t('settings.dingtalkRemoveAppDesc')}
-            confirmText={t('settings.feishuRemoveApp')}
-            danger
-            onConfirm={() => remove.mutateAsync()}
-            trigger={
-              <Button danger loading={remove.isPending}>
-                {t('settings.feishuRemoveApp')}
-              </Button>
-            }
-          />
-        </div>
+        {canManage && (
+          <div className="feishu-actions">
+            <Button onClick={onReplace} disabled={!allowed}>
+              {t('settings.feishuReplaceCredentials')}
+            </Button>
+            <Popconfirm
+              title={t('settings.dingtalkRemoveAppTitle')}
+              description={t('settings.dingtalkRemoveAppDesc')}
+              confirmText={t('settings.feishuRemoveApp')}
+              danger
+              onConfirm={() => remove.mutateAsync()}
+              trigger={
+                <Button danger loading={remove.isPending}>
+                  {t('settings.feishuRemoveApp')}
+                </Button>
+              }
+            />
+          </div>
+        )}
       </div>
     </section>
   );
 }
 
+/** The DingTalk template `/group` makes groups from. Blank is no template. */
+function GroupTemplateField({ saved, canManage = true }: { saved: string; canManage?: boolean }) {
+  const { t } = useLocale();
+  const qc = useQueryClient();
+  const message = useToast();
+  const [value, setValue] = useState(saved);
+  const ids = { field: useId(), hint: useId() };
+  const groupTemplateId = value.trim();
+  const save = useMutation({
+    mutationFn: (body: DingTalkAppChange) => api<DingTalkIntegration>('/integrations/dingtalk', { method: 'PATCH', body }),
+    onSuccess: (integration) => {
+      qc.setQueryData(dingtalkIntegrationQuery().queryKey, integration);
+      message.success(t(groupTemplateId ? 'settings.dingtalkGroupTemplateSaved' : 'settings.dingtalkGroupTemplateCleared'));
+    },
+    onError: (e: Error) => message.error(t('settings.dingtalkSaveAppFailed'), e.message),
+  });
+  return (
+    <form
+      className="admin-signin-field"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (groupTemplateId !== saved && !save.isPending) save.mutate({ groupTemplateId: groupTemplateId || null });
+      }}
+    >
+      <label className="admin-signin-label" htmlFor={ids.field}>
+        {t('settings.dingtalkGroupTemplate')}
+      </label>
+      <div className="feishu-code-row">
+        <Input
+          id={ids.field}
+          aria-describedby={ids.hint}
+          value={value}
+          disabled={!canManage}
+          maxLength={DINGTALK_GROUP_TEMPLATE_ID_MAX_LENGTH}
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(e) => setValue(e.target.value)}
+        />
+        <Button type="submit" disabled={!canManage || groupTemplateId === saved} loading={save.isPending}>
+          {t('common.save')}
+        </Button>
+      </div>
+      <div className="admin-signin-hint" id={ids.hint}>{t('settings.dingtalkGroupTemplateHint')}</div>
+    </form>
+  );
+}
+
+const OFF_REASONS = {
+  BOT_REMOVED: 'settings.feishuOffReasonBotRemoved',
+  BOT_PENDING: 'settings.dingtalkOffReasonBotPending',
+  OWNER: 'settings.feishuOffReasonOwner',
+} as const satisfies Record<NonNullable<DingTalkChatRoute['disabledReason']>, string>;
+
 /** The app's owner, and the one-time code that makes whoever sends it to the bot the owner. */
-function OwnerSection({ app, allowed }: { app: DingTalkAppSettings; allowed: boolean }) {
+function OwnerSection({ app, allowed, canWork = true }: { app: DingTalkAppSettings; allowed: boolean; canWork?: boolean }) {
   const { t, segments, resolved } = useLocale();
   const message = useToast();
   const [made, setMade] = useState<{ code: DingTalkConnectCode; owner: string | null } | null>(null);
@@ -265,7 +368,7 @@ function OwnerSection({ app, allowed }: { app: DingTalkAppSettings; allowed: boo
           </div>
         )}
         <div className="feishu-actions">
-          <Button variant={owner ? 'default' : 'primary'} disabled={!allowed} loading={generate.isPending} onClick={() => generate.mutate()}>
+          <Button variant={owner ? 'default' : 'primary'} disabled={!allowed || !canWork} loading={generate.isPending} onClick={() => generate.mutate()}>
             {shown
               ? t('settings.feishuGenerateAnotherCode')
               : owner ? t('settings.feishuConnectDifferentAccount') : t('settings.dingtalkConnectAccount')}
@@ -276,7 +379,110 @@ function OwnerSection({ app, allowed }: { app: DingTalkAppSettings; allowed: boo
   );
 }
 
-/** Replies that did not reach the owner, or may not have: DingTalk gives no way to ask, so nothing is sent twice. */
+/** One connected group: where its sessions open and how, with its switch and its removal. */
+function GroupRow({ route, workspaceName, canManage = true }: { route: DingTalkChatRoute; workspaceName: string; canManage?: boolean }) {
+  const { t } = useLocale();
+  const qc = useQueryClient();
+  const message = useToast();
+  const switchId = useId();
+  const refresh = () => qc.invalidateQueries({ queryKey: ['integrations', 'dingtalk', 'chats'] });
+  const change = useMutation({
+    mutationFn: (body: DingTalkChatChange) => api<DingTalkChatRoute>(`/integrations/dingtalk/chats/${route.id}`, { method: 'PATCH', body }),
+    onSuccess: () => void refresh(),
+    onError: (e: Error) => message.error(t('settings.feishuChangeGroupFailed'), e.message),
+  });
+  const remove = useMutation({
+    mutationFn: () => api<{ removed: true }>(`/integrations/dingtalk/chats/${route.id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      void refresh();
+      message.success(t('settings.feishuGroupRemoved'));
+    },
+    onError: (e: Error) => message.error(t('settings.feishuRemoveGroupFailed'), e.message),
+  });
+  const name = route.chatName ?? t('settings.feishuUnnamedGroup');
+  const who = route.allowedSenders === null
+    ? t('settings.dingtalkEveryoneInGroup')
+    : route.allowedSenders.length === 0
+      ? t('settings.dingtalkOnlyYou')
+      : t('settings.feishuPeopleAndYou', { count: route.allowedSenders.length });
+  return (
+    <li className="feishu-group" aria-label={name}>
+      <div className="admin-signin-row">
+        <div>
+          <div className="admin-signin-label" id={switchId}>{name}</div>
+          <div className="admin-signin-hint">
+            {route.followsSession ? t('settings.dingtalkGroupFollowsSummary', {
+              session: route.followsSession.title ?? t('settings.dingtalkSessionGone'), who,
+            }) : t('settings.feishuGroupSummary', {
+              workspace: workspaceName,
+              mode: modeLabel(route.permissionMode, t),
+              who,
+              concurrent: String(route.maxConcurrentSessions),
+              perDay: String(route.sessionsPerDay),
+            })}
+          </div>
+          <div className="admin-signin-hint">
+            {route.enabled
+              ? !route.followsSession && t('settings.dingtalkGroupToday', { count: route.sessionsToday })
+              : t(OFF_REASONS[route.disabledReason ?? 'OWNER'])}
+          </div>
+        </div>
+        <div className="feishu-group-actions">
+          <Switch
+            aria-labelledby={switchId}
+            checked={route.enabled}
+            disabled={!canManage || (!route.enabled && (route.disabledReason === 'BOT_REMOVED' || route.disabledReason === 'BOT_PENDING'))}
+            loading={change.isPending}
+            onCheckedChange={(enabled) => change.mutate({ enabled })}
+          />
+          {canManage && (
+            <Popconfirm
+              title={t('settings.feishuRemoveGroupTitle', { name })}
+              description={t('settings.feishuRemoveGroupDesc')}
+              confirmText={t('settings.feishuRemoveGroup')}
+              danger
+              onConfirm={() => remove.mutateAsync()}
+              trigger={
+                <Button size="small" danger loading={remove.isPending}>
+                  {t('settings.poolRemove')}
+                </Button>
+              }
+            />
+          )}
+        </div>
+      </div>
+    </li>
+  );
+}
+
+/** The groups connected to this app. One is connected from DingTalk: the owner sends `@bot connect` in it. */
+function GroupsSection({ canManage = true }: { canManage?: boolean }) {
+  const { t } = useLocale();
+  const chats = useQuery(dingtalkChatsQuery());
+  const workspaces = useQuery(workspacesQuery());
+  const nameOf = (id: string) =>
+    ((workspaces.data ?? []) as Array<{ id: string; name: string }>).find((w) => w.id === id)?.name ?? t('settings.feishuAWorkspace');
+  return (
+    <section className="orbit-card feishu-card" aria-label={t('settings.feishuGroupsTitle')}>
+      <div className="orbit-card-head">
+        <h2 className="orbit-card-title">{t('settings.feishuGroupsTitle')}</h2>
+      </div>
+      <div className="orbit-card-body feishu-fields">
+        <p className="feishu-hint">{t('settings.dingtalkGroupsHint')}</p>
+        {chats.isPending && <Spinner />}
+        {chats.isError && <Alert type="error" title={t('settings.feishuLoadGroupsFailed')} description={chats.error.message} />}
+        {chats.isSuccess && chats.data.routes.length === 0 && <p className="feishu-hint">{t('settings.feishuNoGroupsConnected')}</p>}
+        {chats.isSuccess && chats.data.routes.length > 0 && (
+          <ul className="feishu-groups">
+            {chats.data.routes.map((route) => <GroupRow key={route.id} route={route} workspaceName={nameOf(route.workspaceId)} canManage={canManage} />)}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** Replies and alerts that did not reach the owner, or may not have: DingTalk gives no way to ask, so nothing is sent twice. */
 function UndeliveredSection({ app }: { app: DingTalkAppSettings }) {
   const { t, resolved } = useLocale();
   return (
@@ -287,15 +493,16 @@ function UndeliveredSection({ app }: { app: DingTalkAppSettings }) {
       <div className="orbit-card-body feishu-fields">
         <p className="feishu-hint">{t('settings.dingtalkUndeliveredHint')}</p>
         <ul className="feishu-names">
-          {app.undelivered.map((reply) => (
-            <li key={`${reply.sessionId} ${reply.at}`}>
+          {app.undelivered.map((message) => (
+            <li key={`${message.sessionId} ${message.at}`}>
               <span className="feishu-copy">
-                {reply.sessionTitle === null ? t('settings.dingtalkDeletedSession') : <Link to={`/sessions/${reply.sessionId}`}>{reply.sessionTitle}</Link>}
-                <Badge tone="warning">{reply.state === 'UNKNOWN' ? t('settings.dingtalkDeliveryUnknown') : t('settings.dingtalkNotDelivered')}</Badge>
+                {message.title === null ? t('settings.dingtalkDeletedSession')
+                  : message.sessionId === null ? message.title : <Link to={`/sessions/${message.sessionId}`}>{message.title}</Link>}
+                <Badge tone="warning">{message.state === 'UNKNOWN' ? t('settings.dingtalkDeliveryUnknown') : t('settings.dingtalkNotDelivered')}</Badge>
               </span>
               <span className="feishu-hint">
-                {at(reply.at, resolved)}
-                {reply.error && `. ${reply.error}`}
+                {at(message.at, resolved)}
+                {message.error && `. ${message.error}`}
               </span>
             </li>
           ))}
@@ -390,6 +597,12 @@ function CredentialsForm({
   );
 }
 
+const PERMISSION_DESCRIPTIONS = {
+  qyapi_robot_sendmsg: 'settings.dingtalkSetupStep3PermDesc',
+  'AICard.Instance.Write': 'settings.dingtalkSetupStep3CardPermDesc',
+  qyapi_chat_manage: 'settings.dingtalkSetupStep3GroupPermDesc',
+} as const satisfies Record<(typeof DINGTALK_APP_PERMISSIONS)[number], string>;
+
 /** What to do in DingTalk's developer console, in the order its documentation gives. */
 function SetupSteps() {
   const { t, segments } = useLocale();
@@ -432,7 +645,7 @@ function SetupSteps() {
                       {t('settings.accessTokensCopy')}
                     </Button>
                   </span>
-                  <span className="feishu-hint">{t('settings.dingtalkSetupStep3PermDesc')}</span>
+                  <span className="feishu-hint">{t(PERMISSION_DESCRIPTIONS[name])}</span>
                 </li>
               ))}
             </ul>
@@ -458,14 +671,26 @@ function SetupSteps() {
 
 /**
  * Settings → Integrations → DingTalk: the account's own DingTalk internal app. The Client Secret goes in and never comes
- * back. Nothing announces a change of the connection, so while an app is on the page reads it again every few seconds.
+ * back. Nothing announces a change of the connection, or an approval in another tab, so while an app is on, and while there is
+ * none yet, the page reads it again every few seconds.
  */
 export function DingTalkIntegrationPage() {
   const { t, resolved } = useLocale();
+  const team = useTeam();
+  const qc = useQueryClient();
   const [replacing, setReplacing] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linked = searchParams.get('setup');
+  const [setupCode, setSetupCode] = useState<string | null>(null);
+  // Out of the address bar once read, so a reload does not open a request that was decided meanwhile.
+  useEffect(() => {
+    if (!linked) return;
+    setSetupCode(feishuSetupCodeOf(linked));
+    setSearchParams({}, { replace: true });
+  }, [linked, setSearchParams]);
   const integration = useQuery({
     ...dingtalkIntegrationQuery(),
-    refetchInterval: ({ state: { data } }) => (data?.allowed && data.app?.enabled ? 5_000 : false),
+    refetchInterval: ({ state: { data } }) => (data?.allowed && (!data.app || data.app.enabled) ? 5_000 : false),
   });
   if (integration.isPending) {
     return (
@@ -487,13 +712,18 @@ export function DingTalkIntegrationPage() {
       </div>
     );
   }
-  const { allowed, pausedUntil, app } = integration.data;
+  const { allowed, pausedUntil, app, agentSetupReady } = integration.data;
+  const canManage = !team || roleAtLeast(team.role, 'ADMIN');
+  const canWork = !team || roleAtLeast(team.role, 'MEMBER');
   return (
     <div className="settings-page feishu-page">
       <SettingsHeader
         title={t('settings.pageDingTalk')}
         description={t('settings.dingtalkPageDescription')}
       />
+      {team && !canManage && (
+        <p className="team-admin-only">Only an owner or admin of {team.name} can change {team.name}&apos;s DingTalk app.</p>
+      )}
       {!allowed && (
         <Alert
           type="warning"
@@ -513,12 +743,28 @@ export function DingTalkIntegrationPage() {
           className="feishu-not-allowed"
         />
       )}
-      {app && <AppSummary app={app} allowed={allowed} onReplace={() => setReplacing(true)} />}
-      {app && <OwnerSection app={app} allowed={allowed} />}
+      {canManage && allowed && setupCode && (
+        <DingTalkSetupApprovalCard
+          key={setupCode}
+          code={setupCode}
+          onDone={(updated) => {
+            // A write's answer does not say whether Orbit's agent can run; it did not change.
+            qc.setQueryData(dingtalkIntegrationQuery().queryKey, { ...updated, agentSetupReady });
+            setSetupCode(null);
+            setReplacing(false);
+          }}
+          onCancel={() => setSetupCode(null)}
+        />
+      )}
+      {canManage && allowed && <DingTalkAgentCard app={app} agentSetupReady={agentSetupReady === true} onSelectCode={setSetupCode} />}
+      {app && <AppSummary app={app} allowed={allowed} canManage={canManage} canWork={canWork} onReplace={() => setReplacing(true)} />}
+      {app && <OwnerSection app={app} allowed={allowed} canWork={canWork} />}
+      {app && <GroupsSection canManage={canManage} />}
       {app && app.undelivered.length > 0 && <UndeliveredSection app={app} />}
-      {(!app || replacing) && (
+      {canManage && (!app || replacing) && (
         <CredentialsForm key={app?.clientId ?? 'new'} app={app} allowed={allowed} onDone={app ? () => setReplacing(false) : undefined} />
       )}
+      {canManage && allowed && !app?.ownerStaffId && <DingTalkSetupProgress app={app} staged={setupCode !== null} />}
       <SetupSteps />
     </div>
   );

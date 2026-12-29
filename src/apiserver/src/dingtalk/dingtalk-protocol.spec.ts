@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  DINGTALK_TEST_API_ENV, dingtalkApiOrigin, frameReply, readAnswer, readFrame, readInbound, undeliveredTo,
+  DINGTALK_TEST_API_ENV, dingtalkApiOrigin, frameReply, readAnswer, readCardDelivery, readClick, readFrame, readInbound, undeliveredTo,
 } from './dingtalk-protocol';
 import { DingTalkLinkService } from './dingtalk-link.service';
 import { classify } from './dingtalk-router';
@@ -59,6 +59,30 @@ test('an inbound message: its own msgId, the bot, the kind of chat, and 20001 un
   }
   assert.equal(readInbound({ errCode: 0 }).overQuota, false);
   assert.deepEqual(undeliveredTo({ invalidStaffIdList: ['a'] }), { invalid: ['a'], flowControlled: [] });
+});
+
+test('a click is who DingTalk says clicked, never who the card’s own parameters say', () => {
+  // As recorded (docs/design/dingtalk-bot.md §7.1, answer 1).
+  const value = JSON.stringify({
+    eventId: 'event-1', userId: 'staff-other', corpId: 'corp-other',
+    a2uiEvent: { action: { name: 'allow', context: { userId: 'staff-other' }, surfaceId: 'approval', sourceComponentId: 'allow' } },
+  });
+  const data = { type: 'actionCallback', outTrackId: 'track-1', userIdType: 1, userId: 'staff-a', corpId: 'corp-1', spaceType: 'im', value, content: value };
+  const { sent, ...click } = readClick(data);
+  assert.deepEqual(click, { outTrackId: 'track-1', staffId: 'staff-a', corpId: 'corp-1', action: 'allow' });
+  assert.deepEqual(sent, [JSON.parse(value), JSON.parse(value)]);
+  assert.equal(readClick({ ...data, userId: undefined }).staffId, null);
+  assert.equal(readClick({ ...data, corpId: undefined }).corpId, null);
+  assert.equal(readClick({ ...data, userIdType: 2 }).staffId, null, 'an id of another kind names nobody');
+  assert.deepEqual(readClick('not an object'), { outTrackId: null, staffId: null, corpId: null, action: null, sent: [null, null] });
+  assert.equal(classify({ click: data }), 'CARD_CLICK');
+});
+
+test('a card was delivered only when its one delivery says so', () => {
+  const answer = (deliverResults: unknown) => readCardDelivery({ success: true, result: { deliverResults } });
+  assert.deepEqual(answer([{ success: true, carrierId: 'key-2' }]), { ok: true, carrierId: 'key-2' });
+  assert.deepEqual(answer([{ success: false, errorMsg: 'not a contact' }]), { ok: false, reason: 'not a contact' });
+  assert.deepEqual(answer([]), { ok: false, reason: '' });
 });
 
 test('nothing under NODE_ENV=production reads the variables specs use', () => {

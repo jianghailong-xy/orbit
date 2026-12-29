@@ -52,13 +52,14 @@ struct CollapsedSidebarRail: View {
         let activeAgentID = CollapsedRailLogic.selectedAgentID(for: selection)
 
         VStack(spacing: 0) {
-            // The top 52pt band: the traffic lights and the shell-level sidebar toggle sit on the grey window bar
-            // above the rail; the rail's own items begin at y = 52pt.
+            // The top 56pt band: the traffic lights and the shell-level sidebar toggle sit on the grey window bar
+            // above the rail; the rail's own items begin at y = 56pt.
             Color.clear
                 .frame(maxWidth: .infinity)
                 .frame(height: OrbitTokens.Sidebar.brandHeight)
             ScrollView(.vertical) {
                 VStack(spacing: OrbitTextScale.points(4)) {
+                    AccountSwitchRow(markOnly: true)
 
                     ForEach(sections) { row in
                         let selected = activeSection == row.section
@@ -114,6 +115,7 @@ struct CollapsedSidebarRail: View {
         }
         .frame(width: width)
         .frame(maxHeight: .infinity)
+        .overlay(alignment: .top) { TeamColorLine() }
         .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
         .ignoresSafeArea(.container, edges: .top)
         .sheet(item: $editingWorkspace) { agent in

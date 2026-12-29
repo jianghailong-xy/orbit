@@ -19,6 +19,7 @@ import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.core.realtime.EventTransport
 import io.orbitd.android.core.realtime.OkHttpEventTransport
 import io.orbitd.android.core.realtime.SseFrame
+import io.orbitd.android.core.teams.TeamAccounts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -75,12 +76,15 @@ class AuthSession(
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val eventTransport: EventTransport = OkHttpEventTransport(),
     private val emails: EmailStore? = null,
+    private val lastAccounts: LastAccountStore? = null,
     /** Diagnostics without values: which way a restore went, and the classes of what failed. */
     private val log: (String) -> Unit = {},
 ) : OrbitApi {
     private class Epoch(val server: ServerAddress, dispatcher: CoroutineDispatcher) {
         val job = SupervisorJob()
         val scope = CoroutineScope(job + dispatcher)
+        /** The team it is in; null is the person's own account. */
+        var accountId: String? = null
         var handle: SessionHandle? = null
         var tokens: LoginResponse? = null
         var version = 0L
@@ -91,6 +95,9 @@ class AuthSession(
     private val revocations = CoroutineScope(SupervisorJob() + dispatcher)
     private val mutableState = MutableStateFlow<AuthState>(AuthState.Restoring)
     val state: StateFlow<AuthState> = mutableState.asStateFlow()
+    private val mutableLost = MutableStateFlow<SessionHandle?>(null)
+    /** A handle whose team answered that the person is not in it (any more): what to leave it on. */
+    val lostAccount: StateFlow<SessionHandle?> = mutableLost.asStateFlow()
     private var epoch: Epoch? = null
     private var initialized = false
 
@@ -120,6 +127,7 @@ class AuthSession(
                         server = savedServer
                         instances.save(savedServer.value)
                         val next = Epoch(savedServer, dispatcher)
+                        next.accountId = lastAccount(savedServer, stored.credentials.user.id)
                         epoch = next
                         activateLocked(next, stored.credentials)
                         log("restore: stored session restored on attempt $attempt")
@@ -186,6 +194,46 @@ class AuthSession(
     suspend fun loginWithGoogleTicket(server: ServerAddress, ticket: String, codeVerifier: String): SessionHandle =
         signIn(server, listOf("google", "exchange"), Wire.json.encodeToString(GoogleExchangeRequest(ticket, codeVerifier)))
 
+    /**
+     * Puts another of the person's accounts on screen (docs/team-design.md §3): [accountId] is a team, or null their own. The same
+     * sign-in under a new handle, so what was read or asked in the account left lands nowhere, and what this device keeps of it stays
+     * where it was. A token rotation under way is waited for: its answer is the only copy of the next refresh token.
+     */
+    suspend fun switchAccount(handle: SessionHandle, accountId: String?): SessionHandle = withContext(NonCancellable) {
+        var opened: SessionHandle? = null
+        while (opened == null) {
+            val rotation = lock.withLock {
+                val old = current(handle)
+                val under = old.refreshing?.second?.takeIf { it.isActive }
+                if (accountId == old.accountId) opened = handle
+                else if (under == null) {
+                    val tokens = old.tokens!!
+                    try { lastAccounts?.save(old.server.value, tokens.user.id, accountId) } catch (_: SecureStorageException) {}
+                    val next = Epoch(old.server, dispatcher)
+                    next.accountId = accountId
+                    epoch = next
+                    old.tokens = null
+                    opened = activateLocked(next, tokens)
+                    old.job.cancel(SessionChanged())
+                }
+                under
+            }
+            if (opened == null) rotation?.join()
+        }
+        opened!!
+    }
+
+    /** Leaves a team the person is no longer in for their own account, keeping nothing read of it on this device. */
+    suspend fun leaveAccount(handle: SessionHandle): SessionHandle {
+        val own = switchAccount(handle, null)
+        if (own !== handle) withContext(NonCancellable) { lock.withLock { data.clear(handle.account) } }
+        return own
+    }
+
+    /** The team this person was last in on [server]; a store that fails costs the way back there, never the sign-in. */
+    private suspend fun lastAccount(server: ServerAddress, userId: String): String? =
+        try { lastAccounts?.load(server.value, userId) } catch (_: SecureStorageException) { null }
+
     private suspend fun signIn(server: ServerAddress, operation: List<String>, body: String, email: String? = null): SessionHandle {
         val next = withContext(NonCancellable) {
             lock.withLock {
@@ -208,6 +256,7 @@ class AuthSession(
                     credentials.save(StoredSession(server.value, tokens))
                     // The prefill is a convenience: a store that fails costs it, never the sign-in.
                     if (email != null) try { emails?.save(server.value, email) } catch (_: SecureStorageException) {}
+                    next.accountId = lastAccount(server, tokens.user.id)
                     activateLocked(next, tokens)
                 }
             }
@@ -251,7 +300,8 @@ class AuthSession(
                 requireCurrent(current)
                 current.tokens!! to current.version
             }
-            var response = transport.execute(HttpRequest(current.server, request, clientVersion, first.accessToken))
+            val account = request.account.of(current.accountId)
+            var response = transport.execute(HttpRequest(current.server, request, clientVersion, first.accessToken, account))
             lock.withLock { requireCurrent(current) }
             if (response.status == 401) {
                 refresh(current, version)
@@ -259,7 +309,7 @@ class AuthSession(
                     requireCurrent(current)
                     current.tokens!! to current.version
                 }
-                response = transport.execute(HttpRequest(current.server, request, clientVersion, fresh.accessToken))
+                response = transport.execute(HttpRequest(current.server, request, clientVersion, fresh.accessToken, account))
                 withContext(NonCancellable) {
                     lock.withLock {
                         requireCurrent(current)
@@ -272,7 +322,10 @@ class AuthSession(
                 }
             }
             lock.withLock { requireCurrent(current) }
-            response.requireSuccess()
+            try { response.requireSuccess() } catch (error: ApiError) {
+                if (account != null && account == current.accountId && TeamAccounts.lostAccount(error)) mutableLost.value = handle
+                throw error
+            }
         }
     }
 
@@ -293,7 +346,7 @@ class AuthSession(
         owned(current) {
             var opened = false
             suspend fun consume(token: String) = eventTransport.stream(
-                HttpRequest(current.server, request, clientVersion, token),
+                HttpRequest(current.server, request, clientVersion, token, request.account.of(current.accountId)),
                 { lock.withLock { requireCurrent(current) }; opened = true; onOpen() },
                 { frame -> lock.withLock { requireCurrent(current) }; onFrame(frame) },
             )
@@ -370,7 +423,7 @@ class AuthSession(
             body = body.encodeToByteArray()), clientVersion))
 
     private fun activateLocked(current: Epoch, tokens: LoginResponse): SessionHandle {
-        val handle = SessionHandle(AccountKey(current.server.value, tokens.user.id))
+        val handle = SessionHandle(AccountKey(current.server.value, tokens.user.id, current.accountId))
         current.tokens = tokens
         current.handle = handle
         mutableState.value = AuthState.SignedIn(handle, tokens.user)
