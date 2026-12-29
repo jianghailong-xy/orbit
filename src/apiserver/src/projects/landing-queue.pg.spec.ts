@@ -423,7 +423,11 @@ test('ready landings of one repository and branch queue, and land one at a time'
         if (n % 3 === 0) await cancel(one).catch((error: unknown) => assert.ok(error instanceof ConflictException));
       }));
       const deadline = Date.now() + 60_000;
-      while ((await landing(line)).length + (await queued(line)).length > 0) {
+      // One read of both states: a candidate moving from queued to landing between two reads is in neither.
+      const left = () => prisma.projectLandingCandidate.count({
+        where: { serialKey: line.serialKey, state: { in: ['QUEUED_TO_LAND', 'LANDING'] } },
+      });
+      while (await left() > 0) {
         assert.ok(Date.now() < deadline, `nothing is left behind (${warnings.join('; ')})`);
         await delay(20);
       }

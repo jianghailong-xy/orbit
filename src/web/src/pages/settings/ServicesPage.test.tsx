@@ -2,9 +2,12 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServiceBackupList, ServiceBackupView, ServiceComponentView, ServiceState, ServiceView } from '../../api';
+import { SettingsLayout } from '../../components/settings';
+import { GuideProvider, useGuide } from '../../lib/guide';
+import { HelpDrawerProvider } from '../../lib/helpDrawer';
 import payloads from '../../test/servicePayloads.json';
 
 const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() };
@@ -93,7 +96,9 @@ async function open(initialSelectedId: string | null = null): Promise<void> {
   await act(async () => {
     root!.render(
       <MemoryRouter initialEntries={['/settings/apps']}>
-        <QueryClientProvider client={client}><ServicesSettingsPage initialSelectedId={initialSelectedId} /></QueryClientProvider>
+        <QueryClientProvider client={client}>
+          <main className="settings-shell"><ServicesSettingsPage initialSelectedId={initialSelectedId} /></main>
+        </QueryClientProvider>
       </MemoryRouter>,
     );
   });
@@ -303,7 +308,7 @@ describe('Settings → Apps: one app', () => {
     services = [wikids(over)];
     await open('wikids');
     expect(body()).toContain(text);
-    expect(document.body.querySelector('.service-drawer-title .service-state-badge')?.textContent).toBe(badge);
+    expect(document.body.querySelector('.app-panel-title .service-state-badge')?.textContent).toBe(badge);
     expect(button('Stop app')).toBeTruthy();
   });
 
@@ -670,4 +675,148 @@ describe('Settings → Apps: disk', () => {
       await press('Grow disk and restart');
       expect(document.body.querySelector('.app-dialog .app-form-error')?.textContent).toBe(message);
     });
+});
+
+describe('Settings → Apps: the side panel', () => {
+  let width = 1600;
+  let toggleGuide: () => void;
+  const GuideKey = () => { toggleGuide = useGuide().toggleGuide; return null; };
+  const panel = () => document.body.querySelector<HTMLElement>('.app-panel')!;
+  const row = (id: string) => container!.querySelector<HTMLElement>(`.service-list-row[data-service-id="${id}"]`)!;
+  const click = async (el: HTMLElement) => { await act(async () => { el.click(); }); await settle(); };
+  const key = async (name: string) => {
+    await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })); });
+    await settle();
+  };
+
+  /** The page in the real Settings window, with Help and the guide beside it. */
+  async function openWindow(): Promise<void> {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={['/settings/apps']}>
+          <QueryClientProvider client={client}>
+            <HelpDrawerProvider>
+              <GuideProvider>
+                <GuideKey />
+                <Routes>
+                  <Route path="/settings" element={<SettingsLayout />}><Route path="apps" element={<ServicesSettingsPage />} /></Route>
+                  <Route path="*" element={<p>Left Settings</p>} />
+                </Routes>
+              </GuideProvider>
+            </HelpDrawerProvider>
+          </QueryClientProvider>
+        </MemoryRouter>,
+      );
+    });
+    await settle();
+  }
+
+  beforeEach(() => {
+    width = 1600;
+    localStorage.clear();
+    services = [wikids({ purpose: 'Learning games for children.' }), wikids({ id: 'other', name: 'other', purpose: null })];
+    vi.stubGlobal('innerWidth', width);
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: width <= Number(/max-width: ([\d.]+)px/.exec(query)?.[1] ?? 0), media: query, addEventListener: () => {}, removeEventListener: () => {},
+    }));
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('settings-shell') ? width : 0;
+    });
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('docks beside the list, with nothing dimmed, and turns to another app in place', async () => {
+    await openWindow();
+    await click(row('wikids'));
+    expect(panel().parentElement).toBe(container!.querySelector('.settings-shell'));
+    expect(panel().classList.contains('panel')).toBe(true);
+    expect(document.body.querySelector('.orbit-overlay-backdrop, [role="dialog"]')).toBeNull();
+    expect(panel().querySelector('.app-panel-title')?.textContent).toBe('wikidsHealthy');
+    expect(panel().querySelector('.session-folder-workspace')?.textContent).toBe('Learning games for children.');
+    expect(document.activeElement).toBe(panel());
+
+    const handle = document.body.querySelector<HTMLElement>('[role="separator"][aria-label="Resize app details"]')!;
+    expect(handle.nextElementSibling).toBe(panel());
+    await act(async () => { handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })); });
+    expect(panel().style.width).toBe('488px');
+
+    await click(row('other'));
+    expect(document.body.querySelectorAll('.app-panel')).toHaveLength(1);
+    expect(panel().getAttribute('aria-label')).toBe('other');
+    expect(panel().querySelector('.session-folder-workspace')).toBeNull();
+    expect(panel().style.width).toBe('488px');
+  });
+
+  it.each([[1000, 'side-panel--over'], [390, 'side-panel--page']])('at %i px it is SidePanel’s %s', async (w, surface) => {
+    width = w;
+    vi.stubGlobal('innerWidth', w);
+    await openWindow();
+    await click(row('wikids'));
+    expect(panel().classList.contains(surface)).toBe(true);
+    expect(document.body.querySelector('[aria-label="Resize app details"]')).toBeNull();
+  });
+
+  it('closes with ✕ and with Esc, focus going back to the app’s row, and Esc does not leave Settings', async () => {
+    await openWindow();
+    await click(row('wikids'));
+    await press('Close', panel());
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(row('wikids'));
+    await click(row('other'));
+    await key('Escape');
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(row('other'));
+    expect(body()).not.toContain('Left Settings');
+  });
+
+  it('gives Esc to a dialog over it first', async () => {
+    await openWindow();
+    await click(row('wikids'));
+    for (const [open, title] of [['Grow…', 'Grow'], ['Go back to this', 'Go back to version 13?'], ['Delete…', 'Delete wikids']]) {
+      await press(open, panel());
+      expect(document.body.querySelector('[role="dialog"], [role="alertdialog"]')?.textContent).toContain(title);
+      await key('Escape');
+      expect(document.body.querySelector('[role="dialog"], [role="alertdialog"]')).toBeNull();
+      expect(panel()).toBeTruthy();
+    }
+    await key('Escape');
+    expect(panel()).toBeNull();
+  });
+
+  it.each([
+    ['Help', '.help-drawer', () => key('?')],
+    ['the guide', '.guide-panel', () => act(async () => toggleGuide())],
+  ])('gives its place to %s, and comes back as it was', async (_what, selector, toggle) => {
+    await openWindow();
+    await click(row('wikids'));
+    await press('Add a variable to web');
+    await type('Variable name', 'HALF_TYPED');
+    (document.activeElement as HTMLElement | null)?.blur();
+
+    await toggle();
+    await settle();
+    const other = document.body.querySelector<HTMLElement>(selector)!;
+    expect(panel().contains(other)).toBe(true);
+    expect(document.body.querySelectorAll('.settings-shell > aside')).toHaveLength(1);
+    expect(panel().querySelector<HTMLElement>('.app-panel-view')!.hidden).toBe(true);
+    expect(button('Back to wikids', other)).toBeTruthy();
+
+    await key('Escape');
+    expect(document.body.querySelector(selector)).toBeNull();
+    expect(panel().querySelector<HTMLElement>('.app-panel-view')!.hidden).toBe(false);
+    expect(field('Variable name').value).toBe('HALF_TYPED');
+
+    // An app chosen in the list, the same one or another, comes to the front.
+    for (const id of ['wikids', 'other']) {
+      await toggle();
+      await settle();
+      await click(row(id));
+      expect(document.body.querySelector(selector)).toBeNull();
+      expect(panel().getAttribute('aria-label')).toBe(id);
+    }
+  });
 });

@@ -860,10 +860,268 @@
   color: var(--accent, #2563eb);
 }
 
+/* The details popup (board docs/mocks/landing-details-dialog): no taller than the window, its head and foot
+   in place while the checks and the review scroll between them. The card's own head is its title. */
+.orbit-dialog-viewport:has(> .candidate-details-dialog) { padding: 24px 0; }
+
+.candidate-details-dialog.orbit-overlay:not([hidden]) {
+  --surface: var(--bg-raised);
+  --text: var(--text-1);
+  --accent: var(--brand-strong);
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 48px);
+  padding: 0;
+  overflow: hidden;
+}
+
+.candidate-details-dialog > .orbit-overlay-header { margin: 0; }
+
+.candidate-details-dialog > .orbit-overlay-header > .orbit-overlay-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.candidate-details-dialog > .orbit-overlay-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
 .candidate-details-dialog .candidate-receipt-card {
   border: none;
+  border-radius: 0;
   box-shadow: none;
+  padding: 0 24px;
+  background: var(--surface);
+}
+
+.candidate-details-dialog .candidate-receipt-head,
+.candidate-details-dialog .candidate-receipt-foot {
+  position: sticky;
+  z-index: 2;
+  margin: 0 -24px;
+  padding: 12px 24px;
+  background: var(--surface);
+}
+
+.candidate-details-dialog .candidate-receipt-head {
+  top: 0;
+  padding: 16px 56px 14px 24px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.candidate-details-dialog .candidate-receipt-head > .candidate-stage-strip { flex-basis: 100%; }
+.candidate-details-dialog .candidate-receipt-title { font-size: 16px; }
+.candidate-details-dialog .candidate-receipt-foot { bottom: 0; }
+
+.candidate-section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.candidate-section-head > strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.candidate-section-head > .candidate-link-btn { margin-left: auto; }
+
+.candidate-checks-bar {
+  display: flex;
+  gap: 3px;
+  margin: 8px 0 10px;
+}
+
+.candidate-checks-bar > i {
+  flex: 1;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--bg-hover-strong);
+}
+
+.candidate-checks-bar > .is-passed { background: var(--success-solid); }
+.candidate-checks-bar > .is-running { background: var(--brand); }
+.candidate-checks-bar > .is-failed { background: var(--error); }
+.candidate-checks-bar > .is-decision { background: var(--warning-solid); }
+.candidate-checks-bar > .is-on-main { background: var(--text-3); }
+
+.candidate-step-row.is-line {
+  display: block;
   padding: 0;
+}
+
+.candidate-step-line {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 37px;
+  padding: 6px 12px;
+}
+
+.candidate-step-line:hover { background: var(--bg-hover); }
+.candidate-step-line > .candidate-step-glyph { margin-top: 0; }
+
+.candidate-step-toggle {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  color: var(--text-1);
+  cursor: pointer;
+}
+
+/* The whole line presses its name; the line's own links stay above it. */
+.candidate-step-toggle::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.candidate-step-toggle:focus-visible { outline: none; }
+
+.candidate-step-toggle:focus-visible::after {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+.candidate-step-line .candidate-link-btn {
+  position: relative;
+  z-index: 1;
+  white-space: nowrap;
+}
+
+.candidate-step-line > .candidate-step-right {
+  margin-left: auto;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.candidate-step-chevron {
+  width: 10px;
+  color: var(--text-3);
+}
+
+.is-group .candidate-step-toggle { flex: none; }
+
+.candidate-group-names {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.candidate-group-steps {
+  padding-left: 24px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+}
+
+.candidate-group-steps:last-child { border-bottom: none; }
+
+.candidate-step-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 0 12px 10px 35px;
+}
+
+.candidate-step-body.candidate-step-sub,
+.candidate-step-said {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.candidate-step-said {
+  font-size: 12.5px;
+  color: var(--text-1);
+}
+
+.candidate-step-command {
+  align-self: stretch;
+  max-height: 220px;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-base);
+  color: var(--text-1);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.candidate-review > p {
+  margin: 6px 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+
+.candidate-review > p.is-clamped {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.candidate-review-findings {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.candidate-review-findings > li {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-subtle);
+  overflow-wrap: anywhere;
+}
+
+.candidate-review-findings strong {
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+[data-theme='dark'] .candidate-details-dialog .candidate-status-pill.is-running,
+[data-theme='dark'] .candidate-details-dialog .candidate-stage-pill.is-active { color: var(--brand-strong); }
+[data-theme='dark'] .candidate-details-dialog .candidate-status-pill.is-landed,
+[data-theme='dark'] .candidate-details-dialog .candidate-stage-pill.is-done,
+[data-theme='dark'] .candidate-details-dialog .candidate-tree-seal { color: var(--success); }
+[data-theme='dark'] .candidate-details-dialog .candidate-status-pill.is-failed,
+[data-theme='dark'] .candidate-details-dialog .candidate-stage-pill.is-failed,
+[data-theme='dark'] .candidate-details-dialog .candidate-step-sub.is-error { color: var(--error); }
+[data-theme='dark'] .candidate-details-dialog .candidate-step-kind.is-agent { color: var(--guide-strong); }
+
+@media (max-width: 767px) {
+  .orbit-dialog-viewport:has(> .candidate-details-dialog) { padding: 0; }
+  .candidate-details-dialog.orbit-overlay:not([hidden]) { max-height: calc(100dvh - 16px); }
+  .candidate-details-dialog .candidate-receipt-card { padding: 0 16px; }
+  .candidate-details-dialog .candidate-receipt-head,
+  .candidate-details-dialog .candidate-receipt-foot { margin: 0 -16px; padding-left: 16px; }
+  .candidate-details-dialog .candidate-receipt-foot { padding-right: 16px; }
 }
 
 /* LandingFixCard agent check screenshots */

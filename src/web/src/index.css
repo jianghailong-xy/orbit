@@ -8280,8 +8280,9 @@ button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
    row of controls pinned to its foot (`.composer-toolbar`), so the text grows upward and never
    moves the `+` or Send. 24px corners, and 24px is also where everything inside starts: the
    corner's curve meets the straight edge 24px in, and the thumbnails, the text and the `+`'s left
-   arm all begin on that line (see `.composer-field` and `.composer-toolbar`). Focus deepens
-   the rim instead of turning it blue: the only coloured rim a composer has is shell mode's.
+   arm all begin on that line (see `.composer-field` and `.composer-toolbar`). Focus leaves
+   the rim as it is, so two composers side by side (a session's and the Assistant's) always match:
+   the caret says where typing goes, and the only rim that differs is shell mode's.
    Its edge is the panels' (docs/mocks/composer-shadow, option 3): the subtle rim and the panel
    elevation, which is no shadow below the drawer breakpoint, where `--panel-shadow` is unset. */
 .composer-box {
@@ -8294,19 +8295,10 @@ button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
   box-shadow: var(--panel-shadow);
   transition: border-color 0.15s;
 }
-.composer-box:focus-within,
-/* Its `+`, its model control or one of its pickers open: focus is in that control's popup, still the
-   box's own, so the box keeps the rim it had when the control was pressed. */
-.composer-box:has(.composer-attach-btn[data-popup-open], .composer-model-chip[data-popup-open], .orbit-select[data-open]) {
-  border-color: color-mix(in srgb, var(--text-1) 28%, var(--border));
-}
-/* `!cmd` shell mode: the whole box reads as a command line, not a message box. Unlike the
-   focus rim above this holds whether or not the composer is focused — the mode is a property
-   of the draft, so clicking away and back must not make it look like an ordinary message
-   again. Listed after :focus-within (equal specificity) so it wins over the focused rim. */
-.composer-box-shell,
-.composer-box-shell:focus-within,
-.composer-box-shell:has(.composer-model-chip[data-popup-open], .orbit-select[data-open]) {
+/* `!cmd` shell mode: the whole box reads as a command line, not a message box. This holds whether
+   or not the composer is focused — the mode is a property of the draft, so clicking away and back
+   must not make it look like an ordinary message again. */
+.composer-box-shell {
   border-color: var(--error);
 }
 /* The messages nothing has read yet (PendingTray), one row each (docs/mocks/steer-tray): the band's
@@ -8693,8 +8685,8 @@ button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
   -webkit-text-fill-color: var(--text-1);
 }
 /* A borderless textarea has its own brand-coloured `:focus-visible` outline. Inside the composer
-   that paints a second blue ring around the textarea, nested inside the box's own `:focus-within`
-   border — one focus affordance, drawn twice. The box border stays; this one goes. */
+   that paints a blue ring around the textarea, nested inside the box's own border. The composer
+   shows focus by its caret alone, so this one goes. */
 .composer-field textarea.orbit-textarea:focus-visible {
   outline: none;
 }
@@ -35916,13 +35908,13 @@ td > .routing-report-tier + .model-routing-flag {
   .app-shell > .task-detail-panel.panel,
   .app-shell > .project-task-slot,
   .settings-shell:not(.settings-shell--narrow) > .settings-main,
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel, .app-panel),
   .app-shell > .app-html-column {
     margin: var(--panel-gap) var(--panel-gap) var(--panel-gap) 0;
   }
   .app-shell > .task-detail-panel.panel,
   .app-shell > .project-task-slot,
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel, .app-panel),
   .app-shell > .app-html-column {
     height: auto;
   }
@@ -35931,7 +35923,7 @@ td > .routing-report-tier + .model-routing-flag {
     min-height: 0;
   }
   .app-shell :is(.help-drawer, .guide-panel),
-  .settings-shell:not(.settings-shell--narrow) > :is(.help-drawer, .guide-panel),
+  .settings-shell:not(.settings-shell--narrow) > :is(.help-drawer, .guide-panel, .app-panel),
   .app-shell > .app-html-column {
     overflow: hidden;
   }
@@ -35988,6 +35980,7 @@ td > .routing-report-tier + .model-routing-flag {
     background: none;
     box-shadow: none;
   }
+  .settings-shell .app-panel.is-task-host > .session-project-task-host > :is(.help-drawer, .guide-panel),
   .app-shell :is(.session-col, .app-html-column).is-task-host.panel--float > .session-project-task-host > :is(.help-drawer, .guide-panel) {
     border: 0;
     border-radius: 0;
@@ -36010,7 +36003,7 @@ td > .routing-report-tier + .model-routing-flag {
   padding: 0;
   overflow: hidden;
 }
-.app-shell .session-project-task-host {
+:is(.app-shell, .settings-shell) .session-project-task-host {
   display: flex;
   flex: 1;
   min-height: 0;

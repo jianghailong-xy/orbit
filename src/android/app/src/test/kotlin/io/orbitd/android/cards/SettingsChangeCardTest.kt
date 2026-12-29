@@ -121,6 +121,10 @@ class SettingsChangeCardTest {
         posted("apply-settings")
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("$tag:undo", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         node("outcome").assertTextEquals("✓ Changed 3 settings")
+        compose.onAllNodesWithTag("$tag:why", useUnmergedTree = true).assertCountEquals(0)
+        node("details-toggle").performClick()
+        node("row:defaultPermissionMode").assertExists()
+        node("why").assertExists()
         compose.onAllNodesWithTag("$tag:primary", useUnmergedTree = true).assertCountEquals(0)
         node("undo").performClick()
         compose.waitUntil(10_000) { fixture.calls.any { it.method == "PATCH" && it.path == "/api/users/me/preferences" } }
@@ -167,6 +171,10 @@ class SettingsChangeCardTest {
         posted("decline")
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("$tag:outcome", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         node("outcome").assertTextEquals("Declined")
+        compose.onAllNodesWithTag("$tag:why", useUnmergedTree = true).assertCountEquals(0)
+        node("details-toggle").performClick()
+        node("row:defaultPermissionMode").assertExists()
+        node("why").assertExists()
     }
 
     @Test fun keepItClosesTheDeclineForm() {

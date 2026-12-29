@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from 'react';
-import { CopyOutlined, ExportOutlined, LockOutlined } from '@ant-design/icons';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { CloseOutlined, CopyOutlined, ExportOutlined, LockOutlined } from '@ant-design/icons';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   deleteService, getServiceLogs, restartService, restoreService, rollbackService, setServiceVisibility, startService, stopService,
@@ -8,12 +9,18 @@ import {
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
-import { Drawer } from '../../components/ui/Drawer';
 import { Popconfirm } from '../../components/ui/Popconfirm';
+import { SidePanel } from '../../components/ui/SidePanel';
 import { Switch } from '../../components/ui/Switch';
+import { NARROW_SETTINGS_QUERY } from '../../components/settings/SettingsLayout';
 import { copyText } from '../../lib/clipboard';
 import { formatBinarySize } from '../../lib/drive';
+import { PANEL_BREAKPOINT, useSideFit } from '../../lib/panelLayout';
+import { useRightSlot, useSlotOccupant } from '../../lib/rightSlot';
+import { savedSidebarWidth } from '../../lib/sidebarWidth';
 import { useToast } from '../../lib/toast';
+import { useMediaQuery } from '../../lib/useMediaQuery';
+import { usePanelWidth } from '../../lib/usePanelWidth';
 import { AppConfiguration } from './AppConfiguration';
 import { DeleteDialog, GrowDiskDialog, RestoreDialog } from './AppDialogs';
 import { Fact, filePaths } from './appFacts';
@@ -27,15 +34,25 @@ const LIVE_LOG_STATES = new Set<ServiceState>(['PROVISIONING', 'DEPLOYING', 'RUN
 const SETTLED_STATES = new Set<ServiceState>(['RUNNING', 'STOPPED', 'FAILED', 'CRASH_LOOP']);
 /** Lines of each component when all are shown together, and of one shown alone. */
 const LOG_TAIL = { all: 50, one: 200 };
+const PANEL_WIDTH = { key: 'orbit.appPanelWidth', initial: 480, min: 360, max: 800 };
+/** What the list keeps beside the panel. */
+const KEEP_MAIN = 360;
+/** Something drawn over the page that takes Esc for itself. */
+const OVERLAY = '[role="dialog"], [role="alertdialog"], [aria-modal="true"], [role="menu"], [role="listbox"]';
 
 interface Props {
   service: ServiceView;
+  /** The Settings window, whose row the panel is a column of. */
+  shell: HTMLElement;
   onClose: () => void;
+  /** Another panel took the right-hand slot. */
+  onEvict: () => void;
   onChanged: () => Promise<void>;
   onDeleted: () => void;
 }
 
-export function AppDrawer({ service, onClose, onChanged, onDeleted }: Props) {
+/** One app's details, in the window's one right-hand panel: beside the list where it fits, else over it. */
+export function AppPanel({ service, shell, onClose, onEvict, onChanged, onDeleted }: Props) {
   const toast = useToast();
   const [dialog, setDialog] = useState<'restore' | 'undo' | 'delete' | 'grow' | 'return' | null>(null);
   const close = () => setDialog(null);
@@ -57,35 +74,89 @@ export function AppDrawer({ service, onClose, onChanged, onDeleted }: Props) {
     <Button size="small" disabled={busy} loading={action.isPending && action.variables === kind} onClick={() => action.mutate(kind)}>{label}</Button>
   );
 
-  return (
-    <Drawer open onClose={onClose} width={640}
-      title={<span className="service-drawer-title"><span>{service.name}</span><AppStateBadge service={service} /></span>}>
-      <div className="service-drawer-body" data-service-id={service.id}>
-        {service.purpose && <p className="service-drawer-purpose">{service.purpose}</p>}
-        <Progress service={service} />
-        {problem && <Alert type={problem.tone === 'danger' ? 'error' : 'warning'} title={problem.text} />}
-        <DeployFailure service={service} />
-        {restore?.state === 'FAILED' && restore.endedAt && Date.now() - Date.parse(restore.endedAt) < WEEK && (
-          <Alert type="warning" title="The last restore failed" description={`${restore.failure ?? ''} The app’s data was not changed.`.trim()} />
-        )}
+  const { width, resizing, handleProps } = usePanelWidth({
+    ...PANEL_WIDTH, edge: 'left',
+    keepBeside: (handle) => {
+      const main = handle?.previousElementSibling?.clientWidth;
+      const panel = handle?.nextElementSibling?.clientWidth;
+      return main && panel ? Math.max(PANEL_WIDTH.initial, main + panel - KEEP_MAIN) : Infinity;
+    },
+  });
+  const fit = useSideFit(shell, { width: PANEL_WIDTH.initial, keepMain: savedSidebarWidth() + KEEP_MAIN, dockAt: PANEL_BREAKPOINT.desktop });
+  const phone = useMediaQuery(NARROW_SETTINGS_QUERY);
+  const mode = phone ? 'phone' : fit;
 
-        <Address service={service} onChanged={onChanged} />
-        <Components service={service} />
-        <Backups service={service} canRestore={settled} onRestore={() => setDialog('restore')} onUndo={() => setDialog('undo')} />
-        <Disk service={service} canGrow={settled} onGrow={() => setDialog('grow')} />
-        <Versions service={service} canReturn={settled} onReturn={() => setDialog('return')} />
-        <Logs service={service} />
-        <AppConfiguration service={service} onChanged={onChanged} onRestart={() => action.mutate('restart')} restarting={action.isPending} />
+  // Help and the guide draw in this panel's place, and closing them comes back to it as it was left.
+  const [slotHost, setSlotHost] = useState<HTMLDivElement | null>(null);
+  const { top } = useRightSlot();
+  const hosting = top !== undefined && top.id !== 'app';
+  useSlotOccupant('app', true, onEvict, service.name, slotHost ?? undefined);
 
-        <section className="service-drawer-section" data-section="controls">
-          <div className="service-drawer-heading">Controls</div>
-          <div className="service-drawer-actions">
-            {button('start', 'Start app', ['STOPPED', 'FAILED', 'CRASH_LOOP', 'AWAITING_SECRETS'])}
-            {button('stop', 'Stop app', ['RUNNING', 'DEPLOYING', 'PROVISIONING', 'QUEUED', 'CRASH_LOOP'])}
-            {button('restart', 'Restart app', ['RUNNING', 'DEPLOYING', 'CRASH_LOOP'])}
-            <Button size="small" danger disabled={busy} onClick={() => setDialog('delete')}>Delete…</Button>
+  // Esc closes the panel however it stands. Read in the capture phase, as Help's is: Settings' own Esc leaves Settings,
+  // and a dialog over the panel is still there to take the key for itself.
+  const latestClose = useRef(onClose);
+  latestClose.current = onClose;
+  useEffect(() => {
+    if (hosting) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || document.querySelector(OVERLAY)) return;
+      event.preventDefault();
+      latestClose.current();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [hosting]);
+
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => panel.current?.focus({ preventScroll: true }), []);
+
+  return createPortal(
+    <SidePanel
+      ref={panel}
+      tabIndex={-1}
+      mode={mode}
+      width={mode === 'docked' ? width : mode === 'over' ? PANEL_WIDTH.initial : undefined}
+      resize={{ handleProps: { ...handleProps, 'aria-label': 'Resize app details', className: `help-panel-resizer${resizing ? ' resizing' : ''}` } }}
+      className={`app-panel${hosting ? ' is-task-host' : ''}`}
+      label={hosting ? undefined : service.name}
+    >
+      {hosting && <div className="session-project-task-host" ref={setSlotHost} />}
+      <div className="app-panel-view" hidden={hosting}>
+        <header className="session-col-head session-folder-head app-panel-head">
+          <span className="session-folder-titles">
+            <span className="app-panel-title"><span className="session-folder-title">{service.name}</span><AppStateBadge service={service} /></span>
+            {service.purpose && <span className="session-folder-workspace">{service.purpose}</span>}
+          </span>
+          <button type="button" className="session-folder-back session-project-page-close" aria-label="Close" onClick={onClose}><CloseOutlined /></button>
+        </header>
+        <div className="session-col-list autohide-scrollbar">
+          <div className="app-panel-body" data-service-id={service.id}>
+            <Progress service={service} />
+            {problem && <Alert type={problem.tone === 'danger' ? 'error' : 'warning'} title={problem.text} />}
+            <DeployFailure service={service} />
+            {restore?.state === 'FAILED' && restore.endedAt && Date.now() - Date.parse(restore.endedAt) < WEEK && (
+              <Alert type="warning" title="The last restore failed" description={`${restore.failure ?? ''} The app’s data was not changed.`.trim()} />
+            )}
+
+            <Address service={service} onChanged={onChanged} />
+            <Components service={service} />
+            <Backups service={service} canRestore={settled} onRestore={() => setDialog('restore')} onUndo={() => setDialog('undo')} />
+            <Disk service={service} canGrow={settled} onGrow={() => setDialog('grow')} />
+            <Versions service={service} canReturn={settled} onReturn={() => setDialog('return')} />
+            <Logs service={service} />
+            <AppConfiguration service={service} onChanged={onChanged} onRestart={() => action.mutate('restart')} restarting={action.isPending} />
+
+            <section className="app-panel-section" data-section="controls">
+              <div className="app-panel-heading">Controls</div>
+              <div className="app-panel-actions">
+                {button('start', 'Start app', ['STOPPED', 'FAILED', 'CRASH_LOOP', 'AWAITING_SECRETS'])}
+                {button('stop', 'Stop app', ['RUNNING', 'DEPLOYING', 'PROVISIONING', 'QUEUED', 'CRASH_LOOP'])}
+                {button('restart', 'Restart app', ['RUNNING', 'DEPLOYING', 'CRASH_LOOP'])}
+                <Button size="small" danger disabled={busy} onClick={() => setDialog('delete')}>Delete…</Button>
+              </div>
+            </section>
           </div>
-        </section>
+        </div>
       </div>
 
       {dialog === 'restore' && <RestoreDialog service={service} onClose={close} onDone={onChanged} />}
@@ -114,7 +185,8 @@ export function AppDrawer({ service, onClose, onChanged, onDeleted }: Props) {
         confirmText="Go back"
         onConfirm={async () => { await rollbackService(service.id); await onChanged(); }}
       />
-    </Drawer>
+    </SidePanel>,
+    shell,
   );
 }
 
@@ -163,29 +235,29 @@ function Address({ service, onChanged }: Pick<Props, 'service' | 'onChanged'>) {
   const isPublic = service.visibility === 'public';
   const noBackups = service.backup.state === 'OFF';
   return (
-    <section className="service-drawer-section" data-section="address">
-      <div className="service-drawer-heading">Address & access</div>
-      {!url ? <p className="service-drawer-muted">This app has no address. Only its own components can reach it.</p> : (
+    <section className="app-panel-section" data-section="address">
+      <div className="app-panel-heading">Address & access</div>
+      {!url ? <p className="app-panel-muted">This app has no address. Only its own components can reach it.</p> : (
         <>
-          <div className="service-drawer-url-row">
-            <a className="service-drawer-url" href={url} target="_blank" rel="noreferrer">{url} <ExportOutlined /></a>
+          <div className="app-panel-url-row">
+            <a className="app-panel-url" href={url} target="_blank" rel="noreferrer">{url} <ExportOutlined /></a>
             <Button size="small" icon={<CopyOutlined />}
               onClick={() => void copyText(url).then((ok) => (ok ? toast.success('Address copied') : toast.error("Couldn't copy the address")))}>
               Copy
             </Button>
           </div>
-          <div className="service-drawer-vis-row">
+          <div className="app-panel-vis-row">
             <span>{isPublic ? publicLabel(service) : 'Only you, signed in to Orbit'}</span>
             <Switch aria-label="Public" checked={isPublic} loading={visibility.isPending} disabled={service.publicBlocked}
               onCheckedChange={(on) => visibility.mutate({ next: on ? 'public' : 'owner' })} />
           </div>
           {service.publicBlocked ? (
-            <p className="service-drawer-muted" role="status">
+            <p className="app-panel-muted" role="status">
               An administrator revoked this app’s public access. You can make it public again once an administrator allows it.
             </p>
           ) : !service.publicUntilTurnedOff && (
-            <div className="service-drawer-vis-row">
-              <span className="service-drawer-muted">
+            <div className="app-panel-vis-row">
+              <span className="app-panel-muted">
                 {noBackups
                   ? 'An app can stay public with no end only on a server that makes backups. This one makes none.'
                   : 'The switch makes the app public for 24 hours.'}
@@ -209,8 +281,8 @@ function Components({ service }: { service: ServiceView }) {
   const parts = [...service.components].sort((a, b) => Number(b.hasUrl) - Number(a.hasUrl) || Number(Boolean(a.preset)) - Number(Boolean(b.preset)));
   const usesDatabase = parts.some(({ setByOrbit }) => setByOrbit.includes('DATABASE_URL'));
   return (
-    <section className="service-drawer-section" data-section="components">
-      <div className="service-drawer-heading">Components</div>
+    <section className="app-panel-section" data-section="components">
+      <div className="app-panel-heading">Components</div>
       <div className="app-cards">
         {parts.map((part, i) => {
           const sizes = service.folders.filter(({ mounted, component, usedBytes }) => mounted && component === part.name && usedBytes !== null);
@@ -232,7 +304,7 @@ function Components({ service }: { service: ServiceView }) {
                     {part.health ? <Badge tone={part.health === 'HEALTHY' ? 'healthy' : 'warning'}>{part.health === 'HEALTHY' ? 'Healthy' : 'Unhealthy'}</Badge>
                       : service.state === 'RUNNING' && <Badge tone="deploying">Starting</Badge>}
                   </div>
-                  <div className="service-drawer-muted">{facts}</div>
+                  <div className="app-panel-muted">{facts}</div>
                   {part.health === 'UNHEALTHY' && part.healthDetail && <div className="app-row-problem" data-tone="warning">{part.healthDetail}</div>}
                 </div>
               </div>
@@ -240,7 +312,7 @@ function Components({ service }: { service: ServiceView }) {
           );
         })}
       </div>
-      <p className="service-drawer-muted">
+      <p className="app-panel-muted">
         {parts.length > 1 ? 'They share' : 'It has'} {coresText(service.cpuMillis)}, {Math.round(service.memoryMiB / 1024)} GiB of memory and a disk of {service.diskGiB} GiB.
       </p>
     </section>
@@ -259,9 +331,9 @@ function Backups({ service, canRestore, onRestore, onUndo }: { service: ServiceV
   const undoUntil = restore?.state === 'DONE' && restore.undoBackupId && restore.endedAt ? Date.parse(restore.endedAt) + WEEK : 0;
   const failure = (last: { reason: string } | null | undefined) => last && <span className="app-row-problem" data-tone="warning">The last try failed: {last.reason}</span>;
   return (
-    <section className="service-drawer-section" data-section="backups">
-      <div className="service-drawer-heading-row">
-        <span className="service-drawer-heading">Data & backups</span>
+    <section className="app-panel-section" data-section="backups">
+      <div className="app-panel-heading-row">
+        <span className="app-panel-heading">Data & backups</span>
         {on && <Button size="small" disabled={!canRestore || !backup.lastGoodAt} onClick={onRestore}>Restore…</Button>}
       </div>
       <div className="app-facts">
@@ -301,9 +373,9 @@ function Disk({ service, canGrow, onGrow }: { service: ServiceView; canGrow: boo
   const notKept = service.components.flatMap((component) => component.notKept.map((one) => ({ ...one, component: component.name })));
   const used = disk ? Math.round((disk.usedBytes / disk.totalBytes) * 100) : 0;
   return (
-    <section className="service-drawer-section" data-section="disk">
-      <div className="service-drawer-heading-row">
-        <span className="service-drawer-heading">Disk</span>
+    <section className="app-panel-section" data-section="disk">
+      <div className="app-panel-heading-row">
+        <span className="app-panel-heading">Disk</span>
         <Button size="small" disabled={!canGrow} onClick={onGrow}>Grow…</Button>
       </div>
       <div className="app-facts">
@@ -330,7 +402,7 @@ function Disk({ service, canGrow, onGrow }: { service: ServiceView; canGrow: boo
             detail={`${component} · the image declares it, but ${reason}`} />
         ))}
       </div>
-      <p className="service-drawer-muted">
+      <p className="app-panel-muted">
         {folders.some(({ mounted }) => mounted)
           ? 'A deploy keeps these folders and replaces everything else in the app.'
           : 'Nothing is kept after a deploy. Ask an agent to list the folders the app keeps its data in.'}
@@ -347,8 +419,8 @@ function Versions({ service, canReturn, onReturn }: { service: ServiceView; canR
   ].filter(Boolean).join(' · ') || undefined;
   if (!nextRelease && !failed && !current && !previous) return null;
   return (
-    <section className="service-drawer-section" data-section="versions">
-      <div className="service-drawer-heading">Versions</div>
+    <section className="app-panel-section" data-section="versions">
+      <div className="app-panel-heading">Versions</div>
       <div className="app-facts">
         {nextRelease && <Fact title={<>Version {nextRelease.sequence} <Badge tone="deploying">Deploying</Badge></>} />}
         {failed && <Fact title={<>Version {failed.sequence} <Badge tone="danger">Failed</Badge></>} detail={about(failed.at, failed.changed)} />}
@@ -387,9 +459,9 @@ function Logs({ service }: { service: ServiceView }) {
   if (logsQ.isPending) shown = 'Loading logs…';
   if (logsQ.isError) shown = `Couldn’t load logs: ${logsQ.error.message}`;
   return (
-    <section className="service-drawer-section" data-section="logs">
-      <div className="service-drawer-heading-row">
-        <span className="service-drawer-heading">Live logs (redacted)</span>
+    <section className="app-panel-section" data-section="logs">
+      <div className="app-panel-heading-row">
+        <span className="app-panel-heading">Live logs (redacted)</span>
         {names.length > 1 && (
           <span className="app-tabs" role="group" aria-label="Component">
             {['all', ...names].map((name) => (

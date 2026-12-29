@@ -14,6 +14,7 @@ import {
   wikovaBoundQuestion,
   wikovaCandidate,
 } from '../test/landingCandidateFixtures';
+import { copyText } from '../lib/clipboard';
 import { CandidateReceiptCard } from './CandidateReceiptCard';
 
 /**
@@ -23,6 +24,7 @@ import { CandidateReceiptCard } from './CandidateReceiptCard';
  */
 
 vi.mock('../api', () => ({ api: vi.fn(), fetchAttachmentObjectUrl: vi.fn() }));
+vi.mock('../lib/clipboard', () => ({ copyText: vi.fn(async () => true) }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
@@ -52,6 +54,8 @@ function verifying(over: Partial<ProjectLandingCandidateDto> = {}): ProjectLandi
   );
 }
 
+let redraw: (candidate: ProjectLandingCandidateDto) => Promise<void>;
+
 async function mount(candidate: ProjectLandingCandidateDto, needsYou: ProjectOpenItemRow[] = []): Promise<void> {
   const openItems = { needsYou, withCoordinator: [] };
   const project = { title: 'Wikova', coordinatorSessionId: '35WikovaCoordinator01' };
@@ -66,15 +70,18 @@ async function mount(candidate: ProjectLandingCandidateDto, needsYou: ProjectOpe
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
-  await act(async () => {
-    root!.render(
-      <QueryClientProvider client={qc}>
-        <MemoryRouter>
-          <CandidateReceiptCard candidate={candidate} projectId="P" variant="inline" compact now={WIKOVA_NOW} />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
-  });
+  redraw = async (candidate) => {
+    await act(async () => {
+      root!.render(
+        <QueryClientProvider client={qc}>
+          <MemoryRouter>
+            <CandidateReceiptCard candidate={candidate} projectId="P" variant="inline" compact now={WIKOVA_NOW} />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+    });
+  };
+  await redraw(candidate);
 }
 
 function popup(): HTMLElement | null {
@@ -83,6 +90,26 @@ function popup(): HTMLElement | null {
 
 function hostButton(label: string): HTMLButtonElement | undefined {
   return [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === label);
+}
+
+/** The check rows a popup draws, in order: the fixture's id by name, and the status. */
+function rows(within: Element): string[] {
+  const id = new Map([...WIKOVA_SHELL_STEPS, wikovaAgentStep()].map((s) => [s.name, s.id]));
+  return [...within.querySelectorAll('[data-step-kind]')].map(
+    (row) => `${id.get(row.querySelector('.candidate-step-toggle')?.textContent ?? '')} ${row.getAttribute('data-step-status')}`,
+  );
+}
+
+function toggleIn(within: Element, text: string): HTMLButtonElement | undefined {
+  return [...within.querySelectorAll<HTMLButtonElement>('button[aria-expanded]')].find((b) => b.textContent?.trim() === text);
+}
+
+function confirmButton(label: string): HTMLButtonElement | undefined {
+  return [...document.querySelectorAll<HTMLButtonElement>('.orbit-confirm button')].find((b) => b.textContent?.trim() === label);
+}
+
+function cancels(): number {
+  return apiMock.mock.calls.filter(([path]) => String(path).endsWith('/cancel')).length;
 }
 
 async function click(el: Element | undefined | null): Promise<void> {
@@ -121,13 +148,18 @@ describe('the compact card in the conversation', () => {
     expect(popup()).toBeNull();
   });
 
-  it('Details opens the full card in a popup: every check, the policy box, Cancel landing', async () => {
+  it('Details opens the full card in a popup: checks before the review, Cancel landing', async () => {
     await mount(verifying());
     await click(hostButton(`${COPY.DETAILS} ›`));
     const dialog = popup();
     expect(dialog).not.toBeNull();
-    expect(dialog!.querySelector('[data-candidate-steps="true"]')?.querySelectorAll('[data-step-kind]').length).toBe(7);
-    expect(dialog!.querySelector('[data-policy-turn="1"]')).not.toBeNull();
+    // Two running and the one waiting have a line each; the four passed share one.
+    expect(rows(dialog!)).toEqual(['s5 RUNNING', 's6 RUNNING', 'a7 PENDING']);
+    expect(dialog!.querySelector('.candidate-section-head')?.textContent).toBe('Checks2 running · 1 waiting · 4 passed');
+    const checks = dialog!.querySelector('[data-details-checks="true"]')!;
+    const review = dialog!.querySelector('[data-policy-turn="1"]')!;
+    expect(checks.compareDocumentPosition(review) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(dialog!.textContent).toContain('Nothing pushed to main');
     expect(dialog!.querySelector('[data-stage-strip="true"]')).not.toBeNull();
     expect(dialog!.textContent).toContain(COPY.CANCEL_LANDING);
   });
@@ -136,10 +168,43 @@ describe('the compact card in the conversation', () => {
     await mount(verifying());
     await click(hostButton(COPY.CANCEL));
     expect(popup()).toBeNull();
-    expect(apiMock.mock.calls.some(([path]) => String(path).endsWith('/cancel'))).toBe(true);
+    await click(confirmButton('Keep it running'));
 
     await click(host.querySelector('.candidate-receipt-title'));
     expect(popup()).not.toBeNull();
+  });
+
+  it.each(['card', 'popup'] as const)('Cancel on the %s asks first: keeping it cancels nothing, confirming cancels once', async (where) => {
+    await mount(verifying());
+    if (where === 'popup') await click(hostButton(`${COPY.DETAILS} ›`));
+    const press = () => click(where === 'card'
+      ? hostButton(COPY.CANCEL)
+      : [...popup()!.querySelectorAll('.candidate-receipt-foot button')].find((b) => b.textContent === COPY.CANCEL_LANDING));
+
+    await press();
+    expect(document.querySelector('.orbit-confirm')?.textContent).toContain('nothing is pushed to main');
+    await click(confirmButton('Keep it running'));
+    expect(document.querySelector('.orbit-confirm')).toBeNull();
+    expect(cancels()).toBe(0);
+
+    await press();
+    await click(confirmButton(COPY.CANCEL_LANDING));
+    expect(cancels()).toBe(1);
+    expect(document.querySelector('.orbit-confirm')).toBeNull();
+  });
+
+  it('a refused cancel says why in the question, and the question goes when the landing ends', async () => {
+    const candidate = verifying();
+    await mount(candidate);
+    apiMock.mockImplementation(async (path: string) => {
+      if (path.endsWith('/cancel')) throw new Error('already pushing');
+      return {};
+    });
+    await click(hostButton(COPY.CANCEL));
+    await click(confirmButton(COPY.CANCEL_LANDING));
+    expect(document.querySelector('.orbit-confirm')?.textContent).toContain('already pushing');
+    await redraw({ ...candidate, state: 'LANDED', gateVerdict: 'PASS', landedSha: '5be21a0ccccccccc' });
+    expect(document.querySelector('.orbit-confirm')).toBeNull();
   });
 
   it('quiet: the quiet badge stays on the card in place of the running check', async () => {
@@ -208,5 +273,74 @@ describe('the compact card in the conversation', () => {
     expect(host.querySelector('[data-stage-strip="true"]')).toBeNull();
     await click(hostButton(`${COPY.DETAILS} ›`));
     expect(popup()?.querySelectorAll('[data-step-kind="SHELL"]').length).toBe(6);
+  });
+  it('details: the passed group opens, and a check opens to why it was planned and its command, line breaks kept', async () => {
+    const candidate = verifying();
+    const command = 'set -e\nnpm ci\nnpm test';
+    candidate.plan!.steps[0] = { ...candidate.plan!.steps[0]!, why: 'Shared code changed.', spec: { kind: 'SHELL', id: 's1', name: 'n', command, why: 'w' } as never };
+    await mount(candidate);
+    await click(hostButton(`${COPY.DETAILS} ›`));
+    const dialog = popup()!;
+    expect(dialog.textContent).not.toContain('npm ci');
+    await click(toggleIn(dialog, '4 passed'));
+    expect(rows(dialog).length).toBe(7);
+    await click(toggleIn(dialog, WIKOVA_SHELL_STEPS[0]!.name));
+    const opened = dialog.querySelector('[data-step-opened="s1"]')!;
+    expect(opened.textContent).toContain('Why: Shared code changed.');
+    expect(opened.querySelector('pre')?.textContent).toBe(command);
+    await click(opened.querySelector('button'));
+    expect(vi.mocked(copyText)).toHaveBeenCalledWith(command);
+    expect(opened.querySelector('button')?.textContent).toBe('Copied');
+  });
+
+  it('details: a check open when it passes stays open under the folded group, and closing the group closes it', async () => {
+    const candidate = verifying();
+    await mount(candidate);
+    await click(hostButton(`${COPY.DETAILS} ›`));
+    await click(toggleIn(popup()!, WIKOVA_SHELL_STEPS[4]!.name));
+    const steps = candidate.plan!.steps.map((s) => (s.id === 's5' ? WIKOVA_SHELL_STEPS[4]! : s));
+    await redraw({ ...candidate, plan: { ...candidate.plan!, steps } });
+    const dialog = popup()!;
+    expect(rows(dialog)).toEqual(['s6 RUNNING', 'a7 PENDING', 's5 PASSED']);
+    expect(dialog.querySelector('[data-step-opened="s5"]')).not.toBeNull();
+    await click(toggleIn(dialog, '5 passed'));
+    await click(toggleIn(dialog, '5 passed'));
+    expect(rows(dialog)).toEqual(['s6 RUNNING', 'a7 PENDING']);
+  });
+
+  it('details: the findings stay folded behind their count, and open whole with their lead in bold', async () => {
+    const candidate = verifying();
+    candidate.plan!.staticDiffFindings = ['LOCK SAFETY, for the deploy: a plain CREATE INDEX.', 'Nothing else changed.'];
+    await mount(candidate);
+    await click(hostButton(`${COPY.DETAILS} ›`));
+    const dialog = popup()!;
+    expect(dialog.textContent).not.toContain('LOCK SAFETY');
+    await click(toggleIn(dialog, 'Show full review · 2 findings'));
+    const items = [...dialog.querySelectorAll('.candidate-review-findings > li')];
+    expect(items.map((li) => li.textContent)).toEqual(candidate.plan!.staticDiffFindings);
+    expect(items.map((li) => li.querySelector('strong')?.textContent ?? null)).toEqual(['LOCK SAFETY, for the deploy:', null]);
+    expect(toggleIn(dialog, 'Show less')).toBeDefined();
+  });
+
+  it('details: a failed check comes first with what it said, without a press', async () => {
+    const failed = { ...WIKOVA_SHELL_STEPS[4]!, status: 'FAILED' as const, exitCode: 1, summary: 'Expected 42, received 41' };
+    await mount(wikovaCandidate(
+      { state: 'FAILED', failureCode: 'SHELL_FAILED', gateVerdict: null, gateSummary: null, reviewHolder: null, needsOwnerReason: null },
+      [...WIKOVA_SHELL_STEPS.slice(0, 4), failed, wikovaAgentStep('SKIPPED_UPSTREAM_FAIL', '')],
+    ));
+    await click(hostButton(`${COPY.DETAILS} ›`));
+    const dialog = popup()!;
+    expect(rows(dialog)).toEqual(['s5 FAILED', 'a7 SKIPPED_UPSTREAM_FAIL']);
+    expect(dialog.querySelector('.candidate-section-head')?.textContent).toBe('Checks1 failed · 1 never ran · 4 passed');
+    expect(dialog.querySelector('[data-step-status="FAILED"] .is-error')?.textContent).toBe('Expected 42, received 41');
+  });
+
+  it('details: while the merge itself runs, it does not say nothing was pushed', async () => {
+    await mount(wikovaCandidate(
+      { state: 'LANDING', gateVerdict: 'PASS', gateSummary: null, reviewHolder: null, needsOwnerReason: null, currentJobId: 'j', currentJobState: 'RUNNING' },
+      [...WIKOVA_SHELL_STEPS],
+    ));
+    await click(hostButton(`${COPY.DETAILS} ›`));
+    expect(popup()!.textContent).not.toContain('Nothing pushed');
   });
 });

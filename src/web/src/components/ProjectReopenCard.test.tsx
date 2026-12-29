@@ -163,7 +163,7 @@ describe('PROJECT_REOPEN card', () => {
     expect(writes).toEqual([{ path: `/owner-requests/${REQUEST_ID}/reopen-project`, method: 'POST', body: undefined }]);
     expect(host.querySelector('.settings-change-folded')).not.toBeNull();
     expect(words(host)).toMatch(/^↺ Reopened “Share to Orbit” · /);
-    expect(host.querySelector('button')).toBeNull();
+    expect(host.querySelector('button:not(.owner-request-details-toggle)')).toBeNull();
   });
 
   it('Chat about this declines with the reason typed next', async () => {
@@ -177,7 +177,7 @@ describe('PROJECT_REOPEN card', () => {
     });
     await press(button('Decline'));
     expect(writes).toEqual([{ path: `/owner-requests/${REQUEST_ID}/decline`, method: 'POST', body: { reason: 'Put it in a new project.' } }]);
-    expect(words(host)).toBe('Declined: Put it in a new project.');
+    expect(words(host)).toBe('Declined: Put it in a new project. View details');
   });
 
   it('an answered request in the transcript is one line', async () => {
@@ -189,7 +189,7 @@ describe('PROJECT_REOPEN card', () => {
     root = null;
     host.remove();
     await mount(<OwnerRequestResolved request={reopenRequest({ state: 'DECLINED', resolutionNote: 'No.' })} now={NOW} />);
-    expect(words(host)).toBe('Declined: No.');
+    expect(words(host)).toBe('Declined: No. View details');
   });
 });
 
@@ -211,5 +211,13 @@ describe('project page row', () => {
   it('draws nothing when no request waits for this project', async () => {
     await mount(<ProjectReopenRow projectId={PROJECT_ID} />);
     expect(host.querySelector('.project-reopen-row')).toBeNull();
+  });
+
+  it.each(['DONE', 'DECLINED'] as const)('a %s request still says why and what was planned, once opened', async (state) => {
+    await mount(<OwnerRequestResolved request={reopenRequest({ state })} now={NOW} />);
+    expect(host.textContent).not.toContain('Android share target');
+    await press(button('View details'));
+    expect(host.textContent).toContain('the Android share sheet still opens the old screen.');
+    expect(host.textContent).toContain('Add a criterion for the Android share target, and one task to fix it.');
   });
 });

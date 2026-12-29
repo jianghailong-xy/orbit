@@ -28,7 +28,8 @@ const (
 	sandboxWindowsWakeMessage  = "Windows sandboxes are discarded on stop. Create a new Windows sandbox."
 	sandboxWindowsMountMessage = "Worktree mounts require a Linux sandbox. Use --seed checkout or orbit sandbox cp."
 	sandboxWindowsADBMessage   = "This sandbox runs Windows. Use orbit sandbox exec."
-	sandboxWindowsFixedMessage = "A Windows sandbox's image and size come from its profile."
+	sandboxWindowsFixedMessage = "A Windows sandbox's image comes from its profile."
+	sandboxWindowsSizeMessage  = "A Windows sandbox has 2 or 4 cores."
 	sandboxWindowsPathMessage  = "A Windows sandbox path is drive-absolute, as in C:/work/out.txt."
 	sandboxAndroidRunMessage   = "This device takes adb commands. Run adb on the runner."
 )

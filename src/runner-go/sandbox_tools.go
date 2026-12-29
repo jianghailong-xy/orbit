@@ -152,7 +152,7 @@ const sandboxPurposeAdvice = "say what you will do in the sandbox, in one short 
 
 // sandboxWindowsAdvice is how a Windows sandbox is used (docs/windows-sandbox-design.md §8), in sandbox_create's
 // description and the guide's sandbox topic.
-const sandboxWindowsAdvice = "For Windows, create with kind windows (profile " + windowsProfile + ", the default and only one; its size is fixed). " +
+const sandboxWindowsAdvice = "For Windows, create with kind windows (profile " + windowsProfile + ", the default and only one). Its cpu is 4 (the default: 16 GiB of memory, 14 GiB of it Windows') or 2 (8 GiB, 6 GiB Windows'), and its disk is the same for both. " +
 	"bg_run {sandbox} runs the command as a PowerShell 7 script (pwsh -NoLogo -NoProfile -NonInteractive -Command) in C:\\work when it exists, " +
 	"and the job exits with $LASTEXITCODE when a native command set one, else 1 when the command threw or its last statement failed; use cmd /c for batch files. Windows paths are C:/work/…: " +
 	"orbit sandbox cp ID:C:/work/out.txt ./out and orbit sandbox exec ID -w C:/work. seed checkout clones the checkout into C:\\work. " +
@@ -337,7 +337,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				"purpose": map[string]interface{}{"type": "string", "minLength": 1, "maxLength": sandboxPurposeMax,
 					"description": "Required: " + sandboxPurposeAdvice + ". The owner sees it as the sandbox's title. At most 200 characters."},
 				"image":      map[string]interface{}{"type": "string", "description": "Linux only: the image to start from. Default orbit-sandbox."},
-				"cpu":        num("Linux only: cores, in steps of 0.5. Default 1. Memory follows at 4 GiB per core and disk at 8 GiB per core: ask for 2 for the apiserver pg specs (specs-only compile)."),
+				"cpu":        num("Cores. Windows: 4 (default) or 2. Not for Android or macOS. Linux: in steps of 0.5, default 1. Memory follows at 4 GiB per core and, on Linux, disk at 8 GiB per core: ask for 2 for the apiserver pg specs (specs-only compile)."),
 				"ttlMinutes": integer("Minutes before this run stops by itself. Default 120; sandbox_extend adds time up to 8 hours per run."),
 				"seed":       map[string]interface{}{"type": "string", "enum": []string{"checkout", "none"}, "description": "checkout copies this session's checkout into /work, C:\\work on Windows, or /Users/orbit/work on macOS (read the warning above); none, the default, copies nothing. Not for Android."},
 			}, "purpose"),
@@ -640,9 +640,12 @@ func sandboxRequest(name string, args map[string]interface{}) (method, path stri
 					return "", "", nil, errors.New(sandboxWindowsMountMessage)
 				}
 			}
-			for _, key := range []string{"image", "cpu"} {
-				if _, ok := args[key]; ok {
-					return "", "", nil, errors.New(sandboxWindowsFixedMessage)
+			if _, ok := args["image"]; ok {
+				return "", "", nil, errors.New(sandboxWindowsFixedMessage)
+			}
+			if raw, ok := args["cpu"]; ok {
+				if cpu := fmt.Sprint(raw); cpu != "2" && cpu != "4" {
+					return "", "", nil, errors.New(sandboxWindowsSizeMessage)
 				}
 			}
 		}

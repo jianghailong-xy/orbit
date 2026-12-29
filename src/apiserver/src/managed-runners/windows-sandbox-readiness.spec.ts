@@ -14,6 +14,7 @@ import { testAndroidProfile } from '../test-support/android-sandbox-profile.fixt
 import { testManagedRunnerProfile } from '../test-support/managed-runner-profile.fixture';
 import { testWindowsProfile } from '../test-support/windows-sandbox-profile.fixture';
 import { KubeApiError, type Pod } from './kube-client';
+import { buildWindowsCanaryPod } from './managed-sandbox-pods';
 import { SandboxLifecycle } from './sandbox-lifecycle';
 import { SandboxReadiness, type WindowsCanaryPodBuilder } from './sandbox-readiness';
 
@@ -97,7 +98,7 @@ test('a Windows create is refused in the design order by the Windows gate alone'
   const gate = w.readiness();
   for (const profile of ['api36-phone', 'WIN11-DEV', 'win2025-dev', '']) await refused(w.create(gate, { kind: 'WINDOWS', profile }), 400, 'WINDOWS_PROFILE_UNKNOWN');
   await refused(w.create(gate, { kind: 'WINDOWS', imageRef: 'registry.example/win@sha256:' + 'd'.repeat(64) }), 400, 'WINDOWS_PROFILE_FIXED');
-  await refused(w.create(gate, { kind: 'WINDOWS', cpuMillis: 4000 }), 400, 'WINDOWS_PROFILE_FIXED');
+  await refused(w.create(gate, { kind: 'WINDOWS', cpuMillis: 8000 }), 400, 'WINDOWS_SIZE_UNKNOWN');
   // The Node has not been read yet, then it is NotReady, of another architecture, or has no KVM to allocate.
   await refused(w.create(gate, { kind: 'WINDOWS' }), 503, 'WINDOWS_KVM_UNAVAILABLE');
   for (const [field, value] of [['ready', 'False'], ['arch', 'arm64'], ['capacity', '0']] as const) {
@@ -111,6 +112,16 @@ test('a Windows create is refused in the design order by the Windows gate alone'
   // A Windows profile on an Android create is that kind's unknown profile.
   w.sandbox.android = testAndroidProfile();
   await refused(w.create(w.readiness(), { kind: 'ANDROID', profile: 'win11-dev' }), 400, 'ANDROID_PROFILE_UNKNOWN');
+});
+
+test('the Windows canary is the size a create gets by default: 4 cores, or 2 from an image without them', () => {
+  const w = world();
+  const cpuOf = (cores: Array<2 | 4>) => {
+    const config = { ...w.windows, profiles: { 'win11-dev': { ...w.windows.profiles['win11-dev'], cores } } };
+    const pod = buildWindowsCanaryPod('0190a3b2-0000-7000-8000-0000000000ca', 'deployment', { ...w.sandbox, windows: config }, config, 'win11-dev');
+    return (pod.spec.containers as Array<{ resources: { limits: { cpu: string } } }>)[0].resources.limits.cpu;
+  };
+  assert.deepEqual([cpuOf([2, 4]), cpuOf([2])], ['8', '4']);
 });
 
 test('a server that cannot build the Windows canary keeps Windows unproven and runs none', async () => {

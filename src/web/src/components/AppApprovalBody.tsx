@@ -88,7 +88,7 @@ export function AppApprovalBody({ ask: { input } }: { ask: AppAsk }): JSX.Elemen
   return (
     <div className="app-dialog app-approval">
       {text(input.purpose) && <p>{text(input.purpose)}</p>}
-      {text(input.url) && <p className="service-drawer-muted">{text(input.url)}</p>}
+      {text(input.url) && <p className="app-panel-muted">{text(input.url)}</p>}
       {changes.length > 0 && <ul className="app-approval-list">{changes.map((change) => <li key={change}>{change}</li>)}</ul>}
       {components.length > 0 && <div className="app-facts">{components.map((part) => <Component key={text(part.name)} part={part} />)}</div>}
       {typeof input.diskGiB === 'number' && (
@@ -101,12 +101,12 @@ export function AppApprovalBody({ ask: { input } }: { ask: AppAsk }): JSX.Elemen
           {creating && <span className={isPublic ? 'is-warn' : undefined}>{isPublic ? `Public${minutes}` : 'Only you can open it'}</span>}
         </div>
       )}
-      {text(input.publicAccess) && <p className="service-drawer-muted">Public access: {text(input.publicAccess)}</p>}
+      {text(input.publicAccess) && <p className="app-panel-muted">Public access: {text(input.publicAccess)}</p>}
       {[input.afterDeploy, input.noLongerMounted, input.notice].map(text).filter(Boolean).map((line) => (
-        <p key={line} className="service-drawer-muted">{line}</p>
+        <p key={line} className="app-panel-muted">{line}</p>
       ))}
       {creating && asked.length > 0 && (
-        <p className="service-drawer-muted">You will be asked for {asked.join(', ')} next. Agents never see the values.</p>
+        <p className="app-panel-muted">You will be asked for {asked.join(', ')} next. Agents never see the values.</p>
       )}
     </div>
   );

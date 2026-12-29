@@ -54,11 +54,17 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
         let shell = try slice(main, from: "struct MainView: View {", to: "private var sidebar: some View {")
         // An iPad window taller than wide folds it the same way (three columns leave the detail too narrow), and it
         // comes back on the turn back to landscape — macOS keeps its source list.
-        assertOrder(shell, ["#if os(iOS)\n        .onGeometryChange(for: Bool.self) { $0.size.width < $0.size.height } action: { now in",
+        // The height counts the keyboard back in, and only a change the shell did not make is the reader's (`IPadSidebar`).
+        assertOrder(shell, ["return IPadSidebar.isPortrait(", "verticalInsets: insets.top + insets.bottom)",
                             "portrait = now\n            refold()\n        }\n        #endif",
-                            ".onChange(of: columnVisibility) { _, now in", "if now == .all { folded = false }",
+                            ".onChange(of: columnVisibility) { _, now in",
+                            "guard (now == .all) != sidebarShows else { return }",
+                            "if FullScreenCoverHold.shared.holding {",
+                            "} else if wantsFold {\n                temporarySidebar = now == .all",
+                            "if now == .all { folded = false }",
                             "if !folded { sidebarVisible = (now == .all) }", ".onChange(of: wikiChatColumn) { _, _ in refold() }",
-                            "let wantsFold = wikiChatColumn || portrait",
+                            "var wantsFold: Bool { wikiChatColumn || portrait || taskSidebarColumn }",
+                            "temporarySidebar = nil\n        columnVisibility = sidebarShows ? .all : .doubleColumn",
                             "if wantsFold, columnVisibility == .all {\n            folded = true\n            columnVisibility = .doubleColumn",
                             "} else if !wantsFold, folded {\n            columnVisibility = .all",
                             "guard model.selectedSection == .wiki, let chat = model.wikiChat else { return false }",
