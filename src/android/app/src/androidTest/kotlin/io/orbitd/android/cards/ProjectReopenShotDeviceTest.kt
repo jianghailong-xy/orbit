@@ -54,8 +54,8 @@ class ProjectReopenShotDeviceTest {
                 when (view.value) {
                     "transcript" -> OwnerRequestCard(request("PENDING"), store, { "mac-mini" }, {}, discuss = {})
                     "project-page" -> ProjectReopenCard(request("PENDING"), store, onProjectPage = true)
-                    "reopened" -> OwnerRequestResolved(request("DONE", ""","resolvedAt":"2026-11-24T14:02:00.000Z""""), store, { "mac-mini" })
-                    else -> OwnerRequestResolved(request("DECLINED", ""","resolutionNote":"Not this quarter""""), store, { "mac-mini" })
+                    "reopened" -> OwnerRequestResolved(request("DONE", ""","resolvedAt":"2026-11-24T14:02:00.000Z""""), store, { "mac-mini" }, {})
+                    else -> OwnerRequestResolved(request("DECLINED", ""","resolutionNote":"Not this quarter""""), store, { "mac-mini" }, {})
                 }
             }
         } } }
