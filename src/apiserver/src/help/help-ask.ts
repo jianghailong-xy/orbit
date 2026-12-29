@@ -34,7 +34,7 @@ import { HelpAskFeedbacks, helpAdminFor } from './help-ask-feedback';
 import { HelpAskProbes } from './help-ask-probes';
 import { draftText, proposalRules, splitProposal, type GuideProposal } from './help-ask-proposals';
 import { readMachines, readQuota, readSessions, readTasks } from './help-ask-reads';
-import { helpAskTitle, readHelpAskPage } from './help-ask-marker';
+import { helpAskTitle, readHelpAskPage, readPageOrNull } from './help-ask-marker';
 import { fixedFailureAnswer, isFailureOrigin, readGuideFailure } from './help-failure-answer';
 import { HelpLibrary } from './help-library';
 
@@ -390,6 +390,7 @@ export class HelpAsk {
       const cards = !asked?.noCards;
       const earlier = messagesOf(row.messages);
       const offered = cards ? (await this.feedback?.list(ownerId, id, earlier)) ?? [] : [];
+      const receiver = cards && !!this.feedback && (await helpAdminFor(this.prisma, ownerId)) !== null;
       const settings = settingsView((user?.preferences ?? {}) as Record<string, unknown>).map(({ key, title, value }) => ({ key, title, value }));
       const answered = await askDeepSeek({
         library: helpAskLibraryPrompt(articles, language),
@@ -400,6 +401,7 @@ export class HelpAsk {
           checks,
           ...(cards ? { proposals: proposalRules(settings, {
             feedback: offered.map(({ feedback, title, state }) => ({ feedback, title, sent: state === 'sent' })),
+            receiver,
             // After this answer, a question is taken while appendQuestion finds room for it and its own answer.
             questionsLeft: Math.max(0, Math.floor((HELP_ASK_MAX_MESSAGES - 1 - earlier.length) / 2)),
           }) } : {}),
@@ -576,14 +578,6 @@ export class HelpAsk {
     });
     const sent = await this.own(ownerId, id);
     return { taskId: sent.adminTaskId ?? '', adminName: sent.admin?.name ?? admin.name, at: (sent.sentToAdminAt ?? new Date()).toISOString() };
-  }
-}
-
-function readPageOrNull(value: Prisma.JsonValue | null): ReturnType<typeof readHelpAskPage> {
-  try {
-    return readHelpAskPage(value);
-  } catch {
-    return null;
   }
 }
 

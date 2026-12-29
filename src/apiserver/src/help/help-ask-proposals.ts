@@ -75,11 +75,11 @@ export function proposalReason(fields: Readonly<Record<string, unknown>>): strin
  * card can change and each one's value now (owner-requests/settings-change.ts `settingsView`). Left out whole for a
  * question asked with an access token or on a session's behalf, which gets links and explanations only. `ask` is what
  * the model cannot see in the conversation itself: its earlier Send feedback cards, which are taken out of the
- * answers it reads back, and how many more questions this Ask takes.
+ * answers it reads back, whether anyone can receive one, and how many more questions this Ask takes.
  */
 export function proposalRules(
   settings: ReadonlyArray<{ key: string; title: string; value: unknown }>,
-  ask: { feedback: ReadonlyArray<{ feedback: string; title: string; sent: boolean }>; questionsLeft: number },
+  ask: { feedback: ReadonlyArray<{ feedback: string; title: string; sent: boolean }>; receiver: boolean; questionsLeft: number },
 ): string {
   return `<orbit_actions>
 You may propose at most one action, and only when it is the next step the person should take. Orbit builds the card and the person decides; you carry nothing out, and you never say that you did. To propose one, end your answer with one line that holds only:
@@ -106,7 +106,7 @@ Name ids and setting keys exactly as given. Never write a card's title (send-fee
 The settings a card can change, each with its value now:
 ${JSON.stringify(settings)}
 The Send feedback cards you already offered in this conversation; do not offer the same report again:
-${JSON.stringify(ask.feedback)}
+${JSON.stringify(ask.feedback)}${ask.receiver ? '' : '\nThis Orbit has no admin who can receive feedback: collect no report, offer no send-feedback card, and say so.'}
 Questions the person can still ask in this conversation after this one: ${ask.questionsLeft}
 </orbit_actions>`;
 }

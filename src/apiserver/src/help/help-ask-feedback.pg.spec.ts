@@ -13,8 +13,9 @@
  *      account are refused, a body that is not a report is refused, and no row or task is written;
  *   3. Send makes one ordinary task in the admin's own list, not started, from the words as edited, with keys taken
  *      out; a second press, and two at once, make no other; the card reads sent and the model is told so;
- *   4. a row whose task was never made is sent again from its saved words, whatever the second press says;
- *   5. an admin's own feedback is a task of their own;
+ *   4. a row whose task was never made, or was made but not recorded, is sent again from its saved words, whatever the
+ *      second press says, and makes one task; a report that redaction lengthened can be sent again too;
+ *   5. an admin's own feedback is a task of their own; with no enabled admin a report is refused, and not kept;
  *   6. both daily limits refuse, and write nothing;
  *   7. an Ask made with an access token is told of no actions and gets no card.
  *
@@ -146,7 +147,7 @@ test('the Send feedback card: one task in an admin\'s list, and only by the pers
     assert.deepEqual([task.status, task.assignee_id, task.auto_run_when_ready, task.creator_id, task.completion_criterion, task.labels],
       ['OPEN', null, false, member.id, 'OWNER_CONFIRMED', ['feedback']]);
     assert.ok(task.description.startsWith(`\`${member.name} (${member.email})\` sent this report from the assistant.`), task.description);
-    assert.ok(task.description.includes('Page: `Session (/sessions/abc)`') && task.description.includes('Orbit: `web/0.2.5`'));
+    assert.ok(task.description.includes('Page: `Session`') && !task.description.includes('/sessions/abc') && task.description.includes('Orbit: `web/0.2.5`'));
     assert.ok(!task.description.includes(KEY), 'the key is taken out');
     const read = (await api('GET', `/help/ask/${made.id}`, memberToken)).json;
     assert.deepEqual([read.feedback[0].state, read.feedback[0].title, read.feedback[0].taskId], ['sent', 'Merge spins forever', null]);
@@ -171,6 +172,16 @@ test('the Send feedback card: one task in an admin\'s list, and only by the pers
     assert.equal(reply.json.feedback[0].state, 'sent');
     const task = (await tasksOf(admin.id)).at(-1);
     assert.deepEqual([task.title, task.description], ['Bug: Saved title', 'Saved description']);
+
+    const long = await ask(memberToken);
+    assert.equal((await send(long, memberToken, { ...body, report: 'password=a\n'.repeat(360) })).status, 200);
+    const count = (await tasksOf(admin.id)).length;
+    await sql.query('UPDATE help_ask_feedback SET task_id = NULL, sent_at = NULL WHERE id = $1', [toUuid(long.feedback[0].id)]);
+    const kept = (await api('GET', `/help/ask/${long.id}`, memberToken)).json.feedback[0];
+    assert.deepEqual([kept.state, kept.report.length], ['saved', 4_000]);
+    const again = await send(long, memberToken, { feedback: kept.feedback, title: kept.title, report: kept.report, includePage: true });
+    assert.deepEqual([again.status, again.json.feedback?.[0].state], [200, 'sent'], again.text);
+    assert.equal((await tasksOf(admin.id)).length, count, 'the task already made is the one it gets');
   });
 
   await t.test('5. an admin\'s own feedback is a task of their own', async () => {
@@ -181,6 +192,15 @@ test('the Send feedback card: one task in an admin\'s list, and only by the pers
     const task = (await tasksOf(admin.id)).at(-1);
     assert.deepEqual([task.title, task.creator_id, toUuid(reply.json.feedback[0].taskId)], ['Feature request: Saved checks', admin.id, task.id]);
     assert.ok(!task.description.includes('Page:'), 'the page was left out');
+
+    const orphan = await ask(memberToken);
+    const before = await rows();
+    await sql.query('UPDATE "user" SET disabled_at = now() WHERE id = $1', [admin.id]);
+    const refused = await send(orphan, memberToken);
+    const read = (await api('GET', `/help/ask/${orphan.id}`, memberToken)).json.feedback[0];
+    await sql.query('UPDATE "user" SET disabled_at = NULL WHERE id = $1', [admin.id]);
+    assert.deepEqual([refused.status, refused.json.code, read.to, read.state], [503, 'FEEDBACK_NO_ADMIN', null, 'offered']);
+    assert.equal(await rows(), before);
   });
 
   await t.test('6. both daily limits refuse, and write nothing', async () => {

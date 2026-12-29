@@ -490,10 +490,16 @@ describe('Still stuck (board 02 ② right frame, side note 5)', () => {
 });
 
 describe('the Send feedback card (guide-in-ask board 08)', () => {
-  const DRAFT: GuideFeedbackCard = {
-    id: 'f-1', state: 'offered', feedback: 'bug', title: 'Merge spins', report: 'What happened\nIt spins', to: { name: 'Alex Li', self: false }, sentAt: null, taskId: null,
-  };
-  const SEND = '/api/help/ask/s-ask/feedback/f-1';
+  // A card's unsent edits outlive the panel, so each test has a card of its own.
+  let DRAFT: GuideFeedbackCard;
+  let SEND: string;
+  let card = 0;
+  beforeEach(() => {
+    DRAFT = {
+      id: `f-${++card}`, state: 'offered', feedback: 'bug', title: 'Merge spins', report: 'What happened\nIt spins', to: { name: 'Alex Li', self: false }, sentAt: null, taskId: null,
+    };
+    SEND = `/api/help/ask/s-ask/feedback/${DRAFT.id}`;
+  });
   const feedback = () => pane().querySelector<HTMLElement>('[data-guide-feedback]');
   const field = (label: string) => feedback()!.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[aria-label="${label}"]`)!;
   const press = (name: string) => click([...feedback()!.querySelectorAll('button')].find((b) => b.textContent === name)!);
@@ -529,6 +535,22 @@ describe('the Send feedback card (guide-in-ask board 08)', () => {
     expect(feedback()!.textContent).toContain('Feature request: Merge never ends');
     await press('Show what was sent');
     expect(feedback()!.querySelector('pre')!.textContent).toBe('What happened\nIt spins');
+  });
+
+  it('keeps the edits, and a dismissal, when the panel is closed and opened again', async () => {
+    offered(DRAFT);
+    await mount('/', { askSession: 's-ask' });
+    const reopen = async () => {
+      await act(async () => root!.unmount());
+      container!.remove();
+      await mount('/', { askSession: 's-ask' });
+    };
+    await type(field('Report'), 'My own words');
+    await reopen();
+    expect(field('Report').value).toBe('My own words');
+    await press('Dismiss');
+    await reopen();
+    expect(feedback()).toBeNull();
   });
 
   it('refused, it says why, keeps the words and can be tried again', async () => {

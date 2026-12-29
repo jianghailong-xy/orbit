@@ -52,8 +52,10 @@ test('a report cannot leave its block, and the lines above it stay the server\'s
 });
 
 test('the model is told how to collect a report, what it already offered, and how many questions are left', () => {
-  const rules = proposalRules([], { feedback: [{ feedback: 'bug', title: 'Merge spins', sent: true }], questionsLeft: 0 });
+  const rules = proposalRules([], { feedback: [{ feedback: 'bug', title: 'Merge spins', sent: true }], receiver: true, questionsLeft: 0 });
   assert.ok(rules.includes('"kind":"send-feedback"'));
   assert.ok(rules.includes('[{"feedback":"bug","title":"Merge spins","sent":true}]'));
   assert.ok(rules.includes('after this one: 0'));
+  assert.ok(!rules.includes('no admin who can receive'));
+  assert.ok(proposalRules([], { feedback: [], receiver: false, questionsLeft: 3 }).includes('no admin who can receive'));
 });

@@ -9,15 +9,25 @@ import { AppLink } from '../AppLink';
 // bug report or a feature request the guide drafted from the conversation. The person edits it, reads who gets it and
 // what goes with it, and nothing is sent until they press Send.
 
+/**
+ * What the person has done to a card they have not sent yet, by card. The panel unmounts its conversation when it is
+ * closed or shows another one, and their edits must still be there when they come back.
+ */
+interface Edits { feedback: GuideFeedbackCard['feedback']; title: string; report: string; includePage: boolean; closed: boolean }
+const kept = new Map<string, Edits>();
+
 /** Tall enough for the whole draft, up to a height that still leaves the buttons in view. */
 const rowsFor = (report: string) => Math.min(16, Math.max(4, report.split('\n').length + 1));
 
 export function GuideFeedbackView({ askId, card, pageLabel }: { askId: string; card: GuideFeedbackCard; pageLabel: string | null }) {
   const { t, resolved } = useLocale();
   const qc = useQueryClient();
-  const [draft, setDraft] = useState({ feedback: card.feedback, title: card.title, report: card.report });
-  const [includePage, setIncludePage] = useState(true);
-  const [closed, setClosed] = useState(false);
+  const [draft, setDraft] = useState<Edits>(() => kept.get(card.id) ?? { feedback: card.feedback, title: card.title, report: card.report, includePage: true, closed: false });
+  const edit = (change: Partial<Edits>) => {
+    const next = { ...draft, ...change };
+    kept.set(card.id, next);
+    setDraft(next);
+  };
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shown, setShown] = useState(false);
@@ -42,7 +52,7 @@ export function GuideFeedbackView({ askId, card, pageLabel }: { askId: string; c
       </div>
     );
   }
-  if (closed) return null;
+  if (draft.closed) return null;
 
   // Once the server kept the report, trying again sends those words: they are shown, and no longer edited.
   const saved = card.state === 'saved';
@@ -53,7 +63,8 @@ export function GuideFeedbackView({ askId, card, pageLabel }: { askId: string; c
     setError(null);
     const key = helpAskQuery(askId).queryKey;
     try {
-      qc.setQueryData(key, await sendGuideFeedback(askId, card.id, { feedback: words.feedback, title: words.title, report: words.report, includePage: includePage && !!pageLabel }));
+      qc.setQueryData(key, await sendGuideFeedback(askId, card.id, { feedback: words.feedback, title: words.title, report: words.report, includePage: draft.includePage && !!pageLabel }));
+      kept.delete(card.id);
     } catch (e) {
       setError((e as Error).message || t('common.feedbackSendError'));
       // The report may have been kept before this failed; the card then says so.
@@ -71,7 +82,7 @@ export function GuideFeedbackView({ askId, card, pageLabel }: { askId: string; c
       </div>
       <div className="guide-feedback-kinds" role="group" aria-label={t('common.feedbackKindAria')}>
         {GUIDE_FEEDBACK_KINDS.map((kind) => (
-          <button key={kind} type="button" aria-pressed={words.feedback === kind} disabled={saved || sending} onClick={() => setDraft({ ...draft, feedback: kind })}>
+          <button key={kind} type="button" aria-pressed={words.feedback === kind} disabled={saved || sending} onClick={() => edit({ feedback: kind })}>
             {kindName(kind)}
           </button>
         ))}
@@ -82,7 +93,7 @@ export function GuideFeedbackView({ askId, card, pageLabel }: { askId: string; c
         value={words.title}
         maxLength={GUIDE_FEEDBACK_TITLE_CHARS}
         readOnly={saved || sending}
-        onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+        onChange={(e) => edit({ title: e.target.value })}
       />
       <textarea
         className="guide-feedback-field"
@@ -91,7 +102,7 @@ export function GuideFeedbackView({ askId, card, pageLabel }: { askId: string; c
         rows={rowsFor(words.report)}
         maxLength={GUIDE_FEEDBACK_REPORT_CHARS}
         readOnly={saved || sending}
-        onChange={(e) => setDraft({ ...draft, report: e.target.value })}
+        onChange={(e) => edit({ report: e.target.value })}
       />
       <div className="guide-feedback-sends">
         <span className="guide-feedback-to">
@@ -100,7 +111,7 @@ export function GuideFeedbackView({ askId, card, pageLabel }: { askId: string; c
         <span className="guide-card-note">{t('common.feedbackSendsYou')}</span>
         {pageLabel && !saved && (
           <label className="guide-card-note">
-            <input type="checkbox" checked={includePage} disabled={sending} onChange={(e) => setIncludePage(e.target.checked)} />
+            <input type="checkbox" checked={draft.includePage} disabled={sending} onChange={(e) => edit({ includePage: e.target.checked })} />
             {t('common.feedbackSendsPage', { page: pageLabel })}
           </label>
         )}
@@ -108,7 +119,7 @@ export function GuideFeedbackView({ askId, card, pageLabel }: { askId: string; c
       </div>
       {problem && <div className="guide-feedback-error" role="alert">{problem}</div>}
       <div className="guide-card-foot">
-        <button type="button" className="guide-card-text" disabled={sending} onClick={() => setClosed(true)}>{t('common.dismiss')}</button>
+        <button type="button" className="guide-card-text" disabled={sending} onClick={() => edit({ closed: true })}>{t('common.dismiss')}</button>
         <button
           type="button"
           className="guide-card-primary"
