@@ -92,7 +92,7 @@ What it interrupts:
 | | Interruption |
 | --- | --- |
 | The main Orbit host | None in the steps: the gateway is reloaded, not recreated. |
-| Apps, previews and whatever else uses the tunnel (Grafana) | While cloudflared is recreated in step 5: allow 20 seconds. Docker waits up to 10 for open requests, then the tunnel reconnects. The rehearsal's stand-in took 1 to 6; the real one was not timed. |
+| Apps, previews and whatever else uses the tunnel (Grafana) | While cloudflared is recreated in step 5: allow 20 seconds. Docker waits up to 10 for open requests, then the tunnel reconnects. The real one was not timed. The rehearsal's stand-in answered 1 to 6 seconds after the command, and once after 66, on a host whose Docker was busy with other work: do not run it during a build or a deploy. |
 | Later, once | The next deploy recreates the gateway, whose Compose configuration changed (its plan says `recreate`): about 18 seconds for everything behind it, as at any gateway recreation. |
 
 In the deployment's directory, with the project named `orbit`. The two new files have to be there first: they arrive with
