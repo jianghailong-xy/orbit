@@ -1067,6 +1067,48 @@
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 11.5px;
   line-height: 1.55;
+  /* A long line wraps, so the box scrolls one way only. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+
+.candidate-step-output {
+  align-self: stretch;
+  min-width: 0;
+}
+
+.candidate-step-output .job-out {
+  margin-top: 4px;
+}
+
+.candidate-step-output .job-out.is-tall .job-out-lines {
+  max-height: 320px;
+}
+
+/* A slim thumb held off the box's rounded edge: the transparent border is the space around it. */
+.candidate-details-dialog > .orbit-overlay-body::-webkit-scrollbar,
+.candidate-step-command::-webkit-scrollbar,
+.candidate-step-output .job-out-lines::-webkit-scrollbar {
+  width: 12px;
+}
+.candidate-details-dialog > .orbit-overlay-body::-webkit-scrollbar-track {
+  margin: 16px 0;
+}
+.candidate-step-command::-webkit-scrollbar-track {
+  margin: 4px 0;
+}
+.candidate-details-dialog > .orbit-overlay-body::-webkit-scrollbar-thumb,
+.candidate-step-command::-webkit-scrollbar-thumb,
+.candidate-step-output .job-out-lines::-webkit-scrollbar-thumb {
+  border: 4px solid transparent;
+  border-radius: 6px;
+  background-clip: content-box;
+}
+.candidate-details-dialog > .orbit-overlay-body::-webkit-scrollbar-thumb:hover,
+.candidate-step-command::-webkit-scrollbar-thumb:hover,
+.candidate-step-output .job-out-lines::-webkit-scrollbar-thumb:hover {
+  background-clip: content-box;
 }
 
 .candidate-review > p {

@@ -59,6 +59,7 @@ import { useLocale } from '../lib/locale';
 import { projectOpenItemsQuery } from '../lib/queries';
 import { dateLocales } from '../lib/timeWords';
 import { AppLink } from './AppLink';
+import { LandingStepOutput } from './LandingStepOutput';
 import { Alert } from './ui/Alert';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { Button } from './ui/Button';
@@ -1019,6 +1020,13 @@ export function CandidateReceiptCard({
                     {copiedStep === step.id ? t('common.guideCopied') : t('common.guideCopyCommand')}
                   </button>
                 </>
+              ) : null}
+              {step.kind === 'SHELL' && step.integrationJobId && candidate.landingSessionId && step.startedAt ? (
+                <LandingStepOutput
+                  sessionId={candidate.landingSessionId}
+                  jobId={step.integrationJobId}
+                  running={step.status === 'RUNNING'}
+                />
               ) : null}
             </div>
           ) : null}
