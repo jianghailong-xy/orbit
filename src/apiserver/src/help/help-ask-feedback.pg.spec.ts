@@ -254,6 +254,10 @@ test('the Send feedback card: a report every admin reads and answers, sent only 
       const seen = (await feedback('GET', `/${id}`, bearer)).json.task;
       assert.deepEqual([toUuid(seen.id), seen.mine], [task.id, task.owner_id === who.id]);
     }
+    await sql.query(`UPDATE task SET title = 'Renamed' WHERE id = $1`, [task.id]);
+    for (const [who, bearer] of [[admin, adminToken], [second, secondToken]] as const) {
+      assert.equal((await feedback('GET', `/${id}`, bearer)).json.task.title, task.owner_id === who.id ? 'Renamed' : 'Merge spins forever');
+    }
     const gone = await account('gone', 'ADMIN');
     await sql.query('UPDATE help_ask_feedback SET answered_by_id = $2, admin_id = $2 WHERE id = $1', [toUuid(id), gone.id]);
     await sql.query('DELETE FROM "user" WHERE id = $1', [gone.id]);

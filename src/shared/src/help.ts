@@ -522,7 +522,7 @@ export interface UserFeedbackRow {
   page: string | null;
   images: number;
   sentAt: string;
-  /** The task an admin made from it. `mine` when it is the caller's, who alone can open it. */
+  /** The task an admin made from it. `mine` when it is the caller's, who alone can open it; for the others `title` is the report's. */
   task: { id: string; title: string; ownerName: string; mine: boolean } | null;
   /** The sessions admins started from it, oldest first, without the ones deleted since. */
   sessions: UserFeedbackSession[];

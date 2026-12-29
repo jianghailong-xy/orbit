@@ -48,6 +48,7 @@ const isStatus = (value: unknown): value is UserFeedbackStatus => (USER_FEEDBACK
 
 type Row = Prisma.HelpAskFeedbackGetPayload<{ select: typeof ROW_SELECT }>;
 
+/** A task is in its administrator's own account: the others are told who has it, under the report's own title. */
 function rowOf(row: Row, adminId: string, sessions: Map<string, UserFeedbackSession>): UserFeedbackRow {
   return {
     id: row.id,
@@ -58,7 +59,7 @@ function rowOf(row: Row, adminId: string, sessions: Map<string, UserFeedbackSess
     page: row.page,
     images: row.attachmentIds.length,
     sentAt: (row.sentAt ?? row.createdAt).toISOString(),
-    task: row.task && { id: row.task.id, title: row.task.title, ownerName: row.task.owner.name, mine: row.task.ownerId === adminId },
+    task: row.task && { id: row.task.id, title: row.task.ownerId === adminId ? row.task.title : row.title, ownerName: row.task.owner.name, mine: row.task.ownerId === adminId },
     sessions: row.startedSessionIds.flatMap((id) => sessions.get(id) ?? []),
   };
 }
