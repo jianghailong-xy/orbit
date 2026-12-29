@@ -485,8 +485,8 @@ func TestTheClaimLoopHoldsItsReconciliationsWhileAClaimWaitsForItsAnswer(t *test
 	}
 	inLoop := body[loop:]
 	for _, want := range []string{
-		"if !reclaimRetryAt.IsZero() && time.Now().After(reclaimRetryAt) && !claims.kept() && startupStarts.finished() {",
-		"if !lateClaimCheckAt.IsZero() && time.Now().After(lateClaimCheckAt) && !claims.kept() && startupStarts.finished() {",
+		"if !reclaimRetryAt.IsZero() && time.Now().After(reclaimRetryAt) && !claims.kept() && startsEnded() {",
+		"if !lateClaimCheckAt.IsZero() && time.Now().After(lateClaimCheckAt) && !claims.kept() && startsEnded() {",
 		"job, err := t.claimSession(loopCtx, &claims, scope...)",
 	} {
 		if !strings.Contains(inLoop, want) {

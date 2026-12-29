@@ -3439,6 +3439,21 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// reclaimStarter.expectRest), and every open session supervised, since such a control plane names
 	// nothing to attach.
 	var startupStarts *reclaimStarter
+	// The last attach's sessions, started in the background too (startAttached); nil until there is one. The claim
+	// loop's alone, which makes no other attach until these have ended.
+	var attachStarts *reclaimStarter
+	// startsEnded is the reconciliations' gate: a session still to be started has no supervisor in the pool, so a
+	// reclaim made meanwhile would start it a second time.
+	startsEnded := func() bool { return startupStarts.finished() && attachStarts.finished() }
+	startAttachedSession := func(pending reclaimedStart) {
+		// The runner is stopping: the next process takes the session over.
+		if loopCtx.Err() != nil {
+			return
+		}
+		pending.job.startCtx = loopCtx
+		logln(fmt.Sprintf("attaching session %s — %s", pending.job.SessionID, pending.job.Title))
+		startSession(pending.job, pending.initiallyActive)
+	}
 	// Not before the jobs the image before handed on are adopted, the leftover Antigravity sign-in copies removed and
 	// the expired owner secrets gone (startStartupReads): every session start, claim and sweep comes after this reclaim.
 	awaitStartupReads(loopCtx, startupReads, "the startup reclaim")
@@ -3661,7 +3676,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		// It reads the sessions set aside, by id, and nothing else: the whole snapshot of a runner holding
 		// 65,535 sessions held this loop for four minutes on 2026-11-29. From a control plane that does not
 		// read by id, it takes them from the whole snapshot (readNamedOrWhole).
-		if !reclaimRetryAt.IsZero() && time.Now().After(reclaimRetryAt) && !claims.kept() && startupStarts.finished() {
+		if !reclaimRetryAt.IsZero() && time.Now().After(reclaimRetryAt) && !claims.kept() && startsEnded() {
 			retryIDs := make([]string, 0, len(setAside))
 			for id := range setAside {
 				retryIDs = append(retryIDs, id)
@@ -3696,7 +3711,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		}
 		// It reads the RUNNING rows alone, which a late claim is (reclaimClaimedSessions): a page, where the whole
 		// snapshot of 65,535 idle sessions held the claim loop for four minutes on 2026-11-29.
-		if !lateClaimCheckAt.IsZero() && time.Now().After(lateClaimCheckAt) && !claims.kept() && startupStarts.finished() {
+		if !lateClaimCheckAt.IsZero() && time.Now().After(lateClaimCheckAt) && !claims.kept() && startsEnded() {
 			lateClaimCheckAt = time.Time{}
 			checkBegan := time.Now()
 			recovered, skipped, recoverErr := reclaimClaimedSessions(loopCtx, t, pool.reclaimStates, prepareTakeover)
@@ -3724,7 +3739,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		// has started meanwhile, and one held idle here unless its row is RUNNING; one attached here and claimed
 		// later is the supervisor its claim wakes (startSession). A read that fails, or a control plane that does
 		// not read by id, leaves them to the next full reconcile, which names them again.
-		if attachments.waiting() && !claims.kept() && startupStarts.finished() {
+		if attachments.waiting() && !claims.kept() && startsEnded() {
 			attachIDs := attachments.take()
 			attachBegan := time.Now()
 			recovered, skipped, attachErr := reclaimNamedSessions(loopCtx, t, pool.reclaimStates, prepareTakeover, attachIDs, false)
@@ -3738,21 +3753,22 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 					len(attachIDs), len(recovered), time.Since(attachBegan).Round(time.Millisecond)))
 			}
 			retrySetAside(skipped)
-			for _, pending := range recovered {
-				logln(fmt.Sprintf("attaching session %s — %s", pending.job.SessionID, pending.job.Title))
-				admitReclaimed(pending)
-				startSession(pending.job, pending.initiallyActive)
-				pending.endTakeover()
-			}
 			if len(recovered) > 0 {
-				// The beat that names them supervised carries what they were attached for: now, not a tick away.
-				beatNow()
+				// Not on this loop: each start may make a checkout, and no claim waits for that.
+				attachStarts = startAttached(pool, recovered, startAttachedSession,
+					func() { pool.waitReclaimPermit(loopCtx, turnMemory) },
+					func(id string) { reclaimDeferred.started(id, beatNow) },
+					func() {
+						logln(fmt.Sprintf("attach finished: %d session(s) in %s", len(recovered), time.Since(attachBegan).Round(time.Millisecond)))
+						// The beat that names them supervised carries what they were attached for: now, not a tick away.
+						beatNow()
+					})
 			}
 		}
 		// Supervisors cold for supervisorRetireAfter with nothing needing them retire (session_retire.go), here on the
 		// claim loop, between claims, and under the gates the reconciliations above wait for: no claim's answer is
 		// owed, and no startup start is still to come.
-		if !claims.kept() && startupStarts.finished() && time.Since(retireCheckedAt) >= supervisorRetireCheckInterval {
+		if !claims.kept() && startsEnded() && time.Since(retireCheckedAt) >= supervisorRetireCheckInterval {
 			retireCheckedAt = time.Now()
 			sweep := pool.retireCold(retireAfter, retireNeeded)
 			if len(sweep.retired) > 0 {
@@ -3826,7 +3842,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				// No answer over the link: the claim goes again under its request id, and its answer is the session
 				// it claimed, if it claimed one. The reconciliation it owes is the late check's, once it is answered.
 				lateClaimCheckAt = time.Now()
-			} else if !startupStarts.finished() {
+			} else if !startsEnded() {
 				// The reconciliation would start the startup reclaim's unstarted sessions again; the late
 				// check runs it once they have all started, and no sooner than the failed request's claim
 				// may still commit (lateClaimWindow), so one check covers both.
@@ -3890,6 +3906,8 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		if replaced, tookOver := startupStarts.settle(job.SessionID); tookOver && strings.EqualFold(job.LeaseOwner, replaced) {
 			job.LeaseOwner = t.leaseOwner
 		}
+		// Likewise a session the last attach has not started yet.
+		attachStarts.settle(job.SessionID)
 		// A successful claim response can narrowly win the race with loopCtx
 		// cancellation. Register it rather than orphaning an already-claimed session;
 		// startSession observes the cancelled shutdown context and detaches without
@@ -3918,7 +3936,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				loopCancel()
 				break
 			}
-			if !startupStarts.finished() {
+			if !startsEnded() {
 				// As after a failed claim: the late check reconciles once the startup starts have ended.
 				lateClaimCheckAt = time.Now()
 				continue
@@ -3982,7 +4000,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// remains above this whole envelope (THE BUDGETS, shutdown_drain.go).
 	stop := runnerStop{
 		phases:     beginRunnerStop(),
-		waitStarts: startupStarts.wait,
+		waitStarts: func() { startupStarts.wait(); attachStarts.wait() },
 		// The remote SubAgents this process hosts end with it, reported INTERRUPTED; beside the sessions' drain, which
 		// keeps the heartbeat beating meanwhile. One not reported in time is reported by the next start.
 		stopRemoteSubagents: func() { go remoteSubagents.stopAll(subagentStopRunnerStopped) },
