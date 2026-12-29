@@ -1847,7 +1847,7 @@ nothing, and the dashboard takes `max by`.
   against the quota's, and `orbit_sandbox_queue_requested` is the demand beside it.
 - The two cumulative series count history lines. They fall only when an account is deleted with its sandboxes,
   which Prometheus reads as a counter reset.
-- **Grafana:** a "Sandbox queue" row on the capacity dashboard (`deploy/monitoring/grafana/dashboards/capacity.json`)
+- **Grafana:** a "Sandbox queue" row on the capacity dashboard (`deploy/monitoring/grafana/dashboards/orbit/capacity.json`)
   with queue length, oldest wait, CPU waiting against CPU reserved, the wait's p50 and p95, and timeouts an hour. An
   oldest wait that stays above 20 minutes is the sign that the quota is too small.
 - *Why from the database:* the existing series are, and a counter kept in one process would differ between two

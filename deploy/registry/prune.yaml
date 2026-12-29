@@ -244,8 +244,14 @@ data:
       fi
     }
 
+    # Whether an upload is in flight. The layers and manifests a repository links are tens of thousands of directories,
+    # which took this volume 16 minutes to walk: only the upload directories are entered.
+    uploading() {
+      find "$BASE" \( -name _layers -o -name _manifests \) -prune -o -path '*/_uploads/*' -type f -print 2>/dev/null | grep -q .
+    }
+
     curl -sf "$R/v2/" >/dev/null || { log "registry not answering; skip"; exit 0; }
-    if [ "$SWEEP" = 1 ] && find "$BASE" -path '*/_uploads/*' -type f 2>/dev/null | grep -q .; then
+    if [ "$SWEEP" = 1 ] && uploading; then
       log "uploads in progress; a sweep needs a window with no push. Nothing done"
       exit 0
     fi
@@ -410,7 +416,7 @@ data:
 
     # 3. Collect and restart, only when something went.
     if [ "$deleted" -gt 0 ]; then
-      if find "$BASE" -path '*/_uploads/*' -type f 2>/dev/null | grep -q .; then
+      if uploading; then
         log "uploads in progress; deferring GC"
       else
         log "GC start (deleted $deleted manifests)"
