@@ -74,7 +74,7 @@ const EXEMPT: Record<string, string> = {
   'src/pages/settings/ServicesPage.tsx#1': "an account's hosted services are polled; no control-plane event announces a service state change",
   'src/pages/settings/ServicesPage.tsx#2': "an account's hosted service usage is polled; no control-plane event announces usage",
   'src/pages/settings/AppDialogs.tsx#1': "an account's app backups are read when its restore dialog opens; no control-plane event announces a copy",
-  'src/pages/settings/AppDrawer.tsx#1': "a hosted service's redacted log tail is polled while its drawer is open; no control-plane event announces log output",
+  'src/pages/settings/AppPanel.tsx#1': "a hosted service's redacted log tail is polled while its panel is open; no control-plane event announces log output",
   'src/components/SessionSettingsDrawer.tsx#4': "share-link tokens are written from this tab; no control-plane event announces them",
   'src/components/ShareModal.tsx#1': "share-link tokens are written from this tab; no control-plane event announces them",
   'src/components/TaskDetailPanel.tsx#1': "share-link tokens are written from this tab; no control-plane event announces them",

@@ -38,7 +38,10 @@ fun ProjectReopenCard(request: OwnerRequest, store: OwnerRequestStore, discuss: 
     val tag = "owner-request:${request.id}"
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     if (!request.pending) {
-        ProjectReopenFolded(request, tag)
+        Column(Modifier.fillMaxWidth()) {
+            ProjectReopenFolded(request, tag)
+            OwnerRequestDetails(tag) { ProjectReopenAsked(request, tag) }
+        }
         return
     }
     val scope = rememberCoroutineScope()
@@ -54,10 +57,7 @@ fun ProjectReopenCard(request: OwnerRequest, store: OwnerRequestStore, discuss: 
         if (onProjectPage) Text(reopenWords.projectPageRow, Modifier.testTag("$tag:row-label"),
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = secondary)
         Text(reopenWords.heading(request.title), Modifier.testTag("$tag:title"), style = MaterialTheme.typography.titleMedium)
-        if (facts != null) Text(reopenWords.settledLine(facts.statusAtAsk, facts.settledAt), Modifier.testTag("$tag:settled"),
-            style = MaterialTheme.typography.bodySmall, color = secondary)
-        if (request.why.isNotEmpty()) Labelled(reopenWords.whyLabel, reopenWords.agentSays(request.why), "$tag:why")
-        facts?.plannedWork?.takeIf { it.isNotEmpty() }?.let { Labelled(reopenWords.plannedWorkLabel, it, "$tag:planned") }
+        ProjectReopenAsked(request, tag)
         val others = facts?.otherAskerTitles(request.askedBySessionId).orEmpty()
         listOfNotNull(if (onProjectPage) reopenWords.askedBy(request.askedBySessionTitle) else null, reopenWords.alsoAskedBy(others))
             .takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · "), Modifier.testTag("$tag:askers"), style = MaterialTheme.typography.labelMedium, color = secondary) }
@@ -89,6 +89,17 @@ fun ProjectReopenCard(request: OwnerRequest, store: OwnerRequestStore, discuss: 
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     }
+}
+
+/** What was asked: when the project was settled, the agent's reason, and the planned work. */
+@Composable
+private fun ProjectReopenAsked(request: OwnerRequest, tag: String) {
+    val reopenWords = ProjectReopenWords(LocalOrbitL10n.current)
+    val facts = remember(request) { ProjectReopenFacts.of(request) }
+    if (facts != null) Text(reopenWords.settledLine(facts.statusAtAsk, facts.settledAt), Modifier.testTag("$tag:settled"),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (request.why.isNotEmpty()) Labelled(reopenWords.whyLabel, reopenWords.agentSays(request.why), "$tag:why")
+    facts?.plannedWork?.takeIf { it.isNotEmpty() }?.let { Labelled(reopenWords.plannedWorkLabel, it, "$tag:planned") }
 }
 
 @Composable

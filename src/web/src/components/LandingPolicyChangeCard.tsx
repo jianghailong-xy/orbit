@@ -15,6 +15,7 @@ import { useLocale } from '../lib/locale';
 import type { OwnerRequest } from '../lib/ownerRequests';
 import { CardActionButton, CardActions } from './CardAction';
 import { ENTER_HINT, useDecisionCardKeys } from './CardHotkey';
+import { OwnerRequestDetails } from './OwnerRequestDetails';
 import { Alert } from './ui/Alert';
 import { Segmented } from './ui/Segmented';
 import { Textarea } from './ui/Textarea';
@@ -35,7 +36,6 @@ export function LandingPolicyChangeCard({
 }): JSX.Element {
   const { t } = useLocale();
   const copy = landingPolicyChangeCopy(t);
-  const settings = landingPolicySettingsCopy(t);
   const qc = useQueryClient();
   const anchor = useRef<HTMLDivElement>(null);
   const payload = landingPolicyChangePayloadOf(request.payload);
@@ -99,7 +99,6 @@ export function LandingPolicyChangeCard({
   }
 
   const failure = (apply.error ?? decline.error) as Error | null;
-  const whyText = payload?.reason || request.why;
 
   return (
     <div
@@ -110,32 +109,7 @@ export function LandingPolicyChangeCard({
     >
       <div className="approval-head">{request.title}</div>
       <div className="approval-body is-plan settings-change-body">
-        {payload ? (
-          <div className="landing-policy-change-block">
-            <PolicyTextChange previous={payload.previousPolicyText} proposed={payload.proposedPolicyText} />
-            {payload.proposedAuthority ? (
-              <div className="settings-change-row">
-                <span className="settings-change-title">{copy.PROPOSED_AUTHORITY}</span>
-                <strong className="settings-change-to">
-                  {payload.proposedAuthority === 'AUTOMATIC'
-                    ? settings.AUTHORITY_AUTOMATIC
-                    : settings.AUTHORITY_ASK_OWNER}
-                </strong>
-              </div>
-            ) : null}
-            {payload.proposedHardGuardrails ? (
-              <div className="settings-change-row">
-                <span className="settings-change-title">{copy.PROPOSED_GUARDRAILS}</span>
-                <strong className="settings-change-to">
-                  {payload.proposedHardGuardrails.length === 0
-                    ? settings.HARD_GUARDRAILS_NONE
-                    : settings.HARD_GUARDRAILS_COUNT(payload.proposedHardGuardrails.length)}
-                </strong>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-        {whyText ? <PolicyReason text={whyText} /> : null}
+        <LandingPolicyChangeAsked request={request} />
         <p className="settings-change-foot">{copy.FOOT}</p>
       </div>
       {failure ? <Alert type="error" title={t('projects.landingChangeNotRecorded')} description={failure.message} /> : null}
@@ -177,6 +151,45 @@ export function LandingPolicyChangeCard({
         </CardActions>
       )}
     </div>
+  );
+}
+
+/** What was asked: the policy text's change, the proposed settings, and the coordinator's reason. */
+export function LandingPolicyChangeAsked({ request }: { request: OwnerRequest }): JSX.Element {
+  const { t } = useLocale();
+  const copy = landingPolicyChangeCopy(t);
+  const settings = landingPolicySettingsCopy(t);
+  const payload = landingPolicyChangePayloadOf(request.payload);
+  const whyText = payload?.reason || request.why;
+  return (
+    <>
+      {payload ? (
+        <div className="landing-policy-change-block">
+          <PolicyTextChange previous={payload.previousPolicyText} proposed={payload.proposedPolicyText} />
+          {payload.proposedAuthority ? (
+            <div className="settings-change-row">
+              <span className="settings-change-title">{copy.PROPOSED_AUTHORITY}</span>
+              <strong className="settings-change-to">
+                {payload.proposedAuthority === 'AUTOMATIC'
+                  ? settings.AUTHORITY_AUTOMATIC
+                  : settings.AUTHORITY_ASK_OWNER}
+              </strong>
+            </div>
+          ) : null}
+          {payload.proposedHardGuardrails ? (
+            <div className="settings-change-row">
+              <span className="settings-change-title">{copy.PROPOSED_GUARDRAILS}</span>
+              <strong className="settings-change-to">
+                {payload.proposedHardGuardrails.length === 0
+                  ? settings.HARD_GUARDRAILS_NONE
+                  : settings.HARD_GUARDRAILS_COUNT(payload.proposedHardGuardrails.length)}
+              </strong>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {whyText ? <PolicyReason text={whyText} /> : null}
+    </>
   );
 }
 
@@ -295,6 +308,7 @@ export function LandingPolicyChangeFolded({ request }: { request: OwnerRequest }
         data-kind="LANDING_POLICY_CHANGE"
       >
         <span>{copy.DECLINED}</span>
+        <OwnerRequestDetails><LandingPolicyChangeAsked request={request} /></OwnerRequestDetails>
       </div>
     );
   }
@@ -305,6 +319,7 @@ export function LandingPolicyChangeFolded({ request }: { request: OwnerRequest }
       data-kind="LANDING_POLICY_CHANGE"
     >
       <span>{`✓ ${copy.APPLIED}`}</span>
+      <OwnerRequestDetails><LandingPolicyChangeAsked request={request} /></OwnerRequestDetails>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 /* The Settings window (docs/mocks/settings-redesign, board-2): the nav on the left, the page in a
    centred column on the right. Theme tokens only, so dark mode follows. */
 .settings-shell {
+  position: relative;
   display: flex;
   height: var(--app-vh);
   background: var(--bg-base);
@@ -1495,7 +1496,7 @@
 .landing-setting-default { margin-left: 4px; font-size: 11.5px; color: var(--text-3); }
 .landing-setting-notice { margin: 0 16px 12px; padding: 10px 12px; font-size: 12px; border-radius: 8px; background: #fff7e6; color: #b45309; border: 1px solid #fcd9a0; }
 
-/* Settings → Services & per-service drawer */
+/* Settings → Apps and one app's side panel, whose frame and head are the shared right-hand panel's (index.css) */
 .service-beta-notice { margin-bottom: 16px; padding: 10px 14px; font-size: 12px; line-height: 1.5; border-radius: 10px; background: var(--bg-raised); color: var(--text-2); border: 1px solid var(--border); }
 .service-list-row { width: 100%; text-align: left; background: transparent; border: 0; cursor: pointer; justify-content: space-between; gap: 16px; }
 .service-row-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -1511,16 +1512,22 @@
 :root[data-theme='dark'] .service-state-badge[data-tone='warning'] { color: var(--warning); background: var(--warning-bg); border-color: var(--warning-border); }
 :root[data-theme='dark'] .service-state-badge[data-tone='danger'] { color: var(--error); background: var(--error-bg); border-color: var(--error-border); }
 .service-state-badge[data-tone="stopped"] { color: var(--text-2); background: var(--fill-muted); }
-.service-drawer-title { display: inline-flex; align-items: center; gap: 8px; }
-.service-drawer-body { display: flex; flex-direction: column; gap: 20px; }
-.service-drawer-purpose { margin: 0; font-size: 13px; color: var(--text-2); }
-.service-drawer-section { display: flex; flex-direction: column; gap: 8px; }
-.service-drawer-heading-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.service-drawer-heading { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-2); }
-.service-drawer-url-row, .service-drawer-vis-row, .service-drawer-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.service-drawer-actions { justify-content: flex-start; }
-.service-drawer-url { color: var(--brand); font-size: 13px; word-break: break-all; }
-.service-drawer-muted { margin: 0; font-size: 12px; color: var(--text-2); }
+.app-panel { flex: none; display: flex; flex-direction: column; min-height: 0; outline: none; }
+.app-panel.side-panel--page { position: absolute; inset: 0; z-index: 20; background: var(--bg-base); }
+.app-panel-view:not([hidden]) { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+/* The purpose is a sentence, so the head grows with it. */
+.app-panel-head { height: auto; min-height: 40px; align-items: flex-start; padding: 12px 20px; }
+.app-panel-head .session-folder-workspace { margin-top: 2px; white-space: normal; overflow-wrap: anywhere; }
+.app-panel-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.app-panel-title .service-state-badge { flex: none; }
+.app-panel-body { padding: 4px 20px 24px; display: flex; flex-direction: column; gap: 20px; }
+.app-panel-section { display: flex; flex-direction: column; gap: 8px; }
+.app-panel-heading-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.app-panel-heading { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-2); }
+.app-panel-url-row, .app-panel-vis-row, .app-panel-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.app-panel-actions { justify-content: flex-start; }
+.app-panel-url { color: var(--brand); font-size: 13px; word-break: break-all; }
+.app-panel-muted { margin: 0; font-size: 12px; color: var(--text-2); }
 .service-log-tail { margin: 0; padding: 10px 12px; max-height: 220px; overflow: auto; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-raised); font-size: 12px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
 .service-secret-name { font-size: 12px; font-weight: 600; }
 .service-secret-status { font-size: 11px; color: var(--text-2); }
