@@ -867,6 +867,7 @@ let agentToolsGuideJSON = #"""
         "service_delete",
         "service_deploy",
         "service_get",
+        "service_grow_disk",
         "service_list",
         "service_logs",
         "service_restart",

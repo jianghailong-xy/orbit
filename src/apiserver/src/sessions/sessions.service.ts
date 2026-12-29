@@ -11,6 +11,7 @@ import { fileSubagentWake } from '../runner-api/subagent-wake';
 import { reapApprovalsOfEndedSubagents } from './abandoned-approvals';
 import { runningSessionCounts } from '../runners/runner-background-holders';
 import { WORKFLOW_RUN_VIEW_SELECT, workflowRunView } from '../runner-api/workflow-run';
+import { EVIDENCE_REVIEW_TURN_KEY_PREFIX } from './watch-turn-key';
 import { checkedWorkSubdir } from './work-subdir';
 import {
   chatWorktreeRequired, resolveSessionMachineStart, resolveWorkspaceMachineStart, type SessionStartInput, type SkippedMachineRecord,
@@ -4989,8 +4990,8 @@ export class SessionsService {
    * The probe reads every row of the list, but only what a row's mark is made of (its own row
    * version and the few values it reads from other tables), and `listOverlay` reads each row's
    * waiting cards and decisions by session id. A row is built when its mark differs from the one
-   * the snapshot holds, when it is new to the list, or when it is queued (a queued row's gate counts
-   * other sessions and runners, which no mark of its own can see). Every other row keeps the hash the
+   * the snapshot holds, when it is new to the list, or when it is queued or shows what holds its runner's
+   * slots (both count other sessions and runners, which no mark of its own can see). Every other row keeps the hash the
    * snapshot holds: nothing it reads has moved since that snapshot's marks were read, and those were
    * read before its rows were built, so they can only lag the rows, never cover a write they miss.
    * With nothing moved in this list, nothing is built and the answer is an empty delta.
@@ -5017,7 +5018,10 @@ export class SessionsService {
     // (`questions`: what decides whether it is held reads that coordinator's row and turn); otherwise
     // only the rows that moved, the rows something was already waiting on, and the coordinators',
     // whose decisions come from project tables. A row nothing waited on gains a card or a decision
-    // only through a write of one of those sources, or of its own row.
+    // only through a write of one of those sources, of its own row, or of the session that filed its
+    // task: that one's evidence card is drawn on the run's row while it is in Trash
+    // (ownerEvidenceCard), which the row's token carries (`filerTrashedAt`). A review turn queued again, or
+    // withdrawn, moves the token of the filer's own row (`turns`).
     const overlayInputs = shortHash([parts.deadlinesPassed, questions]);
     const everyOverlay = held.overlayInputs !== overlayInputs || Object.keys({ ...held.epochs, ...parts.epochs })
       .some((source) => held.epochs[source] !== parts.epochs[source] && !OPEN_LIST_ROW_ONLY_SOURCES.has(source));
@@ -5053,12 +5057,13 @@ export class SessionsService {
    * of `listOverlay`, and a token that moves whenever anything the row query reads for the row moves
    * (see OPEN_LIST_ROW_SOURCES). The token is the row's own version (ctid and xmin, which every write
    * of the row moves, a raw one included), the values it reads from its task, its context task and
-   * its root, the turn in flight, the SubAgent title and how many of its jobs are fresh; and, from
+   * its root, when the session that filed its evidence task was put in Trash, the turn in flight and how many evidence
+   * reviews wait with it, the SubAgent title and how many of its jobs are fresh; and, from
    * a few reads over the account, the project each of its membership candidates names (title and
    * status), its workspace's name, model and effort, whether it waits on a watch, is shared or
    * has a guest, and how many of the tasks it created are running and queued (other sessions' rows
    * carry those, so its own version cannot see them move). A row whose token names something those reads did not return — or that is queued,
-   * or whose root is a landing — is built on every read (`always`).
+   * whose root is a landing, or that shows its runner's slots (`countsRunner`) — is built on every read (`always`).
    */
   private async openListProbe(
     viewer: WorkViewer,
@@ -5073,7 +5078,9 @@ export class SessionsService {
       taskTitle: string | null;
       taskProjectId: string | null;
       contextProjectId: string | null;
-      turnAt: Date | null;
+      filerTrashedAt: Date | null;
+      turns: Prisma.JsonValue;
+      countsRunner: boolean;
       subagentTitle: string | null;
     };
     const rows = await this.prisma.$queryRaw<Probed[]>(Prisma.sql`${Prisma.raw(PREPARED_STATEMENT)}
@@ -5092,10 +5099,22 @@ export class SessionsService {
         t.title AS "taskTitle",
         t.project_id AS "taskProjectId",
         ctx.project_id AS "contextProjectId",
+        -- Where the evidence card of a task in no project is drawn (ownerEvidenceCard): in the session that filed
+        -- it, or in this run while that session is in Trash. Its move there writes nothing of this row's. When, not whether:
+        -- restored and trashed again around one read, it would look unmoved beside an overlay read in between.
+        CASE WHEN t.project_id IS NULL AND t.completion_criterion = 'EVIDENCE_JUDGMENT' AND t.status IN ('OPEN', 'IN_PROGRESS') THEN (
+          SELECT filer.deleted_at FROM session filer WHERE filer.id = t.creator_session_id
+        ) END AS "filerTrashedAt",
         CASE WHEN ${sessionTurnStateSql('s')} IN ('IN_FLIGHT', 'QUEUED') THEN (
-          SELECT max(ct.delivered_at) FROM conversation_turn ct
+          -- And the evidence reviews it has not answered: while the newest is queued no card shows (reviewerHolds),
+          -- and queueing or withdrawing one behind a running turn need not write this row.
+          SELECT json_build_array(max(ct.delivered_at), count(*) FILTER (WHERE starts_with(ct.client_turn_id, ${EVIDENCE_REVIEW_TURN_KEY_PREFIX})))
+            FROM conversation_turn ct
            WHERE ct.session_id = s.id AND ct.answered_at IS NULL
-        ) END AS "turnAt",
+        ) END AS "turns",
+        -- The row shows runningOverLimit or slotWait (listRows), which count the runner's other sessions.
+        ((${sessionTurnStateSql('s')} = 'IN_FLIGHT' AND s.over_capacity_turn_id IS NOT NULL)
+          OR s.engine_phase = 'waiting_for_slot') IS TRUE AS "countsRunner",
         CASE WHEN cardinality(s.running_subagents) > 0 THEN NULLIF(btrim(
           ${toolUseInputSql(Prisma.sql`s.id`, Prisma.sql`s.running_subagents[cardinality(s.running_subagents)]`)}->>'description'
         ), '') END AS "subagentTitle"
@@ -5180,7 +5199,7 @@ export class SessionsService {
       const workspace = row.workspaceId == null ? null : workspaces.get(row.workspaceId);
       if (row.workspaceId != null && !workspace) unknown = true;
       const token = shortHash([
-        row.own, row.taskTitle, row.turnAt, row.subagentTitle,
+        row.own, row.taskTitle, row.filerTrashedAt, row.turns, row.subagentTitle,
         freshRunningBgJobs(row.runningBgJobs, row.runningBgJobActivity, nowMs).length,
         workspace,
         // Every project a direct membership candidate of the row can name.
@@ -5201,7 +5220,7 @@ export class SessionsService {
         runningBgShells: row.runningBgShells,
         runningSubagentCount: row.runningSubagentCount,
         token,
-        always: unknown || row.status === 'PENDING',
+        always: unknown || row.status === 'PENDING' || row.countsRunner,
         coordinator: coordinatorOf.has(row.id),
       };
     }) };
@@ -7169,7 +7188,8 @@ export class SessionsService {
    *
    * Two things shrink what a page costs on a slow link. The `system` progress pings no client
    * renders and any live-only events a legacy API accidentally persisted are filtered out in the
-   * query (`replayableEventSql`) — they stay stored, but do not ride a historical wire. Filtering
+   * query (`replayableEventSql`): new pings are no longer stored, and rows stored before that do
+   * not ride a historical wire. Filtering
    * in SQL rather than after it means `take` counts events the reader can actually use. And
    * `maxPayload` (opt-in, see truncate-payload) clips bulky tool call/result bodies to a preview
    * and marks those events `truncated`, so the client downloads what the folded transcript shows

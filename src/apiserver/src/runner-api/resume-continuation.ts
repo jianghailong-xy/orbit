@@ -9,7 +9,9 @@ import { RUNNER_UPDATE_RESUME_NOTE } from '@orbit/shared';
 export const RUNTIME_STARTED_EVENT_TYPES = ['assistant', 'thinking', 'tool_use'] as const;
 
 // OpenCode's JSON stream reports tool_use only after the tool has completed. Its
-// turn-scoped step_start system event closes the side-effect replay window before that.
+// turn-scoped step_start system event closes the side-effect replay window before that. The runner
+// sends a turn's first one with `provider`, so that it is stored; a bare one is a progress ping
+// (common/system-noise.ts) and never reaches run_event.
 export const RUNTIME_STARTED_SYSTEM_SUBTYPE = 'step_start';
 
 // Cap on how much of the interrupted message we quote back — enough to orient claude without

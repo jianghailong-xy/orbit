@@ -408,7 +408,9 @@ const movesBetween = async (f: Fixture, from: number, to: number) =>
 
 /** A confirmation asked for in the settled session at `now`, and its half-hour review in the running one; the turn that
  *  delivers the review is the case's to write. */
-async function reviewed(f: Fixture, { now, kind, projectId }: { now: number; kind: 'TASK_CREATOR' | 'PROJECT_COORDINATOR'; projectId?: string }) {
+async function reviewed(f: Fixture, { now, kind, projectId, seq = 1 }: {
+  now: number; kind: 'TASK_CREATOR' | 'PROJECT_COORDINATOR'; projectId?: string; seq?: number;
+}) {
   const task = await f.db.task.create({
     data: {
       ownerId: f.ownerId, title: 'olv confirm', creatorType: 'USER', creatorId: f.ownerId, projectId,
@@ -417,7 +419,7 @@ async function reviewed(f: Fixture, { now, kind, projectId }: { now: number; kin
   });
   await f.db.session.update({ where: { id: f.otherId }, data: { taskId: task.id } });
   const asked = await f.db.conversationTurn.create({
-    data: { sessionId: f.otherId, seq: 1, clientTurnId: randomUUID(), kind: 'message', deliveredAt: new Date(now), answeredAt: new Date(now) },
+    data: { sessionId: f.otherId, seq, clientTurnId: randomUUID(), kind: 'message', deliveredAt: new Date(now), answeredAt: new Date(now) },
   });
   const request = await f.db.taskOwnerConfirmationRequest.create({
     data: { taskId: task.id, ownerId: f.ownerId, sessionId: f.otherId, turnId: asked.id },
@@ -465,6 +467,15 @@ test("a creator's confirmation review running out moves the version, counted fro
     },
   });
   assert.equal(await movesBetween(f, now + 2_390_000, now + 2_410_000), false, 'an answered review still ran out');
+
+  // Its record answers that review alone: another one nobody has answered still runs out.
+  const second = await reviewed(f, { now, kind: 'TASK_CREATOR', seq: 2 });
+  await f.db.conversationTurn.create({
+    data: {
+      sessionId: f.sessionId, seq: 2, clientTurnId: second.clientTurnId, kind: 'message', status: 'IN_FLIGHT', deliveredAt: new Date(now + 1_200_000),
+    },
+  });
+  assert.equal(await movesBetween(f, now + 2_990_000, now + 3_010_000), true, 'another review\'s record answered this one');
 });
 
 /** A coordinator's review ends at its stored `due_at`, whenever its turn was taken up. */

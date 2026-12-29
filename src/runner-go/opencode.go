@@ -192,7 +192,8 @@ func runOpenCodeSessionProcess(ctx context.Context, shutdownCtx context.Context,
 				return
 			}
 			emitAttachmentFailureNotice(emit, prepared.FailedAttachments)
-			done <- runOpenCodeTurnWithServer(turnCtx, job, execDir, scratchDir, prepared.Prompt, prepared.FilePaths, emit, server)
+			done <- runOpenCodeTurnWithServer(turnCtx, job, execDir, scratchDir, prepared.Prompt, prepared.FilePaths,
+				openCodeTurnStartEmit(emit, resp.RuntimeStarted), server)
 		}()
 	}
 
@@ -1190,6 +1191,26 @@ func failedOpenCodeSpawn(stage string, err error, emit emitFn) openCodeTurnResul
 	return openCodeTurnResult{Status: stFailed, Subtype: "spawn_failed", Error: message, Result: message}
 }
 
+// openCodeTurnStartEmit is emit for one delivery of a turn, the first step_start going with "provider": that makes it an
+// event the control plane stores (link_events_kind.go). OpenCode reports tool_use only after the tool has finished, so
+// this row is what says, until then, that the turn has started and must be resumed rather than replayed when it is
+// handed out again (RUNTIME_STARTED_SYSTEM_SUBTYPE, resume-continuation.ts). A crash before the event is sent or
+// spooled leaves the turn replayable. One row a turn: the later steps stay pings, and so does every step of a turn
+// handed out again with its start already recorded.
+//
+// The stderr reader emits through this too, from a goroutine of its own, so the flag is atomic: it holds whichever
+// goroutine calls, with or without -race.
+func openCodeTurnStartEmit(emit emitFn, recorded bool) emitFn {
+	var started atomic.Bool
+	started.Store(recorded)
+	return func(eventType string, payload map[string]interface{}) {
+		if eventType == evSystem && payload["subtype"] == "step_start" && started.CompareAndSwap(false, true) {
+			payload = linkWithProvider(payload, providerOpenCode)
+		}
+		emit(eventType, payload)
+	}
+}
+
 func handleOpenCodeEvent(event map[string]interface{}, emit emitFn, result *openCodeTurnResult) {
 	sessionID := firstString(event, "sessionID", "sessionId")
 	if sessionID != "" && result.RuntimeSessionID == "" {
@@ -1200,9 +1221,8 @@ func handleOpenCodeEvent(event map[string]interface{}, emit emitFn, result *open
 	part := mapValue(event["part"])
 	switch eventType {
 	case "step_start":
-		// Once this turn-scoped marker is flushed and persisted, the server can
-		// recognize a started turn even though OpenCode reports tool_use only after
-		// the tool finishes. A crash before the next event flush remains replayable.
+		// Bare, this is a progress ping, which nothing stores. The turn's first one goes
+		// as its start marker (openCodeTurnStartEmit).
 		result.Started = true
 		emit(evSystem, map[string]interface{}{"subtype": "step_start", "sessionId": sessionID})
 	case "text":
