@@ -89,7 +89,7 @@ test('hosted services reconcile across cutover, Pod loss and account deletion', 
   const lifecycleOf = () => new ServiceLifecycle(db, serviceKube, world.lifecycle.kube, profile.sandbox!, profile.environmentId, {
     resolve: async () => POSTGRES,
   }, {
-    enabled: true, now: () => world.clock.now, allowlist: new Set(['allowed@example.invalid', 'disabled@example.invalid']),
+    enabled: true, now: () => world.clock.now,
     notify: async (_accountId, notice) => { if (notice.kind === 'STOPPED') notices.push(notice.serviceId); },
   });
   let lifecycle = lifecycleOf();
@@ -247,7 +247,15 @@ test('hosted services reconcile across cutover, Pod loss and account deletion', 
       exec.stdout('sandbox rootfs archive');
       exec.exit(0);
     };
-    await assert.rejects(lifecycle.create({ accountId: outsider }, { ...request, name: 'Ineligible' }), /unavailable/);
+    // Any account may have one, an ordinary member's included, unless it turned hosted apps off in Settings.
+    assert.equal((await db.user.findUniqueOrThrow({ where: { id: outsider } })).role, 'MEMBER');
+    await db.user.update({ where: { id: outsider }, data: { preferences: { servicesEnabled: false } } });
+    await assert.rejects(lifecycle.create({ accountId: outsider }, { ...request, name: 'Turned off' }), /unavailable/);
+    await db.user.update({ where: { id: outsider }, data: { preferences: {} } });
+    const members = await lifecycle.create({ accountId: outsider }, { ...request, name: 'Member' });
+    await until(members.id, 'RUNNING');
+    await lifecycle.delete({ accountId: outsider }, members.id);
+    await until(members.id, 'DELETED');
     const promoted = await lifecycle.create(caller, { ...request, name: 'Promoted', from: { sandboxId: source.id } });
     promotedId = promoted.id;
     await until(promoted.id, 'RUNNING');

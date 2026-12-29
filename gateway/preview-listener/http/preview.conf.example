@@ -10,8 +10,39 @@ map $http_upgrade $orbit_preview_connection {
     ''      close;
 }
 
-limit_req_zone $host zone=orbit_preview_per_host:10m rate=30r/s;
-limit_req_zone $binary_remote_addr zone=orbit_preview_per_addr:10m rate=20r/s;
+# What a search engine is told: not to index, except for an app that its owner made public until they turn it off, which
+# says itself. An apiserver from before this header sends none, and nothing is indexed.
+map $orbit_preview_indexable $orbit_preview_robots {
+    default "noindex, nofollow, noarchive";
+    1       $upstream_http_x_robots_tag;
+}
+
+# Authorization decides which budgets apply. An empty limit key skips that zone; an apiserver from before
+# X-Orbit-Preview-Permanent therefore keeps every existing limit.
+map $http_x_orbit_preview_permanent $orbit_preview_host_key {
+    default $host;
+    1       "";
+}
+map $http_x_orbit_preview_permanent $orbit_preview_addr_key {
+    default $binary_remote_addr;
+    1       "";
+}
+map $http_x_orbit_preview_permanent $orbit_permanent_host_key {
+    default "";
+    1       $host;
+}
+map $http_x_orbit_preview_permanent $orbit_permanent_addr_key {
+    default "";
+    1       $binary_remote_addr;
+}
+
+limit_req_zone $host zone=orbit_preview_preauth_per_host:10m rate=200r/s;
+limit_req_zone $binary_remote_addr zone=orbit_preview_preauth_per_addr:10m rate=50r/s;
+limit_req_zone $orbit_preview_host_key zone=orbit_preview_per_host:10m rate=30r/s;
+limit_req_zone $orbit_preview_addr_key zone=orbit_preview_per_addr:10m rate=20r/s;
+limit_req_zone $orbit_permanent_host_key zone=orbit_permanent_per_host:10m rate=200r/s;
+limit_req_zone $orbit_permanent_addr_key zone=orbit_permanent_per_addr:10m rate=50r/s;
+limit_conn_zone $host zone=orbit_preview_open_streams:10m;
 limit_req_status 429;
 
 server {
@@ -21,7 +52,12 @@ server {
     server_name *.__PREVIEW_DOMAIN__;
     include /etc/nginx/preview-listener/server/*.conf;
 
+    # Optional: the visitor address Cloudflare vouches for, from its published ranges. With no file mounted here,
+    # remote_addr stays the address that connected, exactly as before. Only this server reads the file.
+    include /etc/nginx/preview-listener/trusted-proxies/*.conf;
+
     keepalive_timeout 120s;
+    client_max_body_size 100m;
     resolver 127.0.0.11 valid=10s ipv6=off;
 
     if ($http_x_orbit_gateway) {
@@ -103,22 +139,29 @@ server {
         return 401;
     }
 
-    # All other preview traffic: authorize, strip Orbit's preview cookie, and proxy to orbit-preview-edge.
+    # All other preview traffic: authorize, strip Orbit's preview cookie, and let the loopback listener apply the
+    # matching request budgets before it proxies to orbit-preview-edge. limit_req runs before auth_request in one
+    # location, which is why selection needs this second hop.
     location / {
-        limit_req zone=orbit_preview_per_host burst=60 nodelay;
-        limit_req zone=orbit_preview_per_addr burst=40 nodelay;
+        # Even a request authorization will refuse gets this ceiling before it can reach the apiserver. The visitor
+        # check comes first, so a refused visitor spends none of the host budget. Timed and permanent selection still
+        # happens after authorization.
+        limit_req zone=orbit_preview_preauth_per_addr burst=200 nodelay;
+        limit_req zone=orbit_preview_preauth_per_host burst=400 nodelay;
 
         auth_request /_orbit_preview_authorize;
         auth_request_set $orbit_preview_target $upstream_http_x_orbit_preview_target;
         auth_request_set $orbit_preview_cookie $upstream_http_cookie;
         auth_request_set $orbit_preview_retry_after $upstream_http_retry_after;
+        auth_request_set $orbit_preview_indexable $upstream_http_x_orbit_preview_indexable;
+        auth_request_set $orbit_preview_permanent $upstream_http_x_orbit_preview_permanent;
         auth_request_set $orbit_preview_action $upstream_http_x_orbit_preview_action;
         auth_request_set $orbit_preview_location $upstream_http_x_orbit_preview_location;
         auth_request_set $orbit_preview_set_cookie $upstream_http_set_cookie;
         error_page 401 403 = @orbit_preview_denied;
 
-        set $preview_edge __PREVIEW_EDGE_UPSTREAM__;
-        proxy_pass http://$preview_edge$request_uri;
+        set $preview_gateway 127.0.0.1:18081;
+        proxy_pass http://$preview_gateway$request_uri;
         proxy_http_version 1.1;
         proxy_set_header X-Orbit-Gateway 1;
         proxy_set_header Host $host;
@@ -129,6 +172,7 @@ server {
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $orbit_preview_connection;
         proxy_set_header X-Orbit-Preview-Target $orbit_preview_target;
+        proxy_set_header X-Orbit-Preview-Permanent $orbit_preview_permanent;
         proxy_set_header Cookie $orbit_preview_cookie;
         proxy_buffering off;
         proxy_request_buffering off;
@@ -138,8 +182,50 @@ server {
         proxy_send_timeout 3600s;
 
         proxy_hide_header X-Robots-Tag;
-        add_header X-Robots-Tag "noindex, nofollow, noarchive" always;
+        add_header X-Robots-Tag $orbit_preview_robots always;
         proxy_cookie_domain __PREVIEW_DOMAIN__ $host;
         proxy_cookie_domain .__PREVIEW_DOMAIN__ $host;
+    }
+}
+
+# Only the listener above can reach this loopback server. It overwrites the permanent marker and X-Real-IP, so a
+# visitor cannot choose either a larger budget or somebody else's address.
+server {
+    access_log off;
+    listen 127.0.0.1:18081;
+    server_name _;
+
+    set_real_ip_from 127.0.0.1;
+    real_ip_header X-Real-IP;
+    client_max_body_size 100m;
+    resolver 127.0.0.11 valid=10s ipv6=off;
+
+    location / {
+        limit_req zone=orbit_preview_per_addr burst=40 nodelay;
+        limit_req zone=orbit_preview_per_host burst=60 nodelay;
+        limit_req zone=orbit_permanent_per_addr burst=200 nodelay;
+        limit_req zone=orbit_permanent_per_host burst=400 nodelay;
+        limit_conn orbit_preview_open_streams 64;
+
+        set $preview_edge __PREVIEW_EDGE_UPSTREAM__;
+        proxy_pass http://$preview_edge$request_uri;
+        proxy_http_version 1.1;
+        proxy_set_header X-Orbit-Gateway 1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $http_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+        proxy_set_header X-Request-Id $http_x_request_id;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $orbit_preview_connection;
+        proxy_set_header X-Orbit-Preview-Target $http_x_orbit_preview_target;
+        proxy_set_header X-Orbit-Preview-Permanent "";
+        proxy_set_header Cookie $http_cookie;
+        proxy_buffering off;
+        proxy_request_buffering off;
+        proxy_cache off;
+        gzip off;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
     }
 }

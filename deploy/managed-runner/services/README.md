@@ -8,7 +8,7 @@ The cluster operator applies these objects; the apiserver never creates or modif
 | File | Object | What it is |
 | --- | --- | --- |
 | `namespace.json` | Namespace `orbit-cloud-services` | Isolated namespace separate from `orbit-cloud` and `orbit-cloud-sandboxes` |
-| `resource-quota.template.json` | ResourceQuota `service-budget` | Namespace compute and storage totals (O3 ruling: `2` CPU, `12Gi` memory request/limit, `16` Pods, `32` PVCs, `128Gi` storage, `16Gi` ephemeral-storage) |
+| `resource-quota.template.json` | ResourceQuota `service-budget` | Namespace compute and storage totals (raised 2026-12-29: `6` CPU, `24Gi` memory request, `40Gi` memory limit, `24` Pods, `48` PVCs, `512Gi` storage, `24Gi` ephemeral-storage) |
 | `manager-rbac.json` | ServiceAccount, Role, RoleBinding, ClusterRole, ClusterRoleBinding `orbit-service-manager` | Dedicated service manager identity (no agent exec path; no `secrets` or `resourcequotas` access) |
 | `network-policy.template.json` | NetworkPolicy `sandbox-egress` | Byte-identical spec copy of `orbit-cloud-sandboxes/sandbox-egress` (`ingress: []`, public IPv4 egress only) |
 | `pod-admission-webhook.template.json` | ValidatingWebhookConfiguration `orbit-cloud-service-pods` | Admits only the exact service run, unpack and sandbox copier Pod shapes from `orbit-service-manager`; refuses secrets in Pod specs |
@@ -40,18 +40,18 @@ The cluster operator applies these objects; the apiserver never creates or modif
    kubectl apply -f network-policy.json
    ```
 
-2. Render and apply `service-budget` (O3 defaults from 2026-12-24):
+2. Render and apply `service-budget` (the owner's values of 2026-12-29, in place of the O3 defaults):
 
    ```sh
-   jq '.spec.hard["requests.cpu"] = "2"
-     | .spec.hard["requests.memory"] = "12Gi"
-     | .spec.hard["limits.memory"] = "12Gi"
-     | .spec.hard["requests.ephemeral-storage"] = "16Gi"
-     | .spec.hard["limits.ephemeral-storage"] = "16Gi"
-     | .spec.hard["requests.storage"] = "128Gi"
-     | .spec.hard["sandbox-data-xfs.storageclass.storage.k8s.io/requests.storage"] = "128Gi"
-     | .spec.hard["pods"] = "16"
-     | .spec.hard["persistentvolumeclaims"] = "32"' \
+   jq '.spec.hard["requests.cpu"] = "6"
+     | .spec.hard["requests.memory"] = "24Gi"
+     | .spec.hard["limits.memory"] = "40Gi"
+     | .spec.hard["requests.ephemeral-storage"] = "24Gi"
+     | .spec.hard["limits.ephemeral-storage"] = "24Gi"
+     | .spec.hard["requests.storage"] = "512Gi"
+     | .spec.hard["sandbox-data-xfs.storageclass.storage.k8s.io/requests.storage"] = "512Gi"
+     | .spec.hard["pods"] = "24"
+     | .spec.hard["persistentvolumeclaims"] = "48"' \
      resource-quota.template.json > resource-quota.json
    kubectl apply -f resource-quota.json
    ```

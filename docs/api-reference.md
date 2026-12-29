@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 51 |
-| `user` | 675 |
-| `admin` | 61 |
-| `runner` | 309 |
+| `user` | 676 |
+| `admin` | 62 |
+| `runner` | 310 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1100** |
+| **Total** | **1103** |
 
 ## Public routes
 
@@ -575,6 +575,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/services/:id/backups` | path `id` | `OwnerServiceController.listBackups` |
 | `PUT` | `/api/services/:id/components/:component/environment` | body `ServiceEnvironmentDto`; path `component`, `id` | `OwnerServiceController.setEnvironment` |
 | `POST` | `/api/services/:id/deploy` | body `ServiceDeployDto`; path `id` | `OwnerServiceController.deploy` |
+| `POST` | `/api/services/:id/disk` | body `ServiceGrowDiskDto`; path `id` | `OwnerServiceController.growDisk` |
 | `GET` | `/api/services/:id/logs` | path `id`; query `component`, `limit`, `offset`, `tail`, `tailBytes` | `OwnerServiceController.logs` |
 | `POST` | `/api/services/:id/restart` | path `id` | `OwnerServiceController.restart` |
 | `POST` | `/api/services/:id/restore` | body `ServiceRestoreDto`; path `id` | `OwnerServiceController.restore` |
@@ -872,6 +873,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/admin/services` | — | `ServiceAdminController.settings` |
 | `PUT` | `/api/admin/services` | body `SetServiceAdminDto` | `ServiceAdminController.set` |
 | `GET` | `/api/admin/services/routes` | — | `ServiceAdminController.publicRoutes` |
+| `POST` | `/api/admin/services/routes/:id/allow` | path `id` | `ServiceAdminController.allowRoute` |
 | `POST` | `/api/admin/services/routes/:id/revoke` | path `id` | `ServiceAdminController.revokeRoute` |
 | `GET` | `/api/admin/sign-in/google` | — | `AdminSignInController.google` |
 | `PUT` | `/api/admin/sign-in/google` | body `UpdateGoogleSignInDto` | `AdminSignInController.updateGoogle` |
@@ -1069,6 +1071,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `DELETE` | `/api/runner/services/:id` | body `ServiceActionApprovalDto`; path `id` | `RunnerServiceController.delete` |
 | `GET` | `/api/runner/services/:id` | path `id` | `RunnerServiceController.get` |
 | `POST` | `/api/runner/services/:id/deploy` | body `ServiceDeployDto`; path `id` | `RunnerServiceController.deploy` |
+| `POST` | `/api/runner/services/:id/disk` | body `ServiceGrowDiskDto`; path `id` | `RunnerServiceController.growDisk` |
 | `GET` | `/api/runner/services/:id/logs` | path `id`; query `component`, `limit`, `offset`, `tail`, `tailBytes` | `RunnerServiceController.logs` |
 | `POST` | `/api/runner/services/:id/restart` | body `ServiceActionApprovalDto`; path `id` | `RunnerServiceController.restart` |
 | `POST` | `/api/runner/services/:id/rollback` | body `ServiceActionApprovalDto`; path `id` | `RunnerServiceController.rollback` |

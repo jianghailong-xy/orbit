@@ -5,7 +5,8 @@ import type { ManagedService, ManagedServiceRelease, ManagedServiceSourceKind, P
 import { toUuid } from '@orbit/shared';
 
 import {
-  parseServiceFolders, refuseRenamedFolder, SERVICE_FOLDERS_MAX, type ServiceFolder, storedFolders, targetRelease, WEB_COMPONENT,
+  addImageFolders, type FolderNotKept, parseServiceFolders, refuseRenamedFolder, SERVICE_FOLDERS_MAX, type ServiceFolder, storedFolders,
+  targetRelease, WEB_COMPONENT,
 } from './service-folders';
 import { DATABASE_URL, POSTGRES_COMMAND, POSTGRES_DATA_PATH, POSTGRES_IMAGE, POSTGRES_PORT } from './service-postgres';
 import { isValidServiceSecretName } from './service-secret-crypto';
@@ -23,6 +24,8 @@ export interface ComponentImage {
   env: string[];
   user: string | null;
   workingDir: string | null;
+  /** The paths it declares as VOLUME. Missing in a release from before they were read. */
+  volumes?: string[];
 }
 
 /** A component as a release stores it. Its secrets are in ManagedServiceSecret and never here. */
@@ -52,6 +55,8 @@ export interface ServiceComponent {
   /** Its root filesystem on the volume, and whether it is there. */
   rootDir: string;
   ready: boolean;
+  /** What its image declares and the App does not keep. Left out when there is nothing. */
+  notKept?: FolderNotKept[];
 }
 
 /** A component as someone asks for it: whole at create, and only what changes at a deploy. */
@@ -317,6 +322,30 @@ export function planNewApp(inputs: ComponentInput[]): AppPlan {
 
 /** Which folder names already hold data, and of which component. */
 export type FolderOwners = ReadonlyMap<string, string>;
+
+/**
+ * Adds the folders the images declare to a plan whose images are resolved. A deploy that gives no list of folders keeps
+ * what the App has, so a folder of an earlier image stays when the next one declares it no more.
+ */
+export function keepImageFolders(plan: AppPlan, mounted: ServiceFolder[] = [], earlier: ServiceFolder[] = []): AppPlan {
+  const known = [...mounted, ...earlier];
+  let { folders } = plan;
+  const components = plan.components.map((component) => {
+    // Files that stay were searched for them when they came.
+    const { notKept: before = [], ...rest } = component;
+    const settled = component.ready ? before : [];
+    const volumes = (component.image?.volumes ?? []).filter((path) => !settled.some((folder) => folder.path === path));
+    const added = addImageFolders(component.name, volumes, folders, mounted, known);
+    const unfilled = component.ready && added.folders.find((folder) => !folders.includes(folder) && !known.some(({ name }) => name === folder.name));
+    if (unfilled) {
+      throw bad(`${unfilled.path} is a folder of the image of ${component.name}, and starts with the files of the version it is deployed with. Give from as well.`);
+    }
+    folders = added.folders;
+    const notKept = [...settled, ...added.notKept];
+    return { ...rest, ...(notKept.length ? { notKept } : {}) };
+  });
+  return { components, folders };
+}
 
 /** The App a deploy makes of the one there is: named components change, the others stay as they are. */
 export function planDeploy(current: AppPlan, changes: ComponentInput[], owners: FolderOwners, worked: boolean): AppPlan {

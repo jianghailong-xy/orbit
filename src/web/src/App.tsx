@@ -422,7 +422,7 @@ export function App() {
             <Route path="model-tiers" element={<AdminModelTiersPage />} />
             {/* The largest sandbox (docs/sandbox-design.md §5): not found on a server without sandboxes. */}
             <Route path="sandboxes" element={<SandboxesGate notFound={notFound}><AdminSandboxesPage /></SandboxesGate>} />
-            <Route path="services" element={<ServicesGate notFound={notFound}><AdminServicesPage /></ServicesGate>} />
+            <Route path="apps" element={<ServicesGate notFound={notFound}><AdminServicesPage /></ServicesGate>} />
             <Route path="integrations" element={<AdminIntegrationsPage />} />
             <Route path="help-feedback" element={<AdminHelpFeedbackPage />} />
             <Route path="integrations/github" element={<AdminGithubPage />} />
@@ -441,7 +441,7 @@ export function App() {
             <Route path="storage/:kind/:id" element={<DriveGate notFound={notFound}><StorageFilesPage /></DriveGate>} />
             {/* The account's Orbit Cloud sandboxes (docs/sandbox-design.md §9): not found on a server without them. */}
             <Route path="sandboxes" element={<SandboxesGate notFound={notFound}><SandboxesSettingsPage /></SandboxesGate>} />
-            <Route path="services" element={<ServicesGate notFound={notFound}><ServicesSettingsPage /></ServicesGate>} />
+            <Route path="apps" element={<ServicesGate notFound={notFound}><ServicesSettingsPage /></ServicesGate>} />
             <Route path="profile" element={<ProfilePage />} />
             {/* Old account-settings link, now Profile. Keep the redirect so existing
                 bookmarks/deep links don't 404. */}

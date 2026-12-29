@@ -67,7 +67,8 @@ export interface PreviewGrantInput {
 
 export type PreviewAuthorization =
   | { kind: 'RETRY'; retryAfter: number }
-  | { kind: 'ALLOW'; target: string; cookie: string }
+  /** `indexable` permits indexing; `permanent` selects the gateway's permanent-App request budgets. */
+  | { kind: 'ALLOW'; target: string; cookie: string; indexable: boolean; permanent: boolean }
   | { kind: 'CHALLENGE'; location: string; cookie: string }
   | { kind: 'PUBLIC_WARNING'; html: string }
   | { kind: 'STOPPED'; html: string; sessionUrl: string; navigation: boolean };
@@ -170,7 +171,7 @@ export class PreviewService {
 
     const isPublic = publicPreviewActive(route, now) && await publicPreviewsEnabled(this.prisma);
     if (isPublic) {
-      this.limits.take(host, typeof input.ip === 'string' ? input.ip : '', now.getTime());
+      this.limits.take(host, typeof input.ip === 'string' ? input.ip : '', route.publicUntilTurnedOff, now.getTime());
       const acknowledged = previewCookieValues(input.cookie, PREVIEW_PUBLIC_ACK_COOKIE);
       if (navigation && (acknowledged.length !== 1 || acknowledged[0] !== '1')) {
         return { kind: 'PUBLIC_WARNING', html: publicPreviewWarningHtml(previewReturnPath(input.rt)) };
@@ -209,12 +210,13 @@ export class PreviewService {
     }
     if (!podIP || !route.peerPublicKey) throw notReady();
     const targetSeconds = Math.floor(now.getTime() / 1000) + PREVIEW_TARGET_SECONDS;
-    const exp = isPublic ? Math.min(targetSeconds, Math.floor(route.publicUntil!.getTime() / 1000)) : targetSeconds;
+    const exp = isPublic && !route.publicUntilTurnedOff ? Math.min(targetSeconds, Math.floor(route.publicUntil!.getTime() / 1000)) : targetSeconds;
     const target = signPreviewTarget(key, {
       namespace: kube.namespace, podIP, port: route.port, peerPubKey: route.peerPublicKey,
       routeId: route.id, exp, auth: isPublic ? 'public' : 'owner',
     });
-    return { kind: 'ALLOW', target, cookie: sanitizedPreviewCookie(input.cookie) };
+    const permanent = isPublic && route.publicUntilTurnedOff;
+    return { kind: 'ALLOW', target, cookie: sanitizedPreviewCookie(input.cookie), indexable: permanent, permanent };
   }
 
   /** Consume only once, after the browser proves the nonce bound into the code. */
@@ -262,7 +264,7 @@ export class PreviewService {
     const route = host ? await this.route(host) : null;
     if (!route || !(route.sandbox ? !route.sandbox.account.disabledAt : this.serviceRouteEnabled(route)) || !publicPreviewActive(route, this.now())
       || !(await publicPreviewsEnabled(this.prisma))) throw notFound();
-    return { location: previewReturnPath(rt), cookie: previewPublicAckCookie() };
+    return { location: previewReturnPath(rt), cookie: previewPublicAckCookie(route.publicUntilTurnedOff) };
   }
 
   async reportPage(hostInput: unknown): Promise<{ html: string }> {

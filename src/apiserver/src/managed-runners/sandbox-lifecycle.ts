@@ -829,6 +829,7 @@ export class SandboxLifecycle {
       imageDigest: image.digest,
       imageEnv: image.env,
       imageWorkingDir: image.workingDir,
+      imageVolumes: image.volumes ?? [],
       imageSizeBytes: BigInt(image.sizeBytes),
       stateDeadlineAt: deadlineOf(this.deadlines, 'PROVISIONING', this.now()),
     });

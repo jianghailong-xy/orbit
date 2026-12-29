@@ -103,6 +103,7 @@ test('an image is resolved to its linux/amd64 manifest, with its Env, WorkingDir
     env: ['PATH=/usr/lib/postgresql/17/bin:/usr/bin', 'PGDATA=/var/lib/postgresql/data'],
     workingDir: '/srv',
     user: null,
+    volumes: [],
     sizeBytes: 150_000_000,
   });
   // One token, fetched when the registry asked; never sent to the host a blob is redirected to.
@@ -115,6 +116,13 @@ test('an image is resolved to its linux/amd64 manifest, with its Env, WorkingDir
 test('an image with a User reads as it', async () => {
   const registry = fakeRegistry({ config: { architecture: 'amd64', os: 'linux', config: { User: 'node:node' } } });
   assert.equal((await new RegistryImageResolver(registry.transport).resolve('postgres:17')).user, 'node:node');
+});
+
+test('the folders an image declares are read with it', async () => {
+  const volumes = async (Volumes: unknown) =>
+    (await new RegistryImageResolver(fakeRegistry({ config: { architecture: 'amd64', os: 'linux', config: { Volumes } } }).transport).resolve('postgres:17')).volumes;
+  assert.deepEqual(await volumes({ '/var/lib/postgresql/data': {}, '/backup': {} }), ['/var/lib/postgresql/data', '/backup']);
+  for (const none of [undefined, null, {}, ['/a'], '/a']) assert.deepEqual(await volumes(none), []);
 });
 
 test('an image with no WorkingDir and no Env reads as none', async () => {
