@@ -40,7 +40,8 @@ class RunnerPageTest {
 
     private fun input(name: String) = cases.first { it.text("name") == name }["input"]!!.jsonObject
     private fun items(input: JsonObject) = RunnerPage.attention(input["runner"]!!.jsonObject, input.list("workspaces"),
-        input["nowMs"]!!.jsonPrimitive.long, input.str("latestVersion"), managed = managedIn(input))
+        input["nowMs"]!!.jsonPrimitive.long, input.str("latestVersion"), managed = managedIn(input),
+        team = input.bool("team") == true, readerId = input.str("readerId"))
     /** The case's `managed`: the account's managed runner (Orbit Cloud). */
     private fun managedIn(input: JsonObject) = (input["managed"] as? JsonPrimitive)?.booleanOrNull == true
 

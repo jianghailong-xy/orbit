@@ -401,7 +401,9 @@ private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: 
                       pinned: Boolean, managedId: String?, canMoveUp: Boolean, canMoveDown: Boolean, open: () -> Unit,
                       remove: (() -> Unit)?, move: (Int) -> Unit, handle: Modifier, updateDot: Boolean = false) {
     val l10n = LocalOrbitL10n.current
-    val items = RunnerPage.attention(runner, workspaces, now, latest, managed = pinned, l10n = l10n)
+    val accounts = LocalAccounts.current
+    val items = RunnerPage.attention(runner, workspaces, now, latest, managed = pinned, l10n = l10n,
+        team = accounts.team != null, readerId = accounts.user?.id)
     val name = RunnerPage.displayName(runner, managedId, l10n = l10n)
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -542,7 +544,8 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
     val managedWaiting = (anothers || managedRow != null && managedRow.kind != "available") && runner.str("version")?.trim().isNullOrEmpty()
     // Asleep (or any managed state) is said by the banner, not as a machine away.
     val items = if (managedWaiting) emptyList()
-        else RunnerPage.attention(runner, workspaces, now, model.latestVersion, managed = managedRow != null || RunnerPage.isManaged(runner), l10n = l10n).filter { managedRow == null && !anothers || it.kind != "offline" }
+        else RunnerPage.attention(runner, workspaces, now, model.latestVersion, managed = managedRow != null || RunnerPage.isManaged(runner), l10n = l10n,
+            team = accounts.team != null, readerId = accounts.user?.id).filter { managedRow == null && !anothers || it.kind != "offline" }
     var choosingReserve by remember { mutableStateOf(false) }
     var confirmingRotate by remember { mutableStateOf(false) }
     var confirmingRemove by remember { mutableStateOf(false) }

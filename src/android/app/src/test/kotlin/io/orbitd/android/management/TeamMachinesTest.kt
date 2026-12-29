@@ -327,6 +327,55 @@ class TeamMachinesTest {
 
     // A personal account.
 
+    private val signedOut = """[{"engine":"claude","installed":true,"auth":"no","version":"2.1.287"},{"engine":"codex","installed":true,"auth":"no","version":"0.1"}]"""
+
+    @Test fun aTeamSaysTheReaderIsNotSignedIn() {
+        fixture.runnerAlias = "acme-build"
+        fixture.runnerEngines = signedOut
+        runner(AccountRole.MEMBER)
+        await("You're not signed in here")
+        assertTrue(count("Your sessions can't run on a subscription here until you sign in.", substring = true) > 0)
+        absent("No coding CLI is signed in")
+        assertEquals(0, count("Nothing can run on this machine until one is", substring = true))
+    }
+
+    @Test fun anotherMembersMachineLeavesTheNoCliCardOut() {
+        cloud(meis)
+        fixture.runnerEngines = signedOut
+        runner(AccountRole.MEMBER)
+        absent("You're not signed in here", "No coding CLI is signed in")
+    }
+
+    @Test fun aTeamMachineListSaysTheReaderIsNotSignedIn() {
+        fixture.runnerEngines = signedOut
+        machines(AccountRole.MEMBER)
+        compose.waitUntil(60_000) { count("You're not signed in here", substring = true) > 0 }
+        assertEquals(0, count("No coding CLI signed in", substring = true))
+    }
+
+    @Test fun anotherMembersMachineListLeavesTheNoCliLineOut() {
+        cloud(meis)
+        fixture.runnerEngines = signedOut
+        machines(AccountRole.MEMBER)
+        absent("You're not signed in here", "No coding CLI is signed in", "No coding CLI signed in")
+        assertEquals(0, count("you're not signed in here", substring = true))
+    }
+
+    @Test fun aPersonalAccountKeepsTheNoCliWords() {
+        fixture.runnerEngines = """[{"engine":"claude","installed":true,"auth":"no","version":"2.1.287"}]"""
+        runner(null)
+        await("No coding CLI is signed in")
+        assertTrue(count("Nothing can run on this machine until one is", substring = true) > 0)
+        absent("You're not signed in here")
+    }
+
+    @Test fun aPersonalMachineListKeepsTheNoCliWords() {
+        fixture.runnerEngines = """[{"engine":"claude","installed":true,"auth":"no","version":"2.1.287"}]"""
+        machines(null)
+        compose.waitUntil(60_000) { count("No coding CLI signed in", substring = true) > 0 }
+        absent("You're not signed in here")
+    }
+
     @Test fun aPersonalAccountIsAsItWas() {
         fixture.runnerAlias = "HPC"
         fixture.runnerExtra = ""","capabilities":["claude-account-swap/v1","claude-account-move/v1","claude-default-sign-out/v1"]"""

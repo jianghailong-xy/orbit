@@ -349,6 +349,44 @@ describe('a session waiting for its requester to sign in', () => {
   });
 });
 
+describe('the no-CLI card in a team', () => {
+  const signedOut = {
+    engines: [health({ auth: 'no', accounts: [] }), health({ engine: 'codex', auth: 'no' })],
+  };
+
+  it("says the reader is not signed in, and leaves another member's machine without the card", async () => {
+    runners = [
+      cloud(ONE, 1, { id: ME, name: 'Hailong' }),
+      cloud(TWO, 2, { id: MEI, name: 'Mei' }),
+      machine(BUILD, 'acme-build', signedOut),
+    ].map((runner) => (runner.id === ONE || runner.id === TWO ? { ...runner, ...signedOut } : runner));
+    await open(acme('MEMBER'), BUILD);
+    expect(said('.rd-attention-title')).toBe("You're not signed in here");
+    expect(text()).toContain("Your sessions can't run on a subscription here until you sign in.");
+    expect(text()).not.toContain('No coding CLI is signed in');
+    expect(text()).not.toContain('Nothing can run on this machine until one is');
+    expect($(`a[href="/settings/machines/${BUILD}"] .settings-dot--attention`)).not.toBeNull();
+
+    runners = [
+      cloud(ONE, 1, { id: ME, name: 'Hailong' }),
+      { ...cloud(TWO, 2, { id: MEI, name: 'Mei' }), ...signedOut },
+      machine(BUILD, 'acme-build'),
+    ];
+    await open(acme('MEMBER'), TWO);
+    expect($('.rd-attention-title')).toBeNull();
+    expect(text()).not.toContain('No coding CLI is signed in');
+    expect($(`a[href="/settings/machines/${TWO}"] .settings-dot--attention`)).toBeNull();
+  });
+
+  it('keeps the personal words in a personal account', async () => {
+    runners = [machine(ONE, 'Orbit Cloud', { managed: true, ...signedOut })];
+    await open(OWN, ONE);
+    expect(text()).toContain('No coding CLI is signed in');
+    expect(text()).toContain('Nothing can run on this machine until one is');
+    expect(text()).not.toContain("You're not signed in here");
+  });
+});
+
 describe('a personal account', () => {
   it('is drawn as before', async () => {
     runners = [machine(ONE, 'Orbit Cloud', {

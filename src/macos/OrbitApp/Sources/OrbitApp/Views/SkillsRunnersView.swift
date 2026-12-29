@@ -525,6 +525,7 @@ private struct RunnerListEditing: ViewModifier {
 /// machine's own page say.
 struct RunnerRow: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var model
     let runner: Runner
     /// The runner's workspaces: what its attention line is weighed against.
     var workspaces: [Agent] = []
@@ -548,7 +549,7 @@ struct RunnerRow: View {
     var body: some View {
         let nowMs = RunnerPageFormat.nowMs(now)
         let items = RunnerAttention.runnerAttention(runner: runner, workspaces: workspaces, nowMs: nowMs,
-                                                    latestVersion: latestVersion, l10n: l10n)
+                                                    latestVersion: latestVersion, l10n: l10n, team: model.accounts.team != nil)
         HStack(spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 mark
@@ -792,7 +793,7 @@ struct RunnerDetailContent: View {
         let items = RunnerAttention.runnerAttention(runner: runner, workspaces: workspaces,
                                                     nowMs: RunnerPageFormat.nowMs(now),
                                                     latestVersion: runners.latestVersion,
-                                                    managed: isCloudMachine, l10n: l10n)
+                                                    managed: isCloudMachine, l10n: l10n, team: access.inTeam)
             // The managed runner's heartbeat "offline" card is not repeated beside its shared state.
             .filter { !(managed != nil && $0.kind == .offline) }
         Form {

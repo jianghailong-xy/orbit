@@ -46,6 +46,13 @@ internal object TeamMachines {
     /** A Cloud Machine assigned to somebody other than the reader, whose own is [ownId]. */
     fun isAnothers(runner: JsonObject, ownId: String?) = holder(runner) != null && !ObjectId.same(runner.text("id"), ownId)
 
+    /** A team's Cloud Machine that is not assigned to [readerId], nobody's included. */
+    fun notTheReaders(runner: JsonObject, readerId: String?) =
+        isCloudMachine(runner) && !ObjectId.same(holder(runner)?.text("id"), readerId)
+
+    const val NOT_SIGNED_IN = "You're not signed in here"
+    const val NOT_SIGNED_IN_DETAIL = "Your sessions can't run on a subscription here until you sign in."
+
     /** What a list of machines says of whose it is; null for a machine that is not a team's Cloud Machine. */
     fun listLine(runner: JsonObject): String? =
         if (!isCloudMachine(runner)) null else holder(runner)?.let { "Assigned to ${it.text("name")}" } ?: "Assigned to nobody yet"

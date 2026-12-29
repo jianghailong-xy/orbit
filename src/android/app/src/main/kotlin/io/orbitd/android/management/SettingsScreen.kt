@@ -485,7 +485,8 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
         }
         // Machines, between Personal and Integrations: each machine as the Machines & models page draws it, one tap from here, then Add
         // machine. What needs a person is said in amber on the header.
-        val needsYou = machinesAndModels.attention(machines.runners, workspaces, now, managedRow?.let { managedRunnerId }).count { it.isMachine }
+        val needsYou = machinesAndModels.attention(machines.runners, workspaces, now, managedRow?.let { managedRunnerId },
+            team = accounts.team != null, readerId = accounts.user?.id).count { it.isMachine }
         SettingsGroup(l10n.t(Settings.groupMachines), trailing = runners?.let { MachinesAndModels.settingsValue(needsYou, it, l10n) },
             trailingColor = if (needsYou > 0) Ink.amber else null) {
             TeamMachines.seatsTaken(accounts, managedStatus)?.let {

@@ -147,7 +147,8 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
                       "settled = states.allSatisfy { state in state.map { $0.hasLoaded || $0.lastLoadFailed } ?? false }",
                       "workspaces = model.runners?.agents ?? []",
                       "MachinesAndModels.attention(runners: runners, workspaces: workspaces,",
-                      "memberPools: memberPools.map(SharedPools.asProviderPool), ownPools: ownPools, l10n: l10n)"] {
+                      "memberPools: memberPools.map(SharedPools.asProviderPool), ownPools: ownPools, l10n: l10n,",
+                      "team: team)"] {
             XCTAssertTrue(read.contains(piece), "the page's lists lost \(piece)")
         }
         let agents = code(try appSource("AgentsModel.swift"))

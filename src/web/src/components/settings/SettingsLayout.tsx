@@ -332,6 +332,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
       nowMs,
       latestVersion,
       managed: runner.managed === true || !!managedRowFor(runner),
+      team: !!team,
     }, t);
     return items.length > 0 ? 'attention' : 'online';
   };

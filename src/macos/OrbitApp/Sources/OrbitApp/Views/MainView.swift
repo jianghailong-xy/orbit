@@ -1881,7 +1881,7 @@ struct AccountFooter: View {
                             nowMs: RunnerPageFormat.nowMs(now),
                             latestVersion: runnersModel.latestVersion,
                             managed: false
-                        , l10n: l10n)
+                        , l10n: l10n, team: model.accounts.team != nil)
                         return !items.isEmpty
                     }()
                     return LocalMacSidebarState.resolve(

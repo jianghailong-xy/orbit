@@ -282,4 +282,27 @@ final class TeamMachinesTests: XCTestCase {
         XCTAssertFalse(TeamMachines.waitsForSignIn("Not signed in to Claude Code on this runner."))
         XCTAssertNotEqual(card("Not signed in to Claude Code on this runner.", byReader: true)?.cause, .waitingForSignIn)
     }
+
+    func testATeamSaysTheReaderIsNotSignedInAndLeavesAnotherMembersMachineAlone() throws {
+        let engines = #","engines":[{"engine":"claude","installed":true,"auth":"no"},{"engine":"codex","installed":true,"auth":"no"}]"#
+        let build = try machine(assigned: nil, more: engines)
+        let team = RunnerAttention.runnerAttention(runner: build, workspaces: [], nowMs: 1, latestVersion: nil, team: true)
+        XCTAssertEqual(team.first?.title, "You're not signed in here")
+        XCTAssertTrue(team.first?.detail.hasPrefix("Your sessions can't run on a subscription here until you sign in.") == true)
+        XCTAssertFalse(team.contains { $0.title == "No coding CLI is signed in" })
+
+        let theirs = try machine(assigned: bobs, more: engines)
+        let hidden = RunnerAttention.runnerAttention(runner: theirs, workspaces: [], nowMs: 1, latestVersion: nil, team: true)
+        XCTAssertFalse(hidden.contains { $0.kind == .noCliSignedIn })
+
+        let personal = RunnerAttention.runnerAttention(runner: build, workspaces: [], nowMs: 1, latestVersion: nil)
+        XCTAssertEqual(personal.first?.title, "No coding CLI is signed in")
+
+        let teamList = MachinesAndModels.attention(runners: [build], workspaces: [], memberPools: [], ownPools: [], team: true)
+        XCTAssertEqual(teamList.map(\.line), ["Cloud Machine 1: you're not signed in here"])
+        let theirsList = MachinesAndModels.attention(runners: [theirs], workspaces: [], memberPools: [], ownPools: [], team: true)
+        XCTAssertTrue(theirsList.isEmpty)
+        let personalList = MachinesAndModels.attention(runners: [build], workspaces: [], memberPools: [], ownPools: [])
+        XCTAssertEqual(personalList.map(\.line), [MachinesAndModels.noCliLine(machine: "Cloud Machine 1")])
+    }
 }

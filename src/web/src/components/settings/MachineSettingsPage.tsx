@@ -422,7 +422,7 @@ export function MachineSettingsPage() {
   const nowMs = Date.now();
   // The managed runner's state is its shared label and notice: its heartbeat's "offline" card is not repeated.
   const managedRow = managedRowOf(managed, runnerId, t);
-  const attention = runnerAttention({ runner, workspaces, nowMs, latestVersion, managed: isManaged }, t).filter(
+  const attention = runnerAttention({ runner, workspaces, nowMs, latestVersion, managed: isManaged, team: !!team }, t).filter(
     (item) => !(managedRow && item.kind === 'offline'),
   );
 

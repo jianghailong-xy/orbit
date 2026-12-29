@@ -101,8 +101,9 @@ internal class MachinesAndModelsModel(val api: ManagementApi) {
         access[pool.id]?.let { ProviderPools.withAccess(pool, it, nowMs, l10n = l10n) } ?: pool
     }
 
-    fun attention(runners: List<JsonObject>, workspaces: List<JsonObject>, nowMs: Long, managedRunnerId: String? = null, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) =
-        MachinesAndModels.attention(runners, workspaces, memberPools(nowMs, l10n), ownPools(nowMs, l10n), nowMs, managedRunnerId, l10n)
+    fun attention(runners: List<JsonObject>, workspaces: List<JsonObject>, nowMs: Long, managedRunnerId: String? = null, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN),
+                  team: Boolean = false, readerId: String? = null) =
+        MachinesAndModels.attention(runners, workspaces, memberPools(nowMs, l10n), ownPools(nowMs, l10n), nowMs, managedRunnerId, l10n, team, readerId)
 }
 
 /** Which of the Machines & models page's halves is shown (iOS RunnersListView.Part): Settings opens it twice, as the web's Settings nav
@@ -181,7 +182,8 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
                 }
             }
             if (model.settled) {
-                val attention = model.attention(machines.runners, machines.workspaces, now, managedRow?.let { managedRunnerId }, l10n)
+                val attention = model.attention(machines.runners, machines.workspaces, now, managedRow?.let { managedRunnerId }, l10n,
+                    team = accounts.team != null, readerId = accounts.user?.id)
                     .filter { part == MachinesAndModelsPart.ALL || it.isMachine == machinesHalf }
                 if (attention.isNotEmpty()) NeedsYouSection(attention) { item ->
                     when (val kind = item.kind) {
