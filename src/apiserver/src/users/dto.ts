@@ -1,5 +1,5 @@
 import {
-  ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsEnum, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength,
+  ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsEnum, IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min, MinLength,
   ValidateBy, ValidateIf,
 } from 'class-validator';
 import {
@@ -12,6 +12,8 @@ import {
   type UiLanguagePreference,
 } from '@orbit/shared';
 
+import type { BillingCurrency } from '@prisma/client';
+import type { PaidPlan } from '../accounts/billing';
 import { MAX_CARD_FREE_TASK_CREATES } from '../runner-api/session-create-allowance';
 
 export class CreateUserDto {
@@ -334,4 +336,29 @@ export class SetAdminTeamSeatsDto {
   @Min(1)
   @Max(10_000)
   seats!: number | null;
+}
+
+/** Start an account's plan while billing is on (admin area, docs/account-balance-design.md §3). */
+export class StartPlanDto {
+  @IsIn(['PRO', 'TEAM'])
+  plan!: PaidPlan;
+
+  /** TEAM only. */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(10_000)
+  seats?: number;
+
+  @IsIn(['USD', 'CNY'])
+  currency!: BillingCurrency;
+}
+
+/** Set or clear an account's spend cap while billing is on, in the account's currency (admin area). */
+export class SetAdminSpendCapDto {
+  @ValidateIf((_, value) => value !== null)
+  @IsNumber({ allowNaN: false, allowInfinity: false, maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(1_000_000)
+  spendCap!: number | null;
 }

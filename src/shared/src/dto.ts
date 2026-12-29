@@ -6208,7 +6208,10 @@ export interface SandboxView {
   stoppedAt?: string | null;
   /** When it was asked for: the create call, or the latest wake call. Absent on apiservers from before it. */
   requestedAt?: string;
+  /** On a receipt that says QUEUED, and on every read of one with `hold`: why it waits. */
   message?: string;
+  /** While QUEUED and waiting for no room, because its team's plan has not started. */
+  hold?: 'PLAN_NOT_STARTED';
   /** Exposed preview routes on this sandbox, present when previews are enabled on the server. */
   previews?: SandboxPreviewView[];
   /** Its session was deliberately ended, so its owner cannot start its preview again (409 SANDBOX_SESSION_ENDED) until

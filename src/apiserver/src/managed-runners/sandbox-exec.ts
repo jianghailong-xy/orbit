@@ -32,7 +32,7 @@ import type { KubeExec, KubeExecOptions } from './kube-client';
 import { authorizeManagedRunnerInstance } from './managed-runner-instance';
 import { SANDBOX_INIT, WINDOWS_CONTAINER } from './managed-sandbox-pods';
 import { isLandingShellStepSandbox, SandboxControl } from './sandbox-control';
-import { SANDBOX_QUEUED_NOT_RUNNING } from './sandbox-queue';
+import { queuedNotRunning } from './sandbox-queue';
 import {
   attachExec,
   attachAdb,
@@ -1229,7 +1229,7 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
     }
     if (request.op !== 'emu-reset' && (!(EXEC_SANDBOX_STATES as readonly string[]).includes(sandbox.state) || !sandbox.podName)) {
       // A queued sandbox says why it takes none (§16.1): it is waiting for room, not broken.
-      const message = sandbox.state === 'QUEUED' ? SANDBOX_QUEUED_NOT_RUNNING : `The sandbox is ${sandbox.state}: only a running sandbox takes commands.`;
+      const message = sandbox.state === 'QUEUED' ? queuedNotRunning(sandbox) : `The sandbox is ${sandbox.state}: only a running sandbox takes commands.`;
       throw new Refusal(409, { code: 'SANDBOX_NOT_RUNNING', message, state: sandbox.state });
     }
 

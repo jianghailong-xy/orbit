@@ -41,7 +41,11 @@ import {
   effectiveTeamSeats,
   MILLICORE_MS_PER_CORE_HOUR,
   roleTakesSeat,
+  seatsInUse,
+  teamTerms,
 } from './allowances';
+import { BILLED, BILLING_ADMIN_ONLY, billingView } from './billing';
+import { billingEnabled } from './billing-switch';
 import { ClosedTeamWork } from './closed-team-work';
 import { TEAM_LAST_OWNER } from './last-team-owner';
 import { movePool, poolMoveCard } from './pool-move';
@@ -65,7 +69,7 @@ export const TEAM_INVITE_EXPIRED = 'TEAM_INVITE_EXPIRED';
 export const TEAM_INVITE_OTHER_EMAIL = 'TEAM_INVITE_OTHER_EMAIL';
 export const TEAM_INVITE_LIMIT = 'TEAM_INVITE_LIMIT';
 export const TEAM_SEATS_FULL = 'TEAM_SEATS_FULL';
-export const TEAM_SEATS_IN_USE = 'TEAM_SEATS_IN_USE';
+export { TEAM_SEATS_IN_USE } from './allowances';
 export const FREE_PLAN_NO_OVERAGE = 'FREE_PLAN_NO_OVERAGE';
 export const TEAM_VIEWER_NOT_IN_CHARGE = 'TEAM_VIEWER_NOT_IN_CHARGE';
 export const WORK_PART_OF_OTHER_WORK = 'WORK_PART_OF_OTHER_WORK';
@@ -601,19 +605,14 @@ export class AccountsService {
     return { id, responsibleId: userId };
   }
 
-  /** Set a team's paid seats (OWNER only, docs/team-design.md §8.1). */
+  /** Set a team's paid seats (OWNER only, docs/team-design.md §8.1). With billing on only an administrator does (users/admin.controller.ts). */
   async setSeats(accountId: string, actorId: string, seats: number) {
     const defaultPersonalDriveBytes = this.driveQuota?.defaultBytes ?? null;
     const outcome = await withTransactionRetry(this.prisma, async (tx) => {
       const team = await this.lockTeam(tx, accountId, actorId, 'OWNER');
+      if (billingEnabled()) throw administratorOnly("a team's seats");
       const seatedMembers = [...team.members.values()].filter(roleTakesSeat).length;
-      if (seats < seatedMembers) {
-        throw new ConflictException({
-          code: TEAM_SEATS_IN_USE,
-          seatsUsed: seatedMembers,
-          message: `This team has ${seatedMembers} member${seatedMembers === 1 ? '' : 's'} taking seats; remove or change members to viewer before setting seats to ${seats}.`,
-        });
-      }
+      if (seats < seatedMembers) throw seatsInUse(seatedMembers, seats);
       const before = await tx.account.findUniqueOrThrow({
         where: { id: accountId },
         select: {
@@ -621,6 +620,7 @@ export class AccountsService {
           plan: true,
           seats: true,
           spendCapCents: true,
+          ...BILLED,
           driveQuotaBytes: true,
           driveQuotaUnlimited: true,
         },
@@ -648,12 +648,16 @@ export class AccountsService {
     };
   }
 
-  /** Set the account's monthly overage spend cap in USD (OWNER only, docs/team-design.md §8.1). */
+  /**
+   * Set the account's monthly overage spend cap in USD (OWNER only, docs/team-design.md §8.1). With billing on only an
+   * administrator does (users/admin-billing.controller.ts), in the account's own currency.
+   */
   async setSpendCap(accountId: string, actorId: string, spendCapUsd: number | null) {
     const spendCapCents = spendCapUsd === null ? null : Math.round(spendCapUsd * 100);
     const defaultPersonalDriveBytes = this.driveQuota?.defaultBytes ?? null;
     const outcome = await withTransactionRetry(this.prisma, async (tx) => {
       const team = await this.lockTeam(tx, accountId, actorId, 'OWNER', { personal: true });
+      if (billingEnabled()) throw administratorOnly('the spend cap');
       const before = await tx.account.findUniqueOrThrow({
         where: { id: accountId },
         select: {
@@ -661,6 +665,7 @@ export class AccountsService {
           plan: true,
           seats: true,
           spendCapCents: true,
+          ...BILLED,
           driveQuotaBytes: true,
           driveQuotaUnlimited: true,
         },
@@ -752,6 +757,7 @@ export class AccountsService {
           plan: true,
           seats: true,
           spendCapCents: true,
+          ...BILLED,
           driveQuotaBytes: true,
           driveQuotaUnlimited: true,
         },
@@ -810,7 +816,8 @@ export class AccountsService {
     ]);
 
     const seatedMembers = liveMembers.filter((m) => roleTakesSeat(m.role)).length;
-    const effectiveSeats = account.kind === 'TEAM' ? effectiveTeamSeats(account.seats, seatedMembers) : 1;
+    const effectiveSeats = account.kind === 'TEAM' ? teamTerms(account, seatedMembers).seats : 1;
+    const billing = billingEnabled() ? billingView(account.kind, account.billing) : null;
     const allowances = computeAccountAllowances({
       ...account,
       seatedMembers,
@@ -929,12 +936,14 @@ export class AccountsService {
     return {
       accountId: account.id,
       kind: account.kind,
-      plan: account.plan,
+      plan: billing ? billing.plan ?? account.plan : account.plan,
       month: range.month,
-      seats: account.seats,
+      seats: billing ? billing.seats : account.seats,
       effectiveSeats,
       seatsUsed: seatedMembers,
-      spendCapUsd: account.spendCapCents === null ? null : account.spendCapCents / 100,
+      spendCapUsd: billing ? (billing.currency === 'USD' ? billing.spendCap : null)
+        : account.spendCapCents === null ? null : account.spendCapCents / 100,
+      ...(billing ? { billing } : {}),
       allowances,
       totals: {
         sandboxCoreHours: roundCoreHours(totalSandboxMillicoreMs),
@@ -1022,16 +1031,23 @@ function viewOf({ _count, ...account }: Prisma.AccountGetPayload<{ select: typeo
   return { ...account, role, memberCount: _count.members };
 }
 
-/** 409 TEAM_SEATS_FULL when adding a seated member or invitation would exceed `Account.seats` (§8.1). */
+/** 403 for an OWNER while billing is on: `what` is set by an administrator of this server (docs/account-balance-design.md §9). */
+const administratorOnly = (what: string) => new ForbiddenException({
+  code: BILLING_ADMIN_ONLY,
+  message: `Billing is on for this Orbit server, so only an administrator of it sets ${what}. Ask one to change it. Nothing was changed.`,
+});
+
+/** 409 TEAM_SEATS_FULL when adding a seated member or invitation would exceed the team's seats (§8.1). */
 async function assertSeatAvailable(
   tx: Tx,
   accountId: string,
   members: ReadonlyMap<string, AccountRole>,
   options: { now?: Date; excludingInviteEmail?: string } = {},
 ): Promise<void> {
-  const { seats } = await tx.account.findUniqueOrThrow({ where: { id: accountId }, select: { seats: true } });
-  if (seats === null) return;
+  const team = await tx.account.findUniqueOrThrow({ where: { id: accountId }, select: { seats: true, ...BILLED } });
   const seatedMembers = [...members.values()].filter(roleTakesSeat).length;
+  const { seatLimit: seats } = teamTerms(team, seatedMembers);
+  if (seats === null) return;
   const openSeatedInvites = options.excludingInviteEmail === undefined
     ? 0
     : await tx.accountInvite.count({
@@ -1048,7 +1064,7 @@ async function assertSeatAvailable(
       code: TEAM_SEATS_FULL,
       seats,
       seatsUsed: seatedMembers,
-      message: 'Every seat in this team is taken. An owner can add a seat, or invite them as a viewer.',
+      message: `Every seat in this team is taken. ${billingEnabled() ? 'An administrator of this Orbit server' : 'An owner'} can add a seat, or invite them as a viewer.`,
     });
   }
 }

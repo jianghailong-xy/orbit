@@ -88,11 +88,11 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | --- | --- |
 | `public` | 51 |
 | `user` | 717 |
-| `admin` | 64 |
+| `admin` | 67 |
 | `runner` | 310 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1146** |
+| **Total** | **1149** |
 
 ## Public routes
 
@@ -876,6 +876,9 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 
 | Method | Path | Request | Handler |
 | --- | --- | --- | --- |
+| `DELETE` | `/api/admin/accounts/:id/plan` | path `id` | `AdminBillingController.end` |
+| `POST` | `/api/admin/accounts/:id/plan` | body `StartPlanDto`; path `id` | `AdminBillingController.start` |
+| `PUT` | `/api/admin/accounts/:id/spend-cap` | body `SetAdminSpendCapDto`; path `id` | `AdminBillingController.setSpendCap` |
 | `GET` | `/api/admin/dispatch-pause` | — | `DispatchPauseController.read` |
 | `PUT` | `/api/admin/dispatch-pause` | body `SetDispatchPauseDto` | `DispatchPauseController.set` |
 | `GET` | `/api/admin/email` | — | `AdminEmailController.get` |

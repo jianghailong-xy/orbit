@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
 import type { ManagedService, ManagedServiceRelease, ManagedServiceState, ManagedServiceStopReason, Prisma, PrismaClient } from '@prisma/client';
 
+import { PLAN_NOT_STARTED_REASON, planNotStarted, TEAM_PLAN_NOT_STARTED } from '../accounts/allowances';
+import { BILLED } from '../accounts/billing';
 import { accountOff } from '../auth/disabled-accounts';
 import { redactSecrets } from '../common/secret-redaction';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -758,6 +760,8 @@ export class ServiceLifecycle {
     }
     if (TERMINAL_STATES.includes(row.state) || waiting) return;
     if (row.state === 'QUEUED' && row.queuedAt && this.now().getTime() - row.queuedAt.getTime() < QUEUE_RETRY_MS) return;
+    // One that waited for a secret starts only once its team has a plan.
+    if (row.state === 'AWAITING_SECRETS' && planNotStarted(row.account)) return;
     const release = await targetRelease(this.db, row);
     try {
       await this.start(row, release);
@@ -1473,20 +1477,18 @@ export class ServiceLifecycle {
     return row;
   }
 
-  /** Whether this account may create or operate hosted services (any account that is not disabled and has not turned them off in Settings). */
-  async isAccountEligible(accountId: string): Promise<boolean> {
-    const account = await this.db.account.findUnique({ where: { id: accountId }, select: ELIGIBLE_ACCOUNT_SELECT });
-    return Boolean(this.enabled && this.sandbox.preview && account && !this.accountDisabled(account) && accountServicesEnabled(account));
-  }
-
   private accountDisabled(account: EligibleAccount): boolean {
     return accountOff(account) || (account.kind === 'PERSONAL' && !account.user);
   }
 
+  /** Refuses an account that may not create or start hosted services: disabled, turned off in Settings, or a team without a plan. */
   async requireEligible(db: Pick<PrismaClient, 'account'>, accountId: string): Promise<void> {
     const account = await db.account.findUnique({ where: { id: accountId }, select: ELIGIBLE_ACCOUNT_SELECT });
     if (!this.enabled || !this.sandbox.preview || !account || this.accountDisabled(account) || !accountServicesEnabled(account)) {
       throw new ForbiddenException('Hosted services are unavailable for this account.');
+    }
+    if (planNotStarted(account)) {
+      throw new ForbiddenException({ code: TEAM_PLAN_NOT_STARTED, message: `Hosted services are unavailable: ${PLAN_NOT_STARTED_REASON}.` });
     }
   }
 
@@ -1772,6 +1774,8 @@ function buildServiceLogsArgs(opts: ServiceLogsOptions): { args: string[]; limit
 
 const ELIGIBLE_ACCOUNT_SELECT = {
   kind: true,
+  seats: true,
+  ...BILLED,
   closedAt: true,
   preferences: true,
   user: { select: { disabledAt: true, preferences: true } },

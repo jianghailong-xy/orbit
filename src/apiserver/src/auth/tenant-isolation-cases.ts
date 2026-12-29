@@ -362,6 +362,11 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'PATCH /admin/users/:id/drive-quota': { request: (of) => ({ params: { id: of.adminSubjectId }, body: { mode: 'DEFAULT' } }) },
   'PATCH /admin/teams/:id/seats': { request: (of) => ({ params: { id: of.joinedTeamId }, body: { seats: null } }) },
   'PATCH /admin/teams/:id/drive-quota': { request: (of) => ({ params: { id: of.joinedTeamId }, body: { mode: 'DEFAULT' } }) },
+  // An account's plan (docs/account-balance-design.md §3). Billing is off in the fixture: the administrator is answered 404
+  // BILLING_DISABLED, nothing written; anybody else the 403 of AdminRoleGuard, which is asked first.
+  'POST /admin/accounts/:id/plan': { request: (of) => ({ params: { id: of.joinedTeamId }, body: { plan: 'TEAM', seats: 1, currency: 'USD' } }) },
+  'DELETE /admin/accounts/:id/plan': { request: (of) => ({ params: { id: of.joinedTeamId } }) },
+  'PUT /admin/accounts/:id/spend-cap': { request: (of) => ({ params: { id: of.joinedTeamId }, body: { spendCap: 0 } }) },
   // The subject is enabled, and an administrator besides it is too: the administrator disables it.
   'PATCH /admin/users/:id/disabled': { request: (of) => ({ params: { id: of.adminSubjectId }, body: { disabled: true } }) },
   // The subject has no Google account linked: the administrator is answered its sign-in methods as they are.

@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 
 import type { LoginEngine, TeamAuditCategory, TeamAuditEntry, TeamAuditPage } from '@orbit/shared';
-import { Prisma } from '@prisma/client';
+import { type BillingCurrency, Prisma } from '@prisma/client';
 import { sessionHosted } from '../auth/agent-viewer';
 import { askerOf, SESSION_ASKER } from '../auth/work-people';
 import { NOBODY, visibleSql, WORK_KINDS, type WorkKind } from '../auth/work-visibility';
@@ -134,6 +134,8 @@ interface Said {
   card?: string; projectId?: string; runner?: string; keys?: string[]; fields?: string[];
   passedOn?: Array<{ to: string; count: number }>;
   seats?: number | null; previousSeats?: number | null; spendCapCents?: number | null; sandboxCoreHoursCap?: number | null;
+  // With billing on: seats that count from the next period, and a cap in the account's own currency.
+  fromNextPeriod?: boolean; spendCap?: number | null; currency?: BillingCurrency;
 }
 
 interface Names {
@@ -142,6 +144,7 @@ interface Names {
   work(kind: string | undefined, id: string | undefined): string;
 }
 
+const CURRENCY: Record<BillingCurrency, { name: string; sign: string }> = { USD: { name: 'US dollars', sign: '$' }, CNY: { name: 'Chinese yuan', sign: '¥' } };
 const ROLE: Record<string, string> = { OWNER: 'an owner', ADMIN: 'an admin', MEMBER: 'a member', VIEWER: 'a viewer' };
 const role = (value: string | undefined) => ROLE[value ?? ''] ?? 'a member';
 const named = (noun: string, name: string | undefined) => (name ? `${noun} “${name}”` : noun);
@@ -203,12 +206,15 @@ const TYPES = {
   'team.role_changed': ['MEMBERS', (said, { person }) => `made ${person(said.userId)} ${role(said.to)}, who was ${role(said.from)}`],
   'team.member_removed': ['MEMBERS', (said, names) => `removed ${names.person(said.userId)} from the team${passed(said, names)}`],
   'team.left': ['MEMBERS', (said, names) => `${said.closed ? 'closed their Orbit account and left' : 'left'} the team${passed(said, names)}`],
+  'team.plan_started': ['MEMBERS', (said) => `started the Team plan with ${said.seats} seat${said.seats === 1 ? '' : 's'}, in ${CURRENCY[said.currency ?? 'USD'].name}`],
+  'team.plan_ended': ['MEMBERS', () => "ended the team's plan"],
   'team.seats_changed': ['MEMBERS', (said) => (said.seats == null
     ? 'cleared the seat limit'
-    : `set the team's seats to ${said.seats}${said.previousSeats != null ? ` (was ${said.previousSeats})` : ''}`)],
-  'team.spend_cap_changed': ['MEMBERS', (said) => (said.spendCapCents == null
-    ? 'turned off the spend cap'
-    : `set the spend cap to $${(said.spendCapCents / 100).toFixed(2)}`)],
+    : `set the team's seats to ${said.seats}${said.fromNextPeriod ? ' from the next billing period' : ''}${said.previousSeats != null ? ` (was ${said.previousSeats})` : ''}`)],
+  'team.spend_cap_changed': ['MEMBERS', (said) => {
+    const cap = said.spendCap ?? (said.spendCapCents == null ? null : said.spendCapCents / 100);
+    return cap === null ? 'turned off the spend cap' : `set the spend cap to ${CURRENCY[said.currency ?? 'USD'].sign}${cap.toFixed(2)}`;
+  }],
   'team.member_cap_changed': ['MEMBERS', (said, { person }) => (said.sandboxCoreHoursCap == null
     ? `cleared the sandbox core-hours cap for ${person(said.userId)}`
     : `set the sandbox core-hours cap for ${person(said.userId)} to ${said.sandboxCoreHoursCap} core-hours`)],

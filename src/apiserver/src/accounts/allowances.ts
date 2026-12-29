@@ -1,4 +1,7 @@
+import { ConflictException } from '@nestjs/common';
 import type { AccountKind, AccountPlan, AccountRole, Prisma } from '@prisma/client';
+import { type Billed, coreHoursOf, currentPeriod, MILLICORE_MS_PER_CORE_HOUR, PLAN_CORE_HOURS } from './billing';
+import { billingEnabled } from './billing-switch';
 
 /**
  * Team seats and computed pooled allowances (docs/team-design.md §8.1, src/web/src/pages/HomePage.tsx).
@@ -14,17 +17,19 @@ import type { AccountKind, AccountPlan, AccountRole, Prisma } from '@prisma/clie
  *     (`spendCapCents`, set only by an OWNER) at $0.04 (4 cents) per extra sandbox core-hour.
  *   - PERSONAL (FREE and PRO): keep the limits they have today (no running-sandbox or monthly core-hours cap, 1 Cloud
  *     Machine, and the personal Drive quota from DriveQuotaService).
+ *
+ * With billing on (billing-switch.ts) a team's seats, core-hours and cap are those of its paid period, and without one
+ * every number above is 0 (`teamTerms`). An administrator's own Drive quota for the team still applies.
  */
 
-export const TEAM_SANDBOX_CORE_HOURS_PER_SEAT = 200;
+export const TEAM_SANDBOX_CORE_HOURS_PER_SEAT = PLAN_CORE_HOURS.TEAM;
 export const TEAM_DRIVE_BYTES_PER_SEAT = 1024 ** 4; // 1 TiB = 1,099,511,627,776 bytes
 export const TEAM_CLOUD_MACHINES_PER_SEAT = 1;
 export const TEAM_RUNNING_SANDBOXES_PER_SEAT = 2;
 
 /** Overage rate on the Team plan (src/web/src/pages/HomePage.tsx): $0.04 (4 USD cents) per sandbox core-hour. */
 export const SANDBOX_OVERAGE_CENTS_PER_CORE_HOUR = 4;
-/** 1000 millicores × 3,600,000 ms = 1 core-hour. */
-export const MILLICORE_MS_PER_CORE_HOUR = 3_600_000_000;
+export { MILLICORE_MS_PER_CORE_HOUR };
 /** 1 USD cent of spend cap = 0.25 core-hours = 900,000,000 millicore-ms (exact integer). */
 export const MILLICORE_MS_PER_OVERAGE_CENT = MILLICORE_MS_PER_CORE_HOUR / SANDBOX_OVERAGE_CENTS_PER_CORE_HOUR;
 
@@ -45,6 +50,71 @@ export function effectiveTeamSeats(seats: number | null | undefined, seatedMembe
   return seats ?? Math.max(1, seatedMembers);
 }
 
+export const TEAM_SEATS_IN_USE = 'TEAM_SEATS_IN_USE';
+
+/** 409 when fewer seats are asked for than members take. */
+export function seatsInUse(seatedMembers: number, seats: number): ConflictException {
+  return new ConflictException({
+    code: TEAM_SEATS_IN_USE,
+    seatsUsed: seatedMembers,
+    message: `This team has ${seatedMembers} member${seatedMembers === 1 ? '' : 's'} taking seats; remove or change members to viewer before setting seats to ${seats}.`,
+  });
+}
+
+/** What an account's plan is read from: its own columns while billing is off, and its billing records while it is on. */
+export interface PlanOf {
+  seats?: number | null;
+  spendCapCents?: number | null;
+  billing: Billed | undefined;
+}
+
+export interface TeamTerms {
+  /** False only with billing on and no paid period: the team then has nothing of the Team plan. */
+  started: boolean;
+  /** What every pooled allowance is computed from. */
+  seats: number;
+  /** The members and invitations it may have in seats, or null for no limit. Fewer from the next period already count. */
+  seatLimit: number | null;
+  includedMillicoreMs: number;
+  /** The extra usage its spend cap allows. */
+  extraMillicoreMs: number;
+}
+
+/**
+ * What a team may use of the Team plan as of `at`: the one rule every limit reads. With billing on it is the team's paid
+ * period, and nothing at all without one, whatever seats and members it has. No cap set means no extra usage: only money
+ * paid in advance will allow it without one, and there is no balance yet.
+ */
+export function teamTerms(team: PlanOf, seatedMembers: number, at: Date = new Date()): TeamTerms {
+  if (!billingEnabled()) {
+    const seats = effectiveTeamSeats(team.seats, seatedMembers);
+    return {
+      started: true,
+      seats,
+      seatLimit: team.seats ?? null,
+      includedMillicoreMs: TEAM_SANDBOX_CORE_HOURS_PER_SEAT * seats * MILLICORE_MS_PER_CORE_HOUR,
+      extraMillicoreMs: Math.max(0, team.spendCapCents ?? 0) * MILLICORE_MS_PER_OVERAGE_CENT,
+    };
+  }
+  const period = currentPeriod(team.billing, at);
+  if (!period?.seats) return { started: false, seats: 0, seatLimit: null, includedMillicoreMs: 0, extraMillicoreMs: 0 };
+  return {
+    started: true,
+    seats: period.seats,
+    seatLimit: period.nextSeats ?? period.seats,
+    includedMillicoreMs: Number(period.includedMillicoreMs),
+    extraMillicoreMs: Number(((team.billing?.spendCapMicros ?? 0n) * BigInt(MILLICORE_MS_PER_CORE_HOUR)) / period.coreHourPriceMicros),
+  };
+}
+
+/** The code and the words of a refusal, or a wait, because a team has no paid period. */
+export const TEAM_PLAN_NOT_STARTED = 'TEAM_PLAN_NOT_STARTED';
+export const PLAN_NOT_STARTED_REASON = "this team's plan has not started, and an administrator of this Orbit server must start it";
+
+/** Whether `account` is a team that has nothing of the Team plan now. */
+export const planNotStarted = (account: PlanOf & { kind: AccountKind }, at?: Date): boolean =>
+  account.kind === 'TEAM' && !teamTerms(account, 0, at).started;
+
 export interface ComputedAccountAllowances {
   /** Included monthly sandbox core-hours (200 × seats for TEAM; null for PERSONAL, which is uncapped today). */
   sandboxCoreHours: number | null;
@@ -64,22 +134,21 @@ export function computeAccountAllowances(input: {
   seats: number | null | undefined;
   seatedMembers: number;
   spendCapCents?: number | null;
+  billing: Billed | undefined;
   driveQuotaBytes: bigint | null;
   driveQuotaUnlimited: boolean;
   defaultPersonalDriveBytes: number | null;
 }): ComputedAccountAllowances {
   if (input.kind === 'TEAM' || input.plan === 'TEAM') {
-    const seats = effectiveTeamSeats(input.seats, input.seatedMembers);
-    const sandboxCoreHours = TEAM_SANDBOX_CORE_HOURS_PER_SEAT * seats;
-    const overageCoreHours = Math.max(0, input.spendCapCents ?? 0) / SANDBOX_OVERAGE_CENTS_PER_CORE_HOUR;
+    const { seats, includedMillicoreMs, extraMillicoreMs } = teamTerms(input, input.seatedMembers);
     const driveBytes = input.driveQuotaUnlimited
       ? null
       : input.driveQuotaBytes !== null
         ? Number(input.driveQuotaBytes)
         : TEAM_DRIVE_BYTES_PER_SEAT * seats;
     return {
-      sandboxCoreHours,
-      maxSandboxCoreHours: Math.round((sandboxCoreHours + overageCoreHours) * 1000) / 1000,
+      sandboxCoreHours: coreHoursOf(includedMillicoreMs),
+      maxSandboxCoreHours: coreHoursOf(includedMillicoreMs + extraMillicoreMs),
       driveBytes,
       cloudMachines: TEAM_CLOUD_MACHINES_PER_SEAT * seats,
       runningSandboxes: TEAM_RUNNING_SANDBOXES_PER_SEAT * seats,

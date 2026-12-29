@@ -1,5 +1,6 @@
 import { type ManagedSandbox, ManagedSandboxState, type Prisma } from '@prisma/client';
 
+import { PLAN_NOT_STARTED_REASON } from '../accounts/allowances';
 import { KubeApiError, type Pod, type SandboxKubeClient } from './kube-client';
 import { quantityUnits } from './managed-runner-capacity';
 import { spokenDuration } from './sandbox-deadlines';
@@ -378,9 +379,19 @@ export function queuedNotice(sandboxId: string, position: number): string {
     + 'It waits until then unless it is stopped. Nothing was stopped to make room.';
 }
 
+/** Said in place of the sentences above of a sandbox its team's plan holds back (`allowanceHold`): no room frees it. */
+export function planHeldMessage(sandboxId: string): string {
+  return `Sandbox ${sandboxId} is held, and waits for no room: ${PLAN_NOT_STARTED_REASON}. Nothing done in this session starts it sooner. `
+    + 'It starts once the plan has and there is room, and this session is told. It waits until then unless it is stopped.';
+}
+
 /** A sandbox's `failure` when it cannot fit (§16.4): refused twice with nothing else of the deployment in the namespace. */
 export const SANDBOX_CANNOT_FIT_FAILURE =
   `${SANDBOX_QUEUE_NO_CAPACITY}: Orbit Cloud has no room for a sandbox of this size, even with nothing else running. Ask for less cpu.`;
 
 /** What `exec`, `cp` and `bg_run {sandbox}` answer a queued sandbox (409 SANDBOX_NOT_RUNNING). */
 export const SANDBOX_QUEUED_NOT_RUNNING = 'The sandbox is queued for room on Orbit Cloud: only a running sandbox takes commands.';
+
+/** The same, of a queued sandbox read with what holds it. */
+export const queuedNotRunning = ({ allowanceHold }: { allowanceHold: string | null }): string => (allowanceHold === 'PLAN_NOT_STARTED'
+  ? `The sandbox is held, because ${PLAN_NOT_STARTED_REASON}: only a running sandbox takes commands.` : SANDBOX_QUEUED_NOT_RUNNING);

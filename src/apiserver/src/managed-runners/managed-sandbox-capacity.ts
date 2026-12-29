@@ -5,13 +5,12 @@ import { Prisma, type ManagedSandbox, type ManagedSandboxKind, type ManagedSandb
 import { PERSONAL_SETTINGS, SANDBOX_LARGEST_CPU_DEFAULT, settingLink } from '@orbit/shared';
 
 import {
-  effectiveTeamSeats,
   MILLICORE_MS_PER_CORE_HOUR,
-  MILLICORE_MS_PER_OVERAGE_CENT,
   SEATED_MEMBER_WHERE,
   TEAM_RUNNING_SANDBOXES_PER_SEAT,
-  TEAM_SANDBOX_CORE_HOURS_PER_SEAT,
+  teamTerms,
 } from '../accounts/allowances';
+import { BILLED } from '../accounts/billing';
 import { askerInSession } from '../auth/work-people';
 import { loggedRetry, withTransactionRetry, type TransactionRunner } from '../common/transaction-retry';
 import { recordSandboxEvent } from './sandbox-history';
@@ -347,14 +346,15 @@ export interface CreatedSandbox {
   recycled: ManagedSandbox | null;
 }
 
-/** Why a team's sandbox waits on its account's or member's allowance rather than cluster room (§8.1, migration 2433). */
-export type SandboxAllowanceHold = 'RUNNING' | 'CORE_HOURS' | 'MEMBER_CAP';
+/** Why a team's sandbox waits on its account's or member's allowance rather than cluster room (§8.1, migrations 2433, 2488). */
+export type SandboxAllowanceHold = 'RUNNING' | 'CORE_HOURS' | 'MEMBER_CAP' | 'PLAN_NOT_STARTED';
 
 /**
  * Whether `accountId` (or `runActorId` within it) is currently at its team sandbox limit as of `at` (§8.1):
+ *   - PLAN_NOT_STARTED: billing is on and the team has no paid period, so it has no allowance at all;
  *   - MEMBER_CAP: the acting member has an optional monthly sandbox core-hours cap and has reached it this UTC month;
  *   - CORE_HOURS: the team's pooled UTC-month sandbox core-hours across all members has reached 200 × seats plus any
- *     overage unlocked by the account's spend cap ($0.04 / 4 cents per extra core-hour);
+ *     overage unlocked by the account's spend cap (with billing on, the hours and the cap of its paid period);
  *   - RUNNING: the team already has 2 × seats sandboxes holding compute (excluding `excludeSandboxId` and sandboxes
  *     waiting on an allowance hold).
  * Personal FREE and PRO accounts return null: their sandbox limits are unchanged.
@@ -369,12 +369,14 @@ export async function sandboxAllowanceHold(
       kind: true,
       seats: true,
       spendCapCents: true,
+      ...BILLED,
       _count: { select: { members: { where: SEATED_MEMBER_WHERE } } },
     },
   });
   if (!account || account.kind !== 'TEAM') return null;
 
-  const effectiveSeats = effectiveTeamSeats(account.seats, account._count.members);
+  const terms = teamTerms(account, account._count.members, input.at);
+  if (!terms.started) return 'PLAN_NOT_STARTED';
   const monthStart = new Date(Date.UTC(input.at.getUTCFullYear(), input.at.getUTCMonth(), 1));
   const runs = await tx.managedSandboxRun.findMany({
     where: {
@@ -408,10 +410,7 @@ export async function sandboxAllowanceHold(
     }
   }
 
-  const budgetMillicoreMs =
-    TEAM_SANDBOX_CORE_HOURS_PER_SEAT * effectiveSeats * MILLICORE_MS_PER_CORE_HOUR
-    + Math.max(0, account.spendCapCents ?? 0) * MILLICORE_MS_PER_OVERAGE_CENT;
-  if (accountMillicoreMs >= budgetMillicoreMs) {
+  if (accountMillicoreMs >= terms.includedMillicoreMs + terms.extraMillicoreMs) {
     return 'CORE_HOURS';
   }
 
@@ -423,7 +422,7 @@ export async function sandboxAllowanceHold(
       ...(input.excludeSandboxId ? { id: { not: input.excludeSandboxId } } : {}),
     },
   });
-  if (activeSandboxes >= TEAM_RUNNING_SANDBOXES_PER_SEAT * effectiveSeats) {
+  if (activeSandboxes >= TEAM_RUNNING_SANDBOXES_PER_SEAT * terms.seats) {
     return 'RUNNING';
   }
   return null;

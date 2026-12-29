@@ -8,9 +8,11 @@ import {
   Optional,
 } from '@nestjs/common';
 import { Prisma, type ManagedSandbox, type ManagedSandboxEvent, type ManagedSandboxKind } from '@prisma/client';
-import { PermissionMode, type ShellStepSandboxKind, toUuid } from '@orbit/shared';
+import { PermissionMode, type ShellStepSandboxKind, toUuid, uuidToBase62 } from '@orbit/shared';
 import { IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
+import { PLAN_NOT_STARTED_REASON, planNotStarted, TEAM_PLAN_NOT_STARTED } from '../accounts/allowances';
+import { BILLED } from '../accounts/billing';
 import { askerOf, personOfProject, SESSION_ASKER } from '../auth/work-people';
 import { seenAmong, visibleUnderSql } from '../auth/work-places';
 import { seesAll, viewerFrom, type WorkReader } from '../auth/work-visibility';
@@ -40,7 +42,7 @@ import {
   runnerSandboxQueryWhere,
   runnerSandboxStateWhere,
 } from './sandbox-runner-page';
-import { queuedReceiptMessage } from './sandbox-queue';
+import { planHeldMessage, queuedReceiptMessage } from './sandbox-queue';
 import { LIVE_ROUTE, SESSION_END_SELECT, sessionStopsSandbox } from './sandbox-session-end';
 import { sandboxMonthUsageByAccount, sandboxUsage, sandboxUsageByKind, type SandboxUsage, type SandboxUsageByKind } from './sandbox-usage';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
@@ -220,8 +222,13 @@ export interface SandboxView {
   stoppedAt: string | null;
   /** When it was asked for: the create call, or the latest wake call. */
   requestedAt: string;
-  /** On a create or a wake queued at the call, or a stop that cancelled a pre-run sandbox: the sentence that says so. */
+  /**
+   * On a create or a wake queued at the call, or a stop that cancelled a pre-run sandbox: the sentence that says so. On
+   * every read of one with `hold`: why it is held.
+   */
   message?: string;
+  /** While QUEUED and waiting for no room, because its team's plan has not started. */
+  hold?: 'PLAN_NOT_STARTED';
   /** Present when tagged for a `SANDBOX_SMOKE` `ProjectLandingPlanStep` (Agent-First Landing §6.4). */
   landingStepId?: string;
 }
@@ -254,6 +261,7 @@ export function sandboxView(row: ManagedSandbox, queuePosition: number | null = 
     runStartedAt: row.runStartedAt?.toISOString() ?? null,
     stoppedAt: row.stoppedAt?.toISOString() ?? null,
     requestedAt: row.requestedAt.toISOString(),
+    ...(queued && row.allowanceHold === 'PLAN_NOT_STARTED' ? { hold: row.allowanceHold, message: planHeldMessage(uuidToBase62(row.id)) } : {}),
     ...(landingStepId ? { landingStepId } : {}),
   };
 }
@@ -503,7 +511,8 @@ export class SandboxControl {
 
   /**
    * Why a landing SHELL step cannot run in a sandbox for this account now, or null (§6.4.1): the server has no
-   * sandboxes, the account is not eligible for managed compute (S18), or its owner turned sandboxes off in Settings.
+   * sandboxes, the account is not eligible for managed compute (S18), its owner turned sandboxes off in Settings, or its
+   * team's plan has not started.
    * Read at plan time, so a plan that cannot run is refused while the Policy Agent can still revise it.
    */
   async landingStepSandboxRefusal(accountId: string): Promise<{ code: string; message: string } | null> {
@@ -512,10 +521,11 @@ export class SandboxControl {
       const reason = managedRunnerNotEligibleReason();
       return { code: reason.code, message: reason.message };
     }
-    const account = await this.prisma.account.findUnique({ where: { id: accountId }, select: SANDBOX_SWITCH });
+    const account = await this.prisma.account.findUnique({ where: { id: accountId }, select: { ...SANDBOX_SWITCH, kind: true, seats: true, ...BILLED } });
     if (!accountSandboxesEnabled(account)) {
       return { code: SANDBOXES_TURNED_OFF, message: 'The owner turned sandboxes off in Settings.' };
     }
+    if (account && planNotStarted(account)) return { code: TEAM_PLAN_NOT_STARTED, message: `No sandbox starts here: ${PLAN_NOT_STARTED_REASON}.` };
     return null;
   }
 
@@ -632,7 +642,7 @@ export class SandboxControl {
   /** A create's or a wake's receipt (§16.5): queued at the call, it says so in `message`, with its position. */
   private async receipt(row: ManagedSandbox): Promise<SandboxView> {
     const view = await this.view(row);
-    if (row.state !== 'QUEUED' || view.queuePosition === null) return view;
+    if (row.state !== 'QUEUED' || view.queuePosition === null || view.hold) return view;
     return { ...view, message: queuedReceiptMessage(view.queuePosition) };
   }
 

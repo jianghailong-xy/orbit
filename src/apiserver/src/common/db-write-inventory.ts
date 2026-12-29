@@ -1793,6 +1793,29 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     effects: "After commit, when a cap was cleared or raised, wakeAllowanceHeldSandboxes brings forward any sandbox queue pass where a team sandbox waited on an allowance hold.",
     answer: "Typed 503 from the global boundary once the retries are spent; nothing was written, and the owner asks again.",
   },
+  // An account's plan while billing is on (accounts/billing.service.ts, migration 2488).
+  {
+    at: 'accounts/billing.service.ts#change',
+    shape: 'TX_RETRIED',
+    locks: "accounts/billing.service.ts#lock: the `account` row FOR NO KEY UPDATE (rank 12), then the periods that are due. Under it one of #start, #end, #seat and #cap writes the account's `billing_account` row or its latest `billing_period` row, which nobody else writes without that lock, and one `activity` row, which has no foreign key and no trigger. A read for the answer follows.",
+    identity: "The account, the administrator and what they asked for. (billing_account_id, starts_at) and (account_id) are unique, so two that ran at once could not both have made one.",
+    isolation: '',
+    attempts: 4,
+    replay: "Every attempt locks the account again and decides on the period, the seated members and the time it reads under the lock. A change already made is refused (a plan already started) or writes nothing (the same seats or cap).",
+    effects: "After commit: DriveQuotaService.forget drops cached Drive usage for the account and, when an allowance went up, wakeAllowanceHeldSandboxes brings forward the queue pass of its held sandboxes.",
+    answer: "Typed 503 from the global boundary once the retries are spent; nothing was written, and the administrator asks again.",
+  },
+  {
+    at: 'accounts/billing.service.ts#renewDue',
+    shape: 'TX_RETRIED',
+    locks: "One transaction for each account found due by a read without a lock: accounts/billing.service.ts#lock, the `account` row FOR NO KEY UPDATE (rank 12) and then its due periods.",
+    identity: "The period that ended, read again under the lock: the one that follows it starts at its end, and (billing_account_id, starts_at) is unique.",
+    isolation: '',
+    attempts: 4,
+    replay: "A second run, or a second process, finds the period renewed under the lock and writes nothing.",
+    effects: "None. Until the next period is written it is read as written (accounts/billing.ts#currentPeriod), so nothing waits for it.",
+    answer: "Logged with the account, whose plan is renewed by the next hour's run; the others are renewed all the same.",
+  },
   // A session guest's invitation (docs/session-guests-design.md §7) and its one email (migration 0618, D7 = A).
   {
     at: 'session-guests/session-guests.service.ts#invite',
@@ -5387,6 +5410,12 @@ export interface TransactionParticipant {
  * silently.
  */
 export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
+  { at: 'accounts/billing.service.ts#lock', under: "accounts/billing.service.ts#change and #renewDue, first: SELECT … FOR NO KEY UPDATE of the `account` row (rank 12), a read of it with its latest period, then for each month that period is past its end one UPDATE of it by id and one `billing_period` INSERT, whose foreign key takes FOR KEY SHARE on the `billing_account` row" },
+  { at: 'accounts/billing.service.ts#start', under: 'accounts/billing.service.ts#change, after #lock: at most one INSERT or UPDATE of the `billing_account` row and one `billing_period` INSERT' },
+  { at: 'accounts/billing.service.ts#end', under: 'accounts/billing.service.ts#change, after #lock: one UPDATE of the latest `billing_period` row by id' },
+  { at: 'accounts/billing.service.ts#seat', under: 'accounts/billing.service.ts#change, after #lock: at most one UPDATE of the latest `billing_period` row by id' },
+  { at: 'accounts/billing.service.ts#cap', under: 'accounts/billing.service.ts#change, after #lock: at most one UPDATE of the `billing_account` row by id' },
+  { at: 'accounts/billing.service.ts#record', under: 'accounts/billing.service.ts#start, #end, #seat and #cap, last: one `activity` INSERT, which has no foreign key and no trigger' },
   { at: 'projects/settled-project-staging.ts#lockBinding', under: 'projects/settled-project-staging.ts#endStagingOfDoneProject, first, and #restageReopenedProject after its tasks: one SELECT … FOR UPDATE of the project\'s primary project_codebase (rank 55). It writes no row.' },
   { at: 'managed-runners/service-account-deletion.ts#deleteAccountServiceRows', under: 'users/admin.controller.ts#deleteUser and users/account-purge.ts#eraseRows, after hosted service resources have been purged' },
   { at: 'managed-runners/service-lifecycle.ts#returnToCurrent', under: 'service-lifecycle.ts#step when a deploy failed, and service-lifecycle.ts#finishStop when one is stopped part-way' },
