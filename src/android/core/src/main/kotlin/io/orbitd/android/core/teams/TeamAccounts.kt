@@ -118,6 +118,13 @@ object TeamAccounts {
 
     /** A list the team has nothing in yet. */
     fun nothingShared(noun: String, team: String): String = "Nobody has shared a $noun in $team yet."
+    /** How a task its person confirms is judged: in a team by whoever is in charge of it, whoever owns the team. */
+    const val JUDGED_BY_PERSON_IN_CHARGE = "Judged by · the person in charge"
+
+    /** A member's request to take a task out of the team, as an Admin sees it: who asks, and not what is in it. */
+    fun moveRequestTitle(request: MoveRequest, reader: Reader?, team: String): String =
+        "${reader?.members?.member(request.requestedById)?.shownName ?: "A former member"} asks to move a ${request.kind} out of $team"
+    const val MOVE_REQUEST_BODY = "It would leave the team for their own account. What is in it is not shown here."
 
     private fun samePerson(a: String?, b: String?) = a == b || sameId(a, b)
 

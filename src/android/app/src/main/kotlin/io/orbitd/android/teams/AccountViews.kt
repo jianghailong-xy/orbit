@@ -52,6 +52,7 @@ import io.orbitd.android.core.cards.approvalFamily
 import io.orbitd.android.core.teams.AccountMember
 import io.orbitd.android.core.teams.AccountSummary
 import io.orbitd.android.core.teams.PushAsMeAnswer
+import io.orbitd.android.core.teams.MoveRequest
 import io.orbitd.android.core.teams.TeamAccounts
 import io.orbitd.android.core.teams.TeamAccounts.InviteCopy
 import io.orbitd.android.core.teams.TeamAccounts.PushAsMeCopy
@@ -314,6 +315,7 @@ private fun ColumnScope.WaitingOnYou(store: AccountsStore, back: () -> Unit, clo
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         accounts.team?.takeIf { accounts.pushAsMe?.ask == true }?.let { PushAsMeCard(it, store) }
         accounts.waitingOutOfSight.forEach { card -> key(card.id) { WaitingApprovalCard(card, store) } }
+        accounts.team?.let { team -> accounts.moveRequests.forEach { request -> key(request.id) { MoveRequestCard(request, team, store) } } }
         if (accounts.waitingCount == 0) Text("Nothing here${accounts.current?.let { " in ${it.name}" }.orEmpty()} outside your conversations",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         TeamAccounts.waitingElsewhere(accounts.all, accounts.current)?.let { line ->
@@ -374,6 +376,24 @@ private fun WaitingApprovalCard(waiting: WaitingApproval, store: AccountsStore) 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
             OutlinedButton(onClick = { decide(false) }, enabled = !busy) { Text("Decline") }
             Button(onClick = { decide(true) }, enabled = !busy) { Text("Allow") }
+        }
+    }
+}
+
+/** Taking a task out of the team (web `MoveRequestCard`): an Admin sees who asks and not what is in it. */
+@Composable
+private fun MoveRequestCard(request: MoveRequest, team: AccountSummary, store: AccountsStore) {
+    var busy by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    fun answer(approve: Boolean) { busy = true; scope.launch { failure = store.answerMove(request, approve); busy = false } }
+    TeamCard(Modifier.testTag("move-request:${request.id}")) {
+        Text(TeamAccounts.moveRequestTitle(request, LocalAccounts.current.reader, team.name), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+        Text(TeamAccounts.MOVE_REQUEST_BODY, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        failure?.let { FailureLine(it) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
+            OutlinedButton(onClick = { answer(false) }, enabled = !busy) { Text("Decline") }
+            Button(onClick = { answer(true) }, enabled = !busy) { Text("Approve") }
         }
     }
 }

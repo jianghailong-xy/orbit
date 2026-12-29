@@ -175,3 +175,7 @@ enum class WorkScope(val label: String) {
     val query: List<Pair<String, String>> get() = if (this == TEAM) listOf("scope" to "team") else emptyList()
 }
 
+/** One of `GET /account/move-requests`, which only an Admin or Owner may read. */
+@Serializable
+data class MoveRequest(val id: String, val kind: String, val requestedById: String)
+

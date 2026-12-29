@@ -22,6 +22,7 @@ import io.orbitd.android.core.teams.AccountMembers
 import io.orbitd.android.core.teams.AccountRole
 import io.orbitd.android.core.teams.AccountSummary
 import io.orbitd.android.core.teams.AccountsApi
+import io.orbitd.android.core.teams.MoveRequest
 import io.orbitd.android.core.teams.PushAsMe
 import io.orbitd.android.core.teams.PushAsMeAnswer
 import io.orbitd.android.core.teams.TeamAccounts
@@ -58,6 +59,8 @@ data class AccountsState(
     val pushAsMe: PushAsMe? = null,
     /** Every approval waiting on the reader in this team, the ones in conversations they do not see among them. */
     val waiting: List<WaitingApproval> = emptyList(),
+    /** The tasks members ask to take out of the team; read for an Admin or Owner alone. */
+    val moveRequests: List<MoveRequest> = emptyList(),
     /** Whose sessions the workspaces' lists show, in a team. Every list opens on Mine. */
     val sessionScope: WorkScope = WorkScope.MINE,
 ) {
@@ -75,7 +78,7 @@ data class AccountsState(
     /** The cards that have nowhere else to be answered: the reader does not see their conversation. */
     val waitingOutOfSight: List<WaitingApproval> get() = waiting.filter { it.sessionTitle == null }
     /** What Waiting on you holds in a team. A viewer decides nothing, so nothing waits on them. */
-    val waitingCount: Int get() = (if (pushAsMe?.ask == true) 1 else 0) + waitingOutOfSight.size
+    val waitingCount: Int get() = (if (pushAsMe?.ask == true) 1 else 0) + waitingOutOfSight.size + moveRequests.size
     val reader: TeamAccounts.Reader? get() = team?.let { TeamAccounts.Reader(user?.id, it.name, members) }
 
     /** What an empty Team list says; null on Mine, and in the reader's own account. */
@@ -168,7 +171,8 @@ class AccountsStore(private val session: AuthSession, private val scope: Corouti
         if (state.value.role == AccountRole.VIEWER) return
         val push = quietly { api.pushAsMe() }
         val cards = quietly { api.approvalsWaitingOnYou() }
-        at(handle) { it.copy(pushAsMe = push ?: it.pushAsMe, waiting = cards ?: it.waiting) }
+        val moves = if (state.value.manages) quietly { api.moveRequests() } else emptyList()
+        at(handle) { it.copy(pushAsMe = push ?: it.pushAsMe, waiting = cards ?: it.waiting, moveRequests = moves ?: it.moveRequests) }
     }
 
     suspend fun loadVisibilityDefault() {
@@ -261,6 +265,7 @@ class AccountsStore(private val session: AuthSession, private val scope: Corouti
 
     suspend fun decide(card: WaitingApproval, allow: Boolean): String? =
         write { it.decide(card.id, buildJsonObject { put("behavior", if (allow) "allow" else "deny") }) }.also { loadTeam() }
+    suspend fun answerMove(request: MoveRequest, approve: Boolean): String? = write { it.answerMove(request.id, approve) }.also { loadTeam() }
     suspend fun rename(name: String): String? = write(thenRead = true) { it.rename(name) }
     suspend fun invite(email: String, role: AccountRole): TeamResult<AccountInviteSent> =
         attempt { api -> api.invite(email, role).also { loadTeam() } }
