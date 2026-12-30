@@ -1033,7 +1033,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'sessions/sessions.service.ts#dispatchQueuedMerge',
     shape: 'TX_RETRIED',
-    locks: 'The session FOR UPDATE by id (rank 30), the landing_hold FOR UPDATE (rank 60), then one UPDATE of the session row, through queueMerge when the merge goes in, the record of its wait on the hold it met first (projects/landing-hold-figures.ts), and one UPDATE of turn_at on the hold. No session is locked after the hold but the one already held.',
+    locks: 'For a merge no hold gave a turn, pg_advisory_xact_lock(4002532, hash of the owner id) before every row, so that two passes send one merge of a repository between them. Then the session FOR UPDATE by id (rank 30), the landing_hold FOR UPDATE (rank 60), then one UPDATE of the session row, through queueMerge when the merge goes in, the record of its wait on the hold it met first (projects/landing-hold-figures.ts), and one UPDATE of turn_at on the hold. No session is locked after the hold but the one already held.',
     identity: 'The hold naming this session as its turn, and merge_held_at on the session: sent once, the row no longer waits.',
     isolation: '',
     attempts: 4,

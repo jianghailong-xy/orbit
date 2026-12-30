@@ -11658,7 +11658,7 @@ export class SessionsService implements OnModuleDestroy {
    * §3.12.3). `SENT`: it is `pending`, like any merge. `SKIPPED`: it cannot go now and keeps its place; `SKIPPED_AGAIN`
    * when whoever asked was told so before. `LEFT`: it is in no line any more; a refusal is recorded as a failed merge,
    * because nobody is waiting on a response to read it from.
-   * `NOT_YET`: its commit is still being confirmed, or its branch is held again.
+   * `NOT_YET`: its commit is still being confirmed, its branch is held again, or, out of a line, another merge is out.
    */
   async dispatchQueuedMerge(id: string, holdId: string | null, now = new Date()): Promise<'SENT' | 'SKIPPED' | 'SKIPPED_AGAIN' | 'LEFT' | 'NOT_YET'> {
     let queuedOn: string | null = null;
@@ -11666,6 +11666,11 @@ export class SessionsService implements OnModuleDestroy {
     const outcome = await withTransactionRetry(this.prisma, async (tx) => {
       queuedOn = null;
       asleep = null;
+      // Two passes at the same moment take turns, so that also out of a line one merge of a repository goes in at a time.
+      if (!holdId) {
+        await tx.$executeRaw`
+          SELECT pg_advisory_xact_lock(4002532, hashtext("owner_id"::text)) FROM "session" WHERE "id" = ${id}::uuid`;
+      }
       await tx.$queryRaw`SELECT id FROM "session" WHERE id = ${id}::uuid FOR UPDATE`;
       const session = await tx.session.findUnique({
         where: { id },
@@ -11682,7 +11687,12 @@ export class SessionsService implements OnModuleDestroy {
         if (session.mergeHeldSkippedAt && session.mergeHeldSkippedAt >= hold.turnAt!) return 'LEFT' as const;
       } else if (await mustWaitFor(tx, {
         ownerId: session.ownerId, repoUrl: session.workspace?.repoUrl, branch: queuedMergeBranch(session), kind: 'SESSION_MERGE', id,
-      }, { lock: true })) {
+      }, { lock: true }) || await tx.session.count({
+        where: {
+          id: { not: id }, ownerId: session.ownerId, workspace: { repoUrl: session.workspace?.repoUrl ?? null },
+          mergeStatus: 'pending', mergeWaitedHoldId: { not: null },
+        },
+      }) > 0) {
         return 'NOT_YET' as const;
       }
       const waited = { id, queuedAt: session.mergeHeldAt };
