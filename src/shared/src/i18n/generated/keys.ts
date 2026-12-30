@@ -10101,6 +10101,7 @@ export interface MessageParams {
   "projects.listEmptyList": undefined;
   "projects.listEmptyUnlisted": undefined;
   "projects.listEmpty": undefined;
+  "projects.listEmptyOther": undefined;
   "projects.listLoadMore": { loaded: string; total: string };
   "projects.listLoadingMore": { loaded: string; total: string };
   "projects.listRunTasks": undefined;

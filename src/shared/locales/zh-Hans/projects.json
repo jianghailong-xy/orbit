@@ -3656,6 +3656,7 @@
   "listEmptyList": "此列表中还没有任务。",
   "listEmptyUnlisted": "还没有不属于任何列表的任务。",
   "listEmpty": "还没有任务。",
+  "listEmptyOther": "没有其他任务。",
   "listLoadMore": "加载更多（{loaded}/{total}）",
   "listLoadingMore": "正在加载（{loaded}/{total}）",
   "listRunTasks": "运行任务",

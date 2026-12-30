@@ -3656,6 +3656,7 @@
   "listEmptyList": "No tasks in this list yet.",
   "listEmptyUnlisted": "No tasks without a list yet.",
   "listEmpty": "No tasks yet.",
+  "listEmptyOther": "No other tasks.",
   "listLoadMore": "Load more ({loaded} of {total})",
   "listLoadingMore": "Loading ({loaded} of {total})",
   "listRunTasks": "Run tasks",

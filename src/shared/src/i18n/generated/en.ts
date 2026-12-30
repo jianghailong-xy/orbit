@@ -10100,6 +10100,7 @@ export const messages: Messages = {
   "projects.listEmptyList": [["text","No tasks in this list yet."]],
   "projects.listEmptyUnlisted": [["text","No tasks without a list yet."]],
   "projects.listEmpty": [["text","No tasks yet."]],
+  "projects.listEmptyOther": [["text","No other tasks."]],
   "projects.listLoadMore": [["text","Load more ("],["arg","loaded"],["text"," of "],["arg","total"],["text",")"]],
   "projects.listLoadingMore": [["text","Loading ("],["arg","loaded"],["text"," of "],["arg","total"],["text",")"]],
   "projects.listRunTasks": [["text","Run tasks"]],

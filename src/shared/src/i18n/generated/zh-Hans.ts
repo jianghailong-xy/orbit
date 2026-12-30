@@ -10100,6 +10100,7 @@ export const messages: Messages = {
   "projects.listEmptyList": [["text","此列表中还没有任务。"]],
   "projects.listEmptyUnlisted": [["text","还没有不属于任何列表的任务。"]],
   "projects.listEmpty": [["text","还没有任务。"]],
+  "projects.listEmptyOther": [["text","没有其他任务。"]],
   "projects.listLoadMore": [["text","加载更多（"],["arg","loaded"],["text","/"],["arg","total"],["text","）"]],
   "projects.listLoadingMore": [["text","正在加载（"],["arg","loaded"],["text","/"],["arg","total"],["text","）"]],
   "projects.listRunTasks": [["text","运行任务"]],
