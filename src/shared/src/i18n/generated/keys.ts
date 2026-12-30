@@ -7397,6 +7397,10 @@ export interface MessageParams {
   "projects.evidenceDecisionRefusedAnswered": undefined;
   "projects.evidenceDecisionRefusedSuperseded": undefined;
   "projects.evidenceDecisionRefused": undefined;
+  "projects.evidenceDecisionAcceptUnproven": undefined;
+  "projects.evidenceDecisionUnproven": { clauses: string };
+  "projects.evidenceDecisionRefusedUnproven": undefined;
+  "projects.evidenceReceiptAcceptedUnproven": { clauses: string };
   "projects.evidenceDecisionRecordedLine": { action: string; revision: string };
   "projects.evidenceDecisionRecordedNote": { action: string; revision: string; note: string };
   "projects.evidenceDecisionRev": { revision: string };

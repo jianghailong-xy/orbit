@@ -95,6 +95,9 @@ export interface DecideCompletionEvidence {
   /** The account owner's press only: deliver a SEND_BACK's note untranslated, the "Send as written" of a note
    *  refused 422 TRANSLATION_FAILED. */
   sendAsWritten?: boolean;
+  /** The account owner's press only: CONFIRM knowing a clause of the standard stays unproven and no
+   *  follow-up task will prove it. Ignored from anybody else. */
+  acceptUnproven?: boolean;
 }
 
 export interface CompletionCriterionSnapshotInput {
@@ -922,8 +925,15 @@ export class TaskCompletionEvidenceService {
       }
       // A gap that names a clause of the standard is accepted only with a follow-up that proves it.
       // After the replay above, so a CONFIRM recorded before this rule is still answered as it was.
+      // The owner in the app may accept one that has no follow-up, by saying so. No column records it:
+      // a USER's CONFIRM of a revision with such a gap cannot have been written any other way.
       if (input.decision === 'CONFIRM') {
-        await assertConfirmGapsFollowedUp(tx, { ownerId, taskId, projectId: task.projectId }, latest.evidence);
+        await assertConfirmGapsFollowedUp(
+          tx,
+          { ownerId, taskId, projectId: task.projectId },
+          latest.evidence,
+          ownerInTheApp && input.acceptUnproven === true,
+        );
       }
 
       // The derivation, and the only thing this door writes outside its own row. It asks the
