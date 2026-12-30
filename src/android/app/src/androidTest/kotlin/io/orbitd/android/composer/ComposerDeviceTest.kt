@@ -564,6 +564,8 @@ class ComposerDeviceTest {
     }
     private fun login(setup: String? = null) {
         compose.waitUntil(10000) { app.session.state.value !is AuthState.Restoring }
+        // A remembered email has the page focus its password, which this rule can run off the main thread (CalledFromWrongThreadException).
+        File(app.noBackupFilesDir, "orbit/emails.bin").delete()
         runBlocking { app.session.logout() }; control("""{"reset":true}""")
         setup?.let(::control)
         awaitText("Welcome back")
