@@ -369,6 +369,8 @@ test('a hold is asked for, approved, extended and released by those who may, and
       [me, 'POST', door, 409, 'LANDING_HOLD_ITEM_NOT_READY', { kind: 'PROJECT_LANDING', id: l.candidateId }],
       [me, 'POST', door, 409, 'LANDING_HOLD_ITEM_NOT_READY', { kind: 'SESSION_MERGE', id: unqueued }],
       [me, 'POST', door, 404, undefined, { kind: 'SESSION_MERGE', id: theirs }], [me, 'POST', door, 404, undefined, { kind: 'PROJECT_LANDING', id: ready }],
+      // They wait in the same line, and go in on their turn only.
+      [me, 'POST', door, 400, undefined, { kind: 'PULL_REQUEST', id: ready }], [me, 'POST', door, 400, undefined, { kind: 'LAND_PROMOTION', id: ready }],
       [me, 'POST', door, 400, undefined, { kind: 'PUSH', id: ready }], [me, 'POST', door, 400, undefined, { kind: 'SESSION_MERGE' }],
       [me, 'POST', door, 400, undefined, { ...item, extendMinutes: 181 }],
     ]);

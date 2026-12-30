@@ -47,15 +47,17 @@ export function queuedMergeResult(input: {
   };
 }
 
-const PASSED_OVER: Record<QueuedMergeSkip, string> = {
+const PASSED_OVER: Record<QueuedMergeSkip | 'NOT_MERGED', string> = {
   RUNNER_OFFLINE: 'its machine is offline',
   NOT_CLAIMED: 'no machine took it up within 90 seconds',
   TURN_RUNNING: 'the session was working, and its machine cannot merge beside that',
   BUSY: 'another merge or commit of the session was running',
+  /** A pull request on its turn. */
+  NOT_MERGED: 'GitHub did not merge its pull request within 90 seconds',
 };
 
 export function queuedMergeSkipped(input: {
-  title: string | null; branch: string; reason: QueuedMergeSkip; agent: boolean;
+  title: string | null; branch: string; reason: keyof typeof PASSED_OVER; agent: boolean;
 }): { title: string; message: string } {
   return {
     title: `Merge into ${input.branch} is still waiting`,

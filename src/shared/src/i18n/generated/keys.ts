@@ -6492,6 +6492,11 @@ export interface MessageParams {
   "projects.checkoutPushAuthFailed": { remote: string; reason: string };
   "projects.checkoutPushCouldnt": { remote: string; reason: string };
   "projects.checkoutGitReason": { message: string };
+  "projects.checkoutBranchHeldUntil": { branch: string; work: string; time: string };
+  "projects.checkoutBranchHeld": { branch: string; work: string };
+  "projects.checkoutHeldWork": { title: string };
+  "projects.checkoutHeldPrivate": undefined;
+  "projects.checkoutHeldAnother": undefined;
   "projects.checkoutRescueFailed": { reason: string };
   "projects.checkoutGitCouldntCopy": { action: string; reason: string; branch: string };
   "projects.checkoutGitCouldnt": { action: string; reason: string };

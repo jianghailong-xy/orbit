@@ -171,7 +171,7 @@ export async function heldForOf(db: Prisma.TransactionClient, viewer: WorkViewer
   return (await holdSubjects(db, viewer, [hold])).get(hold.candidateId)!;
 }
 
-const heldUntil = (hold: LandingHold): string | null => (hold.state === 'HELD' ? hold.expiresAt!.toISOString() : null);
+export const heldUntil = (hold: LandingHold): string | null => (hold.state === 'HELD' ? hold.expiresAt!.toISOString() : null);
 
 /** `queuedMerge` of a session row; null when nothing waits. The branch's own hold now, else the one it met. */
 export async function queuedMergeDto(

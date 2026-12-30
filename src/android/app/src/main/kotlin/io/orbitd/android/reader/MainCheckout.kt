@@ -5,6 +5,10 @@ import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.i18n.generated.Common
 import io.orbitd.android.core.i18n.generated.Projects
 import kotlinx.serialization.json.*
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 
 /** English, for the server-facing words and the tests that read them. */
 private val EN = OrbitL10n(UiLanguage.EN)
@@ -60,7 +64,9 @@ internal object MainCheckout {
         val paths: List<String> = emptyList(), val state: String? = null, val ahead: Int? = null, val behind: Int? = null,
         val gitMessage: String? = null, val runnerName: String? = null, val minutes: Int? = null,
         /** GIT_IDENTITY_MISSING: what git already has for `root`; the form starts with these and nothing else. */
-        val identityName: String? = null, val identityEmail: String? = null)
+        val identityName: String? = null, val identityEmail: String? = null,
+        /** BRANCH_HELD: the landing that holds the branch (no title when it is another member's private work), and its end time. */
+        val heldForTitle: String? = null, val heldForPrivate: Boolean = false, val heldUntil: String? = null)
 
     /** A GIT_IDENTITY_MISSING notice's `retry`: the refused request minus its requestId, sent again once set_identity is done. */
     data class Retry(val kind: String, val root: String, val fingerprint: String, val files: List<String>? = null,
@@ -93,7 +99,8 @@ internal object MainCheckout {
             o.str("branch"), o.int("fileCount"), o.int("remaining"), o.str("rescueBranch"), o.str("head"), o.str("subject"), o.str("upstream"),
             o.str("remoteBefore"), o.str("remoteAfter"), o.str("targetSessionId"), o.str("targetBranch"),
             (o["paths"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }, o.str("state"), o.int("ahead"),
-            o.int("behind"), o.str("gitMessage"), o.str("runnerName"), o.int("minutes"), o.str("identityName"), o.str("identityEmail"))
+            o.int("behind"), o.str("gitMessage"), o.str("runnerName"), o.int("minutes"), o.str("identityName"), o.str("identityEmail"),
+            (o["heldFor"] as? JsonObject)?.str("title"), (o["heldFor"] as? JsonObject)?.bool("private") == true, o.str("heldUntil"))
     }
 
     /** A result notice's `retry` (GIT_IDENTITY_MISSING only); null from an older server. */
@@ -342,8 +349,15 @@ internal object MainCheckout {
 
     private fun remoteOf(upstream: String?) = upstream?.substringBefore('/')?.ifEmpty { null } ?: "origin"
 
-    /** [sessionId]: the session the line is in; [targetTitle]: a move into another session's title; [isolated]: false in a Shared session. */
-    fun resultLine(r: Result, sessionId: String? = null, targetTitle: String? = null, isolated: Boolean = true, l10n: OrbitL10n = EN): Line {
+    /** BRANCH_HELD: "16:36" on the reader's clock, or "14:36 UTC". */
+    private fun clockTime(iso: String, zone: ZoneId?): String? = runCatching {
+        DateTimeFormatter.ofPattern("HH:mm").withZone(zone ?: ZoneOffset.UTC).format(Instant.parse(iso)) + if (zone == null) " UTC" else ""
+    }.getOrNull()
+
+    /** [sessionId]: the session the line is in; [targetTitle]: a move into another session's title; [isolated]: false in a Shared session;
+     *  [zone]: the reader's, for a clock time. */
+    fun resultLine(r: Result, sessionId: String? = null, targetTitle: String? = null, isolated: Boolean = true, l10n: OrbitL10n = EN,
+        zone: ZoneId? = null): Line {
         fun t(key: String, vararg params: Pair<String, Any>) = l10n.t(key, mapOf(*params))
         val branch = r.branch ?: "HEAD"
         val upstream = r.upstream ?: "origin/$branch"
@@ -401,6 +415,14 @@ internal object MainCheckout {
                 t(Projects.checkoutPushAuthFailed, "remote" to remoteOf(upstream), "reason" to reason))
             "PUSH_FAILED" -> line(Tone.REFUSED, t(Projects.checkoutPushFailed),
                 t(Projects.checkoutPushCouldnt, "remote" to remoteOf(upstream), "reason" to reason))
+            "BRANCH_HELD" -> {
+                val held = upstream.substringAfter('/')
+                val work = if (r.heldForPrivate) t(Projects.checkoutHeldPrivate)
+                    else r.heldForTitle?.let { t(Projects.checkoutHeldWork, "title" to it) } ?: t(Projects.checkoutHeldAnother)
+                val time = r.heldUntil?.let { clockTime(it, zone) }
+                line(Tone.REFUSED, nothing, if (time != null) t(Projects.checkoutBranchHeldUntil, "branch" to held, "work" to work, "time" to time)
+                    else t(Projects.checkoutBranchHeld, "branch" to held, "work" to work))
+            }
             "RESCUE_FAILED" -> line(Tone.REFUSED, nothing, t(Projects.checkoutRescueFailed, "reason" to reason))
             // A Discard that failed part way: every chosen file is on its rescue branch.
             "ACTION_FAILED" -> {

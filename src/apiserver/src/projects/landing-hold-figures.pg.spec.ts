@@ -3,23 +3,22 @@
  * judged by, scripts/landing-hold-figures.sql, run as it is shipped. The holds, merges and landings go through the real
  * services over PostgreSQL.
  *
+ * What is recorded of a waiting pull request and a waiting LAND_PROMOTION is case (33) of github/pull-request-landing.pg.spec.ts.
+ *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/landing-hold-figures.pg.spec.ts
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { test } from 'node:test';
 
 import { SESSION_MERGE_BESIDE_TURN_V1, SESSION_MERGE_RECOVERY_V1, type SessionMergeResultRequest } from '@orbit/shared';
 
 import { RealtimeService } from '../realtime/realtime.service';
 import { RunnerApiController } from '../runner-api/runner-api.controller';
-import { after, landingHoldWorld, sha, type HoldCandidate } from '../test-support/landing-hold-world';
+import { after, landingHoldFigures, landingHoldWorld, sha, type HoldCandidate } from '../test-support/landing-hold-world';
 import { extendHold, reapLandingHolds, releaseHold, requestHold } from './landing-hold';
 
 const URL = process.env.COORDINATOR_PG_URL;
-const REPORT = readFileSync(path.resolve(__dirname, '../../../../scripts/landing-hold-figures.sql'), 'utf8');
 
 test('the figures of each hold are recorded and read back', { skip: !URL, timeout: 300_000 }, async (t) => {
   const world = await landingHoldWorld(t, URL!, { line: true });
@@ -39,17 +38,8 @@ test('the figures of each hold are recorded and read back', { skip: !URL, timeou
   });
   const now = new Date();
 
-  /** The query as shipped, with psql's three variables filled in. */
-  async function report(of: { repo?: string; since?: Date; until?: Date } = {}) {
-    const given: Record<string, string> = {
-      repo: of.repo ?? repo, since: (of.since ?? after(now, -120)).toISOString(), until: (of.until ?? after(now, 120)).toISOString(),
-    };
-    const sql = REPORT.replace(/:'(repo|since|until)'/g, (_, name: string) => side.escapeLiteral(given[name]!));
-    const results = await side.query(sql) as unknown as Array<{ command: string; rows: Array<Record<string, never>> }>;
-    const [summary, holds, delayed] = results.filter((one) => one.command === 'SELECT').map((one) => one.rows as Array<Record<string, any>>);
-    assert.equal(summary!.length, 1, 'the summary is there whatever was found');
-    return { summary: summary![0]!, holds: holds!, delayed: delayed! };
-  }
+  const report = (of: { repo?: string; since?: Date; until?: Date } = {}) =>
+    landingHoldFigures(side, { repo, since: after(now, -120), until: after(now, 120), ...of });
   const judgedBy = ({ summary }: Awaited<ReturnType<typeof report>>) => [
     summary.holds, summary.catch_ups_landed_pct, summary.median_merge_wait_minutes === null ? null : Math.floor(summary.median_merge_wait_minutes),
   ];
@@ -183,7 +173,7 @@ test('the figures of each hold are recorded and read back', { skip: !URL, timeou
       hold_id: hold.id, branch: 'refs/heads/main', project_id: c.project.projectId, approved_by_id: ownerId, approved_by: 'landing-hold',
       approved_at: row0.approvedAt, taken_at: row0.takingAt, held_at: row0.heldAt, ended_at: row0.endedAt, freed_at: row0.freedAt, held_minutes: null,
       limit_minutes: 60, extensions: 2, extended_minutes: 45, state: 'FREE', outcome: 'LANDED', reason: null, rounds: 'CATCH_UP LANDED',
-      merges_delayed: 5, projects_delayed: 2, skipped: 1, merge_now: 1,
+      merges_delayed: 5, pull_requests_delayed: 0, promotions_delayed: 0, projects_delayed: 2, skipped: 1, merge_now: 1,
     });
     const table = (id: string) => {
       const one = of(id);
@@ -256,7 +246,7 @@ test('the figures of each hold are recorded and read back', { skip: !URL, timeou
     assert.deepEqual([repository, since, until], [repo, after(now, -120), after(now, 120)]);
     assert.deepEqual(counts, {
       holds: 4, catch_ups: 4, catch_ups_landed: 2, catch_ups_undecided: 0, first_rounds: 1, first_rounds_landed: 1,
-      merges_delayed: 6, merges_sent: 4, merges_left_unsent: 2, merges_still_waiting: 0,
+      merges_delayed: 6, merges_sent: 4, merges_left_unsent: 2, merges_still_waiting: 0, pull_requests_delayed: 0, promotions_delayed: 0,
       answer: '2 of 4 catch-ups landed. The median is over 4 session merges.',
     });
     assert.deepEqual(read.holds.map((one) => one.hold_id), seen.holds, 'oldest first');

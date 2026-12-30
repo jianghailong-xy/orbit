@@ -455,7 +455,13 @@ export async function approveHold(prisma: PrismaService, input: {
   });
 }
 
-/** Before any row lock: one start of a hold on this branch, or one landing let into it, at a time. */
+/** The hold's figures with one more entry in `letFirst`: what was let in past it, by whom and when. */
+export function withLetFirst(hold: LandingHold, item: { kind: string; id: string; allowedById: string }, at: Date): Prisma.InputJsonObject {
+  const figures = hold.figures as Prisma.InputJsonObject & { letFirst?: Prisma.InputJsonValue[] };
+  return { ...figures, letFirst: [...(figures.letFirst ?? []), { ...item, allowedAt: at.toISOString() }] };
+}
+
+/** Before any row lock: one start of a hold on this branch, one landing let into it, or one item let in past it, at a time. */
 export async function lockHeldBranchInTx(
   tx: Prisma.TransactionClient, line: { ownerId: string; repoKey: string; branchRef: string },
 ): Promise<void> {

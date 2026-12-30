@@ -179,7 +179,7 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
       }
       // Without a conversation to write the line into, say it here.
       if (!o.sessionId) {
-        const line = mainCheckoutResultLine(result, { isolated: false }, t);
+        const line = mainCheckoutResultLine(result, { isolated: false, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, t);
         if (line.tone === 'ok') message.success(line.text);
         else if (line.tone === 'waiting') message.info(line.text);
         else message.error(line.lead.replace(/[:\uff1a]$/, ''), line.text.slice(line.lead.length).trim());

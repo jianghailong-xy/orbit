@@ -25,6 +25,7 @@
     "PUSH_REJECTED",
     "PUSH_AUTH_FAILED",
     "PUSH_FAILED",
+    "BRANCH_HELD",
     "RESCUE_FAILED",
     "ACTION_FAILED",
     "GIT_IDENTITY_MISSING",
@@ -746,6 +747,70 @@
       "view": {},
       "lead": "Push failed:",
       "text": "Push failed: git couldn't push to origin (“Could not resolve host: github.com”). Your commit is still in the main checkout."
+    },
+    {
+      "name": "BRANCH_HELD",
+      "onBoard": false,
+      "result": {
+        "requestId": "req-1",
+        "root": "/root/orbit",
+        "finishedAt": "2026-11-12T08:00:00.000Z",
+        "kind": "push",
+        "status": "refused",
+        "code": "BRANCH_HELD",
+        "branch": "main",
+        "upstream": "origin/main",
+        "heldFor": {
+          "projectId": "35L8Xr0aXIy8WbGPNyL0M",
+          "candidateId": "35L8bspstNYoPG1DteOoC",
+          "title": "Implement team accounts",
+          "private": false
+        },
+        "heldUntil": "2026-11-12T16:36:00.000Z"
+      },
+      "view": {},
+      "lead": "Nothing pushed:",
+      "text": "Nothing pushed: main is held for “Implement team accounts” until 16:36 UTC, unless extended."
+    },
+    {
+      "name": "BRANCH_HELD private, no end yet",
+      "onBoard": false,
+      "result": {
+        "requestId": "req-1",
+        "root": "/root/orbit",
+        "finishedAt": "2026-11-12T08:00:00.000Z",
+        "kind": "push",
+        "status": "refused",
+        "code": "BRANCH_HELD",
+        "branch": "main",
+        "upstream": "origin/main",
+        "heldFor": {
+          "projectId": null,
+          "candidateId": null,
+          "title": null,
+          "private": true
+        }
+      },
+      "view": {},
+      "lead": "Nothing pushed:",
+      "text": "Nothing pushed: main is held for another member's work."
+    },
+    {
+      "name": "BRANCH_HELD ended meanwhile",
+      "onBoard": false,
+      "result": {
+        "requestId": "req-1",
+        "root": "/root/orbit",
+        "finishedAt": "2026-11-12T08:00:00.000Z",
+        "kind": "push",
+        "status": "refused",
+        "code": "BRANCH_HELD",
+        "branch": "main",
+        "upstream": "origin/main"
+      },
+      "view": {},
+      "lead": "Nothing pushed:",
+      "text": "Nothing pushed: main is held for another landing."
     },
     {
       "name": "RESCUE_FAILED",

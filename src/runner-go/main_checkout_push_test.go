@@ -202,6 +202,25 @@ func TestMainCheckoutPushRefusals(t *testing.T) {
 			t.Fatal("a refused push pushed")
 		}
 	})
+	t.Run("branch held", func(t *testing.T) {
+		repo, bare := pushRepo(t, true)
+		commitFile(t, repo, "held.txt", "held\n", "held")
+		before := remoteRef(t, bare, "refs/heads/main")
+		cmd := pushCmd(t, repo)
+		cmd.HeldBranches = []string{"release", "main"}
+		asked := len(pushArgv)
+		res, err := pushMainCheckout(context.Background(), cmd)
+		if err != nil || res.Status != mainCheckoutRefused || res.Code != mainCheckoutBranchHeld || res.Upstream != "origin/main" {
+			t.Fatalf("want BRANCH_HELD on origin/main, got %+v %v", res, err)
+		}
+		if got := remoteRef(t, bare, "refs/heads/main"); got != before || len(pushArgv) != asked {
+			t.Fatalf("a refused push reached the remote: %s, %v", got, pushArgv[asked:])
+		}
+		cmd.HeldBranches = []string{"release"}
+		if res, err = pushMainCheckout(context.Background(), cmd); err != nil || res.Status != mainCheckoutDone {
+			t.Fatalf("another branch's hold stopped the push: %+v %v", res, err)
+		}
+	})
 	t.Run("detached", func(t *testing.T) {
 		repo, _ := pushRepo(t, true)
 		mustGit(t, repo, "checkout", "-q", "--detach")

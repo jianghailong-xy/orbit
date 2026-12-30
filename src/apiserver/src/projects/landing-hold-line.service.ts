@@ -10,9 +10,9 @@ import { answerersOf } from '../push/work-recipient';
 import { mergeQueueTurnId, queuedMergeResult, queuedMergeSkipped, type QueuedMergeOutcome } from '../sessions/merge-queue-turn';
 import { QUEUED_MERGE_CLAIM_MS, moveMergeToLine } from '../sessions/queued-merge';
 import { SessionsService } from '../sessions/sessions.service';
-import { LANDING_HOLD_LOST_WRITE_MS, assertSwitchedOn, checkedMinutes, lockHeldBranchInTx, outdated } from './landing-hold';
-import { holdsWithOpenMerges, recordLandingsWaitInTx, recordWithdrawnMergesInTx } from './landing-hold-figures';
-import { lineOf, lockHoldInTx, mergesOutOfLine, nextInLine, unclaimedMergesInto, writeUnderWay } from './landing-hold-line';
+import { LANDING_HOLD_LOST_WRITE_MS, assertSwitchedOn, checkedMinutes, lockHeldBranchInTx, outdated, withLetFirst } from './landing-hold';
+import { holdsWithOpenWaits, recordLeftInTx, recordLineWaitsInTx, recordSkipInTx } from './landing-hold-figures';
+import { lineOf, lockHoldInTx, mergesOutOfLine, nextInLine, unclaimedMergesInto, writeUnderWay, type LineItem } from './landing-hold-line';
 import { branchName } from './project-criterion-landing';
 
 /** How LandingCandidateService lands a waiting candidate whose turn it is, and takes back one no runner took up. */
@@ -21,9 +21,14 @@ export interface LandingTurns {
   takeBack(candidateId: string, now: Date): Promise<boolean>;
 }
 
-type Step =
-  | { do: 'NOTHING' | 'FREED' }
-  | { do: 'SEND' | 'TAKE_BACK'; kind: 'SESSION_MERGE' | 'PROJECT_LANDING'; id: string; hold: LandingHold };
+/** How PullRequestDoorService merges a pull request whose turn it is. */
+export interface PullRequestTurns {
+  /** Reads it again and asks GitHub to merge it. While it is being read already, that read does it and this answers at once. */
+  merge(pullRequestId: string): Promise<void>;
+}
+
+type Kind = LineItem['kind'];
+type Step = { do: 'NOTHING' | 'FREED' } | { do: 'SEND' | 'TAKE_BACK'; kind: Kind; id: string; hold: LandingHold };
 
 /** A line longer than this goes on at the next pass. */
 const STEPS_PER_PASS = 100;
@@ -31,7 +36,7 @@ const STEPS_PER_PASS = 100;
 /**
  * Lets in what waited for a branch, one at a time and in the order it was asked for, once its hold has ended
  * (docs/landing-hold-design.md R7, docs/design/parallel-landing-queue.md §3.12.2). The hold row says whose turn it is.
- * One step chooses it with that row alone locked; a transaction of its own then sends it. Both are repeated by the pass of
+ * One step chooses it with that row alone locked; a write of its own then sends it, or a runner takes it up. Both are repeated by the pass of
  * the once-a-minute reaper, which reads only the database, so nothing is lost to a restart between them, and every way a
  * merge can settle is noticed. The branch is free when nothing is left that can go.
  */
@@ -39,6 +44,7 @@ const STEPS_PER_PASS = 100;
 export class LandingHoldLineService {
   private readonly logger = new Logger(LandingHoldLineService.name);
   private landings?: LandingTurns;
+  private pullRequests?: PullRequestTurns;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -50,6 +56,10 @@ export class LandingHoldLineService {
 
   setLandings(turns: LandingTurns): void {
     this.landings = turns;
+  }
+
+  setPullRequests(turns: PullRequestTurns): void {
+    this.pullRequests = turns;
   }
 
   /**
@@ -70,7 +80,7 @@ export class LandingHoldLineService {
         });
       }
       await this.sendOutOfLine(now ?? new Date());
-      await this.closeWithdrawn(now ?? new Date());
+      await this.closeLeft(now ?? new Date());
       await this.tellResults();
     } catch (error) {
       this.logger.warn(`the lines of held branches were not worked off: ${(error as Error)?.message ?? error}`);
@@ -110,15 +120,11 @@ export class LandingHoldLineService {
           message: 'Only a merge that waits in line, or a landing that has passed its checks and waits to land, can go in first.',
         });
       }
-      const figures = hold.figures as { letFirst?: Prisma.InputJsonValue[] };
       await tx.landingHold.update({
         where: { id: hold.id },
         data: {
           turnKind: input.kind, turnId: input.id, turnAt: now,
-          figures: {
-            ...figures,
-            letFirst: [...(figures.letFirst ?? []), { kind: input.kind, id: input.id, allowedById: input.allowedById, allowedAt: now.toISOString() }],
-          },
+          figures: withLetFirst(hold, { kind: input.kind, id: input.id, allowedById: input.allowedById }, now),
           ...(extendMinutes === null ? {} : {
             expiresAt: new Date(Math.max(hold.expiresAt!.getTime(), now.getTime()) + extendMinutes * 60_000),
             extensionCount: { increment: 1 }, extendedMinutes: { increment: extendMinutes }, remindedAt: null,
@@ -181,6 +187,15 @@ export class LandingHoldLineService {
         if (after?.state === 'LANDING' || after?.state === 'QUEUED_TO_LAND') return;
         continue;
       }
+      if (kind === 'PULL_REQUEST') {
+        await this.pullRequests?.merge(id);
+        const after = await this.prisma.githubPullRequest.findUnique({ where: { id }, select: { state: true, mergeHeldAt: true } });
+        // GitHub has not merged it yet: the next pass asks again.
+        if (after?.state === 'OPEN' && after.mergeHeldAt) return;
+        continue;
+      }
+      // A runner takes it at its next heartbeat.
+      if (kind === 'LAND_PROMOTION') return;
       const sent = await this.sessions?.dispatchQueuedMerge(id, holdId, now) ?? 'NOT_YET';
       if (sent === 'SENT' || sent === 'NOT_YET') return;
       if (sent === 'SKIPPED') await this.tellSkipped(kind, id, hold);
@@ -192,7 +207,7 @@ export class LandingHoldLineService {
     return withTransactionRetry(this.prisma, async (tx): Promise<Step> => {
       const hold = await lockHoldInTx(tx, holdId);
       if (!hold || !['TAKING', 'HELD', 'DRAINING'].includes(hold.state)) return { do: 'NOTHING' };
-      await recordLandingsWaitInTx(tx, hold, await lineOf(tx, hold));
+      await recordLineWaitsInTx(tx, hold, await lineOf(tx, hold));
       if (hold.turnKind) {
         const turn = await this.turnStands(tx, hold, now);
         if (turn) return turn;
@@ -242,19 +257,42 @@ export class LandingHoldLineService {
       }
       return candidate.state === 'LANDING' ? { do: 'NOTHING' } : { do: 'SEND', kind: 'PROJECT_LANDING', id, hold };
     }
-    // The other routes give and take back their own turns.
-    return { do: 'NOTHING' };
+    if (hold.turnKind === 'PULL_REQUEST') {
+      const pull = await tx.githubPullRequest.findUnique({
+        where: { id }, select: { state: true, condition: true, mergeHeldAt: true, mergeSkippedAt: true, mergingAt: true },
+      });
+      if (pull?.state !== 'OPEN') return null;
+      // GitHub is being asked: its answer is waited for as long as any write's.
+      if (pull.mergingAt && now.getTime() - pull.mergingAt.getTime() < LANDING_HOLD_LOST_WRITE_MS) return { do: 'NOTHING' };
+      if (!pull.mergeHeldAt || pull.condition !== 'MERGEABLE' || (pull.mergeSkippedAt && pull.mergeSkippedAt >= given)) return null;
+      return { do: lapsed ? 'TAKE_BACK' : 'SEND', kind: 'PULL_REQUEST', id, hold };
+    }
+    if (hold.turnKind === 'LAND_PROMOTION') {
+      const job = await tx.projectIntegrationJob.findUnique({ where: { id }, select: { state: true, landSkippedAt: true } });
+      if (job?.state === 'RUNNING') return { do: 'NOTHING' };
+      if (job?.state !== 'QUEUED' || (job.landSkippedAt && job.landSkippedAt >= given)) return null;
+      return lapsed ? { do: 'TAKE_BACK', kind: 'LAND_PROMOTION', id, hold } : { do: 'NOTHING' };
+    }
+    // PUSH: the owner pushed the main checkout anyway. The turn ends with the request, however it ended.
+    const push = await tx.mainCheckoutRequest.findUnique({ where: { id }, select: { state: true } });
+    return push && push.state !== 'finished' ? { do: 'NOTHING' } : null;
   }
 
   /**
    * Nobody took it up in 90 seconds: back to its place, unless a runner is taking it up right now. Whoever asked for a merge
    * is told the first time it is passed over, and not at every try after that. Answers whether it is back.
    */
-  private async takeBack(kind: 'SESSION_MERGE' | 'PROJECT_LANDING', id: string, hold: LandingHold, now: Date): Promise<boolean> {
+  private async takeBack(kind: Kind, id: string, hold: LandingHold, now: Date): Promise<boolean> {
     let told = false;
     let back: boolean;
     if (kind === 'PROJECT_LANDING') {
       back = await this.landings?.takeBack(id, now) ?? false;
+    } else if (kind === 'PULL_REQUEST') {
+      told = !!(await this.prisma.githubPullRequest.findUnique({ where: { id }, select: { mergeSkippedAt: true } }))?.mergeSkippedAt;
+      back = await this.passOver(kind, id, now);
+    } else if (kind === 'LAND_PROMOTION') {
+      told = !!(await this.prisma.projectIntegrationJob.findUnique({ where: { id }, select: { landSkippedAt: true } }))?.landSkippedAt;
+      back = await this.passOver(kind, id, now);
     } else {
       const sent = await this.prisma.session.findUnique({ where: { id }, select: { mergeOperationId: true, mergeHeldSkippedAt: true } });
       told = !!sent?.mergeHeldSkippedAt;
@@ -263,6 +301,24 @@ export class LandingHoldLineService {
     }
     if (back && !told) await this.tellSkipped(kind, id, hold);
     return back;
+  }
+
+  /** Marks a pull request or a job that did not go on its turn, and the hold's record of it, unless it went meanwhile. */
+  private passOver(kind: 'PULL_REQUEST' | 'LAND_PROMOTION', id: string, now: Date): Promise<boolean> {
+    return withTransactionRetry(this.prisma, async (tx) => {
+      if (kind === 'PULL_REQUEST') {
+        const [pull] = await tx.githubPullRequest.updateManyAndReturn({
+          where: { id, state: 'OPEN', mergeHeldAt: { not: null } }, data: { mergeSkippedAt: now }, select: { mergeHeldAt: true },
+        });
+        if (pull) await recordSkipInTx(tx, { kind, id, queuedAt: pull.mergeHeldAt! }, 'NOT_MERGED', now);
+        return pull !== undefined;
+      }
+      const [job] = await tx.projectIntegrationJob.updateManyAndReturn({
+        where: { id, state: 'QUEUED' }, data: { landSkippedAt: now }, select: { createdAt: true },
+      });
+      if (job) await recordSkipInTx(tx, { kind, id, queuedAt: job.createdAt }, 'NOT_CLAIMED', now);
+      return job !== undefined;
+    }, loggedRetry(this.logger, 'landingHoldLine.passOver'));
   }
 
   /**
@@ -308,11 +364,11 @@ export class LandingHoldLineService {
     }
   }
 
-  /** A merge that went with its session is out of the line without a word to the hold, so its record is closed here. */
-  private async closeWithdrawn(now: Date): Promise<void> {
-    for (const holdId of await holdsWithOpenMerges(this.prisma)) {
+  /** What went out of the line without a word to the hold has its record closed here (landing-hold-figures.ts). */
+  private async closeLeft(now: Date): Promise<void> {
+    for (const holdId of await holdsWithOpenWaits(this.prisma)) {
       await this.quietly(`the record of landing hold ${holdId}`, () => withTransactionRetry(
-        this.prisma, (tx) => recordWithdrawnMergesInTx(tx, holdId, now), loggedRetry(this.logger, 'landingHoldLine.closeWithdrawn'),
+        this.prisma, (tx) => recordLeftInTx(tx, holdId, now), loggedRetry(this.logger, 'landingHoldLine.closeLeft'),
       ));
     }
   }
@@ -353,17 +409,26 @@ export class LandingHoldLineService {
     return { status, sourceSha: receipt?.sourceSha ?? session.mergedSourceSha, targetSha: null, error: session.mergeError };
   }
 
-  private async tellSkipped(kind: 'SESSION_MERGE' | 'PROJECT_LANDING', id: string, hold: LandingHold): Promise<void> {
+  private async tellSkipped(kind: Kind, id: string, hold: LandingHold): Promise<void> {
     const branch = branchName(hold.branchRef);
-    if (kind === 'PROJECT_LANDING') {
-      const landing = await this.prisma.projectLandingCandidate.findUnique({
-        where: { id }, select: { ownerId: true, projectId: true },
-      });
+    if (kind !== 'SESSION_MERGE') {
+      const select = { ownerId: true, projectId: true } as const;
+      const pull = kind === 'PULL_REQUEST'
+        ? await this.prisma.githubPullRequest.findUnique({ where: { id }, select: { landingId: true, sessionId: true } }) : null;
+      const reason = pull ? 'NOT_MERGED' : 'NOT_CLAIMED';
+      if (pull?.sessionId) {
+        const session = await this.prisma.session.findUnique({ where: { id: pull.sessionId } });
+        if (session) await this.tellPerson(session, session.mergeRequestedById, queuedMergeSkipped({ title: session.title, branch, reason, agent: false }));
+        return;
+      }
+      const landing = kind === 'PROJECT_LANDING' ? await this.prisma.projectLandingCandidate.findUnique({ where: { id }, select })
+        : kind === 'LAND_PROMOTION' ? await this.prisma.projectIntegrationJob.findUnique({ where: { id }, select })
+          : pull?.landingId ? await this.prisma.projectLanding.findUnique({ where: { id: pull.landingId }, select }) : null;
       if (!landing) return;
       const project = await this.prisma.project.findUnique({ where: { id: landing.projectId }, select: { title: true } });
       const [person] = await answerersOf(this.prisma, landing.ownerId, [{ projectId: landing.projectId }]);
       await this.notify(landing.ownerId, person ?? landing.ownerId,
-        queuedMergeSkipped({ title: project?.title ?? null, branch, reason: 'NOT_CLAIMED', agent: false }));
+        queuedMergeSkipped({ title: project?.title ?? null, branch, reason, agent: false }));
       return;
     }
     const session = await this.prisma.session.findUnique({ where: { id } });

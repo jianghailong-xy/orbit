@@ -1,4 +1,6 @@
-import { Prisma, type LandingHold } from '@prisma/client';
+import { Prisma, type GithubPullRequest, type LandingHold, type ProjectIntegrationJob } from '@prisma/client';
+
+import type { LineItem } from './landing-hold-line';
 
 /**
  * What a hold cost and what it gave (docs/design/parallel-landing-queue.md §3.12.7), kept on its own row because the
@@ -12,21 +14,23 @@ import { Prisma, type LandingHold } from '@prisma/client';
 interface DelayedSkip { reason: string; count: number; firstAt: string; lastAt: string }
 
 /**
- * SENT: a runner was given it, which is the end of its wait. The others left the line without that: ALREADY_MERGED was in the
- * branch when its turn came, REFUSED met a gate, CANCELLED was taken back, WITHDRAWN went with its session.
+ * SENT: a runner was given it, or GitHub merged it when Orbit asked, which is the end of its wait. The others left the line
+ * without that: ALREADY_MERGED was in the branch when its turn came, REFUSED met a gate, CANCELLED was taken back, WITHDRAWN
+ * went with its session, or nobody waits for it any more.
  */
 export type DelayedLeft = 'SENT' | 'ALREADY_MERGED' | 'REFUSED' | 'CANCELLED' | 'WITHDRAWN';
 
 /** One write that waited. It is known by kind, id and `queuedAt`, its place in the line, which it keeps when passed over. */
 interface DelayedWrite {
-  kind: 'SESSION_MERGE' | 'PROJECT_LANDING';
+  kind: LineItem['kind'];
   id: string;
   queuedAt: string;
   skips: DelayedSkip[];
-  /** Of a landing. */
-  projectId?: string;
+  /** Of all but a session merge; null of a pull request that a session merges through. */
+  projectId?: string | null;
   /** Of a session merge. */
   requestedBy?: 'USER' | 'AGENT';
+  /** Of all but a landing; null while it waits. */
   leftAt?: string | null;
   left?: DelayedLeft | null;
 }
@@ -94,44 +98,104 @@ export async function recordSkipInTx(tx: Prisma.TransactionClient, write: Waitin
   });
 }
 
-/** The landings of other projects that have passed and wait for this hold's branch, each noted once. The hold is locked. */
-export async function recordLandingsWaitInTx(
-  tx: Prisma.TransactionClient, hold: LandingHold, line: Array<{ kind: string; id: string; queuedAt: Date }>,
-): Promise<void> {
+/**
+ * What waits for this hold's branch besides session merges, each noted once: the landings of other projects that have
+ * passed, pull requests, and LAND_PROMOTION jobs. The hold is locked.
+ */
+export async function recordLineWaitsInTx(tx: Prisma.TransactionClient, hold: LandingHold, line: LineItem[]): Promise<void> {
   const entries = delayedOf(hold);
-  const fresh = line.filter((item) => item.kind === 'PROJECT_LANDING'
+  const fresh = line.filter((item) => item.kind !== 'SESSION_MERGE'
     && !entries.some((one) => one.id === item.id && one.queuedAt === item.queuedAt.toISOString()));
   if (fresh.length === 0) return;
+  const idsOf = (kind: LineItem['kind']) => fresh.filter((item) => item.kind === kind).map((item) => item.id);
   const candidates = await tx.projectLandingCandidate.findMany({
-    where: { id: { in: fresh.map((item) => item.id) }, projectId: { not: hold.projectId } }, select: { id: true, projectId: true },
+    where: { id: { in: idsOf('PROJECT_LANDING') }, projectId: { not: hold.projectId } }, select: { id: true, projectId: true },
   });
-  if (candidates.length === 0) return;
-  const added = candidates.map(({ id, projectId }): DelayedWrite => ({
-    kind: 'PROJECT_LANDING', id, projectId, queuedAt: fresh.find((item) => item.id === id)!.queuedAt.toISOString(), skips: [],
-  }));
+  const others = await tx.$queryRaw<Array<{ id: string; projectId: string | null }>>`
+    SELECT pr."id", landing."project_id" AS "projectId"
+      FROM "github_pull_request" pr LEFT JOIN "project_landing" landing ON landing."id" = pr."landing_id"
+     WHERE pr."id" = ANY(${idsOf('PULL_REQUEST')}::uuid[])
+    UNION ALL
+    SELECT "id", "project_id" FROM "project_integration_job" WHERE "id" = ANY(${idsOf('LAND_PROMOTION')}::uuid[])`;
+  const added: DelayedWrite[] = [];
+  for (const { kind, id, queuedAt } of fresh) {
+    const key = { kind, id, queuedAt: queuedAt.toISOString() };
+    if (kind === 'PROJECT_LANDING') {
+      const candidate = candidates.find((one) => one.id === id);
+      if (candidate) added.push({ ...key, projectId: candidate.projectId, skips: [] });
+      continue;
+    }
+    // Passed over in an earlier line, it keeps the entry it has there, as a session merge does.
+    const [noted] = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "landing_hold" WHERE "delayed" @> ${JSON.stringify([key])}::jsonb LIMIT 1`;
+    const other = others.find((one) => one.id === id);
+    if (other && !noted) added.push({ ...key, projectId: other.projectId, leftAt: null, left: null, skips: [] });
+  }
+  if (added.length === 0) return;
   await tx.landingHold.update({ where: { id: hold.id }, data: { delayed: json([...entries, ...added]) }, select: { id: true } });
 }
 
-/** The holds with a session merge still waiting in their record. */
-export async function holdsWithOpenMerges(db: Prisma.TransactionClient): Promise<string[]> {
+/** The holds with a write still waiting in their record. A landing's entry says nothing about when it left. */
+export async function holdsWithOpenWaits(db: Prisma.TransactionClient): Promise<string[]> {
   const holds = await db.$queryRaw<Array<{ id: string }>>`
-    SELECT "id" FROM "landing_hold" WHERE "delayed" @> '[{"kind": "SESSION_MERGE", "left": null}]'::jsonb ORDER BY "id"`;
+    SELECT "id" FROM "landing_hold" WHERE "delayed" @> '[{"left": null}]'::jsonb ORDER BY "id"`;
   return holds.map(({ id }) => id);
 }
 
-/** Closes the entries of merges that left with their session: moved to Trash, to another machine or onto another branch. */
-export async function recordWithdrawnMergesInTx(tx: Prisma.TransactionClient, holdId: string, now: Date): Promise<void> {
+type Left = { left: DelayedLeft; at: Date | null };
+
+/** How a pull request left the line; null while it waits. `merge_method` is written when GitHub merged it for Orbit. */
+function pullRequestLeft(
+  pull: Pick<GithubPullRequest, 'state' | 'mergeHeldAt' | 'mergingAt' | 'mergeMethod' | 'mergedAt' | 'closedAt'> | undefined, queuedAt: string,
+): Left | null {
+  if (!pull) return { left: 'WITHDRAWN', at: null };
+  if (pull.state === 'OPEN' && pull.mergeHeldAt?.toISOString() === queuedAt) return null;
+  // One still marked was merged by a question whose answer was lost.
+  if (pull.mergeMethod !== null || (pull.state === 'MERGED' && pull.mergingAt !== null)) return { left: 'SENT', at: pull.mergedAt };
+  return pull.state === 'MERGED' ? { left: 'ALREADY_MERGED', at: pull.mergedAt } : { left: 'WITHDRAWN', at: pull.closedAt };
+}
+
+/** How a LAND_PROMOTION left the line; null while it waits, and while it runs, since its runner may still give it back. */
+function promotionLeft(
+  job: Pick<ProjectIntegrationJob, 'state' | 'claimedAt' | 'cancelRequestedAt' | 'finishedAt'> | undefined,
+): Left | null {
+  if (!job) return { left: 'WITHDRAWN', at: null };
+  if (job.state === 'RUNNING' || (job.state === 'QUEUED' && !job.cancelRequestedAt)) return null;
+  if (job.claimedAt) return { left: 'SENT', at: job.claimedAt };
+  if (job.cancelRequestedAt || job.state === 'CANCELLED') return { left: 'CANCELLED', at: job.cancelRequestedAt ?? job.finishedAt };
+  return { left: 'WITHDRAWN', at: job.finishedAt };
+}
+
+/**
+ * Closes the entries of what is out of the line without a word to the hold: merges that left with their session, moved to
+ * Trash, to another machine or onto another branch, and every pull request and LAND_PROMOTION job, by what its row says.
+ */
+export async function recordLeftInTx(tx: Prisma.TransactionClient, holdId: string, now: Date): Promise<void> {
   await tx.$queryRaw`SELECT "id" FROM "landing_hold" WHERE "id" = ${holdId}::uuid FOR UPDATE`;
   const { delayed } = await tx.landingHold.findUniqueOrThrow({ where: { id: holdId }, select: { delayed: true } });
   const entries = delayedOf({ delayed });
-  const open = entries.filter((entry) => entry.kind === 'SESSION_MERGE' && entry.left === null);
+  const open = entries.filter((entry) => entry.left === null);
+  const idsOf = (kind: LineItem['kind']) => open.filter((entry) => entry.kind === kind).map((entry) => entry.id);
   // Whoever queues or sends a merge writes the session and this row together, so with the row locked the two agree.
   const waiting = await tx.session.findMany({
-    where: { id: { in: open.map((entry) => entry.id) }, mergeHeldAt: { not: null } }, select: { id: true, mergeHeldAt: true },
+    where: { id: { in: idsOf('SESSION_MERGE') }, mergeHeldAt: { not: null } }, select: { id: true, mergeHeldAt: true },
   });
-  const gone = open.filter((entry) => !waiting.some((one) => one.id === entry.id && one.mergeHeldAt!.toISOString() === entry.queuedAt));
-  if (gone.length === 0) return;
-  for (const entry of gone) Object.assign(entry, { leftAt: now.toISOString(), left: 'WITHDRAWN' });
+  const pulls = await tx.githubPullRequest.findMany({ where: { id: { in: idsOf('PULL_REQUEST') } } });
+  const jobs = await tx.projectIntegrationJob.findMany({
+    where: { id: { in: idsOf('LAND_PROMOTION') } }, select: { id: true, state: true, claimedAt: true, cancelRequestedAt: true, finishedAt: true },
+  });
+  const leftOf = ({ kind, id, queuedAt }: DelayedWrite): Left | null => {
+    if (kind === 'PULL_REQUEST') return pullRequestLeft(pulls.find((one) => one.id === id), queuedAt);
+    if (kind === 'LAND_PROMOTION') return promotionLeft(jobs.find((one) => one.id === id));
+    return waiting.some((one) => one.id === id && one.mergeHeldAt!.toISOString() === queuedAt) ? null : { left: 'WITHDRAWN', at: null };
+  };
+  let changed = false;
+  for (const entry of open) {
+    const gone = leftOf(entry);
+    if (!gone) continue;
+    Object.assign(entry, { leftAt: (gone.at ?? now).toISOString(), left: gone.left });
+    changed = true;
+  }
+  if (!changed) return;
   await tx.landingHold.update({ where: { id: holdId }, data: { delayed: json(entries) }, select: { id: true } });
 }
 

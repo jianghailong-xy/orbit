@@ -94,6 +94,24 @@ function unreadable(error: unknown): null {
   return null;
 }
 
+/**
+ * Every held branch of the repository this write would have to wait for: asked for a writer that learns only on its machine
+ * which branch it moves.
+ */
+export async function holdsToWaitFor(db: Prisma.TransactionClient, write: Omit<BranchWrite, 'branch'>): Promise<LandingHold[]> {
+  if (!landingHoldsInUse()) return [];
+  const repoKey = landingRepositoryIdentity(write.repoUrl);
+  if (!repoKey || !landingHoldEnabled(repoKey)) return [];
+  try {
+    const holds = await db.landingHold.findMany({
+      where: { ownerId: write.ownerId, repoKey, state: { in: ['TAKING', 'HELD', 'DRAINING'] } }, orderBy: [{ takingAt: 'asc' }, { id: 'asc' }],
+    });
+    return holds.filter((hold) => waitsFor(hold, { ...write, branch: hold.branchRef }) !== null);
+  } catch (error) {
+    return unreadable(error) ?? [];
+  }
+}
+
 /** The hold this write has to wait for now, or null when it may move the branch. */
 export async function mustWaitFor(
   db: Prisma.TransactionClient, write: BranchWrite, options: { lock?: boolean } = {},
