@@ -16,7 +16,7 @@ import { COORDINATOR_PAUSE_SELECT, conversationIsPaused } from '../projects/coor
 import { openFuseEpisodeId } from '../projects/project-fuse';
 import { ConfigService } from '@nestjs/config';
 import * as jwt from 'jsonwebtoken';
-import { Prisma, type DeviceToken } from '@prisma/client';
+import { Prisma, type DeviceToken, type LandingHold } from '@prisma/client';
 import { accountSubjectNames } from '../providers/account-health-subject';
 import { accountNeedsActionBody } from '../providers/account-health-copy';
 import type { AccountNeedsAction } from '../providers/account-health.service';
@@ -39,6 +39,8 @@ import { ownerItemAlert } from './owner-item-alert';
 import { ownerRequestAlert, ownerRequestPushCategory, type FiledOwnerRequestKind } from '../owner-requests/owner-request';
 import { ownerStarted, settleAlert } from './settle-alert';
 import { crossingRequestAlert } from './crossing-request-alert';
+import { landingHoldAlert, type LandingHoldNotice } from './landing-hold-alert';
+import { holdSubjects, personReading, waitingBehind } from '../projects/landing-hold-view';
 import { DECISION_CARD_PUSH_KIND, ownerCardBodyForLocale, ownerCardTitleForLocale, ownerConfirmationCardKey, ownersWithPossibleCards, readOwnerCards, type OwnerCard } from './owner-cards';
 import { CARD_SESSION_SELECT, crossingCardSessionId } from '../projects/project-handoff.service';
 import { FcmTransport } from './fcm-transport';
@@ -191,6 +193,7 @@ const CHAT_EVENT_KIND_KEYS = {
   'project-orphan': 'server.pushFeishuEventProjectOrphan',
   'held-message': 'server.pushFeishuEventHeldMessage',
   'landing-awaiting-owner': 'server.pushFeishuEventLandingAwaitingOwner',
+  'landing-hold': 'server.pushFeishuEventLandingHold',
   schedule: 'server.pushFeishuEventSchedule',
   condition: 'server.pushFeishuEventCondition',
 } as const;
@@ -1577,6 +1580,51 @@ export class PushService {
       await this.deliver(tokens, buildPayload, 'alert', '10', `landing-candidate-${candidate.id}`, preferences);
     } catch (err) {
       this.log.warn(`landing candidate notify failed: ${(err as Error).message}`);
+    }
+  }
+
+  /**
+   * What people are told about a hold (docs/landing-hold-design.md §6 A, F): that one is asked for, to everybody who may
+   * approve it; that it ends soon, to whoever approved it, or to everybody who may extend it once that person no longer
+   * can; and how it ended, to whoever approved it. Its caller hands each out once (`claimHoldReminders`,
+   * `claimHoldResults`). Another member's private work is not named.
+   */
+  async notifyLandingHold(notice: LandingHoldNotice, hold: LandingHold, now = new Date()): Promise<void> {
+    if (!this.enabled) return;
+    try {
+      const approvers = (await this.isTeam(hold.ownerId)) ? await adminsOf(this.prisma, hold.ownerId) : [hold.ownerId];
+      const approver = hold.approvedById;
+      const people = notice === 'RESULT' ? (approver ? [approver] : [])
+        : notice === 'REMINDER' && approver && approvers.includes(approver) ? [approver] : approvers;
+      const waiting = notice === 'RESULT' ? await waitingBehind(this.prisma, hold) : 0;
+      const project = await this.prisma.project.findFirst({
+        where: { id: hold.projectId, ownerId: hold.ownerId }, select: { coordinatorSessionId: true },
+      });
+      for (const person of people) {
+        const { tokens, chats, preferences } = await this.channels(hold.ownerId, person);
+        if (tokens.length === 0 && chats.length === 0) continue;
+        const { viewer } = await personReading(this.prisma, hold.ownerId, person);
+        const subject = (await holdSubjects(this.prisma, viewer, [hold])).get(hold.candidateId)!;
+        const sessionId = subject.private ? null : project?.coordinatorSessionId ?? null;
+        const collapseId = `landing-hold-${hold.id}-${notice.toLowerCase()}`;
+        const alertIn = (locale: UiLanguage) => landingHoldAlert(notice, hold, { subject, waiting, now }, locale);
+        if (chats.length > 0) {
+          const locale = await this.accountLocale(person, preferences);
+          this.background(this.chatOther(chats, {
+            kind: 'landing-hold', ...alertIn(locale), collapseId, sessionId, projectId: subject.projectId,
+          }, locale));
+        }
+        await this.deliver(tokens, (locale) => JSON.stringify({
+          aps: { alert: alertIn(locale), sound: 'default', 'thread-id': subject.projectId ?? `account-${hold.ownerId}` },
+          // The Android app drops a kind it does not know. This one opens the session it names, or nothing.
+          kind: 'agent-message',
+          ...(sessionId ? { sessionID: sessionId } : {}),
+          ...(subject.projectId ? { projectID: subject.projectId } : {}),
+          holdID: hold.id,
+        }), 'alert', '10', collapseId, preferences);
+      }
+    } catch (err) {
+      this.log.warn(`landing hold notify failed: ${(err as Error).message}`);
     }
   }
 

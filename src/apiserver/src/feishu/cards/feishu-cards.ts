@@ -127,6 +127,7 @@ const FEISHU_EVENT_KIND_KEYS: Readonly<Record<string, MessageKey>> = {
   'project-orphan': 'server.feishuEventProjectOrphan',
   'held-message': 'server.feishuEventHeldMessage',
   'landing-awaiting-owner': 'server.feishuEventLandingAwaitingOwner',
+  'landing-hold': 'server.feishuEventLandingHold',
   schedule: 'server.feishuEventSchedule',
   condition: 'server.feishuEventCondition',
 };
