@@ -214,7 +214,8 @@ export function stateLine(row: SandboxView, tArg: Translator['t'] = englishTrans
 const clock = (iso: string): string => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
 /** "started 12:40 · 1h 50m left" for a running one ("1h 50m left" from an apiserver that does not send its run's
- *  start); "Waiting for room · position 2 · since 14:02" for a queued one (§16.8: since S35 no time it stops waiting);
+ *  start); "Waiting for room · position 2 · since 14:02" for a queued one (§16.8: since S35 no time it stops waiting), or the
+ *  server's words for what holds it when that is no room but its account's allowance (`hold`);
  *  "Disk kept until Jan 3, 2027" for a stopped one; null when it has none of these. */
 export function timeLine(
   row: SandboxView,
@@ -223,6 +224,7 @@ export function timeLine(
   t: Translator['t'] = englishTranslator.t,
   locale: UiLanguage = 'en',
 ): string | null {
+  if (row.hold && row.message) return row.message;
   if (row.state === 'QUEUED') {
     return [
       t('settings.sandboxesWaitingForRoom'),
@@ -327,8 +329,9 @@ export function historyTime(iso: string, localeArg: UiLanguage = 'en'): string {
   return formatUiDate(new Date(iso), resolveLocale(localeArg), { ...DAY, hour: 'numeric', minute: '2-digit' });
 }
 
-/** A queued sandbox as All sandboxes says it: "Queued: waiting for room since 14:02" (no "until" since S35). */
+/** A queued sandbox as All sandboxes says it: "Queued: waiting for room since 14:02" (no "until" since S35), or what holds it. */
 export function queuedLine(row: SandboxView, tArg: Translator['t'] = englishTranslator.t): string {
+  if (row.hold && row.message) return row.message;
   const t = resolveT(tArg);
   return row.queuedAt
     ? t('settings.sandboxesQueuedWaitingSince', { time: clock(row.queuedAt) })

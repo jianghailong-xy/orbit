@@ -6210,8 +6210,8 @@ export interface SandboxView {
   requestedAt?: string;
   /** On a receipt that says QUEUED, and on every read of one with `hold`: why it waits. */
   message?: string;
-  /** While QUEUED and waiting for no room, because its team's plan has not started. */
-  hold?: 'PLAN_NOT_STARTED';
+  /** While QUEUED and waiting for no room: which of its account's or member's allowances holds it. It has no position then. */
+  hold?: 'RUNNING' | 'CORE_HOURS' | 'BALANCE_EMPTY' | 'SPEND_CAP' | 'MEMBER_CAP' | 'PLAN_NOT_STARTED';
   /** Exposed preview routes on this sandbox, present when previews are enabled on the server. */
   previews?: SandboxPreviewView[];
   /** Its session was deliberately ended, so its owner cannot start its preview again (409 SANDBOX_SESSION_ENDED) until

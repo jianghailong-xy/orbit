@@ -18,7 +18,7 @@ import { ctlUnmount, endMount, noteMountMemory } from './sandbox-mount-records';
 import { wokenByOwner } from './sandbox-history';
 import { LIVE_ROUTE, SESSION_END_SELECT, sessionStopsSandbox } from './sandbox-session-end';
 import { sandboxSizes } from './sandbox-sizes';
-import { planHeldMessage, queuedNotice, spokenWait } from './sandbox-queue';
+import { heldMessage, queuedNotice, spokenWait } from './sandbox-queue';
 import type { SandboxReadiness } from './sandbox-readiness';
 
 /**
@@ -383,8 +383,9 @@ export class SandboxSweep {
         `Sandbox ${uuidToBase62(row.id)} is running, ${runningImage(row.imageRef, row.imageDigest)}, until ${row.stopsAt?.toISOString() ?? 'its TTL'}.${seed}${waited}`);
     } else if (event === 'QUEUED') {
       if (row.state !== 'QUEUED') return;
-      await this.tell(row, `queued:${row.requestedAt.getTime()}`, row.allowanceHold === 'PLAN_NOT_STARTED'
-        ? planHeldMessage(uuidToBase62(row.id)) : queuedNotice(uuidToBase62(row.id), await this.lifecycle.queuePosition(row)));
+      // One that waited for room is told again when its account's allowance holds it after all, and by which.
+      await this.tell(row, `queued:${row.requestedAt.getTime()}${row.allowanceHold ? `:${row.allowanceHold}` : ''}`, row.allowanceHold
+        ? heldMessage(uuidToBase62(row.id), row.allowanceHold) : queuedNotice(uuidToBase62(row.id), await this.lifecycle.queuePosition(row)));
     } else if (event === 'FAILED') {
       await this.tell(row, `failed:${row.stoppedAt?.getTime() ?? row.createdAt.getTime()}`, `Sandbox ${uuidToBase62(row.id)} failed: ${row.failure ?? 'no reason was recorded.'}`);
     } else if (event === 'NO_CAPACITY') {

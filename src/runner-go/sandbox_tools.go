@@ -318,7 +318,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		"seedFailure":   map[string]interface{}{"type": []string{"string", "null"}, "description": "Why seeding the checkout failed; the sandbox still runs and you can copy files in."},
 		"queuePosition": map[string]interface{}{"type": []string{"integer", "null"}, "description": "A queued sandbox's place in the order of asking; a smaller request behind it may still start first."},
 		"queuedAt":      map[string]interface{}{"type": []string{"string", "null"}, "description": "When a queued sandbox joined the queue. It waits until room frees unless it is stopped."},
-		"message":       map[string]interface{}{"type": "string", "description": "On a create or a wake queued at the call, that it is queued and its position; while a team's plan has not started, that this is what holds it; on a stop of one that had not run yet, that it was cancelled with nothing kept."},
+		"message":       map[string]interface{}{"type": "string", "description": "On a create or a wake queued at the call, that it is queued and its position; while its account's plan or allowances hold it, which one does and what an owner can do; on a stop of one that had not run yet, that it was cancelled with nothing kept."},
 	}
 	previewObj := obj(map[string]interface{}{
 		"id":                    str,

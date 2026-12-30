@@ -11,7 +11,7 @@ import { Prisma, type ManagedSandbox, type ManagedSandboxEvent, type ManagedSand
 import { PermissionMode, type ShellStepSandboxKind, toUuid, uuidToBase62 } from '@orbit/shared';
 import { IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
-import { PLAN_NOT_STARTED_REASON, planNotStarted, TEAM_PLAN_NOT_STARTED } from '../accounts/allowances';
+import { PLAN_NOT_STARTED_REASON, planNotStarted, type SandboxAllowanceHold, TEAM_PLAN_NOT_STARTED } from '../accounts/allowances';
 import { BILLED } from '../accounts/billing';
 import { askerOf, personOfProject, SESSION_ASKER } from '../auth/work-people';
 import { seenAmong, visibleUnderSql } from '../auth/work-places';
@@ -42,7 +42,7 @@ import {
   runnerSandboxQueryWhere,
   runnerSandboxStateWhere,
 } from './sandbox-runner-page';
-import { planHeldMessage, queuedReceiptMessage } from './sandbox-queue';
+import { heldMessage, queuedReceiptMessage } from './sandbox-queue';
 import { LIVE_ROUTE, SESSION_END_SELECT, sessionStopsSandbox } from './sandbox-session-end';
 import { sandboxMonthUsageByAccount, sandboxUsage, sandboxUsageByKind, type SandboxUsage, type SandboxUsageByKind } from './sandbox-usage';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
@@ -227,8 +227,8 @@ export interface SandboxView {
    * every read of one with `hold`: why it is held.
    */
   message?: string;
-  /** While QUEUED and waiting for no room, because its team's plan has not started. */
-  hold?: 'PLAN_NOT_STARTED';
+  /** While QUEUED and waiting for no room: which of its account's or member's allowances holds it. It has no position then. */
+  hold?: SandboxAllowanceHold;
   /** Present when tagged for a `SANDBOX_SMOKE` `ProjectLandingPlanStep` (Agent-First Landing §6.4). */
   landingStepId?: string;
 }
@@ -236,6 +236,7 @@ export interface SandboxView {
 /** `queuePosition` is the caller's to read (sandbox-queue.ts): it is another row's business, not this one's. */
 export function sandboxView(row: ManagedSandbox, queuePosition: number | null = null): SandboxView {
   const queued = row.state === 'QUEUED';
+  const hold = queued ? row.allowanceHold as SandboxAllowanceHold | null : null;
   const landingStepId = extractLandingStepIdFromPurpose(row.purpose);
   return {
     id: row.id, kind: row.kind, profile: row.androidProfile ?? row.windowsProfile ?? row.macosProfile,
@@ -256,12 +257,12 @@ export function sandboxView(row: ManagedSandbox, queuePosition: number | null = 
     failure: row.failure,
     seedFailure: row.seedFailure,
     createdAt: row.createdAt.toISOString(),
-    queuePosition: queued ? queuePosition : null,
+    queuePosition: queued && !hold ? queuePosition : null,
     queuedAt: queued ? row.queuedAt?.toISOString() ?? null : null,
     runStartedAt: row.runStartedAt?.toISOString() ?? null,
     stoppedAt: row.stoppedAt?.toISOString() ?? null,
     requestedAt: row.requestedAt.toISOString(),
-    ...(queued && row.allowanceHold === 'PLAN_NOT_STARTED' ? { hold: row.allowanceHold, message: planHeldMessage(uuidToBase62(row.id)) } : {}),
+    ...(hold ? { hold, message: heldMessage(uuidToBase62(row.id), hold) } : {}),
     ...(landingStepId ? { landingStepId } : {}),
   };
 }
