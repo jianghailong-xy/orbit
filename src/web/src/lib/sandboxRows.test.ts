@@ -84,6 +84,24 @@ describe('a sandbox of the account, in words', () => {
     for (const row of stopped) expect(stateLine(row)).toBe('Stopped: turned off in Settings');
   });
 
+  it('says the billing limit and unstarted plan stop reasons on kept and ephemeral sandboxes', () => {
+    const kept = captured.sandboxes.find((row) => row.state === 'STOPPED')!;
+    const stop = every.find((event) => event.kind === 'STOPPED')!;
+    expect(stateLine({ ...kept, stopReason: 'PLAN_LIMIT' })).toBe('Stopped: no core-hours left');
+    expect(stateLine({ ...kept, stopReason: 'PLAN_NOT_STARTED' })).toBe('Stopped: the plan has not started');
+    expect(stateLine({ ...kept, kind: 'WINDOWS', state: 'PURGED', stopReason: 'PLAN_LIMIT' })).toBe(
+      'Stopped: no core-hours left · Files deleted',
+    );
+    expect(stateLine({ ...kept, kind: 'MACOS', state: 'PURGED', stopReason: 'PLAN_NOT_STARTED' })).toBe(
+      'Stopped: the plan has not started · Files deleted',
+    );
+    expect(stateLine({ ...kept, kind: 'ANDROID', state: 'PURGED', stopReason: 'PLAN_LIMIT' })).toBe(
+      'Stopped: no core-hours left · Device discarded',
+    );
+    expect(historyLine({ ...stop, stopReason: 'PLAN_LIMIT' })).toBe('Stopped: no core-hours left');
+    expect(historyLine({ ...stop, stopReason: 'PLAN_NOT_STARTED' })).toBe('Stopped: the plan has not started');
+  });
+
   it('says when and why a deleted one went, and its disk by its size alone', () => {
     const purged = captured.sandboxes.find((row) => row.state === 'PURGED')!;
     expect(deletedLine(purged)).toMatch(/^Deleted on [A-Z][a-z]{2} \d{1,2}, \d{4}: 30 days after its last stop$/);

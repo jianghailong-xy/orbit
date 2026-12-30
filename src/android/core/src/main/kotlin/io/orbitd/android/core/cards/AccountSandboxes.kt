@@ -855,6 +855,8 @@ object AccountSandboxes {
         "NETWORK_UNCONFINED" to Settings.sandboxesStopReasonNetwork,
         "NO_CAPACITY" to Settings.sandboxesStopReasonNoCapacity,
         "TURNED_OFF_IN_SETTINGS" to Settings.sandboxesStopReasonSettings,
+        "PLAN_LIMIT" to Settings.sandboxesStopReasonPlanLimit,
+        "PLAN_NOT_STARTED" to Settings.sandboxesStopReasonPlanNotStarted,
     )
 
     private val PURGE_KEYS = mapOf(

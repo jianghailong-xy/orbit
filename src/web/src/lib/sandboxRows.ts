@@ -54,6 +54,8 @@ const STOP_WORD_KEY = {
   NETWORK_UNCONFINED: 'settings.sandboxesStopReasonNetwork',
   NO_CAPACITY: 'settings.sandboxesStopReasonNoCapacity',
   TURNED_OFF_IN_SETTINGS: 'settings.sandboxesStopReasonSettings',
+  PLAN_LIMIT: 'settings.sandboxesStopReasonPlanLimit',
+  PLAN_NOT_STARTED: 'settings.sandboxesStopReasonPlanNotStarted',
 } as const satisfies Record<NonNullable<SandboxView['stopReason']>, Parameters<Translator['t']>[0]>;
 
 export const STOP_WORDS: Record<NonNullable<SandboxView['stopReason']>, string> = {
@@ -70,6 +72,8 @@ export const STOP_WORDS: Record<NonNullable<SandboxView['stopReason']>, string> 
   NETWORK_UNCONFINED: englishTranslator.t(STOP_WORD_KEY.NETWORK_UNCONFINED),
   NO_CAPACITY: englishTranslator.t(STOP_WORD_KEY.NO_CAPACITY),
   TURNED_OFF_IN_SETTINGS: englishTranslator.t(STOP_WORD_KEY.TURNED_OFF_IN_SETTINGS),
+  PLAN_LIMIT: englishTranslator.t(STOP_WORD_KEY.PLAN_LIMIT),
+  PLAN_NOT_STARTED: englishTranslator.t(STOP_WORD_KEY.PLAN_NOT_STARTED),
 };
 
 const PURGE_WORD_KEY = {

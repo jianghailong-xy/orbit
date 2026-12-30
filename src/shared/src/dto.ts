@@ -6135,7 +6135,11 @@ export type SandboxStopReason =
   /** A wake the cluster had no room for (SANDBOX_NO_CAPACITY): stopped again, its storage kept. */
   | 'NO_CAPACITY'
   /** The account's owner turned sandboxes off in Settings (the preference `sandboxesEnabled`). */
-  | 'TURNED_OFF_IN_SETTINGS';
+  | 'TURNED_OFF_IN_SETTINGS'
+  /** The account ran out of core-hours (or overage balance / spend cap) while the sandbox was running. */
+  | 'PLAN_LIMIT'
+  /** The team's paid period ended, or billing was turned on before a plan started. */
+  | 'PLAN_NOT_STARTED';
 
 /** Why a sandbox's storage was deleted (§6). */
 export type SandboxPurgeReason =

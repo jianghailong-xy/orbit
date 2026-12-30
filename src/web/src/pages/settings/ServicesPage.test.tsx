@@ -819,4 +819,17 @@ describe('Settings → Apps: the side panel', () => {
       expect(panel().getAttribute('aria-label')).toBe(id);
     }
   });
+
+  it('explains when a stopped app ran out of core-hours or waits for the plan to start, and stays quiet for an owner stop', async () => {
+    services = [
+      wikids({ id: 'limit', name: 'limit-app', state: 'STOPPED', stopReason: 'PLAN_LIMIT', health: null, failure: null }),
+      wikids({ id: 'unstarted', name: 'team-app', state: 'STOPPED', stopReason: 'PLAN_NOT_STARTED', health: null, failure: null }),
+      wikids({ id: 'owner', name: 'owner-app', state: 'STOPPED', stopReason: 'OWNER', health: null, failure: null }),
+    ];
+    await open('limit');
+    expect(row('limit').textContent).toContain('Stopped because no core-hours are left. Orbit starts it again once an hour is available.');
+    expect(panel().textContent).toContain('Stopped because no core-hours are left. Orbit starts it again once an hour is available.');
+    expect(row('unstarted').textContent).toContain('Stopped because the plan has not started. Orbit starts it again once the plan starts.');
+    expect(row('owner').querySelector('.service-problem-line')).toBeNull();
+  });
 });
