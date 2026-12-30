@@ -42,3 +42,4 @@ a.user-feedback-work:hover { background: var(--bg-hover); color: var(--text-1); 
 .user-feedback-save { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
 .user-feedback-save p { flex: 1; margin: 0; }
 @media (max-width: 900px) { .user-feedback-columns { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) { .user-feedback-detail .settings-header { flex-direction: column; align-items: flex-start; } }

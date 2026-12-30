@@ -102,7 +102,7 @@ export function AdminUserFeedbackDetailPage() {
   const { id = '' } = useParams();
   const one = useQuery(userFeedbackQuery(id));
   return (
-    <div className="settings-page">
+    <div className="settings-page user-feedback-detail">
       <Link className="user-feedback-back" to={HOME}><LeftOutlined /> {t('admin.navUserFeedback')}</Link>
       {one.isPending ? (
         <Spinner />

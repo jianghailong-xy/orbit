@@ -8,7 +8,8 @@
 .feedback-status[data-status='resolved'] { background: var(--success-bg); color: var(--success); }
 .feedback-status[data-status='declined'] { background: var(--bg-hover); color: var(--text-2); }
 .feedback-card { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 8px 11px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-base); color: var(--text-1); text-align: left; text-decoration: none; }
-a.feedback-card:hover { border-color: var(--brand); color: var(--text-1); }
+.chat-user a.feedback-card { color: var(--text-1); text-decoration: none; }
+a.feedback-card:hover { border-color: var(--brand); }
 .feedback-card-icon { display: grid; flex: none; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--brand-tint); color: var(--brand); font-size: 15px; }
 .feedback-card-words { flex: 1; min-width: 0; line-height: 1.4; }
 .feedback-card-words b, .feedback-card-words small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
