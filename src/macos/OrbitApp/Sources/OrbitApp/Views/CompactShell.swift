@@ -743,12 +743,18 @@ private struct DrawerCircleGlyph: View {
     /// instead of the header search's flat grey chip. See `drawerRaisedChip` for why the two differ.
     var raised = false
 
-    @ViewBuilder
     var body: some View {
-        let disc = Image(systemName: systemName)
+        Image(systemName: systemName)
             .font(.orbitDiscGlyph)
             .foregroundStyle(.primary)
-            .frame(width: 44, height: 44)
+            .drawerDisc(raised: raised)
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func drawerDisc(raised: Bool) -> some View {
+        let disc = frame(width: 44, height: 44)
             .background(raised ? drawerRaisedChip : drawerChip, in: Circle())
             .contentShape(Circle())
         if raised {
@@ -995,16 +1001,13 @@ struct NavigationDrawer: View {
                 model.newSessionInCurrentAgent()
                 close()
             } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "square.and.pencil")
-                    Text(l10n.t(OrbitL10n.Common.newSession))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+                // The largest that fits beside the discs: a large text size, or the iPad's narrow column, takes a smaller one.
+                ViewThatFits(in: .horizontal) {
+                    newSessionLabel(spacing: 8, padding: 18)
+                    newSessionLabel(spacing: 6, padding: 14).dynamicTypeSize(.large)
+                    newSessionLabel(spacing: 6, padding: 12).dynamicTypeSize(.xSmall)
                 }
-                .font(.orbitControl.weight(.semibold))
                 .foregroundStyle(.white)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 11)
                 .background(Color.accentColor.opacity(canCompose ? 1 : 0.35), in: Capsule())
                 .contentShape(Capsule())
                 // Only the capsule gets the lift. Casting the same shadow around the Settings disc
@@ -1015,8 +1018,13 @@ struct NavigationDrawer: View {
             }
             .buttonStyle(.plain)
             .disabled(!canCompose)
+            .layoutPriority(1)
 
             Spacer(minLength: 12)
+
+            if model.assistantAvailable {
+                assistantButton.padding(.trailing, 10)
+            }
 
             Button {
                 close()
@@ -1029,6 +1037,36 @@ struct NavigationDrawer: View {
         }
         .padding(.horizontal, DrawerMetrics.hInset)
         .padding(.bottom, 8)
+    }
+
+    private func newSessionLabel(spacing: CGFloat, padding: CGFloat) -> some View {
+        HStack(spacing: spacing) {
+            Image(systemName: "square.and.pencil")
+            Text(l10n.t(OrbitL10n.Common.newSession))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .font(.orbitControl.weight(.semibold))
+        .padding(.horizontal, padding)
+        .padding(.vertical, 11)
+    }
+
+    /// ✦, the Orbit Assistant (docs/mocks/assistant-native, section 2), only where the server has one.
+    private var assistantButton: some View {
+        Button {
+            close()
+            model.openAssistant()
+        } label: {
+            AssistantMark(side: 26)
+                .drawerDisc(raised: true)
+                .overlay(alignment: .topTrailing) {
+                    if model.assistant?.panel.unread.isEmpty == false { AssistantUnreadDot().padding(4) }
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(model.assistant?.panel.entranceLabel(l10n) ?? l10n.t(OrbitL10n.Common.guideTitle))
+        .accessibilityIdentifier("assistant-entrance")
+        .task { await model.followAssistantUpdates() }
     }
 
     /// Why New session is greyed out, over the bar — a disabled button with no reason reads as broken.

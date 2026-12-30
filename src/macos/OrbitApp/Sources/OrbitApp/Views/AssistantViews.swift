@@ -13,6 +13,7 @@ typealias AssistantInk = OrbitTokens.Palette
 #else
 enum AssistantInk {
     static let bgBase = ink(0xFFFFFF, 0x202023)
+    static let bgRaised = ink(0xFFFFFF, 0x2B2B2E)
     static let bgSubtle = ink(0xFAFBFC, 0x252528)
     static let bgHover = ink(0xF5F6F7, 0x343437)
     static let fillMuted = ink(0xF1F1F4, 0x38383C)
@@ -113,6 +114,7 @@ struct AssistantBody: View {
             }
         }
         .environment(store.attachments)
+        .scrollDismissesKeyboard(.interactively)
         .onChange(of: panel.pressProblem) { _, problem in
             // A report that did not go says so on its own card.
             guard let problem, problem.fallback != OrbitL10n.Common.feedbackSendError else { return }
@@ -372,7 +374,13 @@ private struct AssistantConversation: View {
                     if grew, Date() < place.followUntil { scroll.scrollTo(Self.end, anchor: .bottom) }
                 }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { place.viewport = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                place.viewport = height
+                // The keyboard came up over the newest words, or went.
+                #if os(iOS)
+                if place.atEnd { follow(scroll) }
+                #endif
+            }
             .onAppear { follow(scroll) }
             .onChange(of: exchanges.count) { _, _ in follow(scroll) }
             .onChange(of: panel.conversation?.checks.count) { _, _ in follow(scroll) }

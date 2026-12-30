@@ -10,14 +10,9 @@ struct AssistantEntrance: View {
     let collapsed: Bool
     @State private var hovering = false
 
-    private var label: String {
-        let unread = HelpAskLogic.unreadCount(model.assistant?.panel.unread ?? [])
-        return unread == 0 ? l10n.t(OrbitL10n.Common.guideTitle)
-            : l10n.t(OrbitL10n.Common.guideTitleUnread, ["count": .number(unread)])
-    }
-
     var body: some View {
         let open = model.macAssistantOpen
+        let label = model.assistant?.panel.entranceLabel(l10n) ?? l10n.t(OrbitL10n.Common.guideTitle)
         let unread = model.assistant?.panel.unread.isEmpty == false
         let shape = RoundedRectangle(cornerRadius: OrbitTextScale.points(9), style: .continuous)
         Button { model.toggleMacAssistant() } label: {
@@ -36,10 +31,7 @@ struct AssistantEntrance: View {
         .accessibilityLabel(label)
         .accessibilityAddTraits(open ? .isSelected : [])
         .accessibilityIdentifier("assistant-entrance")
-        .task {
-            await model.assistant?.panel.loadUnread()
-            await ViewPoll.run(model, every: 300) { await model.assistant?.panel.loadUnread() }
-        }
+        .task { await model.followAssistantUpdates() }
     }
 }
 
@@ -61,7 +53,7 @@ struct MacAssistantPanel: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 AssistantHeadButton(glyph: .new, label: l10n.t(OrbitL10n.Common.guideNewConversation)) { store.newConversation() }
-                AssistantHeadButton(glyph: .history, label: historyLabel, on: panel.showsHistory, unread: !panel.unread.isEmpty) {
+                AssistantHeadButton(glyph: .history, label: panel.historyLabel(l10n), on: panel.showsHistory, unread: !panel.unread.isEmpty) {
                     Task { await panel.showHistory(!panel.showsHistory) }
                 }
                 AssistantHeadButton(glyph: .close, label: l10n.t(OrbitL10n.Common.guideClose)) { model.closeMacAssistant() }
@@ -75,12 +67,6 @@ struct MacAssistantPanel: View {
         .background(OrbitTokens.Palette.bgRaised)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("assistant-panel")
-    }
-
-    private var historyLabel: String {
-        let unread = HelpAskLogic.unreadCount(store.panel.unread)
-        return unread == 0 ? l10n.t(OrbitL10n.Common.guideHistory)
-            : l10n.t(OrbitL10n.Common.guideHistoryUnread, ["count": .number(unread)])
     }
 }
 

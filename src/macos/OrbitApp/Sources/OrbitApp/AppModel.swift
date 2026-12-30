@@ -248,6 +248,10 @@ final class AppModel {
     var settingsPresented: Bool {
         get { nav.settingsPresented }
         set {
+            #if os(iOS)
+            // Whatever goes to a page takes Settings' sheet down by this, and the assistant's covers the page too.
+            closeAssistant()
+            #endif
             if newValue { nav.openSettings() } else { nav.settingsPresented = false }
         }
     }

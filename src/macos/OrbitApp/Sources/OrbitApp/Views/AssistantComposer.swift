@@ -6,7 +6,8 @@ import AppKit
 #endif
 
 /// The assistant's composer on macOS and iOS: the question, its images, and the line that says what the assistant does
-/// (docs/mocks/assistant-native). Return sends; images are picked, pasted or dropped.
+/// (docs/mocks/assistant-native). On a Mac Return sends, and images are picked, pasted or dropped. On iOS Return is a new
+/// line, as in the app's other composers, ⌘Return sends, and images come from Photos, Files or a drop.
 struct AssistantComposer: View {
     @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
@@ -24,6 +25,7 @@ struct AssistantComposer: View {
     private final class PasteFocus { var focused = false }
     #else
     @State private var showsPhotos = false
+    @State private var showsFiles = false
     #endif
 
     var body: some View {
@@ -96,6 +98,9 @@ struct AssistantComposer: View {
         }
         .buttonStyle(SendDisc())
         .disabled(!store.canSend)
+        #if os(iOS)
+        .keyboardShortcut(.return, modifiers: .command)
+        #endif
         .help(l10n.t(OrbitL10n.Common.helpAskSendAria))
         .accessibilityLabel(l10n.t(OrbitL10n.Common.helpAskSendAria))
     }
@@ -125,8 +130,17 @@ struct AssistantComposer: View {
             .help(label)
             .accessibilityLabel(label)
         #else
-        Button { showsPhotos = true } label: { attachGlyph }
+        Menu {
+            Button { showsPhotos = true } label: {
+                Label(l10n.t(OrbitL10n.Settings.photoLibrary), systemImage: "photo.on.rectangle")
+            }
+            Button { showsFiles = true } label: {
+                Label(l10n.t(OrbitL10n.Settings.chooseFile), systemImage: "folder")
+            }
+        } label: { attachGlyph }
+            .menuStyle(.button)
             .buttonStyle(.plain)
+            .keepsKeyboardOpen()
             .accessibilityLabel(label)
             .orbitPhotoPicker(isPresented: $showsPhotos, limit: HelpAskLogic.maxImages) { items in
                 Task {
@@ -135,6 +149,9 @@ struct AssistantComposer: View {
                         store.stage(photo.data, type: UTType(mimeType: photo.mimeType), filename: photo.filename)
                     }
                 }
+            }
+            .fileImporter(isPresented: $showsFiles, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
+                if case .success(let files) = result { Self.stage(files, in: store) }
             }
         #endif
     }
@@ -203,6 +220,16 @@ struct AssistantComposer: View {
         return taken
     }
 
+    private static func stage(_ files: [URL], in store: AssistantStore) {
+        for url in files {
+            // A file from the Files app is lent only in here.
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: url) else { continue }
+            store.stage(data, type: UTType(filenameExtension: url.pathExtension), filename: url.lastPathComponent)
+        }
+    }
+
     #if os(macOS)
     private func pickImages() {
         let picker = NSOpenPanel()
@@ -211,13 +238,6 @@ struct AssistantComposer: View {
         picker.allowedContentTypes = [.image]
         guard picker.runModal() == .OK else { return }
         Self.stage(picker.urls, in: store)
-    }
-
-    private static func stage(_ files: [URL], in store: AssistantStore) {
-        for url in files {
-            guard let data = try? Data(contentsOf: url) else { continue }
-            store.stage(data, type: UTType(filenameExtension: url.pathExtension), filename: url.lastPathComponent)
-        }
     }
 
     /// ⌘V with files or an image on the clipboard stages them while the field has the cursor; anything else pastes as text.
