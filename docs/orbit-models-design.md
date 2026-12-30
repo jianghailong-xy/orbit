@@ -61,6 +61,13 @@ payment arrives.
 **Someone who connects their own model later** starts new sessions on it, not on the free credit. Once an owner has turned on
 paying, Orbit models are an ordinary choice and the last one used is remembered as today.
 
+**As built (server).** `GET /api/free-model-trial` answers `orbitModels` while `ORBIT_MODELS_ENABLED` is on: whether they are
+offered on that runner, why not, and whether the person has accepted. The rule is the free-model trial's
+(`free-model-trial.ts`): no sign-in, key, pool or credential in the workspace, and OpenCode on the runner. Orbit Cloud is always
+included, and a team's account never is. After `POST /api/orbit-models/credit`, a session that names nothing starts on them, also
+in an agent made with it. Once the person has a model of their own, such a session starts on that one, whatever the last session
+was on; Orbit models can still be named. A client shows this offer before OpenCode's free models.
+
 ## 4. Models and prices
 
 **First: DeepSeek V4.1 Flash. Then V4 Pro**, only for accounts that pay.
@@ -118,6 +125,10 @@ engine on the runner ──orbit-gwm- token──▶ Orbit gateway ──Orbit's
 - **The token** follows `key_gateway_token`, in a table of its own because that one requires a provider row. It names one
   session, person and account. It is stored as a hash, lasts 7 days, and stops working when the session ends or the
   account is disabled.
+- **As built.** `providers/orbit-models-dispatch.ts` makes the row a session's environment is built from; it is never stored
+  and holds no key. The claim, the reclaim, a provider switch and a SubAgent each put a token where a key would be. A session is
+  refused the slug until the person has accepted the credit. `provider_list` names `orbit-models` before that as well, with
+  `accepted: false`, so an agent can tell its owner; only the owner can accept.
 
 ### 5.2 The gateway
 
@@ -266,6 +277,15 @@ session's own `usage` and `cost_usd` are written too, as the other gateways do.
 
 **When money runs out in the middle:** a conversation's turn ends with the reason. A task is held, not failed, and
 continues when money is added, the limit is raised, or a new period starts.
+
+**As built, for the free credit.** The gateway refuses with a code (`ORBIT_MODELS_FREE_REFUSALS`). OpenCode passes on the
+sentence and drops the code, so the server reads it back (`runner-api/orbit-models-stop.ts`) and records it as the `failureCode`
+of the turn and the session and as `code` on the error event. Nothing is sent again. A task's run stopped this way leaves the task
+open with an `accountHold` of kind `ORBIT_MODELS_STOPPED`, which carries the code and the reason
+(`tasks/orbit-models-hold.ts`); starting it answers 409 with the reason. The hold is asked of the run that would start, so it
+lifts when the person connects a model of their own, on the next UTC day after the daily limit, or five minutes after a run
+was stopped because the rest was held. The router reads Orbit models
+only for work that already runs on them; "continue on Orbit models" comes with paying.
 
 ## 8. Before opening it
 
