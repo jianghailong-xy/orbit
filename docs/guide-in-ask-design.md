@@ -505,8 +505,10 @@ frames everything as an unanswered question, can be sent once per Ask, and offer
    admin answers, the card shows the status, the note, and who answered when.
 
 **Images.** Pasted or dropped on the assistant's field: PNG, JPEG, WebP or GIF, 5 MB each, at most four to a message.
-They are the sender's own attachments. The model cannot see them, so the line beside Send says so, the model is told
-only how many there are, and the rules have it ask in words for what the report needs.
+They are the sender's own attachments, and the line beside Send says they are read. The model is given the newest four
+of the conversation with each answer. They go to `deepseek-flash` whatever `DEEPSEEK_MODEL` names, because it is
+DeepSeek's one model that reads images. When it refuses them, or the gateway has no such model, the question is
+answered without them: the model is told how many there are that it cannot see, and says so.
 
 There is no other way in: no Send feedback link or form. Without `DEEPSEEK_API_KEY` there is no assistant, and so no
 feedback.
@@ -628,7 +630,7 @@ comes after stage 0 (§8 Q5).
 |---|---|
 | A wrong diagnosis (§1) | The test set and its pass mark (§4.1) before stage 1 ships; a fixed cause where one is classified (§4.2); citations; Still stuck one click away. |
 | Prompt injection | Session titles, raw errors, task titles and page text already enter the prompt. Today the worst result is a bad link; with stage 2 it would be a convincing card. The model only picks an action kind and an object id, and the server writes the card (§4.3). |
-| Data leaving the deployment | Ask already sends machine, workspace and session names and raw upstream error text to DeepSeek, and every follow-up replays the whole conversation. Stage 1 swaps raw errors for classified causes. Stage 3 output is redacted on the runner and shown to the person before it is sent. The admin hand-off is scrubbed the way the GitHub report is. The "what it sees" copy in the Ask pane is updated at each stage. |
+| Data leaving the deployment | Ask already sends machine, workspace and session names, raw upstream error text and the images a person attaches to DeepSeek, and every follow-up replays the whole conversation. Stage 1 swaps raw errors for classified causes. Stage 3 output is redacted on the runner and shown to the person before it is sent. The admin hand-off is scrubbed the way the GitHub report is. The "what it sees" copy in the Ask pane is updated at each stage. |
 | The model asks for the wrong thing, or never stops (stage 4) | Arguments are validated on the server and a bad one returns a plain error to the model; 8 lookups and one time limit per answer; one pending card per Ask; the lookup test set. |
 | Text in a lookup's result carries instructions (stage 4) | Results are marked as data. The worst a planted instruction can do is read more of the person's own data into their own answer, or file a card the server words and the person can dismiss. |
 | Cost on the server's key | The rate limit (stage 0); fixed answers for classified causes need no model call (stage 1). |

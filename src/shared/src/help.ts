@@ -172,7 +172,7 @@ export interface HelpAskCreateBody {
   /** A tagged card supplies its own object. Other entrances derive their origin from the attached page. */
   surface?: 'drawer' | 'article' | 'help-center' | 'failure-card';
   failure?: GuideFailure;
-  /** Images to go with the question (POST /attachments), at most HELP_ASK_IMAGES. The model does not see them. */
+  /** Images to go with the question (POST /attachments), at most HELP_ASK_IMAGES. The model is given them. */
   attachmentIds?: string[];
 }
 

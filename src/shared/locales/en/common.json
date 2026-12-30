@@ -444,7 +444,7 @@
   "feedbackStatusPlanned": "Planned",
   "feedbackStatusResolved": "Resolved",
   "feedbackStatusDeclined": "Declined",
-  "helpAskImagesLine": "Can't see images · they go with a report",
+  "helpAskImagesLine": "Reads your images · they go with a report",
   "helpAskTooManyImages": "Attach at most {count} images to one message.",
   "feedbackSendsYou": "Your name and email, and Orbit's version",
   "feedbackSendsPage": "The page: {page}",

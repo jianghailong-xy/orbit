@@ -445,7 +445,7 @@ export const messages: Messages = {
   "common.feedbackStatusPlanned": [["text","已计划"]],
   "common.feedbackStatusResolved": [["text","已解决"]],
   "common.feedbackStatusDeclined": [["text","不处理"]],
-  "common.helpAskImagesLine": [["text","看不到图片 · 图片随反馈一起发送"]],
+  "common.helpAskImagesLine": [["text","可读取图片 · 图片随反馈一起发送"]],
   "common.helpAskTooManyImages": [["text","每条消息最多附上 "],["arg","count"],["text"," 张图片。"]],
   "common.feedbackSendsYou": [["text","你的姓名和邮箱，以及 Orbit 版本"]],
   "common.feedbackSendsPage": [["text","所在页面："],["arg","page"]],
