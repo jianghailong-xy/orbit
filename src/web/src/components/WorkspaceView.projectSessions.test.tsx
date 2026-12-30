@@ -2076,6 +2076,25 @@ describe('project sessions page', { timeout: 60_000 }, () => {
     await until(() => expect(document.querySelector('.start-card-dialog')).not.toBeNull());
   });
 
+  it.each([
+    { how: 'the owner', extra: { pausedAt: '2026-10-04T08:00:00Z', pausedReason: 'OWNER', buckets: { running: 0 } }, line: /^Paused · .*Nothing new starts or merges$/, path: `/projects/${PROJECT_ID}/resume` },
+    { how: 'an ended coordinator', extra: { pausedAt: '2026-10-04T08:00:00Z', pausedReason: 'COORDINATOR_ENDED' }, line: /^Coordinator endedNothing new starts or merges$/, path: `/projects/${PROJECT_ID}/resume` },
+    { how: 'the daily limit', extra: { fuse: { paused: true, episodeId: 'episode-1', observed: 12, limit: 10 } }, line: /^Paused at the daily limit · 12\/10 today$/, path: `/projects/${PROJECT_ID}/fuse/episode-1/resume` },
+  ])('says a project paused by $how is paused on its card, and resumes it there', async ({ extra, line, path }) => {
+    projects = [project({ startedAt: '2026-10-01T00:00:00Z', ...extra })];
+    await mount();
+    await openSessions();
+    const paused = (): HTMLElement | null => page()!.querySelector<HTMLElement>('.session-project-page-card .session-project-start.is-paused');
+    await until(() => expect(paused()).not.toBeNull());
+    expect(paused()!.firstElementChild!.textContent).toMatch(line);
+    const press = paused()!.querySelector('button')!;
+    expect(press.textContent).toBe('Resume');
+    projects = [project({ startedAt: '2026-10-01T00:00:00Z' })];
+    await click(press, 'Resume');
+    await until(() => expect(vi.mocked(apiModule.api)).toHaveBeenCalledWith(path, expect.objectContaining({ method: 'POST' })));
+    await until(() => expect(paused(), 'gone once the project moves again').toBeNull());
+  });
+
   it('offers the coordinator’s request to start with what it suggests, and opens it to be answered here', async () => {
     projects = [project({ startedAt: null, attention: { ownerItems: [], coordinatorItems: null, startRequest: { waitingSince: '2026-10-04T08:00:00Z' } } })];
     startRequest = {

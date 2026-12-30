@@ -6249,6 +6249,10 @@ button.toast--pill:focus-visible {
 .session-project-start-dot.is-asked {
   background: var(--warning-solid);
 }
+/* The glyph takes the dot's room, so the line under it starts where the title does. */
+.session-project-start-line .session-project-pause-glyph {
+  margin-right: -3px;
+}
 .session-project-start-title {
   color: var(--text-1);
   font-size: 13px;
