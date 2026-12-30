@@ -680,8 +680,8 @@ model Account {
   members         AccountMember[]
   invites         AccountInvite[]
   billing         BillingAccount? // what it pays in and up to how much, and its paid periods (2488)
-  billingLimitRecords BillingLimitRecord[] // what its limits would have held, refused, warned or stopped (2490, 2491)
-  billingLimitState   BillingLimitState? // which running-limit crossings have already fired (2491)
+  billingLimitRecords BillingLimitRecord[] // what its limits would have held, refused, warned or stopped (2502, 2503)
+  billingLimitState   BillingLimitState? // which running-limit crossings have already fired (2503)
   workMoveRequests WorkMoveRequest[]
   patDeviceLogins PatDeviceLogin[] // the `orbit login` requests approved in this account (2357)
   // The user a PERSONAL account is; null for a TEAM account. The two ids are the same, so this is no foreign key in the
@@ -881,7 +881,7 @@ model BillingEntry {
 }
 
 /// What a limit would have held, refused, warned or stopped while limits are only recorded (docs/account-balance-design.md
-/// §5, migrations 2490, 2491): one row for each decision. None is written while limits are enforced.
+/// §5, migrations 2502, 2503): one row for each decision. None is written while limits are enforced.
 model BillingLimitRecord {
   id                String   @id @default(uuid(7)) @db.Uuid
   accountId         String   @map("account_id") @db.Uuid
@@ -907,7 +907,7 @@ model BillingLimitRecord {
 }
 
 /// Which running-compute warning and stop crossings have fired for an account (docs/account-balance-design.md §5,
-/// migration 2491), keeping record-only crossings distinct from enforced notices so turning enforcement on still warns and
+/// migration 2503), keeping record-only crossings distinct from enforced notices so turning enforcement on still warns and
 /// notifies owners once before or upon stopping. Cleared once what is left rises above the threshold again.
 model BillingLimitState {
   accountId                  String    @id @map("account_id") @db.Uuid
@@ -13088,9 +13088,9 @@ enum ManagedSandboxStopReason {
   /// (migration 2200).
   TURNED_OFF_IN_SETTINGS
   /// Nothing is left of the account's core-hours (or of its extra-usage balance or spend cap) while billing limits
-  /// are enforced (docs/account-balance-design.md §5; migration 2491).
+  /// are enforced (docs/account-balance-design.md §5; migration 2503).
   PLAN_LIMIT
-  /// The team has no paid period while billing limits are enforced (migration 2491).
+  /// The team has no paid period while billing limits are enforced (migration 2503).
   PLAN_NOT_STARTED
 
   @@map("managed_sandbox_stop_reason")

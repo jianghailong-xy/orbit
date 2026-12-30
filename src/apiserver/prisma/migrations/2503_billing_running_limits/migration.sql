@@ -1,4 +1,4 @@
--- 2491: warning and stopping running sandboxes, hosted services and unstarted-team Cloud Machines (docs/account-balance-design.md §5).
+-- 2503: warning and stopping running sandboxes, hosted services and unstarted-team Cloud Machines (docs/account-balance-design.md §5).
 --
 -- WHAT IT ADDS
 -- ------------
@@ -21,7 +21,7 @@
 -- -----
 -- No row is written. SHARE ROW EXCLUSIVE on "account" for the foreign key, and ACCESS EXCLUSIVE on "billing_limit_record"
 -- (empty until billing is turned on) while runner_id is added and its CHECK is replaced NOT VALID; asked for 100 ms at a
--- time and given back when not free, up to 100 tries 1 s apart (as 2490). The CHECK is then validated under SHARE UPDATE
+-- time and given back when not free, up to 100 tries 1 s apart (as 2502). The CHECK is then validated under SHARE UPDATE
 -- EXCLUSIVE, which blocks no reader or writer.
 
 ALTER TYPE "managed_sandbox_stop_reason" ADD VALUE IF NOT EXISTS 'PLAN_LIMIT';
@@ -71,7 +71,7 @@ BEGIN
     EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
       tries := tries + 1;
       IF tries >= 100 THEN
-        RAISE EXCEPTION '2491: "account" or "billing_limit_record" was not free in 100 tries. Nothing was changed. Once what holds it has ended, mark the migration rolled back (prisma migrate resolve --rolled-back 2491_billing_running_limits) and deploy again.'
+        RAISE EXCEPTION '2503: "account" or "billing_limit_record" was not free in 100 tries. Nothing was changed. Once what holds it has ended, mark the migration rolled back (prisma migrate resolve --rolled-back 2503_billing_running_limits) and deploy again.'
           USING ERRCODE = 'lock_not_available';
       END IF;
       PERFORM pg_sleep(1);
