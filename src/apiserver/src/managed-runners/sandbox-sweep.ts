@@ -1,5 +1,5 @@
 import { ACCOUNT_STATE, accountOff } from '../auth/disabled-accounts';
-import { EXEC_STALE_MS } from './sandbox-exec-records';
+import { EXEC_STALE_MS, lastCommandAt } from './sandbox-exec-records';
 import { Logger } from '@nestjs/common';
 import { uuidToBase62 } from '@orbit/shared';
 import type { ManagedSandbox, ManagedSandboxStopReason, Prisma, PrismaClient } from '@prisma/client';
@@ -45,9 +45,10 @@ import type { SandboxReadiness } from './sandbox-readiness';
  *   TTL              one past its stop time stops, TTL; five minutes before, its session is told
  *   idle             one with no command running, no client attached, and, when it runs for a session, that session
  *                    with no turn and no job (S12, S17) for 15 minutes stops, IDLE; five minutes before, its session
- *                    is told. A worktree mount, attached or not, is neither a command nor a client: it does not keep
- *                    a sandbox from idling (docs/sandbox-worktree-mount-plan.md §6.6.3). A preview's owner reaching
- *                    it, signed in, is activity; a public visitor is not (docs/cloud-services-design.md §4.1)
+ *                    is told. A command that starts and ends between two sweeps counts from its end. A worktree mount,
+ *                    attached or not, is neither a command nor a client: it does not keep a sandbox from idling
+ *                    (docs/sandbox-worktree-mount-plan.md §6.6.3). A preview's owner reaching it, signed in, is
+ *                    activity; a public visitor is not (docs/cloud-services-design.md §4.1)
  *   mounts           a running sandbox's mount whose mounting session has ended is unmounted (`ctl unmount`): its
  *                    runner unmounts as the session closes, and this is what holds when that runner is gone (§6.6.4).
  *                    Each live mount's memory, as `ctl status` reports it, is noted on its row for the list
@@ -256,6 +257,14 @@ export class SandboxSweep {
           || (row.runsForSession !== null && isSessionExecuting(row.runsForSession));
         let lastActiveAt = row.lastActiveAt ?? row.runStartedAt ?? now;
         if (isEphemeralSandbox(row.kind) && row.lastExecAt && row.lastExecAt > lastActiveAt) lastActiveAt = row.lastExecAt;
+        // The supervisor shows only what runs at this instant; a Linux command that came and went between two sweeps is on its row.
+        if (!active && row.kind === 'LINUX') {
+          const commandAt = await lastCommandAt(this.prisma, row.id);
+          if (commandAt && commandAt > lastActiveAt) {
+            lastActiveAt = commandAt;
+            await this.lifecycle.note(row, { lastActiveAt });
+          }
+        }
         // The owner on a preview counts from their last byte, never a time past now; the TTL above still caps the run.
         const ownerIngressAt = typeof status === 'string' ? null : status.ownerIngressAt;
         if (ownerIngressAt && ownerIngressAt > lastActiveAt) {

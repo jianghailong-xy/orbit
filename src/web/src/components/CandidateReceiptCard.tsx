@@ -236,7 +236,8 @@ export function EvidenceThumbnailStrip({
           onCurrentChange={setPreviewIndex}
           group={pictures.length > 1}
           items={pictures.map(({ image, caption }) => ({ src: image.url, alt: image.name || caption || screenshot }))}
-          caption={pictures[previewIndex]?.caption || pictures[previewIndex]?.image.name || undefined}
+          caption={pictures[previewIndex]?.image.name || screenshot}
+          report={pictures[previewIndex]?.caption || undefined}
         />
       ) : null}
     </>
