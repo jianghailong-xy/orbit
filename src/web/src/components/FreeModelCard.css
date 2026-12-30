@@ -28,6 +28,12 @@
   line-height: 1.45;
   color: var(--text-3);
 }
+.fmc-error {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--error);
+}
 .fmc-buttons {
   display: flex;
   flex-wrap: wrap;

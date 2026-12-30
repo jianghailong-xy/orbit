@@ -53,6 +53,9 @@ const SESSION_PUBLIC = encodeId('0195c0de-0000-7000-8000-000000000043');
 const WORDS = 'Add a dark mode toggle to the settings page';
 const FREE = 'opencode/deepseek-v4.1-flash-free';
 
+const ORBIT_MODEL = { value: 'deepseek-flash', label: 'DeepSeek V4.1 Flash', contextWindow: 1_000_000 };
+let providerRows: unknown[] | null = null;
+
 const RUNNER = {
   id: RUNNER_ID,
   name: 'hpc',
@@ -71,6 +74,11 @@ type Eligibility = { eligible: boolean; reason: string | null; consented: boolea
 const ELIGIBLE: Eligibility = { eligible: true, reason: null, consented: false };
 let eligibility: Eligibility = ELIGIBLE;
 let eligibilityReads: string[] = [];
+/** `orbitModels` of the same read: absent on a server without Orbit's own models. */
+let orbit: { eligible: boolean; reason: string | null; accepted: boolean } | null = null;
+/** POST /orbit-models/credit: how many presses reached it, and what it answers. */
+let credits = 0;
+let creditAnswer: () => Promise<unknown> = async () => ({});
 let session: Record<string, unknown> = {};
 
 const SESSION_BASE = {
@@ -145,6 +153,10 @@ beforeEach(() => {
   events = IDLE;
   eligibility = ELIGIBLE;
   eligibilityReads = [];
+  orbit = null;
+  credits = 0;
+  providerRows = null;
+  creditAnswer = async () => ({});
   session = SESSION_BASE;
   FakeEventSource.open = [];
   queue = [];
@@ -164,8 +176,16 @@ beforeEach(() => {
         ...eligibility,
         models: [{ id: FREE, label: 'DeepSeek V4.1 Flash', dataPolicy: 'NONE', isDefault: true }],
         defaultModel: FREE,
+        ...(orbit
+          ? { orbitModels: { ...orbit, provider: 'orbit-models', models: [ORBIT_MODEL], defaultModel: ORBIT_MODEL.value } }
+          : {}),
       });
     }
+    if (path === '/orbit-models/credit') {
+      credits += 1;
+      return creditAnswer() as Promise<never>;
+    }
+    if (path === '/providers' && providerRows) return reply(providerRows);
     if (path === '/users/me') {
       return reply({ id: 'user-1', email: 'reader@example.com', name: 'Reader', createdAt: '2026-01-01T00:00:00Z', preferences: {} });
     }
@@ -512,5 +532,206 @@ describe('a free-trial session', { timeout: 60_000 }, () => {
     await waitForUi(() => expect(mounted().querySelector('.composer-model-chip')).not.toBeNull());
     expect(mounted().querySelector('.composer-model-chip')?.textContent).not.toContain('Free trial');
     expect(mounted().querySelector('.composer-model-chip.is-free-trial')).toBeNull();
+  });
+});
+
+const OFFERED = { eligible: true, reason: null, accepted: false };
+const ON_ORBIT = { prompt: WORDS, engine: 'opencode', provider: 'orbit-models', model: 'deepseek-flash', workspaceId: WORKSPACE_PUBLIC };
+/** Orbit Cloud with OpenCode's free models off there, as it runs today. */
+const NO_TRIAL: Eligibility = { eligible: false, reason: 'MANAGED_RUNNER', consented: false };
+
+describe("Orbit's model on a first message", { timeout: 60_000 }, () => {
+  beforeEach(() => {
+    orbit = OFFERED;
+    eligibility = NO_TRIAL;
+    createMock.mockResolvedValue({ id: NEW_SESSION });
+  });
+
+  it('holds the message under the card, in the words of board 01, and sends nothing', async () => {
+    await sendFirstMessage();
+    await waitForUi(() => expect(card()).not.toBeNull());
+    expect(bubble()?.textContent).toContain('Not sent yet');
+    const text = card()!.textContent ?? '';
+    expect(text).toContain('No model is connected yet');
+    expect(text).toContain("Start now on Orbit's model, DeepSeek V4.1 Flash. Your first $0.50 of use is free.");
+    expect(text).toContain(
+      'Your messages, and the code the agent reads, go through Orbit to DeepSeek. When the free use is finished, the agent stops. Nothing is charged unless you turn it on.',
+    );
+    expect(credits).toBe(0);
+    expect(createMock).not.toHaveBeenCalled();
+    expect(mounted().querySelector('.composer-model-chip')?.textContent).toContain('DeepSeek V4.1 Flash');
+  });
+
+  it("comes before OpenCode's free models where both are offered", async () => {
+    eligibility = ELIGIBLE;
+    await sendFirstMessage();
+    await waitForUi(() => expect(card()?.dataset.offer).toBe('orbit'));
+    expect(mounted().querySelectorAll('.fmc')).toHaveLength(1);
+  });
+
+  it("asks even an account that accepted OpenCode's free models: that was another offer", async () => {
+    eligibility = { ...ELIGIBLE, consented: true };
+    await sendFirstMessage();
+    await waitForUi(() => expect(card()?.dataset.offer).toBe('orbit'));
+    expect(createMock).not.toHaveBeenCalled();
+  });
+
+  it('accepts the credit and sends the held message once on Start free', async () => {
+    await sendFirstMessage();
+    await waitForUi(() => expect(card()).not.toBeNull());
+    await click(buttonNamed('Start free')!);
+    await waitForUi(() => expect(where).toBe(`/sessions/${NEW_SESSION}`));
+    expect(credits).toBe(1);
+    expect(createMock).toHaveBeenCalledTimes(1);
+    const body = createMock.mock.calls[0][0];
+    expect(body).toMatchObject(ON_ORBIT);
+    expect(body.freeTrial).toBeUndefined();
+    expect(card()).toBeNull();
+  });
+
+  it('sends once when Start free is pressed twice, and the acceptance is read back before the press answers', async () => {
+    let answer: (credit: unknown) => void = () => {};
+    creditAnswer = () => new Promise((resolve) => { answer = resolve; });
+    await sendFirstMessage();
+    await waitForUi(() => expect(card()).not.toBeNull());
+    const start = buttonNamed('Start free')!;
+    await act(async () => {
+      start.click();
+      start.click();
+    });
+    expect(credits).toBe(1);
+    expect(createMock).not.toHaveBeenCalled();
+    // Another read says it is accepted while the press still waits for its answer.
+    orbit = { ...OFFERED, accepted: true };
+    await act(async () => { await client!.invalidateQueries({ queryKey: ['free-model-trial'] }); });
+    await waitForUi(() => expect(createMock).toHaveBeenCalledTimes(1));
+    await act(async () => answer({}));
+    await waitForUi(() => expect(where).toBe(`/sessions/${NEW_SESSION}`));
+    expect(createMock).toHaveBeenCalledTimes(1);
+    expect(createMock.mock.calls[0][0]).toMatchObject(ON_ORBIT);
+  });
+
+  it('keeps the message held, and says why, when the credit is not given', async () => {
+    creditAnswer = async () => { throw new Error('Try again in a minute.'); };
+    await sendFirstMessage();
+    await waitForUi(() => expect(card()).not.toBeNull());
+    await click(buttonNamed('Start free')!);
+    await waitForUi(() => expect(card()?.querySelector('[role="alert"]')?.textContent).toContain('Try again in a minute.'));
+    expect(bubble()?.textContent).toContain('Not sent yet');
+    expect(createMock).not.toHaveBeenCalled();
+    creditAnswer = async () => ({});
+    await click(buttonNamed('Start free')!);
+    await waitForUi(() => expect(createMock).toHaveBeenCalledTimes(1));
+  });
+
+  it("keeps the message held on 'Connect your own', and goes back to Orbit's model", async () => {
+    await sendFirstMessage();
+    await waitForUi(() => expect(card()).not.toBeNull());
+    await click(buttonNamed('Connect your own')!);
+    await waitForUi(() => expect(card()?.textContent).toContain('Connect a model'));
+    expect([...card()!.querySelectorAll('.fmc-option')].map((option) => option.textContent)).toEqual([
+      'Sign in Claude Codesubscription', 'Sign in Codexsubscription', 'Add an API keyany vendor',
+    ]);
+    expect(bubble()?.textContent).toContain('Not sent yet');
+    await click(buttonNamed("Back to Orbit's model")!);
+    await waitForUi(() => expect(buttonNamed('Start free')).toBeTruthy());
+    expect(credits).toBe(0);
+    expect(createMock).not.toHaveBeenCalled();
+  });
+
+  it('runs the held message on the model connected while it waited, never on Orbit', async () => {
+    await sendFirstMessage();
+    await waitForUi(() => expect(card()).not.toBeNull());
+    await click(buttonNamed('Connect your own')!);
+    orbit = { eligible: false, reason: 'MODEL_KEY', accepted: false };
+    eligibility = { eligible: false, reason: 'MODEL_KEY', consented: false };
+    await waitForUi(() => expect(createMock).toHaveBeenCalledTimes(1));
+    const body = createMock.mock.calls[0][0];
+    expect(body.prompt).toBe(WORDS);
+    expect(body.provider).not.toBe('orbit-models');
+    expect(body.model).not.toBe('deepseek-flash');
+    expect(credits).toBe(0);
+  });
+
+  it('goes straight onto it with no card once the credit is accepted', async () => {
+    orbit = { ...OFFERED, accepted: true };
+    await sendFirstMessage();
+    await waitForUi(() => expect(createMock).toHaveBeenCalledTimes(1));
+    expect(card()).toBeNull();
+    expect(credits).toBe(0);
+    expect(createMock.mock.calls[0][0]).toMatchObject(ON_ORBIT);
+  });
+
+  it.each(['ENGINE_SIGNED_IN', 'MODEL_KEY', 'ACCOUNT_POOL', 'WORKSPACE_CREDENTIAL', 'TEAM_ACCOUNT'])(
+    'never offers it, nor starts on it, for %s',
+    async (reason) => {
+      orbit = { eligible: false, reason, accepted: false };
+      eligibility = { eligible: false, reason: reason === 'TEAM_ACCOUNT' ? 'MANAGED_RUNNER' : reason, consented: false };
+      await sendFirstMessage();
+      await waitForUi(() => expect(createMock).toHaveBeenCalledTimes(1));
+      expect(card()).toBeNull();
+      expect(credits).toBe(0);
+      expect(createMock.mock.calls[0][0].provider).not.toBe('orbit-models');
+      expect(mounted().textContent).not.toContain('Start free');
+    },
+  );
+});
+
+describe("a session on Orbit's model", { timeout: 60_000 }, () => {
+  const ORBIT_ROW = { slug: 'orbit-models', label: 'Orbit', runtime: 'opencode', engines: ['opencode'], models: [ORBIT_MODEL], defaultModel: ORBIT_MODEL.value };
+  const KEY_ROW = { slug: 'my-deepseek', label: 'My DeepSeek', runtime: 'claude', engines: ['claude', 'opencode'], models: [{ value: 'deepseek-v4.1-flash-1214', label: 'V4.1 Flash' }] };
+
+  it("names its model 'Orbit · DeepSeek V4.1 Flash'", async () => {
+    session = { ...SESSION_BASE, provider: 'orbit-models', engine: 'opencode', model: 'deepseek-flash' };
+    await mountSession(() => expect(composer()).not.toBeNull());
+    await waitForUi(() =>
+      expect(mounted().querySelector('.composer-model-chip')?.textContent).toBe('Orbit · DeepSeek V4.1 Flash'),
+    );
+  });
+
+  it("lists Orbit models in a group of their own after the person's own, with the price", async () => {
+    providerRows = [KEY_ROW, ORBIT_ROW];
+    session = { ...SESSION_BASE, provider: 'my-deepseek', engine: 'opencode', model: 'deepseek-v4.1-flash-1214' };
+    await mountSession(() => expect(composer()).not.toBeNull());
+    await waitForUi(() => expect(mounted().querySelector('.composer-model-chip')?.textContent).toContain('V4.1 Flash'));
+    await click(mounted().querySelector('.composer-model-chip')!);
+    const row = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.startsWith('Provider'));
+    await waitForUi(() => expect(row()).toBeTruthy());
+    await click(row()!);
+    await waitForUi(() => expect(document.body.textContent).toContain('Orbit models'));
+    const text = document.body.textContent!;
+    expect(text.indexOf('My DeepSeek')).toBeLessThan(text.indexOf('Orbit models'));
+    expect(text).toContain('Orbit modelsDeepSeek V4.1 Flash$0.15 input, $0.003 cached input, $0.60 output per million tokens');
+  });
+
+  it.each([
+    ['ORBIT_MODELS_CREDIT_USED_UP', 'Your free use is finished'],
+    ['ORBIT_MODELS_CREDIT_ENDED', 'Your free use has ended'],
+    ['ORBIT_MODELS_CREDIT_NONE', "This account has no free use of Orbit's model"],
+    ['ORBIT_MODELS_CREDIT_HELD', 'The rest of your free use is held by work still running'],
+    ['ORBIT_MODELS_FREE_DAILY_LIMIT', "Orbit's free use has reached its limit for today"],
+  ])('ends a turn stopped with %s on its card, whose only way on is a model of their own', async (code, title) => {
+    session = { ...SESSION_BASE, provider: 'orbit-models', engine: 'opencode', model: 'deepseek-flash' };
+    events = [IDLE[0], { seq: 2, type: 'error', turnId: 'turn-1', ts: '2026-10-15T09:41:00Z', payload: { code, message: 'the gateway said so' } }];
+    await mountSession(() => expect(composer()).not.toBeNull());
+    const stop = () => mounted().querySelector<HTMLElement>(`[data-orbit-stop="${code}"]`);
+    await waitForUi(() => expect(stop()).not.toBeNull());
+    expect(stop()!.textContent).toContain(title);
+    expect(mounted().textContent).not.toContain('the gateway said so');
+    expect([...stop()!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Connect your own']);
+    await click(buttonIn(stop()!, 'Connect your own')!);
+    await waitForUi(() => expect(document.querySelector('[data-testid="connect-model"]')).not.toBeNull());
+  });
+
+  it('says it once when the stop also failed the session', async () => {
+    const error = 'Your free use is finished.';
+    session = {
+      ...SESSION_BASE, status: 'FAILED', provider: 'orbit-models', engine: 'opencode', model: 'deepseek-flash', error,
+      failureReason: { class: 'PROVIDER_LIMIT', code: 'ORBIT_MODELS_CREDIT_USED_UP', said: error },
+    };
+    events = [IDLE[0], { seq: 2, type: 'error', turnId: 'turn-1', ts: '2026-10-15T09:41:00Z', payload: { code: 'ORBIT_MODELS_CREDIT_USED_UP', message: error } }];
+    await mountSession(() => expect(composer()).not.toBeNull());
+    await waitForUi(() => expect(mounted().querySelector('[data-orbit-stop]')).not.toBeNull());
+    expect(mounted().querySelectorAll('[data-orbit-stop], .failure-card')).toHaveLength(1);
   });
 });

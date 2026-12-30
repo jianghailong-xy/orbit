@@ -9688,6 +9688,11 @@ button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
   .composer-toolbar > .composer-model-pill {
     flex: none;
   }
+  /* A free trial's and Orbit's label hold the whole width there is, and nothing after them says more: they give way,
+     so Send stays inside the box. */
+  .composer-toolbar > .composer-model-pill:has(.is-free-trial) {
+    flex: 0 1 auto;
+  }
   .composer-toolbar > .composer-account,
   .composer-toolbar > .composer-machine-pill,
   .composer-toolbar > .composer-pill-workspace {
