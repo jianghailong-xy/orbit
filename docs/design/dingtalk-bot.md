@@ -111,7 +111,7 @@ First release: `dingtalk_app` (with `robot_code`), `dingtalk_link`, `dingtalk_in
 
 ## 5. Which session a message belongs to
 
-A direct chat has one **current session**: the last one started there, or continued by quoting.
+A direct chat has one **current session**: the last one started there, continued by quoting, or switched to.
 
 *Changed 2026-12-28 at the owner's request: rule 6 used to send nothing and ask which session was meant; such a message now starts one.*
 
@@ -133,6 +133,11 @@ Details the rules leave open, as built in S2:
 - **The owner spoke** means a message of theirs reached a session. One that was only answered (rule 2) does not count. Times are the message's `createAt`; "a few seconds" is 5.
 - A session's post counts from before its send, and also when DingTalk gave no answer to it.
 - `/new` starts a session even when it is written as a quote.
+- `/switch <session link>` makes one of the owner's sessions the current one, wherever it was started (added 2026-12-30 at the owner's
+  request). The session gets no turn; the bot confirms through the send API, so a quote of that continues it. It counts as the owner
+  having spoken to the session, so rule 4 holds from there: another session's post still makes the next unquoted message start a new one.
+  From then on the session's finished turns are answered in the chat, as for one started there. One that has ended is revived by the
+  next message. One in Trash, one that is not the owner's and one that a group follows are refused. Only in the direct chat.
 - A quote revives a session that has ended, as a message from the App does. One in Trash is refused.
 - A new session starts in the default workspace chosen in Settings, or the account's only workspace. With several and none chosen, the bot
   asks for a choice and starts nothing.
