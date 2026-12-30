@@ -47,7 +47,7 @@ final class MacSidebarAccountTests: XCTestCase {
             try picture("own-with-team", window)
             var menu = try await openMenu(window)
             try expect(menu, ["Hailong", "Personal · only you", "Team · 6 members · Admin", "Team · 2 members · Member",
-                              "Waiting on you", "Manage Acme…", "Create a team"] + Self.rest)
+                              "Waiting on you", "Create a team", "Manage Acme…"] + Self.rest)
             let acme = try XCTUnwrap(rows(menu).first { $0.text.contains("Team · 6 members") })
             XCTAssertTrue(acme.text.contains("Acme") && acme.text.contains("3 waiting on you"), acme.text)
             XCTAssertEqual(rows(menu).filter(\.selected).map { $0.text.contains("Personal · only you") }, [true],

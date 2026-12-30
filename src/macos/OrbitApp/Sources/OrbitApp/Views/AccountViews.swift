@@ -302,15 +302,21 @@ func accountMenuSections(_ model: AppModel, open: @escaping (AccountForm) -> Voi
             }
         }
     }
-    OrbitMenuSection {
-        if accounts.several {
-            OrbitMenuAction(
-                "Waiting on you",
-                id: "waiting-on-you",
-                systemImage: "bell",
-                trailing: accounts.waitingCount > 0 ? .waiting(accounts.waitingCount) : nil
-            ) {
-                open(.waiting)
+    // No list, no rows: a server that keeps no accounts can create no team.
+    if !accounts.all.isEmpty {
+        OrbitMenuSection {
+            if accounts.several {
+                OrbitMenuAction(
+                    "Waiting on you",
+                    id: "waiting-on-you",
+                    systemImage: "bell",
+                    trailing: accounts.waitingCount > 0 ? .waiting(accounts.waitingCount) : nil
+                ) {
+                    open(.waiting)
+                }
+            }
+            OrbitMenuAction("Create a team", id: "create-team", systemImage: "plus") {
+                open(.createTeam)
             }
             for team in accounts.all.filter({ $0.isTeam && $0.role >= .admin }) {
                 OrbitMenuAction("Manage \(team.name)…", id: "manage-\(team.id)", systemImage: "person.2") {
@@ -318,9 +324,6 @@ func accountMenuSections(_ model: AppModel, open: @escaping (AccountForm) -> Voi
                     model.openTeamSettings(.members)
                 }
             }
-        }
-        OrbitMenuAction("Create a team", id: "create-team", systemImage: "plus") {
-            open(.createTeam)
         }
     }
 }
