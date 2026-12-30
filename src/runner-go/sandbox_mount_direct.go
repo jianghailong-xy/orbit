@@ -255,12 +255,12 @@ func (d *directStream) claim() {
 
 func (d *directStream) lostError() error { return nil }
 
-func (d *directStream) report(unwatched int) error {
+func (d *directStream) report(report mountReport) error {
 	g := d.control()
 	if g == nil {
 		return errors.New("the direct path has no control socket")
 	}
-	return g.send(map[string]any{"type": "mount-report", "unwatched": unwatched})
+	return g.send(report)
 }
 
 // ended is what the stream's control socket said ended the mount, if it said so.
@@ -285,7 +285,7 @@ func (c *mountClient) directLoop(ctx context.Context, streams chan<- *directStre
 	daemon, runner := mountfs.DirectKeys(c.key[:], c.mountID[:])
 	cfg, err := mountfs.DirectTLS(runner, daemon.Public().(ed25519.PublicKey))
 	if err != nil {
-		logln("[mount] the direct path is not used: " + err.Error())
+		logln("[mount] could not prepare TLS for the direct path")
 		return
 	}
 	var wait time.Duration
@@ -297,9 +297,9 @@ func (c *mountClient) directLoop(ctx context.Context, streams chan<- *directStre
 		}
 	}
 	failures := 0
-	fail := func(why error) bool {
+	fail := func() bool {
 		failures++
-		logln(fmt.Sprintf("[mount] %s: the direct path failed (%d of %d): %v", c.id, failures, directMaxTries, why))
+		logln(fmt.Sprintf("[mount] %s: the direct path failed (%d of %d)", c.id, failures, directMaxTries))
 		backoff()
 		return failures < directMaxTries
 	}
@@ -313,10 +313,10 @@ func (c *mountClient) directLoop(ctx context.Context, streams chan<- *directStre
 				return
 			}
 			if directFinal(err) {
-				logln(fmt.Sprintf("[mount] %s: the direct path is not granted: %v", c.id, err))
+				logln(fmt.Sprintf("[mount] %s: the direct path was refused", c.id))
 				return
 			}
-			if !fail(err) {
+			if !fail() {
 				return
 			}
 			continue
@@ -324,7 +324,7 @@ func (c *mountClient) directLoop(ctx context.Context, streams chan<- *directStre
 		conn, err := c.dialDirect(ctx, addr, cfg)
 		if err != nil {
 			g.close()
-			if ctx.Err() != nil || !fail(err) {
+			if ctx.Err() != nil || !fail() {
 				return
 			}
 			continue
@@ -348,7 +348,7 @@ func (c *mountClient) directLoop(ctx context.Context, streams chan<- *directStre
 		if err := <-ds.result; err != nil {
 			ds.link.Close()
 			g.close()
-			if ctx.Err() != nil || errors.Is(err, mountfs.ErrEnded) || !fail(err) {
+			if ctx.Err() != nil || errors.Is(err, mountfs.ErrEnded) || !fail() {
 				return
 			}
 			continue

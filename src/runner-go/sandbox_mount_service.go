@@ -3,12 +3,9 @@ package main
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -33,17 +30,34 @@ type mountOptions struct {
 	Local   []string `json:"local,omitempty"`
 }
 
+// Both lists are written even when empty. A damaged record with an absent
+// list must never turn into a mount that exposes more than it used to.
+type mountRestore struct {
+	Mode    string   `json:"mode"`
+	Exclude []string `json:"exclude"`
+	Local   []string `json:"local"`
+}
+
+func (r *mountRestore) options() (mountOptions, bool) {
+	if r == nil || r.Mode != mountRO || r.Exclude == nil || r.Local == nil ||
+		mountfs.ValidateOptions(r.Exclude, r.Local) != nil {
+		return mountOptions{}, false
+	}
+	return mountOptions{Mode: r.Mode, Exclude: r.Exclude, Local: r.Local}, true
+}
+
 // The durable record is beside the jobs, outside the exported tree. The
 // protocol key, epoch, change log and request table belong only to mountClient.
 type mountRecord struct {
-	ID        string       `json:"mountId,omitempty"`
-	Options   mountOptions `json:"options"`
-	Defaults  mountOptions `json:"defaults"`
-	Standing  bool         `json:"standing,omitempty"`
-	Calls     int          `json:"calls,omitempty"`
-	Pending   bool         `json:"pending,omitempty"`
-	Attempts  []time.Time  `json:"attempts,omitempty"`
-	EndReason string       `json:"endReason,omitempty"`
+	ID        string        `json:"mountId,omitempty"`
+	Options   mountOptions  `json:"options"`
+	Defaults  mountOptions  `json:"defaults"`
+	Standing  bool          `json:"standing,omitempty"`
+	Calls     int           `json:"calls,omitempty"`
+	Pending   bool          `json:"pending,omitempty"`
+	Attempts  []time.Time   `json:"attempts,omitempty"`
+	EndReason string        `json:"endReason,omitempty"`
+	Restore   *mountRestore `json:"restore,omitempty"`
 }
 
 func (r *mountRecord) takeAttempt(now time.Time) bool {
@@ -111,13 +125,21 @@ var unappliedListWait = 30 * time.Second
 var unappliedFetchEvery = 30 * time.Second
 
 type sessionMount struct {
-	mu         sync.Mutex
-	svc        *bgJobService
-	sandbox    string
-	record     mountRecord
-	live       *liveMount
-	serving    atomic.Pointer[liveMount] // a barrier must not wait for mount setup or recovery
-	generation uint64                    // invalidates pending starts and recovery on explicit unmount
+	mu           sync.Mutex
+	svc          *mountHost
+	ctx          context.Context
+	cancel       context.CancelFunc
+	startMu      sync.Mutex
+	startCancel  context.CancelFunc // guarded by startMu, so an unmount can interrupt OPEN
+	unmounts     int
+	lastWait     string
+	blockedWait  string
+	lostStanding bool
+	sandbox      string
+	record       mountRecord
+	live         *liveMount
+	serving      atomic.Pointer[liveMount] // a barrier must not wait for mount setup or recovery
+	generation   uint64                    // invalidates pending starts and recovery on explicit unmount
 	// commands are the sandbox commands holding this slot now, each with the mounts that served
 	// it so far: a remount during a command is drained at its end too (plan W3).
 	commandsMu sync.Mutex
@@ -134,16 +156,42 @@ type mountCommand struct {
 	label string
 }
 
-func (s *bgJobService) mountSlot(id string) (*sessionMount, error) {
-	if !sandboxIDPattern.MatchString(id) {
-		return nil, fmt.Errorf("%q is not a sandbox id", id)
-	}
-	slot, _ := s.mounts.LoadOrStore(id, &sessionMount{svc: s, sandbox: id})
-	return slot.(*sessionMount), nil
-}
 func (m *sessionMount) save() error {
-	return writeJSONAtomic(filepath.Join(m.svc.scratchDir, "sandbox-mounts", m.sandbox+".json"), m.record)
+	return writeJSONAtomic(m.recordPath(m.sandbox), m.record)
 }
+
+func (m *sessionMount) rememberStanding() {
+	if m.svc.manager != nil {
+		m.record.Restore = nil
+		opts := m.record.Options
+		if opts.Mode == mountRO {
+			m.record.Restore = &mountRestore{Mode: opts.Mode, Exclude: append([]string{}, opts.Exclude...), Local: append([]string{}, opts.Local...)}
+		}
+	}
+}
+
+// An explicit unmount still goes to the server during OPEN. Register it
+// before taking mu, which the interrupted start holds while it waits.
+func (m *sessionMount) interruptStart() func() {
+	m.startMu.Lock()
+	m.unmounts++
+	if m.startCancel != nil {
+		m.startCancel()
+	}
+	m.startMu.Unlock()
+	return func() {
+		m.startMu.Lock()
+		m.unmounts--
+		m.startMu.Unlock()
+	}
+}
+
+func (m *sessionMount) unmountAsked() bool {
+	m.startMu.Lock()
+	defer m.startMu.Unlock()
+	return m.unmounts > 0
+}
+
 func (s *bgJobService) mountRoot() (string, error) {
 	if err := mountfs.Supported(); err != nil {
 		return "", err
@@ -175,7 +223,7 @@ type mountResult struct {
 }
 
 func (s *bgJobService) mountRefusal() string {
-	if s.currentJob().configOnClaim {
+	if job := s.currentJob(); job == nil || job.configOnClaim {
 		return "an unknown mode"
 	}
 	return s.liveMode.mountRefusal()
@@ -198,18 +246,40 @@ func (m *sessionMount) result() mountResult {
 
 // startLocked publishes the id before OPEN. A crash at
 // any later point can end exactly this mount, without authenticating to it.
-func (m *sessionMount) startLocked(opts mountOptions) error {
-	root, err := m.svc.mountRoot()
-	if err != nil {
-		return err
+func (m *sessionMount) startLocked(opts mountOptions, root, waitSince string, attempt context.Context) error {
+	if root == "" {
+		var err error
+		root, err = m.svc.mountRoot()
+		if err != nil {
+			return err
+		}
 	}
-	if err = m.svc.mountCtx.Err(); err != nil {
-		return err
+	ctx, cancel := context.WithCancel(m.ctx)
+	m.startMu.Lock()
+	if m.unmounts > 0 || attempt.Err() != nil || ctx.Err() != nil {
+		m.startMu.Unlock()
+		cancel()
+		return context.Canceled
 	}
+	m.startCancel = cancel
+	m.startMu.Unlock()
+	stop := context.AfterFunc(attempt, cancel)
+	defer func() {
+		stop()
+		m.startMu.Lock()
+		m.startCancel = nil
+		m.startMu.Unlock()
+	}()
+	var started bool
+	defer func() {
+		if !started {
+			cancel()
+		}
+	}()
 	if o := m.owed; o != nil {
 		m.owed = nil
 		if !o.settled() {
-			if _, unapplied, err := m.stopRemote(m.svc.mountCtx, o.id); err == nil {
+			if _, unapplied, err := m.stopRemote(ctx, o.id); err == nil {
 				o.settle(unapplied, unapplied != nil)
 			}
 		}
@@ -229,8 +299,10 @@ func (m *sessionMount) startLocked(opts mountOptions) error {
 			lastClaim = claim
 			return envWithAgent(env), true
 		},
-		Refuses: func() bool { return m.svc.mountRefusal() != "" },
-		Logf:    func(f string, a ...any) { logln(fmt.Sprintf(f, a...)) }}
+		Refuses: func() bool { return m.svc.mountRefusal() != "" }}
+	if m.svc.manager == nil {
+		cfg.Logf = func(f string, a ...any) { logln(fmt.Sprintf(f, a...)) }
+	}
 	var endWrites func()
 	var liveRef atomic.Pointer[liveMount]
 	if !cfg.ReadOnly {
@@ -252,12 +324,13 @@ func (m *sessionMount) startLocked(opts mountOptions) error {
 		return err
 	}
 	c := newMountClient(m.exec(), server, cfg)
+	c.previewReports = m.svc.manager != nil
 	m.record.ID, m.record.Options, m.record.EndReason = c.id, opts, ""
 	if err := m.save(); err != nil {
 		server.Close()
 		return err
 	}
-	ctx, cancel := context.WithCancel(m.svc.mountCtx)
+	started = true
 	live := &liveMount{mountClient: c, cancel: cancel, done: make(chan struct{}), fate: make(chan struct{}),
 		late: func(commands, lost []string) { m.lateNotice(commands, lost) }}
 	liveRef.Store(live)
@@ -289,6 +362,22 @@ func (m *sessionMount) startLocked(opts mountOptions) error {
 	}()
 	select {
 	case <-live.ready:
+		if ctx.Err() != nil {
+			<-live.done
+			return ctx.Err()
+		}
+		if m.record.Standing && waitSince == "" {
+			before := m.record.Restore
+			m.rememberStanding()
+			if err := m.save(); err != nil {
+				m.record.Restore = before
+				cancel()
+				<-live.done
+				return err
+			}
+		}
+		stop() // the mount is ready and outlives this individual attempt
+		c.requestReport(m.record.Standing, waitSince)
 		return nil
 	case <-live.done:
 		return live.err
@@ -310,11 +399,12 @@ func (m *sessionMount) acquire(opts mountOptions, standing bool) (mountResult, *
 	}
 	if m.live != nil {
 		if m.live.mode != opts.Mode {
-			return mountResult{}, nil, fmt.Errorf("This session already has this sandbox mounted %s. Unmount it first to change mode.", m.live.mode)
+			message := fmt.Sprintf("This session already has this sandbox mounted %s. Unmount it first to change mode.", m.live.mode)
+			return mountResult{}, nil, m.optionConflict(message)
 		}
 		if standing && ((opts.Exclude != nil && !slices.Equal(opts.Exclude, m.record.Options.Exclude)) ||
 			(opts.Local != nil && !slices.Equal(opts.Local, m.record.Options.Local))) {
-			return mountResult{}, nil, errors.New("Unmount this sandbox first to change its exclude or local directories.")
+			return mountResult{}, nil, m.optionConflict("Unmount this sandbox first to change its exclude or local directories.")
 		}
 		select {
 		case <-m.live.done:
@@ -330,15 +420,35 @@ func (m *sessionMount) acquire(opts mountOptions, standing bool) (mountResult, *
 	}
 	if m.live == nil {
 		m.generation++
-		if err := m.startLocked(opts); err != nil {
+		attempt := m.ctx
+		if svc := m.svc.service.Load(); svc != nil {
+			attempt = svc.mountCtx
+		}
+		if err := m.startLocked(opts, "", "", attempt); err != nil {
 			m.record.Standing, m.record.Calls = before.Standing, before.Calls
 			return mountResult{}, nil, err
 		}
-	} else if err := m.save(); err != nil {
-		m.record = before
-		return mountResult{}, nil, err
+	} else {
+		promoted := standing && !before.Standing
+		if promoted {
+			m.rememberStanding()
+		}
+		if err := m.save(); err != nil {
+			m.record = before
+			return mountResult{}, nil, err
+		}
+		if promoted {
+			m.live.requestReport(true, "")
+		}
 	}
 	return m.result(), m.live, nil
+}
+
+func (m *sessionMount) optionConflict(message string) error {
+	if m.svc.manager != nil && m.record.Standing && m.live.mode == mountRO {
+		message += " After unmounting, Start again needs the agent to mount read-only again."
+	}
+	return errors.New(message)
 }
 
 // A CLI holds its per-call reference with the authenticated job socket. An
@@ -346,22 +456,19 @@ func (m *sessionMount) acquire(opts mountOptions, standing bool) (mountResult, *
 func (m *sessionMount) release(live *liveMount) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.live != live || m.svc.mountCtx.Err() != nil {
+	if m.live != live || m.ctx.Err() != nil {
 		return
 	}
 	m.record.Calls--
 	if m.record.Calls == 0 && !m.record.Standing {
-		_, notes, err := m.unmountLocked(false)
+		_, _, err := m.unmountLocked(false)
 		if err != nil {
-			logln("ending the per-call mount:", err)
-		}
-		for _, note := range notes {
-			logln("ending the per-call mount:", note)
+			logln("sandbox", m.sandbox, "could not end the per-call mount")
 		}
 		return
 	}
 	if err := m.save(); err != nil {
-		logln("saving the mount holders:", err)
+		logln("sandbox", m.sandbox, "could not save mount holders")
 	}
 }
 
@@ -372,11 +479,12 @@ var unmountDrainWait = 15 * time.Second
 // applied when it was stopped (plan W3).
 func (m *sessionMount) unmountLocked(anyMount bool) (string, []string, error) {
 	m.generation++
-	pending := m.record.Pending
-	m.record.Standing, m.record.Pending, m.record.Calls = false, false, 0
-	if err := m.save(); err != nil {
-		return "", nil, err
+	if anyMount {
+		m.record.Restore = nil
+		m.blockedWait = m.wantedWait()
 	}
+	m.record.Standing, m.record.Pending, m.record.Calls = false, false, 0
+	saveErr := m.save()
 	old := m.record.ID
 	live := m.live
 	var dr mountfs.DrainResult
@@ -393,8 +501,8 @@ func (m *sessionMount) unmountLocked(anyMount bool) (string, []string, error) {
 		<-live.done
 		m.live = nil
 	}
-	if old == "" && (!anyMount || pending) {
-		return "", nil, nil
+	if old == "" && !anyMount {
+		return "", nil, saveErr
 	}
 	target := old
 	if anyMount {
@@ -480,7 +588,7 @@ func (m *sessionMount) lateNotice(commands, lost []string) {
 	} else {
 		text += ". " + strings.Join(mountfs.FormatDrainNotes(mountfs.DrainResult{Drained: true, Lost: lost}), " ")
 	}
-	logln("sandbox", m.sandbox, "late list:", text)
+	logln("sandbox", m.sandbox, "received the final list of unapplied changes")
 	if !emitSessionNotice(m.svc.sessionID, map[string]interface{}{"subtype": "sandbox_mount_unapplied", "notice": text}) {
 		logln("the late list for sandbox", m.sandbox, "has no session emitter here; dropped")
 	}
@@ -540,16 +648,30 @@ func mountAlreadyGone(err error) bool {
 func (m *sessionMount) afterEnd(live *liveMount) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.live != live || m.svc.mountCtx.Err() != nil {
+	if m.live != live || m.ctx.Err() != nil {
 		return false
 	}
 	m.live = nil
 	m.record.Calls = 0
 	m.record.EndReason = live.err.Error()
 	recover := m.record.Standing && !requestedMountEnd(live.err)
+	preview := m.record.Standing && m.record.Options.Mode == mountRO && m.wanted()
+	if preview {
+		m.lostStanding = recover
+		if recover && live.reportInfo.Load() != nil {
+			now := time.Now()
+			cut := now.Add(-10 * time.Minute)
+			m.record.Attempts = slices.DeleteFunc(m.record.Attempts, func(at time.Time) bool { return !at.After(cut) })
+			m.record.Attempts = append(m.record.Attempts, now)
+		}
+	}
 	m.record.Standing = recover
 	if err := m.save(); err != nil {
-		logln("saving ended mount:", err)
+		logln("sandbox", m.sandbox, "could not save ended mount")
+		return false
+	}
+	if preview {
+		// The server's next list supplies the wait for any new mount.
 		return false
 	}
 	if recover {
@@ -558,7 +680,7 @@ func (m *sessionMount) afterEnd(live *liveMount) bool {
 	}
 	fetching := false
 	if !requestedMountEnd(live.err) {
-		_, unapplied, err := m.stopRemote(m.svc.mountCtx, live.id)
+		_, unapplied, err := m.stopRemote(m.ctx, live.id)
 		switch {
 		case err == nil:
 			live.settle(unapplied, unapplied != nil)
@@ -572,7 +694,7 @@ func (m *sessionMount) afterEnd(live *liveMount) bool {
 	}
 	m.record.ID = ""
 	if err := m.save(); err != nil {
-		logln("saving mount end:", err)
+		logln("sandbox", m.sandbox, "could not save mount end")
 	}
 	return fetching
 }
@@ -583,7 +705,7 @@ func (m *sessionMount) afterEnd(live *liveMount) bool {
 // own id, so it cannot end a newer mount.
 func (m *sessionMount) fetchUnapplied(live *liveMount) {
 	defer live.settle(nil, false)
-	ctx := m.svc.mountCtx
+	ctx := m.ctx
 	for wait := time.Second; waitMount(ctx, wait) == nil && !live.settled(); wait = min(2*wait, unappliedFetchEvery) {
 		_, unapplied, err := m.stopRemote(ctx, live.id)
 		if err == nil {
@@ -608,7 +730,7 @@ func (m *sessionMount) remote(ctx context.Context) (remoteMountState, error) {
 		return remoteMountState{}, err
 	}
 	for _, row := range rows {
-		if row.ID == m.sandbox {
+		if m.svc.key(row.ID) == m.svc.key(m.sandbox) {
 			return row, nil
 		}
 	}
@@ -623,7 +745,7 @@ func (m *sessionMount) recover(generation uint64, restart bool, ended *liveMount
 	if ended != nil {
 		defer ended.settle(nil, false)
 	}
-	ctx := m.svc.mountCtx
+	ctx := m.ctx
 	for ctx.Err() == nil {
 		row, err := m.remote(ctx)
 		if err != nil {
@@ -633,7 +755,7 @@ func (m *sessionMount) recover(generation uint64, restart bool, ended *liveMount
 			continue
 		}
 		m.mu.Lock()
-		if generation != m.generation || m.live != nil || ctx.Err() != nil {
+		if generation != m.generation || m.live != nil || ctx.Err() != nil || (m.wanted() && !m.record.Pending) {
 			m.mu.Unlock()
 			return
 		}
@@ -680,14 +802,14 @@ func (m *sessionMount) recover(generation uint64, restart bool, ended *liveMount
 		if !makeAgain {
 			m.record.Standing = false
 			if err := m.save(); err != nil {
-				logln("saving ended mount:", err)
+				logln("sandbox", m.sandbox, "could not save ended mount")
 			}
 			m.mu.Unlock()
 			return
 		}
-		err = m.startLocked(m.record.Options)
-		if err == nil || ctx.Err() != nil {
-			// Shutdown owns the persisted id. It must still be able to unmount
+		err = m.startLocked(m.record.Options, "", "", ctx)
+		if err == nil || ctx.Err() != nil || m.unmountAsked() {
+			// An unmount or shutdown owns the persisted id. It must still be able to unmount
 			// a daemon whose mounted control arrived during the handoff.
 			m.mu.Unlock()
 			return
@@ -718,7 +840,7 @@ func (m *sessionMount) recover(generation uint64, restart bool, ended *liveMount
 			m.record.ID = old
 		}
 		if err := m.save(); err != nil {
-			logln("saving remount attempt:", err)
+			logln("sandbox", m.sandbox, "could not save remount attempt")
 			again = false
 		}
 		m.mu.Unlock()
@@ -728,44 +850,34 @@ func (m *sessionMount) recover(generation uint64, restart bool, ended *liveMount
 	}
 }
 
-// Load only metadata after a runner restart. Authentication and replay state
-// are never reconstructed.
-func (s *bgJobService) restoreMounts() {
-	files, err := filepath.Glob(filepath.Join(s.scratchDir, "sandbox-mounts", "*.json"))
-	if err != nil {
-		logln("listing session mounts:", err)
-		return
-	}
-	for _, f := range files {
-		slot, err := s.mountSlot(strings.TrimSuffix(filepath.Base(f), ".json"))
-		if err != nil {
-			continue
-		}
-		raw, err := os.ReadFile(f)
-		if err != nil {
-			logln("reading mount record:", err)
-			continue
-		}
-		if err := json.Unmarshal(raw, &slot.record); err != nil {
-			logln("reading mount record:", err)
-			continue
-		}
-		if slot.record.ID != "" || slot.record.Standing {
-			go slot.recover(slot.generation, true, nil)
-		}
-	}
-}
-
 // Remember create/wake lists even when the first holder will be a per-call
 // mount. A requested standing mount starts once this run reaches RUNNING.
 func (m *sessionMount) configure(opts mountOptions) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	plain := opts.Mode == "" && opts.Exclude == nil && opts.Local == nil
+	if m.svc.manager != nil && plain && (m.live != nil || m.wanted()) {
+		// A plain wake resets per-command defaults. A preview request may
+		// already be restoring its standing mount from the saved settings.
+		m.record.Defaults = mountOptions{}
+		return m.save()
+	}
+	restore := m.record.Restore
+	if !plain {
+		restore = nil
+		m.blockedWait = m.wantedWait()
+	}
 	if m.live != nil {
-		return errors.New("Unmount this sandbox first to configure a new mount.")
+		if m.svc.manager != nil {
+			m.record.Restore = restore
+			if err := m.save(); err != nil {
+				return err
+			}
+		}
+		return m.optionConflict("Unmount this sandbox first to configure a new mount.")
 	}
 	m.generation++
-	m.record = mountRecord{Defaults: opts, Options: opts, Standing: opts.Mode != "", Pending: opts.Mode != ""}
+	m.record = mountRecord{Defaults: opts, Options: opts, Standing: opts.Mode != "", Pending: opts.Mode != "", Restore: restore}
 	if err := m.save(); err != nil {
 		return err
 	}
@@ -773,38 +885,4 @@ func (m *sessionMount) configure(opts mountOptions) error {
 		go m.recover(m.generation, false, nil)
 	}
 	return nil
-}
-
-// A process handoff leaves only the metadata for the next runner. A session
-// end also clears the standing intent and unmounts its exact id remotely.
-func (s *bgJobService) stopSessionMounts() {
-	ended := false
-	select {
-	case <-s.sessionEnded:
-		ended = true
-	default:
-	}
-	s.mounts.Range(func(k, v any) bool {
-		m := v.(*sessionMount)
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		// While the runner stops, timed as its "mounts" phase (stopPhases).
-		defer stopPhaseBegin("mounts")()
-		if ended {
-			if m.live != nil || m.record.Standing || m.record.ID != "" {
-				_, notes, err := m.unmountLocked(false)
-				if err != nil {
-					logln("ending session mount:", err)
-				}
-				for _, note := range notes {
-					logln("ending session mount:", note)
-				}
-			}
-		} else if m.live != nil {
-			m.live.cancel()
-			<-m.live.done
-			m.live = nil
-		}
-		return true
-	})
 }

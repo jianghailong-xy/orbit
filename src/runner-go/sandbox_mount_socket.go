@@ -70,11 +70,11 @@ func mountSocketCall(op string, args map[string]any) (json.RawMessage, error) {
 func (s *bgJobService) mountOperation(op string, args map[string]any) (any, error) {
 	if op == mountNotesOp {
 		notes := map[string]string{}
-		s.mounts.Range(func(k, v any) bool {
+		s.host().mounts.Range(func(_, v any) bool {
 			m := v.(*sessionMount)
 			m.mu.Lock()
 			if m.live == nil && m.record.EndReason != "" {
-				notes[k.(string)] = m.record.EndReason
+				notes[m.sandbox] = m.record.EndReason
 			}
 			m.mu.Unlock()
 			return true
@@ -110,6 +110,10 @@ func (s *bgJobService) mountOperation(op string, args map[string]any) (any, erro
 		r, _, err := m.acquire(opts, true)
 		return r, err
 	case "sandbox_unmount":
+		if m.svc.manager != nil {
+			resumeStarts := m.interruptStart()
+			defer resumeStarts()
+		}
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		id, notes, err := m.unmountLocked(true)
@@ -148,7 +152,7 @@ func (s *bgJobService) serveMountCall(conn net.Conn, args map[string]any) {
 	var live *liveMount
 	var result mountResult
 	if opts.Mode == "" {
-		if v, ok := s.mounts.Load(id); ok {
+		if v, ok := s.host().mounts.Load(s.host().key(id)); ok {
 			m = v.(*sessionMount)
 		}
 		if m == nil {
