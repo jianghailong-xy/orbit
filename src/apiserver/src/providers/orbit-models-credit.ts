@@ -127,5 +127,6 @@ export async function orbitModelsStanding(db: Prisma.TransactionClient, accountI
     ? tokensCostMicros({ cachedInput: 0n, input: 0n, output: BigInt(ORBIT_MODELS_MIN_MAX_TOKENS) }, toStoredPrice(price))
     : 0n;
   if (funds.unheld < least) return ORBIT_MODELS_FREE_REFUSALS.USED_UP;
+  if (funds.available < least) return ORBIT_MODELS_FREE_REFUSALS.HELD;
   return await freeUseOnDay(db, now) >= orbitModelsFreeDailyLimit() ? ORBIT_MODELS_FREE_REFUSALS.DAILY_LIMIT : null;
 }

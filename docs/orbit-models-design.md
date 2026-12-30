@@ -302,7 +302,8 @@ of the turn and the session and as `code` on the error event. Nothing is sent ag
 open with an `accountHold` of kind `ORBIT_MODELS_STOPPED`, which carries the code and the reason
 (`tasks/orbit-models-hold.ts`); starting it answers 409 with the reason. The hold is asked of the run that would start, so it
 lifts when the person connects a model of their own, on the next UTC day after the daily limit, or five minutes after a run
-was stopped because the rest was held. The router reads Orbit models
+was stopped because the rest was held. A task that has never run carries the same hold when its first run would be refused,
+the rest being held for other requests included, so its page says why before anybody starts it. The router reads Orbit models
 only for work that already runs on them; "continue on Orbit models" comes with paying.
 
 ## 8. Before opening it

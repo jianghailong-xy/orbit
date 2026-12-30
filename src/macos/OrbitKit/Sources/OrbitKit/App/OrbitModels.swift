@@ -9,6 +9,8 @@ public enum OrbitModels {
     /// How much use is free, and for how many days from its acceptance.
     public static let freeUse = "$0.50"
     public static let creditDays = 30
+    /// Their name as a provider, in the words of the provider menu's group.
+    public static func name(l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Sessions.pickerGroupOrbit) }
     static let names = ["deepseek-flash": "DeepSeek V4.1 Flash"]
 
     /// The model as the composer names it. Orbit comes first, so a narrow screen cuts the model's name and not Orbit's.

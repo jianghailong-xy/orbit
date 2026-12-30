@@ -127,6 +127,31 @@ final class OrbitModelsTests: XCTestCase {
         XCTAssertEqual(sessions[0].provider, "orbit-models")
     }
 
+    /// The server calls them built in, as it calls an engine's own sign-in, and the task page names them all the same.
+    func testATaskThatRunsOnThemNamesThemAsItsProvider() throws {
+        func pin(_ extra: String) throws -> TaskRunPin {
+            let task = try JSONDecoder().decode(TaskItem.self, from: Data(#"{"id":"t1","title":"T","status":"OPEN",\#(extra)}"#.utf8))
+            return TaskRunPin(task: task, assignee: nil, configured: [])
+        }
+        func runsWith(_ provider: String) -> String {
+            #""runsWith":{"engine":"opencode","provider":"\#(provider)","providerBuiltin":true,"source":"WORKSPACE"}"#
+        }
+        let unpinned = try pin(runsWith("orbit-models"))
+        XCTAssertEqual(unpinned.runEngine, "opencode")
+        XCTAssertEqual(unpinned.runsWithKey, "orbit-models")
+        XCTAssertNil(try pin(runsWith("opencode")).runsWithKey, "OpenCode's own sign-in reads as before")
+        XCTAssertNil(try pin(#""engine":"opencode",\#(runsWith("orbit-models"))"#).runsWithKey, "a pinned engine is the pin's")
+        XCTAssertEqual(OrbitModels.name(), "Orbit models")
+        // The page's Provider value is a view's own: it asks for that name.
+        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        var view: String?
+        for _ in 0..<12 where view == nil {
+            view = try? String(contentsOf: dir.appendingPathComponent("OrbitApp/Sources/OrbitApp/Views/TasksView.swift"), encoding: .utf8)
+            dir = dir.deletingLastPathComponent()
+        }
+        XCTAssertTrue(try XCTUnwrap(view).contains("if pinned == OrbitModels.provider { return OrbitModels.name(l10n: l10n) }"))
+    }
+
     // MARK: parity with src/shared/src/orbitModels.ts
 
     func testTheValuesAreTheSharedOnes() throws {

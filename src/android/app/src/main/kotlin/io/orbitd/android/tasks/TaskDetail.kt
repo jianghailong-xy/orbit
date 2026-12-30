@@ -74,6 +74,7 @@ import io.orbitd.android.directory.SessionStateGlyph
 import io.orbitd.android.directory.orderedWorkspaceRows
 import io.orbitd.android.composer.ComposerCatalog
 import io.orbitd.android.composer.CredentialKind
+import io.orbitd.android.composer.OrbitModels
 import io.orbitd.android.composer.ProviderEngines
 import io.orbitd.android.management.LocalSmartSelection
 import io.orbitd.android.management.RunnerPage
@@ -805,15 +806,15 @@ private class RunPins(val task: JsonObject, val data: TaskDetailData, assignee: 
         ProviderEngines.PI -> l10n.t(Projects.taskPiConfig)
         else -> runnerName?.let { l10n.t(Projects.taskSignInOn, mapOf("runner" to it)) } ?: l10n.t(Projects.taskRunnerSignIn)
     }
-    fun pinLabel(slug: String) = credentials.firstOrNull { it.id == slug }?.label ?: when {
+    fun pinLabel(slug: String) = if (slug == OrbitModels.PROVIDER) l10n.t(Sessions.pickerGroupOrbit) else credentials.firstOrNull { it.id == slug }?.label ?: when {
         slug in ProviderEngines.LOGIN_ENGINES -> runnerName?.let { l10n.t(Projects.taskSignInOnCapital, mapOf("runner" to it)) } ?: l10n.t(Projects.taskRunnerSignInCapital)
         slug == ProviderEngines.OPENCODE -> l10n.t(Projects.taskOpenCodeSignIn)
         slug == ProviderEngines.PI -> l10n.t(Projects.taskPiConfig)
         else -> data.providers.firstOrNull { it.text("slug") == slug }?.text("label") ?: slug
     }
-    // Unpinned on a key or a pool (runsWith), that credential; on an engine's own sign-in, as before.
+    // Unpinned on a key, a pool or Orbit's models (runsWith), that credential; on an engine's own sign-in, as before.
     val providerValue = pinnedProvider?.let(::pinLabel)
-        ?: unpinnedRuns?.takeIf { pinnedEngine == null && it.flag("providerBuiltin") != true }?.text("provider")?.let(::pinLabel)
+        ?: unpinnedRuns?.takeIf { pinnedEngine == null && (it.flag("providerBuiltin") != true || it.text("provider") == OrbitModels.PROVIDER) }?.text("provider")?.let(::pinLabel)
         ?: l10n.t(Projects.taskEngineDefaultOf, mapOf("provider" to engineDefault))
     val offList = pinnedProvider?.takeIf { slug -> credentials.none { it.id == slug } }
     val pools = credentials.filter { it.kind == CredentialKind.POOL }
