@@ -77,6 +77,7 @@ public enum ConditionCopy {
     public static let every = P.conditionEvery
     public static let everyNoRunner = P.conditionEveryNoRunner
     public static let approved = P.conditionApproved
+    public static let approvedByMember = P.conditionApprovedByMember
     /// "Fires above 90%", then the hold (" for 10 min"): the web's CONDITION_COPY.fires.
     public static let fires: [String: String] = [
         "GT": P.conditionFiresGt, "GTE": P.conditionFiresGte, "LT": P.conditionFiresLt,
@@ -370,12 +371,15 @@ public enum ConditionDisplay {
         public let awake: String?
     }
 
-    public static func checksBlock(_ c: ConditionView, timezone: String, l10n: OrbitL10n = OrbitL10n(.en)) -> ChecksBlock {
+    /// The approval keeps nobody, so in a team it says "a member".
+    public static func checksBlock(_ c: ConditionView, timezone: String, l10n: OrbitL10n = OrbitL10n(.en),
+                                   reader: TeamAccounts.Reader? = nil) -> ChecksBlock {
         let interval = durationText(c.intervalSeconds, l10n: l10n)
         let every = c.runnerName.map { l10n.say(C.every, ["interval": interval, "runner": $0]) }
             ?? l10n.say(C.everyNoRunner, ["interval": interval])
         let date = ScheduleDisplay.parse(c.approvedAt).map { ScheduleDisplay.dateText($0, timezone: timezone, l10n: l10n) } ?? ""
-        return ChecksBlock(every: every, command: c.probe.command, approved: l10n.say(C.approved, ["date": date]),
+        return ChecksBlock(every: every, command: c.probe.command,
+                           approved: l10n.decided(C.approved, C.approvedByMember, by: reader?.decidedBy(nil, l10n: l10n), ["date": .text(date)]),
                            awake: c.keepsWorkspaceAwake ? l10n.t(CC.keepsAwake) : nil)
     }
 

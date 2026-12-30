@@ -349,6 +349,7 @@ private struct ProjectGroupSection: View {
 /// lanes as a meter with their counts; and the line its work lands on.
 struct ProjectRow: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
     let project: ProjectSummary
     let now: Date
 
@@ -370,7 +371,7 @@ struct ProjectRow: View {
             TeamRowLine(standing: project.standing)
             // A done project says who recorded it — the owner, with the gaps they accepted, or Orbit
             // (web's `doneProvenance` on the list).
-            if let provenance = project.doneProvenance {
+            if let provenance = project.doneProvenance(reader: app?.teamReader, l10n: l10n) {
                 Text(provenance)
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
@@ -1145,7 +1146,8 @@ struct ProjectDetailView: View {
     private func doneProvenance(_ document: ProjectDocument) -> some View {
         if document.status == .done {
             Text(ProjectDone.provenance(doneBy: document.doneBy,
-                                        acceptedGaps: document.acceptedGaps.count, l10n: l10n))
+                                        acceptedGaps: document.acceptedGaps.count, l10n: l10n,
+                                        doneById: document.doneById, reader: model.teamReader))
                 #if os(macOS)
                 .font(.orbitSubtext)
                 .foregroundStyle(OrbitTokens.Palette.text2)
@@ -2627,10 +2629,10 @@ struct ProjectDetailView: View {
         if let blockers = document.blockers, !blockers.open.isEmpty {
             pageSection {
                 ForEach(blockers.open, id: \.briefAnchor) { blocker in blockerRow(blocker, store: store, now: now) }
-                if let summary = ProjectPage.blockersResolvedSummary(blockers, l10n: l10n) {
+                if let summary = ProjectPage.blockersResolvedSummary(blockers, l10n: l10n, reader: model.teamReader) {
                     DisclosureGroup {
                         ForEach(blockers.resolved) { blocker in
-                            Text(ProjectPage.blockerResolvedLine(blocker, l10n: l10n))
+                            Text(ProjectPage.blockerResolvedLine(blocker, l10n: l10n, reader: model.teamReader))
                                 .font(.orbitLabel)
                                 .foregroundStyle(.secondary)
                         }
@@ -2911,7 +2913,8 @@ struct ProjectDetailView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(ProjectDone.Words(l10n).movedFrom).foregroundStyle(.secondary)
                         Button(moved.fromProjectTitle) { model.openProject(moved.fromProjectId) }.linkButtonStyle()
-                        Text(ProjectDone.movedByLine(moved.movedAt, withTime: false, l10n: l10n)).foregroundStyle(.secondary)
+                        Text(ProjectDone.movedByLine(moved.movedAt, withTime: false, l10n: l10n,
+                                                          movedByUserId: moved.movedByUserId, reader: model.teamReader)).foregroundStyle(.secondary)
                     }
                     .font(.orbitLabel)
                 }
@@ -2972,7 +2975,7 @@ struct ProjectDetailView: View {
     /// wording, or nobody yet — what they said under it, and the owner's presses.
     @ViewBuilder
     private func confirmationWork(_ store: ProjectDetailModel, _ criterion: ProjectCriterion) -> some View {
-        let row = ProjectDone.confirmationRow(criterion.confirmation, l10n: l10n)
+        let row = ProjectDone.confirmationRow(criterion.confirmation, l10n: l10n, reader: model.teamReader)
         (Text(row.sentence).fontWeight(.semibold)
             .foregroundColor(row.met ? .green : row.failed || row.stale ? .red : .primary)
          + Text(row.when.map { " · \($0)" } ?? "").foregroundColor(.secondary))
@@ -3715,6 +3718,7 @@ private struct ProjectDoneSheet: View {
                 request: row?.shownDoneRequest(owner: owner, showOriginal: showOriginal),
                 askedAt: row?.waitingSince,
                 confirmedAt: store.confirmation?.confirmation?.confirmedAt,
+                confirmedById: store.confirmation?.confirmation?.confirmedById,
                 openItems: ProjectDone.openItemsCount(store.openItems),
                 running: ProjectDone.runningCount(subject),
                 record: record,

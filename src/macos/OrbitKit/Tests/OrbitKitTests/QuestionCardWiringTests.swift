@@ -126,7 +126,7 @@ final class QuestionCardWiringTests: XCTestCase {
         XCTAssertEqual(en.t(OrbitL10n.Sessions.approvalQuestionReplied), QuestionRecords.repliedInChat)
         XCTAssertEqual(en.t(OrbitL10n.Sessions.ownerRequestYourAnswer), QuestionRecords.yourAnswer)
         XCTAssertEqual(en.t(OrbitL10n.Sessions.approvalQuestionMultiple), QuestionRecords.multipleChoice)
-        for constant in ["l10n.t(OrbitL10n.Sessions.approvalQuestionReplied)", "l10n.t(OrbitL10n.Sessions.ownerRequestYourAnswer)",
+        for constant in ["l10n.t(OrbitL10n.Sessions.approvalQuestionReplied)", "QuestionRecords.answerLabel(l10n: l10n, reader: app?.teamReader)",
                          "l10n.t(OrbitL10n.Sessions.approvalQuestionMultiple)", "QuestionRecords.answerLine(", "QuestionRecords.replyLine(", "QuestionRecords.lead("] {
             XCTAssertTrue(views.contains(constant), "\(constant) is not drawn")
         }

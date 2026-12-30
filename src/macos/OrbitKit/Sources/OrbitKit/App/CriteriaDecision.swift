@@ -315,6 +315,8 @@ public struct SettledCriteriaDecision: Codable, Equatable, Sendable {
     public let decision: CriteriaDecisionAnswer
     /// ISO-8601, as JSON carries it. Never parsed here.
     public let decidedAt: String
+    /// Who answered. Nil from an older server.
+    public let decidedById: String?
     /// The seal the answer was given against.
     public let baseSeal: String
     /// The seal standing afterwards: `baseSeal` again for a refusal, moved by an approval.
@@ -328,10 +330,12 @@ public struct SettledCriteriaDecision: Codable, Equatable, Sendable {
 
     public init(intentId: String, decision: CriteriaDecisionAnswer, decidedAt: String,
                 baseSeal: String, resultingSeal: String,
-                proposal: SettledProposalMaterial? = nil, diff: SettledDecisionDiff? = nil) {
+                proposal: SettledProposalMaterial? = nil, diff: SettledDecisionDiff? = nil,
+                decidedById: String? = nil) {
         self.intentId = intentId
         self.decision = decision
         self.decidedAt = decidedAt
+        self.decidedById = decidedById
         self.baseSeal = baseSeal
         self.resultingSeal = resultingSeal
         self.proposal = proposal
@@ -744,6 +748,8 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
     /// empty from a server that predates them.
     public let derivedDone: ProjectDerivedDone?
     public let doneBy: ProjectDoneBy?
+    /// Who pressed Record, for a project its owner recorded done.
+    public var doneById: String? = nil
     public let doneAt: String?
     public let acceptedGaps: [AcceptedGap]
     /// The conversation that coordinates the project, if it has one — what the start card reads to
@@ -771,7 +777,7 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
                            derivedDone: derivedDone, doneBy: doneBy, doneAt: doneAt,
                            acceptedGaps: acceptedGaps, upstreamRef: integration?.upstreamRef,
                            projectID: id,
-                           criteriaMovedOut: followUps.criteriaMovedOut, translation: translation)
+                           criteriaMovedOut: followUps.criteriaMovedOut, translation: translation, doneById: doneById)
     }
     /// How many tasks the project holds — what the confirmation card's condition asks before it
     /// offers to start anything, because "Start the project" is a verb and this is its object.
@@ -831,6 +837,7 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
         derivedDone = try? c.decodeIfPresent(ProjectDerivedDone.self, forKey: .derivedDone)
         doneBy = try? c.decodeIfPresent(ProjectDoneBy.self, forKey: .doneBy)
         doneAt = try? c.decodeIfPresent(String.self, forKey: .doneAt)
+        doneById = (try? c.decodeIfPresent(String.self, forKey: .doneById)) ?? nil
         acceptedGaps = ((try? c.decodeIfPresent([AcceptedGap].self, forKey: .acceptedGaps)) ?? nil) ?? []
         coordinatorSessionId = try? c.decodeIfPresent(String.self, forKey: .coordinatorSessionId)
         integration = try? c.decodeIfPresent(ProjectIntegrationSettings.self, forKey: .integration)
@@ -851,6 +858,7 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
         try c.encodeIfPresent(derivedDone, forKey: .derivedDone)
         try c.encodeIfPresent(doneBy, forKey: .doneBy)
         try c.encodeIfPresent(doneAt, forKey: .doneAt)
+        try c.encodeIfPresent(doneById, forKey: .doneById)
         if !acceptedGaps.isEmpty { try c.encode(acceptedGaps, forKey: .acceptedGaps) }
         try c.encodeIfPresent(coordinatorSessionId, forKey: .coordinatorSessionId)
         try c.encodeIfPresent(integration, forKey: .integration)
@@ -860,7 +868,7 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case id, acceptanceCriteriaItems, title, status, startedAt, blockers
-        case derivedDone, doneBy, doneAt, acceptedGaps
+        case derivedDone, doneBy, doneById, doneAt, acceptedGaps
         case coordinatorSessionId, integration, translation
         case counts = "_count"
     }
@@ -1200,11 +1208,12 @@ public enum CriteriaDecisions {
     /// later — on a phone that never saw the card, or after the page was reloaded — says what was
     /// decided rather than claiming a destination it never learned.
     public static func receiptLine(_ settled: SettledCriteriaDecision, now: Date = Date(),
-                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+                                   l10n: OrbitL10n = OrbitL10n(.en), reader: TeamAccounts.Reader? = nil) -> String {
+        let by = reader?.decidedBy(settled.decidedById, l10n: l10n)
         let time: [String: OrbitL10n.Argument] = ["time": .text(receiptClock(settled.decidedAt, now: now))]
         return settled.decision == .approve
-            ? l10n.t(OrbitL10n.Projects.criteriaDecisionApprovedByYou, time)
-            : l10n.t(OrbitL10n.Projects.criteriaDecisionRefusedByYou, time)
+            ? l10n.decided(OrbitL10n.Projects.criteriaDecisionApprovedByYou, OrbitL10n.Projects.criteriaDecisionApprovedByMember, by: by, time)
+            : l10n.decided(OrbitL10n.Projects.criteriaDecisionRefusedByYou, OrbitL10n.Projects.criteriaDecisionRefusedByMember, by: by, time)
     }
 
     public static var replySentToSession: String { OrbitL10n(.en).t(OrbitL10n.Projects.criteriaReplySent) }
@@ -1811,9 +1820,10 @@ public enum AcceptanceConfirmations {
     /// is proof rather than the headline. Web's `acceptanceConfirmedLine`, word for word — one
     /// sentence, whether it is drawn the second the door answers or a week later on another device.
     public static func confirmedLine(_ confirmation: RecordedStandardSetConfirmation,
-                                     l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        l10n.t(OrbitL10n.Sessions.approvalReceiptStarted,
-               ["count": .text(String(confirmation.criteriaMaterial.count))])
+                                     l10n: OrbitL10n = OrbitL10n(.en), reader: TeamAccounts.Reader? = nil) -> String {
+        l10n.decided(OrbitL10n.Sessions.approvalReceiptStarted, OrbitL10n.Sessions.approvalReceiptStartedByMember,
+                     by: reader?.decidedBy(confirmation.confirmedById, l10n: l10n),
+                     ["count": .text(String(confirmation.criteriaMaterial.count))])
     }
 
     /// …and what every other confirmation records: the project was running already, and the press
@@ -1822,9 +1832,10 @@ public enum AcceptanceConfirmations {
     /// and every reload says the same. A record older than that keeps no changes and says the count
     /// alone. Web's `acceptanceReconfirmedLine`.
     public static func reconfirmedLine(_ confirmation: RecordedStandardSetConfirmation,
-                                       l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        let line = l10n.t(OrbitL10n.Sessions.approvalReceiptConfirmed,
-                          ["count": .text(String(confirmation.criteriaMaterial.count))])
+                                       l10n: OrbitL10n = OrbitL10n(.en), reader: TeamAccounts.Reader? = nil) -> String {
+        let line = l10n.decided(OrbitL10n.Sessions.approvalReceiptConfirmed, OrbitL10n.Sessions.approvalReceiptConfirmedByMember,
+                                by: reader?.decidedBy(confirmation.confirmedById, l10n: l10n),
+                                ["count": .text(String(confirmation.criteriaMaterial.count))])
         guard let changes = confirmation.changes else { return line }
         // The counts web's `criteriaChangeSummary` draws, then how many stayed as they were.
         let counted: [(Int, String)] = [
@@ -1844,10 +1855,10 @@ public enum AcceptanceConfirmations {
     /// start left it with (`startedWith`), and one that started nothing does not. Web's
     /// `acceptanceReceiptLine`.
     public static func receiptLine(_ confirmation: RecordedStandardSetConfirmation,
-                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+                                   l10n: OrbitL10n = OrbitL10n(.en), reader: TeamAccounts.Reader? = nil) -> String {
         confirmation.startedWith != nil
-            ? confirmedLine(confirmation, l10n: l10n)
-            : reconfirmedLine(confirmation, l10n: l10n)
+            ? confirmedLine(confirmation, l10n: l10n, reader: reader)
+            : reconfirmedLine(confirmation, l10n: l10n, reader: reader)
     }
 
     // MARK: the fold — what this confirmation was about (docs/mocks/acceptance-receipt-fold)
@@ -1881,12 +1892,14 @@ public enum AcceptanceConfirmations {
 
     /// Under a record whose words were kept, once some of them have moved: which, by number.
     /// Web's `acceptanceReceiptMovedNote`.
-    public static func receiptMovedNote(_ ordinals: [Int], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+    /// `name` is who confirmed them, nil where the reader did.
+    public static func receiptMovedNote(_ ordinals: [Int], l10n: OrbitL10n = OrbitL10n(.en), by name: String? = nil) -> String {
         let sorted = ordinals.sorted()
         if sorted.count == 1 {
-            return l10n.t(OrbitL10n.Sessions.approvalReceiptMovedOne, ["ordinal": .text(String(sorted[0]))])
+            return l10n.decided(OrbitL10n.Sessions.approvalReceiptMovedOne, OrbitL10n.Sessions.approvalReceiptMovedOneByMember,
+                                by: name, ["ordinal": .text(String(sorted[0]))])
         }
-        return l10n.t(OrbitL10n.Sessions.approvalReceiptMovedMany, [
+        return l10n.decided(OrbitL10n.Sessions.approvalReceiptMovedMany, OrbitL10n.Sessions.approvalReceiptMovedManyByMember, by: name, [
             "ordinals": .text(sorted.dropLast().map(String.init)
                 .joined(separator: l10n.t(OrbitL10n.Sessions.ownerRequestListSeparator))),
             "last": .text(String(sorted[sorted.count - 1])),
@@ -1904,7 +1917,7 @@ public enum AcceptanceConfirmations {
     /// The note under the fold's list, or nil when there is nothing to say. Web's
     /// `acceptanceReceiptNote`.
     public static func receiptNote(_ confirmation: RecordedStandardSetConfirmation,
-                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+                                   l10n: OrbitL10n = OrbitL10n(.en), reader: TeamAccounts.Reader? = nil) -> String? {
         let criteria = confirmation.criteria
         if !confirmation.wordingRecorded {
             let gone = criteria.filter { $0.text == nil }.count
@@ -1912,7 +1925,8 @@ public enum AcceptanceConfirmations {
                 + (gone > 0 ? receiptWordsGoneSentence(gone, l10n: l10n) : "")
         }
         let moved = criteria.filter { $0.since != .unchanged }.compactMap(\.ordinal)
-        return moved.isEmpty ? nil : receiptMovedNote(moved, l10n: l10n)
+        return moved.isEmpty ? nil
+            : receiptMovedNote(moved, l10n: l10n, by: reader?.decidedBy(confirmation.confirmedById, l10n: l10n))
     }
 
     /// The record's heading: the two words the receipts Orbit already draws into a conversation use
@@ -1925,7 +1939,12 @@ public enum AcceptanceConfirmations {
     /// reason — formatting a clock is the platform's business and not a contract between the two
     /// ends — and a moment this client cannot read is left off rather than rendered as a dangling
     /// preposition.
-    public static func receiptStamp(_ time: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+    public static func receiptStamp(_ time: String?, l10n: OrbitL10n = OrbitL10n(.en), confirmedById: String? = nil,
+                                    reader: TeamAccounts.Reader? = nil) -> String {
+        if let name = reader?.decidedBy(confirmedById, l10n: l10n) {
+            guard let time else { return l10n.t(OrbitL10n.Sessions.ownerRequestByMember, ["name": .text(name)]) }
+            return l10n.t(OrbitL10n.Projects.confirmReceiptByMemberAt, ["name": .text(name), "time": .text(time)])
+        }
         guard let time else { return l10n.t(OrbitL10n.Projects.confirmReceiptByYou) }
         return l10n.t(OrbitL10n.Projects.confirmReceiptByYouAt, ["time": .text(time)])
     }

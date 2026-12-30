@@ -61,6 +61,7 @@ import {
 } from '../lib/wikiReviewMode';
 import { useLocale } from '../lib/locale';
 import { currentTranslator } from '../lib/localeState';
+import { type DecidedBy, useDecidedBy } from '../lib/teamAccount';
 
 /**
  * Review: the one place an agent's proposal becomes knowledge.
@@ -266,13 +267,13 @@ export function WikiReviewPage({ spaceSlug }: { spaceSlug: string }) {
 }
 
 /** What maintenance last found about a challenge, in a line. */
-function handledFinding(op: WikiChangesetOp): string {
+function handledFinding(op: WikiChangesetOp, decidedBy: DecidedBy): string {
   const { research, researchFailure, question } = wikiOpPayload(op) as {
     research?: { verdict?: string; rationale?: string; method?: number; deferred?: boolean; asked?: boolean };
     researchFailure?: unknown;
     question?: WikiChallengeQuestion;
   };
-  if (question?.reply && research?.asked) return wikiHandledAnswered(wikiQuestionReply(question));
+  if (question?.reply && research?.asked) return wikiHandledAnswered(wikiQuestionReply(question), undefined, decidedBy(null));
   if (!research) return researchFailure ? currentTranslator().t('wiki.handledNoAnswer') : currentTranslator().t('wiki.handledWaits');
   // What research's earlier method found, an escalation among them, is investigated again (`triage.selection`).
   if (!research.verdict || research.method !== WIKI_CHALLENGE_TRIAGE.method) return currentTranslator().t('wiki.handledAgain');
@@ -291,13 +292,15 @@ function ChallengeQuestion({ question, busy, onAnswer }: {
   onAnswer: (answer: { answer?: number; note?: string }) => void;
 }) {
   useLocale();
+  // The answer keeps nobody's name: a team says a member did.
+  const name = useDecidedBy()(null);
   const [own, setOwn] = useState('');
   if (question.reply) {
     return (
       <div className="wk-question is-answered">
         <div className="chat-q-header">{currentTranslator().t('wiki.questionHead')}</div>
         <div className="chat-q-text">{question.text}</div>
-        <p><b>{currentTranslator().t('wiki.questionAnswered')}</b> · {wikiQuestionReply(question)}</p>
+        <p><b>{name ? currentTranslator().t('wiki.questionAnsweredByMember', { name }) : currentTranslator().t('wiki.questionAnswered')}</b> · {wikiQuestionReply(question)}</p>
         <p className="dim">{currentTranslator().t('wiki.questionWentBack')}</p>
       </div>
     );
@@ -350,6 +353,7 @@ function HandledChallenges({
   comparedTo: number | null;
 }) {
   useLocale();
+  const decidedBy = useDecidedBy();
   const [pressed, setPressed] = useState<boolean | null>(null);
   const open = pressed ?? item !== '';
   const read = useQuery({ ...wikiHandledChallengesQuery(spaceId), enabled: open });
@@ -381,7 +385,7 @@ function HandledChallenges({
                   onClick={() => setToggled((before) => ({ ...before, [op.id]: !shown }))}
                 >
                   <span className="t">{op.entryTitle ?? currentTranslator().t('wiki.entryWord')}</span>
-                  <span className="d">{handledFinding(op)}</span>
+                  <span className="d">{handledFinding(op, decidedBy)}</span>
                 </button>
                 {shown && <ReviewCard changeset={changeset} op={op} comparedTo={comparedTo} handled />}
               </div>

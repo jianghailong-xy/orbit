@@ -457,6 +457,7 @@ export async function readConfirmationAnswersCard(
     select: {
       taskId: true,
       decidedAt: true,
+      decidedById: true,
       answers: true,
       task: { select: { title: true } },
       reviewRecord: { select: { body: true } },
@@ -471,6 +472,7 @@ export async function readConfirmationAnswersCard(
     taskId: decision.taskId,
     title: decision.task.title,
     decidedAt: decision.decidedAt.toISOString(),
+    decidedById: decision.decidedById,
     answers: answers.map((answer) => {
       const question = questions.get(answer.key);
       return {

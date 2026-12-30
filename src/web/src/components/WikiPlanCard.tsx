@@ -24,6 +24,7 @@ import { redraftWikiPlan, useWikiWrite } from '../lib/wikiWrites';
 import { useToast } from '../lib/toast';
 import { useLocale } from '../lib/locale';
 import { currentTranslator } from '../lib/localeState';
+import { useDecidedBy } from '../lib/teamAccount';
 
 /**
  * The plan on Activity (design §12.3.2; on the Wiki home from 2026-09-29 to 10-06, mocks 25 ③ and 26 ③):
@@ -77,12 +78,13 @@ export function WikiPlanBanners({ space }: { space: WikiSpace }) {
 /** The desktop's card, over Review: its dot and count, its sentence or its changes, and its buttons. */
 export function WikiPlanCard({ space }: { space: WikiSpace }) {
   useLocale();
+  const decidedBy = useDecidedBy();
   const navigate = useNavigate();
   const message = useToast();
   const { plan, look, counts, maintenance } = usePlanLook(space);
   const draft = useWikiWrite(() => redraftWikiPlan(space.id, null));
   if (!plan || !look) return null;
-  const card = wikiPlanCard(look, plan, { now: Date.now(), docs: counts, runnerOnline: maintenance.runnerOnline });
+  const card = wikiPlanCard(look, plan, { now: Date.now(), docs: counts, runnerOnline: maintenance.runnerOnline }, undefined, undefined, decidedBy);
   const base = plan.confirmed ? wikiPlanFromVersion(plan.confirmed) : null;
   const amber = card.dot === 'amber' || look === 'noPlan';
   const go = async (to: 'draft' | 'plan' | 'settings') => {

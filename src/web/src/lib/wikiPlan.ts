@@ -42,6 +42,7 @@ import { wikiCount } from './wikiArticles';
 import { wikiMonthDayTime, wikiSectionKindLabel } from './wikiDocs';
 import { wikiAgo } from './wikiHealth';
 import { wikiMonthDay } from './wikiReviewMode';
+import { DECIDED_BY_READER, type DecidedBy } from './teamAccount';
 
 type WikiT = Translator['t'];
 const enT: WikiT = englishTranslator.t;
@@ -194,6 +195,7 @@ export interface WikiPlanShown {
   model: string | null;
   createdAt: string | null;
   confirmedAt: string | null;
+  confirmedByUserId?: string | null;
 }
 
 const sessionsOf = (sessions: WikiPlanSources['sessions']): WikiPlanShownSessions | null =>
@@ -283,6 +285,7 @@ export function wikiPlanFromVersion(version: WikiPlanVersion): WikiPlanShown {
     model: version.model,
     createdAt: version.createdAt,
     confirmedAt: version.confirmedAt,
+    confirmedByUserId: version.confirmedByUserId,
   };
 }
 
@@ -333,9 +336,11 @@ export function wikiPlanMeta(
   context: { job?: WikiPlanJob | null; docs?: { written: number; total: number } | null } = {},
   t: WikiT = activeT(),
   lang: UiLanguage = activeLang(),
+  decidedBy: DecidedBy = DECIDED_BY_READER,
 ): string[] {
   const parts: string[] = [];
   if (shown.status === 'confirmed') {
+    const name = decidedBy(shown.confirmedByUserId);
     const day = wikiMonthDay(shown.confirmedAt ?? '', lang);
     const byMaintenance = wikiPlanByMaintenance(shown);
     parts.push(
@@ -344,8 +349,8 @@ export function wikiPlanMeta(
           ? t('wiki.planConfirmedOnByMaintenance', { day })
           : t('wiki.planConfirmedByMaintenance')
         : day
-          ? t('wiki.planConfirmedOnByYou', { day })
-          : t('wiki.planConfirmedByYou'),
+          ? name ? t('wiki.planConfirmedOnByMember', { name, day }) : t('wiki.planConfirmedOnByYou', { day })
+          : name ? t('wiki.planConfirmedByMember', { name }) : t('wiki.planConfirmedByYou'),
     );
     parts.push(counts(shown, t, lang));
     const docs = context.docs;
@@ -361,7 +366,7 @@ export function wikiPlanMeta(
   }
   const asked = context.job?.trigger === 'owner';
   if (shown.origin === 'owner') {
-    parts.push(shown.proposalId ? t('wiki.planOriginAccepted', { base: String(shown.baseVersion) }) : t('wiki.planOriginEdit', { base: String(shown.baseVersion) }));
+    parts.push(shown.proposalId ? t(decidedBy(null) ? 'wiki.planOriginAcceptedByMember' : 'wiki.planOriginAccepted', { base: String(shown.baseVersion) }) : t('wiki.planOriginEdit', { base: String(shown.baseVersion) }));
   } else if (shown.baseVersion !== null) {
     parts.push(asked ? t('wiki.planOriginRedraftedAsked', { base: String(shown.baseVersion) }) : t('wiki.planOriginRedrafted', { base: String(shown.baseVersion) }));
   } else {
@@ -392,17 +397,19 @@ export function wikiPlanVersionRows(
   versions: readonly WikiPlanVersionSummary[],
   t: WikiT = activeT(),
   lang: UiLanguage = activeLang(),
+  decidedBy: DecidedBy = DECIDED_BY_READER,
 ): WikiPlanVersionRow[] {
   const rows: WikiPlanVersionRow[] = versions.map((row) => {
     const at = wikiMonthDayTime(row.confirmedAt ?? row.createdAt, lang) ?? '';
     const byMaintenance = wikiPlanByMaintenance(row);
+    const name = decidedBy(row.confirmedByUserId);
     const made = byMaintenance
       ? t('wiki.planVerMaintenanceAccepted')
       : row.origin === 'owner'
         ? (row.proposalId ? t('wiki.planVerAccepted') : t('wiki.planVerEdit'))
         : row.baseVersion !== null ? t('wiki.planVerRedraft') : t('wiki.planVerFirstDraft');
     const note = row.status === 'confirmed'
-      ? (byMaintenance ? t('wiki.planVerConfirmedByMaintenance', { at }) : t('wiki.planVerConfirmed', { at }))
+      ? (byMaintenance ? t('wiki.planVerConfirmedByMaintenance', { at }) : name ? t('wiki.planVerConfirmedByMember', { name, at }) : t('wiki.planVerConfirmed', { at }))
       : row.status === 'draft'
         ? t('wiki.planVerWaiting', { made, at })
         : `${made} · ${at}`;
@@ -1559,6 +1566,7 @@ export function wikiPlanCard(
   },
   t: WikiT = activeT(),
   lang: UiLanguage = activeLang(),
+  decidedBy: DecidedBy = DECIDED_BY_READER,
 ): WikiPlanCard {
   const open = wikiPlanOpenJob(state);
   const inForce = state.confirmed ? state.confirmed.version : null;
@@ -1655,17 +1663,19 @@ export function wikiPlanCard(
       };
     case 'writing': {
       const counts = writingCounts(state, context.docs);
+      const name = decidedBy(state.confirmed?.confirmedByUserId);
+      const said = {
+        version: String(inForce ?? ''),
+        day: wikiMonthDay(state.confirmed?.confirmedAt ?? '', lang) ?? '',
+        by: t('wiki.historyMaintenance'),
+        done: wikiCount(counts.done, lang),
+        total: wikiCount(counts.total, lang),
+      };
       return {
         dot: 'blue',
         count: null,
         sub: null,
-        text: t('wiki.planCardWriting', {
-          version: String(inForce ?? ''),
-          day: wikiMonthDay(state.confirmed?.confirmedAt ?? '', lang) ?? '',
-          by: t('wiki.historyMaintenance'),
-          done: wikiCount(counts.done, lang),
-          total: wikiCount(counts.total, lang),
-        }),
+        text: name ? t('wiki.planCardWritingByMember', { name, ...said }) : t('wiki.planCardWriting', said),
         primary: planButton,
         secondary: null,
         note: null,

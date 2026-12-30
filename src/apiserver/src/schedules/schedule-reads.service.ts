@@ -29,6 +29,7 @@ import { sessionCapacityGate } from '../sessions/queued-reason-sql';
 import { scheduleCardDeciders } from './schedule-card-deciders';
 import { scheduleRunDeadline } from './schedule-runs.service';
 import {
+  allowedRevisions,
   scheduleCardViews,
   scheduleFindingView,
   scheduleRecordView,
@@ -304,7 +305,7 @@ export class ScheduleReadsService {
     const schedule = await tx.schedule.findFirst({ where: { id: scheduleId, ownerId } });
     if (!schedule) throw new NotFoundException({ code: 'SCHEDULE_NOT_FOUND', message: 'No such schedule.' });
     const now = this.now();
-    const [names, viewNames, runs, findings, revisions, pending, usage] = await Promise.all([
+    const [names, viewNames, runs, findings, revisions, pending, usage, allowedBy] = await Promise.all([
       workspaceNames(tx, ownerId, [schedule.workspaceId, schedule.envelopeWorkspaceId]),
       scheduleViewNames(tx, ownerId, [schedule]),
       tx.scheduleRun.findMany({ where: { scheduleId }, orderBy: { plannedAt: 'desc' }, take: 10 }),
@@ -312,6 +313,7 @@ export class ScheduleReadsService {
       tx.scheduleRevision.findMany({ where: { scheduleId }, orderBy: { revision: 'desc' }, take: 50 }),
       tx.scheduleChangeRequest.findMany({ where: { scheduleId, state: 'PENDING' }, orderBy: { createdAt: 'desc' } }),
       scheduleUsageThisMonth(tx, schedule, now),
+      allowedRevisions(tx, [scheduleId]),
     ]);
     const undone = new Map<number, number>();
     for (const r of revisions) if (r.undoOfRevision !== null) undone.set(r.undoOfRevision, r.revision);
@@ -323,7 +325,9 @@ export class ScheduleReadsService {
       recentRuns: runs.map(scheduleRunView),
       findings: findings.map(scheduleFindingView),
       usage,
-      history: revisions.map((r) => scheduleRecordView(schedule.id, schedule.title, r, undone.get(r.revision) ?? null)),
+      history: revisions.map((r) => scheduleRecordView(
+        schedule.id, schedule.title, r, undone.get(r.revision) ?? null, allowedBy.get(`${schedule.id}:${r.revision}`) ?? null,
+      )),
       pendingCards: await scheduleCardViews(tx, ownerId, pending, now, this.gate, readerId),
     };
   }
@@ -414,8 +418,9 @@ export class ScheduleReadsService {
         ? this.prisma.scheduleRun.findFirst({ where: { id: session.scheduleRunId, schedule: { ownerId } } })
         : null,
     ]);
-    const [undoneBy, runStatus] = await Promise.all([
+    const [undoneBy, allowedBy, runStatus] = await Promise.all([
       this.undoneBy(revisions.map((r) => ({ scheduleId: r.scheduleId, revision: r.revision }))),
+      allowedRevisions(this.prisma, [...new Set(revisions.map((r) => r.scheduleId))]),
       run ? this.runStatus(sessionId, run) : null,
     ]);
     return {
@@ -425,7 +430,10 @@ export class ScheduleReadsService {
       change: session.scheduleChangeOpening ? (session.scheduleChangeOpening as unknown as ScheduleChangeOpening) : null,
       cards: requests,
       records: revisions.map((r) =>
-        scheduleRecordView(r.schedule.id, r.schedule.title, r, undoneBy.get(`${r.scheduleId}:${r.revision}`) ?? null)),
+        scheduleRecordView(
+          r.schedule.id, r.schedule.title, r, undoneBy.get(`${r.scheduleId}:${r.revision}`) ?? null,
+          allowedBy.get(`${r.scheduleId}:${r.revision}`) ?? null,
+        )),
     };
   }
 

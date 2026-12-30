@@ -350,7 +350,7 @@ final class ProjectDoneCopyParityTests: XCTestCase {
                        "recorded by Orbit")
         XCTAssertEqual(ProjectDone.provenance(doneBy: nil, acceptedGaps: 0), "recorded by Orbit")
         XCTAssertTrue(web.contains("if (project.doneBy === 'OWNER') {"))
-        XCTAssertTrue(web.contains("return `${t('projects.doneProjectRecordedByYou')} · ${t('projects.doneCountGapsAccepted', { count: String(n) })}`;"),
+        XCTAssertTrue(web.contains("return `${doneRecordedBy(t, decidedBy(project.doneById))} · ${t('projects.doneCountGapsAccepted', { count: String(n) })}`;"),
                       "the owner's provenance drifted")
         XCTAssertTrue(web.contains("return t('projects.doneProjectRecordedByOrbit');"),
                       "Orbit's provenance drifted")
@@ -387,7 +387,7 @@ final class ProjectDoneCopyParityTests: XCTestCase {
             "t('projects.doneOrbitItemsRunning', { count: runningCount }),",
             "t('projects.doneOrbitOpenItems', { count: openItemsCount }),",
             "return t('projects.doneOrbitCheckedLine', {",
-            "...(confirmedAt ? [t('projects.doneOrbitConfirmedOn', { date: confirmedAt })] : []),",
+            "t('projects.doneOrbitConfirmedOnByMember', { name, date: confirmedAt }) : t('projects.doneOrbitConfirmedOn', { date: confirmedAt })]",
         ] {
             XCTAssertTrue(card.contains(part), "the Orbit checked line drifted: no \(part.debugDescription)")
         }
@@ -410,7 +410,7 @@ final class ProjectDoneCopyParityTests: XCTestCase {
         XCTAssertEqual(ProjectDone.checkedLine(AcceptedGap(criterionKey: "c", coordinatorChecked: "main has it",
                                                            evidenceRefs: ["a", "b"])),
                        "main has it · evidence a, b")
-        XCTAssertTrue(card.contains("const state = doneCriterionRowState(criterion, { main }, t);"))
+        XCTAssertTrue(card.contains("const state = doneCriterionRowState(criterion, { main }, t, decidedBy);"))
         // Anyway while a criterion is unmet — and, unasked, while the check found something or
         // has not answered (board 02 ⑤ H).
         XCTAssertTrue(card.contains("(counts && counts.met < counts.criteria)"))
@@ -457,14 +457,14 @@ final class ProjectDoneCopyParityTests: XCTestCase {
 
     func testTheReceiptsSentencesAreTheWebs() throws {
         let card = try flat(Self.card)
-        XCTAssertTrue(card.contains("{title} · {doneProvenance({ doneBy: receipt?.doneBy ?? project.doneBy, acceptedGaps: accepted }, t)}"))
+        XCTAssertTrue(card.contains("{title} · {doneProvenance({ doneBy: receipt?.doneBy ?? project.doneBy, doneById, acceptedGaps: accepted }, t, decidedBy)}"))
         XCTAssertTrue(card.contains("{receiptDate ? ` · ${receiptDate}` : ''}"))
-        XCTAssertTrue(card.contains("? `${t('projects.doneCardReceipt')}${receiptDateTime ? ` · ${receiptDateTime}` : ''}`"),
+        XCTAssertTrue(card.contains("? `${recorder ? t('projects.doneCardReceiptByMember', { name: recorder }) : t('projects.doneCardReceipt')}${receiptDateTime ? ` · ${receiptDateTime}` : ''}`"),
                       "the owner's receipt line drifted")
         XCTAssertTrue(card.contains(": `${t('projects.doneCardThisProjectIsDone')} · ${t('projects.doneProjectRecordedByOrbit')}`}"),
                       "Orbit's receipt line drifted")
         XCTAssertTrue(card.contains("{projectDoneReceiptTally(counts, accepted.length, mainBranchName(project.integration?.upstreamRef), t)}"))
-        XCTAssertTrue(card.contains("<summary>{t('projects.doneCardSeeAccepted')}</summary>"))
+        XCTAssertTrue(card.contains("<summary>{t(recorder ? 'projects.doneCardSeeAcceptedByMember' : 'projects.doneCardSeeAccepted')}</summary>"))
         XCTAssertTrue(card.contains("{t('projects.doneCardReopen')}"))
 
         let utc = TimeZone(identifier: "UTC")!
@@ -507,7 +507,7 @@ final class ProjectDoneCopyParityTests: XCTestCase {
             "waiting.length > 0 && !coordinatorOnIt && onAskCoordinator ?",
             "{t('projects.doneWhyAskCoordinator')}",
             "{waiting.length > 0 && coordinatorOnIt ? <span className=\"project-why-status\">{t('projects.doneWhyCoordinatorIsOnIt')}</span> : null}",
-            "{project.doneBy === 'OWNER' ? t('projects.doneProjectRecordedByYou') : t('projects.doneProjectRecordedByOrbit')}",
+            "{project.doneBy === 'OWNER' ? doneRecordedBy(t, decidedBy(project.doneById)) : t('projects.doneProjectRecordedByOrbit')}",
         ] {
             XCTAssertTrue(card.contains(part), "the Why-not-done card drifted: no \(part.debugDescription)")
         }
@@ -721,9 +721,9 @@ final class ProjectDoneCopyParityTests: XCTestCase {
         XCTAssertEqual(ProjectPage.actionLabel(.review), "Review")
 
         let page = try flat(Self.page)
-        XCTAssertTrue(page.contains("<span className=\"project-row-done-provenance\">{doneProvenance(p, t)}</span>"),
+        XCTAssertTrue(page.contains("<span className=\"project-row-done-provenance\">{doneProvenance(p, t, decidedBy)}</span>"),
                       "the projects list no longer says who recorded a done project")
-        XCTAssertTrue(page.contains("<span className=\"project-done-provenance\">{doneProvenance(p, t)}</span>"),
+        XCTAssertTrue(page.contains("<span className=\"project-done-provenance\">{doneProvenance(p, t, decidedBy)}</span>"),
                       "the project page no longer says who recorded it done")
         XCTAssertTrue(page.contains("{projectDoneCopy(t).readyToClose}</Badge>"),
                       "the project page no longer says Ready to close beside its status")

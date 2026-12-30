@@ -1,7 +1,9 @@
-import { useQuery } from '@tanstack/react-query';
+import { QueryClient, QueryClientContext, useQuery } from '@tanstack/react-query';
+import { useContext } from 'react';
 import { api, ApiError, tokenUserId, type ApprovalInfo, type SessionListItem } from '../api';
 import { ACCOUNT_HEADER, useTeam, type Account, type AccountRole } from './accounts';
 import { routeId } from './idCodec';
+import { useLocale } from './locale';
 import type { OpenListAnswer } from './openListDelta';
 import { sessionNeedsOwner } from './sessionGrouping';
 
@@ -132,16 +134,40 @@ export const isMe = (userId: string | null | undefined): boolean => !!userId && 
 export const waitsOnAnother = (work: WorkAccess): boolean =>
   !!work.visibility && !!work.responsibleId && !work.handedOverToOwners && !isMe(work.responsibleId);
 
+/** For a receipt drawn on its own, outside the app that reads the server: it knows no members. */
+const NO_CLIENT = new QueryClient();
+
 /** The people of the team on screen, to put a name to an id. Empty in a personal account, which has one. */
 export function useTeamPeople(): { members: TeamMember[]; nameOf: (userId: string | null | undefined) => string | null } {
   const team = useTeam();
-  const members = useQuery({ ...teamMembersQuery(), enabled: !!team }).data?.members ?? [];
+  const client = useContext(QueryClientContext) ?? NO_CLIENT;
+  const members = useQuery({ ...teamMembersQuery(), enabled: !!team }, client).data?.members ?? [];
   return {
     members,
     nameOf: (userId) => {
       const member = userId ? members.find((each) => routeId(each.userId) === routeId(userId)) : undefined;
       return member ? member.name || member.email : null;
     },
+  };
+}
+
+/**
+ * Whom a record of a decision names: null when it was the reader, or in a personal account, where the sentence says
+ * "you"; else the words for the member who decided, for the sentence's `ByMember` twin.
+ */
+export type DecidedBy = (userId: string | null | undefined) => string | null;
+/** Everything was decided by the reader: a personal account, and the sentences' own default. */
+export const DECIDED_BY_READER: DecidedBy = () => null;
+
+export function useDecidedBy(): DecidedBy {
+  const { t } = useLocale();
+  const team = useTeam();
+  const { members, nameOf } = useTeamPeople();
+  if (!team) return DECIDED_BY_READER;
+  return (userId) => {
+    if (isMe(userId)) return null;
+    if (!userId) return t('sessions.deciderMember');
+    return nameOf(userId) ?? t(members.length > 0 ? 'sessions.deciderFormerMember' : 'sessions.deciderAnotherMember');
   };
 }
 

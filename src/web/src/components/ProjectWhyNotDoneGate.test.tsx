@@ -42,7 +42,7 @@ const WHY_NOT_DONE_NOT_MET = 'not met';
  * lane. The native clients hold the same rule and words (`ProjectWhyNotDoneGateTests.swift`,
  * `ProjectDoneConversationTests.swift`, `ProjectDoneCopyParityTests.swift`).
  */
-vi.mock('../api', () => ({ api: vi.fn() }));
+vi.mock('../api', () => ({ api: vi.fn(), tokenUserId: () => null }));
 
 const PROJECT = '34Y7My8sqhKLWtmCQYv1l';
 

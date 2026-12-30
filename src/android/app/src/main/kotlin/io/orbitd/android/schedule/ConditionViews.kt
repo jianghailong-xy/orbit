@@ -30,6 +30,7 @@ import io.orbitd.android.core.schedule.ConditionWaitingItem
 import io.orbitd.android.core.schedule.ScheduleDisplay
 import io.orbitd.android.core.schedule.StartWhenCardLines
 import io.orbitd.android.core.schedule.TaskStartWhenView
+import io.orbitd.android.teams.LocalAccounts
 import java.time.Instant
 import kotlinx.coroutines.launch
 
@@ -54,7 +55,7 @@ fun ConditionCommandBox(command: String) {
 fun ConditionBlocks(condition: ConditionView, timezone: String, now: Instant) {
     val l10n = LocalOrbitL10n.current
     val block = ConditionDisplay.conditionBlock(condition, now, l10n)
-    val checks = ConditionDisplay.checksBlock(condition, timezone, l10n)
+    val checks = ConditionDisplay.checksBlock(condition, timezone, l10n, LocalAccounts.current.reader)
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Box(Modifier.testTag("condition-block")) {

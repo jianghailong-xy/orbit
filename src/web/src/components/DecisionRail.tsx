@@ -255,6 +255,8 @@ export interface RecordedDecisionRow {
   decidedAt: string;
   /** USER when the owner pressed the card; AGENT when a run of this session called the door. */
   decidedByType: string;
+  /** Who that was, under USER. */
+  decidedById?: string | null;
 }
 
 /** The strip's own name, for the reader of a screen reader and for a test asking "is it there". */

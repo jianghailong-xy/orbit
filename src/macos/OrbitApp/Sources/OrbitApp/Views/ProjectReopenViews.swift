@@ -194,7 +194,7 @@ struct ProjectReopenCardView: View {
     }
 
     private func folded(symbol: String, tint: Color) -> some View {
-        let by = appModel.byAnother(request, l10n)
+        let by = appModel.endedBy(request, l10n)
         return VStack(alignment: .leading, spacing: 4) {
             #if os(macOS)
             Text((request.state == .done ? ProjectReopenCopy.reopenedLine(request, l10n: l10n) : ProjectReopenCopy.outcomeLine(request, l10n: l10n)) + by)

@@ -117,6 +117,7 @@ export interface ProjectCrossingRow {
   reason: string | null;
   requestedAt: string;
   decidedAt: string | null;
+  decidedByUserId?: string | null;
   expiresAt: string | null;
   /** `title` and `reason` in the owner's language (Settings › Translation), while PENDING; absent until
    *  translated, on every crossing translation is off for, and from an older server. */

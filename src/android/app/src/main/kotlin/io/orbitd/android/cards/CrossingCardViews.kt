@@ -36,6 +36,7 @@ import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.projects.CrossingReceipt
 import io.orbitd.android.projects.ProjectCrossings
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.translation.CardTranslationFoot
 import io.orbitd.android.ui.LocalOrbitColors
 
@@ -97,7 +98,7 @@ fun CrossingCardView(asked: CrossingBatch, state: CrossingCardStore.State, onDec
     var expanded by rememberSaveable(batch.id) { mutableStateOf(false) }
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val line = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
-    val receipt = state.receipt(batch, l10n)
+    val receipt = state.receipt(batch, l10n, LocalAccounts.current.reader)
     Column(Modifier.fillMaxWidth().testTag(batch.id)
         .background(MaterialTheme.colorScheme.surfaceVariant, shape).border(1.dp, line, shape).clip(shape)) {
         Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }

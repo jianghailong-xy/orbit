@@ -23,6 +23,7 @@ import {
   type SentToCoordinatorRow,
 } from './DecisionRail';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
+import { useDecidedBy } from '../lib/teamAccount';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -1088,7 +1089,9 @@ export function EvidenceDecisionReceipt({ decided }: { decided: RecordedDecision
   const facts = answered ? receiptFacts(answered.evidence) : null;
   const isConfirm = decided.decision === 'CONFIRM';
   const taskPublic = routeId(decided.taskId);
-  const byWho = t(decided.decidedByType === 'AGENT' ? 'projects.evidenceReceiptByAgent' : 'projects.evidenceReceiptByYou');
+  const name = useDecidedBy()(decided.decidedById);
+  const byWho = decided.decidedByType === 'AGENT' ? t('projects.evidenceReceiptByAgent')
+    : name ? t('projects.evidenceReceiptByMember', { name }) : t('projects.evidenceReceiptByYou');
   const noteLabel = t(isConfirm ? 'projects.evidenceReceiptNoteLabel' : 'projects.evidenceReceiptReasonLabel');
   return (
     <div

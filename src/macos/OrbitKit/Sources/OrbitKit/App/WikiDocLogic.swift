@@ -368,9 +368,11 @@ public enum WikiDocLogic {
         }
     }
 
-    private static func withdrawClause(_ reason: WikiDocWithdrawReason, _ l10n: OrbitL10n) -> String {
+    /// A rejection keeps nobody, so in a team it says "a member".
+    private static func withdrawClause(_ reason: WikiDocWithdrawReason, _ l10n: OrbitL10n, _ reader: TeamAccounts.Reader?) -> String {
         switch reason {
-        case .rejected: return l10n.t(OrbitL10n.Wiki.withdrawRejected)
+        case .rejected: return l10n.decided(OrbitL10n.Wiki.withdrawRejected, OrbitL10n.Wiki.withdrawRejectedByMember,
+                                            by: reader?.decidedBy(nil, l10n: l10n))
         case .retired: return l10n.t(OrbitL10n.Wiki.withdrawRetired)
         case .superseded: return l10n.t(OrbitL10n.Wiki.withdrawSuperseded)
         case .anchorChanged: return l10n.t(OrbitL10n.Wiki.withdrawAnchorChanged)
@@ -392,7 +394,8 @@ public enum WikiDocLogic {
 
     /// Why a marked sentence wears its mark (`wikiMarkNote`).
     public static func markNote(_ sentence: WikiDocSentence, section: WikiDocSection, doc: WikiDoc,
-                                timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> MarkNote? {
+                                timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en),
+                                reader: TeamAccounts.Reader? = nil) -> MarkNote? {
         let number = section.number ?? 0
         switch mark(sentence) {
         case .unsourced?:
@@ -422,7 +425,7 @@ public enum WikiDocLogic {
             let entry = (doc.entries ?? []).first { $0.id == withdrawn.entryId }
             let name = entry.map { "「\($0.title)」" } ?? l10n.t(OrbitL10n.Wiki.anEntryQuoteFallback)
             let day = withdrawn.at.flatMap { WikiModeLogic.monthDay($0, timeZone: timeZone, l10n: l10n) }
-            let clause = withdrawClause(withdrawn.reason, l10n)
+            let clause = withdrawClause(withdrawn.reason, l10n, reader)
             let text = day.map {
                 l10n.t(OrbitL10n.Wiki.markWithdrawnEntryOn, ["name": .text(name), "clause": .text(clause), "day": .text($0), "section": .number(number)])
             } ?? l10n.t(OrbitL10n.Wiki.markWithdrawnEntry, ["name": .text(name), "clause": .text(clause), "section": .number(number)])
@@ -647,9 +650,11 @@ public enum WikiDocLogic {
     // MARK: the entries under the document
 
     /// What happened to a via entry that left the wiki (`wikiViaEntryStatus`).
-    public static func viaEntryStatus(_ entry: WikiDocViaEntry, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+    public static func viaEntryStatus(_ entry: WikiDocViaEntry, l10n: OrbitL10n = OrbitL10n(.en),
+                                      reader: TeamAccounts.Reader? = nil) -> String? {
         switch entry.status {
-        case .rejected?: return l10n.t(OrbitL10n.Wiki.viaRejectedByYou)
+        case .rejected?: return l10n.decided(OrbitL10n.Wiki.viaRejectedByYou, OrbitL10n.Wiki.viaRejectedByMember,
+                                             by: reader?.decidedBy(nil, l10n: l10n))
         case .retired?: return l10n.t(OrbitL10n.Wiki.viaRetired)
         case .superseded?: return l10n.t(OrbitL10n.Wiki.viaSuperseded)
         default: return nil
@@ -657,7 +662,8 @@ public enum WikiDocLogic {
     }
 
     /// A via entry that left the wiki, under its title (`wikiViaEntryNote`): what happened, and what that did.
-    public static func viaEntryNote(_ entry: WikiDocViaEntry, doc: WikiDoc, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+    public static func viaEntryNote(_ entry: WikiDocViaEntry, doc: WikiDoc, l10n: OrbitL10n = OrbitL10n(.en),
+                                    reader: TeamAccounts.Reader? = nil) -> String? {
         var withdrawn: [Int] = []
         var count = 0
         for section in doc.sections ?? [] {
@@ -668,7 +674,7 @@ public enum WikiDocLogic {
                 }
             }
         }
-        var parts = viaEntryStatus(entry, l10n: l10n).map { [$0] } ?? []
+        var parts = viaEntryStatus(entry, l10n: l10n, reader: reader).map { [$0] } ?? []
         if count == 1 { parts.append(l10n.t(OrbitL10n.Wiki.viaSentenceWithdrawn, ["sections": .text(WikiDocCopy.sectionList(withdrawn, l10n: l10n))])) }
         else if count > 1 { parts.append(l10n.t(OrbitL10n.Wiki.viaSentencesWithdrawn, ["sections": .text(WikiDocCopy.sectionList(withdrawn, l10n: l10n))])) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")

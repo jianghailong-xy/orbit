@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useRef, useState, type JSX } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
-import type { OwnerRequest } from '../lib/ownerRequests';
+import { endedBy, type OwnerRequest } from '../lib/ownerRequests';
 import { useLocale } from '../lib/locale';
 import { meQuery, type Me } from '../lib/queries';
 import {
@@ -22,6 +22,7 @@ import { OwnerRequestDetails } from './OwnerRequestDetails';
 import { Alert } from './ui/Alert';
 import { Textarea } from './ui/Textarea';
 import './SettingsChange.css';
+import { useDecidedBy } from '../lib/teamAccount';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -186,6 +187,7 @@ function ChangeRow({ entry }: { entry: SettingsChangeEntry }): JSX.Element {
 export function SettingsChangeFolded({ request }: { request: OwnerRequest }): JSX.Element {
   const { t } = useLocale();
   const COPY = useMemo(() => settingsChangeCopy(t), [t]);
+  const by = endedBy(request, t, useDecidedBy());
   const qc = useQueryClient();
   const me = useQuery({ ...meQuery(), enabled: request.state === 'DONE' });
   const changes = settingsChangesOf(request.payload);
@@ -204,14 +206,14 @@ export function SettingsChangeFolded({ request }: { request: OwnerRequest }): JS
   if (request.state === 'DECLINED') {
     return (
       <div className="settings-change-folded is-declined" id={`owner-request-${request.id}`} data-kind="SETTINGS_CHANGE">
-        <span>{COPY.declined}</span>
+        <span>{[COPY.declined, by].filter(Boolean).join(' · ')}</span>
         <OwnerRequestDetails><SettingsChangeAsked request={request} /></OwnerRequestDetails>
       </div>
     );
   }
   return (
     <div className="settings-change-folded is-done" id={`owner-request-${request.id}`} data-kind="SETTINGS_CHANGE">
-      <span>{COPY.changed(changes.length)}</span>
+      <span>{[COPY.changed(changes.length), by].filter(Boolean).join(' · ')}</span>
       {undo.isSuccess ? (
         <>
           <span className="settings-change-sep" aria-hidden="true">·</span>
