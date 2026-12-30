@@ -313,6 +313,7 @@ model User {
   personalAccount  Account?   @relation("PersonalAccountUser")
   accountMemberships      AccountMember[] @relation("AccountMemberUser") // the accounts this user is in, their own included (2342)
   accountMembershipsAdded AccountMember[] @relation("AccountMemberAddedBy") // the members this user added
+  billingEntries        BillingEntry[] // the amounts this administrator granted and adjusted (2489)
   feishuMembers           FeishuMember[] // this user's Feishu identity in each team's app (2370)
   accountInvitesSent      AccountInvite[] @relation("AccountInviteInvitedBy") // the team invitations this user sent (2356)
   accountInvitesAccepted  AccountInvite[] @relation("AccountInviteAcceptedBy") // and those they accepted
@@ -615,6 +616,15 @@ enum BillingCurrency {
   @@map("billing_currency")
 }
 
+/// Why an account's balance changed (docs/account-balance-design.md §6.1, migration 2489).
+enum BillingEntryKind {
+  GRANT
+  CHARGE
+  ADJUSTMENT
+
+  @@map("billing_entry_kind")
+}
+
 enum AccountRole {
   OWNER
   ADMIN
@@ -792,7 +802,7 @@ model Account {
 }
 
 /// How an account is billed (docs/account-balance-design.md §6.1, migration 2488), made when an administrator starts its
-/// first plan and read only while ORBIT_BILLING_ENABLED is on. Amounts are whole millionths of the currency. Erasing the
+/// first plan or first changes its balance, and read only while ORBIT_BILLING_ENABLED is on. Amounts are whole millionths of the currency. Erasing the
 /// account clears `accountId` and leaves the row and its periods, which then name nobody.
 model BillingAccount {
   id             String          @id @default(uuid(7)) @db.Uuid
@@ -804,6 +814,7 @@ model BillingAccount {
 
   account Account?        @relation(fields: [accountId], references: [id], onDelete: SetNull)
   periods BillingPeriod[]
+  entries BillingEntry[]
 
   @@map("billing_account")
 }
@@ -831,12 +842,40 @@ model BillingPeriod {
   coreHourPriceMicros BigInt          @map("core_hour_price_micros")
   // An administrator's period, which the renewal job follows with the next. False once it has, or once the plan was ended.
   renews              Boolean
+  // When its last charge was written, 72 hours after it ended (2489). Nothing is charged for it after that.
+  closedAt            DateTime?       @map("closed_at") @db.Timestamptz(3)
   createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
 
   billingAccount BillingAccount @relation(fields: [billingAccountId], references: [id], onDelete: Cascade)
 
   @@unique([billingAccountId, startsAt])
   @@map("billing_period")
+}
+
+/// One change to an account's balance, which is the sum of these and is stored nowhere (docs/account-balance-design.md §6.1,
+/// migration 2489). Append-only: the trigger `billing_entry_append_only` refuses a delete and any update but the one that
+/// erases the account, which clears who acted and what they wrote. `billing_entry_cause_chk` lives only in the migration.
+model BillingEntry {
+  id               String           @id @default(uuid(7)) @db.Uuid
+  billingAccountId String           @map("billing_account_id") @db.Uuid
+  kind             BillingEntryKind
+  // Whole millionths of `currency`, signed as they change the balance: a CHARGE is negative, and positive when it gives back.
+  amountMicros     BigInt           @map("amount_micros")
+  currency         BillingCurrency
+  // A CHARGE's cause: the period (history, no foreign key) and the moment its extra usage is charged through.
+  periodId         String?          @map("period_id") @db.Uuid
+  through          DateTime?        @db.Timestamptz(3)
+  // A GRANT's or an ADJUSTMENT's cause: why, and the administrator who made it.
+  reason           String?
+  actorId          String?          @map("actor_id") @db.Uuid
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  billingAccount BillingAccount @relation(fields: [billingAccountId], references: [id], onDelete: Restrict)
+  actor          User?          @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@unique([billingAccountId, periodId, through])
+  @@index([actorId])
+  @@map("billing_entry")
 }
 
 /// A person in an account, and their role there (docs/team-design.md §4, migration 2342). A PERSONAL account has one:

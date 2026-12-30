@@ -19,9 +19,9 @@ import { sandboxWorld } from '../test-support/sandbox-world';
 
 const URL_ = process.env.COORDINATOR_PG_URL;
 const UP = readFileSync(join(__dirname, '..', '..', 'prisma', 'migrations', '2488_billing_accounts_and_periods', 'migration.sql'), 'utf8');
-/** The database as 2486 left it. */
+/** The database as 2486 left it: 2489's table, which names 2488's, goes first. */
 const BACK = `
-  DROP TABLE billing_period, billing_account;
+  DROP TABLE billing_entry, billing_period, billing_account;
   DROP TYPE billing_currency;
   ALTER TABLE managed_sandbox DROP CONSTRAINT managed_sandbox_allowance_hold_chk, ADD CONSTRAINT managed_sandbox_allowance_hold_chk
     CHECK (allowance_hold IS NULL OR (state = 'QUEUED' AND allowance_hold IN ('RUNNING', 'CORE_HOURS', 'MEMBER_CAP')))`;
