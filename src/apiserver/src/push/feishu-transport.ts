@@ -15,6 +15,7 @@ import {
   type FeishuCard,
   type FeishuCardContext,
 } from '../feishu/cards/feishu-cards';
+import { feishuAnsweredChain } from '../feishu/feishu-answered-chain';
 import { FeishuAppService } from '../feishu/feishu-app.service';
 import { feishuOpenIdOf } from '../feishu/feishu-member';
 import { resolveFeishuLocale } from '../feishu/feishu-locale';
@@ -290,6 +291,25 @@ export class FeishuTransport {
       return await this.pump(rows[0]!.id, target, spec);
     } catch (err) {
       this.log.warn(`feishu ${spec.kind} card failed: ${(err as Error).message}`);
+      return false;
+    }
+  }
+
+  /**
+   * Whether this person reads why the session failed in their direct chat already (feishu-failures.ts), so a card would
+   * say it twice. In a team that chat is whoever's wrote to the session from Feishu last. Never throws.
+   */
+  async failureToldInChat(target: FeishuTarget, sessionId: string): Promise<boolean> {
+    try {
+      if (!(await feishuAnsweredChain(this.prisma, target.ownerId, sessionId))?.own) return false;
+      if (!target.personId) return true;
+      const spoke = await this.prisma.conversationTurn.findFirst({
+        where: { sessionId, OR: [{ clientTurnId: { startsWith: 'feishu:' } }, { clientTurnId: `initial-${sessionId}` }] },
+        orderBy: { seq: 'desc' }, select: { sentById: true },
+      });
+      return spoke?.sentById === target.personId;
+    } catch (err) {
+      this.log.warn(`feishu failure card check failed: ${(err as Error).message}`);
       return false;
     }
   }

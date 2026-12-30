@@ -21,3 +21,20 @@ public enum IPadRightSidebarWidth {
         return Swift.min(Swift.max(wanted, allowed.lowerBound), allowed.upperBound)
     }
 }
+
+/// The swipe left from the right edge of the iPad's conversation that opens its right sidebar.
+public enum IPadRightSidebarEdgeSwipe {
+    /// How far in from the pane's right edge a touch may land, as wide as the back swipe's strip.
+    public static let edgeWidth = RowSwipeGeometry.backSwipeEdgeWidth
+    /// How far left the finger goes before the sidebar opens.
+    public static let openDistance = 40.0
+
+    public static func starts(x: Double, paneWidth: Double) -> Bool {
+        x <= paneWidth && x >= paneWidth - edgeWidth
+    }
+
+    /// Only a drag that goes left more than it goes up or down.
+    public static func begins(velocityX: Double, velocityY: Double) -> Bool {
+        velocityX < 0 && abs(velocityX) > abs(velocityY)
+    }
+}

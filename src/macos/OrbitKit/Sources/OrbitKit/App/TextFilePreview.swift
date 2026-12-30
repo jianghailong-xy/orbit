@@ -62,7 +62,7 @@ public struct TextFilePreview: Equatable, Sendable {
     }
 
     private static let htmlExtensions: Set<String> = ["html", "htm"]
-    private static let markdownExtensions: Set<String> = ["md", "markdown", "mdown", "mkd", "mkdn"]
+    static let markdownExtensions: Set<String> = ["md", "markdown", "mdown", "mkd", "mkdn"]
 
     // Some binary containers have an ASCII header, so UTF-8 decoding alone is not enough.
     private static let nonTextExtensions: Set<String> = [
