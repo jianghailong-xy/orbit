@@ -261,6 +261,38 @@ class OwnerRequestCardTest {
         tag(id, "outcome").assertTextEquals("Declined: “The records are not ready yet”")
     }
 
+    /** WIKI_CREATE (web `OwnerRequestCard`): the decline names what it is about — the repository, or the workspace when there is
+     * none — in the reader's language, and sends the same words in English. */
+    @Test fun theWikiCardsDeclineNamesTheRepositoryOrTheWorkspace() {
+        val cases = listOf(Triple("01a0d6a9-d763-70e1-b4cf-8793e971b511", "github.com/acme/app", Sessions.ownerRequestWikiNotHere to "Not for this repository"),
+            Triple("01a0d6a9-d763-70e1-b4cf-8793e971b512", null, Sessions.ownerRequestWikiNotThisWorkspace to "Not for this workspace"))
+        cases.forEach { (id, repository, _) ->
+            fixture.hold(JsonObject(OwnerRequestFixture.confirm() + buildJsonObject {
+                put("id", id); put("kind", OwnerRequests.WIKI_CREATE); put("title", "Create a wiki?"); put("repoUrlNorm", repository); put("workspaceId", "ws1")
+            }))
+        }
+        store.load(OwnerRequestStore.OPEN, OwnerRequestStore.ALL)
+        compose.waitUntil(10_000) { store.state.value.list(OwnerRequestStore.ALL).size == 6 && store.state.value.open.size == 6 }
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        var language by mutableStateOf(OrbitL10n(UiLanguage.EN))
+        only = cases[0].first
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(LocalOrbitL10n provides language) { OrbitTheme(darkTheme = false) { Conversation(only) } }
+        }
+        cases.forEach { (id, _, words) ->
+            only = id
+            language = OrbitL10n(UiLanguage.EN)
+            compose.waitForIdle()
+            compose.onNodeWithTag("owner-request:$id:decline").assertTextEquals(words.second)
+            language = zh
+            compose.waitForIdle()
+            compose.onNodeWithTag("owner-request:$id:decline").assertTextEquals(zh.t(words.first)).performClick()
+            posted("/api/owner-requests/$id/decline")
+            assertEquals(buildJsonObject { put("reason", words.second) },
+                Json.parseToJsonElement(fixture.posts().single { it.path == "/api/owner-requests/$id/decline" }.body))
+        }
+    }
+
     @Test fun theKeyIsAPasswordFieldClearedOnSubmitAndSentOnce() {
         val id = OwnerRequestFixture.SECRET_ID
         show(id)

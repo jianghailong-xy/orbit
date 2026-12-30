@@ -587,7 +587,7 @@ private fun WikiCreateFacts(request: OwnerRequest, store: OwnerRequestStore, tag
 
 /** WIKI_CREATE's three answers (design §3.6): Create wiki, which makes it with the card's settings; Change settings…, the Create wiki
  * form on the asking workspace — a wiki made there settles the card too, so the requests are read again; and Not for this
- * repository, a decline after which the repository is never asked about again (D4). */
+ * repository — or, with none, Not for this workspace — a decline after which it is never asked about again (D4). */
 @Composable
 private fun WikiCreateActions(request: OwnerRequest, store: OwnerRequestStore, tag: String, enabled: Boolean, focus: FocusRequester,
     chat: (() -> Unit)?, press: (suspend io.orbitd.android.core.cards.OwnerRequestsApi.() -> OwnerRequest) -> Unit) {
@@ -599,8 +599,10 @@ private fun WikiCreateActions(request: OwnerRequest, store: OwnerRequestStore, t
         }
         OutlinedButton(onClick = { changing = true }, Modifier.testTag("$tag:change-settings"), enabled = enabled) { Text(l10n.t(Sessions.ownerRequestWikiChangeSettings)) }
         chat?.let { OutlinedButton(onClick = it, Modifier.testTag("$tag:chat")) { Text(l10n.t(Sessions.ownerRequestChat)) } }
-        TextButton(onClick = { press { decline(request.id, WikiCreateCardCopy.notHere) } }, Modifier.testTag("$tag:decline"), enabled = enabled) {
-            Text(l10n.t(Sessions.ownerRequestWikiNotHere))
+        val onRepository = !request.repoUrlNorm.isNullOrEmpty()
+        TextButton(onClick = { press { decline(request.id, if (onRepository) WikiCreateCardCopy.notHere else WikiCreateCardCopy.notThisWorkspace) } },
+            Modifier.testTag("$tag:decline"), enabled = enabled) {
+            Text(if (onRepository) l10n.t(Sessions.ownerRequestWikiNotHere) else WikiCreateCardCopy.notThisWorkspace(l10n))
         }
     }
     if (changing) {

@@ -170,7 +170,7 @@ class WikiStartLogicTest {
         assertEquals(workspaces.fstrings("inOrder"), WikiStartLogic.choicesInOrder(choices).map { it.id })
     }
 
-    @Test fun theyAreGroupedByRepositoryAndOneWithNoneIsLeftOut() {
+    @Test fun theyAreGroupedByRepositoryAndOneWithNoneIsInNoGroup() {
         assertEquals(workspaces.farr("groups").map { it.jsonObject }.map { it.fstr("repository") to it.fstrings("choices") },
             WikiStartLogic.repositoryGroups(choices).map { group -> group.repository to group.choices.map { it.id } })
     }
@@ -213,6 +213,16 @@ class WikiStartLogicTest {
         // With no wiki named, no group has one: the form of an account's first wiki is unchanged.
         assertTrue(WikiStartLogic.repositoryGroups(choices).none { it.hasWiki })
         assertEquals(WikiStartLogic.repositoryGroups(choices).flatMap { it.choices }, WikiStartLogic.createOffered(WikiStartLogic.repositoryGroups(choices)))
+    }
+
+    /** The web's `wikiFolderChoices`: in the order offered, one in a wiki in use greyed whichever way its id is spelled. */
+    @Test fun aWorkspaceWithNoRepositoryIsOfferedUnlessItIsInAWiki() {
+        assertEquals(listOf("no" to false), WikiStartLogic.folderChoices(choices).map { it.choice.id to it.hasWiki })
+        val uuid = "01a0cca7-8609-70ed-a0e2-d4b55b832b99"
+        val folders = listOf(WikiWorkspaceChoice("off", "a", null, null, false), WikiWorkspaceChoice(wikiPublicId(uuid), "b", null, null, true),
+            WikiWorkspaceChoice("c", "c", null, null, true), WikiWorkspaceChoice("r", "r", "github.com/a/b", "https://github.com/a/b", true))
+        assertEquals(listOf(wikiPublicId(uuid) to true, "c" to false, "off" to false),
+            WikiStartLogic.folderChoices(folders, listOf(uuid, "r")).map { it.choice.id to it.hasWiki })
     }
 
     @Test fun theFormOpensOnlyOnARepositoryWithNoWiki() {
@@ -289,6 +299,7 @@ class WikiStartLogicTest {
         listOf(
             "wiki.startReadsFrom",
             "wiki.createRepositoryNote",
+            "wiki.createFolderNote",
             "wiki.startDraftQueued",
             "wiki.startDraftingSoon",
             "wiki.startDraftingAttempt",
@@ -298,6 +309,8 @@ class WikiStartLogicTest {
         assertEquals("Reads from orbit-ws01", WikiStartCopy.readsFrom("orbit-ws01"))
         assertEquals("This wiki will describe acme/app. The server reads the repository through this workspace’s runner.",
             WikiStartCopy.createRepositoryNote("acme/app"))
+        assertEquals("No repository", WikiStartCopy.createNoRepository)
+        assertTrue(WikiStartCopy.createFolderNote.startsWith("This workspace has no repository, so this wiki will describe its folder."))
         assertEquals("Draft queued · ${WikiPlanCopy.queuedText}.", WikiStartCopy.draftQueued)
         assertEquals("Drafting the plan · ${WikiPlanCopy.writingSoon}", WikiStartCopy.draftingSoon)
         assertEquals("Drafting the plan · attempt 7 of 8 · started 2m ago", WikiStartCopy.drafting(7, 8, "2m ago"))
