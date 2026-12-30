@@ -1131,7 +1131,7 @@ test('running sandboxes, hosted services and unstarted-team Cloud Machines under
 
     const realNote = w.lifecycle.note.bind(w.lifecycle);
     let threwForFirst = false;
-    w.lifecycle.note = (async (row: Pick<ManagedSandbox, 'id'>, data: Parameters<typeof realNote>[1]) => {
+    w.lifecycle.note = (async (row: Parameters<typeof realNote>[0], data: Parameters<typeof realNote>[1]) => {
       if (!threwForFirst && row.id === sbFailOnce.id && 'failure' in data) {
         threwForFirst = true;
         throw new Error('simulated note failure on first sandbox');
@@ -1173,7 +1173,7 @@ test('running sandboxes, hosted services and unstarted-team Cloud Machines under
     const singleSb = await startSandbox(singleFaultAcct, singleFaultSess);
     await burn(singleFaultAcct, coreHours(105));
     let singleThrew = false;
-    w.lifecycle.note = (async (row: Pick<ManagedSandbox, 'id'>, data: Parameters<typeof realNote>[1]) => {
+    w.lifecycle.note = (async (row: Parameters<typeof realNote>[0], data: Parameters<typeof realNote>[1]) => {
       if (!singleThrew && row.id === singleSb.id && 'failure' in data) {
         singleThrew = true;
         throw new Error('simulated note failure on sole sandbox');
