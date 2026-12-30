@@ -44,8 +44,10 @@ internal object AssistantFake {
         "results":${if (state == "collecting") "[]" else """[{"name":"runner-log","label":"Runner log","lines":["connected","session s1 started"]},
             {"name":"engine-status","engine":"CLAUDE","label":"Engine status · Claude Code","facts":{"signedIn":true,"version":"2.1.0"}}]"""}}"""
     const val REPORT_CARD = """{"kind":"send-feedback","feedbackId":"f1","feedback":"bug","title":"Recaps stop","report":"What I did\nOpened a session."}"""
-    fun report(sent: Boolean = false, updates: String = "", title: String = "Recaps stop") = """{"id":"f1","state":"${if (sent) "sent" else "offered"}","feedback":"bug","title":"$title",
-        "report":"What I did\nOpened a session.","attachmentIds":["i1"],"receivable":true,"sentAt":${if (sent) "\"$AT\"" else "null"},"status":${if (sent) "\"new\"" else "null"},"updates":[$updates]}"""
+    fun report(sent: Boolean = false, updates: String = "", title: String = "Recaps stop", id: String = "f1", status: String = "new") = """{"id":"$id","state":"${if (sent) "sent" else "offered"}","feedback":"bug","title":"$title",
+        "report":"What I did\nOpened a session.","attachmentIds":["i1"],"receivable":true,"sentAt":${if (sent) "\"$AT\"" else "null"},"status":${if (sent) "\"$status\"" else "null"},"updates":[$updates]}"""
+    fun update(id: String, note: String?, read: Boolean, status: String? = null) = """{"id":"$id","note":${note?.let { "\"$it\"" }},"status":${status?.let { "\"$it\"" }},
+        "by":"Sam","agent":true,"at":"$AT","read":$read}"""
     fun row(id: String, title: String, outcome: String = "answered") = """{"id":"$id","title":"$title","origin":"Machines","outcome":"$outcome","createdAt":"2026-12-28T10:12:00Z","sentTo":null}"""
 
     private fun conversation() = """{"id":"q1","title":"First","page":$page,"status":"$status","messages":[$messages],${draft?.let { """"draft":"$it",""" } ?: ""}
@@ -79,6 +81,7 @@ internal object AssistantFake {
             "help/ask/q1/stuck" -> ok("""{"admin":${admin?.let { """{"name":"$it"}""" } ?: "null"},"sentToAdmin":${sentTo?.let { """{"adminName":"$it","at":"$AT"}""" } ?: "null"}}""")
             "help/ask/q1/admin" -> { sentTo = admin; ok("""{"taskId":"t1","adminName":"$admin","at":"$AT"}""") }
             "help/feedback" -> ok("")
+            "help/ask/q1/feedback/f2" -> { feedback = report() + "," + report(sent = true, id = "f2"); ok(conversation()) }
             else -> if (path.endsWith("/read")) ok("") else ApiResponse(404, """{"message":"no such route: $path"}""".encodeToByteArray())
         }
     }

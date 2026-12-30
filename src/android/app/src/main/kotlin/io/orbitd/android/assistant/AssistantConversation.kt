@@ -105,16 +105,17 @@ private fun Exchange(store: AssistantStore, conversation: AssistantConversation,
         checks.forEach { check -> key(check.id) { CheckCard(store, id, check, busy = conversation.working) } }
         if (card is AssistantCard.CopyCommand) CommandCard(card)
         AssistantLogic.actionUnder(conversation, exchange)?.let { ActionCard(store, id, it, links) }
-        AssistantLogic.feedbackUnder(conversation, exchange)?.let { FeedbackCard(store, id, it, conversation.page?.label?.ifBlank { null }, view) }
+        AssistantLogic.feedbackUnder(conversation, exchange)?.let { FeedbackCard(store, id, it, conversation.feedback, conversation.page?.label?.ifBlank { null }, view) }
         if (last && !working) {
             val vote = store.votes[AssistantLogic.answerId(id, exchange.index)]
-            if (exchange.answer.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val asks = AssistantLogic.asksVerdict(conversation, exchange)
+            if (asks) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(l10n.t(Common.helpAskDidThisAnswer), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FilterChip(vote == true, { store.vote(id, exchange.index, true) }, { Text(l10n.t(Common.helpYes)) }, Modifier.testTag("assistant-yes"))
                 FilterChip(vote == false, { store.vote(id, exchange.index, false) }, { Text(l10n.t(Common.helpNo)) }, Modifier.testTag("assistant-no"))
             }
-            if (vote == false || (i == 0 && conversation.failure?.let { it.failureKind == null } == true)) StillStuck(store, id)
+            if ((asks && vote == false) || (i == 0 && conversation.failure?.let { it.failureKind == null } == true)) StillStuck(store, id)
         }
     }
 }

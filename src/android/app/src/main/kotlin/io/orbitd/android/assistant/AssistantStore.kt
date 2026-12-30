@@ -43,7 +43,9 @@ data class AssistantDraft(val text: String = "", val images: List<AssistantImage
 
 /** What the person changed on a Send feedback card they have not sent. */
 data class ReportEdit(val kind: String, val title: String, val report: String, val includePage: Boolean = true,
-    val leftOut: Set<String> = emptySet(), val editing: Boolean = false, val closed: Boolean = false) {
+    val leftOut: Set<String> = emptySet(), val editing: Boolean = false, val closed: Boolean = false,
+    /** An earlier draft the person opened again. */
+    val opened: Boolean = false) {
     val empty: Boolean get() = title.isBlank() || report.isBlank()
 }
 

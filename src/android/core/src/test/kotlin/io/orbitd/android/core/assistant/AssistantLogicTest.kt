@@ -100,6 +100,35 @@ class AssistantLogicTest {
         assertEquals(listOf("second"), AssistantLogic.checksUnder(checks, exchanges, 1).map { it.id })
     }
 
+    @Test fun aSentReportsUpdatesRunNewestFirstWithTheReadOnesFolded() {
+        val card = AssistantFeedback("f1", "sent", updates = listOf("1" to true, "2" to true, "3" to false, "4" to false).map { (id, read) -> AssistantFeedbackUpdate(id, read = read) })
+        fun shown(card: AssistantFeedback, fresh: Set<String> = emptySet(), all: Boolean = false) = AssistantLogic.updates(card, fresh, all).let { (rows, earlier) -> rows.map { it.id } to earlier }
+        assertEquals(listOf("4", "3") to 2, shown(card))
+        assertEquals("the oldest unread one stands lowest", "3", AssistantLogic.updateToSee(card)?.id)
+        assertEquals(listOf("4", "3", "2", "1") to 0, shown(card, all = true))
+        val read = card.copy(updates = card.updates.map { it.copy(read = true) })
+        assertEquals("read while on screen, they stay", listOf("4", "3") to 2, shown(read, setOf("3", "4")))
+        assertEquals("only the newest", listOf("4") to 3, shown(read))
+        assertNull(AssistantLogic.updateToSee(read))
+        assertEquals(emptyList<String>() to 0, shown(card.copy(updates = emptyList())))
+    }
+
+    @Test fun aDraftFoldsOnceTheConversationHasALaterCard() {
+        val cards = listOf(AssistantFeedback("f1", "offered"), AssistantFeedback("f2", "sent"), AssistantFeedback("f3", "offered"))
+        assertEquals("a sent one never folds, nor the newest", listOf(true, false, false), cards.map { AssistantLogic.foldsDraft(it, cards, opened = false) })
+        assertFalse(AssistantLogic.foldsDraft(cards[0], cards, opened = true))
+    }
+
+    @Test fun anAnswerIsNotAskedAboutUnderASentReport() {
+        fun asks(state: String) = AssistantConversation("q1", feedback = listOf(AssistantFeedback("f1", state))).let {
+            AssistantLogic.asksVerdict(it, AssistantExchange("Q", emptyList(), 0, "", "A", card = AssistantCard.SendFeedback("f1")))
+        }
+        assertTrue(asks("offered")); assertFalse(asks("sent"))
+        val plain = AssistantExchange("Q", emptyList(), 0, "", "A")
+        assertTrue(AssistantLogic.asksVerdict(AssistantConversation("q1"), plain))
+        assertFalse("nothing was answered", AssistantLogic.asksVerdict(AssistantConversation("q1"), plain.copy(answer = "")))
+    }
+
     @Test fun aChecksFactsReadAsWords() {
         val facts = Wire.json.parseToJsonElement("""{"signedIn":true,"version":"2.1","freeGb":12,"exists":false,"commit":null}""") as JsonObject
         assertEquals(listOf("signed in: yes", "version: 2.1", "free gb: 12", "exists: no", "commit: unknown"), AssistantLogic.factLines(facts))

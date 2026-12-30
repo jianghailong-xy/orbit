@@ -70,8 +70,8 @@ class AssistantDeviceTest {
         tap("assistant-new"); await("assistant-new-conversation")
         ask("Report that recaps stop after a day")
         await("assistant-feedback-send"); capture("10-feedback")
-        tap("assistant-feedback-send"); await("assistant-feedback:sent"); capture("11-feedback-sent")
-        tap("assistant-no"); await("assistant-stuck-admin"); capture("12-still-stuck")
+        tap("assistant-no"); await("assistant-stuck-admin"); capture("11-still-stuck")
+        tap("assistant-feedback-send"); await("assistant-feedback:sent"); gone("assistant-stuck"); gone("assistant-no"); capture("12-feedback-sent")
 
         tap("assistant-history-button"); await("assistant-history-row"); capture("13-history")
         back(); gone("assistant-history"); assertTrue(exists("assistant-sheet"))

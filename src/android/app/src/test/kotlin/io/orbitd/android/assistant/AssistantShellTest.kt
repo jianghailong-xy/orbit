@@ -270,15 +270,90 @@ class AssistantShellTest {
             AssistantFake.writes.last())
     }
 
-    @Test fun whatAnAdminSaidAboutAReportIsOnItsCardAndRead() {
+    @Test fun aSentReportShowsTheUnreadUpdatesNewestFirstAndFoldsTheReadOnes() {
         AssistantFake.said("Recaps stop", "I drafted a report.", AssistantFake.REPORT_CARD)
-        AssistantFake.feedback = AssistantFake.report(sent = true, """{"id":"u1","note":"Fixed in the next version.","status":"resolved","by":"Sam","agent":true,"at":"2026-12-30T11:00:00Z","read":false}""")
-            .replace("\"status\":\"new\"", "\"status\":\"resolved\"")
+        fun updates(read: Boolean) = listOf(AssistantFake.update("u1", "In the next update.", true, "planned"), AssistantFake.update("u2", "Found the cause.", read),
+            AssistantFake.update("u3", null, read, "resolved")).joinToString(",")
+        AssistantFake.feedback = AssistantFake.report(sent = true, updates(false), status = "resolved")
         openConversation()
         await { exists("assistant-feedback:sent") }
-        compose.onNodeWithText("Fixed in the next version.").assertExists()
-        compose.onNodeWithText("Your feedback").assertExists()
-        await { "POST help/ask/q1/feedback/f1/updates/u1/read" in AssistantFake.writes }
+        compose.onNodeWithText("Your bug report").assertExists()
+        compose.onNodeWithTag("assistant-feedback-status").assertTextEquals("Resolved")
+        await { "POST help/ask/q1/feedback/f1/updates/u3/read" in AssistantFake.writes }
+        // Read, the dots stay while the person reads.
+        AssistantFake.feedback = AssistantFake.report(sent = true, updates(true), status = "resolved")
+        compose.runOnUiThread { store().sendChecks("q1", "none") } // any answer reads the conversation again
+        await { store().conversations["q1"]!!.feedback[0].updates.all { it.read } }
+        assertSaid("marked Resolved", "Found the cause.")
+        assertEquals(2, compose.onAllNodesWithContentDescription("New").fetchSemanticsNodes().size)
+        compose.onNodeWithTag("assistant-feedback-all").assertTextEquals("1 earlier update").performScrollTo().performClick()
+        assertSaid("marked Resolved", "Found the cause.", "In the next update.")
+        assertEquals(2, compose.onAllNodesWithContentDescription("New").fetchSemanticsNodes().size)
+        assertFalse(exists("assistant-feedback-all"))
+        assertTrue("nobody is named", compose.onAllNodesWithText("Sam", substring = true).fetchSemanticsNodes().isEmpty())
+        assertFalse("no Did this answer it?", exists("assistant-no"))
+        assertEquals(1, AssistantFake.writes.count { it.endsWith("/read") })
+    }
+
+    @Test fun onceAllAreReadOnlyTheNewestUpdateShows() {
+        AssistantFake.said("Recaps stop", "I drafted a report.", AssistantFake.REPORT_CARD)
+        AssistantFake.feedback = AssistantFake.report(sent = true, (1..3).joinToString(",") { AssistantFake.update("u$it", "Update $it.", true) }, status = "planned")
+        openConversation()
+        await { exists("assistant-feedback:sent") }
+        assertSaid("Update 3.")
+        compose.onNodeWithTag("assistant-feedback-all").assertTextEquals("2 earlier updates")
+        assertEquals(0, compose.onAllNodesWithContentDescription("New").fetchSemanticsNodes().size)
+        assertTrue(AssistantFake.writes.isEmpty())
+    }
+
+    @Test fun anUpdateIsReadOnlyOnceItIsOnScreen() {
+        AssistantFake.messages = AssistantFake.question("Recaps stop") + "," + AssistantFake.answer("I drafted a report.", AssistantFake.REPORT_CARD) + "," +
+            AssistantFake.question("Something long") + "," + AssistantFake.answer((1..80).joinToString("\\n\\n") { "Line $it" })
+        AssistantFake.feedback = AssistantFake.report(sent = true, AssistantFake.update("u1", "Found the cause.", false))
+        openConversation()
+        await { exists("assistant-feedback:sent") }
+        await { compose.onAllNodes(hasTestTag("assistant-no")).fetchSemanticsNodes().any { it.boundsInRoot.height > 0 } }
+        assertTrue("read before it was seen", AssistantFake.writes.isEmpty())
+        compose.onNodeWithTag("assistant-feedback-update").performScrollTo()
+        await { AssistantFake.writes.toList() == listOf("POST help/ask/q1/feedback/f1/updates/u1/read") }
+    }
+
+    @Test fun anEarlierDraftFoldsAndCannotBeSentUntilShowOpensIt() {
+        AssistantFake.messages = AssistantFake.question("Recaps stop") + "," + AssistantFake.answer("I drafted a report.", AssistantFake.REPORT_CARD) + "," +
+            AssistantFake.question("It is the setting") + "," + AssistantFake.answer("Here it is again.", AssistantFake.REPORT_CARD.replace("f1", "f2"))
+        AssistantFake.feedback = AssistantFake.report() + "," + AssistantFake.report(id = "f2")
+        openConversation()
+        await { exists("assistant-feedback:earlier") }
+        compose.onNodeWithText("Earlier draft, not sent").assertExists()
+        assertEquals("only the later one can be sent", 1, compose.onAllNodesWithTag("assistant-feedback-send").fetchSemanticsNodes().size)
+        compose.onNodeWithTag("assistant-feedback-send").performScrollTo().performClick()
+        await { exists("assistant-feedback:sent") }
+        assertTrue(AssistantFake.writes.single().startsWith("POST help/ask/q1/feedback/f2 "))
+        assertFalse(exists("assistant-feedback-send"))
+        compose.onNodeWithTag("assistant-feedback-earlier-show").performScrollTo().performClick()
+        await { exists("assistant-feedback:offered") }
+        // Opened, it stays open.
+        compose.onNodeWithTag("assistant-close").performClick()
+        await { !exists("assistant-sheet") }
+        compose.onNodeWithTag("drawer:assistant").performClick()
+        await { exists("assistant-feedback:sent") }
+        compose.onNodeWithTag("assistant-feedback-send").assertExists()
+        assertFalse(exists("assistant-feedback:earlier"))
+    }
+
+    @Test fun aReportThatIsSentTakesTheQuestionAndStillStuckAway() {
+        AssistantFake.said("Recaps stop", "I drafted a report.", AssistantFake.REPORT_CARD)
+        AssistantFake.feedback = AssistantFake.report()
+        AssistantFake.admin = "Sam Lee"
+        openConversation()
+        await { exists("assistant-no") }
+        compose.onNodeWithTag("assistant-no").performScrollTo().performClick()
+        await { exists("assistant-stuck") }
+        compose.onNodeWithTag("assistant-feedback-send").performScrollTo().performClick()
+        await { exists("assistant-feedback:sent") }
+        compose.onNodeWithTag("assistant-feedback-status").assertTextEquals("Sent")
+        assertFalse(exists("assistant-no"))
+        assertFalse(exists("assistant-stuck"))
     }
 
     @Test fun noOpensStillStuckWhichHandsTheConversationToAnAdmin() {
@@ -365,6 +440,14 @@ class AssistantShellTest {
         held.complete(Unit)
         await { exists("assistant-composer-error") }
         compose.onNodeWithTag("assistant-input").assertTextEquals("Why?")
+    }
+
+    /** What the sent report's updates say, from the top down. */
+    private fun assertSaid(vararg words: String) {
+        val rows = compose.onAllNodesWithTag("assistant-feedback-update").assertCountEquals(words.size)
+        words.forEachIndexed { i, text -> rows[i].assert(hasAnyDescendant(hasText(text))) }
+        val tops = rows.fetchSemanticsNodes().map { it.positionInRoot.y }
+        assertEquals(tops.sorted(), tops)
     }
 
     private fun app() = compose.activity.application as OrbitApplication

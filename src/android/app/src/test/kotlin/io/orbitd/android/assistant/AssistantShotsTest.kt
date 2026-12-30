@@ -74,6 +74,16 @@ class AssistantShotsTest {
         open(); await("assistant-feedback-send"); shot("7-feedback-$theme")
         compose.onNodeWithTag("assistant-no").performScrollTo().performClick()
         await("assistant-stuck-admin"); shot("8-stuck-$theme")
+        val updates = listOf(AssistantFake.update("u1", "Thanks, I can see it too.", true), AssistantFake.update("u2", "It is in the next update.", true, "planned"),
+            AssistantFake.update("u3", "Found the cause: the recap timer stops after 24 hours.", false), AssistantFake.update("u4", null, false, "resolved"))
+        AssistantFake.messages = AssistantFake.question("Recaps stop after a day") + "," + AssistantFake.answer("That is a bug. I drafted a report.", AssistantFake.REPORT_CARD) + "," +
+            AssistantFake.question("It is the long sessions") + "," + AssistantFake.answer("Then this says it better.", AssistantFake.REPORT_CARD.replace("f1", "f2"))
+        AssistantFake.feedback = AssistantFake.report() + "," + AssistantFake.report(sent = true, updates.joinToString(","), "Recaps stop in long sessions", "f2", "resolved")
+        open(); await("assistant-feedback:sent"); shot("10-feedback-updates-and-earlier-draft-$theme")
+        compose.onNodeWithTag("assistant-feedback-all").performScrollTo().performClick(); shot("11-feedback-all-updates-$theme")
+        AssistantFake.said("Recaps stop after a day", "That is a bug. I drafted a report.", AssistantFake.REPORT_CARD)
+        AssistantFake.feedback = AssistantFake.report(sent = true)
+        open(); await("assistant-feedback:sent"); shot("12-feedback-sent-$theme")
         AssistantFake.past = AssistantFake.row("q1", "Turn on recaps for long sessions") + "," + AssistantFake.row("q2", "Why is build-box offline?", "failed")
         compose.onNodeWithTag("assistant-history-button").performClick()
         await("assistant-history-row"); shot("9-history-$theme")

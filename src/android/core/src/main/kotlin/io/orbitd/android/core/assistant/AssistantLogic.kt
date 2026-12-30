@@ -183,6 +183,29 @@ object AssistantLogic {
     fun feedbackUnder(conversation: AssistantConversation, exchange: AssistantExchange): AssistantFeedback? =
         (exchange.card as? AssistantCard.SendFeedback)?.let { card -> conversation.feedback.firstOrNull { it.id == card.feedbackId } }
 
+    /**
+     * Whether a drafted report folds to one line: the conversation has a later card, so that one problem is not sent twice, and the
+     * person has not [opened] this one again.
+     */
+    fun foldsDraft(card: AssistantFeedback, cards: List<AssistantFeedback>, opened: Boolean): Boolean =
+        card.state != "sent" && !opened && cards.lastOrNull()?.id != card.id
+
+    /**
+     * A sent report's updates as its card shows them, newest first, and how many read ones it folds. [fresh] are those that were unread
+     * when the card was drawn: an unread one is never folded, as a card on screen counts as read.
+     */
+    fun updates(card: AssistantFeedback, fresh: Collection<String>, all: Boolean): Pair<List<AssistantFeedbackUpdate>, Int> {
+        val shown = card.updates.asReversed().filterIndexed { i, update -> all || i == 0 || !update.read || update.id in fresh }
+        return shown to card.updates.size - shown.size
+    }
+
+    /** The update that has to be on screen for the unread ones to count as read: the oldest of them, which stands lowest. */
+    fun updateToSee(card: AssistantFeedback): AssistantFeedbackUpdate? = card.updates.firstOrNull { !it.read }
+
+    /** Whether an answer is asked about ("Did this answer it?", and Still stuck after a No). Under a sent report it would read as "is the bug fixed?". */
+    fun asksVerdict(conversation: AssistantConversation, exchange: AssistantExchange): Boolean =
+        exchange.answer.isNotEmpty() && feedbackUnder(conversation, exchange)?.state != "sent"
+
     /** The collections drawn under exchange [i]: those asked for after its question and before the next one. A discarded one is gone. */
     fun checksUnder(checks: List<AssistantCheck>, exchanges: List<AssistantExchange>, i: Int): List<AssistantCheck> {
         val until = exchanges.getOrNull(i + 1)?.at
