@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { AgentProvider } from '@orbit/shared';
-import { onKeyBesideOthers, onLoginBesideOthers, withoutOthersCredentials } from './runner-logins';
+import { AgentProvider, t as englishT } from '@orbit/shared';
+import { isHoldNotice } from '../queue/hold-notice';
+import { NO_LOGIN_HERE_ERROR_LIKE, noLoginRefusal, onKeyBesideOthers, onLoginBesideOthers, withoutOthersCredentials } from './runner-logins';
 
 /** A runner whose logins are not all the requester's, as `loginsFor` reads it for a member of its team. */
 const TEAMS = { noLoginFor: { claude: 'Not signed in' } };
@@ -67,4 +68,27 @@ test('a place to look for a login is not taken from the workspace there', () => 
   assert.deepEqual(withoutOthersCredentials({ ...places, FOO: 'bar' }, AgentProvider.CODEX, TEAMS), { CODEX_ACCESS_TOKEN: '', FOO: 'bar' });
   assert.equal(withoutOthersCredentials(places, AgentProvider.GROK, TEAMS)?.GROK_AUTH_PATH, '', 'and the machine names none either');
   assert.deepEqual(withoutOthersCredentials(places, AgentProvider.CODEX, { noLoginFor: null }), places);
+});
+
+// As every server before the catalogue wrote them, and as rows still store them.
+const RULE = 'on this runner. A session runs only on a login of the member who asked for it';
+const STORED = {
+  'sessions.noLoginHereNotTheirs': `Not signed in to Claude Code ${RULE}, never on another member's. It starts once they sign in on the runner's page, or with one of the team's keys.`,
+  'sessions.noLoginHereNobodyAsked': `Not signed in to Claude Code ${RULE}, and nobody asked for this one. It starts with one of the team's keys.`,
+  'sessions.noLoginHereMembersOwn': `Not signed in to Claude Code ${RULE}, and this runner is another member's own. It starts with one of the team's keys, or on another machine.`,
+};
+
+test('the sentence a session waits with for a sign-in is still matched where it is stored', () => {
+  // The value the database is asked with (holdNoticeSql): changed, the rows stored under the old one would never be cleared.
+  assert.equal(NO_LOGIN_HERE_ERROR_LIKE, `Not signed in to % ${RULE}, %`);
+  for (const [key, sentence] of Object.entries(STORED)) {
+    assert.equal(isHoldNotice(sentence), true, sentence);
+    // What is written now is the catalogue's English, which is the same sentence.
+    assert.equal(englishT(key as 'sessions.noLoginHereNotTheirs', { engine: 'Claude Code' }), sentence);
+    // A refusal carries the key and what it names, so that a client says it in the reader's language.
+    assert.deepEqual(noLoginRefusal(sentence).getResponse(), {
+      code: 'NO_LOGIN_HERE', message: sentence, errorKey: key, errorParams: { engine: 'Claude Code' },
+    });
+  }
+  assert.equal(isHoldNotice('Not signed in to Claude Code'), false);
 });

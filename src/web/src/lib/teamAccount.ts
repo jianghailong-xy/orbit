@@ -1,4 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
+import { QueryClient, QueryClientContext, useQuery } from '@tanstack/react-query';
+import { useContext } from 'react';
 import { api, ApiError, tokenUserId, type ApprovalInfo, type SessionListItem } from '../api';
 import { ACCOUNT_HEADER, useTeam, type Account, type AccountRole } from './accounts';
 import { routeId } from './idCodec';
@@ -131,10 +132,14 @@ export const isMe = (userId: string | null | undefined): boolean => !!userId && 
 export const waitsOnAnother = (work: WorkAccess): boolean =>
   !!work.visibility && !!work.responsibleId && !work.handedOverToOwners && !isMe(work.responsibleId);
 
+/** For a receipt drawn on its own, outside the app that reads the server: it knows no members. */
+const NO_CLIENT = new QueryClient();
+
 /** The people of the team on screen, to put a name to an id. Empty in a personal account, which has one. */
 export function useTeamPeople(): { members: TeamMember[]; nameOf: (userId: string | null | undefined) => string | null } {
   const team = useTeam();
-  const members = useQuery({ ...teamMembersQuery(), enabled: !!team }).data?.members ?? [];
+  const client = useContext(QueryClientContext) ?? NO_CLIENT;
+  const members = useQuery({ ...teamMembersQuery(), enabled: !!team }, client).data?.members ?? [];
   return {
     members,
     nameOf: (userId) => {
