@@ -761,7 +761,7 @@ The production data gave no reason to change these:
 
 ### 3.12 Hold main
 
-Rules, wording and the board are in [the design](../landing-hold-design.md) (its rules are cited here as R1–R10). This section settles what it leaves open, against the code at `66652bd3f4`. Built so far: the table (migrations `2522` and `2531`), the switch, a hold's own life in `projects/landing-hold.ts`, how one is asked for, approved, extended and released (the routes, the two agent tools, what people are told, and the suggestion to the coordinator, §3.12.6), the check in `projects/landing-hold-check.ts`, and the line in `projects/landing-hold-line.service.ts` for project landings and session merges (migration `2532`). Pull requests, pushes and `LAND_PROMOTION` do not ask the check yet, the holder's Prepare is still handed out during `TAKING`, and no client draws a hold. The other names below are the ones to build.
+Rules, wording and the board are in [the design](../landing-hold-design.md) (its rules are cited here as R1–R10). This section settles what it leaves open, against the code at `66652bd3f4`. Built so far: the table (migrations `2522` and `2531`), the switch, a hold's own life in `projects/landing-hold.ts`, how one is asked for, approved, extended and released (the routes, the two agent tools, what people are told, and the suggestion to the coordinator, §3.12.6), the check in `projects/landing-hold-check.ts`, and the line in `projects/landing-hold-line.service.ts` for project landings, session merges, pull requests and `LAND_PROMOTION` jobs (migrations `2532` and `2535`), and the answer to a Push. The holder's Prepare is still handed out during `TAKING`, and no client draws a hold. The other names below are the ones to build.
 
 #### 3.12.1 The table
 
@@ -802,11 +802,12 @@ New columns elsewhere:
 | --- | --- |
 | `session.merge_held_*`, `session.merge_default_target` | §3.12.3 |
 | `github_pull_request.merge_held_at` | Its ticket: set the first time the pull request could be merged and the branch was held |
-| `github_pull_request.merging_at` | Set and committed just before Orbit asks GitHub to merge, cleared with the answer. Nothing records this today |
+| `github_pull_request.merging_at` | Set and committed just before Orbit asks GitHub to merge, cleared with the answer. A call that ends without one leaves it, since GitHub may still merge |
+| `github_pull_request.merge_skipped_at`, `project_integration_job.land_skipped_at` | When the pull request or the `LAND_PROMOTION` job had its turn and did not go within 90 s |
 
 #### 3.12.2 The check, and the locks of each transaction
 
-**One check.** `landing-hold-check.ts` answers "may this write move this branch now?" for every route. A guard test lists the places that write a target branch and fails when one does not call it.
+**One check.** `landing-hold-check.ts` answers "may this write move this branch now?" for every route. The guard test in `landing-hold-check.spec.ts` lists the places that write a target branch. It fails when one of them does not call the check, and when it finds another place that begins such a write.
 
 | Situation, first match wins | Answer |
 | --- | --- |
@@ -826,8 +827,8 @@ While a hold is `TAKING`, the holder's own `PREPARE_CANDIDATE` is not handed out
 | Candidate | State `LANDING` | Cannot happen: promotion and approval take the same advisory lock |
 | Session merge, a schedule's `LAND`, recovery Apply | `merge_operation_owner`, set by `drainMergeRequests` | Gives up the claim and moves the merge to the line, before any command is sent |
 | Pull request Orbit merges | `merging_at` | Clears it and sets `merge_held_at` |
-| Push on the main checkout | Its `main_checkout_request` row, looked at again when it is handed to the runner | Finishes it as refused, naming the holder and the end time |
-| `LAND_PROMOTION` (projects without a sealed policy) | The claimed job | Gives it back as `releaseIntegrationJob` does |
+| Push on the main checkout | Its `main_checkout_request` row, looked at again when it is handed to the runner | Finishes it as refused, naming the holder and the end time. The runner is also told every held branch of the repository, since only it knows the checkout's upstream now, and refuses a push to one itself |
+| `LAND_PROMOTION` (projects without a sealed policy) | The claimed job | Gives it back as `releaseIntegrationJob` does. A job already seen to wait is not claimed at all |
 
 `LAND_TASK` and `STAGE_TASK` write project branches and are not affected. `TAKING` becomes `HELD` when no mark of another write is left. A hold still `TAKING` after as many minutes as its limit ends as `EXPIRED`. A mark whose runner has not been heard from for 2 minutes is no longer waited for, and neither is a `merging_at` older than that. A `pending` session merge that no runner has claimed is not under way: it moves to the line, with `merge_requested_at` as its ticket.
 
@@ -845,6 +846,8 @@ While a hold is `TAKING`, the holder's own `PREPARE_CANDIDATE` is not handed out
 | Limit reached, or no answer from the owner | candidate; hold. Does nothing when the candidate is `QUEUED_TO_LAND` or `LANDING` (R3) |
 | Release, extend, Merge now, choose the next turn, declare `FREE` | hold alone; what waits is read, not locked |
 | Dispatch a session merge | A new transaction: session; hold, to see that the turn is still its own |
+| A pull request that would merge | Pull request; hold, once `merging_at` is committed |
+| A Push the owner insists on | Its request; hold, to take the turn |
 
 Advisory locks come first in their transaction and follow the existing form: `pg_advisory_xact_lock(4000000 + <migration>, hashtext(key))`. A session row is still written once per transaction (I3). Every transaction above goes into `db-write-inventory.ts`.
 
@@ -852,7 +855,7 @@ Advisory locks come first in their transaction and follow the existing form: `pg
 
 **The line.**
 
-- Order: `merge_held_at`, `queued_to_land_at` and the pull request's `merge_held_at` compared together, then `id`. The holder is not in it. A candidate still being checked is shown in the line, but its turn is not waited for.
+- Order: `merge_held_at`, `queued_to_land_at`, the pull request's `merge_held_at` and the `created_at` of a `LAND_PROMOTION` job compared together, then `id`. A pull request is in it while GitHub would merge it; one that is not ready when its turn comes does not hold up the rest. The holder is not in it. A candidate still being checked is shown in the line, but its turn is not waited for.
 - No turn is chosen while any mark is out on the branch. This covers a hold released early while its candidate is `LANDING`.
 - A turn that nobody claims within 90 s is taken back and the item is skipped. For a candidate this needs one new transition, `LANDING → QUEUED_TO_LAND`, allowed only while its `LAND_CANDIDATE` job was never claimed. The test and the cancellation are one conditional write on the job (`state = 'QUEUED'` and never claimed), and the candidate moves only if that write changed the row. A runner claiming at the 90-second mark therefore either has the job, and the landing goes on, or finds it cancelled. The ticket is kept. `J1` is freed sooner, and is otherwise unchanged. A session merge is taken back the same way, by one write that requires `merge_operation_owner` to be null, and is queued again.
 - A session merge that conflicts leaves the line and follows today's conflict flow. A candidate that has to catch up leaves it and comes back with its ticket.
@@ -903,7 +906,7 @@ Once it is sent, `merge_waited_hold_id` and `merge_waited_since` keep the hold a
 
 If 3, 4 or an offline runner stops it, it is skipped and keeps its place. If 5, 6 or 7 refuses it, it leaves the line with `merge_status = 'error'` and the gate's own sentence. If all pass, one update writes the `pending` columns and clears the `merge_held_*` ones, and the existing path takes over.
 
-**Leaving the line.** Moving the session to Trash or to another machine withdraws the merge. Completing the session does not. `session-needed.ts` counts `merge_held_at` as a reason to keep the checkout. `schedule-runs.service.ts#landRun` reads it as still merging.
+**Leaving the line.** Moving the session to Trash or to another machine withdraws the merge. Completing the session does not. `session-needed.ts` counts `merge_held_at` as a reason to keep the checkout. `schedule-runs.service.ts#landRun` reads it as still merging, settles by the commit it was queued with, and does not queue a merge again that was taken out of the line.
 
 **Recovery.** `preview`, `sync-local` and `confirm-landed` do not write the remote branch and are not held. Apply does, so it waits like any other session merge. The runner refuses an Apply when the target moved after its preview (`PREVIEW_CHANGED`), so after a hold whose candidate landed it will answer that the merge has to be checked again. If the hold ends without landing and nothing else goes in first, it can still succeed. The requester is told when it is queued, not only afterwards: the answer and the queued row say that the merge may have to be checked again if the branch moves (`mayNeedRecheck` in §3.12.6).
 
@@ -1017,7 +1020,7 @@ Before anything is queued, `mergeHold` on the session (`{ holdId, branch, heldFo
 | `POST /sessions/:id/merge` (existing) | As today | `mergeNow: true` queues it and gives it the turn; approver only |
 | `POST /sessions/:id/queued-merge/include-newer`, `…/cancel` | The person or session that asked | none |
 
-"Approver" is the owner, or in a team an `ADMIN` or `OWNER`. Those routes carry `@PatForbidden('OWNER_INTERACTIVE')` and refuse `X-Orbit-Session-Id`, like `/approve` on a candidate. A Push the owner insists on is the existing main-checkout action with `overrideHold: true`, under the same guard. The agent tools are `landing_hold_request`, `landing_hold_release` and `session_merge_cancel`.
+"Approver" is the owner, or in a team an `ADMIN` or `OWNER`. Those routes carry `@PatForbidden('OWNER_INTERACTIVE')` and refuse `X-Orbit-Session-Id`, like `/approve` on a candidate. A Push the owner insists on is the existing main-checkout action with `overrideHold: true`, under the same guard. It takes the hold's turn until the push has finished; the hold goes on. While something else is moving the branch it is refused with `LANDING_HOLD_BUSY`. The agent tools are `landing_hold_request`, `landing_hold_release` and `session_merge_cancel`.
 
 **What people are told.**
 
@@ -1037,7 +1040,7 @@ Merge now is accepted in `HELD` for a `READY` item, and refused while the holder
 | `LANDING_HOLD_DISABLED` | The repository is not switched on |
 | `LANDING_HOLD_TAKEN` | Another hold is active; the body has `takenBy` |
 | `LANDING_HOLD_OUTDATED` | The candidate or the hold has ended |
-| `LANDING_HOLD_OWNER_CHANNEL_ONLY` | A person's route, reached by a request that acts for a session |
+| `LANDING_HOLD_OWNER_CHANNEL_ONLY` | A person's route, or `overrideHold`, reached by a request that acts for a session |
 | `LANDING_HOLD_COORDINATOR_ONLY` | An agent's route, reached by a session that does not coordinate the project |
 | `LANDING_HOLD_ITEM_NOT_READY` | Merge now on an item still being checked (`J2`) |
 | `LANDING_HOLD_BUSY` | A turn is running, or the holder is landing |
