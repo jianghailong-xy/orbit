@@ -88,11 +88,11 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | --- | --- |
 | `public` | 51 |
 | `user` | 717 |
-| `admin` | 73 |
+| `admin` | 75 |
 | `runner` | 310 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1155** |
+| **Total** | **1157** |
 
 ## Public routes
 
@@ -876,6 +876,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 
 | Method | Path | Request | Handler |
 | --- | --- | --- | --- |
+| `POST` | `/api/admin/accounts/:id/adjustments` | body `AdjustBalanceDto`; path `id` | `AdminBillingController.adjust` |
+| `POST` | `/api/admin/accounts/:id/grants` | body `GrantAmountDto`; path `id` | `AdminBillingController.grant` |
 | `DELETE` | `/api/admin/accounts/:id/plan` | path `id` | `AdminBillingController.end` |
 | `POST` | `/api/admin/accounts/:id/plan` | body `StartPlanDto`; path `id` | `AdminBillingController.start` |
 | `PUT` | `/api/admin/accounts/:id/spend-cap` | body `SetAdminSpendCapDto`; path `id` | `AdminBillingController.setSpendCap` |
