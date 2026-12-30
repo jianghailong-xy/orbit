@@ -13,6 +13,7 @@ import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '.
 import { RUNNER_JOB_STATES } from '../projects/in-flight-job-states';
 import { LandingCandidateService } from '../projects/landing-candidate.service';
 import { startHold } from '../projects/landing-hold';
+import { LandingHoldLineService } from '../projects/landing-hold-line.service';
 import { LandingVerifierService } from '../projects/landing-verifier.service';
 import { PolicyGateService } from '../projects/policy-gate.service';
 import { INTEGRATION_JOB_CLAIM, INTEGRATION_PROGRESS_V2 } from '../projects/project-integration-job';
@@ -60,8 +61,11 @@ async function seedAccount(prisma: PrismaClient): Promise<HoldAccount> {
   return { ownerId, runnerId, workspaceId };
 }
 
-/** The real candidate, Policy Gate and relay services over PostgreSQL, with holds switched on for the repositories made here. */
-export async function landingHoldWorld(t: TestContext, url: string) {
+/**
+ * The real candidate, Policy Gate and relay services over PostgreSQL, with holds switched on for the repositories made here.
+ * With `line`, what waits for a branch is let in after its hold (landing-hold-line.service.ts); without it nothing is.
+ */
+export async function landingHoldWorld(t: TestContext, url: string, options: { line?: boolean } = {}) {
   assertCoordinatorPgUrlIsIsolated(url);
   const side = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
   await side.connect();
@@ -77,13 +81,22 @@ export async function landingHoldWorld(t: TestContext, url: string) {
   });
 
   const realtime = new Proxy({}, { get: () => () => undefined }) as unknown as RealtimeService;
-  const push = new Proxy({}, { get: () => () => Promise.resolve() }) as unknown as PushService;
+  /** Every notification sent to a person. */
+  const notices: Array<{ personId: string; title: string; message: string }> = [];
+  const push = new Proxy({}, {
+    get: (_, name) => (ownerId: string, said: { title: string; message: string }, personId?: string) => {
+      if (name === 'notifyOwner') notices.push({ personId: personId ?? ownerId, title: said.title, message: said.message });
+      return Promise.resolve();
+    },
+  }) as unknown as PushService;
   const sessions = new SessionsService(db, { notifySessionQueued: () => undefined } as unknown as QueueService, realtime);
   const openItems = new ProjectOpenItemService(db, sessions, push);
   const verifiers = new LandingVerifierService(db, sessions);
   const policyGate = new PolicyGateService(db, verifiers, sessions, openItems, realtime, push);
+  const line = new LandingHoldLineService(db, sessions, push);
   const newCandidateService = () => new LandingCandidateService(
     db, policyGate, verifiers, sessions, openItems, realtime, { cleanupHoldingRef: async () => undefined }, push,
+    undefined, undefined, undefined, undefined, options.line ? line : undefined,
   );
   const candidates = newCandidateService();
   const warnings: string[] = [];
@@ -246,7 +259,7 @@ export async function landingHoldWorld(t: TestContext, url: string) {
   });
 
   return {
-    url, prisma, db, side, account, candidates, policyGate, openItems, warnings,
+    url, prisma, db, side, account, candidates, policyGate, openItems, warnings, sessions, line, notices,
     newAccount, newSession, newRepo, newProject, newCandidateService, submitted, planned, stepDone, judged, verdict, pass, approve,
     childOf, land, targetMoved, opensPullRequest, start, rowOf, holdOf,
   };

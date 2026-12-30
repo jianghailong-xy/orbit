@@ -1,0 +1,496 @@
+/**
+ * What waits for a held branch, and how it goes in afterwards (docs/landing-hold-design.md R6 and R7,
+ * docs/design/parallel-landing-queue.md §3.12.2 and §3.12.3), through the real session, candidate, relay, heartbeat and
+ * runner-report services over PostgreSQL. How a hold starts and ends is landing-hold.pg.spec.ts's.
+ *
+ *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/landing-hold-line.pg.spec.ts
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+
+import type { Prisma } from '@prisma/client';
+import {
+  RunStatus, SESSION_MERGE_BESIDE_TURN_V1, SESSION_MERGE_RECOVERY_V1, type QueuedBehindHoldAnswer, type SessionMergeResultRequest,
+} from '@orbit/shared';
+
+import type { PrismaService } from '../prisma/prisma.service';
+import { RealtimeService } from '../realtime/realtime.service';
+import { RunnerApiController } from '../runner-api/runner-api.controller';
+import { settleQueuedCommit } from '../sessions/queued-merge';
+import { landingHoldWorld, sha, type HoldAccount, type HoldCandidate } from '../test-support/landing-hold-world';
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
+import { WatchEvaluatorService } from '../watches/watch-evaluator.service';
+import { WatchesService } from '../watches/watches.service';
+import { releaseHold } from './landing-hold';
+
+const URL = process.env.COORDINATOR_PG_URL;
+const [BASE, QUEUED, NEWER, NEWEST] = [sha(), sha(), sha(), sha()];
+const seconds = (count: number) => new Date(Date.now() + count * 1000);
+
+test('what waits for a held branch goes in afterwards, one at a time', { skip: !URL, timeout: 600_000 }, async (t) => {
+  const world = await landingHoldWorld(t, URL!, { line: true });
+  const { prisma, db, sessions, line, notices, judged, submitted, newProject, pass, land, holdOf, rowOf } = world;
+  const realtime = new RealtimeService(db, new Proxy({}, { get: () => async () => undefined }) as never);
+  const api = new RunnerApiController(
+    db, { notifySessionQueued() {} } as never, realtime, {} as never, {} as never, {} as never, {} as never,
+    undefined, undefined, undefined, undefined, sessions,
+  );
+  const lease = randomUUID();
+
+  /** An account with a session agent on a repository whose main is held by a landing that is still being judged. */
+  async function held(options: { hold?: boolean } = {}) {
+    const account = await world.newAccount();
+    const repo = world.newRepo();
+    // The agent has the repository over SSH, the project over HTTPS: one repository.
+    await prisma.workspace.update({
+      where: { id: account.workspaceId }, data: { repoUrl: `git@github.com:${repo.split('github.com/')[1]}.git` },
+    });
+    await prisma.runner.update({ where: { id: account.runnerId }, data: { capabilities: { push: [SESSION_MERGE_RECOVERY_V1, SESSION_MERGE_BESIDE_TURN_V1] } } });
+    const holder = await judged(await submitted(await newProject(repo, account)));
+    const hold = options.hold === false ? null : await world.start(holder, new Date());
+    if (hold) assert.equal(hold.state, 'HELD');
+    return { account, repo, holder, hold: hold! };
+  }
+  type Scene = Awaited<ReturnType<typeof held>>;
+
+  /** A session with a worktree branch whose tip is QUEUED. */
+  const session = (account: HoldAccount, data: Partial<Prisma.SessionUncheckedCreateInput> = {}) => world.newSession(account, {
+    branch: `orbit/${randomUUID().slice(0, 8)}`, isolationStatus: 'worktree', baseSha: BASE, branchSha: QUEUED,
+    mergeDefaultTarget: 'main', branchCommits: [commit(QUEUED, -60)], ...data,
+  });
+  const commit = (of: string, at: number) => ({ sha: of, subject: 'work', committedAt: seconds(at).toISOString() });
+  const row = (id: string) => prisma.session.findUniqueOrThrow({ where: { id } });
+  const summary = async (account: HoldAccount, id: string) => sessions.get(account.ownerId, id);
+  /** The Merge button. */
+  const merge = (account: HoldAccount, id: string, target: string | undefined = 'main') =>
+    sessions.mergeToMain(account.ownerId, id, target, undefined, { requestedBy: 'USER', requestedById: account.ownerId });
+  /** `session_merge`, called from session `by`. */
+  const agentMerge = (account: HoldAccount, id: string, by: string, waitSeconds?: number) =>
+    sessions.mergeToMain(account.ownerId, id, 'main', waitSeconds, { requestedBy: 'AGENT', requestedBySessionId: by, selfRequest: by === id });
+  const waits = (answer: unknown): QueuedBehindHoldAnswer => {
+    assert.equal((answer as QueuedBehindHoldAnswer).outcome, 'QUEUED_BEHIND_HOLD', JSON.stringify(answer));
+    return answer as QueuedBehindHoldAnswer;
+  };
+  /** The runner's next report of the branch, which confirms the commit each merge was queued with. */
+  const reported = async (...ids: string[]) => { for (const id of ids) await settleQueuedCommit(db, id, seconds(11)); };
+  const release = (scene: Scene) => releaseHold(db, { ownerId: scene.account.ownerId, holdId: scene.hold.id });
+  /** The runner of this account takes the merge up and answers it. */
+  async function runnerMerges(account: HoldAccount, id: string, result: Partial<SessionMergeResultRequest> = {}) {
+    const command = (await realtime.drainMergeRequests(account.runnerId, lease, true)).find((one) => one.sessionId === id);
+    assert.ok(command, 'the heartbeat hands the merge out');
+    await api.mergeResult({ id: account.runnerId } as never, id, {
+      operationId: command.operationId, leaseOwner: lease, targetBranch: 'main', status: 'merged',
+      sourceSha: command.pinnedSourceSha ?? QUEUED, mergedSha: sha(), targetShaBefore: BASE, ...result,
+    } as SessionMergeResultRequest);
+    await line.advance();
+    return command;
+  }
+  const pendingOf = async (account: HoldAccount) =>
+    (await prisma.session.findMany({ where: { ownerId: account.ownerId, mergeStatus: 'pending' }, select: { id: true } })).map((one) => one.id);
+  const told = (personId: string) => notices.filter((one) => one.personId === personId).map(({ title, message }) => `${title}: ${message}`);
+  /** What Orbit itself said to a session about a merge that waited. */
+  const wokenWith = async (id: string) => (await prisma.conversationTurn.findMany({
+    where: { sessionId: id, clientTurnId: { startsWith: 'merge-queue:v1:' } }, orderBy: { seq: 'asc' },
+  })).map((turn) => turn.content);
+
+  await t.test('a session merge waits, and goes in with the commit it had when it was queued', async () => {
+    const scene = await held();
+    const { account } = scene;
+    const { id } = await session(account);
+    const answer = waits(await merge(account, id));
+    assert.deepEqual([answer.ok, answer.sessionId, answer.holdId, answer.branch, answer.position, answer.sourceSha, answer.newerCommits],
+      [true, id, scene.hold.id, 'main', 1, QUEUED, 0]);
+    assert.equal(answer.heldUntil, scene.hold.expiresAt!.toISOString());
+    assert.equal(answer.heldFor, 'hold', 'the title of the task the branch is held for');
+
+    const waiting = await row(id);
+    assert.deepEqual([waiting.mergeStatus, waiting.mergeOperationId, waiting.mergeHeldTarget], [null, null, 'main'], 'it is not a pending merge');
+    assert.equal((await realtime.drainMergeRequests(account.runnerId, lease, true)).length, 0, 'and no runner is given it');
+    waits(await merge(account, id));
+    assert.equal((await row(id)).mergeHeldAt!.getTime(), waiting.mergeHeldAt!.getTime(), 'pressing again keeps its place');
+
+    // Two commits after it was queued.
+    await reported(id);
+    await prisma.session.update({ where: { id }, data: {
+      branchSha: NEWEST, branchCommits: [commit(NEWEST, 30), commit(NEWER, 20), commit(QUEUED, -60)],
+    } });
+    const shown = (await summary(account, id)) as unknown as { queuedMerge: { sourceSha: string; newerCommits: number; position: number; holdState: string } };
+    assert.deepEqual([shown.queuedMerge.sourceSha, shown.queuedMerge.newerCommits, shown.queuedMerge.position, shown.queuedMerge.holdState],
+      [QUEUED, 2, 1, 'HELD']);
+
+    await line.advance();
+    assert.equal((await row(id)).mergeHeldAt !== null, true, 'nothing goes in while the branch is held');
+    await release(scene);
+    await line.advance();
+    assert.deepEqual([(await row(id)).mergeStatus, (await row(id)).mergeHeldAt], ['pending', null]);
+    const command = await runnerMerges(account, id);
+    assert.equal(command.pinnedSourceSha, QUEUED);
+    const after = await row(id);
+    assert.deepEqual([after.mergeStatus, after.mergedSourceSha, after.branchMerged], ['merged', QUEUED, false], 'the two later commits stay on the branch');
+    assert.deepEqual([(await holdOf(scene.hold.id)).state], ['FREE']);
+    assert.equal(told(account.ownerId).filter((one) => one.startsWith('Merged into main')).length, 1, 'whoever pressed is told once');
+    assert.deepEqual(await wokenWith(id), [], 'the session did not ask, so it is not woken');
+  });
+
+  await t.test('newer commits are taken in on request, and the merge keeps its place', async () => {
+    const scene = await held();
+    const { account } = scene;
+    const [first, second] = [await session(account), await session(account)];
+    await merge(account, first.id);
+    await merge(account, second.id);
+    await reported(first.id, second.id);
+    const queuedAt = (await row(first.id)).mergeHeldAt!.getTime();
+    await prisma.session.update({ where: { id: first.id }, data: { branchSha: NEWER, branchCommits: [commit(NEWER, 0), commit(QUEUED, -60)] } });
+    const { queuedMerge } = await sessions.includeNewerCommits(account.ownerId, first.id, { personId: account.ownerId });
+    assert.deepEqual([queuedMerge!.sourceSha, queuedMerge!.newerCommits, queuedMerge!.position], [NEWER, 0, 1]);
+    assert.equal((await row(first.id)).mergeHeldAt!.getTime(), queuedAt);
+    await reported(first.id);
+    await release(scene);
+    await line.advance();
+    assert.deepEqual(await pendingOf(account), [first.id], 'it is still first');
+    assert.equal((await runnerMerges(account, first.id)).pinnedSourceSha, NEWER);
+    assert.equal((await row(first.id)).branchMerged, true);
+    assert.equal((await runnerMerges(account, second.id)).pinnedSourceSha, QUEUED);
+  });
+
+  await t.test('several go in one at a time in request order, and one that conflicts does not stop the rest', async () => {
+    const scene = await held();
+    const { account } = scene;
+    const all = [await session(account), await session(account), await session(account)];
+    // Asked for in another order than they were created in.
+    const order = [all[2]!.id, all[0]!.id, all[1]!.id];
+    for (const [index, id] of order.entries()) assert.equal(waits(await merge(account, id)).position, index + 1);
+    await reported(...order);
+    await release(scene);
+    assert.equal((await holdOf(scene.hold.id)).state, 'DRAINING', 'the branch is not free while something waits');
+    await line.advance();
+    for (const [index, id] of order.entries()) {
+      assert.deepEqual(await pendingOf(account), [id], `turn ${index + 1} is the only one under way`);
+      await line.advance();
+      assert.deepEqual(await pendingOf(account), [id], 'and another pass starts no other');
+      await runnerMerges(account, id, index === 1 ? { status: 'conflict', conflicts: ['a.ts'] } : {});
+    }
+    assert.deepEqual(await Promise.all(order.map(async (id) => (await row(id)).mergeStatus)), ['merged', 'conflict', 'merged']);
+    assert.equal((await holdOf(scene.hold.id)).state, 'FREE');
+    assert.equal(told(account.ownerId).filter((one) => one.startsWith('Merge conflict with main')).length, 1, 'whoever asked for it is told');
+  });
+
+  await t.test('one no runner takes up in 90 seconds is passed over, keeps its place, and goes in later', async () => {
+    const scene = await held();
+    const { account } = scene;
+    const [slow, next] = [await session(account), await session(account)];
+    await merge(account, slow.id);
+    await merge(account, next.id);
+    const queuedAt = (await row(slow.id)).mergeHeldAt!.getTime();
+    await reported(slow.id, next.id);
+    await release(scene);
+    await line.advance();
+    await line.advance(seconds(85));
+    assert.deepEqual(await pendingOf(account), [slow.id], 'it has 90 seconds');
+    // The runner is there all the while; it has not taken the merge up.
+    await prisma.runner.update({ where: { id: account.runnerId }, data: { lastHeartbeatAt: seconds(91) } });
+    await line.advance(seconds(91));
+    assert.deepEqual(await pendingOf(account), [next.id]);
+    const passedOver = await row(slow.id);
+    assert.deepEqual([passedOver.mergeStatus, passedOver.mergeHeldAt!.getTime(), passedOver.mergeHeldSkippedReason, passedOver.mergeHeldSha],
+      [null, queuedAt, 'NOT_CLAIMED', QUEUED]);
+    assert.deepEqual(told(account.ownerId), [
+      'Merge into main is still waiting: “session” was passed over because no machine took it up within 90 seconds. It keeps its place and Orbit tries it again.',
+    ]);
+    await runnerMerges(account, next.id);
+    assert.equal((await holdOf(scene.hold.id)).state, 'FREE', 'it does not keep the branch');
+    await line.advance();
+    assert.deepEqual(await pendingOf(account), [slow.id], 'and is tried again after the line');
+    await runnerMerges(account, slow.id);
+    assert.equal((await row(slow.id)).mergeStatus, 'merged');
+  });
+
+  await t.test('one whose machine is offline is passed over once, and goes in when the machine is back', async () => {
+    const scene = await held();
+    const { account } = scene;
+    const { id } = await session(account);
+    await merge(account, id);
+    await reported(id);
+    await release(scene);
+    const seen = async (at: Date) => { await prisma.runner.update({ where: { id: account.runnerId }, data: { lastHeartbeatAt: at } }); };
+    await seen(seconds(-600));
+    await line.advance();
+    await line.advance();
+    assert.deepEqual([(await row(id)).mergeHeldSkippedReason, (await holdOf(scene.hold.id)).state], ['RUNNER_OFFLINE', 'FREE']);
+    assert.equal(told(account.ownerId).length, 1);
+    await seen(new Date());
+    await line.advance();
+    assert.deepEqual(await pendingOf(account), [id]);
+    await runnerMerges(account, id);
+  });
+
+  await t.test('a second project goes on being checked, waits, and lands after the hold', async () => {
+    const scene = await held();
+    const other = await judged(await submitted(await newProject(scene.repo, scene.account)));
+    const { id } = await session(scene.account);
+    await merge(scene.account, id);
+    await reported(id);
+    await pass(other);
+    assert.equal((await rowOf(other.id)).state, 'QUEUED_TO_LAND', 'checked and judged while the branch is held');
+    await line.advance();
+    assert.equal((await rowOf(other.id)).state, 'QUEUED_TO_LAND');
+    await release(scene);
+    await line.advance();
+    assert.equal((await rowOf(other.id)).state, 'QUEUED_TO_LAND', 'the merge asked for first goes first');
+    await runnerMerges(scene.account, id);
+    assert.equal((await rowOf(other.id)).state, 'LANDING');
+    await land(other);
+    await line.advance();
+    assert.deepEqual([(await rowOf(other.id)).state, (await holdOf(scene.hold.id)).state], ['LANDED', 'FREE']);
+  });
+
+  await t.test('a landing no runner takes up in 90 seconds goes back to its place and lands later', async () => {
+    const scene = await held();
+    const other = await judged(await submitted(await newProject(scene.repo, scene.account)));
+    await pass(other);
+    const { queuedToLandAt } = await rowOf(other.id);
+    await release(scene);
+    await line.advance();
+    assert.equal((await rowOf(other.id)).state, 'LANDING');
+    await line.advance(seconds(91));
+    const back = await rowOf(other.id);
+    assert.deepEqual([back.state, back.queuedToLandAt], ['QUEUED_TO_LAND', queuedToLandAt]);
+    assert.equal((await holdOf(scene.hold.id)).state, 'FREE');
+    assert.equal(told(scene.account.ownerId).filter((one) => one.startsWith('Merge into main is still waiting')).length, 1);
+    await world.candidates.promoteQueue(back.serialKey);
+    assert.equal((await rowOf(other.id)).state, 'LANDING');
+    // A second landing job, which is the one that counts from now on.
+    const jobs = await prisma.projectIntegrationJob.findMany({
+      where: { landingId: back.landingId, kind: 'LAND_CANDIDATE' }, orderBy: { generation: 'asc' }, select: { generation: true, state: true },
+    });
+    assert.deepEqual(jobs, [{ generation: 1, state: 'CANCELLED' }, { generation: 2, state: 'QUEUED' }]);
+    await world.candidates.reconcileCandidateJobs(seconds(3600));
+    assert.equal((await rowOf(other.id)).state, 'LANDING', 'the cancelled one does not end the landing');
+  });
+
+  await t.test('the holder lands first, also behind an earlier number', async () => {
+    const scene = await held();
+    const other = await judged(await submitted(await newProject(scene.repo, scene.account)));
+    await pass(other);
+    await pass(scene.holder);
+    const [first, second] = [await rowOf(other.id), await rowOf(scene.holder.id)];
+    assert.ok(first.queuedToLandAt! < second.queuedToLandAt!);
+    assert.deepEqual([first.state, second.state], ['QUEUED_TO_LAND', 'LANDING']);
+    await land(scene.holder);
+    await line.advance();
+    assert.deepEqual([(await rowOf(scene.holder.id)).state, (await rowOf(other.id)).state], ['LANDED', 'LANDING']);
+    const hold = await holdOf(scene.hold.id);
+    assert.deepEqual([hold.state, hold.outcome], ['DRAINING', 'LANDED']);
+    await land(other);
+    await line.advance();
+    assert.equal((await holdOf(scene.hold.id)).state, 'FREE');
+  });
+
+  await t.test('another branch, repository or account does not wait', async () => {
+    const scene = await held();
+    const { account } = scene;
+    const elsewhere = await session(account);
+    await merge(account, elsewhere.id, 'release');
+    assert.equal((await row(elsewhere.id)).mergeStatus, 'pending', 'another branch');
+
+    const other = await held({ hold: false });
+    const same = await session(other.account);
+    await merge(other.account, same.id);
+    assert.equal((await row(same.id)).mergeStatus, 'pending', 'another repository');
+
+    const theirs = await world.newAccount();
+    await prisma.workspace.update({ where: { id: theirs.workspaceId }, data: { repoUrl: scene.repo } });
+    const [their, landing] = [await session(theirs), await judged(await submitted(await newProject(scene.repo, theirs)))];
+    await merge(theirs, their.id);
+    assert.equal((await row(their.id)).mergeStatus, 'pending', 'another account');
+    await pass(landing);
+    assert.equal((await rowOf(landing.id)).state, 'LANDING', 'nor does its landing');
+  });
+
+  await t.test('a merge that names no branch waits until the runner has named it', async () => {
+    const scene = await held();
+    const { account } = scene;
+    const [toMain, toMaster] = [await session(account, { mergeDefaultTarget: null }), await session(account, { mergeDefaultTarget: null })];
+    for (const { id } of [toMain, toMaster]) {
+      const answer = waits(await sessions.mergeToMain(account.ownerId, id, undefined, undefined, { requestedBy: 'USER', requestedById: account.ownerId }));
+      assert.equal(answer.branch, null);
+    }
+    await reported(toMain.id, toMaster.id);
+    await line.advance();
+    assert.deepEqual(await pendingOf(account), [], 'neither goes before it is known where');
+    const names = async (id: string, defaultMergeTarget: string) => {
+      const turnId = randomUUID();
+      await prisma.conversationTurn.create({ data: {
+        id: turnId, sessionId: id, seq: 50, clientTurnId: `message:${turnId}`, kind: 'message', content: 'work', status: 'IN_FLIGHT', deliveredAt: new Date(),
+      } });
+      await prisma.session.update({ where: { id }, data: { turnState: 'IN_FLIGHT' } });
+      await api.turnComplete({ id: account.runnerId } as never, id,
+        { turnId, status: RunStatus.SUCCEEDED, isolationStatus: 'worktree', defaultMergeTarget } as never);
+    };
+    await names(toMain.id, 'main');
+    await names(toMaster.id, 'master');
+    await line.advance();
+    assert.deepEqual(await pendingOf(account), [toMaster.id], 'the one that goes to another branch goes at once');
+    assert.equal((await row(toMain.id)).mergeHeldAt !== null, true, 'the one that goes to the held branch keeps waiting');
+    await runnerMerges(account, toMaster.id, { targetBranch: 'master' });
+    await release(scene);
+    await line.advance();
+    assert.deepEqual(await pendingOf(account), [toMain.id]);
+    await runnerMerges(account, toMain.id);
+  });
+
+  await t.test('a session in the trash or on another machine leaves the line, and a completed one still merges', async () => {
+    const scene = await held();
+    const { account } = scene;
+    const secondWorkspace = await prisma.workspace.create({ data: {
+      ownerId: account.ownerId, runnerId: account.runnerId, name: 'second', enabled: true, workDir: '/srv/second', repoUrl: scene.repo,
+    } });
+    await reconcileMachineFromWorkspace(prisma, secondWorkspace.id);
+    const secondRunner = await prisma.runner.create({ data: { ownerId: account.ownerId, name: 'second', tokenHash: randomUUID() } });
+    const [trashed, moved, elsewhere, completed] = [
+      await session(account), await session(account, { finishedAt: new Date() }), await session(account), await session(account, { finishedAt: new Date() }),
+    ];
+    for (const { id } of [trashed, moved, elsewhere, completed]) await merge(account, id);
+    await reported(trashed.id, moved.id, elsewhere.id, completed.id);
+    await sessions.remove(account.ownerId, trashed.id);
+    await sessions.move(account.ownerId, moved.id, { workspaceId: secondWorkspace.id } as never);
+    await sessions.complete(account.ownerId, completed.id);
+    assert.deepEqual([(await row(trashed.id)).mergeHeldAt, (await row(moved.id)).mergeHeldAt], [null, null]);
+    // Found on another machine when its turn comes, however it got there.
+    await prisma.session.update({ where: { id: elsewhere.id }, data: { assignedRunnerId: secondRunner.id } });
+    await release(scene);
+    await line.advance();
+    assert.deepEqual(await pendingOf(account), [completed.id]);
+    assert.deepEqual([(await row(elsewhere.id)).mergeHeldAt, (await row(elsewhere.id)).mergeStatus], [null, null]);
+    await runnerMerges(account, completed.id);
+    const done = await row(completed.id);
+    assert.deepEqual([done.mergeStatus, done.completedAt !== null], ['merged', true]);
+    assert.equal((await holdOf(scene.hold.id)).state, 'FREE');
+  });
+
+  await t.test('a waiting merge can be cancelled, by whoever asked and by nobody else', async () => {
+    const scene = await held();
+    const { account } = scene;
+    const [asker, stranger, target] = [await session(account), await session(account), await session(account)];
+    waits(await agentMerge(account, target.id, asker.id));
+    await assert.rejects(sessions.cancelQueuedMerge(account.ownerId, target.id, { sessionId: stranger.id }), /Only the session that asked/);
+    assert.deepEqual(await sessions.cancelQueuedMerge(account.ownerId, target.id, { sessionId: asker.id }), { ok: true, cancelled: true });
+    assert.equal((await row(target.id)).mergeHeldAt, null);
+    await assert.rejects(sessions.cancelQueuedMerge(account.ownerId, target.id, { personId: account.ownerId }), /No merge of this session is waiting/);
+    await merge(account, target.id);
+    await sessions.cancelQueuedMerge(account.ownerId, target.id, { personId: account.ownerId });
+    await release(scene);
+    await line.advance();
+    assert.deepEqual([await pendingOf(account), (await holdOf(scene.hold.id)).state], [[], 'FREE']);
+    assert.deepEqual([told(account.ownerId), await wokenWith(asker.id)], [[], []], 'nobody is told about a merge taken back');
+  });
+
+  await t.test('a session accepts a new turn while its merge waits', async () => {
+    const scene = await held();
+    const { account } = scene;
+    const { id } = await session(account);
+    await merge(account, id);
+    await sessions.createTurn(account.ownerId, id, { clientTurnId: randomUUID(), content: 'Go on with the next part.' });
+    const after = await row(id);
+    assert.deepEqual([after.turnState, after.mergeHeldAt !== null, after.mergeStatus], ['QUEUED', true, null]);
+    await reported(id);
+    await release(scene);
+    await line.advance();
+    assert.deepEqual(await pendingOf(account), [id], 'and its merge goes in beside the turn');
+  });
+
+  await t.test('an agent is answered at once and woken for its own merge, and no other agent is', async () => {
+    const scene = await held();
+    const { account } = scene;
+    const [asker, asked, pressed] = [await session(account), await session(account), await session(account)];
+    const before = Date.now();
+    const answer = waits(await agentMerge(account, asked.id, asker.id, 300));
+    assert.ok(Date.now() - before < 5_000, 'waitSeconds does not hold the call open');
+    assert.match(answer.next, /^End your turn\. Orbit merges this commit when its turn comes and wakes you with the receipt\./);
+    waits(await agentMerge(account, asker.id, asker.id));
+    await merge(account, pressed.id);
+    await reported(asker.id, asked.id, pressed.id);
+    await release(scene);
+    await line.advance();
+    await runnerMerges(account, asked.id);
+    const [woken, ...more] = await wokenWith(asker.id);
+    assert.match(woken!, new RegExp(`^Your queued merge of “session” is in main now with commit ${QUEUED.slice(0, 7)}\\. main is at [0-9a-f]{7}\\. The receipt is in merge_receipts\\.$`));
+    assert.deepEqual(more, []);
+    await runnerMerges(account, asker.id, { status: 'conflict', conflicts: ['a.ts'] });
+    assert.match((await wokenWith(asker.id))[1]!, /conflicts with main, so nothing was merged\. Rebase your branch onto main/);
+    await runnerMerges(account, pressed.id);
+    assert.deepEqual([await wokenWith(asked.id), await wokenWith(pressed.id)], [[], []], 'the sessions that did not ask are left alone');
+    assert.deepEqual(told(account.ownerId).map((one) => one.split(':')[0]), ['Merged into main'], 'and the person hears of their own merge only');
+  });
+
+  await t.test('“main is free” comes once, when the line is empty', async () => {
+    const scene = await held();
+    const { account, hold } = scene;
+    const [observer, waiting] = [await session(account), await session(account)];
+    const watches = new WatchesService(db);
+    const evaluator = new WatchEvaluatorService(db, realtime, { reconcileIntervalMs: 3_600_000, pollIntervalMs: 3_600_000 });
+    t.after(() => evaluator.stop());
+    await merge(account, waiting.id);
+    await reported(waiting.id);
+    const { id: watchId } = await watches.create(account.ownerId, {
+      predicateVersion: 5, action: 'RESUME_SESSION', observerSessionId: observer.id,
+      predicate: { kind: 'ALL', over: 'ALL_TARGETS', leaf: 'LANDING_HOLD_FREE' }, targets: [{ kind: 'LANDING_HOLD', id: hold.id }],
+    } as never);
+    /** The next look at it, whenever that is due. */
+    const looked = async () => {
+      await prisma.watch.updateMany({ where: { id: watchId, state: 'ACTIVE' }, data: { nextEvaluateAt: new Date(Date.now() - 1000) } });
+      await evaluator.drain();
+      return { state: (await prisma.watch.findUniqueOrThrow({ where: { id: watchId } })).state, firings: await prisma.watchDelivery.count({ where: { watchId } }) };
+    };
+    assert.deepEqual(await looked(), { state: 'ACTIVE', firings: 0 });
+    await release(scene);
+    await line.advance();
+    assert.equal((await holdOf(hold.id)).state, 'DRAINING');
+    assert.deepEqual(await looked(), { state: 'ACTIVE', firings: 0 }, 'the hold has ended and a merge is still going in');
+    await runnerMerges(account, waiting.id);
+    assert.deepEqual(await looked(), { state: 'TRIGGERED', firings: 1 });
+    assert.deepEqual(await looked(), { state: 'TRIGGERED', firings: 1 });
+  });
+
+  await t.test('a hold that cannot be read, or a repository that cannot be matched, keeps nothing waiting', async () => {
+    const scene = await held();
+    const { account } = scene;
+    const [unread, unmatched, off] = [await session(account), await session(account), await session(account)];
+    await prisma.$executeRaw`ALTER TABLE "landing_hold" RENAME TO "landing_hold_gone"`;
+    try {
+      await merge(account, unread.id);
+    } finally {
+      await prisma.$executeRaw`ALTER TABLE "landing_hold_gone" RENAME TO "landing_hold"`;
+    }
+    assert.equal((await row(unread.id)).mergeStatus, 'pending');
+    await prisma.workspace.update({ where: { id: account.workspaceId }, data: { repoUrl: null } });
+    await merge(account, unmatched.id);
+    assert.equal((await row(unmatched.id)).mergeStatus, 'pending');
+    await prisma.workspace.update({ where: { id: account.workspaceId }, data: { repoUrl: scene.repo } });
+    const repos = process.env.ORBIT_LANDING_HOLD_REPOS;
+    delete process.env.ORBIT_LANDING_HOLD_REPOS;
+    await merge(account, off.id);
+    process.env.ORBIT_LANDING_HOLD_REPOS = repos;
+    assert.equal((await row(off.id)).mergeStatus, 'pending', 'and with the switch off a merge goes in as before');
+  });
+
+  await t.test('a merge already queued when the branch is held joins the line before a runner starts it', async () => {
+    const scene = await held({ hold: false });
+    const { account } = scene;
+    const [swept, claimed] = [await session(account), await session(account)];
+    await merge(account, swept.id);
+    const operation = (await row(swept.id)).mergeRequestedAt!;
+    const hold = await world.start(scene.holder, new Date());
+    await line.advance();
+    assert.deepEqual([(await row(swept.id)).mergeStatus, (await row(swept.id)).mergeHeldAt], [null, operation], 'in the place it was asked for');
+    // Queued as if nothing were held, and found by the heartbeat that would hand it out.
+    await prisma.session.update({ where: { id: claimed.id }, data: {
+      mergeStatus: 'pending', mergeTarget: 'main', mergeOperationId: randomUUID(), mergeRequestedAt: new Date(), mergeRequestedBy: 'USER',
+    } });
+    assert.deepEqual(await realtime.drainMergeRequests(account.runnerId, lease, true), [], 'the runner is not given it');
+    assert.equal((await row(claimed.id)).mergeHeldHoldId, hold.id);
+  });
+
+  assert.deepEqual(world.warnings, []);
+});
