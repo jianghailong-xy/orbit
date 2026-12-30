@@ -48,7 +48,7 @@ export function SessionModelField({ chosen, workspaceId, disabled, loading, onCh
   const loaded = keysQ.isSuccess && poolsQ.isSuccess && sharedQ.isSuccess;
   // The pickers' list leaves out a key that is turned off; the owner's own list still has its name.
   const missing = loaded && chosen !== null && !listed;
-  const ownKeys = useQuery({ queryKey: PROVIDERS_LIST_KEY, queryFn: () => api<ProviderRow[]>(PROVIDERS_BASE), enabled: missing });
+  const ownKeys = useQuery({ queryKey: PROVIDERS_LIST_KEY, meta: { entities: ['provider'] }, queryFn: () => api<ProviderRow[]>(PROVIDERS_BASE), enabled: missing });
   const turnedOff = missing ? ownKeys.data?.find((key) => key.slug === chosen.provider) : undefined;
   const providerLabel = listed?.label ?? turnedOff?.label ?? chosen?.provider ?? '';
 
