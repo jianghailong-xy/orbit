@@ -155,21 +155,27 @@ func (c *Client) Execute(ctx context.Context, cmd string, args, out any) error {
 		c.fail(err)
 		return fmt.Errorf("QMP %s: %w", cmd, err)
 	}
+	var m reply
 	select {
-	case m := <-ch:
-		if m.Error != nil {
-			return fmt.Errorf("QMP %s: %w", cmd, m.Error)
-		}
-		if out != nil && len(m.Return) > 0 {
-			return json.Unmarshal(m.Return, out)
-		}
-		return nil
+	case m = <-ch:
 	case <-c.done:
-		return fmt.Errorf("QMP %s: the connection ended", cmd)
+		// QEMU answers "quit" and hangs up, so the reply can be waiting beside the end: it wins.
+		select {
+		case m = <-ch:
+		default:
+			return fmt.Errorf("QMP %s: the connection ended", cmd)
+		}
 	case <-ctx.Done():
 		c.mu.Lock()
 		delete(c.pending, id)
 		c.mu.Unlock()
 		return fmt.Errorf("QMP %s: %w", cmd, ctx.Err())
 	}
+	if m.Error != nil {
+		return fmt.Errorf("QMP %s: %w", cmd, m.Error)
+	}
+	if out != nil && len(m.Return) > 0 {
+		return json.Unmarshal(m.Return, out)
+	}
+	return nil
 }
