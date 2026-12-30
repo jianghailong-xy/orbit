@@ -3360,8 +3360,8 @@ function HomeContent({ seo }: { seo: ReturnType<typeof homeSeo> }) {
             </p>
           </div>
           <p className="home-aside">
-            {t('terms', price)} {t('currencyNote')}{' '}
-            <a href={`${currency === 'CNY' ? HOME_ORIGIN : homeSeo('CNY').origin}/#pricing`}>{t('otherCurrencyPrices')}</a>.
+            {t('terms', price)}{currency === 'CNY' ? '' : ' '}{t('currencyNote')}{' '}
+            <a href={`${currency === 'CNY' ? HOME_ORIGIN : homeSeo('CNY').origin}/#pricing`}>{t('otherCurrencyPrices')}</a>
           </p>
         </section>
 
