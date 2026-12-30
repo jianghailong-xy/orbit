@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger, Optional, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { eraseBilling } from '../accounts/billing-ledger';
 import { ClosedTeamWork } from '../accounts/closed-team-work';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { EMAIL_FAILED_ACTIVITY, EMAIL_SENT_ACTIVITY } from '../email/email-outbox';
@@ -154,7 +155,8 @@ const TEAM_ACTIVITY = `(a.type NOT IN ('${EMAIL_SENT_ACTIVITY}', '${EMAIL_FAILED
  *     The account has been disabled since it was closed, so its runners' credentials, tokens and links
  *     are already refused; deleting the runners below also revokes their link credentials, which cuts off
  *     a runner still connected to the link gateway.
- *  4. The deletes whose foreign keys do not cascade from `user` or `account`, children before parents: managed runners,
+ *  4. Its billing entries, which are kept, lose who acted and why, once its usage is charged for the last time: the runs go
+ *     next (accounts/billing-ledger.ts#eraseBilling). Then the deletes whose foreign keys do not cascade from `user` or `account`, children before parents: managed runners,
  *     sandboxes, sessions (and their events, turns, tool calls, approvals and attachments), tasks, projects, lists,
  *     merge receipts, attachments, Drive entries and versions and trash, agents, workspace_machines, workspaces,
  *     runners, enrollment tokens.
@@ -355,6 +357,7 @@ export class AccountPurge implements OnApplicationBootstrap, OnModuleDestroy {
     //    team's has gone, since a row of it may name only a session or a task, and a member as its actor.
     let rows = await tx.$executeRawUnsafe(
       `DELETE FROM activity a USING account team WHERE team.id = $1::uuid AND team.kind = 'TEAM' AND team.id IN (${ACTIVITY_OWNERS.join(', ')})`, userId);
+    rows += await eraseBilling(tx, userId, now);
     rows += await deleteAccountMachineRows(tx, userId);
     rows += await deleteAccountServiceRows(tx, userId);
     rows += await deleteAccountSandboxRows(tx, userId);

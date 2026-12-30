@@ -77,14 +77,14 @@ export interface TeamTerms {
   /** The members and invitations it may have in seats, or null for no limit. Fewer from the next period already count. */
   seatLimit: number | null;
   includedMillicoreMs: number;
-  /** The extra usage its spend cap allows. */
+  /** The extra usage its spend cap allows. With billing on it is also up to what is available (billing-ledger.ts). */
   extraMillicoreMs: number;
 }
 
 /**
  * What a team may use of the Team plan as of `at`: the one rule every limit reads. With billing on it is the team's paid
- * period, and nothing at all without one, whatever seats and members it has. No cap set means no extra usage: only money
- * paid in advance will allow it without one, and there is no balance yet.
+ * period, and nothing at all without one, whatever seats and members it has. What it can pay for beyond its core-hours is
+ * asked of billing-ledger.ts#availableBalance, which reads its usage and its balance: a cap alone allows nothing there.
  */
 export function teamTerms(team: PlanOf, seatedMembers: number, at: Date = new Date()): TeamTerms {
   if (!billingEnabled()) {
@@ -136,6 +136,8 @@ export function computeAccountAllowances(input: {
   seatedMembers: number;
   spendCapCents?: number | null;
   billing: Billed | undefined;
+  /** With billing on, billing-ledger.ts#extraAllowed: the most extra usage its period may come to. */
+  extraAllowed?: bigint;
   driveQuotaBytes: bigint | null;
   driveQuotaUnlimited: boolean;
   defaultPersonalDriveBytes: number | null;
@@ -149,7 +151,7 @@ export function computeAccountAllowances(input: {
         : TEAM_DRIVE_BYTES_PER_SEAT * seats;
     return {
       sandboxCoreHours: coreHoursOf(includedMillicoreMs),
-      maxSandboxCoreHours: coreHoursOf(includedMillicoreMs + extraMillicoreMs),
+      maxSandboxCoreHours: coreHoursOf(includedMillicoreMs + Number(input.extraAllowed ?? extraMillicoreMs)),
       driveBytes,
       cloudMachines: TEAM_CLOUD_MACHINES_PER_SEAT * seats,
       runningSandboxes: TEAM_RUNNING_SANDBOXES_PER_SEAT * seats,

@@ -10,9 +10,9 @@ import {
   TEAM_RUNNING_SANDBOXES_PER_SEAT,
   teamTerms,
 } from '../accounts/allowances';
-import { BILLED, usagePeriod } from '../accounts/billing';
+import { BILLED } from '../accounts/billing';
+import { availableBalance } from '../accounts/billing-ledger';
 import { billingEnabled } from '../accounts/billing-switch';
-import { billedUsage } from '../accounts/billing-usage';
 import { askerInSession } from '../auth/work-people';
 import { loggedRetry, withTransactionRetry, type TransactionRunner } from '../common/transaction-retry';
 import { recordSandboxEvent } from './sandbox-history';
@@ -357,7 +357,7 @@ export type SandboxAllowanceHold = 'RUNNING' | 'CORE_HOURS' | 'MEMBER_CAP' | 'PL
  *   - MEMBER_CAP: the acting member has an optional monthly sandbox core-hours cap and has reached it this UTC month;
  *   - CORE_HOURS: the team's pooled UTC-month sandbox core-hours across all members has reached 200 × seats plus any
  *     overage unlocked by the account's spend cap. With billing on it is what the team used in its paid period, hosted
- *     services included (billing-usage.ts#billedUsage), against that period's hours and the cap;
+ *     services included, against that period's hours and what it can pay for beyond them (billing-ledger.ts);
  *   - RUNNING: the team already has 2 × seats sandboxes holding compute (excluding `excludeSandboxId` and sandboxes
  *     waiting on an allowance hold).
  * Personal FREE and PRO accounts return null: their sandbox limits are unchanged.
@@ -413,9 +413,9 @@ export async function sandboxAllowanceHold(
     }
   }
 
-  const period = billingEnabled() ? usagePeriod(account.kind, account.billing, input.at) : null;
-  const used = period ? (await billedUsage(tx, input.accountId, period, input.at)).total : accountMillicoreMs;
-  if (used >= terms.includedMillicoreMs + terms.extraMillicoreMs) {
+  const paid = billingEnabled() ? await availableBalance(tx, input.accountId, input.at) : null;
+  const used = paid?.usage ? paid.usage.total : accountMillicoreMs;
+  if (used >= terms.includedMillicoreMs + Number(paid ? paid.extraMillicoreMs : terms.extraMillicoreMs)) {
     return 'CORE_HOURS';
   }
 
