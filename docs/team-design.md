@@ -628,7 +628,8 @@ A member is one person in several accounts. These surfaces are per person and ha
   counted, shared or not.
 - **Realtime.** The control stream is opened per owner (`realtime/open-list-hints.ts`). A client opens the stream
   of the account it is showing, and the server checks membership at subscribe and closes the stream when the
-  membership ends.
+  membership ends. A stream of a team also carries the `preferences.changed` of the person it is for, published under
+  their own id, and nothing else of their personal account's.
 - **Settings.** Appearance, notification choices and sign-in belong to the person. Default model, landing rules,
   providers and secrets belong to the account. `settings_get` and `settings_propose` need the same split, and an
   account setting can be proposed by a MEMBER but confirmed only by an ADMIN.
