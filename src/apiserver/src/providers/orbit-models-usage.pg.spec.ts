@@ -966,23 +966,23 @@ suite('orbit_model_usage: holds, settlement, expiry, peak pricing, erasure and a
         await waitUntil('the client\'s side full', () => (toClient?.writableLength ?? 0) > 1024 * 1024, 60_000);
         endAnswer();
         await waitUntil('the whole answer at the gateway', () => fromUpstream?.complete === true, 60_000);
+        assert.equal(fromUpstream?.readableEnded, false, 'the gateway has not read the end');
+        assert.equal((await slowRow()).state, 'HELD');
+        now = atLimit;
+        await waitUntil('the unread answer settled at the limit', async () => (await slowRow())?.state === 'SETTLED');
+        assert.equal(clientClosed, false, 'the client had not left');
+        assert.equal(slow.bytesRead, 0, 'the client had read nothing');
+        assert.equal(sent[0].isClosed(), false, 'DeepSeek had sent the whole answer');
+        const settledSlow = await slowRow();
+        assert.equal(settledSlow.input_tokens, '1500');
+        assert.equal(settledSlow.output_tokens, '1');
+        assert.deepEqual(settledSlow.ended_at, atLimit);
+        await waitUntil('the client let go', () => toClient!.destroyed);
+        assert.equal(await db.llmUsage.count({ where: { sessionId } }), 4);
       } finally {
         unsubscribe('http.client.response.finish', onUpstreamAnswer);
+        slow.destroy();
       }
-      assert.equal(fromUpstream?.readableEnded, false, 'the gateway has not read the end');
-      assert.equal((await slowRow()).state, 'HELD');
-      now = atLimit;
-      await waitUntil('the unread answer settled at the limit', async () => (await slowRow())?.state === 'SETTLED');
-      assert.equal(clientClosed, false, 'the client had not left');
-      assert.equal(slow.bytesRead, 0, 'the client had read nothing');
-      assert.equal(sent[0].isClosed(), false, 'DeepSeek had sent the whole answer');
-      const settledSlow = await slowRow();
-      assert.equal(settledSlow.input_tokens, '1500');
-      assert.equal(settledSlow.output_tokens, '1');
-      assert.deepEqual(settledSlow.ended_at, atLimit);
-      await waitUntil('the client let go', () => toClient!.destroyed);
-      assert.equal(await db.llmUsage.count({ where: { sessionId } }), 4);
-      slow.destroy();
 
       // 5. The limit's own timer, with the spec's clock standing still. DeepSeek answers only after the request has ended,
       //    so the outcome is the same however slow the machine is.
