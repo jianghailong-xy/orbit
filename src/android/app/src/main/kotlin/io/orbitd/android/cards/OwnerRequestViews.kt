@@ -741,10 +741,10 @@ fun OwnerRequestResolved(request: OwnerRequest, store: OwnerRequestStore, runner
     }
 }
 
-/** An answered request's one line, [outcome], with the member who answered it where that is not the reader: "Declined · by Mei". */
+/** An answered request's one line, [outcome], and who answered it: "Declined · by Mei", "Declined · by you". */
 @Composable
-internal fun outcomeByAnother(outcome: String, request: OwnerRequest): String =
-    listOfNotNull(outcome, OwnerRequests.byAnother(request, LocalAccounts.current.reader, LocalOrbitL10n.current)).joinToString(" · ")
+internal fun outcomeAndWho(outcome: String, request: OwnerRequest): String =
+    listOfNotNull(outcome, OwnerRequests.endedBy(request, LocalAccounts.current.reader, LocalOrbitL10n.current)).joinToString(" · ")
 
 /** A request put off with Remind me later, folded in the conversation until it comes back. */
 @Composable

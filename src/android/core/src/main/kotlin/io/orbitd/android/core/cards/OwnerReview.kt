@@ -4,6 +4,7 @@ import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.teams.TeamAccounts
 import kotlinx.serialization.json.*
 import java.time.Instant
 import java.time.ZoneId
@@ -19,7 +20,7 @@ import java.util.Locale
  * decision's `review`, and `reviewerReturns` — held to `src/shared/src/owner-confirmation-review.fixture.json`, the cases
  * the web and the Apple clients are proved against.
  */
-open class OwnerReviewWords(val l10n: OrbitL10n) {
+open class OwnerReviewWords(val l10n: OrbitL10n, private val reader: TeamAccounts.Reader? = null) {
     protected fun t(key: String, args: Map<String, Any> = emptyMap()) = l10n.t(key, args)
 
     // The words (OrbitKit `OwnerConfirmations`, web `OwnerConfirmationReview.tsx`).
@@ -58,6 +59,9 @@ open class OwnerReviewWords(val l10n: OrbitL10n) {
     val reviewRequested get() = t(Projects.confirmReviewRequested)
     /** The card the reviewer's conversation draws for the owner's answers handed to it (contract §7 Q5; web `YouConfirmedCard`). */
     val youConfirmed get() = t(Projects.confirmReviewYouConfirmed)
+    /** The same on [card], naming the team's member who confirmed where that is not the reader. */
+    fun confirmedHeading(card: JsonObject): String =
+        member(card)?.let { t(Projects.confirmReviewMemberConfirmed, mapOf("name" to it)) } ?: youConfirmed
     val answersSentToReviewer get() = t(Projects.confirmReviewAnswersToReviewer)
     val reviewerWasTold get() = t(Projects.confirmReviewerWasTold)
     val openTaskSession get() = t(Sessions.approvalOpenTaskSession)
@@ -99,11 +103,16 @@ open class OwnerReviewWords(val l10n: OrbitL10n) {
         return "$why$notReviewedTail".trim()
     }
 
-    fun problemsFoundLine(problems: Int) = t(Projects.confirmReviewProblemsFound, mapOf("count" to problems))
+    /** The member of a team who made [decision], where that is not the reader. */
+    private fun member(decision: JsonObject) = reader?.decidedBy(decision.text("decidedById"), l10n)
+
+    fun problemsFoundLine(problems: Int, name: String? = null) =
+        if (name != null) t(Projects.confirmReviewProblemsFoundByMember, mapOf("count" to problems, "name" to name))
+        else t(Projects.confirmReviewProblemsFound, mapOf("count" to problems))
 
     /** What the bar draws for one review, where it is drawn (§6 H3, §8 B6, §9 L3). [clock] writes an instant as the card writes
-     * its times, and answers null for one it cannot read. */
-    fun bar(review: JsonObject, place: OwnerReview.Place, clock: (String) -> String?): OwnerReview.Bar {
+     * its times, and answers null for one it cannot read. [decided] is the decision whose receipt it is under. */
+    fun bar(review: JsonObject, place: OwnerReview.Place, decided: JsonObject? = null, clock: (String) -> String?): OwnerReview.Bar {
         fun bar(time: String?, sha: String?, lines: List<OwnerReview.Line>, shaStruck: Boolean = false, folded: List<OwnerReview.Line> = emptyList(),
             reopen: Boolean = false) =
             OwnerReview.Bar(reviewerName(review.obj("reviewer")?.text("title")), time, shortSha(sha), shaStruck, lines, folded, reopen)
@@ -111,7 +120,7 @@ open class OwnerReviewWords(val l10n: OrbitL10n) {
         val found = review.obj("problems")
         if (place == OwnerReview.Place.RECEIPT && found != null) {
             return bar(found.text("recordedAt")?.let(clock), found.text("reviewedSha"),
-                listOf(OwnerReview.Line("HEADLINE", problemsFoundLine(found.objects("problems").size), warn = true)) +
+                listOf(OwnerReview.Line("HEADLINE", problemsFoundLine(found.objects("problems").size, decided?.let(::member)), warn = true)) +
                     problemRows(found.objects("problems")), reopen = true)
         }
         val record = review.obj("review")
@@ -192,7 +201,10 @@ open class OwnerReviewWords(val l10n: OrbitL10n) {
     /** The receipt's line: which answer, by whom, and when. */
     fun receiptLine(decided: JsonObject, time: String?): String {
         val confirmed = decided.text("decision") == "CONFIRM"
+        val name = member(decided)
         return when {
+            name != null -> t(if (confirmed) Projects.confirmTaskConfirmedByMember else Projects.confirmTaskSentBackByMember,
+                mapOf("name" to name, "time" to (time ?: decided.text("decidedAt").orEmpty())))
             time == null -> t(if (confirmed) Projects.confirmTaskConfirmedByYouUntimed else Projects.confirmTaskSentBackByYouUntimed)
             else -> t(if (confirmed) Projects.confirmTaskConfirmedByYou else Projects.confirmTaskSentBackByYou, mapOf("time" to time))
         }

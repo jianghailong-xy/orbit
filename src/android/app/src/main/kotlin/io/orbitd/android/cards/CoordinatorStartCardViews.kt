@@ -38,6 +38,7 @@ import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.projects.RunSettings
 import io.orbitd.android.reader.personWords
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.serialization.json.JsonObject
 
@@ -199,7 +200,7 @@ internal fun CriteriaReceiptCard(card: InteractionCard) {
 @Composable
 internal fun StartReceiptCard(card: InteractionCard) {
     val confirmation = card.source
-    val words = StartReceiptWords(LocalOrbitL10n.current)
+    val words = StartReceiptWords(LocalOrbitL10n.current, LocalAccounts.current.reader)
     val blue = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     ReceiptFrame(card.key, blue) {
@@ -223,7 +224,8 @@ internal fun StartReceiptCard(card: InteractionCard) {
 @Composable
 internal fun ProjectStartedCardView(card: InteractionCard, event: RunEvent?, open: (String) -> Unit, undelivered: Boolean) {
     val started = remember(card.source) { ProjectStarted.parse(card.source) } ?: return
-    val copy = ProjectStartedWords(LocalOrbitL10n.current)
+    val reader = LocalAccounts.current.reader
+    val copy = ProjectStartedWords(LocalOrbitL10n.current, reader)
     val tone = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     var allTasks by rememberSaveable(card.key) { mutableStateOf(false) }
@@ -263,7 +265,7 @@ internal fun ProjectStartedCardView(card: InteractionCard, event: RunEvent?, ope
             Text(copy.moreInProject(unlisted), Modifier.clickable(role = Role.Button) { open("orbit-project:${started.projectId}") }
                 .padding(vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = tone)
         }
-        LocalStartConfirmations.current?.confirmationFor(started)?.let(StartReceiptWords(copy.l10n)::fold)?.let {
+        LocalStartConfirmations.current?.confirmationFor(started)?.let(StartReceiptWords(copy.l10n, reader)::fold)?.let {
             ReceiptFold(it, "turn-project-started", indent = 0.dp)
         }
         Text(copy.meta(started, event?.ts?.let { BackgroundWakeCard.relative(it) }), Modifier.testTag("turn-project-started:meta"),

@@ -26,6 +26,7 @@ import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.tasks.TaskReopenCopy
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.text.MarkdownText
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.serialization.json.JsonObject
@@ -37,9 +38,9 @@ import kotlinx.serialization.json.JsonObject
  */
 @Composable
 internal fun ReviewBarView(review: JsonObject, place: OwnerReview.Place, answers: (@Composable () -> Unit)? = null,
-    reopen: (() -> Unit)? = null) {
-    val reviewWords = OwnerReviewWords(LocalOrbitL10n.current)
-    val bar = reviewWords.bar(review, place) { OwnerReview.receiptTime(it) }
+    decided: JsonObject? = null, reopen: (() -> Unit)? = null) {
+    val reviewWords = OwnerReviewWords(LocalOrbitL10n.current, LocalAccounts.current.reader)
+    val bar = reviewWords.bar(review, place, decided) { OwnerReview.receiptTime(it) }
     val items = remember(review) { OwnerReview.itemsByKey(review) }
     var oldOpen by rememberSaveable(review.text("reviewId")) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().testTag("review-bar").background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), RoundedCornerShape(8.dp))
@@ -211,7 +212,7 @@ internal fun ReviewChoiceRow(label: String, description: String?, selected: Bool
  */
 @Composable
 internal fun OwnerDecisionReceiptBody(decided: JsonObject, view: JsonObject, open: (String) -> Unit, reopen: (() -> Unit)?) {
-    val reviewWords = OwnerReviewWords(LocalOrbitL10n.current)
+    val reviewWords = OwnerReviewWords(LocalOrbitL10n.current, LocalAccounts.current.reader)
     val confirmed = decided.text("decision") == "CONFIRM"
     var settledOpen by rememberSaveable(decided.text("id")) { mutableStateOf(false) }
     Text(view.text("title").orEmpty(), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold))
@@ -219,7 +220,7 @@ internal fun OwnerDecisionReceiptBody(decided: JsonObject, view: JsonObject, ope
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (OwnerReview.cameInAfter(decided)) Text(reviewWords.beforeReview, style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
-    OwnerReview.readable(decided["review"])?.let { review -> ReviewBarView(review, OwnerReview.Place.RECEIPT, reopen = reopen) }
+    OwnerReview.readable(decided["review"])?.let { review -> ReviewBarView(review, OwnerReview.Place.RECEIPT, decided = decided, reopen = reopen) }
     val answers = OwnerReview.answerLines(decided)
     if (answers.isNotEmpty()) Column(Modifier.testTag("owner-receipt:answers"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(reviewWords.yourAnswers, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold))
@@ -326,7 +327,7 @@ internal fun ReviewTurnCard(card: InteractionCard, ts: String?, open: (String) -
  * reader's bubble. */
 @Composable
 internal fun YouConfirmedCard(card: InteractionCard, event: io.orbitd.android.core.realtime.RunEvent?, open: (String) -> Unit, undelivered: Boolean) {
-    val reviewWords = OwnerReviewWords(LocalOrbitL10n.current)
+    val reviewWords = OwnerReviewWords(LocalOrbitL10n.current, LocalAccounts.current.reader)
     val source = card.source
     val tone = LocalOrbitColors.current.success
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
@@ -335,7 +336,7 @@ internal fun YouConfirmedCard(card: InteractionCard, event: io.orbitd.android.co
         .border1(tone.copy(alpha = 0.30f)).padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(painterResource(R.drawable.ic_check_circle), null, Modifier.size(16.dp), tint = tone)
-            Text(reviewWords.youConfirmed, Modifier.weight(1f),
+            Text(reviewWords.confirmedHeading(source), Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = tone)
             source.text("decidedAt")?.let { OwnerReview.receiptTime(it) }?.let {
                 Text(it, style = MaterialTheme.typography.labelSmall, color = secondary)

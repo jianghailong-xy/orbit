@@ -522,10 +522,8 @@ object OwnerRequests {
      * theirs. */
     fun byAnother(request: OwnerRequest, reader: TeamAccounts.Reader?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? {
         val id = request.resolvedByUserId
-        if (request.state == "EXPIRED" || id == null || reader == null || reader.isYou(id)) return null
-        val members = reader.members ?: return l10n.t(Sessions.ownerRequestByAnotherMember)
-        return members.member(id)?.let { l10n.t(Sessions.ownerRequestByMember, mapOf("name" to it.shownName)) }
-            ?: l10n.t(Sessions.ownerRequestByFormerMember)
+        if (request.state == "EXPIRED" || id == null) return null
+        return reader?.decidedBy(id, l10n)?.let { l10n.t(Sessions.ownerRequestByMember, mapOf("name" to it)) }
     }
 
     fun endedBy(request: OwnerRequest, reader: TeamAccounts.Reader?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? = when {
