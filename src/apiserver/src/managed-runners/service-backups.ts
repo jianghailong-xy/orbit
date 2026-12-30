@@ -23,6 +23,7 @@ import {
   asJson, BACKUP_EVERY_MS, BACKUP_LATE_MS, type Caller, codeOf, FRESH_START, NO_BACKUP_JOB, podReady, type ServiceLifecycle,
   TERMINAL_STATES, within,
 } from './service-lifecycle';
+import { restoreEligible, serviceSettled } from './service-restore-eligibility';
 import { openServiceSecret, sealServiceSecret, serviceSecretAad } from './service-secret-crypto';
 
 /**
@@ -182,7 +183,8 @@ export class ServiceBackups {
     return this.lifecycle.serial(id, async () => {
       const row = await this.lifecycle.owned(caller, id);
       this.lifecycle.refuseWhileRestoring(row);
-      if ((row.state !== 'RUNNING' && !TERMINAL_STATES.includes(row.state) && !(await this.lifecycle.recovering(row))) || !settled(row)) {
+      const recovering = await this.lifecycle.recovering(row);
+      if (!restoreEligible(row, recovering)) {
         throw new ConflictException('The hosted service is already changing state.');
       }
       const copy = 'at' in to ? await this.copyBefore(row, to.at) : (await this.restorable(id)).find((one) => one.id === to.backupId);
@@ -254,7 +256,7 @@ export class ServiceBackups {
       const restore = await this.db.managedServiceRestore.update({ where: { id: row.restoreId }, data: { attempts: { increment: 1 } } });
       return () => this.restoreApp(job, restore);
     }
-    if (!settled(row)) return null;
+    if (!serviceSettled(row)) return null;
     const releases = await this.db.managedServiceRelease.findMany({ where: { serviceId: row.id } });
     if (!keptFolders(row, releases).length) {
       // Nothing to back up. A deploy that lists a folder makes a copy due.
@@ -924,11 +926,6 @@ export class ServiceBackups {
       log.warn(`The backup set ${set.id} was not deleted from the storage yet.`);
     }
   }
-}
-
-/** The release that runs is the one that worked last, on the volume it belongs to: no deploy is under way. */
-function settled(row: ManagedService): boolean {
-  return row.snapshotPvcName === null && (row.targetReleaseId ?? row.currentReleaseId) === row.currentReleaseId;
 }
 
 /** What a set is encrypted with. Orbit's database has it, sealed with PROVIDER_SECRET_KEY, and nothing else does. */

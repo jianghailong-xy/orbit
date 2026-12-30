@@ -147,6 +147,18 @@ test('an app’s folders are copied outside the cluster, and come back from ther
     assert.equal((await read(id)).restoreId, null);
   });
 
+  await t.test('canRestore matches whether restore accepts an ordinary deploy', async () => {
+    const { id } = await app('Deploying', [UPLOADS]);
+    await live(HOUR);
+    await w.server().lifecycle.deploy(w.caller, id, { from: { image: 'app:2' }, command: 'app:2' });
+    await until(id, (row) => row.state === 'DEPLOYING' && row.targetReleaseId !== row.currentReleaseId);
+    const mid = await view(id);
+    assert.equal(mid.recovering, false);
+    assert.equal(mid.canRestore, false);
+    const [copy] = (await list(id)).backups;
+    await assert.rejects(() => restore(id, copy.id), /already changing state/);
+  });
+
   await t.test('an app whose volume is lost comes back from the copies alone, its code included', async () => {
     const { id } = await app('Lost', [UPLOADS, RECORDS]);
     Object.assign(await data(id), { uploads: { '/a': 'A' }, records: { '/b': 'B' } });
@@ -154,6 +166,10 @@ test('an app’s folders are copied outside the cluster, and come back from ther
     const { currentReleaseId } = await read(id);
     await w.destroy(id);
     await until(id, (row) => row.healthDetail === 'The hosted service volume is missing.');
+    const stuck = await view(id);
+    assert.equal(stuck.recovering, true);
+    assert.equal(stuck.canRestore, true);
+    assert.equal(stuck.restoreOffersUndo, false);
     const [newest] = (await list(id)).backups;
     assert.ok(w.world.clock.now.getTime() - new Date(newest.dataAt).getTime() <= HOUR);
     await restore(id, newest.id);

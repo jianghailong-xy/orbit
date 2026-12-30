@@ -64,6 +64,7 @@ import {
   type ComponentInput, componentsOf, pendingChanges, primaryOf, type PendingChange, providedByOrbit, SERVICE_COMPONENTS_MAX,
 } from './service-components';
 import { type FolderNotKept, keptFolders, SERVICE_FOLDERS_MAX } from './service-folders';
+import { restoreEligible } from './service-restore-eligibility';
 import {
   type ServiceLifecycle,
   type ServiceLogsOptions,
@@ -270,6 +271,12 @@ export interface ServiceView {
   unhealthySince: string | null;
   /** When Orbit next tries by itself to start an app that keeps failing. */
   nextRetryAt: string | null;
+  /** Orbit is bringing back a release that was live, not starting one that never was (`ServiceLifecycle.recovering`). */
+  recovering: boolean;
+  /** Whether a restore is allowed now; the same rule `ServiceBackups.restore` uses before choosing a copy. */
+  canRestore: boolean;
+  /** Whether a restore would copy the current disk first, so the owner could undo it within 7 days. */
+  restoreOffersUndo: boolean;
   stopReason: ManagedService['stopReason'];
   failure: string | null;
   createdBySessionId: string | null;
@@ -718,6 +725,8 @@ export class ServiceControl {
       ? (row.componentHealth as Record<string, Pick<ServiceComponentView, 'health'> & { detail: string | null }> | null) ?? {} : {};
     const now = lifecycle.now();
     const isPublic = route ? publicPreviewActive(route, now) : false;
+    const recovering = await lifecycle.recovering(row);
+    const volume = await lifecycle.claim(row).catch(() => null);
     return {
       id: row.id,
       name: row.name,
@@ -774,6 +783,9 @@ export class ServiceControl {
       healthDetail: row.healthDetail,
       unhealthySince: row.health === 'UNHEALTHY' ? (row.unhealthySince?.toISOString() ?? null) : null,
       nextRetryAt: row.nextRetryAt?.toISOString() ?? null,
+      recovering,
+      canRestore: restoreEligible(row, recovering),
+      restoreOffersUndo: volume !== null,
       stopReason: row.stopReason,
       failure: row.failure,
       createdBySessionId: row.createdBySessionId,
