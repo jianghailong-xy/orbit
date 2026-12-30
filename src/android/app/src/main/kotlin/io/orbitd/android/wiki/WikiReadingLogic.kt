@@ -5,6 +5,7 @@ import android.icu.text.Transliterator
 import android.icu.util.ULocale
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.generated.Wiki
+import io.orbitd.android.core.teams.TeamAccounts
 import java.net.URLEncoder
 import java.time.ZoneId
 
@@ -266,13 +267,16 @@ internal object WikiDocLogic {
         "owner_decision" -> l10n.t(Wiki.recordDecision); "merge_receipt" -> l10n.t(Wiki.recordMergeReceipt)
         "note" -> l10n.t(Wiki.recordNote); else -> l10n.t(Wiki.recordLines)
     }
-    private fun withdrawClause(reason: String, l10n: OrbitL10n) = when (reason) {
-        "rejected" -> l10n.t(Wiki.withdrawRejected); "retired" -> l10n.t(Wiki.withdrawRetired)
+    // A rejected entry keeps nobody: a team says a member rejected it.
+    private fun withdrawClause(reason: String, l10n: OrbitL10n, reader: TeamAccounts.Reader?) = when (reason) {
+        "rejected" -> reader?.decidedBy(null, l10n)?.let { l10n.t(Wiki.withdrawRejectedByMember, mapOf("name" to it)) } ?: l10n.t(Wiki.withdrawRejected)
+        "retired" -> l10n.t(Wiki.withdrawRetired)
         "superseded" -> l10n.t(Wiki.withdrawSuperseded); "anchor_changed" -> l10n.t(Wiki.withdrawAnchorChanged)
         "anchor_missing" -> l10n.t(Wiki.withdrawAnchorMissing); else -> l10n.t(Wiki.withdrawLeft)
     }
     data class MarkNote(val title: String, val text: String, val see: Int?, val entryId: String?)
-    fun markNote(sentence: WikiDocSentence, section: WikiDocSection, doc: WikiDoc, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = wikiEnL10n): MarkNote? {
+    fun markNote(sentence: WikiDocSentence, section: WikiDocSection, doc: WikiDoc, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = wikiEnL10n,
+        reader: TeamAccounts.Reader? = null): MarkNote? {
         val number = section.number ?: 0
         return when (mark(sentence)) {
             Mark.UNSOURCED -> MarkNote(l10n.t(Wiki.markNoSourceTitle), l10n.t(Wiki.markNoSourceText, mapOf("section" to number)), null, null)
@@ -295,7 +299,7 @@ internal object WikiDocLogic {
                 val entry = doc.entries.orEmpty().firstOrNull { it.id == withdrawn.entryId }
                 val name = entry?.let { "「${it.title}」" } ?: l10n.t(Wiki.anEntryQuoteFallback)
                 val day = withdrawn.at?.let { WikiModeLogic.monthDay(it, zone, l10n) }
-                val clause = withdrawClause(withdrawn.reason, l10n)
+                val clause = withdrawClause(withdrawn.reason, l10n, reader)
                 val text = if (day != null) {
                     l10n.t(Wiki.markWithdrawnEntryOn, mapOf("name" to name, "clause" to clause, "day" to day, "section" to number))
                 } else {
@@ -428,16 +432,17 @@ internal object WikiDocLogic {
     fun footnotesSummary(footnotes: List<WikiDocFootnote>, l10n: OrbitL10n = wikiEnL10n) =
         (listOf(WikiArticleCopy.count(footnotes.size, l10n)) + quoteCounts(footnotes, l10n)).joinToString(" · ")
 
-    fun viaEntryStatus(entry: WikiDocViaEntry, l10n: OrbitL10n = wikiEnL10n) = when (entry.status) {
-        "rejected" -> l10n.t(Wiki.viaRejectedByYou); "retired" -> l10n.t(Wiki.viaRetired)
+    fun viaEntryStatus(entry: WikiDocViaEntry, l10n: OrbitL10n = wikiEnL10n, reader: TeamAccounts.Reader? = null) = when (entry.status) {
+        "rejected" -> reader?.decidedBy(null, l10n)?.let { l10n.t(Wiki.viaRejectedByMember, mapOf("name" to it)) } ?: l10n.t(Wiki.viaRejectedByYou)
+        "retired" -> l10n.t(Wiki.viaRetired)
         "superseded" -> l10n.t(Wiki.viaSuperseded); else -> null
     }
-    fun viaEntryNote(entry: WikiDocViaEntry, doc: WikiDoc, l10n: OrbitL10n = wikiEnL10n): String? {
+    fun viaEntryNote(entry: WikiDocViaEntry, doc: WikiDoc, l10n: OrbitL10n = wikiEnL10n, reader: TeamAccounts.Reader? = null): String? {
         val withdrawn = mutableListOf<Int>(); var count = 0
         doc.sections.orEmpty().forEach { section -> section.blocks.orEmpty().forEach { block -> block.sentences.orEmpty().forEach { sentence ->
             if (sentence.withdrawn?.entryId == entry.id) { count++; withdrawn += section.number ?: 0 }
         } } }
-        val parts = listOfNotNull(viaEntryStatus(entry, l10n)).toMutableList()
+        val parts = listOfNotNull(viaEntryStatus(entry, l10n, reader)).toMutableList()
         if (count == 1) parts += l10n.t(Wiki.viaSentenceWithdrawn, mapOf("sections" to WikiDocCopy.sectionList(withdrawn, l10n)))
         else if (count > 1) parts += l10n.t(Wiki.viaSentencesWithdrawn, mapOf("sections" to WikiDocCopy.sectionList(withdrawn, l10n)))
         return if (parts.isEmpty()) null else parts.joinToString(" · ")

@@ -49,6 +49,8 @@ public struct CriterionConfirmationView: Codable, Equatable, Sendable {
     /// nil on an older row. What a stale row's What changed shows.
     public let criterionText: String?
     public let criterionVerificationMethod: String?
+    /// Who confirmed it, for `OWNER`.
+    public var decidedById: String? = nil
 
     public init(confirmerKind: String, outcome: String = "CONFIRMED", revision: Int = 1,
                 sessionId: String? = nil, checkTaskId: String? = nil, note: String? = nil,
@@ -78,6 +80,7 @@ public struct CriterionConfirmationView: Codable, Equatable, Sendable {
         at = try c.decodeIfPresent(String.self, forKey: .at) ?? ""
         criterionText = try c.decodeIfPresent(String.self, forKey: .criterionText)
         criterionVerificationMethod = try c.decodeIfPresent(String.self, forKey: .criterionVerificationMethod)
+        decidedById = try c.decodeIfPresent(String.self, forKey: .decidedById)
     }
 }
 
@@ -111,6 +114,7 @@ public struct CriterionMovedFrom: Codable, Equatable, Sendable {
     public let fromProjectId: String
     public let fromProjectTitle: String
     public let movedAt: String
+    public var movedByUserId: String? = nil
 
     public init(fromProjectId: String, fromProjectTitle: String, movedAt: String) {
         self.fromProjectId = fromProjectId
@@ -129,6 +133,7 @@ public struct CriterionMovedOut: Codable, Equatable, Sendable, Identifiable {
     public let toProjectId: String
     public let toProjectTitle: String
     public let movedAt: String
+    public var movedByUserId: String? = nil
 
     public var id: String { definitionId }
 
@@ -259,7 +264,6 @@ public extension ProjectDone.Words {
     var criterionModeConfirmation: String { t(OrbitL10n.Projects.criteriaModeConfirmation) }
     var criterionModeConfirmationHint: String { t(OrbitL10n.Projects.criteriaModeConfirmationHint) }
     var criterionModeNotChanged: String { t(OrbitL10n.Projects.criteriaModeNotChanged) }
-    var criterionConfirmedByYou: String { t(OrbitL10n.Projects.criteriaConfirmedByYou) }
     var criterionConfirmedByCoordinator: String { t(OrbitL10n.Projects.criteriaConfirmedByCoordinator) }
     var criterionCheckPassed: String { t(OrbitL10n.Projects.criteriaCheckPassed) }
     var criterionCheckFailed: String { t(OrbitL10n.Projects.criteriaCheckFailed) }
@@ -295,14 +299,12 @@ public extension ProjectDone.Words {
     var confirmSheetNotRecorded: String { t(OrbitL10n.Projects.confirmSheetNotRecorded) }
     var rowMet: String { t(OrbitL10n.Projects.doneRowMet) }
     var rowNotMet: String { t(OrbitL10n.Projects.doneRowNotMet) }
-    var rowByYou: String { t(OrbitL10n.Projects.doneRowByYou) }
     var rowByCoordinator: String { t(OrbitL10n.Projects.doneRowByCoordinator) }
     var rowCheckPass: String { t(OrbitL10n.Projects.doneRowCheckPass) }
     var rowCheckFailed: String { t(OrbitL10n.Projects.doneRowCheckFailed) }
     var rowWaits: String { t(OrbitL10n.Projects.doneRowWaits) }
     var rowStale: String { t(OrbitL10n.Projects.doneRowStale) }
     var rowChecking: String { t(OrbitL10n.Projects.doneRowChecking) }
-    var rowConfirmedByYou: String { t(OrbitL10n.Projects.doneRowConfirmedByYou) }
     var rowConfirmedByCoordinator: String { t(OrbitL10n.Projects.doneRowConfirmedByCoordinator) }
     var rowConfirmedByCheck: String { t(OrbitL10n.Projects.doneRowConfirmedByCheck) }
     func acceptanceStanding(total: Int, confirmed: Int) -> String {
@@ -398,11 +400,13 @@ public extension ProjectDone {
 
     /// `movedByLine` — "by you · Nov 11, 19:40" (or with the date only), the words after the name.
     static func movedByLine(_ movedAt: String, withTime: Bool = true, timeZone: TimeZone = .current,
-                            l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+                            l10n: OrbitL10n = OrbitL10n(.en), movedByUserId: String? = nil,
+                            reader: TeamAccounts.Reader? = nil) -> String {
         let when = withTime ? dateTime(movedAt, timeZone: timeZone, l10n: l10n)
             : date(movedAt, timeZone: timeZone, l10n: l10n)
-        let byYou = Words(l10n).movedByYou
-        return when.map { "\(byYou) · \($0)" } ?? byYou
+        let by = l10n.decided(OrbitL10n.Projects.criteriaMovedByYou, OrbitL10n.Projects.criteriaMovedByMember,
+                              by: reader?.decidedBy(movedByUserId, l10n: l10n))
+        return when.map { "\(by) · \($0)" } ?? by
     }
 
     /// `screenshotCount` — "1 screenshot", "2 screenshots", or nil for none.
@@ -440,7 +444,8 @@ public extension ProjectDone {
     /// more. `warn` is the yellow gap.
     static func criterionRowState(_ criterion: ProjectDoneCriterion,
                                   main: String = RunSettings.defaultMainBranch,
-                                  l10n: OrbitL10n = OrbitL10n(.en)) -> (text: String, warn: Bool) {
+                                  l10n: OrbitL10n = OrbitL10n(.en),
+                                  reader: TeamAccounts.Reader? = nil) -> (text: String, warn: Bool) {
         let words = Words(l10n)
         let met = criterion.satisfied ? words.rowMet : words.rowNotMet
         if criterion.satisfiedBy == .confirmation {
@@ -448,7 +453,9 @@ public extension ProjectDone {
             if criterion.satisfied {
                 let kind = standing?.current?.confirmerKind
                 let by = kind == "COORDINATOR" ? words.rowByCoordinator
-                    : kind == "AGENT_CHECK" ? words.rowCheckPass : words.rowByYou
+                    : kind == "AGENT_CHECK" ? words.rowCheckPass
+                    : l10n.decided(OrbitL10n.Projects.doneRowByYou, OrbitL10n.Projects.doneRowByMember,
+                                   by: reader?.decidedBy(standing?.current?.decidedById, l10n: l10n))
                 return ("\(met) · \(by)", false)
             }
             let why = standing?.checkRunning != nil ? words.rowChecking
@@ -466,11 +473,13 @@ public extension ProjectDone {
     /// `confirmationLine` — the line under a confirmed criterion's row: who confirmed it, when, what
     /// they said, and how many screenshots.
     static func confirmationLine(_ view: CriterionConfirmationView?, timeZone: TimeZone = .current,
-                                 l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+                                 l10n: OrbitL10n = OrbitL10n(.en), reader: TeamAccounts.Reader? = nil) -> String? {
         guard let view else { return nil }
         let words = Words(l10n)
         let who = view.confirmerKind == "COORDINATOR" ? words.rowConfirmedByCoordinator
-            : view.confirmerKind == "AGENT_CHECK" ? words.rowConfirmedByCheck : words.rowConfirmedByYou
+            : view.confirmerKind == "AGENT_CHECK" ? words.rowConfirmedByCheck
+            : l10n.decided(OrbitL10n.Projects.doneRowConfirmedByYou, OrbitL10n.Projects.doneRowConfirmedByMember,
+                           by: reader?.decidedBy(view.decidedById, l10n: l10n))
         return [who, date(view.at, timeZone: timeZone, l10n: l10n), view.note.map { "“\($0)”" },
                 screenshotCount(view.attachmentIds.count, l10n: l10n)]
             .compactMap { $0 }.joined(separator: " · ")
@@ -600,9 +609,11 @@ public extension ProjectDone {
     }
 
     static func confirmationRow(_ standing: CriterionConfirmationStanding?, now: Date = Date(),
-                                timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> ConfirmationRow {
+                                timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en),
+                                reader: TeamAccounts.Reader? = nil) -> ConfirmationRow {
         let words = Words(l10n)
         let current = standing?.current
+        let name = reader?.decidedBy(current?.decidedById, l10n: l10n)
         let running = standing?.checkRunning
         let state = standing?.state ?? "UNCONFIRMED"
         var sentence: String
@@ -610,7 +621,8 @@ public extension ProjectDone {
         var note: String?
         if state == "CONFIRMED", let current {
             sentence = current.confirmerKind == "COORDINATOR" ? words.criterionConfirmedByCoordinator
-                : current.confirmerKind == "AGENT_CHECK" ? words.criterionCheckPassed : words.criterionConfirmedByYou
+                : current.confirmerKind == "AGENT_CHECK" ? words.criterionCheckPassed
+                : l10n.decided(OrbitL10n.Projects.criteriaConfirmedByYou, OrbitL10n.Projects.criteriaConfirmedByMember, by: name)
             met = true
             if let said = current.note {
                 note = current.confirmerKind == "AGENT_CHECK" ? words.criterionPassNote(said) : "“\(said)”"
@@ -620,7 +632,8 @@ public extension ProjectDone {
             note = current.note.map { words.criterionFailNote($0) }
         } else if state == "STALE", let current {
             sentence = words.criterionStale
-            let who = current.confirmerKind == "OWNER" ? words.criterionWhoYou
+            let who = current.confirmerKind == "OWNER"
+                ? name.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? words.criterionWhoYou
                 : current.confirmerKind == "COORDINATOR" ? words.criterionWhoCoordinator : words.criterionWhoCheck
             note = words.criterionStaleDetail(who: who, revision: current.revision,
                                               date: date(current.at, timeZone: timeZone, l10n: l10n) ?? "")

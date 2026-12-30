@@ -51,6 +51,7 @@ import { cardAgo } from '../lib/cardAgo';
 import { useLocale } from '../lib/locale';
 import { useProjectIntegration } from '../lib/pollOwner';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
+import { useDecidedBy } from '../lib/teamAccount';
 
 /** A read the page can draw from: the door answers a candidate or `null`, and anything else is no
  *  candidate rather than one with every field missing. */
@@ -197,6 +198,7 @@ function LegacyProjectMergeStrip({
   onOpenCoordinator: (() => void) | null;
 }): JSX.Element | null {
   const { t } = useLocale();
+  const decidedBy = useDecidedBy();
   const copy = projectMergeCopy(t);
   const qc = useQueryClient();
   const integration = useProjectIntegration(projectId);
@@ -251,7 +253,7 @@ function LegacyProjectMergeStrip({
   const mergeJobDetail = integration.data && mergeJob
     ? landingJobLines(integration.data, now, {
         updatedAt: integration.dataUpdatedAt, failed: integration.isError,
-      }, t).find((job) => job.jobId === mergeJob.jobId)?.detail ?? null
+      }, t, decidedBy).find((job) => job.jobId === mergeJob.jobId)?.detail ?? null
     : null;
   // How many jobs this round stands for: the merge's own plus everything queued beside it. The card
   // shows the number queued beside it in the footer.

@@ -152,9 +152,10 @@ function newClient() {
 // is not always what the key holds) and by the level being read, so a later subtask page under the
 // same project cannot land here. Spelled out rather than imported — a key the component changed
 // unilaterally should break these tests, which it can't do if both sides read one constant.
-/** The queries this page made of its own: the rows' `Waiting on you` badge shares one account-wide read. */
+/** The queries this page made of its own: the rows' `Waiting on you` badge shares one account-wide read,
+ *  and a decision's name shares the team's members. */
 const pageQueryKeys = (qc: QueryClient) =>
-  qc.getQueryCache().getAll().map((q) => q.queryKey).filter((key) => key[0] !== 'owner-requests');
+  qc.getQueryCache().getAll().map((q) => q.queryKey).filter((key) => key[0] !== 'owner-requests' && key[0] !== 'account');
 
 const tasksKey = (projectUuid: string) => ['project', encodeId(projectUuid), 'tasks', 'root'];
 
@@ -1480,7 +1481,7 @@ describe('ProjectDetailPage — top-level tasks', () => {
     );
     // The project's own query is still built — it is declared unconditionally and `enabled` is
     // what keeps it off the wire — but no task page is, because there is no id to key one by.
-    expect(missingId.getQueryCache().getAll().map((q) => q.queryKey)).toEqual([['project', null]]);
+    expect(pageQueryKeys(missingId)).toEqual([['project', null]]);
 
     // Only a project that actually came back arms it.
     const loaded = newClient();

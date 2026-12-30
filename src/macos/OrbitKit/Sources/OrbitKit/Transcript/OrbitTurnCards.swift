@@ -66,6 +66,8 @@ public struct EvidenceSendBackCard: Codable, Equatable, Sendable {
     public let byOwner: Bool
     public let bySessionId: String?
     public let byTitle: String?
+    /// Who pressed it, for `byOwner`.
+    public var decidedById: String? = nil
 
     public init(decisionId: String = "", taskId: String, title: String, revision: String, note: String,
                 byOwner: Bool, bySessionId: String? = nil, byTitle: String? = nil) {
@@ -88,10 +90,12 @@ public struct EvidenceSendBackCard: Codable, Equatable, Sendable {
               let revision = card["revision"]?.asString,
               let note = card["note"]?.stringValue,
               let by = card["by"]?.stringValue, by == "OWNER" || by == "SESSION" else { return nil }
-        return EvidenceSendBackCard(decisionId: card["decisionId"]?.stringValue ?? "", taskId: taskId, title: title,
+        var sendBack = EvidenceSendBackCard(decisionId: card["decisionId"]?.stringValue ?? "", taskId: taskId, title: title,
                                     revision: revision, note: note, byOwner: by == "OWNER",
                                     bySessionId: card["bySessionId"]?.stringValue,
                                     byTitle: card["byTitle"]?.stringValue)
+        sendBack.decidedById = card["decidedById"]?.stringValue
+        return sendBack
     }
 }
 
@@ -123,6 +127,8 @@ public struct RunQuestionCard: Codable, Equatable, Sendable {
     public let answers: [String: [String]]?
     /// SESSION: the coordinator answered it. OWNER: the account owner did. Nil while unanswered.
     public let answeredBy: String?
+    /// Who answered, for `OWNER`.
+    public var decidedById: String? = nil
 
     public init(requestId: String, approvalId: String = "", taskId: String?, taskTitle: String, runSessionId: String,
                 replyBy: String, state: String = "OPEN", approvalStatus: String = "PENDING",
@@ -187,11 +193,13 @@ public struct RunQuestionCard: Codable, Equatable, Sendable {
             answers = read
         }
         let answeredBy = card["answeredBy"]?.stringValue.flatMap { $0 == "SESSION" || $0 == "OWNER" ? $0 : nil }
-        return RunQuestionCard(requestId: requestId, approvalId: card["approvalId"]?.stringValue ?? "",
+        var question = RunQuestionCard(requestId: requestId, approvalId: card["approvalId"]?.stringValue ?? "",
                                taskId: card["taskId"]?.stringValue, taskTitle: card["taskTitle"]?.stringValue ?? "",
                                runSessionId: runSessionId, replyBy: replyBy, state: state,
                                approvalStatus: card["approvalStatus"]?.stringValue ?? "",
                                questions: questions, answers: answers, answeredBy: answeredBy)
+        question.decidedById = card["decidedById"]?.stringValue
+        return question
     }
 
     /// One line under a question: an option, ticked when it was picked; or the person's own words,
@@ -461,8 +469,8 @@ public enum OrbitTurnCardCopy {
     /// "Revision 1 · by " — the who follows, as a link or as plain words.
     public static func sendBackLead(_ card: EvidenceSendBackCard) -> String { "Revision \(card.revision) · by " }
 
-    public static func sendBackWho(_ card: EvidenceSendBackCard) -> String {
-        card.byOwner ? you : (card.byTitle?.isEmpty == false ? card.byTitle! : aSession)
+    public static func sendBackWho(_ card: EvidenceSendBackCard, reader: TeamAccounts.Reader? = nil) -> String {
+        card.byOwner ? reader?.decidedBy(card.decidedById) ?? you : (card.byTitle?.isEmpty == false ? card.byTitle! : aSession)
     }
 
     public static func taskTitle(_ title: String) -> String { title.isEmpty ? aTaskRun : title }
@@ -487,9 +495,10 @@ public enum OrbitTurnCardCopy {
         }
     }
 
-    public static func questionState(_ card: RunQuestionCard, now: Date = Date()) -> OrbitTurnCardStateLine {
+    public static func questionState(_ card: RunQuestionCard, now: Date = Date(),
+                                     reader: TeamAccounts.Reader? = nil) -> OrbitTurnCardStateLine {
         if card.answeredBy == "SESSION" { return .init(text: "Answered by this session.", tone: .success) }
-        if card.answeredBy == "OWNER" { return .init(text: "Answered by you.", tone: .success) }
+        if card.answeredBy == "OWNER" { return .init(text: "Answered by \(reader?.decidedBy(card.decidedById) ?? you).", tone: .success) }
         let time = OwnerConfirmations.receiptTime(card.replyBy, now: now) ?? card.replyBy
         if card.state == "OPEN", let replyBy = RelativeTime.parse(card.replyBy), now < replyBy {
             return .init(text: "The run is waiting. This session answers it; if it hasn't by \(time), you're asked.",

@@ -7,6 +7,7 @@ import { useIsMobile } from '../lib/useMediaQuery';
 import { EvidenceFilesArea } from './EvidenceFiles';
 import { Dialog } from './ui/Dialog';
 import { Drawer } from './ui/Drawer';
+import { DECIDED_BY_READER, type DecidedBy, useDecidedBy } from '../lib/teamAccount';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -27,6 +28,7 @@ export interface TaskEvidenceRevision {
     note?: string | null;
     decidedAt: string;
     decidedByType: 'USER' | 'AGENT' | string;
+    decidedById?: string | null;
   } | null;
   /** What each of `checks` cites, index for index; `label` is that row in words. */
   citations?: Array<EvidenceFileCitation & { label?: string | null }> | null;
@@ -40,14 +42,19 @@ export function evidenceOutcome(row: TaskEvidenceRevision, t: TranslateFn = engl
 }
 
 /** The line over the details: which version, and who decided it when, or when it was submitted. */
-export function evidenceMeta(row: TaskEvidenceRevision, when: (iso?: string | null) => string, t: TranslateFn = englishT): string {
+export function evidenceMeta(row: TaskEvidenceRevision, when: (iso?: string | null) => string, t: TranslateFn = englishT, decidedBy: DecidedBy = DECIDED_BY_READER): string {
   const decision = row.decision;
   if (!decision) return t('projects.taskEvidenceMetaSubmitted', { revision: row.revision, time: when(row.submittedAt) });
   const byYou = decision.decidedByType === 'USER';
+  const name = byYou ? decidedBy(decision.decidedById) : null;
+  const params = { revision: row.revision, time: when(decision.decidedAt) };
+  if (name) {
+    return t(decision.decision === 'CONFIRM' ? 'projects.taskEvidenceMetaAcceptedMember' : 'projects.taskEvidenceMetaSentBackMember', { ...params, name });
+  }
   const key = decision.decision === 'CONFIRM'
     ? (byYou ? 'projects.taskEvidenceMetaAcceptedYou' : 'projects.taskEvidenceMetaAcceptedAgent')
     : (byYou ? 'projects.taskEvidenceMetaSentBackYou' : 'projects.taskEvidenceMetaSentBackAgent');
-  return t(key, { revision: row.revision, time: when(decision.decidedAt) });
+  return t(key, params);
 }
 
 /** One cited check, in words: the command a tool call ran, else the server's label for the row it cites, else the
@@ -65,8 +72,10 @@ export function evidenceCheckText(
 }
 
 /** Who decided it and when, after `evidenceOutcome`'s word; or when it was submitted. */
-export function evidenceDecidedLine(row: TaskEvidenceRevision, when: (iso?: string | null) => string, t: TranslateFn = englishT): string {
+export function evidenceDecidedLine(row: TaskEvidenceRevision, when: (iso?: string | null) => string, t: TranslateFn = englishT, decidedBy: DecidedBy = DECIDED_BY_READER): string {
   if (!row.decision) return t('projects.taskEvidenceSubmittedAt', { time: when(row.submittedAt) });
+  const name = row.decision.decidedByType === 'USER' ? decidedBy(row.decision.decidedById) : null;
+  if (name) return t('projects.taskEvidenceByMember', { name, time: when(row.decision.decidedAt) });
   return t(row.decision.decidedByType === 'USER' ? 'projects.taskEvidenceByYou' : 'projects.taskEvidenceByAgent', { time: when(row.decision.decidedAt) });
 }
 
@@ -178,12 +187,13 @@ export function TaskEvidenceDetails({ taskId, row, when }: {
   when: (iso?: string | null) => string;
 }): JSX.Element {
   const { t } = useLocale();
+  const decidedBy = useDecidedBy();
   const checks = row.evidence?.checks ?? [];
   const gaps = row.evidence?.gaps ?? [];
   const has = (...kinds: string[]) => checks.some((check) => kinds.includes(check.kind));
   return (
     <div className="tdp-evidence-page">
-      <p className="tdp-evidence-meta">{evidenceMeta(row, when, t)}</p>
+      <p className="tdp-evidence-meta">{evidenceMeta(row, when, t, decidedBy)}</p>
       {row.decision?.note?.trim() ? (
         <section><h3>{t('projects.taskEvidenceNoteTitle')}</h3><p className="tdp-evidence-text">{row.decision.note.trim()}</p></section>
       ) : null}

@@ -47,6 +47,7 @@ import {
 import { wikiStartShown } from '../lib/wikiStart';
 import { useLocale } from '../lib/locale';
 import { currentTranslator } from '../lib/localeState';
+import { useDecidedBy } from '../lib/teamAccount';
 
 /** Every principle: the most one read answers (the server's cap), far above any space's own rules. */
 const PRINCIPLES_READ = 200;
@@ -398,6 +399,7 @@ export function ReviewCard({
  */
 export function TimelineRow({ item, spaceSlug, fresh }: { item: WikiTimelineItem; spaceSlug: string; fresh?: boolean }) {
   useLocale();
+  const decidedBy = useDecidedBy();
   const note = wikiChangeNote(item);
   const retired = item.status === 'retired' || item.status === 'superseded' || item.status === 'rejected';
   const trust = (item.trust ?? 'proposed') as WikiTrust;
@@ -406,7 +408,7 @@ export function TimelineRow({ item, spaceSlug, fresh }: { item: WikiTimelineItem
       <WikiDot tone={fresh !== undefined ? (fresh ? 'blue' : 'muted') : retired ? 'muted' : WIKI_TRUST_TONE[trust]} />
       <div>
         <div className="wk-tl-h">
-          <b>{wikiChangeVerb(item)}</b>
+          <b>{wikiChangeVerb(item, undefined, decidedBy)}</b>
           {item.appliedByMode && !retired && (trust === 'auto' || trust === 'unreviewed') && <WikiTrustBadge trust={trust} />}
           <span className="when">{relTime(item.at)}</span>
         </div>

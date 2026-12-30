@@ -8,6 +8,7 @@ import {
   RESOURCE_PAGES,
   TEAM_AUDIT_PAGE,
   TEAM_PAGES,
+  TEAM_USAGE_PAGE,
 } from '../../pages/settings/settingsIndex';
 import { vendorName, vendorOf } from '../ProviderGallery';
 import { machineName } from '../../lib/machineSetup';
@@ -68,8 +69,8 @@ export type SettingsSearchSources = {
   sandboxes?: boolean;
   /** The reader is an owner or an admin of a team, so its audit log is a page of Settings. */
   audited?: boolean;
-  /** The team this Settings window is in, and whether the reader is an owner or an admin of it. */
-  team?: { name: string; manages: boolean } | null;
+  /** The team this Settings window is in, whether the reader is an owner or an admin of it, and whether an owner. */
+  team?: { name: string; manages: boolean; owns?: boolean } | null;
   /** The server has Orbit Cloud hosted services, so Services is a page of Settings. */
   services?: boolean;
   /** The server has billing on, so Billing is a page of Settings. */
@@ -124,6 +125,8 @@ export function searchSettings(query: string, sources: SettingsSearchSources, t 
   const team: SettingsHit[] = teamPages
     .filter((page) => has(page.label, q))
     .map((page) => ({ key: page.path, label: page.label, to: page.path }));
+  if (sources.team?.owns && pageMatches(TEAM_USAGE_PAGE))
+    team.push({ key: TEAM_USAGE_PAGE.path, label: labelOf(TEAM_USAGE_PAGE), to: TEAM_USAGE_PAGE.path });
   const resources: SettingsHit[] = RESOURCE_PAGES.filter((page) => !resourceOff(page.path) && pageMatches(page)).map(
     (page) => ({
       key: page.path,

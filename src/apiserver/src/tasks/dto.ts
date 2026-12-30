@@ -327,6 +327,8 @@ export class TaskEvidenceRevisionDecisionDto {
   note!: string | null;
   decidedAt!: Date;
   decidedByType!: CreatorType;
+  @IsPublicId()
+  decidedById!: string;
 }
 
 /** The shared read shape of one recorded decision. */

@@ -51,6 +51,7 @@ struct WikiDocOpenMark: Identifiable, Equatable {
 /// entries its quotes came through — `WikiDocLogic.Section`'s order, which is the web phone's.
 struct WikiDocPage: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
     let doc: WikiDoc
     /// The space's repository on GitHub, when it is there: where a code or design-doc footnote opens.
     let github: String?
@@ -557,7 +558,7 @@ struct WikiDocPage: View {
         guard let section = doc.sections?.first(where: { $0.key == mark.section }),
               let blocks = section.blocks, mark.block < blocks.count,
               let sentences = blocks[mark.block].sentences, mark.sentence < sentences.count else { return nil }
-        return WikiDocLogic.markNote(sentences[mark.sentence], section: section, doc: doc, l10n: l10n)
+        return WikiDocLogic.markNote(sentences[mark.sentence], section: section, doc: doc, l10n: l10n, reader: app?.teamReader)
     }
 
     private static func url(n: Int) -> URL? { URL(string: "orbit-footnote://note?n=\(n)") }
@@ -637,7 +638,7 @@ struct WikiDocPage: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                     if let entry {
-                        Text("via \(entry.title)\(WikiDocLogic.viaEntryStatus(entry, l10n: l10n).map { " · \($0)" } ?? "")")
+                        Text("via \(entry.title)\(WikiDocLogic.viaEntryStatus(entry, l10n: l10n, reader: app?.teamReader).map { " · \($0)" } ?? "")")
                             .font(.orbitMeta)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -681,7 +682,7 @@ struct WikiDocPage: View {
     /// the wiki, what became of it and of its sentences.
     private func entryRow(_ entry: WikiDocViaEntry) -> some View {
         let gone = entry.status == .rejected || entry.status == .retired || entry.status == .superseded
-        let line = gone ? WikiDocLogic.viaEntryNote(entry, doc: doc, l10n: l10n) : summaries[PublicID.storageKey(entry.id)]
+        let line = gone ? WikiDocLogic.viaEntryNote(entry, doc: doc, l10n: l10n, reader: app?.teamReader) : summaries[PublicID.storageKey(entry.id)]
         return Button { actions.openEntry(entry.id) } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {

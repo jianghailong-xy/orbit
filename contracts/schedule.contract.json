@@ -525,6 +525,10 @@
         "RUN": "projects.scheduleHistoryWhoRun",
         "ALLOWED": "projects.scheduleHistoryWhoAllowed"
       },
+      "whoMember": {
+        "USER": "projects.scheduleHistoryWhoMember",
+        "ALLOWED": "projects.scheduleHistoryWhoAllowedByMember"
+      },
       "fields": {
         "title": "projects.scheduleHistoryFieldsTitle",
         "prompt": "projects.scheduleHistoryFieldsPrompt",
@@ -567,6 +571,7 @@
       "ended": "projects.scheduleRecordEnded",
       "byThisRun": "projects.scheduleRecordByThisRun",
       "byYou": "projects.scheduleRecordByYou",
+      "byMember": "projects.scheduleRecordByMember",
       "byASession": "projects.scheduleRecordByASession"
     },
     "createCard": {

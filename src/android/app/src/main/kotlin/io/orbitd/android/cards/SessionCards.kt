@@ -114,7 +114,8 @@ class SessionCardsModel internal constructor(val handle: SessionHandle, val sess
             if (review != null && pressed === review) pressed = review.copy(state = answer)
             if (verb != CardVerb.OWNER_ANSWER) return@launch
             val taken = answer?.takeIf { it.settled && it.response != null } ?: return@launch
-            answered = answered + (card.objectId to CoordinatorQuestions.answeredHere(card.source, input.option, input.text, taken.response))
+            answered = answered + (card.objectId to CoordinatorQuestions.answeredHere(card.source, input.option, input.text, taken.response,
+                readerId = handle.account.userId))
         }
     }
 

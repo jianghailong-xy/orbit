@@ -710,6 +710,8 @@ public struct ProjectClosedQuestion: Codable, Equatable, Sendable, Identifiable 
     public let withdrawReason: String?
     /// The question in the owner's language (Settings › Translation); nil until translated.
     public let translation: OwnerCardTranslation?
+    /// Who ended it, for `USER`.
+    public var resolvedByUserId: String? = nil
 
     public var id: String { itemId }
 
@@ -737,6 +739,7 @@ public struct ProjectClosedQuestion: Codable, Equatable, Sendable, Identifiable 
 public struct ProjectDoneRequestDecline: Codable, Equatable, Sendable {
     public let note: String
     public let declinedAt: String
+    public var decidedByUserId: String? = nil
 }
 
 /// The project's open exceptions, split by who is expected to act (§4.8).
@@ -1076,6 +1079,8 @@ public struct ProjectPromotionView: Codable, Equatable, Sendable {
         /// because the check was clean (§3.3 M-T11). Nil from a server older than that rule, which
         /// only ever merged on a press.
         public var automatic: Bool?
+        /// Who pressed Merge; nil on one Orbit made by itself.
+        public var byUserId: String?
         /// The one command that takes the merge back out of main (`git revert -m 1 <sha>`); nil
         /// for a fast-forward, which has no single commit that undoes it.
         public var revert: String?

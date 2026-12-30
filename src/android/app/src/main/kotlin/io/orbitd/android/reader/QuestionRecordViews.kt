@@ -33,6 +33,7 @@ import io.orbitd.android.core.cards.QuestionOption
 import io.orbitd.android.core.cards.QuestionRecords
 import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.i18n.LocalOrbitL10n
+import io.orbitd.android.teams.LocalAccounts
 
 // An agent's question (AskUserQuestion) once it has ended, as the transcript's tool card draws it (A06-15, iOS 94f61b52c and
 // 010e59792, `QuestionRecordViews.swift`). Folded, the card is the record: what was asked, in its opening, and how it was
@@ -107,7 +108,7 @@ private fun QuestionBlock(question: CardQuestion, answer: QuestionRecords.Answer
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         question.options.forEachIndexed { index, option -> OptionRow(option, picked = answer?.picked?.contains(index) == true, square = question.multiSelect) }
     }
-    answer?.typed?.let { WordsBox(l10n.t(Sessions.ownerRequestYourAnswer), it) }
+    answer?.typed?.let { WordsBox(QuestionRecords.typedAnswerLabel(l10n, LocalAccounts.current.reader), it) }
 }
 
 /** One option as it was offered, ticked when it is the answer. The glyph says what kind of question it was, as the asking card's

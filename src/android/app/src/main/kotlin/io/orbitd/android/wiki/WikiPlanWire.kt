@@ -60,12 +60,13 @@ data class WikiPlanVersion(val id: String, val spaceId: String? = null, val vers
     val origin: String? = null, val baseVersion: Int? = null, val proposalId: String? = null,
     val categories: List<WikiPlanCategory>? = null, val target: WikiPlanRange? = null, val gate: WikiPlanGateReport? = null,
     val repoCheck: WikiPlanRepoCheck? = null, val model: String? = null, val confirmedAt: String? = null,
-    val supersededAt: String? = null, val createdAt: String? = null, val docs: List<WikiPlanDoc>? = null)
+    val supersededAt: String? = null, val createdAt: String? = null, val docs: List<WikiPlanDoc>? = null,
+    val confirmedByUserId: String? = null)
 
 @Serializable
 data class WikiPlanVersionSummary(val id: String, val version: Int, val status: String, val origin: String? = null,
     val baseVersion: Int? = null, val proposalId: String? = null, val docCount: Int? = null, val createdAt: String? = null,
-    val confirmedAt: String? = null, val supersededAt: String? = null)
+    val confirmedAt: String? = null, val supersededAt: String? = null, val confirmedByUserId: String? = null)
 
 @Serializable
 data class WikiPlanVersions(val spaceId: String? = null, val versions: List<WikiPlanVersionSummary>)

@@ -63,7 +63,7 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { useLocale } from '../lib/locale';
 import { cardAgo } from '../lib/cardAgo';
 import { spanWords } from '../lib/timeWords';
-import { t as englishT, type createTranslator, type PlainMessageKey } from '@orbit/shared';
+import { signInHoldText, t as englishT, type createTranslator, type PlainMessageKey } from '@orbit/shared';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -2419,15 +2419,17 @@ function OwnStartRowView({ onStart }: { onStart: () => void }): JSX.Element {
  */
 export function SignInWaitRowView({ wait }: { wait: ProjectSignInWait }): JSX.Element {
   const { t } = useLocale();
+  const title = t('projects.taskSignInWaits', { count: wait.taskIds.length });
+  const line = signInHoldText(wait, t);
   return (
     <li className="project-open-item-row is-owner" data-kind="SIGN_IN_WAIT">
       <span className="project-open-item-dot" aria-hidden="true" />
       <div className="project-open-item-main">
-        <Tooltip content={wait.title} truncatedOnly>
-          <div className="project-open-item-title">{wait.title}</div>
+        <Tooltip content={title} truncatedOnly>
+          <div className="project-open-item-title">{title}</div>
         </Tooltip>
-        <Tooltip content={wait.detailLine} truncatedOnly>
-          <div className="project-open-item-line">{wait.detailLine}</div>
+        <Tooltip content={line} truncatedOnly>
+          <div className="project-open-item-line">{line}</div>
         </Tooltip>
       </div>
       <div className="project-open-item-who">

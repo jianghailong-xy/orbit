@@ -53,6 +53,7 @@ export interface LandingCandidateHydrationRow {
   needsOwnerReason?: string | null;
   declineReason?: string | null;
   declineReasonKind?: string | null;
+  decidedById?: string | null;
   ownerBrief?: string | null;
   planAmendCount?: number;
   queuedToLandAt?: Date | null;
@@ -499,6 +500,7 @@ export async function hydrateLandingCandidateDtos(
       needsOwnerReason: needsOwnerReasonOf(c.gateVerdict, c.needsOwnerReason),
       declineReason: c.state === 'DECLINED' ? (c.declineReason ?? null) : null,
       declineReasonKind: c.state === 'DECLINED' ? declineReasonKindOf(c.declineReasonKind) : null,
+      decidedById: c.state === 'DECLINED' ? (c.decidedById ?? null) : null,
       replacedByCandidateId: c.state === 'DECLINED' || c.state === 'SUPERSEDED' ? (replacements.get(c.id) ?? null) : null,
       pullRequestId: c.pullRequestId,
       pullRequest: c.pullRequestId ? (prById.get(c.pullRequestId) ?? null) : null,

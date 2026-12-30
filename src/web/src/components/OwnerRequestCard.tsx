@@ -49,6 +49,7 @@ import {
   type OwnerRequestSecretKey,
   type OwnerRequestSecretSpec,
   type OwnerRequestStep,
+  endedBy,
   resolutionProgressCopy,
   type ResolutionTurnProgress,
 } from '../lib/ownerRequests';
@@ -81,6 +82,7 @@ import { LandingPolicyChangeAsked, LandingPolicyChangeCard, LandingPolicyChangeF
 import { ProjectReopenCard, ProjectReopenFolded } from './ProjectReopenCard';
 import './OwnerRequest.css';
 import { useMachineName } from '../lib/managedRunner';
+import { DECIDED_BY_READER, type DecidedBy, useDecidedBy } from '../lib/teamAccount';
 
 /**
  * What a session asked the owner to do, as a card in the conversation that asked and in the
@@ -410,6 +412,7 @@ function RequestAsked({ request: given, runner }: { request: OwnerRequest; runne
   const options = request.options ?? [];
   const picked = request.answer?.option;
   const said = request.answer?.text?.trim() || null;
+  const name = useDecidedBy()(request.resolvedByUserId);
   const git = request.kind === 'GIT_IDENTITY' ? (request.payload as GitIdentityPayload | null) : null;
   return (
     <>
@@ -435,7 +438,7 @@ function RequestAsked({ request: given, runner }: { request: OwnerRequest; runne
               recommended={index === request.recommendedOption}
               chosen={index === picked}
               said={index === picked ? said : null}
-              saidLabel={t('sessions.approvalCoordinatorYourNote')}
+              saidLabel={name ? t('sessions.approvalCoordinatorMemberNote', { name }) : t('sessions.approvalCoordinatorYourNote')}
             />
           ))}
           {picked === undefined && said ? (
@@ -787,6 +790,7 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
 }): JSX.Element {
   const qc = useQueryClient();
   const { t } = useLocale();
+  const decidedBy = useDecidedBy();
   const door = useSecretDoor(given);
   const waitingOn = useWaitingOn();
   const theirs = useAnswersToAnother();
@@ -938,7 +942,7 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
           ) : removing ? (
             <div className="owner-request-secret">
               <p className="owner-request-delivery">
-                <ClockCircleOutlined aria-hidden="true" /> {grantLine(grant!, runner, now, t)}
+                <ClockCircleOutlined aria-hidden="true" /> {grantLine(grant!, runner, now, t, decidedBy)}
               </p>
               <p className="owner-request-notice">
                 {t(keys ? 'sessions.ownerRequestReenterKeys' : 'sessions.ownerRequestReenterKey', { runner })}
@@ -955,7 +959,7 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
                     + t(keys.length === 2 ? 'sessions.ownerRequestEnterBothAgain' : 'sessions.ownerRequestEnterAllAgain')}
                 />
               ) : removalToTell(grant) ? (
-                <p className="owner-request-notice">{grantLine(grant!, runner, now, t)}</p>
+                <p className="owner-request-notice">{grantLine(grant!, runner, now, t, decidedBy)}</p>
               ) : null}
               {keys ? (
                 theirs ? (
@@ -1186,11 +1190,6 @@ function outcomeLine(request: OwnerRequest, runner: string, t: TranslateFn): str
   return t(request.kind === 'CONFIRM' ? 'sessions.ownerRequestConfirmed' : 'sessions.ownerRequestMarkedDone');
 }
 
-function endedBy(request: OwnerRequest, t: TranslateFn): string | null {
-  if (request.state === 'EXPIRED') return null;
-  return t(request.resolvedByUserId ? 'sessions.ownerRequestByYou' : 'sessions.ownerRequestBySession');
-}
-
 const GRANT_ENDINGS = {
   TASK_ENDED: 'sessions.ownerRequestGrantTaskEnded',
   SESSION_ENDED: 'sessions.ownerRequestGrantSessionEnded',
@@ -1217,7 +1216,7 @@ function removalToTell(grant: OwnerRequestSecretGrant | null | undefined): boole
 }
 
 /** Where a delivered key stands now (design §6): in, being removed, or gone and why. */
-function grantLine(grant: OwnerRequestSecretGrant, runner: string, now: number, t: TranslateFn): string | null {
+function grantLine(grant: OwnerRequestSecretGrant, runner: string, now: number, t: TranslateFn, decidedBy: DecidedBy): string | null {
   const at = (iso: string) => decisionReceiptTime(iso, new Date(now));
   if (grant.state === 'ACTIVE') {
     return t((grant.keyCount ?? 1) > 1 ? 'sessions.ownerRequestGrantKeysIn' : 'sessions.ownerRequestGrantKeyIn', { time: at(grant.expiresAt) });
@@ -1230,7 +1229,9 @@ function grantLine(grant: OwnerRequestSecretGrant, runner: string, now: number, 
   if (grant.state === 'REMOVED') {
     // The server's own unconfirmed-removal note says it all; a runner's note follows the reason.
     if (/^Removal unconfirmed/.test(grant.removalNote ?? '')) return grant.removalNote!;
-    const reason = t((grant.endReason && GRANT_ENDINGS[grant.endReason as keyof typeof GRANT_ENDINGS]) || 'sessions.ownerRequestGrantRemoved');
+    // The grant keeps nobody's name: a team says a member revoked it.
+    const member = grant.endReason === 'REVOKED' ? decidedBy(null) : null;
+    const reason = member ? t('sessions.ownerRequestGrantRevokedByMember', { name: member }) : t((grant.endReason && GRANT_ENDINGS[grant.endReason as keyof typeof GRANT_ENDINGS]) || 'sessions.ownerRequestGrantRemoved');
     return grant.removalNote ? t('sessions.ownerRequestGrantRemovedNote', { reason, note: grant.removalNote }) : reason;
   }
   return null;
@@ -1286,6 +1287,7 @@ function ResolutionProgressLine({ progress, now }: { progress: ResolutionTurnPro
 
 function AgentRequestResolved({ request: given, now }: { request: OwnerRequest; now: number }): JSX.Element {
   const { t } = useLocale();
+  const decidedBy = useDecidedBy();
   const door = useSecretDoor(given);
   const request = door.current;
   // A delivered key's whole story on a DONE request; on any other ending, only a removal the owner must be told of —
@@ -1294,7 +1296,7 @@ function AgentRequestResolved({ request: given, now }: { request: OwnerRequest; 
   const grant = held && (request.state === 'DONE' || removalToTell(held)) ? held : null;
   const runner = useRunnerName(request.kind === 'SECRET' ? request.secretSpec?.runnerId : request.kind === 'CHANGE' ? request.changeSpec?.runnerId : undefined);
   const when = request.resolvedAt ? decisionReceiptTime(request.resolvedAt, new Date(now)) : null;
-  const by = [endedBy(request, t), when].filter(Boolean).join(' · ');
+  const by = [endedBy(request, t, decidedBy), when].filter(Boolean).join(' · ');
   const device = deviceLabel(request.resolvedClient, t);
   const via = device ? t('sessions.ownerRequestVia', { device }) : null;
   const progress = useContext(ResolutionTurnsCtx).get(request.id);
@@ -1304,7 +1306,7 @@ function AgentRequestResolved({ request: given, now }: { request: OwnerRequest; 
       <span className="owner-request-resolved-text">
         <span className="owner-request-resolved-title">{ownerRequestDisplayTitle(request, t)}</span>
         <span className="owner-request-resolved-outcome">{outcomeLine(request, runner, t)}</span>
-        {grant ? <span className="owner-request-resolved-outcome">{grantLine(grant, runner, now, t)}</span> : null}
+        {grant ? <span className="owner-request-resolved-outcome">{grantLine(grant, runner, now, t, decidedBy)}</span> : null}
         {door.failure ? <span className="owner-request-resolved-error">{door.failure}</span> : null}
       </span>
       {grant?.state === 'ACTIVE' ? (

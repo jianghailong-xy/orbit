@@ -2399,7 +2399,7 @@ private struct TaskDetailContent: View {
     private func evidenceSection(_ task: TaskItem, _ row: TaskEvidenceRevision) -> some View {
         let outcome = TaskDetailLogic.evidenceOutcome(row, l10n: l10n)
         let tint: Color = outcome.accepted == true ? .green : outcome.accepted == false ? .orange : .secondary
-        let decided = TaskDetailLogic.evidenceDecidedLine(row, when: { $0.flatMap { RelativeTime.format($0) }.map(l10n.agoWords) ?? "" }, l10n: l10n)
+        let decided = TaskDetailLogic.evidenceDecidedLine(row, when: { $0.flatMap { RelativeTime.format($0) }.map(l10n.agoWords) ?? "" }, l10n: l10n, reader: model.teamReader)
         return Section {
             VStack(alignment: .leading, spacing: 8) {
                 (Text((outcome.accepted == true ? "✓ " : "") + outcome.label).fontWeight(.semibold).foregroundStyle(tint) + Text(" " + decided))
@@ -3365,9 +3365,9 @@ private struct TaskDetailContent: View {
             runEntry(session, task)
         case .comment(let comment):
             commentEntry(comment)
-        case .evidenceSubmitted(_, let at), .evidenceDecided(_, _, _, let at):
+        case .evidenceSubmitted(_, let at), .evidenceDecided(_, _, _, let at, _):
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(TaskDetailLogic.activityText(item, l10n: l10n) ?? "").font(.orbitSubtext)
+                Text(TaskDetailLogic.activityText(item, l10n: l10n, reader: model.teamReader) ?? "").font(.orbitSubtext)
                 Spacer(minLength: 8)
                 if let at, let when = RelativeTime.format(at).map(l10n.agoWords) {
                     Text(when).font(.orbitLabel).foregroundStyle(.secondary)
@@ -4426,8 +4426,8 @@ extension TaskDetailContent {
             webRunRow(session, task)
         case .comment(let comment):
             webCommentRow(comment)
-        case .evidenceSubmitted(_, let at), .evidenceDecided(_, _, _, let at):
-            webTimedRow(at) { Text(TaskDetailLogic.activityText(item, l10n: l10n) ?? "").fontWeight(.semibold) }
+        case .evidenceSubmitted(_, let at), .evidenceDecided(_, _, _, let at, _):
+            webTimedRow(at) { Text(TaskDetailLogic.activityText(item, l10n: l10n, reader: model.teamReader) ?? "").fontWeight(.semibold) }
         }
     }
 

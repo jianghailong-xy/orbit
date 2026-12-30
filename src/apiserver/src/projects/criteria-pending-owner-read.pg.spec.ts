@@ -511,8 +511,8 @@ test('the owner’s pending-decision read: over HTTP, with the key, and only the
       // about belong). What carries them is the RECEIPT, and this read is where it reads them.
       assert.deepEqual(
         Object.keys(approval).filter((key) => !key.endsWith('PublicId')).sort(),
-        ['baseSeal', 'decidedAt', 'decision', 'diff', 'intentId', 'proposal', 'resultingSeal'],
-        'the answer, its two seals, and both sides of what it answered: the receipt’s before-and-after',
+        ['baseSeal', 'decidedAt', 'decidedById', 'decision', 'diff', 'intentId', 'proposal', 'resultingSeal'],
+        'the answer, who gave it, its two seals, and both sides of what it answered: the receipt’s before-and-after',
       );
       // And neither key is empty on the wire. `criteria-decision-diff-snapshot.pg.spec.ts` makes
       // this claim about the DERIVATION, which it calls directly; only over HTTP is it a claim

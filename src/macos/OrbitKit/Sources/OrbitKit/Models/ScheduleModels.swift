@@ -550,6 +550,8 @@ public struct ScheduleChangeRecord: Codable, Equatable, Sendable, Identifiable {
     public let askedText: String?
     public let createdAt: String
     public let undo: ScheduleUndoDoor?
+    /// Who pressed Allow, for a change a session or a run asked for that needed it.
+    public var allowedByUserId: String? = nil
 
     public var id: String { "\(scheduleId)@\(revision)" }
 
@@ -574,7 +576,7 @@ public struct ScheduleChangeRecord: Codable, Equatable, Sendable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case scheduleId, title, revision, changedBy, sessionId, before, after, undoOfRevision, undoneByRevision
-        case askedText, createdAt, undo
+        case askedText, createdAt, undo, allowedByUserId
     }
 
     public init(from decoder: Decoder) throws {
@@ -591,6 +593,7 @@ public struct ScheduleChangeRecord: Codable, Equatable, Sendable, Identifiable {
         askedText = try? c.decodeIfPresent(String.self, forKey: .askedText)
         createdAt = (try? c.decode(String.self, forKey: .createdAt)) ?? ""
         undo = try? c.decodeIfPresent(ScheduleUndoDoor.self, forKey: .undo)
+        allowedByUserId = (try? c.decodeIfPresent(String.self, forKey: .allowedByUserId)) ?? nil
     }
 }
 

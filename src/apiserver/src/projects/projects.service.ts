@@ -543,6 +543,7 @@ const PROJECT_LIST_SELECT = {
   title: true,
   status: true,
   doneBy: true,
+  doneById: true,
   doneAt: true,
   acceptedGaps: true,
   goal: true,

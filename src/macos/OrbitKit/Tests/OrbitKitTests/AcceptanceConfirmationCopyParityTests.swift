@@ -338,8 +338,8 @@ final class AcceptanceConfirmationCopyParityTests: XCTestCase {
 
         XCTAssertTrue(web.contains("return confirmation.startedWith"),
                       "the web no longer picks the receipt's line off the record's own start")
-        XCTAssertTrue(web.contains("? acceptanceConfirmedLine(confirmation, t)"))
-        XCTAssertTrue(web.contains(": acceptanceReconfirmedLine(confirmation, t)"))
+        XCTAssertTrue(web.contains("? acceptanceConfirmedLine(confirmation, t, decidedBy)"))
+        XCTAssertTrue(web.contains(": acceptanceReconfirmedLine(confirmation, t, decidedBy)"))
         XCTAssertEqual(AcceptanceConfirmations.receiptLine(recorded(.confirmed)), line,
                        "a record that started nothing says confirmed")
         let start = RecordedStandardSetConfirmation(
