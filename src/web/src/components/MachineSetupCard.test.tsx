@@ -7,9 +7,11 @@ import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { MANAGED_RUNNER_COPY, managedRunnerDisplay, managedSetupState, type DirProbe, type ManagedRunnerStatus } from '@orbit/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { enterAccount, setAccounts } from '../lib/accounts';
 import { encodeId } from '../lib/idCodec';
 import type { PickedFolder } from '../lib/machineSetup';
 import type { ManagedRunner } from '../lib/managedRunner';
+import { acme, OWN } from '../test/teamAccount';
 
 /**
  * The card on a machine's new session page that makes its first workspace
@@ -182,6 +184,8 @@ afterEach(async () => {
   client?.clear();
   host?.remove();
   host = null;
+  setAccounts(null);
+  enterAccount(null);
   vi.unstubAllGlobals();
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
 });
@@ -265,6 +269,21 @@ describe('the machine menu', () => {
     await openMenu();
     await press(rows()[2]);
     expect(host!.querySelector('output')!.textContent).toBe('/runners/register');
+  });
+
+  // Adding a machine to a team needs an ADMIN (apiserver auth/team-role-cases.ts).
+  it.each([
+    ['a personal account', OWN, true],
+    ['an OWNER', acme('OWNER'), true],
+    ['an ADMIN', acme('ADMIN'), true],
+    ['a MEMBER', acme('MEMBER'), false],
+    ['a VIEWER', acme('VIEWER'), false],
+  ] as const)('Connect a machine for %s', async (_who, account, offered) => {
+    setAccounts([OWN, acme(account.role)]);
+    enterAccount(account);
+    await openMenu();
+    expect(rows().map(said).filter((row) => row === 'Connect a machine…')).toHaveLength(offered ? 1 : 0);
+    expect(rows()).toHaveLength(offered ? 3 : 2);
   });
 });
 

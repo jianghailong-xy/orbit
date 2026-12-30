@@ -2173,6 +2173,9 @@ private struct TaskDetailContent: View {
                 if let trailing = row.trailing, !isOpenRun(trailing),
                    let hint = canStart(task) ? TaskDetailLogic.runNowHint(task, l10n: l10n) : runDisabledHint(task) {
                     Text(hint).font(.orbitLabel).foregroundStyle(.secondary)
+                        #if os(iOS)
+                        .padding(.horizontal, 16)   // clear of the card's round corner, which cuts the row's last line
+                        #endif
                 }
             }
             .labelStyle(ActionRowLabelStyle())

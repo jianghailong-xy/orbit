@@ -1563,7 +1563,10 @@ struct OwnerRequestResolvedLine: View {
                 Group {
                     Text(outcome)
                         .help(outcome)
-                    if let grant, let line = OwnerRequests.grantLine(grant, runner: runner, l10n: l10n) { Text(line).help(line) }
+                    if let grant, let line = OwnerRequests.grantLine(grant, runner: runner, l10n: l10n) {
+                        // Whole on a narrow card too: when a key goes is not for a tip alone.
+                        Text(line).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text2)
                 if !whoBeside { who.lineLimit(nil).fixedSize(horizontal: false, vertical: true) }

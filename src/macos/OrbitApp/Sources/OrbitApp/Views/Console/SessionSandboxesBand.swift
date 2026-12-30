@@ -13,6 +13,7 @@ struct SessionSandboxesBand: View {
     let paused: Bool
     var reveal: SandboxReveal? = nil
     var onRows: (([SessionSandbox]) -> Void)? = nil
+    @Environment(AppModel.self) private var app
     @Environment(\.l10n) private var l10n
     @State private var rows: [SessionSandbox] = []
     @State private var now = Date()
@@ -27,7 +28,7 @@ struct SessionSandboxesBand: View {
                     try await api.stopSandbox(row.id)
                     refresh += 1
                 } catch { errorMessage = error.localizedDescription }
-            }, reveal: reveal)
+            }, mayStop: app.accounts.mayWork, reveal: reveal)
         }
         .task(id: refresh) {
             while !Task.isCancelled && !disabled {
@@ -56,6 +57,8 @@ struct SandboxListCard: View {
     let now: Date
     let paused: Bool
     var stop: (SessionSandbox) async -> Void
+    /// A team's viewer stops nothing.
+    var mayStop = true
     @Environment(\.l10n) private var l10n
     @State var open = false
     @State private var turn = 0
@@ -128,8 +131,8 @@ struct SandboxListCard: View {
                         } else {
                             Text(l10n.sandboxState(row, now: now)).foregroundStyle(Color.secondary).layoutPriority(1)
                         }
-                        if row.state == "RUNNING" { stopButton(row).layoutPriority(1) }
-                        if row.state == "QUEUED" { stopWaitingButton(row).layoutPriority(1) }
+                        if mayStop, row.state == "RUNNING" { stopButton(row).layoutPriority(1) }
+                        if mayStop, row.state == "QUEUED" { stopWaitingButton(row).layoutPriority(1) }
                     }
                     facts(row, below: below).foregroundStyle(.secondary)
                 }

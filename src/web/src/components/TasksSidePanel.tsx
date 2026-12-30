@@ -122,7 +122,7 @@ import { useGuideAvailable } from '../lib/guideSwitch';
 import { feedbackUnreadCount, feedbackUnreadQuery } from '../lib/help/helpAsk';
 import { availableResourcePages } from '../pages/settings/settingsIndex';
 import { RESOURCE_ICONS } from './settings/resourceIcons';
-import { useTeam } from '../lib/accounts';
+import { useManagesAccount, useTeam } from '../lib/accounts';
 import { AccountMark, teamVars } from './accounts/AccountMark';
 import { useAccountSwitcher } from './accounts/AccountSwitcher';
 
@@ -474,6 +474,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   const sessionId = routeId(useMatch('/sessions/:id')?.params.id);
   const narrow = useIsMobile();
   const team = useTeam();
+  const manages = useManagesAccount();
   const switcher = useAccountSwitcher(onNavigate);
   const sessionQ = useQuery({
     ...sessionQuery(sessionId),
@@ -669,10 +670,10 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   const orderedWorkspaces = useMemo(() => orderWorkspaces(workspaces.data ?? []), [workspaces.data]);
   // The online machines no workspace is on yet, each a row after the workspaces that opens its new
   // session page, where its setup card is (board rule 9). Not before the list is known: every machine
-  // would read as bare until it lands.
+  // would read as bare until it lands. In a team, only for who may make a workspace: its owners and admins.
   const bareMachines = useMemo(
-    () => (workspaces.isSuccess ? machinesToSetUp(runners.data ?? [], workspaces.data, accountManaged?.status) : []),
-    [runners.data, workspaces.data, workspaces.isSuccess, accountManaged],
+    () => (manages && workspaces.isSuccess ? machinesToSetUp(runners.data ?? [], workspaces.data, accountManaged?.status) : []),
+    [manages, runners.data, workspaces.data, workspaces.isSuccess, accountManaged],
   );
 
   // Each drop is saved at once, the machine cards' way: the rows (and their ⌘N) move immediately,
@@ -1317,9 +1318,10 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
               popupClassName: 'tp-account-submenu',
             },
             // Every machine, a level down with its state, as Settings lists them: there is no one Machines page to
-            // open, so the row picks one. With none yet it is the way to add the first.
-            machineList.length > 0
-              ? {
+            // open, so the row picks one. With none yet it is the way to add the
+            // first, for whoever may add one.
+            ...(machineList.length > 0
+              ? [{
                   key: 'machines',
                   icon: <DesktopOutlined />,
                   label: (
@@ -1373,24 +1375,26 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                         onSelect: () => navigate(`/settings/machines/${encodeId(runner.id)}`),
                       };
                     }),
-                    { type: 'separator' as const, key: 'machines-add-separator' },
-                    {
-                      key: 'machines-add',
-                      // Its + leads, in the machines' icon column, so the words start where their names do; the end column
-                      // is the machines' state alone (docs/mocks/machine-menu-icons/02-add-machine-align, A).
-                      textValue: t('settings.addMachine'),
-                      label: (
-                        <span className="tp-account-machine-os">
-                          <PlusOutlined aria-hidden />
-                          {t('settings.addMachine')}
-                        </span>
-                      ),
-                      onSelect: () => navigate('/settings/machines/new'),
-                    },
+                    ...(manages ? [
+                      { type: 'separator' as const, key: 'machines-add-separator' },
+                      {
+                        key: 'machines-add',
+                        // Its + leads, in the machines' icon column, so the words start where their names do; the end column
+                        // is the machines' state alone (docs/mocks/machine-menu-icons/02-add-machine-align, A).
+                        textValue: t('settings.addMachine'),
+                        label: (
+                          <span className="tp-account-machine-os">
+                            <PlusOutlined aria-hidden />
+                            {t('settings.addMachine')}
+                          </span>
+                        ),
+                        onSelect: () => navigate('/settings/machines/new'),
+                      },
+                    ] : []),
                   ],
                   popupClassName: 'tp-account-submenu',
-                }
-              : {
+                }]
+              : manages ? [{
                   key: 'machines',
                   icon: <DesktopOutlined />,
                   label: (
@@ -1400,7 +1404,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                     </span>
                   ),
                   onSelect: () => navigate('/settings/machines/new'),
-                },
+                }] : []),
             // Settings' Resources pages, a level down (docs/mocks/account-menu-resources, A). No row where the server has none.
             ...(resourcePages.length > 0
               ? [
