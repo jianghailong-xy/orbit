@@ -311,6 +311,7 @@ func runOpenCodeSessionProcess(ctx context.Context, shutdownCtx context.Context,
 			// RunInterruptRequest.stopBackgroundWork — the composer's Stop ends this session's
 			// background work with the turn; see bgTailer.stopBackgroundWork.
 			stopBackgroundWorkForTurn(bg, resp)
+			server.stopFollowed()
 			// A Stop that ended a `!` shell command wrote its marker with that turn (shell_turn_stop.go).
 			if !inbox.stoppedShellTurn(resp) {
 				emit(evInterrupt, map[string]interface{}{})
@@ -740,12 +741,10 @@ func openCodeBaseEnv(job *ClaimedSession, execDir, scratchDir, configContent str
 	// inherit; also written into the MCP server's own environment block by
 	// openCodeConfigContent, since that is the one OpenCode passes it.
 	//
-	// OpenCode gets the transport and needs no guard, because it has no
-	// agent-facing background mechanism at all: its bash tool takes
-	// {command, timeout, workdir, description} and runs to completion under a
-	// timeout — there is no run_in_background to refuse. That makes bg_run the ONLY
-	// way an OpenCode agent can leave work running past its turn, which is why this
-	// engine gains the most from the wiring and loses nothing to the missing hook.
+	// OpenCode gets the transport and no guard. OpenCode 1's bash tool has no
+	// background mode to refuse. OpenCode 2's shell tool has one ("background":
+	// true), which lives and dies with the session's private server
+	// (opencode_background.go); bg_run is what outlasts it.
 	// An agent's `cmd &` still dies with the engine, and note that OpenCode spawns
 	// its shell tool with detached:true (its own process group), which is the case
 	// terminateSessionProcessTree's ppid walk exists to catch. Stage 4 verdict.
@@ -916,7 +915,7 @@ func runOpenCodeTurnWithServer(ctx context.Context, job *ClaimedSession, execDir
 				}
 			}
 			attachArgs := openCodeCommandArgsWithAttach(job, execDir, filePaths, running.agentName, major, running.url)
-			outcome := execOpenCodeProcess(ctx, job, binPath, attachArgs, execDir, attachEnv, prompt, emit, running.url, true, true, started)
+			outcome := execOpenCodeProcess(ctx, job, binPath, attachArgs, execDir, attachEnv, prompt, emit, running.url, true, true, started, server, running)
 			if ctx.Err() != nil {
 				// Interrupt/cancel/end must also reap the private server so no tool
 				// subprocess spawned by the server can outlive the cancelled turn.
@@ -954,7 +953,7 @@ func runOpenCodeTurnWithServer(ctx context.Context, job *ClaimedSession, execDir
 	}
 
 	args := openCodeCommandArgsWithAttach(job, execDir, filePaths, agentName, major, "")
-	return execOpenCodeProcess(ctx, job, binPath, args, execDir, baseEnv, prompt, emit, "", false, false, started).result
+	return execOpenCodeProcess(ctx, job, binPath, args, execDir, baseEnv, prompt, emit, "", false, false, started, nil, nil).result
 }
 
 // openCodeAttachStderrHold is how long an attached run's first error output waits, in case the attach fails at once.
@@ -969,12 +968,19 @@ type openCodeExecOutcome struct {
 	scannerErr   error
 }
 
-func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath string, args []string, execDir string, env []string, prompt string, emit emitFn, attachURL string, attached bool, allowFallback bool, started time.Time) openCodeExecOutcome {
+func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath string, args []string, execDir string, env []string, prompt string, emit emitFn, attachURL string, attached bool, allowFallback bool, started time.Time, server *openCodeSessionServer, running *openCodeRunningServer) openCodeExecOutcome {
 	result := openCodeTurnResult{Status: stSucceeded, Subtype: "success", RuntimeSessionID: job.RuntimeSessionID, Model: job.Agent.Model}
 	// procCtx is the process's own: cancelled with errOpenCodeNoOutput when the first-output limit passes, which
-	// kills its process tree as a cancelled turn's would (configureSessionProcessTree).
-	procCtx, cancelProc := context.WithCancelCause(ctx)
-	defer cancelProc(nil)
+	// kills its process tree as a cancelled turn's would (configureSessionProcessTree). It ends with the turn's, unless
+	// the turn is over before the process is (opencode_background.go).
+	procCtx, cancelProc := context.WithCancelCause(context.WithoutCancel(ctx))
+	untie := context.AfterFunc(ctx, func() { cancelProc(context.Cause(ctx)) })
+	followed := false
+	defer func() {
+		if !followed {
+			cancelProc(nil)
+		}
+	}()
 	cmd := engineCommandContext(procCtx, binPath, args...)
 	cmd.Dir = execDir
 	cmd.Env = env
@@ -1070,10 +1076,33 @@ func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath strin
 	var ctxPing contextPinger
 	sawEvent := false
 	var attachErrMsg string
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
+	lines := readOpenCodeLines(scanner)
+	// A `background_wait` of this turn, until its last events are in too (openCodeWaitSettle).
+	var wait map[string]interface{}
+	var settled <-chan time.Time
+	lastStepClosed := false
+	for {
+		if wait != nil && (lastStepClosed || settled == nil) {
+			if openCodeTurnOverAtWait(ctx, running, wait, emit, &result) && untie() {
+				followed = true
+				server.follow(running, cmd, cancelProc, lines, &stderrWG, emit, job)
+				if result.Result == "" {
+					result.Result = result.Error
+				}
+				return openCodeExecOutcome{result: result, sawEvent: true}
+			}
+			wait = nil
+		}
+		var line string
+		open := true
+		select {
+		case line, open = <-lines:
+		case <-settled:
+			settled = nil
 			continue
+		}
+		if !open {
+			break
 		}
 		var event map[string]interface{}
 		if err := json.Unmarshal([]byte(line), &event); err != nil {
@@ -1092,6 +1121,12 @@ func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath strin
 			gotOutput.Store(true)
 			silence.Stop()
 			showStderr()
+		}
+		switch eventType := firstString(event, "type"); {
+		case eventType == "background_wait" && running != nil:
+			wait, settled = event, time.After(openCodeWaitSettle)
+		case eventType == "step_start" || eventType == "step_finish":
+			lastStepClosed = openCodeLastStepClosed(event)
 		}
 		handleOpenCodeEvent(event, emit, &result)
 		ctxPing.ping(emit, result.ContextTokens, job)
