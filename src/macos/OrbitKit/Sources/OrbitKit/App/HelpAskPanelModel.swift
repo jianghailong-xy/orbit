@@ -100,7 +100,8 @@ public final class HelpAskPanelModel {
     public var working: Bool { conversation?.status == .working }
     public var exchanges: [AskExchange] { HelpAskLogic.exchanges(conversation?.messages ?? []) }
 
-    private var draftKey: String { askID.map { "ask:\($0)" } ?? "new:\(newCount)" }
+    /// Names what is being written: a conversation's next question, or this new one. The view keeps its images by it.
+    public var draftKey: String { askID.map { "ask:\($0)" } ?? "new:\(newCount)" }
 
     /// What is typed in the composer. Each conversation, and the new one, keeps its own.
     public var text: String {

@@ -189,6 +189,23 @@ public enum HelpAskLogic {
         return n
     }
 
+    /// The body for the app's own Markdown view: each citation is a link to its article on `server`, and one whose
+    /// source is not known yet (the answer is still being written) stays a plain `[n]`.
+    public static func markdown(_ answer: ParsedAnswer, server: URL?) -> String {
+        citationLink.replace(answer.body) { m in
+            let source = Int(m[1]).flatMap { n in answer.sources.first { $0.n == n } }
+            guard let url = source.flatMap({ webURL($0.path, server: server) }) else { return "\\[\(m[1])\\]" }
+            return "[\\[\(m[1])\\]](\(url.absoluteString))"
+        }
+    }
+
+    private static let citationLink = pattern(#"\[([0-9]{1,2})\]\(cite:[0-9]{1,2}\)"#)
+
+    /// A web path (`/help/<category>/<slug>`, or what `resolve` answers) on `server`.
+    public static func webURL(_ path: String, server: URL?) -> URL? {
+        server.flatMap { URL(string: path, relativeTo: $0)?.absoluteURL }
+    }
+
     // MARK: where an answer's link goes
 
     private static func articlePath(_ href: String) -> String? {
@@ -293,7 +310,70 @@ public enum HelpAskLogic {
     /// How many updates the person has not read, over every report.
     public static func unreadCount(_ reports: [FeedbackUnread]) -> Int { reports.reduce(0) { $0 + $1.count } }
 
+    // MARK: when
+
+    /// A time on a card, with its day unless that is today.
+    public static func time(_ iso: String?, now: Date = Date(), timeZone: TimeZone = .current, l10n: OrbitL10n) -> String {
+        guard let at = iso.flatMap(RelativeTime.parse) else { return "" }
+        return sameDay(at, now, timeZone) ? l10n.formatTime(at, timeZone: timeZone)
+            : l10n.formatDate(at, template: "MMMdjm", timeZone: timeZone)
+    }
+
+    /// A past conversation's second line: when it was asked, from where, and how it ended or who it was sent to. Web
+    /// parity: `questionLine` in HelpQuestionsPage.tsx.
+    public static func rowLine(_ row: HelpAskRow, now: Date = Date(), timeZone: TimeZone = .current, l10n: OrbitL10n) -> String {
+        let asked = RelativeTime.parse(row.createdAt).map { at in
+            if sameDay(at, now, timeZone) {
+                return l10n.t(OrbitL10n.Common.helpAskedToday, [
+                    "time": .text(RelativeTime.formatDate(at, format: "HH:mm", locale: "en_US_POSIX", timeZone: timeZone)),
+                ])
+            }
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = timeZone
+            let thisYear = calendar.component(.year, from: at) == calendar.component(.year, from: now)
+            return l10n.formatDate(at, template: thisYear ? "MMMd" : "yMMMd", timeZone: timeZone)
+        }
+        let outcome = row.outcome.map { outcomeLabel($0, l10n: l10n) }
+        let ended = row.sentTo.map { l10n.t(OrbitL10n.Common.helpQuestionSentTo, ["name": .text($0)]) }
+            ?? (l10n.language == .en ? outcome?.lowercased() : outcome)
+        return [asked, row.origin.map { l10n.t(OrbitL10n.Common.helpQuestionFrom, ["origin": .text($0)]) }, ended]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    public static func outcomeLabel(_ outcome: HelpAskOutcome, l10n: OrbitL10n) -> String {
+        switch outcome {
+        case .working: return l10n.t(OrbitL10n.Common.helpOutcomeWorking)
+        case .answered: return l10n.t(OrbitL10n.Common.helpOutcomeAnswered)
+        case .failed: return l10n.t(OrbitL10n.Common.helpOutcomeFailed)
+        case .withAdmin: return l10n.t(OrbitL10n.Common.helpOutcomeWithAdmin)
+        }
+    }
+
+    private static func sameDay(_ a: Date, _ b: Date, _ timeZone: TimeZone) -> Bool {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        return calendar.isDate(a, inSameDayAs: b)
+    }
+
     // MARK: suggested questions
+
+    /// The articles about the page at `route`, in the library's order. A pattern's `:name` and `*` stand for one segment
+    /// and `**` for any number. Web parity: `routeMatches` in lib/help/drawerArticles.ts.
+    public static func articles(about route: String, in articles: [HelpArticleMeta]) -> [HelpArticleMeta] {
+        let have = segments(route)
+        return articles.filter { $0.routes.contains { matches(segments($0)[...], have[...]) } }
+    }
+
+    private static func segments(_ path: String) -> [String] {
+        path.prefix { $0 != "?" && $0 != "#" }.split(separator: "/").map(String.init)
+    }
+
+    private static func matches(_ want: ArraySlice<String>, _ have: ArraySlice<String>) -> Bool {
+        guard let segment = want.first else { return have.isEmpty }
+        if segment == "**" { return matches(want.dropFirst(), have) || (!have.isEmpty && matches(want, have.dropFirst())) }
+        guard let here = have.first, segment == "*" || segment.hasPrefix(":") || segment == here else { return false }
+        return matches(want.dropFirst(), have.dropFirst())
+    }
 
     private static let verbs: Set<String> = [
         "add", "connect", "open", "run", "set", "use", "create", "keep", "turn", "move", "pick", "sign", "start", "share",
