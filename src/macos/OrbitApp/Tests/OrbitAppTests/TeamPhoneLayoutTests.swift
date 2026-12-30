@@ -32,8 +32,11 @@ final class TeamPhoneLayoutTests: XCTestCase {
             try await show(CompactShell().environment(\.horizontalSizeClass, .compact), in: app)
             app.selectedSection = .agents
             app.selectedAgentID = "ws1"
+            // Without the workspaces there is nothing to compose in, and the press does nothing.
+            for _ in 0..<50 where app.currentAgentID == nil { try await pump(0.1) }
             app.startComposingSession()
-            try await pump(2.5)
+            try await pump(5)   // past the toast that says the account was switched
+            XCTAssertTrue(labels().contains { $0.text == "Runs in: orbit-ws01" }, "\(name) is not the new-session page: \(labels().map(\.text))")
             let chips = labels().filter { $0.text.hasPrefix("Account: ") && $0.frame.minY < 130 && $0.frame.minX > 200 }.map(\.text)
             XCTAssertEqual(Set(chips), accounts.count == 1 ? [] : ["Account: \(team ?? "Hailong")"], "\(name): \(labels().map(\.text))")
             try picture("new-session-\(name)")
@@ -42,6 +45,7 @@ final class TeamPhoneLayoutTests: XCTestCase {
 
     func testWhyATaskCannotRunIsReadWhole() async throws {
         let app = try await app(accounts: [Self.own])
+        app.selectedTaskID = "t1"   // the page loads only the task that is open
         try await show(NavigationStack { TaskDetailPage(taskID: "t1") }, in: app)
         try await pump(2.5)
         let line = try XCTUnwrap(labels().first { $0.text == Self.hint }, "\(labels().map(\.text))")
