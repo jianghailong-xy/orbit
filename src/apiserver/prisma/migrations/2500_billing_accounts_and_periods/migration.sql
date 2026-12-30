@@ -1,4 +1,4 @@
--- 2488: how an account is billed, and the periods of its paid plans (docs/account-balance-design.md §3, §6.1).
+-- 2500: how an account is billed, and the periods of its paid plans (docs/account-balance-design.md §3, §6.1).
 --
 -- WHAT IT ADDS
 -- ------------
@@ -81,7 +81,7 @@ BEGIN
     EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
       tries := tries + 1;
       IF tries >= 100 THEN
-        RAISE EXCEPTION '2488: "account" or "managed_sandbox" was not free in 100 tries. Nothing was changed. Once what holds it has ended, mark the migration rolled back (prisma migrate resolve --rolled-back 2488_billing_accounts_and_periods) and deploy again.'
+        RAISE EXCEPTION '2500: "account" or "managed_sandbox" was not free in 100 tries. Nothing was changed. Once what holds it has ended, mark the migration rolled back (prisma migrate resolve --rolled-back 2500_billing_accounts_and_periods) and deploy again.'
           USING ERRCODE = 'lock_not_available';
       END IF;
       PERFORM pg_sleep(1);

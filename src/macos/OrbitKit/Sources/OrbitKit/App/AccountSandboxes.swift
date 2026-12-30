@@ -794,6 +794,16 @@ public enum AccountSandboxes {
         return parts.joined(separator: " · ")
     }
 
+    /// A sandbox's requested CPU and memory, for a line that states its disk apart: "2 cores · 8 GB memory" (web `sandboxComputeLine`).
+    public static func sandboxComputeLine(cpuMillis: Int, memoryMiB: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let cores = Double(cpuMillis) / 1000.0
+        return [
+            l10n.t(cores == 1 ? OrbitL10n.Settings.sandboxesCoreSingle : OrbitL10n.Settings.sandboxesCorePlural,
+                   ["num": .text(fmtOneDecimal(cores, l10n: l10n))]),
+            l10n.t(OrbitL10n.Settings.sandboxesMemorySize, ["gb": .text(fmtOneDecimal(Double(memoryMiB) / 1024.0, l10n: l10n))]),
+        ].joined(separator: " · ")
+    }
+
     public struct SandboxResourceStrip: Equatable, Sendable {
         public struct Disk: Equatable, Sendable {
             public let detail: String

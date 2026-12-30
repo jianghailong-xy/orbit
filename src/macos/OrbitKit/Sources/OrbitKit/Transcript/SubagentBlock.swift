@@ -298,7 +298,7 @@ public enum SubagentResult {
 
 /// What moves a session's SubAgent runs in the loaded window: each top-level `delegate` call and
 /// its result, any `<orbit-subagent-finished>` wake turn, and any SubAgent `background_task` row
-/// (matched by call id or `kind == "agent"`, so runs started above the loaded tail window still
+/// (matched by call id or kind `agent` / `subagent`, so runs started above the loaded tail window still
 /// trigger a refresh). Empty when the loaded window holds none of those (web parity:
 /// `delegateRunsSignature`).
 public enum SubagentRuns {
@@ -320,7 +320,7 @@ public enum SubagentRuns {
                 continue
             }
         }
-        for row in background where calls.contains(row.id) || row.kind == "agent" {
+        for row in background where calls.contains(row.id) || row.kind == "agent" || row.kind == "subagent" {
             parts.append("\(row.id):\(row.status)")
         }
         return parts.joined(separator: ",")

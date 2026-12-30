@@ -1,7 +1,7 @@
 /**
- * Migration 2488 over a database at the migration before it, which holds a person, a team, its members and a sandbox that
+ * Migration 2500 over a database at the migration before it, which holds a person, a team, its members and a sandbox that
  * waits: no row of theirs is written, and what the release before writes is still taken. The database given is migrated
- * whole, so what 2488 made is taken back first.
+ * whole, so what 2500 made is taken back first.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/accounts/billing-migration.pg.spec.ts
  */
@@ -18,15 +18,15 @@ import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '.
 import { sandboxWorld } from '../test-support/sandbox-world';
 
 const URL_ = process.env.COORDINATOR_PG_URL;
-const UP = readFileSync(join(__dirname, '..', '..', 'prisma', 'migrations', '2488_billing_accounts_and_periods', 'migration.sql'), 'utf8');
-/** The database as 2486 left it: 2489's table, which names 2488's, goes first. */
+const UP = readFileSync(join(__dirname, '..', '..', 'prisma', 'migrations', '2500_billing_accounts_and_periods', 'migration.sql'), 'utf8');
+/** The database as main's 2488 left it: 2501's table, which names 2500's, goes first. */
 const BACK = `
   DROP TABLE billing_entry, billing_period, billing_account;
   DROP TYPE billing_currency;
   ALTER TABLE managed_sandbox DROP CONSTRAINT managed_sandbox_allowance_hold_chk, ADD CONSTRAINT managed_sandbox_allowance_hold_chk
     CHECK (allowance_hold IS NULL OR (state = 'QUEUED' AND allowance_hold IN ('RUNNING', 'CORE_HOURS', 'MEMBER_CAP')))`;
 
-test('2488 adds the billing records and writes no row that was there', { skip: !URL_, timeout: 120_000 }, async (t) => {
+test('2500 adds the billing records and writes no row that was there', { skip: !URL_, timeout: 120_000 }, async (t) => {
   assertCoordinatorPgUrlIsIsolated(URL_);
   const sql = new Client({ connectionString: URL_ });
   await sql.connect();

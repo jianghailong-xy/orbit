@@ -260,6 +260,8 @@ import {
   targetForReference,
   type OrbitLinkRef,
 } from '../lib/orbitLink';
+import { readFeedbackReference } from '../lib/feedbackReference';
+import { FeedbackMessageCard } from './help/FeedbackCard';
 import { OrbitCreatedToolCard, OrbitLinkCardsCtx, orbitLinkCardComponents } from './OrbitLinkCard';
 import { remarkHardBreaks } from '../lib/remarkHardBreaks';
 import { dshRepair, type DshRepair } from '../lib/dshRuntime';
@@ -4528,10 +4530,13 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
   // Only the Show original / Show translation link opens the row; bilingual's always-shown
   // "Sent to the agent in English" ends it, flush with the bubble (02-bilingual.png).
   const flipFoot = translation?.state === 'DONE' && !bilingual;
-  const longText = typed.length > USER_BUBBLE_TRUNCATE;
-  const shownText = longText && !expanded && !exp ? typed.slice(0, USER_BUBBLE_TRUNCATE) : typed;
+  // The report a session was started from is its card, not a link in the words.
+  const report = node.shell ? null : readFeedbackReference(typed);
+  const words = report?.text ?? typed;
+  const longText = words.length > USER_BUBBLE_TRUNCATE;
+  const shownText = longText && !expanded && !exp ? words.slice(0, USER_BUBBLE_TRUNCATE) : words;
   const copy = () => {
-    void copyText(typed).then((ok) => {
+    void copyText(words).then((ok) => {
       if (!ok) return;
       setCopied(true);
       clearTimeout(copiedReset.current);
@@ -4611,20 +4616,21 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
         data-turn-id={node.turnId}
       >
         {node.repliedTo && <RepliedToQuote text={node.repliedTo} />}
+        {report && <FeedbackMessageCard id={report.id} title={report.title} />}
         <TurnAttachments node={node} />
         {node.shell ? (
           <code className="chat-queued-cmd">!{shownText}</code>
         ) : (
           shownText && <MD breaks>{shownText}</MD>
         )}
-        {bilingual && !originalHidden && !node.shell && <BilingualEnglish text={node.text} />}
+        {bilingual && !originalHidden && !node.shell && <BilingualEnglish text={readFeedbackReference(node.text)?.text ?? node.text} />}
         {queued}
       </div>
       {longText && !exp && (
         <button className="chat-more" onClick={() => setExpanded((e) => !e)}>
           {expanded
             ? t('common.showLess')
-            : t('sessions.messageShowMoreCharacters', { count: (typed.length - USER_BUBBLE_TRUNCATE).toLocaleString() })}
+            : t('sessions.messageShowMoreCharacters', { count: (words.length - USER_BUBBLE_TRUNCATE).toLocaleString() })}
         </button>
       )}
       {(typed || status || held || translationFoot || cancelAccepted) && (

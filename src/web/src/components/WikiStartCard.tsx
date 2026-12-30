@@ -131,15 +131,15 @@ export function WikiStartCard({ space }: { space: WikiSpaceRow }) {
 }
 
 /**
- * The Wiki of an account with no wiki (mock 41): the same card, whose first step makes one. A wiki describes a
- * repository, so with no workspace on one there is nothing to offer yet, and the step says so — once the
+ * The Wiki of an account with no wiki (mock 41): the same card, whose first step makes one. A wiki is
+ * made from a workspace, so with none there is nothing to offer yet, and the step says so — once the
  * workspaces are read, so neither a first look nor a failed read says it of an account that has them.
  */
 export function WikiFirstStartCard() {
   useLocale();
   const { choices, read } = useWikiWorkspaceChoices();
   const [creating, setCreating] = useState(false);
-  const card = wikiStartFirstCard(!read || choices.some((choice) => choice.repository !== null));
+  const card = wikiStartFirstCard(!read || choices.length > 0);
   return (
     <>
       <WikiStartSteps

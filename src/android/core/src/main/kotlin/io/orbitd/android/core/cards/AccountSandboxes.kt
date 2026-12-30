@@ -558,6 +558,15 @@ object AccountSandboxes {
         return parts.joinToString(" · ")
     }
 
+    /** A sandbox's requested CPU and memory, for a line that states its disk apart: "2 cores · 8 GB memory" (web `sandboxComputeLine`). */
+    fun sandboxComputeLine(cpuMillis: Int, memoryMiB: Int, l10n: OrbitL10n = en): String {
+        val cores = cpuMillis / 1000.0
+        return listOf(
+            l10n.t(if (cores == 1.0) Settings.sandboxesCoreSingle else Settings.sandboxesCorePlural, mapOf("num" to formatOneDecimal(cores))),
+            l10n.t(Settings.sandboxesMemorySize, mapOf("gb" to formatOneDecimal(memoryMiB / 1024.0))),
+        ).joinToString(" · ")
+    }
+
     /** Requested CPU/memory and disk reading for a running/seeding sandbox row (web `sandboxResourceStrip`). */
     fun sandboxResourceStrip(row: AccountSandbox, l10n: OrbitL10n = en): SandboxResourceStrip {
         val cores = row.cpuMillis / 1000.0

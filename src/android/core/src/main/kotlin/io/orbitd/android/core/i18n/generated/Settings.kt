@@ -644,6 +644,7 @@ object Settings {
     const val sandboxesWhenAndResourcesAria = "settings.sandboxesWhenAndResourcesAria"
     const val sandboxesCoreSingle = "settings.sandboxesCoreSingle"
     const val sandboxesCorePlural = "settings.sandboxesCorePlural"
+    const val sandboxesMemorySize = "settings.sandboxesMemorySize"
     const val sandboxesDiskSize = "settings.sandboxesDiskSize"
     const val sandboxesDiskOf = "settings.sandboxesDiskOf"
     const val sandboxesWaitSec = "settings.sandboxesWaitSec"
@@ -3160,6 +3161,7 @@ private fun putSettingsEn6(m: MutableMap<String, List<Node>>) {
     m["settings.sandboxesWhenAndResourcesAria"] = listOf(Node.Text("When and resources for "), Node.Arg("name"))
     m["settings.sandboxesCoreSingle"] = listOf(Node.Arg("num"), Node.Text(" core"))
     m["settings.sandboxesCorePlural"] = listOf(Node.Arg("num"), Node.Text(" cores"))
+    m["settings.sandboxesMemorySize"] = listOf(Node.Arg("gb"), Node.Text(" GB memory"))
     m["settings.sandboxesDiskSize"] = listOf(Node.Arg("gb"), Node.Text(" GB disk"))
     m["settings.sandboxesDiskOf"] = listOf(Node.Arg("used"), Node.Text(" of "), Node.Arg("total"))
     m["settings.sandboxesWaitSec"] = listOf(Node.Arg("seconds"), Node.Text(" s"))
@@ -3219,10 +3221,10 @@ private fun putSettingsEn6(m: MutableMap<String, List<Node>>) {
     m["settings.secretsDeliveryCancelled"] = listOf(Node.Text("Delivery cancelled"))
     m["settings.secretsCopyRevoked"] = listOf(Node.Text("Copy revoked"))
     m["settings.secretsCopyOnMachine"] = listOf(Node.Text("“"), Node.Arg("label"), Node.Text("” on "), Node.Arg("machine"), Node.Text("."))
-    m["settings.secretsEndCopyFailed"] = listOf(Node.Text("Couldn't end the copy"))
 }
 
 private fun putSettingsEn7(m: MutableMap<String, List<Node>>) {
+    m["settings.secretsEndCopyFailed"] = listOf(Node.Text("Couldn't end the copy"))
     m["settings.secretsColSecret"] = listOf(Node.Text("Secret"))
     m["settings.secretsColExposedAs"] = listOf(Node.Text("Exposed as"))
     m["settings.secretsColMachine"] = listOf(Node.Text("Machine"))
@@ -3322,10 +3324,10 @@ private fun putSettingsEn7(m: MutableMap<String, List<Node>>) {
     m["settings.modelRoutingNoWorkflows30d"] = listOf(Node.Text("No workflows ran in the last 30 days."))
     m["settings.modelRoutingNoWorkflowsAll"] = listOf(Node.Text("No workflows ran yet."))
     m["settings.modelRoutingRunsCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" run")), "other" to listOf(Node.Arg("count"), Node.Text(" runs")))))
-    m["settings.modelRoutingWorkflowCallsOfThem"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" of them workflow call")), "other" to listOf(Node.Arg("count"), Node.Text(" of them workflow calls")))))
 }
 
 private fun putSettingsEn8(m: MutableMap<String, List<Node>>) {
+    m["settings.modelRoutingWorkflowCallsOfThem"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" of them workflow call")), "other" to listOf(Node.Arg("count"), Node.Text(" of them workflow calls")))))
     m["settings.modelRoutingDonePercent"] = listOf(Node.Arg("percent"), Node.Text("% done"))
     m["settings.modelRoutingDonePercentRich"] = listOf(Node.Tag(0, listOf(Node.Arg("percent"), Node.Text("%"))), Node.Text(" done"))
     m["settings.modelRoutingMovedOnCount"] = listOf(Node.Arg("count"), Node.Text(" moved on"))
@@ -3425,10 +3427,10 @@ private fun putSettingsEn8(m: MutableMap<String, List<Node>>) {
     m["settings.providersAddVendorKeyAria"] = listOf(Node.Text("Add "), Node.Arg("vendor"), Node.Text(" key"))
     m["settings.providersAdd"] = listOf(Node.Text("Add"))
     m["settings.providersNoVendorKeys"] = listOf(Node.Text("No "), Node.Arg("vendor"), Node.Text(" keys"))
-    m["settings.providersNoVendorKeysDesc"] = listOf(Node.Text("Add one, and it's usable from every machine."))
 }
 
 private fun putSettingsEn9(m: MutableMap<String, List<Node>>) {
+    m["settings.providersNoVendorKeysDesc"] = listOf(Node.Text("Add one, and it's usable from every machine."))
     m["settings.providersPoolsUsingKeys"] = listOf(Node.Text("Account pools using these keys"))
     m["settings.providersPoolAccountsDispatch"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 account · dispatches to whichever has quota left")), "other" to listOf(Node.Arg("count"), Node.Text(" accounts · dispatches to whichever has quota left")))))
     m["settings.providersNewPool"] = listOf(Node.Text("New pool"))
@@ -3528,10 +3530,10 @@ private fun putSettingsEn9(m: MutableMap<String, List<Node>>) {
     m["settings.providersEnabled"] = listOf(Node.Text("Enabled"))
     m["settings.providersEnabledOffStops"] = listOf(Node.Text("Off stops it on "), Node.Arg("engines"), Node.Text(", and hides it from their Provider menus."))
     m["settings.providersDisabledHidden"] = listOf(Node.Text("Disabled providers are hidden from the pickers."))
-    m["settings.providersSaveFailed"] = listOf(Node.Text("Couldn't save the provider."))
 }
 
 private fun putSettingsEn10(m: MutableMap<String, List<Node>>) {
+    m["settings.providersSaveFailed"] = listOf(Node.Text("Couldn't save the provider."))
     m["settings.providersConnectFailed"] = listOf(Node.Text("Couldn't connect the provider."))
     m["settings.providersTestFailed"] = listOf(Node.Text("Connection test failed"))
     m["settings.providersPlanKeyTypeHint"] = listOf(Node.Text("A "), Node.Arg("plan"), Node.Text(" key needs Key type: "), Node.Arg("plan"), Node.Text("."))
@@ -3631,10 +3633,10 @@ private fun putSettingsEn10(m: MutableMap<String, List<Node>>) {
     m["settings.deepseekFailCouldNotLoad"] = listOf(Node.Text("couldn't load"))
     m["settings.deepseekAgoJustNow"] = listOf(Node.Text("just now"))
     m["settings.deepseekAgoJustNowCap"] = listOf(Node.Text("Just now"))
-    m["settings.deepseekAgoMin"] = listOf(Node.Arg("count"), Node.Text(" min ago"))
 }
 
 private fun putSettingsEn11(m: MutableMap<String, List<Node>>) {
+    m["settings.deepseekAgoMin"] = listOf(Node.Arg("count"), Node.Text(" min ago"))
     m["settings.deepseekAgoHour"] = listOf(Node.Arg("count"), Node.Text(" h ago"))
     m["settings.deepseekAgoDay"] = listOf(Node.Arg("count"), Node.Text(" d ago"))
     m["settings.claudeRegionSupportedRegions"] = listOf(Node.Text("Supported regions"))
@@ -3734,10 +3736,10 @@ private fun putSettingsEn11(m: MutableMap<String, List<Node>>) {
     m["settings.poolAddedTo"] = listOf(Node.Text("Added to "), Node.Arg("label"))
     m["settings.poolCreated"] = listOf(Node.Text("Pool created"))
     m["settings.poolCreatedMissed"] = listOf(Node.Text("Pool created — not added: "), Node.Arg("missed"))
-    m["settings.poolAddAccountFailed"] = listOf(Node.Text("Couldn't add the account"))
 }
 
 private fun putSettingsEn12(m: MutableMap<String, List<Node>>) {
+    m["settings.poolAddAccountFailed"] = listOf(Node.Text("Couldn't add the account"))
     m["settings.poolCreateFailed"] = listOf(Node.Text("Couldn't create the pool"))
     m["settings.poolAddAccountToTitle"] = listOf(Node.Text("Add account to "), Node.Arg("label"))
     m["settings.poolCreateTitle"] = listOf(Node.Text("Create an account pool"))
@@ -3837,10 +3839,10 @@ private fun putSettingsEn12(m: MutableMap<String, List<Node>>) {
     m["settings.poolRuleAccountsTitle"] = listOf(Node.Text("They can add their own ChatGPT accounts"))
     m["settings.poolRuleAccountsHint"] = listOf(Node.Text("Off: only you sign ChatGPT accounts in. An account they sign in runs everyone’s sessions here too, and only they can sign it in again."))
     m["settings.poolWhoFootLead"] = listOf(Node.Text("Your ChatGPT accounts run everyone’s sessions here."))
-    m["settings.poolWhoFootRest"] = listOf(Node.Text(" The people you add start on them, and fall to the API keys when none can run. OpenAI’s terms treat account sharing as a violation — an account used that way can be suspended."))
 }
 
 private fun putSettingsEn13(m: MutableMap<String, List<Node>>) {
+    m["settings.poolWhoFootRest"] = listOf(Node.Text(" The people you add start on them, and fall to the API keys when none can run. OpenAI’s terms treat account sharing as a violation — an account used that way can be suspended."))
     m["settings.poolWhoWarnLead"] = listOf(Node.Arg("names"), Node.Text(" can’t start a session here yet."))
     m["settings.poolWhoWarnNoKey"] = listOf(Node.Text(" "), Node.Arg("label"), Node.Text(" has no API key."))
     m["settings.poolWhoWarnNoKeyNoAccount"] = listOf(Node.Text(" "), Node.Arg("label"), Node.Text(" has no API key and no ChatGPT account signed in."))
@@ -3940,10 +3942,10 @@ private fun putSettingsEn13(m: MutableMap<String, List<Node>>) {
     m["settings.codexSignInChatGptAccount"] = listOf(Node.Text("ChatGPT account"))
     m["settings.codexSignInYourChatGptAccount"] = listOf(Node.Text("Your ChatGPT account"))
     m["settings.codexSignInThisAccount"] = listOf(Node.Text("this account"))
-    m["settings.codexSignInLeadFirst"] = listOf(Node.Text("Sign in with your own ChatGPT account to run "), Node.Tag(0, listOf(Node.Arg("pool"))), Node.Text(" on it."))
 }
 
 private fun putSettingsEn14(m: MutableMap<String, List<Node>>) {
+    m["settings.codexSignInLeadFirst"] = listOf(Node.Text("Sign in with your own ChatGPT account to run "), Node.Tag(0, listOf(Node.Arg("pool"))), Node.Text(" on it."))
     m["settings.codexSignInLeadFirstPrefix"] = listOf(Node.Text("Sign in with your own ChatGPT account to run "))
     m["settings.codexSignInLeadFirstSuffix"] = listOf(Node.Text(" on it."))
     m["settings.codexSignInLeadAgain"] = listOf(Node.Text("OpenAI signed "), Node.Arg("account"), Node.Text(" out. Sign in with it again to put it back in "), Node.Tag(0, listOf(Node.Arg("pool"))), Node.Text("."))
@@ -4043,10 +4045,10 @@ private fun putSettingsEn14(m: MutableMap<String, List<Node>>) {
     m["settings.githubDisconnect"] = listOf(Node.Text("Disconnect"))
     m["settings.githubDisconnectTitle"] = listOf(Node.Text("Disconnect GitHub?"))
     m["settings.githubDisconnectNoWorkspaces"] = listOf(Node.Text("Orbit forgets your GitHub sign-in. You can connect again any time."))
-    m["settings.githubDisconnectWarning"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 workspace keeps its folder.")), "other" to listOf(Node.Arg("count"), Node.Text(" workspaces keep their folders.")))), Node.Text(" Clones and landings that need GitHub will stop until you connect again."))
 }
 
 private fun putSettingsEn15(m: MutableMap<String, List<Node>>) {
+    m["settings.githubDisconnectWarning"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 workspace keeps its folder.")), "other" to listOf(Node.Arg("count"), Node.Text(" workspaces keep their folders.")))), Node.Text(" Clones and landings that need GitHub will stop until you connect again."))
     m["settings.githubConnectLead"] = listOf(Node.Text("Connect GitHub to clone your repositories into workspaces. Orbit sees only the repositories you install its app on."))
     m["settings.githubConnect"] = listOf(Node.Text("Connect"))
     m["settings.githubInstalledWhere"] = listOf(Node.Text("Where Orbit’s app is installed"))
@@ -4146,10 +4148,10 @@ private fun putSettingsEn15(m: MutableMap<String, List<Node>>) {
     m["settings.feishuUnknownOwnerName"] = listOf(Node.Text("a Feishu user whose name Orbit could not read"))
     m["settings.feishuNoOwnerYet"] = listOf(Node.Text("No Feishu account is connected yet, so Orbit has nobody to send alerts to."))
     m["settings.feishuOwnerNameMissingTitle"] = listOf(Node.Text("Orbit could not read your name from Feishu"))
-    m["settings.feishuOwnerNameMissingDesc"] = listOf(Node.Text("Grant contact:user.base:readonly in your app's Permissions & Scopes and publish a new version, then reconnect your account."))
 }
 
 private fun putSettingsEn16(m: MutableMap<String, List<Node>>) {
+    m["settings.feishuOwnerNameMissingDesc"] = listOf(Node.Text("Grant contact:user.base:readonly in your app's Permissions & Scopes and publish a new version, then reconnect your account."))
     m["settings.feishuCopyFixPrompt"] = listOf(Node.Text("Copy fix prompt"))
     m["settings.feishuYourCodeAria"] = listOf(Node.Text("Your code"))
     m["settings.feishuSendCodeHint"] = listOf(Node.Text("Send this code to the bot in a direct message, not in a group. It works once, until "), Node.Arg("time"), Node.Text("."))
@@ -4249,10 +4251,10 @@ private fun putSettingsEn16(m: MutableMap<String, List<Node>>) {
     m["settings.feishuGroupModeDontAsk"] = listOf(Node.Text("Don't Ask"))
     m["settings.feishuGroupModeDontAskHint"] = listOf(Node.Text("Anything not already allowed is refused without asking you."))
     m["settings.feishuGroupModeBypass"] = listOf(Node.Text("Bypass"))
-    m["settings.feishuGroupModeBypassHint"] = listOf(Node.Text("Agents run everything without any check. Only for a workspace with nothing to lose."))
 }
 
 private fun putSettingsEn17(m: MutableMap<String, List<Node>>) {
+    m["settings.feishuGroupModeBypassHint"] = listOf(Node.Text("Agents run everything without any check. Only for a workspace with nothing to lose."))
     m["settings.feishuGroupConsequence"] = listOf(Node.Text("People in this group can make agents act on "), Node.Arg("runner"), Node.Text(" in "), Node.Arg("mode"), Node.Text(" mode."))
     m["settings.feishuItsRunner"] = listOf(Node.Text("its runner"))
     m["settings.feishuConnectGroupTitle"] = listOf(Node.Text("Connect a Feishu group"))
@@ -4352,10 +4354,10 @@ private fun putSettingsEn17(m: MutableMap<String, List<Node>>) {
     m["settings.poolListLastSeparator"] = listOf(Node.Text(" and "))
     m["settings.runnerAccountRemoveTitle"] = listOf(Node.Text("Remove "), Node.Arg("name"), Node.Text("?"))
     m["settings.runnerAccountRemoveDetail"] = listOf(Node.Text("Its sessions move to another account first. Workspaces using it switch to Default."))
-    m["settings.runnerDefaultRemoveDetail"] = listOf(Node.Text("Orbit stops using it on "), Node.Arg("runner"), Node.Text(". Its sign-in stays on the machine, and "), Node.Arg("cli"), Node.Text(" in a terminal there keeps working. Workspaces set to it run on Automatic."))
 }
 
 private fun putSettingsEn18(m: MutableMap<String, List<Node>>) {
+    m["settings.runnerDefaultRemoveDetail"] = listOf(Node.Text("Orbit stops using it on "), Node.Arg("runner"), Node.Text(". Its sign-in stays on the machine, and "), Node.Arg("cli"), Node.Text(" in a terminal there keeps working. Workspaces set to it run on Automatic."))
     m["settings.runnerAccountRemoveDetailAutomatic"] = listOf(Node.Text("Its sessions move to another account first, then its sign-in is deleted from "), Node.Arg("runner"), Node.Text(". Workspaces set to this account run on Automatic."))
     m["settings.runnerAccountRemoveDetailLast"] = listOf(Node.Text("Its sign-in is deleted from "), Node.Arg("runner"), Node.Text(". Without it, Orbit uses "), Node.Arg("name"), Node.Text(" there again, and workspaces set to this account run on it."))
     m["settings.runnerDefaultRemovedLine"] = listOf(Node.Arg("name"), Node.Text(" · "), Node.Arg("dir"), Node.Text(" isn’t used by Orbit"))
@@ -4455,10 +4457,10 @@ private fun putSettingsEn18(m: MutableMap<String, List<Node>>) {
     m["settings.machineSetupOtherBranch"] = listOf(Node.Text("Other branch"))
     m["settings.machineSetupDefaultBranch"] = listOf(Node.Text("Default branch"))
     m["settings.machineSetupBranch"] = listOf(Node.Text("Branch"))
-    m["settings.machineSetupGithubFolderExists"] = listOf(Node.Text("This folder already exists on "), Node.Arg("machine"), Node.Text(". Pick another name."))
 }
 
 private fun putSettingsEn19(m: MutableMap<String, List<Node>>) {
+    m["settings.machineSetupGithubFolderExists"] = listOf(Node.Text("This folder already exists on "), Node.Arg("machine"), Node.Text(". Pick another name."))
     m["settings.machineSetupGithubDone"] = listOf(Node.Text("cloned before the session starts"))
     m["settings.machineSetupGithubDonePath"] = listOf(Node.Arg("repository"), Node.Text(" → "), Node.Arg("path"))
     m["settings.machineSetupCloneUpdating"] = listOf(Node.Arg("machine"), Node.Text(" updates itself first: this version can’t clone yet."))
@@ -4558,10 +4560,10 @@ private fun putSettingsEn19(m: MutableMap<String, List<Node>>) {
     m["settings.runnerResourcesMemoryFull"] = listOf(Node.Text("Nearly full — new sessions may be slow to start."))
     m["settings.runnerResourcesLastReading"] = listOf(Node.Text("Offline · last reading "), Node.Arg("ago"))
     m["settings.runnerResourcesPredates"] = listOf(Node.Text("This runner predates "), Node.Arg("what"), Node.Text(" readings."))
-    m["settings.runnerCpuOneCore"] = listOf(Node.Text("1 core"))
 }
 
 private fun putSettingsEn20(m: MutableMap<String, List<Node>>) {
+    m["settings.runnerCpuOneCore"] = listOf(Node.Text("1 core"))
     m["settings.runnerCpuCores"] = listOf(Node.Arg("count"), Node.Text(" cores"))
     m["settings.runnerCpuLoad"] = listOf(Node.Text("load "), Node.Arg("load"))
     m["settings.runnerDiskFree"] = listOf(Node.Arg("free"), Node.Text(" GB free"))
@@ -4661,10 +4663,10 @@ private fun putSettingsEn20(m: MutableMap<String, List<Node>>) {
     m["settings.runnerBetaHeldTitle"] = listOf(Node.Text("Beta "), Node.Arg("latest"), Node.Text(" available · Beta updates are off"))
     m["settings.runnerBetaHeldAction"] = listOf(Node.Text("Beta updates…"))
     m["settings.managedUpdateRowLabel"] = listOf(Node.Text("Update"))
-    m["settings.managedUpdateRowTitle"] = listOf(Node.Text("A new build is available"))
 }
 
 private fun putSettingsEn21(m: MutableMap<String, List<Node>>) {
+    m["settings.managedUpdateRowTitle"] = listOf(Node.Text("A new build is available"))
     m["settings.managedUpdateAvailableBody"] = listOf(Node.Text("It moves the next time this runner is idle. Update Now restarts it on the new build now — usually under a minute. Your files, sign-ins and sessions stay."))
     m["settings.managedUpdateRestartingTitle"] = listOf(Node.Text("Restarting on "), Node.Arg("build"), Node.Text("…"))
     m["settings.managedUpdateUpdatedTitle"] = listOf(Node.Text("Updated to "), Node.Arg("build"))
@@ -4764,10 +4766,10 @@ private fun putSettingsEn21(m: MutableMap<String, List<Node>>) {
     m["settings.attentionQuotaResets"] = listOf(Node.Text("Resets "), Node.Arg("when"), Node.Text("."))
     m["settings.attentionQuotaDetail"] = listOf(Node.Arg("workspace"), Node.Text(" runs on this machine’s "), Node.Arg("engine"), Node.Text(" login — its sessions pause if the limit runs out."))
     m["settings.attentionQuotaDetailMany"] = listOf(Node.Arg("workspaces"), Node.Text(" run on this machine’s "), Node.Arg("engine"), Node.Text(" login — their sessions pause if the limit runs out."))
-    m["settings.runnerSetAReserve"] = listOf(Node.Text("Set a Reserve…"))
 }
 
 private fun putSettingsEn22(m: MutableMap<String, List<Node>>) {
+    m["settings.runnerSetAReserve"] = listOf(Node.Text("Set a Reserve…"))
     m["settings.attentionDiskFull"] = listOf(Node.Text("Disk "), Node.Arg("percent"), Node.Text("% full"))
     m["settings.attentionDiskNoReserve"] = listOf(Node.Arg("free"), Node.Text(" GB free of "), Node.Arg("total"), Node.Text(" GB. No reserve is set, so task runs keep landing here until the disk fills."))
     m["settings.attentionDiskBelowReserve"] = listOf(Node.Arg("free"), Node.Text(" GB free of "), Node.Arg("total"), Node.Text(" GB, under the "), Node.Arg("reserve"), Node.Text(" GB it keeps free — new sessions and task runs wait until space frees up."))
@@ -4867,10 +4869,10 @@ private fun putSettingsEn22(m: MutableMap<String, List<Node>>) {
     m["settings.accountCopyChangeDuration"] = listOf(Node.Text("Change Duration…"))
     m["settings.accountCopyRemove"] = listOf(Node.Text("Remove…"))
     m["settings.accountCopyAddAccount"] = listOf(Node.Text("Add Account"))
-    m["settings.accountCopyEnterCode"] = listOf(Node.Text("Enter this one-time code on the sign-in page:"))
 }
 
 private fun putSettingsEn23(m: MutableMap<String, List<Node>>) {
+    m["settings.accountCopyEnterCode"] = listOf(Node.Text("Enter this one-time code on the sign-in page:"))
     m["settings.accountCopyCopyCodeAndOpen"] = listOf(Node.Text("Copy Code & Open Sign-In Page"))
     m["settings.accountCopyCopied"] = listOf(Node.Text("Copied"))
     m["settings.accountCopyOpenPage"] = listOf(Node.Text("Open the sign-in page"))
@@ -4970,10 +4972,10 @@ private fun putSettingsEn23(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkClientSecretLabel"] = listOf(Node.Text("Client Secret"))
     m["settings.dingtalkLastConnectedLabel"] = listOf(Node.Text("Last connected"))
     m["settings.dingtalkLastMessageLabel"] = listOf(Node.Text("Last message"))
-    m["settings.dingtalkTestMessageLabel"] = listOf(Node.Text("Test message"))
 }
 
 private fun putSettingsEn24(m: MutableMap<String, List<Node>>) {
+    m["settings.dingtalkTestMessageLabel"] = listOf(Node.Text("Test message"))
     m["settings.dingtalkTestSentDetail"] = listOf(Node.Text("Look for it in your chat with the bot."))
     m["settings.dingtalkTestGoesTo"] = listOf(Node.Text("Goes to "), Node.Arg("owner"), Node.Text(" in their chat with the bot."))
     m["settings.dingtalkDefaultOwnerName"] = listOf(Node.Text("the app's owner"))
@@ -5071,7 +5073,7 @@ private fun putSettingsEn24(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkTroublePromptHint"] = listOf(Node.Text("Paste this into your coding agent to diagnose and fix DingTalk setup issues:"))
 }
 
-internal val settingsEn: Map<String, List<Node>> = buildMap(2495) {
+internal val settingsEn: Map<String, List<Node>> = buildMap(2496) {
     putSettingsEn0(this)
     putSettingsEn1(this)
     putSettingsEn2(this)
@@ -5758,6 +5760,7 @@ private fun putSettingsZhHans6(m: MutableMap<String, List<Node>>) {
     m["settings.sandboxesWhenAndResourcesAria"] = listOf(Node.Arg("name"), Node.Text(" 的运行时间与资源占用"))
     m["settings.sandboxesCoreSingle"] = listOf(Node.Arg("num"), Node.Text(" 核"))
     m["settings.sandboxesCorePlural"] = listOf(Node.Arg("num"), Node.Text(" 核"))
+    m["settings.sandboxesMemorySize"] = listOf(Node.Arg("gb"), Node.Text(" GB 内存"))
     m["settings.sandboxesDiskSize"] = listOf(Node.Arg("gb"), Node.Text(" GB 磁盘"))
     m["settings.sandboxesDiskOf"] = listOf(Node.Arg("used"), Node.Text(" / "), Node.Arg("total"))
     m["settings.sandboxesWaitSec"] = listOf(Node.Arg("seconds"), Node.Text(" 秒"))
@@ -5817,10 +5820,10 @@ private fun putSettingsZhHans6(m: MutableMap<String, List<Node>>) {
     m["settings.secretsDeliveryCancelled"] = listOf(Node.Text("已取消下发"))
     m["settings.secretsCopyRevoked"] = listOf(Node.Text("已撤销副本"))
     m["settings.secretsCopyOnMachine"] = listOf(Node.Text("位于 "), Node.Arg("machine"), Node.Text(" 的“"), Node.Arg("label"), Node.Text("”。"))
-    m["settings.secretsEndCopyFailed"] = listOf(Node.Text("无法终止该副本"))
 }
 
 private fun putSettingsZhHans7(m: MutableMap<String, List<Node>>) {
+    m["settings.secretsEndCopyFailed"] = listOf(Node.Text("无法终止该副本"))
     m["settings.secretsColSecret"] = listOf(Node.Text("密钥"))
     m["settings.secretsColExposedAs"] = listOf(Node.Text("注入方式"))
     m["settings.secretsColMachine"] = listOf(Node.Text("机器"))
@@ -5920,10 +5923,10 @@ private fun putSettingsZhHans7(m: MutableMap<String, List<Node>>) {
     m["settings.modelRoutingNoWorkflows30d"] = listOf(Node.Text("最近 30 天没有工作流运行。"))
     m["settings.modelRoutingNoWorkflowsAll"] = listOf(Node.Text("尚未有工作流运行。"))
     m["settings.modelRoutingRunsCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 次运行")), "other" to listOf(Node.Arg("count"), Node.Text(" 次运行")))))
-    m["settings.modelRoutingWorkflowCallsOfThem"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("其中 "), Node.Arg("count"), Node.Text(" 次为工作流调用")), "other" to listOf(Node.Text("其中 "), Node.Arg("count"), Node.Text(" 次为工作流调用")))))
 }
 
 private fun putSettingsZhHans8(m: MutableMap<String, List<Node>>) {
+    m["settings.modelRoutingWorkflowCallsOfThem"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("其中 "), Node.Arg("count"), Node.Text(" 次为工作流调用")), "other" to listOf(Node.Text("其中 "), Node.Arg("count"), Node.Text(" 次为工作流调用")))))
     m["settings.modelRoutingDonePercent"] = listOf(Node.Arg("percent"), Node.Text("% 完成"))
     m["settings.modelRoutingDonePercentRich"] = listOf(Node.Tag(0, listOf(Node.Arg("percent"), Node.Text("%"))), Node.Text(" 完成"))
     m["settings.modelRoutingMovedOnCount"] = listOf(Node.Arg("count"), Node.Text(" 次切换"))
@@ -6023,10 +6026,10 @@ private fun putSettingsZhHans8(m: MutableMap<String, List<Node>>) {
     m["settings.providersAddVendorKeyAria"] = listOf(Node.Text("添加 "), Node.Arg("vendor"), Node.Text(" 密钥"))
     m["settings.providersAdd"] = listOf(Node.Text("添加"))
     m["settings.providersNoVendorKeys"] = listOf(Node.Text("暂无 "), Node.Arg("vendor"), Node.Text(" 密钥"))
-    m["settings.providersNoVendorKeysDesc"] = listOf(Node.Text("添加一个后即可在所有机器上使用。"))
 }
 
 private fun putSettingsZhHans9(m: MutableMap<String, List<Node>>) {
+    m["settings.providersNoVendorKeysDesc"] = listOf(Node.Text("添加一个后即可在所有机器上使用。"))
     m["settings.providersPoolsUsingKeys"] = listOf(Node.Text("使用这些密钥的账号池"))
     m["settings.providersPoolAccountsDispatch"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 个账号 · 自动调度至有剩余配额的账号")), "other" to listOf(Node.Arg("count"), Node.Text(" 个账号 · 自动调度至有剩余配额的账号")))))
     m["settings.providersNewPool"] = listOf(Node.Text("新建账号池"))
@@ -6126,10 +6129,10 @@ private fun putSettingsZhHans9(m: MutableMap<String, List<Node>>) {
     m["settings.providersEnabled"] = listOf(Node.Text("已启用"))
     m["settings.providersEnabledOffStops"] = listOf(Node.Text("关闭后将在 "), Node.Arg("engines"), Node.Text(" 上停用，并从它们的提供商菜单中隐藏。"))
     m["settings.providersDisabledHidden"] = listOf(Node.Text("已禁用的提供商将在选择器中隐藏。"))
-    m["settings.providersSaveFailed"] = listOf(Node.Text("无法保存提供商。"))
 }
 
 private fun putSettingsZhHans10(m: MutableMap<String, List<Node>>) {
+    m["settings.providersSaveFailed"] = listOf(Node.Text("无法保存提供商。"))
     m["settings.providersConnectFailed"] = listOf(Node.Text("无法连接提供商。"))
     m["settings.providersTestFailed"] = listOf(Node.Text("连接测试失败"))
     m["settings.providersPlanKeyTypeHint"] = listOf(Node.Arg("plan"), Node.Text(" 密钥需要将密钥类型设为："), Node.Arg("plan"), Node.Text("。"))
@@ -6229,10 +6232,10 @@ private fun putSettingsZhHans10(m: MutableMap<String, List<Node>>) {
     m["settings.deepseekFailCouldNotLoad"] = listOf(Node.Text("无法加载"))
     m["settings.deepseekAgoJustNow"] = listOf(Node.Text("刚刚"))
     m["settings.deepseekAgoJustNowCap"] = listOf(Node.Text("刚刚"))
-    m["settings.deepseekAgoMin"] = listOf(Node.Arg("count"), Node.Text(" 分钟前"))
 }
 
 private fun putSettingsZhHans11(m: MutableMap<String, List<Node>>) {
+    m["settings.deepseekAgoMin"] = listOf(Node.Arg("count"), Node.Text(" 分钟前"))
     m["settings.deepseekAgoHour"] = listOf(Node.Arg("count"), Node.Text(" 小时前"))
     m["settings.deepseekAgoDay"] = listOf(Node.Arg("count"), Node.Text(" 天前"))
     m["settings.claudeRegionSupportedRegions"] = listOf(Node.Text("支持的地区"))
@@ -6332,10 +6335,10 @@ private fun putSettingsZhHans11(m: MutableMap<String, List<Node>>) {
     m["settings.poolAddedTo"] = listOf(Node.Text("已添加到 "), Node.Arg("label"))
     m["settings.poolCreated"] = listOf(Node.Text("已创建账号池"))
     m["settings.poolCreatedMissed"] = listOf(Node.Text("已创建账号池——未添加："), Node.Arg("missed"))
-    m["settings.poolAddAccountFailed"] = listOf(Node.Text("无法添加账号"))
 }
 
 private fun putSettingsZhHans12(m: MutableMap<String, List<Node>>) {
+    m["settings.poolAddAccountFailed"] = listOf(Node.Text("无法添加账号"))
     m["settings.poolCreateFailed"] = listOf(Node.Text("无法创建账号池"))
     m["settings.poolAddAccountToTitle"] = listOf(Node.Text("向 "), Node.Arg("label"), Node.Text(" 添加账号"))
     m["settings.poolCreateTitle"] = listOf(Node.Text("创建账号池"))
@@ -6435,10 +6438,10 @@ private fun putSettingsZhHans12(m: MutableMap<String, List<Node>>) {
     m["settings.poolRuleAccountsTitle"] = listOf(Node.Text("允许他们添加自己的 ChatGPT 账号"))
     m["settings.poolRuleAccountsHint"] = listOf(Node.Text("关闭后仅您可登录 ChatGPT 账号。他们登录的账号同样可供池中所有人使用，且仅他们本人可重新登录。"))
     m["settings.poolWhoFootLead"] = listOf(Node.Text("您的 ChatGPT 账号会运行池中所有人的会话。"))
-    m["settings.poolWhoFootRest"] = listOf(Node.Text(" 您添加的成员将优先使用这些账号，全部不可用时回退到 API 密钥。OpenAI 条款将账号共享视为违规行为，以此方式使用的账号可能会被封禁。"))
 }
 
 private fun putSettingsZhHans13(m: MutableMap<String, List<Node>>) {
+    m["settings.poolWhoFootRest"] = listOf(Node.Text(" 您添加的成员将优先使用这些账号，全部不可用时回退到 API 密钥。OpenAI 条款将账号共享视为违规行为，以此方式使用的账号可能会被封禁。"))
     m["settings.poolWhoWarnLead"] = listOf(Node.Arg("names"), Node.Text(" 尚无法在此启动会话。"))
     m["settings.poolWhoWarnNoKey"] = listOf(Node.Text(" "), Node.Arg("label"), Node.Text(" 还没有 API 密钥。"))
     m["settings.poolWhoWarnNoKeyNoAccount"] = listOf(Node.Text(" "), Node.Arg("label"), Node.Text(" 还没有 API 密钥，也未登录 ChatGPT 账号。"))
@@ -6538,10 +6541,10 @@ private fun putSettingsZhHans13(m: MutableMap<String, List<Node>>) {
     m["settings.codexSignInChatGptAccount"] = listOf(Node.Text("ChatGPT 账号"))
     m["settings.codexSignInYourChatGptAccount"] = listOf(Node.Text("您的 ChatGPT 账号"))
     m["settings.codexSignInThisAccount"] = listOf(Node.Text("此账号"))
-    m["settings.codexSignInLeadFirst"] = listOf(Node.Text("使用您自己的 ChatGPT 账号登录，以供 "), Node.Tag(0, listOf(Node.Arg("pool"))), Node.Text(" 运行。"))
 }
 
 private fun putSettingsZhHans14(m: MutableMap<String, List<Node>>) {
+    m["settings.codexSignInLeadFirst"] = listOf(Node.Text("使用您自己的 ChatGPT 账号登录，以供 "), Node.Tag(0, listOf(Node.Arg("pool"))), Node.Text(" 运行。"))
     m["settings.codexSignInLeadFirstPrefix"] = listOf(Node.Text("使用您自己的 ChatGPT 账号登录，以供 "))
     m["settings.codexSignInLeadFirstSuffix"] = listOf(Node.Text(" 运行。"))
     m["settings.codexSignInLeadAgain"] = listOf(Node.Text("OpenAI 已退出 "), Node.Arg("account"), Node.Text(" 的登录。请重新登录以将其放回 "), Node.Tag(0, listOf(Node.Arg("pool"))), Node.Text("。"))
@@ -6641,10 +6644,10 @@ private fun putSettingsZhHans14(m: MutableMap<String, List<Node>>) {
     m["settings.githubDisconnect"] = listOf(Node.Text("断开连接"))
     m["settings.githubDisconnectTitle"] = listOf(Node.Text("断开 GitHub 连接？"))
     m["settings.githubDisconnectNoWorkspaces"] = listOf(Node.Text("Orbit 将移除你的 GitHub 登录状态。你可以随时重新连接。"))
-    m["settings.githubDisconnectWarning"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 个工作区将保留其文件夹。")), "other" to listOf(Node.Arg("count"), Node.Text(" 个工作区将保留其文件夹。")))), Node.Text("需要 GitHub 的克隆和合并操作将暂停，直到你重新连接。"))
 }
 
 private fun putSettingsZhHans15(m: MutableMap<String, List<Node>>) {
+    m["settings.githubDisconnectWarning"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 个工作区将保留其文件夹。")), "other" to listOf(Node.Arg("count"), Node.Text(" 个工作区将保留其文件夹。")))), Node.Text("需要 GitHub 的克隆和合并操作将暂停，直到你重新连接。"))
     m["settings.githubConnectLead"] = listOf(Node.Text("连接 GitHub 以将仓库克隆到工作区。Orbit 只能看到你安装其应用的仓库。"))
     m["settings.githubConnect"] = listOf(Node.Text("连接"))
     m["settings.githubInstalledWhere"] = listOf(Node.Text("Orbit 应用已安装位置"))
@@ -6744,10 +6747,10 @@ private fun putSettingsZhHans15(m: MutableMap<String, List<Node>>) {
     m["settings.feishuUnknownOwnerName"] = listOf(Node.Text("Orbit 无法读取姓名的飞书用户"))
     m["settings.feishuNoOwnerYet"] = listOf(Node.Text("尚未绑定飞书账号，Orbit 暂时无法向你发送通知。"))
     m["settings.feishuOwnerNameMissingTitle"] = listOf(Node.Text("Orbit 无法从飞书读取你的姓名"))
-    m["settings.feishuOwnerNameMissingDesc"] = listOf(Node.Text("请在应用的“权限管理”中授予 contact:user.base:readonly 权限并发布新版本，然后重新绑定账号。"))
 }
 
 private fun putSettingsZhHans16(m: MutableMap<String, List<Node>>) {
+    m["settings.feishuOwnerNameMissingDesc"] = listOf(Node.Text("请在应用的“权限管理”中授予 contact:user.base:readonly 权限并发布新版本，然后重新绑定账号。"))
     m["settings.feishuCopyFixPrompt"] = listOf(Node.Text("复制修复提示词"))
     m["settings.feishuYourCodeAria"] = listOf(Node.Text("你的验证码"))
     m["settings.feishuSendCodeHint"] = listOf(Node.Text("请通过私聊（而非群聊）将此验证码发给机器人。验证码仅一次有效，截止 "), Node.Arg("time"), Node.Text("。"))
@@ -6847,10 +6850,10 @@ private fun putSettingsZhHans16(m: MutableMap<String, List<Node>>) {
     m["settings.feishuGroupModeDontAsk"] = listOf(Node.Text("不再询问"))
     m["settings.feishuGroupModeDontAskHint"] = listOf(Node.Text("未预先允许的操作会直接拒绝，不再询问你。"))
     m["settings.feishuGroupModeBypass"] = listOf(Node.Text("跳过检查"))
-    m["settings.feishuGroupModeBypassHint"] = listOf(Node.Text("代理不经任何检查直接执行所有操作，仅适用于无敏感数据的工作区。"))
 }
 
 private fun putSettingsZhHans17(m: MutableMap<String, List<Node>>) {
+    m["settings.feishuGroupModeBypassHint"] = listOf(Node.Text("代理不经任何检查直接执行所有操作，仅适用于无敏感数据的工作区。"))
     m["settings.feishuGroupConsequence"] = listOf(Node.Text("此群聊中的成员可以让代理在 "), Node.Arg("runner"), Node.Text(" 上以“"), Node.Arg("mode"), Node.Text("”模式执行操作。"))
     m["settings.feishuItsRunner"] = listOf(Node.Text("其运行器"))
     m["settings.feishuConnectGroupTitle"] = listOf(Node.Text("连接飞书群聊"))
@@ -6950,10 +6953,10 @@ private fun putSettingsZhHans17(m: MutableMap<String, List<Node>>) {
     m["settings.poolListLastSeparator"] = listOf(Node.Text("、"))
     m["settings.runnerAccountRemoveTitle"] = listOf(Node.Text("移除 "), Node.Arg("name"), Node.Text("？"))
     m["settings.runnerAccountRemoveDetail"] = listOf(Node.Text("其会话会先迁移到其他账号。使用它的工作区将切换为默认账号。"))
-    m["settings.runnerDefaultRemoveDetail"] = listOf(Node.Text("Orbit 将停止在 "), Node.Arg("runner"), Node.Text(" 上使用该账号。其登录状态仍保留在机器上，终端里的 "), Node.Arg("cli"), Node.Text(" 可继续使用。指定该账号的工作区将改为自动选择。"))
 }
 
 private fun putSettingsZhHans18(m: MutableMap<String, List<Node>>) {
+    m["settings.runnerDefaultRemoveDetail"] = listOf(Node.Text("Orbit 将停止在 "), Node.Arg("runner"), Node.Text(" 上使用该账号。其登录状态仍保留在机器上，终端里的 "), Node.Arg("cli"), Node.Text(" 可继续使用。指定该账号的工作区将改为自动选择。"))
     m["settings.runnerAccountRemoveDetailAutomatic"] = listOf(Node.Text("其会话会先迁移到其他账号，然后从 "), Node.Arg("runner"), Node.Text(" 删除该登录状态。指定该账号的工作区将改为自动选择。"))
     m["settings.runnerAccountRemoveDetailLast"] = listOf(Node.Text("其登录状态将从 "), Node.Arg("runner"), Node.Text(" 删除。删除后，Orbit 会重新在该机器上使用 "), Node.Arg("name"), Node.Text("，指定此账号的工作区也将改用它。"))
     m["settings.runnerDefaultRemovedLine"] = listOf(Node.Arg("name"), Node.Text(" · Orbit 未使用 "), Node.Arg("dir"))
@@ -7053,10 +7056,10 @@ private fun putSettingsZhHans18(m: MutableMap<String, List<Node>>) {
     m["settings.machineSetupOtherBranch"] = listOf(Node.Text("其他分支"))
     m["settings.machineSetupDefaultBranch"] = listOf(Node.Text("默认分支"))
     m["settings.machineSetupBranch"] = listOf(Node.Text("分支"))
-    m["settings.machineSetupGithubFolderExists"] = listOf(Node.Arg("machine"), Node.Text(" 上已存在该文件夹，请换一个名称。"))
 }
 
 private fun putSettingsZhHans19(m: MutableMap<String, List<Node>>) {
+    m["settings.machineSetupGithubFolderExists"] = listOf(Node.Arg("machine"), Node.Text(" 上已存在该文件夹，请换一个名称。"))
     m["settings.machineSetupGithubDone"] = listOf(Node.Text("已在会话启动前克隆"))
     m["settings.machineSetupGithubDonePath"] = listOf(Node.Arg("repository"), Node.Text(" → "), Node.Arg("path"))
     m["settings.machineSetupCloneUpdating"] = listOf(Node.Arg("machine"), Node.Text(" 会先自动更新：当前版本尚不支持克隆。"))
@@ -7156,10 +7159,10 @@ private fun putSettingsZhHans19(m: MutableMap<String, List<Node>>) {
     m["settings.runnerResourcesMemoryFull"] = listOf(Node.Text("内存将满 — 新会话启动可能会变慢。"))
     m["settings.runnerResourcesLastReading"] = listOf(Node.Text("离线 · 上次读数 "), Node.Arg("ago"))
     m["settings.runnerResourcesPredates"] = listOf(Node.Text("此运行器版本过旧，不支持 "), Node.Arg("what"), Node.Text(" 读数。"))
-    m["settings.runnerCpuOneCore"] = listOf(Node.Text("1 核"))
 }
 
 private fun putSettingsZhHans20(m: MutableMap<String, List<Node>>) {
+    m["settings.runnerCpuOneCore"] = listOf(Node.Text("1 核"))
     m["settings.runnerCpuCores"] = listOf(Node.Arg("count"), Node.Text(" 核"))
     m["settings.runnerCpuLoad"] = listOf(Node.Text("负载 "), Node.Arg("load"))
     m["settings.runnerDiskFree"] = listOf(Node.Text("剩余 "), Node.Arg("free"), Node.Text(" GB"))
@@ -7259,10 +7262,10 @@ private fun putSettingsZhHans20(m: MutableMap<String, List<Node>>) {
     m["settings.runnerBetaHeldTitle"] = listOf(Node.Text("测试版 "), Node.Arg("latest"), Node.Text(" 可用 · 测试版更新已关闭"))
     m["settings.runnerBetaHeldAction"] = listOf(Node.Text("测试版更新…"))
     m["settings.managedUpdateRowLabel"] = listOf(Node.Text("更新"))
-    m["settings.managedUpdateRowTitle"] = listOf(Node.Text("有新构建可用"))
 }
 
 private fun putSettingsZhHans21(m: MutableMap<String, List<Node>>) {
+    m["settings.managedUpdateRowTitle"] = listOf(Node.Text("有新构建可用"))
     m["settings.managedUpdateAvailableBody"] = listOf(Node.Text("它将在下次空闲时自动切换。“立即更新”会现在就以新构建重启（通常不到 1 分钟）。你的文件、登录状态和会话都会保留。"))
     m["settings.managedUpdateRestartingTitle"] = listOf(Node.Text("正在以 "), Node.Arg("build"), Node.Text(" 重启…"))
     m["settings.managedUpdateUpdatedTitle"] = listOf(Node.Text("已更新至 "), Node.Arg("build"))
@@ -7362,10 +7365,10 @@ private fun putSettingsZhHans21(m: MutableMap<String, List<Node>>) {
     m["settings.attentionQuotaResets"] = listOf(Node.Text("将于 "), Node.Arg("when"), Node.Text(" 重置。"))
     m["settings.attentionQuotaDetail"] = listOf(Node.Arg("workspace"), Node.Text(" 使用此机器的 "), Node.Arg("engine"), Node.Text(" 登录 — 如果限额耗尽，其会话将会暂停。"))
     m["settings.attentionQuotaDetailMany"] = listOf(Node.Arg("workspaces"), Node.Text(" 使用此机器的 "), Node.Arg("engine"), Node.Text(" 登录 — 如果限额耗尽，其会话将会暂停。"))
-    m["settings.runnerSetAReserve"] = listOf(Node.Text("设置保留空间…"))
 }
 
 private fun putSettingsZhHans22(m: MutableMap<String, List<Node>>) {
+    m["settings.runnerSetAReserve"] = listOf(Node.Text("设置保留空间…"))
     m["settings.attentionDiskFull"] = listOf(Node.Text("磁盘已用 "), Node.Arg("percent"), Node.Text("%"))
     m["settings.attentionDiskNoReserve"] = listOf(Node.Text("可用 "), Node.Arg("free"), Node.Text(" GB / 共 "), Node.Arg("total"), Node.Text(" GB。未设置保留空间，任务运行会继续分配至此直到磁盘写满。"))
     m["settings.attentionDiskBelowReserve"] = listOf(Node.Text("可用 "), Node.Arg("free"), Node.Text(" GB / 共 "), Node.Arg("total"), Node.Text(" GB，低于保留空间 "), Node.Arg("reserve"), Node.Text(" GB — 新会话和任务运行将等待空间释放。"))
@@ -7465,10 +7468,10 @@ private fun putSettingsZhHans22(m: MutableMap<String, List<Node>>) {
     m["settings.accountCopyChangeDuration"] = listOf(Node.Text("更改时长…"))
     m["settings.accountCopyRemove"] = listOf(Node.Text("移除…"))
     m["settings.accountCopyAddAccount"] = listOf(Node.Text("添加账号"))
-    m["settings.accountCopyEnterCode"] = listOf(Node.Text("在登录页面输入此一次性验证码："))
 }
 
 private fun putSettingsZhHans23(m: MutableMap<String, List<Node>>) {
+    m["settings.accountCopyEnterCode"] = listOf(Node.Text("在登录页面输入此一次性验证码："))
     m["settings.accountCopyCopyCodeAndOpen"] = listOf(Node.Text("复制验证码并打开登录页"))
     m["settings.accountCopyCopied"] = listOf(Node.Text("已复制"))
     m["settings.accountCopyOpenPage"] = listOf(Node.Text("打开登录页"))
@@ -7568,10 +7571,10 @@ private fun putSettingsZhHans23(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkClientSecretLabel"] = listOf(Node.Text("Client Secret"))
     m["settings.dingtalkLastConnectedLabel"] = listOf(Node.Text("上次连接"))
     m["settings.dingtalkLastMessageLabel"] = listOf(Node.Text("最近消息"))
-    m["settings.dingtalkTestMessageLabel"] = listOf(Node.Text("测试消息"))
 }
 
 private fun putSettingsZhHans24(m: MutableMap<String, List<Node>>) {
+    m["settings.dingtalkTestMessageLabel"] = listOf(Node.Text("测试消息"))
     m["settings.dingtalkTestSentDetail"] = listOf(Node.Text("请在与机器人的聊天中查看。"))
     m["settings.dingtalkTestGoesTo"] = listOf(Node.Text("将发送给 "), Node.Arg("owner"), Node.Text(" 与机器人的私聊窗口。"))
     m["settings.dingtalkDefaultOwnerName"] = listOf(Node.Text("应用所有者"))
@@ -7669,7 +7672,7 @@ private fun putSettingsZhHans24(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkTroublePromptHint"] = listOf(Node.Text("将以下内容粘贴到你的编程代理中，以诊断并修复钉钉配置问题："))
 }
 
-internal val settingsZhHans: Map<String, List<Node>> = buildMap(2495) {
+internal val settingsZhHans: Map<String, List<Node>> = buildMap(2496) {
     putSettingsZhHans0(this)
     putSettingsZhHans1(this)
     putSettingsZhHans2(this)

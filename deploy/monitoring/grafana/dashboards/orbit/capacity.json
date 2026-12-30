@@ -1677,7 +1677,7 @@
     {
       "type": "timeseries",
       "title": "Sandbox quota: storage",
-      "description": "Bytes of volume storage the sandboxes' claims request, used and the hard limit, over time. The volumes are thin Ceph RBD images in the pool kubernetes, so the limit can promise more than Ceph holds: read it beside the Ceph pool's use. The operator sets the ResourceQuota with kubectl edit resourcequota sandbox-budget -n orbit-cloud-sandboxes. When it is full, Orbit deletes the sandboxes stopped the longest to make room, and the create or wake queues meanwhile (Sandbox queue: length). An alert warns at 80%.",
+      "description": "Bytes of volume storage the sandboxes' claims request, used and the hard limit, over time. The volumes are thin Ceph RBD images in the pool kubernetes, so the limit can promise more than Ceph holds: read it beside the Ceph pool's use. The operator sets the ResourceQuota with kubectl edit resourcequota sandbox-budget -n orbit-cloud-sandboxes. When it is full, Orbit deletes the sandboxes stopped the longest to make room, and the create or wake queues meanwhile (Sandbox queue: length). A full quota raises no alert; the alerts read how long the deleted sandboxes had been stopped (Sandboxes dashboard).",
       "datasource": {
         "type": "prometheus",
         "uid": "orbit-prometheus"
@@ -1721,7 +1721,7 @@
       "id": 27,
       "gridPos": {
         "h": 8,
-        "w": 12,
+        "w": 8,
         "x": 0,
         "y": 60
       }
@@ -1774,8 +1774,60 @@
       "id": 28,
       "gridPos": {
         "h": 8,
-        "w": 12,
-        "x": 12,
+        "w": 8,
+        "x": 8,
+        "y": 60
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Shortest stop of a sandbox deleted for room",
+      "description": "Of the stopped sandboxes Orbit deleted in the last 24 hours to make room for new ones, how long the most recently stopped one had been stopped. Stopped sandboxes are meant to be kept for 30 days. No line: none was deleted. The alerts warn under 7 days and page under 3.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "min(orbit_sandbox_recycled_youngest_age_seconds)",
+          "legendFormat": "shortest stop",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 33,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
         "y": 60
       }
     },

@@ -354,6 +354,8 @@ deployment.
   storage) deletes nothing.
 - **Metrics.** `orbit_sandbox_account_limit{kind="kept"}` is 1000, and `orbit_sandbox_accounts_at_limit{kind="kept"}`
   counts the accounts at it: for each of those, every create recycles one sandbox.
+  `orbit_sandbox_recycled_youngest_age_seconds` is the shortest stop among the sandboxes recycled in the last 24 hours, for either reason; the alerts
+  warn when it is under 7 days and page under 3.
 
 ## The largest sandbox
 

@@ -20,6 +20,7 @@ import {
   purposeLine,
   queuedCountLine,
   SANDBOX_REVEAL_EVENT,
+  sandboxComputeLine,
   stateLine,
   timeLine,
 } from '../lib/sandboxRows';
@@ -34,8 +35,8 @@ const SETTLED = new Set(['STOPPED', 'CANCELLED', 'FAILED', 'PURGED']);
 
 /**
  * The Sandboxes row of the session panel (docs/sandbox-design.md §9, S11): one row per sandbox that runs for the
- * open session, running first, then stopped, then deleted. Each is headed by its purpose, with its Android profile or its Linux image and disk,
- * the time left or the purge date under it, and its state beside it; one made without a purpose is headed by its identity. Stop is on a running one, and asks first; a queued one says
+ * open session, running first, then stopped, then deleted. Each is headed by its purpose, with its Android profile or its Linux image, its CPU and memory,
+ * a Linux one's disk, the time left or the purge date under it, and its state beside it; one made without a purpose is headed by its identity. Stop is on a running one, and asks first; a queued one says
  * "Waiting for room" with its place and since when, and has Stop waiting in Stop's place, the same stop (§16.8). There
  * is no Delete here: Android, Windows and macOS machines are discarded on stop and Linux disks are kept for 30 days. Drawn in the Background processes tray's shell (`.bg-tray`) and rows (`.bg-shell`), and folded
  * by the Background row's shared rule (docs/mocks/background-processes-row v2): one running sandbox is named; several
@@ -213,7 +214,7 @@ function SandboxRow({
   const time = timeLine(row, now, true, t, resolved);
   // A macOS sandbox can fail for what a person has to put right (its Mac is locked): it says so here (docs/mocks/macos-sandbox, Q2).
   const why = row.kind === 'MACOS' && row.state === 'FAILED' ? failureReason(row) : null;
-  const facts = [accountDiskLine(row, t), time, why].filter(Boolean).join(' · ');
+  const facts = [sandboxComputeLine(row, t, resolved), accountDiskLine(row, t), time, why].filter(Boolean).join(' · ');
   const purgedAt = row.state === 'PURGED' ? row.purgedAt : null;
   return (
     <div

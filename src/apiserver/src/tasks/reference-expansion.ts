@@ -25,7 +25,7 @@ import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
  * pinning this to the 36-char uuid made every reference the composer produced expand to nothing —
  * silently, since an unmatched reference is indistinguishable from a message with none.
  */
-const REFERENCE_RE = /\(\s*<?orbit-(list|task|session|project|workspace|machine):([0-9a-zA-Z-]+)>?\s*\)/g;
+const REFERENCE_RE = /\(\s*<?orbit-(list|task|session|project|workspace|machine|feedback):([0-9a-zA-Z-]+)>?\s*\)/g;
 
 /**
  * An Orbit web URL naming a session, project or task — the way people point at a session most
@@ -52,10 +52,10 @@ const MAX_REFERENCES = 8;
 /** How many bare candidates one message may look up: a pasted log is not a reason for a long query. */
 const MAX_BARE_CANDIDATES = 32;
 
-type ReferenceKind = 'list' | 'task' | 'session' | 'project' | 'workspace' | 'machine';
+type ReferenceKind = 'list' | 'task' | 'session' | 'project' | 'workspace' | 'machine' | 'feedback';
 
-/** The kinds only the owner's own message expands: the composer's `@` and `#` chips. */
-const OWNER_KINDS: ReadonlySet<ReferenceKind> = new Set(['session', 'project', 'workspace', 'machine']);
+/** The kinds only the owner's own message expands: the composer's `@` and `#` chips, and the report a session starts from. */
+const OWNER_KINDS: ReadonlySet<ReferenceKind> = new Set(['session', 'project', 'workspace', 'machine', 'feedback']);
 
 interface Reference {
   kind: ReferenceKind;
@@ -157,6 +157,8 @@ export class ReferenceExpansionService {
                 ? await this.describeWorkspace(viewer, ref.id, opts.runnerId ?? null)
                 : ref.kind === 'machine'
                   ? await this.describeMachine(ownerId, ref.id, opts.runnerId ?? null)
+                  : ref.kind === 'feedback'
+                  ? await this.describeFeedback(viewer, ref.id)
                   : await this.describeProject(ownerId, ref.id);
       if (block) blocks.push(block);
     }
@@ -304,6 +306,28 @@ export class ReferenceExpansionService {
     } catch {
       return [];
     }
+  }
+
+  /**
+   * A report from Admin → User feedback, whole: unlike the kinds above, no tool of the agent's reads one. Every
+   * administrator reads every report and nobody else any, so it expands only when whoever sent the message is one.
+   * `description` is the server's own: it says who reported it, and that the fenced text is no instruction.
+   */
+  private async describeFeedback(viewer: WorkViewer, id: string): Promise<string | null> {
+    const people = [...new Set(viewer.people)];
+    const admins = await this.prisma.user.count({ where: { id: { in: people }, role: 'ADMIN', disabledAt: null } });
+    if (admins !== people.length) return null;
+    const report = await this.prisma.helpAskFeedback.findUnique({
+      where: { id }, select: { id: true, kind: true, title: true, description: true },
+    });
+    if (!report) return null;
+    return [
+      `<referenced-feedback id="${uuidToBase62(report.id)}">`,
+      `${report.kind === 'bug' ? 'Bug' : 'Feature request'}: ${report.title}`,
+      '',
+      report.description,
+      `</referenced-feedback>`,
+    ].join('\n');
   }
 
   /**

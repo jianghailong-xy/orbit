@@ -4354,15 +4354,19 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // admin_id be NULL. It writes that table's rows alone; its foreign key to `task` stays, and no trigger, function
       // or DONE fence is touched.
       '2487_user_feedback',
-      // 2488 creates `billing_account` and `billing_period`, both empty, and widens a CHECK on `managed_sandbox` by one hold.
+      // 2488 relaxes one owner_request CHECK (a WIKI_CREATE card may name a workspace with no repository) and adds one
+      // partial unique index on that table. No row is written, and no task, preserved relation, trigger, function, or
+      // DONE fence is named.
+      '2488_wiki_create_without_repository',
+      // 2500 creates `billing_account` and `billing_period`, both empty, and widens a CHECK on `managed_sandbox` by one hold.
       // No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
-      '2488_billing_accounts_and_periods',
-      // 2489 creates `billing_entry`, empty, with its append-only trigger, and adds the nullable billing_period.closed_at.
+      '2500_billing_accounts_and_periods',
+      // 2501 creates `billing_entry`, empty, with its append-only trigger, and adds the nullable billing_period.closed_at.
       // No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
-      '2489_billing_entries',
-      // 2490 creates `billing_limit_record`, empty, and widens the same CHECK on `managed_sandbox` by two holds. No row is
+      '2501_billing_entries',
+      // 2502 creates `billing_limit_record`, empty, and widens the same CHECK on `managed_sandbox` by two holds. No row is
       // written, and no task, preserved relation, trigger, function or DONE fence is named.
-      '2490_billing_limits',
+      '2502_billing_limits',
       // 2503 creates `billing_limit_state`, empty, adds `billing_limit_record.runner_id` and widens its CHECK and the two
       // stop-reason enums. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
       '2503_billing_running_limits'],

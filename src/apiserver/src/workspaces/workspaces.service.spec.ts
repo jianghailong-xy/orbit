@@ -302,6 +302,19 @@ test('a workspace patch that names no repository URL does not touch the column',
   }
 });
 
+test('moving a workspace to another directory drops the old checkout\'s URL, unless the patch names one', async () => {
+  const writes: Record<string, unknown>[] = [];
+  const prisma = prismaStub(writes);
+  const current = { id: 'workspace-1', name: 'w', source: 'MACHINE', workDir: '/srv/old', workDirIsGit: true, repoUrl: 'https://github.com/o/old' };
+  (prisma.workspace as unknown as { findFirst: () => Promise<unknown> }).findFirst = async () => current;
+  const service = new WorkspacesService(prisma);
+
+  await service.update('owner-1', 'workspace-1', { workDir: '/srv/new' });
+  await service.update('owner-1', 'workspace-1', { workDir: '/srv/new', repoUrl: 'https://github.com/o/new' });
+  await service.update('owner-1', 'workspace-1', { workDir: '/srv/old' });
+  assert.deepEqual(writes.map((write) => write.repoUrl), [null, 'https://github.com/o/new', undefined]);
+});
+
 test('deleting an agent that is already deleted is a no-op, not a second stamp', async () => {
   // The lock found no live row: another request got here first, and the caller asked for a state
   // this row is already in.
