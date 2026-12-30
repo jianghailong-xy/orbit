@@ -1906,6 +1906,9 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		startupConcurrency = 1
 	}
 	pool := newSessionPool(startupConcurrency)
+	if previewMountsSupported() {
+		pool.previewMounts = newPreviewMountManager(t, pool)
+	}
 	t.draining = pool.isDrainingForUpdate // every inbox fetch says whether the pool drains for an update
 	// A slot with nothing running under it is given back while the pool drains (§7.3). Its callers run it on a
 	// goroutine of its own: it waits for the control plane's answer.
@@ -2061,6 +2064,9 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		}
 	}
 	pool.onSubagentQueueChange = beatNow
+	if pool.previewMounts != nil {
+		pool.previewMounts.wake = beatNow
+	}
 	// The merges and commits a beat left for later because their session's reclaim start had not ended.
 	var reclaimDeferred reclaimDeferredOps
 	// The sessions heartbeat answers named for this process to attach (attachSessionIds), which the claim loop takes.
@@ -2533,6 +2539,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				CloneReports:         cloneReports,
 				ConditionSamples:     conditionSamples,
 				SessionMoveResults:   moveResults,
+				PreviewMountRefusals: pool.previewMounts.refusals(),
 			}, t.heartbeat)
 			if err != nil {
 				// Kept for the next beat (bounded per condition).
@@ -2638,6 +2645,9 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			// Process ownership loss first. A terminal row can appear in both lists;
 			// marking its exact advertised epoch detaching before a durable cancel
 			// makes that overlap take the no-finalize path.
+			if !draining && loopCtx.Err() == nil {
+				pool.previewMounts.reconcile(resp.PreviewMounts)
+			}
 			applyLeaseLoss(pool, supervisors, resp)
 			// Before the cancel: a coordinator handing over may be heard of here before its inbox hands over the
 			// end turn that says the same (session_keep_work.go). Only a session this process supervises.
@@ -4024,6 +4034,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		stopHandBacks: stopHandBacks,
 		sweep:         worktreeGC.waitUntil,
 		joins: []stopJoin{
+			{"preview mounts", pool.previewMounts.stop},
 			{"session telemetry", telemetry.wait},
 			{"agent directories", agentDirs.wait},
 			{"sign-ins", login.stop},

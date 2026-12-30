@@ -481,6 +481,8 @@ import {
 } from './session-recovery';
 import { isClaudeRegionError } from '../runners/runner-region';
 import { ORBIT_MODELS_PROVIDER_SLUG } from '../providers/orbit-models';
+import { clearKeptMount } from '../managed-runners/kept-mount';
+import { lockSandboxAccount } from '../managed-runners/managed-sandbox-capacity';
 import { managedFirstSessionKey } from '../managed-runners/managed-runner-supply';
 import { SANDBOX_NOT_AT_REST, sandboxQueuedSessions } from '../managed-runners/sandbox-queue';
 import {
@@ -15397,6 +15399,9 @@ export class SessionsService implements OnModuleDestroy {
   private async lockMoveRows(
     tx: Prisma.TransactionClient, ownerId: string, id: string, workspaceId: string | null, folderId: string | null,
   ) {
+    // A move to another workspace or machine also makes its sandboxes forget their previews' files (moveToWorkspaceLocked),
+    // under the account's sandbox lock, which every unit that holds it takes before any row.
+    if (workspaceId) await lockSandboxAccount(tx, ownerId);
     const [workspace] = workspaceId
       ? await tx.$queryRaw<Array<{ id: string }>>`
           SELECT "id" FROM "workspace"
@@ -15728,6 +15733,8 @@ export class SessionsService implements OnModuleDestroy {
     }
     const fromWorktree = session.workspace?.enableWorktree ?? session.branch != null;
     const sameRunner = target.runnerId === session.assignedRunnerId;
+    // Its files are elsewhere now, and a move takes no saved mount along: a preview of them asks its agent once more.
+    await clearKeptMount(tx, { accountId: ownerId, keptMountSessionId: id });
     await tx.session.update({
       where: { id },
       data: {

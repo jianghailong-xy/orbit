@@ -415,6 +415,50 @@ func TestGuideSandboxTopicHasTheTwoPreviewRecipes(t *testing.T) {
 	}
 }
 
+// A preview text that keeps its own words can still gain a sentence against them. Outside the phrases approved for it,
+// none says "public" or "checkout", or copies the project root. The server recipe is not here: it copies the source.
+func TestPreviewTextsAddNoPublicLinkOrCheckoutCopy(t *testing.T) {
+	var createStep string
+	for _, step := range guideTopicByID("sandbox").Steps {
+		if step.Op == "sandbox_create" {
+			createStep = step.Why
+		}
+	}
+	if createStep == "" {
+		t.Fatal("the sandbox topic has no sandbox_create step")
+	}
+	rootCopy := regexp.MustCompile(`\bcp (-\S+ )*\./?([\s\x60]|$)`)
+	for _, text := range []struct {
+		name, body string
+		approved   []string
+	}{
+		{"the static recipe", staticPreviewRecipe, nil},
+		{"the guide's sandbox_create step", createStep, []string{"seed checkout copies into /work"}},
+		{"the preview line", sandboxPreviewInstructionLine, []string{"call it public only when a tool result says so"}},
+		{"the Cloud runner line", cloudLocalhostInstructionLine, nil},
+		{"orbit sandbox expose --help", sandboxActionHelp["expose"], []string{
+			"[--public]",
+			"unless the answer says its visibility is public.",
+			"--public Ask the owner to confirm a card for public access (reports pendingPublicApproval until confirmed).",
+			"The server may refuse public access altogether (PREVIEW_PUBLIC_OFF).",
+			"Minutes a public preview stays public once approved",
+		}},
+	} {
+		rest := strings.Join(strings.Fields(text.body), " ")
+		for _, phrase := range text.approved {
+			rest = strings.Replace(rest, phrase, "", 1)
+		}
+		for _, word := range []string{"public", "checkout"} {
+			if strings.Contains(strings.ToLower(rest), word) {
+				t.Errorf("%s says %q outside its approved phrases: %s", text.name, word, text.body)
+			}
+		}
+		if rootCopy.MatchString(rest) {
+			t.Errorf("%s copies the project root: %s", text.name, text.body)
+		}
+	}
+}
+
 // liveEditCommand is the start command of the guide's live-edit recipe.
 const liveEditCommand = "exec env CHOKIDAR_USEPOLLING=1 CHOKIDAR_INTERVAL=300 __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=.orbitd.app " +
 	"node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173 --strictPort"
@@ -444,14 +488,15 @@ func TestGuideSandboxTopicHasTheLiveEditRecipe(t *testing.T) {
 		}
 	}
 	inOrder("recipe", liveEditRecipe,
-		"see changes as they are made", "for a finished result use the recipes above",
+		"see changes as they are made", "For a finished result use the recipes above",
 		"first look for secret files", "ignored ones too", "sandbox_create with no seed",
 		"sandbox_mount with readOnly true", "local [`APP/node_modules`]", "exclude [`.env`, `.env.*`, `*.pem`, `*.key`]", "every other secret file found, by name",
 		"install with bg_run {sandbox}", "npm ci", "sandbox_expose with port 5173", "command `"+liveEditCommand+"`",
 		"No file events reach a mount", "1000 for a large app", "are Vite's", "another dev server its own polling and allowed-host settings",
 		"Never run `python3 -m http.server` on a mount")
-	inOrder("recovery", liveEditRecovery, "sandbox stops", "a run fails for good", "the session ends",
-		"sandbox_wake if stopped", "sandbox_mount and sandbox_expose", "no reinstall", "Tell the user so in one sentence")
+	inOrder("recovery", liveEditRecovery, "On Orbit Cloud runners", "survive failed runs", "Start again reconnects",
+		"the same link", "older previews or other runners", "sandbox_wake if stopped", "sandbox_mount and sandbox_expose",
+		"After an unmount", "Start again needs the agent to mount read-only again")
 	// What the recipe leaves to the rule every recipe shares.
 	rules := strings.Join(topic.Rules, "\n")
 	for _, want := range []string{"In every recipe", previewCommandSecretAdvice, "The link is owner-only."} {
