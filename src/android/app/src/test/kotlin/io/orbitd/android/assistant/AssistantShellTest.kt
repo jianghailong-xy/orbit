@@ -178,6 +178,8 @@ class AssistantShellTest {
         AssistantFake.refuse = 409 to "It could not be changed now."
         compose.onNodeWithTag("assistant-apply").performScrollTo().performClick()
         await { compose.onAllNodesWithText("It could not be changed now.").fetchSemanticsNodes().isNotEmpty() }
+        // The conversation is read again before the buttons take a press.
+        await { compose.onAllNodes(hasTestTag("assistant-dismiss") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("assistant-dismiss").performScrollTo().performClick()
         await { exists("assistant-action:dismissed") }
         compose.onNodeWithText("Dismissed. Nothing was changed.").assertExists()
