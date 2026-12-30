@@ -54,7 +54,7 @@ export class AnthropicGatewayController {
 }
 
 /** A token sent as `x-api-key`, which Claude Code uses for ANTHROPIC_API_KEY (it sends a bearer for ours). */
-function headerToken(value: string | string[] | undefined): string | undefined {
+export function headerToken(value: string | string[] | undefined): string | undefined {
   const token = (Array.isArray(value) ? value[0] : value)?.trim();
   return token ? token : undefined;
 }

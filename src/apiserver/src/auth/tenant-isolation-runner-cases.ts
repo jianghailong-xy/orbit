@@ -2646,6 +2646,15 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
   'ALL /gw/anthropic/{*path}':
     'the same gateway, for every path under it; one outside its two paths is refused before anything is forwarded — '
     + 'anthropic-gateway.controller.ts:36',
+  'ALL /gw/models':
+    'the gateway of Orbit\'s own models, a 404 while ORBIT_MODELS_ENABLED is off: its one credential is an `orbit-gwm-` '
+    + 'session token, found by its hash and bound to the (session, person, account) it was issued for, refused unless '
+    + 'that session is still open, in that account and on Orbit models, so a token reaches only the session it belongs '
+    + 'to; the path is the Anthropic API\'s, with no Orbit id in it — orbit-models-gateway.controller.ts:24, '
+    + 'orbit-models-gateway.service.ts:83',
+  'ALL /gw/models/{*path}':
+    'the same gateway, for every path under it; one outside its two paths is refused before anything is forwarded — '
+    + 'orbit-models-gateway.controller.ts:38',
   'POST /auth/login':
     'email and password; finds the one user by email and answers a wrong pair as an unknown one. The login site is recorded only for the verified user — auth.service.ts:66, :90',
   'GET /auth/methods':

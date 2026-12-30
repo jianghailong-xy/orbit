@@ -1,7 +1,8 @@
 # Orbit models: design
 
-Status: draft, revision 2 (2026-12-30), for the owner's review. Nothing here is built. §10 lists what is decided and
-what is open. Boards: `docs/mocks/orbit-models/` (01 the first message, 02 Settings → Billing).
+Status: draft, revision 2 (2026-12-30), for the owner's review. Only the gateway (§5.1, §5.2) is built, and it refuses every
+request until §5.3 is. §10 lists what is decided and what is open. Boards: `docs/mocks/orbit-models/` (01 the first message,
+02 Settings → Billing).
 
 Orbit offers models of its own, on a key Orbit holds, so a person with no AI subscription and no key can work. A new
 person gets a small free credit once. After that, usage is paid from the account's prepaid balance
@@ -128,9 +129,12 @@ it needs no translation.
 - **The model must be exactly one on Orbit's list.** DeepSeek serves any `claude-opus*` name as V4 Pro at Pro's price, so
   an unknown name is refused, never forwarded.
 - **`max_tokens` is capped** at 32,000, which is what OpenCode asks for.
-- **`metadata.user_id` is a random id per account.** DeepSeek keeps each id's cache separate, which stops one account's
+- **`metadata.user_id` is a random id per account** (`account.orbit_models_user_id`). DeepSeek keeps each id's cache separate, which stops one account's
   prompts being served from another's cache. DeepSeek asks for no personal information there.
 - **Server-side web search and the Files API are removed** in the first version: their cost is not covered by the hold.
+- **Only streamed requests are answered**, since only a stream says what a request cut short had used (§11.1).
+- **An error from DeepSeek is told in Orbit's words.** Its own could name Orbit's key or repeat the prompt. One about Orbit's
+  account there, such as an empty balance, is a 403 and never a 402, which would say that the person's money ran out.
 - **Prompts and answers are never logged or stored by the gateway.** The transcript keeps what it keeps today.
 
 ### 5.3 Hold, then settle

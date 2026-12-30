@@ -262,6 +262,11 @@ services:
       ORBIT_SESSION_RELEASE_V1: "${ORBIT_SESSION_RELEASE_V1:-}"
       # Optional: hosts besides api.openai.com that gateway may call (comma-separated; public https only, no redirects).
       ORBIT_GATEWAY_UPSTREAM_HOSTS: "${ORBIT_GATEWAY_UPSTREAM_HOSTS:-}"
+      # Optional: Orbit's own models, through this server's /api/gw/models gateway (docs/configuration.md). `true` turns
+      # them on; anything else is off, and that path answers as one that does not exist. The key is Orbit's DeepSeek key
+      # for them alone, apart from DEEPSEEK_API_KEY, and never leaves this server.
+      ORBIT_MODELS_ENABLED: "${ORBIT_MODELS_ENABLED:-}"
+      ORBIT_MODELS_DEEPSEEK_API_KEY: "${ORBIT_MODELS_DEEPSEEK_API_KEY:-}"
       # Optional: the proxies in front of the gateway (a CDN such as Cloudflare, a load balancer, a TLS proxy on the host),
       # as addresses and CIDR ranges separated by commas or spaces (docs/configuration.md). The apiserver reads a
       # visitor's own address through them from X-Forwarded-For, as the register approval page shows it; unset, a visitor

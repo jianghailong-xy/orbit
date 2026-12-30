@@ -12,6 +12,7 @@ import {
 import { loginGatewayAllows } from './codex-login-gateway';
 import { PoolLoginGatewayService } from './pool-login-gateway.service';
 import { ANTHROPIC_GATEWAY_PATH } from './key-gateway';
+import { ORBIT_MODELS_GATEWAY_PATH, orbitModelsEnabled } from './orbit-models';
 import { POOL_LOGIN_TOKEN_PREFIX } from './shared-pool';
 import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
@@ -72,12 +73,14 @@ export class PoolGatewayController {
 /**
  * `middleware`, for every request but the gateways'. main.ts parses JSON and form bodies for the whole
  * API; the pool gateway forwards the body codex sent byte for byte, and the Anthropic gateway reads the body
- * Claude Code sent itself, past main.ts's limit, so both must reach their handler unread.
+ * Claude Code sent itself, past main.ts's limit, so both must reach their handler unread. So must the Orbit models
+ * gateway's while it is on; switched off, its path is parsed and answered as any that does not exist.
  */
 export function outsideThePoolGateway(middleware: RequestHandler): RequestHandler {
   const under = (url: string, prefix: string) => url.startsWith(`${prefix}/`) || url.startsWith(`${prefix}?`) || url === prefix;
   return (req: Request, res: Response, next: NextFunction) => {
     const url = req.originalUrl ?? req.url;
-    return under(url, POOL_GATEWAY_PATH) || under(url, ANTHROPIC_GATEWAY_PATH) ? next() : middleware(req, res, next);
+    return under(url, POOL_GATEWAY_PATH) || under(url, ANTHROPIC_GATEWAY_PATH)
+      || (orbitModelsEnabled() && under(url, ORBIT_MODELS_GATEWAY_PATH)) ? next() : middleware(req, res, next);
   };
 }

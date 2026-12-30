@@ -81,17 +81,31 @@ export interface AnthropicGatewayCaller {
 const MESSAGES = '/v1/messages';
 export const COUNT_TOKENS = '/v1/messages/count_tokens';
 
-/** The path under the gateway a request asks for, without its query. */
-export function anthropicGatewayPath(url: string): string {
+/** The path under the gateway at `prefix` a request asks for, without its query. */
+export function anthropicGatewayPath(url: string, prefix: string = ANTHROPIC_GATEWAY_PATH): string {
   const at = url.indexOf('?');
   const path = at >= 0 ? url.slice(0, at) : url;
-  const rest = path.startsWith(ANTHROPIC_GATEWAY_PATH) ? path.slice(ANTHROPIC_GATEWAY_PATH.length) : path;
+  const rest = path.startsWith(prefix) ? path.slice(prefix.length) : path;
   return rest === '' ? '/' : rest.replace(/\/+$/, '') || '/';
 }
 
 /** Whether the gateway answers `method` `path` at all: the turn and its token count, nothing else (§4.1). */
 export function anthropicGatewayAllows(method: string, path: string): boolean {
   return method === 'POST' && (path === MESSAGES || path === COUNT_TOKENS);
+}
+
+/** Whether a session is still open to turns, and so its token to requests. */
+export function servesTurns(session: {
+  finishedAt: Date | null;
+  completedAt: Date | null;
+  cancelRequestedAt: Date | null;
+  endReason: string | null;
+}): boolean {
+  return isHeld(session) &&
+    !session.completedAt &&
+    // An end asked for (SessionsService.end): the runner has yet to stop it, but it serves no more turns.
+    !session.cancelRequestedAt &&
+    !session.endReason;
 }
 
 /** A refusal in the shape Anthropic's own errors take, which is what Claude Code reads a message out of. */
@@ -161,12 +175,6 @@ export class AnthropicGatewayService {
     if (!row || row.revokedAt || row.expiresAt.getTime() <= Date.now()) return null;
     const { session, provider } = row;
     const dialect = gatewayKeyDialect(provider.runtime);
-    const open =
-      isHeld(session) &&
-      !session.completedAt &&
-      // An end asked for (SessionsService.end): the runner has yet to stop it, but it serves no more turns.
-      !session.cancelRequestedAt &&
-      !session.endReason;
     const current =
       !session.deletedAt &&
       (session.ownerId === row.userId || session.owner.kind === 'TEAM') &&
@@ -179,7 +187,7 @@ export class AnthropicGatewayService {
       (provider.ownerId === null || provider.ownerId === session.ownerId);
     if (!current || dialect === null) return null;
     // A session no longer open serves on only while its handover left a SubAgent running on its tokens.
-    if (!open && !(await servesKeptSubagent(this.prisma, row.sessionId))) return null;
+    if (!servesTurns(session) && !(await servesKeptSubagent(this.prisma, row.sessionId))) return null;
     // Asked last, as the pool gateway asks it: the token itself is good, and works again once enabled.
     if (accountOff(session.owner) || this.disabled.has(row.userId)) return ACCOUNT_DISABLED;
     return {

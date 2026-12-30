@@ -86,13 +86,13 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 
 | Caller | Routes |
 | --- | --- |
-| `public` | 51 |
+| `public` | 53 |
 | `user` | 717 |
 | `admin` | 70 |
 | `runner` | 310 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1152** |
+| **Total** | **1154** |
 
 ## Public routes
 
@@ -120,6 +120,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `ALL` | `/api/gw/anthropic/{*path}` | — | `AnthropicGatewayController.forward` |
 | `ALL` | `/api/gw/codex` | — | `PoolGatewayController.forward` |
 | `ALL` | `/api/gw/codex/{*path}` | — | `PoolGatewayController.forward` |
+| `ALL` | `/api/gw/models` | — | `OrbitModelsGatewayController.forward` |
+| `ALL` | `/api/gw/models/{*path}` | — | `OrbitModelsGatewayController.forward` |
 | `GET` | `/api/health` | — | `HealthController.read` |
 | `GET` | `/api/help` | query `lang` | `HelpController.index` |
 | `GET` | `/api/help/articles/:slug` | path `slug`; query `lang` | `HelpController.article` |

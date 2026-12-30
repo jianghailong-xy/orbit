@@ -262,6 +262,9 @@ const cases = [
     replace('${ORBIT_CLAUDE_CODEX_LOGIN_GATEWAY:-}', '${ORBIT_CLAUDE_CODEX_LOGIN_GATEWAY:-true}')],
   ['an upstream host every deployment lets the gateway call', 'nothing beyond the approved configuration was added',
     replace('${ORBIT_GATEWAY_UPSTREAM_HOSTS:-}', '${ORBIT_GATEWAY_UPSTREAM_HOSTS:-elsewhere.example}')],
+  // Orbit's own models of 2026-12-30: off, unless the host's .env says otherwise.
+  ["Orbit's own models on by default", 'nothing beyond the approved configuration was added',
+    replace('${ORBIT_MODELS_ENABLED:-}', '${ORBIT_MODELS_ENABLED:-true}')],
   // The mirror's --delete on an empty or wrong mount, which would clear the only off-host copy.
   ['a mirror of an archive with no base backup', 'the mirror refuses an archive that cannot be the real one',
     replaceScript('if [ -z "$(list_backups)" ] || [ -z "$(ls -A "$WAL_DIR" | segment_lines)" ]; then', 'if [ -z "$(ls -A "$WAL_DIR" | segment_lines)" ]; then')],
