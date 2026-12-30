@@ -201,8 +201,8 @@ export class AccountsService {
     return { id: accountId, closed: true, purgeBy: purgeByOf(closedAt).toISOString() };
   }
 
-  auditLog(accountId: string, before?: string) {
-    return readTeamAudit(this.prisma, accountId, before);
+  auditLog(accountId: string, reader: AccountRole | undefined, before?: string) {
+    return readTeamAudit(this.prisma, accountId, reader, before);
   }
 
   /** The members, owners first and then by when they joined, and the invitations still open. */

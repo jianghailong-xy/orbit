@@ -108,7 +108,7 @@ export class AccountController {
   @TeamRole('ADMIN')
   @Reads('ownerId')
   auditLog(@CurrentUser() user: AuthUser, @Query('before', PublicIdPipe) before?: string) {
-    return this.accounts.auditLog(user.ownerId, before);
+    return this.accounts.auditLog(user.ownerId, user.role, before);
   }
 
   @Post('invites')
