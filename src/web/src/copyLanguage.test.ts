@@ -53,6 +53,8 @@ const ALLOWED: Record<string, [count: number, why: string]> = {
   'src/macos/OrbitKit/Sources/OrbitKit/App/BackgroundWake.swift': [9, OLD_NOTES],
   'src/android/core/src/main/kotlin/io/orbitd/android/core/cards/WakeCards.kt': [9, OLD_NOTES],
   'src/apiserver/src/tasks/task-criterion-shape-advice.ts': [10, OWNER_WORDS],
+  // Patterns, as lib/help/helpAsk.ts keeps them in regex literals.
+  'src/macos/OrbitKit/Sources/OrbitKit/App/HelpAskLogic.swift': [2, "recognizes the heading over an answer's sources in Chinese as well as English"],
   'src/web/src/lib/wikiArticles.ts': [1, 'sorts Chinese titles by their pinyin initials'],
   'src/shared/src/help.ts': [1, 'the help language picker names each language in its own words'],
 

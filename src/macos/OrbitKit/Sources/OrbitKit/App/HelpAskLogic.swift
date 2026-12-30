@@ -1,0 +1,378 @@
+import Foundation
+
+// How the Orbit Assistant reads: the Swift side of the web's lib/help/helpAsk.ts. The two are held to one set of cases,
+// src/shared/src/help-ask-answer.fixture.json.
+
+/// A numbered source under an answer.
+public struct AskSource: Equatable, Sendable {
+    public let n: Int
+    public let title: String
+    /// The article's path on the web, `/help/<category>/<slug>`.
+    public let path: String
+    public let slug: String
+}
+
+/// An in-app link collected under an answer.
+public struct AskLinkButton: Equatable, Sendable {
+    public let label: String
+    /// The `orbit:/…` link as written; `HelpAskLogic.resolve` says where it goes.
+    public let href: String
+}
+
+public struct ParsedAnswer: Equatable, Sendable {
+    /// The answer's Markdown without its source list, `[n]` turned into `[n](cite:n)` and app links into words.
+    public let body: String
+    public let sources: [AskSource]
+    public let buttons: [AskLinkButton]
+}
+
+/// One question, and the answer it got or why there is none.
+public struct AskExchange: Equatable, Sendable {
+    public let question: String
+    /// The images the question carries.
+    public let images: [String]
+    /// The question's place in the conversation's messages, which its answer's Yes / No is counted under.
+    public let index: Int
+    /// When it was asked: what happened before the next question is drawn under this one.
+    public let at: String
+    public internal(set) var answer = ""
+    public internal(set) var error: String?
+    public internal(set) var card: GuideCard?
+}
+
+/// What the account has, for resolving an `orbit:/` link.
+public struct HelpLinkAccount: Equatable, Sendable {
+    public struct Machine: Equatable, Sendable {
+        public let id: String
+        public let offline: Bool
+        public init(id: String, offline: Bool) {
+            self.id = id
+            self.offline = offline
+        }
+    }
+
+    public let admin: Bool
+    public let machines: [Machine]
+    /// Most recently used first.
+    public let workspaceIDs: [String]
+
+    public init(admin: Bool, machines: [Machine], workspaceIDs: [String]) {
+        self.admin = admin
+        self.machines = machines
+        self.workspaceIDs = workspaceIDs
+    }
+}
+
+public enum HelpAskLogic {
+    /// The longest question, in UTF-16 units as the server counts them.
+    public static let questionLimit = 4_000
+    /// The most images one question carries.
+    public static let maxImages = 4
+
+    // MARK: the switch
+
+    /// Whether to show the assistant's entrance: only once a server has said it has one. A failed or unfinished read,
+    /// a server from before the field, and one that says no all read as no.
+    public static func available(_ capabilities: ServerCapabilities?) -> Bool {
+        capabilities?.helpAsk?.enabled == true
+    }
+
+    // MARK: when to read again
+
+    /// While an answer is written: as often as the server saves it.
+    public static let draftPoll: TimeInterval = 0.3
+    /// While a machine collects checks.
+    public static let checksPoll: TimeInterval = 1
+    /// While a listed conversation is being answered.
+    public static let listPoll: TimeInterval = 3
+
+    /// How soon to read a conversation again, or nil when nothing in it is moving.
+    public static func pollInterval(_ conversation: HelpAskConversation) -> TimeInterval? {
+        if conversation.status == .working { return draftPoll }
+        return conversation.checks.contains { $0.state == .collecting } ? checksPoll : nil
+    }
+
+    public static func pollInterval(_ rows: [HelpAskRow]) -> TimeInterval? {
+        rows.contains { $0.outcome == .working } ? listPoll : nil
+    }
+
+    // MARK: an answer
+
+    private static let sourcesHeading = pattern(#"^\s*(?:#+\s*)?\**(?:sources|参考来源|来源)[:：]?\**\s*\z"#, [.caseInsensitive])
+    private static let sourceLine = pattern(#"^\s*(?:[-*]\s*)?\[([0-9]{1,2})\]:?\s*\[([^\]]+)\]\((orbit:/help/[^)\s]+)\)"#)
+    private static let appLink = pattern(#"\[([^\]]+)\]\((orbit:/(?!help/)[^)\s]*)\)"#)
+    private static let linkSeparators = pattern(#"[\s·•|,\-]"#)
+    private static let blankLines = pattern(#"\n{3,}"#)
+    private static let adjacentCitation = pattern(#"\[([0-9]{1,2})\](?=\[[0-9]{1,2}\])"#)
+    private static let citation = pattern(#"\[([0-9]{1,2})\](?![(:\[])"#)
+
+    /// An answer as the panel draws it: the source list read into rows, `[n]` in the text made a link to source n, and
+    /// every in-app `orbit:/…` link collected into the buttons under the answer, its words left in the sentence.
+    public static func parseAnswer(_ text: String) -> ParsedAnswer {
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        var end = lines.count
+        var sourceLines: ArraySlice<String> = []
+        if let heading = lines.firstIndex(where: { sourcesHeading.matches($0) }) {
+            end = heading
+            sourceLines = lines[(heading + 1)...]
+        } else {
+            // A list written with no heading still reads as one when it closes the answer.
+            var start = lines.count
+            while start > 0, isBlank(lines[start - 1]) || sourceLine.matches(lines[start - 1]) { start -= 1 }
+            if lines[start...].contains(where: { sourceLine.matches($0) }) {
+                end = start
+                sourceLines = lines[start...]
+            }
+        }
+        let sources = sourceLines.compactMap { line -> AskSource? in
+            guard let m = sourceLine.groups(line).first, let n = Int(m[1]), let path = articlePath(m[3]) else { return nil }
+            return AskSource(n: n, title: trimmed(m[2]), path: path, slug: path.components(separatedBy: "/").last ?? "")
+        }
+
+        var buttons: [AskLinkButton] = []
+        func collect(_ m: [String]) {
+            if !buttons.contains(where: { $0.href == m[2] }) { buttons.append(AskLinkButton(label: trimmed(m[1]), href: m[2])) }
+        }
+        // A line that is nothing but in-app links is said by the buttons below the answer, so it leaves the body.
+        let kept = lines[..<end].filter { line in
+            let links = appLink.groups(line)
+            guard !links.isEmpty, linkSeparators.replace(appLink.replace(line) { _ in "" }, { _ in "" }).isEmpty else { return true }
+            links.forEach(collect)
+            return false
+        }
+        var body = blankLines.replace(kept.joined(separator: "\n")) { _ in "\n\n" }
+        while let last = body.unicodeScalars.last, CharacterSet.whitespacesAndNewlines.contains(last) {
+            body.unicodeScalars.removeLast()
+        }
+        body = appLink.replace(body) { m in
+            collect(m)
+            return m[1]
+        }
+        // `[1][2]` is two citations, not a reference-style link: set apart, each becomes its own.
+        body = adjacentCitation.replace(body) { "[\($0[1])] " }
+        let known = Set(sources.map(\.n))
+        body = citation.replace(body) { m in
+            Int(m[1]).map(known.contains) == true ? "[\(m[1])](cite:\(m[1]))" : m[0]
+        }
+        return ParsedAnswer(body: body, sources: sources, buttons: buttons)
+    }
+
+    /// A last line that may still become the "Sources:" heading, or a source under it.
+    private static let sourceStarted = pattern(#"^\s*(?:[-*]\s*)?\[[0-9]{1,2}\]:?\s*(?:\[.*)?\z"#)
+    private static let headingMarks = pattern(#"^[\s#*]+"#)
+    private static let chineseHeadingStarted = pattern(#"^(?:参|参考|参考来|参考来源|来|来源)[:：]?\z"#)
+    /// A link, or a citation, the text ends inside of.
+    private static let linkStarted = pattern(#"\[[^\]\n]*(?:\](?:\([^)\n]*)?)?\z"#)
+
+    private static func headingStarted(_ line: String) -> Bool {
+        let words = headingMarks.replace(line) { _ in "" }.lowercased()
+        return !isBlank(line) && (words.isEmpty || "sources:".hasPrefix(words) || chineseHeadingStarted.matches(words))
+    }
+
+    /// An answer still being written: `parseAnswer`'s body without what is only half there (a link, the source list) and
+    /// with every `[n]` a citation already, since the list that names its source comes last. Sources and buttons wait
+    /// for the whole answer.
+    public static func parseDraft(_ text: String) -> ParsedAnswer {
+        let text = text.replacingOccurrences(of: "\r\n", with: "\n")
+        let lines = text.components(separatedBy: "\n")
+        let last = lines.last ?? ""
+        let shown = sourceStarted.matches(last) || headingStarted(last)
+            ? lines.dropLast().map { $0 + "\n" }.joined()
+            : linkStarted.replace(text) { _ in "" }
+        let body = citation.replace(parseAnswer(shown).body) { "[\($0[1])](cite:\($0[1]))" }
+        return ParsedAnswer(body: body, sources: [], buttons: [])
+    }
+
+    /// The source a link made by `parseAnswer` cites, or nil for any other link.
+    public static func citation(of href: String) -> Int? {
+        guard href.hasPrefix("cite:"), let n = Int(href.dropFirst("cite:".count)), n != 0 else { return nil }
+        return n
+    }
+
+    // MARK: where an answer's link goes
+
+    private static func articlePath(_ href: String) -> String? {
+        href.hasPrefix("orbit:/help/") ? String(href.dropFirst("orbit:".count)) : nil
+    }
+
+    /// The web path an `orbit:/…` link opens for this account, or nil when it has nothing to open: an administrator's
+    /// page for a member, or a placeholder (`:id`) the account has nothing to put in. A machine placeholder takes the
+    /// first offline machine, else the first; a workspace placeholder the most recently used one. Web parity:
+    /// `resolveOrbitLink` in lib/help/helpContent.ts.
+    public static func resolve(_ href: String, account: HelpLinkAccount) -> String? {
+        guard href.hasPrefix("orbit:/") else { return nil }
+        if let article = articlePath(href) { return article }
+        let parts = href.dropFirst("orbit:".count).components(separatedBy: "#")
+        var segments = parts[0].components(separatedBy: "/")
+        if segments.count > 1, segments[1] == "admin", !account.admin { return nil }
+        for i in segments.indices where segments[i].hasPrefix(":") {
+            let id: String?
+            switch segments[i - 1] {
+            case "machines", "runners": id = (account.machines.first(where: \.offline) ?? account.machines.first)?.id
+            case "workspaces": id = account.workspaceIDs.first
+            default: id = nil
+            }
+            guard let id else { return nil }
+            segments[i] = id
+        }
+        let hash = parts.count > 1 ? parts[1] : ""
+        return segments.joined(separator: "/") + (hash.isEmpty ? "" : "#\(hash)")
+    }
+
+    // MARK: a conversation
+
+    public static func exchanges(_ messages: [HelpAskMessage]) -> [AskExchange] {
+        var out: [AskExchange] = []
+        for (index, message) in messages.enumerated() {
+            switch message.role {
+            case .user:
+                out.append(AskExchange(question: message.text, images: message.attachmentIds, index: index, at: message.at))
+            case .assistant:
+                guard !out.isEmpty else { continue }
+                if let error = message.error, !error.isEmpty {
+                    out[out.count - 1].error = error
+                } else {
+                    out[out.count - 1].answer = message.text
+                }
+                out[out.count - 1].card = message.card
+            case nil: continue
+            }
+        }
+        return out
+    }
+
+    /// The change an answer proposed, with where it stands.
+    public static func action(under exchange: AskExchange, in actions: [GuideActionCard]) -> GuideActionCard? {
+        guard case .action(let id)? = exchange.card else { return nil }
+        return actions.first { $0.id == id }
+    }
+
+    /// The report an answer drafted, with where it stands.
+    public static func feedback(under exchange: AskExchange, in cards: [GuideFeedbackCard]) -> GuideFeedbackCard? {
+        guard case .sendFeedback(let id)? = exchange.card else { return nil }
+        return cards.first { $0.id == id }
+    }
+
+    /// The collections drawn under exchange `i`: those asked for after its question and before the next one. A discarded
+    /// one is not drawn, as its output is gone.
+    public static func checks(under i: Int, of exchanges: [AskExchange], in checks: [GuideCheck]) -> [GuideCheck] {
+        let from = exchanges[i].at
+        let until = i + 1 < exchanges.count ? exchanges[i + 1].at : nil
+        return checks.filter { check in
+            check.state != .discarded && check.askedAt >= from && (until.map { check.askedAt < $0 } ?? true)
+        }
+    }
+
+    /// The offer to check a machine under exchange `i`: only the newest answer's, once it is complete, and only until
+    /// something was collected from it.
+    public static func checkOffer(under i: Int, of exchanges: [AskExchange], in conversation: HelpAskConversation) -> GuideCheckOffer? {
+        guard i == exchanges.count - 1, conversation.status != .working, case .checkMachine(let offer)? = exchanges[i].card,
+              checks(under: i, of: exchanges, in: conversation.checks).isEmpty else { return nil }
+        return offer
+    }
+
+    /// An answer's id, which its Yes / No is counted under.
+    public static func answerID(askID: String, exchange: AskExchange) -> String { "\(askID):\(exchange.index)" }
+
+    /// A check's facts as the person reads them, one `name: value` each, in the order the server stores them (jsonb: the
+    /// shorter name first), which is the order the web shows.
+    public static func factLines(_ facts: [String: JSONValue]) -> [String] {
+        facts.sorted { a, b in
+            a.key.utf8.count != b.key.utf8.count ? a.key.utf8.count < b.key.utf8.count : a.key < b.key
+        }.map { key, value in
+            let name = camelStep.replace(key) { "\($0[1]) \($0[2])" }.lowercased()
+            switch value {
+            case .bool(let flag): return "\(name): \(flag ? "yes" : "no")"
+            default: return "\(name): \(value.asString ?? "unknown")"
+            }
+        }
+    }
+
+    private static let camelStep = pattern("([a-z0-9])([A-Z])")
+
+    /// How many updates the person has not read, over every report.
+    public static func unreadCount(_ reports: [FeedbackUnread]) -> Int { reports.reduce(0) { $0 + $1.count } }
+
+    // MARK: suggested questions
+
+    private static let verbs: Set<String> = [
+        "add", "connect", "open", "run", "set", "use", "create", "keep", "turn", "move", "pick", "sign", "start", "share",
+        "stop", "install", "update", "invite", "review", "merge", "land", "write", "find", "change", "switch",
+    ]
+
+    private static func bareTitle(_ title: String) -> String {
+        let title = trimmed(title)
+        return title.hasSuffix(".") || title.hasSuffix("?") ? String(title.dropLast()) : title
+    }
+
+    /// An article's title as the question somebody asks to get to it, when it is an instruction ("Add a second machine");
+    /// nil for one that is not ("A machine shows Offline").
+    public static func question(forTitle title: String, l10n: OrbitL10n) -> String? {
+        let title = bareTitle(title)
+        let first = title.components(separatedBy: .whitespacesAndNewlines).first?.lowercased() ?? ""
+        guard verbs.contains(first) else { return nil }
+        return l10n.t(OrbitL10n.Common.helpAskHowDoIQ, ["action": .text(title.prefix(1).lowercased() + title.dropFirst())])
+    }
+
+    /// Three questions to start from: about an error the page shows (an offline machine by its name), then the page's own
+    /// articles, then what anybody starts with.
+    public static func suggestedQuestions(errors: [String] = [], articles: [HelpArticleMeta] = [],
+                                          pageArticles: [HelpArticleMeta] = [], offlineMachine: String? = nil,
+                                          l10n: OrbitL10n) -> [String] {
+        var out: [String] = []
+        func add(_ question: String?) {
+            if let question, out.count < 3, !out.contains(question) { out.append(question) }
+        }
+        for error in errors {
+            if error == "runner.offline", let offlineMachine, !offlineMachine.isEmpty {
+                add(l10n.t(OrbitL10n.Common.helpAskOfflineMachineQ, ["name": .text(offlineMachine)]))
+            } else if let article = articles.first(where: { $0.errors.contains(error) }) {
+                add(l10n.t(OrbitL10n.Common.helpAskErrorMeanQ, ["title": .text(bareTitle(article.title))]))
+            }
+        }
+        for article in pageArticles { add(question(forTitle: article.title, l10n: l10n)) }
+        for key in [OrbitL10n.Common.helpAskFallbackQ1, OrbitL10n.Common.helpAskFallbackQ2, OrbitL10n.Common.helpAskFallbackQ3] {
+            add(l10n.t(key))
+        }
+        return out
+    }
+
+    // MARK: text
+
+    static func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private static func isBlank(_ text: String) -> Bool { trimmed(text).isEmpty }
+
+    private static func pattern(_ source: String, _ options: NSRegularExpression.Options = []) -> NSRegularExpression {
+        // Every pattern is a literal above, and the tests run each of them.
+        try! NSRegularExpression(pattern: source, options: options)
+    }
+}
+
+private extension NSRegularExpression {
+    func matches(_ text: String) -> Bool {
+        firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)) != nil
+    }
+
+    /// Every match's whole text and groups, an unmatched group as "".
+    func groups(_ text: String) -> [[String]] { found(in: text as NSString).map(\.1) }
+
+    func replace(_ text: String, _ replacement: ([String]) -> String) -> String {
+        let source = text as NSString
+        var out = ""
+        var at = 0
+        for (range, groups) in found(in: source) {
+            out += source.substring(with: NSRange(location: at, length: range.location - at)) + replacement(groups)
+            at = range.location + range.length
+        }
+        return out + source.substring(from: at)
+    }
+
+    private func found(in text: NSString) -> [(NSRange, [String])] {
+        matches(in: text as String, range: NSRange(location: 0, length: text.length)).map { match in
+            (match.range, (0..<match.numberOfRanges).map { i in
+                let range = match.range(at: i)
+                return range.location == NSNotFound ? "" : text.substring(with: range)
+            })
+        }
+    }
+}
