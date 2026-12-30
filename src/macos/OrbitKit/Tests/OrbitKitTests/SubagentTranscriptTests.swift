@@ -66,7 +66,7 @@ final class SubagentTranscriptTests: XCTestCase {
         let sub = r.state.subagentItems["toolu_agent"] ?? []
         XCTAssertEqual(sub.count, 4, "\(sub)")
         guard case .toolCall(let bash) = sub[0], case .assistant(let words) = sub[1],
-              case .toolCall(let nested) = sub[2], case .error(_, let failure) = sub[3] else {
+              case .toolCall(let nested) = sub[2], case .error(_, let failure, _) = sub[3] else {
             return XCTFail("sub = \(sub)")
         }
         XCTAssertEqual(bash.status, .ok, "its result closed it inside the nested list")
@@ -123,6 +123,25 @@ final class SubagentTranscriptTests: XCTestCase {
 
         XCTAssertEqual(r.state.background.count, 1, "\(r.state.background)")
         XCTAssertEqual(r.state.background.first?.status, "completed")
+    }
+
+    /// An Orbit SubAgent's end is no background process (web `deriveBackgroundShells`): the owner's list
+    /// held a dozen rows all titled "Background process" (2026-12-30). It still moves the runs' signature.
+    func testAnOrbitSubAgentsEndIsNotListedAsABackgroundProcess() {
+        var r = TranscriptReducer()
+        r.apply(ev(1, .backgroundTask, ["toolUseId": .string("toolu_sa"), "status": .string("running"),
+                                        "kind": .string("subagent"), "subagentRunId": .string("run1")]))
+        XCTAssertEqual(r.state.backgroundProcesses, [])
+        let running = SubagentRuns.signature(items: [], background: r.state.background)
+        r.apply(ev(2, .backgroundTask, ["toolUseId": .string("toolu_sa"), "status": .string("completed"),
+                                        "summary": .string("SubAgent run1 done"), "subagentRunId": .string("run1")]))
+        XCTAssertEqual(r.state.backgroundProcesses, [])
+        XCTAssertNotEqual(SubagentRuns.signature(items: [], background: r.state.background), running)
+
+        // An Orbit workflow is listed, as a workflow and not as a bg_run job.
+        r.apply(ev(3, .backgroundTask, ["toolUseId": .string("toolu_wf"), "status": .string("running"),
+                                        "kind": .string("subagent"), "workflowRunId": .string("wf1")]))
+        XCTAssertEqual(r.state.backgroundProcesses.map(\.kind), ["workflow"])
     }
 
     /// A row whose launch is outside the loaded window is still named — by its notification.

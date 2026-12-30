@@ -35,8 +35,19 @@ FROM ${PUBLISHED} AS rewrap
 USER 0:0
 COPY --from=build /out/orbit-win-init /.orbit/orbit-win-init
 RUN cd /opt/orbit && sha256sum /.orbit/orbit-win-init /usr/bin/qemu-system-x86_64 /usr/bin/qemu-img /usr/bin/passt \
-    /usr/bin/swtpm /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE_4M.secboot.fd base/disk.qcow2 \
-    base/clean.state base/vars.fd base/vm.json base/toolchain.json > build.sha256
+    /usr/bin/swtpm /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE_4M.secboot.fd \
+    $(find base -type f ! -path '*/tpm/*' | sort) > build.sha256
+USER 10001:10001
+WORKDIR /scratch
+ENTRYPOINT ["/.orbit/orbit-win-init"]
+CMD ["serve"]
+
+# PUBLISHED, an image with the 2-core machine alone, and the 4-core one captured over it (bake.sh ... 4), which the named
+# context "orbit-windows-size" holds. Its disk is backed by /opt/orbit/base/disk.qcow2.
+FROM ${PUBLISHED} AS sized
+USER 0:0
+COPY --from=orbit-windows-size / /opt/orbit/base/4/
+RUN cd /opt/orbit && (cd base/4 && sha256sum clean.state disk.qcow2 vars.fd vm.json) | sed 's#  #  base/4/#' >> build.sha256
 USER 10001:10001
 WORKDIR /scratch
 ENTRYPOINT ["/.orbit/orbit-win-init"]

@@ -510,7 +510,7 @@ test('the boundary is registered, in front of the id filter rather than beside i
   // call to the id filter untouched (runner-link-error.filter.ts).
   assert.match(
     main,
-    /useGlobalFilters\(\s*new TransientDbConflictFilter\(\s*new RunnerLinkErrorFilter\(new PublicIdExceptionFilter\(/,
+    /useGlobalFilters\(\s*new TransientDbConflictFilter\(\s*new RunnerLinkErrorFilter\(\s*new HumanErrorLocaleFilter\(new PublicIdExceptionFilter\(/,
     'the conflict boundary is gone from main.ts — every 40P01 that escapes a service is a 500 again',
   );
   // Chained, not listed: Nest reverses the global filters and runs the FIRST whose @Catch matches,

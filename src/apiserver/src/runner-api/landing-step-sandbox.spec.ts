@@ -67,4 +67,27 @@ describe('landing-step-sandbox', () => {
     assert.equal(createdCalls.length, 1);
     assert.deepEqual(reply, { sandboxId: freshId, state: 'RESOLVING', failure: null });
   });
+
+  for (const kind of ['macos', 'windows'] as const) {
+    it(`asks for the ${kind} sandbox the sealed step names`, async () => {
+      const created: Array<{ kind?: string }> = [];
+      const prisma = {
+        projectIntegrationJob: { findFirst: async () => ({ id: 'job-1' }) },
+        projectLandingPlanStep: { findFirst: async () => ({ id: 'step-1', name: 'Smoke', spec: { sandbox: { kind } } }) },
+      } as unknown as PrismaService;
+      const sandboxes = {
+        landingShellStepSandboxes: async () => [],
+        deleteLandingShellStepSandboxes: async () => undefined,
+        landingStepSandboxRefusal: async () => null,
+        createLandingShellStepSandbox: async (input: { kind?: string }) => {
+          created.push(input);
+          return { id: 'sandbox-1', state: 'RESOLVING', failure: null };
+        },
+      } as unknown as SandboxControl;
+      await landingStepSandboxForClaim(prisma, sandboxes, {
+        jobId: 'job-1', runnerId: 'runner-1', ownerId: 'owner-1', body: { leaseOwner: 'lease-1', claimGeneration: '1' },
+      });
+      assert.deepEqual(created.map((input) => input.kind), [kind]);
+    });
+  }
 });

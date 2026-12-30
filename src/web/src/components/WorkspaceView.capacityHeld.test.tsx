@@ -91,7 +91,7 @@ describe('a session a full runner, run or batch holds', () => {
     },
   );
 
-  it.each(['runner_offline', 'runner_updating', 'disk_below_floor', 'WORKSPACE_CLONING', 'worktree_op_pending', null])(
+  it.each(['runner_offline', 'runner_updating', 'disk_below_floor', 'runner_disk_busy', 'WORKSPACE_CLONING', 'worktree_op_pending', null])(
     'offers no Run now for %s even if availability is stale',
     (queuedReason) => {
       const el = mount(<CapacityHeldTag gate={{ queuedReason, runNowAvailable: true }} onRunNow={() => {}} />);

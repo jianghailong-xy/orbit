@@ -17,6 +17,9 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.protocol.SessionCapabilities
 import io.orbitd.android.navigation.OrbitDrawerShell
 import io.orbitd.android.navigation.rememberOrbitDrawerState
@@ -70,20 +73,23 @@ class RowSwipeActionsTest {
         val root = generateSequence(File(System.getProperty("user.dir")!!)) { it.parentFile }
             .first { File(it, "src/macos/OrbitApp/Sources/OrbitApp/Views/SessionRowActions.swift").isFile }
         val swift = File(root, "src/macos/OrbitApp/Sources/OrbitApp/Views/SessionRowActions.swift").readText()
-        val views = File(root, "src/macos/OrbitKit/Sources/OrbitKit/App/SessionViews.swift").readText()
         val expected = mapOf(
-            SessionSwipeCopy.COMPLETE to views,
-            SessionSwipeCopy.MOVE_TO_OPEN to swift,
-            SessionSwipeCopy.PIN to swift,
-            SessionSwipeCopy.UNPIN to swift,
-            SessionSwipeCopy.SHARE to swift,
-            SessionSwipeCopy.MOVE to swift,
-            SessionSwipeCopy.DELETE to swift,
-            SessionSwipeCopy.DELETE_PERMANENTLY to swift,
+            SessionSwipeCopy.COMPLETE to Sessions.listComplete,
+            SessionSwipeCopy.MOVE_TO_OPEN to Sessions.listMoveToOpen,
+            SessionSwipeCopy.PIN to Sessions.listPin,
+            SessionSwipeCopy.UNPIN to Sessions.listUnpin,
+            SessionSwipeCopy.SHARE to Sessions.listShare,
+            SessionSwipeCopy.MOVE to Sessions.folderMove,
+            SessionSwipeCopy.DELETE to Sessions.listDelete,
+            SessionSwipeCopy.DELETE_PERMANENTLY to Sessions.listDeletePermanently,
         )
-        expected.forEach { (word, source) -> assertTrue("Swift does not contain \"$word\"", source.contains("\"$word\"")) }
-        val declared = SessionSwipeCopy::class.java.declaredFields.filter { it.type == String::class.java }
-            .map { it.isAccessible = true; it.get(null) as String }.toSet()
+        expected.forEach { (word, key) ->
+            assertEquals(OrbitL10n(UiLanguage.EN).t(key), word)
+            val swiftKey = "OrbitL10n.Sessions.${key.removePrefix("sessions.")}"
+            assertTrue("Swift does not say $swiftKey", Regex(Regex.escape(swiftKey) + "\\b").containsMatchIn(swift))
+        }
+        val declared = SessionSwipeCopy::class.java.declaredMethods.filter { it.returnType == String::class.java && it.parameterCount == 0 }
+            .map { it.isAccessible = true; it.invoke(SessionSwipeCopy) as String }.toSet()
         assertEquals(declared, expected.keys)
     }
 

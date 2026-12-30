@@ -22,7 +22,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 
-import { PermissionMode, SCHEDULE_COPY } from '@orbit/shared';
+import { PermissionMode, SCHEDULE_COPY, t as englishT } from '@orbit/shared';
 import { Prisma, PrismaClient, RunnerStatus, SessionDispatchOrigin, SessionRunSource, type Runner } from '@prisma/client';
 import { Client } from 'pg';
 
@@ -134,8 +134,8 @@ async function world(label: string): Promise<World> {
     workspaceName,
     otherWorkspaceId,
     sessionId,
-    user: { userId: ownerId, email: 'owner@x', credential: { kind: 'LOGIN' } },
-    pat: { userId: ownerId, email: 'owner@x', credential: { kind: 'PAT', tokenId: randomUUID(), scopes: ['sessions:write'], workspaceIds: [] } },
+    user: { ownerId: ownerId, actorId: ownerId, email: 'owner@x', credential: { kind: 'LOGIN' } },
+    pat: { ownerId: ownerId, actorId: ownerId, email: 'owner@x', credential: { kind: 'PAT', tokenId: randomUUID(), scopes: ['sessions:write'], workspaceIds: [] } },
   };
 }
 
@@ -802,7 +802,7 @@ test('over the weekly budget: schedule_run_now from a session and a PAT\'s run a
     },
   });
   const over = (await rest.listRuns(w.user, s.id)).runs.find((r) => r.failureReason === 'OVER_BUDGET')!;
-  assert.equal(over.reasonText, SCHEDULE_COPY.runReasonTexts.OVER_BUDGET, 'the sentence the clients share');
+  assert.equal(over.reasonText, englishT(SCHEDULE_COPY.runReasonTexts.OVER_BUDGET), 'the sentence the clients share');
   const got = await tools.get(w.runner, s.id);
   const seen = got.recentRuns.find((r) => r.failureReason === 'OVER_BUDGET')!;
   assert.equal(seen.reasonText, over.reasonText, 'schedule_get carries the reason too');
@@ -881,6 +881,48 @@ test('GET /api/schedules carries the timeline: runs under way and the last day\'
   assert.deepEqual(other.runs.map((r) => r.id), [theirs.id]);
   // The runner door (a session's schedule_list) keeps its plain answer.
   assert.equal('runs' in (await tools.list(a.runner)), false);
+});
+
+test('GET /api/schedules/runs: the earlier days, paged back without losing a shared slot — ended schedules in, deleted ones and other accounts out', { skip }, async () => {
+  const a = await world('past-a');
+  const b = await world('past-b');
+  const one = await createdThroughCard(a);
+  const two = await createdThroughCard(a, { title: 'Second one', intent: 'Check the second one every day' });
+  const gone = await createdThroughCard(a, { title: 'Deleted one', intent: 'Check the deleted one every day' });
+  const theirs = await createdThroughCard(b);
+  const mk = (scheduleId: string, plannedAt: string, state: 'NO_CHANGE' | 'CHANGED' | 'FAILED' | 'SKIPPED' | 'RUNNING', key: string | null = null) =>
+    db.scheduleRun.create({
+      data: {
+        scheduleId, scheduleRevision: 1, plannedAt: new Date(plannedAt), trigger: 'SCHEDULED', state, key,
+        endedAt: state === 'RUNNING' ? null : new Date(plannedAt),
+      },
+    });
+  const newest = await mk(one.id, '2026-03-04T01:00:00Z', 'CHANGED', 'k1');
+  // Two schedules at one instant, which a page of two cuts between.
+  const shared1 = await mk(one.id, '2026-03-03T01:00:00Z', 'NO_CHANGE');
+  const shared2 = await mk(two.id, '2026-03-03T01:00:00Z', 'FAILED');
+  const oldest = await mk(two.id, '2026-03-02T01:00:00Z', 'NO_CHANGE');
+  await mk(one.id, '2026-03-02T02:00:00Z', 'SKIPPED');
+  await mk(one.id, '2026-03-02T03:00:00Z', 'RUNNING');
+  await mk(gone.id, '2026-03-03T02:00:00Z', 'NO_CHANGE');
+  await mk(theirs.id, '2026-03-03T02:00:00Z', 'NO_CHANGE');
+  await db.scheduleFinding.create({
+    data: { scheduleId: one.id, key: 'k1', firstRunId: newest.id, lastSeenRunId: newest.id, notifiedAt: new Date() },
+  });
+  await db.schedule.update({ where: { id: two.id }, data: { state: 'ENDED', endedReason: 'END_REACHED', nextDueAt: null } });
+  await rest.remove(a.user, gone.id, NO_SESSION);
+
+  const first = await rest.pastRuns(a.user, undefined, '2', '2026-03-05T00:00:00Z');
+  assert.deepEqual(first.runs.map((r) => r.id).slice(0, 1), [newest.id]);
+  assert.deepEqual(first.runs.slice(1).map((r) => r.id).sort(), [shared1.id, shared2.id].sort(), 'the whole of its last instant');
+  assert.deepEqual([first.runs[0]!.newFinding, first.runs[0]!.notified], [true, true]);
+  assert.deepEqual(first.schedules.map((s) => s.id).sort(), [one.id, two.id].sort(), 'the ended schedule is named too');
+  const second = await rest.pastRuns(a.user, undefined, '2', first.nextBefore!);
+  assert.deepEqual(second.runs.map((r) => r.id), [oldest.id], 'no skipped, running or deleted schedule\'s run');
+  assert.equal(second.nextBefore, null);
+  // `before` is exclusive, and a workspace filter keeps to its schedules.
+  assert.deepEqual((await rest.pastRuns(a.user, undefined, undefined, '2026-03-02T01:00:00Z')).runs, []);
+  assert.deepEqual((await rest.pastRuns(a.user, b.workspaceId)).runs, [], "another account's workspace reads nothing");
 });
 
 test('a run\'s session\'s schedule-cards name its run however old; another session and another account get none', { skip }, async () => {

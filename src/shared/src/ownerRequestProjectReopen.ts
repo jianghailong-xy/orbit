@@ -41,6 +41,8 @@ export interface ProjectReopenAsker {
 /** `owner_request.payload` of a PROJECT_REOPEN, written by the server when the request is filed. */
 export interface ProjectReopenPayload {
   projectId: string;
+  /** Project title when asked, for deriving localized display titles without mutating stored title. */
+  projectTitle?: string;
   /** The project's status when it was first asked. */
   statusAtAsk: ProjectReopenSettledStatus;
   /** When the project was settled, as the server records it: `done_at` for DONE, the row's last write for CANCELLED. */

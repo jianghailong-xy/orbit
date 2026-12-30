@@ -53,15 +53,17 @@ enum ContextActionSymbol {
 }
 
 private struct CoordinatorHandoffSuccessorPicker: View {
+    @Environment(\.l10n) private var l10n
+    private var words: CoordinatorHandoffCopy.Words { CoordinatorHandoffCopy.Words(l10n) }
     let engines: [EngineChoice]
     var savedSuccessor: CoordinatorHandoffSuccessor? = nil
     @Binding var selection: CoordinatorHandoffSuccessor?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(CoordinatorHandoffCopy.successorRowTitle).font(.orbitLabel.weight(.semibold))
-            Picker(CoordinatorHandoffCopy.successorRowTitle, selection: $selection) {
-                Text(CoordinatorHandoffCopy.successorKeep).tag(nil as CoordinatorHandoffSuccessor?)
+            Text(words.successorRowTitle).font(.orbitLabel.weight(.semibold))
+            Picker(words.successorRowTitle, selection: $selection) {
+                Text(words.successorKeep).tag(nil as CoordinatorHandoffSuccessor?)
                 ForEach(engines) { engine in
                     if engine.unavailable == nil, let provider = engine.provider {
                         Text("\(engine.label) · \(provider.label)")
@@ -80,7 +82,7 @@ private struct CoordinatorHandoffSuccessorPicker: View {
             }
             .pickerStyle(.menu)
             .labelsHidden()
-            Text(CoordinatorHandoffCopy.successorRowDetail)
+            Text(words.successorRowDetail)
                 .font(.orbitLabel).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -91,6 +93,8 @@ private struct CoordinatorHandoffSuccessorPicker: View {
 /// the note it writes and the waits that move (each named, a paused one saying so), then Cancel and
 /// Hand over.
 struct CoordinatorHandoffConfirmView: View {
+    @Environment(\.l10n) private var l10n
+    private var words: CoordinatorHandoffCopy.Words { CoordinatorHandoffCopy.Words(l10n) }
     let projectTitle: String
     let running: Bool
     let waits: [CoordinatorPendingWait]
@@ -102,8 +106,8 @@ struct CoordinatorHandoffConfirmView: View {
     /// The body with the project's name in bold, where the copy puts it.
     private var bodyText: AttributedString {
         let marker = "\u{1}"
-        let whole = running ? CoordinatorHandoffCopy.confirmBodyWhileRunning(marker)
-                            : CoordinatorHandoffCopy.confirmBody(marker)
+        let whole = running ? words.confirmBodyWhileRunning(marker)
+                            : words.confirmBody(marker)
         let parts = whole.components(separatedBy: marker)
         var text = AttributedString(parts.first ?? "")
         var name = AttributedString(projectTitle)
@@ -115,21 +119,21 @@ struct CoordinatorHandoffConfirmView: View {
 
     private var waitNames: String {
         // One line each: a kind follows its label after " · ", so a joined list would blur them.
-        waits.map(CoordinatorHandoffCopy.waitLine).joined(separator: "\n")
+        waits.map(words.waitLine).joined(separator: "\n")
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(CoordinatorHandoffCopy.confirmTitle).font(.headline)
+            Text(words.confirmTitle).font(.headline)
             Text(bodyText)
                 .font(.orbitSubtext).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 10) {
-                fact(symbol: "doc.text", title: CoordinatorHandoffCopy.noteRowTitle,
-                     detail: CoordinatorHandoffCopy.noteRowDetail)
+                fact(symbol: "doc.text", title: words.noteRowTitle,
+                     detail: words.noteRowDetail)
                 // No waits, no row (the copy's own rule).
                 if !waits.isEmpty {
-                    fact(symbol: "timer", title: CoordinatorHandoffCopy.waitsRowTitle(waits.count),
+                    fact(symbol: "timer", title: words.waitsRowTitle(waits.count),
                          detail: waitNames)
                 }
             }
@@ -139,9 +143,9 @@ struct CoordinatorHandoffConfirmView: View {
             CoordinatorHandoffSuccessorPicker(engines: successorEngines, selection: $successor)
             HStack {
                 Spacer()
-                Button(CoordinatorHandoffCopy.cancel, role: .cancel, action: onCancel)
+                Button(words.cancel, role: .cancel, action: onCancel)
                     .keyboardShortcut(.cancelAction)
-                Button(CoordinatorHandoffCopy.handOver) { onHandOver(successor) }
+                Button(words.handOver) { onHandOver(successor) }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
             }
@@ -168,6 +172,8 @@ struct CoordinatorHandoffConfirmView: View {
 /// (board 02 ② and ⑤): the note being written, with its clock and the two ways out; the handover
 /// itself; or the failure, with what can still be done.
 struct CoordinatorHandoffStatusView: View {
+    @Environment(\.l10n) private var l10n
+    private var words: CoordinatorHandoffCopy.Words { CoordinatorHandoffCopy.Words(l10n) }
     let row: CoordinatorHandoffRow
     let savedSuccessor: CoordinatorHandoffSuccessor?
     let choiceSources: ChoiceSources
@@ -186,13 +192,13 @@ struct CoordinatorHandoffStatusView: View {
                             .monospacedDigit().foregroundStyle(.secondary)
                     }
                 }
-                buttons([(.skip, CoordinatorHandoffCopy.skipNote), (.cancel, CoordinatorHandoffCopy.cancelHandover)])
+                buttons([(.skip, words.skipNote), (.cancel, words.cancelHandover)])
             }
         case .handingOver:
             box(tint: .accentColor) {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text(CoordinatorHandoffCopy.handingOver).foregroundStyle(Color.accentColor)
+                    Text(words.handingOver).foregroundStyle(Color.accentColor)
                 }
             }
         case .failed(let reason, let actions):
@@ -205,7 +211,7 @@ struct CoordinatorHandoffStatusView: View {
                                                   savedSuccessor: savedSuccessor, selection: $successor)
                     .padding(.leading, 24)
                 // "Same as this one" here is said on purpose, and clears a pick saved earlier.
-                buttons(actions.map { ($0, CoordinatorHandoffRow.label($0)) }, successor: successor ?? .same)
+                buttons(actions.map { ($0, CoordinatorHandoffRow.label($0, l10n: l10n)) }, successor: successor ?? .same)
             }
             .onChange(of: savedSuccessor, initial: true) { _, value in
                 successor = value
@@ -248,8 +254,11 @@ struct CoordinatorHandoffStatusView: View {
 /// The composer while the note is written and the handover runs: nothing can be sent into a
 /// conversation that is handing itself over (board 02 ②).
 struct CoordinatorHandoffLockedComposer: View {
+    @Environment(\.l10n) private var l10n
+    private var words: CoordinatorHandoffCopy.Words { CoordinatorHandoffCopy.Words(l10n) }
+
     var body: some View {
-        Text(CoordinatorHandoffCopy.handingOver)
+        Text(words.handingOver)
             .italic()
             .font(.orbitProse)
             .foregroundStyle(.secondary)
@@ -264,14 +273,16 @@ struct CoordinatorHandoffLockedComposer: View {
 /// In the composer's place once the conversation handed over (board 02 ④): where the project went
 /// on, one press away — so nobody keeps typing into the old coordinator.
 struct CoordinatorHandedOverBanner: View {
+    @Environment(\.l10n) private var l10n
+    private var words: CoordinatorHandoffCopy.Words { CoordinatorHandoffCopy.Words(l10n) }
     let onOpen: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "arrow.right.circle.fill").foregroundStyle(.orange)
-            Text(CoordinatorHandoffCopy.handedOver).font(.orbitSubtext)
+            Text(words.handedOver).font(.orbitSubtext)
             Spacer(minLength: 8)
-            Button(CoordinatorHandoffCopy.openIt, action: onOpen)
+            Button(words.openIt, action: onOpen)
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
         }
@@ -285,6 +296,8 @@ struct CoordinatorHandedOverBanner: View {
 /// The successor's first row (board 02 ③): the note the previous coordinator wrote, in its four
 /// sections, with a link back to it — then the waits that moved here.
 struct CoordinatorHandoffNoteCardView: View {
+    @Environment(\.l10n) private var l10n
+    private var words: CoordinatorHandoffCopy.Words { CoordinatorHandoffCopy.Words(l10n) }
     let received: SessionCoordinatorHandoffReceived
     let counts: CoordinatorCleanStart.Counts
     let onOpenPrevious: () -> Void
@@ -292,7 +305,7 @@ struct CoordinatorHandoffNoteCardView: View {
 
     private var time: String {
         guard let date = RelativeTime.parse(received.handedOverAt) else { return "" }
-        return date.formatted(date: .omitted, time: .shortened)
+        return l10n.language == .en ? date.formatted(date: .omitted, time: .shortened) : l10n.formatTime(date)
     }
 
     var body: some View {
@@ -307,10 +320,10 @@ struct CoordinatorHandoffNoteCardView: View {
             }
             .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.05)))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.2)))
-            if let history = CoordinatorHandoffCopy.historyBefore(counts.decisions, counts.merges) {
+            if let history = words.historyBefore(counts.decisions, counts.merges) {
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
                     Text(history + " · ").foregroundStyle(.secondary)
-                    Button(CoordinatorHandoffCopy.openPrevious, action: onOpenPrevious)
+                    Button(words.openPrevious, action: onOpenPrevious)
                         .buttonStyle(.plain).foregroundStyle(Color.accentColor)
                 }
                 .font(.orbitSubtext)
@@ -324,15 +337,18 @@ struct CoordinatorHandoffNoteCardView: View {
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: ContextActionSymbol.newCoordinator).foregroundStyle(.secondary)
-            // "Handoff from the previous coordinator · 3:42 PM", the last three words the link.
-            let title = CoordinatorHandoffCopy.noteCardTitle
-            let link = "the previous coordinator"
-            let lead = title.hasSuffix(link) ? String(title.dropLast(link.count)) : title + " "
-            let first = lead.split(separator: " ", maxSplits: 1).map(String.init)
+            // "Handoff from the previous coordinator · 3:42 PM": <0> is the name, <1> the link.
             HStack(spacing: 0) {
-                Text(first.first ?? "").fontWeight(.semibold)
-                Text(" " + (first.count > 1 ? first[1] : "")).foregroundStyle(.secondary)
-                Button(link, action: onOpenPrevious).buttonStyle(.plain).foregroundStyle(Color.accentColor)
+                ForEach(Array(l10n.segments(OrbitL10n.Sessions.consoleHandoffNoteCard).enumerated()), id: \.offset) { _, part in
+                    switch part {
+                    case .tag(1, let children):
+                        Button(Self.plain(children), action: onOpenPrevious).buttonStyle(.plain).foregroundStyle(Color.accentColor)
+                    case .tag(_, let children):
+                        Text(Self.plain(children)).fontWeight(.semibold)
+                    case .text(let text):
+                        Text(text).foregroundStyle(.secondary)
+                    }
+                }
                 if !time.isEmpty { Text(" · \(time)").foregroundStyle(.secondary) }
             }
             .font(.orbitSubtext)
@@ -340,6 +356,10 @@ struct CoordinatorHandoffNoteCardView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+    }
+
+    private static func plain(_ children: [OrbitL10n.Segment]) -> String {
+        children.map { if case .text(let text) = $0 { return text } else { return "" } }.joined()
     }
 
     private func sections(_ note: CoordinatorHandoffNote) -> some View {
@@ -367,7 +387,7 @@ struct CoordinatorHandoffNoteCardView: View {
         Button { showingWaits.toggle() } label: {
             HStack(spacing: 5) {
                 Image(systemName: "timer")
-                Text(CoordinatorHandoffCopy.waitsMovedHere(received.movedWaits.count))
+                Text(words.waitsMovedHere(received.movedWaits.count))
             }
             .font(.orbitLabel)
             .foregroundStyle(.secondary)
@@ -379,7 +399,7 @@ struct CoordinatorHandoffNoteCardView: View {
         .popover(isPresented: $showingWaits) {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(received.movedWaits) { wait in
-                    Text(CoordinatorHandoffCopy.waitLine(wait))
+                    Text(words.waitLine(wait))
                         .font(.orbitLabel)
                 }
             }

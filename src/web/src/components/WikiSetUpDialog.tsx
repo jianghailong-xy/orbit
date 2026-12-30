@@ -13,25 +13,9 @@ import {
 import { encodeId } from '../lib/idCodec';
 import { runnersQuery, wikiSpacesQuery, wikiSpaceWorkspacesQuery, wikiSystemModelQuery, workspacesQuery } from '../lib/queries';
 import { useToast } from '../lib/toast';
-import { WIKI_SETTINGS_SAVED, wikiSpacePath, type WikiSpaceRow } from '../lib/wiki';
+import { wikiSpacePath, type WikiSpaceRow } from '../lib/wiki';
 import {
-  WIKI_CANCEL,
-  WIKI_DAILY_LIMIT,
-  WIKI_DAILY_LIMIT_NOTE,
-  WIKI_LOOKBACK,
   WIKI_LOOKBACK_CHOICES,
-  WIKI_LOOKBACK_NOTE,
-  WIKI_LOOKBACK_UNIT,
-  WIKI_MAINTENANCE_NOTE_SERVER,
-  WIKI_MODEL,
-  WIKI_MODEL_NOTE,
-  WIKI_NO_WORKSPACE,
-  WIKI_REPO_FROM,
-  WIKI_REPO_FROM_NOTE,
-  WIKI_RUNS_A_DAY,
-  WIKI_SAVE,
-  WIKI_SET_UP_TITLE,
-  WIKI_TURN_ON,
   wikiLookbackChoice,
   wikiLookbackDays,
   wikiLookbackDaysOffered,
@@ -42,11 +26,10 @@ import {
 import { readWikiFromWorkspace } from '../lib/wikiSpace';
 import {
   WIKI_CREATE,
-  WIKI_CREATE_NOTE,
-  WIKI_HAS_A_WIKI,
-  WIKI_WORKSPACE_OFFLINE,
+  wikiCreateFolderNote,
   wikiCreateOffered,
   wikiCreateRepositoryNote,
+  wikiFolderChoices,
   wikiRepositoryGroups,
   wikiRepositoryName,
   wikiRepositoryTitle,
@@ -55,13 +38,14 @@ import {
   type WikiWorkspaceChoice,
 } from '../lib/wikiStart';
 import { createWikiSpace, probeWikiMaintenance, updateWikiSpace, useWikiWrite, type WikiSpaceUpdate } from '../lib/wikiWrites';
-import { WIKI_PROBE_CHECKING, WIKI_PROBE_FAILED } from '../lib/wikiRepoCard';
 import { WikiModelLine, WikiPrivacyNote } from './WikiSystemModel';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
 import { NumberInput } from './ui/NumberInput';
 import { Select, type SelectOptions } from './ui/Select';
 import { useManagedRunnerId } from '../lib/managedRunner';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 /** Ids are compared in their public spelling: a space's settings keep a workspace's id as it was stored. */
 export const sameId = (a: string | null, b: string | null): boolean => a !== null && b !== null && encodeId(a) === encodeId(b);
@@ -87,6 +71,7 @@ export function useWikiWorkspaceChoices(): { choices: WikiWorkspaceChoice[]; loa
       return {
         id: row.id,
         label: wikiWorkspaceLabel(row, managedRunnerId),
+        name: row.name,
         repository: wikiRepositoryName(row.repoUrl),
         repoUrl: row.repoUrl ?? null,
         online: runner ? runner.online === true : true,
@@ -106,6 +91,7 @@ export function useWikiWorkspaceChoices(): { choices: WikiWorkspaceChoice[]; loa
  * read the wrong code. A wiki with no workspace in it yet offers them all.
  */
 export function WikiSetUpDialog({ space, onClose }: { space: WikiSpaceRow; onClose: () => void }) {
+  useLocale();
   const toast = useToast();
   const { maintenance } = wikiSpaceSettings(space.settings);
   const { choices, loading } = useWikiWorkspaceChoices();
@@ -133,21 +119,21 @@ export function WikiSetUpDialog({ space, onClose }: { space: WikiSpaceRow; onClo
 
   return (
     <MaintenanceForm
-      title={WIKI_SET_UP_TITLE}
-      note={WIKI_MAINTENANCE_NOTE_SERVER}
-      submit={maintenance.enabled ? WIKI_SAVE : WIKI_TURN_ON}
+      title={currentTranslator().t('wiki.setUpTitle')}
+      note={currentTranslator().t('wiki.maintenanceNoteServer')}
+      submit={maintenance.enabled ? currentTranslator().t('wiki.save') : currentTranslator().t('wiki.turnOn')}
       maintenance={maintenance}
       options={offered.map(optionOf)}
       offline={offered}
       workspaceId={chosen}
       onWorkspace={setPicked}
-      workspaceNote={WIKI_REPO_FROM_NOTE}
+      workspaceNote={currentTranslator().t('wiki.repoFromNote')}
       probe={chosen === null ? null : { answer: probe.data ?? null, checking: probe.isFetching && !probe.data, failed: probe.isError }}
       loading={loading}
       onClose={onClose}
       onSubmit={async (next) => {
         await write.mutateAsync({ maintenance: next });
-        toast.success(WIKI_SETTINGS_SAVED);
+        toast.success(currentTranslator().t('wiki.settingsSaved'));
       }}
     />
   );
@@ -165,6 +151,7 @@ export function WikiSetUpDialog({ space, onClose }: { space: WikiSpaceRow; onClo
  * Change settings…) when it can be picked.
  */
 export function WikiCreateDialog({ onClose, workspaceId = null }: { onClose: () => void; workspaceId?: string | null }) {
+  useLocale();
   const navigate = useNavigate();
   const client = useQueryClient();
   const { choices, loading } = useWikiWorkspaceChoices();
@@ -173,32 +160,43 @@ export function WikiCreateDialog({ onClose, workspaceId = null }: { onClose: () 
   const [picked, setPicked] = useState<string | null>(null);
 
   const groups = wikiRepositoryGroups(choices, (spaces.data ?? []).map((space) => space.repoUrlNorm));
-  const offered = wikiCreateOffered(groups);
+  // A workspace with no repository has a wiki of its own; one already in a wiki is greyed.
+  const inWiki = new Set((spaces.data ?? []).flatMap((space) => (space.workspaceIds ?? []).map(encodeId)));
+  const folders = wikiFolderChoices(choices, new Set(choices.filter((row) => inWiki.has(encodeId(row.id))).map((row) => row.id)));
+  const offered = [...wikiCreateOffered(groups), ...folders.filter((row) => !row.hasWiki).map((row) => row.choice)];
   const asked = offered.find((row) => sameId(row.id, workspaceId))?.id ?? null;
   const chosen = picked ?? wikiWorkspaceDefault(offered, { current: asked, from: fromWorkspace(offered) });
   const choice = offered.find((row) => row.id === chosen) ?? null;
 
   return (
     <MaintenanceForm
-      title={WIKI_CREATE}
-      note={WIKI_CREATE_NOTE}
-      submit={WIKI_CREATE}
+      title={currentTranslator().t('wiki.createWiki')}
+      note={currentTranslator().t('wiki.createNote')}
+      submit={currentTranslator().t('wiki.createWiki')}
       maintenance={wikiMaintenanceSettings(undefined)}
-      options={groups.map((group) => ({
-        label: group.repository,
-        ...(group.hasWiki ? { note: WIKI_HAS_A_WIKI } : {}),
-        options: group.choices.map((row) => ({ ...optionOf(row), disabled: group.hasWiki })),
-      }))}
-      offline={groups.flatMap((group) => group.choices)}
+      options={[
+        ...groups.map((group) => ({
+          label: group.repository,
+          ...(group.hasWiki ? { note: currentTranslator().t('wiki.hasAWiki') } : {}),
+          options: group.choices.map((row) => ({ ...optionOf(row), disabled: group.hasWiki })),
+        })),
+        ...(folders.length
+          ? [{
+              label: currentTranslator().t('wiki.createNoRepository'),
+              options: folders.map(({ choice: row, hasWiki }) => ({ ...optionOf(row), disabled: hasWiki })),
+            }]
+          : []),
+      ]}
+      offline={choices}
       workspaceId={chosen}
       onWorkspace={setPicked}
-      workspaceNote={choice?.repository ? wikiCreateRepositoryNote(choice.repository) : WIKI_REPO_FROM_NOTE}
+      workspaceNote={choice?.repository ? wikiCreateRepositoryNote(choice.repository) : choice ? wikiCreateFolderNote() : currentTranslator().t('wiki.repoFromNote')}
       loading={loading || spaces.isLoading}
       onClose={onClose}
       onSubmit={async (maintenance) => {
         const space = await write.mutateAsync({
-          title: wikiRepositoryTitle(choice!.repository!),
-          repoUrl: choice!.repoUrl!,
+          title: choice!.repository ? wikiRepositoryTitle(choice!.repository) : choice!.name || choice!.label,
+          ...(choice!.repository ? { repoUrl: choice!.repoUrl! } : {}),
           maintenance,
         });
         // `/wiki/:space` finds its space in this list: read it before going there, or it says there is no such wiki.
@@ -255,6 +253,7 @@ function MaintenanceForm({
   onClose: () => void;
   onSubmit: (maintenance: NonNullable<WikiSpaceUpdate['maintenance']> & { enabled: true; workspaceId: string }) => Promise<void>;
 }) {
+  useLocale();
   const systemModel = useQuery(wikiSystemModelQuery());
   const server = systemModel.data?.executor?.serverExecutes ? systemModel.data : null;
   const [limit, setLimit] = useState(maintenance.dailyRunLimit);
@@ -277,7 +276,7 @@ function MaintenanceForm({
       onClose();
     } catch (error) {
       setSaving(false);
-      setRefusal(error instanceof Error ? error.message : 'The server refused it');
+      setRefusal(error instanceof Error ? error.message : currentTranslator().t('wiki.serverRefused'));
     }
   };
 
@@ -289,7 +288,7 @@ function MaintenanceForm({
       className="wk-setup-dialog"
       footer={
         <>
-          <Button onClick={onClose}>{WIKI_CANCEL}</Button>
+          <Button onClick={onClose}>{currentTranslator().t('wiki.cancel')}</Button>
           <Button variant="primary" disabled={!workspaceId || probe?.answer?.canTurnOn === false} loading={saving} onClick={() => void submit()}>
             {submitLabel}
           </Button>
@@ -299,12 +298,12 @@ function MaintenanceForm({
       <p className="wk-modal-note">{note}</p>
       <div className="wk-setup">
         <label className="wk-setup-k" htmlFor="wk-setup-workspace">
-          {WIKI_REPO_FROM}
+          {currentTranslator().t('wiki.repoFrom')}
         </label>
         <Select
           id="wk-setup-workspace"
           value={workspaceId}
-          placeholder={WIKI_NO_WORKSPACE}
+          placeholder={currentTranslator().t('wiki.noWorkspace')}
           onValueChange={(value) => {
             if (value !== null) onWorkspace(value);
           }}
@@ -313,7 +312,7 @@ function MaintenanceForm({
           renderOption={(option) => (
             <span className="wk-setup-option">
               <span>{option.label}</span>
-              {offline.some((choice) => choice.id === option.value && !choice.online) && <span className="off">{WIKI_WORKSPACE_OFFLINE}</span>}
+              {offline.some((choice) => choice.id === option.value && !choice.online) && <span className="off">{currentTranslator().t('wiki.workspaceOffline')}</span>}
             </span>
           )}
         />
@@ -322,16 +321,16 @@ function MaintenanceForm({
 
         {server && (
           <>
-            <span className="wk-setup-k">{WIKI_MODEL}</span>
+            <span className="wk-setup-k">{currentTranslator().t('wiki.model')}</span>
             <div className="wk-setup-model">
               <WikiModelLine model={server} />
             </div>
-            <div className="wk-setup-d">{WIKI_MODEL_NOTE}</div>
+            <div className="wk-setup-d">{currentTranslator().t('wiki.modelNote')}</div>
           </>
         )}
 
         <label className="wk-setup-k" htmlFor="wk-setup-limit">
-          {WIKI_DAILY_LIMIT}
+          {currentTranslator().t('wiki.dailyLimit')}
         </label>
         <div className="wk-setup-limit">
           <NumberInput
@@ -342,12 +341,12 @@ function MaintenanceForm({
             value={limit}
             onValueChange={(value) => setLimit(typeof value === 'number' ? value : maintenance.dailyRunLimit)}
           />
-          <span>{WIKI_RUNS_A_DAY}</span>
+          <span>{currentTranslator().t('wiki.runsADayUnit')}</span>
         </div>
-        <div className="wk-setup-d">{WIKI_DAILY_LIMIT_NOTE}</div>
+        <div className="wk-setup-d">{currentTranslator().t('wiki.dailyLimitNote')}</div>
 
         <label className="wk-setup-k" htmlFor="wk-setup-lookback">
-          {WIKI_LOOKBACK}
+          {currentTranslator().t('wiki.lookback')}
         </label>
         <Select<WikiLookbackChoice>
           id="wk-setup-lookback"
@@ -360,17 +359,17 @@ function MaintenanceForm({
         {lookback === 'days' && (
           <div className="wk-setup-limit wk-setup-days">
             <NumberInput
-              aria-label={WIKI_LOOKBACK_UNIT}
+              aria-label={currentTranslator().t('wiki.lookbackUnit')}
               min={1}
               max={WIKI_MAINTENANCE_LOOKBACK_DAYS.max}
               precision={0}
               value={days}
               onValueChange={(value) => setDays(typeof value === 'number' ? value : days)}
             />
-            <span>{WIKI_LOOKBACK_UNIT}</span>
+            <span>{currentTranslator().t('wiki.lookbackUnit')}</span>
           </div>
         )}
-        <div className="wk-setup-d">{WIKI_LOOKBACK_NOTE}</div>
+        <div className="wk-setup-d">{currentTranslator().t('wiki.lookbackNote')}</div>
       </div>
       {server && <WikiPrivacyNote />}
       {refusal && (
@@ -390,12 +389,13 @@ const PROBE_GLYPH: Record<WikiRepoProbeAnswer['tone'], string> = { ok: '✓', fo
  * is not there, red for another repository's — Turn on is off then — and grey when the runner could not be asked.
  */
 function WikiProbeAnswer({ answer, checking, failed }: { answer: WikiRepoProbeAnswer | null; checking: boolean; failed: boolean }) {
+  useLocale();
   if (!answer) {
     if (!checking && !failed) return null;
     return (
       <div className="wk-probe unchecked" role="status">
         <span className="g" aria-hidden="true">{checking ? '…' : '?'}</span>
-        <span>{checking ? WIKI_PROBE_CHECKING : WIKI_PROBE_FAILED}</span>
+        <span>{checking ? currentTranslator().t('wiki.probeChecking') : currentTranslator().t('wiki.probeFailed')}</span>
       </div>
     );
   }

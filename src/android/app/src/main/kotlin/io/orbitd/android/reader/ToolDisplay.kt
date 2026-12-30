@@ -1,5 +1,9 @@
 package io.orbitd.android.reader
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
 import kotlinx.serialization.json.*
 
 /**
@@ -52,7 +56,9 @@ internal data class ToolDisplay(
         ?: label
 
     companion object {
-        fun describe(name: String, input: JsonElement?, id: String): ToolDisplay {
+        private val en = OrbitL10n(UiLanguage.EN)
+
+        fun describe(name: String, input: JsonElement?, id: String, l10n: OrbitL10n = en): ToolDisplay {
             val args = input as? JsonObject ?: JsonObject(emptyMap())
             if (id.startsWith("shell-")) {
                 val command = args.str("command").orEmpty()
@@ -124,7 +130,7 @@ internal data class ToolDisplay(
                         icon = ToolIcon.EDIT,
                         tone = ToolTone.WRITE,
                         path = files.firstOrNull()?.let(::splitPath),
-                        meta = if (files.size > 1) "${files.size} files" else null,
+                        meta = if (files.size > 1) l10n.t(Sessions.trayFiles, mapOf("count" to files.size)) else null,
                         body = body,
                     )
                 }
@@ -138,7 +144,7 @@ internal data class ToolDisplay(
                         icon = ToolIcon.EDIT,
                         tone = ToolTone.WRITE,
                         path = (args.str("file_path") ?: args.str("path"))?.ifEmpty { null }?.let(::splitPath),
-                        meta = if (edits.isNotEmpty()) "${edits.size} edits" else null,
+                        meta = if (edits.isNotEmpty()) l10n.t(Sessions.transcriptToolEdits, mapOf("count" to edits.size)) else null,
                         body = if (hunks.isEmpty()) ToolBody.None else ToolBody.Diff(hunks),
                     )
                 }
@@ -157,7 +163,7 @@ internal data class ToolDisplay(
                     summaryMono = true,
                 )
                 "TodoWrite" -> ToolDisplay(
-                    label = "Todos",
+                    label = l10n.t(Sessions.transcriptToolTodos),
                     icon = ToolIcon.CHECKLIST,
                     tone = ToolTone.PLAIN,
                     body = todoBody(args["todos"]),
@@ -196,7 +202,7 @@ internal data class ToolDisplay(
                 "Workflow" -> {
                     val script = args.str("script")
                     ToolDisplay(
-                        label = "Workflow",
+                        label = l10n.t(Sessions.transcriptToolWorkflow),
                         icon = ToolIcon.WORKFLOW,
                         tone = ToolTone.AGENT,
                         summary = TaskProgressCopy.workflowTitle(args, null, null),
@@ -206,7 +212,7 @@ internal data class ToolDisplay(
                 "ExitPlanMode" -> {
                     val plan = args.str("plan")
                     ToolDisplay(
-                        label = "Plan",
+                        label = l10n.t(Sessions.transcriptToolPlan),
                         icon = ToolIcon.PLAN,
                         tone = ToolTone.AGENT,
                         body = if (!plan.isNullOrEmpty()) ToolBody.Markdown(plan) else ToolBody.None,
@@ -214,7 +220,7 @@ internal data class ToolDisplay(
                     )
                 }
                 "AskUserQuestion" -> ToolDisplay(
-                    label = "Question",
+                    label = l10n.t(Sessions.approvalQuestion),
                     icon = ToolIcon.QUESTION,
                     tone = ToolTone.AGENT,
                 )
@@ -223,7 +229,7 @@ internal data class ToolDisplay(
                     val title = args.str("title")?.ifEmpty { null }
                     val prose = args.str(if (project) "goal" else "description")
                     ToolDisplay(
-                        label = if (project) "Create project" else "Create task",
+                        label = l10n.t(if (project) Sessions.approvalCreateProject else Sessions.approvalCreateTask),
                         icon = if (project) ToolIcon.FOLDER_PLUS else ToolIcon.CHECKLIST,
                         tone = ToolTone.AGENT,
                         summary = title,
@@ -234,7 +240,7 @@ internal data class ToolDisplay(
                     val tasks = (args["tasks"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
                     val titles = tasks.mapNotNull { it.str("title")?.ifEmpty { null } }
                     ToolDisplay(
-                        label = "Create tasks",
+                        label = l10n.t(Sessions.approvalCreateTasks),
                         icon = ToolIcon.WORKFLOW,
                         tone = ToolTone.AGENT,
                         summary = titles.firstOrNull(),
@@ -247,10 +253,10 @@ internal data class ToolDisplay(
                     val added = ops.count { it.str("op") == "add" }
                     val note = args.str("note")?.ifEmpty { null }
                     ToolDisplay(
-                        label = "Restructure dependencies",
+                        label = l10n.t(Sessions.transcriptToolRestructure),
                         icon = ToolIcon.WORKFLOW,
                         tone = ToolTone.AGENT,
-                        summary = note ?: "+$added / −${ops.size - added} edges",
+                        summary = note ?: l10n.t(Sessions.transcriptToolEdges, mapOf("added" to added, "removed" to ops.size - added)),
                         meta = if (ops.isEmpty()) null else "${ops.size}",
                     )
                 }
@@ -455,16 +461,17 @@ internal class MonospaceOutputLayout(val text: String, val foldLines: Int = PREV
         else -> previewText
     }
 
-    fun inlineToggleLabel(expanded: Boolean): String = when {
-        expanded -> "Show less"
-        hiddenLineCount > 0 -> "Show $hiddenLineCount more ${if (hiddenLineCount == 1) "line" else "lines"}"
-        else -> "Show full output"
+    fun inlineToggleLabel(expanded: Boolean, l10n: OrbitL10n = en): String = when {
+        expanded -> l10n.t(Common.showLess)
+        hiddenLineCount > 0 -> l10n.t(Sessions.transcriptOutputShowMore, mapOf("count" to hiddenLineCount))
+        else -> l10n.t(Sessions.transcriptJobShowFull)
     }
 
-    fun viewerLabel(): String =
-        if (hiddenLineCount > 0) "View all $lineCount lines" else "View full output"
+    fun viewerLabel(l10n: OrbitL10n = en): String =
+        if (hiddenLineCount > 0) l10n.t(Sessions.transcriptOutputViewAll, mapOf("count" to lineCount)) else l10n.t(Sessions.transcriptOutputViewFull)
 
     companion object {
+        private val en = OrbitL10n(UiLanguage.EN)
         const val PREVIEW_LINE_LIMIT = 16
         const val PREVIEW_BYTE_LIMIT = 4_096
         const val INLINE_LINE_LIMIT = 80

@@ -144,6 +144,48 @@ func TestBake(t *testing.T) {
 	}
 }
 
+// A published image's 2-core machine gives the 4-core one: its own vm.json, state, variables and TPM, a disk over the
+// image's, and nothing of the image changed. A Pod that names 4 cores restores that one, and any other Pod the base.
+func TestBakeSize(t *testing.T) {
+	h := newBakeHarness(t, "win11-dev", 85)
+	ctx := bakeContext(t)
+	if err := h.b.install(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.b.capture(ctx); err != nil {
+		t.Fatal(err)
+	}
+	from := paths{base: filepath.Join(t.TempDir(), "base"), scratch: h.work}
+	if err := os.Rename(h.b.p.base, from.base); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(from.imageConfig())
+	if err := h.b.captureSize(ctx, from, otherSizes["4"]); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := os.ReadFile(from.imageConfig()); !bytes.Equal(before, after) {
+		t.Errorf("the image's own vm.json changed: %s", after)
+	}
+	if err := os.Rename(h.b.p.base, filepath.Join(from.base, "4")); err != nil {
+		t.Fatal(err)
+	}
+	for cores, want := range map[string]guestSize{"": {4, 6144}, "4": {8, 14336}} {
+		p := from.ofSize(cores)
+		img, _, err := readImage(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := (guestSize{img.CPUs, img.MemoryMiB}); got != want || img.Machine != "pc-q35-10.0" || img.CPU != "Skylake-Client-v4" || img.BakedFreeBytes != 12<<30 {
+			t.Errorf("%q cores: %+v", cores, img)
+		}
+		for _, f := range []string{p.baseDisk(), p.baseState(), p.baseVars(), p.baseTPM()} {
+			if !exists(f) {
+				t.Errorf("%q cores: no %s", cores, f)
+			}
+		}
+	}
+}
+
 func TestBakeRefusals(t *testing.T) {
 	h := newBakeHarness(t, "win11-dev", 170)
 	ctx := bakeContext(t)
@@ -184,11 +226,11 @@ func TestBakeRefusals(t *testing.T) {
 	if err := os.Remove(filepath.Join(h.root, "encrypted")); err != nil {
 		t.Fatal(err)
 	}
-	// A task Windows turned back on after the provisioning disabled it.
+	// A task Windows turned back on after the provisioning disabled it, and that stays on.
 	if err := os.WriteFile(filepath.Join(h.root, "task-enabled"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.b.capture(ctx); err == nil || !strings.Contains(err.Error(), "scheduled tasks are still disabled") {
+	if err := h.b.capture(ctx); err == nil || !strings.Contains(err.Error(), "scheduled tasks the provisioning disabled") {
 		t.Fatalf("a capture with a task turned back on: %v", err)
 	}
 	if !strings.Contains(h.out.String(), `PcaPatchDbTask (Ready)`) {

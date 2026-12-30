@@ -42,6 +42,7 @@ final class QueuedTurnCardsTests: XCTestCase {
         ("sessionMessage", "sessionMessage", """
             {"fromSessionId": "s-sender", "fromTitle": "统一排队与已投递消息的卡片渲染", "fromAgentName": "orbit-develop"}
             """),
+        ("repliedTo", "repliedTo", "\"The build host has 41 GB free.\""),
         ("externalSender", "externalSender", """
             {"source": "FEISHU", "name": "Li Lei"}
             """),
@@ -236,6 +237,7 @@ final class QueuedTurnCardsTests: XCTestCase {
             XCTAssertEqual(b.startedCard?.criteriaCount, 4)
             XCTAssertEqual(b.sessionMessage?.fromSessionId, "s-sender")
             XCTAssertEqual(b.externalSender, ExternalMessageFrom(name: "Li Lei"))
+            XCTAssertEqual(b.repliedTo, "The build host has 41 GB free.")
             XCTAssertEqual(b.sessionReplies?.map(\.requestId), ["req1"])
             XCTAssertEqual(b.sessionReplies?.first?.replyText, "全部只读执行")
             XCTAssertEqual(b.reviewRequest?.runSessionId, "s-run")

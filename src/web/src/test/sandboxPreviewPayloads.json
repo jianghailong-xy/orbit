@@ -1,0 +1,308 @@
+{
+  "sessionId": "35Mc34BG0U6iNMPtdoS8P",
+  "me": {
+    "id": "4SlLlKowmzwGIJQVJiQkO",
+    "email": "owner-37854e00@preview-wire.invalid",
+    "name": "Owner",
+    "createdAt": "2026-12-28T16:20:14.442Z",
+    "preferences": {},
+    "role": "MEMBER",
+    "avatarUpdatedAt": null,
+    "signInMethods": {
+      "password": true,
+      "google": null
+    },
+    "translationAvailable": false,
+    "translationUnavailableUntil": null,
+    "promptOptimizerAvailable": false,
+    "sandboxesAvailable": true,
+    "previewsAvailable": true,
+    "servicesAvailable": false,
+    "changedBy": {},
+    "changedByGuide": {},
+    "publicId": "4SlLlKowmzwGIJQVJiQkO"
+  },
+  "meOff": {
+    "id": "4SlLlKowmzwGIJQVJiQkO",
+    "email": "owner-37854e00@preview-wire.invalid",
+    "name": "Owner",
+    "createdAt": "2026-12-28T16:20:14.442Z",
+    "preferences": {
+      "previewsEnabled": false
+    },
+    "role": "MEMBER",
+    "avatarUpdatedAt": null,
+    "signInMethods": {
+      "password": true,
+      "google": null
+    },
+    "translationAvailable": false,
+    "translationUnavailableUntil": null,
+    "promptOptimizerAvailable": false,
+    "sandboxesAvailable": true,
+    "previewsAvailable": true,
+    "servicesAvailable": false,
+    "changedBy": {},
+    "changedByGuide": {},
+    "publicId": "4SlLlKowmzwGIJQVJiQkO"
+  },
+  "meOn": {
+    "id": "4SlLlKowmzwGIJQVJiQkO",
+    "email": "owner-37854e00@preview-wire.invalid",
+    "name": "Owner",
+    "createdAt": "2026-12-28T16:20:14.442Z",
+    "preferences": {
+      "previewsEnabled": true
+    },
+    "role": "MEMBER",
+    "avatarUpdatedAt": null,
+    "signInMethods": {
+      "password": true,
+      "google": null
+    },
+    "translationAvailable": false,
+    "translationUnavailableUntil": null,
+    "promptOptimizerAvailable": false,
+    "sandboxesAvailable": true,
+    "previewsAvailable": true,
+    "servicesAvailable": false,
+    "changedBy": {},
+    "changedByGuide": {},
+    "publicId": "4SlLlKowmzwGIJQVJiQkO"
+  },
+  "adminSettings": {
+    "largestCpu": 16,
+    "memoryGiBPerCore": 4,
+    "diskGiBPerCore": 10,
+    "publicPreviews": true
+  },
+  "exposeOwner": {
+    "preview": {
+      "id": "35Mc3fUGUV66agM3fmB6O",
+      "sandboxId": "2BIQoao66c9gYaIxNzOdC4",
+      "url": "https://p-3000-47b36182ace341c99ee1bbf21353ae78.preview.invalid",
+      "port": 3000,
+      "visibility": "owner",
+      "state": "LIVE",
+      "publicUntil": null,
+      "pendingPublicApproval": false,
+      "command": null,
+      "cwd": null,
+      "failure": null,
+      "sandboxPublicId": "2BIQoao66c9gYaIxNzOdC4",
+      "publicId": "35Mc3fUGUV66agM3fmB6O"
+    }
+  },
+  "exposePublic": {
+    "preview": {
+      "id": "35Mc3fb5c8sMcv8KUN0Xb",
+      "sandboxId": "2BIQoao66c9gYaIxNzOdC4",
+      "url": "https://p-8080-47b36182ace341c99ee1bbf21353ae78.preview.invalid",
+      "port": 8080,
+      "visibility": "public",
+      "state": "LIVE",
+      "publicUntil": "2026-12-29T16:20:38.552Z",
+      "pendingPublicApproval": false,
+      "command": null,
+      "cwd": null,
+      "failure": null,
+      "sandboxPublicId": "2BIQoao66c9gYaIxNzOdC4",
+      "publicId": "35Mc3fb5c8sMcv8KUN0Xb"
+    }
+  },
+  "sessionList": [
+    {
+      "id": "2BIQoao66c9gYaIxNzOdC4",
+      "kind": "LINUX",
+      "profile": null,
+      "state": "RUNNING",
+      "purpose": "Preview web app",
+      "imageRef": "registry.invalid/orbit-sandbox@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "imageDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "cpuMillis": 1000,
+      "memoryMiB": 4096,
+      "diskGiB": 10,
+      "runsForSessionId": "35Mc34BG0U6iNMPtdoS8P",
+      "createdBySessionId": "35Mc34BG0U6iNMPtdoS8P",
+      "ttlMinutes": 60,
+      "stopsAt": "2026-12-28T17:20:38.366Z",
+      "stopReason": null,
+      "purgeAt": null,
+      "diskUsedBytes": null,
+      "failure": null,
+      "seedFailure": null,
+      "createdAt": "2026-12-28T16:20:38.316Z",
+      "queuePosition": null,
+      "queuedAt": null,
+      "runStartedAt": "2026-12-28T16:20:38.366Z",
+      "stoppedAt": null,
+      "requestedAt": "2026-12-28T16:20:38.316Z",
+      "previews": [
+        {
+          "id": "35Mc3fUGUV66agM3fmB6O",
+          "sandboxId": "2BIQoao66c9gYaIxNzOdC4",
+          "url": "https://p-3000-47b36182ace341c99ee1bbf21353ae78.preview.invalid",
+          "port": 3000,
+          "visibility": "owner",
+          "state": "LIVE",
+          "publicUntil": null,
+          "pendingPublicApproval": false,
+          "command": null,
+          "cwd": null,
+          "failure": null,
+          "sandboxPublicId": "2BIQoao66c9gYaIxNzOdC4",
+          "publicId": "35Mc3fUGUV66agM3fmB6O"
+        },
+        {
+          "id": "35Mc3fb5c8sMcv8KUN0Xb",
+          "sandboxId": "2BIQoao66c9gYaIxNzOdC4",
+          "url": "https://p-8080-47b36182ace341c99ee1bbf21353ae78.preview.invalid",
+          "port": 8080,
+          "visibility": "public",
+          "state": "LIVE",
+          "publicUntil": "2026-12-29T16:20:38.552Z",
+          "pendingPublicApproval": false,
+          "command": null,
+          "cwd": null,
+          "failure": null,
+          "sandboxPublicId": "2BIQoao66c9gYaIxNzOdC4",
+          "publicId": "35Mc3fb5c8sMcv8KUN0Xb"
+        }
+      ],
+      "createdBySessionPublicId": "35Mc34BG0U6iNMPtdoS8P",
+      "runsForSessionPublicId": "35Mc34BG0U6iNMPtdoS8P",
+      "publicId": "2BIQoao66c9gYaIxNzOdC4"
+    }
+  ],
+  "accountPage": {
+    "items": [
+      {
+        "id": "2BIQoao66c9gYaIxNzOdC4",
+        "kind": "LINUX",
+        "profile": null,
+        "state": "RUNNING",
+        "purpose": "Preview web app",
+        "imageRef": "registry.invalid/orbit-sandbox@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "imageDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "cpuMillis": 1000,
+        "memoryMiB": 4096,
+        "diskGiB": 10,
+        "runsForSessionId": "35Mc34BG0U6iNMPtdoS8P",
+        "createdBySessionId": "35Mc34BG0U6iNMPtdoS8P",
+        "ttlMinutes": 60,
+        "stopsAt": "2026-12-28T17:20:38.366Z",
+        "stopReason": null,
+        "purgeAt": null,
+        "diskUsedBytes": null,
+        "failure": null,
+        "seedFailure": null,
+        "createdAt": "2026-12-28T16:20:38.316Z",
+        "queuePosition": null,
+        "queuedAt": null,
+        "runStartedAt": "2026-12-28T16:20:38.366Z",
+        "stoppedAt": null,
+        "requestedAt": "2026-12-28T16:20:38.316Z",
+        "previews": [
+          {
+            "id": "35Mc3fUGUV66agM3fmB6O",
+            "sandboxId": "2BIQoao66c9gYaIxNzOdC4",
+            "url": "https://p-3000-47b36182ace341c99ee1bbf21353ae78.preview.invalid",
+            "port": 3000,
+            "visibility": "owner",
+            "state": "LIVE",
+            "publicUntil": null,
+            "pendingPublicApproval": false,
+            "command": null,
+            "cwd": null,
+            "failure": null,
+            "sandboxPublicId": "2BIQoao66c9gYaIxNzOdC4",
+            "publicId": "35Mc3fUGUV66agM3fmB6O"
+          },
+          {
+            "id": "35Mc3fb5c8sMcv8KUN0Xb",
+            "sandboxId": "2BIQoao66c9gYaIxNzOdC4",
+            "url": "https://p-8080-47b36182ace341c99ee1bbf21353ae78.preview.invalid",
+            "port": 8080,
+            "visibility": "public",
+            "state": "LIVE",
+            "publicUntil": "2026-12-29T16:20:38.552Z",
+            "pendingPublicApproval": false,
+            "command": null,
+            "cwd": null,
+            "failure": null,
+            "sandboxPublicId": "2BIQoao66c9gYaIxNzOdC4",
+            "publicId": "35Mc3fb5c8sMcv8KUN0Xb"
+          }
+        ],
+        "runsForSessionTitle": "Run the preview app",
+        "purgeReason": null,
+        "purgedAt": null,
+        "coreHours": 0,
+        "createdBySessionPublicId": "35Mc34BG0U6iNMPtdoS8P",
+        "runsForSessionPublicId": "35Mc34BG0U6iNMPtdoS8P",
+        "publicId": "2BIQoao66c9gYaIxNzOdC4"
+      }
+    ],
+    "nextCursor": null,
+    "total": 1
+  },
+  "grant": {
+    "authorizationUrl": "https://p-3000-47b36182ace341c99ee1bbf21353ae78.preview.invalid/.orbit/auth?code=P7YUVwWkKQUifqrzhQvMjBVky-BddEgS4PCdo3wTplc&state=eyJ2IjoxLCJob3N0IjoicC0zMDAwLTQ3YjM2MTgyYWNlMzQxYzk5ZWUxYmJmMjEzNTNhZTc4LnByZXZpZXcuaW52YWxpZCIsInJ0IjoiLyIsIm5vbmNlIjoiN1VVMjhVUmQtVFJCQXdjcE0zZ0ttajlxME1vWUJmSjVUWVppSW9IX0dRRSIsIm5vbmNlSGFzaCI6ImZlNmU3ZjU4ZDI0NDMzYjgyZWQ3OGFmMmIyNjRmZDhkNDNhZWRlYTYyZWFlZDZlZjg0ZTJiY2NjNzg1MTkzZjAiLCJleHAiOjE3OTg0NzUxMzh9.LpoF2URcjkpv1unH5Vl4ATDTGBgz9VIYFf8FrjE4QxA"
+  },
+  "shareLinksDefault": {
+    "links": []
+  },
+  "shareLinksWithPreview": {
+    "links": [
+      {
+        "id": "35Mc3fb5c8sMcv8KUN0Xb",
+        "kind": "PREVIEW",
+        "token": "p-8080-47b36182ace341c99ee1bbf21353ae78.preview.invalid",
+        "include": {},
+        "expiresAt": "2026-12-29T16:20:38.552Z",
+        "revokedAt": null,
+        "viewCount": 0,
+        "lastViewedAt": null,
+        "createdAt": "2026-12-28T16:20:38.557Z",
+        "updatedAt": "2026-12-28T16:20:38.557Z",
+        "state": "ACTIVE",
+        "stateReason": null,
+        "root": {
+          "id": "2BIQoao66c9gYaIxNzOdC4",
+          "title": "Preview web app",
+          "port": 8080,
+          "url": "https://p-8080-47b36182ace341c99ee1bbf21353ae78.preview.invalid",
+          "publicId": "2BIQoao66c9gYaIxNzOdC4"
+        },
+        "publicId": "35Mc3fb5c8sMcv8KUN0Xb"
+      }
+    ]
+  },
+  "adminPreviews": {
+    "previews": [
+      {
+        "id": "35Mc3fb5c8sMcv8KUN0Xb",
+        "sandboxId": "2BIQoao66c9gYaIxNzOdC4",
+        "host": "p-8080-47b36182ace341c99ee1bbf21353ae78.preview.invalid",
+        "port": 8080,
+        "publicUntil": "2026-12-29T16:20:38.552Z",
+        "userId": "4SlLlKowmzwGIJQVJiQkO",
+        "ownerEmail": "owner-37854e00@preview-wire.invalid",
+        "sandboxPublicId": "2BIQoao66c9gYaIxNzOdC4",
+        "publicId": "35Mc3fb5c8sMcv8KUN0Xb",
+        "userPublicId": "4SlLlKowmzwGIJQVJiQkO"
+      }
+    ]
+  },
+  "revokeReply": {
+    "id": "35Mc3fb5c8sMcv8KUN0Xb",
+    "revoked": true,
+    "publicId": "35Mc3fb5c8sMcv8KUN0Xb"
+  },
+  "unexposeReply": {
+    "sandboxId": "2BIQoao66c9gYaIxNzOdC4",
+    "port": 3000,
+    "unexposed": true,
+    "sandboxPublicId": "2BIQoao66c9gYaIxNzOdC4"
+  }
+}

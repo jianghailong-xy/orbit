@@ -30,8 +30,12 @@ import QuartzCore
 /// Last in line, a grey clock while a full runner holds `waiting` of its sessions (board
 /// docs/mocks/queue-on-folder-and-workspace); the caller passes 0 while anything there runs.
 struct WorkspaceFolderIcon: View {
+    @Environment(\.l10n) private var l10n
     let selected: Bool
     let offline: Bool
+    /// The Mac's running mark, the web sidebar's: a blue dot on the corner. The caller leaves it off under the
+    /// offline and low-disk badges, which win the corner; the iPhone and iPad rows never pass it.
+    var running: Bool = false
     var diskHeld: Bool = false
     var waiting: Int = 0
     /// The waiting clock's words (`QueuedCapacity.waitingMarkHint`).
@@ -55,13 +59,13 @@ struct WorkspaceFolderIcon: View {
 
     private var reasonTitle: String {
         if let managed { return managed.label }
-        if offline { return runnerLabel.isEmpty ? "Runner offline" : "\(runnerLabel) is offline" }
-        return QueuedDiskLow.title
+        if offline { return runnerLabel.isEmpty ? l10n.t(OrbitL10n.Common.runnerOffline) : l10n.t(OrbitL10n.Common.runnerIsOffline, ["name": .text(runnerLabel)]) }
+        return QueuedDiskLow.title(l10n)
     }
 
     private var reasonDetail: String? {
         if let managed { return managed.detail }
-        return offline ? nil : QueuedDiskLow.workspaceWait
+        return offline ? nil : QueuedDiskLow.workspaceWait(l10n)
     }
 
     /// A corner badge says why it is there: on hover as the web's tooltip (Mac, iPad pointer), and on
@@ -94,10 +98,27 @@ struct WorkspaceFolderIcon: View {
 
     var body: some View {
         Image(systemName: cloud ? "cloud" : "folder")
+            #if os(macOS)
+            // The Mac sidebar's other icons (`SidebarIcon`, the web's `.tp-ico`): 16pt grey in a 20pt column.
+            .font(.orbitSidebarIcon)
+            .frame(width: OrbitTextScale.points(20))
+            .foregroundStyle(selected ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
+            #else
             .frame(width: 24)
             .foregroundStyle(selected ? Color.accentColor : .primary)
+            #endif
             .overlay(alignment: .bottomTrailing) {
-                if let managed, managed.kind != .available {
+                if running {
+                    #if os(macOS)
+                    // `.tp-workspace-icon-running`, as the Scheduled row's.
+                    Circle()
+                        .fill(OrbitTokens.Palette.brand)
+                        .frame(width: 6, height: 6)
+                        .background(Circle().fill(OrbitTokens.Palette.canvas).frame(width: 9, height: 9))
+                        .offset(x: 3, y: 2)
+                        .help(l10n.t(OrbitL10n.Common.running))
+                    #endif
+                } else if let managed, managed.kind != .available {
                     if managed.tone == .progress {
                         explained(ProgressView()
                             .controlSize(.mini)
@@ -139,19 +160,20 @@ struct WorkspaceFolderIcon: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(managed?.label ?? (offline ? "Runner offline" : diskHeld ? QueuedDiskLow.title : waitingHint))
-            .accessibilityHidden(managed == nil && !offline && !diskHeld && waiting == 0)
+            .accessibilityLabel(running ? l10n.t(OrbitL10n.Common.sessionRunning) : managed?.label ?? (offline ? l10n.t(OrbitL10n.Common.runnerOffline) : diskHeld ? QueuedDiskLow.title(l10n) : waitingHint))
+            .accessibilityHidden(!running && managed == nil && !offline && !diskHeld && waiting == 0)
     }
 }
 
 /// The shared first-level Workspace row used by iPhone, iPad and Mac navigation. Runner is
 /// descriptive metadata, never a disclosure parent; the trailing slot carries at most one live
-/// state, with user attention taking precedence over background work. On the Mac a row with no
-/// state shows its faint ⌘1…⌘9 shortcut there while ⌘ is held (`shortcut`, 0-based; nil otherwise).
+/// state, with user attention taking precedence over background work. On the Mac running is a dot
+/// on the icon instead, as on the web, and a row with nothing in that slot shows its faint ⌘1…⌘9 shortcut there while ⌘ is held (`shortcut`, 0-based; nil otherwise).
 /// An empty `runnerLabel` leaves the runner off the row. With `runnerOnHover` it shows only while
 /// the pointer is on the row, and whole, the name giving way (the Mac's sidebar, board
 /// docs/mocks/workspace-runner-label E1); off the Mac nothing hovers, so such a row never names it.
 struct WorkspaceNavigationRow: View {
+    @Environment(\.l10n) private var l10n
     let agent: Agent
     let runnerLabel: String
     let selected: Bool
@@ -173,23 +195,43 @@ struct WorkspaceNavigationRow: View {
     @Environment(AppModel.self) private var app
     @State private var hovering = false
 
+    #if os(macOS)
+    /// The web's `.tp-item` gap, `.tp-workspace-runner` ink and `.tp-workspace-shortcut` size.
+    private static var iconGap: CGFloat { OrbitTokens.Space.sidebarRowGap }
+    private static var machineFont: Font { .orbitSidebarLabel }
+    private static let machineInk = OrbitTokens.Palette.text3
+    private static var shortcutFont: Font { .orbitShortcutHint }
+    #else
+    private static let iconGap: CGFloat = 12
+    private static let machineFont: Font = .orbitMeta
+    private static let machineInk = Color.secondary
+    private static let shortcutFont: Font = .orbitMeta
+    #endif
+
     /// This workspace's managed runner, when it runs on it: the shared short state (Asleep, Waking
     /// up…, Ready…) in place of the heartbeat's Offline (D4).
     private var managed: ManagedRunnerRow? {
-        ManagedRunnerLogic.row(runnerID: agent.recommendedRunnerID, status: app.managedRunner?.status)
+        ManagedRunnerLogic.row(runnerID: agent.recommendedRunnerID, status: app.managedRunner?.status, l10n: l10n)
     }
 
     var body: some View {
         let managedRow = managed
-        let warning = agent.machineRoutingWarning(wakeableRunnerID: app.managedRunner?.status?.runnerId)
+        let warning = agent.machineRoutingWarning(wakeableRunnerID: app.managedRunner?.status?.runnerId, l10n: l10n)
         // The heartbeat's offline reading is not said of a managed runner: its shared state is.
         let offlineNow = offline && managedRow == nil
         let status = WorkspaceNavigationStatusLogic.resolve(
             waiting: waiting, running: running, runnerOffline: offlineNow)
-        HStack(spacing: 12) {
-            WorkspaceFolderIcon(selected: selected, offline: offlineNow, diskHeld: diskHeld,
+        #if os(macOS)
+        let runningDot = running && !offlineNow && !diskHeld
+        let runningSpinner = false
+        #else
+        let runningDot = false
+        let runningSpinner = status == .running
+        #endif
+        HStack(spacing: Self.iconGap) {
+            WorkspaceFolderIcon(selected: selected, offline: offlineNow, running: runningDot, diskHeld: diskHeld,
                                 waiting: running ? 0 : capacityHeld,
-                                waitingHint: QueuedCapacity.waitingMarkHint(capacityHeld, machine: runnerLabel),
+                                waitingHint: QueuedCapacity.waitingMarkHint(capacityHeld, machine: runnerLabel, l10n: l10n),
                                 cloud: RunnerPageFormat.isManaged(agent.recommendedRunnerID, managedRunnerID: app.managedRunner?.status?.runnerId),
                                 managed: managedRow, runnerLabel: runnerLabel)
             HStack(spacing: 0) {
@@ -204,15 +246,17 @@ struct WorkspaceNavigationRow: View {
                         .accessibilityLabel(warning)
                         .help(warning)
                 }
-                if showsMachineCount, let count = agent.machineCountLabel {
+                if showsMachineCount, let count = agent.machineCountLabel(l10n) {
                     Text(" · \(count)")
-                        .font(.orbitMeta)
-                        .foregroundStyle(.secondary)
+                        .font(Self.machineFont)
+                        .foregroundStyle(Self.machineInk)
+                        // One line, and it gives way before the name does, as the web's runner label.
+                        .lineLimit(1)
                         .help(hint ?? "")
                 } else if !runnerLabel.isEmpty && (!runnerOnHover || hovering) {
                     Text(" · \(runnerLabel)")
                         .lineLimit(1)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Self.machineInk)
                         .layoutPriority(runnerOnHover ? 3 : 0)
                         .help(hint ?? "")
                 }
@@ -220,12 +264,12 @@ struct WorkspaceNavigationRow: View {
             Spacer(minLength: 6)
             if case .needsYou(let count) = status {
                 NeedsYouCountCapsule(count: count)
-            } else if status == .running {
+            } else if runningSpinner {
                 // Same reading as the session row's cue: background work stays neutral so the
                 // amber count above is the only thing in this column asking for you.
                 SpinnerGlyph(color: .secondary)
-                    .accessibilityLabel("Session running")
-            } else if let managedRow, managedRow.kind != .available {
+                    .accessibilityLabel(l10n.t(OrbitL10n.Common.sessionRunning))
+            } else if let managedRow, managedRow.kind != .available, !running {
                 Text(managedRow.label)
                     .font(.orbitMeta)
                     .foregroundStyle(managedRow.ink)
@@ -233,7 +277,7 @@ struct WorkspaceNavigationRow: View {
                     .accessibilityLabel(managedRow.detail.map { "\(managedRow.label) — \($0)" } ?? managedRow.label)
             } else if let shortcut {
                 Text("⌘\(shortcut + 1)")
-                    .font(.orbitMeta).monospacedDigit()
+                    .font(Self.shortcutFont).monospacedDigit()
                     #if os(macOS)
                     // Bare text, like a menu's key equivalent: nine filled pills outshout the names.
                     // OrbitTokens is macOS-only; only the Mac's sidebar passes a shortcut.
@@ -257,7 +301,7 @@ struct WorkspaceNavigationRow: View {
     @ViewBuilder
     private var disabledBadge: some View {
         if agent.enabled == false {
-            Text("disabled")
+            Text(l10n.t(OrbitL10n.Sessions.listDisabledBadge))
                 .font(.orbitMeta)
                 .padding(.horizontal, 5)
                 .padding(.vertical, 1)
@@ -271,20 +315,32 @@ struct WorkspaceNavigationRow: View {
 /// The amber count in a drawer row's trailing slot: how many things under the row wait on you — a
 /// Workspace's sessions, a project's owner items. One view, so the two lists draw it alike.
 struct NeedsYouCountCapsule: View {
+    @Environment(\.l10n) private var l10n
     let count: Int
+
+    #if os(macOS)
+    /// The web's `.tp-count.needs-you`: 12 semibold, `--warning` on `--warning-bg`.
+    private static var font: Font { .orbitShortcutHint }
+    private static let ink = OrbitTokens.Palette.warning
+    private static let fill = OrbitTokens.Palette.warningBg
+    #else
+    private static let font: Font = .orbitMeta
+    private static let ink = Color.orange
+    private static let fill = Color.orange.opacity(0.15)
+    #endif
 
     var body: some View {
         Text("\(count)")
-            .font(.orbitMeta.weight(.semibold))
+            .font(Self.font.weight(.semibold))
             .monospacedDigit()
-            .foregroundStyle(.orange)
+            .foregroundStyle(Self.ink)
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
-            .background(Color.orange.opacity(0.15), in: Capsule())
+            .background(Self.fill, in: Capsule())
             // Its ideal width, always: a row's long preview line otherwise squeezes the digit
             // out and leaves an empty amber disc.
             .fixedSize()
-            .accessibilityLabel("\(count) waiting for you")
+            .accessibilityLabel(l10n.t(OrbitL10n.Common.waitingForYou, ["count": .number(count)]))
     }
 }
 
@@ -304,6 +360,7 @@ enum SessionRowNavigation {
 /// Content (middle) column for the Agents section: the selected agent's sessions, with a toolbar
 /// gear to edit the agent. Selecting a session drives the console in the detail column.
 struct AgentContentColumn: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var app
     /// How this column's rows navigate. Defaults to the three-column shape, which is what the
     /// split shells want; the compact shell (whose stack knows its own pushes) passes `.push`.
@@ -447,9 +504,9 @@ struct AgentContentColumn: View {
                 // Offline the sidebar has nothing to pick and the launch landing is still waiting
                 // on a list that answers, so say the fetch failed rather than "Select a workspace".
                 VStack(spacing: 10) {
-                    ContentUnavailableView("Workspaces couldn't be loaded", systemImage: "wifi.exclamationmark",
-                                           description: Text(app.agents?.errorText ?? "Request failed — check your connection."))
-                    Button("Retry") { Task { await app.loadAgentsThenLand() } }
+                    ContentUnavailableView(l10n.t(OrbitL10n.Sessions.listWorkspacesFailed), systemImage: "wifi.exclamationmark",
+                                           description: Text(app.agents?.localizedErrorText(l10n) ?? l10n.t(OrbitL10n.Sessions.listRequestFailed)))
+                    Button(l10n.t(OrbitL10n.Common.retry)) { Task { await app.loadAgentsThenLand() } }
                 }
             case .content? where app.launchLandingPending, .empty? where app.launchLandingPending:
                 // The workspaces are in but the landing isn't: it waits for the rest of the
@@ -459,26 +516,27 @@ struct AgentContentColumn: View {
             case .empty?:
                 // Nothing to pick: a workspace is made by the session that needs one (board rule 11).
                 ContentUnavailableView {
-                    Label(MachineSetupCopy.NO_WORKSPACES_YET, systemImage: "folder")
+                    Label(MachineSetupCopy.noWorkspacesYet(l10n), systemImage: "folder")
                 } description: {
-                    Text(MachineSetupCopy.NO_WORKSPACES_DETAIL)
+                    Text(MachineSetupCopy.noWorkspacesDetail(l10n))
                 } actions: {
                     // Not beside a machine's new session page, which is that session already.
                     if app.machineDraftRunnerID == nil {
-                        Button(MachineSetupCopy.START_A_SESSION) { app.newSessionInCurrentAgent() }
+                        Button(MachineSetupCopy.startASession(l10n)) { app.newSessionInCurrentAgent() }
                             .buttonStyle(.bordered)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             default:
-                ContentUnavailableView("Select a workspace", systemImage: "folder",
-                                       description: Text("Pick a workspace in the sidebar to see its sessions and settings."))
+                ContentUnavailableView(l10n.t(OrbitL10n.Sessions.listSelectWorkspace), systemImage: "folder",
+                                       description: Text(l10n.t(OrbitL10n.Sessions.listSelectWorkspaceDetail)))
             }
         }
     }
 }
 
 struct AgentPanes: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var app
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -527,11 +585,11 @@ struct AgentPanes: View {
     }
     private var folderTitle: String {
         guard folder != nil else { return agent.name }
-        return currentFolder?.name ?? "Folder"
+        return currentFolder?.name ?? l10n.t(OrbitL10n.Sessions.folderFolder)
     }
     private var folderEmptyTitle: String {
-        let kind = view.isDrawnAsOpen ? "" : "\(view.title.lowercased()) "
-        return view.isDrawnAsOpen ? "Nothing in this folder" : "No \(kind)sessions in this folder"
+        l10n.t(view.isDrawnAsOpen ? OrbitL10n.Sessions.folderNothing
+               : view == .completed ? OrbitL10n.Sessions.folderNoneCompleted : OrbitL10n.Sessions.folderNoneTrash)
     }
     @State private var showSettings = false
     #if os(iOS)
@@ -601,6 +659,8 @@ struct AgentPanes: View {
     #if os(macOS)
     /// The same for each folder opened in place.
     @State private var openFolderMemos = OpenFolderMemos()
+    /// The open folder whose row is held under the list's head while its rows scroll.
+    @State private var pinnedFolder = MacPinnedFolder()
     #endif
     #if os(iOS)
     /// The phone's stack leaves this list mounted under a pushed page (a conversation, a folder's
@@ -665,7 +725,7 @@ struct AgentPanes: View {
     /// The list this pane shows in `view`, and how it is read.
     private func listScope(_ view: SessionView) -> SessionListScope {
         SessionListScope(agentID: agent.id, view: view, folderID: folder?.folderID,
-                         byTag: tagFilter != nil || groupByTag)
+                         byTag: tagFilter != nil || groupByTag, whose: app.accounts.sessionScope)
     }
     /// Whether the workspace's list has no row to draw. A list read as pages may hold folder rows alone.
     private func isEmptyList(_ listing: SessionFolderListing) -> Bool {
@@ -801,25 +861,25 @@ struct AgentPanes: View {
                 // later keystroke, via `searching`) keeps "No matches" from flashing at someone
                 // who is still typing.
                 if hits.isEmpty && !searching && !hitsQuery.isEmpty {
-                    ContentUnavailableView("No matches", systemImage: "magnifyingglass",
-                                           description: Text("Nothing matches \u{201C}\(hitsQuery)\u{201D}."))
+                    ContentUnavailableView(l10n.t(OrbitL10n.Sessions.listNoMatches), systemImage: "magnifyingglass",
+                                           description: Text(l10n.t(OrbitL10n.Sessions.listNothingMatches, ["query": .text(hitsQuery)])))
                 }
                 #endif
             } else if folder != nil, folderListing.sessions.isEmpty, !sessionsLoading {
                 if let activeTag = sessionTags.first(where: { $0.id == tagFilter }) {
                     ContentUnavailableView {
-                        Label("No sessions tagged “\(activeTag.name)”", systemImage: "tag")
+                        Label(l10n.t(OrbitL10n.Sessions.listNoneTagged, ["tag": .text(activeTag.name)]), systemImage: "tag")
                     } actions: {
-                        Button("Clear filter") { tagFilter = nil }
+                        Button(l10n.t(OrbitL10n.Sessions.listClearFilter)) { tagFilter = nil }
                     }
                 } else {
                     ContentUnavailableView(folderEmptyTitle, systemImage: "folder")
                 }
             } else if folder == nil, tagFilter != nil, folderListing.sessions.isEmpty, !sessionsLoading {
                 ContentUnavailableView {
-                    Label("No sessions with this tag", systemImage: "tag")
+                    Label(l10n.t(OrbitL10n.Sessions.listNoneWithThisTag), systemImage: "tag")
                 } actions: {
-                    Button("Clear filter") { tagFilter = nil }
+                    Button(l10n.t(OrbitL10n.Sessions.listClearFilter)) { tagFilter = nil }
                 }
             } else if folder == nil, isEmptyList(folderListing) {
                 #if os(iOS)
@@ -866,9 +926,12 @@ struct AgentPanes: View {
                     scopePicker
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
+                    if app.accounts.team != nil { whoseBar.padding(.horizontal, 12).padding(.bottom, 8) }
                     Divider()
                 }
                 .background(.bar)
+            } else if app.accounts.team != nil {
+                whoseBar.padding(.horizontal, 16).padding(.vertical, 6).background(.bar)
             }
         }
         #endif
@@ -896,7 +959,7 @@ struct AgentPanes: View {
             await loadOpenFolders()
             #endif
             await app.projects?.load()
-            guard view != .open else { return }
+            guard !listScope(view).isAppOpen else { return }
             await ViewPoll.run(app, every: 4, streamDown: SessionListPage.streamDown, hints: { app.lifecycleHints }) {
                 await agents.loadSessions(listScope(view))
                 #if os(macOS)
@@ -910,7 +973,8 @@ struct AgentPanes: View {
         // and search are that head's, where the web has them.
         // -7: the plain List's own top inset, which the web's list does not have, so the first day heading sits
         // 37.5 under the search field's middle as the web's (parity runs 48482277262 and 48490407608).
-        .safeAreaInset(edge: .top, spacing: -7) { macListHeader }
+        .background(pinnedFolderHost(folderListing.folders))
+        .safeAreaInset(edge: .top, spacing: -7) { macListHeader(holding: folderListing.folders) }
         // Picked rows act through a picked row's own menu too (`SessionRow`).
         .environment(\.sessionPick, pickedSessionIDs.isEmpty ? nil : SessionPick(ids: pickedSessionIDs, act: runPicked))
         // Delete (⌫) runs the bar's red button on the picked rows; Esc lets go of them, or folds
@@ -936,44 +1000,43 @@ struct AgentPanes: View {
         // The rows in on-screen order, for opening the next one after the open session is
         // completed or trashed (`AppModel.leaveIfOpen`), as web does.
         .onChange(of: leaveOrder, initial: true) { _, order in app.listedSessionOrder = order }
-        .orbitConfirmation("Delete \(AppModel.sessionCount(pickedSessionIDs.count)) permanently?", isPresented: $confirmPurgePicked) {
-            Button("Delete Permanently", role: .destructive) {
+        .onChange(of: finishedProjects, initial: true) { _, rows in app.listedFinishedProjects = rows }
+        .orbitConfirmation(l10n.t(OrbitL10n.Sessions.listDeleteCountTitle, ["count": .number(pickedSessionIDs.count)]), isPresented: $confirmPurgePicked) {
+            Button(l10n.t(OrbitL10n.Sessions.listDeletePermanently), role: .destructive) {
                 let ids = pickedSessionIDs
                 picked = []
                 app.purgeSessions(ids)
             }
-            Button("Cancel", role: .cancel) {}
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         } message: {
-            Text("These sessions and their full transcripts will be permanently deleted. This can't be undone.")
+            Text(l10n.t(OrbitL10n.Sessions.listDeleteCountDetail))
         }
-        .orbitConfirmation(completeWithdrawing.count == 1 ? "One of them has questions waiting on you"
-                           : "\(completeWithdrawing.count) of them have questions waiting on you",
+        .orbitConfirmation(l10n.t(OrbitL10n.Sessions.listWithdrawTitle, ["count": .number(completeWithdrawing.count)]),
                            isPresented: $confirmCompletePicked) {
-            Button("Complete and withdraw") {
+            Button(l10n.t(OrbitL10n.Sessions.listWithdrawAction)) {
                 let ids = pickedSessionIDs.filter { app.session(id: $0)?.capabilities?.canComplete != false }
                 picked = []
                 app.completeSessions(ids, withdrawing: completeWithdrawing)
             }
-            Button("Cancel", role: .cancel) {}
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         } message: {
-            Text("Completing them withdraws those questions unanswered, and each session goes ahead as if nobody answered.")
+            Text(l10n.t(OrbitL10n.Sessions.listWithdrawDetail))
         }
-        .orbitConfirmation("Empty Trash?", isPresented: $confirmEmptyTrash) {
-            Button("Empty Trash", role: .destructive) {
+        .orbitConfirmation(l10n.t(OrbitL10n.Sessions.listEmptyTrashTitle), isPresented: $confirmEmptyTrash) {
+            Button(l10n.t(OrbitL10n.Sessions.listEmptyTrash), role: .destructive) {
                 app.emptyTrash(workspaceID: agent.id, listed: agents.agentSessions.map(\.id))
             }
-            Button("Cancel", role: .cancel) {}
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         } message: {
             // The whole Trash is listed here, so the count is the one Empty Trash takes (Gmail names it too).
             let n = agents.agentSessions.count
-            Text(n == 1
-                 ? "The 1 session in \(agent.name)'s Trash and its full transcript will be permanently deleted. It can't be recovered."
-                 : "All \(n) sessions in \(agent.name)'s Trash and their full transcripts will be permanently deleted. They can't be recovered.")
+            Text(l10n.t(OrbitL10n.Sessions.listEmptyTrashDetail, ["count": .number(n), "workspace": .text(agent.name)]))
         }
         #else
         .toolbar {
             // iPhone keeps scope in this compact menu. Regular iPad exposes scope in the persistent
             // segmented control above the list, so this menu narrows to tag filter/group + settings.
+            ToolbarItem(placement: .topBarTrailing) { PageAccountChip(markOnly: true) }
             ToolbarItem(placement: .topBarTrailing) {
                 sessionOptionsMenu(includesScope: !listPresentation.showsPersistentScope)
             }
@@ -981,9 +1044,9 @@ struct AgentPanes: View {
                 Button {
                     app.startComposingSession()
                 } label: {
-                    Label("New session", systemImage: "square.and.pencil")
+                    Label(l10n.t(OrbitL10n.Common.newSession), systemImage: "square.and.pencil")
                 }
-                .accessibilityLabel("Start a new session with \(agent.name)")
+                .accessibilityLabel(l10n.t(OrbitL10n.Sessions.listStartSessionWith, ["workspace": .text(agent.name)]))
             }
             // The same workspace title the new-session draft carries (`WorkspaceTitle`),
             // but at the *leading* slot rather than the title one. In the title slot iOS 26 only
@@ -1054,16 +1117,16 @@ struct AgentPanes: View {
         }
         // New Folder… (the ≡ menu, or the Mac's toolbar): the system's prompt names it, it lands at the top of this list,
         // and a name the workspace already has is refused in so many words (as the Move panel's is).
-        .alert(SessionMoveCopy.newFolderTitle, isPresented: $namingFolder) {
-            TextField(SessionMoveCopy.folderNamePlaceholder, text: $newFolderDraft)
-            Button(SessionMoveCopy.create) { createFolderFromMenu() }
+        .alert(SessionMoveCopy.Words(l10n).newFolderTitle, isPresented: $namingFolder) {
+            TextField(SessionMoveCopy.Words(l10n).folderNamePlaceholder, text: $newFolderDraft)
+            Button(SessionMoveCopy.Words(l10n).create) { createFolderFromMenu() }
                 .keyboardShortcut(.defaultAction)
-            Button(SessionMoveCopy.cancel, role: .cancel) {}
+            Button(SessionMoveCopy.Words(l10n).cancel, role: .cancel) {}
         } message: {
-            Text(SessionFolderCopy.newFolderMessage)
+            Text(SessionFolderCopy.Words(l10n).newFolderMessage)
         }
-        .alert(SessionMoveCopy.couldNotCreate, isPresented: newFolderFailed) {
-            Button(SessionMoveCopy.ok, role: .cancel) {}
+        .alert(SessionMoveCopy.Words(l10n).couldNotCreate, isPresented: newFolderFailed) {
+            Button(SessionMoveCopy.Words(l10n).ok, role: .cancel) {}
         } message: {
             Text(newFolderFailure ?? "")
         }
@@ -1117,7 +1180,7 @@ struct AgentPanes: View {
     }
 
     private func openFolderScope(_ folderID: String) -> SessionListScope {
-        SessionListScope(agentID: agent.id, view: view, folderID: folderID)
+        SessionListScope(agentID: agent.id, view: view, folderID: folderID, whose: app.accounts.sessionScope)
     }
 
     /// The folder's rows when it is open in place; an empty folder has nothing to open.
@@ -1174,6 +1237,28 @@ struct AgentPanes: View {
         }
     }
 
+    /// The list's head, with an open folder's row held under it while the folder's rows scroll past.
+    private func macListHeader(holding folders: [SessionFolderRow]) -> some View {
+        macListHeader
+            .background(alignment: .bottom) { MacPinnedFolderEdge(pinned: pinnedFolder).frame(height: 1) }
+            .background(alignment: .bottom) {
+                MacPinnedFolderRow(pinned: pinnedFolder) { id in
+                    if let row = folders.first(where: { $0.folder.id == id }) { folderRow(row) }
+                }
+                .alignmentGuide(.bottom) { $0[.top] }
+            }
+    }
+
+    /// Tells `pinnedFolder` which table rows each open folder takes: the folder block is the list's first rows.
+    private func pinnedFolderHost(_ folders: [SessionFolderRow]) -> MacPinnedFolderHost {
+        let block = groupByTag ? [] : folderBlock(folders)
+        let rows = Dictionary(grouping: block.indices, by: { block[$0].folder.id })
+            .filter { $0.value.count > 1 }
+            .map { MacPinnedFolder.Rows(folderID: $0.key, range: $0.value.min()!...$0.value.max()!) }
+            .sorted { $0.range.lowerBound < $1.range.lowerBound }
+        return MacPinnedFolderHost(pinned: pinnedFolder, rows: rows, rowIDs: block.map(\.id))
+    }
+
     /// One row of the folder block. A `ZStack` around the switch keeps it one view to the `List`, with the
     /// row traits on the outside (as `TasksView.macTaskListRow`).
     private func folderBlockRow(_ item: MacFolderBlockRow, first: Bool) -> some View {
@@ -1221,6 +1306,7 @@ struct AgentPanes: View {
 
     private func toggleOpenInPlace(_ row: SessionFolderRow) {
         let open = !isOpenInPlace(row)
+        if !open { pinnedFolder.showOwnRow(of: row.folder.id) }
         app.setFolderOpenInPlace(row.folder.id, in: agent.id, open: open)
         if open { Task { await agents.loadOpenFolder(openFolderScope(row.folder.id)) } }
     }
@@ -1268,7 +1354,7 @@ struct AgentPanes: View {
                 if let folded {
                     foldSectionHeader(section.title, folded: folded)
                 } else {
-                    Text(section.title).textCase(nil)
+                    Text(SessionSectionL10n.title(section.title, l10n)).textCase(nil)
                 }
             }
             .padding(.top, underRows ? 2 : -2)
@@ -1315,7 +1401,7 @@ struct AgentPanes: View {
             TitledListSection {
                 ForEach(section.sessions) { listRow($0, projects: projectRows, marks: projectMarks) }
             } title: {
-                Text(section.title).textCase(nil)
+                Text(SessionSectionL10n.title(section.title, l10n)).textCase(nil)
             }
         }
         #endif
@@ -1331,7 +1417,9 @@ struct AgentPanes: View {
 
     private var emptyList: some View {
         ContentUnavailableView(
-            sessionsLoading ? "Loading…" : (view.isDrawnAsOpen ? "No sessions yet" : "No \(view.title.lowercased()) sessions"),
+            sessionsLoading ? l10n.t(OrbitL10n.Common.loading) : (view.isDrawnAsOpen
+                ? app.accounts.nothingShared("session", in: app.accounts.sessionScope) ?? l10n.t(OrbitL10n.Sessions.listNoneYet)
+                : l10n.t(view == .completed ? OrbitL10n.Sessions.listNoneCompleted : OrbitL10n.Sessions.listNoneTrash)),
             systemImage: "bubble.left.and.bubble.right")
     }
 
@@ -1347,6 +1435,11 @@ struct AgentPanes: View {
                        retry: { app.retryOpenList() })
     }
     #endif
+
+    /// Whose conversations the list shows, in a team.
+    private var whoseBar: some View {
+        WorkScopeBar(scope: app.accounts.sessionScope) { app.accounts.sessionScope = $0 }
+    }
 
     #if os(macOS)
     /// The list's head (board docs/mocks/macos-web-alignment, shell row "Session column header"): the workspace's
@@ -1370,14 +1463,17 @@ struct AgentPanes: View {
                         .accessibilityAddTraits(.isHeader)
                     waitingChip
                     Spacer(minLength: 8)
+                    PageAccountChip(markOnly: true)
                     scopeMenu
                 }
-                // The band at the panel's top edge that the chat's and the right-hand column's heads share.
+                // The band that the chat's and the right-hand column's heads share.
                 .frame(height: MacChromeLayout.panelHeaderHeight)
+                .padding(.top, MacChromeLayout.panelHeaderTop)
                 .padding(.leading, OrbitTokens.Space.sessionColGutter)
                 .padding(.trailing, OrbitTokens.Space.sessionColGutter)
             }
             VStack(alignment: .leading, spacing: 8) {
+                whoseBar
                 Button {
                     if let folder {
                         app.startComposingSession(inFolder: folder.folderID, of: agent.id)
@@ -1385,7 +1481,7 @@ struct AgentPanes: View {
                         app.startComposingSession()
                     }
                 } label: {
-                    Label("New session", systemImage: "plus")
+                    Label(l10n.t(OrbitL10n.Common.newSession), systemImage: "plus")
                         .font(.orbitListTitle)
                         .foregroundStyle(OrbitTokens.Palette.brand)
                         .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
@@ -1397,7 +1493,8 @@ struct AgentPanes: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(folder != nil ? "Start a new session in \(folderTitle)" : "Start a new session with \(agent.name)")
+                .help(folder != nil ? l10n.t(OrbitL10n.Sessions.listStartSessionIn, ["folder": .text(folderTitle)])
+                      : l10n.t(OrbitL10n.Sessions.listStartSessionWith, ["workspace": .text(agent.name)]))
                 // Rows picked with Shift/⌘-click: the field gives way to what can be done to them all, as on web.
                 if pickedSessionIDs.isEmpty {
                     MacSessionSearchButton { app.searchOpen = true }
@@ -1407,8 +1504,6 @@ struct AgentPanes: View {
                 trashLine
             }
             .padding(.horizontal, OrbitTokens.Space.sessionColGutter)
-            // New session 2 under the head's band.
-            .padding(.top, 2)
             .padding(.bottom, 8)
         }
         .background(OrbitTokens.Palette.bgBase, ignoresSafeAreaEdges: [])
@@ -1448,8 +1543,8 @@ struct AgentPanes: View {
             .buttonStyle(.plain)
             .padding(.leading, macSidebarCollapsed ? 0 : -6)
             .onHover { backHovering = $0 }
-            .help("Back to \(agent.name)")
-            .accessibilityLabel("Back to the workspace's sessions")
+            .help(l10n.t(OrbitL10n.Sessions.folderBack, ["workspace": .text(agent.name)]))
+            .accessibilityLabel(l10n.t(OrbitL10n.Sessions.folderBackToList))
             VStack(alignment: .leading, spacing: 1) {
                 Text(folderTitle)
                     .font(.orbitCardTitle)
@@ -1467,26 +1562,27 @@ struct AgentPanes: View {
             scopeMenu
             OrbitMenu(align: .trailing, minWidth: 180) {
                 if let currentFolder {
-                    OrbitMenuAction(currentFolder.isPinned ? SessionFolderCopy.unpin : SessionFolderCopy.pin,
+                    OrbitMenuAction(currentFolder.isPinned ? SessionFolderCopy.Words(l10n).unpin : SessionFolderCopy.Words(l10n).pin,
                                     systemImage: currentFolder.isPinned ? "pin.slash" : "pin") {
                         app.setSessionFolderPinned(currentFolder, pinned: !currentFolder.isPinned)
                     }
                 }
-                OrbitMenuAction(SessionFolderCopy.rename, systemImage: "pencil", disabled: currentFolder == nil) {
+                OrbitMenuAction(SessionFolderCopy.Words(l10n).rename, systemImage: "pencil", disabled: currentFolder == nil) {
                     renamingFolder = currentFolder
                 }
-                OrbitMenuAction(SessionFolderCopy.delete, systemImage: "trash", role: .destructive, disabled: currentFolder == nil) {
+                OrbitMenuAction(SessionFolderCopy.Words(l10n).delete, systemImage: "trash", role: .destructive, disabled: currentFolder == nil) {
                     deletingFolder = currentFolder.map { SessionFolderDeletion(folder: $0) }
                 }
             } label: { isOpen in
                 MacMenuIconTrigger(systemImage: "ellipsis", isOpen: isOpen, size: 24, cornerRadius: 6,
                                    font: .orbitListSubtitle, foreground: isOpen ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3)
             }
-            .accessibilityLabel("Folder actions")
-            .help("Rename or delete this folder")
+            .accessibilityLabel(l10n.t(OrbitL10n.Sessions.folderActions))
+            .help(l10n.t(OrbitL10n.Sessions.folderActionsHelp))
         }
-        // Where the workspace's head sits: the band at the panel's top edge.
+        // Where the workspace's head sits.
         .frame(height: MacChromeLayout.panelHeaderHeight)
+        .padding(.top, MacChromeLayout.panelHeaderTop)
         .padding(.leading, leadingPadding)
         .padding(.trailing, OrbitTokens.Space.sessionColGutter)
         head.sessionFolderDropTarget(folderID: nil, workspaceID: agent.id, drag: drag, app: app)
@@ -1501,7 +1597,7 @@ struct AgentPanes: View {
         return OrbitMenu(align: .trailing, minWidth: 0) {
             OrbitMenuSection {
                 for option in SessionView.pickerCases {
-                    OrbitMenuAction(option.title, trailing: .check(view == option)) {
+                    OrbitMenuAction(option.localizedTitle(l10n), trailing: .check(view == option)) {
                         viewSelection.wrappedValue = option
                     }
                 }
@@ -1509,10 +1605,10 @@ struct AgentPanes: View {
             if !app.sessionTags.isEmpty {
                 OrbitMenuSection {
                     OrbitMenuSubmenu(
-                        "Filter by Tag",
+                        l10n.t(OrbitL10n.Sessions.listFilterByTag),
                         trailing: activeTag.map { .colorDotText(Color(tagHex: $0.color), $0.name) }
                     ) {
-                        OrbitMenuAction("All", icon: .colorDot(.clear), trailing: .check(tagFilter == nil)) {
+                        OrbitMenuAction(l10n.t(OrbitL10n.Sessions.listAll), icon: .colorDot(.clear), trailing: .check(tagFilter == nil)) {
                             tagFilter = nil
                         }
                         for tag in app.sessionTags {
@@ -1525,23 +1621,23 @@ struct AgentPanes: View {
                             }
                         }
                     }
-                    OrbitMenuAction("Group by Tag", trailing: .check(groupByTag)) {
+                    OrbitMenuAction(l10n.t(OrbitL10n.Sessions.listGroupByTag), trailing: .check(groupByTag)) {
                         groupByTag.toggle()
                     }
                 }
             }
             if folder == nil, listShowsFolders {
                 OrbitMenuSection {
-                    OrbitMenuAction(SessionFolderCopy.newFolder) {
+                    OrbitMenuAction(SessionFolderCopy.Words(l10n).newFolder) {
                         namingFolder = true
                     }
                 }
             }
         } label: {
-            MacScopeMenuLabel(title: view.title, isActive: isScoped)
+            MacScopeMenuLabel(title: view.localizedTitle(l10n), isActive: isScoped)
         }
-        .accessibilityLabel("Session view, \(view.title)")
-        .help("Switch view, filter and group")
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.listViewOf, ["view": .text(view.localizedTitle(l10n))]))
+        .help(l10n.t(OrbitL10n.Sessions.listViewHelp))
     }
     #endif
 
@@ -1549,12 +1645,12 @@ struct AgentPanes: View {
     /// content-width, not fixed-width, so it continues to fit the middle column at larger Dynamic
     /// Type sizes.
     private var scopePicker: some View {
-        Picker("Session scope", selection: viewSelection) {
-            ForEach(SessionView.pickerCases) { Text($0.title).tag($0) }
+        Picker(l10n.t(OrbitL10n.Sessions.listScope), selection: viewSelection) {
+            ForEach(SessionView.pickerCases) { Text($0.localizedTitle(l10n)).tag($0) }
         }
         .pickerStyle(.segmented)
         .labelsHidden()
-        .accessibilityLabel("Session scope")
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.listScope))
     }
 
     /// What the List's selection is bound to: the projection onto the section's stack in the
@@ -1629,6 +1725,8 @@ struct AgentPanes: View {
             selectedSessionID = targetID
         }
         proxy.scrollTo(targetID)
+        // Once the list has scrolled.
+        DispatchQueue.main.async { pinnedFolder.clear(rowID: targetID) }
         return true
     }
 
@@ -1649,6 +1747,15 @@ struct AgentPanes: View {
                 pinnedCollapsed: pinnedCollapsed,
                 needsYouCollapsed: needsYouCollapsed
             )))
+    }
+
+    /// The listed project rows whose menu offers Complete, the ones in folders open in place too.
+    private var finishedProjects: [SessionProjectRow] {
+        guard rowNavigation == .selection else { return [] }
+        let grouping = listingMemo.value(for: listInputs, compute: Self.grouping)
+        return projectRows(grouping, openFolders(grouping)).values
+            .filter { $0.offersComplete(in: view) }
+            .sorted { $0.id < $1.id }
     }
 
     /// The picked rows a bulk action takes, in list order: plain sessions of this list (a project's row
@@ -1677,7 +1784,7 @@ struct AgentPanes: View {
                 : ids
             let ready = target.filter { app.session(id: $0)?.capabilities?.canComplete != false }
             if ready.count < target.count {
-                app.showToast("\(AppModel.sessionCount(target.count - ready.count)) can't be completed right now", tone: .info)
+                app.showToast(l10n.t(OrbitL10n.Sessions.listCannotComplete, ["count": .number(target.count - ready.count)]), tone: .info)
             }
             guard !ready.isEmpty else { return }
             completeWithdrawing = app.sessionsWithWaitingQuestions(ready)
@@ -1709,8 +1816,8 @@ struct AgentPanes: View {
             HStack(spacing: 6) {
                 // The number alone when two actions and the × leave no room for the word, as on web.
                 ViewThatFits(in: .horizontal) {
-                    Text("\(count) selected")
-                    Text("\(count)").accessibilityLabel("\(count) selected")
+                    Text(l10n.t(OrbitL10n.Sessions.listSelectedCount, ["count": .number(count)]))
+                    Text("\(count)").accessibilityLabel(l10n.t(OrbitL10n.Sessions.listSelectedCount, ["count": .number(count)]))
                 }
                 .fontWeight(.semibold)
                 .lineLimit(1)
@@ -1718,8 +1825,8 @@ struct AgentPanes: View {
                 // The buttons keep their full labels; the count gives way first (`ViewThatFits` above).
                 Group {
                     if view == .trash {
-                        Button("Move to Open") { runPicked(.restore) }
-                        Button("Delete…", role: .destructive) { runPicked(.purge) }
+                        Button(l10n.t(OrbitL10n.Sessions.listMoveToOpen)) { runPicked(.restore) }
+                        Button(l10n.t(OrbitL10n.Sessions.listDeleteEllipsis), role: .destructive) { runPicked(.purge) }
                             .tint(.red)
                     } else {
                         let hasOpen = view == .open || (view == .all && pickedSessionIDs.contains {
@@ -1729,20 +1836,20 @@ struct AgentPanes: View {
                             app.session(id: $0)?.effectiveLifecycleState == .completed
                         })
                         if hasOpen {
-                            Button("Complete") { runPicked(.complete) }
+                            Button(l10n.t(OrbitL10n.Sessions.listComplete)) { runPicked(.complete) }
                         }
                         if hasCompleted {
-                            Button("Move to Open") { runPicked(.restore) }
+                            Button(l10n.t(OrbitL10n.Sessions.listMoveToOpen)) { runPicked(.restore) }
                         }
-                        Button("Move to Trash", role: .destructive) { runPicked(.trash) }
+                        Button(l10n.t(OrbitL10n.Sessions.listMoveToTrash), role: .destructive) { runPicked(.trash) }
                             .tint(.red)
                     }
                 }
                 .fixedSize()
                 Button { picked = [] } label: { Image(systemName: "xmark") }
                     .buttonStyle(.borderless)
-                    .help("Clear selection")
-                    .accessibilityLabel("Clear selection")
+                    .help(l10n.t(OrbitL10n.Sessions.listClearSelection))
+                    .accessibilityLabel(l10n.t(OrbitL10n.Sessions.listClearSelection))
             }
             .controlSize(.small)
             .padding(.horizontal, 10)
@@ -1756,9 +1863,9 @@ struct AgentPanes: View {
     @ViewBuilder private var trashLine: some View {
         if view == .trash, !agents.agentSessions.isEmpty, pickedSessionIDs.isEmpty {
             HStack {
-                Text("Auto-deletes after 30 days").foregroundStyle(.secondary)
+                Text(l10n.t(OrbitL10n.Sessions.listAutoDeletes)).foregroundStyle(.secondary)
                 Spacer()
-                Button("Empty Trash…") { confirmEmptyTrash = true }
+                Button(l10n.t(OrbitL10n.Sessions.listEmptyTrashEllipsis)) { confirmEmptyTrash = true }
                     .buttonStyle(.link)
                     .foregroundStyle(.red)
             }
@@ -1791,7 +1898,7 @@ struct AgentPanes: View {
             if includesScope {
                 ForEach(SessionView.pickerCases) { v in
                     Button { view = v } label: {
-                        Label { Text(v.title) } icon: { tick(v == view) }
+                        Label { Text(v.localizedTitle(l10n)) } icon: { tick(v == view) }
                     }
                     .accessibilityAddTraits(v == view ? .isSelected : [])
                 }
@@ -1803,7 +1910,7 @@ struct AgentPanes: View {
                 // choosing All clears it.
                 Menu {
                     Toggle(isOn: Binding(get: { tagFilter == nil }, set: { if $0 { tagFilter = nil } })) {
-                        Text("All")
+                        Text(l10n.t(OrbitL10n.Sessions.listAll))
                     }
                     ForEach(sessionTags) { tag in
                         Toggle(isOn: Binding(get: { tagFilter == tag.id },
@@ -1812,13 +1919,13 @@ struct AgentPanes: View {
                         }
                     }
                 } label: {
-                    Label("Filter by Tag", systemImage: "tag")
+                    Label(l10n.t(OrbitL10n.Sessions.listFilterByTag), systemImage: "tag")
                     if let active = sessionTags.first(where: { $0.id == tagFilter }) {
                         Text(active.name)
                     }
                 }
                 Button { groupByTag.toggle() } label: {
-                    Label { Text("Group by Tag") } icon: { tick(groupByTag) }
+                    Label { Text(l10n.t(OrbitL10n.Sessions.listGroupByTag)) } icon: { tick(groupByTag) }
                 }
                 .accessibilityAddTraits(groupByTag ? .isSelected : [])
             }
@@ -1828,11 +1935,11 @@ struct AgentPanes: View {
             // no folder row is drawn — the new folder would appear nowhere on screen.
             if view != .trash {
                 Button { namingFolder = true } label: {
-                    Label(SessionFolderCopy.newFolder, systemImage: "folder.badge.plus")
+                    Label(SessionFolderCopy.Words(l10n).newFolder, systemImage: "folder.badge.plus")
                 }
             }
             Button { showSettings = true } label: {
-                Label("Settings", systemImage: "gearshape")
+                Label(l10n.t(OrbitL10n.Sessions.listSettings), systemImage: "gearshape")
             }
         } label: {
             // Filled variant keeps an active (otherwise hidden) tag filter — or a view other than
@@ -1842,8 +1949,8 @@ struct AgentPanes: View {
                   : "line.3.horizontal.decrease.circle.fill")
         }
         .accessibilityLabel(Text(includesScope
-                                 ? "Session scope, \(view.title)"
-                                 : "Session filters and workspace settings"))
+                                 ? l10n.t(OrbitL10n.Sessions.listScopeOf, ["view": .text(view.localizedTitle(l10n))])
+                                 : l10n.t(OrbitL10n.Sessions.listFiltersAndSettings)))
     }
 
     /// The options menu's tick: the checkmark on the chosen row, the same glyph fully transparent on
@@ -1873,7 +1980,7 @@ struct AgentPanes: View {
                           folders: app.sessionFolders, projects: app.projects?.sidebarProjects ?? [],
                           watches: app.watches?.summaries ?? [:], view: view, groupByTag: groupByTag,
                           searching: isSearching, runnerOffline: agents.runnerIsOffline(agent.runnerId),
-                          recaps: accountShowsRecaps)
+                          recaps: accountShowsRecaps, language: l10n.language)
     }
 
     /// The account's Session recaps switch, off only when explicitly turned off (`AppModel.user`
@@ -1924,8 +2031,10 @@ struct AgentPanes: View {
     }
 
     private static func projectListing(_ inputs: SessionListInputs, _ lines: SessionLineCache) -> SessionProjectListing {
+        let l10n = OrbitL10n(inputs.language)
         if let paged = inputs.pagedListing(line: { lines.line(for: $0, watching: inputs.watch(for: $0.id),
-                                                              recaps: inputs.recaps) }) { return paged }
+                                                              recaps: inputs.recaps, l10n: l10n) },
+                                           l10n: l10n) { return paged }
         let shownSessions = inputs.shownSessions
         // The grouping reads only the coordinators out of these, so only they are copied out of the
         // account's lists — not several hundred sessions each, concatenated whole on every pass.
@@ -1947,7 +2056,8 @@ struct AgentPanes: View {
                                           inputs.watch(for: session.id).map { (session.id, $0) }
                                       }, uniquingKeysWith: { _, latest in latest }),
                                       line: { lines.line(for: $0, watching: inputs.watch(for: $0.id),
-                                                         recaps: inputs.recaps) })
+                                                         recaps: inputs.recaps, l10n: l10n) },
+                                      l10n: l10n)
     }
 
     /// One folder's row: the glyph, name, count and the state it reports, as the whole row (the
@@ -1978,24 +2088,24 @@ struct AgentPanes: View {
             Button {
                 app.startComposingSession(inFolder: row.folder.id, of: agent.id)
             } label: {
-                Label(SessionFolderCopy.newSession, systemImage: "square.and.pencil")
+                Label(SessionFolderCopy.Words(l10n).newSession, systemImage: "square.and.pencil")
             }
             Button {
                 app.setSessionFolderPinned(row.folder, pinned: !row.folder.isPinned)
             } label: {
-                Label(row.folder.isPinned ? SessionFolderCopy.unpin : SessionFolderCopy.pin,
+                Label(row.folder.isPinned ? SessionFolderCopy.Words(l10n).unpin : SessionFolderCopy.Words(l10n).pin,
                       systemImage: row.folder.isPinned ? "pin.slash" : "pin")
             }
             Button {
                 renamingFolder = row.folder
             } label: {
-                Label(SessionFolderCopy.rename, systemImage: "pencil")
+                Label(SessionFolderCopy.Words(l10n).rename, systemImage: "pencil")
             }
             Divider()
             Button(role: .destructive) {
                 deletingFolder = SessionFolderDeletion(folder: row.folder)
             } label: {
-                Label(SessionFolderCopy.delete, systemImage: "trash")
+                Label(SessionFolderCopy.Words(l10n).delete, systemImage: "trash")
             }
         }
         return folderSwipeable(row, content: content)
@@ -2010,23 +2120,23 @@ struct AgentPanes: View {
         #if os(iOS)
         let pinned = row.folder.isPinned
         let leading = [
-            RowSwipeAction(title: pinned ? SessionFolderCopy.unpin : SessionFolderCopy.pin,
+            RowSwipeAction(title: pinned ? SessionFolderCopy.Words(l10n).unpin : SessionFolderCopy.Words(l10n).pin,
                            systemImage: pinned ? "pin.slash" : "pin", tint: .indigo) {
                 app.setSessionFolderPinned(row.folder, pinned: !pinned)
             },
-            RowSwipeAction(title: SessionFolderCopy.newSessionSwipe,
+            RowSwipeAction(title: SessionFolderCopy.Words(l10n).newSessionSwipe,
                            systemImage: "square.and.pencil", tint: .blue) {
                 app.startComposingSession(inFolder: row.folder.id, of: agent.id)
             },
         ]
         // Outermost first: left-to-right on screen reads Rename · Delete.
         let trailing = [
-            RowSwipeAction(title: SessionFolderCopy.deleteSwipe,
+            RowSwipeAction(title: SessionFolderCopy.Words(l10n).deleteSwipe,
                            systemImage: "trash", tint: .red, role: .destructive) {
                 deletingFolder = SessionFolderDeletion(folder: row.folder)
             },
-            RowSwipeAction(title: SessionFolderCopy.renameSwipe,
-                           systemImage: "pencil", tint: .indigo) {
+            RowSwipeAction(title: SessionFolderCopy.Words(l10n).renameSwipe,
+                           systemImage: "pencil.line", tint: .indigo) {
                 renamingFolder = row.folder
             },
         ]
@@ -2086,8 +2196,8 @@ struct AgentPanes: View {
             // server's content threshold only names are matched, which is worth saying before
             // "no matches" reads as "this doesn't exist".
             Text(contentSearched
-                 ? "All sessions"
-                 : "Matching names only — type more to search message text.")
+                 ? l10n.t(OrbitL10n.Sessions.listAllSessions)
+                 : l10n.t(OrbitL10n.Sessions.listNamesOnly))
                 .textCase(nil)
         }
     }
@@ -2191,7 +2301,7 @@ struct AgentPanes: View {
                 Text(tag.name).textCase(nil)
             }
         } else {
-            Text("Untagged").textCase(nil)
+            Text(l10n.t(OrbitL10n.Sessions.listUntagged)).textCase(nil)
         }
     }
 
@@ -2200,13 +2310,13 @@ struct AgentPanes: View {
     /// never two swapped — as the cards' chevrons). The whole band is the button, not just the chevron.
     private func foldSectionHeader(_ title: String, folded: Binding<Bool>) -> some View {
         let pinned = title == "Pinned"
-        let shows = pinned ? "Shows the pinned sessions" : "Shows the sessions waiting for you"
-        let hides = pinned ? "Hides the pinned sessions" : "Hides the sessions waiting for you"
+        let shows = l10n.t(pinned ? OrbitL10n.Sessions.listPinnedShows : OrbitL10n.Sessions.listNeedsYouShows)
+        let hides = l10n.t(pinned ? OrbitL10n.Sessions.listPinnedHides : OrbitL10n.Sessions.listNeedsYouHides)
         return Button {
             withAnimation { folded.wrappedValue.toggle() }
         } label: {
             HStack {
-                Text(title).textCase(nil)
+                Text(SessionSectionL10n.title(title, l10n)).textCase(nil)
                 Spacer()
                 Image(systemName: "chevron.right")
                     .rotationEffect(.degrees(folded.wrappedValue ? 0 : 90))
@@ -2369,6 +2479,7 @@ struct TitledListSection<Rows: View, Title: View>: View {
 /// The session column's search button (`.session-search`): takes `--bg-hover`, `--border` and
 /// `--text-2` under the pointer, matching web.
 private struct MacSessionSearchButton: View {
+    @Environment(\.l10n) private var l10n
     let action: () -> Void
     @State private var hovering = false
     /// ⌘ is held down: only then does the ⌘K hint show, as the sidebar's ⌘1…⌘9 do.
@@ -2378,7 +2489,7 @@ private struct MacSessionSearchButton: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
-                Text("Search sessions")
+                Text(l10n.t(OrbitL10n.Common.searchSessions))
                     .lineLimit(1)
                 Spacer(minLength: 8)
                 if commandHeld {
@@ -2403,7 +2514,7 @@ private struct MacSessionSearchButton: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .trackCommandKeyHeld($commandHeld)
-        .help("Search every session (⌘K)")
+        .help(l10n.t(OrbitL10n.Sessions.listSearchEvery))
     }
 }
 
@@ -2442,15 +2553,18 @@ private struct MacScopeMenuLabel: View {
 /// The agent edit form, presented as a sheet from the content column's toolbar gear (it used to be
 /// the "Settings" half of a Sessions/Settings segmented switch).
 struct AgentSettingsSheet: View {
+    @Environment(\.l10n) private var l10n
     let agents: AgentsModel
     let agent: Agent
     var opensAddMachine = false
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             AgentFormContent(agents: agents, agent: agents.agent(agent.id) ?? agent, opensAddMachine: opensAddMachine)
-                .navigationTitle("\(agent.name) settings")
+                .navigationTitle(l10n.t(OrbitL10n.Sessions.listWorkspaceSettings, ["name": .text(agent.name)]))
         }
+        .teamAdminOnly { dismiss() }
         // A sizing hint for the macOS sheet only. On iOS a sheet is bound to the screen width, so
         // forcing a 480pt minimum overflows an iPhone (~390pt) — the form then centres wider than
         // the viewport and clips both edges (title/leading labels cut off). Let iOS size natively.
@@ -2477,6 +2591,10 @@ struct AgentConsoleDetail: View {
     @Environment(AppModel.self) private var app
     #if os(iOS)
     @Environment(\.iPadTaskSidebarWidth) private var iPadTaskSidebarWidth
+    /// The widths the reader dragged the right sidebar to, 0 while never dragged.
+    @AppStorage("orbit.iPadProjectColumnWidth") private var projectColumnWidth = 0.0
+    @AppStorage("orbit.iPadTaskSidebarWidth") private var taskSidebarWidth = 0.0
+    @State private var detailWidth = 0.0
     #else
     /// Tracks the last seen (sessionID, coordinatedProjectID) so a live promotion (`project_create`)
     /// unfolds and opens the project column beside the conversation without firing on ordinary opens.
@@ -2546,7 +2664,7 @@ struct AgentConsoleDetail: View {
     var body: some View {
         #if os(iOS)
         // Seat the docked Task right sidebar beside the conversation on a roomy iPad window, with
-        // an opaque grouped surface rather than iPadOS 26's translucent inspector glass. While an
+        // an opaque white surface, as every column's, rather than iPadOS 26's translucent inspector glass. While an
         // active conversation is showing, hide the split detail's outer nav bar because
         // `ConsoleView.iPadHeader` draws the conversation's own header (title, `Task ›`, `⋯`)
         // strictly across the conversation column.
@@ -2567,25 +2685,31 @@ struct AgentConsoleDetail: View {
                                            onClose: { app.setIPadProjectColumnFolded(true) })
                             .frame(width: projectWidth)
                             .frame(maxHeight: .infinity)
-                            .background(Color(uiColor: .systemBackground).ignoresSafeArea())
-                            .shadow(color: .black.opacity(0.18), radius: 12)
+                            // The shadow is the pane's own: on the page it falls from every row too.
+                            .background(Color(uiColor: .systemBackground)
+                                .shadow(color: .black.opacity(0.18), radius: 12).ignoresSafeArea())
                     }
                 }
             if showsActiveConversation, let sidebarWidth = iPadTaskSidebarWidth {
-                Divider()
+                IPadSidebarDivider(stored: $taskSidebarWidth, detailWidth: detailWidth, fallback: Double(sidebarWidth))
                 TaskOverPagePanel(docked: true, hereSessionID: app.selectedAgentSessionID)
-                    .frame(width: sidebarWidth)
+                    .frame(width: CGFloat(IPadRightSidebarWidth.width(
+                        stored: taskSidebarWidth, detailWidth: detailWidth, fallback: Double(sidebarWidth))))
                     .frame(maxHeight: .infinity)
-                    .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+                    .background(Color(uiColor: .systemBackground).ignoresSafeArea())
             } else if !projectOverlay, let address = projectColumn {
-                Divider()
-                SessionProjectPage(address: address, rowNavigation: .selection)
-                    .frame(width: projectWidth)
+                IPadSidebarDivider(stored: $projectColumnWidth, detailWidth: detailWidth,
+                                   fallback: AppModel.iPadProjectColumnWidth)
+                SessionProjectPage(address: address, rowNavigation: .selection,
+                                   onClose: { app.setIPadProjectColumnFolded(true) })
+                    .frame(width: CGFloat(IPadRightSidebarWidth.width(
+                        stored: projectColumnWidth, detailWidth: detailWidth, fallback: AppModel.iPadProjectColumnWidth)))
                     .frame(maxHeight: .infinity)
                     .background(Color(uiColor: .systemBackground).ignoresSafeArea())
             }
         }
         .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { width in
+            detailWidth = width
             app.updateIPadProjectColumnLayout(detailWidth: width)
         }
         .toolbar(showsActiveConversation ? .hidden : .automatic, for: .navigationBar)
@@ -2669,6 +2793,54 @@ struct AgentConsoleDetail: View {
     }
 }
 
+#if os(iOS)
+/// The line between the conversation and the iPad's docked right sidebar, which drags to resize it: a
+/// grip marks the place, and a finger-wide strip over the line takes the drag.
+private struct IPadSidebarDivider: View {
+    @Binding var stored: Double
+    let detailWidth: Double
+    /// The sidebar's width while never dragged.
+    let fallback: Double
+    @State private var dragStart: Double?
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Divider().ignoresSafeArea()
+        }
+        .overlay {
+            Capsule()
+                .fill(dragStart == nil ? Color(uiColor: .tertiaryLabel) : Color.accentColor)
+                .frame(width: 5, height: 36)
+        }
+        .overlay {
+            Color.clear
+                .frame(width: 24)
+                .contentShape(Rectangle())
+                .hoverEffect(.highlight)
+                .gesture(drag)
+                // Clear the 52pt conversation header so the trailing ⋯ button stays tappable
+                // to its right edge.
+                .padding(.top, 52)
+        }
+        // Over both neighbours, whose own touches would otherwise take the strip's halves.
+        .zIndex(1)
+        .accessibilityHidden(true)
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 1, coordinateSpace: .global)
+            .onChanged { value in
+                let start = dragStart
+                    ?? IPadRightSidebarWidth.width(stored: stored, detailWidth: detailWidth, fallback: fallback)
+                if dragStart == nil { dragStart = start }
+                let range = IPadRightSidebarWidth.range(detailWidth: detailWidth, fallback: fallback)
+                stored = min(max(start - Double(value.translation.width), range.lowerBound), range.upperBound)
+            }
+            .onEnded { _ in dragStart = nil }
+    }
+}
+#endif
+
 /// The draft composer shown in the Agents detail pane while composing a new session. Mirrors the
 /// web "new session" state: an empty-transcript hint over the *same* `ComposerView` a live console
 /// uses, backed by a draft `ConsoleModel` whose send calls `createSession` (not `sendTurn`) and then
@@ -2708,6 +2880,7 @@ struct NewSessionView: View {
     let workspaceTitleInBar: Bool
     @State private var draft: ConsoleModel
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     @State private var showEnginePicker = false
     #if os(macOS)
     @State private var hoveringEngineHero = false
@@ -2796,6 +2969,7 @@ struct NewSessionView: View {
                                 .padding(.top, -4)
                         }
                         #endif
+                        NewSessionAudience(draft: draft)
                         if let note = engineSwitchNote {
                             engineSwitchNotePill(note.text)
                                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
@@ -2814,7 +2988,7 @@ struct NewSessionView: View {
                                     else { app.openRunnerEngine(rid, engine: engine) }
                                 }
                             } label: {
-                                Text("\(line) · \(from.provider?.regionBlocked == true ? ClaudeRegionCopy.CLAUDE_REGION_DETAILS : "Fix it")")
+                                Text("\(line) · \(from.provider?.regionBlocked == true ? ClaudeRegionCopy.details(l10n) : l10n.t(OrbitL10n.Sessions.listFixIt))")
                                     .font(.callout).foregroundStyle(Color.accentColor).lineLimit(2)
                                     .multilineTextAlignment(.center)
                             }
@@ -2834,7 +3008,9 @@ struct NewSessionView: View {
                             } label: {
                                 // A reason nothing on the page fixes — the runner's Claude region —
                                 // links to its explanation rather than a fix (web parity).
-                                Text("\(blocker) on this runner · \(currentProviderChoice.regionBlocked ? ClaudeRegionCopy.CLAUDE_REGION_DETAILS : "Fix it")")
+                                Text(l10n.t(OrbitL10n.Sessions.listOnThisRunner, [
+                                    "reason": .text(blocker),
+                                    "action": .text(currentProviderChoice.regionBlocked ? ClaudeRegionCopy.details(l10n) : l10n.t(OrbitL10n.Sessions.listFixIt))]))
                                     .font(.callout).foregroundStyle(Color.accentColor).lineLimit(2)
                                     .multilineTextAlignment(.center)
                             }
@@ -2853,7 +3029,7 @@ struct NewSessionView: View {
                             Text(SessionProviderChoices.cantRunLine(machine: machineName))
                                 .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                                 .padding(.top, 6)
-                            Button(ClaudeRegionCopy.CLAUDE_REGION_USE_ANOTHER_PROVIDER) { openURL(draft.webProvidersURL()) }
+                            Button(ClaudeRegionCopy.useAnotherProvider(l10n)) { openURL(draft.webProvidersURL()) }
                                 .font(.callout).buttonStyle(.plain).foregroundStyle(Color.accentColor)
                         }
                     }
@@ -2896,7 +3072,7 @@ struct NewSessionView: View {
                     if let managed = draft.managed, managed.showsBanner {
                         if managed.display.kind == .sleeping {
                             // Asleep is not a fault: the shared calm line, and sending wakes it.
-                            Text(ManagedRunnerCopy.Asleep.composer)
+                            Text(ManagedRunnerCopy.Asleep.composer(l10n))
                                 .font(.orbitLabel)
                                 .foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -2925,13 +3101,17 @@ struct NewSessionView: View {
                 if let agents = app.agents, !machineInHero {
                     WorkspaceMachinePicker(console: draft, workspace: agent, agents: agents)
                 }
-                #if os(macOS)
-                // The machine pill sits in the toolbar after the mode, as on the web.
-                ComposerView(console: draft, autoFocus: focusesComposer,
-                             machinePicker: app.agents.map { AnyView(ComposerMachinePill(console: draft, workspace: agent, agents: $0)) })
-                #else
-                ComposerView(console: draft, autoFocus: focusesComposer)
-                #endif
+                if let team = app.accounts.team, team.role == .viewer {
+                    ViewerComposer(team: team)
+                } else {
+                    #if os(macOS)
+                    // The machine pill sits in the toolbar after the mode, as on the web.
+                    ComposerView(console: draft, autoFocus: focusesComposer,
+                                 machinePicker: app.agents.map { AnyView(ComposerMachinePill(console: draft, workspace: agent, agents: $0)) })
+                    #else
+                    ComposerView(console: draft, autoFocus: focusesComposer)
+                    #endif
+                }
             }
         }
         // Start a new coordinator's draft: the Send replaces the project's coordinator, and the draft opens ready to
@@ -3041,7 +3221,7 @@ struct NewSessionView: View {
         #if os(macOS)
         .onHover { hoveringEngineHero = $0 }
         #endif
-        .accessibilityLabel("Engine: \(currentEngine.label). Switch")
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.listEngineSwitch, ["engine": .text(currentEngine.label)]))
         .modifier(EnginePickerPresentation(
             isPresented: $showEnginePicker,
             engines: engines, current: currentEngine, agentName: agent.name,
@@ -3112,10 +3292,10 @@ struct NewSessionView: View {
     /// the Send replaces, and ✕ to keep the current one, which goes back to the project's page.
     private func coordinatorIntentStrip(_ intent: CoordinatorDraftIntent) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            (Text(CoordinatorDraftCopy.banner(project: intent.title))
+            (Text(CoordinatorDraftCopy.banner(project: intent.title, l10n: l10n))
                 .fontWeight(.semibold)
                 .foregroundStyle(CoordinatorIntentStyle.text1)
-             + Text(" " + CoordinatorDraftCopy.detail)
+             + Text(" " + CoordinatorDraftCopy.detail(l10n))
                 .foregroundStyle(CoordinatorIntentStyle.text2))
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
@@ -3125,8 +3305,8 @@ struct NewSessionView: View {
             } label: { Text("✕") }
                 .buttonStyle(.plain)
                 .foregroundStyle(CoordinatorIntentStyle.text3)
-                .help(CoordinatorDraftCopy.keep)
-                .accessibilityLabel(CoordinatorDraftCopy.keep)
+                .help(CoordinatorDraftCopy.keep(l10n))
+                .accessibilityLabel(CoordinatorDraftCopy.keep(l10n))
                 .accessibilityIdentifier("coordinator-intent-keep")
         }
         .font(CoordinatorIntentStyle.font)
@@ -3164,16 +3344,16 @@ struct NewSessionView: View {
     /// over a draft already typed, which it replaces only when asked to.
     private func keyFixStrip(_ fix: KeyFixHandoff) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(KeyFix.ready(fix.label))
+            Text(KeyFix.ready(fix.label, l10n: l10n))
                 .fixedSize(horizontal: false, vertical: true)
-            Button(KeyFix.useIt) {
+            Button(KeyFix.useIt(l10n)) {
                 draft.composerText = fix.text
                 app.keyFixHandoff = nil
             }
             .buttonStyle(.plain)
             .underline()
             Text("·")
-            Button(KeyFix.dismiss) { app.keyFixHandoff = nil }
+            Button(KeyFix.dismiss(l10n)) { app.keyFixHandoff = nil }
                 .buttonStyle(.plain)
                 .underline()
             Spacer(minLength: 0)
@@ -3200,10 +3380,10 @@ struct NewSessionView: View {
     /// the engine (`NewSessionProviderHero`), and the strip over the composer (`.composer-project-intent`).
     private var projectIntentTitle: some View {
         VStack(spacing: 5) {
-            Text("Start a new project")
+            Text(l10n.t(OrbitL10n.Sessions.listNewProjectTitle))
                 .font(.orbitHeader)
                 .foregroundStyle(OrbitTokens.Palette.text1)
-            Text("Describe what you want done — define the goal, acceptance criteria, and task breakdown together.")
+            Text(l10n.t(OrbitL10n.Sessions.listNewProjectDetail))
                 .font(.orbitNote)
                 .foregroundStyle(OrbitTokens.Palette.text3)
                 .multilineTextAlignment(.center)
@@ -3212,18 +3392,18 @@ struct NewSessionView: View {
 
     private var projectIntentStrip: some View {
         HStack(spacing: 8) {
-            Text("◧ This will create a new project")
+            Text("◧ " + l10n.t(OrbitL10n.Sessions.listNewProjectStrip))
                 .fontWeight(.semibold)
                 .foregroundStyle(OrbitTokens.Palette.text1)
                 .fixedSize()
-            Text("— Describe the outcome you want; Orbit will read the repository before working out the plan with you")
+            Text("— " + l10n.t(OrbitL10n.Sessions.listNewProjectStripDetail))
                 .foregroundStyle(OrbitTokens.Palette.text2)
             Spacer(minLength: 0)
             Button { app.projectDraftIntent = false } label: { Text("✕") }
                 .buttonStyle(.plain)
                 .foregroundStyle(OrbitTokens.Palette.text3)
-                .help("Dismiss project intent")
-                .accessibilityLabel("Dismiss project intent")
+                .help(l10n.t(OrbitL10n.Sessions.listNewProjectDismiss))
+                .accessibilityLabel(l10n.t(OrbitL10n.Sessions.listNewProjectDismiss))
         }
         .font(.orbitNote)
         .padding(.horizontal, 12)
@@ -3326,18 +3506,30 @@ struct NewSessionView: View {
 }
 
 /// `From Scheduled` after a page chat's title (design §4.3 D4 A; the web's `.session-origin-tag`): a card left in the
-/// chat is reachable from the session list. Nothing for any other session.
+/// chat is reachable from the session list. `Feishu` or `DingTalk` after a session's opened from there. Nothing for any other session.
 struct SessionOriginTagView: View {
+    @Environment(\.l10n) private var l10n
     let session: Session
 
     var body: some View {
-        if let tag = ScheduledChatLogic.originTag(session.chatOrigin) {
+        if let tag = ScheduledChatLogic.originTag(session.chatOrigin, l10n: l10n) {
             Text(tag)
                 .font(.orbitMeta)
                 .foregroundStyle(Color.accentColor)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 1)
                 .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                .lineLimit(1)
+                .fixedSize()
+                .accessibilityIdentifier("session-origin-tag")
+        } else if let app = SessionChat.originTag(session.chatOrigin, l10n: l10n) {
+            // Grey: blue is a running session's (docs/mocks/session-chat-origin).
+            Text(app)
+                .font(.orbitMeta)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1)
+                .background(.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                 .lineLimit(1)
                 .fixedSize()
                 .accessibilityIdentifier("session-origin-tag")
@@ -3352,9 +3544,11 @@ extension EnvironmentValues {
 #endif
 
 struct AgentSessionRow: View {
+    @Environment(\.l10n) private var l10n
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.showsLandedCard) private var showsLandedCard
+    @Environment(\.inProjectColumn) private var inProjectColumn
     #endif
     let session: Session
     /// True when the Trash tab is showing this row; the preview goes static because nothing in
@@ -3384,9 +3578,13 @@ struct AgentSessionRow: View {
     // other preference comes from (absent means on). The whole line is the sentence: no tags beside
     // it and no "Recap · <time>" before it (the owner, 2026-10-22). Tags are filed and filtered by.
     private var line: SessionLine {
-        SessionLine.make(for: session, live: !deleted, watching: watching,
+        // In a team, somebody else's to answer: said, and not asked of the reader.
+        if !deleted, session.waitsOnAnother, let reader = app.accounts.reader(app.user) {
+            return SessionLine(text: "Waiting on \(reader.name(session.standing?.responsibleId) ?? "another member")", tone: .preview)
+        }
+        return SessionLine.make(for: session, live: !deleted, watching: watching,
                          recaps: app.user?.preferences?.showRecaps ?? true, machine: machine,
-                         cloneHeard: app.cloneLedger.heard(session.agent?.id ?? session.agentId))
+                         cloneHeard: app.cloneLedger.heard(session.agent?.id ?? session.agentId), l10n: l10n)
     }
     /// The machine the session runs on: a session held for the Claude region names it ("Anthropic
     /// unavailable on HPC", web `sessionLine`'s `machine`).
@@ -3402,15 +3600,17 @@ struct AgentSessionRow: View {
     /// The row's VoiceOver value: "Idle, Interrupted", else, from an older server, `statusWord`.
     private var statusValue: String {
         let base: String
-        if let displayState { base = SessionDisplay.spoken(displayState, marks) }
-        else { base = SessionHeader.statusWord(for: session, watching: watching, machine: machine) }
+        if let displayState { base = displayState.localizedSpoken(marks, l10n) }
+        else { base = SessionHeader.statusWord(for: session, watching: watching, machine: machine, l10n: l10n) }
         if let draftPreview { return "\(base), \(draftPreview.hint)" }
         return base
     }
 
     var body: some View {
         #if os(iOS)
-        if SessionListPresentation.resolve(
+        if inProjectColumn {
+            projectColumnRow
+        } else if SessionListPresentation.resolve(
             isCompactWidth: horizontalSizeClass == .compact
         ) == .regular {
             regularIOSRow
@@ -3420,10 +3620,10 @@ struct AgentSessionRow: View {
         #else
         HStack(spacing: 0) {
             HStack(spacing: 12) {
-                StatusGlyphView(glyph: displayState?.glyph ?? .make(for: session, watching: watching, machine: machine))
+                StatusGlyphView(glyph: displayState?.localizedGlyph(l10n) ?? .make(for: session, watching: watching, machine: machine))
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
-                        Text(session.title ?? "Untitled session")
+                        Text(session.title ?? l10n.t(OrbitL10n.Sessions.listUntitled))
                             .foregroundStyle(showCompletedMark ? OrbitTokens.Palette.text2 : OrbitTokens.Palette.text1)
                             .lineLimit(1)
                         SessionOriginTagView(session: session)
@@ -3431,7 +3631,7 @@ struct AgentSessionRow: View {
                             HStack(spacing: 3) {
                                 Image(systemName: "checkmark")
                                     .font(.orbitCompletedMarkIcon)
-                                Text("Completed")
+                                Text(l10n.t(OrbitL10n.Common.statusCompleted))
                                     .font(.orbitCompletedMark)
                             }
                             .foregroundStyle(OrbitTokens.Menu.successFg)
@@ -3464,7 +3664,7 @@ struct AgentSessionRow: View {
                             Text(line.text).font(.orbitListSubtitle)
                                 .foregroundStyle(lineColor(line.tone)).lineLimit(1)
                                 // A full runner, run or batch: which one, and how its slots are taken.
-                                .orbitTooltip(QueuedCapacity.rowHint(session, machine: machine, now: Date()) ?? "",
+                                .orbitTooltip(QueuedCapacity.rowHint(session, machine: machine, now: Date(), l10n: l10n) ?? "",
                                               delay: OrbitTooltipDefaults.textDelay)
                         }
                         if !rowMarks.isEmpty {
@@ -3500,7 +3700,7 @@ struct AgentSessionRow: View {
                 .lineLimit(1)
         } else {
             let line = line
-            if !(showsLandedCard && line.tone == .approval && line.text == NeedsYouLogic.kindWord(.landedWithoutConfirmation)) {
+            if !(showsLandedCard && line.tone == .approval && line.text == NeedsYouLogic.kindWord(.landedWithoutConfirmation, l10n: l10n)) {
                 Text(line.text).font(.orbitListSubtitle).foregroundStyle(lineColor(line.tone)).lineLimit(1)
             }
         }
@@ -3511,7 +3711,7 @@ struct AgentSessionRow: View {
     private var regularIOSRow: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Text(session.title ?? "Untitled session")
+                Text(session.title ?? l10n.t(OrbitL10n.Sessions.listUntitled))
                     .lineLimit(1)
                     .layoutPriority(1)
                 SessionOriginTagView(session: session)
@@ -3534,6 +3734,39 @@ struct AgentSessionRow: View {
         .accessibilityValue(statusValue)
     }
 
+    /// A row of the iPad's right-hand project column: two lines of title, since the end of a task's
+    /// title is what tells it from the next, over one line of preview.
+    private var projectColumnRow: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(SessionProjectColumn.title(for: session, l10n: l10n))
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 5) {
+                    SessionOriginTagView(session: session)
+                    SessionRowIconsView(icons: rowIcons)
+                    liveIndicator
+                    createdTasksBadge
+                    SessionAccessIconsView(session: session)
+                    if let time = SessionListTime.format(for: session) {
+                        Text(SessionProjectColumn.time(time))
+                            .font(.orbitMeta)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .fixedSize()
+            }
+            HStack(spacing: 7) {
+                preview
+                phoneMarks
+            }
+        }
+        .padding(.vertical, 4)
+        .alignmentGuide(.listRowSeparatorTrailing) { $0.width }
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(statusValue)
+    }
+
     /// The compact (iPhone) row for the ChatGPT-style grouped list: a flush-left title with a
     /// trailing relative time, a slim live cue (spinner while working / amber dot when it needs you /
     /// red dot on failure), over the preview line. No leading status glyph or pin accent bar — the
@@ -3542,7 +3775,7 @@ struct AgentSessionRow: View {
     private var compactRow: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 8) {
-                Text(session.title ?? "Untitled session").lineLimit(1)
+                Text(session.title ?? l10n.t(OrbitL10n.Sessions.listUntitled)).lineLimit(1)
                 SessionOriginTagView(session: session)
                 Spacer(minLength: 8)
                 SessionRowIconsView(icons: rowIcons)
@@ -4119,6 +4352,7 @@ private struct MacBreathingSymbolView: NSViewRepresentable {
 /// permission). Empty Instructions / workDir omit the key (no change) — matching the web, which
 /// sends `undefined` when blank.
 struct AgentFormContent: View {
+    @Environment(\.l10n) private var l10n
     let agents: AgentsModel
     let agent: Agent
     var opensAddMachine = false
@@ -4185,7 +4419,7 @@ struct AgentFormContent: View {
     var body: some View {
         // The sections of the workspace's Settings page, in its order (board docs/mocks/workspace-settings-redesign):
         // General, Landing, Machines, Sessions, SubAgents, Agent environment and Danger zone.
-        Form {
+        TeamForm {
             if inSettings && (subtitle != nil || onOpenWorkspace != nil) {
                 Section {
                     HStack(spacing: 12) {
@@ -4215,13 +4449,13 @@ struct AgentFormContent: View {
                 }
             }
 
-            Section("General") {
-                TextField("Name", text: $name, prompt: Text("e.g. tea-cli builder"))
+            Section(l10n.t(OrbitL10n.Sessions.listFormGeneral)) {
+                TextField(l10n.t(OrbitL10n.Sessions.listFormName), text: $name, prompt: Text(l10n.t(OrbitL10n.Sessions.listFormNameExample)))
                     .focused($focusedField, equals: .name)
                     .onSubmit { commitName() }
                 if !showsMachines {
-                    TextField("Working directory", text: $workDir,
-                              prompt: Text("/path/to/project on the runner (optional)"))
+                    TextField(l10n.t(OrbitL10n.Sessions.listFormWorkDir), text: $workDir,
+                              prompt: Text(l10n.t(OrbitL10n.Sessions.listFormWorkDirExample)))
                         .focused($focusedField, equals: .workDir)
                         .onSubmit { commitWorkDir() }
                 }
@@ -4230,15 +4464,15 @@ struct AgentFormContent: View {
             WorkspaceLandingSection(agent: agent)
 
             if showsMachines {
-                Section("Machines") {
+                Section(l10n.t(OrbitL10n.Sessions.listFormMachines)) {
                     WorkspaceMachinesSection(agents: agents, workspace: agent, opensAddMachine: opensAddMachine)
                 }
             }
 
-            Section("Sessions") {
+            Section(l10n.t(OrbitL10n.Sessions.listFormSessions)) {
                 // A new session with this agent seeds its reasoning effort from here; "Default"
                 // (the empty value) leaves it to the model's default.
-                Picker("Effort", selection: $effort) {
+                Picker(l10n.t(OrbitL10n.Sessions.listFormEffort), selection: $effort) {
                     ForEach(effortOptions) {
                         Text($0.label).tag($0)
                     }
@@ -4251,21 +4485,21 @@ struct AgentFormContent: View {
             SubagentSettingsSection(agents: agents, enabled: $subagentsEnabled,
                                     workflowsEnabled: $workflowsEnabled)
 
-            Section("Agent environment") {
+            Section(l10n.t(OrbitL10n.Sessions.listFormEnvironment)) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Instructions")
+                    Text(l10n.t(OrbitL10n.Sessions.listFormInstructions))
                     TextEditor(text: $instructions)
                         .frame(minHeight: 90)
                         .font(.body)
                         .focused($focusedField, equals: .instructions)
-                    Text("Added to every run's runtime instructions (optional).")
+                    Text(l10n.t(OrbitL10n.Sessions.listFormInstructionsHint))
                         .font(.orbitLabel).foregroundStyle(.secondary)
                 }
                 if let env = agent.env, !env.isEmpty {
                     ForEach(env.sorted(by: { $0.key < $1.key }), id: \.key) { k, v in
                         LabeledContent(k, value: v)
                     }
-                    Text("Env editing is coming in a follow-up.")
+                    Text(l10n.t(OrbitL10n.Sessions.listFormEnvHint))
                         .font(.orbitLabel).foregroundStyle(.secondary)
                 }
                 #if os(macOS)
@@ -4283,29 +4517,29 @@ struct AgentFormContent: View {
                 // The working copy's Enabled, read the other way round as the web's Danger zone switch.
                 Toggle(isOn: Binding(get: { !enabled }, set: { enabled = !$0 })) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Disable workspace")
-                        Text("Park it: no new sessions start here until you turn it back on.")
+                        Text(l10n.t(OrbitL10n.Sessions.listFormDisable))
+                        Text(l10n.t(OrbitL10n.Sessions.listFormDisableHint))
                             .font(.orbitLabel).foregroundStyle(.secondary)
                     }
                 }
-                Button("Delete workspace", role: .destructive) { confirmingDelete = true }
+                Button(l10n.t(OrbitL10n.Sessions.listFormDelete), role: .destructive) { confirmingDelete = true }
                     // Delete is destructive and drops the agent from the list, so gate it behind an
                     // explicit confirmation — on the button that asks, so the panel opens against it
                     // rather than at the top of the form. The server soft-deletes (its sessions are
                     // kept and stay linked); close the sheet afterward since the agent is gone from
                     // here.
-                    .orbitConfirmation("Delete \(agent.name)?", isPresented: $confirmingDelete) {
-                        Button("Delete workspace", role: .destructive) {
+                    .orbitConfirmation(l10n.t(OrbitL10n.Sessions.listFormDeleteTitle, ["name": .text(agent.name)]), isPresented: $confirmingDelete) {
+                        Button(l10n.t(OrbitL10n.Sessions.listFormDelete), role: .destructive) {
                             let id = agent.id
                             if let onDeleted { onDeleted() } else { dismiss() }
                             Task { await agents.delete(id) }
                         }
-                        Button("Cancel", role: .cancel) { }
+                        Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) { }
                     } message: {
-                        Text(agent.deleteMessage)
+                        Text(agent.deleteMessage(l10n))
                     }
             } header: {
-                Text(SettingsCopy.dangerZone).foregroundStyle(.red)
+                Text(l10n.t(OrbitL10n.Settings.dangerZone)).foregroundStyle(.red)
             }
         }
         .formStyle(.grouped)
@@ -4360,7 +4594,7 @@ struct AgentFormContent: View {
         .toolbar {
             if !inSettings {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
+                    Button(l10n.t(OrbitL10n.Common.done)) {
                         flushTextEdits()
                         dismiss()
                     }
@@ -4457,6 +4691,7 @@ private struct SessionListPlaceholder: View {
 /// `3 waiting`, every session here drawn with the waiting clock. It opens a line a reason and, while a full runner
 /// holds some of them, the runner-full popover's slot count. Run now stays on each held message, the one it starts.
 private struct MacWaitingChip: View {
+    @Environment(\.l10n) private var l10n
     let tally: QueuedCapacity.WaitingTally
     /// A held session, for the popover's slot count; nil draws the headline alone.
     let gate: Session?
@@ -4467,7 +4702,7 @@ private struct MacWaitingChip: View {
         Button { open = true } label: {
             HStack(spacing: 4) {
                 Image(systemName: "clock")
-                Text(QueuedCapacity.waitingChipText(tally.total))
+                Text(QueuedCapacity.waitingChipText(tally.total, l10n: l10n))
             }
             .font(.orbitMeta)
             .foregroundStyle(OrbitTokens.Palette.text2)
@@ -4477,22 +4712,22 @@ private struct MacWaitingChip: View {
             .fixedSize()
         }
         .buttonStyle(.plain)
-        .help(QueuedCapacity.waitingChipHint(tally))
-        .accessibilityLabel(QueuedCapacity.waitingChipHint(tally))
+        .help(QueuedCapacity.waitingChipHint(tally, l10n: l10n))
+        .accessibilityLabel(QueuedCapacity.waitingChipHint(tally, l10n: l10n))
         .popover(isPresented: $open) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(QueuedCapacity.WAITING_CHIP_TITLE).font(.headline)
-                ForEach(QueuedCapacity.waitingChipLines(tally), id: \.self) { line in
+                Text(l10n.t(OrbitL10n.Sessions.transcriptCapacityWaitingTitle)).font(.headline)
+                ForEach(QueuedCapacity.waitingChipLines(tally, l10n: l10n), id: \.self) { line in
                     Text(line).font(.callout).foregroundStyle(.secondary)
                 }
                 if tally.capacityHeld > 0 {
                     Divider().padding(.vertical, 4)
                     CapacityHeldPopBody(
-                        pop: gate.map { QueuedCapacity.pop($0, machine: machine) }
+                        pop: gate.map { QueuedCapacity.pop($0, machine: machine, l10n: l10n) }
                             ?? QueuedCapacity.pop(reason: "runner_at_capacity", active: nil, limit: nil,
-                                                  heldByJobs: nil, machine: machine),
+                                                  heldByJobs: nil, machine: machine, l10n: l10n),
                         waited: nil,
-                        note: QueuedCapacity.WAITING_CHIP_SLOT_NOTE)
+                        note: l10n.t(OrbitL10n.Sessions.transcriptCapacitySlotNote))
                 }
             }
             .fixedSize(horizontal: false, vertical: true)

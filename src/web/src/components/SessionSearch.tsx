@@ -1,21 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BookOutlined, CloseOutlined, FolderOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
+import { BookOutlined, CloseOutlined, DownOutlined, FileTextOutlined, FolderOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { WIKI_LIMITS, type SessionSearchHit, type WikiSearchRow } from '@orbit/shared';
+import { t as englishT, type createTranslator, WIKI_LIMITS, type SessionSearchHit, type WikiDocSearchHit, type WikiSearchRow } from '@orbit/shared';
 import { encodeId } from '../lib/idCodec';
+import { renderSegments, useLocale } from '../lib/locale';
 import { sessionSearchQuery, wikiSearchQuery, wikiSpacesQuery } from '../lib/queries';
 import { splitHighlight } from '../lib/searchHighlight';
 import { sessionMarks } from '../lib/sessionDisplay';
 import { sessionLifecycleStateOf } from '../lib/sessionState';
-import { wikiAnchorMark, wikiKindWord, WIKI_SEARCH_PLACEHOLDER } from '../lib/wiki';
-import { WIKI_SEARCH_ALL_PLACEHOLDER, wikiSpaceNames } from '../lib/wikiSpace';
+import { wikiAnchorMark, wikiKindWord } from '../lib/wiki';
+import { wikiSpaceNames } from '../lib/wikiSpace';
 import { WikiAnchorMark, WikiKindMark, WikiTrustBadge } from './WikiMarks';
 import { SessionMarkChips } from './SessionStateDisplay';
 import { StatusIcon, statusLabel } from './WorkspaceView';
 import { Dialog } from './ui/Dialog';
 import { Spinner } from './ui/Spinner';
 import { Tooltip } from './ui/Tooltip';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 // Matches the server's CONTENT_MIN_CHARS. Below it the search only matches names (session title,
 // branch, workspace, task) — the palette says so rather than letting the narrower result set read as
@@ -66,55 +69,79 @@ export const setSessionSearchScope = (scope: SessionSearchScope | null): void =>
 
 /** Where a hit lives, when that isn't the normal Open list — so a result the user can't find in
  *  the sidebar explains itself instead of looking like a ghost. */
-export const scopeBadge = (hit: SessionSearchHit): string | null => {
+export const scopeBadge = (hit: SessionSearchHit, t: TranslateFn = englishT): string | null => {
   const lifecycle = sessionLifecycleStateOf(hit);
-  return lifecycle === 'TRASH' ? 'Trash' : lifecycle === 'COMPLETED' ? 'Completed' : null;
+  return lifecycle === 'TRASH' ? t('common.statusTrash') : lifecycle === 'COMPLETED' ? t('common.statusCompleted') : null;
 };
 
 /** What the hit matched on, when it isn't the title (which the row already shows). */
-const MATCH_LABEL: Partial<Record<SessionSearchHit['matchField'], string>> = {
-  id: 'ID',
-  prompt: 'first message',
-  reply: 'last reply',
-  message: 'message',
-  branch: 'branch',
-  agent: 'workspace',
-  task: 'task',
-};
+const MATCH_KEY = {
+  id: 'sessions.listSearchInId',
+  prompt: 'sessions.listSearchInPrompt',
+  reply: 'sessions.listSearchInReply',
+  message: 'sessions.listSearchInMessage',
+  branch: 'sessions.listSearchInBranch',
+  agent: 'sessions.listSearchInWorkspace',
+  task: 'sessions.listSearchInTask',
+} as const satisfies Partial<Record<SessionSearchHit['matchField'], string>>;
 
 
 /** The placeholder: what this palette searches. */
-export const SEARCH_PLACEHOLDER = 'Search sessions…';
+export const SEARCH_PLACEHOLDER = englishT('sessions.listSearchPlaceholder');
 /** The foot, when nothing is typed. */
-export const SEARCH_FOOT_IDLE = 'Recent sessions';
+export const SEARCH_FOOT_IDLE = englishT('sessions.listRecentSessions');
 /** The same, scoped to a folder. */
-export const searchFootIdleIn = (folder: string): string => `Recent sessions in ${folder}`;
+export const searchFootIdleIn = (folder: string, t: TranslateFn = englishT): string =>
+  t('sessions.listRecentIn', { folder });
 /** The placeholder, scoped to a folder. */
-export const searchPlaceholderIn = (folder: string): string => `Search in ${folder}…`;
+export const searchPlaceholderIn = (folder: string, t: TranslateFn = englishT): string =>
+  t('sessions.folderSearchInEllipsis', { folder });
 /** The scope chip's remove button, and the empty answer's way out of the folder. */
-export const SEARCH_SCOPE_REMOVE = 'Search everywhere';
-/** What the field's Backspace does to the scope, said in the foot while it is on. */
-export const SEARCH_SCOPE_HINT = '⌫ removes the folder';
+export const SEARCH_SCOPE_REMOVE = englishT('sessions.listSearchEverywhere');
 /** A scoped search that found nothing. */
-export const searchEmptyIn = (folder: string, q: string): string =>
-  q ? `No sessions in ${folder} match “${q}”.` : `No sessions in ${folder}.`;
+export const searchEmptyIn = (folder: string, q: string, t: TranslateFn = englishT): string =>
+  q ? t('sessions.listSearchEmptyMatchIn', { folder, query: q }) : t('sessions.listSearchEmptyIn', { folder });
 /** The foot, when something is. */
-export const SEARCH_FOOT_SEARCHING = 'Searching IDs, titles, messages, workspaces and tasks';
+export const SEARCH_FOOT_SEARCHING = englishT('sessions.listSearchFoot');
 /** The wiki palette's foot, before and after something is typed, and its empty answer. */
-export const WIKI_FOOT_IDLE = 'Type to search wiki entries';
-export const WIKI_FOOT_SEARCHING = 'Searching wiki entries';
-export const wikiEmpty = (q: string): string => `No wiki entries match “${q}”.`;
-export const wikiEmptyIn = (wiki: string, q: string): string => `No entries in ${wiki} match “${q}”.`;
+export const WIKI_FOOT_IDLE = englishT('sessions.listSearchWikiIdle');
+export const WIKI_FOOT_SEARCHING = englishT('sessions.listSearchWikiFoot');
+export const wikiEmpty = (q: string, t: TranslateFn = englishT): string => t('sessions.listSearchWikiEmpty', { query: q });
+export const wikiEmptyIn = (wiki: string, q: string, t: TranslateFn = englishT): string => t('sessions.listSearchWikiEmptyIn', { wiki, query: q });
+/** The palette's two groups. */
+export const WIKI_GROUP_DOCS = englishT('sessions.listSearchWikiGroupDocs');
+export const WIKI_GROUP_ENTRIES = englishT('sessions.listSearchWikiGroupEntries');
+/** How many sections show before "Show all". */
+export const WIKI_DOCS_FIRST = 5;
+/** The row that opens the rest of the sections in place: all of them, or as many as the server sends. */
+export const wikiShowAll = (sent: number, total: number, t: TranslateFn = englishT): string =>
+  sent < total
+    ? t('sessions.listSearchWikiShowTopSections', { sent: String(sent), total: String(total) })
+    : t('sessions.listSearchWikiShowAllSections', { total: String(total) });
 /** The foot once the wiki has answered. An answer is one page, so a full one is the top of what matches. */
-export const wikiFootFound = (n: number): string =>
-  n === 0 ? 'No results' : n >= WIKI_LIMITS.searchLimitMax ? `Top ${n} entries` : n === 1 ? '1 entry' : `${n} entries`;
+export const wikiFootFound = (entries: number, docs = { sent: 0, total: 0 }, t: TranslateFn = englishT): string =>
+  [
+    docs.sent < docs.total
+      ? t('sessions.listSearchWikiTopSections', { sent: String(docs.sent), total: String(docs.total) })
+      : docs.total > 0
+        ? t('sessions.listSearchWikiFoundSections', { count: docs.total })
+        : null,
+    entries >= WIKI_LIMITS.searchLimitMax
+      ? t('sessions.listSearchWikiTop', { count: String(entries) })
+      : entries > 0
+        ? t('sessions.listSearchWikiFound', { count: entries })
+        : null,
+  ].filter(Boolean).join(' · ') || t('sessions.listSearchWikiNoResults');
+/** The foot when the server left the documents out of the search: a path, or a query too short for them. */
+export const WIKI_FOOT_PATH = englishT('sessions.listSearchWikiFootPath');
+export const WIKI_FOOT_SHORT = englishT('sessions.listSearchWikiFootShort');
 /** A wiki search that failed, which is not one that found nothing, and its way to ask again. */
-export const WIKI_SEARCH_FAILED = 'Search failed';
-export const WIKI_SEARCH_RETRY = 'Retry';
+export const WIKI_SEARCH_FAILED = englishT('sessions.listSearchWikiFailed');
+export const WIKI_SEARCH_RETRY = englishT('common.retry');
 /** What the field's Backspace does to a wiki's chip. */
-export const WIKI_SCOPE_HINT = '⌫ searches all wikis';
+export const WIKI_SCOPE_HINT = englishT('sessions.listSearchWikiScopeHint');
 /** What a wiki row says when the entry is filed under no topic. */
-export const WIKI_ROW_NO_TOPIC = 'No topic';
+export const WIKI_ROW_NO_TOPIC = englishT('sessions.listSearchNoTopic');
 
 /**
  * Where a wiki row's click goes: the entry's own page, which takes its space as well as its id.
@@ -129,8 +156,63 @@ export function wikiRowHref(hit: WikiSearchRow): string {
     : '/wiki';
 }
 
+/** Where a document row's click goes: its section, on the document's page. */
+export const wikiDocHref = (hit: WikiDocSearchHit): string =>
+  `/wiki/${encodeURIComponent(hit.spaceSlug)}/d/${encodeURIComponent(hit.docSlug)}#sec-${encodeURIComponent(hit.sectionKey)}`;
+
 const WIKI_LIST_ID = 'ssearch-wiki-list';
 const wikiOptionId = (index: number): string => `${WIKI_LIST_ID}-${index}`;
+
+/** One section of a document: where it is, and the sentence that matched with the matches marked. */
+function WikiDocRow({
+  id,
+  hit,
+  q,
+  wiki,
+  active,
+  onHover,
+  onOpen,
+}: {
+  id: string;
+  hit: WikiDocSearchHit;
+  q: string;
+  wiki: string | null;
+  active: boolean;
+  onHover: () => void;
+  onOpen: () => void;
+}) {
+  return (
+    <div
+      id={id}
+      role="option"
+      aria-selected={active}
+      className={`ssearch-row${active ? ' active' : ''}`}
+      onMouseEnter={onHover}
+      onClick={onOpen}
+    >
+      <FileTextOutlined className="ssearch-doc" />
+      <div className="ssearch-body">
+        <div className="ssearch-title-line">
+          <span className="ssearch-title">
+            {hit.docTitle} <span className="ssearch-sep">›</span> {hit.sectionTitle}
+          </span>
+          {wiki && (
+            <span className="ssearch-wiki">
+              <BookOutlined /> {wiki}
+            </span>
+          )}
+        </div>
+        {hit.snippet && (
+          <div className="ssearch-snippet">
+            {splitHighlight(hit.snippet, q).map((seg, i) =>
+              seg.match ? <mark key={i}>{seg.text}</mark> : <span key={i}>{seg.text}</span>,
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 /** One wiki hit: the kind's mark, the title, its trust — then kind, topic and the anchor check. `wiki` names the wiki it
  *  is in, when the search spans more than one. */
@@ -149,6 +231,7 @@ function WikiRow({
   onHover: () => void;
   onOpen: () => void;
 }) {
+  const { t } = useLocale();
   const anchor = wikiAnchorMark({ anchorState: hit.anchorState, anchorCheckedRef: hit.anchorCheckedRef ?? null });
   return (
     <div
@@ -171,8 +254,8 @@ function WikiRow({
           )}
         </div>
         <div className="ssearch-meta">
-          <span className="ssearch-workspace">{wikiKindWord(hit.kind)}</span>
-          <span>{hit.topics?.[0] ?? WIKI_ROW_NO_TOPIC}</span>
+          <span className="ssearch-workspace">{wikiKindWord(hit.kind, t)}</span>
+          <span>{hit.topics?.[0] ?? t('sessions.listSearchNoTopic')}</span>
           {anchor && <WikiAnchorMark mark={anchor} />}
         </div>
       </div>
@@ -188,8 +271,9 @@ function WikiRow({
  * recents, which makes the same keystroke a fast session switcher.
  *
  * ⌘K LISTS SESSIONS ONLY. The wiki is searched by the same palette opened from the Wiki page's
- * search line (`openWikiSearch`), and then it lists entries only. Entries come from `/wiki/search`
- * (`wikiSearchQuery`) and are drawn by `WikiRow` rather than pushed through `SessionSearchHit`: a
+ * search line (`openWikiSearch`), and then it lists the documents' sections and the entries only. Both
+ * come from `/wiki/search` (`wikiSearchQuery`) and are drawn by rows of their own (`WikiDocRow`,
+ * `WikiRow`) rather than pushed through `SessionSearchHit`: a
  * wiki entry is not a session — the session shape has no room for a kind, a trust or a topic — and
  * a session hit's click goes to `/sessions/<id>`, which is not where an entry lives (design §6,
  * `GET /wiki/search`).
@@ -197,10 +281,13 @@ function WikiRow({
 export type SearchRow =
   | { key: string; kind: 'session'; hit: SessionSearchHit }
   | { key: string; kind: 'wiki'; hit: WikiSearchRow }
+  | { key: string; kind: 'doc'; hit: WikiDocSearchHit }
+  | { key: string; kind: 'more' }
   // What the wiki palette offers in place of results, reached by the arrows and Enter as a result is.
   | { key: string; kind: 'retry' }
   | { key: string; kind: 'widen' };
 export function SessionSearch() {
+  const { t, segments } = useLocale();
   const [open, setOpen] = useState(false);
   // What this opening searches: sessions (⌘K, the session column) or the wiki (the Wiki page).
   const [mode, setMode] = useState<'sessions' | 'wiki'>('sessions');
@@ -304,12 +391,19 @@ export function SessionSearch() {
   const chip = isWiki ? wikiScope : scope;
   const wikiAsked = isWiki && debounced.trim() !== '' && !wiki.isFetching;
   const wikiFailed = wikiAsked && wiki.isError;
-  const wikiNone = wikiAsked && wiki.isSuccess && wiki.data.hits.length === 0;
+  const wikiNone = wikiAsked && wiki.isSuccess && wiki.data.hits.length === 0 && !wiki.data.docs?.hits.length;
   // With one wiki there is nothing wider to search.
   const canWiden = wikiNone && wikiScope !== null && spaces.data?.length !== 1;
 
   const hits = useMemo(() => (isWiki ? [] : (search.data?.hits ?? [])), [isWiki, search.data]);
   const wikiHits = useMemo(() => (isWiki && !wikiFailed ? (wiki.data?.hits ?? []) : []), [isWiki, wikiFailed, wiki.data]);
+  const wikiDocs = isWiki && !wikiFailed ? wiki.data?.docs : undefined;
+  // Whether "Show all" has been taken for this answer.
+  const [allDocs, setAllDocs] = useState(false);
+  const docHits = useMemo(() => (allDocs ? wikiDocs?.hits : wikiDocs?.hits.slice(0, WIKI_DOCS_FIRST)) ?? [], [allDocs, wikiDocs]);
+  const moreDocs = wikiDocs !== undefined && docHits.length < wikiDocs.hits.length;
+  /** Where the entries start among the rows: past the documents and their "Show all". */
+  const entriesAt = docHits.length + (moreDocs ? 1 : 0);
   const rows = useMemo<SearchRow[]>(
     () =>
       isWiki
@@ -317,27 +411,36 @@ export function SessionSearch() {
           ? [{ key: 'retry', kind: 'retry' as const }]
           : canWiden
             ? [{ key: 'widen', kind: 'widen' as const }]
-            : wikiHits.map((hit) => ({ key: `wiki:${hit.id}`, hit, kind: 'wiki' as const }))
+            : [
+                ...docHits.map((hit) => ({ key: `doc:${wikiDocHref(hit)}`, hit, kind: 'doc' as const })),
+                ...(moreDocs ? [{ key: 'more', kind: 'more' as const }] : []),
+                ...wikiHits.map((hit) => ({ key: `wiki:${hit.id}`, hit, kind: 'wiki' as const })),
+              ]
         : hits.map((hit) => ({ key: `session:${hit.id}`, hit, kind: 'session' as const })),
-    [isWiki, wikiFailed, canWiden, wikiHits, hits],
+    [isWiki, wikiFailed, canWiden, docHits, moreDocs, wikiHits, hits],
   );
 
   // Any new result set re-homes the selection to the top; keeping the old index would leave the
   // highlight on an unrelated row.
-  useEffect(() => setActive(0), [search.data, wiki.data]);
+  useEffect(() => {
+    setActive(0);
+    setAllDocs(false);
+  }, [search.data, wiki.data]);
 
   const refetchWiki = wiki.refetch;
   const openRow = useCallback(
     (row: SearchRow | undefined) => {
       if (!row) return;
-      if (row.kind === 'retry' || row.kind === 'widen') {
+      if (row.kind === 'retry' || row.kind === 'widen' || row.kind === 'more') {
         if (row.kind === 'retry') void refetchWiki();
+        else if (row.kind === 'more') setAllDocs(true);
         else setWikiScope(null);
         inputRef.current?.focus();
         return;
       }
       setOpen(false);
-      if (row.kind === 'wiki') navigate(wikiRowHref(row.hit));
+      if (row.kind === 'doc') navigate(wikiDocHref(row.hit));
+      else if (row.kind === 'wiki') navigate(wikiRowHref(row.hit));
       else navigate(`/sessions/${encodeId(row.hit.id)}`);
     },
     [navigate, refetchWiki],
@@ -407,11 +510,11 @@ export function SessionSearch() {
           <span className="ssearch-scope">
             {isWiki ? <BookOutlined /> : <FolderOutlined />}
             <span className="ssearch-scope-name">{chip.name}</span>
-            <Tooltip content={isWiki ? WIKI_SEARCH_ALL_PLACEHOLDER : SEARCH_SCOPE_REMOVE} side="bottom">
+            <Tooltip content={isWiki ? t('wiki.searchAllPlaceholder') : t('sessions.listSearchEverywhere')} side="bottom">
               <button
                 type="button"
                 className="ssearch-scope-remove"
-                aria-label={isWiki ? WIKI_SEARCH_ALL_PLACEHOLDER : SEARCH_SCOPE_REMOVE}
+                aria-label={isWiki ? t('wiki.searchAllPlaceholder') : t('sessions.listSearchEverywhere')}
                 // Keeps the field's focus, whose blur would close the palette.
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={unscope}
@@ -428,12 +531,12 @@ export function SessionSearch() {
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={onInputKey}
           onBlur={onInputBlur}
-          placeholder={isWiki ? (wikiScope ? WIKI_SEARCH_PLACEHOLDER : WIKI_SEARCH_ALL_PLACEHOLDER) : scope ? searchPlaceholderIn(scope.name) : SEARCH_PLACEHOLDER}
+          placeholder={isWiki ? (wikiScope ? t('wiki.searchPlaceholder') : t('wiki.searchAllPlaceholder')) : scope ? searchPlaceholderIn(scope.name, t) : t('sessions.listSearchPlaceholder')}
           spellCheck={false}
           autoComplete="off"
           {...(isWiki && {
             role: 'combobox',
-            'aria-label': wikiScope ? `${WIKI_SEARCH_PLACEHOLDER}: ${wikiScope.name}` : WIKI_SEARCH_ALL_PLACEHOLDER,
+            'aria-label': wikiScope ? `${t('wiki.searchPlaceholder')}: ${wikiScope.name}` : t('wiki.searchAllPlaceholder'),
             'aria-expanded': rows.length > 0,
             'aria-controls': WIKI_LIST_ID,
             'aria-activedescendant': rows.length > 0 ? wikiOptionId(active) : undefined,
@@ -445,23 +548,65 @@ export function SessionSearch() {
       <div
         className="ssearch-list"
         ref={listRef}
-        {...(isWiki && { id: WIKI_LIST_ID, role: 'listbox', 'aria-label': WIKI_SEARCH_PLACEHOLDER })}
+        {...(isWiki && { id: WIKI_LIST_ID, role: 'listbox', 'aria-label': t('wiki.searchPlaceholder') })}
       >
-        {wikiHits.map((hit, i) => (
-          <WikiRow
-            key={hit.id}
-            id={wikiOptionId(i)}
-            hit={hit}
-            wiki={!wikiScope && hit.spaceSlug ? (wikiNames.get(hit.spaceSlug) ?? hit.spaceSlug) : null}
-            active={i === active}
-            onHover={() => setActive(i)}
-            onOpen={() => openRow(rows[i])}
-          />
-        ))}
-        {wikiNone && (
-          <div className="ssearch-empty">{wikiScope ? wikiEmptyIn(wikiScope.name, trimmed) : wikiEmpty(trimmed)}</div>
+        {docHits.length > 0 && (
+          <div role="group" aria-label={t('sessions.listSearchWikiGroupDocs')}>
+            <div className="ssearch-group" aria-hidden>
+              {t('sessions.listSearchWikiGroupDocs')} <span>{wikiDocs?.total}</span>
+            </div>
+            {docHits.map((hit, i) => (
+              <WikiDocRow
+                key={wikiDocHref(hit)}
+                id={wikiOptionId(i)}
+                hit={hit}
+                q={wiki.data?.q ?? trimmed}
+                wiki={wikiScope ? null : (wikiNames.get(hit.spaceSlug) ?? hit.spaceSlug)}
+                active={i === active}
+                onHover={() => setActive(i)}
+                onOpen={() => openRow(rows[i])}
+              />
+            ))}
+            {moreDocs && wikiDocs && (
+              <div
+                id={wikiOptionId(docHits.length)}
+                role="option"
+                aria-selected={active === docHits.length}
+                className={`ssearch-row ssearch-more${active === docHits.length ? ' active' : ''}`}
+                onMouseEnter={() => setActive(docHits.length)}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => openRow(rows[docHits.length])}
+              >
+                <DownOutlined /> {wikiShowAll(wikiDocs.hits.length, wikiDocs.total, t)}
+              </div>
+            )}
+          </div>
         )}
-        {wikiFailed && <div className="ssearch-empty ssearch-failed">{WIKI_SEARCH_FAILED}</div>}
+        {wikiHits.length > 0 && (
+          <div role="group" aria-label={t('sessions.listSearchWikiGroupEntries')}>
+            <div className="ssearch-group" aria-hidden>
+              {t('sessions.listSearchWikiGroupEntries')} <span>{wikiHits.length}</span>
+            </div>
+            {wikiHits.map((hit, i) => {
+              const at = entriesAt + i;
+              return (
+                <WikiRow
+                  key={hit.id}
+                  id={wikiOptionId(at)}
+                  hit={hit}
+                  wiki={!wikiScope && hit.spaceSlug ? (wikiNames.get(hit.spaceSlug) ?? hit.spaceSlug) : null}
+                  active={at === active}
+                  onHover={() => setActive(at)}
+                  onOpen={() => openRow(rows[at])}
+                />
+              );
+            })}
+          </div>
+        )}
+        {wikiNone && (
+          <div className="ssearch-empty">{wikiScope ? wikiEmptyIn(wikiScope.name, trimmed, t) : wikiEmpty(trimmed, t)}</div>
+        )}
+        {wikiFailed && <div className="ssearch-empty ssearch-failed">{t('sessions.listSearchWikiFailed')}</div>}
         {(wikiFailed || canWiden) && (
           <div
             id={wikiOptionId(0)}
@@ -471,29 +616,29 @@ export function SessionSearch() {
             onClick={() => openRow(rows[0])}
           >
             {wikiFailed ? <ReloadOutlined /> : <BookOutlined />}
-            {wikiFailed ? WIKI_SEARCH_RETRY : WIKI_SEARCH_ALL_PLACEHOLDER}
+            {wikiFailed ? t('common.retry') : t('wiki.searchAllPlaceholder')}
           </div>
         )}
         {!isWiki && hits.length === 0 && !search.isFetching && (
           <div className="ssearch-empty">
             {scope ? (
               <>
-                {searchEmptyIn(scope.name, trimmed)}
+                {searchEmptyIn(scope.name, trimmed, t)}
                 <button
                   type="button"
                   className="ssearch-empty-widen"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={unscope}
                 >
-                  {SEARCH_SCOPE_REMOVE}
+                  {t('sessions.listSearchEverywhere')}
                 </button>
               </>
-            ) : trimmed ? `No sessions match “${trimmed}”.` : 'No sessions yet.'}
+            ) : trimmed ? t('sessions.listSearchEmptyMatch', { query: trimmed }) : t('sessions.listSearchEmpty')}
           </div>
         )}
         {hits.map((hit, i) => {
-          const badge = scopeBadge(hit);
-          const matchLabel = MATCH_LABEL[hit.matchField];
+          const badge = scopeBadge(hit, t);
+          const matchKey = hit.matchField in MATCH_KEY ? MATCH_KEY[hit.matchField as keyof typeof MATCH_KEY] : undefined;
           const at = i;
           return (
             <div
@@ -510,9 +655,9 @@ export function SessionSearch() {
                 </div>
                 <div className="ssearch-meta">
                   {hit.agent?.name && <span className="ssearch-workspace">{hit.agent.name}</span>}
-                  <span>{statusLabel(hit)}</span>
+                  <span>{statusLabel(hit, null, null, null, t)}</span>
                   <SessionMarkChips marks={sessionMarks(hit)} />
-                  {matchLabel && <span className="ssearch-in">in {matchLabel}</span>}
+                  {matchKey && <span className="ssearch-in">{t(matchKey)}</span>}
                 </div>
                 {hit.snippet && hit.matchField !== 'title' && (
                   <div className="ssearch-snippet">
@@ -534,36 +679,37 @@ export function SessionSearch() {
         {tooShortForContent ? (
           <span className="ssearch-hint-warn">
             {isShort ? (
-              <>
-                Matching names only — type {missingChars} more character
-                {missingChars === 1 ? '' : 's'} to search message text.
-              </>
+              t('sessions.listSearchTypeMore', { count: missingChars })
             ) : (
-              <>
-                No exact match — matching names by word. Message text needs the exact phrase.
-              </>
+              t('sessions.listSearchByWord')
             )}
           </span>
         ) : (
           <span role={isWiki ? 'status' : undefined}>
             {isWiki
               ? !trimmed
-                ? WIKI_FOOT_IDLE
+                ? t('sessions.listSearchWikiIdle')
                 : wikiFailed
-                  ? WIKI_SEARCH_FAILED
+                  ? t('sessions.listSearchWikiFailed')
                   : wikiAsked
-                    ? wikiFootFound(wikiHits.length)
-                    : WIKI_FOOT_SEARCHING
+                    ? wikiDocs?.searched === false
+                      ? trimmed.includes('/') ? t('sessions.listSearchWikiFootPath') : t('sessions.listSearchWikiFootShort')
+                      : wikiFootFound(wikiHits.length, wikiDocs && { sent: wikiDocs.hits.length, total: wikiDocs.total }, t)
+                    : t('sessions.listSearchWikiFoot')
               : !trimmed
-                ? scope ? searchFootIdleIn(scope.name) : SEARCH_FOOT_IDLE
+                ? scope ? searchFootIdleIn(scope.name, t) : t('sessions.listRecentSessions')
                 : capped
-                  ? `Top ${hits.length} of ${total} matching sessions`
-                  : SEARCH_FOOT_SEARCHING}
+                  ? t('sessions.listSearchTop', { shown: String(hits.length), total: String(total) })
+                  : t('sessions.listSearchFoot')}
           </span>
         )}
         <span className="ssearch-keys">
-          {chip && <span className="ssearch-scope-hint">{isWiki ? WIKI_SCOPE_HINT : SEARCH_SCOPE_HINT}</span>}
-          <kbd>↑↓</kbd> navigate <kbd>↵</kbd> open <kbd>esc</kbd> close
+          {chip && <span className="ssearch-scope-hint">{isWiki ? t('sessions.listSearchWikiScopeHint') : t('sessions.listSearchRemoveHint')}</span>}
+          {renderSegments(segments('sessions.listSearchKeys'), {
+            0: (key) => <kbd>{key}</kbd>,
+            1: (key) => <kbd>{key}</kbd>,
+            2: (key) => <kbd>{key}</kbd>,
+          })}
         </span>
       </div>
     </Dialog>

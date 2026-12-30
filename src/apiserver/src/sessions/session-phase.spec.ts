@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import { SESSION_PHASES, SESSION_TURN_OUTCOMES, SESSION_WAITING_ON } from '@orbit/shared';
 
+import { noModelsRefusal } from '../providers/preset-overlay';
 import { ACCOUNT_PAUSED_ERROR_LIKE, HOLD_NOTICE_ERRORS, isHoldNotice } from '../queue/hold-notice';
 import { CLAUDE_REGION_ERROR_PREFIX } from '../runners/runner-region';
 import { STORED_STATUSES } from './session-state-legacy-fields.fixture';
@@ -226,6 +227,7 @@ test('a hold notice is exactly a sentence the claim clears', () => {
   for (const sentence of HOLD_NOTICE_ERRORS) assert.equal(isHoldNotice(sentence), true, sentence);
   assert.equal(isHoldNotice(ACCOUNT_PAUSED_ERROR_LIKE.replace('%', '2026-11-23T00:00:00.000Z')), true);
   assert.equal(isHoldNotice('provider "orbit-key" cannot run on codex'), true);
+  assert.equal(isHoldNotice(noModelsRefusal('orbit-key')), true);
   assert.equal(isHoldNotice(`${CLAUDE_REGION_ERROR_PREFIX}Claude is not offered in this region`), true);
   for (const leftover of [null, '', 'claude exited with code 1', 'Account paused', 'provider x cannot run on y']) {
     assert.equal(isHoldNotice(leftover), false, String(leftover));

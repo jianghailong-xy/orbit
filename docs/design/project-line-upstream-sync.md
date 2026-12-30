@@ -205,7 +205,7 @@ A `LAND_TASK` that ends `CONFLICT` at `MAIN_SYNC` (J-S2 paths ② and ③) opens
 | `integration_job_id` | The job that found the conflict. The hold joins through it to read `serial_key` and `phase` |
 | `session_id` | That job's session (a history reference) |
 | `dedupe_key` | `IMS:<serial_key>`: at most one OPEN line-sync item per line, enforced by the existing `project_open_item_open_dedupe_key` index (0278) |
-| `assignee` | As §4.2 of the contract assigns every integration item: the coordinator in an Automatic project, otherwise the owner (`NO_COORDINATOR`) |
+| `assignee` | The coordinator, always when it opens: it does not inherit the owner's hold on a task's item that the conflicting landing was handling (contract §4.7 H4). If the coordinator conversation has ended, the project pauses and the owner gets its Resume card, as for a task's exception |
 | Delivery and escalation | As every integration item: delivered to the coordinator's conversation as a turn (X-D4), or put in front of the owner when the owner holds it; escalates to the owner after `exceptionEscalationSeconds` (§4.6) |
 | Work session | Never offered to a task's work session (§4.2 below) |
 | `title` | `Merge conflict: syncing <upstream> into the project branch`, in `integrationItemTitle`'s pattern |
@@ -232,13 +232,12 @@ If <upstream> is about to change these files itself, you can close this item ins
 reason). The next waiting landing then tries the sync again, and if it still conflicts, this item comes back.
 ```
 
-Doors (`open-item-doors.ts`): a new source job, `LINE_SYNC`, with two cells.
+Doors (`open-item-doors.ts`): a new source job, `LINE_SYNC`, with one cell.
 
 - CONFLICT × COORDINATOR: open the coordinator conversation, `ask_owner`, `task_create` (non-resolving: the landing
-  resolves the item), `open_item_resolve`, `open_item_hand_over`, open the landing.
-- CONFLICT × OWNER: ask the coordinator again, `task_create`, `open_item_resolve`, open the landing.
+  resolves the item), `open_item_resolve`, open the landing. The item is never the owner's, so there is no OWNER cell.
 
-The cells hold no `task_reopen`, `task_comment`, task cancel or `integration_retry`: there is no task to act on.
+The cell holds no `task_reopen`, `task_comment`, task cancel or `integration_retry`: there is no task to act on.
 `sourceJobForOpenItem` maps a task-less `INTEGRATION_CONFLICT` whose phase is `MAIN_SYNC` to `LINE_SYNC`.
 
 ### 4.2 The conflicted landing is held, not failed

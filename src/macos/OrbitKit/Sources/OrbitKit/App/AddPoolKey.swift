@@ -29,26 +29,45 @@ public enum AddPoolKey {
         }
     }
 
-    public static let title = "Add a key"
-    public static let continueLabel = "Continue"
-    public static let cancel = "Cancel"
-    public static let submit = "Add key"
-    public static let done = "Done"
-    public static let close = "Close"
-    public static let addAnother = "Add another key"
-    public static let consentNext = "Next: name it, paste it, and set what the others may spend on it."
-    public static let formLead = "Name it, paste it, and set what the others may spend on it."
-    public static let name = "Name"
-    public static let key = "Key"
-    public static let limit = "Limit"
+    public static func title(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolAddAKey) }
+    public static func continueLabel(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolContinue) }
+    public static func cancel(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Common.cancel) }
+    public static func submit(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolAddKeyButton) }
+    public static func done(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Common.done) }
+    public static func close(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Common.close) }
+    public static func addAnother(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolAddAnotherKey) }
+    public static func consentNext(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolAddKeyConsentNext) }
+    public static func formLead(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolAddKeyFormLead) }
+    public static func name(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.name) }
+    public static func key(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersKeyHeader) }
+    public static func limit(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolLimitLabel) }
+    public static func limitSuffix(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolLimitSuffix) }
+    public static func noLimit(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolNoLimit) }
+    public static func leadPrefix(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolAddKeyLeadNativePrefix) }
+    public static func keyHintPrefix(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolKeyFieldHintPrefix) }
+    public static func keyHintSuffix(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolKeyFieldHintSuffix) }
+    public static func doneDetail(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolAddKeyDoneDetail) }
+
+    public static let title = title(OrbitL10n(.en))
+    public static let continueLabel = continueLabel(OrbitL10n(.en))
+    public static let cancel = cancel(OrbitL10n(.en))
+    public static let submit = submit(OrbitL10n(.en))
+    public static let done = done(OrbitL10n(.en))
+    public static let close = close(OrbitL10n(.en))
+    public static let addAnother = addAnother(OrbitL10n(.en))
+    public static let consentNext = consentNext(OrbitL10n(.en))
+    public static let formLead = formLead(OrbitL10n(.en))
+    public static let name = name(OrbitL10n(.en))
+    public static let key = key(OrbitL10n(.en))
+    public static let limit = limit(OrbitL10n(.en))
     public static let limitPrefix = "$"
-    public static let limitSuffix = "a month"
-    public static let noLimit = "No limit"
+    public static let limitSuffix = limitSuffix(OrbitL10n(.en))
+    public static let noLimit = noLimit(OrbitL10n(.en))
     public static let keyPlaceholder = "sk-…"
 
     /// The lead, as two runs — the pool's name is set in bold. The web dialog carries the name in its
     /// title ("Add a key to Team Codex") and says "this pool" here; a sheet's bar has room for less.
-    public static let leadPrefix = "Paste an OpenAI API key to put in "
+    public static let leadPrefix = leadPrefix(OrbitL10n(.en))
 
     /// One of the three things putting a key in means: a bold claim, then what follows from it.
     public struct Fact: Equatable, Sendable {
@@ -56,56 +75,65 @@ public enum AddPoolKey {
         public let rest: String
     }
 
-    public static func facts(_ pool: SharedPool) -> [Fact] {
-        let n = pool.people.count
-        return [
-            Fact(lead: "Everyone in \(pool.label) can run sessions on it",
-                 rest: " — \(n) \(n == 1 ? "person" : "people"). Their sessions spend this key’s budget."),
-            Fact(lead: "The key stays on the Orbit server.",
-                 rest: " It never goes to a runner — runners get a session token, not the key — and nobody in the pool sees it or its full value."),
-            Fact(lead: "Take it out, or replace it, any time.",
-                 rest: " Its usage shows on the pool’s page for everyone in it."),
+    public static func facts(_ pool: SharedPool, l10n: OrbitL10n = OrbitL10n(.en)) -> [Fact] {
+        [
+            Fact(lead: l10n.t(OrbitL10n.Settings.poolAddKeyFactEveryoneLead, ["label": .text(pool.label)]),
+                 rest: l10n.t(OrbitL10n.Settings.poolAddKeyFactEveryoneRest, ["count": .number(pool.people.count)])),
+            Fact(lead: l10n.t(OrbitL10n.Settings.poolAddKeyFactServerLead),
+                 rest: l10n.t(OrbitL10n.Settings.poolAddKeyFactServerRest)),
+            Fact(lead: l10n.t(OrbitL10n.Settings.poolAddKeyFactTakeOutLead),
+                 rest: l10n.t(OrbitL10n.Settings.poolAddKeyFactTakeOutRestNative)),
         ]
     }
 
     /// The warning that stays: a key isn't to be passed on, and its contributor answers for it.
-    public static let risk = Fact(
-        lead: "Keys can’t be resold.",
-        rest: " Everything run with this key is billed to its account, and the person who adds it is responsible for it.")
+    public static func risk(_ l10n: OrbitL10n) -> Fact {
+        Fact(lead: l10n.t(OrbitL10n.Settings.poolAddKeyRiskLead),
+             rest: l10n.t(OrbitL10n.Settings.poolAddKeyRiskRest))
+    }
+    public static let risk = risk(OrbitL10n(.en))
 
     /// The Key field's note, around the fingerprint the pool will show for what is typed.
-    public static let keyHintPrefix = "Checked once, then only its fingerprint ("
-    public static let keyHintSuffix = ") is shown — the key itself stays on the Orbit server."
+    public static let keyHintPrefix = keyHintPrefix(OrbitL10n(.en))
+    public static let keyHintSuffix = keyHintSuffix(OrbitL10n(.en))
 
-    public static func limitHint(_ pool: SharedPool) -> String {
-        "Others in \(pool.label) can spend up to this on the key each month. Your own sessions aren’t limited by it."
+    public static func limitHint(_ pool: SharedPool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.poolLimitHint, ["label": .text(pool.label)])
     }
 
     /// "wikova-org-1 is in Team Codex".
-    public static func doneTitle(label: String, pool: SharedPool) -> String { "\(label) is in \(pool.label)" }
-    public static let doneDetail = " · ready for the next session. Only you and the pool’s admins can replace it."
+    public static func doneTitle(label: String, pool: SharedPool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.poolAddKeyDoneTitle, ["label": .text(label), "pool": .text(pool.label)])
+    }
+    public static let doneDetail = doneDetail(OrbitL10n(.en))
     /// The key's row as the pool now lists it.
-    public static func doneRow(me: String, fingerprint: String) -> String {
-        "\(me) · \(fingerprint) · only its fingerprint is ever shown"
+    public static func doneRow(me: String, fingerprint: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.poolAddKeyDoneRow, ["name": .text(me), "fingerprint": .text(fingerprint)])
     }
 
-    public static func duplicateTitle(_ pool: SharedPool) -> String { "This key is already in \(pool.label)" }
-    public static func duplicateDetail(_ by: AddedBy) -> String {
-        "\(by.you ? "You" : by.name ?? "Someone") added it. The same key twice doesn’t add budget — add a different one."
+    public static func duplicateTitle(_ pool: SharedPool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.poolAddKeyDupTitle, ["pool": .text(pool.label)])
+    }
+    public static func duplicateDetail(_ by: AddedBy, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let who = by.you ? l10n.t(OrbitL10n.Settings.poolYouCap) : (by.name ?? l10n.t(OrbitL10n.Settings.poolSomeone))
+        return l10n.t(OrbitL10n.Settings.poolAddKeyDupDetail, ["who": .text(who)])
     }
 
     // MARK: replacing a key OpenAI refused
 
-    public static func replaceTitle(_ key: SharedPoolKey) -> String { "Replace \(key.label)" }
-    public static func replaceLead(_ key: SharedPoolKey) -> String {
-        "OpenAI rejected \(key.fingerprint). Paste a working key to put \(key.label) back in the pool."
+    public static func replaceTitle(_ key: SharedPoolKey, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.poolReplaceKeyTitle, ["label": .text(key.label)])
     }
-    public static func replaced(_ key: SharedPoolKey, in pool: SharedPool) -> String {
-        "\(key.label) is back in \(pool.label)"
+    public static func replaceLead(_ key: SharedPoolKey, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.poolReplaceKeyLead, ["fingerprint": .text(key.fingerprint), "label": .text(key.label)])
+    }
+    public static func replaced(_ key: SharedPoolKey, in pool: SharedPool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.poolReplaceKeyDone, ["label": .text(key.label), "pool": .text(pool.label)])
     }
     /// A replacement that is some other key of the pool's already.
-    public static func replaceDuplicate(_ by: AddedBy, pool: SharedPool) -> String {
-        "This key is already in \(pool.label) — \(by.you ? "you" : by.name ?? "Someone") added it."
+    public static func replaceDuplicate(_ by: AddedBy, pool: SharedPool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let who = by.you ? l10n.t(OrbitL10n.Settings.poolYou) : (by.name ?? l10n.t(OrbitL10n.Settings.poolSomeone))
+        return l10n.t(OrbitL10n.Settings.poolReplaceKeyDup, ["pool": .text(pool.label), "who": .text(who)])
     }
 
     // MARK: working it out

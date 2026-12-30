@@ -27,6 +27,7 @@ import OrbitKit
 /// as the receipt's is, so a recycled row cannot dismiss it. Web parity: `OwnerAnswerLine.tsx`, every
 /// word from OrbitKit's `OwnerAnswerCard`, which `OwnerAnswerCopyParityTests` holds to the web's.
 struct OwnerAnswerLineView: View {
+    @Environment(\.l10n) private var l10n
     @Environment(\.openOwnerAnswer) private var openTold
     @Environment(\.answeredQuestions) private var answered
     let card: OwnerAnswer
@@ -44,7 +45,7 @@ struct OwnerAnswerLineView: View {
             // place on a tap — no sheet — and keeps the words this turn told the coordinator folded
             // at its foot.
             CoordinatorQuestionRecordView(record: record, queued: queued && !undelivered,
-                                          notice: undelivered ? OwnerAnswerCard.undelivered : nil)
+                                          notice: undelivered ? l10n.t(OrbitL10n.Sessions.ownerAnswerUndelivered) : nil)
         } else {
             line
         }
@@ -55,7 +56,7 @@ struct OwnerAnswerLineView: View {
             Button { openTold(OwnerAnswerTold(card: card, text: text)) } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "arrow.right").accessibilityHidden(true)
-                    Text(OwnerAnswerCard.line(card)).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(OwnerAnswerCard.line(card, l10n: l10n)).lineLimit(2).multilineTextAlignment(.leading)
                     Image(systemName: "chevron.right").font(.orbitMeta.weight(.semibold))
                 }
                 .font(.orbitLabel)
@@ -73,15 +74,15 @@ struct OwnerAnswerLineView: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .accessibilityHint("Opens what the coordinator was told")
+            .accessibilityHint(l10n.t(OrbitL10n.Sessions.ownerAnswerOpens))
             if undelivered {
                 // Amber, not red: the turn was handed to a session that has not confirmed it.
-                Text(OwnerAnswerCard.undelivered).font(.orbitMeta).foregroundStyle(.orange)
+                Text(l10n.t(OrbitL10n.Sessions.ownerAnswerUndelivered)).font(.orbitMeta).foregroundStyle(.orange)
             }
             if let onCancelQueued {
                 HStack(spacing: 8) {
                     QueuedWord()
-                    Button("Cancel") { onCancelQueued() }
+                    Button(l10n.t(OrbitL10n.Sessions.ownerRequestCancel)) { onCancelQueued() }
                         .buttonStyle(.plain)
                         .font(.orbitMeta)
                         .foregroundStyle(.tint)
@@ -138,6 +139,7 @@ extension EnvironmentValues {
 
 /// What the coordinator was told: the line it was sent as, then the words verbatim.
 struct OwnerAnswerSheet: View {
+    @Environment(\.l10n) private var l10n
     @Environment(\.dismiss) private var dismiss
     let told: OwnerAnswerTold
 
@@ -145,7 +147,7 @@ struct OwnerAnswerSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
-                    Text(OwnerAnswerCard.line(told.card))
+                    Text(OwnerAnswerCard.line(told.card, l10n: l10n))
                         .font(.orbitLabel).foregroundStyle(.secondary)
                     Text(told.text)
                         .font(.orbitMono)
@@ -156,13 +158,13 @@ struct OwnerAnswerSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
             }
-            .navigationTitle(OwnerAnswerCard.told)
+            .navigationTitle(l10n.t(OrbitL10n.Sessions.ownerAnswerTold))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Close", systemImage: "xmark") { dismiss() }
+                    Button(l10n.t(OrbitL10n.Common.close), systemImage: "xmark") { dismiss() }
                         .labelStyle(.iconOnly)
                 }
             }

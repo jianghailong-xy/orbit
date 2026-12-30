@@ -16,6 +16,10 @@ import type { LandingPullRequestView } from './pull-request-landing';
 import type { ProjectStartRequest, ProjectStartSettingKey, ProjectStartSettings } from './project-start';
 import type { DoneRequest } from './project-done';
 import type { OwnerCardTranslation } from './translation';
+import { t as englishT } from './i18n/generated/en.js';
+import type { createTranslator } from './i18n/generated/keys.js';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** Where this project's finished tasks land: straight onto main, or onto a branch of its own. */
 export type IntegrationLine = 'MAIN' | 'PROJECT_BRANCH';
@@ -215,6 +219,14 @@ export interface ProjectListActiveCandidate<Instant = string> {
   stepProgress?: { completed: number; total: number } | null;
   quiet: boolean;
   quietSeconds: number | null;
+  /** 1-based FIFO position among `QUEUED_TO_LAND` candidates sharing `serialKey`. */
+  queuePosition?: number | null;
+  /** Total `QUEUED_TO_LAND` candidates sharing `serialKey`. */
+  queueLength?: number | null;
+  /** Authority that placed this candidate in `QUEUED_TO_LAND`. */
+  queuedBy?: 'OWNER' | 'AUTOMATIC' | 'INHERITED_OWNER_APPROVAL' | null;
+  /** True when the platform fast-carried this candidate onto a moved base. */
+  fastCarried?: boolean;
 }
 
 /** One task's current `LAND_TASK` on the project's integration view (§2.7a). */
@@ -1036,6 +1048,7 @@ export type OpenItemKind =
   | 'INTEGRATION_CHECK_FAILED'
   | 'INTEGRATION_ERROR'
   | 'TASK_FAILED'
+  | 'CHECK_UNAVAILABLE'
   | 'PROMOTION_APPROVAL'
   | 'COORDINATOR_QUESTION'
   | 'FUSE_PAUSED'
@@ -1071,6 +1084,7 @@ export const COORDINATOR_LEAD_KINDS = [
   'INTEGRATION_CHECK_FAILED',
   'INTEGRATION_ERROR',
   'TASK_FAILED',
+  'CHECK_UNAVAILABLE',
   'DELIVERY_REVIEW',
   'LANDING_UNOBSERVED',
 ] as const;
@@ -1110,12 +1124,13 @@ export type OpenItemDeliveryState =
  * the card draws what it is given.
  */
 export type OpenItemAction =
+  | 'RERUN_CHECK'
+  | 'EDIT_CHECK'
   | 'REVIEW'
   | 'OPEN_COORDINATOR'
   | 'OPEN_TASK_SESSION'
   | 'RETRY'
   | 'CANCEL_TASK'
-  | 'ASK_COORDINATOR_AGAIN'
   | 'RESUME'
   | 'ANSWER'
   | 'OPEN_LANDING'
@@ -1435,8 +1450,6 @@ export interface ProjectOpenItemRow<Instant = string> {
   handling?: OpenItemHandling<Instant> | null;
   /** How it ended — only on a row of `settled`, and null on every open one. */
   outcome?: OpenItemOutcome<Instant> | null;
-  /** The coordinator's explanation when it deliberately handed the item to the owner. */
-  handoverNote?: string | null;
   /** "Chat about this": where the item's handling stands, and whether a message about it can reach
    *  the project's coordinator conversation. Absent from a server that predates it. */
   chat?: OpenItemChat | null;
@@ -1444,42 +1457,6 @@ export interface ProjectOpenItemRow<Instant = string> {
    *  still holds it or handed it back; null for an item never offered to one, and absent from a
    *  server that predates it. */
   workSession?: OpenItemWorkSession<Instant> | null;
-  /** Whether the project's coordinator can be neither asked again nor messaged right now, as the
-   *  server read it with the list. An escalated item's heading says so ("the coordinator can’t take
-   *  messages") instead of "no one acted on this", because its doors already say it. Absent from a
-   *  server that predates it, which reads as false. */
-  coordinatorUnreachable?: boolean;
-  /** Platform Dead-Man's Switch trigger metadata (Agent-First Landing §8.2, R6): present on an
-   *  escalated item that surfaced to OWNER because the coordinator failed, ended, was deleted,
-   *  its runner was offline >15m, or it had zero turns/tool activity past the account liveness
-   *  window. */
-  deadMansSwitch?: DeadMansSwitchEscalation<Instant> | null;
-  /** Coordinator health reason code recorded when the Platform Dead-Man's Switch triggered. */
-  coordinatorHealthReason?: CoordinatorHealthReason | null;
-  /** Human-readable coordinator health reason sentence for owner Needs-you surfaces and alerts. */
-  coordinatorHealthDetail?: string | null;
-}
-
-/**
- * Why the G3 Platform Dead-Man's Switch escalated an open coordinator item to the account owner
- * (Agent-First Landing §8.2, R6).
- */
-export const COORDINATOR_HEALTH_REASONS = [
-  'NO_COORDINATOR',
-  'COORDINATOR_SESSION_DELETED',
-  'COORDINATOR_SESSION_FAILED',
-  'COORDINATOR_SESSION_ENDED',
-  'COORDINATOR_RUNNER_OFFLINE',
-  'COORDINATOR_IDLE_NO_ACTIVITY',
-] as const;
-export type CoordinatorHealthReason = (typeof COORDINATOR_HEALTH_REASONS)[number];
-
-/** Durable metadata written onto an open item when the Platform Dead-Man's Switch triggers. */
-export interface DeadMansSwitchEscalation<Instant = string> {
-  reason: CoordinatorHealthReason;
-  detail: string;
-  livenessWindowSeconds: number;
-  triggeredAt: Instant;
 }
 
 /**
@@ -1526,6 +1503,8 @@ export interface TaskSignInHold {
   runnerId: string;
   /** The runner as it is named to people: its display name, else its name. */
   runnerName: string;
+  /** What to say in place of "Claude Code is signed out on mac": in a team, whose sign-in there the task waits for. */
+  reason?: string;
 }
 
 /**
@@ -2260,10 +2239,6 @@ export interface SessionOwnerItem<Instant = string> {
    * repository bound.
    */
   mainBranch?: string | null;
-  /** Coordinator health reason code when surfaced by the G3 Platform Dead-Man's Switch (§8.2). */
-  coordinatorHealthReason?: CoordinatorHealthReason;
-  /** Human-readable coordinator health reason sentence when surfaced by the Dead-Man's Switch. */
-  coordinatorHealthDetail?: string;
 }
 
 /**
@@ -2300,7 +2275,7 @@ export type SessionWaitingKind =
  * that asked for them and on the target project's coordinator (`taskMoves`). A group is one
  * session's moves from one project into another; the row counts groups but says the moves.
  */
-export type SessionOwnerRequestKind = 'DECISION' | 'SECRET' | 'MANUAL_STEP' | 'CONFIRM' | 'WIKI_CREATE';
+export type SessionOwnerRequestKind = 'DECISION' | 'SECRET' | 'MANUAL_STEP' | 'CONFIRM' | 'WIKI_CREATE' | 'PUBLIC_PREVIEW';
 
 /** One open owner request on the session that asked it, oldest first. */
 export interface SessionOwnerRequest<Instant = string> {
@@ -2328,18 +2303,29 @@ export interface SessionTaskMoveGroup<Instant = string> {
 }
 
 /** The row's word for an open owner request of one kind. */
-export const OWNER_REQUEST_ROW_WORDS: Readonly<Record<SessionOwnerRequestKind, string>> = {
-  DECISION: 'Decision for you',
-  SECRET: 'Key needed',
-  MANUAL_STEP: 'Steps for you',
-  CONFIRM: 'Confirm for you',
+const OWNER_REQUEST_ROW_KEYS = {
+  DECISION: 'sessions.lineDecisionForYou',
+  SECRET: 'sessions.lineKeyNeeded',
+  MANUAL_STEP: 'sessions.lineStepsForYou',
+  CONFIRM: 'sessions.lineConfirmForYou',
   // An agent asking for a wiki (4424f65ed): the card's own action, "Create wiki".
-  WIKI_CREATE: 'Create wiki',
+  WIKI_CREATE: 'sessions.lineCreateWiki',
+  PUBLIC_PREVIEW: 'sessions.linePublicPreview',
+} as const satisfies Readonly<Record<SessionOwnerRequestKind, string>>;
+
+/** {@link OWNER_REQUEST_ROW_KEYS} in English. */
+export const OWNER_REQUEST_ROW_WORDS: Readonly<Record<SessionOwnerRequestKind, string>> = {
+  DECISION: englishT(OWNER_REQUEST_ROW_KEYS.DECISION),
+  SECRET: englishT(OWNER_REQUEST_ROW_KEYS.SECRET),
+  MANUAL_STEP: englishT(OWNER_REQUEST_ROW_KEYS.MANUAL_STEP),
+  CONFIRM: englishT(OWNER_REQUEST_ROW_KEYS.CONFIRM),
+  WIKI_CREATE: englishT(OWNER_REQUEST_ROW_KEYS.WIKI_CREATE),
+  PUBLIC_PREVIEW: englishT(OWNER_REQUEST_ROW_KEYS.PUBLIC_PREVIEW),
 };
 
 /** The row's word for `moves` waiting task moves. */
-export function taskMovesRowWord(moves: number): string {
-  return moves === 1 ? 'Approve task move' : `Approve ${moves} task moves`;
+export function taskMovesRowWord(moves: number, t: TranslateFn = englishT): string {
+  return t('projects.projectApproveTaskMoves', { count: moves });
 }
 
 /**
@@ -2350,14 +2336,14 @@ export function ownerRequestRowWord(row: {
   waitingKind?: SessionWaitingKind | null;
   ownerRequests?: ReadonlyArray<{ kind: SessionOwnerRequestKind }>;
   taskMoves?: ReadonlyArray<{ count: number }>;
-}): string | null {
+}, t: TranslateFn = englishT): string | null {
   if (row.waitingKind === 'OWNER_REQUEST') {
     const kind = row.ownerRequests?.[0]?.kind;
-    return kind ? OWNER_REQUEST_ROW_WORDS[kind] : null;
+    return kind ? t(OWNER_REQUEST_ROW_KEYS[kind]) : null;
   }
   if (row.waitingKind === 'MOVE_REQUEST') {
     const moves = (row.taskMoves ?? []).reduce((sum, group) => sum + group.count, 0);
-    return moves > 0 ? taskMovesRowWord(moves) : null;
+    return moves > 0 ? taskMovesRowWord(moves, t) : null;
   }
   return null;
 }

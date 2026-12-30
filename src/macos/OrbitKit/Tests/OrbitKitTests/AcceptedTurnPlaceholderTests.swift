@@ -556,7 +556,7 @@ final class AcceptedTurnPlaceholderTests: XCTestCase {
             attachments: [QueuedTurnInfo.Attachment(id: "a", mimeType: "image/png")],
             openItemDelivery: .object([:]), ownerAnswer: .object([:]), coordinatorDelivery: .object([:]),
             taskStart: .object([:]), projectStarted: .object([:]),
-            sessionMessage: .object([:]), externalSender: .object([:]), sessionReplies: .array([]), authoredByOrbit: true,
+            sessionMessage: .object([:]), externalSender: .object([:]), repliedTo: .string("q"), sessionReplies: .array([]), authoredByOrbit: true,
             confirmationReviewRequest: .object([:]), confirmationReturn: .object([:]), confirmationAnswers: .object([:]),
             evidenceReview: .object([:]), evidenceSendBack: .object([:]),
             runQuestion: .object([:]), runNotice: .object([:]), taskFailure: .object([:]), sessionOpening: .object([:]),

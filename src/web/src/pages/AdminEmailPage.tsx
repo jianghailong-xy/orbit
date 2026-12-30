@@ -1,5 +1,6 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState, type FormEvent } from 'react';
+import { formatUiDate, type UiLanguage } from '@orbit/shared';
 import { api } from '../api';
 import { SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from '../components/settings';
 import { Badge } from '../components/ui/Badge';
@@ -7,6 +8,7 @@ import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Spinner } from '../components/ui/Spinner';
 import { Switch } from '../components/ui/Switch';
+import { englishTranslator, renderSegments, useLocale, type Translator } from '../lib/locale';
 import { useToast } from '../lib/toast';
 import { Tooltip } from '../components/ui/Tooltip';
 
@@ -30,28 +32,30 @@ export interface EmailSettings {
 /** `POST /admin/email/test`: what Resend answered. */
 type TestResult = { ok: true; to: string; resendId: string } | { ok: false; to: string; status: number | null; error: string };
 
-export const EMAIL_SETTINGS_TITLE = 'Outgoing email';
+export const EMAIL_SETTINGS_TITLE = englishTranslator.t('admin.emailOutgoingTitle');
 export const RESEND_KEYS_URL = 'https://resend.com/api-keys';
-export const KEY_UNREADABLE_WARNING =
-  "The saved API key can't be decrypted (PROVIDER_SECRET_KEY changed). Paste it again — sending is paused until you do.";
+export const KEY_UNREADABLE_WARNING = englishTranslator.t('admin.emailKeyUnreadableWarning');
 
 /** What the card says while it is Off and something besides the key's readability is missing. */
-export function missingSentence(missing: EmailMissing[]): string | null {
-  const things = [missing.includes('API_KEY') && 'a Resend API key', missing.includes('FROM') && 'a From address'].filter(Boolean);
-  if (things.length > 0) return `Add ${things.join(' and ')} to send email.`;
-  if (missing.includes('SWITCH')) return 'Turn on Send email from this deployment to send email.';
+export function missingSentence(missing: EmailMissing[], t: Translator['t'] = englishTranslator.t): string | null {
+  const hasKey = missing.includes('API_KEY');
+  const hasFrom = missing.includes('FROM');
+  if (hasKey && hasFrom) return t('admin.emailMissingBoth');
+  if (hasKey) return t('admin.emailMissingApiKey');
+  if (hasFrom) return t('admin.emailMissingFrom');
+  if (missing.includes('SWITCH')) return t('admin.emailMissingSwitch');
   return null;
 }
 
-export function testResultText(result: TestResult): string {
-  if (result.ok) return `Test email sent to ${result.to} — Resend id ${result.resendId}`;
-  if (result.status === null) return `Couldn't send the test email: ${result.error}`;
-  return `Couldn't send the test email: Resend answered ${result.status} — ${result.error}`;
+export function testResultText(result: TestResult, t: Translator['t'] = englishTranslator.t): string {
+  if (result.ok) return t('admin.emailTestSent', { to: result.to, resendId: result.resendId });
+  if (result.status === null) return t('admin.emailTestFailed', { error: result.error });
+  return t('admin.emailTestFailedStatus', { status: String(result.status), error: result.error });
 }
 
 /** An attempt's time, to the minute: "Nov 11, 2026, 4:21 AM". */
-export const attemptTime = (iso: string): string =>
-  new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+export const attemptTime = (iso: string, locale: UiLanguage = 'en'): string =>
+  formatUiDate(new Date(iso), locale, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 export const emailSettingsQuery = () =>
   queryOptions({
@@ -67,6 +71,7 @@ export const emailSettingsQuery = () =>
  * saved setting to the administrator and shows what Resend answered.
  */
 export function AdminEmailPage() {
+  const { t, segments, resolved } = useLocale();
   const message = useToast();
   const qc = useQueryClient();
   const saved = useQuery(emailSettingsQuery());
@@ -83,9 +88,9 @@ export function AdminEmailPage() {
       qc.setQueryData(emailSettingsQuery().queryKey, settings);
       setDraft({});
       setApiKey('');
-      message.success('Email settings saved');
+      message.success(t('admin.emailSaveSuccess'));
     },
-    onError: (e: Error) => message.error("Couldn't save the email settings", e.message),
+    onError: (e: Error) => message.error(t('admin.emailSaveError'), e.message),
   });
   const sendTest = useMutation({
     mutationFn: () => api<TestResult>('/admin/email/test', { method: 'POST' }),
@@ -104,9 +109,9 @@ export function AdminEmailPage() {
   if (saved.isError) {
     return (
       <div className="settings-page">
-        <SettingsHeader title="Email" />
+        <SettingsHeader title={t('admin.navEmail')} />
         <p className="admin-signin-error" role="alert">
-          Couldn’t load the email settings: {saved.error.message}
+          {t('admin.emailLoadError', { error: saved.error.message })}
         </p>
       </div>
     );
@@ -123,7 +128,7 @@ export function AdminEmailPage() {
     || replyTo.trim() !== settings.replyTo
     || welcomeEnabled !== settings.welcomeEnabled
     || apiKey.trim() !== '';
-  const offNote = settings.on ? null : missingSentence(settings.missing);
+  const offNote = settings.on ? null : missingSentence(settings.missing, t);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -139,33 +144,32 @@ export function AdminEmailPage() {
 
   return (
     <form className="settings-page admin-form" onSubmit={submit} aria-labelledby={ids.title}>
-      <SettingsHeader title="Email" description="Email this server sends, through Resend." />
+      <SettingsHeader title={t('admin.navEmail')} description={t('admin.emailDesc')} />
       {settings.apiKeyUnreadable && (
         <div className="admin-email-result admin-email-result-error" role="alert">
-          {KEY_UNREADABLE_WARNING}
+          {t('admin.emailKeyUnreadableWarning')}
         </div>
       )}
       <SettingsSection
-        title={<span id={ids.title}>{EMAIL_SETTINGS_TITLE}</span>}
+        title={<span id={ids.title}>{t('admin.emailOutgoingTitle')}</span>}
         description={offNote ?? undefined}
-        action={<Badge tone={settings.on ? 'success' : 'default'}>{settings.on ? 'On' : 'Off'}</Badge>}
+        action={<Badge tone={settings.on ? 'success' : 'default'}>{settings.on ? t('common.on') : t('common.off')}</Badge>}
       >
         <SettingsCard>
           <SettingsRow
-            title={<span id={ids.enabled}>Send email from this deployment</span>}
-            description="Nothing is sent while this is off."
+            title={<span id={ids.enabled}>{t('admin.emailEnableLabel')}</span>}
+            description={t('admin.emailEnableDesc')}
             control={<Switch aria-labelledby={ids.enabled} checked={enabled} onCheckedChange={(value) => setDraft((d) => ({ ...d, enabled: value }))} />}
           />
           <SettingsRow
-            title={<label htmlFor={ids.key}>Resend API key</label>}
-            description={
-              <>
-                A key with sending access is enough. It is never shown again; leave this empty to keep it.{' '}
+            title={<label htmlFor={ids.key}>{t('admin.emailResendKeyLabel')}</label>}
+            description={renderSegments(segments('admin.emailResendKeyDesc'), {
+              0: (children) => (
                 <a href={RESEND_KEYS_URL} target="_blank" rel="noreferrer">
-                  Create a key in Resend
+                  {children}
                 </a>
-              </>
-            }
+              ),
+            })}
             control={
               <Input
                 id={ids.key}
@@ -174,9 +178,9 @@ export function AdminEmailPage() {
                 value={apiKey}
                 placeholder={
                   settings.apiKeyUnreadable
-                    ? 'Not readable — paste the API key again'
+                    ? t('admin.emailKeyUnreadablePlaceholder')
                     : settings.hasApiKey
-                      ? 'Saved — enter a new one to replace it'
+                      ? t('admin.emailKeySavedPlaceholder')
                       : 're_…'
                 }
                 autoComplete="new-password"
@@ -186,8 +190,8 @@ export function AdminEmailPage() {
             }
           />
           <SettingsRow
-            title={<label htmlFor={ids.from}>From</label>}
-            description="Its domain must be verified in Resend."
+            title={<label htmlFor={ids.from}>{t('admin.emailFromLabel')}</label>}
+            description={t('admin.emailFromDesc')}
             control={
               <Input
                 id={ids.from}
@@ -201,8 +205,8 @@ export function AdminEmailPage() {
             }
           />
           <SettingsRow
-            title={<label htmlFor={ids.replyTo}>Reply-To</label>}
-            description="Empty: the first administrator's address."
+            title={<label htmlFor={ids.replyTo}>{t('admin.emailReplyToLabel')}</label>}
+            description={t('admin.emailReplyToDesc')}
             control={
               <Input
                 id={ids.replyTo}
@@ -216,18 +220,18 @@ export function AdminEmailPage() {
             }
           />
           <SettingsRow
-            title="Test"
+            title={t('admin.emailTestLabel')}
             description={
               test ? (
                 <span className={test.ok ? 'admin-email-ok' : 'admin-email-failed'} role="status">
-                  {testResultText(test)}
+                  {testResultText(test, t)}
                 </span>
               ) : (
-                'Sends one email to your own address.'
+                t('admin.emailTestDesc')
               )
             }
             control={
-              <Tooltip content={changed ? 'Save your changes first' : undefined} align="end">
+              <Tooltip content={changed ? t('admin.emailSaveFirstTooltip') : undefined} align="end">
                 <span style={{ display: 'inline-flex' }}>
                   <Button
                     size="small"
@@ -235,34 +239,41 @@ export function AdminEmailPage() {
                     loading={sendTest.isPending}
                     disabled={changed || !settings.hasApiKey}
                   >
-                    Send test email
+                    {t('admin.emailSendTest')}
                   </Button>
                 </span>
               </Tooltip>
             }
           />
           <SettingsRow
-            title="Last 7 days"
+            title={t('admin.emailLast7Days')}
             description={
               showFailures && settings.lastWeek.failures.length > 0 ? (
                 <ul className="admin-email-failures">
                   {settings.lastWeek.failures.map((f) => (
                     <li key={`${f.email}-${f.at}`}>
-                      {f.email} · {attemptTime(f.at)} · <span className="admin-email-failed">{f.error}</span>
+                      {f.email} · {attemptTime(f.at, resolved)} · <span className="admin-email-failed">{f.error}</span>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <>
-                  Sent {settings.lastWeek.sent} ·{' '}
-                  <span className={settings.lastWeek.failed > 0 ? 'admin-email-failed' : undefined}>Failed {settings.lastWeek.failed}</span>
-                </>
+                renderSegments(
+                  segments('admin.emailSentFailed', {
+                    sent: String(settings.lastWeek.sent),
+                    failed: String(settings.lastWeek.failed),
+                  }),
+                  {
+                    0: (children) => (
+                      <span className={settings.lastWeek.failed > 0 ? 'admin-email-failed' : undefined}>{children}</span>
+                    ),
+                  },
+                )
               )
             }
             control={
               settings.lastWeek.failed > 0 ? (
                 <Button size="small" variant="text" onClick={() => setShowFailures((v) => !v)}>
-                  {showFailures ? 'Hide failures' : 'Show failures'}
+                  {showFailures ? t('admin.emailHideFailures') : t('admin.emailShowFailures')}
                 </Button>
               ) : undefined
             }
@@ -270,11 +281,11 @@ export function AdminEmailPage() {
         </SettingsCard>
       </SettingsSection>
 
-      <SettingsSection title="Welcome email">
+      <SettingsSection title={t('admin.emailWelcomeSection')}>
         <SettingsCard>
           <SettingsRow
-            title={<span id={ids.welcome}>Send a welcome email to new accounts</span>}
-            description="One email when an account is created, by Google sign-up or in Users."
+            title={<span id={ids.welcome}>{t('admin.emailWelcomeLabel')}</span>}
+            description={t('admin.emailWelcomeDesc')}
             control={
               <Switch
                 aria-labelledby={ids.welcome}
@@ -288,7 +299,7 @@ export function AdminEmailPage() {
 
       <div className="admin-form-actions">
         <Button variant="primary" type="submit" disabled={!changed} loading={save.isPending}>
-          Save
+          {t('common.save')}
         </Button>
       </div>
     </form>

@@ -106,7 +106,7 @@ final class OwnerRequestsModel {
         return read
     }
 
-    func taskTitle(_ id: String) -> String { taskTitles[PublicID.storageKey(id)] ?? "Task" }
+    func taskTitle(_ id: String) -> String? { taskTitles[PublicID.storageKey(id)] }
 
     func loadTaskTitles(_ ids: [String]) async {
         for id in ids where taskTitles[PublicID.storageKey(id)] == nil {
@@ -129,7 +129,7 @@ final class OwnerRequestsModel {
             assignIfChanged(\.conditionItems, conditionItems.filter { $0.id != item.id })
             return nil
         } catch {
-            return ScheduledModel.refusal(error)
+            return ScheduleDisplay.pressFailure(error, l10n: OrbitL10n(UiLanguageCache.resolved(for: api.baseURL)))
         }
     }
 
@@ -169,6 +169,12 @@ final class OwnerRequestsModel {
     /// bumps policyRevision, and settles the card DONE.
     func applyLandingPolicy(_ request: OwnerRequest) async throws {
         adopt(try await api.applyOwnerRequestLandingPolicy(request.id))
+    }
+
+    /// A PUBLIC_PREVIEW card's Make public: the server opens the preview to anyone with its link and answers with the
+    /// card, DONE.
+    func confirmPublicPreview(_ request: OwnerRequest) async throws {
+        adopt(try await api.confirmOwnerRequestPublicPreview(request.id))
     }
 
     func decline(_ request: OwnerRequest, reason: String, sendAsWritten: Bool = false) async throws {

@@ -37,6 +37,10 @@ import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
 import { RunnerWriteProtocolInterceptor } from './runner-write-protocol';
 import { requireExplicitCompletionCriterion } from '../tasks/task-completion-criterion-gate';
+import { AgentViewer } from '../auth/agent-viewer';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import type { WorkReader } from '../auth/work-visibility';
+import { MakesWork } from '../auth/work-visibility.interceptor';
 
 /**
  * The acting workspace, from either spelling of the header.
@@ -63,6 +67,7 @@ function actingWorkspaceId(
 @UseGuards(RunnerAuthGuard)
 @UseInterceptors(RunnerWriteProtocolInterceptor)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerTasksController {
   constructor(
     private readonly tasks: TasksService,
@@ -70,6 +75,7 @@ export class RunnerTasksController {
     private readonly attribution: ProjectAttributionService,
   ) {}
 
+  @MakesWork()
   @Post('tasks')
   async createTask(
     @CurrentRunner() runner: Runner,
@@ -101,6 +107,7 @@ export class RunnerTasksController {
   // title, status and acceptance epoch, plus every finding including the warnings a refusal body
   // leaves out. Same route rather than a second one, because a preview served somewhere else is a
   // preview that can disagree with the write.
+  @MakesWork()
   @Post('tasks/batch-create')
   async createTasks(
     @CurrentRunner() runner: Runner,
@@ -151,6 +158,7 @@ export class RunnerTasksController {
     @Query('labels') labels?: string | string[],
     @Query('projectId', PublicIdPipe) projectId?: string,
     @Query('minPriority') minPriority?: string,
+    @AgentViewer() viewer: WorkReader = runner.ownerId,
   ) {
     // `labels` joins the other filters in this test, not just in the call below: the unfiltered
     // branch answers from tasks.list, which has no label filter, so leaving it out would make a
@@ -160,9 +168,9 @@ export class RunnerTasksController {
     // is the whole account" — and so is `minPriority`, compared with undefined because "0" is a
     // floor a caller can mean.
     if (!status && !listId && !limit && !labels && !projectId && minPriority === undefined) {
-      return this.tasks.list(runner.ownerId);
+      return this.tasks.list(viewer);
     }
-    const page = await this.tasks.listPage(runner.ownerId, {
+    const page = await this.tasks.listPage(viewer, {
       status,
       listId,
       projectId,
@@ -183,8 +191,9 @@ export class RunnerTasksController {
   labelSummary(
     @CurrentRunner() runner: Runner,
     @Query('listId', PublicIdPipe.allowing('none')) listId?: string,
+    @AgentViewer() viewer: WorkReader = runner.ownerId,
   ) {
-    return this.tasks.labelSummary(runner.ownerId, { listId });
+    return this.tasks.labelSummary(viewer, { listId });
   }
 
   /**
@@ -208,8 +217,9 @@ export class RunnerTasksController {
     // Appended for the reason `listTasks` above records: positional callers in the specs.
     @Query('projectId', PublicIdPipe) projectId?: string,
     @Query('minPriority') minPriority?: string,
+    @AgentViewer() viewer: WorkReader = runner.ownerId,
   ) {
-    return this.tasks.listPage(runner.ownerId, {
+    return this.tasks.listPage(viewer, {
       cursor,
       status,
       listId,
@@ -235,8 +245,9 @@ export class RunnerTasksController {
     @CurrentRunner() runner: Runner,
     @Body() dto: BatchPinTasksDto,
     @Headers('x-orbit-session-id') sessionId?: string,
+    @AgentViewer() viewer: WorkReader = runner.ownerId,
   ) {
-    return this.tasks.pinMany(runner.ownerId, dto, sessionId);
+    return this.tasks.pinMany(viewer, dto, sessionId);
   }
 
   /**
@@ -265,8 +276,9 @@ export class RunnerTasksController {
     @Param('id', PublicIdPipe) id: string,
     @Query('maxDepth') maxDepth?: string,
     @Query('maxNodes') maxNodes?: string,
+    @AgentViewer() viewer: WorkReader = runner.ownerId,
   ) {
-    return this.tasks.dependencyGraph(runner.ownerId, id, { maxDepth, maxNodes });
+    return this.tasks.dependencyGraph(viewer, id, { maxDepth, maxNodes });
   }
 
   @Patch('tasks/:id')
@@ -360,8 +372,8 @@ export class RunnerTasksController {
   }
 
   @Get('task-lists')
-  listLists(@CurrentRunner() runner: Runner) {
-    return this.taskLists.list(runner.ownerId);
+  listLists(@CurrentRunner() runner: Runner, @AgentViewer() viewer: WorkReader = runner.ownerId) {
+    return this.taskLists.list(viewer);
   }
 
   @Post('task-lists')
@@ -375,8 +387,12 @@ export class RunnerTasksController {
    * being expanded into a prompt — need the shape of the list, not 500 rows of its contents.
    */
   @Get('task-lists/:id')
-  getList(@CurrentRunner() runner: Runner, @Param('id', PublicIdPipe) id: string) {
-    return this.taskLists.summary(runner.ownerId, id);
+  getList(
+    @CurrentRunner() runner: Runner,
+    @Param('id', PublicIdPipe) id: string,
+    @AgentViewer() viewer: WorkReader = runner.ownerId,
+  ) {
+    return this.taskLists.summary(viewer, id);
   }
 
   /**
@@ -451,8 +467,9 @@ export class RunnerTasksController {
     @CurrentRunner() runner: Runner,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: ProposeDagDto,
+    @AgentViewer() viewer: WorkReader = runner.ownerId,
   ) {
-    return this.tasks.previewDag(runner.ownerId, id, dto.ops);
+    return this.tasks.previewDag(viewer, id, dto.ops);
   }
 
   /**
@@ -466,6 +483,7 @@ export class RunnerTasksController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: ProposeDagDto,
     @Headers('x-orbit-session-id') sessionId?: string,
+    @AgentViewer() viewer: WorkReader = runner.ownerId,
   ) {
     // A restructure can release a column of work into the dispatcher at once, so on the machine
     // credential it takes the acting session and the answered card — the same one
@@ -477,7 +495,7 @@ export class RunnerTasksController {
       listId: id,
       ops: dto.ops,
     });
-    return this.tasks.applyDag(runner.ownerId, id, dto.ops, sessionId);
+    return this.tasks.applyDag(viewer, id, dto.ops, sessionId);
   }
 
   /**

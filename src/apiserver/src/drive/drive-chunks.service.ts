@@ -52,6 +52,7 @@ export class DriveChunksService {
       entryId?: string | null;
       runnerId?: string | null;
       generation?: number | null;
+      actorId?: string | null;
       parentId?: string | null;
       name?: string | null;
       relativePath?: string | null;
@@ -65,6 +66,7 @@ export class DriveChunksService {
         entryId: staging.entryId ?? null,
         runnerId: staging.runnerId ?? null,
         generation: staging.generation ?? null,
+        actorId: staging.actorId ?? null,
         parentId: staging.parentId ?? null,
         name: staging.name ?? null,
         relativePath: staging.relativePath ?? null,

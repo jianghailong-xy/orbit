@@ -96,6 +96,9 @@
                 <data android:pathPrefix="/sessions/" />
                 <data android:pathPrefix="/projects/" />
                 <data android:pathPrefix="/lists/" />
+                <!-- A team's pages, any of these with the team in front, and an invitation to one. -->
+                <data android:pathPrefix="/a/" />
+                <data android:path="/team-invite" />
                 <data android:path="/" />
                 <data android:path="/tasks" />
                 <data android:path="/projects" />

@@ -27,7 +27,7 @@ struct ScheduleRowActions {
 
     private typealias SC = ScheduleCopy
 
-    init(_ kind: ScheduleRowKind, model: AppModel, scheduled: ScheduledModel,
+    init(_ kind: ScheduleRowKind, model: AppModel, scheduled: ScheduledModel, l10n: OrbitL10n,
          askRename: @escaping (ScheduleView) -> Void,
          askDelete: @escaping (ScheduleView) -> Void, askStop: @escaping (ScheduleRunView) -> Void,
          openTask: @escaping (String) -> Void) {
@@ -35,18 +35,18 @@ struct ScheduleRowActions {
         case .schedule(let s):
             let held = s.state == "HELD"
             let toggle = s.state == "PAUSED" || held
-                ? RowSwipeAction(title: SC.Actions.resume, systemImage: "play.fill", tint: .green) {
+                ? RowSwipeAction(title: l10n.t(SC.Actions.resume), systemImage: "play.fill", tint: .green) {
                     Task { await scheduled.resume(s.id) }
                 }
-                : RowSwipeAction(title: SC.Actions.pause, systemImage: "pause.fill", tint: .orange) {
+                : RowSwipeAction(title: l10n.t(SC.Actions.pause), systemImage: "pause.fill", tint: .orange) {
                     Task { await scheduled.pause(s.id) }
                 }
             // A held schedule's Run now is refused until it is resumed (SCHEDULE_HELD).
             let runNow: RowSwipeAction? = held ? nil
-                : RowSwipeAction(title: SC.Actions.runNow, systemImage: "bolt.fill", tint: .blue) {
+                : RowSwipeAction(title: l10n.t(SC.Actions.runNow), systemImage: "bolt.fill", tint: .blue) {
                     Task { await scheduled.runNow(s.id) }
                 }
-            let change = RowSwipeAction(title: SC.Actions.change, systemImage: "bubble.left.fill", tint: .indigo) {
+            let change = RowSwipeAction(title: l10n.t(SC.Actions.change), systemImage: "bubble.left.fill", tint: .indigo) {
                 #if os(macOS)
                 // The Mac's column is the schedule's change conversation (docs/mocks/schedule-run-session/02).
                 model.openSchedule(s.id)
@@ -56,13 +56,13 @@ struct ScheduleRowActions {
                 #endif
             }
             // In the long-press / right-click menu only: the swipes stay Pause / Resume and Delete / Change….
-            let rename = RowSwipeAction(title: SC.Actions.rename, systemImage: "pencil", tint: .gray) {
+            let rename = RowSwipeAction(title: l10n.t(SC.Actions.rename), systemImage: "pencil", tint: .gray) {
                 askRename(s)
             }
-            let delete = Self.delete { askDelete(s) }
+            let delete = Self.delete(l10n) { askDelete(s) }
             let lastSession = (scheduled.detail(s.id)?.lastRun ?? s.lastRun)?.sessionId
             let openLastRun = lastSession.map { session in
-                RowSwipeAction(title: SC.Actions.openLastRun, systemImage: "arrow.up.right", tint: .blue) {
+                RowSwipeAction(title: l10n.t(SC.Actions.openLastRun), systemImage: "arrow.up.right", tint: .blue) {
                     model.openScheduleRun(sessionID: session)
                 }
             }
@@ -73,15 +73,15 @@ struct ScheduleRowActions {
         case .run(let s, let run):
             let underWay = ["QUEUED", "RUNNING", "AWAITING_APPROVAL"].contains(run.state)
             let openRun = run.sessionId.map { session in
-                RowSwipeAction(title: SC.Actions.openRun, systemImage: "arrow.up.right", tint: .blue) {
+                RowSwipeAction(title: l10n.t(SC.Actions.openRun), systemImage: "arrow.up.right", tint: .blue) {
                     model.openScheduleRun(sessionID: session)
                 }
             }
-            let openSchedule = RowSwipeAction(title: SC.Actions.openSchedule, systemImage: "calendar", tint: .blue) {
+            let openSchedule = RowSwipeAction(title: l10n.t(SC.Actions.openSchedule), systemImage: "calendar", tint: .blue) {
                 model.openSchedule(s.id)
             }
             let stop: RowSwipeAction? = underWay
-                ? RowSwipeAction(title: SC.Actions.stop, systemImage: "stop.fill", tint: .red, role: .destructive) {
+                ? RowSwipeAction(title: l10n.t(SC.Actions.stop), systemImage: "stop.fill", tint: .red, role: .destructive) {
                     askStop(run)
                 }
                 : nil
@@ -90,24 +90,24 @@ struct ScheduleRowActions {
             menu = [[openRun, openSchedule].compactMap { $0 }, [stop].compactMap { $0 }]
         case .draft(let card):
             // No Allow here: allowing grants authority, so it is pressed on the card, after reading it.
-            let notNow = RowSwipeAction(title: SC.Actions.notNow, systemImage: "xmark", tint: .gray) {
+            let notNow = RowSwipeAction(title: l10n.t(SC.Actions.notNow), systemImage: "xmark", tint: .gray) {
                 Task { _ = await scheduled.decline(card) }
             }
             let openConversation = card.askedBySessionId.map { session in
-                RowSwipeAction(title: SC.Actions.openConversation, systemImage: "bubble.left", tint: .blue) {
+                RowSwipeAction(title: l10n.t(SC.Actions.openConversation), systemImage: "bubble.left", tint: .blue) {
                     model.route(to: .session(session))
                 }
             }
             trailing = [notNow]
             menu = [[openConversation].compactMap { $0 }, [notNow]]
         case .task(let id):
-            menu = [[RowSwipeAction(title: SC.Actions.open, systemImage: "arrow.up.right", tint: .blue) { openTask(id) }]]
+            menu = [[RowSwipeAction(title: l10n.t(SC.Actions.open), systemImage: "arrow.up.right", tint: .blue) { openTask(id) }]]
         }
         menu.removeAll { $0.isEmpty }
     }
 
-    private static func delete(_ ask: @escaping () -> Void) -> RowSwipeAction {
-        RowSwipeAction(title: SC.Actions.delete, systemImage: "trash", tint: .red, role: .destructive, perform: ask)
+    private static func delete(_ l10n: OrbitL10n, _ ask: @escaping () -> Void) -> RowSwipeAction {
+        RowSwipeAction(title: l10n.t(SC.Actions.delete), systemImage: "trash", tint: .red, role: .destructive, perform: ask)
     }
 
     /// The long-press / right-click menu.

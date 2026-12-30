@@ -71,14 +71,14 @@ final class OrbitLinkCards {
 
     /// A card's Run press: start the task, then read its card again so it turns Running rather than
     /// offering a second run. The answer is nil once the run is accepted, else why it was not.
-    func run(_ ref: OrbitLinkRef) async -> String? {
+    func run(_ ref: OrbitLinkRef, l10n: OrbitL10n) async -> String? {
         guard let execute, !starting.contains(ref.target.key) else { return nil }
         starting.insert(ref.target.key)
         defer { starting.remove(ref.target.key) }
         do {
             try await execute(ref.id)
         } catch {
-            return "Couldn't start the task — \(APIClient.failureReason(error))."
+            return l10n.t(OrbitL10n.Sessions.readerLinkRunFailed, ["reason": .text(APIClient.failureReason(error))])
         }
         await store.forget(ref.target)
         askedAt[ref.target.key] = nil
@@ -210,10 +210,16 @@ extension AppModel {
     @discardableResult
     func openOrbitLink(_ url: URL, overConsole: Bool = false, overPage: Bool = false) -> Bool {
         if openEnrollLink(url) { return true }
+        if let token = TeamAccounts.inviteToken(url) {
+            teamInvite = TeamInviteLink(token: token)
+            return true
+        }
+        if openTeamPage(url) { return true }
         if let place = SettingsFromConversation.place(for: url) {
             openSettings(at: place)
             return true
         }
+        if openDriveLink(url, overConsole: overConsole) { return true }
         guard let ref = orbitRef(for: url) else {
             guard let baseURL, let page = OrbitPageLink.page(forPageURL: url.absoluteString, host: baseURL.absoluteString),
                   open(page) else { return false }
@@ -266,6 +272,11 @@ extension AppModel {
     func enrollLinkCode(in url: URL) -> String? {
         guard let baseURL else { return nil }
         return OrbitLinkParser.enrollCode(forPageURL: url.absoluteString, host: baseURL.absoluteString)
+    }
+
+    /// An invitation to a team, or a page of one (`/a/<slug>/…`) on this deployment: links `openOrbitLink` opens here.
+    func isTeamLink(_ url: URL) -> Bool {
+        TeamAccounts.inviteToken(url) != nil || (TeamAccounts.page(of: url) != nil && url.host == baseURL?.host)
     }
 
     /// A link that names one record of a session (`SessionRecordLink`: `orbit://session/<id>?at=…`, or

@@ -31,6 +31,9 @@ func readPlatformResources(r *MachineResources, cpu *cpuCounter) {
 	if b, err := os.ReadFile("/proc/loadavg"); err == nil {
 		r.Load1 = parseLoad1(string(b))
 	}
+	if b, err := os.ReadFile("/proc/pressure/io"); err == nil {
+		r.IOPressureSomeAvg60, r.IOPressureFullAvg60 = parseIOPressureAvg60(string(b))
+	}
 	r.MemTotalBytes, r.MemAvailableBytes = memTotal, memAvailable
 }
 
@@ -77,6 +80,9 @@ func readCgroupResources(r *MachineResources, cpu *cpuCounter, dir string, hostT
 
 	if total, available, ok := cgroupMemory(dir, hostTotal); ok {
 		r.MemTotalBytes, r.MemAvailableBytes = &total, &available
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "io.pressure")); err == nil {
+		r.IOPressureSomeAvg60, r.IOPressureFullAvg60 = parseIOPressureAvg60(string(b))
 	}
 }
 
@@ -215,6 +221,34 @@ func parseLoad1(text string) *float64 {
 	}
 	v = roundTo(v, 2)
 	return &v
+}
+
+// parseIOPressureAvg60 reads "some ... avg60=<pct> ..." and "full ... avg60=<pct> ..." from a Linux PSI io.pressure file.
+func parseIOPressureAvg60(text string) (some, full *float64) {
+	for _, line := range strings.Split(text, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 || (fields[0] != "some" && fields[0] != "full") {
+			continue
+		}
+		for _, f := range fields[1:] {
+			v, ok := strings.CutPrefix(f, "avg60=")
+			if !ok {
+				continue
+			}
+			n, err := strconv.ParseFloat(v, 64)
+			if err != nil || math.IsNaN(n) || math.IsInf(n, 0) || n < 0 {
+				break
+			}
+			n = roundTo(math.Min(100, n), 2)
+			if fields[0] == "some" {
+				some = &n
+			} else {
+				full = &n
+			}
+			break
+		}
+	}
+	return some, full
 }
 
 // parseMeminfo reads MemTotal and MemAvailable (kB). A kernel too old for MemAvailable (before 3.14) gives total only.

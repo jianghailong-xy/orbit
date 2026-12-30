@@ -25,6 +25,7 @@ import { executableAcceptanceFailureReason } from './executable-acceptance-round
 import { AUTO_RUN_RETRY_BACKOFF_MS } from './task-retry-policy';
 import { TASK_RUN_TRIGGER } from './task-run-identity';
 import { TasksService } from './tasks.service';
+import { notCountedSql } from '../common/run-not-counted';
 import { readRunHistory } from './task-route-decision';
 import { turnStateOfWord } from '../sessions/session-turn-state';
 
@@ -256,6 +257,42 @@ async function sendBack(db: PrismaClient, target: Fixture, taskId: string, sessi
     },
   });
 }
+
+test('a killed_memory check stays out of model statistics and the next run keeps its tier',
+  { skip, timeout: 120_000 }, async () => {
+    assertCoordinatorPgUrlIsIsolated(URL!);
+    const services = connect();
+    const { db } = services;
+    try {
+      const target = await fixture(services, 'memory');
+      const taskId = await taskIn(db, target, {
+        completionCriterion: 'EXECUTABLE', acceptanceCommand: 'npm test', acceptanceExpectedExitCode: 0,
+      });
+      const sessionId = await runNow(services, target, taskId);
+      const turn = await db.conversationTurn.create({
+        data: { sessionId, seq: 2, kind: 'shell', status: 'ANSWERED', content: 'npm test',
+          clientTurnId: `system:task-acceptance:v1:${randomUUID()}:0` },
+      });
+      await db.taskAcceptanceRound.create({
+        data: { ownerId: target.ownerId, taskId, sessionId, turnId: turn.id, expectedExitCode: 0,
+          exitCode: 137, endReason: 'killed_memory', outputTail: '' },
+      });
+      await db.session.update({ where: { id: sessionId }, data: { checkUnavailable: true, lastTurnOutcome: 'ANSWERED' } });
+      await end(db, sessionId, RunStatus.SUCCEEDED);
+      const [run] = await readRunHistory(db as unknown as PrismaService, target.ownerId, taskId);
+      assert.equal(run.notCounted, 'check');
+      const [stats] = await db.$queryRaw<Array<{ omitted: boolean }>>`
+        SELECT ${notCountedSql('s')} AS omitted FROM session s WHERE s.id = ${sessionId}::uuid`;
+      assert.equal(stats.omitted, true);
+      const next = await runNow(services, target, taskId);
+      const row = await decisionOf(db, next);
+      assert.equal(row.level, 'M');
+      assert.equal(row.model, SONNET);
+      assert.equal(await escalatedMark(services, target, taskId, next), false);
+    } finally {
+      await db.$disconnect();
+    }
+  });
 
 test('a run that failed its acceptance command is followed by a fresh run one tier up, on that tier\'s model',
   { skip, timeout: 120_000 }, async () => {

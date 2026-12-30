@@ -1,26 +1,11 @@
 import type { RunnerSelfUpdate, RunnerSelfUpdatePhase, RunnerUpdateTurn } from '@orbit/shared';
 import {
-  RUNNER_LINE_SEPARATOR,
-  RUNNER_UPDATE_AVAILABLE_BODY,
-  RUNNER_UPDATE_DRAINING_BODY_NO_SINCE,
-  RUNNER_UPDATE_RESTARTING_BODY,
-  RUNNER_UPDATE_TAG_AVAILABLE,
-  RUNNER_UPDATE_TAG_DRAINING,
-  RUNNER_UPDATE_TAG_POSTPONED,
-  RUNNER_UPDATE_TAG_RESTARTING,
-  RUNNER_UPDATE_TURN,
-  RUNNER_UPDATE_TURNS,
   runnerUpdateAvailableBodyQuiet,
-  RUNNER_UNIT_MINUTE,
-  RUNNER_UNIT_MINUTES,
-  RUNNER_UPDATE_UNTITLED_TURN,
   runnerUpdateAvailableTitle,
   runnerUpdateDrainingBody,
   runnerUpdateDrainingTitle,
   runnerUpdatePostponedBody,
   runnerUpdatePostponedTitle,
-  RUNNER_UPDATE_RESTARTING_BODY_ONE,
-  RUNNER_UPDATE_RESUMED_ONE,
   runnerUpdateRestartingBodyMany,
   runnerUpdateRestartingTitle,
   runnerUpdateResumedMany,
@@ -36,6 +21,9 @@ import {
   runnerUpdateWaitingFor,
   runnerUpdateWaitingForOf,
 } from './runnerCopy';
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** The runner page's Update card (docs/runner-update-drain-design.md §3.5, board 4). */
 export interface RunnerUpdateCard {
@@ -54,18 +42,18 @@ export interface RunnerUpdateCard {
 }
 
 /** How long it has waited: `38 min`, `1 h 52 min`, `2 h`. */
-export function runnerUpdateWaited(minutes: number): string {
-  if (minutes < 60) return runnerUpdateWaitedMinutes(minutes);
+export function runnerUpdateWaited(minutes: number, t: TranslateFn = englishT): string {
+  if (minutes < 60) return runnerUpdateWaitedMinutes(minutes, t);
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
-  return rest ? runnerUpdateWaitedHoursMinutes(hours, rest) : runnerUpdateWaitedHours(hours);
+  return rest ? runnerUpdateWaitedHoursMinutes(hours, rest, t) : runnerUpdateWaitedHours(hours, t);
 }
 
 /** The draining card's progress line: `Waiting for 2 of 8 turns · 38 min`. */
-export function runnerUpdateProgressLabel(left: number, of: number | null, waited: string | null): string {
-  const unit = (of ?? left) === 1 ? RUNNER_UPDATE_TURN : RUNNER_UPDATE_TURNS;
-  const count = of !== null ? runnerUpdateWaitingForOf(left, of, unit) : runnerUpdateWaitingFor(left, unit);
-  return waited ? count + RUNNER_LINE_SEPARATOR + waited : count;
+export function runnerUpdateProgressLabel(left: number, of: number | null, waited: string | null, t: TranslateFn = englishT): string {
+  const unit = (of ?? left) === 1 ? t('settings.runnerUpdateTurn') : t('settings.runnerUpdateTurns');
+  const count = of !== null ? runnerUpdateWaitingForOf(left, of, unit, t) : runnerUpdateWaitingFor(left, unit, t);
+  return waited ? count + t('settings.runnerLineSeparator') + waited : count;
 }
 
 /** The clock time the card names: `09:58`. */
@@ -78,9 +66,9 @@ export function runnerQuietMinutes(quietWindowSeconds: number): number {
   return Math.max(1, Math.round(quietWindowSeconds / 60));
 }
 
-function availableBodyQuiet(quietWindowSeconds: number): string {
+function availableBodyQuiet(quietWindowSeconds: number, t: TranslateFn = englishT): string {
   const minutes = runnerQuietMinutes(quietWindowSeconds);
-  return runnerUpdateAvailableBodyQuiet(minutes, minutes === 1 ? RUNNER_UNIT_MINUTE : RUNNER_UNIT_MINUTES);
+  return runnerUpdateAvailableBodyQuiet(minutes, minutes === 1 ? t('settings.runnerUnitMinute') : t('settings.runnerUnitMinutes'), t);
 }
 
 /**
@@ -91,41 +79,42 @@ export function runnerUpdateCard(
   report: RunnerSelfUpdate | null | undefined,
   nowMs: number,
   updateTurns?: RunnerUpdateTurn[],
+  t: TranslateFn = englishT,
 ): RunnerUpdateCard | null {
   const phase = report?.phase;
   const version = report?.targetVersion;
-  if (!phase) return report ? updatedCard(report, nowMs) : null;
+  if (!phase) return report ? updatedCard(report, nowMs, t) : null;
   if (!version) return null;
   switch (phase) {
     case 'available':
       return {
         phase,
         tone: 'quiet',
-        title: runnerUpdateAvailableTitle(version),
-        tag: RUNNER_UPDATE_TAG_AVAILABLE,
+        title: runnerUpdateAvailableTitle(version, t),
+        tag: t('settings.runnerUpdateTagAvailable'),
         // A runner that reports its quiet window waits for it; one that doesn't keeps the old wording.
-        body: report.quietWindowSeconds ? availableBodyQuiet(report.quietWindowSeconds) : RUNNER_UPDATE_AVAILABLE_BODY,
+        body: report.quietWindowSeconds ? availableBodyQuiet(report.quietWindowSeconds, t) : t('settings.runnerUpdateAvailableBody'),
       };
     case 'draining': {
       const left = report.turnsInFlight ?? 0;
       const of = report.turnsAtDrain ? Math.max(report.turnsAtDrain, left) : null;
       const waited = report.drainingSince
-        ? runnerUpdateWaited(Math.max(0, Math.floor((nowMs - Date.parse(report.drainingSince)) / 60_000)))
+        ? runnerUpdateWaited(Math.max(0, Math.floor((nowMs - Date.parse(report.drainingSince)) / 60_000)), t)
         : null;
       return {
         phase,
         tone: 'warn',
-        title: runnerUpdateDrainingTitle(version),
-        tag: RUNNER_UPDATE_TAG_DRAINING,
+        title: runnerUpdateDrainingTitle(version, t),
+        tag: t('settings.runnerUpdateTagDraining'),
         body: report.availableSince
-          ? runnerUpdateDrainingBody(version, runnerUpdateClock(report.availableSince))
-          : RUNNER_UPDATE_DRAINING_BODY_NO_SINCE,
-        progress: { label: runnerUpdateProgressLabel(left, of, waited), done: of ? (of - left) / of : 0 },
+          ? runnerUpdateDrainingBody(version, runnerUpdateClock(report.availableSince), t)
+          : t('settings.runnerUpdateDrainingBodyNoSince'),
+        progress: { label: runnerUpdateProgressLabel(left, of, waited, t), done: of ? (of - left) / of : 0 },
         turns: (updateTurns ?? []).map((turn) => ({
           id: turn.id,
-          title: turn.title?.trim() || RUNNER_UPDATE_UNTITLED_TURN,
+          title: turn.title?.trim() || t('settings.runnerUpdateUntitledTurn'),
           running: turn.startedAt
-            ? runnerUpdateTurnRunning(runnerUpdateWaited(Math.max(0, Math.floor((nowMs - Date.parse(turn.startedAt)) / 60_000))))
+            ? runnerUpdateTurnRunning(runnerUpdateWaited(Math.max(0, Math.floor((nowMs - Date.parse(turn.startedAt)) / 60_000)), t), t)
             : null,
         })),
       };
@@ -134,12 +123,12 @@ export function runnerUpdateCard(
       return {
         phase,
         tone: 'warn',
-        title: runnerUpdateRestartingTitle(version),
-        tag: RUNNER_UPDATE_TAG_RESTARTING,
+        title: runnerUpdateRestartingTitle(version, t),
+        tag: t('settings.runnerUpdateTagRestarting'),
         // After the owner's Update Now, the turns it interrupted continue once it is back.
         body: !report.interruptedTurns
-          ? RUNNER_UPDATE_RESTARTING_BODY
-          : report.interruptedTurns === 1 ? RUNNER_UPDATE_RESTARTING_BODY_ONE : runnerUpdateRestartingBodyMany(report.interruptedTurns),
+          ? t('settings.runnerUpdateRestartingBody')
+          : report.interruptedTurns === 1 ? t('settings.runnerUpdateRestartingBodyOne') : runnerUpdateRestartingBodyMany(report.interruptedTurns, t),
       };
     case 'postponed': {
       if (!report.postponedUntil) return null;
@@ -147,9 +136,9 @@ export function runnerUpdateCard(
       return {
         phase,
         tone: 'quiet',
-        title: runnerUpdatePostponedTitle(version, until),
-        tag: RUNNER_UPDATE_TAG_POSTPONED,
-        body: runnerUpdatePostponedBody(until),
+        title: runnerUpdatePostponedTitle(version, until, t),
+        tag: t('settings.runnerUpdateTagPostponed'),
+        body: runnerUpdatePostponedBody(until, t),
       };
     }
   }
@@ -159,18 +148,18 @@ export function runnerUpdateCard(
 export const RUNNER_UPDATE_UPDATED_HOURS = 24;
 
 /** How long the restart took: `34 s`, `1 min 12 s`, `2 min`. */
-export function runnerUpdateTook(seconds: number): string {
-  if (seconds < 60) return runnerUpdateTookSeconds(seconds);
+export function runnerUpdateTook(seconds: number, t: TranslateFn = englishT): string {
+  if (seconds < 60) return runnerUpdateTookSeconds(seconds, t);
   const rest = seconds % 60;
-  return rest ? runnerUpdateTookMinutesSeconds(Math.floor(seconds / 60), rest) : runnerUpdateTookMinutes(Math.floor(seconds / 60));
+  return rest ? runnerUpdateTookMinutesSeconds(Math.floor(seconds / 60), rest, t) : runnerUpdateTookMinutes(Math.floor(seconds / 60), t);
 }
 
 /** `Took 34 s. 2 interrupted turns resumed.`; either half alone when the runner measured only that. */
-export function runnerUpdateUpdatedBody(took: string | null, interruptedTurns: number): string {
+export function runnerUpdateUpdatedBody(took: string | null, interruptedTurns: number, t: TranslateFn = englishT): string {
   const parts: string[] = [];
-  if (took) parts.push(runnerUpdateUpdatedTook(took));
-  if (interruptedTurns === 1) parts.push(RUNNER_UPDATE_RESUMED_ONE);
-  else if (interruptedTurns > 1) parts.push(runnerUpdateResumedMany(interruptedTurns));
+  if (took) parts.push(runnerUpdateUpdatedTook(took, t));
+  if (interruptedTurns === 1) parts.push(t('settings.runnerUpdateResumedOne'));
+  else if (interruptedTurns > 1) parts.push(runnerUpdateResumedMany(interruptedTurns, t));
   return parts.join(' ');
 }
 
@@ -179,18 +168,19 @@ export function runnerUpdateUpdatedBody(took: string | null, interruptedTurns: n
  * restart took and how many turns an Update Now interrupted for it, as far as the runner measured
  * them. After that About's Last Update says it. Null with no update recorded, or an older one.
  */
-function updatedCard(report: RunnerSelfUpdate, nowMs: number): RunnerUpdateCard | null {
+function updatedCard(report: RunnerSelfUpdate, nowMs: number, t: TranslateFn = englishT): RunnerUpdateCard | null {
   const at = report.lastUpdatedAt ? Date.parse(report.lastUpdatedAt) : NaN;
   if (!report.lastUpdatedTo || Number.isNaN(at)) return null;
   if (nowMs - at > RUNNER_UPDATE_UPDATED_HOURS * 3_600_000 || at - nowMs > 60_000) return null;
   return {
     phase: 'updated',
     tone: 'quiet',
-    title: runnerUpdateUpdatedTitle(report.lastUpdatedTo),
+    title: runnerUpdateUpdatedTitle(report.lastUpdatedTo, t),
     tag: runnerUpdateClock(report.lastUpdatedAt!),
     body: runnerUpdateUpdatedBody(
-      report.lastUpdateSeconds ? runnerUpdateTook(report.lastUpdateSeconds) : null,
+      report.lastUpdateSeconds ? runnerUpdateTook(report.lastUpdateSeconds, t) : null,
       report.lastUpdateInterruptedTurns ?? 0,
+      t,
     ),
   };
 }

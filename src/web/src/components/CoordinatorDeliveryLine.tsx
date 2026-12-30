@@ -1,17 +1,14 @@
 import type { ReactNode } from 'react';
 import { ArrowRightOutlined, WarningOutlined } from '@ant-design/icons';
-import type { CoordinatorDeliveryCard, CoordinatorDeliveryKind } from '@orbit/shared';
+import type { CoordinatorDeliveryCard, CoordinatorDeliveryKind, createTranslator } from '@orbit/shared';
 import { AppLink } from './AppLink';
-import { decisionReceiptTime, sentToCoordinatorLine } from './EvidenceDecisionCard';
-import { OWNER_ANSWER_TOLD } from './OwnerAnswerLine';
-import {
-  COORDINATOR_DELIVERY_ITS_TASK,
-  COORDINATOR_DELIVERY_SENT_TO_SESSION,
-  COORDINATOR_DELIVERY_SESSION_TOLD,
-  coordinatorDeliverySentence,
-} from '../lib/coordinatorDelivery';
+import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { routeId } from '../lib/idCodec';
+import { useLocale } from '../lib/locale';
+import { dateLocales } from '../lib/timeWords';
 import { Tooltip } from './ui/Tooltip';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * A turn Orbit wrote to tell a session about a committed fact — a fact a project's coordinator is told,
@@ -49,9 +46,15 @@ const ATTENTION_DELIVERY_KINDS = new Set<CoordinatorDeliveryKind>([
 
 /** Split `<event>: <subject>` into a bold event heading and muted subject on the compact strip. */
 function splitDeliverySentence(sentence: string): { head: string; detail: string } | null {
-  const idx = sentence.indexOf(': ');
-  if (idx <= 0 || idx + 2 >= sentence.length) return null;
-  return { head: sentence.slice(0, idx), detail: sentence.slice(idx + 2) };
+  const ascii = sentence.indexOf(': ');
+  if (ascii > 0 && ascii + 2 < sentence.length) {
+    return { head: sentence.slice(0, ascii), detail: sentence.slice(ascii + 2) };
+  }
+  const cjk = sentence.indexOf('：');
+  if (cjk > 0 && cjk + 1 < sentence.length) {
+    return { head: sentence.slice(0, cjk), detail: sentence.slice(cjk + 1) };
+  }
+  return null;
 }
 
 export function CoordinatorDeliveryLine({
@@ -69,8 +72,10 @@ export function CoordinatorDeliveryLine({
   /** The queue's own line, while the turn still waits behind a running one. */
   queued?: ReactNode;
 }) {
-  const sentence = coordinatorDeliverySentence(card);
+  const { t, resolved } = useLocale();
+  const sentence = deliverySentence(card, t);
   const split = splitDeliverySentence(sentence);
+  const locales = dateLocales(resolved);
   const taskPublic = card.task ? routeId(card.task.id) : null;
   const attention = ATTENTION_DELIVERY_KINDS.has(card.kind);
   return (
@@ -102,7 +107,7 @@ export function CoordinatorDeliveryLine({
               )}
             </span>
             <span className="coordinator-delivery-trail">
-              <span className="coordinator-delivery-time">{decisionReceiptTime(card.deliveredAt)}</span>
+              <span className="coordinator-delivery-time">{decisionReceiptTime(card.deliveredAt, undefined, locales)}</span>
               <span className="owner-answer-chev" aria-hidden="true">›</span>
             </span>
           </summary>
@@ -110,20 +115,20 @@ export function CoordinatorDeliveryLine({
         <div className="owner-answer-told">
           <div className="coordinator-delivery-told-bar">
             <div className="owner-answer-told-head">
-              {card.toCoordinator ? OWNER_ANSWER_TOLD : COORDINATOR_DELIVERY_SESSION_TOLD}
+              {t(card.toCoordinator ? 'sessions.ownerAnswerTold' : 'sessions.deliveryLineSessionTold')}
             </div>
-            <span className="coordinator-delivery-sent">{sentLine(card)}</span>
+            <span className="coordinator-delivery-sent">{sentLine(card, t, dateLocales(resolved))}</span>
           </div>
           <pre>{text}</pre>
           {taskPublic && (
             <AppLink className="coordinator-delivery-task" to={`/tasks/${encodeURIComponent(taskPublic)}`}>
-              {COORDINATOR_DELIVERY_ITS_TASK}
+              {t('sessions.messageItsTask')}
             </AppLink>
           )}
         </div>
       </details>
       {undelivered && (
-        <div className="owner-answer-undelivered">The session has not confirmed it received this.</div>
+        <div className="owner-answer-undelivered">{t('sessions.ownerAnswerUndelivered')}</div>
       )}
       {queued && <div className="owner-answer-queued">{queued}</div>}
     </div>
@@ -131,8 +136,36 @@ export function CoordinatorDeliveryLine({
 }
 
 /** Where it was sent, then when: the coordinator, or this session where the conversation is not one. */
-function sentLine(card: CoordinatorDeliveryCard): string {
-  return card.toCoordinator
-    ? sentToCoordinatorLine(card.deliveredAt)
-    : `${COORDINATOR_DELIVERY_SENT_TO_SESSION} · ${decisionReceiptTime(card.deliveredAt)}`;
+function sentLine(card: CoordinatorDeliveryCard, t: TranslateFn, locales: string[]): string {
+  return t(card.toCoordinator ? 'sessions.ownerAnswerSent' : 'sessions.deliveryLineSentToSession', {
+    time: decisionReceiptTime(card.deliveredAt, undefined, locales),
+  });
+}
+
+/** The sentence before it, in the interface's language: in English, `coordinatorDeliverySentence`'s (lib/coordinatorDelivery). */
+export function deliverySentence(card: CoordinatorDeliveryCard, t: TranslateFn): string {
+  const task = card.task?.title ?? '';
+  const revision = String(card.revision ?? '');
+  const count = card.count ?? 0;
+  switch (card.kind) {
+    case 'EVIDENCE_SUBMITTED': return t('sessions.deliveryLineEvidenceSubmitted', { revision, task });
+    case 'EVIDENCE_MOVED_IN': return t('sessions.deliveryLineEvidenceMovedIn', { revision, task });
+    case 'DEPENDENT_READY': return t('sessions.deliveryLineDependentReady', { task });
+    case 'TASK_DISPATCH_REFUSED': return t('sessions.deliveryLineDispatchRefused', { task });
+    case 'PROJECT_BLOCKER_RAISED': return t('sessions.deliveryLineBlockerRaised', { task });
+    case 'TASK_RUN_STOPPED': return t('sessions.deliveryLineRunStopped', { task });
+    case 'CRITERION_UNLANDED': return t('sessions.deliveryLineCriterionUnlanded', { count });
+    case 'ACCEPTANCE_LANDED': return t('sessions.deliveryLineLanded', { count });
+    case 'ACCEPTANCE_LANDED_HELD': return t('sessions.deliveryLineLandedHeld', { count });
+    case 'ACCEPTANCE_LANDED_DONE': return t('sessions.deliveryLineLandedDone', { count });
+    case 'LOOKS_FINISHED': return t('sessions.deliveryLineLooksFinished');
+    case 'SETTLED_UNMERGED': return t('sessions.deliveryLineSettledUnmerged', { count });
+    case 'MERGED_INTO_MAIN': return t('sessions.deliveryLineMerged', { count });
+    case 'LANDING_WORK_READY': return t('sessions.deliveryLineLandingWorkReady', { count });
+    case 'LANDING_CANDIDATE_DECLINED': return t('sessions.deliveryLineLandingCandidateDeclined');
+    case 'CRITERIA_APPROVED': return t('sessions.deliveryLineCriteriaApproved');
+    case 'CRITERIA_REJECTED': return t('sessions.deliveryLineCriteriaRejected');
+    case 'NOBODY_HAS_THIS': return t('sessions.deliveryLineNobodyHasThis', { task });
+    case 'EVIDENCE_UNDECIDED': return t('sessions.deliveryLineEvidenceUndecided', { task });
+  }
 }

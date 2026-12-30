@@ -40,7 +40,10 @@ export interface SettledProjectDelivery {
     | 'NOT_SETTLED'
     /** Settled, and a landing or merge into the upstream is still queued or running: nothing is
      *  said to anybody, and the key is not spent (§4). */
-    | 'LANDING_IN_FLIGHT';
+    | 'LANDING_IN_FLIGHT'
+    /** Settled on a sealed-policy project with uncovered staged commits awaiting a landing
+     *  candidate: nothing is delivered as looks-finished and no judgment opens (§4). */
+    | 'LANDING_OWED';
 }
 
 /**
@@ -133,9 +136,11 @@ export interface SettledProjectDelivery {
  * that was already met (`project-looks-finished.ts` has the whole story). Two branches come before
  * the judgment now, both read after the roster and both outside the key, for §2's reason:
  *
- *   * a `LAND_TASK`, `CHECK_PROMOTION` or `LAND_PROMOTION` queued or running — nothing at all. No
- *     claim, so no key is spent: the job's own result re-derives this same fact when it ends, and
- *     whatever the project looks like THEN decides where it goes.
+ *   * a `LAND_TASK`, `CHECK_PROMOTION` or `LAND_PROMOTION` queued or running (`LANDING_IN_FLIGHT`),
+ *     or a sealed-policy project with uncovered staged work awaiting a landing candidate
+ *     (`LANDING_OWED`) — nothing at all. No claim, so no key is spent: the job's or candidate's
+ *     result re-derives this same fact when it ends, and whatever the project looks like THEN
+ *     decides where it goes.
  *   * every criterion met (the roster first, then the projection's own reading), no open item,
  *     nothing landing, and DONE still withheld — the fact is QUEUED on the standing coordinator
  *     conversation (`CoordinatorDeliveryService.queue`), whose message lists every criterion's
@@ -324,8 +329,8 @@ export class ProjectTasksSettledProducer {
         : criteria.length > 0 && criteria.every((criterion) => criterion.satisfied)
           ? (await readProjectFinish(this.prisma, projectId, { tasksSettled: true })).state
           : 'NOT_FINISHED';
-      if (finish === 'LANDING_IN_FLIGHT') {
-        deliveries.push({ projectId, outcome: 'LANDING_IN_FLIGHT' });
+      if (finish === 'LANDING_IN_FLIGHT' || finish === 'LANDING_OWED') {
+        deliveries.push({ projectId, outcome: finish });
         continue;
       }
       const outcome = finish === 'LOOKS_FINISHED'

@@ -311,7 +311,7 @@ final class WikiLogicTests: XCTestCase {
 
     func testATimelineRowsVerbAndNote() throws {
         let items = try XCTUnwrap(try WikiFixtures.decode(WikiTimeline.self, WikiFixtures.timeline).items)
-        XCTAssertEqual(items.map(WikiLogic.changeVerb),
+        XCTAssertEqual(items.map { WikiLogic.changeVerb($0) },
                        ["Confirmed by you", "Confirmed by you", "Amended by you", "Added by you", "Confirmed by you"])
         XCTAssertEqual(WikiLogic.changeNote(items[1]), "replaced by “Headless Chromium clamps windows under 500”")
         XCTAssertNil(WikiLogic.changeNote(items[0]))

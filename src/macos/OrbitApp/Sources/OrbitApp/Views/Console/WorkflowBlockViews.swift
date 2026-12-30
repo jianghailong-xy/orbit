@@ -14,15 +14,16 @@ struct WorkflowBlockView: View {
     let card: ToolCard
     var fullPayload: (@MainActor (Int) async -> JSONValue?)? = nil
     @Environment(\.taskActivity) private var taskActivity
+    @Environment(\.l10n) private var l10n
     @State private var showingCalls = false
 
     var body: some View {
-        let block = WorkflowBlockView.block(card, taskActivity)
+        let block = WorkflowBlockView.block(card, taskActivity, l10n: l10n)
         Button { showingCalls = true } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     Image(systemName: "sparkle").font(.orbitMeta).foregroundStyle(workflowTint)
-                    Text(WorkflowBlock.label).font(.orbitLabel.weight(.semibold)).foregroundStyle(.primary)
+                    Text(l10n.t(OrbitL10n.Sessions.transcriptToolWorkflow)).font(.orbitLabel.weight(.semibold)).foregroundStyle(.primary)
                         .layoutPriority(1)
                     Text(block.title).font(.orbitLabel).foregroundStyle(.secondary)
                         .lineLimit(1).truncationMode(.tail)
@@ -57,20 +58,21 @@ struct WorkflowBlockView: View {
         }
     }
 
-    static func block(_ card: ToolCard, _ activity: TaskActivityLookup?) -> WorkflowBlock {
+    static func block(_ card: ToolCard, _ activity: TaskActivityLookup?, l10n: OrbitL10n) -> WorkflowBlock {
         WorkflowBlock.describe(card: card, workflow: activity?.workflowRun(card.id),
                                nested: activity?.subagentItems(card.id) ?? [],
                                run: { activity?.subagentRun($0) },
-                               backgroundRunning: activity?.isRunning(card.id) ?? false)
+                               backgroundRunning: activity?.isRunning(card.id) ?? false, l10n: l10n)
     }
 }
 
 /// A spinner while it runs, then how it ended.
 private struct WorkflowStateGlyph: View {
     let state: WorkflowBlock.State
+    @Environment(\.l10n) private var l10n
     var body: some View {
         switch state {
-        case .running: SpinnerGlyph(color: .toolSpinner).accessibilityLabel("running")
+        case .running: SpinnerGlyph(color: .toolSpinner).accessibilityLabel(l10n.t(OrbitL10n.Sessions.projectStateRunning))
         case .done: Image(systemName: "checkmark").font(.orbitMeta.weight(.bold)).foregroundStyle(.green)
         case .failed: Image(systemName: "xmark").font(.orbitMeta.weight(.bold)).foregroundStyle(.red)
         case .stopped: Image(systemName: "stop.fill").font(.orbitMeta).foregroundStyle(.red)
@@ -86,11 +88,12 @@ struct WorkflowCallsSheet: View {
     var fullPayload: (@MainActor (Int) async -> JSONValue?)? = nil
     @Environment(\.taskActivity) private var taskActivity
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
     /// Ended phases the reader opened past their first rows.
     @State private var unfolded: Set<String> = []
 
     var body: some View {
-        let block = WorkflowBlockView.block(card, taskActivity)
+        let block = WorkflowBlockView.block(card, taskActivity, l10n: l10n)
         NavigationStack {
             // One flat array of rows (`ListRowShapeTests`): each phase's head, its calls, its `N more`.
             List {
@@ -98,7 +101,7 @@ struct WorkflowCallsSheet: View {
                     WorkflowCallsListRow(row: row) { unfolded.insert($0) }
                 }
             }
-            .navigationTitle(block.title.isEmpty ? WorkflowBlock.label : block.title)
+            .navigationTitle(block.title.isEmpty ? l10n.t(OrbitL10n.Sessions.transcriptToolWorkflow) : block.title)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -106,7 +109,7 @@ struct WorkflowCallsSheet: View {
                 WorkflowCallDetailSlot(call: block.calls.first(where: { $0.id == id }), fullPayload: fullPayload)
             }
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button(l10n.t(OrbitL10n.Common.done)) { dismiss() } }
             }
         }
         #if os(macOS)
@@ -147,6 +150,7 @@ enum WorkflowCallsRow: Identifiable {
 private struct WorkflowCallsListRow: View {
     let row: WorkflowCallsRow
     let unfold: (String) -> Void
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         switch row {
@@ -159,7 +163,7 @@ private struct WorkflowCallsListRow: View {
         case .more(let words, let section):
             Button(words) { unfold(section) }.buttonStyle(.plain).foregroundStyle(.secondary)
         case .empty:
-            Text("No calls yet").foregroundStyle(.secondary)
+            Text(l10n.t(OrbitL10n.Sessions.transcriptWorkflowNoCalls)).foregroundStyle(.secondary)
         }
     }
 }
@@ -176,6 +180,7 @@ private struct WorkflowCallDetailSlot: View {
 
 private struct WorkflowCallRow: View {
     let call: WorkflowBlock.Call
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -185,8 +190,8 @@ private struct WorkflowCallRow: View {
             }
             Spacer(minLength: 4)
             switch call.state {
-            case .queued: Text("Queued").font(.orbitMeta).foregroundStyle(.secondary)
-            case .running: SpinnerGlyph(color: .toolSpinner).accessibilityLabel("running")
+            case .queued: Text(l10n.t(OrbitL10n.Sessions.displayQueued)).font(.orbitMeta).foregroundStyle(.secondary)
+            case .running: SpinnerGlyph(color: .toolSpinner).accessibilityLabel(l10n.t(OrbitL10n.Sessions.projectStateRunning))
             case .done: Image(systemName: "checkmark").font(.orbitMeta.weight(.bold)).foregroundStyle(.green)
             case .failed: Image(systemName: "xmark").font(.orbitMeta.weight(.bold)).foregroundStyle(.red)
             }
@@ -200,17 +205,19 @@ private struct WorkflowCallDetail: View {
     let call: WorkflowBlock.Call
     var fullPayload: (@MainActor (Int) async -> JSONValue?)? = nil
     @Environment(\.taskActivity) private var taskActivity
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         let run = taskActivity?.subagentRun(call.id)
         let block = SubagentBlock.describe(input: call.card.input, run: run, status: call.card.status,
                                            parentEngine: taskActivity?.parentEngine,
-                                           result: SubagentResult.text(callResult: call.card.result, run: run))
+                                           result: SubagentResult.text(callResult: call.card.result, run: run),
+                                           l10n: l10n)
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 AgentBlockLines(block: block, live: nil,
                                 steps: SubagentBlock.steps(taskActivity?.subagentItems(call.id) ?? []))
-                ToolCardView(card: call.card, fullPayload: fullPayload, showsHeader: false)
+                ToolCardView(card: call.card, fullPayload: fullPayload, showsHeader: false, l10n: l10n)
             }
             .padding()
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -1,12 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
-import { MANAGED_RUNNER_COPY } from '@orbit/shared';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { encodeId } from '../../lib/idCodec';
 import { useManagedRunner } from '../../lib/managedRunner';
 import { runnersQuery, workspacesQuery } from '../../lib/queries';
+import { seatsTaken } from '../../lib/teamMachines';
 import { ManagedRunnerNotice } from '../ManagedRunnerNotice';
 import { Spinner } from '../ui/Spinner';
 import { SettingsHeader } from './SettingsBlocks';
+import { managedRunnerCopy } from '@orbit/shared';
+import { useLocale } from '../../lib/locale';
 
 /**
  * /settings/machines/managed: the Machines group's "Managed runner · Set up" entry
@@ -16,6 +18,7 @@ import { SettingsHeader } from './SettingsBlocks';
  * the feature off, nothing offered — it is Add a machine; with a mapping, the runner's page.
  */
 export function ManagedRunnerSetupPage() {
+  const { t } = useLocale();
   const navigate = useNavigate();
   const { managed, settled } = useManagedRunner();
   const runners = useQuery(runnersQuery()).data ?? [];
@@ -31,10 +34,19 @@ export function ManagedRunnerSetupPage() {
   if (managed && !managed.display.ensure && runnerId) {
     return <Navigate to={`/settings/machines/${encodeId(runnerId)}`} replace />;
   }
+  // Every seat of the team has its machine: why, in the server's words, and nothing to set up.
+  if (managed && seatsTaken(managed.status)) {
+    return (
+      <div className="managed-runner-setup">
+        <SettingsHeader title={managedRunnerCopy(t).entry.title} />
+        <ManagedRunnerNotice managed={managed} />
+      </div>
+    );
+  }
   if (!managed?.display.ensure) return <Navigate to="/settings/machines/new" replace />;
   return (
     <div className="managed-runner-setup">
-      <SettingsHeader title={MANAGED_RUNNER_COPY.entry.title} />
+      <SettingsHeader title={managedRunnerCopy(t).entry.title} />
       <ManagedRunnerNotice
         managed={managed}
         confirmEnsure={runners.length > 0 || workspaces.length > 0}
@@ -42,7 +54,7 @@ export function ManagedRunnerSetupPage() {
           if (status.runnerId) navigate(`/settings/machines/${encodeId(status.runnerId)}`, { replace: true });
         }}
       />
-      <p className="managed-runner-setup-note">{MANAGED_RUNNER_COPY.entry.page}</p>
+      <p className="managed-runner-setup-note">{managedRunnerCopy(t).entry.page}</p>
     </div>
   );
 }

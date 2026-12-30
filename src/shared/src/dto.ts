@@ -35,7 +35,9 @@ import type { ApprovalTranslation } from './translation';
 import type { ManagedRunnerSleepRequest, ManagedRunnerWorkload } from './managedRunner';
 import type { ExternalMessageFrom } from './session-message';
 import type { SessionBackgroundFields, SessionPhaseFields } from './session-phase';
+import type { SessionFailureFields } from './sessionFailureReason';
 import type { OpenCodeFreeModel } from './openCodeFreeModels';
+import type { TimelineMarkerKind } from './timelineMarkers';
 import type { GuideProbeCommand } from './help';
 
 /** Why an ended session cannot currently be resumed on its original runner. */
@@ -80,9 +82,11 @@ export interface SessionMoveTarget {
   /** Null when the session can move here; otherwise why not, in English, shown as it is. */
   reason: string | null;
   /** How the agent's memory of the conversation comes along: `continues` — the same runner carries
-   *  it over as it is; `rebuilt` — another runner rebuilds it from Orbit's record, the earlier part
-   *  summarized. */
-  conversation: 'continues' | 'rebuilt';
+   *  it over as it is; `rebuilt` — another runner rebuilds Claude's own conversation from Orbit's
+   *  record, without most tool output and with the earlier part summarized when it is long;
+   *  `handedOver` — the engine starts a new conversation, whichever runner it is on, and its first
+   *  message carries a rendering of that record. */
+  conversation: 'continues' | 'rebuilt' | 'handedOver';
   /** The folders the session can be filed in there. */
   folders: SessionMoveFolder[];
   /** The session is a project's coordinator and a new coordinator for that project could open here
@@ -1062,6 +1066,9 @@ export interface RunnerHeartbeatRequest {
    *  ROOT_REFUSED_PERMISSION_MODES). Absent on older runners, which are left unrestricted —
    *  an unknown must not withdraw a mode that works. */
   runsAsRoot?: boolean;
+  /** For each tool the runner looked for, whether its login shell has it (`xcode` and `android-home` are not programs).
+   *  Kept as `tool:<name>` and `no-tool:<name>` in Runner.capabilities. Absent on older runners, which have said neither. */
+  hostTools?: Record<string, boolean>;
   /** Root directory this machine clones repositories into: a clone of `<owner>/<repo>` lands at
    *  `<reposRoot>/<owner>-<repo>`. Absent on older runners, which leaves the stored value NULL —
    *  and a machine with no reported root is not offered as a clone target at all, rather than
@@ -1263,6 +1270,29 @@ export interface RunnerDrainWaiting {
   stopping?: boolean;
 }
 
+/**
+ * Why queued session/SubAgent work on a runner is currently held, in priority order.
+ * Returned as `queuedHoldReason` on GET /api/runners and GET /api/runners/:id (null when nothing is queued).
+ */
+export type RunnerQueuedHoldReason =
+  | 'runner_memory_low'
+  | 'disk_below_floor'
+  | 'runner_updating'
+  | 'runner_stopping'
+  | 'checkout_busy'
+  | 'limit_held'
+  | 'runner_at_capacity';
+
+/**
+ * Integration / Landing Job pool usage on a runner, separate from session `activeSessions` / `maxConcurrent`.
+ * Returned as `integrationJobs` on GET /api/runners and GET /api/runners/:id.
+ */
+export interface RunnerIntegrationJobs {
+  running: number;
+  queued: number;
+  maxConcurrent: number;
+}
+
 /** Why a queued session waits on its runner's self-update (queuedReason 'runner_updating'): the
  *  release, the owner's turns the drain waits for, and when the wait began. */
 export interface QueuedRunnerUpdate {
@@ -1357,6 +1387,44 @@ export interface RepoCleanupCommand {
   root: string;
   /** When the user asked, echoed back for log correlation. */
   requestedAt?: string;
+}
+
+export const WORKTREE_RECLAIM_CAPABILITY = 'worktree-reclaim/v1';
+
+/** Control plane → runner: reclaim eligible checkouts inside the owning runner process. */
+export interface WorktreeReclaimCommand {
+  operationId: string;
+  includeIdle?: boolean;
+  requestedAt?: string;
+}
+
+export interface WorktreeReclaimSkip {
+  id: string;
+  reason: string;
+  detail?: string;
+}
+
+/** Runner → control plane and operation → caller: what a fenced reclaim actually did. */
+export interface WorktreeReclaimResult {
+  operationId: string;
+  status: 'done' | 'failed';
+  reclaimed: string[];
+  reclaimedCount: number;
+  skipped: WorktreeReclaimSkip[];
+  skippedCount: number;
+  freeBytesBefore: number | null;
+  freeBytesAfter: number | null;
+  queuedBytes: number;
+  error?: string;
+}
+
+/** POST/GET /runners/:id/worktree-reclaim and their orchestration equivalents. */
+export interface WorktreeReclaimAnswer {
+  operationId: string;
+  status: 'pending' | 'done' | 'failed';
+  includeIdle: boolean;
+  requestedAt: string;
+  result?: WorktreeReclaimResult;
 }
 
 /** Control plane → runner: what local Claude Code history sits under one working directory.
@@ -1504,6 +1572,10 @@ export interface RunnerResources {
    *  runner on Docker reports its volume instead: the volume's limit, and what is left of it. */
   diskTotalBytes?: number;
   diskFreeBytes?: number;
+  /** Linux PSI I/O pressure (60 s average, 0–100): share of time at least one task stalled on I/O. Absent where unavailable. */
+  ioPressureSomeAvg60?: number;
+  /** Linux PSI I/O pressure (60 s average, 0–100): share of time every task stalled on I/O. Absent where unavailable. */
+  ioPressureFullAvg60?: number;
 }
 
 /** One point of a machine's last hour: percentages in use, null where that reading had no figure. */
@@ -1885,6 +1957,9 @@ export interface RunnerHeartbeatResponse {
   /** A checkout repair the user started after seeing it reported wedged. Absent on older control
    *  planes, and whenever no repair is in flight for this runner. */
   repoCleanupRequest?: RepoCleanupCommand;
+  /** A fenced on-demand checkout reclaim, redelivered until the runner's result is accepted.
+   *  Sent only to a runner that declared worktree-reclaim/v1. */
+  worktreeReclaimRequest?: WorktreeReclaimCommand;
   /** Main checkout reads and actions for a runner that declared `main-checkout-git/v1`
    *  (docs/main-checkout-git-contract.md §10). Each is handed out once. Absent otherwise. */
   mainCheckoutRequests?: MainCheckoutRunnerRequest[];
@@ -2153,9 +2228,13 @@ export interface BackgroundJobTailResponse {
   /** Its exit code once it has exited; null while it runs, and for a job killed before it exited. */
   exitCode: number | null;
   /** The output's last lines, oldest first, without terminal colour codes: at most BG_JOB_TAIL_MAX_LINES of them and
-   *  BG_JOB_TAIL_MAX_BYTES together. The last one may still be being written. */
+   *  BG_JOB_TAIL_MAX_BYTES together. The last one may still be being written. Of three or more in a row that differ
+   *  only in their numbers, the older ones may be left out here and counted in `lineCounts`. */
   lines: string[];
-  /** Whether the output holds older lines than `lines`. */
+  /** How many of the output's lines each of `lines` stands for: itself, and those right before it that differ from it
+   *  only in their numbers and were not sent. Absent when each stands for itself, as from a runner that does not fold. */
+  lineCounts?: number[];
+  /** Whether the output holds older lines than `lines`, not counting those in `lineCounts`. */
   truncated: boolean;
   /** How long the output file was when it was read, in bytes. */
   outputBytes: number;
@@ -2282,6 +2361,55 @@ export interface RunnerRegionView {
   name: string;
   viaProxy: boolean;
   checkedAt: string;
+}
+
+/** A member's own runner in one team they are in (docs/team-design.md §6.1): what PUT and DELETE /runners/:id/teams/:teamId answer. */
+export interface RunnerTeamView {
+  /** The team. */
+  id: string;
+  name: string;
+  /** Null while the runner is not added to it. */
+  addedAt: string | null;
+  /** It takes every member's work there, not only its person's. */
+  opened: boolean;
+  /** What the runner does for the team now, in words. */
+  line: string;
+}
+
+/** GET /runners/:id/teams, for the runner's own person: the teams they are in, and what the card that adds it to one says. */
+export interface RunnerTeamsAnswer {
+  teams: RunnerTeamView[];
+  card: { files: string; own: string; open: string; openHint: string; takeBack: string };
+}
+
+/** What a row of a team's audit log is about, to filter and label it by. */
+export type TeamAuditCategory = 'MEMBERS' | 'RUNNERS' | 'PROVIDERS' | 'SECRETS' | 'LANDING' | 'WORK' | 'CARDS';
+
+/** One change to a team: who made it, what it was, in words the server writes, and when (docs/team-design.md §8). */
+export interface TeamAuditEntry {
+  id: string;
+  /** `id` is null for a change no person is known to have made, which `name` then says ("The machine itself"). */
+  actor: { id: string | null; name: string };
+  category: TeamAuditCategory;
+  /** What they did, to read after their name: "invited sam@example.com as a member". */
+  text: string;
+  at: string;
+}
+
+/** GET /account/audit-log, newest first. `nextBefore` is the `before` of the next page, null on the last. */
+export interface TeamAuditPage {
+  entries: TeamAuditEntry[];
+  nextBefore: string | null;
+}
+
+/** GET /runners/added: a runner one of the team's members added to it. */
+export interface AddedRunnerView {
+  id: string;
+  name: string;
+  online: boolean;
+  person: { id: string; name: string };
+  opened: boolean;
+  addedAt: string;
 }
 
 /** The owner's Check again as a heartbeat response carries it, RunnerHeartbeatResponse
@@ -2630,6 +2758,9 @@ export interface LoginCommand {
    *  exactly as before the choice. A start adding a Kimi account (`accountName`, to a runner that
    *  declares `kimi-account-login/v1`) carries both: the new account signs in on that site. */
   region?: KimiRegion;
+  /** On the `start` of a member's sign-in on their team's runner: the runner then counts the account as signed in only by a
+   *  login of its own, not by a key in its environment. Absent on a person's own runner. */
+  team?: true;
 }
 
 /**
@@ -2644,15 +2775,17 @@ export interface AccountRemoveCommand {
   /** The engine whose account store holds the slot: `codex`, `claude`. Absent on the codex-named
    *  field older control planes hand over, which only ever meant Codex. */
   engine?: LoginEngine;
-  /** `default`, or the id of a slot the runner added. A sign-out names `default`. */
+  /** `default`, or the id of a slot the runner added. */
   account: string;
-  /** `remove` (also absent) takes an added slot off the machine; `sign-out` deletes Default's login
-   *  credential and nothing else (docs/default-sign-out-design.md). Only a runner that declares
-   *  `<engine>-default-sign-out/v1` is handed a sign-out: an older one would read it as a removal of
-   *  Default, which it refuses. */
+  /** `remove` (also absent) takes an added slot off the machine; `sign-out` deletes the account's login
+   *  credential and nothing else (docs/default-sign-out-design.md). A sign-out of Default is handed only
+   *  to a runner that declares `<engine>-default-sign-out/v1`: an older one would read it as a removal of
+   *  Default, which it refuses. One of an added slot, or of Grok's one login (`default`), only to a runner
+   *  that declares `account-sign-out/v1`. */
   action?: AccountRemoveAction;
-  /** With `sign-out`: sign out although sessions are running on Default — the person confirmed after
-   *  a refusal named them. They fail on their next turn. */
+  /** With `sign-out`: sign out although sessions are running on the account — the person confirmed after
+   *  a refusal named them, or whose login it was left the team (docs/team-design.md §6.2). They fail on
+   *  their next turn. */
   force?: boolean;
   /** Identifies this removal (Runner.codexAccountRemoveAt), so a report can be matched to the
    *  request it answers. */
@@ -2683,8 +2816,8 @@ export interface AccountRemoveResult {
   account: string;
   /** `done` once the slot's directory and record are gone; `failed` with the machine's own reason
    *  — Default, a slot a live session is in, or a directory that would not go away. A sign-out is
-   *  `done` once Default's credential is gone, `failed` while sessions run on Default (unforced) or
-   *  when the credential stayed. */
+   *  `done` once the account's credential is gone, `failed` while sessions run on it (unforced), when
+   *  the credential stayed, or when a turn that would not end may still save it again (forced). */
   status: 'done' | 'failed';
   message?: string;
   /** The `attempt` of the request this reports on. */
@@ -2737,7 +2870,8 @@ export interface ClaudeAccountSwapResult {
 /** Runner → control plane: progress of a sign-in relay. */
 export interface LoginResult {
   /** `awaiting_code` (paste-back flow) and `awaiting_approval` (device flow) carry `url`; only
-   *  the latter carries `userCode`; `failed` carries `message`. */
+   *  the latter carries `userCode`; `failed` carries `message`, and `url` when there is a page the person
+   *  has to open before trying again. */
   status: 'awaiting_code' | 'awaiting_approval' | 'done' | 'failed';
   url?: string;
   /** The one-time code the user types on the sign-in page, for the device flow. */
@@ -3095,6 +3229,7 @@ export interface RunnerLoginState {
   status: 'pending' | 'awaiting_code' | 'awaiting_approval' | 'done' | 'failed' | null;
   /** Which engine this relay is signing in; null when nothing is in flight. */
   engine: LoginEngine | null;
+  /** The sign-in page while one is waiting; with `failed`, the page to open before trying again, if any. */
   url: string | null;
   /** Set with `awaiting_approval`: the code to enter on the page at `url`. */
   userCode: string | null;
@@ -3184,6 +3319,17 @@ export interface RunnerAccountRemoveState {
   moving?: number;
 }
 
+/**
+ * An engine login a member has on a team's runner, as the team's admins see it (docs/team-design.md §6.2): that it is
+ * there, and whose it is. `member` is null for one of somebody who left the team, until the runner has signed it out.
+ */
+export interface RunnerMemberLogin {
+  engine: LoginEngine;
+  member: { id: string; name: string } | null;
+  /** ISO 8601. */
+  signedInAt: string;
+}
+
 /** A session that keeps an account from being removed: what the runner's page lists and opens. */
 export interface RunnerAccountRemoveSession {
   id: string;
@@ -3227,6 +3373,9 @@ export interface MergeCommand {
    *  (the original behavior). Set when the user picked a non-default target from the
    *  status bar's branch dropdown. */
   targetBranch?: string;
+  /** The owner asked for a `targetBranch` the runner has not reported: when origin has no such
+   *  branch either, the runner creates it from main (else master) instead of refusing. */
+  createTarget?: true;
   /** The commit the session's branch forked from (`session.baseSha`), so the runner replays
    *  only the session's own commits onto the target instead of everything the branch carries
    *  ahead of it. The runner keeps this in a local ref while the checkout is alive, but drops
@@ -3666,6 +3815,9 @@ export interface RemoteSubagentClaim {
   parentPermissionMode: string | null;
   /** The earlier run of this runner whose conversation this one continues, or null for a new conversation. */
   resumeOf: string | null;
+  /** The target machine's own logins not the requester's, cf. ClaimedSession.noMachineLogin and noMachineSetup. */
+  noMachineLogin?: boolean;
+  noMachineSetup?: boolean;
 }
 
 /** One child event the target runner relays (§10.3), numbered by the run from 1. */
@@ -3769,7 +3921,8 @@ export interface ModelSubagentQuality {
 /**
  * Tasks whose first run was on this model in the last MODEL_QUALITY_WINDOW_DAYS days and that are done, and how
  * many of them passed first time: one run, never failed, sent back or failed by a verifier. A run that failed for a
- * reason outside the model (a usage limit, a model at capacity, the account, the connection) is not counted at all.
+ * reason outside the model (a usage limit, a model at capacity, the account, the connection, a fault of Orbit's own, a
+ * machine or workspace that cannot run it, a project rule that refused the start) is not counted at all.
  * The rate is null below MODEL_QUALITY_MIN_TASKS.
  */
 export interface ModelTaskQuality {
@@ -4065,6 +4218,16 @@ export interface SubagentRunUpdateResponse {
 
 // ─────────────────────────── Interactive sessions (Route B) ───────────────────────────
 
+/** Where a session moved by handoff came from (ClaimedSession.seedFromRecord), for the note its handoff opens with. */
+export interface SessionHandoffSeed {
+  /** The workspace it was moved from, by name: its code stayed there. */
+  workspace?: string;
+  /** Instead of `workspace`, the machine it was switched from within its workspace: its branch came along. */
+  machine?: string;
+  /** The branch its work was on there; absent when it ran in that workspace's own directory. */
+  branch?: string;
+}
+
 /** An interactive session atomically claimed by its assigned runner via long-poll. */
 export interface ClaimedSession {
   sessionId: string;
@@ -4128,11 +4291,20 @@ export interface ClaimedSession {
   sessionUuid: string;
   /** Provider-neutral runtime session/thread id. For Claude this mirrors sessionUuid. */
   runtimeSessionId?: string;
+  /** The seed-from-record flag (migration 2377): the session was moved by handoff and its new conversation has not
+   *  taken the handoff yet. The runner starts the engine's new-session path whatever `runtimeSessionId` names, and
+   *  opens that conversation's first prompt with Orbit's record of the old one (runner session_handoff.go). Absent on
+   *  every other claim. */
+  seedFromRecord?: SessionHandoffSeed;
   /** Runner-process identity currently authorized to activate inbox generations. */
   leaseOwner?: string;
   /** Highest RunEvent.seq already persisted, so a respawned runner continues the
    *  monotonic counter instead of colliding (events use skipDuplicates). */
   maxSeq: number;
+  /** A Claude session whose newest messages were stored by another runner: it was moved to this one, perhaps back to
+   *  it, and a transcript still here from an earlier stay lacks those turns. The runner rebuilds the conversation from
+   *  Orbit's record instead of resuming that file. Absent otherwise. */
+  ranElsewhere?: boolean;
   /** True when reviving an ended session: claude's session already exists, so the
    *  runner must --resume (not --session-id) even on its first spawn. */
   resume?: boolean;
@@ -4157,6 +4329,10 @@ export interface ClaimedSession {
   agentId?: string;
   /** DB id of the parent Task this session runs under, if any (ORBIT_TASK_ID). */
   taskId?: string;
+  /** The task's EXECUTABLE acceptance command, on the claim that starts a task run's first turn only: the runner
+   *  looks up the programs it calls in its login shell before the work starts and reports the missing ones to
+   *  POST /runner/sessions/:id/acceptance-preflight (runner-go/acceptance_preflight.go). Absent on every other claim. */
+  acceptanceCommand?: string;
   /** Whether this session may orchestrate other sessions (the owner's Session orchestration switch).
    *  Injected as ORBIT_ALLOW_ORCHESTRATION so `orbit mcp` conditionally exposes session_* tools. */
   allowOrchestration?: boolean;
@@ -4177,10 +4353,23 @@ export interface ClaimedSession {
    *  managed-runner-sandbox-gate.ts). Injected as ORBIT_SANDBOX=on so `orbit mcp` and the CLI offer the sandbox tools;
    *  absent, they are not there at all. */
   sandboxEnabled?: boolean;
+  /** Present, and true, only while sandbox previews are switched on on this server
+   *  (ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED, with the sandbox switch on,
+   *  managed-runner-preview-gate.ts). Injected as ORBIT_PREVIEW=on so `orbit mcp` and the CLI offer the preview tools;
+   *  absent, they are not there at all. */
+  previewEnabled?: boolean;
   /** Present, and true, only when this session's Agent may not start a workflow: its Workflows switch is off, or its
    *  SubAgents are (docs/subagent-workflow-design.md §9 D2). Injected as ORBIT_WORKFLOWS=off so `orbit mcp` leaves out
    *  the `workflow` tool; `delegate` is not affected. Absent means on. */
   workflowsDisabled?: boolean;
+  /** Present, and true, only when whoever asked for this session may not use the engine logins of the machine itself:
+   *  they are their team's, or those of a member whose own runner is open to the team (docs/team-design.md §6.2). The
+   *  runner then writes the session's commit messages and the summary of an earlier conversation without a model, and an
+   *  engine it starts on a key beside such a login starts so that nothing is sent with it. */
+  noMachineLogin?: boolean;
+  /** Present, and true, only beside `noMachineLogin` on a member's own runner, where what OpenCode is set up with is
+   *  that member's too: its sessions keep their data in a folder of Orbit's, which holds no sign-in. */
+  noMachineSetup?: boolean;
   /** Present, and true, only for the session of a scheduled task's run (`Session.scheduleRunId`, docs/scheduled-
    *  tasks-design.md §7.1). Injected as ORBIT_SCHEDULE_RUN=1 so `orbit mcp` lists schedule_run_report. */
   scheduleRun?: boolean;
@@ -4239,9 +4428,27 @@ export interface RunEventBatch {
  *  tells it apart from a `DENIED` somebody actually chose. */
 export type ApprovalStatus = 'PENDING' | 'ALLOWED' | 'DENIED' | 'ABANDONED';
 
+/**
+ * Whose answer something waits for in a team (docs/team-design.md §5): one member's, or any admin's where it is about the
+ * team's own resources. Sent in a team only: in a personal account every answer is its one person's.
+ */
+export interface Decider {
+  /** The member who answers. Null where an admin does, and where nobody is in charge of the work any more. */
+  userId: string | null;
+  admins: boolean;
+  /** Whether the reader is one who may answer. */
+  you: boolean;
+}
+
 /** A tool-permission request awaiting a human allow/deny (from claude's
  *  --permission-prompt-tool, served by the orbit MCP server). */
 export interface ApprovalInfo {
+  /** Whose answer this card waits for. Only on a pending card, and only in a team. */
+  decider?: Decider;
+  /** The conversation it was asked in, null for one the reader does not see, and the member who asks. Only in the list
+   *  of what waits on the reader (`GET /account/approvals`). */
+  sessionTitle?: string | null;
+  requestedById?: string | null;
   /** Live destination for a settled project spin-off card. */
   createdProject?: { id: string; coordinatorSessionId: string | null };
   answeredBy?: 'COORDINATOR' | null;
@@ -4501,7 +4708,7 @@ export interface RunInterruptRequest {
   attachmentIds?: string[];
   /**
    * Stop this session's background work along with the turn: the shells and Monitors the
-   * engine's own turn launched, its background Workflows, and the jobs the runner hosts
+   * engine's own turn launched, its background Workflows, its SubAgents, and the jobs the runner hosts
    * (bg_run — kind 'service' included, deliberately: a dev server or watcher is taken down
    * too, and that cost was accepted rather than softened with an allow-list).
    *
@@ -4549,6 +4756,10 @@ export interface RunInboxResponse {
    *  the runner says so to the agent, after the words, so it does not take them as the account owner's. On the
    *  first delivery of a `message` or `steer` only; absent for every other turn, and ignored by an older runner. */
   externalSender?: ExternalMessageFrom;
+  /** This `message` turn is handed out again and a stored event says its runtime had started, so `content` is a
+   *  continuation rather than the message. The OpenCode runner records a turn's start once, and reads here that it
+   *  has. Absent otherwise; an older runner ignores it. */
+  runtimeStarted?: true;
   /** The process environment to re-spawn the engine with, present only on a `reload` that moved
    *  the session to another provider on the same runtime. It carries the new provider's decrypted
    *  key, so it is resolved here at delivery — the queued turn stores the provider's slug and
@@ -4683,8 +4894,12 @@ export interface ReclaimSession {
   leaseOwner?: string;
   /** Highest persisted RunEvent.seq, so the runner continues the seq counter. */
   maxSeq: number;
+  /** Cf. ClaimedSession.ranElsewhere. */
+  ranElsewhere?: boolean;
   /** Non-null only while a transcript import is unfinished, cf. ClaimedSession.importSourceCwd. */
   importSourceCwd?: string;
+  /** Cf. ClaimedSession.seedFromRecord: a runner that restarted before the engine took the handoff seeds again. */
+  seedFromRecord?: SessionHandoffSeed;
   /** Cf. ClaimedSession.importOnly: finishing this reclaimed import does not spawn either. */
   importOnly?: boolean;
   /** How to re-drive `claude` — same shape a fresh claim hands the runner, so the
@@ -4732,8 +4947,13 @@ export interface ReclaimSession {
   browserEnabled?: boolean;
   /** The Orbit Cloud sandboxes switched on, cf. ClaimedSession.sandboxEnabled. */
   sandboxEnabled?: boolean;
+  /** Sandbox previews switched on, cf. ClaimedSession.previewEnabled. */
+  previewEnabled?: boolean;
   /** Workflows not on for the session's Agent, cf. ClaimedSession.workflowsDisabled. */
   workflowsDisabled?: boolean;
+  /** The machine's own logins not the requester's, cf. ClaimedSession.noMachineLogin and noMachineSetup. */
+  noMachineLogin?: boolean;
+  noMachineSetup?: boolean;
   /** A scheduled task's run, cf. ClaimedSession.scheduleRun. */
   scheduleRun?: boolean;
   /** Isolated Agent-First Landing role, cf. ClaimedSession.openedBy. */
@@ -4800,13 +5020,31 @@ export const SESSION_ATTACH_V1 = 'session-attach/v1';
  */
 export const SESSION_RELEASED_V1 = 'session-released-v1';
 
+export const ACCEPTANCE_END_REASONS = [
+  'exited', 'runner_stopped', 'killed_memory', 'killed_signal', 'budget', 'tool_missing', 'start_failed',
+] as const;
+export type AcceptanceEndReason = (typeof ACCEPTANCE_END_REASONS)[number];
+
+export const ACCEPTANCE_END_MESSAGES: Record<Exclude<AcceptanceEndReason, 'exited'>, string> = {
+  runner_stopped: 'A runner update interrupted the check.',
+  killed_memory: 'The machine ran out of memory during the check.',
+  killed_signal: 'The check was killed before it finished.',
+  start_failed: 'The shell could not start on this machine.',
+  budget: 'The check reached its time limit. Raise the limit or shorten the command.',
+  tool_missing: 'The shell could not find a required program. Install it or edit the command.',
+};
+
 /**
  * One EXECUTABLE acceptance round: what the runner's turn-complete reported for a server-queued acceptance shell turn
  * (migration 1672). GET /tasks/:id lists them on each of its runs, as `sessions[].acceptanceRounds`, newest first; a
- * run that ran none has an empty list. A record for a reader: the task's status is still decided by the exit-code
- * comparison alone.
+ * run that ran none has an empty list. Only an ordinary exit or a legacy report supplies a verdict.
  */
 export interface TaskAcceptanceRound {
+  endReason?: AcceptanceEndReason | null;
+  durationMs?: number | null;
+  runnerId?: string | null;
+  retryAt?: string | null;
+  needsAction?: boolean;
   id: string;
   /** The acceptance shell turn of the run's conversation that this round was. */
   turnId: string;
@@ -4845,11 +5083,19 @@ export interface TurnCompleteRequest {
   /** On a FAILED turn: true when it ended before the engine produced any reply, tool call or billed token (§5.2).
    *  Absent on other turns and from older runners. */
   admission?: boolean;
+  /** On a FAILED turn: the code the runner decided the failure with (RUNNER_FAILURE_CODES, e.g. ENGINE_EXITED), when
+   *  it decided one. A code this server does not know, or one only the server decides, is ignored: the failure is then
+   *  recorded as the server decides it, else UNCLASSIFIED. Absent from older runners. */
+  failureCode?: string;
   /** Present for a completed shell turn. The control plane consults it only for a
    *  server-generated taskAcceptance delivery. */
   shellExitCode?: number;
-  /** The shell's combined stdout/stderr, untrimmed. An empty string is a real raw output and is
-   *  therefore distinct from omission by older runners. */
+  /** Reserved acceptance turns only. Older runners omit both. A runner stop normally sends no completion. */
+  acceptanceEndReason?: AcceptanceEndReason;
+  acceptanceDurationMs?: number;
+  /** The end of the shell's combined stdout/stderr, at most 64 KiB of it; older runners send all of it.
+   *  An empty string is a real raw output and is therefore distinct from omission, by older runners or
+   *  by one whose completion was refused as too large. */
   shellOutput?: string;
   /** The engine's own result subtype, except for the two the runner uses to say what KIND of
    *  completion this is: `steer` settles one mid-turn message, and TURN_COMPLETE_STEER_REQUEUE
@@ -5051,6 +5297,9 @@ export interface RunFinalizeRequest extends SessionMoveReport {
   failure?: RunFailure;
   /** On a FAILED run: its last failed turn's admission flag (§5.2). Absent on other ends and from older runners. */
   admission?: boolean;
+  /** On a FAILED run: the code the runner decided its end with (RUNNER_FAILURE_CODES, e.g. ENGINE_START_TIMEOUT,
+   *  ENGINE_NOT_INSTALLED), as TurnCompleteRequest.failureCode. Absent from older runners. */
+  failureCode?: string;
   /** @deprecated Legacy alias for runtimeSessionId, still sent by older runners. Accepted only
    *  as a fallback when runtimeSessionId is absent; never stored separately. */
   claudeSessionId?: string;
@@ -5157,6 +5406,11 @@ export interface WorktreesRemovableResponse {
    *  branch its next message resumes it from. Not a verdict on the checkout: a runner short of disk
    *  judges that itself. Absent from an older control plane, and a runner reads absence as none. */
   resumable?: { id: string; branch: string }[];
+  /** The queried ids that are kept but whose session is over on this runner: ended, or its run finished,
+   *  with no retry armed. Nobody is waiting on its checkout, so that goes before a waiting session's, but by the
+   *  same rule: a message can still resume it from `branch` (null when it has none), and what only the checkout
+   *  holds would be gone. Absent from an older control plane, and a runner reads absence as none. */
+  ended?: { id: string; branch: string | null }[];
 }
 
 /**
@@ -5282,9 +5536,11 @@ export type SessionSearchMatchField =
 
 /** One row of GET /sessions/search. Deliberately thinner than a session-list row — the palette
  *  renders a title, a status glyph, an agent name and a snippet, and nothing else. */
-/** A search hit carries the six session facts and the Background mark's inputs (SessionPhaseFields,
- *  SessionBackgroundFields) as the list row does; all absent from an older control plane. */
-export interface SessionSearchHit extends Partial<SessionPhaseFields>, Partial<SessionBackgroundFields> {
+/** A search hit carries the six session facts, the Background mark's inputs and the failure reason
+ *  (SessionPhaseFields, SessionBackgroundFields, SessionFailureFields) as the list row does; all absent from an older
+ *  control plane. */
+export interface SessionSearchHit
+  extends Partial<SessionPhaseFields>, Partial<SessionBackgroundFields>, Partial<SessionFailureFields> {
   id: string;
   title: string;
   /** @deprecated Raw runner status; retained as a wire-compatible alias of `runStatus`. */
@@ -5341,12 +5597,14 @@ export interface SessionSearchResponse {
   hits: SessionSearchHit[];
 }
 
-/** One matching event from GET /sessions/:id/events/search — a place in the open transcript,
- *  which the client reaches by loading back to `seq`. */
+/** One matching event or sanitized timeline marker from GET /sessions/:id/events/search — a place
+ *  in the open transcript, reached by loading back to `seq` or jumping via `?around=<around>`. */
 export interface EventSearchHit {
+  /** Event sequence number for run_event hits, or the nearest preceding event seq (0 for head) for
+   *  timeline marker hits so clients that only read `seq` keep decoding cleanly. */
   seq: number;
-  /** The run_event type ('user' | 'assistant' | 'thinking' | 'tool_use' | 'tool_result' | …),
-   *  so the row can show what kind of thing matched without re-deriving it from the snippet. */
+  /** The run_event type ('user' | 'assistant' | 'thinking' | 'tool_use' | 'tool_result' | …) or
+   *  `'marker'` for a sanitized timeline marker hit. */
   type: string;
   /** The tool's name for a tool_use/tool_result hit, null otherwise. */
   toolName: string | null;
@@ -5356,6 +5614,13 @@ export interface EventSearchHit {
    *  every word. What to mark is found by the client inside the finished snippet, the same way the
    *  ⌘K palette does: collapsing shifts every position, so no offset can be carried. */
   snippet: string;
+  /** Jump target usable directly with `GET /sessions/:id/events/page?around=<around>` (set on
+   *  timeline marker hits as `<kind>:<refId>`). */
+  around?: string;
+  /** Canonical timeline marker id (`<kind>:<refId>`) when this hit matched a sanitized timeline marker. */
+  markerId?: string;
+  /** Timeline marker family when this hit matched a sanitized timeline marker. */
+  markerKind?: TimelineMarkerKind;
 }
 
 /** GET /sessions/:id/events/search — find within one session, over its whole history rather
@@ -5599,6 +5864,9 @@ export interface IntegrationJobCommand {
   baselineSha?: string;
   /** LAND_CANDIDATE: require GitHub PR transport when pinned by a project's hard guardrails. */
   requireGithubPr?: boolean;
+  /** LAND_CANDIDATE: may be carried onto a target that moved. Handed only to a runner that declared
+   *  LANDING_FAST_CARRY_CAPABILITY, and absent when the candidate has to be checked again on any move. */
+  fastCarry?: LandingFastCarryOffer;
 }
 
 /** One task an OBSERVE_LANDING looks for (§10.6 O-S2): its frozen delivered identity (O-L4). */
@@ -5775,6 +6043,8 @@ export interface IntegrationJobResultRequest {
   diffStat?: string | null;
   /** With PREPARE_CANDIDATE READY: bounded redacted git diff --unified=3 excerpt. */
   diffExcerpt?: string | null;
+  /** With PREPARE_CANDIDATE READY: canonical SHA-256 over sorted per-file normalized unified diff of base..candidate (2377). */
+  candidatePatchDigest?: string | null;
   /** With PREPARE_CANDIDATE, whatever its state: the command's `retiredCandidateRefs` gone from the remote after
    *  the job, deleted now or already absent. */
   retiredCandidateRefsDeleted?: string[];
@@ -5829,12 +6099,12 @@ export interface UpstreamMovedCommitsEnriched {
 }
 
 export interface UpstreamMovedCommitEnriched extends UpstreamMovedCommit {
-  /** True when no LANDED LAND_PROMOTION on the job's serial key landed this commit, so it arrived
-   *  from outside the landing queue. */
+  /** True when no LANDED LAND_PROMOTION or LAND_CANDIDATE on the job's serial key landed this commit,
+   *  so it arrived from outside the landing queue. */
   outsideQueue: boolean;
-  /** The landing that put it there, when one did: the promotion job and its candidate for this
-   *  account, or only the reason for another account's — never its ids or titles. */
-  landedBy?: { jobId: string; promotionId: string } | { reason: 'ANOTHER_ACCOUNT' };
+  /** The landing that put it there, when one did: the job and its promotion or landing candidate for
+   *  this account, or only the reason for another account's — never its ids or titles. */
+  landedBy?: { jobId: string; promotionId: string } | { jobId: string; candidateId: string | null } | { reason: 'ANOTHER_ACCOUNT' };
 }
 
 /** Control plane → runner: whether the result was taken, and what it derived. */
@@ -5887,10 +6157,28 @@ export type SandboxPurgeReason =
  * `queueEndsAt`. `message` is on the receipt of a create or a wake that was queued at the call, or of a stop that
  * cancelled a sandbox before its first run.
  */
+/** A sandbox's HTTPS preview route (apiserver managed-runners/sandbox-preview.ts `SandboxPreviewView`). */
+export interface SandboxPreviewView {
+  id: string;
+  sandboxId: string;
+  url: string;
+  port: number;
+  visibility: 'owner' | 'public';
+  state: 'LIVE' | 'STARTING' | 'STOPPED' | 'REVOKED' | 'FAILED';
+  publicUntil: string | null;
+  pendingPublicApproval: boolean;
+  /** The supervised start command saved for this preview, shown to the owner; null when exposed without one. */
+  command: string | null;
+  /** The working directory in the sandbox for `command`; null uses `/work`. */
+  cwd: string | null;
+  /** Why `command` failed to start on the sandbox's present run; null otherwise. */
+  failure: string | null;
+}
+
 export interface SandboxView {
   /** Absent on apiservers that only knew Linux sandboxes. */
-  kind?: 'LINUX' | 'ANDROID' | 'WINDOWS';
-  /** An Android or Windows machine's curated profile (`api36-phone`, `win11-dev`, …); null for Linux. */
+  kind?: 'LINUX' | 'ANDROID' | 'WINDOWS' | 'MACOS';
+  /** An Android, Windows or macOS machine's curated profile (`api36-phone`, `win11-dev`, `macos26-dev`, …); null for Linux. */
   profile?: string | null;
   id: string;
   state: SandboxState;
@@ -5921,6 +6209,11 @@ export interface SandboxView {
   /** When it was asked for: the create call, or the latest wake call. Absent on apiservers from before it. */
   requestedAt?: string;
   message?: string;
+  /** Exposed preview routes on this sandbox, present when previews are enabled on the server. */
+  previews?: SandboxPreviewView[];
+  /** Its session was deliberately ended, so its owner cannot start its preview again (409 SANDBOX_SESSION_ENDED) until
+   *  the session is reopened. Only in the list of one session, and only when true. */
+  sessionEnded?: true;
 }
 
 /**
@@ -5942,6 +6235,8 @@ export interface AccountSandboxPage {
   nextCursor: string | null;
   /** Total sandboxes the account has had on this deployment (all states). */
   total: number;
+  /** The type a read with `?kind=` was narrowed to; absent without one, and from an older apiserver, which ignores it. */
+  kind?: SandboxKind;
 }
 
 /** What a line of a sandbox's history says happened (§9). */
@@ -5984,15 +6279,37 @@ export interface SandboxCoreHours {
  * account's total, each sandbox's share, and that month's UTC days with any usage. `sandboxes` is each sandbox's total
  * over all its runs; top-level `days` duplicates the current month's UTC days for backwards compatibility.
  */
+export interface ServiceCoreHours {
+  serviceId: string;
+  coreHours: number;
+}
+
 export interface SandboxUsageView {
   asOf: string;
-  months: Array<{ month: string; coreHours: number; sandboxes: SandboxCoreHours[]; days?: SandboxDayUsage[] }>;
+  months: Array<{
+    month: string;
+    coreHours: number;
+    sandboxes: SandboxCoreHours[];
+    services?: ServiceCoreHours[];
+    days?: SandboxDayUsage[];
+  }>;
   sandboxes: SandboxCoreHours[];
+  services?: ServiceCoreHours[];
   /** This month's UTC days with any usage, oldest first: the day's core-hours and how many sandboxes ran in it. */
   days: SandboxDayUsage[];
   /** The types of sandbox this server has turned on; absent from an older apiserver and from the administrator's read. */
-  kinds?: Array<'LINUX' | 'ANDROID' | 'WINDOWS'>;
+  kinds?: SandboxKind[];
+  /**
+   * The months again, told apart by the sandboxes' type, every type listed; absent from an older apiserver, whose
+   * account page cannot be narrowed to a type either, and from the administrator's read.
+   */
+  byKind?: Record<SandboxKind, SandboxKindMonth[]>;
 }
+
+export type SandboxKind = 'LINUX' | 'ANDROID' | 'WINDOWS' | 'MACOS';
+
+/** One type of sandbox's core-hours in a month, and that month's days with any. The current month is always there, first. */
+export type SandboxKindMonth = { month: string; coreHours: number; days: SandboxDayUsage[] };
 
 /**
  * Admin → Users' Sandbox column (`GET /admin/sandboxes/usage`): each account's core-hours in the current UTC month
@@ -6010,6 +6327,7 @@ export interface SandboxDayUsage {
   day: string;
   coreHours: number;
   sandboxes: number;
+  services?: number;
 }
 
 /** A deployment that never set "Largest sandbox (CPU cores)" has this one, in cores. */
@@ -6025,11 +6343,65 @@ export interface SandboxAdminSettings {
   largestCpu: number | null;
   memoryGiBPerCore: number;
   diskGiBPerCore: number;
+  /** Whether owners may make a preview public. Off until an administrator turns it on. */
+  publicPreviews: boolean;
 }
 
-/** `PUT /api/admin/sandboxes`'s body: a number of cores in steps of 0.5, or null for no limit. */
+/** `PUT /api/admin/sandboxes`'s body: the CPU limit, the public-preview switch, or both. */
 export interface SandboxAdminChange {
+  largestCpu?: number | null;
+  publicPreviews?: boolean;
+}
+
+/** One active public preview route as Admin → Sandboxes lists it (`GET /admin/sandboxes/previews`). */
+export interface AdminPublicPreviewView {
+  id: string;
+  sandboxId: string;
+  host: string;
+  port: number;
+  publicUntil: string;
+  userId: string;
+  ownerEmail: string;
+}
+
+/**
+ * Admin → Services (`GET` and `PUT /api/admin/services`, docs/cloud-services-design.md §6), an administrator's only.
+ * `largestCpu` is the most CPU one service may ask for, in cores (steps of 0.25); `maxServicesPerAccount` is the
+ * per-account cap; `largestDiskGiB` is the largest disk one app may have. Null on any is no limit beyond the namespace's ResourceQuota.
+ */
+export interface ServiceAdminSettings {
   largestCpu: number | null;
+  maxServicesPerAccount: number | null;
+  largestDiskGiB: number | null;
+  memoryGiBPerCore: number;
+  diskGiBPerCore: number;
+  publicPreviews: boolean;
+}
+
+/** `PUT /api/admin/services`'s body: the CPU limit, the per-account cap, the disk limit, or several of them. */
+export interface ServiceAdminChange {
+  largestCpu?: number | null;
+  maxServicesPerAccount?: number | null;
+  largestDiskGiB?: number | null;
+}
+
+/** One hosted service route that is public, or that an administrator revoked, as Admin → Apps lists it (`GET /admin/services/routes`). */
+export interface AdminPublicServiceRouteView {
+  id: string;
+  serviceId: string;
+  serviceName: string;
+  host: string;
+  port: number;
+  publicUntil: string | null;
+  /** Public until its owner turns it off: `publicUntil` is null. */
+  untilTurnedOff: boolean;
+  /** When an administrator revoked its public access; the owner cannot make it public until one allows it again. */
+  blockedAt: string | null;
+  /** What visitors sent from the app's own report page: how many, and the five newest. */
+  reportCount: number;
+  latestReports: { at: string; reason: string; details: string | null }[];
+  userId: string;
+  ownerEmail: string;
 }
 
 /**
@@ -6183,11 +6555,16 @@ export interface ProjectLandingPolicySummary {
 }
 
 /**
- * Where a `SHELL` step runs instead of the runner host (§6.4.1): a fresh Linux Orbit Sandbox per
+ * Where a `SHELL` step runs instead of the runner host (§6.4.1): a fresh Orbit Sandbox per
  * attempt, seeded with the candidate commit's bare tree at `/work` (no host overlay, no installed
  * dependencies), and deleted when the step ends.
  */
 export interface ShellStepSandboxSpec {
+  /**
+   * The sandbox's system. Omitted: Linux. `macos` (the command runs in bash, the tree at /Users/orbit/work) and
+   * `windows` (PowerShell 7, C:\work) have one image and size each, and take none of the fields below.
+   */
+  kind?: ShellStepSandboxKind;
   /** A Linux image reference. Omitted: the server's default sandbox image. A custom image puts the plan before the owner. */
   image?: string;
   /** CPU cores, 0.5 to 4 in steps of 0.5; memory and disk follow (sandbox-sizes.ts). Omitted: the default size. */
@@ -6201,6 +6578,9 @@ export interface ShellStepSandboxSpec {
   tree?: ShellStepSandboxTree;
 }
 
+export type ShellStepSandboxKind = 'macos' | 'windows';
+export const SHELL_STEP_SANDBOX_KINDS: readonly ShellStepSandboxKind[] = ['macos', 'windows'];
+
 export type ShellStepSandboxTree = 'copy' | 'mount';
 export const SHELL_STEP_SANDBOX_TREES: readonly ShellStepSandboxTree[] = ['copy', 'mount'];
 
@@ -6209,6 +6589,67 @@ export const LANDING_STEP_SANDBOX_CAPABILITY = 'landing-step-sandbox/v1';
 
 /** A runner that also serves a sandboxed `SHELL` step's tree over a mount (`tree: "mount"`) declares this. */
 export const LANDING_STEP_SANDBOX_MOUNT_CAPABILITY = 'landing-step-sandbox-mount/v1';
+
+/** A runner that also runs a sandboxed `SHELL` step on macOS and Windows (`kind`) declares this. */
+export const LANDING_STEP_SANDBOX_KINDS_CAPABILITY = 'landing-step-sandbox-kinds/v1';
+
+/**
+ * A runner that can land a checked candidate on a target that moved without touching what the candidate depends on
+ * declares this (docs/design/parallel-landing-queue.md §3.9).
+ */
+export const LANDING_FAST_CARRY_CAPABILITY = 'landing-fast-carry/v1';
+
+/** What a `LAND_CANDIDATE` needs to carry its candidate onto a target that moved. */
+export interface LandingFastCarryOffer {
+  /** The target commit the candidate was checked on. `.orbit/landing-scopes.json` is read from it and nowhere else. */
+  baseSha: string;
+  /** The holding ref for the candidate a carry makes. */
+  candidateRef: string;
+}
+
+/**
+ * Why a carried candidate needed no new checks, in terms anybody with the repository can work out again from the
+ * request's commits. A digest is the SHA-256 of `git diff-tree -r -z --no-renames` between the two commits.
+ */
+export interface LandingFastCarryRunnerProof {
+  /** `.orbit/landing-scopes.json` as it was at `fromBaseSha`. */
+  scopesBlobSha: string;
+  candidateScopes: string[];
+  candidateFilesChanged: number;
+  /** One digest for both: the change is the same on the old base and on the new one. */
+  candidateDeltaDigest: string;
+  upstreamScopes: string[];
+  upstreamFilesChanged: number;
+  upstreamDeltaDigest: string;
+  /** The first 200 paths the target changed; the count and the digest cover all of them. */
+  upstreamPaths: string[];
+}
+
+/**
+ * What `POST /runner/integration-jobs/:jobId/fast-carry-attest` is sent: a carried candidate, for the server to
+ * record as what this job lands before anything reaches the target.
+ */
+export interface LandingFastCarryAttestRequest {
+  leaseOwner: string;
+  claimGeneration: string;
+  /** The target commit the candidate was checked on, and the one it was carried onto. */
+  fromBaseSha: string;
+  toBaseSha: string;
+  /** The candidate that was checked, and what it became. */
+  fromCandidateCommitSha: string;
+  fromCandidateTreeSha: string;
+  candidateCommitSha: string;
+  candidateTreeSha: string;
+  /** Canonical SHA-256 over sorted per-file normalized unified diff of toBaseSha..candidateCommitSha (2377). */
+  candidatePatchDigest?: string;
+  proof: LandingFastCarryRunnerProof;
+}
+
+/** Its answer: the recorded candidate. Asked again with the same carry, it answers the same. */
+export interface LandingFastCarryAttestResponse {
+  candidateId: string;
+  candidateRef: string;
+}
 
 /** What `POST /runner/integration-jobs/:jobId/sandbox` is sent: the claim it is for, and whether to start over. */
 export interface LandingStepSandboxRequest {
@@ -6272,9 +6713,19 @@ export interface InspectionPlan {
     checkName: string;
     reason: string;
   }>;
+  /**
+   * Fresh-review escalation forcing AWAITING_OWNER, blocking durable approval carry-over, and
+   * bypassing coordinator-first routing. Leave unset for routine ASK_OWNER summaries (which belong
+   * in Turn 2 `ownerBrief`).
+   */
   requiresOwnerReview?: {
     reason: string;
   };
+  /**
+   * Every move of the target can change what this plan proves, so this candidate is never fast-carried. It can only
+   * widen what `.orbit/landing-scopes.json` says (docs/design/parallel-landing-queue.md §3.9).
+   */
+  scopeWidenedToAll?: boolean;
 }
 
 /** One persisted plan step and its immutable verification receipt (`project_landing_plan_step`). */
@@ -6343,10 +6794,16 @@ export interface ProjectLandingPlanDto {
   staticDiffFindings: string[];
   wikiSourcesUsed: Array<{ wikiId: string; title: string; verified: boolean }>;
   explicitlySkipped: Array<{ checkName: string; reason: string }>;
+  /**
+   * Fresh-review escalation note (explicit `requiresOwnerReview`, unverified-wiki skip note, or
+   * custom sandbox image note). Null for routine ASK_OWNER summaries, which live in `ownerBrief`.
+   */
   requiresOwnerNote: string | null;
   /** Raised by one with each reviewer amendment (2307); 1 for an unamended plan. */
   revision?: number;
   amendments?: ProjectLandingPlanAmendmentDto[];
+  /** POLICY_GATE for a reviewer-authored plan, FAST_CARRY_ATTESTED for the platform's copy on a fast-carried candidate (2376). */
+  origin?: 'POLICY_GATE' | 'FAST_CARRY_ATTESTED';
   createdAt: string;
   steps: ProjectLandingPlanStepDto[];
 }
@@ -6365,6 +6822,13 @@ export interface LandingCandidateOwnerActions {
   clearInjection: boolean;
 }
 
+/** The pictures one check of a landed candidate took: what the check found, and the image files, best first. */
+export interface ProjectLandingEvidencePicturesDto {
+  summary: string | null;
+  /** `label` is what the uploader said the picture shows. */
+  files: Array<{ id: string; label: string | null }>;
+}
+
 /** Persisted landing candidate row (`project_landing_candidate`, §10.1). */
 export interface ProjectLandingCandidateDto {
   currentJobId?: string | null;
@@ -6378,6 +6842,13 @@ export interface ProjectLandingCandidateDto {
   policyRevision: number;
   upstreamRef: string;
   sourceTaskIds: string[];
+  /** The tasks of `sourceTaskIds` with their titles, in their order, without tasks deleted since. Missing from an older server. */
+  sourceTasks?: Array<{ id: string; title: string }>;
+  /** On a LANDED candidate: the titles of `sourceTaskIds`, in their order, without tasks deleted since. Missing in every other state and from an older server. */
+  sourceTaskTitles?: string[];
+  /** On a LANDED candidate: the pictures to show for it, folders opened, at most 12, those of an earlier attempt when
+   *  its change was the same and this one took none. Missing in every other state and from an older server. */
+  evidencePictures?: ProjectLandingEvidencePicturesDto[];
   sourceCommits: Array<{ taskId?: string; sha: string; ref?: string }>;
   baseSha: string | null;
   candidateCommitSha: string | null;
@@ -6444,13 +6915,32 @@ export interface ProjectLandingCandidateDto {
   ownerBrief?: string | null;
   /** Reviewer plan amendments used on this candidate (2307). */
   planAmendCount?: number;
-  /** True while the owner's approval waits for the serial line to free (2307). */
+  /**
+   * True while the owner's approval waits for the serial line to free. Kept alongside
+   * `state: 'QUEUED_TO_LAND'` and `queuedBy: 'OWNER'` for rolling-deploy compatibility.
+   */
   approvalQueued?: boolean;
   /**
-   * True on a `LANDING` candidate with no job yet: a PASS that needed no owner press waits for the serial
-   * line to free (2354). Absent otherwise.
+   * True when a PASS (or inherited durable approval) waits for the serial line to free.
+   * Kept alongside `state: 'QUEUED_TO_LAND'` for rolling-deploy compatibility.
    */
   landingQueued?: true;
+  /** Timestamp when this candidate first entered `QUEUED_TO_LAND` (preserved across Smart Catch-Up). */
+  queuedToLandAt?: string | null;
+  /** 1-based FIFO position among `QUEUED_TO_LAND` candidates sharing `serialKey`, derived at read time. */
+  queuePosition?: number | null;
+  /** Total `QUEUED_TO_LAND` candidates currently sharing `serialKey`, derived at read time. */
+  queueLength?: number | null;
+  /** Authority that placed this candidate in `QUEUED_TO_LAND`. */
+  queuedBy?: 'OWNER' | 'AUTOMATIC' | 'INHERITED_OWNER_APPROVAL' | null;
+  /** True when the platform fast-carried this candidate onto a moved base with 0 extra LLM turns (2376). */
+  fastCarried?: boolean;
+  /** The base SHA the parent candidate was verified on before fast-carry; `baseSha` is the carried target tip. */
+  fastCarryFromBaseSha?: string | null;
+  /** Canonical SHA-256 over sorted per-file normalized unified diff of `baseSha..candidateCommitSha` (2377). */
+  candidatePatchDigest?: string | null;
+  /** True when a durable owner approval carried automatically from an ancestor candidate (2377). */
+  approvalCarried?: boolean;
 }
 
 /** Body of `POST /projects/:id/landings/:candidateId/approve` (owner-interactive CAS, §9.3, §10.3). */

@@ -19,13 +19,15 @@ import type {
   RunnerAccountRemoveSession,
   RunnerAccountRemoveState,
   RunnerClaudeAccountSwapState,
+  RunnerClaudeHistoryResult,
   RunnerEngineAccount,
   RunnerInstallState,
   RunnerLoginState,
   SlashCommandInfo,
   RunnerUpdateTurn,
+  WorktreeReclaimAnswer,
 } from '@orbit/shared';
-import { acceptsBetaUpdates, CLAUDE_REGION_UNSUPPORTED, CLAUDE_REGION_V1, SELF_UPDATE_NOW_V1, SELF_UPDATE_POSTPONE_V1 } from '@orbit/shared';
+import { acceptsBetaUpdates, CLAUDE_REGION_UNSUPPORTED, CLAUDE_REGION_V1, SELF_UPDATE_NOW_V1, SELF_UPDATE_POSTPONE_V1, WORKTREE_RECLAIM_CAPABILITY } from '@orbit/shared';
 import { loginStateOf } from './login-state';
 import type {
   RunnerSelfUpdateNowRequest,
@@ -33,8 +35,9 @@ import type {
   RunnerSelfUpdatePostponeRequest,
   RunnerSelfUpdatePostponeResponse,
 } from '@orbit/shared';
-import { Prisma } from '@prisma/client';
+import { type AccountRole, Prisma } from '@prisma/client';
 import { generateToken, sha256 } from '../common/crypto.util';
+import { randomUUID } from 'crypto';
 import { agentFixesOf } from './attention-fix';
 import { namedRunnerEngines, sanitizeEngineUpdateDismissals, sanitizeFormerDefaults, sanitizeRunnerEngines, usedPlanUsage, usedRunnerEngines } from '../common/runner-engines';
 import {
@@ -59,23 +62,35 @@ import {
   KIMI_ACCOUNT_REMOVE_V1,
   LOGIN_RELAY_TIMEOUT_MS,
   accountLoginTooOld,
+  loginRelayTimeoutMs,
 } from '../runner-api/runner-api.controller';
 import { CURSOR_RUNNER_UPGRADE_ERROR, GROK_RUNNER_UPGRADE_ERROR, PI_RUNNER_UPGRADE_ERROR, runnerKnowsEngine } from '../runner-api/runner-provider-support';
 import { RunnerReleaseFeed } from '../runner-api/runner-release-feed';
 import { loginCodeRelay } from './login-code-relay';
-import { engineKeepsAccounts } from '../common/runner-engines';
+import { engineKeepsAccounts, isLoginEngine } from '../common/runner-engines';
 import { ENGINE_LABELS } from '../sessions/engine-signin-preflight';
 import { ACCOUNT_ID_PATTERN, CreateEnrollmentTokenDto, StartLoginDto, UpdateRunnerDto } from './dto';
 import { runnerSettingsData } from './runner-settings';
 import { accountPauseUntil } from '../common/account-pause';
 import { refuseManagedRunnerRotation } from '../managed-runners/managed-runner-delete';
 import { deleteRunnerWithWorkspaces } from './runner-deletion';
+import { SHARED_RUNNER, sharedRunnerNotice } from './added-runner';
+import { NO_MACHINE_LOGIN_V1 } from './added-runners.service';
 import { clampedManagedConcurrency, managedConcurrencyCeiling, managedRunnerConcurrencyCeiling } from '../managed-runners/managed-runner-concurrency';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
+import { assignMachine } from '../managed-runners/team-machines';
 import { RUNNER_BEATS, RUNNER_PRESENCE, runnerIsOnline, runnerPresentAt } from './runner-presence';
 import { runningSessionCounts } from './runner-background-holders';
+import {
+  hasRunnerActiveWork,
+  queuedSessionGatesByRunner,
+  resolveRunnerQueuedCapacity,
+  runnerIntegrationJobCounts,
+  runnerIntegrationJobsView,
+} from './runner-capacity';
 import { runnerResourcesAnswerOf } from './runner-resources';
 import { DIR_PROBE_MAX_PATH, dirProbeAnswerOf } from './dir-probe';
+import { worktreeReclaimAnswerOf } from './worktree-reclaim';
 import { isInternalAddress } from '../shared/public-surface.guard';
 import { blockedRunnerRegion, claudeRegionSignInRefusal, regionMachineName, runnerRegionView } from './runner-region';
 import { activeSessionsOn, engineHealthWithActiveSessions } from '../providers/active-sessions';
@@ -88,8 +103,14 @@ import {
   claudeAccountSwapWaitingOf,
 } from './claude-account-swap';
 import { openCodeKeyRows, runsOnOpenCode } from '../providers/custom-provider';
+import { loginsFor, RUNNER_LOGINS } from '../providers/runner-logins';
+import { ACCOUNT_SIGN_OUT_V1, assertTheirLogin, isTeams, MEMBER_LOGINS, memberLogins, teamSignIn, WHOSE_LOGINS } from './team-logins';
 import { LEGACY_STATUS_SELECT, legacySessionStatus, readLandingSettlements } from '../sessions/session-legacy-words';
 import { turnStateFilter } from '../sessions/session-turn-state';
+import { roleCovers } from '../auth/team-role';
+import { seenWhere, seesAll, viewerFrom, visibleSql, type WorkReader } from '../auth/work-visibility';
+import { importForkSessionId } from '../sessions/import-fork';
+import { type AuditActor, type By, changedFields, recordForTeam } from '../accounts/team-audit';
 
 // Cap device-enrollment userCode lookups per user, so an authenticated insider
 // cannot brute-force another user's pending enrollment code online.
@@ -102,6 +123,21 @@ const UPDATE_TURNS_PHASES = new Set<string>(['available', 'draining', 'postponed
 export const RUNNER_SELF_UPDATE_POSTPONED_ACTIVITY = 'runner.self_update.postponed';
 /** The activity row an Update Now writes (RunnersService.updateSelfNow): who had which runner interrupt which turns. */
 export const RUNNER_SELF_UPDATE_NOW_ACTIVITY = 'runner.self_update.now';
+
+/** 409: another member's sign-in or sign-out is under way on a team's runner, which carries one at a time. */
+export const RUNNER_RELAY_BUSY = 'RUNNER_RELAY_BUSY';
+/** Where a sign-in is not over yet (`Runner.loginStatus`). */
+const SIGN_IN_UNDER_WAY = new Set(['pending', 'awaiting_code', 'awaiting_approval', 'cancelling']);
+/**
+ * Who reads a team's runners, beside what of its work they see (WorkReader): the accounts they signed in there are listed
+ * to them, as a viewer too, and to an admin whose each login is.
+ */
+interface RunnerReader { actorId: string; role?: AccountRole }
+
+/** A runner's sign-in as somebody sees it whose it is not: none. */
+const NO_SIGN_IN = {
+  loginStatus: null, loginEngine: null, loginAccount: null, loginUrl: null, loginUserCode: null, loginMessage: null, loginAt: null,
+};
 
 @Injectable()
 export class RunnersService {
@@ -138,20 +174,22 @@ export class RunnersService {
     this.deviceLookups.set(userId, recent);
   }
 
-  async listRunners(ownerId: string) {
-    return this.runnerViews({ ownerId });
+  async listRunners(reader: WorkReader, member?: RunnerReader) {
+    return this.runnerViews(reader, member);
   }
 
   /** One of this owner's runners, in exactly the shape the list gives each of them. */
-  async getRunner(ownerId: string, id: string) {
-    const [runner] = await this.runnerViews({ ownerId, id });
+  async getRunner(reader: WorkReader, id: string, member?: RunnerReader) {
+    const [runner] = await this.runnerViews(reader, member, id);
     if (!runner) throw new NotFoundException('runner not found');
     return runner;
   }
 
-  private async runnerViews(where: { ownerId: string; id?: string }) {
-    const runners = await this.prisma.runner.findMany({
-      where,
+  private async runnerViews(reader: WorkReader, { actorId, role }: Partial<RunnerReader> = {}, id?: string) {
+    const { ownerId, people: [viewer] } = viewerFrom(reader);
+    const person = actorId ?? viewer;
+    const rows = await this.prisma.runner.findMany({
+      where: { ownerId, ...(id ? { id } : {}) },
       orderBy: [
         { position: { sort: 'asc', nulls: 'last' } },
         { enrolledAt: 'asc' },
@@ -169,7 +207,14 @@ export class RunnersService {
         // When it was last heard from (runners/runner-presence.ts), shown as `lastHeartbeatAt`, and the
         // sessions its background jobs hold slots for, which `activeSessions` counts while it is online.
         ...RUNNER_BEATS,
-        presence: { select: { ...RUNNER_PRESENCE, backgroundJobSessionIds: true, subagentSlots: true } },
+        presence: {
+          select: {
+            ...RUNNER_PRESENCE,
+            backgroundJobSessionIds: true,
+            subagentSlots: true,
+            queuedSubagentRunIds: true,
+          },
+        },
         enrolledAt: true,
         position: true,
         availableCommands: true,
@@ -237,17 +282,35 @@ export class RunnersService {
         region: true,
         // Whether this is the account's managed runner, which every client labels Orbit Cloud: said on
         // the row, so a client never has to wait for GET /managed-runner to name it.
-        // With its own size, which its Max Concurrent ceiling is read from (managed-runner-concurrency.ts).
-        managedRunner: { select: { id: true, sizeCpuMillis: true, sizeMemoryMiB: true, reservation: true } },
+        // With its own size, which its Max Concurrent ceiling is read from (managed-runner-concurrency.ts), and in a
+        // team whose it is (managed-runners/team-machines.ts).
+        managedRunner: {
+          select: {
+            id: true, sizeCpuMillis: true, sizeMemoryMiB: true, reservation: true, assignedToId: true,
+            assignedTo: { select: { user: { select: { id: true, name: true } } } },
+          },
+        },
+        ...SHARED_RUNNER,
+        ...RUNNER_LOGINS,
+        logins: { select: MEMBER_LOGINS },
       },
     });
-    // How many slots each runner is currently using, so the list can show
-    // utilization (e.g. "3 / 16 running") rather than capacity alone: its sessions in a turn, and
-    // the ones its background jobs hold slots for (runner-background-holders.ts).
-    const activeByRunner = await runningSessionCounts(this.prisma, runners, Date.now());
+    // The reader's own Cloud Machine in a team before the rest: a client takes the first it is given for theirs.
+    const theirMachine = (row: (typeof rows)[number]) => Number(row.managedRunner?.assignedToId === person);
+    rows.sort((a, b) => theirMachine(b) - theirMachine(a));
+    // On a team's runner, their own accounts alone (providers/runner-logins.ts).
+    const runners = rows.map((row) => loginsFor(row, { ownerId, requestedById: person }));
     // A runner heartbeats every 30s; treat a missed window as offline so the UI
     // reflects dropouts without waiting for a background reaper.
     const now = Date.now();
+    // How many slots each runner is currently using (active sessions + background holders + SubAgent slots),
+    // queued sessions + prioritized hold reason, and active/queued integration jobs — three batched queries
+    // in parallel (zero N+1 per runner).
+    const [activeByRunner, queuedGatesByRunner, integrationJobsByRunner] = await Promise.all([
+      runningSessionCounts(this.prisma, runners, now),
+      queuedSessionGatesByRunner(this.prisma, runners, now, reader),
+      runnerIntegrationJobCounts(this.prisma, reader, runners),
+    ]);
     // Each runner's engines as Orbit uses them (usedRunnerEngines): named, paused, and without a
     // Default removed from Orbit. null (not []) for a runner that has never reported: "we don't know
     // yet" and "nothing is installed" are different answers, and only one of them is ours to make up.
@@ -260,27 +323,27 @@ export class RunnersService {
     const openCodeEntries = used.flatMap(
       (engines) => engines?.filter((entry) => entry.engine === 'opencode' && entry.installed && entry.auth !== 'yes') ?? [],
     );
-    if (openCodeEntries.length && (await openCodeKeyRows(this.prisma, where.ownerId)).some(runsOnOpenCode)) {
+    if (openCodeEntries.length && (await openCodeKeyRows(this.prisma, ownerId)).some(runsOnOpenCode)) {
       for (const entry of openCodeEntries) {
         delete entry.openCodeNoKey;
         entry.openCodeOrbitKeys = true;
       }
     }
-    const updateTurns = await this.updateTurnsOf(where.ownerId, runners);
-    const drainWaiting = await drainWaitingOf(this.prisma, where.ownerId, runners, now);
+    const updateTurns = await this.updateTurnsOf(reader, runners);
+    const drainWaiting = await drainWaitingOf(this.prisma, reader, runners, now);
     // Fix with an agent: where a press would start its session on each runner, or why it can't, and the
     // agents already at work there (attention-fix.ts, the same answer the fix endpoint acts on).
-    const agentFixes = await agentFixesOf(this.prisma, where.ownerId, runners, now);
+    const agentFixes = await agentFixesOf(this.prisma, ownerId, viewer, rows, now);
     // The sessions a refused account removal named, by title, for the row that asked.
-    const removalSessions = await accountRemoveSessionsOf(this.prisma, where.ownerId, runners);
+    const removalSessions = await accountRemoveSessionsOf(this.prisma, reader, runners);
     // The sessions a pending Set as default waits on, by title.
-    const swapWaiting = await claudeAccountSwapWaitingOf(this.prisma, where.ownerId, runners);
+    const swapWaiting = await claudeAccountSwapWaitingOf(this.prisma, ownerId, runners);
     // Whether the account opts into beta releases, for `betaHeld` on self-managed runners alone
     // (docs/runner-beta-updates-design.md §2; Orbit Cloud is handled by the managed runner status).
     const ownerAcceptsBetas =
       this.releases && runners.some((r) => !r.managedRunner) && this.prisma.user?.findUnique
         ? acceptsBetaUpdates(
-            (await this.prisma.user.findUnique({ where: { id: where.ownerId }, select: { preferences: true } }))?.preferences,
+            (await this.prisma.user.findUnique({ where: { id: ownerId }, select: { preferences: true } }))?.preferences,
           )
         : false;
     return runners.map(({
@@ -312,68 +375,104 @@ export class RunnersService {
       presence,
       region,
       managedRunner,
+      owner,
+      addedTo,
+      ownerId: _ownerId,
+      logins,
+      noLoginFor: _noLoginFor,
       ...r
-    }, index) => ({
-      ...r,
-      managed: !!managedRunner,
-      // The most Max Concurrent can be on this runner, so a client's stepper stops there: a managed runner's memory
-      // ceiling, from its own size and the size its running instance was built at (managed-runner-concurrency.ts); null on a runner somebody runs themselves, or with
-      // no profile loaded.
-      maxConcurrentCeiling: managedRunner ? (managedConcurrencyCeiling(this.managedRuntime, managedRunner)?.ceiling ?? null) : null,
-      // When it was last present — a beat from either record of it, or heard over the link: what every client reads
-      // "last seen", and offline, from.
-      lastHeartbeatAt: runnerPresentAt({ lastHeartbeatAt: r.lastHeartbeatAt, presence }),
-      // Without the part of a removed Default, as the engines are.
-      planUsage: usedPlanUsage(r.planUsage, used[index]),
-      // Never expose null or malformed JSON: clients can always index this as a provider map.
-      runtimeDefaultModels: sanitizeRuntimeDefaultModels(runtimeDefaultModels),
-      selfUpdate: sanitizeRunnerSelfUpdate(selfUpdate),
-      // The effective verdict, never the stored one; null without the capability or a decided check.
-      region: runnerRegionView({ region, capabilities: r.capabilities }, new Date(now)),
-      engines: used[index],
-      // { engine: latest } — each engine's update warning stays hidden while this equals its update.latest.
-      engineUpdateDismissals: sanitizeEngineUpdateDismissals(engineUpdateDismissals),
-      agentFix: agentFixes.get(r.id) ?? null,
-      antigravity: antigravityState({ capabilities: r.capabilities, engines: used[index] }),
-      install: installStateOf({
-        installStatus,
-        installEngine,
-        installCommand,
-        installMessage,
-        installMode,
-      }),
-      accountRemove: accountRemoveStateOf({
-        accountRemoveEngine,
-        codexAccountRemoveAccount,
-        codexAccountRemoveStatus,
-        codexAccountRemoveMessage,
-        codexAccountRemoveSessions: removalSessionIds,
-        sessions: removalSessions.get(r.id),
-      }),
-      claudeAccountSwap: claudeAccountSwapStateOf(
-        { claudeAccountSwapAccount, claudeAccountSwapStatus, claudeAccountSwapMessage, claudeAccountSwapForeign },
-        swapWaiting.get(r.id),
-      ),
-      online: runnerIsOnline({ status: r.status, lastHeartbeatAt: r.lastHeartbeatAt, presence }, now),
-      activeSessions: activeByRunner.get(r.id) ?? 0,
-      // Only on a runner draining for its self-update: the viewer's turns the drain waits for.
-      ...(updateTurns.has(r.id) ? { updateTurns: updateTurns.get(r.id) } : {}),
-      // Only while it drains and something of the viewer's waits on it: the banner and attention item (D3).
-      ...(drainWaiting.has(r.id) ? { drainWaiting: drainWaiting.get(r.id) } : {}),
-      // Only on a self-managed runner held off a newer published beta release because Beta updates is off.
-      ...(!managedRunner
-        ? (() => {
-            const held = this.releases?.betaHeldFor(r.id, {
-              acceptBetaUpdates: ownerAcceptsBetas,
-              runnerVersion: r.version ?? null,
-            });
-            return held ? { betaHeld: held } : {};
-          })()
-        : {}),
-      // Surface the `/` autocomplete catalog under clean names (mirrors the heartbeat DTO).
-      commands: (availableCommands ?? []) as unknown as SlashCommandInfo[],
-      skills: (availableSkills ?? []) as unknown as SlashCommandInfo[],
-    }));
+    }, index) => {
+      const managed = !!managedRunner;
+      const activeSessions = activeByRunner.get(r.id) ?? 0;
+      const { queuedSessions, queuedHoldReason } = resolveRunnerQueuedCapacity(
+        { id: r.id, status: r.status, maxConcurrent: r.maxConcurrent, selfUpdate, managedRunner, presence },
+        queuedGatesByRunner.get(r.id),
+        activeSessions,
+        now,
+      );
+      const integrationJobs = runnerIntegrationJobsView(
+        { managed, maxConcurrent: r.maxConcurrent },
+        integrationJobsByRunner.get(r.id),
+      );
+      const hasActiveWork = hasRunnerActiveWork({ activeSessions, queuedSessions, integrationJobs });
+      return {
+        ...r,
+        managed,
+        // The member a team's Cloud Machine is assigned to, null while it is nobody's.
+        ...(managedRunner && isTeams({ owner }) ? { assignedTo: managedRunner.assignedTo?.user ?? null } : {}),
+        // The most Max Concurrent can be on this runner, so a client's stepper stops there: a managed runner's memory
+        // ceiling, from its own size and the size its running instance was built at (managed-runner-concurrency.ts); null on a runner somebody runs themselves, or with
+        // no profile loaded.
+        maxConcurrentCeiling: managedRunner ? (managedConcurrencyCeiling(this.managedRuntime, managedRunner)?.ceiling ?? null) : null,
+        // When it was last present — a beat from either record of it, or heard over the link: what every client reads
+        // "last seen", and offline, from.
+        lastHeartbeatAt: runnerPresentAt({ lastHeartbeatAt: r.lastHeartbeatAt, presence }),
+        // Without the part of a removed Default, as the engines are.
+        planUsage: usedPlanUsage(r.planUsage, used[index]),
+        // Never expose null or malformed JSON: clients can always index this as a provider map.
+        runtimeDefaultModels: sanitizeRuntimeDefaultModels(runtimeDefaultModels),
+        selfUpdate: sanitizeRunnerSelfUpdate(selfUpdate),
+        // The effective verdict, never the stored one; null without the capability or a decided check.
+        region: runnerRegionView({ region, capabilities: r.capabilities }, new Date(now)),
+        engines: used[index],
+        // { engine: latest } — each engine's update warning stays hidden while this equals its update.latest.
+        engineUpdateDismissals: sanitizeEngineUpdateDismissals(engineUpdateDismissals),
+        agentFix: agentFixes.get(r.id) ?? null,
+        antigravity: antigravityState({ capabilities: r.capabilities, engines: used[index] }),
+        install: installStateOf({
+          installStatus,
+          installEngine,
+          installCommand,
+          installMessage,
+          installMode,
+        }),
+        // Nothing of another member's: theirs alone to follow.
+        accountRemove: accountRemoveStateOf(
+          logins?.some((login) => login.userId !== person
+            && login.engine === (accountRemoveEngine ?? 'codex') && login.slot === codexAccountRemoveAccount)
+            ? {}
+            : {
+              accountRemoveEngine,
+              codexAccountRemoveAccount,
+              codexAccountRemoveStatus,
+              codexAccountRemoveMessage,
+              codexAccountRemoveSessions: removalSessionIds,
+              sessions: removalSessions.get(r.id),
+            },
+        ),
+        // The logins members have on a team's runner, for its admins (docs/team-design.md §6.2).
+        ...(role && roleCovers(role, 'ADMIN') && isTeams({ owner }) ? { memberLogins: memberLogins({ engines: rows[index].engines, logins }) } : {}),
+        claudeAccountSwap: claudeAccountSwapStateOf(
+          { claudeAccountSwapAccount, claudeAccountSwapStatus, claudeAccountSwapMessage, claudeAccountSwapForeign },
+          swapWaiting.get(r.id),
+        ),
+        online: runnerIsOnline({ status: r.status, lastHeartbeatAt: r.lastHeartbeatAt, presence }, now),
+        activeSessions,
+        queuedSessions,
+        queuedHoldReason,
+        integrationJobs,
+        hasActiveWork,
+        // What its page says of private work there, where other members' agents run on the machine too; else null.
+        sharedNotice: sharedRunnerNotice({ owner, addedTo }),
+        // Only on a runner draining for its self-update: the viewer's turns the drain waits for.
+        ...(updateTurns.has(r.id) ? { updateTurns: updateTurns.get(r.id) } : {}),
+        // Only while it drains and something of the viewer's waits on it: the banner and attention item (D3).
+        ...(drainWaiting.has(r.id) ? { drainWaiting: drainWaiting.get(r.id) } : {}),
+        // Only on a self-managed runner held off a newer published beta release because Beta updates is off.
+        ...(!managedRunner
+          ? (() => {
+              const held = this.releases?.betaHeldFor(r.id, {
+                acceptBetaUpdates: ownerAcceptsBetas,
+                runnerVersion: r.version ?? null,
+              });
+              return held ? { betaHeld: held } : {};
+            })()
+          : {}),
+        // Surface the `/` autocomplete catalog under clean names (mirrors the heartbeat DTO).
+        commands: (availableCommands ?? []) as unknown as SlashCommandInfo[],
+        skills: (availableSkills ?? []) as unknown as SlashCommandInfo[],
+      };
+    });
   }
 
   /**
@@ -382,10 +481,10 @@ export class RunnersService {
    * sessions on it, longest-running first, with when the current run was claimed. Only runners whose
    * heartbeat says draining, or whose report has a release waiting (available, draining, postponed),
    * are asked about, so a runner that is not updating costs nothing. Another owner's turns are not named here, as in
-   * queuedRunnerUpdate; the card's count (turnsInFlight) still covers them.
+   * queuedRunnerUpdate, nor a team's that the reader does not see; the card's count (turnsInFlight) still covers them.
    */
   private async updateTurnsOf(
-    ownerId: string,
+    reader: WorkReader,
     runners: Array<{ id: string; selfUpdate: unknown; heartbeatDraining: boolean | null }>,
   ): Promise<Map<string, RunnerUpdateTurn[]>> {
     const draining = runners
@@ -394,7 +493,7 @@ export class RunnersService {
     const turns = new Map<string, RunnerUpdateTurn[]>(draining.map((id) => [id, []]));
     if (draining.length === 0) return turns;
     const rows = await this.prisma.session.findMany({
-      where: { assignedRunnerId: { in: draining }, ownerId, ...turnStateFilter(['IN_FLIGHT']), deletedAt: null },
+      where: { AND: [seenWhere(reader, 'session'), turnStateFilter(['IN_FLIGHT'])], assignedRunnerId: { in: draining }, deletedAt: null },
       select: { id: true, title: true, assignedRunnerId: true, runClaimedAt: true, lastTurnAt: true },
       orderBy: [{ runClaimedAt: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }],
     });
@@ -414,7 +513,8 @@ export class RunnersService {
    * are ignored; owned runners omitted by a stale client retain their current
    * relative order at the end of the submitted list.
    */
-  async reorderRunners(ownerId: string, ids: string[]) {
+  async reorderRunners(reader: WorkReader, ids: string[], member?: RunnerReader) {
+    const { ownerId } = viewerFrom(reader);
     const current = await this.prisma.runner.findMany({
       where: { ownerId },
       orderBy: [
@@ -445,7 +545,7 @@ export class RunnersService {
       .sort((left, right) =>
         left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
       );
-    if (ranked.length === 0) return this.listRunners(ownerId);
+    if (ranked.length === 0) return this.listRunners(reader, member);
     // Retried whole, for the residual conflict the id ordering above cannot rule out: a heartbeat
     // writes these same rows. Safe to re-run because `ranked` is computed once, outside the
     // closure, so every attempt writes exactly the same positions to exactly the same rows.
@@ -458,17 +558,21 @@ export class RunnersService {
       },
       loggedRetry(this.logger, 'runners.reorder'),
     );
-    return this.listRunners(ownerId);
+    return this.listRunners(reader, member);
   }
 
-  async createEnrollmentToken(ownerId: string, dto: CreateEnrollmentTokenDto) {
+  async createEnrollmentToken(ownerId: string, dto: CreateEnrollmentTokenDto, by: By = ownerId) {
     const raw = generateToken(24);
     const expiresAt = dto.ttlHours
       ? new Date(Date.now() + dto.ttlHours * 3600 * 1000)
       : null;
-    const rec = await this.prisma.enrollmentToken.create({
-      data: { ownerId, tokenHash: sha256(raw), label: dto.label, expiresAt },
-    });
+    const rec = await withTransactionRetry(this.prisma, async (tx) => {
+      const made = await tx.enrollmentToken.create({
+        data: { ownerId, tokenHash: sha256(raw), label: dto.label, expiresAt },
+      });
+      await recordForTeam(tx, ownerId, by, 'team.runner_token_created', { tokenId: made.id, name: made.label });
+      return made;
+    }, loggedRetry(this.logger, 'runners.createEnrollmentToken'));
     // The raw token is shown exactly once — only its hash is persisted.
     return { id: rec.id, token: raw, label: rec.label, expiresAt: rec.expiresAt };
   }
@@ -527,14 +631,14 @@ export class RunnersService {
    * never heard from until then, and a re-registered one keeps what its last beat left, which reads
    * as it did a moment ago and ages out if no process comes back with the new credential.
    */
-  async approveDeviceEnrollment(ownerId: string, userCode: string) {
+  async approveDeviceEnrollment(ownerId: string, userCode: string, actorId = ownerId) {
     this.rateLimitDeviceLookup(ownerId);
     const s = await this.openDeviceEnrollment(ownerId, userCode);
     const runnerName = s.name;
     if (s.status !== 'PENDING') return deviceDecidedAlready(s, 'APPROVED');
     const claimed = await this.prisma.deviceEnrollment.updateMany({
       where: { id: s.id, status: 'PENDING', expiresAt: { gt: new Date() } },
-      data: { status: 'APPROVED', approvedById: ownerId, approvedAt: new Date() },
+      data: { status: 'APPROVED', approvedById: actorId, accountId: ownerId, approvedAt: new Date() },
     });
     if (claimed.count !== 1) {
       return deviceDecidedAlready(await this.openDeviceEnrollment(ownerId, userCode), 'APPROVED');
@@ -560,14 +664,19 @@ export class RunnersService {
       where: { ownerId, name: runnerName, managedRunner: { is: null } },
       orderBy: { enrolledAt: 'desc' },
     });
-    const runner = existing
-      ? await this.prisma.runner.update({ where: { id: existing.id }, data })
-      : await this.prisma.runner.create({ data: { ...data, name: runnerName, ownerId } });
-
-    await this.prisma.deviceEnrollment.update({
-      where: { id: s.id },
-      data: { runnerId: runner.id, runnerToken },
-    });
+    const runner = await withTransactionRetry(this.prisma, async (tx) => {
+      const registered = existing
+        ? await tx.runner.update({ where: { id: existing.id }, data })
+        : await tx.runner.create({ data: { ...data, name: runnerName, ownerId } });
+      await tx.deviceEnrollment.update({
+        where: { id: s.id },
+        data: { runnerId: registered.id, runnerToken },
+      });
+      await recordForTeam(tx, ownerId, actorId, 'team.runner_registered', {
+        runnerId: registered.id, name: registered.displayName || registered.name, replaced: !!existing,
+      });
+      return registered;
+    }, loggedRetry(this.logger, 'runners.approveDeviceEnrollment'));
     return { ok: true, name: runnerName, replaced: !!existing, runnerId: runner.id };
   }
 
@@ -575,14 +684,14 @@ export class RunnersService {
    * Deny a device session: its CLI is told so on its next poll and stops, and nothing is minted.
    * Denying one already denied is answered as it stands, as approving is.
    */
-  async denyDeviceEnrollment(ownerId: string, userCode: string) {
+  async denyDeviceEnrollment(ownerId: string, userCode: string, actorId = ownerId) {
     this.rateLimitDeviceLookup(ownerId);
     const s = await this.openDeviceEnrollment(ownerId, userCode);
     if (s.status !== 'PENDING') return deviceDecidedAlready(s, 'DENIED');
     const now = new Date();
     const denied = await this.prisma.deviceEnrollment.updateMany({
       where: { id: s.id, status: 'PENDING', expiresAt: { gt: now } },
-      data: { status: 'DENIED', approvedById: ownerId, approvedAt: now },
+      data: { status: 'DENIED', approvedById: actorId, accountId: ownerId, approvedAt: now },
     });
     if (denied.count === 1) return { ok: true, name: s.name };
     return deviceDecidedAlready(await this.openDeviceEnrollment(ownerId, userCode), 'DENIED');
@@ -597,7 +706,7 @@ export class RunnersService {
     return s;
   }
 
-  async updateRunner(ownerId: string, id: string, dto: UpdateRunnerDto) {
+  async updateRunner(ownerId: string, id: string, dto: UpdateRunnerDto, by: By = ownerId) {
     const runner = await this.prisma.runner.findFirst({ where: { id, ownerId } });
     if (!runner) throw new NotFoundException('runner not found');
     const data = runnerSettingsData(dto);
@@ -612,18 +721,32 @@ export class RunnersService {
       notice = clamped.notice;
     }
     // Never echo back tokenHash.
-    const updated = await this.prisma.runner.update({
-      where: { id },
-      data,
-      select: {
-        id: true,
-        name: true,
-        displayName: true,
-        maxConcurrent: true,
-        minFreeDiskMb: true,
-      },
-    });
+    const updated = await withTransactionRetry(this.prisma, async (tx) => {
+      const written = await tx.runner.update({
+        where: { id },
+        data,
+        select: {
+          id: true,
+          name: true,
+          displayName: true,
+          maxConcurrent: true,
+          minFreeDiskMb: true,
+        },
+      });
+      const fields = changedFields(dto, { displayName: 'name', maxConcurrent: 'max concurrent', minFreeDiskMb: 'free disk floor' }, runner);
+      if (fields.length > 0) {
+        await recordForTeam(tx, ownerId, by, 'team.runner_updated', { runnerId: id, name: written.displayName || written.name, fields });
+      }
+      return written;
+    }, loggedRetry(this.logger, 'runners.updateRunner'));
     return notice ? { ...updated, notice } : updated;
+  }
+
+  /** Assigns a team's Cloud Machine to a member who has none, or to nobody. */
+  async assignMachine(ownerId: string, actorId: string, id: string, userId: string | null) {
+    const { assignedTo, wake } = await assignMachine(this.prisma, this.logger, ownerId, actorId, id, userId);
+    for (const runnerId of wake) this.realtime?.notifyRunnerWake(runnerId);
+    return { id, assignedTo };
   }
 
   /**
@@ -659,8 +782,11 @@ export class RunnersService {
    * Cursor CLI is signed in only on a runner that declares cursor-account-login/v1, Default's account
    * included, and any other is refused here as Antigravity's is: an older runner would sign Claude Code
    * in for an engine it does not know. The heartbeat asks the polling process again.
+   *
+   * On a team's runner it is the member's own sign-in, to an account of theirs (teamSignIn), and only they see it, paste
+   * its code and cancel it.
    */
-  async startLogin(ownerId: string, id: string, dto: StartLoginDto = {}): Promise<RunnerLoginState> {
+  async startLogin(ownerId: string, id: string, dto: StartLoginDto = {}, actorId = ownerId): Promise<RunnerLoginState> {
     const engine: LoginEngine = dto.engine ?? 'claude';
     const accountName = dto.accountName?.trim();
     if (dto.account != null && dto.accountName != null) {
@@ -677,22 +803,32 @@ export class RunnersService {
     if (dto.region != null && engine !== 'kimi') {
       throw new BadRequestException('Only Kimi Code signs in on a site of your choosing');
     }
-    const runner = await this.prisma.runner.findFirst({ where: { id, ownerId } });
+    const runner = await this.prisma.runner.findFirst({ where: { id, ownerId }, include: WHOSE_LOGINS });
     if (!runner) throw new NotFoundException('runner not found');
     if (runner.status === 'OFFLINE') {
       throw new BadRequestException('Runner is offline — it can only sign in while connected');
     }
-    if (engine === 'grok' && (!runner.capabilitiesReportedAt || !runner.capabilities.includes('provider:grok'))) {
+    const team = isTeams(runner);
+    // Grok keeps one login on a machine. A team's runner from before no-machine-login/v1 may start another member's session on it.
+    if (engine === 'grok' && (!runner.capabilitiesReportedAt || !runner.capabilities.includes('provider:grok')
+      || (team && !runner.capabilities.includes(NO_MACHINE_LOGIN_V1)))) {
       throw new BadRequestException('Update this runner to sign in to Grok Build');
     }
+    const to = team
+      ? await teamSignIn(this.prisma, runner, actorId, engine, { account: dto.account, accountName })
+      : { account: dto.account, accountName };
     const signsInCursor = !!runner.capabilitiesReportedAt && !!runner.capabilities?.includes(CURSOR_ACCOUNT_LOGIN_V1);
-    const namesAccount = dto.accountName != null || (dto.account != null && dto.account !== 'default');
+    const namesAccount = to.accountName != null || (to.account != null && to.account !== 'default');
     const refusal = engine === 'antigravity'
       ? antigravityGoogleLoginRefusal(runner)
       : engine === 'cursor' && !signsInCursor
         ? (namesAccount ? accountLoginTooOld('cursor') : CURSOR_LOGIN_TOO_OLD)
         : null;
     if (refusal) throw new BadRequestException(refusal);
+    // One too old for accounts would sign Default in instead, which runs nobody's work on a team's runner.
+    if (team && engineKeepsAccounts(engine) && !runner.capabilities.includes(`${engine}-account-login/v1`)) {
+      throw new BadRequestException(accountLoginTooOld(engine));
+    }
     // Claude's sign-in talks to Anthropic, so it is not started on a runner whose Claude connection to Anthropic is in
     // a region Anthropic does not offer Claude in (docs/claude-region-check-contract.md §12): no login request is
     // recorded for its heartbeat to carry, and the refusal is board 04's sentence under the code. The runner refuses
@@ -706,23 +842,27 @@ export class RunnersService {
         runnerId: id,
       });
     }
-    const r = await this.prisma.runner.update({
-      where: { id },
-      data: {
-        loginStatus: 'pending',
-        loginEngine: engine,
-        loginAccount: dto.account ?? null,
-        loginAccountName: accountName ?? null,
-        loginRegion: dto.region ?? null,
-        loginUrl: null,
-        loginUserCode: null,
-        loginCode: null,
-        loginMessage: null,
-        loginExpiresAt: null,
-        loginReason: null,
-        loginBrowser: null,
-        loginAt: new Date(),
-      },
+    const r = await this.changingEngine(ownerId, id, actorId, { engine, action: 'SIGN_IN', account: to.account ?? null }, async (db) => {
+      if (team) await this.assertRelayFree(db, id, actorId, 'SIGN_IN');
+      return db.runner.update({
+        where: { id },
+        data: {
+          loginStatus: 'pending',
+          loginEngine: engine,
+          loginAccount: to.account ?? null,
+          loginAccountName: to.accountName ?? null,
+          loginRegion: dto.region ?? null,
+          loginUrl: null,
+          loginUserCode: null,
+          loginCode: null,
+          loginMessage: null,
+          loginExpiresAt: null,
+          loginReason: null,
+          loginBrowser: null,
+          loginAt: new Date(),
+          ...(team ? { loginById: actorId } : {}),
+        },
+      });
     });
     // A code still held for the sign-in this replaces belongs to nobody now.
     loginCodeRelay.drop(id);
@@ -743,9 +883,8 @@ export class RunnersService {
    * Antigravity's code is not stored at all: it is held in this process's memory for the sign-in it
    * was pasted for, until the next heartbeat hands it over (login-code-relay.ts).
    */
-  async submitLoginCode(ownerId: string, id: string, code: string): Promise<RunnerLoginState> {
-    const runner = await this.prisma.runner.findFirst({ where: { id, ownerId } });
-    if (!runner) throw new NotFoundException('runner not found');
+  async submitLoginCode(ownerId: string, id: string, code: string, actorId = ownerId): Promise<RunnerLoginState> {
+    const { runner } = await this.signInOf(ownerId, id, actorId);
     if (runner.loginStatus !== 'awaiting_code') {
       throw new BadRequestException('This runner is not waiting for a sign-in code');
     }
@@ -763,11 +902,61 @@ export class RunnersService {
     return loginStateOf(r);
   }
 
-  /** Current relay state for the card to poll. */
-  async getLoginState(ownerId: string, id: string): Promise<RunnerLoginState> {
-    const runner = await this.prisma.runner.findFirst({ where: { id, ownerId } });
+  /**
+   * A change to an engine or its accounts on a runner (docs/team-design.md §8): in a team, `write` and its audit entry in
+   * one transaction, and nothing recorded of a write that matched no row.
+   */
+  private async changingEngine<T>(
+    ownerId: string, id: string, by: By, said: { engine: string; action: string; account?: string | null },
+    write: (db: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    if (by === ownerId) return write(this.prisma);
+    return withTransactionRetry(this.prisma, async (tx) => {
+      const written = await write(tx);
+      if (written === 0 || (written as { count?: number }).count === 0) return written;
+      await recordForTeam(tx, ownerId, by, 'team.runner_engine_changed', async () => {
+        const runner = await tx.runner.findUnique({ where: { id }, select: { name: true, displayName: true } });
+        return { runnerId: id, name: runner?.displayName || runner?.name, ...said };
+      });
+      return written;
+    }, loggedRetry(this.logger, 'runners.changingEngine'));
+  }
+
+  /**
+   * The runner with the sign-in on it as this person may see it: on a team's runner that is its starter's alone, and to
+   * everybody else there is none.
+   */
+  private async signInOf(ownerId: string, id: string, actorId: string) {
+    const runner = await this.prisma.runner.findFirst({ where: { id, ownerId }, include: WHOSE_LOGINS });
     if (!runner) throw new NotFoundException('runner not found');
-    return loginStateOf(runner);
+    const theirs = !isTeams(runner) || runner.loginById === actorId;
+    return { theirs, runner: theirs ? runner : { ...runner, ...NO_SIGN_IN } };
+  }
+
+  /**
+   * A runner carries one sign-in, and one removal or sign-out, at a time. On a team's runner another member's is not
+   * replaced while it is under way: 409 until it has ended or timed out. Takes the runner's row, so that of two asked for
+   * at once one starts.
+   */
+  private async assertRelayFree(tx: Prisma.TransactionClient, id: string, actorId: string, relay: 'SIGN_IN' | 'REMOVAL'): Promise<void> {
+    await tx.$queryRaw`SELECT 1 FROM "runner" WHERE "id" = ${id}::uuid FOR NO KEY UPDATE`;
+    const runner = await tx.runner.findUniqueOrThrow({ where: { id }, include: WHOSE_LOGINS });
+    const within = (at: Date | null, ms: number) => !!at && Date.now() - at.getTime() <= ms;
+    if (relay === 'SIGN_IN') {
+      if (runner.loginById === actorId || !SIGN_IN_UNDER_WAY.has(runner.loginStatus ?? '')) return;
+      if (!within(runner.loginAt, loginRelayTimeoutMs(runner.loginEngine))) return;
+      throw new ConflictException({ code: RUNNER_RELAY_BUSY, message: 'Another member is signing in on this runner. Try again when they are done.' });
+    }
+    if (runner.codexAccountRemoveStatus !== 'pending') return;
+    const named = runner.logins.find((login) => login.engine === runner.accountRemoveEngine && login.slot === runner.codexAccountRemoveAccount);
+    if (!named || named.userId === actorId) return;
+    if (runner.codexAccountRemoveSessions.length === 0 && !within(runner.codexAccountRemoveAt, LOGIN_RELAY_TIMEOUT_MS)) return;
+    throw new ConflictException({ code: RUNNER_RELAY_BUSY, message: 'This runner is still signing another account out. Try again in a few minutes.' });
+  }
+
+  /** Current relay state for the card to poll. */
+  async getLoginState(ownerId: string, id: string, actorId = ownerId): Promise<RunnerLoginState> {
+    return loginStateOf((await this.signInOf(ownerId, id, actorId)).runner);
   }
 
   /**
@@ -779,9 +968,9 @@ export class RunnersService {
    * `cancelling` until the next heartbeat hands the runner a `cancel` for it (drainLoginRequest).
    * Every reader sees nothing in flight from here on (loginStateOf).
    */
-  async cancelLogin(ownerId: string, id: string): Promise<RunnerLoginState> {
-    const runner = await this.prisma.runner.findFirst({ where: { id, ownerId } });
-    if (!runner) throw new NotFoundException('runner not found');
+  async cancelLogin(ownerId: string, id: string, actorId = ownerId): Promise<RunnerLoginState> {
+    const { theirs, runner } = await this.signInOf(ownerId, id, actorId);
+    if (!theirs) return loginStateOf(runner);
     const stopOnRunner = antigravitySignInUnderWay(runner);
     const r = await this.prisma.runner.update({
       where: { id },
@@ -828,6 +1017,7 @@ export class RunnersService {
     id: string,
     engine: LoginEngine,
     account: string,
+    actorId = ownerId,
   ): Promise<RunnerAccountRemoveState> {
     if (!engineKeepsAccounts(engine)) {
       throw new BadRequestException(`Only an engine that keeps accounts can remove one`);
@@ -835,25 +1025,29 @@ export class RunnersService {
     if (!ACCOUNT_ID_PATTERN.test(account ?? '')) {
       throw new BadRequestException('Unknown account');
     }
-    if (account === 'default') return this.removeDefault(ownerId, id, engine);
+    await assertTheirLogin(this.prisma, ownerId, id, actorId, engine, account);
+    if (account === 'default') return this.removeDefault(ownerId, id, engine, actorId);
     const runner = await this.prisma.runner.findFirst({ where: { id, ownerId } });
     if (!runner) throw new NotFoundException('runner not found');
     const capability = ACCOUNT_REMOVE_CAPABILITIES[engine];
     if (!runner.capabilitiesReportedAt || !(runner.capabilities ?? []).includes(capability)) {
       throw new BadRequestException(ACCOUNT_REMOVE_TOO_OLD[engine]);
     }
-    const r = await this.prisma.runner.update({
-      where: { id },
-      data: {
-        accountRemoveEngine: engine,
-        codexAccountRemoveAccount: account,
-        codexAccountRemoveStatus: 'pending',
-        codexAccountRemoveMessage: null,
-        codexAccountRemoveSessions: [],
-        codexAccountRemoveAt: new Date(),
-        accountRemoveAction: null,
-        accountRemoveForce: false,
-      },
+    const r = await this.changingEngine(ownerId, id, actorId, { engine, action: 'REMOVE', account }, async (db) => {
+      if (actorId !== ownerId) await this.assertRelayFree(db, id, actorId, 'REMOVAL');
+      return db.runner.update({
+        where: { id },
+        data: {
+          accountRemoveEngine: engine,
+          codexAccountRemoveAccount: account,
+          codexAccountRemoveStatus: 'pending',
+          codexAccountRemoveMessage: null,
+          codexAccountRemoveSessions: [],
+          codexAccountRemoveAt: new Date(),
+          accountRemoveAction: null,
+          accountRemoveForce: false,
+        },
+      });
     });
     // Delivered on the runner's next heartbeat; have that be now, as for a sign-in.
     this.realtime?.notifyRunnerWake(id);
@@ -870,19 +1064,22 @@ export class RunnersService {
    * runner refuses while sessions are running on Default and names them (the page lists them);
    * `force` is the retry the person confirmed after that, which signs out anyway.
    *
-   * Refused, in words the person who pressed it can act on: an engine that keeps no accounts; a
-   * runner that has not declared `<engine>-default-sign-out/v1`, which would read the request as a
-   * removal of Default and refuse it; and a runner that is offline, which nothing would answer.
+   * Refused, in words the person who pressed it can act on: an engine Orbit does not sign in; a
+   * runner that has not declared the engine's capability (defaultSignOutCapability), which would read
+   * the request as a removal of Default and refuse it; and a runner that is offline, which nothing
+   * would answer.
    */
   async signOutDefault(
     ownerId: string,
     id: string,
     engine: LoginEngine,
     force: boolean,
+    actorId = ownerId,
   ): Promise<RunnerAccountRemoveState> {
-    if (!engineKeepsAccounts(engine)) {
+    if (!isLoginEngine(engine)) {
       throw new BadRequestException('Only an engine that keeps accounts has a Default to sign out of');
     }
+    await assertTheirLogin(this.prisma, ownerId, id, actorId, engine, 'default');
     const runner = await this.prisma.runner.findFirst({
       where: { id, ownerId },
       select: { name: true, displayName: true, status: true, capabilities: true, capabilitiesReportedAt: true, ...RUNNER_BEATS },
@@ -898,18 +1095,21 @@ export class RunnersService {
     if (!runnerIsOnline(runner)) {
       throw new BadRequestException(`${machine} is offline. Sign out once it is back.`);
     }
-    const r = await this.prisma.runner.update({
-      where: { id },
-      data: {
-        accountRemoveEngine: engine,
-        codexAccountRemoveAccount: 'default',
-        codexAccountRemoveStatus: 'pending',
-        codexAccountRemoveMessage: null,
-        codexAccountRemoveSessions: [],
-        codexAccountRemoveAt: new Date(),
-        accountRemoveAction: 'sign-out',
-        accountRemoveForce: force,
-      },
+    const r = await this.changingEngine(ownerId, id, actorId, { engine, action: 'SIGN_OUT', account: 'default' }, async (db) => {
+      if (actorId !== ownerId) await this.assertRelayFree(db, id, actorId, 'REMOVAL');
+      return db.runner.update({
+        where: { id },
+        data: {
+          accountRemoveEngine: engine,
+          codexAccountRemoveAccount: 'default',
+          codexAccountRemoveStatus: 'pending',
+          codexAccountRemoveMessage: null,
+          codexAccountRemoveSessions: [],
+          codexAccountRemoveAt: new Date(),
+          accountRemoveAction: 'sign-out',
+          accountRemoveForce: force,
+        },
+      });
     });
     // Delivered on the runner's next heartbeat; have that be now, as for a removal.
     this.realtime?.notifyRunnerWake(id);
@@ -925,7 +1125,8 @@ export class RunnersService {
    *
    * Refused: an engine other than Claude Code; `default` itself, and an account this runner does not report; a runner
    * that cannot swap logins (no claude-account-swap/v1, or no claude-account-move/v1 to carry conversations), in words
-   * the owner can act on; and a second ask while one is still pending, which the runner may be in the middle of.
+   * the owner can act on; and a second ask while one is still pending, which the runner may be in the middle of. And a
+   * team's runner, where Default is nobody's and no member's login becomes the team's.
    */
   async setDefaultAccount(
     ownerId: string,
@@ -935,9 +1136,12 @@ export class RunnersService {
   ): Promise<RunnerClaudeAccountSwapState> {
     const runner = await this.prisma.runner.findFirst({
       where: { id, ownerId },
-      select: { engines: true, capabilities: true, capabilitiesReportedAt: true, claudeAccountSwapStatus: true },
+      select: { engines: true, capabilities: true, capabilitiesReportedAt: true, claudeAccountSwapStatus: true, owner: WHOSE_LOGINS.owner },
     });
     if (!runner) throw new NotFoundException('runner not found');
+    if (isTeams(runner)) {
+      throw new ConflictException("Every login on a team's runner is one member's, so none can be made the Default there");
+    }
     if (engine !== 'claude') throw new BadRequestException('Only a Claude Code account can be made the Default');
     if (account === 'default') throw new BadRequestException('This account is already the Default');
     if (!ACCOUNT_ID_PATTERN.test(account ?? '')) throw new BadRequestException('Unknown account');
@@ -997,7 +1201,7 @@ export class RunnersService {
    * the list in the statement itself, once however often it is asked, so two removals at once cannot
    * lose either.
    */
-  private async removeDefault(ownerId: string, id: string, engine: LoginEngine): Promise<RunnerAccountRemoveState> {
+  private async removeDefault(ownerId: string, id: string, engine: LoginEngine, by: By): Promise<RunnerAccountRemoveState> {
     const runner = await this.prisma.runner.findFirst({ where: { id, ownerId }, select: { engines: true } });
     if (!runner) throw new NotFoundException('runner not found');
     const another = sanitizeRunnerEngines(runner.engines)
@@ -1006,13 +1210,13 @@ export class RunnersService {
     if (!another) {
       throw new BadRequestException(`Add another ${ENGINE_LABELS[engine]} account to this machine before removing Default.`);
     }
-    const written = await this.prisma.$executeRaw`
+    const written = await this.changingEngine(ownerId, id, by, { engine, action: 'REMOVE_DEFAULT', account: 'default' }, (db) => db.$executeRaw`
       UPDATE "runner"
          SET "default_removed" = CASE
                WHEN ${engine}::text = ANY("default_removed") THEN "default_removed"
                ELSE array_append("default_removed", ${engine}::text)
              END
-       WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid`;
+       WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid`);
     if (written === 0) throw new NotFoundException('runner not found');
     return { engine, account: 'default', status: 'done', message: null };
   }
@@ -1023,14 +1227,14 @@ export class RunnersService {
    * need not be online, and bringing back a Default that is not removed is the same state, not an
    * error.
    */
-  async restoreDefault(ownerId: string, id: string, engine: LoginEngine): Promise<{ ok: true }> {
+  async restoreDefault(ownerId: string, id: string, engine: LoginEngine, by: By = ownerId): Promise<{ ok: true }> {
     if (!engineKeepsAccounts(engine)) {
       throw new BadRequestException(`Only an engine that keeps accounts has a Default to bring back`);
     }
-    const written = await this.prisma.$executeRaw`
+    const written = await this.changingEngine(ownerId, id, by, { engine, action: 'RESTORE', account: 'default' }, (db) => db.$executeRaw`
       UPDATE "runner"
          SET "default_removed" = array_remove("default_removed", ${engine}::text)
-       WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid`;
+       WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid`);
     if (written === 0) throw new NotFoundException('runner not found');
     return { ok: true };
   }
@@ -1078,6 +1282,7 @@ export class RunnersService {
     engine: LoginEngine,
     account: string,
     name: string,
+    actorId = ownerId,
   ): Promise<RunnerEngineAccount> {
     if (!engineKeepsAccounts(engine)) {
       throw new BadRequestException(`Only an engine that keeps accounts can rename one`);
@@ -1087,6 +1292,7 @@ export class RunnersService {
     }
     const trimmed = (name ?? '').trim();
     if (!trimmed) throw new BadRequestException('An account needs a name');
+    await assertTheirLogin(this.prisma, ownerId, id, actorId, engine, account);
     const runner = await this.prisma.runner.findFirst({ where: { id, ownerId }, select: { engines: true, accountNames: true } });
     if (!runner) throw new NotFoundException('runner not found');
     const reported = sanitizeRunnerEngines(runner.engines)
@@ -1098,7 +1304,7 @@ export class RunnersService {
     const formerDefault = engine === 'claude' && sanitizeFormerDefaults(runner.accountNames).has(account);
     const own = formerDefault ? '' : (reported.name || (account === 'default' ? 'Default' : ''));
     const alias = trimmed === own ? null : trimmed;
-    const written = await this.prisma.$executeRaw`
+    const written = await this.changingEngine(ownerId, id, actorId, { engine, action: 'RENAME', account }, (db) => db.$executeRaw`
       UPDATE "runner"
          SET "account_names" = CASE
                WHEN ${alias}::text IS NULL
@@ -1109,18 +1315,20 @@ export class RunnersService {
                       COALESCE("account_names" -> ${engine}::text, '{}'::jsonb)
                         || jsonb_build_object(${account}::text, ${alias}::text))
              END
-       WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid`;
+       WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid`);
     if (written === 0) throw new NotFoundException('runner not found');
     return alias ? { ...reported, name: alias } : reported;
   }
 
   async pauseAccount(
     ownerId: string, id: string, engine: LoginEngine, account: string, durationMinutes: number | null,
+    actorId = ownerId,
   ): Promise<RunnerEngineAccount> {
     if (!engineKeepsAccounts(engine) || !ACCOUNT_ID_PATTERN.test(account ?? '')) {
       throw new BadRequestException('Unknown account');
     }
     const pausedUntil = accountPauseUntil(durationMinutes);
+    await assertTheirLogin(this.prisma, ownerId, id, actorId, engine, account);
     const runner = await this.prisma.runner.findFirst({
       where: { id, ownerId }, select: { engines: true, accountNames: true },
     });
@@ -1129,7 +1337,7 @@ export class RunnersService {
       ?.accounts?.find((entry) => entry.id === account);
     if (!reported) throw new NotFoundException('That account is not one this runner reports');
     const until = pausedUntil?.toISOString() ?? null;
-    const written = await this.prisma.$executeRaw`
+    const written = await this.changingEngine(ownerId, id, actorId, { engine, action: until ? 'PAUSE' : 'RESUME', account }, (db) => db.$executeRaw`
       UPDATE "runner"
          SET "account_pauses" = CASE
                WHEN ${until}::text IS NULL
@@ -1139,14 +1347,14 @@ export class RunnersService {
                       COALESCE("account_pauses" -> ${engine}::text, '{}'::jsonb)
                         || jsonb_build_object(${account}::text, ${until}::text))
              END
-       WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid`;
+       WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid`);
     if (written === 0) throw new NotFoundException('runner not found');
     return { ...reported, pausedUntil: until };
   }
 
   /** @deprecated Codex's route; read removeAccount. */
-  removeCodexAccount(ownerId: string, id: string, account: string): Promise<RunnerAccountRemoveState> {
-    return this.removeAccount(ownerId, id, 'codex', account);
+  removeCodexAccount(ownerId: string, id: string, account: string, actorId = ownerId): Promise<RunnerAccountRemoveState> {
+    return this.removeAccount(ownerId, id, 'codex', account, actorId);
   }
 
   /**
@@ -1165,7 +1373,7 @@ export class RunnersService {
    * (runnerKnowsEngine), and any other is refused here in words that say to update it: an older one has
    * no install for it. The heartbeat asks the polling process again (drainInstallRequest).
    */
-  async startInstall(ownerId: string, id: string, engine: InstallEngine): Promise<RunnerInstallState> {
+  async startInstall(ownerId: string, id: string, engine: InstallEngine, by: By = ownerId): Promise<RunnerInstallState> {
     const runner = await this.prisma.runner.findFirst({ where: { id, ownerId } });
     if (!runner) throw new NotFoundException('runner not found');
     if (runner.status === 'OFFLINE') {
@@ -1179,7 +1387,7 @@ export class RunnersService {
         engine === 'grok' ? GROK_RUNNER_UPGRADE_ERROR : engine === 'pi' ? PI_RUNNER_UPGRADE_ERROR : CURSOR_RUNNER_UPGRADE_ERROR,
       );
     }
-    const r = await this.prisma.runner.update({
+    const r = await this.changingEngine(ownerId, id, by, { engine, action: 'INSTALL' }, (db) => db.runner.update({
       where: { id },
       data: {
         installStatus: 'pending',
@@ -1189,7 +1397,7 @@ export class RunnersService {
         installAt: new Date(),
         installMode: 'install',
       },
-    });
+    }));
     // The heartbeat hands the install over: over the runner link, the next one is told so (markRunnerChanged).
     this.realtime?.markRunnerChanged(id);
     return installStateOf(r);
@@ -1300,6 +1508,7 @@ export class RunnersService {
     ownerId: string,
     id: string,
     body: RunnerSelfUpdateNowRequest | undefined,
+    actorId = ownerId,
   ): Promise<RunnerSelfUpdateNowResponse> {
     const runner = await this.prisma.runner.findFirst({ where: { id, ownerId } });
     if (!runner) throw new NotFoundException('runner not found');
@@ -1321,7 +1530,7 @@ export class RunnersService {
     const requestedAt = new Date();
     await this.prisma.activity.create({
       data: {
-        actorId: ownerId,
+        actorId,
         type: RUNNER_SELF_UPDATE_NOW_ACTIVITY,
         payload: {
           runnerId: id,
@@ -1354,6 +1563,7 @@ export class RunnersService {
     ownerId: string,
     id: string,
     body: RunnerSelfUpdatePostponeRequest | undefined,
+    actorId = ownerId,
   ): Promise<RunnerSelfUpdatePostponeResponse> {
     const runner = await this.prisma.runner.findFirst({ where: { id, ownerId } });
     if (!runner) throw new NotFoundException('runner not found');
@@ -1372,7 +1582,7 @@ export class RunnersService {
     const { until, capped } = postponeUntil(now, body);
     await this.prisma.activity.create({
       data: {
-        actorId: ownerId,
+        actorId,
         type: RUNNER_SELF_UPDATE_POSTPONED_ACTIVITY,
         payload: {
           runnerId: id,
@@ -1460,7 +1670,8 @@ export class RunnersService {
    * an abandoned one must read as nothing-yet rather than as the verdict on what is in the field
    * now — offering to import another project's history would be the worst possible misread.
    */
-  async getClaudeHistory(ownerId: string, id: string, workDir: string) {
+  async getClaudeHistory(reader: WorkReader, id: string, workDir: string) {
+    const { ownerId } = viewerFrom(reader);
     const path = (workDir ?? '').trim();
     const runner = await this.prisma.runner.findFirst({
       where: { id, ownerId },
@@ -1473,7 +1684,7 @@ export class RunnersService {
     });
     if (!runner) throw new NotFoundException('runner not found');
     const asked = (runner.claudeHistoryPath ?? '').trim();
-    const stored = runner.claudeHistoryResult as { workDir?: string } | null;
+    const stored = runner.claudeHistoryResult as unknown as RunnerClaudeHistoryResult | null;
     const answers = !!path && asked === path && stored?.workDir === path;
     return {
       workDir: path,
@@ -1481,7 +1692,26 @@ export class RunnersService {
       // rest. A machine that has never been asked reports 'idle' rather than an empty string.
       status: asked === path ? (runner.claudeHistoryStatus ?? 'idle') : 'idle',
       requestedAt: asked === path ? (runner.claudeHistoryAt?.toISOString() ?? null) : null,
-      result: answers ? stored : null,
+      result: answers ? await this.historySeen(reader, stored) : null,
+    };
+  }
+
+  /** A directory's history less the conversations the reader does not see: Orbit's own leave transcripts there too. */
+  private async historySeen(reader: WorkReader, history: RunnerClaudeHistoryResult): Promise<RunnerClaudeHistoryResult> {
+    const viewer = viewerFrom(reader);
+    if (seesAll(viewer)) return history;
+    const idsOf = ({ claudeSessionId }: { claudeSessionId: string }) => [claudeSessionId, importForkSessionId(claudeSessionId)];
+    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT s.runtime_session_id AS id FROM session s
+       WHERE s.owner_id = ${viewer.ownerId}::uuid AND s.runtime_session_id = ANY(${history.transcripts.flatMap(idsOf)})
+         AND NOT ${visibleSql(viewer, 'session', 's')}`;
+    const hidden = new Set(rows.map((row) => row.id));
+    const [transcripts, left] = [false, true].map((theirs) =>
+      history.transcripts.filter((transcript) => idsOf(transcript).some((id) => hidden.has(id)) === theirs));
+    return {
+      ...history, transcripts,
+      conversations: history.conversations - left.length,
+      events: history.events - left.reduce((sum, { messages }) => sum + messages, 0),
     };
   }
 
@@ -1530,6 +1760,66 @@ export class RunnersService {
     return dirProbeAnswerOf(runner, path);
   }
 
+  async requestWorktreeReclaim(ownerId: string, id: string, includeIdle: boolean): Promise<WorktreeReclaimAnswer> {
+    const runner = await this.prisma.runner.findFirst({
+      where: { id, ownerId },
+      select: {
+        status: true, capabilities: true, ...RUNNER_BEATS,
+        worktreeReclaimId: true, worktreeReclaimStatus: true, worktreeReclaimIncludeIdle: true,
+        worktreeReclaimAt: true, worktreeReclaimResult: true,
+      },
+    });
+    if (!runner) throw new NotFoundException('runner not found');
+    if (!runnerIsOnline(runner)) throw new BadRequestException('Runner is offline — it can only reclaim checkouts while connected');
+    if (!runner.capabilities.includes(WORKTREE_RECLAIM_CAPABILITY)) {
+      throw new BadRequestException('This runner is too old to reclaim worktrees on request — update it, then try again.');
+    }
+    const current = worktreeReclaimAnswerOf(runner);
+    if (current?.status === 'pending') {
+      if (current.includeIdle === includeIdle) return current;
+      throw new ConflictException('A worktree reclaim is already running on this runner');
+    }
+
+    const operationId = randomUUID();
+    const requestedAt = new Date();
+    const written = await this.prisma.runner.updateMany({
+      where: {
+        id, ownerId,
+        OR: [{ worktreeReclaimStatus: null }, { worktreeReclaimStatus: { in: ['done', 'failed'] } }],
+      },
+      data: {
+        worktreeReclaimId: operationId,
+        worktreeReclaimStatus: 'pending',
+        worktreeReclaimIncludeIdle: includeIdle,
+        worktreeReclaimAt: requestedAt,
+        worktreeReclaimResult: Prisma.DbNull,
+      },
+    });
+    if (written.count === 0) {
+      const raced = await this.getWorktreeReclaim(ownerId, id);
+      if (raced.status === 'pending' && raced.includeIdle === includeIdle) return raced;
+      throw new ConflictException('A worktree reclaim is already running on this runner');
+    }
+    this.realtime?.notifyRunnerWake(id);
+    return { operationId, status: 'pending', includeIdle, requestedAt: requestedAt.toISOString() };
+  }
+
+  async getWorktreeReclaim(ownerId: string, id: string, operationId?: string): Promise<WorktreeReclaimAnswer> {
+    const runner = await this.prisma.runner.findFirst({
+      where: { id, ownerId },
+      select: {
+        worktreeReclaimId: true, worktreeReclaimStatus: true, worktreeReclaimIncludeIdle: true,
+        worktreeReclaimAt: true, worktreeReclaimResult: true,
+      },
+    });
+    if (!runner) throw new NotFoundException('runner not found');
+    const answer = worktreeReclaimAnswerOf(runner);
+    if (!answer || (operationId && answer.operationId !== operationId)) {
+      throw new NotFoundException('worktree reclaim operation not found');
+    }
+    return answer;
+  }
+
   /** The machine's resources as its presence row keeps them (runner-resources.ts). */
   async getResources(ownerId: string, id: string): Promise<RunnerResourcesAnswer> {
     const runner = await this.prisma.runner.findFirst({
@@ -1572,17 +1862,20 @@ export class RunnersService {
     return installStateOf(r);
   }
 
-  async rotateToken(ownerId: string, id: string) {
+  async rotateToken(ownerId: string, id: string, by: By = ownerId) {
     const runner = await this.prisma.runner.findFirst({ where: { id, ownerId } });
     if (!runner) throw new NotFoundException('runner not found');
     await refuseManagedRunnerRotation(this.prisma, id);
     const token = generateToken(32);
-    await this.prisma.runner.update({ where: { id }, data: { tokenHash: sha256(token) } });
+    await withTransactionRetry(this.prisma, async (tx) => {
+      await tx.runner.update({ where: { id }, data: { tokenHash: sha256(token) } });
+      await recordForTeam(tx, ownerId, by, 'team.runner_token_rotated', { runnerId: id, name: runner.displayName || runner.name });
+    }, loggedRetry(this.logger, 'runners.rotateToken'));
     return { token };
   }
 
-  async removeRunner(ownerId: string, id: string) {
-    await deleteRunnerWithWorkspaces(this.prisma, id, ownerId);
+  async removeRunner(ownerId: string, id: string, by: string | AuditActor = ownerId) {
+    await deleteRunnerWithWorkspaces(this.prisma, id, ownerId, by);
     return { ok: true };
   }
 }
@@ -1626,9 +1919,10 @@ const ACCOUNT_REMOVE_CAPABILITIES: Record<string, string> = {
   cursor: CURSOR_ACCOUNT_REMOVE_V1,
 };
 
-/** What a runner declares when it signs `engine`'s Default out on request (runner-go default_sign_out.go). */
+/** What a runner declares when it signs `engine`'s Default out on request (runner-go default_sign_out.go): for Grok, whose
+ *  one login it is, that it signs out any login. */
 export function defaultSignOutCapability(engine: LoginEngine): string {
-  return `${engine}-default-sign-out/v1`;
+  return engineKeepsAccounts(engine) ? `${engine}-default-sign-out/v1` : ACCOUNT_SIGN_OUT_V1;
 }
 
 /** Project a runner row onto the browser-facing account-removal view. */
@@ -1657,13 +1951,13 @@ export function accountRemoveStateOf(r: {
 }
 
 /**
- * The sessions each runner's refused account removal named, by runner: only the viewer's own and only
+ * The sessions each runner's refused account removal named, by runner: only what the reader sees and only
  * those assigned to that runner, so a report cannot name anyone else's. Read live, so a title renamed
  * since the refusal reads as it is now; a session deleted since is left out.
  */
 export async function accountRemoveSessionsOf(
   db: Pick<PrismaService, 'session' | 'projectLanding'>,
-  ownerId: string,
+  reader: WorkReader,
   runners: Array<{ id: string; codexAccountRemoveStatus?: string | null; codexAccountRemoveSessions?: string[] | null }>,
 ): Promise<Map<string, RunnerAccountRemoveSession[]>> {
   const out = new Map<string, RunnerAccountRemoveSession[]>();
@@ -1671,7 +1965,7 @@ export async function accountRemoveSessionsOf(
   if (named.length === 0) return out;
   const rows = await db.session.findMany({
     where: {
-      ownerId,
+      ...seenWhere(reader, 'session'),
       OR: named.map((r) => ({ assignedRunnerId: r.id, id: { in: r.codexAccountRemoveSessions ?? [] } })),
     },
     // What the word each one reads on the wire is derived from (sessions/session-legacy-words.ts).
@@ -1691,12 +1985,12 @@ export async function accountRemoveSessionsOf(
 
 /**
  * A device enrollment nobody has decided is open to whoever holds its code — that is the device
- * flow. Once approved or denied it is its decider's (`approvedById` names them either way): to every
- * other account the code is one that names nothing, so its machine's name and host, and whether it
- * exists at all, stay the decider's.
+ * flow. Once approved or denied it is the account's it was decided in, by `approvedById` either way: to
+ * every other account the code is one that names nothing, so its machine's name and host, and whether
+ * it exists at all, stay that account's. One decided before 2390 was in its person's own.
  */
-function decidedByAnother(s: { status: string; approvedById: string | null }, ownerId: string): boolean {
-  return s.status !== 'PENDING' && s.approvedById !== ownerId;
+function decidedByAnother(s: { status: string; approvedById: string | null; accountId: string | null }, ownerId: string): boolean {
+  return s.status !== 'PENDING' && (s.accountId ?? s.approvedById) !== ownerId;
 }
 
 /**

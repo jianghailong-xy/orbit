@@ -53,6 +53,7 @@ export const TURN_CARD_FIELDS = {
   taskFailure: true,
   sessionMessage: true,
   sessionReplies: true,
+  repliedTo: true,
 } satisfies Record<keyof TurnCards, true>;
 
 /** The cards a row carries and nothing else of it, under the payload keys the echo stores them by. */

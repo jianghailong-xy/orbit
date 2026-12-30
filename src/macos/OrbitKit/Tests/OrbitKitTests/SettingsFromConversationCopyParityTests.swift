@@ -14,6 +14,7 @@ final class SettingsFromConversationCopyParityTests: XCTestCase {
     private static let tiers = "src/shared/src/settingsTiers.ts"
     private static let pages = "src/web/src/pages/settings/settingsIndex.ts"
     private static let translation = "src/shared/src/translation.ts"
+    private let zh = OrbitL10n(.zhHans)
     private static let nativeKit = "src/macos/OrbitKit/Sources/OrbitKit/App/SettingsFromConversation.swift"
 
     private func readRaw(_ relative: String) throws -> String {
@@ -82,26 +83,49 @@ final class SettingsFromConversationCopyParityTests: XCTestCase {
         XCTAssertTrue(source.contains(literal), "\(file) no longer says \(literal)", line: line)
     }
 
-    func testTheCardAndItsFoldedLinesSayWhatTheWebSays() throws {
-        let web = try read(Self.copy)
-        assertSays(web, "heading: (count: number) => `⚙️ Confirm: change ${count} setting${count === 1 ? '' : 's'}?`", in: Self.copy)
-        assertSays(web, "changed: (count: number) => `✓ Changed ${count} setting${count === 1 ? '' : 's'}`", in: Self.copy)
-        assertSays(web, "agentSays: (why: string) => `The agent says: ${why}`", in: Self.copy)
-        for (native, key) in [
-            (SettingsChangeCopy.newSessionsOnly, "newSessionsOnly"), (SettingsChangeCopy.foot, "foot"),
-            (SettingsChangeCopy.save, "save"), (SettingsChangeCopy.chat, "chat"),
-            (SettingsChangeCopy.declinePlaceholder, "declinePlaceholder"), (SettingsChangeCopy.decline, "decline"),
-            (SettingsChangeCopy.keep, "keep"), (SettingsChangeCopy.undo, "undo"), (SettingsChangeCopy.undone, "undone"),
-            (SettingsChangeCopy.declined, "declined"), (SettingsChangeCopy.stale, "stale"),
-            (SettingsChangeCopy.openInSettings, "openInSettings"), (SettingsChangeCopy.turnedOn, "turnedOn"),
-            (SettingsChangeCopy.turnedOff, "turnedOff"), (SettingsChangeCopy.setFrom, "setFrom"),
-            (SettingsChangeCopy.aConversation, "aConversation"),
-        ] {
-            assertSays(web, "\(key): '\(native)'", in: Self.copy)
+    private func assertShared(_ namespace: String, _ keys: [String], line: UInt = #line) throws {
+        let web = try read(Self.copy), native = try read(Self.nativeKit)
+        let constants = "OrbitL10n." + namespace.prefix(1).uppercased() + namespace.dropFirst()
+        for key in keys {
+            XCTAssertTrue(web.contains("'\(namespace).\(key)'"), "\(Self.copy) is missing \(namespace).\(key)", line: line)
+            XCTAssertNotNil(native.range(of: "\(constants)\\.\(key)\\b", options: .regularExpression),
+                            "SettingsFromConversation.swift is missing \(constants).\(key)", line: line)
         }
-        assertSays(try read(Self.line), "'Untitled conversation'", in: Self.line)
-        // The headline the card is drawn under in the Waiting-on-you list is the server's, not a client word.
+    }
+
+    func testTheCardAndItsFoldedLinesReadTheWebsKeys() throws {
+        try assertShared("sessions", [
+            "approvalSettingsHeading", "approvalSettingsNewSessionsOnly", "approvalSettingsAgentSays", "approvalSettingsFoot",
+            "approvalSaveChanges", "approvalChatEmoji", "approvalSettingsDeclinePlaceholder", "ownerRequestDecline",
+            "ownerRequestKeepIt", "approvalSettingsChanged", "approvalSettingsUndone", "ownerRequestDeclined",
+            "approvalSettingsStale", "approvalSettingsOpen", "approvalSettingsTurnedOn", "approvalSettingsTurnedOff",
+            "approvalSettingsSetFrom", "approvalSettingsAConversation", "approvalSettingsUntitled", "approvalSettingsEngineDefault",
+            "approvalSettingsDefault", "approvalSettingsDefaultModels", "approvalSettingsDefaultEffort",
+            "approvalSettingsLivenessWindow",
+        ])
+        try assertShared("common", ["undo", "on", "off", "none"])
+        try assertShared("settings", [
+            "title", "system", "light", "dark", "feishuGroupModeDefault", "feishuGroupModePlan", "feishuGroupModeAcceptEdits",
+            "feishuGroupModeAuto", "feishuGroupModeDontAsk", "feishuGroupModeBypass", "providersDefaultModel",
+        ])
+    }
+
+    func testTheEnglishIsWhatItWasAndChineseHasItsOwn() {
         XCTAssertEqual(SettingsChangeCopy.heading(2), "⚙️ Confirm: change 2 settings?")
+        XCTAssertEqual(SettingsChangeCopy.changed(1), "✓ Changed 1 setting")
+        XCTAssertEqual(SettingsChangeCopy.agentSays("why"), "The agent says: why")
+        XCTAssertEqual(SettingsChangeCopy.save, "Save changes")
+        XCTAssertEqual(SettingsChangeCopy.chat, "💬 Chat about this")
+        XCTAssertEqual(SettingsChangeCopy.foot, "Only these change. You can change them back in Settings.")
+        XCTAssertEqual(SettingsChangeCopy.openInSettings, "Open in Settings")
+        XCTAssertEqual(SettingsChangeCopy.heading(2, l10n: zh), zh.t(OrbitL10n.Sessions.approvalSettingsHeading, ["count": 2]))
+        XCTAssertNotEqual(SettingsChangeCopy.heading(2, l10n: zh), SettingsChangeCopy.heading(2))
+        XCTAssertNotEqual(SettingsChangeCopy.changed(1, l10n: zh), SettingsChangeCopy.changed(1))
+        let mark = SettingChangedBy(sessionId: "s", requestId: "r", at: "2026-10-01T00:00:00Z", from: .bool(false))
+        let now = RelativeTime.parse("2026-10-01T02:00:00Z")!
+        XCTAssertEqual(SettingsFromConversation.changedLine(mark, now: now), "Turned on from a conversation · 2h ago · ")
+        let line = SettingsFromConversation.changedLine(mark, now: now, l10n: zh)
+        XCTAssertFalse(line.contains("ago") || line.contains("from"), line)
     }
 
     /// The third fold: a 409 SETTINGS_STALE keeps the card PENDING, says the stale line and offers Decline, which sends
@@ -109,10 +133,10 @@ final class SettingsFromConversationCopyParityTests: XCTestCase {
     func testTheStaleFoldIsTheSameOnBothClients() throws {
         let web = try read(Self.card)
         assertSays(web, "{COPY.stale}", in: Self.card)
-        assertSays(web, "decline.mutate(COPY.stale)", in: Self.card)
+        assertSays(web, "decline.mutate(SETTINGS_CHANGE_COPY.stale)", in: Self.card)
         assertSays(web, "=== 'SETTINGS_STALE'", in: Self.card)
         let native = try read("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsChangeViews.swift")
-        assertSays(native, "Text(SettingsChangeCopy.stale)", in: "SettingsChangeViews.swift")
+        assertSays(native, "Text(l10n.t(OrbitL10n.Sessions.approvalSettingsStale))", in: "SettingsChangeViews.swift")
         assertSays(native, "decline(SettingsChangeCopy.stale)", in: "SettingsChangeViews.swift")
         assertSays(native, "SettingsFromConversation.isStale(error)", in: "SettingsChangeViews.swift")
         XCTAssertEqual(SettingsChangeCopy.stale, "This setting changed since it was proposed.")
@@ -126,7 +150,7 @@ final class SettingsFromConversationCopyParityTests: XCTestCase {
         let drawn = web
             .replacingOccurrences(of: "(?s)/\\*.*?\\*/", with: " ", options: .regularExpression)
             .replacingOccurrences(of: "//[^\n]*", with: "", options: .regularExpression)
-        XCTAssertFalse(drawn.contains("Always allow"), "the web card grew an Always allow; the native card has none (design §2, Q3)")
+        XCTAssertFalse(drawn.contains("Always allow") || drawn.contains("approvalAlwaysAllow"), "the web card grew an Always allow; the native card has none (design §2, Q3)")
     }
 
     func testEveryRowTitlePageAndSectionIsTheWebs() throws {
@@ -148,14 +172,17 @@ final class SettingsFromConversationCopyParityTests: XCTestCase {
                 let expectedTitle = try XCTUnwrap(entry.inlineTitle, key)
                 XCTAssertEqual(SettingsFromConversation.title(key), expectedTitle,
                                "\(key) title mismatch with \(Self.tiers)")
+                XCTAssertNotEqual(SettingsFromConversation.title(key, l10n: zh), SettingsFromConversation.title(key), key)
             } else {
                 let place = try XCTUnwrap(SettingsFromConversation.place(key),
                                           "\(key) has a row in \(Self.tiers) but is missing from SettingsFromConversation.rows")
                 XCTAssertNotNil(SettingsFromConversation.pathLabel(forKey: key), key)
-                assertSays(index, "'\(place.title)'", in: Self.index)
-                assertSays(pages, "label: '\(place.webPage)'", in: Self.pages)
+                assertSays(index, "titleKey: '\(place.titleKey)'", in: Self.index)
+                assertSays(pages, "labelKey: '\(place.webPageKey)'", in: Self.pages)
+                XCTAssertNotEqual(SettingsFromConversation.title(key, l10n: zh), SettingsFromConversation.title(key), key)
+                XCTAssertNotEqual(SettingsFromConversation.pathLabel(place, l10n: zh), SettingsFromConversation.pathLabel(place), key)
                 let member = try XCTUnwrap(entry.personalMember, key)
-                if let section = place.section {
+                if let section = place.sectionKey {
                     assertSays(card, "\(member): '\(section)'", in: Self.copy)
                 }
                 if place.page == .modelRouting {
@@ -172,20 +199,25 @@ final class SettingsFromConversationCopyParityTests: XCTestCase {
         }
         // Route by tier, Optimize For, Run pinned tasks elsewhere, and SubAgent providers are on the web's Model
         // routing page, which has no sections: the card names it `Settings › Model routing`, and Open in Settings opens it.
-        assertSays(pages, "MODEL_ROUTING_PAGE = { path: '/settings/providers/routing', label: 'Model routing' }", in: Self.pages)
+        assertSays(pages, "MODEL_ROUTING_PAGE = { path: '/settings/providers/routing', label: 'Model routing', labelKey: 'settings.pageModelRouting' }", in: Self.pages)
         assertSays(card, "[PROFILE_PAGE, ...PERSONAL_PAGES, ...RESOURCE_PAGES, MODEL_ROUTING_PAGE]", in: Self.copy)
     }
 
     func testValueNamesAreTheWebs() throws {
         let web = try read(Self.copy)
-        for (native, literal) in [("System", "system: 'System'"), ("Light", "light: 'Light'"), ("Dark", "dark: 'Dark'"),
-                                  ("Cost", "cost: 'Cost'"), ("Balance", "balance: 'Balance'"),
-                                  ("Intelligence", "intelligence: 'Intelligence'")] {
-            assertSays(web, literal, in: Self.copy)
+        for key in ["system", "light", "dark", "optimizeCost", "optimizeBalance", "optimizeIntelligence"] {
+            assertSays(web, "'settings.\(key)'", in: Self.copy)
+        }
+        for native in ["System", "Light", "Dark", "Cost", "Balance", "Intelligence"] {
             XCTAssertTrue([SettingsFromConversation.valueLabel("theme", .string(native.lowercased())),
                            SettingsFromConversation.valueLabel("optimizeFor", .string(native.lowercased()))].contains(native), native)
         }
-        for literal in ["'Engine default'", "'None'", "'Default'", "'On'", "'Off'"] { assertSays(web, literal, in: Self.copy) }
+        for (key, value, english) in [("defaultEffort", .null, "Engine default"), ("defaultModel", .null, "None"),
+                                      ("recaps", .null, "Default"), ("recaps", .bool(true), "On"), ("recaps", .bool(false), "Off")]
+            as [(String, JSONValue, String)] {
+            XCTAssertEqual(SettingsFromConversation.valueLabel(key, value), english)
+            XCTAssertNotEqual(SettingsFromConversation.valueLabel(key, value, l10n: zh), english)
+        }
         let languages = try read(Self.translation)
         for language in TranslationLanguage.allCases {
             assertSays(languages, "'\(language.name)'", in: Self.translation)

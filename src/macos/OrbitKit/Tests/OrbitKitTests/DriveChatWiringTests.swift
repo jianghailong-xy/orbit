@@ -46,13 +46,64 @@ final class DriveChatWiringTests: XCTestCase {
         XCTAssertEqual(found, found.sorted(), "\(what) is no longer in the order \(literals)", line: line)
     }
 
+    // MARK: a folder a conversation names
+
+    /// The sync card's Open folder and a reply's folder link open the folder itself: pushed over a phone's
+    /// conversation, on Drive's stack on an iPad. `DriveModel.open(folder:)` alone left iOS at the drive's root.
+    func testAConversationsFolderOpensThatFolder() throws {
+        let model = code(try source("AppModel.swift"))
+        let folder = try slice(model, from: "func openDriveFolder(", to: "\n    }")
+        assertOrder(folder, ["if overConsole { return push(.driveFolder(entryID: id, name: name)) }",
+                             "selectedSection = .drive", "#if os(macOS)", "drive?.open(folder: id)", "#else",
+                             "nav.path = [.driveFolder(entryID: id, name: name)]"], "openDriveFolder")
+        let entry = try slice(model, from: "func openDriveEntry(", to: "\n    }")
+        XCTAssertTrue(entry.contains("openDriveFolder(entry.id, name: entry.name, overConsole: overConsole)"))
+        let card = code(try source("Views/Console/DriveSyncCardView.swift"))
+        XCTAssertTrue(card.contains("app.openDriveFolder(id, name: DriveLogic.folderLabel(sync.destPath), overConsole: overConsole)"))
+        XCTAssertFalse(card.contains("selectedSection"), "the card leaves the way there to the app model")
+    }
+
+    /// A drive link left in prose, a list or a table is not a card, so the text's own link handlers and the app's link
+    /// door must open it; and the path on an open sync card is a button, as it looks.
+    func testADriveLinkInTextAndTheSyncCardsPathOpen() throws {
+        let text = code(try source("Views/Console/SelectableText.swift"))
+        XCTAssertTrue(text.contains("_ = self.app?.openDriveLink(url, overConsole: self.opensOverConsole)"), "iOS")
+        XCTAssertTrue(text.contains("if let app, app.openDriveLink(url, overConsole: opensOverConsole) { return true }"), "Mac")
+        let door = code(try source("OrbitLinkCards.swift"))
+        XCTAssertTrue(door.contains("if openDriveLink(url, overConsole: overConsole) { return true }"))
+        let card = code(try source("Views/Console/DriveSyncCardView.swift"))
+        assertOrder(card, ["Button { openFolder(sync) } label: {", "Text(sync.destPath)"], "the path chip")
+    }
+
+    /// A table's file links open: a cell that has one is drawn by the text whose link handler opens files.
+    func testATableCellThatLinksAFileIsDrawnByTheTextThatOpensIt() throws {
+        let markdown = code(try source("Views/MarkdownView.swift"))
+        let table = try slice(markdown, from: "private struct MarkdownTableView", to: "private func frameAlignment")
+        assertOrder(table, ["case .paragraph(let text) where !header && tableCellLinksFile(text):",
+                            "SelectableText(segments: [ProseSegment(text: text, role: .tableCell, markdown: true)]",
+                            "case .paragraph(let text):", "inlineMarkdownRendered(text, style: .tableCell)"], "a cell")
+    }
+
+    /// A transfer card's files and its folder open on iOS too, over a phone's conversation; they were text there.
+    func testATransferCardsFilesAndFolderOpenOnIOS() throws {
+        let console = code(try source("Views/Console/ConsoleView.swift"))
+        let file = try slice(console, from: "private var showInDrive:", to: "\n    }")
+        assertOrder(file, ["#if os(macOS)", "app.revealDocument($0)", "#else",
+                           "app.openDriveEntry(id: $0, overConsole: opensPagesOverConsole)"], "showInDrive")
+        XCTAssertTrue(console.contains("app.openDriveFolder(ofFile: $0, name: $1, overConsole: opensPagesOverConsole)"))
+        assertOrder(console, ["DriveTransferCardView(", "showInDrive: showInDrive,", "openFolder: openTransferFolder)"], "the row")
+        let card = code(try source("Views/Console/DriveTransferViews.swift"))
+        XCTAssertTrue(card.contains("Button { showInDrive(entry) } label: { rowBody(file).contentShape(Rectangle()) }"))
+        XCTAssertTrue(card.contains("Button { openFolder(folderEntry, DriveLogic.folderLabel(summary.folder)) } label: {"))
+    }
+
     // MARK: one chat, the Wiki's, docked on Drive
 
     /// The Drive chat is the Wiki chat's model with another origin, not a copy: its own instance on the app model,
     /// read again when Drive changes, and streaming while its panel shows.
     func testTheDriveChatIsTheWikiChatsModelDockedOnDrive() throws {
         let model = code(try source("AppModel.swift"))
-        XCTAssertTrue(model.contains("driveChat = WikiChatModel(baseURL: url, tokenStore: tokenStore, origin: .drive)"))
+        XCTAssertTrue(model.contains("let driveChatModel = WikiChatModel(baseURL: url, tokenStore: tokenStore, origin: .drive)"))
         let drive = try slice(model, from: "whenSeen(\"drive\") {", to: "case .wiki:")
         XCTAssertTrue(drive.contains("$0.driveChat?.nudge()"), "a Drive write reads the cards and the marks again")
         XCTAssertTrue(model.contains(": selectedSection == .drive ? driveChat?.focusedSessionID : nil)"),
@@ -117,7 +168,7 @@ final class DriveChatWiringTests: XCTestCase {
         XCTAssertEqual(pages.components(separatedBy: "DriveChatToolbarButton()").count - 1, 2,
                        "a folder's toolbar and a file's carry the Chat button")
         let panel = code(try source("Views/WikiChatViews.swift"))
-        XCTAssertTrue(panel.contains("headButton(\"xmark\", WikiChatCopy.close) { chat.closeByOwner() }"),
+        XCTAssertTrue(panel.contains("headButton(\"xmark\", WikiChatCopy.close(l10n)) { chat.closeByOwner() }"),
                       "all docked and sheet panels include ✕")
         XCTAssertTrue(panel.contains("bare: drive,"), "Drive's composer is + and Send")
         let composer = code(try source("Views/ComposerView.swift"))
@@ -179,9 +230,9 @@ final class DriveChatWiringTests: XCTestCase {
         XCTAssertFalse(panel.contains("filesChip"), "Drive's composer has no chips")
         let composer = try slice(panel, from: "struct WikiChatComposer: View {", to: "struct WikiChatNewComposer: View {")
         assertOrder(composer, ["let drive = chat.origin == .drive", "leadingAttachments: drive ||", "? nil : AnyView(WikiChatChips(chat: chat)),", "machinePicker: machinePill)",
-                               "if drive, let scope = DriveChatLogic.scopeLine(chat.attachments) {",
+                               "if drive, let scope = DriveChatLogic.scopeLine(chat.attachments, l10n: l10n) {",
                                ".accessibilityIdentifier(\"drive-chat-scope\")"], "the scope line under the session page's composer")
-        XCTAssertTrue(panel.contains("headButton(\"arrow.right\", WikiChatCopy.openSession,"),
+        XCTAssertTrue(panel.contains("headButton(\"arrow.right\", WikiChatCopy.openSession(l10n),"),
                       "all chat panels include ↗ to open as a full session")
     }
 

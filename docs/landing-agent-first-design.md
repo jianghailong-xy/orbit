@@ -465,17 +465,19 @@ reachable by agents (`refuseLandingCandidateActingSession`).
   any project, turns Merge into a 409. New: the approve door records the approval (who, when, the
   CAS) and returns `{ state: 'AWAITING_OWNER', approvalQueued: true }`. The job that frees the line
   promotes the queued approval to `LANDING` once `assertLandTreePreconditions` passes again. The
-  card says "Approved · lands after the landing ahead" (choice 8).
+  card says "Approved · lands after the landing ahead" (choice 8). Since migration 2355 the candidate
+  is stored `QUEUED_TO_LAND`, in one first-come queue per line
+  ([parallel landing queue](design/parallel-landing-queue.md) §3.3); the answers stay as described here.
   A Policy Gate PASS that needs no owner press (an `AUTOMATIC` policy, or inherited owner approval)
   queues the same way: `policy_gate_record_verdict` records the verdict and returns
   `landingQueued: true` instead of a 409, since the judging session cannot wait for the line.
-  `approval_queued_by` records who queued a candidate (`OWNER`, `AUTOMATIC` or
+  `queued_by` records who queued a candidate (`OWNER`, `AUTOMATIC` or
   `INHERITED_OWNER_APPROVAL`), and it lands on that authority only: nothing but the owner's own press
   lands as an owner approval, and an unknown origin lands nothing. A queued candidate whose tree, steps
   or policy revision no longer match when the line frees is re-gated or goes to agents. One that only
   lost its authority (the policy now asks the owner) stops being queued and asks the owner.
   The owner neither approved a queued PASS nor is asked to, so every reader shows it as `LANDING` with
-  `landingQueued: true` and no job, although it is stored `AWAITING_OWNER` (J1 allows one stored
+  `landingQueued: true` and no job, although it is stored `QUEUED_TO_LAND` (J1 allows one stored
   `LANDING` per line). `approvalQueued` is the owner's approval alone.
 
 ## 4. The 4fa1906 case, step by step
@@ -650,6 +652,7 @@ columns, and every existing row satisfies the new CHECKs.
   - `injection_cleared_at timestamptz NULL` and `injection_cleared_by_user_id uuid NULL`;
   - `owner_approval_queued_at timestamptz NULL` (choice 8);
   - `approval_queued_by text NULL` (migration 2354, §3.6).
+    Migration 2355 replaced these two with `queued_to_land_at` and `queued_by`; they are no longer read or written.
 - `failure_code` has no CHECK constraint. `VERIFICATION_INCOMPLETE` is added in code only.
 
 ### 8.2 Shared enums

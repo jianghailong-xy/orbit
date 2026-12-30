@@ -122,7 +122,7 @@ final class SharePanelWiringTests: XCTestCase {
         let sheet = code(try appSource("Views/ShareSheet.swift"))
         for part in ["struct ShareSheet: View", "private var accessSection: some View",
                      "private func linkSection(_ url: URL) -> some View", "private var includesSection: some View",
-                     "private var updatesSection: some View", ".orbitConfirmation(SharePanelCopy.turnOffTitle",
+                     "private var updatesSection: some View", ".orbitConfirmation(l10n.t(OrbitL10n.Settings.sharedLinksTurnOffTitle)",
                      "api.shareLink(kind, rootID)", "api.putShareLink(kind, rootID, request)",
                      "api.turnOffShareLink(kind, rootID)"] {
             XCTAssertEqual(try branches(of: part, in: sheet), [], "`\(part)` is on both platforms")
@@ -143,35 +143,35 @@ final class SharePanelWiringTests: XCTestCase {
 
         let access = try slice(sheet, from: "private var accessSection: some View", to: "private func linkSection(")
         for piece in ["Picker(selection: Binding(get: { panel.access }, set: { choose($0) }))",
-                      "ForEach(SharePanel.Access.allCases)", "Text(access.label).tag(access)",
-                      "Label(SharePanelCopy.access,", "Text(panel.accessDetail)"] {
+                      "ForEach(SharePanel.Access.allCases)", "Text(access.label(l10n: l10n)).tag(access)",
+                      "Label(l10n.t(OrbitL10n.Settings.shareAccess),", "Text(panel.accessDetail(l10n: l10n))"] {
             XCTAssertTrue(access.contains(piece), "Access: \(piece)")
         }
 
         let link = try slice(sheet, from: "private func linkSection(", to: "private var includesSection")
         let presses = try positions(["Text(url.absoluteString)",
-                                     "Label(copied ? SharePanelCopy.copied : SharePanelCopy.copyLink",
-                                     "ShareLink(item: url)", "Label(SharePanelCopy.shareLink"], in: link)
+                                     "Label(copied ? l10n.t(OrbitL10n.Settings.shareCopied) : l10n.t(OrbitL10n.Settings.sharedLinksCopyLinkTitle)",
+                                     "ShareLink(item: url)", "Label(l10n.t(OrbitL10n.Settings.sharedLinksShareLinkTitle)"], in: link)
         XCTAssertEqual(presses, presses.sorted(), "the link, then Copy Link, then Share Link…")
         XCTAssertTrue(link.contains("PlatformPasteboard.copyString(url.absoluteString)"))
 
         let includes = try slice(sheet, from: "private var includesSection: some View", to: "private var updatesSection")
-        for piece in ["ForEach(panel.layers)", "Toggle(isOn: Binding(get: { row.isOn }, set: { on in toggle(row, on: on) }))",
+        for piece in ["ForEach(panel.layers(l10n: l10n))", "Toggle(isOn: Binding(get: { row.isOn }, set: { on in toggle(row, on: on) }))",
                       "Text(row.name)", "Text(row.detail)", "if let count = row.count {", "Text(count)",
                       ".foregroundStyle(row.warns ? Color.orange : Color.secondary)",
                       ".padding(.leading, row.isNested ? 16 : 0)", ".disabled(!row.isEditable || busy)",
-                      "Text(SharePanelCopy.includes)"] {
+                      "Text(l10n.t(OrbitL10n.Settings.shareIncludes))"] {
             XCTAssertTrue(includes.contains(piece), "Includes: \(piece)")
         }
 
         let updates = try slice(sheet, from: "private var updatesSection: some View", to: "private func choose(")
-        let rows = try positions(["Text(SharePanelCopy.updates)", "Text(SharePanelCopy.live)",
-                                  "Picker(SharePanelCopy.expires, selection: Binding(get: { panel.expirySelection },",
-                                  "if let hint = panel.expiryHint { Text(hint) }",
-                                  "if let views = panel.viewsLine(now: Date()) { Text(views) }"], in: updates)
+        let rows = try positions(["Text(l10n.t(OrbitL10n.Settings.shareUpdates))", "Text(l10n.t(OrbitL10n.Settings.shareLiveLine))",
+                                  "Picker(l10n.t(OrbitL10n.Settings.shareExpires), selection: Binding(get: { panel.expirySelection },",
+                                  "if let hint = panel.expiryHint(l10n: l10n) { Text(hint) }",
+                                  "if let views = panel.viewsLine(now: Date(), l10n: l10n) { Text(views) }"], in: updates)
         XCTAssertEqual(rows, rows.sorted(), "Live, Expires, then how long it has left and how often it was opened")
-        XCTAssertTrue(updates.contains("ForEach(panel.expiryOptions)"))
-        XCTAssertTrue(sheet.contains(".navigationTitle(panel.title)"))
+        XCTAssertTrue(updates.contains("ForEach(panel.expiryOptions(l10n: l10n))"))
+        XCTAssertTrue(sheet.contains(".navigationTitle(panel.title(l10n: l10n))"))
     }
 
     func testTurningTheLinkOffGoesThroughTheQuestion() throws {
@@ -181,11 +181,11 @@ final class SharePanelWiringTests: XCTestCase {
                       "choosing Only you asks; it does not turn the link off")
         XCTAssertFalse(choose.contains("turnOff()"))
         XCTAssertEqual(sheet.components(separatedBy: "await turnOff()").count - 1, 1, "one way to turn it off")
-        let question = try slice(sheet, from: ".orbitConfirmation(SharePanelCopy.turnOffTitle",
-                                 to: "Text(SharePanelCopy.turnOffDetail)")
-        XCTAssertTrue(question.contains("Button(SharePanelCopy.turnOff, role: .destructive) { Task { await turnOff() } }"),
+        let question = try slice(sheet, from: ".orbitConfirmation(l10n.t(OrbitL10n.Settings.sharedLinksTurnOffTitle)",
+                                 to: "Text(l10n.t(OrbitL10n.Settings.sharedLinksTurnOffDetail))")
+        XCTAssertTrue(question.contains("Button(l10n.t(OrbitL10n.Settings.sharedLinksTurnOff), role: .destructive) { Task { await turnOff() } }"),
                       "and that way is the question's yes")
-        XCTAssertTrue(question.contains("Button(SharePanelCopy.cancel, role: .cancel) {}"))
+        XCTAssertTrue(question.contains("Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}"))
         let turnOff = try slice(sheet, from: "private func turnOff() async {", to: "\n    }")
         XCTAssertTrue(turnOff.contains("try await api.turnOffShareLink(kind, rootID)"))
     }
@@ -206,8 +206,8 @@ final class SharePanelWiringTests: XCTestCase {
     func testTheProjectMenuOffersCopyLinkShareAndCopyAsMarkdown() throws {
         let view = code(try appSource("Views/ProjectsView.swift"))
         let menu = try slice(view, from: "private func menu(", to: "} label: {")
-        let order = try positions(["OrbitMenuAction(SharePanelCopy.copyLink,", "OrbitMenuAction(SharePanelCopy.share,",
-                                   "OrbitMenuAction(SharePanelCopy.copyAsMarkdown,",
+        let order = try positions(["OrbitMenuAction(l10n.t(OrbitL10n.Settings.sharedLinksCopyLinkTitle),", "OrbitMenuAction(l10n.t(OrbitL10n.Settings.shareMenuAction),",
+                                   "OrbitMenuAction(l10n.t(OrbitL10n.Settings.shareCopyAsMarkdown),",
                                    "OrbitMenuAction(ProjectPage.MenuAction.done.label",
                                    "OrbitMenuAction(ProjectPage.MenuAction.delete.label"], in: menu)
         XCTAssertEqual(order, order.sorted(),
@@ -223,39 +223,51 @@ final class SharePanelWiringTests: XCTestCase {
         let view = code(try appSource("Views/TasksView.swift"))
         let menu = try slice(view, from: "private func taskActionsMenu(_ task: TaskItem, icon: String) -> some View {",
                              to: "} label: {")
-        let order = try positions(["OrbitMenuAction(SharePanelCopy.copyLink,", "OrbitMenuAction(SharePanelCopy.share,",
-                                   "OrbitMenuAction(SharePanelCopy.copyAsMarkdown,", "OrbitMenuAction(\"Delete task\""], in: menu)
+        let words = Words.localized
+        let order = try positions(["OrbitMenuAction(\(words.copyLink),", "OrbitMenuAction(\(words.share),",
+                                   "OrbitMenuAction(\(words.copyAsMarkdown),",
+                                   "OrbitMenuAction(l10n.t(OrbitL10n.Projects.taskDeleteAction)"], in: menu)
         XCTAssertEqual(order, order.sorted(), "Copy Link / Share… / Copy as Markdown / Delete task")
         let copyLink = try slice(menu, from: "if let url = model.taskWebURL(taskID) {",
-                                 to: "model.showToast(SharePanelCopy.linkCopied)")
-        XCTAssertTrue(copyLink.contains("OrbitMenuAction(SharePanelCopy.copyLink,"))
+                                 to: "model.showToast(\(words.linkCopied))")
+        XCTAssertTrue(copyLink.contains("OrbitMenuAction(\(words.copyLink),"))
         XCTAssertTrue(copyLink.contains("PlatformPasteboard.copyString(url.absoluteString)"),
                       "Copy Link puts the task's signed-in address on the pasteboard")
-        try assertShareAndMarkdown(in: menu, markdown: "ShareMarkdown.task(task, link: url.absoluteString)",
-                                   file: "Views/TasksView.swift")
+        try assertShareAndMarkdown(in: menu, markdown: "ShareMarkdown.task(task, link: url.absoluteString, l10n: l10n)",
+                                   file: "Views/TasksView.swift", words: words)
         XCTAssertTrue(view.contains(".shareLink(.task, taskID)"), "the status is read when the task opens")
         XCTAssertFalse(menu.contains("#if"), "one menu for both apps")
         XCTAssertEqual(try branches(of: "private func taskActionsMenu(_ task: TaskItem, icon: String) -> some View {", in: view),
                        [], "iOS and macOS show the same menu")
         XCTAssertTrue(view.contains("ToolbarItem(placement: .primaryAction) {\n                    taskActionsMenu(task, icon: \"ellipsis.circle\")"),
                       "the window toolbar's ⋯ is that menu")
-        let panelBar = try slice(view, from: "private func panelTopBar(_ task: TaskItem) -> some View {", to: ".help(\"More actions\")")
+        let panelBar = try slice(view, from: "private func panelTopBar(_ task: TaskItem) -> some View {", to: ".help(l10n.t(OrbitL10n.Sessions.listMoreActions))")
         XCTAssertTrue(panelBar.contains("taskActionsMenu(task, icon: \"ellipsis\")"), "the Mac Tasks panel's ⋮ is that menu")
     }
 
     /// Share… opens the panel and says under itself whether a link is open; Copy as Markdown copies
     /// the page's Markdown; each copy says so in the web's words. Neither link goes to the system
     /// share sheet from here: that is the panel's Share Link….
-    private func assertShareAndMarkdown(in menu: String, markdown: String, file: String,
+    /// The words are SharePanelCopy's catalog keys, read through `l10n` in the reader's language.
+    private struct Words {
+        let copyLink = "l10n.t(OrbitL10n.Settings.sharedLinksCopyLinkTitle)"
+        let share = "l10n.t(OrbitL10n.Settings.shareMenuAction)"
+        let copyAsMarkdown = "l10n.t(OrbitL10n.Settings.shareCopyAsMarkdown)"
+        let linkCopied = "l10n.t(OrbitL10n.Settings.sharedLinksLinkCopied)"
+        let markdownCopied = "l10n.t(OrbitL10n.Settings.shareMarkdownCopied)"
+        static let localized = Words()
+    }
+
+    private func assertShareAndMarkdown(in menu: String, markdown: String, file: String, words: Words = .localized,
                                         line: UInt = #line) throws {
-        XCTAssertTrue(menu.contains("let shareStatus = SharePanel.menuStatus(shareRead)"),
+        XCTAssertTrue(menu.contains("let shareStatus = SharePanel.menuStatus(shareRead, l10n: l10n)"),
                       "\(file): Share… says whether a public link is open", line: line)
-        let share = try slice(menu, from: "OrbitMenuAction(SharePanelCopy.share,", to: "OrbitMenuAction(SharePanelCopy.copyAsMarkdown,")
+        let share = try slice(menu, from: "OrbitMenuAction(\(words.share),", to: "OrbitMenuAction(\(words.copyAsMarkdown),")
         XCTAssertTrue(share.contains("sharing = true"), "\(file): Share… opens the share panel", line: line)
         XCTAssertTrue(share.contains("shareStatus"), "\(file): Share… carries the open-link status", line: line)
         XCTAssertTrue(menu.contains("PlatformPasteboard.copyString(\(markdown)"), "\(file): Copy as Markdown", line: line)
-        XCTAssertTrue(menu.contains("model.showToast(SharePanelCopy.linkCopied)"), file, line: line)
-        XCTAssertTrue(menu.contains("model.showToast(SharePanelCopy.markdownCopied)"), file, line: line)
+        XCTAssertTrue(menu.contains("model.showToast(\(words.linkCopied))"), file, line: line)
+        XCTAssertTrue(menu.contains("model.showToast(\(words.markdownCopied))"), file, line: line)
         XCTAssertFalse(menu.contains("ShareLink("), "\(file): the menu hands nothing to the share sheet", line: line)
     }
 }

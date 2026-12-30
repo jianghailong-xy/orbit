@@ -162,10 +162,18 @@ async function press(input: HTMLInputElement, key: string) {
   });
 }
 async function startRename(row: HTMLElement): Promise<HTMLInputElement> {
+  // Focus enters a menu a frame after it opens, sooner than anyone can press. Pressed before that, right after another
+  // row's menu closed, focus is still on that row's button: it never comes back to this one's, and no editor opens.
+  const item = await runnerMenuItem(row, 'Rename');
+  await act(async () => {
+    await vi.waitFor(() => expect(item.closest('[role="menu"]')!.contains(document.activeElement), 'focus is in the menu').toBe(true));
+  });
   await clickRunnerMenuItem(row, 'Rename');
   // The editor opens a task after the press, once the closing menu has handed focus back to its button.
+  // Base UI menu/portal focus handoffs take seconds on a loaded CI host, as openRunnerMenu/openDialog
+  // already allow: the default 1,000 ms waitFor timed out there ("the name turns into its editor").
   await act(async () => {
-    await vi.waitFor(() => expect(editorOf(row), 'the name turns into its editor').toBeTruthy());
+    await vi.waitFor(() => expect(editorOf(row), 'the name turns into its editor').toBeTruthy(), { timeout: 20_000, interval: 20 });
   });
   return editorOf(row)!;
 }
@@ -282,6 +290,21 @@ describe('renaming an account on a runner', () => {
     await vi.waitFor(() =>
       expect(renames()).toEqual([[`/runners/${RUNNER_ID}/accounts/claude/29e631a9`, { name: 'Orbit' }]]),
     );
+  });
+
+  it('opens the editor for a Rename pressed before its menu takes focus, with focus on another row', async () => {
+    const page = mount([runner([DEFAULT, RD, ORBIT])]);
+    const [, rdRow, orbitRow] = accountsOf(page);
+    await act(async () => rdRow.querySelector<HTMLButtonElement>('.re-more')!.focus());
+    // A menu takes focus a frame after it opens: the frames wait until Rename has been pressed.
+    const frames: FrameRequestCallback[] = [];
+    const held = vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((frame) => frames.push(frame));
+    await clickRunnerMenuItem(orbitRow, 'Rename');
+    held.mockRestore();
+    await act(async () => frames.forEach((frame) => frame(performance.now())));
+
+    await vi.waitFor(() => expect(editorOf(orbitRow), 'the name turns into its editor').toBeTruthy());
+    expect(document.activeElement).toBe(editorOf(orbitRow));
   });
 
   it('says a removed account’s workspaces switch to Default, whatever name Default goes by', async () => {

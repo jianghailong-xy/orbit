@@ -8,7 +8,7 @@ import OrbitKit
 @MainActor
 final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
     /// Fired (on the main actor) when the user acts on a notification.
-    var onIntent: ((AppIntent) -> Void)?
+    var onIntent: ((AppIntent, _ accountID: String?) -> Void)?
 
     /// The session whose console is on screen, kept current by `AppModel.syncConsoleFocus`. The
     /// notification *logic* already skips this session (`SessionDelta.diff`'s `focusedSessionID`) —
@@ -30,16 +30,25 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
     }
     private var center: UNUserNotificationCenter? { available ? .current() : nil }
 
-    func configure() {
+    private var l10n = OrbitL10n(.en)
+
+    func configure(l10n: OrbitL10n = OrbitL10n(.en)) {
         guard let center else { return }
         center.delegate = self
-        let allow = UNNotificationAction(identifier: Notifications.actionAllow, title: "Allow",
+        updateLocale(l10n)
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+    }
+
+    func updateLocale(_ l10n: OrbitL10n) {
+        self.l10n = l10n
+        guard let center else { return }
+        let allow = UNNotificationAction(identifier: Notifications.actionAllow, title: l10n.t(OrbitL10n.Notifications.allow),
                                          options: [.authenticationRequired])
-        let deny = UNNotificationAction(identifier: Notifications.actionDeny, title: "Deny",
+        let deny = UNNotificationAction(identifier: Notifications.actionDeny, title: l10n.t(OrbitL10n.Notifications.deny),
                                         options: [.destructive])
-        let reply = UNTextInputNotificationAction(identifier: Notifications.actionReply, title: "Reply",
-                                                  options: [], textInputButtonTitle: "Send",
-                                                  textInputPlaceholder: "Message")
+        let reply = UNTextInputNotificationAction(identifier: Notifications.actionReply, title: l10n.t(OrbitL10n.Notifications.reply),
+                                                  options: [], textInputButtonTitle: l10n.t(OrbitL10n.Notifications.send),
+                                                  textInputPlaceholder: l10n.t(OrbitL10n.Notifications.message))
         let approval = UNNotificationCategory(identifier: Notifications.approvalCategory,
                                               actions: [allow, deny, reply], intentIdentifiers: [], options: [])
         let session = UNNotificationCategory(identifier: Notifications.sessionCategory,
@@ -48,24 +57,24 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         // (foreground, so the app comes up on it), Later puts it off without opening anything. Neither
         // answers the request, and a secret has no reply path outside its card (secrets design §7.2).
         let later = UNNotificationAction(identifier: Notifications.actionOwnerRequestLater,
-                                         title: Notifications.ownerRequestLaterTitle, options: [])
+                                         title: l10n.t(OrbitL10n.Notifications.later), options: [])
         let ownerRequests = OwnerRequestKind.allCases.map { kind in
             UNNotificationCategory(
                 identifier: Notifications.ownerRequestCategory(kind),
                 actions: [UNNotificationAction(identifier: Notifications.actionOwnerRequestOpen,
-                                               title: Notifications.ownerRequestActionTitle(kind),
+                                               title: Notifications.ownerRequestActionTitle(kind, l10n: l10n),
                                                options: [.foreground, .authenticationRequired]),
                           later],
                 intentIdentifiers: [], options: [])
         }
         center.setNotificationCategories(Set([approval, session] + ownerRequests))
-        center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
     }
 
     func post(_ content: NotificationContent) {
         guard let center else { return }
         let c = UNMutableNotificationContent()
         c.title = content.title
+        if let subtitle = content.subtitle { c.subtitle = subtitle }
         c.body = content.body
         c.categoryIdentifier = content.categoryIdentifier
         c.threadIdentifier = content.threadIdentifier
@@ -80,6 +89,7 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         guard let center else { return }
         let c = UNMutableNotificationContent()
         c.title = content.title
+        if let subtitle = content.subtitle { c.subtitle = subtitle }
         c.body = content.body
         c.categoryIdentifier = content.categoryIdentifier
         c.threadIdentifier = content.threadIdentifier
@@ -118,14 +128,17 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
     /// Remove delivered *approval* banners whose session (thread id) matches `predicate`, so an
     /// approval handled on another device also leaves Notification Center. The silent badge-sync
     /// push passes the resolved sessions; the foreground reconcile passes "no longer needs you".
+    /// The second value is the account the banner is of, where it names one.
     /// `nonisolated` so the background push delegate can call it directly. See
     /// docs/cross-platform-badge-sync.md.
-    nonisolated static func removeDeliveredApprovals(where predicate: @escaping @Sendable (String) -> Bool) {
+    nonisolated static func removeDeliveredApprovals(where predicate: @escaping @Sendable (String, String?) -> Bool) {
         guard Bundle.main.bundleIdentifier != nil else { return }
         UNUserNotificationCenter.current().getDeliveredNotifications { notes in
             let ids = notes
                 .filter { $0.request.content.categoryIdentifier == Notifications.approvalCategory
-                          && predicate($0.request.content.threadIdentifier) }
+                          && predicate($0.request.content.threadIdentifier,
+                                       ($0.request.content.userInfo[Notifications.keyAccount] as? String)
+                                           .map(PublicID.storageKey)) }
                 .map(\.request.identifier)
             if !ids.isEmpty {
                 UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
@@ -172,12 +185,12 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
                let kind = strings["ownerRequestKind"].flatMap(OwnerRequestKind.init(rawValue:)) {
                 let reminder = Notifications.ownerRequestReminder(
                     requestID: request, kind: kind, title: body,
-                    sessionID: session)
+                    sessionID: session, l10n: self.l10n)
                 self.schedule(reminder, after: OwnerRequests.laterSeconds)
             }
             if let intent = Notifications.intent(actionId: actionID,
                                                  userInfo: strings, responseText: text) {
-                self.onIntent?(intent)
+                self.onIntent?(intent, strings[Notifications.keyAccount])
             }
             completionHandler()
         }

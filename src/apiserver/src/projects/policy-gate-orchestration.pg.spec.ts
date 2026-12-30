@@ -1624,6 +1624,20 @@ test('Agent-First Landing P1c: Candidate state machine, two-turn POLICY_GATE & V
       assert.equal(stalled.item.title, 'Landing verification step stalled with no output');
       assert.equal(stalled.step.summary, 'STEP_OUTPUT_STALLED: step produced zero stdout/stderr bytes for 30m0s; process group killed');
       assert.equal(stalled.payload.detail, stalled.step.summary);
+
+      // §6.4.1: a job that settles after its candidate ended (a sibling step failed it first, or it was superseded)
+      // changes no step, but its sandbox still goes: left QUEUED, it would start later and idle for nobody.
+      const deletedFor = t.mock.method(verifiers, 'deleteShellStepSandboxes', async () => []);
+      const late = await candidates.onShellStepCompleted({
+        ownerId,
+        integrationJobId: stallStep.integrationJobId!,
+        jobState: 'ERROR',
+        errorCode: 'SANDBOX_PROVISION_FAILED',
+        summary: 'the sandbox was not running after 25m0s (last QUEUED)',
+      });
+      assert.deepEqual(late, { stepId: null, candidateId: null, stepStatus: null });
+      assert.deepEqual(deletedFor.mock.calls.map((call) => call.arguments), [[ownerId, stallStep.id]]);
+      deletedFor.mock.restore();
     } finally {
       await prisma.projectLandingPolicy.update({
         where: { projectId },

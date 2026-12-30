@@ -74,6 +74,7 @@ func pod(ctx context.Context, canary bool, p paths, getenv func(string) string, 
 	if err != nil {
 		return failed("PROBE_FAILED", err.Error())
 	}
+	p = p.ofSize(set.cores)
 	img, prof, err := readImage(p)
 	if err != nil {
 		return err

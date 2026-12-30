@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# bake.sh PROFILE BAKER COMMIT: bake one Windows sandbox profile on workstation (.3), as root on the node itself
+# bake.sh PROFILE BAKER COMMIT [CORES]: bake one Windows sandbox profile on workstation (.3), as root on the node itself
 # (docs/windows-sandbox-design.md §2, §9). BAKER is the commit's baker image by digest, as the node pulls it.
 #
 # The bake runs as Pods of the baker image in the scratch namespace orbit-win-bake, never in orbit-cloud-sandboxes, with
@@ -9,46 +9,59 @@
 #   capture   a cold boot, the settle, the checks, the clean checkpoint and the compressed disk
 # leaving the device image's base in $ORBIT_WINDOWS_BAKE_DIR/COMMIT/PROFILE/base. A rerun keeps a finished base,
 # captures a provisioned disk, and boots an installed one to provision it again; delete the profile's directory to start over.
+#
+# With CORES (4), BAKER is instead the profile's published 2-core image, by digest, and one Pod of it captures the machine
+# at that size over the image's own disk, leaving base in $ORBIT_WINDOWS_BAKE_DIR/COMMIT/PROFILE-CORES/base:
+#   size      the 2-core machine restored and shut down, then a cold boot at the size, and capture's checks and checkpoint
 set -euo pipefail
 umask 022
 die() { echo "bake: $*" >&2; exit 1; }
 ts() { date -u +%FT%TZ; }
 here=$(cd -- "$(dirname -- "$0")" && pwd)
 lock=$here/image.lock
-[[ $# == 3 ]] || die "Expected PROFILE BAKER COMMIT."
-profile=$1 baker=$2 commit=$3
+[[ $# == 3 || $# == 4 ]] || die "Expected PROFILE BAKER COMMIT [CORES]."
+profile=$1 baker=$2 commit=$3 cores=${4:-}
 case "$profile" in win11-dev) ;; *) die "Unknown profile $profile." ;; esac
+# The Pod's memory and CPU limit are the size's own (windows-sandbox-profile.ts); room is the disk a capture may need.
+case "$cores" in
+  "") memory=8Gi cpu_limit=4 room=120 below=80 ;;
+  4) memory=16Gi cpu_limit=8 room=30 below=85 ;; # 85 %: where the kubelet starts to delete images
+  *) die "Unknown size $cores." ;;
+esac
 [[ "$baker" =~ ^[A-Za-z0-9.:/_-]+@sha256:[0-9a-f]{64}$ ]] || die "Name the baker image by digest."
 [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || die "Name the commit by its full hash."
 [[ $(id -u) == 0 ]] || die "Run as root on the node."
 root=${ORBIT_WINDOWS_BAKE_DIR:-/var/lib/orbit-windows-bake}
 cache=$root/cache
-work=$root/$commit/$profile
+work=$root/$commit/$profile${cores:+-$cores}
 ns=orbit-win-bake
-pod=bake-$profile
+pod=bake-$profile${cores:+-$cores}
 fact() { awk -v n="$1" '$1 == "fact" && $2 == n { print $3 }' "$lock"; }
 machine=$(fact machine)
 cpu=$(fact cpu)
 [[ -n "$machine" && -n "$cpu" ]] || die "image.lock names no machine or CPU model."
 
 if [[ -s "$work/base/vm.json" ]]; then
-  echo "$(ts) $profile of $commit is baked already: $work/base"
+  echo "$(ts) $profile${cores:+ at $cores cores} of $commit is baked already: $work/base"
   exit 0
 fi
-# W1's guard rules: the one pinned node, and the node profiles every Windows Pod names (node/node-profiles.sh).
+# W1's guard rules: this machine is the pinned node workstation (HPC's hostname is workstation too, and its node is
+# hpc), and it has the node profiles every Windows Pod names (node/node-profiles.sh).
 grep -qE '^node-name:[[:space:]]*workstation[[:space:]]*$' /etc/rancher/k3s/config.yaml.d/90-node-name.yaml ||
   die "k3s's node-name is not pinned to workstation."
-[[ $(kubectl get nodes -o name) == node/workstation ]] || die "The cluster has other nodes than workstation."
+node_ip=$(kubectl get node workstation -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}')
+[[ -n "$node_ip" && " $(hostname -I) " == *" $node_ip "* ]] || die "This machine is not the cluster's node workstation."
 cmp -s "$here/node/orbit-win-passt.json" /var/lib/kubelet/seccomp/profiles/orbit-win-passt.json &&
   cmp -s "$here/node/orbit-win-passt" /etc/apparmor.d/orbit-win-passt &&
   grep -q '^orbit-win-passt ' /sys/kernel/security/apparmor/profiles ||
   die "The node lacks this revision's security profiles: run node/node-profiles.sh install first."
-# Checkpoints stay on / (local NVMe, §9), never on the data pool, and the bake leaves / under 80 %.
+# Checkpoints stay on / (local NVMe, §9), never on the data pool, and the bake leaves / under $below %.
 mkdir -p "$root"
 [[ $(stat -c %d "$root") == $(stat -c %d /) ]] || die "$root is not on /: keep the bake on the node's NVMe."
 mkdir -p "$cache/iso" "$cache/tools" "$work"
-read -r size used < <(df --output=size,used -B1 / | tail -1)
-(( (used + (120 << 30)) * 100 <= size * 80 )) || die "/ has no room for a bake (120 GiB) under 80 %."
+read -r size used avail < <(df --output=size,used,avail -B1 / | tail -1)
+[[ -z "$cores" ]] || used=$((size - avail)) # as the kubelet counts it
+(( (used + (room << 30)) * 100 <= size * below )) || die "/ has no room for a bake ($room GiB) under $below %."
 chown 10001:10001 "$work"
 chmod 0700 "$work"
 
@@ -61,7 +74,7 @@ fetch() { # SHA256 URL DEST
   chmod 0644 "$3.part"
   mv -f "$3.part" "$3"
 }
-while read -r kind name sha rest; do
+[[ -n "$cores" ]] || while read -r kind name sha rest; do
   case "$kind" in
     iso) fetch "$sha" "${rest#* }" "$cache/iso/$name.iso" ;;
     tool) fetch "$sha" "$rest" "$cache/tools/$name" ;;
@@ -91,7 +104,7 @@ spec_sha() { python3 -I -c 'import hashlib, json, sys; print(hashlib.sha256(json
 
 # W1's capacity rule (W1b's gate): the bake takes a KVM slot only while no other Pod holds one, so one stays free for an
 # Android sandbox; CPU, memory and ephemeral storage left after it still fit one Android Pod (2 CPU, 8Gi, 2Gi); every
-# Cloud runner the account has (the mr- Pods of orbit-cloud, however many there are, at least one) is Ready and none
+# Cloud runner the account has (the mr- Pods of orbit-cloud on any node, at least one) is Ready and none
 # restarts during the hold; no Pod of orbit-cloud or orbit-cloud-sandboxes waits to be scheduled; the node is healthy. All
 # of it has to hold for two minutes, because production Pods start in bursts: on 2026-12-10 the managed runners came up
 # one by one over 90 s, and a gate that opened early in the burst left no room for Android. It waits, saying why once
@@ -102,7 +115,7 @@ spec_sha() { python3 -I -c 'import hashlib, json, sys; print(hashlib.sha256(json
 # scratch quota holds. It skips the Android reserve and the two-minute hold, and logs the waiver. A waiver dated any
 # other day is refused.
 gate() {
-  python3 -I - "$ns" "${ORBIT_WINDOWS_GATE_WAIT:-10800}" "${ORBIT_WINDOWS_GATE_WAIVER:-}" <<'PY'
+  python3 -I - "$ns" "${ORBIT_WINDOWS_GATE_WAIT:-10800}" "${ORBIT_WINDOWS_GATE_WAIVER:-}" "$memory" <<'PY'
 import json, re, subprocess, sys, time
 from decimal import Decimal
 ns, wait, waiver = sys.argv[1], int(sys.argv[2]), sys.argv[3]
@@ -110,7 +123,7 @@ if waiver and not waiver.startswith(time.strftime("%Y-%m-%d ", time.gmtime())):
     sys.exit("bake: the gate waiver is not dated today (UTC): " + waiver)
 if waiver:
     print(time.strftime("%FT%TZ", time.gmtime()), "gate waiver in force:", waiver, flush=True)
-mine = {"cpu": "2", "memory": "8Gi", "ephemeral-storage": "1Gi"}
+mine = {"cpu": "2", "memory": sys.argv[4], "ephemeral-storage": "1Gi"}
 android = {"cpu": "2", "memory": "8Gi", "ephemeral-storage": "2Gi"}
 scale = {"": 1, "m": Decimal("0.001"), "k": 1000, "M": 1000**2, "G": 1000**3, "T": 1000**4,
          "Ki": 1024, "Mi": 1024**2, "Gi": 1024**3, "Ti": 1024**4}
@@ -144,8 +157,7 @@ def refusal():
     runners = [p for p in pods if p["metadata"]["name"].startswith("mr-")]
     fleet = sorted((p["metadata"]["name"], sum(c.get("restartCount", 0) for c in p["status"].get("containerStatuses", [])))
                    for p in runners)
-    ready = sum(p["spec"].get("nodeName") == "workstation" and
-                any(c["type"] == "Ready" and c["status"] == "True" for c in p["status"].get("conditions", [])) for p in runners)
+    ready = sum(any(c["type"] == "Ready" and c["status"] == "True" for c in p["status"].get("conditions", [])) for p in runners)
     if not runners:
         return "no Cloud runner is running"
     if ready < len(runners):
@@ -190,6 +202,8 @@ phase() { # the Pod's phase; Gone once it was deleted, Unknown while the API ser
   else echo Unknown; fi
 }
 run() { # VERB DEADLINE_SECONDS
+  local args="\"$machine\", \"$cpu\""
+  [[ -z "$cores" ]] || args="\"$cores\""
   kubectl -n "$ns" delete pod "$pod" --ignore-not-found --wait=true >/dev/null
   gate
   echo "$(ts) $profile: $1"
@@ -219,10 +233,10 @@ spec:
     - name: vm
       image: $baker
       imagePullPolicy: IfNotPresent
-      command: ["/.orbit/orbit-win-init", "bake", "$1", "$profile", "$machine", "$cpu"]
+      command: ["/.orbit/orbit-win-init", "bake", "$1", "$profile", $args]
       resources:
-        requests: {cpu: "2", memory: 8Gi, ephemeral-storage: 1Gi, devices.kubevirt.io/kvm: "1"}
-        limits: {cpu: "4", memory: 8Gi, ephemeral-storage: 2Gi, devices.kubevirt.io/kvm: "1"}
+        requests: {cpu: "2", memory: $memory, ephemeral-storage: 1Gi, devices.kubevirt.io/kvm: "1"}
+        limits: {cpu: "$cpu_limit", memory: $memory, ephemeral-storage: 2Gi, devices.kubevirt.io/kvm: "1"}
       securityContext:
         privileged: false
         allowPrivilegeEscalation: false
@@ -259,7 +273,7 @@ YAML
   kubectl -n "$ns" delete pod "$pod" --wait=true >/dev/null
 }
 
-if [[ ! -s "$work/toolchain.json" ]]; then
+if [[ -z "$cores" && ! -s "$work/toolchain.json" ]]; then
   # The cfg ISO, built by the baker's xorriso: autounattend.xml with a password made for this bake (never stored
   # elsewhere, and unknown after it), the two guest scripts, the agent of this commit, and the toolchain with its sums.
   if [[ ! -s "$work/cfg.iso" ]]; then
@@ -279,11 +293,11 @@ if [[ ! -s "$work/toolchain.json" ]]; then
   fi
   run install 25200
 fi
-run capture 10800
+if [[ -n "$cores" ]]; then run size 10800; else run capture 10800; fi
 [[ -s "$work/base/vm.json" ]] || die "The capture left no vm.json."
 # The base holds all the device image needs; the bake's own disk, firmware variables and TPM state go (its logs stay).
 rm -rf -- "$work/cfg.iso" "$work/disk.qcow2" "$work/vars.fd" "$work/run/tpm"
-echo "$(ts) $profile of $commit is baked: $work/base"
+echo "$(ts) $profile${cores:+ at $cores cores} of $commit is baked: $work/base"
 cat "$work/base/vm.json"
 du -h --apparent-size "$work/base"/* | sed 's/^/  logical /'
 du -h "$work/base"/* | sed 's/^/  allocated /'

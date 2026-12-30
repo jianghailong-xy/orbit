@@ -22,6 +22,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.composer.ProviderEngines
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.i18n.LocalOrbitL10n
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -34,16 +39,17 @@ import kotlinx.serialization.json.booleanOrNull
  * (disabled, or on no runner) is greyed with the same reason, so the press is not offered where it cannot succeed.
  */
 object CoordinatorChange {
+    private val en = OrbitL10n(UiLanguage.EN)
     /** The coordinator menu's item. */
-    const val button = "Change workspace…"
-    const val title = "Change workspace"
-    const val current = "Current"
-    const val runnerOffline = "Runner offline"
-    const val newConversation = "New conversation"
-    const val foot = "Tasks keep running where they are. Only where the project is coordinated from changes."
-    const val disabled = "This workspace is disabled."
-    const val noRunner = "This workspace has no runner."
-    const val cancel = "Cancel"
+    val button get() = en.t(Projects.projectChangeButton)
+    val title get() = en.t(Projects.projectChangeTitle)
+    val current get() = en.t(Projects.projectChangeCurrent)
+    val runnerOffline get() = en.t(Projects.projectRunnerOffline)
+    val newConversation get() = en.t(Projects.projectChangeNewConversation)
+    val foot get() = en.t(Projects.projectChangeFoot)
+    val disabled get() = en.t(Projects.projectWorkspaceDisabled)
+    val noRunner get() = en.t(Projects.projectWorkspaceNoRunner)
+    val cancel get() = en.t(Common.cancel)
 
     /** One workspace in the list. [detail] is `<Provider> · <runner>` (the current one's too, tagged
      * [current] beside it), or why nothing can open there ([reason]). */
@@ -53,7 +59,8 @@ object CoordinatorChange {
         /** Only another workspace that can take a new conversation is a press. */
         val pickable get() = !current && reason == null
         /** The row's second line: what a press does, after where (board 04 part 3, Android). */
-        val line get() = if (pickable) "$detail · $newConversation" else detail
+        val line get() = line(en)
+        fun line(l10n: OrbitL10n) = if (pickable) "$detail · ${l10n.t(Projects.projectChangeNewConversation)}" else detail
     }
 
     /** What the conversation being left behind is, for the confirmation's first paragraph. */
@@ -62,7 +69,7 @@ object CoordinatorChange {
     /** The rows from `GET /workspaces`: the current workspace first, then the rest in the list's own order. [onlineRunnerIds] null is
      * liveness not read yet: no note rather than a wrong one. */
     fun rows(workspaces: List<JsonObject>, currentWorkspaceId: String?, onlineRunnerIds: Set<String>?,
-             managed: ManagedRunner.Status? = null): List<Row> = workspaces.mapNotNull { w ->
+             managed: ManagedRunner.Status? = null, l10n: OrbitL10n = en): List<Row> = workspaces.mapNotNull { w ->
         val id = w.text("id") ?: return@mapNotNull null
         val name = w.text("name") ?: id
         val provider = w.text("lastProvider")?.takeIf { it.isNotEmpty() } ?: ProviderEngines.CLAUDE
@@ -75,14 +82,14 @@ object CoordinatorChange {
         if (id == currentWorkspaceId) return@mapNotNull Row(id, name, usual, null, current = true, runnerOffline = false)
         val runnerId = w.text("runnerId")?.takeIf { it.isNotEmpty() }
         val reason = when {
-            (w["enabled"] as? JsonPrimitive)?.booleanOrNull == false -> disabled
-            runnerId == null -> noRunner
+            (w["enabled"] as? JsonPrimitive)?.booleanOrNull == false -> l10n.t(Projects.projectWorkspaceDisabled)
+            runnerId == null -> l10n.t(Projects.projectWorkspaceNoRunner)
             else -> null
         }
         val away = reason == null && onlineRunnerIds != null && runnerId !in onlineRunnerIds
         // The managed runner asleep is not offline: the shared state, and a press still opens there (a message wakes it).
         Row(id, name, reason ?: usual, reason, current = false, runnerOffline = away,
-            runnerState = if (away) ManagedRunner.row(runnerId, managed)?.label else null)
+            runnerState = if (away) ManagedRunner.row(runnerId, managed, l10n)?.label else null)
     }.sortedByDescending { it.current }
 
     /** From `GET /projects/:id/coordinator/status`: none when there is no conversation (or it is in the bin), completed when it has
@@ -93,22 +100,23 @@ object CoordinatorChange {
         return if (session.text("lifecycleState") in setOf("COMPLETED", "ARCHIVED")) Outgoing.COMPLETED else Outgoing.OPEN
     }
 
-    fun title(project: String, to: String) = "Coordinate $project from $to?"
+    fun title(project: String, to: String, l10n: OrbitL10n = en) = l10n.t(Projects.projectChangeConfirmTitle, mapOf("project" to project, "to" to to))
 
     /** The confirmation's paragraphs (web `changeNewParagraphs` with no reason: without a move there is none to give). */
-    fun paragraphs(to: String, from: String?, outgoing: Outgoing): List<String> {
-        val where = if (from != null) " in $from" else ""
+    fun paragraphs(to: String, from: String?, outgoing: Outgoing, l10n: OrbitL10n = en): List<String> {
+        val args = mapOf("to" to to, "from" to (from ?: ""))
         return listOf(
-            when (outgoing) {
-                Outgoing.OPEN -> "It is completed — a turn in flight finishes first — and stays readable$where. A new, empty one opens in $to."
-                Outgoing.COMPLETED -> "It stays completed and readable$where. A new, empty one opens in $to."
-                Outgoing.NONE -> "A new, empty one opens in $to."
-            },
-            "Its tasks keep running where they are.",
+            l10n.t(when (outgoing) {
+                Outgoing.OPEN -> if (from != null) Projects.projectChangeCompletesIn else Projects.projectChangeCompletes
+                Outgoing.COMPLETED -> if (from != null) Projects.projectChangeStaysIn else Projects.projectChangeStays
+                Outgoing.NONE -> Projects.projectChangeOpensEmpty
+            }, args),
+            l10n.t(Projects.projectChangeTasksKeep),
         )
     }
 
-    fun action(to: String, outgoing: Outgoing) = if (outgoing == Outgoing.OPEN) "Complete and start in $to" else "Start in $to"
+    fun action(to: String, outgoing: Outgoing, l10n: OrbitL10n = en) =
+        l10n.t(if (outgoing == Outgoing.OPEN) Projects.projectChangeCompleteAndStart else Projects.projectChangeStartIn, mapOf("to" to to))
 }
 
 /**
@@ -121,12 +129,13 @@ internal fun CoordinatorChangeSheet(api: ProjectApi, currentWorkspaceId: String?
     var rows by remember { mutableStateOf<List<CoordinatorChange.Row>?>(null) }
     val managed = LocalManagedRunnerStatus.current
     var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(api, currentWorkspaceId, managed) {
+    val l10n = LocalOrbitL10n.current
+    LaunchedEffect(api, currentWorkspaceId, managed, l10n) {
         try {
             val workspaces = api.workspaces()
             val online = try { api.runners().filter { it.flag("online") }.mapNotNull { it.text("id") }.toSet() }
                 catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { null }
-            rows = CoordinatorChange.rows(workspaces, currentWorkspaceId, online, managed)
+            rows = CoordinatorChange.rows(workspaces, currentWorkspaceId, online, managed, l10n)
         } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { failed = true }
     }
     ModalBottomSheet(onDismissRequest = close, modifier = Modifier.testTag("coordinator-change-sheet")) {
@@ -139,9 +148,10 @@ internal fun CoordinatorChangeSheet(api: ProjectApi, currentWorkspaceId: String?
 internal fun CoordinatorChangeList(rows: List<CoordinatorChange.Row>?, failed: Boolean, pick: (CoordinatorChange.Row) -> Unit) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(CoordinatorChange.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        val l10n = LocalOrbitL10n.current
+        Text(l10n.t(Projects.projectChangeTitle), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         when {
-            rows == null && failed -> Text("Couldn't load workspaces.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            rows == null && failed -> Text(l10n.t(Projects.projectNativeWorkspacesLoadFailed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             rows == null -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
             else -> Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))) {
                 rows.forEachIndexed { index, row ->
@@ -151,15 +161,15 @@ internal fun CoordinatorChangeList(rows: List<CoordinatorChange.Row>?, failed: B
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f)) {
                             Text(row.name)
-                            Text(row.line, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(row.line(l10n), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (row.runnerOffline) Text(row.runnerState ?: CoordinatorChange.runnerOffline, Modifier.testTag("coordinator-change-runner:${row.workspaceId}"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (row.current) Text(CoordinatorChange.current, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (row.runnerOffline) Text(row.runnerState ?: l10n.t(Projects.projectRunnerOffline), Modifier.testTag("coordinator-change-runner:${row.workspaceId}"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (row.current) Text(l10n.t(Projects.projectChangeCurrent), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
         }
-        Text(CoordinatorChange.foot, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(l10n.t(Projects.projectChangeFoot), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

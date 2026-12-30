@@ -66,6 +66,9 @@ final class SettingsFromConversationTests: XCTestCase {
         XCTAssertEqual(SettingsFromConversation.valueLabel("translationEnabled", .bool(false)), "Off")
         XCTAssertEqual(SettingsFromConversation.valueLabel("translationLanguage", .string("zh-Hans")), "Chinese (Simplified)")
         XCTAssertEqual(SettingsFromConversation.valueLabel("theme", .string("dark")), "Dark")
+        XCTAssertEqual(SettingsFromConversation.valueLabel("uiLanguage", .string("system")), "System")
+        XCTAssertEqual(SettingsFromConversation.valueLabel("uiLanguage", .string("en")), "English")
+        XCTAssertEqual(SettingsFromConversation.valueLabel("uiLanguage", .string("zh-Hans")), UiLanguage.zhHans.nativeName)
         XCTAssertEqual(SettingsFromConversation.valueLabel("optimizeFor", .string("cost")), "Cost")
         XCTAssertEqual(SettingsFromConversation.valueLabel("defaultPermissionMode", .string("acceptEdits")), "Accept Edits")
         XCTAssertEqual(SettingsFromConversation.valueLabel("subagentBlockedProviders", .array([])), "None")
@@ -84,6 +87,9 @@ final class SettingsFromConversationTests: XCTestCase {
         XCTAssertEqual(SettingsFromConversation.place("agentLanguage")?.key, "translationAgentLanguage")
         XCTAssertNil(SettingsFromConversation.place("nonsense"))
         XCTAssertEqual(SettingsFromConversation.pathLabel(forKey: "notifyAgentMessage"), "Settings › Notifications")
+        XCTAssertEqual(SettingsFromConversation.pathLabel(forKey: "uiLanguage"), "Settings › Appearance")
+        XCTAssertEqual(SettingsFromConversation.place("uiLanguage")?.page, .appearance)
+        XCTAssertEqual(SettingsFromConversation.place("theme")?.page, .appearance)
         XCTAssertEqual(SettingsFromConversation.pathLabel(forKey: "subagentBlockedProviders"), "Settings › Model routing")
         XCTAssertEqual(SettingsFromConversation.pathLabel(forKey: "relaxBlockedPins"), "Settings › Model routing")
         XCTAssertEqual(SettingsFromConversation.place("subagentBlockedProviders")?.page, .modelRouting)
@@ -278,6 +284,19 @@ final class SettingsFromConversationTests: XCTestCase {
         XCTAssertTrue(macHandler.contains("app.openSettings(at: place)"))
     }
 
+    /// The text view answers its own taps, so a team's invitation or page it did not know went to Safari.
+    func testTeamLinksInTextOpenThroughTheAppsDoor() throws {
+        let known = try slice(try appSource("OrbitLinkCards.swift"), from: "func isTeamLink(_ url: URL)", to: "\n    }\n")
+        XCTAssertTrue(known.contains("TeamAccounts.inviteToken(url) != nil"))
+        XCTAssertTrue(known.contains("TeamAccounts.page(of: url) != nil && url.host == baseURL?.host"))
+
+        let selectable = try appSource("Views/Console/SelectableText.swift")
+        let iosHandler = try slice(selectable, from: "|| app?.isTeamLink(url) == true {", to: "if DriveLogic.linkedEntryID(")
+        XCTAssertTrue(iosHandler.contains("self.app?.openOrbitLink(url,"))
+        let macHandler = try slice(selectable, from: "|| app.isTeamLink(url) {", to: "if ExternalLink.mayLeaveTheApp(url) {")
+        XCTAssertTrue(macHandler.contains("app.openOrbitLink(url,"))
+    }
+
     func testMacModelRoutingAndSettingsAnchorScrollHooksAreWired() throws {
         let appModel = try appSource("AppModel.swift")
         let routing = try slice(appModel, from: "func openModelRouting() {", to: "func undoSettingsChange(")
@@ -290,8 +309,14 @@ final class SettingsFromConversationTests: XCTestCase {
         let home = try slice(sheet, from: "struct SettingsHomeView: View {", to: "private struct EditBadge: View {")
         XCTAssertTrue(home.contains(".settingsAnchorScroll()"),
                       "iOS root SettingsHomeView must attach .settingsAnchorScroll() so flash clears")
-        XCTAssertTrue(home.contains(".settingRow(\"theme\")"),
-                      "iOS root SettingsHomeView must mark Theme with .settingRow(\"theme\")")
+        let iosAppearance = try slice(sheet, from: "private struct AppearanceSettingsPage: View {",
+                                      to: "// MARK: - Change password")
+        XCTAssertTrue(iosAppearance.contains(".settingsAnchorScroll()"),
+                      "iOS AppearanceSettingsPage must attach .settingsAnchorScroll()")
+        XCTAssertTrue(iosAppearance.contains(".settingRow(\"theme\")"),
+                      "iOS AppearanceSettingsPage must mark Theme with .settingRow(\"theme\")")
+        XCTAssertTrue(iosAppearance.contains(".settingRow(\"uiLanguage\")"),
+                      "iOS AppearanceSettingsPage must mark Language with .settingRow(\"uiLanguage\")")
 
         let macPages = try appSource("Views/SettingsMacPages.swift")
         let notifications = try slice(macPages, from: "struct SettingsMacNotificationsPage: View {",

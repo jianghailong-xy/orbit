@@ -1,6 +1,7 @@
 import { QueryClientContext } from '@tanstack/react-query';
 import type { GuideFailure } from '@orbit/shared';
 import { createHelpAsk } from './help/helpAsk';
+import { useLocale } from './locale';
 import { rightSlot, useRightSlot } from './rightSlot';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
@@ -8,7 +9,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 export interface GuideAt {
   /** A question a new conversation starts from (a Help center search hands its words over). */
   query?: string | null;
-  /** An article's slug, held as a new conversation's context ("Ask the guide about this"). */
+  /** An article's slug, held as a new conversation's context ("Ask the assistant about this"). */
   article?: string | null;
   /** The conversation to show (◷ past conversations), or null for a new one. */
   askSession?: string | null;
@@ -26,6 +27,8 @@ export interface GuideState {
   askSession: string | null;
   /** Counts the new conversations started, so each one starts from a clean composer. */
   draft: number;
+  /** Counts user-initiated openings and new-conversation resets, so focus runs once per opening rather than per portal mount. */
+  openSeq: number;
   /** The panel lists past conversations (◷) instead. */
   history: boolean;
 }
@@ -45,12 +48,12 @@ export interface GuideApi extends GuideState {
   /** ＋: a new conversation, holding nothing handed over before. */
   newConversation: () => void;
   /** Show this conversation (the one just asked, or one picked from the past ones). */
-  setGuideSession: (sessionId: string) => void;
+  setGuideSession: (sessionId: string, opening?: { openSeq: number; draft: number }) => void;
   /** ◷: list the past conversations, or go back to the current one. */
   showHistory: (shown: boolean) => void;
 }
 
-const CLOSED: GuideState = { failure: null, failureError: null, open: false, query: null, article: null, askSession: null, draft: 0, history: false };
+const CLOSED: GuideState = { failure: null, failureError: null, open: false, query: null, article: null, askSession: null, draft: 0, openSeq: 0, history: false };
 const noop = () => {};
 
 /** Outside a provider (a share page, a component test) there is no guide: the panel is closed and asks do nothing. */
@@ -80,6 +83,7 @@ export function GuideProvider({ enabled = true, children }: { enabled?: boolean;
   // Not useQueryClient: App is drawn signed out with no QueryClientProvider (App.loginNext.test.tsx), and there the
   // guide is disabled and refreshes nothing.
   const qc = useContext(QueryClientContext);
+  const { t } = useLocale();
   const [state, setState] = useState<GuideState>(CLOSED);
   const { top } = useRightSlot();
   const open = enabled && top?.id === 'guide';
@@ -88,29 +92,32 @@ export function GuideProvider({ enabled = true, children }: { enabled?: boolean;
 
   const openGuide = useCallback((at?: GuideAt) => {
     if (!enabled) return;
-    rightSlot.open({ id: 'guide', backLabel: 'Guide', onEvict: noop }, 'push');
+    rightSlot.open({ id: 'guide', backLabel: t('common.guideTitle'), onEvict: noop }, 'push');
     setState((prev) => {
+      const openSeq = prev.openSeq + 1;
       // A session named continues that one; a question or an article handed over, or null, starts a new one.
-      if (at?.askSession) return { ...CLOSED, draft: prev.draft, askSession: at.askSession, history: false };
+      if (at?.askSession) return { ...CLOSED, openSeq, draft: prev.draft, askSession: at.askSession, history: false };
       if (at && (at.askSession === null || at.query || at.article)) {
-        return { ...CLOSED, query: at.query ?? null, article: at.article ?? null, askSession: null, draft: prev.draft + 1, history: false };
+        return { ...CLOSED, openSeq, query: at.query ?? null, article: at.article ?? null, askSession: null, draft: prev.draft + 1, history: false };
       }
-      return prev;
+      return { ...prev, openSeq };
     });
-  }, [enabled]);
+  }, [enabled, t]);
 
   const explainFailure = useCallback((failure: GuideFailure) => {
     if (!enabled) return;
-    rightSlot.open({ id: 'guide', backLabel: 'Guide', onEvict: noop }, 'push');
-    setState(prev => ({ ...CLOSED, failure, draft: prev.draft + 1 }));
+    rightSlot.open({ id: 'guide', backLabel: t('common.guideTitle'), onEvict: noop }, 'push');
+    setState(prev => ({ ...CLOSED, openSeq: prev.openSeq + 1, failure, draft: prev.draft + 1 }));
     void createHelpAsk({ surface: 'failure-card', failure, content: 'Why?' }).then(
       ({ id }) => {
         void qc?.invalidateQueries({ queryKey: ['help', 'ask', 'list'] });
         setState(prev => prev.failure === failure ? { ...prev, askSession: id } : prev);
       },
-      () => setState(prev => prev.failure === failure ? { ...prev, failureError: 'The explanation could not be loaded.' } : prev),
+      // The server's own reason: viewing as another user is read-only, for one, and trying again cannot change that.
+      (error: Error) => setState(prev => prev.failure === failure
+        ? { ...prev, failureError: error.message || 'The explanation could not be loaded.' } : prev),
     );
-  }, [enabled, qc]);
+  }, [enabled, qc, t]);
 
   const closeGuide = useCallback(() => { if (openRef.current) rightSlot.back(); }, []);
   const toggleGuide = useCallback(() => {
@@ -119,10 +126,13 @@ export function GuideProvider({ enabled = true, children }: { enabled?: boolean;
   }, [closeGuide, openGuide]);
   useEffect(() => () => rightSlot.release('guide'), [enabled]);
   const newConversation = useCallback(
-    () => setState((prev) => ({ ...CLOSED, query: null, article: null, askSession: null, draft: prev.draft + 1, history: false })),
+    () => setState((prev) => ({ ...CLOSED, openSeq: prev.openSeq + 1, query: null, article: null, askSession: null, draft: prev.draft + 1, history: false })),
     [],
   );
-  const setGuideSession = useCallback((askSession: string) => setState((prev) => ({ ...CLOSED, draft: prev.draft, askSession, history: false })), []);
+  const setGuideSession = useCallback((askSession: string, opening?: { openSeq: number; draft: number }) => setState((prev) => {
+    if (opening && (prev.openSeq !== opening.openSeq || prev.draft !== opening.draft || prev.askSession !== null)) return prev;
+    return { ...CLOSED, openSeq: prev.openSeq, draft: prev.draft, askSession, history: false };
+  }), []);
   const showHistory = useCallback((history: boolean) => setState((prev) => ({ ...prev, history })), []);
 
   useEffect(() => {

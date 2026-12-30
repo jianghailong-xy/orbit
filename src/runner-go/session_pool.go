@@ -329,6 +329,29 @@ type sessionPool struct {
 	// claimInFlight: a claim has been asked for and its answer, which may name any session, has not been taken on yet
 	// (setClaimInFlight). No supervisor retires meanwhile (retireCold).
 	claimInFlight bool
+
+	// checkoutIdleSeq increments whenever a resident engine stops/recycles, a turn parks, or a
+	// supervisor exits so a waiting worktreeSweeper.sweepResumable knows a previously busy
+	// checkout may now be reclaimable.
+	checkoutIdleSeq atomic.Uint64
+	// onCheckoutIdle, when set by runLoop, nudges worktreeSweeper when a checkout transitions
+	// idle while a resumable-sweep wait is pending. Called outside p.mu.
+	onCheckoutIdle atomic.Pointer[func()]
+}
+
+func (p *sessionPool) setOnCheckoutIdle(fn func()) {
+	if fn == nil {
+		p.onCheckoutIdle.Store(nil)
+		return
+	}
+	p.onCheckoutIdle.Store(&fn)
+}
+
+func (p *sessionPool) notifyCheckoutIdle() {
+	p.checkoutIdleSeq.Add(1)
+	if fp := p.onCheckoutIdle.Load(); fp != nil && *fp != nil {
+		(*fp)()
+	}
 }
 
 func newSessionPool(max int) *sessionPool {
@@ -1689,6 +1712,27 @@ func (p *sessionPool) requestEvictLocked(s *liveSession) context.CancelFunc {
 	return s.engineCancel
 }
 
+// retireEngines stops the idle engines of these sessions, and answers which of them still have one: it is on its
+// way out, or a turn is running in it, which runs to its end.
+func (p *sessionPool) retireEngines(ids []string) []string {
+	p.mu.Lock()
+	var cancels []context.CancelFunc
+	var resident []string
+	for _, id := range ids {
+		s := p.sessions[id]
+		if s == nil || !s.resident {
+			continue
+		}
+		resident = append(resident, id)
+		if cancel := p.requestEvictLocked(s); cancel != nil {
+			cancels = append(cancels, cancel)
+		}
+	}
+	p.mu.Unlock()
+	runCancels(cancels)
+	return resident
+}
+
 // evictWarmExcessLocked enforces "warm uses idle capacity" after an active
 // permit is acquired or maxConcurrent is lowered. A nil cancel is intentional:
 // the engine may only be reserved/starting; engineStarted observes
@@ -2018,6 +2062,7 @@ func (p *sessionPool) park(s *liveSession, expectedPermit uint64) {
 	p.signalLocked(s)
 	p.mu.Unlock()
 	runCancels(cancels)
+	p.notifyCheckoutIdle()
 }
 
 // armWarmTimerLocked starts the warm TTL of an engine that has just gone idle, and makes
@@ -2372,8 +2417,8 @@ func (p *sessionPool) engineStarted(s *liveSession, generation uint64, cancel co
 // finalize the Orbit session.
 func (p *sessionPool) engineStopped(s *liveSession, generation uint64) bool {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	if p.sessions[s.id] != s || !s.resident || s.engineGeneration != generation {
+		p.mu.Unlock()
 		return false
 	}
 	evicted := s.evictRequested
@@ -2386,6 +2431,8 @@ func (p *sessionPool) engineStopped(s *liveSession, generation uint64) bool {
 		s.warmTimer = nil
 	}
 	p.signalLocked(s)
+	p.mu.Unlock()
+	p.notifyCheckoutIdle()
 	return evicted
 }
 
@@ -2418,6 +2465,7 @@ func (p *sessionPool) engineResident(s *liveSession) bool {
 }
 
 func (p *sessionPool) remove(s *liveSession) {
+	removed := false
 	p.mu.Lock()
 	if p.sessions[s.id] == s {
 		if s.warmTimer != nil {
@@ -2429,14 +2477,19 @@ func (p *sessionPool) remove(s *liveSession) {
 		}
 		delete(p.sessions, s.id)
 		p.signalLocked(s)
+		removed = true
 	}
 	p.mu.Unlock()
+	if removed {
+		p.notifyCheckoutIdle()
+	}
 }
 
 // finish publishes supervisor completion only after its map entry has been
 // removed. A takeover waiter may then safely stage credentials and touch the
 // worktree for the replacement epoch.
 func (p *sessionPool) finish(s *liveSession) {
+	removed := false
 	p.mu.Lock()
 	if p.sessions[s.id] == s {
 		if s.warmTimer != nil {
@@ -2461,9 +2514,13 @@ func (p *sessionPool) finish(s *liveSession) {
 			p.releaseWorktreeFenceLocked(s.id, nil)
 		}
 		p.signalLocked(s)
+		removed = true
 	}
 	p.mu.Unlock()
 	s.doneOnce.Do(func() { close(s.done) })
+	if removed {
+		p.notifyCheckoutIdle()
+	}
 }
 
 func (p *sessionPool) applyConcurrency(maxConcurrent int, burstConcurrent *int) {
@@ -2563,6 +2620,9 @@ func (p *sessionPool) canStartSynchronously(id string) bool {
 	ok := s != nil && !s.detaching
 	if ok && s.job != nil {
 		wt = s.job.WT
+		if wt == nil && isCandidateCommit(s.job) {
+			wt = s.job.Detached
+		}
 	}
 	p.mu.Unlock()
 	if !ok {

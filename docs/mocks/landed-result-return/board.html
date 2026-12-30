@@ -1,0 +1,197 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Coming back after a landing</title><style>
+*{box-sizing:border-box}
+body{margin:0;background:#e7e7ec;font-family:-apple-system,Inter,'Segoe UI',sans-serif;color:#111}
+.board{padding:40px 44px 48px;width:1560px}
+h1{font-size:28px;margin:0 0 8px}
+.sub{color:#555;font-size:15px;line-height:1.55;max-width:1440px;margin-bottom:10px}
+h2{font-size:20px;margin:38px 0 4px}
+.h2sub{color:#555;font-size:14px;line-height:1.5;margin-bottom:14px;max-width:1440px}
+.tag{display:inline-block;font-size:12px;font-weight:600;border-radius:5px;padding:1px 6px;margin-left:6px;vertical-align:3px}
+.tag.today{background:#dcdce1;color:#444}.tag.new{background:#e7ddff;color:#5b2fd6}.tag.alt{background:#fff1d6;color:#8a5300}
+.notes{font-size:13.5px;color:#444;line-height:1.5;margin:10px 0 0 4px;padding-left:18px}
+.notes li{margin-bottom:4px}
+.q{display:flex;gap:14px;margin:14px 0 4px}
+.q div{background:#fff;border-radius:10px;padding:10px 14px;font-size:14px;line-height:1.45;flex:1}
+.q b{color:#5b2fd6;margin-right:6px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:start}
+.col h3{font-size:16px;margin:0 0 8px}
+.col .cap{font-size:13px;color:#666;margin:-4px 0 10px;line-height:1.45}
+code{font-size:12px;background:#f0f0f3;border-radius:4px;padding:0 4px}
+
+.page{background:#fff;border-radius:14px;padding:22px 26px 24px;box-shadow:0 1px 4px rgba(0,0,0,.08);font-size:14px;position:relative}
+.back{color:#3b6cf6;font-size:13px;margin-bottom:8px}
+.title{font-size:22px;font-weight:750;letter-spacing:-.3px;line-height:1.2;margin:0 0 8px}
+.hrow{display:flex;align-items:center;gap:8px;margin-bottom:14px}
+.pill{font-size:12.5px;font-weight:600;border-radius:999px;padding:2px 9px}
+.p-plan{background:#eef2ff;color:#3b5bdb}.p-run{background:#e6f4ea;color:#1e7b34}.p-acc{background:#fff4e0;color:#a15c00}.p-done{background:#eceff1;color:#37474f}
+.hbtn{font-size:12.5px;border:1px solid #dcdce1;border-radius:7px;padding:2px 9px;color:#333;background:#fff}
+.sp{flex:1}
+.more{font-size:16px;color:#666;padding:0 6px}
+.goal{font-size:14px;line-height:1.5;color:#222;border-left:3px solid #c9d4ff;padding:2px 0 2px 12px;max-height:64px;overflow:hidden;margin-bottom:2px}
+.goal.full{max-height:none;margin-bottom:14px}
+.lbl{display:block;font-size:11.5px;font-weight:700;letter-spacing:.5px;color:#8a8a8e;text-transform:uppercase;margin-bottom:3px}
+.morelink{font-size:12.5px;color:#3b6cf6;margin:0 0 14px 15px}
+.status{display:flex;gap:10px;align-items:flex-start;background:#f6f7fb;border-radius:10px;padding:10px 12px;margin-bottom:10px;line-height:1.45}
+.status .dot{width:9px;height:9px;border-radius:50%;margin-top:6px;flex:none}
+.s1{font-weight:600}.s2{color:#666;font-size:13px}
+.bar{height:6px;background:#ececf0;border-radius:3px;overflow:hidden;margin-top:7px;display:flex}
+.bar i{display:block;height:100%}
+.calm{display:flex;align-items:center;gap:8px;color:#555;font-size:13.5px;padding:4px 2px 12px}
+.calm .ck{color:#1e7b34;font-weight:700}
+.decide{border:1.5px solid #3b6cf6;border-radius:11px;padding:12px 14px;margin-bottom:14px;background:#fbfcff}
+.decide.warn{border-color:#d93025;background:#fffafa}
+.k{font-size:11.5px;font-weight:700;color:#3b5bdb;letter-spacing:.5px;text-transform:uppercase}
+.decide.warn .k{color:#b4372c}
+.decide .t{font-weight:650;font-size:15px;margin:3px 0 5px}
+.why{color:#444;font-size:13px;line-height:1.45;margin-bottom:9px}
+.facts{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.fact{font-size:12px;background:#f0f0f3;border-radius:6px;padding:2px 7px;color:#444}
+.fact.g{background:#e6f4ea;color:#1e7b34}.fact.r{background:#fdecea;color:#b4372c}
+.btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.b1{background:#3b6cf6;color:#fff;border-radius:8px;padding:6px 14px;font-weight:600;font-size:13.5px}
+.b2{border:1px solid #d0d0d6;border-radius:8px;padding:6px 14px;font-size:13.5px;color:#222;background:#fff}
+.lk{color:#3b6cf6;font-size:13px;margin-left:4px}
+.quote{background:#fff;border:1px solid #e4e4e8;border-radius:8px;padding:7px 10px;font-size:13px;line-height:1.45;color:#333;font-style:italic;margin-bottom:10px}
+.quote .qh{display:block;font-style:normal;font-size:11.5px;font-weight:600;color:#8a8a8e;margin-bottom:2px}
+.sec{margin-bottom:14px}
+.crit{display:flex;gap:9px;align-items:flex-start;padding:7px 0;border-top:1px solid #f0f0f3;line-height:1.4}
+.sec .lbl+.crit{border-top:none}
+.st{flex:none;width:18px;height:18px;border-radius:50%;font-size:11px;font-weight:800;color:#fff;display:inline-flex;align-items:center;justify-content:center;margin-top:1px}
+.st.met{background:#2e7d32}.st.met::after{content:'✓'}
+.st.prog{background:#fff;border:2px solid #3b6cf6}
+.st.todo{background:#fff;border:2px dashed #c4c4ca}
+.st.miss{background:#d97706}.st.miss::after{content:'!'}
+.st.gap{background:#8a8a8e}.st.gap::after{content:'–'}
+.crit .c{flex:1}
+.ev{font-size:12.5px;color:#666}
+.ev a{color:#3b6cf6;text-decoration:none}
+.act{font-size:13px;color:#444;line-height:1.5}
+.act div{display:flex;gap:8px;padding:2px 0}
+.act .tm{color:#999;width:44px;flex:none;text-align:right}
+.act b{font-weight:600}
+.details{border-top:1px solid #ececf0;padding-top:10px;display:flex;gap:6px;flex-wrap:wrap;font-size:13px;color:#555}
+.details span{border:1px solid #e4e4e8;border-radius:7px;padding:3px 9px;background:#fafafc}
+.details span b{font-weight:600;color:#222}
+.note{font-style:italic;color:#555;font-size:13px;line-height:1.45;border-left:2px solid #e4e4e8;padding-left:9px;margin-top:6px}
+.note .by{font-style:normal;font-size:12px;color:#999}
+.menu{position:absolute;right:20px;top:72px;background:#fff;border:1px solid #e4e4e8;border-radius:9px;box-shadow:0 6px 18px rgba(0,0,0,.12);padding:5px;font-size:13px;width:250px;z-index:5}
+.menu div{padding:5px 9px;border-radius:6px}
+.menu i{display:block;font-style:normal;font-size:11.5px;color:#888;line-height:1.35}
+.menu .hl{background:#eef2ff}
+.menu hr{border:none;border-top:1px solid #ececf0;margin:4px 0}
+.menu .red{color:#c62828}
+.dialog{position:absolute;left:40px;right:40px;top:250px;background:#fff;border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.22);padding:16px 18px;z-index:6;border:1px solid #e4e4e8}
+.dialog .t{font-weight:700;font-size:16px;margin-bottom:6px}
+.scrim{position:absolute;inset:0;background:rgba(20,20,30,.28);border-radius:14px;z-index:4}
+.pin{position:absolute;background:#5b2fd6;color:#fff;font-size:12px;font-weight:700;width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;z-index:7}
+
+.coord{display:flex;align-items:center;gap:8px;border:1px solid #e4e4e8;border-radius:9px;padding:6px 6px 6px 11px;margin:0 0 14px;font-size:13px;position:relative;flex-wrap:wrap}
+.coord .who{color:#8a8a8e}
+.coord .ws{font-weight:600;display:inline-flex;align-items:center;gap:5px}
+.coord .ws::before{content:'';width:8px;height:8px;border-radius:2px;background:#9aa0a6}
+.cst{font-size:12px;font-weight:600;border-radius:999px;padding:1px 8px}
+.cst.work{background:#eef2ff;color:#3b5bdb}.cst.idle{background:#f0f0f3;color:#555}.cst.down{background:#fdecea;color:#b4372c}.cst.fin{background:#eceff1;color:#555}.cst.need{background:#fff4e0;color:#a15c00}
+.coord.bad{border-color:#f3b8b2;background:#fff8f7}
+.split{display:inline-flex;margin-left:auto}
+.split span{border:1px solid #d0d0d6;background:#fff;font-size:12.5px;padding:3px 10px;color:#222}
+.split span:first-child{border-radius:7px 0 0 7px}.split span:last-child{border-radius:0 7px 7px 0;border-left:none;padding:3px 7px;color:#666}
+.split.solo span{border-radius:7px;border-left:1px solid #d0d0d6;color:#222;padding:3px 10px}
+.cmenu{position:absolute;right:0;top:36px;width:330px;background:#fff;border:1px solid #e4e4e8;border-radius:9px;box-shadow:0 6px 18px rgba(0,0,0,.12);padding:5px;z-index:5}
+.cmenu div{padding:6px 9px;border-radius:6px}
+.cmenu b{display:block;font-size:13.5px}
+.cmenu i{display:block;font-style:normal;font-size:12px;color:#777;line-height:1.4}
+.cmenu .hl{background:#eef2ff}
+
+.nlist{border:1.5px solid #3b6cf6;border-radius:11px;background:#fbfcff;margin-bottom:14px;overflow:hidden}
+.nlist .hd{display:flex;align-items:baseline;gap:8px;padding:10px 14px 4px}
+.nlist .grp{font-size:11px;font-weight:700;color:#8a8a8e;letter-spacing:.5px;text-transform:uppercase;padding:8px 14px 2px}
+.nrow{display:flex;gap:10px;align-items:center;padding:8px 14px;border-top:1px solid #e9ecf8}
+.nrow .m{flex:1;min-width:0}
+.nrow .tt{font-weight:600;font-size:13.5px}
+.nrow .ln{font-size:12.5px;color:#666}
+.nrow .tm{font-size:12px;color:#999;white-space:nowrap}
+.nrow .sm{font-size:12.5px;padding:4px 10px}
+.nrow.opt .tt{font-weight:500}
+.sk{background:linear-gradient(90deg,#eceef3,#f6f7fa,#eceef3);border-radius:6px;height:12px;margin:6px 0}
+.mini{border:1px dashed #d0d0d6;border-radius:10px;padding:10px 12px;margin-bottom:12px}
+.mini .lbl{margin-bottom:6px}
+.banner{display:flex;gap:8px;align-items:center;font-size:13px;border-radius:8px;padding:7px 10px;margin-bottom:10px}
+.banner.err{background:#fdecea;color:#7a2a22}.banner.stale{background:#fff4e0;color:#6b4300}
+
+.phone{width:390px;margin:0 auto;border:10px solid #1d1d1f;border-radius:44px;background:#fff;padding:34px 16px 22px;font-size:14px;position:relative}
+.phone .title{font-size:19px}
+.phone .b1,.phone .b2{flex:1;text-align:center}
+.phone .coord .split{margin-left:0}
+.a11y{font-size:12.5px;color:#444;background:#f6f7fb;border-radius:8px;padding:8px 10px;margin-top:10px;line-height:1.5}
+
+table.rules{border-collapse:collapse;background:#fff;border-radius:10px;overflow:hidden;font-size:13.5px;width:100%}
+.rules th{background:#f3f3f6;text-align:left;padding:8px 12px;font-size:12.5px;color:#555}
+.rules td{padding:8px 12px;border-top:1px solid #ececf0;vertical-align:top;line-height:1.45}
+.new{color:#5b2fd6;font-weight:600}
+.today img{width:100%;border-radius:12px;display:block;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.x{position:absolute;border:2.5px solid #d93025;border-radius:8px}
+.xl{position:absolute;background:#d93025;color:#fff;font-size:12px;font-weight:700;border-radius:5px;padding:1px 6px}
+
+.tg{position:relative;height:290px;margin:4px 0 2px;border:1px solid #ececf0;border-radius:10px;background:#fafafc}
+.tg svg{position:absolute;inset:0;width:100%;height:100%}
+.tg .n{position:absolute;width:17%;height:64px;border-radius:7px;border:1.5px solid #c4c4ca;background:#fff;font-size:11.5px;line-height:1.25;padding:4px 7px 0 18px;color:#222;overflow:hidden}
+.tg .n::before{content:'';position:absolute;left:7px;top:9px;width:7px;height:7px;border-radius:50%;background:#c4c4ca}
+.tg .n i{display:block;font-style:normal;font-size:10.5px;color:#777}
+.tg .done{border-color:#9ccfa5}.tg .done::before{background:#2e7d32}
+.tg .run{border-color:#3b6cf6;background:#f5f8ff}.tg .run::before{background:#3b6cf6}
+.tg .fail{border-color:#e8a19a;background:#fff8f7}.tg .fail::before{background:#d93025}
+.tg .wait{border-style:dashed}
+.tgk{display:flex;gap:12px;font-size:12px;color:#666;margin:4px 0 0}
+.tgk a{color:#3b6cf6;margin-left:auto}
+
+.col{min-width:0}
+.res{border:1.5px solid #9ccfa5;background:#fbfefb;border-radius:11px;padding:13px 14px;margin-bottom:14px}
+.res .k{color:#1e7b34}.res .t{font-weight:650;font-size:16px;margin:3px 0 7px}
+.res ul{margin:0 0 11px;padding-left:18px;font-size:13.5px;line-height:1.55}
+.res .foot{display:flex;gap:10px;font-size:12.5px;color:#666;border-top:1px solid #e3efe5;padding-top:9px;align-items:center}
+.res .foot a,.row a{color:#3b6cf6;margin-left:auto}
+.shots{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-bottom:11px}
+.cap2{font-size:12px;color:#444;line-height:1.35;margin-top:5px}
+.shot{border:1px solid #d8d8de;border-radius:8px;height:112px;background:#fff;overflow:hidden;padding:9px;font-size:9px;color:#333;position:relative}
+.shot.dark{background:#1c1d22;color:#ddd;border-color:#1c1d22}
+.shot b{display:block;font-size:10px;margin-bottom:6px}
+.ln{display:flex;align-items:center;gap:5px;padding:4px 0;border-top:1px solid #8883}
+.ln i{width:6px;height:6px;border-radius:50%;background:#2e7d32}.ln em{margin-left:auto;font-style:normal;background:#3b6cf6;color:#fff;border-radius:8px;padding:0 5px}
+.big .shot{height:330px;font-size:19px;padding:24px}.big .shot b{font-size:22px;margin-bottom:12px}.big .ln{padding:11px 0;gap:11px}.big .ln i{width:12px;height:12px}.big .ln em{border-radius:14px;padding:0 11px}
+.big{position:absolute;left:34px;right:34px;top:34px;z-index:6;background:#fff;border-radius:12px;padding:14px;box-shadow:0 12px 40px #0004}
+.big .nav{display:flex;justify-content:space-between;margin-top:9px;font-size:13px;color:#555}
+.chk{font-size:13px;line-height:1.7;margin-bottom:10px}.chk span{color:#1e7b34;font-weight:700;margin-right:7px}
+.row{display:flex;gap:12px;align-items:center;border-top:1px solid #ececf0;padding:11px 0;font-size:13px}
+.row .shot{width:92px;height:58px;padding:5px;font-size:5px;flex:none}.row .shot b{font-size:6px;margin-bottom:2px}.row .shot .ln{padding:1px 0}
+.row .none{width:92px;height:58px;border-radius:8px;background:#f3f3f6;color:#777;font-size:11px;display:flex;align-items:center;justify-content:center;flex:none}
+.row strong{display:block;font-size:13.5px}.row small{color:#666;font-size:12.5px}
+.phone .shots{display:flex;overflow:hidden;margin-right:-14px}.phone .shots>div{flex:0 0 205px}
+.im{display:block;width:100%;height:120px;object-fit:cover;object-position:top left;border-radius:8px;border:1px solid #d8d8de;background:#202023}
+.big .im{height:auto}.origin{font-size:12.5px;color:#666;margin-bottom:10px}
+.gal{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:6px}.gal .im,.hold{height:170px}
+.hold{border:1px dashed #c4c4ca;border-radius:8px;background:#f6f7fb;color:#777;font-size:12.5px;display:flex;align-items:center;justify-content:center}
+.miss0{border:2px dashed #d93025;border-radius:10px;color:#b4372c;padding:15px;font-size:13px;margin-bottom:14px}
+</style></head><body><div class="board">
+<h1>Coming back after a landing <span class="tag new">revision 2</span></h1><div class="sub">You left while the agents were working. The landing finished without you. When you open the project again, the page shows what is now on main and what it looks like. The example is a real landing: the Projects Brief's search fixes, Dec 25.</div>
+<div class="sub"><b>Pictures:</b> cropped from the Brief's design board (docs/mocks/projects-brief), standing in for the verifier's own screenshots. Its report found the real page matched that board. The change lines are shortened from the commits; the Done means line and frame E are examples.</div>
+<div class="cols" style="margin-top:26px">
+<div class="col"><h3>A · Today <span class="tag today">current web</span></h3><div class="cap">The landing card leaves the page as soon as it lands, and its images go with it.</div><div class="page"><div class="title">Projects Brief: a decision-first default</div><div class="hrow"><span class="sp"></span><span class="hbtn">Share</span><span class="more">⋯</span></div><div class="calm"><span class="ck">✓</span>Nothing needs you.</div><div class="miss0">Nothing here says what landed or shows its images.</div><div class="sec"><span class="lbl">Done means</span><div class="crit"><span class="st met"></span><div class="c">Projects opens on the Brief, and All projects is one press away</div></div></div></div></div>
+<div class="col"><h3>B · You come back <span class="tag new">proposed</span></h3><div class="cap">What changed, up to three pictures the verifier chose, and where they came from.</div><div class="page"><div class="title">Projects Brief: a decision-first default</div><div class="hrow"><span class="sp"></span><span class="hbtn">Share</span><span class="more">⋯</span></div><div class="calm"><span class="ck">✓</span>Nothing needs you.</div><div class="res"><div class="k">Latest landing · Dec 25</div><div class="t">2 changes are on main</div><ul><li>Search keeps the Brief's totals and closing line right</li><li>A kind filter says when only that kind has no match</li></ul><div class="shots"><div><img class="im" src="brief-desktop.png" alt="The Brief on desktop"><div class="cap2">The Brief on desktop</div></div><div><img class="im" src="brief-phone.png" alt="The Brief on a phone"><div class="cap2">The Brief on a phone</div></div><div><img class="im" src="brief-refresh-failed.png" alt="When a refresh fails"><div class="cap2">When a refresh fails</div></div></div><div class="origin">From an earlier check of this landing (4e5f329). The pictured web files have not changed since.</div><div class="foot"><span>✓ Visual check passed</span><span>ab35488</span><a>Details</a></div></div><div class="sec"><span class="lbl">Done means</span><div class="crit"><span class="st met"></span><div class="c">Projects opens on the Brief, and All projects is one press away</div></div></div><div class="details"><span>Tasks</span><span><b>Landings</b></span><span>How it runs</span><span>Instructions</span></div></div></div>
+<div class="col"><h3>C · Press an image</h3><div class="cap">It enlarges in place. Previous and Next move through the three.</div><div class="page"><div class="title">Projects Brief: a decision-first default</div><div class="hrow"><span class="sp"></span><span class="hbtn">Share</span><span class="more">⋯</span></div><div class="calm"><span class="ck">✓</span>Nothing needs you.</div><div class="res"><div class="k">Latest landing · Dec 25</div><div class="t">2 changes are on main</div><ul><li>Search keeps the Brief's totals and closing line right</li><li>A kind filter says when only that kind has no match</li></ul><div class="shots"><div><img class="im" src="brief-desktop.png" alt="The Brief on desktop"><div class="cap2">The Brief on desktop</div></div><div><img class="im" src="brief-phone.png" alt="The Brief on a phone"><div class="cap2">The Brief on a phone</div></div><div><img class="im" src="brief-refresh-failed.png" alt="When a refresh fails"><div class="cap2">When a refresh fails</div></div></div><div class="origin">From an earlier check of this landing (4e5f329). The pictured web files have not changed since.</div><div class="foot"><span>✓ Visual check passed</span><span>ab35488</span><a>Details</a></div></div><div class="sec"><span class="lbl">Done means</span><div class="crit"><span class="st met"></span><div class="c">Projects opens on the Brief, and All projects is one press away</div></div></div><div class="scrim"></div><div class="big"><img class="im" src="brief-desktop.png" alt="The Brief on desktop"><div class="cap2" style="font-size:14px">The Brief on desktop</div><div class="nav"><span>‹ Previous</span><span>1 of 3</span><span>Next ›</span></div></div></div></div>
+<div class="col"><h3>D · Details</h3><div class="cap">The check in its own words, and every image it kept, the folder opened.</div><div class="page"><div class="title">Landing details</div><div class="s2" style="margin-bottom:12px">Landed Dec 25 · ab35488</div>
+<div class="chk"><div><span>✓</span><b>Web screenshots compared with the design board, search included</b></div>
+<div style="color:#555">Passed. Four page states and six search cases match; seven small differences, none material.</div></div>
+<div class="origin">From an earlier check of this landing (4e5f329). The pictured web files have not changed since.</div><span class="lbl" style="margin-top:12px">Images from this check</span>
+<div class="gal"><div><img class="im" src="brief-desktop.png" alt="Desktop states"><div class="cap2">Desktop states</div></div><div><img class="im" src="brief-phone.png" alt="Phone states"><div class="cap2">Phone states</div></div>
+<div><div class="hold">No stand-in picture</div><div class="cap2">Search on desktop</div></div><div><div class="hold">No stand-in picture</div><div class="cap2">Search on a phone</div></div></div></div></div>
+<div class="col"><h3>E · Nothing visual changed</h3><div class="cap">No empty image boxes and no pictures of logs: the checks are named instead.</div><div class="page"><div class="title">Sync reliability</div><div class="hrow"><span class="sp"></span><span class="hbtn">Share</span><span class="more">⋯</span></div><div class="calm"><span class="ck">✓</span>Nothing needs you.</div><div class="res"><div class="k">Latest landing · Dec 24</div><div class="t">1 change is on main</div><ul><li>Sync retries after a dropped connection</li></ul><div class="chk"><div><span>✓</span>Unit tests</div><div><span>✓</span>Database migration on a copy</div></div><div class="foot"><span>✓ 2 of 2 checks passed</span><span>41d07be</span><a>Details</a></div></div><div class="details"><span>Tasks</span><span><b>Landings</b></span><span>How it runs</span><span>Instructions</span></div></div></div>
+<div class="col"><h3>F · On a phone</h3><div class="cap">The same block; the images scroll sideways.</div><div class="phone"><div class="title">Projects Brief: a decision-first default</div><div class="hrow"><span class="sp"></span><span class="hbtn">Share</span><span class="more">⋯</span></div><div class="calm"><span class="ck">✓</span>Nothing needs you.</div><div class="res"><div class="k">Latest landing · Dec 25</div><div class="t">2 changes are on main</div><ul><li>Search keeps the Brief's totals and closing line right</li><li>A kind filter says when only that kind has no match</li></ul><div class="shots"><div><img class="im" src="brief-desktop.png" alt="The Brief on desktop"><div class="cap2">The Brief on desktop</div></div><div><img class="im" src="brief-phone.png" alt="The Brief on a phone"><div class="cap2">The Brief on a phone</div></div><div><img class="im" src="brief-refresh-failed.png" alt="When a refresh fails"><div class="cap2">When a refresh fails</div></div></div><div class="origin">From an earlier check of this landing (4e5f329). The pictured web files have not changed since.</div><div class="foot"><span>✓ Visual check passed</span><span>ab35488</span><a>Details</a></div></div></div></div>
+</div>
+<h2>Rules</h2><table class="rules"><tr><th>What</th><th>Rule</th></tr>
+<tr><td>Which landing</td><td>The newest one that reached main. It stays until a newer one lands, also after the project is done. A landing in progress is drawn above it.</td></tr>
+<tr><td>Which images</td><td>Up to three, chosen by the verifier. The rest are in Details.</td></tr>
+<tr><td>Folders</td><td>When the verifier uploads a folder, its image files are shown. Today only single image files are drawn.</td></tr>
+<tr><td>Images from an earlier attempt</td><td>Used only if that check passed and the pictured files are the same in what landed. The block says so. Otherwise no images are shown.</td></tr>
+<tr><td>Captions</td><td>The label the verifier gave the file; without one, the check's summary.</td></tr>
+<tr><td>Where images come from</td><td>For a change people can see, the Policy Agent plans a visual check that must attach screenshots.</td></tr>
+</table></div></body></html>

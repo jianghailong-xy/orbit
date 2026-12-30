@@ -1,4 +1,13 @@
-import { parseScheduledRunBlock, type ScheduledRunCard } from '@orbit/shared';
+import {
+  parseScheduledRunBlock,
+  scheduleDateText,
+  scheduleDurationText,
+  t as englishT,
+  type ScheduledRunCard,
+  type createTranslator,
+} from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * The turn that opens a scheduled run, as the card `ScheduledRunCard` draws (board
@@ -20,34 +29,46 @@ export function parseScheduledRunOpening(payload: unknown, text: string): Schedu
 }
 
 /** `Sep 27` for `2026-09-27`: a calendar date, read in no zone. */
-export function scheduledRunDay(date: string): string {
-  const at = new Date(`${date}T00:00:00Z`);
-  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(at);
+export function scheduledRunDay(date: string, t: TranslateFn = englishT): string {
+  return scheduleDateText(new Date(`${date}T00:00:00Z`), 'UTC', t);
 }
 
+const HELD_UNIT_SECONDS: Record<string, number> = { s: 1, min: 60, h: 3600 };
+
+/** How long a firing was held, which the block says in English ("10 min"), in the reader's language. */
+export function scheduledRunHeld(held: string, t: TranslateFn = englishT): string {
+  const parts = /^(\d+) (s|min|h)$/.exec(held);
+  return parts ? scheduleDurationText(Number(parts[1]) * HELD_UNIT_SECONDS[parts[2]!]!, t) : held;
+}
+
+/** The card's lines, as catalog keys. */
 export const SCHEDULED_RUN_COPY = {
-  label: 'Scheduled run started',
-  firedLabel: 'Condition run started',
-  run: (n: number) => `Run ${n}`,
-  asked: 'Asked',
-  firedBecause: 'Fired because',
-  held: (duration: string) => `held ${duration}`,
-  lastRun: 'Last run',
-  firstRun: 'None, this is the first',
-  reported: 'Already reported',
-  nothingReported: 'Nothing yet',
-  baseline: 'baseline',
-  more: (n: number) => `+${n} more`,
-  note: 'Note',
-  prompt: 'Prompt',
-  showDetails: 'Show details',
-  hideDetails: 'Hide details',
-  openSchedule: 'Open the scheduled task ↗',
-  planned: 'planned',
-  fired: 'fired',
-  raw: 'Show what the agent was handed',
-  state: { NO_CHANGE: 'No change', CHANGED: 'Changed', FAILED: 'Failed' } as Record<'NO_CHANGE' | 'CHANGED' | 'FAILED', string>,
-};
+  label: 'projects.scheduledRunLabel',
+  firedLabel: 'projects.scheduledRunFiredLabel',
+  run: 'projects.scheduledRunNumber',
+  asked: 'projects.scheduledRunAsked',
+  firedBecause: 'projects.scheduledRunFiredBecause',
+  heldReading: 'projects.scheduledRunHeldReading',
+  lastRun: 'projects.scheduledRunLastRun',
+  firstRun: 'projects.scheduledRunFirstRun',
+  reported: 'projects.scheduledRunReported',
+  nothingReported: 'projects.scheduledRunNothingReported',
+  baseline: 'projects.scheduledRunBaseline',
+  more: 'common.moreCount',
+  note: 'sessions.approvalNote',
+  prompt: 'projects.scheduleHistoryFieldsPrompt',
+  showDetails: 'sessions.approvalShowDetails',
+  hideDetails: 'sessions.approvalCoordinatorHideDetails',
+  openSchedule: 'projects.scheduledRunOpenSchedule',
+  planned: 'projects.scheduledRunPlanned',
+  fired: 'projects.scheduledRunFired',
+  raw: 'projects.scheduledRunRaw',
+  state: {
+    NO_CHANGE: 'projects.scheduledRunNoChange',
+    CHANGED: 'projects.scheduleRunStatesChanged',
+    FAILED: 'projects.scheduleRunStatesFailed',
+  },
+} as const;
 
 /** How many reported keys the folded card names before counting the rest. */
 export const SCHEDULED_RUN_FOLDED_KEYS = 3;

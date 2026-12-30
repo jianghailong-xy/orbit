@@ -123,6 +123,13 @@ describe('translation.status_changed', () => {
     expect(invalidated(client, SESSIONS)).toBe(false);
   });
 
+  it('re-reads /users/me on preferences.changed', async () => {
+    const client = await mount([ME, SESSIONS]);
+    await publish(frame('preferences.changed', { id: 'u1' }));
+    await untilInvalidated(client, ME);
+    expect(invalidated(client, SESSIONS)).toBe(false);
+  });
+
   it('no other event re-reads /users/me', async () => {
     const client = await mount([ME, SESSIONS]);
     await publish(frame('session.updated', { id: 'S1', status: 'AWAITING_INPUT' }, 'S1'));

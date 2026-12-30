@@ -213,7 +213,9 @@ test('the purge of a closed account erases everything it owned', { skip: !URL_, 
     await purge.sweep();
 
     assert.deepEqual(await rows(`SELECT 1 FROM "user" WHERE id = $1`, [A]), [], "A's user row is gone");
-    assert.deepEqual(Object.fromEntries(await references(A)), {}, 'no row of any table names A');
+    // But for its team's own record that it left, which keeps the bare id (account-purge-team.pg.spec.ts, HISTORY).
+    assert.deepEqual(Object.fromEntries(await references(A)), { 'activity.actor_id': 1 }, 'no other row of any table names A');
+    assert.deepEqual(await rows(`SELECT type FROM activity WHERE actor_id = $1`, [A]), [{ type: 'team.left' }]);
     for (const sha256 of onlyA) {
       assert.equal(await store.has(sha256), false, `the bytes ${sha256} only A held are gone from the store`);
       const [blob] = await rows(`SELECT bytes_deleted_at IS NOT NULL AS deleted FROM file_blob WHERE sha256 = $1`, [sha256]);

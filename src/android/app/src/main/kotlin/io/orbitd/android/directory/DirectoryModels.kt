@@ -3,7 +3,14 @@ package io.orbitd.android.directory
 import io.orbitd.android.cards.NeedsYouLogic
 import io.orbitd.android.core.cards.CoordinatorDelivery
 import io.orbitd.android.core.cards.CoordinatorDeliveryLine
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.core.protocol.SessionCapabilities
+import io.orbitd.android.core.teams.WorkStanding
+import io.orbitd.android.core.teams.WorkVisibility
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.wiki.WikiDate
 import java.time.Instant
@@ -35,26 +42,30 @@ data class DirectoryWorkspace(val id: String, val name: String, val runnerId: St
     val isOpenable get() = runnerId != null || source == "GITHUB"
     /** The quiet sidebar badge of a GitHub workspace (§9.2, web `machineBadge`): how many machines it has, and the warning when none can
      * take an Auto session — none attached, or every Auto machine failed or offline, a [wakeableRunnerId] (Orbit Cloud asleep) aside. */
-    fun machineBadge(wakeableRunnerId: String? = null): MachineBadge? {
+    fun machineBadge(wakeableRunnerId: String? = null, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): MachineBadge? {
         val attached = machines?.takeIf { source == "GITHUB" } ?: return null
         val viable = attached.any { m -> !m.manual && m.cloneState != "FAILED" &&
             (m.runner?.online != false || ObjectId.same(m.runnerId, wakeableRunnerId)) }
         val warning = when {
-            attached.isEmpty() -> WorkspaceMachinesCopy.NO_MACHINES_ATTACHED
-            !viable -> WorkspaceMachinesCopy.NO_AUTO_MACHINE
+            attached.isEmpty() -> l10n.t(Projects.listNoMachines)
+            !viable -> l10n.t(Projects.listNoAutoMachine)
             else -> null
         }
         // Only a warning is drawn in the row: one machine is said by its name, several by a long press listing them (web: a tooltip).
         if (warning == null) return null
-        return MachineBadge(WorkspaceMachinesCopy.machineCount(attached.size), warning)
+        return MachineBadge(l10n.t(Projects.listMachineCount, mapOf("count" to attached.size)), warning)
     }
 }
 data class MachineBadge(val label: String, val warning: String?)
 
+/** What a managed runner is called: Orbit Cloud, the account's one — in a [team], which has one for each of its seats, by its own name. */
+internal fun DirectoryRunner.cloudName(team: Boolean): String =
+    displayName?.takeIf { team && it.isNotBlank() } ?: io.orbitd.android.management.RunnerCopy.MANAGED_RUNNER_LABEL
+
 /** A GitHub workspace's machines by name, in priority order: [runners]' names (Orbit Cloud by its label), else the machine's own runner's. */
-fun DirectoryWorkspace.machineNames(runners: List<DirectoryRunner>): List<String> = machines?.takeIf { source == "GITHUB" }.orEmpty().mapNotNull { m ->
+fun DirectoryWorkspace.machineNames(runners: List<DirectoryRunner>, team: Boolean = false): List<String> = machines?.takeIf { source == "GITHUB" }.orEmpty().mapNotNull { m ->
     runners.firstOrNull { ObjectId.same(it.id, m.runnerId) }
-        ?.let { if (io.orbitd.android.management.RunnerPage.isManaged(it.id, managed = it.managed)) io.orbitd.android.management.RunnerCopy.MANAGED_RUNNER_LABEL else it.name }
+        ?.let { if (io.orbitd.android.management.RunnerPage.isManaged(it.id, managed = it.managed)) it.cloudName(team) else it.name }
         ?: m.runner?.let { it.displayName?.takeIf(String::isNotBlank) ?: it.name }
 }
 
@@ -100,7 +111,7 @@ data class DirectorySession(
     /** When the turn now running began, which a working row counts from; null with none running and from an older server. */
     val currentTurnStartedAt: String? = null,
     val pendingApprovals: Int = 0, val runningBgJobCount: Int = 0,
-    /** What opened it when a page's chat did: `SCHEDULE_CHAT` for the Scheduled page's. Null for any other session and from an older server. */
+    /** What opened it when a page's chat did: `SCHEDULE_CHAT` for the Scheduled page's; or the chat app it came from, `FEISHU` or `DINGTALK`. Null for any other session and from an older server. */
     val chatOrigin: String? = null,
     val confirmationUnderReview: JsonObject? = null,
     val lastAssistantText: String? = null, val lastUserText: String? = null,
@@ -128,6 +139,9 @@ data class DirectorySession(
     val tags: List<Tag> = emptyList(), val capabilities: SessionCapabilities? = null,
     // What SessionLine reads beyond the above (OrbitKit `Session`): null from a server that does not send it.
     val runStatus: String? = null, val endReason: String? = null, val error: String? = null, val retryAt: String? = null,
+    /** The server's read of why a failed session failed (`{class, code, said, canRetry}`, contracts/session-state.contract.json);
+     * absent from an older server, whose failures the row reads as before. Kept as the JSON it came as. */
+    val failureReason: JsonObject? = null,
     val numTurns: Int? = null,
     val completedAt: String? = null, val deletedAt: String? = null, val lastToolUse: String? = null,
     val runningBgCount: Int? = null, val runningSubagentCount: Int? = null, val engineTurnActive: Boolean? = null,
@@ -172,7 +186,12 @@ data class DirectorySession(
      *  (contracts/session-list-order.fixtures.json). Unlike [lastTurnAt] it does not move with streamed text or background output.
      *  Null from an older server: the row reads as [createdAt]. */
     val listedAt: String? = null,
+    /** Who sees it and who is in charge, in a team only ([standing]). [waitsOnAnother] is what [AccountReader.forReader] leaves on a row
+     *  whose waiting cards are another member's to answer. */
+    val visibility: String? = null, val requestedById: String? = null, val responsibleId: String? = null,
+    val handedOverToOwners: Boolean? = null, val waitsOnAnother: Boolean? = null,
 ) {
+    val standing get() = WorkVisibility.of(visibility)?.let { WorkStanding(it, requestedById, responsibleId, handedOverToOwners) }
     /** Whether this row is a landing session (platform work), not a conversation. */
     val isLanding get() = sessionKind == "LANDING"
     val isScheduledRun get() = runSource == "SCHEDULE"
@@ -235,7 +254,11 @@ data class SessionMoveMachine(
     val machineId: String, val runnerName: String, val runnerOnline: Boolean? = null,
     val current: Boolean = false, val available: Boolean = false, val reason: String? = null, val workDir: String? = null,
 ) {
-    val status: String? get() = runnerOnline?.let { (if (it) "Online" else "Offline") + (if (current) " · this session" else "") }
+    /** "Online", "Offline · this session" (OrbitKit `SessionSettingsPanel.machineStatus`). */
+    fun status(l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? = runnerOnline?.let {
+        (if (it) l10n.t(Settings.runnerOnline) else l10n.t(Settings.runnerOffline)) +
+            (if (current) " · " + l10n.t(Sessions.consoleSettingsMachineThisSession) else "")
+    }
 }
 
 @Serializable

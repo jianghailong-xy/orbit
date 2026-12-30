@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { RUNNER_BROWSER_COPY as COPY, clearRunnerBrowser, openRunnerBrowserTab, runnerBrowserQuery } from '../../lib/runnerBrowser';
+import { clearRunnerBrowser, runnerBrowserCopy, openRunnerBrowserTab, runnerBrowserQuery } from '../../lib/runnerBrowser';
 import { useToast } from '../../lib/toast';
 import { Button } from '../ui/Button';
 import { useConfirm } from '../ui/ConfirmDialog';
 import { SettingsCard, SettingsRow, SettingsSection } from './SettingsBlocks';
+import { useLocale } from '../../lib/locale';
 
 /**
  * Settings → Orbit Cloud runner → Browser (docs/runner-browser-design.md §5, board frames 8–9 and 02-control-view ②):
@@ -13,6 +14,8 @@ import { SettingsCard, SettingsRow, SettingsSection } from './SettingsBlocks';
  * while the server reports the browser off (GET /runners/:id/browser answers 404).
  */
 export function RunnerBrowserSection({ runnerId }: { runnerId: string }) {
+  const { t } = useLocale();
+  const COPY = runnerBrowserCopy(t);
   const [confirm, confirmation] = useConfirm();
   const message = useToast();
   const qc = useQueryClient();
@@ -61,7 +64,7 @@ export function RunnerBrowserSection({ runnerId }: { runnerId: string }) {
                   title: COPY.clearTitle,
                   description: COPY.clearBody,
                   confirmText: COPY.clearConfirm,
-                  cancelText: 'Cancel',
+                  cancelText: t('common.cancel'),
                   danger: true,
                   onConfirm: () => clear.mutateAsync().catch(() => {}),
                 })

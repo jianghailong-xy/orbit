@@ -122,21 +122,19 @@ final class WatchWakeCopyParityTests: XCTestCase {
                       file: #filePath, line: line)
     }
 
-    /// The other end renders exactly these words as an element's own text.
+    /// The other end renders this catalog key as an element's own text: `<summary>{t('projects.watchWakeReceived')}`.
     ///
-    /// Half the card's sentences are JSX text nodes rather than string literals — `<summary>What the
-    /// agent received</summary>` — so there is neither a name nor a quote to anchor on. The anchor is
-    /// the markup instead: the text has to sit between a tag's `>` and the next `<` or `{`, which a
-    /// sentence quoted in a comment never does. A bare `contains` would let the file's own header
+    /// The card's lines are JSX expressions, not named constants, so there is no name to anchor on. The
+    /// anchor is the markup instead: `{t('key')}` has to sit between a tag's `>` and the next `<` or `{`,
+    /// which a key quoted in a comment never does. A bare `contains` would let the file's own header
     /// prose satisfy the check, and a check a comment can satisfy is not a check.
-    private func assertRendered(_ source: String, _ value: String, _ what: String, _ file: String,
-                                line: UInt = #line) {
-        let pattern = ">\\s*\(NSRegularExpression.escapedPattern(for: value))\\s*[<{]"
+    private func assertRenderedKey(_ source: String, _ key: String, _ what: String, _ file: String,
+                                   line: UInt = #line) {
+        let pattern = ">\\s*\\{t\\('\(NSRegularExpression.escapedPattern(for: key))'\\)\\}\\s*[<{]"
         let re = try? NSRegularExpression(pattern: pattern)
         let found = re?.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)) != nil
         XCTAssertTrue(found,
-                      "\(what) drifted: \(file) no longer renders \(value.debugDescription) as an "
-                          + "element's own text",
+                      "\(what) drifted: \(file) no longer renders t('\(key)') as an element's own text",
                       file: #filePath, line: line)
     }
 
@@ -166,46 +164,73 @@ final class WatchWakeCopyParityTests: XCTestCase {
             let entry = try capture(web, "\(leaf.rawValue): \\{(.*?)\\}",
                                     "LEAF_COPY.\(leaf.rawValue)", Self.webWatches)
             let met = try capture(entry, "met: '(.*?)'", "LEAF_COPY.\(leaf.rawValue).met", Self.webWatches)
-            XCTAssertEqual(WatchWakeCard.reasonWord(leaf), met,
+            // LEAF_COPY holds catalog keys: this end reads the same key, in the reader's language.
+            XCTAssertEqual(WatchProjection.leafCopy(leaf)?.met, met,
                            "the word \(leaf.rawValue) is counted in drifted — first is "
-                               + "WatchWakeCard.reasonWord, second is LEAF_COPY.\(leaf.rawValue).met.")
+                               + "WatchWakeCard.reasonWord's key, second is LEAF_COPY.\(leaf.rawValue).met.")
+            XCTAssertEqual(WatchWakeCard.reasonWord(leaf), OrbitL10n(.en).t(met), leaf.rawValue)
+            XCTAssertEqual(WatchWakeCard.reasonWord(leaf, l10n: OrbitL10n(.zhHans)), OrbitL10n(.zhHans).t(met), leaf.rawValue)
         }
+        // And the sentence the word sits in.
+        XCTAssertTrue(web.contains("t('projects.watchReasonPart', { held: held!, total: total!, met: t(copy.met) })"),
+                      "describeReason no longer counts a leaf in projects.watchReasonPart")
+        XCTAssertEqual(WatchWakeCard.describeReason("ALL TASK_DONE 2/2"), "2 of 2 done")
+        XCTAssertEqual(WatchWakeCard.describeReason("ALL TASK_DONE 2/2", l10n: OrbitL10n(.zhHans)), "2 个中有 2 个已完成")
     }
 
     // MARK: the card the reading becomes
 
     func testTheCardsTitlesAndEndsMatchTheWebCard() throws {
         let web = try flat(Self.webWakeCard)
+        // The web's TITLE and WHY hold catalog keys: the same keys here, drawn in the reader's language.
         for kind in WatchWakeKind.allCases {
-            assertWritten(web, prefix: "\(kind.rawValue): ", WatchWakeCard.title(kind),
-                          "the title of a \(kind.rawValue) wake", Self.webWakeCard)
+            let key = try XCTUnwrap(WatchWakeCard.titleKeys[kind], kind.rawValue)
+            assertWritten(web, prefix: "\(kind.rawValue): ", key, "the title of a \(kind.rawValue) wake", Self.webWakeCard)
+            XCTAssertEqual(WatchWakeCard.title(kind), OrbitL10n(.en).t(key))
         }
+        XCTAssertEqual(WatchWakeCard.title(.matched), "Watch triggered")
+        XCTAssertEqual(WatchWakeCard.title(.matched, l10n: OrbitL10n(.zhHans)), "监控已触发")
         // The three ends' sentences: each is the only thing that says this session will not be woken
         // by that watch again.
         for kind in WatchWakeKind.allCases where kind != .matched {
+            let key = try XCTUnwrap(WatchWakeCard.whyKeys[kind], kind.rawValue)
             let wake = WatchWake(watchId: "w", kind: kind, generation: nil, reason: nil, changedTargets: [])
-            assertWritten(web, prefix: "\(kind.rawValue): ", WatchWakeCard.why(wake),
-                          "what a \(kind.rawValue) wake says happened", Self.webWakeCard)
+            assertWritten(web, prefix: "\(kind.rawValue): ", key, "what a \(kind.rawValue) wake says happened",
+                          Self.webWakeCard)
+            XCTAssertEqual(WatchWakeCard.why(wake), OrbitL10n(.en).t(key))
         }
+        let expired = WatchWake(watchId: "w", kind: .expired, generation: nil, reason: nil, changedTargets: [])
+        XCTAssertEqual(WatchWakeCard.why(expired),
+                       "Its deadline passed before its condition held. It will not wake this session again.")
+        XCTAssertEqual(WatchWakeCard.why(expired, l10n: OrbitL10n(.zhHans)), "在条件满足前已到截止时间。它不会再次唤醒此会话。")
         let held = WatchWake(watchId: "w", kind: .matched, generation: 1, reason: nil, changedTargets: [])
-        assertWritten(web, WatchWakeCard.why(held), "what a Match with no reason says", Self.webWakeCard)
+        XCTAssertTrue(web.contains("wake.reason ? describeReason(wake.reason, t) : t('projects.watchWakeWhyHeld')"),
+                      "what a Match with no reason says drifted: \(Self.webWakeCard) no longer draws projects.watchWakeWhyHeld")
+        XCTAssertEqual(WatchWakeCard.why(held), "Its condition held.")
+        XCTAssertEqual(WatchWakeCard.why(held, l10n: OrbitL10n(.zhHans)), "其条件已满足。")
     }
 
     func testTheCardsOwnLinesMatchTheWebCard() throws {
         let web = try flat(Self.webWakeCard)
         // The provenance line, which is why the card exists: nobody typed this.
-        assertRendered(web, WatchWakeCard.meta(WatchWake(watchId: "w", kind: .matched, generation: nil,
-                                                         reason: nil, changedTargets: [])),
-                       "the line saying nobody typed the turn", Self.webWakeCard)
-        assertRendered(web, WatchWakeCard.undelivered, "the undelivered line", Self.webWakeCard)
-        assertRendered(web, WatchWakeCard.rawSummary, "the fold the original text stays behind",
-                       Self.webWakeCard)
+        assertRenderedKey(web, OrbitL10n.Projects.watchWakeQueuedBy, "the line saying nobody typed the turn",
+                          Self.webWakeCard)
+        let plain = WatchWake(watchId: "w", kind: .matched, generation: nil, reason: nil, changedTargets: [])
+        XCTAssertEqual(WatchWakeCard.meta(plain), "Queued by a watch, not typed by you")
+        XCTAssertEqual(WatchWakeCard.meta(plain, l10n: OrbitL10n(.zhHans)), "由监控排入，并非你输入")
+        assertRenderedKey(web, WatchWakeCard.undelivered, "the undelivered line", Self.webWakeCard)
+        assertRenderedKey(web, WatchWakeCard.rawSummary, "the fold the original text stays behind",
+                          Self.webWakeCard)
         // How many targets are named before the card stops counting them out.
         let shown = try capture(web, "const SHOWN_CHANGES = (\\d+)", "SHOWN_CHANGES", Self.webWakeCard)
         XCTAssertEqual(String(WatchWakeCard.shownChanges), shown)
         // The generation seal, and the sentence a changed target ends in.
-        XCTAssertTrue(web.contains("generation ${wake.generation}"), "the generation seal drifted")
-        XCTAssertTrue(web.contains(" is now ${t.status}"), "what a changed target is now drifted")
+        XCTAssertTrue(web.contains("t('projects.watchWakeGeneration', { number: String(wake.generation) })"),
+                      "the generation seal drifted")
+        XCTAssertTrue(web.contains("t('projects.watchWakeIsNow', { status: statusWord(target.status, t) })"),
+                      "what a changed target is now drifted")
+        let sealed = WatchWake(watchId: "w", kind: .matched, generation: 3, reason: nil, changedTargets: [])
+        XCTAssertEqual(WatchWakeCard.meta(sealed, l10n: OrbitL10n(.zhHans)), "由监控排入，并非你输入 · 第 3 代")
     }
 
     // MARK: the line the card became
@@ -218,12 +243,15 @@ final class WatchWakeCopyParityTests: XCTestCase {
         let closing = try capture(web, "function lineStatus\\((.*?)\\n\\}", "lineStatus", Self.webWakeCard)
 
         // Several: counted in the noun the Watching strip counts in.
-        XCTAssertTrue(name.contains("kinds.size !== 1 ? 'target' : kinds.has('TASK') ? 'task' : 'session'"),
+        XCTAssertTrue(name.contains("kinds.size !== 1 ? 'projects.watchNounTarget' : kinds.has('TASK') ? "
+                                        + "'projects.watchNounTask' : 'projects.watchNounSession'"),
                       "the noun several targets are counted in drifted from \(Self.webWakeCard)")
-        XCTAssertTrue(name.contains("`${changed.length} ${noun}s`"), "how several targets are counted drifted")
+        XCTAssertTrue(name.contains("t('projects.watchTargetCount', { count: String(changed.length), noun })"),
+                      "how several targets are counted drifted")
         let three = wake([target("T1"), target("T2"), target("T3")])
         XCTAssertEqual(WatchWakeCard.lineName(three), "3 tasks")
         XCTAssertEqual(WatchWakeCard.lineName(wake([target("T1"), target("S1", kind: .session)])), "2 targets")
+        XCTAssertEqual(WatchWakeCard.lineName(three, l10n: OrbitL10n(.zhHans)), "3 个任务")
         // One: by its title, else its kind and the END of its id — the start of a UUIDv7 is the minute
         // it was made in, which every target made that minute shares.
         XCTAssertTrue(name.contains("linkId(changed[0].id).slice(-8)"),
@@ -234,10 +262,13 @@ final class WatchWakeCopyParityTests: XCTestCase {
                        "Land the redirect fix")
         XCTAssertNil(WatchWakeCard.lineName(wake([])), "a wake naming no target names none on the line")
 
-        XCTAssertTrue(closing.contains("return changed[0].status || null;"),
+        XCTAssertTrue(closing.contains("if (changed.length === 1) return changed[0].status ? statusWord(changed[0].status, t) : null;"),
                       "a lone target's line no longer closes on its status in \(Self.webWakeCard)")
         XCTAssertEqual(WatchWakeCard.lineStatus(wake([target("T1", status: "DONE")])), "DONE")
-        XCTAssertTrue(closing.contains("`${failed.length} of ${changed.length} failed`"),
+        XCTAssertEqual(WatchWakeCard.lineStatus(wake([target("T1", status: "DONE")]), l10n: OrbitL10n(.zhHans)), "已完成")
+        XCTAssertTrue(closing.contains("t('projects.watchReasonPart', {")
+                          && closing.contains("held: String(failed.length), total: String(changed.length), "
+                                                  + "met: t(LEAF_COPY.TASK_FAILED.met),"),
                       "how many of several failed drifted")
         XCTAssertEqual(WatchWakeCard.lineStatus(wake([target("T1", status: "FAILED"), target("T2", status: "DONE")])),
                        "1 of 2 failed")
@@ -249,7 +280,7 @@ final class WatchWakeCopyParityTests: XCTestCase {
         XCTAssertTrue(WatchWakeCard.isFailed(target("T1", status: "FAILED")))
         XCTAssertFalse(WatchWakeCard.isFailed(target("T1", status: "CANCELLED")))
         // And what the chevron is labelled: the background line's word for a fold that holds no job.
-        assertRendered(web, WatchWakeCard.details, "the line's details label", Self.webWakeCard)
+        assertRenderedKey(web, WatchWakeCard.details, "the line's details label", Self.webWakeCard)
     }
 
     /// The bar pinned to the top of the transcript does not point at this turn: it is a line inside
@@ -346,7 +377,7 @@ final class WatchWakeCopyParityTests: XCTestCase {
     func testTheStripsOneLineMatchesTheBrowsers() throws {
         let web = try flat(Self.webRelations)
         // The title is a constant, not a state word: "Watching" alone, with the target beside it.
-        XCTAssertTrue(web.contains("className=\"bg-tray-title ct-head\">{STRIP_LABEL}"),
+        XCTAssertTrue(web.contains("className=\"bg-tray-title ct-head\">{t(STRIP_LABEL)}"),
                       "the strip's title drifted: \(Self.webRelations) no longer renders it from "
                           + "STRIP_LABEL — first is WatchProjection.stripLabel.")
         // Several targets: the sentence Tasks created here writes, over where each target stands.
@@ -356,14 +387,14 @@ final class WatchWakeCopyParityTests: XCTestCase {
                           + "WatchSessionSummary.lineParts.")
         // The middle: a lone watch's own threshold, or the targets several watches cover — worked out
         // once in the shared library's `stripLine`, which the session list's rows read too.
-        XCTAssertTrue(web.contains("stripLine(waitingOn)"),
+        XCTAssertTrue(web.contains("stripLine(waitingOn, t)"),
                       "the strip stopped taking its line from \(Self.webWatches)'s `stripLine`, the one "
                           + "the session list's rows say as well.")
         let lib = try flat(Self.webWatches)
         XCTAssertTrue(lib.contains("thresholdOf(waitingOn[0].predicate, named)"),
                       "the strip's middle stopped reading the lone watch's own threshold — the "
                           + "condition's count, not the target set's, is what the line states.")
-        XCTAssertTrue(lib.contains("targetNoun(waited, live.length)"),
+        XCTAssertTrue(lib.contains("noun: targetNoun(waited, live.length, t)"),
                       "how several watches are counted drifted: \(Self.webWatches) no longer "
                           + "counts the distinct targets in the same noun the cards use, a task's run "
                           + "session as that task.")
@@ -412,12 +443,17 @@ final class WatchWakeCopyParityTests: XCTestCase {
     /// one action on either client that destroys something no one can send again.
     func testWithdrawingAQueuedWakeSaysTheSameThingOnBothEnds() throws {
         let web = try flat(Self.webWorkspace)
-        assertWritten(web, prefix: "const WAKE_WITHDRAW_CONSEQUENCE = ", WatchWakeQueue.consequence,
-                      "what withdrawing a wake costs", Self.webWorkspace)
-        assertWritten(web, WatchWakeQueue.status, "the queued wake's status line", Self.webWorkspace)
-        assertWritten(web, WatchWakeQueue.withdraw, "the withdraw action", Self.webWorkspace)
-        assertWritten(web, WatchWakeQueue.confirmTitle, "what the confirmation asks", Self.webWorkspace)
-        assertWritten(web, WatchWakeQueue.keep, "the way out of the confirmation", Self.webWorkspace)
+        for (key, value, what) in [
+            (OrbitL10n.Sessions.consoleWithdrawWakeDetail, WatchWakeQueue.consequence, "what withdrawing a wake costs"),
+            (OrbitL10n.Sessions.trayQueued, WatchWakeQueue.status, "the queued wake's status line"),
+            (OrbitL10n.Sessions.consoleWithdrawWake, WatchWakeQueue.withdraw, "the withdraw action"),
+            (OrbitL10n.Sessions.consoleWithdrawWakeTitle, WatchWakeQueue.confirmTitle, "what the confirmation asks"),
+            (OrbitL10n.Sessions.consoleKeepQueued, WatchWakeQueue.keep, "the way out of the confirmation"),
+        ] {
+            XCTAssertTrue(web.contains("'\(key)'"), "\(what) drifted: \(Self.webWorkspace) no longer draws \(key)")
+            XCTAssertEqual(value, key, what)
+            XCTAssertNotEqual(OrbitL10n(.zhHans).t(key), OrbitL10n(.en).t(key), what)
+        }
     }
 
     // MARK: fixtures

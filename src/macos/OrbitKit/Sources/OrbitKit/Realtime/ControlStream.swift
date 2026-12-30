@@ -89,13 +89,16 @@ public struct URLSessionControlStream: ControlPlaneStreaming {
     let token: @Sendable () async -> String?
     let session: URLSession
     let watchdogTimeout: TimeInterval
+    let account: String?
 
-    public init(baseURL: URL, token: @escaping @Sendable () async -> String?,
+    /// `account` is the one this stream is of (`X-Orbit-Account`), nil for the person's own.
+    public init(baseURL: URL, account: String? = nil, token: @escaping @Sendable () async -> String?,
                 session: URLSession = .shared, watchdogTimeout: TimeInterval = 45) {
         self.baseURL = baseURL
         self.token = token
         self.session = session
         self.watchdogTimeout = watchdogTimeout
+        self.account = account
     }
 
     public func events() -> AsyncThrowingStream<ControlStreamEvent, Error> {
@@ -106,6 +109,7 @@ public struct URLSessionControlStream: ControlPlaneStreaming {
                     var req = URLRequest(url: ControlStreamURL.events(baseURL))
                     req.timeoutInterval = 3600
                     req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+                    if let account { req.setValue(account, forHTTPHeaderField: APIClient.accountHeader) }
                     if let t = await token() { req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
 
                     let (bytes, response) = try await session.bytes(for: req)

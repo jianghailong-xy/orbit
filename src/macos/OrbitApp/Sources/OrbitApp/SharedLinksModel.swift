@@ -12,6 +12,7 @@ final class SharedLinksModel {
     /// How the list fetches have gone, so a failed fetch never reads as "Nothing is shared".
     private(set) var loadState = ListLoadState()
     var errorText: String?
+    var errorReason: String?
 
     private let api: APIClient
 
@@ -29,9 +30,12 @@ final class SharedLinksModel {
         do {
             links = try await api.shareLinks()
             errorText = nil
+            errorReason = nil
             loadState.succeed()
         } catch {
-            errorText = SharedLinksList.couldNotLoad + " " + APIClient.failureReason(error)
+            let reason = APIClient.failureReason(error)
+            errorReason = reason
+            errorText = SharedLinksList.couldNotLoad + " " + reason
             loadState.fail()
         }
     }
@@ -44,7 +48,9 @@ final class SharedLinksModel {
             await load()
             return count
         } catch {
-            errorText = "Couldn’t turn that off: " + APIClient.failureReason(error)
+            let reason = APIClient.failureReason(error)
+            errorReason = reason
+            errorText = OrbitL10n(.en).t(OrbitL10n.Settings.sharedLinksCouldNotTurnOff, ["reason": .text(reason)])
             return nil
         }
     }

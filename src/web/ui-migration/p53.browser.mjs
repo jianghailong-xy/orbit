@@ -15,6 +15,8 @@ import { MODELS, P53_IDS, P53_PATHS, PNG, emit, gate, installP53Fixtures, stream
 
 const COMPOSER = '.composer-field textarea';
 // An open popup of either kind: AntD keeps a closed dropdown in the page, hidden; Orbit unmounts it.
+// A phone's bar has the filter icon in the text trigger's place.
+const SCOPE_TRIGGER = '.session-scope-menu, .session-phone-button[aria-label^="Session scope"]';
 const MENU = '[role="menu"]';
 const DIALOG = '[role="dialog"], [role="alertdialog"]';
 const POPOVER = '.ant-popover, .orbit-popover';
@@ -583,10 +585,10 @@ test.describe('P5.3 the session workspace', () => {
     }
 
     // The scope menu: views, a tag a level down, a new folder named in place.
-    await press(page.locator('.session-scope-menu'), testInfo);
+    await press(page.locator(SCOPE_TRIGGER), testInfo);
     await opened(page);
     trace.push(await observe(page, fixtures, 'the scope menu'));
-    await capture('p53-scope-menu', { menu: `${MENU} >> visible=true`, trigger: '.session-scope-menu' });
+    await capture('p53-scope-menu', { menu: `${MENU} >> visible=true`, trigger: SCOPE_TRIGGER });
     await press(menuItem(page, 'Filter by Tag'), testInfo);
     await expect(menuItem(page, 'Ops')).toBeVisible();
     await settled(page);
@@ -597,12 +599,12 @@ test.describe('P5.3 the session workspace', () => {
     const leftAfterOps = await leftOpen(page, testInfo);
     await expect(page.locator('.session-col .session-row').filter({ hasText: 'Fix the flaky upload test' })).toHaveCount(0);
     trace.push({ ...await observe(page, fixtures, 'filtered to Ops'), leftOpen: leftAfterOps });
-    await press(page.locator('.session-scope-menu'), testInfo);
+    await press(page.locator(SCOPE_TRIGGER), testInfo);
     await press(menuItem(page, 'Filter by Tag'), testInfo);
     await press(menuItem(page, 'All'), testInfo);
     await rest(page, testInfo);
     const leftAfterAll = await leftOpen(page, testInfo);
-    await press(page.locator('.session-scope-menu'), testInfo);
+    await press(page.locator(SCOPE_TRIGGER), testInfo);
     await pick(page, 'New Folder', testInfo);
     await expect(page.locator('.session-folder-row.editing input')).toBeFocused();
     trace.push({ ...await observe(page, fixtures, 'New Folder… in place'), leftOpen: leftAfterAll });
@@ -636,7 +638,7 @@ test.describe('P5.3 the session workspace', () => {
     trace.push(await observe(page, fixtures, 'the folder deleted'));
 
     // Trash: a row's Delete Permanently… asks first.
-    await press(page.locator('.session-scope-menu'), testInfo);
+    await press(page.locator(SCOPE_TRIGGER), testInfo);
     await pick(page, 'Trash', testInfo);
     const draft = listRow('Draft notes for the pilot');
     await expect(draft).toBeVisible();

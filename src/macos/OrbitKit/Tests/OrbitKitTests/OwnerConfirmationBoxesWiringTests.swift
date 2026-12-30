@@ -80,12 +80,12 @@ final class OwnerConfirmationBoxesWiringTests: XCTestCase {
         assertOrder(card, [
             "OwnerConfirmationBoxes(acceptanceCriteria: view.acceptanceCriteria,",
             "ifYouConfirm(view, standing)",
-            "OwnerConfirmations.staleExplanation(standing)",
+            "OwnerConfirmations.staleExplanation(standing, l10n: l10n)",
             "ApprovalActions {",
             "confirmButton(standing)",
         ], "the card's order")
         XCTAssertTrue(card.contains(
-            "let rows = standing.waiting == nil ? [] : OwnerConfirmations.ifConfirmedRows(view.ifConfirmed)"),
+            "let rows = standing.waiting == nil ? [] : OwnerConfirmations.ifConfirmedRows(view.ifConfirmed, l10n: l10n)"),
             "the block's rows come from the read, and only while this card's report is waiting")
         XCTAssertTrue(card.contains("if !rows.isEmpty {\n            OwnerConfirmationIfYouConfirm(rows: rows)"),
                       "no rows, no block")
@@ -97,7 +97,7 @@ final class OwnerConfirmationBoxesWiringTests: XCTestCase {
         let block = try section(try source(Self.cardPath),
                                 from: "private struct OwnerConfirmationIfYouConfirm: View",
                                 to: "private struct OwnerDecisionReceiptView: View")
-        for needle in ["Text(OwnerConfirmations.ifYouConfirm)", "Text(row.lead)", "Text(added)",
+        for needle in ["Text(OwnerConfirmations.Words(l10n).ifYouConfirm)", "Text(row.lead)", "Text(added)",
                        "Text(detail)", "case .start: return \"play.fill\""] {
             XCTAssertTrue(block.contains(needle), "the block no longer draws \(needle)")
         }
@@ -127,7 +127,7 @@ final class OwnerConfirmationBoxesWiringTests: XCTestCase {
                       "the receipt still opens to the boxes")
         XCTAssertFalse(receipt.contains("foldsCriteria"), "the receipt folds nothing a second time")
         XCTAssertTrue(boxes.contains(
-            "if foldsCriteria, let items = OwnerConfirmations.criteriaItemsLabel(acceptanceCriteria) {"),
+            "if foldsCriteria, let items = OwnerConfirmations.criteriaItemsLabel(acceptanceCriteria, l10n: l10n) {"),
             "the row counts what the fixture counts, and nothing written is the box saying so")
         XCTAssertTrue(boxes.contains("if criteriaOpen {\n                quietOrText(criteria, "),
                       "the criteria open in place, inside the row's own box")

@@ -1,5 +1,6 @@
 import UIKit
 import SwiftUI
+import OrbitKit
 
 /// The iOS host of the share picker: hands the shared item providers to `ShareModel` and shows
 /// `ShareView`. Cancel cancels the request; Done (after a hand-off that could not open Orbit)
@@ -13,7 +14,9 @@ final class ShareViewController: UIViewController {
         let host = UIHostingController(rootView: ShareView(
             model: model,
             onCancel: { [weak self] in self?.cancel() },
-            onDone: { [weak self] in self?.finish() }))
+            onDone: { [weak self] in self?.finish() })
+            .environment(\.l10n, model.l10n)
+            .environment(\.locale, Locale(identifier: model.l10n.language.rawValue)))
         addChild(host)
         host.view.frame = view.bounds
         host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]

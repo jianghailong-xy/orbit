@@ -107,6 +107,7 @@ public extension Session {
             sandboxQueued: summary.sandboxQueued,
             createdTasksActive: summary.createdTasksActive,
             error: summary.error,
+            failureReason: summary.failureReason,
             numTurns: summary.numTurns,
             queuedReason: summary.queuedReason
         )
@@ -230,6 +231,7 @@ public extension Session {
                          createdTasksActive: SessionCreatedTasksActive?? = nil,
                          // Doubly optional: nil keeps the row's, `.some(nil)` clears it.
                          error: String?? = nil,
+                         failureReason: SessionFailureReason?? = nil,
                          numTurns: Int? = nil,
                          // Doubly optional: nil keeps the row's while queued, `.some(nil)` clears it.
                          queuedReason: String?? = nil) -> Session {
@@ -250,9 +252,9 @@ public extension Session {
                 // A session's engine never changes, and no summary or event carries it: the row's.
                 engine: engine,
                 provider: provider,
-                pendingApprovals: pendingApprovals ?? self.pendingApprovals,
+                pendingApprovals: pendingApprovals ?? allPendingApprovals,
                 waitingKind: waitingKind ?? self.waitingKind,
-                ownerItems: ownerItems ?? self.ownerItems,
+                ownerItems: ownerItems ?? allOwnerItems,
                 ownerRequests: ownerRequests ?? self.ownerRequests,
                 taskMoves: taskMoves ?? self.taskMoves,
                 taskId: taskId ?? self.taskId,
@@ -290,6 +292,7 @@ public extension Session {
                 error: error ?? self.error,
                 endReason: endReason,
                 agent: agent ?? self.agent,
+                failureReason: failureReason ?? self.failureReason,
                 sourceState: sourceState,
                 sourceRefusalCode: sourceRefusalCode,
                 sourceRefusalDetail: sourceRefusalDetail,
@@ -325,12 +328,16 @@ public extension Session {
                 projectMembership: projectMembership ?? self.projectMembership,
                 sessionKind: sessionKind, landing: landing,
                 sourceRef: sourceRef, engineStartedAt: engineStartedAt)
+        // Who sees it and who is in charge are the list's: no event carries them.
+        merged.standing = standing
+        merged.taskTitle = taskTitle
         // The queue's gate is the list query's alone, and no event carries it: kept while the row is
         // still queued, and dropped once it is not, so a later queue does not read an old gate.
         merged.coordinatorHandoff = coordinatorHandoff ?? self.coordinatorHandoff
         merged.coordinatorHandoffReceived = coordinatorHandoffReceived ?? self.coordinatorHandoffReceived
         merged.enginePhase = enginePhase ?? self.enginePhase
         // The list's alone, and no event carries them: kept until the list is read again.
+        merged.chatOrigin = chatOrigin
         merged.shared = shared
         merged.hasGuests = hasGuests
         merged.phase = phase

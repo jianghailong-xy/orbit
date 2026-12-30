@@ -169,7 +169,7 @@ export function visitorAddress(req: Request): string {
 
 /** The address the nearest proxy saw: X-Real-IP, which both nginx configs overwrite with it, or the socket's peer
  *  when nothing in front of the apiserver set one. */
-function nearestHop(req: Request): string {
+export function nearestHop(req: Request): string {
   const real = req.headers['x-real-ip'];
   return (typeof real === 'string' && real) || req.socket?.remoteAddress || '';
 }

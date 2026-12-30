@@ -1,6 +1,6 @@
 import type { AndroidConfig, AndroidProfileName } from './android-sandbox-profile';
 import type { Pod } from './kube-client';
-import { windowsProfiles, type WindowsConfig, type WindowsProfileName } from './windows-sandbox-profile';
+import { WINDOWS_BASE_CORES, windowsCoresOf, windowsDefaultCores, windowsProfiles, windowsSizes, type WindowsConfig, type WindowsCores, type WindowsProfileName } from './windows-sandbox-profile';
 import { SANDBOX_CLUSTER_DNS_DEFAULT, type ManagedRunnerProfile, type ManagedRunnerSandboxProfile } from './managed-runner-profile';
 import { sandboxSizes, scaledCpuMillis, scaledMemoryMiB } from './sandbox-sizes';
 
@@ -451,12 +451,14 @@ export function windowsCanaryPodName(canaryId: string): string {
 
 /**
  * The Windows run and canary Pods (§4): the W1b "P1" Pod, Android's shape with container `vm`, no Secret and the
- * two Localhost security profiles. Everything comes from the trusted profile; the row adds only its id and deployment.
+ * two Localhost security profiles. Everything comes from the trusted profile; the row adds only its id, deployment and
+ * size. A size other than the image's base is named to PID 1, which restores that size's checkpoint.
  */
 function windowsPod(id: string, deployment: string, sandbox: ManagedRunnerSandboxProfile,
-  config: WindowsConfig, name: WindowsProfileName, run: boolean): Pod {
+  config: WindowsConfig, name: WindowsProfileName, run: boolean, cores: WindowsCores): Pod {
   const profile = config.profiles[name];
-  const fixed = { memory: canonicalMiB(profile.memoryMiB), 'ephemeral-storage': canonicalMiB(profile.ephemeralMiB), [config.kvmResourceName]: '1' };
+  const size = windowsSizes[cores];
+  const fixed = { memory: canonicalMiB(size.memoryMiB), 'ephemeral-storage': canonicalMiB(size.ephemeralMiB), [config.kvmResourceName]: '1' };
   return {
     apiVersion: 'v1', kind: 'Pod',
     metadata: { name: run ? sandboxRunPodName(id) : windowsCanaryPodName(id), namespace: sandbox.context.namespace, labels: {
@@ -477,10 +479,11 @@ function windowsPod(id: string, deployment: string, sandbox: ManagedRunnerSandbo
           { name: 'ORBIT_SANDBOX_CLUSTER_DNS', value: sandbox.clusterDns ?? SANDBOX_CLUSTER_DNS_DEFAULT },
           { name: SANDBOX_RESOLVERS_ENV, value: sandbox.sandboxResolvers.join(',') },
           { name: 'ORBIT_WINDOWS_BOOT_TIMEOUT_SECONDS', value: String(config.canary.bootTimeoutSeconds) },
+          ...(cores === WINDOWS_BASE_CORES ? [] : [{ name: 'ORBIT_WINDOWS_CORES', value: String(cores) }]),
         ],
         resources: {
-          requests: { cpu: canonicalCpu(profile.cpuMillis), ...fixed },
-          limits: { cpu: canonicalCpu(profile.cpuLimitMillis), ...fixed },
+          requests: { cpu: canonicalCpu(size.cpuMillis), ...fixed },
+          limits: { cpu: canonicalCpu(size.cpuLimitMillis), ...fixed },
         },
         securityContext: {
           privileged: false, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ['ALL'] },
@@ -494,23 +497,24 @@ function windowsPod(id: string, deployment: string, sandbox: ManagedRunnerSandbo
   };
 }
 
-/** One Windows profile's readiness canary (§4): the run Pod's image, selector, resources and profiles, `canary`, a deadline. */
+/** One Windows profile's readiness canary (§4): the default size's run Pod, `canary`, a deadline. */
 export function buildWindowsCanaryPod(id: string, deployment: string, sandbox: ManagedRunnerSandboxProfile,
   config: WindowsConfig, name: WindowsProfileName): Pod {
-  return windowsPod(id, deployment, sandbox, config, name, false);
+  return windowsPod(id, deployment, sandbox, config, name, false, windowsDefaultCores(config.profiles[name]));
 }
 
 /**
  * A Windows row's run Pod. Refused unless Windows is on, the row's profile is one of D2's, and the row froze exactly
- * that profile's image, digest and D3 reservation: a row can never ask for another image or size.
+ * that profile's image and digest and the reservation of a size its image has: a row can never ask for another.
  */
 export function buildWindowsSandboxRunPod(row: SandboxPodRow & { windowsProfile?: string | null }, sandbox: ManagedRunnerSandboxProfile): Pod {
   const config = sandbox.windows;
   const name = windowsProfiles.find(known => known === row.windowsProfile);
   if (!config?.enabled || !name) throw new Error('Windows profile is unavailable.');
   const profile = config.profiles[name];
+  const cores = windowsCoresOf(row.reservedCpu);
   if (profile.image !== row.imageRef || row.imageDigest !== profile.image.split('@')[1]
-      || row.reservedCpu !== profile.cpuMillis || row.reservedMemoryMiB !== profile.memoryMiB
-      || row.reservedEphemeralMiB !== profile.ephemeralMiB) throw new Error('Windows reservation or frozen image differs from the profile.');
-  return windowsPod(row.id, row.deploymentId, sandbox, config, name, true);
+      || !cores || !profile.cores.includes(cores) || row.reservedMemoryMiB !== windowsSizes[cores].memoryMiB
+      || row.reservedEphemeralMiB !== windowsSizes[cores].ephemeralMiB) throw new Error('Windows reservation or frozen image differs from the profile.');
+  return windowsPod(row.id, row.deploymentId, sandbox, config, name, true, cores);
 }

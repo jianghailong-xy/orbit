@@ -25,6 +25,10 @@ import { Popconfirm } from './ui/Popconfirm';
 import { Spinner } from './ui/Spinner';
 import { Tooltip } from './ui/Tooltip';
 import './ui/Typography.css';
+import { useLocale } from '../lib/locale';
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 type RunToast = Pick<ReturnType<typeof useToast>, 'success' | 'error'>;
 
@@ -49,7 +53,7 @@ export function runReadyTaskMutationOptions(
   qc: QueryClient,
   message: RunToast,
   projectId: string,
-  taskId: string,
+  taskId: string, t: TranslateFn = englishT,
 ) {
   return {
     ...runRequestResend,
@@ -59,10 +63,10 @@ export function runReadyTaskMutationOptions(
         body: { triggerId },
       }),
     onSuccess: () => {
-      message.success('Run started');
+      message.success(t('projects.projectRunStarted'));
       return refreshTaskScheduleViews(qc, taskId, projectId);
     },
-    onError: (error: Error) => message.error("Couldn't start the task", error.message),
+    onError: (error: Error) => message.error(t('projects.projectRunFailed'), error.message),
   };
 }
 
@@ -70,7 +74,7 @@ export function runReadyTaskMutationOptions(
 export function resumePausedListMutationOptions(
   qc: QueryClient,
   message: RunToast,
-  projectId: string,
+  projectId: string, t: TranslateFn = englishT,
 ) {
   return {
     mutationFn: ({ listId }: ResumePausedListVars) =>
@@ -82,14 +86,14 @@ export function resumePausedListMutationOptions(
         },
       }),
     onSuccess: () => {
-      message.success('Task list resumed');
+      message.success(t('projects.projectListResumed'));
       return Promise.all([
         qc.invalidateQueries({ queryKey: ['project', projectId] }),
         qc.invalidateQueries({ queryKey: ['tasks'] }),
         qc.invalidateQueries({ queryKey: ['task-lists'] }),
       ]);
     },
-    onError: (error: Error) => message.error("Couldn't resume the task list", error.message),
+    onError: (error: Error) => message.error(t('projects.projectListResumeFailed'), error.message),
   };
 }
 
@@ -109,6 +113,7 @@ export function ProjectReadyToRun({
   projectId: string;
   limit?: number;
 }) {
+  const { t } = useLocale();
   const ready = useQuery(projectReadyToRunQuery(projectId, limit));
   const data = ready.data;
   const items = Array.isArray(data?.items) ? data.items : [];
@@ -118,7 +123,7 @@ export function ProjectReadyToRun({
   const activeCount = queuedCount + runningCount;
   const qc = useQueryClient();
   const message = useToast();
-  const resumeList = useMutation(resumePausedListMutationOptions(qc, message, projectId));
+  const resumeList = useMutation(resumePausedListMutationOptions(qc, message, projectId, t));
   const resumingListId = resumeList.isPending ? (resumeList.variables?.listId ?? null) : null;
   const summary = data
     ? queueSummary(
@@ -126,7 +131,7 @@ export function ProjectReadyToRun({
         queuedCount,
         runningCount,
         pausedCount,
-        data.impactTruncated != null,
+        data.impactTruncated != null, t,
       )
     : null;
 
@@ -137,7 +142,7 @@ export function ProjectReadyToRun({
         id="project-ready-to-run-heading"
         style={{ marginBottom: 8 }}
       >
-        <span className="project-ready-heading-label">Run queue</span>
+        <span className="project-ready-heading-label">{t('projects.projectRunQueue')}</span>
         {summary ? (
           <Tooltip content={summary} truncatedOnly>
             <span
@@ -158,11 +163,11 @@ export function ProjectReadyToRun({
       ) : ready.isError ? (
         <Alert
           type="error"
-          title="Run queue could not be read"
+          title={t('projects.projectRunQueueUnreadable')}
           description={ready.error instanceof Error ? ready.error.message : undefined}
           action={
             <Button size="small" danger onClick={() => void ready.refetch()}>
-              Retry
+              {t('common.retry')}
             </Button>
           }
         />
@@ -172,15 +177,14 @@ export function ProjectReadyToRun({
             <Alert
               style={{ marginBottom: 12 }}
               type="warning"
-              title="Impact ranking not computed"
-              description={`This project has more than ${data.impactTruncated.maxTasks} unfinished tasks, so tasks are shown without downstream impact ranking.`}
+              title={t('projects.projectImpactNotComputed')}
+              description={t('projects.projectImpactNotComputedBody', { count: String(data.impactTruncated.maxTasks) })}
             />
           ) : null}
 
           {items.length === 0 ? (
             <div className="orbit-typography orbit-typography-secondary" style={{ marginBottom: 0 }}>
-              No tasks are ready, running, or otherwise ready inside a paused task list. A task
-              appears here when its prerequisites are complete and it has an assigned workspace.
+              {t('projects.projectRunQueueEmpty')}
             </div>
           ) : (
             <ol style={{ listStyle: 'none', margin: 0, padding: 0 }}>
@@ -198,7 +202,7 @@ export function ProjectReadyToRun({
 
           {items.length > 0 ? (
             <span className="orbit-typography orbit-typography-secondary" style={{ fontSize: 12 }}>
-              {queueHelp(data.readyCount, activeCount, pausedCount)}
+              {queueHelp(data.readyCount, activeCount, pausedCount, t)}
             </span>
           ) : null}
         </>
@@ -212,45 +216,52 @@ function queueSummary(
   queuedCount: number,
   runningCount: number,
   pausedCount: number,
-  impactTruncated: boolean,
+  impactTruncated: boolean, t: TranslateFn = englishT,
 ): string {
   const parts: string[] = [];
-  if (runningCount > 0) parts.push(`${runningCount} running`);
-  if (queuedCount > 0) parts.push(`${queuedCount} queued`);
-  parts.push(`${readyCount} ready`);
-  if (pausedCount > 0) parts.push(`${pausedCount} ready in paused lists`);
+  if (runningCount > 0) parts.push(t('projects.projectQueueRunning', { count: String(runningCount) }));
+  if (queuedCount > 0) parts.push(t('projects.projectQueueQueued', { count: String(queuedCount) }));
+  parts.push(t('projects.projectQueueReady', { count: String(readyCount) }));
+  if (pausedCount > 0) parts.push(t('projects.projectQueueReadyPaused', { count: String(pausedCount) }));
   const ranking = impactTruncated
     ? runningCount + queuedCount > 0
-      ? 'active first · remaining tasks in stable order'
-      : 'stable order'
+      ? t('projects.projectQueueOrderActiveStable')
+      : t('projects.projectQueueOrderStable')
     : runningCount + queuedCount > 0
-      ? 'ready tasks sorted by work unblocked'
-      : 'sorted by work unblocked';
+      ? t('projects.projectQueueOrderReadyByImpact')
+      : t('projects.projectQueueOrderByImpact');
   return `${parts.join(' · ')} · ${ranking}`;
 }
 
-function queueHelp(readyCount: number, activeCount: number, pausedCount: number): string {
+function queueHelp(readyCount: number, activeCount: number, pausedCount: number, t: TranslateFn = englishT): string {
   const parts: string[] = [];
-  if (activeCount > 0) parts.push('Active tasks stay here until their run ends.');
-  if (readyCount > 0) parts.push('Ready tasks can start now.');
+  if (activeCount > 0) parts.push(t('projects.projectQueueHelpActive'));
+  if (readyCount > 0) parts.push(t('projects.projectQueueHelpReady'));
   if (pausedCount > 0) {
     parts.push(
-      'Paused candidates meet every other run requirement; resume their task list to make Run available.',
+      t('projects.projectQueueHelpPaused'),
     );
   }
   return parts.join(' ');
 }
 
-function resumeDescription(item: ProjectReadyToRunItem): string {
+function resumeDescription(item: ProjectReadyToRunItem, t: TranslateFn = englishT): string {
   const list = item.pausedList;
-  if (!list) return 'This task list must be resumed before the task can run.';
-  const eligible = `${list.readyCount} otherwise-ready ${list.readyCount === 1 ? 'task' : 'tasks'}`;
+  if (!list) return t('projects.projectResumeNeeded');
+
   const immediate =
     list.autoRunReadyCount > 0
-      ? ` ${list.autoRunReadyCount} ${list.autoRunReadyCount === 1 ? 'is' : 'are'} configured to auto-run and may start immediately.`
+      ? t('projects.projectResumeImmediate', { count: list.autoRunReadyCount })
       : '';
-  return `This removes the pause from the entire list. ${eligible} will become eligible.${immediate} Other automatic or scheduled work in the list can also dispatch once resumed.`;
+  return t('projects.projectResumeBody', { count: list.readyCount, immediate });
 }
+
+const RUN_STATE_WORD = {
+  RUNNING: 'common.running',
+  PAUSED: 'projects.projectPaused',
+  QUEUED: 'projects.projectQueued',
+  READY: 'projects.projectQueued',
+} as const satisfies Record<NonNullable<ProjectReadyToRunItem['runState']>, string>;
 
 function ReadyTaskRow({
   projectId,
@@ -263,20 +274,21 @@ function ReadyTaskRow({
   resumingListId: string | null;
   onResumeList: (listId: string) => void;
 }) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const message = useToast();
   const navigate = useNavigate();
-  const run = useMutation(runReadyTaskMutationOptions(qc, message, projectId, item.taskId));
+  const run = useMutation(runReadyTaskMutationOptions(qc, message, projectId, item.taskId, t));
   // Treat a response from an older server as READY during a rolling deploy.
   const runState = item.runState ?? 'READY';
   const impact =
-    item.downstreamBlocked === null
+    item.downstreamBlocked == null
       ? runState === 'READY'
-        ? 'Ready now'
+        ? t('projects.projectReadyNow')
         : runState === 'PAUSED'
-          ? 'Ready after resume'
-          : 'Impact not ranked'
-      : `Unblocks ${item.downstreamBlocked} ${item.downstreamBlocked === 1 ? 'task' : 'tasks'}`;
+          ? t('projects.projectReadyAfterResume')
+          : t('projects.projectImpactNotRanked')
+      : t('projects.projectUnblocks', { count: item.downstreamBlocked });
 
   return (
     <li
@@ -314,23 +326,23 @@ function ReadyTaskRow({
               <LoadingOutlined aria-hidden spin style={{ color: 'var(--brand)' }} />
               {/* What the run is doing — a turn, a background job, a wake-up it waits for — when
                   the server says; an older one does not, and the row reads as it always has. */}
-              {runningLabel(item) ?? 'Work in progress'}
+              {runningLabel(item, t) ?? t('projects.projectWorkInProgress')}
             </>
           ) : runState === 'QUEUED' ? (
             <>
               <ClockCircleOutlined aria-hidden style={{ color: 'var(--brand)' }} />
-              Waiting for runner
+              {t('projects.projectWaitingForRunner')}
             </>
           ) : runState === 'PAUSED' ? (
             <>
               <PauseCircleOutlined aria-hidden style={{ color: 'var(--warning-solid)' }} />
-              List paused
+              {t('projects.projectListPaused')}
               {item.pausedList?.title ? ` · ${item.pausedList.title}` : ''}
             </>
           ) : (
             <>
               <CheckCircleFilled aria-hidden style={{ color: 'var(--success, #22a06b)' }} />
-              Prerequisites complete
+              {t('projects.projectPrerequisitesComplete')}
             </>
           )}
         </span>
@@ -350,17 +362,17 @@ function ReadyTaskRow({
           icon={<PlayCircleOutlined />}
           loading={run.isPending}
           disabled={run.isPending}
-          aria-label={`Run ${item.title}`}
+          aria-label={t('projects.projectRunTask', { title: item.title })}
           onClick={() => run.mutate({ triggerId: newRunRequestToken() })}
         >
-          {run.isPending ? 'Starting' : 'Run'}
+          {run.isPending ? t('projects.projectRunStarting') : t('projects.projectRun')}
         </Button>
       ) : runState === 'PAUSED' && item.pausedList ? (
         <Popconfirm
-          title={`Resume “${item.pausedList.title}”?`}
-          description={resumeDescription(item)}
-          confirmText="Resume list"
-          cancelText="Cancel"
+          title={t('projects.projectResumeTitle', { title: item.pausedList.title })}
+          description={resumeDescription(item, t)}
+          confirmText={t('projects.projectResumeList')}
+          cancelText={t('common.cancel')}
           confirmLoading={resumingListId === item.pausedList.id}
           onConfirm={() => onResumeList(item.pausedList!.id)}
           trigger={
@@ -369,9 +381,9 @@ function ReadyTaskRow({
               icon={<PlayCircleOutlined />}
               loading={resumingListId === item.pausedList.id}
               disabled={resumingListId !== null}
-              aria-label={`Resume list ${item.pausedList.title} for ${item.title}`}
+              aria-label={t('projects.projectResumeListFor', { list: item.pausedList.title, title: item.title })}
             >
-              Resume list
+              {t('projects.projectResumeList')}
             </Button>
           }
         />
@@ -380,10 +392,10 @@ function ReadyTaskRow({
           className="project-ready-action"
           variant="link"
           icon={<ArrowRightOutlined />}
-          aria-label={`Open session for ${item.title}`}
+          aria-label={t('projects.projectOpenSessionFor', { title: item.title })}
           onClick={() => navigate(`/sessions/${encodeId(item.sessionId!)}`)}
         >
-          Open session
+          {t('projects.projectOpenSession')}
         </Button>
       ) : (
         <Badge
@@ -400,10 +412,10 @@ function ReadyTaskRow({
               <ClockCircleOutlined />
             )
           }
-          aria-label={`${runState === 'RUNNING' ? 'Running' : runState === 'PAUSED' ? 'Paused' : 'Queued'} ${item.title}`}
+          aria-label={`${t(RUN_STATE_WORD[runState])} ${item.title}`}
           style={{ marginInlineEnd: 0 }}
         >
-          {runState === 'RUNNING' ? 'Running' : runState === 'PAUSED' ? 'Paused' : 'Queued'}
+          {t(RUN_STATE_WORD[runState])}
         </Badge>
       )}
     </li>

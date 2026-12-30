@@ -36,7 +36,7 @@ import { DriveChatChanges, type DriveChatHeldOp } from './drive-chat-changes';
 import { AcceptsDriveMountCredential, CurrentDriveMount, fenceManagedInstance, type DriveMount } from './drive-mount-credential';
 import { RUNNER_DRIVE_ROUTE_PREFIXES } from './drive-routes';
 import { DriveEnabledGuard } from './drive-switch';
-import { DRIVE_NAME_TAKEN, drivePathSegments, DriveService, type DriveEntryRow, type DriveWriter } from './drive.service';
+import { DRIVE_NAME_TAKEN, drivePathSegments, DriveService, runnerActorOf, type DriveEntryRow, type DriveWriter } from './drive.service';
 import {
   RunnerDriveBatchDto,
   RunnerDriveChunkConfirmsDto,
@@ -52,6 +52,7 @@ import {
   RunnerDriveUtimensDto,
   type RunnerDriveWriterDto,
 } from './runner-drive.dto';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /** A mount's deletes with no burst key of their own join one group while they come less than this far apart (§3.4). */
 export const DRIVE_MOUNT_BURST_WINDOW_MS = 2_000;
@@ -117,6 +118,7 @@ function rangeOf(header: string | undefined, size: number): { start: number; end
 @UseGuards(RunnerAuthGuard, DriveEnabledGuard)
 @AcceptsDriveMountCredential()
 @Controller(RUNNER_DRIVE_ROUTE_PREFIXES)
+@ReadsNeither()
 export class RunnerDriveController {
   constructor(
     private readonly prisma: PrismaService,
@@ -217,6 +219,7 @@ export class RunnerDriveController {
     @Body() dto: RunnerDriveStagingDto,
     @CurrentManagedRunnerInstance() instance?: ManagedRunnerInstance,
   ) {
+    const actorId = await runnerActorOf(this.prisma, runner.ownerId, runner.id);
     // A batch's staging is bound to no entry: its chunks go to the files one batch makes (`batch`).
     if (!dto.entryId) {
       return this.chunks.openStaging(runner.ownerId, {
@@ -224,6 +227,7 @@ export class RunnerDriveController {
         entryId: null,
         runnerId: runner.id,
         generation: instance?.generation ?? null,
+        actorId,
       });
     }
     const named = dto.entryId;
@@ -245,6 +249,7 @@ export class RunnerDriveController {
       entryId,
       runnerId: runner.id,
       generation: instance?.generation ?? null,
+      actorId,
     });
   }
 

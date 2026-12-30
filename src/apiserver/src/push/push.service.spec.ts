@@ -6,7 +6,10 @@ import { SessionEndReason, uuidToBase62 } from '@orbit/shared';
 import { test } from 'node:test';
 import { ConfigService } from '@nestjs/config';
 import { RunStatus } from '@orbit/shared';
-import { PushService } from './push.service';
+import { FeishuChannel } from './feishu-chat-transport';
+import { PushService, type PushPayloadBuilder } from './push.service';
+
+const resolveBody = (body: PushPayloadBuilder) => (typeof body === 'function' ? body('en') : body);
 import { releaseFactsOf } from '../common/session-release-shapes.fixture';
 import { findingCollapseId, findingCopy } from '../schedules/schedule-attention';
 import { turnStateFilter } from '../sessions/session-turn-state';
@@ -179,8 +182,8 @@ test('an approval alerts only when its session row claims the 0 → pending edge
   (service as any).needsYouSessions = async () => ['s-1'];
   // The fixture key isn't a real ES256 key, so signing a provider JWT would throw.
   (service as any).authToken = () => 'auth-token';
-  (service as any).deliver = async (_t: unknown, body: string) => {
-    bodies.push(body);
+  (service as any).deliver = async (_t: unknown, body: PushPayloadBuilder) => {
+    bodies.push(resolveBody(body));
   };
   // The edge is the session row's, held against PostgreSQL in push-claims.pg.spec.ts; modelled here
   // as a stretch the first of its approvals claims and the rest find taken.
@@ -220,7 +223,7 @@ function settledSession(over: Record<string, unknown> = {}) {
     completedAt: null,
     deletedAt: null,
     error: null,
-    owner: { preferences: {} },
+    owner: { user: { preferences: {} } },
     ...over,
   };
 }
@@ -241,12 +244,12 @@ function settleHarness(session: Record<string, unknown> | null) {
   (service as any).authToken = () => 'auth-token';
   (service as any).deliver = async (
     _t: unknown,
-    body: string,
+    body: PushPayloadBuilder,
     _p: unknown,
     _pr: unknown,
     collapseId?: string,
   ) => {
-    sent.push({ body, collapseId });
+    sent.push({ body: resolveBody(body), collapseId });
   };
   return { service, sent, lookups };
 }
@@ -268,16 +271,27 @@ test('a settled session alerts its owner, collapsing on the session', async () =
   assert.equal(sent[0].collapseId, 'settled-s-1');
 });
 
-test('a failure carries its first error line', async () => {
-  const { service, sent } = settleHarness(
-    settledSession({ ...releaseFactsOf('failed'), status: RunStatus.FAILED, error: 'API Error: 529 overloaded_error' }),
+test('a failure says its class, read off the row', async () => {
+  const { service, sent, lookups } = settleHarness(
+    settledSession({ ...releaseFactsOf('failed'), status: RunStatus.FAILED, error: 'context deadline exceeded', failureCode: 'ENGINE_START_TIMEOUT' }),
   );
 
   await service.notifySessionSettled('s-1');
 
   const payload = JSON.parse(sent[0].body);
   assert.equal(payload.kind, 'failed');
-  assert.equal(payload.aps.alert.body, 'Failed · API Error: 529 overloaded_error');
+  assert.equal(payload.aps.alert.body, 'Failed · Orbit hit a problem');
+  for (const column of ['error', 'failureCode', 'failureKind', 'failureSaid', 'sourceRefusalCode', 'provider', 'engine']) {
+    assert.equal(lookups[0].select[column], true, column);
+  }
+});
+
+test('a run a project rule stopped rings nobody', async () => {
+  const { service, sent } = settleHarness(
+    settledSession({ ...releaseFactsOf('failed'), status: RunStatus.FAILED, error: 'x', sourceRefusalCode: 'DEPENDENCY_BASE_NOT_LANDED' }),
+  );
+  await service.notifySessionSettled('s-1');
+  assert.equal(sent.length, 0);
 });
 
 test('an ending not worth an interruption sends nothing', async () => {
@@ -287,12 +301,12 @@ test('an ending not worth an interruption sends nothing', async () => {
 });
 
 test('the owner can turn settle alerts off', async () => {
-  const off = settleHarness(settledSession({ owner: { preferences: { notifySessionFinished: false } } }));
+  const off = settleHarness(settledSession({ owner: { user: { preferences: { notifySessionFinished: false } } } }));
   await off.service.notifySessionSettled('s-1');
   assert.equal(off.sent.length, 0);
 
   // Absent (and explicit true) means on — the switch only has to be written to opt out.
-  const on = settleHarness(settledSession({ owner: { preferences: { notifySessionFinished: true } } }));
+  const on = settleHarness(settledSession({ owner: { user: { preferences: { notifySessionFinished: true } } } }));
   await on.service.notifySessionSettled('s-1');
   assert.equal(on.sent.length, 1);
 });
@@ -409,8 +423,8 @@ function agentNotifyHarness(opts: {
   };
   const service = new PushService(prisma as any, enabledConfig(), undefined, opts.moduleRef);
   (service as any).authToken = () => 'auth-token';
-  (service as any).deliver = async (_t: unknown, body: string) => {
-    sent.push(body);
+  (service as any).deliver = async (_t: unknown, body: PushPayloadBuilder) => {
+    sent.push(resolveBody(body));
     return opts.devices ?? 1;
   };
   return { service, sent, rang, prisma };
@@ -438,9 +452,9 @@ test('R10 delayed question bypasses the approval stretch claim and labels push a
   };
   const service = new PushService({ session: { findFirst: async () => ({ title: 'Run', ownerId: 'owner-1' }) } } as any, enabledConfig(), feishu as any);
   (service as any).needsYouSessions = async () => ['s-1'];
-  (service as any).channels = async () => ({ tokens: [], feishu: { ownerId: 'owner-1' } });
+  (service as any).channels = async () => ({ tokens: [], chats: [new FeishuChannel(feishu as any, { ownerId: 'owner-1' } as any)] });
   (service as any).claimApprovalAlert = () => { assert.fail('fallback is claimed by owner_alerted_at'); };
-  (service as any).deliver = async (_tokens: unknown, body: string) => { bodies.push(body); };
+  (service as any).deliver = async (_tokens: unknown, body: PushPayloadBuilder) => { bodies.push(resolveBody(body)); };
   await service.notifyApprovalRequest('s-1', 'question-1', 'AskUserQuestion', true);
   assert.match(JSON.parse(bodies[0]).aps.alert.body, /^Not reviewed by the coordinator · /);
   assert.equal(cards[0][3], true, 'Feishu card gets the fallback label as well');
@@ -648,12 +662,12 @@ function ownerItemHarness(
   (service as any).authToken = () => 'auth-token';
   (service as any).deliver = async (
     _t: unknown,
-    body: string,
+    body: PushPayloadBuilder,
     _p: unknown,
     _pr: unknown,
     collapseId?: string,
   ) => {
-    sent.push({ body, collapseId });
+    sent.push({ body: resolveBody(body), collapseId });
   };
   return { service, sent };
 }
@@ -687,17 +701,18 @@ test('the five owner item kinds push', async () => {
       body: 'Take the slower fix? · Integration line',
     },
     {
-      what: 'an exception nobody acted on',
+      what: 'a runner that stopped reporting',
       item: openItem({
-        kind: 'TASK_FAILED',
+        kind: 'LANDING_LEASE_EXPIRED',
         assigneeReason: 'ESCALATED',
-        title: 'Task failed: Add the landing receipt',
-        payload: {},
-        escalatedAt: new Date('2026-09-13T12:00:00Z'),
+        title: 'No word from the runner: Add the landing receipt',
+        payload: { lastReportAt: '2026-09-13T12:00:00.000Z' },
+        waitingSince: new Date('2026-09-13T12:27:00Z'),
+        escalatedAt: new Date('2026-09-13T12:27:00Z'),
       }),
       kind: 'escalated-to-you',
-      title: 'Now yours — no one acted on this for 2h',
-      body: 'Task failed: Add the landing receipt · Integration line',
+      title: 'Now yours — no report from the runner for 27m',
+      body: 'No word from the runner: Add the landing receipt · Integration line',
     },
     {
       what: 'a coordinator that paused itself',
@@ -813,37 +828,10 @@ test('an item still with the coordinator does not push', async () => {
   await withCoordinator.service.notifyOwnerItem('item-1');
   assert.equal(withCoordinator.sent.length, 0);
 
-  // The same item once the clock hands it over IS the owner's, so the fixture is witnessing the
-  // assignee and not the kind.
-  const escalated = ownerItemHarness({
-    ...conflict,
-    assignee: 'OWNER',
-    assigneeReason: 'ESCALATED',
-    escalatedAt: new Date('2026-09-13T12:00:00Z'),
-  });
-  await escalated.service.notifyOwnerItem('item-1');
-  assert.equal(escalated.sent.length, 1);
-
   // And an item that was answered while this call was on its way is nobody's to be told about.
   const answered = ownerItemHarness(openItem({ state: 'RESOLVED' }));
   await answered.service.notifyOwnerItem('item-1');
   assert.equal(answered.sent.length, 0);
-});
-
-test('an escalated item says which way it became yours', async () => {
-  const headings: Array<[string, string]> = [
-    ['COORDINATOR_ENDED', 'Now yours — the coordinator conversation ended'],
-    ['CHAIN_LIMIT', 'Now yours — the 3rd failure in this chain'],
-    ['HANDED_OVER', 'Now yours — the coordinator handed it over'],
-    ['NO_COORDINATOR', 'Now yours — this project has no coordinator'],
-  ];
-  for (const [reason, title] of headings) {
-    const { service, sent } = ownerItemHarness(
-      openItem({ kind: 'TASK_FAILED', assigneeReason: reason, title: 'Task failed: Add the receipt', payload: {} }),
-    );
-    await service.notifyOwnerItem('item-1');
-    assert.equal(JSON.parse(sent[0].body).aps.alert.title, title, reason);
-  }
 });
 
 test('X-E5’s lease item tells how long the runner has been silent, not the escalation formula', async () => {
@@ -876,8 +864,8 @@ test('an Antigravity sign-out is announced under the name the Providers page giv
   const service = new PushService(prisma as any, enabledConfig());
   (service as any).authToken = () => 'auth-token';
   const sent: any[] = [];
-  (service as any).deliver = async (_tokens: unknown, body: string) => {
-    sent.push(JSON.parse(body));
+  (service as any).deliver = async (_tokens: unknown, body: PushPayloadBuilder) => {
+    sent.push(JSON.parse(resolveBody(body)));
   };
 
   await service.notifyEngineSignedOut('runner-1', 'antigravity');
@@ -897,8 +885,8 @@ async function claudeRegionPush(runnerId: string, runner: { name: string; displa
   const service = new PushService(prisma as any, enabledConfig());
   (service as any).authToken = () => 'auth-token';
   const sent: { body: string; type: unknown; collapseId?: string }[] = [];
-  (service as any).deliver = async (_tokens: unknown, body: string, type: unknown, _priority: unknown, collapseId?: string) => {
-    sent.push({ body, type, collapseId });
+  (service as any).deliver = async (_tokens: unknown, body: PushPayloadBuilder, type: unknown, _priority: unknown, collapseId?: string) => {
+    sent.push({ body: resolveBody(body), type, collapseId });
   };
   await service.notifyClaudeRegionBlocked(runnerId, 'mainland China');
   return sent;
@@ -943,8 +931,8 @@ async function runnerPresencePush(runnerId: string, runner: { name: string; disp
   const service = new PushService(prisma as any, enabledConfig());
   (service as any).authToken = () => 'auth-token';
   const sent: { body: string; type: unknown; collapseId?: string }[] = [];
-  (service as any).deliver = async (_tokens: unknown, body: string, type: unknown, _priority: unknown, collapseId?: string) => {
-    sent.push({ body, type, collapseId });
+  (service as any).deliver = async (_tokens: unknown, body: PushPayloadBuilder, type: unknown, _priority: unknown, collapseId?: string) => {
+    sent.push({ body: resolveBody(body), type, collapseId });
   };
   await service.notifyRunnerPresence(runnerId, presence);
   return sent;
@@ -984,9 +972,9 @@ function deviceAlertHarness(deliver?: () => Promise<void>) {
   const service = new PushService(prisma as any, enabledConfig());
   (service as any).authToken = () => 'auth-token';
   const sent: { payload: any; collapseId?: string }[] = [];
-  (service as any).deliver = async (_tokens: unknown, body: string, _p: unknown, _pr: unknown, collapseId?: string) => {
+  (service as any).deliver = async (_tokens: unknown, body: PushPayloadBuilder, _p: unknown, _pr: unknown, collapseId?: string) => {
     if (deliver) await deliver();
-    sent.push({ payload: JSON.parse(body), collapseId });
+    sent.push({ payload: JSON.parse(resolveBody(body)), collapseId });
   };
   return { service, sent };
 }
@@ -996,9 +984,9 @@ function wakeupMissedHarness() {
   const service = new PushService({} as any, enabledConfig());
   const devices: unknown[] = [];
   const cards: any[] = [];
-  (service as any).channels = async () => ({ tokens: [{ token: 'device-1' }], feishu: { appId: 'app-1' } });
+  (service as any).channels = async () => ({ tokens: [{ token: 'device-1' }], chats: [{}] });
   (service as any).deliver = async (...args: unknown[]) => { devices.push(args); };
-  (service as any).feishuOther = async (_feishu: unknown, input: unknown) => { cards.push(input); return true; };
+  (service as any).chatOther = async (_chats: unknown, input: unknown) => { cards.push(input); return true; };
   return { service, devices, cards };
 }
 
@@ -1112,7 +1100,7 @@ test('notify from an Automatic task run reaches the coordinator without alerting
       id: randomUUID(), coordinatorSessionId: coordinator, exceptionEscalationSeconds: 7200,
     } } };
     if (q.select.turnState) return live;
-    return { id: q.where.id, title: 'Run', taskId, workspace: null, permissionMode: 'default', engine: 'codex', owner: { preferences: {} } };
+    return { id: q.where.id, title: 'Run', taskId, workspace: null, permissionMode: 'default', engine: 'codex', owner: { user: { preferences: {} } } };
   };
   const result = await harness.service.notifyAgentMessage({ ...agentInput, sessionId: run, message: 'Ready to review' });
   assert.deepEqual(result, { delivered: true, recipient: 'coordinator', recipientSessionId: uuidToBase62(coordinator), placement: 'queued' });
@@ -1186,7 +1174,7 @@ test('a finished push follows the session: inherit reads the account, on and off
   ];
   for (const [notifyTurnFinished, notificationsMuted, notifySessionFinished, pushes] of cases) {
     const preferences = notifySessionFinished === undefined ? {} : { notifySessionFinished };
-    const { service, sent, lookups } = settleHarness(settledSession({ notifyTurnFinished, notificationsMuted, owner: { preferences } }));
+    const { service, sent, lookups } = settleHarness(settledSession({ notifyTurnFinished, notificationsMuted, owner: { user: { preferences } } }));
     await service.notifySessionSettled('s-1');
     assert.equal(sent.length, pushes, JSON.stringify({ notifyTurnFinished, notificationsMuted, notifySessionFinished }));
     assert.equal(lookups[0].select.notifyTurnFinished, true);
@@ -1198,7 +1186,7 @@ test('a muted or off finished push sends no Feishu card either', async () => {
   for (const over of [{ notificationsMuted: true }, { notifyTurnFinished: 'off' }]) {
     const { service } = settleHarness(settledSession(over));
     let channels = 0;
-    (service as any).channels = async () => { channels += 1; return { tokens: [], feishu: { ownerId: 'owner-1' } }; };
+    (service as any).channels = async () => { channels += 1; return { tokens: [], chats: [{}] }; };
     await service.notifySessionSettled('s-1');
     assert.equal(channels, 0, 'decided before any transport is looked up');
   }
@@ -1221,9 +1209,9 @@ function approvalSwitchHarness(row: Record<string, unknown>, opts: { claim?: boo
   };
   const service = new PushService(prisma as any, enabledConfig(), feishu as any);
   (service as any).needsYouSessions = async () => ['s-1'];
-  (service as any).channels = async () => ({ tokens: [{ token: 'device', environment: 'sandbox' }], feishu: { ownerId: 'owner-1' } });
+  (service as any).channels = async () => ({ tokens: [{ token: 'device', environment: 'sandbox' }], chats: [new FeishuChannel(feishu as any, { ownerId: 'owner-1' } as any)] });
   (service as any).claimApprovalAlert = async (_s: string, approvalId: string) => { claims.push(approvalId); return opts.claim ?? true; };
-  (service as any).deliver = async (_t: unknown, body: string) => { bodies.push(body); };
+  (service as any).deliver = async (_t: unknown, body: PushPayloadBuilder) => { bodies.push(resolveBody(body)); };
   return { service, bodies, cards, joined, claims, lookups };
 }
 
@@ -1312,39 +1300,6 @@ test('a session the owner started rings, and a session switched on rings whoever
   const askedFor = settleHarness(settledSession({ parentSessionId: 'parent-1', notifyTurnFinished: 'on' }));
   await askedFor.service.notifySessionSettled('s-1');
   assert.equal(askedFor.sent.length, 1);
-});
-
-test('an escalated item whose coordinator cannot be reached says so, not "no one acted on this"', async () => {
-  // 2026-11-15: the banner and the card said nobody acted while the card's own doors could not
-  // reach the coordinator. The push reads the project page's own answer (`readCoordinatorReach`).
-  const escalated = (session: Record<string, unknown>) => openItem({
-    kind: 'INTEGRATION_CONFLICT',
-    assigneeReason: 'ESCALATED',
-    title: 'Merge conflict: Add the landing receipt',
-    payload: {},
-    waitingSince: new Date('2026-09-13T10:00:00Z'),
-    escalatedAt: new Date('2026-09-13T12:56:00Z'),
-    project: { title: 'Integration line', coordinatorSessionId: 'coordinator', coordinatorSession: session },
-  });
-  const live = { status: 'AWAITING_INPUT', endReason: null, completedAt: null, archivedAt: null, deletedAt: null, cancelRequestedAt: null };
-  const cases = [
-    // The reaper records the failure on the carrying turn and copies it to lastTurnOutcome (removal step R2), which is
-    // what "released by a failure" reads since the status bridge went (R7).
-    { what: 'reaped, runner away', session: { ...live, status: 'FAILED', finishedAt: new Date(), cancelRequestedAt: new Date(), lastTurnOutcome: 'FAILED' }, blocked: 'RUNNER_OFFLINE',
-      title: 'Now yours — no one acted on this for 2h 56m' },
-    { what: 'live, but no message reaches it', session: live, blocked: 'RUN_RETIRED',
-      title: 'Now yours — the coordinator can’t take messages' },
-    { what: 'reachable', session: live, blocked: null, title: 'Now yours — no one acted on this for 2h 56m' },
-  ];
-  for (const { what, session, blocked, title } of cases) {
-    const { service, sent } = ownerItemHarness(escalated(session));
-    (service as any).moduleRef = { get: () => ({ receiveBlockedReasonFor: async () => blocked }) };
-    await service.notifyOwnerItem('item-1');
-    assert.equal(sent.length, 1, what);
-    const payload = JSON.parse(sent[0].body);
-    assert.equal(payload.kind, 'escalated-to-you', what);
-    assert.equal(payload.aps.alert.title, title, what);
-  }
 });
 
 // A scheduled task's push (docs/scheduled-tasks-design.md §7.3): a failure opens the run's session, a hold the schedule, and

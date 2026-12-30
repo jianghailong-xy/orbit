@@ -60,6 +60,15 @@ test('Ask: the server answers on its DeepSeek key, from the articles and the acc
     const question = lastUser(c);
     if (question.includes('FAIL')) return 503;
     if (question.includes('SLOW') && hold) await hold;
+    if (question.includes('PIECES')) {
+      const waiting = hold;
+      return (async function* () {
+        yield 'The first words. <orbit_act';
+        await waiting;
+        if (question.includes('CUT')) throw new Error('dropped');
+        yield 'ion>{"kind":"none"}</orbit_action>';
+      })();
+    }
     return question === QUESTION ? ANSWER : `Answer to: ${question}`;
   });
   const servers: Apiserver[] = [];
@@ -187,6 +196,29 @@ test('Ask: the server answers on its DeepSeek key, from the articles and the acc
     // The failed exchange's empty answer is not sent as something DeepSeek said.
     const sent = deepSeek.calls.at(-1)!.body.messages!.slice(2);
     assert.deepEqual(sent.slice(-2), [{ role: 'user', content: 'FAIL now' }, { role: 'user', content: 'Once more' }]);
+  });
+
+  await t.test('4b. the answer is read as it is written, and one cut off part-way leaves none of it', async () => {
+    const drafted = async () => {
+      for (let i = 0; i < 100; i++) {
+        const { json } = await api('GET', `/api/help/ask/${uuidToBase62(askId)}`, ownerToken);
+        if (json.draft) return json;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      throw new Error('no draft');
+    };
+    for (const [content, status, text] of [['PIECES CUT', 'failed', ''], ['PIECES', 'answered', 'The first words.']]) {
+      hold = held();
+      const asked = await api('POST', `/api/help/ask/${uuidToBase62(askId)}/messages`, ownerToken, { content });
+      assert.equal(asked.status, 201, asked.text);
+      assert.equal(asked.json.draft, undefined, 'nothing of the answer before');
+      const during = await drafted();
+      assert.deepEqual([during.status, during.draft, during.messages.at(-1).text], ['working', 'The first words.', content]);
+      release();
+      hold = null;
+      const ask = await settled(askId);
+      assert.deepEqual([ask.status, ask.draft, ask.messages.at(-1).text], [status, undefined, text]);
+    }
   });
 
   await t.test('5. Your questions lists the Ask; another account sees none of it', async () => {

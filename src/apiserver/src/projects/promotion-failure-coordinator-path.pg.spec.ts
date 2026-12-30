@@ -418,17 +418,17 @@ test('a failed promotion gives the coordinator only usable named doors, and inte
         assignee: row.assignee,
         taskId: row.taskId,
         promotionId: row.promotionId,
-        askable: false,
         payload: row.payload,
       });
       const availableMcps = new Set(doors.flatMap((door) => door.mcp ? [door.mcp] : []));
       const messages = await turnsAbout(stack.db, w.coordinatorSessionId, failed.itemId);
       assert.equal(messages.length, 1, 'the failure was delivered once to the coordinator');
       const message = messages[0]!;
-      for (const mcp of ['integration_retry', 'task_create', 'ask_owner', 'open_item_hand_over', 'open_item_resolve']) {
+      for (const mcp of ['integration_retry', 'task_create', 'ask_owner', 'open_item_resolve']) {
         assert.match(message, new RegExp(`\\b${mcp}\\b`), `${mcp} was not named`);
         assert.ok(availableMcps.has(mcp), `${mcp} is named but not a door for this row`);
       }
+      assert.doesNotMatch(message, /open_item_hand_over/);
       assert.doesNotMatch(message, /promotion_recheck/);
       assert.doesNotMatch(message, /supersedesTaskId/);
       assert.match(message, /promotionId/);

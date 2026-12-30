@@ -23,21 +23,33 @@ public enum DriveLogic {
 
     // MARK: words
 
-    public static let title = "Drive"
-    public static let trash = "Trash"
-    public static let storage = "Storage"
+    private static let en = OrbitL10n(.en)
+
+    public static func title(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.title) }
+    public static var title: String { title(OrbitL10n(.en)) }
+    public static func trash(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.trash) }
+    public static var trash: String { trash(OrbitL10n(.en)) }
+    public static func storage(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.storage) }
+    public static var storage: String { storage(OrbitL10n(.en)) }
     /// Rule 6: an agent wrote it and its session could not be checked — no link, since there is none to follow.
-    public static let uncheckedAgent = "An agent on Orbit Cloud"
-    public static let you = "You"
+    public static func uncheckedAgent(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.uncheckedAgent) }
+    public static var uncheckedAgent: String { uncheckedAgent(OrbitL10n(.en)) }
+    public static func you(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.you) }
+    public static var you: String { you(OrbitL10n(.en)) }
 
     /// "1 item", "18 items".
-    public static func items(_ n: Int) -> String { "\(n.formatted()) \(n == 1 ? "item" : "items")" }
+    public static func items(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Drive.itemCount, ["count": .number(n), "formatted": .text(l10n.formatNumber(Double(n)))])
+    }
 
     /// "1 file", "30 files".
-    public static func files(_ n: Int) -> String { "\(n.formatted()) \(n == 1 ? "file" : "files")" }
+    public static func files(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Drive.fileCount, ["count": .number(n), "formatted": .text(l10n.formatNumber(Double(n)))])
+    }
 
-    private static func plural(_ n: Int, _ one: String, _ many: String) -> String {
-        "\(n.formatted()) \(n == 1 ? one : many)"
+    /// "1 folder", "3 folders".
+    public static func folders(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Drive.folderCount, ["count": .number(n), "formatted": .text(l10n.formatNumber(Double(n)))])
     }
 
     // MARK: sizes and dates
@@ -67,11 +79,11 @@ public enum DriveLogic {
     public static func rate(_ bytesPerSecond: Double) -> String { "\(formatSize(Int(bytesPerSecond)))/s" }
 
     /// "under a minute left", "about 2 min left".
-    public static func timeLeft(bytesLeft: Int, rate: Double?) -> String? {
+    public static func timeLeft(bytesLeft: Int, rate: Double?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let rate, rate > 0 else { return nil }
         let seconds = Double(max(0, bytesLeft)) / rate
-        if seconds < 60 { return "under a minute left" }
-        return "about \(Int((seconds / 60).rounded())) min left"
+        if seconds < 60 { return l10n.t(OrbitL10n.Drive.timeLeftUnderMinute) }
+        return l10n.t(OrbitL10n.Drive.timeLeftMinutes, ["minutes": .number(Int((seconds / 60).rounded()))])
     }
 
     /// An ISO-8601 time as the server writes it, with or without fractional seconds.
@@ -79,9 +91,8 @@ public enum DriveLogic {
         RelativeTime.parse(iso)
     }
 
-    private static func format(_ date: Date, _ pattern: String, _ calendar: Calendar) -> String {
-        RelativeTime.formatDate(date, format: pattern, locale: "en_US_POSIX",
-                                calendar: calendar, timeZone: calendar.timeZone)
+    private static func formatDay(_ date: Date, sameYear: Bool, calendar: Calendar, l10n: OrbitL10n) -> String {
+        l10n.formatDate(date, template: sameYear ? "MMMd" : "yMMMd", timeZone: calendar.timeZone)
     }
 
     private enum Day { case today, yesterday, thisYear, earlier }
@@ -95,25 +106,25 @@ public enum DriveLogic {
     }
 
     /// The Modified column: "14:02" today, "Yesterday", "Nov 16" this year, "Nov 16, 2025" before.
-    public static func formatWhen(_ iso: String, now: Date = Date(), calendar: Calendar = .current) -> String {
+    public static func formatWhen(_ iso: String, now: Date = Date(), calendar: Calendar = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         guard let at = date(iso) else { return "" }
         switch day(at, now: now, calendar: calendar) {
-        case .today: return format(at, "HH:mm", calendar)
-        case .yesterday: return "Yesterday"
-        case .thisYear: return format(at, "MMM d", calendar)
-        case .earlier: return format(at, "MMM d, yyyy", calendar)
+        case .today: return l10n.formatDate(at, template: "Hm", timeZone: calendar.timeZone)
+        case .yesterday: return l10n.t(OrbitL10n.Drive.yesterday)
+        case .thisYear: return formatDay(at, sameYear: true, calendar: calendar, l10n: l10n)
+        case .earlier: return formatDay(at, sameYear: false, calendar: calendar, l10n: l10n)
         }
     }
 
     /// The inspector's Last written and a Trash group's time: "Today 14:02", "Yesterday 09:12", "Nov 16",
     /// "Nov 16, 2025".
-    public static func formatWhenLong(_ iso: String, now: Date = Date(), calendar: Calendar = .current) -> String {
+    public static func formatWhenLong(_ iso: String, now: Date = Date(), calendar: Calendar = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         guard let at = date(iso) else { return "" }
         switch day(at, now: now, calendar: calendar) {
-        case .today: return "Today \(format(at, "HH:mm", calendar))"
-        case .yesterday: return "Yesterday \(format(at, "HH:mm", calendar))"
-        case .thisYear: return format(at, "MMM d", calendar)
-        case .earlier: return format(at, "MMM d, yyyy", calendar)
+        case .today: return l10n.t(OrbitL10n.Drive.todayAt, ["time": .text(l10n.formatDate(at, template: "Hm", timeZone: calendar.timeZone))])
+        case .yesterday: return l10n.t(OrbitL10n.Drive.yesterdayAt, ["time": .text(l10n.formatDate(at, template: "Hm", timeZone: calendar.timeZone))])
+        case .thisYear: return formatDay(at, sameYear: true, calendar: calendar, l10n: l10n)
+        case .earlier: return formatDay(at, sameYear: false, calendar: calendar, l10n: l10n)
         }
     }
 
@@ -129,8 +140,8 @@ public enum DriveLogic {
     }
 
     /// A folder's name in the window's title: the drive's root is "Drive".
-    public static func folderTitle(_ folder: DriveEntry?) -> String {
-        guard let folder, folder.parentId != nil else { return title }
+    public static func folderTitle(_ folder: DriveEntry?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let folder, folder.parentId != nil else { return l10n.t(OrbitL10n.Drive.title) }
         return folder.name
     }
 
@@ -160,10 +171,11 @@ public enum DriveLogic {
     /// The web's title (DrivePage.tsx `crumbs`): "Drive" at the root; inside, "Drive" and each folder down to the one
     /// on show. Only "Drive" and the folder one up open, as there; the one up is "Drive" itself just under the root.
     /// `path` is the folder's own, `/a/b` (nil or `/` for the root).
-    public static func titleCrumbs(_ path: String?) -> [TitleCrumb] {
+    public static func titleCrumbs(_ path: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> [TitleCrumb] {
+        let rootName = l10n.t(OrbitL10n.Drive.title)
         let names = (path ?? "").split(separator: "/").map(String.init)
-        guard !names.isEmpty else { return [TitleCrumb(text: title, target: .none, current: true)] }
-        var crumbs = [TitleCrumb(text: title, target: .root, current: false)]
+        guard !names.isEmpty else { return [TitleCrumb(text: rootName, target: .none, current: true)] }
+        var crumbs = [TitleCrumb(text: rootName, target: .root, current: false)]
         for (i, name) in names.enumerated() {
             let last = i == names.count - 1
             crumbs.append(TitleCrumb(text: name, target: !last && i == names.count - 2 ? .parent : .none, current: last))
@@ -178,40 +190,41 @@ public enum DriveLogic {
     }
 
     /// "Orbit UI migration": the folder a path ends in; the drive's root (`/`) is "Drive".
-    public static func folderLabel(_ path: String) -> String {
-        path.split(separator: "/").last.map(String.init) ?? title
+    public static func folderLabel(_ path: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        path.split(separator: "/").last.map(String.init) ?? l10n.t(OrbitL10n.Drive.title)
     }
 
     /// A search result's folder: "Drive", "Drive/a/b".
-    public static func searchFolder(_ folderPath: String?) -> String {
-        guard let folderPath, folderPath != "/", !folderPath.isEmpty else { return title }
-        return "Drive" + (folderPath.hasPrefix("/") ? folderPath : "/" + folderPath)
+    public static func searchFolder(_ folderPath: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let rootName = l10n.t(OrbitL10n.Drive.title)
+        guard let folderPath, folderPath != "/", !folderPath.isEmpty else { return rootName }
+        return rootName + (folderPath.hasPrefix("/") ? folderPath : "/" + folderPath)
     }
 
     /// The Size column: a file's size, and a folder's count once it is known (the board's "9 items"), else "—".
-    public static func sizeColumn(_ entry: DriveEntry, folderCount: Int? = nil) -> String {
+    public static func sizeColumn(_ entry: DriveEntry, folderCount: Int? = nil, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         if entry.isFile { return formatSize(entry.sizeBytes) }
-        return folderCount.map(items) ?? "—"
+        return folderCount.map { items($0, l10n: l10n) } ?? "—"
     }
 
     // MARK: who wrote it (§3.6, rule 6)
 
     /// Who last wrote a file: "You"; "Agent in <session title>" where the session was checked (the row links to it);
     /// otherwise "An agent on Orbit Cloud". `sessionTitle` is the session's title once read, nil before.
-    public static func writerText(_ writer: DriveWriter, sessionTitle: String? = nil) -> String {
-        if writer.isOwner { return you }
-        guard writer.sessionId != nil else { return uncheckedAgent }
+    public static func writerText(_ writer: DriveWriter, sessionTitle: String? = nil, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if writer.isOwner { return l10n.t(OrbitL10n.Drive.you) }
+        guard writer.sessionId != nil else { return l10n.t(OrbitL10n.Drive.uncheckedAgent) }
         let title = sessionTitle.flatMap(firstLine)
-        return title.map { "Agent in \($0)" } ?? "Agent in a session"
+        return title.map { l10n.t(OrbitL10n.Drive.agentInSession, ["title": .text($0)]) } ?? l10n.t(OrbitL10n.Drive.agentInASession)
     }
 
     /// The list's Last written by cell, as the web's (`DriveWriterName glyph`): "You"; an agent glyph and the session's
     /// title where the session was checked (the cell opens it), "a session" before the title is read; otherwise "An agent
     /// on Orbit Cloud".
-    public static func writerCell(_ writer: DriveWriter, sessionTitle: String? = nil) -> (agentGlyph: Bool, text: String) {
-        if writer.isOwner { return (false, you) }
-        guard writer.sessionId != nil else { return (false, uncheckedAgent) }
-        return (true, sessionTitle.flatMap(firstLine) ?? "a session")
+    public static func writerCell(_ writer: DriveWriter, sessionTitle: String? = nil, l10n: OrbitL10n = OrbitL10n(.en)) -> (agentGlyph: Bool, text: String) {
+        if writer.isOwner { return (false, l10n.t(OrbitL10n.Drive.you)) }
+        guard writer.sessionId != nil else { return (false, l10n.t(OrbitL10n.Drive.uncheckedAgent)) }
+        return (true, sessionTitle.flatMap(firstLine) ?? l10n.t(OrbitL10n.Drive.aSession))
     }
 
     /// The folder tree's width in a Drive pane this wide: the web's 220 pane, its 196 where the window is 1500 or
@@ -301,31 +314,40 @@ public enum DriveLogic {
     public static func hasPreview(_ name: String) -> Bool { preview(name: name, size: 0) != .none }
 
     /// What the viewer says of a file with no preview, as the web's `NoPreviewPage`.
-    public static func noPreviewLine(_ entry: DriveEntry) -> String {
-        "\(formatSize(entry.sizeBytes)) · No preview for this kind of file"
+    public static func noPreviewLine(_ entry: DriveEntry, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Drive.viewerNoPreviewLine, ["size": .text(formatSize(entry.sizeBytes))])
     }
 
     /// The viewer's counter, as the web's: "3 / 6".
     public static func viewerCounter(index: Int, total: Int) -> String { "\(index + 1) / \(total)" }
 
     /// The line under the viewer's title, as the web's: size · who last wrote it · when.
-    public static func viewerMeta(_ entry: DriveEntry, writer: String, now: Date = Date()) -> String {
-        [formatSize(entry.sizeBytes), writer, formatWhen(modifiedAt(entry), now: now)].joined(separator: " · ")
+    public static func viewerMeta(_ entry: DriveEntry, writer: String, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        [formatSize(entry.sizeBytes), writer, formatWhen(modifiedAt(entry), now: now, l10n: l10n)].joined(separator: " · ")
     }
 
     /// Whether Apple's player opens this video at all; one that can't shows "can't play this video" with Open in….
     public static func playsHere(_ name: String) -> Bool { applePlays.contains(ext(name)) }
 
     /// The "can't play" card's words, for "iPhone", "iPad" or "This Mac".
-    public static func videoUnplayable(on device: String) -> String { "\(device) can't play this video" }
-    public static func videoUnplayableNote(_ name: String) -> String {
-        "It's \(ext(name) == "webm" ? "a WebM" : "an .\(ext(name))") file. Open it in a player app such as VLC or Infuse, or download it."
+    public static func videoUnplayable(on device: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Drive.videoUnplayableDevice, ["device": .text(device)])
     }
-    public static let videoFailed = "Couldn't load the video"
-    public static let videoFailedNote = "Try again, or open it in a player app such as VLC."
-    public static let openIn = "Open in…"
-    public static let tryAgain = "Try again"
-    public static func downloadSized(_ size: Int) -> String { "Download (\(formatSize(size)))" }
+    public static func videoUnplayableNote(_ name: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let kind = ext(name) == "webm" ? (l10n.language == .en ? "a WebM" : "WebM") : (l10n.language == .en ? "an .\(ext(name))" : ".\(ext(name))")
+        return l10n.t(OrbitL10n.Drive.videoUnplayableDeviceNote, ["kind": .text(kind)])
+    }
+    public static func videoFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.videoFailed) }
+    public static var videoFailed: String { videoFailed(OrbitL10n(.en)) }
+    public static func videoFailedNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.videoFailedAppNote) }
+    public static var videoFailedNote: String { videoFailedNote(OrbitL10n(.en)) }
+    public static func openIn(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.openIn) }
+    public static var openIn: String { openIn(OrbitL10n(.en)) }
+    public static func tryAgain(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.tryAgain) }
+    public static var tryAgain: String { tryAgain(OrbitL10n(.en)) }
+    public static func downloadSized(_ size: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Drive.downloadSized, ["size": .text(formatSize(size))])
+    }
     private static let texts: Set<String> = Set(
         ("txt text log csv tsv json jsonl ndjson yaml yml toml ini cfg conf env properties xml sql sh bash zsh ps1 " +
          "py rb go rs ts tsx js jsx mjs cjs css scss less swift kt kts java c h cc cpp hpp cs php lua r pl " +
@@ -437,23 +459,26 @@ public enum DriveLogic {
     // MARK: a file's share and versions
 
     /// The Shared row: the link pins this version, or an earlier one.
-    public static func sharedLine(_ link: DriveShareLink) -> String {
-        link.root.pinnedIsCurrent ? "This version" : "An earlier version"
+    public static func sharedLine(_ link: DriveShareLink, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(link.root.pinnedIsCurrent ? OrbitL10n.Drive.sharedThisVersion : OrbitL10n.Drive.sharedEarlierVersion)
     }
 
-    public static let restoredAsCurrent = "Restored as the current version"
-    public static let restoredAsCopy = "Restored as a copy"
+    public static func restoredAsCurrent(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.restoredAsCurrent) }
+    public static var restoredAsCurrent: String { restoredAsCurrent(OrbitL10n(.en)) }
+    public static func restoredAsCopy(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.restoredAsCopy) }
+    public static var restoredAsCopy: String { restoredAsCopy(OrbitL10n(.en)) }
 
     // MARK: rename, new folder, move
 
-    public static let newFolderName = "New folder"
+    public static func newFolderName(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.newFolder) }
+    public static var newFolderName: String { newFolderName(OrbitL10n(.en)) }
 
     /// A name the server will take: not empty, no slash, not "." or "..". Nil when it is fine, else why not.
-    public static func nameProblem(_ name: String) -> String? {
+    public static func nameProblem(_ name: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty { return "A name can't be empty." }
-        if trimmed.contains("/") { return "A name can't contain “/”." }
-        if trimmed == "." || trimmed == ".." { return "That name is taken by the system." }
+        if trimmed.isEmpty { return l10n.t(OrbitL10n.Drive.nameEmpty) }
+        if trimmed.contains("/") { return l10n.t(OrbitL10n.Drive.nameSlash) }
+        if trimmed == "." || trimmed == ".." { return l10n.t(OrbitL10n.Drive.nameSystem) }
         return nil
     }
 
@@ -466,9 +491,12 @@ public enum DriveLogic {
     }
 
     /// The toast after a move.
-    public static func moved(_ name: String, to folder: String) -> String { "Moved \(name) to \(folder)" }
+    public static func moved(_ name: String, to folder: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Drive.movedNameTo, ["name": .text(name), "folder": .text(folder)])
+    }
 
-    public static let movedToTrash = "Moved to Trash"
+    public static func movedToTrash(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.movedToTrash) }
+    public static var movedToTrash: String { movedToTrash(OrbitL10n(.en)) }
 
     // MARK: share (D18, §9)
 
@@ -477,22 +505,33 @@ public enum DriveLogic {
         kind.prefix(1).uppercased() + kind.dropFirst()
     }
 
-    public static func shareTitle(_ name: String) -> String { "Share a link to “\(name)”?" }
-    public static let shareDescription = "Anyone with the link can view and download this one file without signing in."
-    public static let shareVersionNote =
-        "The link shows the version you share; a later change is shared only when you share that version."
-    public static let secretsHeading = "This file looks like it holds secrets"
-    public static let secretsFoot = "Anyone with the link could read them. You can still share it."
-    public static let shareAnyway = "Share Anyway"
-    public static let checking = "Checking the file for secrets…"
-    public static let making = "Making the link…"
-    public static let stopSharing = "Stop Sharing"
-    public static let copyLink = "Copy"
-    public static let linkCopied = "Link copied"
+    public static func shareTitle(_ name: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Drive.shareDialogTitleQuestion, ["name": .text(name)])
+    }
+    public static func shareDescription(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.shareDescription) }
+    public static var shareDescription: String { shareDescription(OrbitL10n(.en)) }
+    public static func shareVersionNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.shareVersionNote) }
+    public static var shareVersionNote: String { shareVersionNote(OrbitL10n(.en)) }
+    public static func secretsHeading(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.shareSecretsHeading) }
+    public static var secretsHeading: String { secretsHeading(OrbitL10n(.en)) }
+    public static func secretsFoot(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.shareSecretsFoot) }
+    public static var secretsFoot: String { secretsFoot(OrbitL10n(.en)) }
+    public static func shareAnyway(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.shareAnywayTitleCase) }
+    public static var shareAnyway: String { shareAnyway(OrbitL10n(.en)) }
+    public static func checking(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.shareChecking) }
+    public static var checking: String { checking(OrbitL10n(.en)) }
+    public static func making(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.shareMaking) }
+    public static var making: String { making(OrbitL10n(.en)) }
+    public static func stopSharing(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.stopSharingTitleCase) }
+    public static var stopSharing: String { stopSharing(OrbitL10n(.en)) }
+    public static func copyLink(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.copyLink) }
+    public static var copyLink: String { copyLink(OrbitL10n(.en)) }
+    public static func linkCopied(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.linkCopied) }
+    public static var linkCopied: String { linkCopied(OrbitL10n(.en)) }
 
     /// Said whenever the scan stopped before the end of the file (25 MiB or 20 s).
-    public static func partialNote(_ checkedBytes: Int) -> String {
-        "Only the first \(formatSize(checkedBytes)) of this file was checked for secrets."
+    public static func partialNote(_ checkedBytes: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Drive.sharePartialNote, ["size": .text(formatSize(checkedBytes))])
     }
 
     /// `<baseURL>/s/<token>`, the address a visitor opens.
@@ -503,47 +542,62 @@ public enum DriveLogic {
     // MARK: Trash (D6, D11, D17, rule 3)
 
     /// A group's heading: the folder it was deleted from.
-    public static func groupTitle(_ group: DriveTrashGroup) -> String { folderLabel(group.folderPath) }
+    public static func groupTitle(_ group: DriveTrashGroup, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        folderLabel(group.folderPath, l10n: l10n)
+    }
 
     /// The line under a group's heading: "Today 14:20 · an agent on Orbit Cloud · 18 items", "Today 09:12 · earlier
     /// version". `writer` is the actor's name as `writerText` says it.
     public static func groupSubtitle(_ group: DriveTrashGroup, writer: String, now: Date = Date(),
-                                     calendar: Calendar = .current) -> String {
-        let when = formatWhenLong(group.createdAt, now: now, calendar: calendar)
-        if group.version != nil { return "\(when) · earlier version" }
-        let who = writer == you || writer == uncheckedAgent ? writer.prefix(1).lowercased() + writer.dropFirst() : writer
-        return "\(when) · \(who) · \(items(group.itemCount))"
+                                     calendar: Calendar = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let when = formatWhenLong(group.createdAt, now: now, calendar: calendar, l10n: l10n)
+        if group.version != nil { return "\(when) · \(l10n.t(OrbitL10n.Drive.earlierVersionLower))" }
+        let who = writer == l10n.t(OrbitL10n.Drive.you) ? l10n.t(OrbitL10n.Drive.youLower)
+            : writer == l10n.t(OrbitL10n.Drive.uncheckedAgent) ? l10n.t(OrbitL10n.Drive.uncheckedAgentLower)
+            : writer
+        return "\(when) · \(who) · \(items(group.itemCount, l10n: l10n))"
     }
 
     /// The Trash header: "23 items · 2.6 GB".
-    public static func trashSummary(_ groups: [DriveTrashGroup], size: (Int) -> String = formatSize) -> String {
+    public static func trashSummary(_ groups: [DriveTrashGroup], size: (Int) -> String = formatSize, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let count = groups.reduce(0) { $0 + $1.itemCount }
         let bytes = groups.reduce(0) { $0 + $1.sizeBytes }
-        return "\(items(count)) · \(size(bytes))"
+        return "\(items(count, l10n: l10n)) · \(size(bytes))"
     }
 
-    public static let trashEmpty = "Trash is empty."
-    public static let trashFoot = "Only you see Trash; agents do not. Everything here counts toward Storage until you empty it. " +
-        "A restore whose name is taken gets a suffix."
-    public static let endsAShareLink = "This ends a share link."
+    public static func trashEmpty(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.trashEmptyPeriod) }
+    public static var trashEmpty: String { trashEmpty(OrbitL10n(.en)) }
+    public static func trashFoot(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.trashFoot) }
+    public static var trashFoot: String { trashFoot(OrbitL10n(.en)) }
+    public static func endsAShareLink(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.endsAShareLink) }
+    public static var endsAShareLink: String { endsAShareLink(OrbitL10n(.en)) }
 
     /// The question before deleting a group for good.
-    public static func deleteForGoodMessage(_ group: DriveTrashGroup) -> String {
-        let what = group.version.map { "This earlier version of \($0.entry.name) is deleted for good." }
-            ?? "\(items(group.itemCount)) from \(folderLabel(group.folderPath)) are deleted for good."
-        return "\(what) This can't be undone."
+    public static func deleteForGoodMessage(_ group: DriveTrashGroup, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let what = group.version.map { l10n.t(OrbitL10n.Drive.deleteVersionMessage, ["name": .text($0.entry.name)]) }
+            ?? l10n.t(OrbitL10n.Drive.deleteGroupMessage, [
+                "items": .text(items(group.itemCount, l10n: l10n)),
+                "folder": .text(folderLabel(group.folderPath, l10n: l10n)),
+            ])
+        return "\(what) \(l10n.t(OrbitL10n.Drive.cantBeUndone))"
     }
 
-    /// The question before Empty Trash, its size in the units of the page that asks.
-    public static func emptyTrashMessage(_ groups: [DriveTrashGroup], size: (Int) -> String = formatSize) -> String {
+    /// The question before Empty Trash.
+    public static func emptyTrashMessage(_ groups: [DriveTrashGroup], size: (Int) -> String = formatSize, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let count = groups.reduce(0) { $0 + $1.itemCount }
         let bytes = groups.reduce(0) { $0 + $1.sizeBytes }
-        return "\(items(count)) (\(size(bytes))) are deleted for good. This can't be undone."
+        return l10n.t(OrbitL10n.Drive.emptyTrashMessage, [
+            "items": .text(items(count, l10n: l10n)),
+            "size": .text(size(bytes)),
+        ])
     }
 
     /// The toast after a restore: "Restored 18 items" / "Restored brief.md", with where to.
-    public static func restored(_ what: String, group: DriveTrashGroup) -> String {
-        "Restored \(what) to \(folderLabel(group.folderPath))"
+    public static func restored(_ what: String, group: DriveTrashGroup, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Drive.restoredWhatTo, [
+            "what": .text(what),
+            "folder": .text(folderLabel(group.folderPath, l10n: l10n)),
+        ])
     }
 
     /// Whether deleting a group for good ends a file's link (§9). A shared file in Trash has a paused link;
@@ -578,36 +632,45 @@ public enum DriveLogic {
             : "\(Int(tenths) / 10).\(Int(tenths) % 10) \(units[unit])"
     }
 
-    /// The legend under the bar: "Files 10.9 GiB", "Trash 1.3 GiB". Older versions live in Trash.
-    public static func storageLegend(_ usage: DriveUsage) -> [String] {
-        ["Files \(filesSize(usage))", "Trash \(storageSize(usage.trashBytes))"]
+    /// The legend under the bar: "Files 10.9 GiB", "Trash 1.3 GiB", "Other 6.2 GiB". Older versions live in Trash.
+    public static func storageLegend(_ usage: DriveUsage, l10n: OrbitL10n = OrbitL10n(.en)) -> [String] {
+        [
+            l10n.t(OrbitL10n.Settings.storageLegendFilesShort, ["size": .text(filesSize(usage))]),
+            l10n.t(OrbitL10n.Settings.storageLegendTrash, ["size": .text(storageSize(usage.trashBytes))]),
+        ]
     }
 
     /// When the Drive's figures cannot be read and there are none to keep showing.
-    public static let storageReadFailed = "Couldn't read storage"
-    public static let retry = "Retry"
+    public static var storageReadFailed: String { OrbitL10n(.en).t(OrbitL10n.Settings.storageReadFailed) }
+    public static var retry: String { OrbitL10n(.en).t(OrbitL10n.Common.retry) }
 
     /// What is said beside the total (docs/mocks/drive-usage-states): "Updating…" while the figure is `stale`,
     /// "as of 14:02" (with the day when it is not today) once it is over 10 minutes old, or when a refresh failed and
     /// it is being kept; both on one line; nil otherwise.
     public static func storageFreshness(_ usage: DriveUsage, now: Date, refreshFailed: Bool = false,
-                                        calendar: Calendar = .current) -> String? {
+                                        calendar: Calendar = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         var parts: [String] = []
         if let asOf = usage.asOf, refreshFailed || now.timeIntervalSince(asOf) > 10 * 60 {
-            let pattern = calendar.isDate(asOf, inSameDayAs: now) ? "HH:mm" : "MMM d, HH:mm"
-            parts.append("as of \(format(asOf, pattern, calendar))")
+            let whenText: String
+            let time = l10n.formatDate(asOf, template: "Hm", timeZone: calendar.timeZone)
+            if calendar.isDate(asOf, inSameDayAs: now) {
+                whenText = time
+            } else {
+                whenText = "\(l10n.formatDate(asOf, template: "MMMd", timeZone: calendar.timeZone)), \(time)"
+            }
+            parts.append(l10n.t(OrbitL10n.Settings.storageAsOf, ["when": .text(whenText)]))
         }
-        if usage.stale == true { parts.append("Updating…") }
+        if usage.stale == true { parts.append(l10n.t(OrbitL10n.Settings.storageUpdating)) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     /// What the drive's store says when it is nearly full, or nil.
-    public static func storeWarning(_ usage: DriveUsage) -> String? {
+    public static func storeWarning(_ usage: DriveUsage, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard usage.nearQuota == true, let used = usage.storeUsedBytes, let quota = usage.storeQuotaBytes, quota > 0 else {
             return nil
         }
-        if used >= quota { return "The drive's storage is full. Ask the operator to raise the limit." }
-        return "Drive storage is \(used * 100 / quota)% full. Uploads stop at 100%. Ask the operator to raise the limit."
+        if used >= quota { return l10n.t(OrbitL10n.Settings.storageStoreFull) }
+        return l10n.t(OrbitL10n.Settings.storageStoreNear, ["percent": .number(used * 100 / quota)])
     }
 
     /// The account's Drive against its quota (docs/mocks/drive-account-quota/02-storage): the figures, how full the bar is,
@@ -627,24 +690,28 @@ public enum DriveLogic {
     }
 
     /// The Drive's quota state, nil when the account has no Drive quota.
-    public static func driveQuota(_ usage: DriveUsage) -> DriveQuotaState? {
+    public static func driveQuota(_ usage: DriveUsage, l10n: OrbitL10n = OrbitL10n(.en)) -> DriveQuotaState? {
         guard let limit = usage.quotaBytes, limit > 0 else { return nil }
         let percent = usage.driveBytes * 100 / limit
-        let value = "\(storageSize(usage.driveBytes)) of \(storageSize(limit))"
+        let limitText = storageSize(limit)
+        let value = storageSize(usage.driveBytes) + l10n.t(OrbitL10n.Settings.storageOfLimit, ["limit": .text(limitText)])
         if usage.driveBytes >= limit {
-            return DriveQuotaState(level: .full, fraction: 1, value: value, tag: "Full",
-                note: "New uploads are refused until the Drive is under \(storageSize(limit)). Empty Trash or delete files to make room, or ask your administrator for a larger quota.")
+            return DriveQuotaState(level: .full, fraction: 1, value: value, tag: l10n.t(OrbitL10n.Settings.storageFull),
+                note: l10n.t(OrbitL10n.Settings.storageNoteFull, ["limit": .text(limitText)]))
         }
         if percent >= 90 {
-            let room = usage.trashBytes > 0 ? " Emptying Trash makes \(storageSize(usage.trashBytes)) of room." : ""
+            let note = usage.trashBytes > 0
+                ? l10n.t(OrbitL10n.Settings.storageNoteNearWithTrash, ["limit": .text(limitText), "trash": .text(storageSize(usage.trashBytes))])
+                : l10n.t(OrbitL10n.Settings.storageNoteNear, ["limit": .text(limitText)])
             return DriveQuotaState(level: .near, fraction: Double(usage.driveBytes) / Double(limit), value: value, tag: "\(percent)%",
-                note: "Uploads stop at \(storageSize(limit)).\(room)")
+                note: note)
         }
         return DriveQuotaState(level: .under, fraction: Double(usage.driveBytes) / Double(limit), value: value, tag: nil, note: nil)
     }
 
-    public static let drive = "Drive"
-    public static let everythingElse = "Everything else"
+    public static func drive(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.storageDrive) }
+    public static var drive: String { drive(OrbitL10n(.en)) }
+    public static var everythingElse: String { OrbitL10n(.en).t(OrbitL10n.Settings.storageEverythingElse) }
 
     // MARK: uploads popover (board 03-mac frame 4, 01-ios frames 16-18)
 
@@ -674,19 +741,27 @@ public enum DriveLogic {
 
     /// The popover's heading: "Uploading 2 of 3 · 410 MB of 1.7 GB", or once all are in "Uploaded 3 files",
     /// "Synced 1 folder", "Finished 3 of 3".
-    public static func trayTitle(_ uploads: [DriveUploadItem], _ syncs: [DriveSync]) -> String {
+    public static func trayTitle(_ uploads: [DriveUploadItem], _ syncs: [DriveSync], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let totals = trayTotals(uploads, syncs)
         if totals.allFinished {
-            if uploads.isEmpty { return "Synced \(plural(syncs.count, "folder", "folders"))" }
-            if syncs.isEmpty { return "Uploaded \(files(totals.finished))" }
-            return "Finished \(totals.finished) of \(totals.count)"
+            if uploads.isEmpty { return l10n.t(OrbitL10n.Drive.traySyncedFolders, ["folders": .text(folders(syncs.count, l10n: l10n))]) }
+            if syncs.isEmpty { return l10n.t(OrbitL10n.Drive.trayUploadedFiles, ["files": .text(files(totals.finished, l10n: l10n))]) }
+            return l10n.t(OrbitL10n.Drive.trayFinishedOf, ["done": .number(totals.finished), "total": .number(totals.count)])
         }
-        let position = "Uploading \(min(totals.finished + 1, totals.count)) of \(totals.count)"
+        let position = l10n.t(OrbitL10n.Drive.trayUploadingOf, [
+            "current": .number(min(totals.finished + 1, totals.count)),
+            "total": .number(totals.count),
+        ])
         guard totals.totalBytes > 0 else { return position }
-        return "\(position) · \(formatSize(totals.sentBytes)) of \(formatSize(totals.totalBytes))"
+        let bytes = l10n.t(OrbitL10n.Drive.bytesOf, [
+            "sent": .text(formatSize(totals.sentBytes)),
+            "total": .text(formatSize(totals.totalBytes)),
+        ])
+        return "\(position) · \(bytes)"
     }
 
-    public static let clearFinished = "Clear Finished"
+    public static func clearFinished(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.clearFinishedTitleCase) }
+    public static var clearFinished: String { clearFinished(OrbitL10n(.en)) }
 
     /// Where an upload goes, after its arrow: the folder of a dropped folder's file, else the folder it was dropped on.
     public static func uploadDestination(_ upload: DriveUploadItem) -> String {
@@ -697,21 +772,29 @@ public enum DriveLogic {
     }
 
     /// The line under an upload's bar: what it is doing.
-    public static func uploadStatus(_ upload: DriveUploadItem) -> String {
-        let sent = "\(formatSize(upload.sentBytes)) of \(formatSize(upload.size))"
+    public static func uploadStatus(_ upload: DriveUploadItem, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let sent = l10n.t(OrbitL10n.Drive.bytesOf, [
+            "sent": .text(formatSize(upload.sentBytes)),
+            "total": .text(formatSize(upload.size)),
+        ])
         switch upload.state {
         case .queued:
-            return "Waiting · \(formatSize(upload.size))"
+            return l10n.t(OrbitL10n.Drive.uploadStatusWaiting, ["size": .text(formatSize(upload.size))])
         case .uploading:
-            return [sent, upload.rate.map(rate), timeLeft(bytesLeft: upload.size - upload.sentBytes, rate: upload.rate)]
+            return [sent, upload.rate.map(rate), timeLeft(bytesLeft: upload.size - upload.sentBytes, rate: upload.rate, l10n: l10n)]
                 .compactMap { $0 }.joined(separator: " · ")
         case .paused:
-            if upload.error != nil { return "Connection lost. \(sent) is kept; it goes on from there." }
-            return "Paused · \(upload.percent)%"
+            if upload.error != nil {
+                return l10n.t(OrbitL10n.Drive.uploadStatusConnectionLostKept, [
+                    "sent": .text(formatSize(upload.sentBytes)),
+                    "total": .text(formatSize(upload.size)),
+                ])
+            }
+            return l10n.t(OrbitL10n.Drive.uploadStatusPaused, ["percent": .number(upload.percent)])
         case .failed:
-            return upload.error ?? "Couldn't upload"
+            return upload.error ?? l10n.t(OrbitL10n.Drive.uploadStatusFailed)
         case .done:
-            return "Uploaded · \(formatSize(upload.size))"
+            return l10n.t(OrbitL10n.Drive.uploadStatusUploadedSize, ["size": .text(formatSize(upload.size))])
         }
     }
 
@@ -720,7 +803,8 @@ public enum DriveLogic {
         ("\(sync.sourceName)/", String(sync.destPath.drop { $0 == "/" }))
     }
 
-    public static let agentSync = "Agent sync"
+    public static func agentSync(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.agentSync) }
+    public static var agentSync: String { agentSync(OrbitL10n(.en)) }
 
     /// A sync's bar, 0…1; nil while it is still counting files.
     public static func syncFraction(_ sync: DriveSync) -> Double? {
@@ -736,26 +820,42 @@ public enum DriveLogic {
 
     /// The line under a sync's bar, or its whole outcome once it ended. `rate` is the bytes a second between the last
     /// two reads. A sync with failures ends in "Details…", which the row draws as a link after this text.
-    public static func syncStatus(_ sync: DriveSync, rate: Double? = nil) -> String {
+    public static func syncStatus(_ sync: DriveSync, rate: Double? = nil, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch sync.status {
         case "CHECKING":
-            return "Checking files… \(sync.filesSeen.formatted()) so far"
+            return l10n.t(OrbitL10n.Drive.syncChecking, ["seen": .text(l10n.formatNumber(Double(sync.filesSeen)))])
         case "UPLOADING":
-            let left = sync.bytesTotal.flatMap { timeLeft(bytesLeft: $0 - sync.bytesSent, rate: rate) }
-            return ["\(sync.filesDone.formatted()) of \((sync.filesTotal ?? 0).formatted()) files · " +
-                    "\(formatSize(sync.bytesSent)) of \(formatSize(sync.bytesTotal ?? 0))",
-                    rate.map(Self.rate), left].compactMap { $0 }.joined(separator: " · ")
+            let left = sync.bytesTotal.flatMap { timeLeft(bytesLeft: $0 - sync.bytesSent, rate: rate, l10n: l10n) }
+            let filesPart = l10n.t(OrbitL10n.Drive.syncFilesOf, [
+                "done": .text(l10n.formatNumber(Double(sync.filesDone))),
+                "total": .text(l10n.formatNumber(Double(sync.filesTotal ?? 0))),
+            ])
+            let bytesPart = l10n.t(OrbitL10n.Drive.bytesOf, [
+                "sent": .text(formatSize(sync.bytesSent)),
+                "total": .text(formatSize(sync.bytesTotal ?? 0)),
+            ])
+            return ["\(filesPart) · \(bytesPart)", rate.map(Self.rate), left].compactMap { $0 }.joined(separator: " · ")
         case "DONE":
-            let trashed = sync.filesDeleted > 0 ? " · \(sync.filesDeleted.formatted()) moved to Trash" : ""
+            let trashed = sync.filesDeleted > 0
+                ? " · " + l10n.t(OrbitL10n.Drive.syncMovedToTrash, ["count": .text(l10n.formatNumber(Double(sync.filesDeleted)))])
+                : ""
             if sync.failedCount > 0 {
-                return "Synced \(files(sync.filesDone)) · \(sync.failedCount.formatted()) failed\(trashed)"
+                let synced = l10n.t(OrbitL10n.Drive.syncSyncedFiles, ["files": .text(files(sync.filesDone, l10n: l10n))])
+                let failed = l10n.t(OrbitL10n.Drive.syncFailedCount, ["count": .text(l10n.formatNumber(Double(sync.failedCount)))])
+                return "\(synced) · \(failed)\(trashed)"
             }
-            if sync.filesDone == 0 { return "Already up to date · \(files(sync.filesSame))\(trashed)" }
-            return "Synced \(files(sync.filesDone)) · \(formatSize(sync.bytesSent))\(trashed)"
+            if sync.filesDone == 0 {
+                return "\(l10n.t(OrbitL10n.Drive.syncAlreadyUpToDate)) · \(files(sync.filesSame, l10n: l10n))\(trashed)"
+            }
+            let synced = l10n.t(OrbitL10n.Drive.syncSyncedFiles, ["files": .text(files(sync.filesDone, l10n: l10n))])
+            return "\(synced) · \(formatSize(sync.bytesSent))\(trashed)"
         case "FAILED":
-            return sync.error ?? "Couldn't sync"
+            return sync.error ?? l10n.t(OrbitL10n.Drive.syncCouldntSync)
         case "STOPPED":
-            return "Stopped · \(sync.filesDone.formatted()) of \(sync.filesTotal.map { $0.formatted() } ?? "?") files synced"
+            return l10n.t(OrbitL10n.Drive.syncStoppedSummary, [
+                "done": .text(l10n.formatNumber(Double(sync.filesDone))),
+                "total": .text(sync.filesTotal.map { l10n.formatNumber(Double($0)) } ?? "?"),
+            ])
         default:
             return sync.status.capitalized
         }
@@ -772,21 +872,35 @@ public enum DriveLogic {
     /// The Details sheet's heading and summary for a sync's failures.
     public static func syncDetailsTitle(_ sync: DriveSync) -> String { "\(sync.sourceName)/ → \(sync.destPath)" }
 
-    public static func syncDetailsSummary(_ sync: DriveSync, now: Date = Date(), calendar: Calendar = .current) -> String {
-        let at = format(date(sync.endedAt ?? sync.updatedAt) ?? now, "HH:mm", calendar)
-        var text = "Synced \(files(sync.filesDone))"
-        if let session = sync.session { text += " from \(session.title)" }
-        text += " at \(at). "
-        if sync.failedCount > 0 { text += "\(files(sync.failedCount)) didn't upload. " }
-        return text + "Ask the agent to run the sync again; it only sends what's still missing."
+    public static func syncDetailsSummary(_ sync: DriveSync, now: Date = Date(), calendar: Calendar = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let at = l10n.formatDate(date(sync.endedAt ?? sync.updatedAt) ?? now, template: "Hm", timeZone: calendar.timeZone)
+        var text: String
+        if let session = sync.session {
+            text = l10n.t(OrbitL10n.Drive.syncDetailsFromSession, [
+                "files": .text(files(sync.filesDone, l10n: l10n)),
+                "session": .text(session.title),
+                "time": .text(at),
+            ])
+        } else {
+            text = l10n.t(OrbitL10n.Drive.syncDetailsBase, [
+                "files": .text(files(sync.filesDone, l10n: l10n)),
+                "time": .text(at),
+            ])
+        }
+        if sync.failedCount > 0 {
+            text += " " + l10n.t(OrbitL10n.Drive.syncDetailsFailed, ["files": .text(files(sync.failedCount, l10n: l10n))])
+        }
+        return text + " " + l10n.t(OrbitL10n.Drive.syncDetailsRetryAdvice)
     }
 
     /// "and 12 more", when the server listed fewer failures than it counted.
-    public static func syncMoreFailures(_ sync: DriveSync) -> String? {
+    public static func syncMoreFailures(_ sync: DriveSync, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         let more = sync.failedCount - sync.failed.count
-        return more > 0 ? "and \(more.formatted()) more" : nil
+        return more > 0 ? l10n.t(OrbitL10n.Drive.syncMoreFailures, ["count": .text(l10n.formatNumber(Double(more)))]) : nil
     }
 
     /// "Open Datasets": the button that opens the folder a sync wrote to.
-    public static func openFolder(_ sync: DriveSync) -> String { "Open \(folderLabel(sync.destPath))" }
+    public static func openFolder(_ sync: DriveSync, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Drive.syncOpenNamedFolder, ["folder": .text(folderLabel(sync.destPath, l10n: l10n))])
+    }
 }

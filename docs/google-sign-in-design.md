@@ -169,7 +169,7 @@ model UserIdentity {                 // user_identity
 }
 
 model OAuthLoginFlow {               // oauth_login_flow：短命，兑换即删
-  // id, provider, intent ('LOGIN' | 'LINK'), client ('WEB' | 'NATIVE'),
+  // id, provider, intent ('LOGIN' | 'LINK' | 'PASSWORD'), client ('WEB' | 'NATIVE'),
   // stateHash @unique, bindingHash, nonce, providerCodeVerifier, clientChallenge, clientState?,
   // linkUserId? (→ User，Cascade), status ('PENDING' | 'AUTHENTICATED'), claims Json?,
   // ticketHash? @unique, ticketExpiresAt?, expiresAt (@@index), createdAt
@@ -232,7 +232,14 @@ model OAuthLoginFlow {               // oauth_login_flow：短命，兑换即删
 
 - 开放注册建出的账号都没有密码。管理员也可以手动建：`POST /api/admin/users {email, name?, passwordless: true}`，
   不生成密码；与 `force` 同用时报错，不会把已有密码抹掉。
-- 这种账号的个人资料页不显示「Change password」，改为说明它用 Google 登录。要给它密码，管理员「重置密码」即可。
+- 这种账号的个人资料页不显示「Change password」，改为「Set password」：本人先在 Google 重新确认身份，再设第一个密码。
+  只有登录会话不够，否则拿到会话的人可以给账号设密码、长期占住它。流程与 5.3 的关联相同，intent 为 `PASSWORD`：
+  `POST /api/auth/google/password {codeChallenge}` → Google → `/settings/profile?google_password_ticket=T`（失败为
+  `google_password_error=CODE`）→ `POST /api/auth/google/password/confirm {ticket, codeVerifier, newPassword}`。
+  - 回调时 Google 的 `sub` 必须是该账号已关联的那个，否则 `GOOGLE_ACCOUNT_MISMATCH`。票据留 10 分钟（人要想密码、输密码）。
+  - 写入是一条带条件的 UPDATE：仍无密码、且该 Google 账号仍关联着；期间已有密码 → `PASSWORD_ALREADY_SET`，不覆盖。
+  - `prompt=select_account` 只保证用户在 Google 亲手选一次账号；浏览器里已登录 Google 时，Google 未必再要密码。
+- Google 登录已关闭、或账号没有关联 Google（只用 Apple）时不提供，仍由管理员「重置密码」给它密码。
 
 ### 5.5 停用账号与会话
 
@@ -288,6 +295,7 @@ model OAuthLoginFlow {               // oauth_login_flow：短命，兑换即删
 | `POST /api/auth/google/exchange` | 公开（票据 + verifier 即凭证） | 4.3，返回同 `POST /auth/login` |
 | `POST /api/auth/google/link` | LOGIN | 5.3 |
 | `POST /api/auth/google/link/confirm` | LOGIN | 5.3 |
+| `POST /api/auth/google/password`、`POST /api/auth/google/password/confirm` | LOGIN | 5.4 |
 | `DELETE /api/auth/google/link` | LOGIN | 5.3 |
 | `GET /api/users/me` | LOGIN | 新增 `signInMethods: {password: boolean, google: {email} \| null}` |
 | `GET /api/admin/users` | ADMIN | 每行新增 `signInMethods`、`disabledAt` |
@@ -370,7 +378,7 @@ model SignInProvider {               // sign_in_provider，每个提供方一行
 - 设备流不用改：`/enroll?code=` → 未登录 → `/login?next=…` → Google → 回到 `/login` → 按 sessionStorage 里的
   `next` 回到 `/enroll?code=…`。`/login` 已在 `BootGate` 的放行表里，不新增路由。
 - `ProfilePage`：新增「Sign-in methods」卡片——密码（有 / 无）、Google（已关联邮箱 + Disconnect，或 Connect Google）；
-  无密码账号隐藏「Change password」。
+  无密码账号把「Change password」换成「Set password」（5.4）。
 - `AdminUsersPage`：列表标出登录方式、开户时间和停用状态；新建对话框加「Google sign-in only」；每行加
   「Disable / Enable」与「Unlink Google」。
 - 管理区「Sign-in」设置（7.1），只对 ADMIN 显示，入口与用户管理并列。

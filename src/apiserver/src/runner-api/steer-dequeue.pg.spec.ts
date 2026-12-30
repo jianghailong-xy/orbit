@@ -103,8 +103,15 @@ before(async () => {
   // with the turn it hands out, NULL on every case here, as on every turn outside a Drive chat.
   // `schedule_context` is the view a Scheduled page chat message carried (migration 2248): the claim and the resend
   // read return it with the turn, NULL on every case here, as on every turn outside the Scheduled page's chat.
+  // `quoted_message` is the start of the message a Feishu reply was made to (migration 2378): the claim and the resend
+  // read return it with the turn so delivery can name it after the words. It is NULL on every case here.
   // `by_person` says a person sent the turn (migration 1490): the claim returns it, so that delivery expands the
   // sessions and projects the owner names in their own words (tasks/reference-expansion.ts), false on every case here.
+  // `sent_by_id` is the member who sent the turn, `requested_by_id` and `responsible_id` the session's people (migration
+  // 2360): a message joins a starting turn only when it is of the one that turn answers (sessions/join-starting-turn.ts).
+  // The requester is the owner, as the database has it on a personal account's row, and the rest NULL on every case here.
+  // The runner's `owner_id` is compared with the session's: a runner takes its own account's work, and a team's only once
+  // it is added there (`added_runner`, runners/added-runner.ts). One account on every case here but the last, so no row in it.
   // `turn_state` is where the session's turn stands for the runner (migration 1611): the lock and the inbox predicate
   // read it in place of `status` (task T8), IN_FLIGHT on every case here. The lock reads the word through the
   // projector's SQL twin (session_legacy_status, migration 1671, from the migrated public schema), so the row carries
@@ -112,6 +119,7 @@ before(async () => {
   // `status`: since deploy D3 nothing here reads or writes it (task T14).
   await client.query(`
     DROP TABLE IF EXISTS steer_dequeue_test."runner";
+    DROP TABLE IF EXISTS steer_dequeue_test."added_runner";
     DROP TABLE IF EXISTS steer_dequeue_test."dispatch_pause";
     DROP TABLE IF EXISTS steer_dequeue_test."session_permission_mode_change";
     DROP TABLE IF EXISTS steer_dequeue_test."conversation_turn";
@@ -119,9 +127,16 @@ before(async () => {
     DROP TABLE IF EXISTS steer_dequeue_test."session";
     CREATE TABLE steer_dequeue_test."runner" (
       id uuid PRIMARY KEY,
+      owner_id uuid,
       claude_account_swap_status text,
       account_pauses jsonb,
       default_removed text[] NOT NULL DEFAULT '{}'
+    );
+    CREATE TABLE steer_dequeue_test."added_runner" (
+      runner_id uuid NOT NULL,
+      account_id uuid NOT NULL,
+      person_id uuid NOT NULL,
+      opened boolean NOT NULL
     );
     CREATE TABLE steer_dequeue_test."dispatch_pause" (
       id integer PRIMARY KEY,
@@ -130,6 +145,8 @@ before(async () => {
     CREATE TABLE steer_dequeue_test."session" (
       id uuid PRIMARY KEY,
       owner_id uuid,
+      requested_by_id uuid,
+      responsible_id uuid,
       assigned_runner_id uuid,
       inbox_lease_generation uuid,
       inbox_lease_owner uuid,
@@ -189,14 +206,17 @@ before(async () => {
       wiki_context jsonb,
       drive_context jsonb,
       schedule_context jsonb,
+      quoted_message text,
       external_sender_source text,
       external_sender_id text,
       external_sender_name text,
       sender_client text,
       by_person boolean NOT NULL DEFAULT false,
+      sent_by_id uuid,
       created_at timestamptz NOT NULL DEFAULT now()
     );
   `);
+  await client.query(`INSERT INTO "runner"(id, owner_id) VALUES ($1::uuid, $2::uuid)`, [RUNNER_ID, OWNER_ID]);
 });
 
 after(async () => {
@@ -220,8 +240,8 @@ beforeEach(async () => {
 async function session(provider: string) {
   await client.query(`DELETE FROM "session"`);
   await client.query(
-    `INSERT INTO "session"(id, owner_id, assigned_runner_id, provider, turn_state)
-     VALUES ($1::uuid, $2::uuid, $3::uuid, $4, (CASE ($5)::text WHEN 'PENDING' THEN 'QUEUED' WHEN 'RUNNING' THEN 'IN_FLIGHT' WHEN 'INTERRUPTED' THEN 'ABANDONED' END))`,
+    `INSERT INTO "session"(id, owner_id, requested_by_id, assigned_runner_id, provider, turn_state)
+     VALUES ($1::uuid, $2::uuid, $2::uuid, $3::uuid, $4, (CASE ($5)::text WHEN 'PENDING' THEN 'QUEUED' WHEN 'RUNNING' THEN 'IN_FLIGHT' WHEN 'INTERRUPTED' THEN 'ABANDONED' END))`,
     [SESSION_ID, OWNER_ID, RUNNER_ID, provider, RunStatus.RUNNING],
   );
 }
@@ -253,7 +273,8 @@ function pgTx() {
     // Everything past the predicate is stubbed: this file is about which row is chosen.
     runEvent: { findFirst: async () => null },
     attachment: { findMany: async () => [] },
-    session: { findUnique: async () => null },
+    // No machine to read for the login the next message would run on: nothing on these cases waits for one.
+    session: { findUnique: async () => null, findUniqueOrThrow: async () => ({ assignedRunner: null }), update: async () => ({}) },
     conversationTurn: {
       findMany: async () => [],
       updateMany: async () => ({ count: 1 }),
@@ -285,7 +306,7 @@ function dequeue(
   const prisma = { $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx) } as never;
   const controller = new RunnerApiController(
     prisma,
-    {} as never,
+    { notifySessionQueued: () => undefined } as never,
     // A reload that records its mode announces the session (b2d4327304); nobody here listens.
     { publishSessionUpdated: () => undefined } as never,
     {} as never,
@@ -714,4 +735,21 @@ pgTest('a withdraw past its window is never handed over: nobody is waiting on it
   await steerAwaitingWithdrawal(9_000);
 
   assert.equal(await dequeue(true, DECLARES_WITHDRAW), null);
+});
+
+pgTest('a session its runner does not work for any more is handed its interrupt, and nothing that is somebody\'s to say', async () => {
+  // The runner is a member's own and was taken back while a turn runs on it (runners/added-runner.ts).
+  await client.query(`UPDATE "session" SET owner_id = gen_random_uuid()`);
+  await addTurn(1, 'message', 'IN_FLIGHT', 'refactor everything', 60_000);
+  await addTurn(2, 'steer', 'PENDING', 'and the tests');
+  await addTurn(3, 'message', 'PENDING', 'then deploy');
+  await addTurn(4, 'reload', 'PENDING', '{"model":"claude-haiku-4-5"}');
+  await addTurn(5, 'interrupt', 'PENDING', '');
+  assert.equal((await dequeue())?.kind, 'interrupt', 'what runs there can still be stopped');
+  assert.equal(await dequeue(), null);
+
+  await client.query(`UPDATE "conversation_turn" SET status = 'ANSWERED' WHERE status = 'IN_FLIGHT'`);
+  await assert.rejects(dequeue(), /this runner does not take the next turn/, 'nor once the turn is over');
+  await client.query(`UPDATE "session" SET owner_id = $1::uuid`, [OWNER_ID]);
+  assert.equal((await dequeue())?.kind, 'reload', 'and it waits for the runner to take the session again');
 });

@@ -1,18 +1,17 @@
 import SwiftUI
+import OrbitKit
 
 struct SessionCompletionConfirmation {
     let count: Int
+    let l10n: OrbitL10n
     let confirm: () -> Void
 
     var title: String {
-        count == 1 ? "This session has a question waiting on you"
-            : "This session has \(count) questions waiting on you"
+        l10n.t(OrbitL10n.Sessions.ownerRequestCompleteTitle, ["count": .number(count)])
     }
 
     var message: String {
-        count == 1
-            ? "Completing it withdraws the question unanswered, and the session goes ahead as if nobody answered."
-            : "Completing it withdraws them unanswered, and the session goes ahead as if nobody answered."
+        l10n.t(OrbitL10n.Sessions.ownerRequestCompleteDescription, ["count": .number(count)])
     }
 }
 
@@ -21,8 +20,8 @@ extension View {
         let presented = Binding(get: { confirmation.wrappedValue != nil },
                                 set: { if !$0 { confirmation.wrappedValue = nil } })
         return orbitConfirmation({ $0.title }, isPresented: presented, presenting: confirmation.wrappedValue) { prompt in
-            Button("Complete and withdraw", role: .destructive) { prompt.confirm() }
-            Button("Keep it open", role: .cancel) {}
+            Button(prompt.l10n.t(OrbitL10n.Sessions.ownerRequestCompleteConfirm), role: .destructive) { prompt.confirm() }
+            Button(prompt.l10n.t(OrbitL10n.Sessions.ownerRequestCompleteCancel), role: .cancel) {}
         } message: { prompt in
             Text(prompt.message)
         }
@@ -41,13 +40,13 @@ extension View {
         return self
             .sessionRenameAlert(isPresented: renaming, draft: $model.renameSessionDraft,
                                 sessionID: model.renamingSessionID ?? "")
-            .orbitConfirmation("Delete permanently?", isPresented: purging) {
-                Button("Delete Permanently", role: .destructive) {
+            .orbitConfirmation(model.l10n.t(OrbitL10n.Sessions.listDeletePermanentlyTitle), isPresented: purging) {
+                Button(model.l10n.t(OrbitL10n.Sessions.listDeletePermanently), role: .destructive) {
                     if let id = model.purgingSessionID { model.purgeSession(id) }
                 }
-                Button("Cancel", role: .cancel) {}
+                Button(model.l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
             } message: {
-                Text("This session and its full transcript will be permanently deleted. This can't be undone.")
+                Text(model.l10n.t(OrbitL10n.Sessions.listDeletePermanentlyDetail))
             }
     }
 }

@@ -22,7 +22,7 @@ import AppKit
 struct WikiHomeActions {
     var openEntry: (String) -> Void = { _ in }
     var pickSpace: (String) -> Void = { _ in }
-    var search: (String) async -> [WikiSearchHit] = { _ in [] }
+    var search: (String) async -> WikiSearchResponse? = { _ in nil }
     /// The space's Wiki settings: the gear in the bar (mock 12 ①) and Manage spaces.
     var openSettings: () -> Void = {}
     /// New wiki…, the head picker's item under the spaces: the Create wiki form.
@@ -35,6 +35,8 @@ struct WikiHomeActions {
     var openShare: () -> Void = {}
     /// A document's page (mock 24), from its row, or from a folded row's titles.
     var openDoc: (String) -> Void = { _ in }
+    /// A document's page at one of its sections, from a search result.
+    var openSection: (String, String) -> Void = { _, _ in }
     /// A topic's article, before a plan is confirmed.
     var openArticle: (String) -> Void = { _ in }
     /// Browse by category and the A–Z index, at the foot (mock 31 ①).
@@ -60,6 +62,7 @@ struct WikiHomeActions {
 /// BESIDE THE DIRECTORY — the iPad's and the Mac's middle column (mock 32) — the page has no head: the title
 /// and the space head that column, which also holds Browse and the A–Z index, and the bar needs no Contents.
 struct WikiHomePage: View {
+    @Environment(\.l10n) private var l10n
     /// The space on screen and every space: the head, from the spaces list.
     let space: WikiSpace
     let spaces: [WikiSpace]
@@ -84,9 +87,7 @@ struct WikiHomePage: View {
     var besideContents = false
     var actions = WikiHomeActions()
 
-    @State private var query = ""
-    @State private var hits: [WikiSearchHit] = []
-    @State private var searched = ""
+    @State private var search = WikiSearchRun()
     /// The page's own header carries the title; the bar takes it once the header scrolls away, which
     /// is the system's large title collapsing into the bar.
     @State private var headerOnScreen = true
@@ -103,8 +104,6 @@ struct WikiHomePage: View {
         false
         #endif
     }
-
-    private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 
     /// The bands that ride under the head on the page's own background, the way the web's frame draws them
     /// over the home: the line and the search. The rest are the home's cards.
@@ -136,8 +135,8 @@ struct WikiHomePage: View {
                     self.band(band)
                 }
             }
-            if searching {
-                results
+            if search.active {
+                WikiSearchResults(run: search, openEntry: actions.openEntry, openSection: actions.openSection)
             } else {
                 ForEach(WikiLogic.HomeBand.allCases.filter { !Self.underHead.contains($0) }, id: \.self) { band in
                     self.band(band)
@@ -160,14 +159,14 @@ struct WikiHomePage: View {
                     Button(action: actions.openContents) {
                         Image(systemName: "list.bullet")
                     }
-                    .accessibilityLabel(WikiArticleCopy.contents)
+                    .accessibilityLabel(WikiArticleCopy.contents(l10n))
                 }
                 if !barOnTheColumn {
                     Button(action: actions.openActivity) {
                         WikiActivityGlyph(waiting: waiting)
                     }
-                    .accessibilityLabel(WikiCopy.activity)
-                    .accessibilityValue(waiting > 0 ? WikiCopy.waitingOnYou(waiting) : "")
+                    .accessibilityLabel(WikiCopy.activity(l10n))
+                    .accessibilityValue(waiting > 0 ? WikiCopy.waitingOnYou(waiting, l10n: l10n) : "")
                     Button(action: actions.openShare) {
                         WikiShareGlyph(live: shareLive)
                     }
@@ -176,24 +175,11 @@ struct WikiHomePage: View {
                     Button(action: actions.openSettings) {
                         Image(systemName: "gearshape")
                     }
-                    .accessibilityLabel(WikiModeCopy.settings)
+                    .accessibilityLabel(WikiModeCopy.settings(l10n))
                 }
             }
         }
-        .task(id: query) {
-            let text = query
-            guard !text.trimmingCharacters(in: .whitespaces).isEmpty else {
-                hits = []
-                searched = ""
-                return
-            }
-            try? await Task.sleep(nanoseconds: 250_000_000)
-            guard !Task.isCancelled else { return }
-            let found = await actions.search(text)
-            guard !Task.isCancelled else { return }
-            hits = found
-            searched = text
-        }
+        .task(id: search.key) { await search.run(actions.search) }
     }
 
     // MARK: header
@@ -256,7 +242,7 @@ struct WikiHomePage: View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
-            TextField(WikiCopy.searchPlaceholder, text: $query)
+            TextField(WikiCopy.searchPlaceholder(l10n), text: $search.query)
                 .textFieldStyle(.plain)
                 .font(.orbitControl)
                 .autocorrectionDisabled()
@@ -264,14 +250,14 @@ struct WikiHomePage: View {
                 .textInputAutocapitalization(.never)
                 .submitLabel(.search)
                 #endif
-            if !query.isEmpty {
+            if !search.query.isEmpty {
                 Button {
-                    query = ""
+                    search.query = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Clear")
+                .accessibilityLabel(l10n.t(OrbitL10n.Common.clear))
             }
         }
         .padding(.horizontal, 10)
@@ -291,16 +277,16 @@ struct WikiHomePage: View {
             }
         } header: {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(WikiCopy.principles)
+                Text(WikiCopy.principles(l10n))
                     .font(.orbitSubtext.weight(.semibold))
                     .foregroundStyle(wikiHomeHeadColor)
                 Text("\(principles.count)")
                     .font(.orbitSubtext.monospacedDigit())
                     .foregroundStyle(Color.secondary)
-                WikiBadge(text: WikiCopy.trustLabel(.owner), tone: .owner)
+                WikiBadge(text: WikiCopy.trustLabel(.owner, l10n: l10n), tone: .owner)
                 Spacer(minLength: 8)
                 if !allPrinciples && principles.count > WikiLogic.principlesShown {
-                    Button(WikiCopy.allPrinciples(principles.count)) { allPrinciples = true }
+                    Button(WikiCopy.allPrinciples(principles.count, l10n: l10n)) { allPrinciples = true }
                         .font(.orbitSubtext)
                         .buttonStyle(.borderless)
                 }
@@ -341,11 +327,11 @@ struct WikiHomePage: View {
                     actions.openDoc(doc.slug)
                 }
             }
-            if let folded = WikiDocLogic.notWrittenRow(category) {
+            if let folded = WikiDocLogic.notWrittenRow(category, l10n: l10n) {
                 WikiDocFoldedRow(text: folded, open: open) { fold(category.key) }
                 if open {
                     ForEach(category.notWritten) { doc in
-                        WikiDocRow(mark: .number(doc.number), title: doc.title, line: WikiDocCopy.notWrittenShort, muted: true) {
+                        WikiDocRow(mark: .number(doc.number), title: doc.title, line: WikiDocCopy.notWrittenShort(l10n), muted: true) {
                             actions.openDoc(doc.slug)
                         }
                     }
@@ -465,12 +451,12 @@ struct WikiHomePage: View {
     private var failure: some View {
         Section {
             VStack(alignment: .leading, spacing: 6) {
-                Text("The wiki couldn't be loaded")
+                Text(l10n.t(OrbitL10n.Wiki.wikiLoadFailed))
                     .font(.orbitSubtext.weight(.semibold))
-                Text("Check the connection, then try again.")
+                Text(l10n.t(OrbitL10n.Wiki.checkConnection))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
-                Button("Retry", action: actions.retry)
+                Button(l10n.t(OrbitL10n.Common.retry), action: actions.retry)
                     .buttonStyle(.borderless)
             }
             .padding(.vertical, 4)
@@ -482,10 +468,10 @@ struct WikiHomePage: View {
         Section {
             HStack(spacing: 18) {
                 Button(action: actions.openBrowse) {
-                    Label(WikiArticleCopy.browse, systemImage: "square.grid.2x2")
+                    Label(WikiArticleCopy.browse(l10n), systemImage: "square.grid.2x2")
                 }
                 Button(action: actions.openIndex) {
-                    Label(WikiArticleCopy.azIndex, systemImage: "textformat.abc")
+                    Label(WikiArticleCopy.azIndex(l10n), systemImage: "textformat.abc")
                 }
                 Spacer(minLength: 0)
             }
@@ -495,32 +481,13 @@ struct WikiHomePage: View {
             .wikiHomeOnBackground()
         }
     }
-
-    // MARK: search
-
-    @ViewBuilder private var results: some View {
-        Section {
-            if hits.isEmpty && searched == query && !query.isEmpty {
-                ContentUnavailableView.search(text: query)
-                    .listRowSeparator(.hidden)
-            } else {
-                ForEach(hits) { hit in
-                    Button { actions.openEntry(hit.id) } label: {
-                        WikiRowLabel(title: hit.title ?? hit.id,
-                                     detail: [hit.kind.map(WikiCopy.kindLabel) ?? "", hit.summary ?? ""]
-                                        .filter { !$0.isEmpty }.joined(separator: " · "))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-    }
 }
 
 /// The setup card (mock 41): a section whose head is the card's title with its lead under it, and a row a step — a
 /// numbered circle (a tick when done, amber waits on the owner, blue is the server at work, grey has not come yet), then
 /// the title, the text, how far the writing has got, the note and at most one prominent button (`WikiStartCard.tsx`).
 struct WikiStartSection: View {
+    @Environment(\.l10n) private var l10n
     let card: WikiStartLogic.Card
     var busy = false
     var act: (WikiStartLogic.ActionTo) -> Void = { _ in }
@@ -561,7 +528,7 @@ struct WikiStartSection: View {
                     ProgressView(value: Double(progress.done), total: Double(max(1, progress.total)))
                         .padding(.top, 7)
                     if let now = progress.now {
-                        (Text(WikiPlanCopy.writingNow) + Text(" ") + Text(now).bold())
+                        (Text(WikiPlanCopy.writingNow(l10n)) + Text(" ") + Text(now).bold())
                             .font(.orbitLabel)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -647,6 +614,7 @@ private struct WikiStartMark: View {
 /// The Wiki of an account with no wiki (mock 41 ⑧): the title, then the setup card, whose first step makes one — and,
 /// while Trash holds a wiki, how many it holds and Open Trash under the card (docs/mocks/wiki-trash).
 struct WikiFirstStartPage: View {
+    @Environment(\.l10n) private var l10n
     let card: WikiStartLogic.Card
     var trashed = 0
     var openTrash: () -> Void = {}
@@ -658,7 +626,7 @@ struct WikiFirstStartPage: View {
                 switch row {
                 case .title:
                     Section {
-                        Text(WikiCopy.title)
+                        Text(WikiCopy.title(l10n))
                             .font(.largeTitle.bold())
                             .accessibilityAddTraits(.isHeader)
                             .padding(.top, 4)
@@ -668,9 +636,9 @@ struct WikiFirstStartPage: View {
                     WikiStartSection(card: card, act: act)
                 case .trash:
                     Section {
-                        Button(WikiModeCopy.trashOpenTrash, action: openTrash)
+                        Button(WikiModeCopy.trashOpenTrash(l10n), action: openTrash)
                     } header: {
-                        Text(WikiModeCopy.trashHoldsWhenEmpty(trashed))
+                        Text(WikiModeCopy.trashHoldsWhenEmpty(trashed, l10n: l10n))
                             .textCase(nil)
                     }
                 }
@@ -687,21 +655,27 @@ struct WikiFirstStartPage: View {
 
 /// The space beside the title, by the name a reader knows it by (design §12.3.4, mock 31 ④) — the home's head
 /// on a phone, the directory column's beside it. It is always a menu, even with one space, since it is the way to
-/// New wiki… (no sidebar or drawer has that row): every space, the current one ticked — a toggle per space, whose
-/// tick a menu draws in its own column, its name the title and the repository and documents the line under it — what waits
-/// in each in the row's icon cell, and under a divider New wiki… — the Create wiki form (docs/wiki-explicit-creation-
+/// New wiki… (no sidebar or drawer has that row): every space, the current one ticked in the leading column, its name
+/// the title and the repository and documents the line under it — what waits in each an amber number at the row's
+/// end, which a system menu has no place for, so iOS draws the menu in a popover — and under a divider New wiki… — the Create wiki form (docs/wiki-explicit-creation-
 /// design.md §3.4, board 46 part 4 ③) — then Manage spaces at the foot, into Wiki settings. Trash is not in it: it
 /// opens from Wiki settings (docs/mocks/wiki-trash/02-trash-entry).
 ///
 /// Given a `title` font, the name is the head's title (board docs/mocks/wiki-rail-name B): no capsule, the name in that
 /// type, and a small chevron after it that opens the same menu.
 struct WikiSpacePicker: View {
+    @Environment(\.l10n) private var l10n
     let space: WikiSpace
     let spaces: [WikiSpace]
     var title: Font? = nil
     var pick: (String) -> Void = { _ in }
     var manage: () -> Void = {}
     var create: () -> Void = {}
+    #if os(iOS)
+    @State private var showMenu = false
+    /// What the pressed row does, run once the popover has gone: UIKit drops a sheet raised while it is still up.
+    @State private var pending: (() -> Void)?
+    #endif
 
     var body: some View {
         let names = WikiSpaceLogic.names(spaces)
@@ -730,12 +704,10 @@ struct WikiSpacePicker: View {
             .contentShape(Rectangle())
         }
         .accessibilityAddTraits(.isHeader)
-        .accessibilityLabel(WikiCopy.spacePickerHint)
+        .accessibilityLabel(WikiCopy.spacePickerHint(l10n))
         .accessibilityValue(name)
         #else
-        Menu {
-            menuRows(names)
-        } label: {
+        spaceMenu(names) {
             #if os(macOS)
             MacWikiSpaceTrigger {
                 HStack(alignment: .center, spacing: 6) {
@@ -766,9 +738,8 @@ struct WikiSpacePicker: View {
         .buttonStyle(.plain)
         .fixedSize(horizontal: false, vertical: true)
         #endif
-        .menuIndicator(.hidden)
         .accessibilityAddTraits(.isHeader)
-        .accessibilityLabel(WikiCopy.spacePickerHint)
+        .accessibilityLabel(WikiCopy.spacePickerHint(l10n))
         .accessibilityValue(name)
         #endif
     }
@@ -777,7 +748,7 @@ struct WikiSpacePicker: View {
     @OrbitMenuBuilder
     private func macMenuNodes(_ names: [String: String]) -> [OrbitMenuNode] {
         OrbitMenuSection {
-            for row in WikiSpaceLogic.menuRows(spaces, names: names) {
+            for row in WikiSpaceLogic.menuRows(spaces, names: names, l10n: l10n) {
                 OrbitMenuAction(
                     row.name,
                     subtitle: row.subtitle(sayWaiting: false),
@@ -789,35 +760,90 @@ struct WikiSpacePicker: View {
             }
         }
         OrbitMenuSection {
-            OrbitMenuAction(WikiStartCopy.newWiki, systemImage: "plus", action: create)
-            OrbitMenuAction(WikiCopy.manageSpaces, systemImage: "gearshape", action: manage)
+            OrbitMenuAction(WikiStartCopy.newWiki(l10n), systemImage: "plus", action: create)
+            OrbitMenuAction(WikiCopy.manageSpaces(l10n), systemImage: "gearshape", action: manage)
         }
     }
     #endif
 
-    @ViewBuilder private func menuRows(_ names: [String: String]) -> some View {
-        ForEach(WikiSpaceLogic.menuRows(spaces, names: names)) { row in
-            Toggle(isOn: Binding(get: { row.id == space.id },
-                                 set: { if $0 { pick(row.slug) } })) {
-                // The name with its icon cell, then the line under it: a menu takes the Text
-                // after the Label as the row's subtitle (inside the Label it drops it).
-                Label {
-                    Text(row.name)
-                } icon: {
-                    if wikiMenuIconsDrawAmber, let symbol = row.waitingSymbol { wikiAmberSymbol(symbol) }
+    #if os(iOS)
+    private func spaceMenu(_ names: [String: String], @ViewBuilder label: () -> some View) -> some View {
+        Button { showMenu = true } label: { label() }
+            .buttonStyle(.plain)
+            .popover(isPresented: $showMenu, arrowEdge: .top) {
+                // As tall as its rows, scrolling only when they do not fit.
+                ViewThatFits(in: .vertical) {
+                    menuRows(names)
+                    ScrollView { menuRows(names) }
                 }
-                Text(row.subtitle(sayWaiting: !wikiMenuIconsDrawAmber))
+                .frame(width: 320)
+                .presentationCompactAdaptation(.popover)
+                .onDisappear {
+                    guard let action = pending else { return }
+                    pending = nil
+                    DispatchQueue.main.async { action() }
+                }
+            }
+    }
+
+    private func menuRows(_ names: [String: String]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(WikiSpaceLogic.menuRows(spaces, names: names, l10n: l10n)) { row in
+                let current = row.id == space.id
+                menuRow(symbol: current ? "checkmark" : nil, action: { if !current { pick(row.slug) } }) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.name)
+                        Text(row.subtitle(sayWaiting: false))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    if row.waiting > 0 {
+                        WikiWaitingBadge(count: row.waiting)
+                            .accessibilityLabel(WikiCopy.waitingOnYou(row.waiting, l10n: l10n))
+                    }
+                }
+                .accessibilityAddTraits(current ? .isSelected : [])
+            }
+            Divider()
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+            menuRow(symbol: "plus", action: create) {
+                Text(WikiStartCopy.newWiki(l10n))
+                Spacer(minLength: 0)
+            }
+            .accessibilityIdentifier("wiki-picker-new-wiki")
+            menuRow(symbol: "gearshape", action: manage) {
+                Text(WikiCopy.manageSpaces(l10n))
+                Spacer(minLength: 0)
             }
         }
-        Divider()
-        Button(action: create) {
-            Label(WikiStartCopy.newWiki, systemImage: "plus")
-        }
-        .accessibilityIdentifier("wiki-picker-new-wiki")
-        Button(action: manage) {
-            Label(WikiCopy.manageSpaces, systemImage: "gearshape")
-        }
+        .padding(.vertical, 8)
     }
+
+    /// One row: its mark in the leading column every row keeps, so the names line up, then its content.
+    private func menuRow(symbol: String?, action: @escaping () -> Void,
+                         @ViewBuilder content: () -> some View) -> some View {
+        Button {
+            pending = action
+            showMenu = false
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: symbol ?? "checkmark")
+                    .opacity(symbol == nil ? 0 : 1)
+                    .frame(width: 22)
+                    .accessibilityHidden(true)
+                content()
+            }
+            .foregroundStyle(Color.primary)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+    #endif
 
     private func capsule(_ name: String, names: [String: String]) -> some View {
         #if os(macOS)
@@ -836,12 +862,10 @@ struct WikiSpacePicker: View {
             .padding(.vertical, 6)
             .background(isOpen ? OrbitTokens.Palette.bgHoverStrong : OrbitTokens.Palette.fillMuted, in: Capsule())
         }
-        .accessibilityLabel(WikiCopy.spacePickerHint)
+        .accessibilityLabel(WikiCopy.spacePickerHint(l10n))
         .accessibilityValue(name)
         #else
-        Menu {
-            menuRows(names)
-        } label: {
+        spaceMenu(names) {
             HStack(spacing: 4) {
                 Text(name)
                     .font(.orbitLabel.weight(.semibold))
@@ -854,7 +878,7 @@ struct WikiSpacePicker: View {
             .padding(.vertical, 6)
             .background(Color.primary.opacity(0.07), in: Capsule())
         }
-        .accessibilityLabel(WikiCopy.spacePickerHint)
+        .accessibilityLabel(WikiCopy.spacePickerHint(l10n))
         .accessibilityValue(name)
         #endif
     }
@@ -898,6 +922,7 @@ struct WikiBandRows {
     let content: WikiHomeContent
     var now: Date = Date()
     var actions = WikiBandActions()
+    var l10n: OrbitL10n = OrbitL10n(.en)
 
     /// A band's heading, as the first row of its band rather than a section header: a plain list pins
     /// its section headers, and on iOS 26 a pinned header has no backing, so it drew over the rows
@@ -939,7 +964,7 @@ struct WikiBandRows {
 
     /// A decision, ADR-style: its title and the day it was decided, then whether it is in force.
     func decisionRow(_ entry: WikiEntry) -> some View {
-        let status = entry.status.map(WikiCopy.statusLabel) ?? ""
+        let status = entry.status.map({ WikiCopy.statusLabel($0, l10n: l10n) }) ?? ""
         let line = [status, entry.summary ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
         return Button { actions.openEntry(entry.id) } label: {
             WikiRowLabel(title: entry.displayTitle, time: entry.validFrom.flatMap(WikiDate.monthDay),
@@ -953,14 +978,14 @@ struct WikiBandRows {
     /// last looked, a blue dot or a grey one; the home draws none.
     func changeRow(_ item: WikiTimelineItem, new: Bool? = nil) -> some View {
         let ended = item.status == .retired || item.status == .superseded || item.status == .rejected
-        let kind = item.kind.map(WikiCopy.kindLabel) ?? ""
-        let line = [WikiLogic.changeVerb(item), kind].filter { !$0.isEmpty }.joined(separator: " · ")
+        let kind = item.kind.map({ WikiCopy.kindLabel($0, l10n: l10n) }) ?? ""
+        let line = [WikiLogic.changeVerb(item, l10n: l10n), kind].filter { !$0.isEmpty }.joined(separator: " · ")
         let marked = item.appliedByMode != nil && !ended && (item.trust == .auto || item.trust == .unreviewed)
         return Button {
             if let id = item.entryId { actions.openEntry(id) }
         } label: {
             WikiRowLabel(title: item.title ?? "—", time: item.at.flatMap { RelativeTime.format($0, now: now) },
-                         detail: line, note: WikiLogic.changeNote(item), struck: ended,
+                         detail: line, note: WikiLogic.changeNote(item, l10n: l10n), struck: ended,
                          mark: marked ? item.trust : nil, dot: new.map(Self.newDot))
         }
         .buttonStyle(.plain)
@@ -973,12 +998,12 @@ struct WikiBandRows {
     func runRow(_ changesetId: String, origin: WikiChangesetOrigin?, at: String?, changes: Int,
                 new: Bool? = nil) -> some View {
         let summary = content.run(changesetId).map(WikiModeLogic.runSummary)
-        let line = ([WikiModeCopy.appliedChanges(summary?.applied ?? changes)] + (summary.map(WikiModeLogic.runCounts) ?? []))
+        let line = ([WikiModeCopy.appliedChanges(summary?.applied ?? changes, l10n: l10n)] + (summary.map({ WikiModeLogic.runCounts($0, l10n: l10n) }) ?? []))
             .joined(separator: " · ")
         return Button {
             actions.openRun(changesetId)
         } label: {
-            WikiRowLabel(title: WikiModeCopy.originWord(origin),
+            WikiRowLabel(title: WikiModeCopy.originWord(origin, l10n: l10n),
                          time: at.flatMap { RelativeTime.format($0, now: now) }, detail: line,
                          dot: new.map(Self.newDot))
         }
@@ -990,8 +1015,8 @@ struct WikiBandRows {
     @ViewBuilder var usage: some View {
         if content.usedThisWeek, let usage = content.space.usage {
             HStack(spacing: 18) {
-                stat(usage.sessionsPushed ?? 0, WikiCopy.sessionsReceived)
-                stat(usage.searches ?? 0, WikiCopy.searches)
+                stat(usage.sessionsPushed ?? 0, WikiCopy.sessionsReceived(l10n))
+                stat(usage.searches ?? 0, WikiCopy.searches(l10n))
                 Spacer(minLength: 0)
             }
             ForEach(content.mostUsed) { used in
@@ -1011,7 +1036,7 @@ struct WikiBandRows {
                 .buttonStyle(.plain)
             }
         } else {
-            empty(WikiCopy.noAgentsYet)
+            empty(WikiCopy.noAgentsYet(l10n))
         }
     }
 
@@ -1031,7 +1056,8 @@ struct WikiBandRows {
 /// A band's row: a title (struck through once agents no longer get it) with a time on its right,
 /// and a secondary line under it — the session list's compact row — with Activity's dot before the
 /// title when it has one.
-private struct WikiRowLabel: View {
+struct WikiRowLabel: View {
+    @Environment(\.l10n) private var l10n
     let title: String
     var time: String? = nil
     var detail: String? = nil
@@ -1054,7 +1080,7 @@ private struct WikiRowLabel: View {
                     .foregroundStyle(struck ? Color.secondary : Color.primary)
                     .lineLimit(1)
                 if let mark {
-                    WikiBadge(text: WikiCopy.trustLabel(mark), tone: WikiLogic.trustTone(mark))
+                    WikiBadge(text: WikiCopy.trustLabel(mark, l10n: l10n), tone: WikiLogic.trustTone(mark))
                 }
                 Spacer(minLength: 8)
                 if let time {
@@ -1099,6 +1125,7 @@ struct WikiEntryActions {
 /// then Details, Sources, Anchors, Where it's used and History. Edit and the ⋯ menu (Supersede…,
 /// Retire…, Copy link) are the bar's trailing controls.
 struct WikiEntryPage: View {
+    @Environment(\.l10n) private var l10n
     let detail: WikiEntryDetail
     var now: Date = Date()
     /// A session's title, when this client holds one; the row falls back to the id.
@@ -1134,15 +1161,15 @@ struct WikiEntryPage: View {
         #endif
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                Button(WikiCopy.edit, action: actions.edit)
+                Button(WikiCopy.edit(l10n), action: actions.edit)
                     .disabled(busy)
                 OrbitMenu(align: .trailing, minWidth: 200) {
                     OrbitMenuSection {
-                        OrbitMenuAction(WikiCopy.supersede, systemImage: "arrow.left.arrow.right", action: actions.supersede)
-                        OrbitMenuAction(WikiCopy.retire, systemImage: "trash", role: .destructive, action: actions.retire)
+                        OrbitMenuAction(WikiCopy.supersede(l10n), systemImage: "arrow.left.arrow.right", action: actions.supersede)
+                        OrbitMenuAction(WikiCopy.retire(l10n), systemImage: "trash", role: .destructive, action: actions.retire)
                     }
                     OrbitMenuSection {
-                        OrbitMenuAction(WikiCopy.copyLink, systemImage: "link", action: actions.copyLink)
+                        OrbitMenuAction(WikiCopy.copyLink(l10n), systemImage: "link", action: actions.copyLink)
                     }
                 } label: { isOpen in
                     #if os(macOS)
@@ -1151,7 +1178,7 @@ struct WikiEntryPage: View {
                     Image(systemName: "ellipsis")
                     #endif
                 }
-                .accessibilityLabel("More actions")
+                .accessibilityLabel(l10n.t(OrbitL10n.Wiki.moreActions))
                 .disabled(busy)
             }
         }
@@ -1174,7 +1201,7 @@ struct WikiEntryPage: View {
                 answers
                     .padding(.top, 4)
             }
-            if let banner = WikiModeLogic.banner(status: entry.status, trust: entry.trust, tainted: entry.tainted == true) {
+            if let banner = WikiModeLogic.banner(status: entry.status, trust: entry.trust, tainted: entry.tainted == true, l10n: l10n) {
                 markBar(banner)
             }
         }
@@ -1185,7 +1212,7 @@ struct WikiEntryPage: View {
 
     /// The kind and the topics it is filed under, as the web drawer's first line says them.
     private var kindLine: some View {
-        let kind = entry.kind.map(WikiCopy.kindLabel) ?? ""
+        let kind = entry.kind.map({ WikiCopy.kindLabel($0, l10n: l10n) }) ?? ""
         let topics = (entry.topics ?? []).joined(separator: " · ")
         return HStack(spacing: 5) {
             Image(systemName: WikiGlyph.kind(entry.kind))
@@ -1202,15 +1229,15 @@ struct WikiEntryPage: View {
     private var chips: some View {
         HStack(spacing: 6) {
             if let trust = entry.trust, trust != .unknown {
-                WikiBadge(text: WikiCopy.trustLabel(trust), tone: WikiLogic.trustTone(trust),
+                WikiBadge(text: WikiCopy.trustLabel(trust, l10n: l10n), tone: WikiLogic.trustTone(trust),
                           symbol: trust == .confirmed ? "checkmark" : nil)
             }
-            if let mark = WikiLogic.anchorMark(state: entry.anchorState, checkedRef: entry.anchorCheckedRef) {
+            if let mark = WikiLogic.anchorMark(state: entry.anchorState, checkedRef: entry.anchorCheckedRef, l10n: l10n) {
                 WikiBadge(text: mark.word, tone: mark.tone,
                           symbol: mark.tone == .green ? "checkmark" : "exclamationmark.triangle")
             }
-            if entry.pinned == true { WikiBadge(text: WikiCopy.pinned, tone: .muted) }
-            if entry.tainted == true { WikiBadge(text: WikiCopy.webDerived, tone: .amber) }
+            if entry.pinned == true { WikiBadge(text: WikiCopy.pinned(l10n), tone: .muted) }
+            if entry.tainted == true { WikiBadge(text: WikiCopy.webDerived(l10n), tone: .amber) }
         }
     }
 
@@ -1219,23 +1246,23 @@ struct WikiEntryPage: View {
         HStack(spacing: 10) {
             if WikiModeLogic.canConfirm(status: entry.status, trust: entry.trust) {
                 Button(action: actions.confirm) {
-                    Label(WikiModeCopy.confirm, systemImage: "checkmark")
+                    Label(WikiModeCopy.confirm(l10n), systemImage: "checkmark")
                         .frame(maxWidth: .infinity, minHeight: 32)
                 }
                 .buttonStyle(.borderedProminent)
             }
             OrbitMenu(align: .trailing, minWidth: 220) {
                 // The four reasons, headed by where the reason goes (mock 18 ②).
-                OrbitMenuSection(WikiModeCopy.rejectOnRecord) {
+                OrbitMenuSection(WikiModeCopy.rejectOnRecord(l10n)) {
                     for reason in WikiRejectReason.allCases {
-                        OrbitMenuAction(WikiCopy.rejectReasonLabel(reason), role: .destructive) {
+                        OrbitMenuAction(WikiCopy.rejectReasonLabel(reason, l10n: l10n), role: .destructive) {
                             actions.reject(reason)
                         }
                     }
                 }
             } label: { isOpen in
                 HStack(spacing: 4) {
-                    Text(WikiCopy.reject)
+                    Text(WikiCopy.reject(l10n))
                     Image(systemName: "chevron.down").font(.orbitMeta.weight(.semibold))
                 }
                 .frame(maxWidth: .infinity, minHeight: 32)
@@ -1262,8 +1289,8 @@ struct WikiEntryPage: View {
         let verification = detail.verification
         let line = WikiModeLogic.checkedLine(verdict: verification?.verdict, model: verification?.model,
                                              evidence: verification?.evidence, tainted: entry.tainted == true,
-                                             who: current.map { Self.historyWord($0.authorKind) },
-                                             when: current?.createdAt.flatMap { RelativeTime.format($0, now: now) })
+                                             who: current.map { historyWord($0.authorKind) },
+                                             when: current?.createdAt.flatMap { RelativeTime.format($0, now: now) }, l10n: l10n)
         return HStack(alignment: .top, spacing: 8) {
             Image(systemName: banner.tone == .amber ? "globe" : banner.tone == .green ? "checkmark.circle" : "info.circle")
                 .foregroundStyle(WikiPalette.color(banner.tone))
@@ -1287,12 +1314,12 @@ struct WikiEntryPage: View {
     }
 
     /// Who wrote a revision, in the History section's own words.
-    private static func historyWord(_ kind: WikiAuthorKind?) -> String {
+    private func historyWord(_ kind: WikiAuthorKind?) -> String {
         switch kind {
-        case .owner?:       return WikiCopy.historyConfirmedBy
-        case .maintenance?: return WikiCopy.historyMaintenance
-        case .system?:      return WikiCopy.historySystem
-        default:            return WikiCopy.historyProposedBy
+        case .owner?:       return WikiCopy.historyConfirmedBy(l10n)
+        case .maintenance?: return WikiCopy.historyMaintenance(l10n)
+        case .system?:      return WikiCopy.historySystem(l10n)
+        default:            return WikiCopy.historyProposedBy(l10n)
         }
     }
 
@@ -1303,52 +1330,52 @@ struct WikiEntryPage: View {
         switch section {
         case .details:
             Section {
-                let rows = WikiLogic.fieldRows(kind: entry.kind, fields: entry.fields)
+                let rows = WikiLogic.fieldRows(kind: entry.kind, fields: entry.fields, l10n: l10n)
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in fieldRow(row) }
             } header: {
-                Text(section.title)
+                Text(section.title(l10n))
             }
         case .sources:
             Section {
                 if detail.sources.isEmpty {
-                    Text(WikiCopy.noSources).font(.orbitLabel).foregroundStyle(.secondary)
+                    Text(WikiCopy.noSources(l10n)).font(.orbitLabel).foregroundStyle(.secondary)
                 } else {
                     ForEach(detail.sources) { source in sourceRow(source) }
                 }
             } header: {
-                countedHeader(section.title, detail.sources.count)
+                countedHeader(section.title(l10n), detail.sources.count)
             }
         case .anchors:
             Section {
                 let anchors = entry.anchors ?? []
                 if anchors.isEmpty {
-                    Text(WikiCopy.noAnchors).font(.orbitLabel).foregroundStyle(.secondary)
+                    Text(WikiCopy.noAnchors(l10n)).font(.orbitLabel).foregroundStyle(.secondary)
                 } else {
                     ForEach(Array(anchors.enumerated()), id: \.offset) { _, anchor in anchorRow(anchor) }
                 }
             } header: {
-                countedHeader(section.title, entry.anchors?.count ?? 0)
+                countedHeader(section.title(l10n), entry.anchors?.count ?? 0)
             } footer: {
                 // What re-checks the anchors, said only when there are some to re-check.
-                if !(entry.anchors ?? []).isEmpty { Text(WikiCopy.anchorsNote) }
+                if !(entry.anchors ?? []).isEmpty { Text(WikiCopy.anchorsNote(l10n)) }
             }
         case .whereUsed:
             Section {
                 whereUsed
             } header: {
-                Text(section.title)
+                Text(section.title(l10n))
             }
         case .history:
             Section {
                 if detail.history.isEmpty {
-                    Text(WikiCopy.noHistory).font(.orbitLabel).foregroundStyle(.secondary)
+                    Text(WikiCopy.noHistory(l10n)).font(.orbitLabel).foregroundStyle(.secondary)
                 } else {
                     ForEach(Array(detail.history.enumerated()), id: \.offset) { index, revision in
                         historyRow(revision, next: index == 0 ? detail.history.dropFirst().first : nil)
                     }
                 }
             } header: {
-                Text(section.title)
+                Text(section.title(l10n))
             }
         }
     }
@@ -1387,7 +1414,7 @@ struct WikiEntryPage: View {
                     .font(.orbitMeta)
                     .foregroundStyle(Color.accentColor)
                 // A turn is shown as the session it is in when it names one, as the web's card does.
-                Text(source.kind == .turn && opens ? OrbitLinkCopy.typeName(.session) : WikiLogic.sourceWord(source.kind))
+                Text(source.kind == .turn && opens ? OrbitLinkCopy.typeName(.session) : WikiLogic.sourceWord(source.kind, l10n: l10n))
                     .font(.orbitLabel.weight(.semibold))
                 if title == nil {
                     Text(WikiLogic.sourceRef(source))
@@ -1414,7 +1441,7 @@ struct WikiEntryPage: View {
                     .padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
-                Text(source.quoteVerified == true ? WikiCopy.quoteVerified : WikiCopy.quoteUnverified)
+                Text(source.quoteVerified == true ? WikiCopy.quoteVerified(l10n) : WikiCopy.quoteUnverified(l10n))
                     .font(.orbitMeta.weight(.semibold))
                     .foregroundStyle(source.quoteVerified == true ? Color.green : Color.secondary)
                     .frame(maxWidth: .infinity, alignment: .trailing)
@@ -1431,7 +1458,7 @@ struct WikiEntryPage: View {
 
     /// An anchor: what it names, and its last check.
     private func anchorRow(_ anchor: WikiAnchor) -> some View {
-        let mark = WikiLogic.anchorStateMark(anchor)
+        let mark = WikiLogic.anchorStateMark(anchor, l10n: l10n)
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: "scope").font(.orbitMeta).foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 3) {
@@ -1440,7 +1467,7 @@ struct WikiEntryPage: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                 if WikiLogic.anchorDeferred(anchor) {
-                    Text(WikiCopy.anchorDeferred).font(.orbitLabel).foregroundStyle(.secondary)
+                    Text(WikiCopy.anchorDeferred(l10n)).font(.orbitLabel).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 WikiMarkText(mark: mark)
@@ -1452,17 +1479,17 @@ struct WikiEntryPage: View {
     /// the sessions themselves.
     @ViewBuilder private var whereUsed: some View {
         // The push leaves an Unreviewed entry out, so the section says so first (mock 18 ①).
-        if let note = WikiModeLogic.whereUsedNote(status: entry.status, trust: entry.trust) {
+        if let note = WikiModeLogic.whereUsedNote(status: entry.status, trust: entry.trust, l10n: l10n) {
             Text(note).font(.orbitLabel).foregroundStyle(.secondary)
         }
         if detail.exposure.isEmpty {
-            if WikiModeLogic.whereUsedNote(status: entry.status, trust: entry.trust) == nil {
-                Text(WikiCopy.noUseYet).font(.orbitLabel).foregroundStyle(.secondary)
+            if WikiModeLogic.whereUsedNote(status: entry.status, trust: entry.trust, l10n: l10n) == nil {
+                Text(WikiCopy.noUseYet(l10n)).font(.orbitLabel).foregroundStyle(.secondary)
             }
         } else {
             let pushed = Set(detail.exposure.filter { $0.channel == .push }.compactMap(\.sessionId)).count
             let fetched = detail.exposure.filter { $0.channel == .get }.count
-            Text(WikiCopy.pushedTo(sessions: pushed, fetched: fetched))
+            Text(WikiCopy.pushedTo(sessions: pushed, fetched: fetched, l10n: l10n))
                 .font(.orbitSubtext)
             ForEach(Array(detail.exposure.prefix(3).enumerated()), id: \.offset) { _, row in
                 exposureRow(row)
@@ -1473,7 +1500,7 @@ struct WikiEntryPage: View {
     private func exposureRow(_ row: WikiExposure) -> some View {
         let id = row.sessionId
         let title = id.flatMap(sessionTitle) ?? id.map { "Session \($0.prefix(8))" } ?? "A session without an id"
-        let how = row.channel == .push ? WikiCopy.pushedAtStart : "wiki_get"
+        let how = row.channel == .push ? WikiCopy.pushedAtStart(l10n) : "wiki_get"
         let when = row.at.flatMap { RelativeTime.format($0, now: now) }
         return Button {
             if let id { actions.openSession(id) }
@@ -1486,7 +1513,7 @@ struct WikiEntryPage: View {
                         .foregroundStyle(Color.secondary)
                 }
                 Spacer(minLength: 8)
-                WikiBadge(text: row.channel == .push ? WikiCopy.pushedBadge : WikiCopy.fetchedBadge,
+                WikiBadge(text: row.channel == .push ? WikiCopy.pushedBadge(l10n) : WikiCopy.fetchedBadge(l10n),
                           tone: .muted)
             }
             .contentShape(Rectangle())
@@ -1500,18 +1527,18 @@ struct WikiEntryPage: View {
     private func historyRow(_ revision: WikiRevision, next: WikiRevision?) -> some View {
         let word: String
         switch revision.authorKind {
-        case .owner?:       word = WikiCopy.historyConfirmedBy
-        case .maintenance?: word = WikiCopy.historyMaintenance
-        case .system?:      word = WikiCopy.historySystem
-        default:            word = WikiCopy.historyProposedBy
+        case .owner?:       word = WikiCopy.historyConfirmedBy(l10n)
+        case .maintenance?: word = WikiCopy.historyMaintenance(l10n)
+        case .system?:      word = WikiCopy.historySystem(l10n)
+        default:            word = WikiCopy.historyProposedBy(l10n)
         }
         let number = revision.revision ?? 0
         var meta = revision.createdAt.flatMap { RelativeTime.format($0, now: now) } ?? ""
         if let older = next?.revision {
-            meta += " · " + WikiCopy.compareWith(older)
+            meta += " · " + WikiCopy.compareWith(older, l10n: l10n)
         }
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(WikiCopy.revision(number))
+            Text(WikiCopy.revision(number, l10n: l10n))
                 .font(.orbitMonoFine.weight(.semibold))
                 .padding(.horizontal, 6).padding(.vertical, 2)
                 .background(Color.primary.opacity(0.07), in: Capsule())
@@ -1544,6 +1571,7 @@ struct WikiReviewActions {
 /// width with Accept on top — the approval cards' own `ApprovalActions`, the owner's call
 /// (2026-09-25): the same component in the same order on every client.
 struct WikiReviewPage: View {
+    @Environment(\.l10n) private var l10n
     let cards: [WikiLogic.ReviewCard]
     /// The space's review mode, which decides what the Auto-accept card says still asks.
     var mode: WikiReviewMode = .manual
@@ -1581,9 +1609,9 @@ struct WikiReviewPage: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Picker(WikiCopy.reviewTitle, selection: $tab) {
+                    Picker(WikiCopy.reviewTitle(l10n), selection: $tab) {
                         ForEach(WikiLogic.ReviewTab.allCases, id: \.self) { tab in
-                            Text(WikiLogic.tabLabel(tab, cards: cards)).tag(tab)
+                            Text(WikiLogic.tabLabel(tab, cards: cards, l10n: l10n)).tag(tab)
                         }
                     }
                     .pickerStyle(.segmented)
@@ -1596,7 +1624,7 @@ struct WikiReviewPage: View {
                                        busy: busy, actions: actions)
                             .id(visible[at].id)
                     } else {
-                        Text(WikiCopy.noReview)
+                        Text(WikiCopy.noReview(l10n))
                             .font(.orbitSubtext)
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .center)
@@ -1613,7 +1641,7 @@ struct WikiReviewPage: View {
             // docs/mocks/wiki-challenge-answers D4).
             .onChange(of: shownCardID) { _, _ in proxy.scrollTo(Self.top, anchor: .top) }
         }
-        .navigationTitle(WikiCopy.reviewTitle)
+        .navigationTitle(WikiCopy.reviewTitle(l10n))
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -1631,16 +1659,16 @@ struct WikiReviewPage: View {
     private var titleBlock: some View {
         let subtitle: String
         if cards.isEmpty {
-            subtitle = WikiCopy.noReview
+            subtitle = WikiCopy.noReview(l10n)
         } else {
-            var line = WikiCopy.proposalsFrom(cards.count, sessions: WikiLogic.proposingSessions(cards))
+            var line = WikiCopy.proposalsFrom(cards.count, sessions: WikiLogic.proposingSessions(cards), l10n: l10n)
             if let oldest = WikiLogic.oldestProposal(cards), let ago = RelativeTime.format(oldest, now: now) {
-                line += " · " + WikiCopy.oldest(ago)
+                line += " · " + WikiCopy.oldest(ago, l10n: l10n)
             }
             subtitle = line
         }
         return VStack(spacing: 1) {
-            Text(WikiCopy.reviewTitle).font(.headline)
+            Text(WikiCopy.reviewTitle(l10n)).font(.headline)
             Text(subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
         }
     }
@@ -1651,18 +1679,18 @@ struct WikiReviewPage: View {
             Button {
                 index = max(0, at - 1)
             } label: {
-                Label(WikiCopy.previous, systemImage: "chevron.backward")
+                Label(WikiCopy.previous(l10n), systemImage: "chevron.backward")
             }
             .disabled(at == 0)
             Spacer()
-            Text(WikiCopy.ofCount(at + 1, count))
+            Text(WikiCopy.ofCount(at + 1, count, l10n: l10n))
                 .font(.orbitLabel.weight(.semibold).monospacedDigit())
                 .foregroundStyle(.secondary)
             Spacer()
             Button {
                 index = min(count - 1, at + 1)
             } label: {
-                Label(WikiCopy.next, systemImage: "chevron.forward")
+                Label(WikiCopy.next(l10n), systemImage: "chevron.forward")
                     .labelStyle(WikiTrailingIconLabelStyle())
             }
             .disabled(at >= count - 1)
@@ -1674,11 +1702,11 @@ struct WikiReviewPage: View {
     /// What applies without asking, and what always asks.
     private var autoAccept: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(WikiCopy.autoAccept).font(.orbitSubtext.weight(.bold))
-            Text(WikiCopy.autoAcceptHint).font(.orbitLabel).foregroundStyle(.secondary)
-            autoRow(WikiCopy.reinforce, WikiCopy.reinforceNote)
-            autoRow(WikiCopy.challenge, WikiCopy.challengeNote)
-            (Text(WikiCopy.alwaysAsks).bold() + Text(" · " + WikiCopy.alwaysAsksNoteIn(mode)))
+            Text(WikiCopy.autoAccept(l10n)).font(.orbitSubtext.weight(.bold))
+            Text(WikiCopy.autoAcceptHint(l10n)).font(.orbitLabel).foregroundStyle(.secondary)
+            autoRow(WikiCopy.reinforce(l10n), WikiCopy.reinforceNote(l10n))
+            autoRow(WikiCopy.challenge(l10n), WikiCopy.challengeNote(l10n))
+            (Text(WikiCopy.alwaysAsks(l10n)).bold() + Text(" · " + WikiCopy.alwaysAsksNoteIn(mode, l10n: l10n)))
                 .font(.orbitLabel)
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1702,6 +1730,7 @@ struct WikiReviewPage: View {
 /// One pending proposal: what it is and who proposed it, the warning a web-derived one carries, its
 /// title and content, what it cites and stands on, what it resembles, and the answers.
 struct WikiReviewCard: View {
+    @Environment(\.l10n) private var l10n
     let card: WikiLogic.ReviewCard
     let entry: WikiEntry?
     var now: Date = Date()
@@ -1720,23 +1749,23 @@ struct WikiReviewCard: View {
             if isChallenge { challengeLine }
             if op.spotCheck == true { spotCheckLine }
             if tainted { webDerivedWarning }
-            Text(isRetire ? "Retire “\(WikiLogic.cardTitle(card, entry: entry))”"
-                          : WikiLogic.cardTitle(card, entry: entry))
+            Text(isRetire ? "Retire “\(WikiLogic.cardTitle(card, entry: entry, l10n: l10n))”"
+                          : WikiLogic.cardTitle(card, entry: entry, l10n: l10n))
                 .font(.title3.bold())
                 .fixedSize(horizontal: false, vertical: true)
             if isRetire { retireFields } else { content }
             if isChallenge {
-                labelled(WikiCopy.afterLabel,
-                         texts: WikiModeLogic.challengeAfter(kind: WikiLogic.cardKind(card, entry: entry)).map(afterText))
+                labelled(WikiCopy.afterLabel(l10n),
+                         texts: WikiModeLogic.challengeAfter(kind: WikiLogic.cardKind(card, entry: entry), l10n: l10n).map(afterText))
             }
             ApprovalActions {
                 if isRetire {
                     Button { actions.decide(card, .accept, nil) } label: {
-                        Text(WikiCopy.reviewRetire).approvalActionLabel()
+                        Text(WikiCopy.reviewRetire(l10n)).approvalActionLabel()
                     }
                     .buttonStyle(.borderedProminent)
                     Button { actions.decide(card, .reject, .notTrue) } label: {
-                        Text(WikiCopy.keep).approvalActionLabel()
+                        Text(WikiCopy.keep(l10n)).approvalActionLabel()
                     }
                     .buttonStyle(.bordered)
                 } else if isChallenge {
@@ -1744,18 +1773,18 @@ struct WikiReviewCard: View {
                     // to accept (owner, 2026-11-07, docs/mocks/wiki-challenge-answers D1, D2). Amend… only for a kind
                     // that can be amended (D5); Retire… asks first, in the entry page's own dialog (D3).
                     Button { actions.decide(card, .reconfirm, nil) } label: {
-                        Text(WikiModeCopy.reconfirm).approvalActionLabel()
+                        Text(WikiModeCopy.reconfirm(l10n)).approvalActionLabel()
                     }
                     .buttonStyle(.bordered)
                     if WikiModeLogic.amendable(WikiLogic.cardKind(card, entry: entry)) {
                         Button { actions.amend(card) } label: {
-                            Text(WikiModeCopy.amendAnswer).approvalActionLabel()
+                            Text(WikiModeCopy.amendAnswer(l10n)).approvalActionLabel()
                         }
                         .buttonStyle(.bordered)
                         .disabled(entry == nil)
                     }
                     Button(role: .destructive) { actions.retire(card) } label: {
-                        Text(WikiModeCopy.retireAnswer).approvalActionLabel()
+                        Text(WikiModeCopy.retireAnswer(l10n)).approvalActionLabel()
                             #if os(macOS)
                             // macOS draws a bordered button's destructive role in the plain label colour; the
                             // answer that cannot be undone is red on every client (owner, 2026-11-07).
@@ -1765,25 +1794,25 @@ struct WikiReviewCard: View {
                     .buttonStyle(.bordered)
                 } else {
                     Button { actions.decide(card, .accept, nil) } label: {
-                        Text(WikiCopy.accept).approvalActionLabel()
+                        Text(WikiCopy.accept(l10n)).approvalActionLabel()
                     }
                     .buttonStyle(.borderedProminent)
                     Button { actions.edit(card) } label: {
-                        Text(WikiCopy.reviewEdit).approvalActionLabel()
+                        Text(WikiCopy.reviewEdit(l10n)).approvalActionLabel()
                     }
                     .buttonStyle(.bordered)
                     OrbitMenu(align: .trailing, minWidth: 220) {
                         // The four reasons, headed by where the reason goes (mock 09 ③).
-                        OrbitMenuSection(WikiCopy.rejectReasonFoot) {
+                        OrbitMenuSection(WikiCopy.rejectReasonFoot(l10n)) {
                             for reason in WikiRejectReason.allCases {
-                                OrbitMenuAction(WikiCopy.rejectReasonLabel(reason), role: .destructive) {
+                                OrbitMenuAction(WikiCopy.rejectReasonLabel(reason, l10n: l10n), role: .destructive) {
                                     actions.decide(card, .reject, reason)
                                 }
                             }
                         }
                     } label: { isOpen in
                         HStack(spacing: 4) {
-                            Text(WikiCopy.reject)
+                            Text(WikiCopy.reject(l10n))
                             Image(systemName: "chevron.down").font(.orbitMeta.weight(.semibold))
                         }
                         .approvalActionLabel()
@@ -1804,11 +1833,11 @@ struct WikiReviewCard: View {
             }
             .disabled(busy)
             if isChallenge {
-                Text(WikiModeCopy.challengeWaits)
+                Text(WikiModeCopy.challengeWaits(l10n))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
             } else if !isRetire {
-                Text(tainted ? WikiCopy.webDerivedNote : WikiCopy.acceptNote)
+                Text(tainted ? WikiCopy.webDerivedNote(l10n) : WikiCopy.acceptNote(l10n))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
             }
@@ -1821,25 +1850,25 @@ struct WikiReviewCard: View {
 
     /// The op's chip and the kind, then who proposed it and when.
     private var head: some View {
-        let kind = WikiLogic.cardKind(card, entry: entry).map(WikiCopy.kindLabel) ?? ""
+        let kind = WikiLogic.cardKind(card, entry: entry).map({ WikiCopy.kindLabel($0, l10n: l10n) }) ?? ""
         let when = card.changeset.createdAt.flatMap { RelativeTime.format($0, now: now) }
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Text(WikiLogic.cardChip(op.op))
+                Text(WikiLogic.cardChip(op.op, l10n: l10n))
                     .font(.orbitMonoFine.weight(.bold))
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .foregroundStyle(Color.accentColor)
                     .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
-                Text(kind.isEmpty ? WikiCopy.entryWord : kind).font(.orbitLabel.weight(.semibold))
+                Text(kind.isEmpty ? WikiCopy.entryWord(l10n) : kind).font(.orbitLabel.weight(.semibold))
             }
             HStack(spacing: 4) {
-                Text(WikiCopy.proposedBy).foregroundStyle(.secondary)
+                Text(WikiCopy.proposedBy(l10n)).foregroundStyle(.secondary)
                 if let session = card.changeset.sessionId {
-                    Button(WikiLogic.proposedBy(card.changeset)) { actions.openSession(session) }
+                    Button(WikiLogic.proposedBy(card.changeset, l10n: l10n)) { actions.openSession(session) }
                         .buttonStyle(.borderless)
                         .lineLimit(1)
                 } else {
-                    Text(WikiLogic.proposedBy(card.changeset)).foregroundStyle(.secondary)
+                    Text(WikiLogic.proposedBy(card.changeset, l10n: l10n)).foregroundStyle(.secondary)
                 }
                 if let when { Text("· \(when)").foregroundStyle(.secondary) }
             }
@@ -1851,18 +1880,18 @@ struct WikiReviewCard: View {
     /// symbol or commit, changed or missing — and the commit of main it was checked on; a challenge
     /// about something else says its own reason.
     private var challengeLine: some View {
-        let broken = WikiModeLogic.brokenAnchors(entry?.anchors)
+        let broken = WikiModeLogic.brokenAnchors(entry?.anchors, l10n: l10n)
         let ref = WikiModeLogic.challengeRef(entry?.anchors)
         var text = Text("")
         if broken.isEmpty {
-            text = Text(WikiModeCopy.challenged).bold()
-                + Text(" · " + (op.payload?["reason"]?.stringValue ?? WikiModeCopy.challengeWaits))
+            text = Text(WikiModeCopy.challenged(l10n)).bold()
+                + Text(" · " + (op.payload?["reason"]?.stringValue ?? WikiModeCopy.challengeWaits(l10n)))
         } else {
             for (index, anchor) in broken.enumerated() {
                 if index > 0 { text = text + Text("; ") }
-                text = text + Text(anchor.state == .changed ? "Changed" : "Missing").bold() + Text(" · " + anchor.label)
+                text = text + Text(anchor.state == .changed ? l10n.t(OrbitL10n.Wiki.anchorChanged) : l10n.t(OrbitL10n.Wiki.anchorMissing)).bold() + Text(" · " + anchor.label)
             }
-            if let ref { text = text + Text(" · " + WikiModeCopy.checkedOnMain(ref)).foregroundColor(.secondary) }
+            if let ref { text = text + Text(" · " + WikiModeCopy.checkedOnMain(ref, l10n: l10n)).foregroundColor(.secondary) }
         }
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: "scope").foregroundStyle(.orange)
@@ -1877,7 +1906,7 @@ struct WikiReviewCard: View {
 
     /// A spot check: already applied, and what each answer does to it.
     private var spotCheckLine: some View {
-        (Text(WikiCopy.spotCheckLabel).bold() + Text(" · " + WikiCopy.spotCheckNote(op.op)))
+        (Text(WikiCopy.spotCheckLabel(l10n)).bold() + Text(" · " + WikiCopy.spotCheckNote(op.op, l10n: l10n)))
             .font(.orbitLabel)
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1885,7 +1914,7 @@ struct WikiReviewCard: View {
     }
 
     private var webDerivedWarning: some View {
-        (Text(WikiCopy.webDerived).bold() + Text(" · " + WikiCopy.webDerivedWarning))
+        (Text(WikiCopy.webDerived(l10n)).bold() + Text(" · " + WikiCopy.webDerivedWarning(l10n)))
             .font(.orbitLabel)
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1895,9 +1924,9 @@ struct WikiReviewCard: View {
     /// A retire: why, what backs it, and what happens after.
     private var retireFields: some View {
         VStack(alignment: .leading, spacing: 10) {
-            labelled(WikiCopy.reasonLabel, [op.payload?["reason"]?.stringValue ?? "—"])
-            labelled(WikiCopy.evidenceLabel, sourceLines.isEmpty ? ["—"] : sourceLines)
-            labelled(WikiCopy.afterLabel, [WikiCopy.afterRetire])
+            labelled(WikiCopy.reasonLabel(l10n), [op.payload?["reason"]?.stringValue ?? "—"])
+            labelled(WikiCopy.evidenceLabel(l10n), sourceLines.isEmpty ? ["—"] : sourceLines)
+            labelled(WikiCopy.afterLabel(l10n), [WikiCopy.afterRetire(l10n)])
         }
     }
 
@@ -1905,16 +1934,16 @@ struct WikiReviewCard: View {
     /// the entries it resembles.
     private var content: some View {
         VStack(alignment: .leading, spacing: 10) {
-            let hunks = WikiLogic.changesDiff(before: entryContent, changes: op.payload?["changes"])
+            let hunks = WikiLogic.changesDiff(before: entryContent, changes: op.payload?["changes"], l10n: l10n)
             if !hunks.isEmpty {
                 ForEach(Array(hunks.enumerated()), id: \.offset) { _, hunk in diff(hunk) }
             } else {
                 let fields = op.payload?["entry"]?["fields"] ?? entry?.fields
-                let rows = WikiLogic.fieldRows(kind: WikiLogic.cardKind(card, entry: entry), fields: fields)
+                let rows = WikiLogic.fieldRows(kind: WikiLogic.cardKind(card, entry: entry), fields: fields, l10n: l10n)
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in labelled(row.label, row.lines) }
             }
-            labelled(WikiCopy.sources, sourceLines.isEmpty ? ["—"] : sourceLines)
-            labelled(WikiCopy.anchors, anchorLines.isEmpty ? ["—"] : anchorLines, mono: true)
+            labelled(WikiCopy.sources(l10n), sourceLines.isEmpty ? ["—"] : sourceLines)
+            labelled(WikiCopy.anchors(l10n), anchorLines.isEmpty ? ["—"] : anchorLines, mono: true)
             similar
         }
     }
@@ -1940,9 +1969,9 @@ struct WikiReviewCard: View {
     private var sourceLines: [String] {
         guard case .array(let sources)? = op.payload?["sources"] else { return [] }
         return sources.compactMap { source in
-            let word = WikiLogic.sourceWord(source["kind"]?.stringValue.flatMap(WikiSourceKind.init(rawValue:)))
+            let word = WikiLogic.sourceWord(source["kind"]?.stringValue.flatMap(WikiSourceKind.init(rawValue:)), l10n: l10n)
             guard let quote = source["quote"]?.stringValue, !quote.isEmpty else { return word.isEmpty ? nil : word }
-            return "“\(quote)” — \(word) · \(WikiCopy.quoteUnverified)"
+            return "“\(quote)” — \(word) · \(WikiCopy.quoteUnverified(l10n))"
         }
     }
 
@@ -1956,13 +1985,13 @@ struct WikiReviewCard: View {
         let matches = op.similar ?? []
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Text(WikiCopy.similarEntries).font(.orbitLabel.weight(.semibold))
+                Text(WikiCopy.similarEntries(l10n)).font(.orbitLabel.weight(.semibold))
                 if matches.isEmpty {
-                    Text(WikiCopy.similarNone).font(.orbitLabel).foregroundStyle(.secondary)
+                    Text(WikiCopy.similarNone(l10n)).font(.orbitLabel).foregroundStyle(.secondary)
                 }
             }
             ForEach(matches) { match in
-                Text([match.title ?? match.id, match.kind.map(WikiCopy.kindLabel) ?? ""]
+                Text([match.title ?? match.id, match.kind.map({ WikiCopy.kindLabel($0, l10n: l10n) }) ?? ""]
                         .filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
@@ -2186,16 +2215,25 @@ struct WikiActivityGlyph: View {
         Image(systemName: "clock.arrow.circlepath")
             .overlay(alignment: .topTrailing) {
                 if waiting > 0 {
-                    Text("\(waiting)")
-                        .font(.orbitMeta.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 4)
-                        .frame(minWidth: 16, minHeight: 16)
-                        .background(Color.orange, in: Capsule())
-                        .fixedSize()
+                    WikiWaitingBadge(count: waiting)
                         .offset(x: 8, y: -7)
                 }
             }
+    }
+}
+
+/// What waits on the owner, as an amber number: the Activity mark's corner and the end of a space's menu row.
+struct WikiWaitingBadge: View {
+    let count: Int
+
+    var body: some View {
+        Text("\(count)")
+            .font(.orbitMeta.weight(.semibold).monospacedDigit())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 4)
+            .frame(minWidth: 16, minHeight: 16)
+            .background(Color.orange, in: Capsule())
+            .fixedSize()
     }
 }
 
@@ -2212,33 +2250,6 @@ struct WikiShareGlyph: View {
         }
     }
 }
-
-/// Whether a system menu draws a row's icon in the icon's own colours: the space picker's amber number
-/// (design §12.3.4). Where it does not, the number is said at the end of the row's line instead, in the web
-/// option's words (`· 2 waiting`).
-let wikiMenuIconsDrawAmber = true
-
-/// A numbered circle in amber, as a menu row's icon — an image the menu keeps in its own colours.
-@ViewBuilder func wikiAmberSymbol(_ name: String) -> some View {
-    #if os(iOS)
-    if let image = UIImage(systemName: name)?.withTintColor(.systemOrange, renderingMode: .alwaysOriginal) {
-        Image(uiImage: image)
-    }
-    #else
-    if let image = wikiAmberImage(name) {
-        Image(nsImage: image)
-    }
-    #endif
-}
-
-#if os(macOS)
-private func wikiAmberImage(_ name: String) -> NSImage? {
-    guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-        .withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [.systemOrange])) else { return nil }
-    image.isTemplate = false
-    return image
-}
-#endif
 
 private extension View {
     /// Grouped cards on iOS, the platform's inset list on macOS — the project page's shape.

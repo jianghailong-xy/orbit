@@ -50,8 +50,13 @@ const (
 	gateway    = "192.168.64.1" // answers ARP, DHCP and DNS only
 	gatewayMAC = "5a:94:ef:e4:0c:dd"
 
+	// The cloud's metadata address is on a guest's own link. The gateway answers ARP for it too, so that a flow to it comes here and
+	// is refused and logged like any other, and the guest does not try until it times out.
+	metadata = "169.254.169.254"
+
 	exitFilter = 99   // helperExit in src/vm-init/internal/macvm/tart.go
 	maxLog     = 2000 // lines: the guest decides how many flows are refused
+	maxUDP     = 1024 // flows at once, each of which holds a descriptor until it has been idle for the proxy's timeout
 )
 
 var resolver = flag.String("dns", "8.8.8.8:53", "the public resolver that gets the gateway's DNS queries")
@@ -98,7 +103,20 @@ func handleTCP(r *tcp.ForwarderRequest) {
 	proxy.HandleConn(gonet.NewTCPConn(&wq, ep))
 }
 
-func handleUDP(r *udp.ForwarderRequest) bool {
+var udpFlows = make(chan struct{}, maxUDP)
+
+func handleUDP(r *udp.ForwarderRequest) (ok bool) {
+	select {
+	case udpFlows <- struct{}{}:
+	default:
+		note("udp: %d flows are open; another is refused", maxUDP)
+		return false
+	}
+	defer func() {
+		if !ok {
+			<-udpFlows
+		}
+	}()
 	to := target(r.ID())
 	// Dialling sends nothing, so a refused target is answered with "port unreachable" (false) before any datagram leaves.
 	probe, err := dialer.Dial("udp4", to)
@@ -116,6 +134,7 @@ func handleUDP(r *udp.ForwarderRequest) bool {
 	listener := gonet.NewUDPConn(&wq, ep)
 	proxy, _ := forwarder.NewUDPProxy(idleUDP{listener}, func(net.Addr) (net.Conn, error) { return dialer.Dial("udp4", to) })
 	go func() {
+		defer func() { <-udpFlows }()
 		proxy.Run()
 		proxy.Close()
 	}()
@@ -131,7 +150,7 @@ func (c idleUDP) ReadFrom(b []byte) (int, net.Addr, error) {
 }
 
 func newNetwork() (*tap.Switch, error) {
-	link, err := tap.NewLinkEndpoint(false, mtu, gatewayMAC, gateway, nil)
+	link, err := tap.NewLinkEndpoint(false, mtu, gatewayMAC, gateway, []string{metadata})
 	if err != nil {
 		return nil, err
 	}

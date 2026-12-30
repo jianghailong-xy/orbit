@@ -1,10 +1,14 @@
 package io.orbitd.android.directory
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import java.io.File
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -46,8 +50,14 @@ class QueuedMemoryLowTest {
         val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
             .first { File(it, "src/web/src/lib/runnerSlots.ts").isFile }
         val copy = File(root, "src/web/src/lib/runnerSlots.ts").readText()
-        assertTrue(copy.contains("export const MEMORY_LOW_TITLE = '${QueuedMemoryLow.TITLE}';"))
-        assertTrue(copy.contains("export const MEMORY_LOW_WAIT = '${QueuedMemoryLow.WAIT}';"))
+        val en = OrbitL10n(UiLanguage.EN)
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        assertTrue(copy.contains("export const MEMORY_LOW_TITLE = englishT('${Projects.runnerMemoryLow}');"))
+        assertTrue(copy.contains("export const MEMORY_LOW_WAIT = englishT('${Projects.runnerMemoryLowWait}');"))
         assertTrue(copy.contains("case '${QueuedMemoryLow.REASON}':"))
+        assertEquals(en.t(Projects.runnerMemoryLow), QueuedMemoryLow.TITLE)
+        assertEquals(en.t(Projects.runnerMemoryLowWait), QueuedMemoryLow.WAIT)
+        assertNotEquals(en.t(Projects.runnerMemoryLow), QueuedMemoryLow.title(zh))
+        assertNotEquals(en.t(Projects.runnerMemoryLowWait), QueuedMemoryLow.wait(zh))
     }
 }

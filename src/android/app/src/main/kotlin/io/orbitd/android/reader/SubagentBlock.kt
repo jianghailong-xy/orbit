@@ -1,7 +1,11 @@
 package io.orbitd.android.reader
 
 import androidx.compose.runtime.compositionLocalOf
+import io.orbitd.android.core.cards.SpanWords
 import io.orbitd.android.core.cards.SubagentFinished
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.wiki.RelativeTime
 import io.orbitd.android.wiki.WikiRunsLogic
@@ -85,9 +89,9 @@ internal data class SubagentRun(val toolUseId: String, val type: String, val bac
      * null on the session's own machine. */
     val place: String? get() = machineName?.ifEmpty { null } ?: workspaceName?.ifEmpty { null }
     /** The block's sync badges (web `chat-subagent-sync`): `<machine> · synced <sha>`, then `returned <sha>` once changes came back. */
-    val syncBadges: List<String> get() = syncBaseSha?.let { base ->
-        listOfNotNull(io.orbitd.android.directory.WorkspaceMachinesCopy.synced(targetMachineName ?: io.orbitd.android.directory.WorkspaceMachinesCopy.REMOVED_MACHINE, base),
-            syncResultSha?.let(io.orbitd.android.directory.WorkspaceMachinesCopy::returned))
+    fun syncBadges(l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): List<String> = syncBaseSha?.let { base ->
+        listOfNotNull(l10n.t(Sessions.subagentSynced, mapOf("machine" to (targetMachineName ?: l10n.t(Sessions.subagentRemovedMachine)), "sha" to base.take(7))),
+            syncResultSha?.let { l10n.t(Sessions.subagentReturned, mapOf("sha" to it.take(7))) })
     }.orEmpty()
     /** A background call answers at once, so its card's own status cannot say whether the work still goes on. */
     val isRunning: Boolean get() = status == "RUNNING"
@@ -140,41 +144,46 @@ internal data class SubagentBlock(val type: String, val background: Boolean, val
 
     companion object {
         const val TOOL_NAME = "mcp__orbit__delegate"
-        const val QUEUED_CHIP = "queued"
+        private val en = OrbitL10n(UiLanguage.EN)
 
         /** [callRunning]: the call has no result yet — what says the block runs before the run itself has been read. */
-        fun describe(input: JsonElement?, run: SubagentRun?, callRunning: Boolean): SubagentBlock {
+        fun describe(input: JsonElement?, run: SubagentRun?, callRunning: Boolean, l10n: OrbitL10n = en): SubagentBlock {
             val args = input as? JsonObject
             val type = run?.type?.ifEmpty { null } ?: args?.string("type")?.ifEmpty { null } ?: "general"
             val background = run?.background ?: ((args?.get("background") as? JsonPrimitive)?.booleanOrNull == true)
             val parts = buildList {
-                add(if (background) "Background" else type)
+                add(if (background) l10n.t(Sessions.transcriptToolBackground) else type)
                 run?.level?.ifEmpty { null }?.let(::add)
                 (run?.modelLabel?.ifEmpty { null } ?: run?.model?.ifEmpty { null })?.let(::add)
-                duration(run)?.let(::add)
+                duration(run)?.let { add(SpanWords.span(it, l10n)) }
             }
             val running = run?.isRunning ?: callRunning
-            return SubagentBlock(type, background, parts.joinToString(" · "), why(run), running, details(run),
+            return SubagentBlock(type, background, parts.joinToString(" · "), why(run), running, details(run, l10n),
                 slotWait = if (running) run?.slotWait else null)
         }
 
-        fun queuedLine(wait: SubagentSlotWait): String {
-            val where = wait.runnerName?.trim()?.takeIf { it.isNotEmpty() }?.let { " on $it" }.orEmpty()
+        /** `Waiting for a free slot on orbit-ws05`. */
+        fun waitingForSlot(wait: SubagentSlotWait, l10n: OrbitL10n = en): String =
+            wait.runnerName?.trim()?.takeIf { it.isNotEmpty() }?.let { l10n.t(Sessions.subagentWaitingForSlotOn, mapOf("runner" to it)) }
+                ?: l10n.t(Sessions.subagentWaitingForSlot)
+
+        fun queuedLine(wait: SubagentSlotWait, l10n: OrbitL10n = en): String {
             val slots = if (wait.limit > 0) " (${wait.active}/${wait.limit})" else ""
-            val pos = wait.position?.let { " · #$it in queue" }.orEmpty()
-            return "Waiting for a free slot$where$slots$pos"
+            val pos = wait.position?.let { " · ${l10n.t(Sessions.subagentQueuePosition, mapOf("position" to it))}" }.orEmpty()
+            return "${waitingForSlot(wait, l10n)}$slots$pos"
         }
 
-        fun queuedDetail(wait: SubagentSlotWait): String {
-            val slots = if (wait.limit > 0) "${wait.active} of ${wait.limit} slots are in use" else "All runner slots are in use"
-            val pos = wait.position?.let { " · #$it in FIFO queue" }.orEmpty()
-            return "$slots$pos. Starts automatically as soon as a slot frees."
+        fun queuedDetail(wait: SubagentSlotWait, l10n: OrbitL10n = en): String {
+            val slots = if (wait.limit > 0) l10n.t(Sessions.subagentSlotsInUse, mapOf("active" to wait.active, "limit" to wait.limit))
+                else l10n.t(Sessions.subagentAllSlotsInUse)
+            val pos = wait.position?.let { " · ${l10n.t(Sessions.subagentFifoPosition, mapOf("position" to it))}" }.orEmpty()
+            return l10n.t(Sessions.subagentStartsWhenFree, mapOf("slots" to "$slots$pos"))
         }
 
-        fun waitingElapsed(since: String, now: java.time.Instant = java.time.Instant.now()): String {
+        fun waitingElapsed(since: String, now: java.time.Instant = java.time.Instant.now(), l10n: OrbitL10n = en): String {
             val start = RelativeTime.parse(since)
             val secs = if (start != null) maxOf(0.0, Duration.between(start, now).toMillis() / 1000.0) else 0.0
-            return "waiting ${WikiRunsLogic.duration(secs)}"
+            return l10n.t(Sessions.subagentWaited, mapOf("duration" to SpanWords.span(WikiRunsLogic.duration(secs), l10n)))
         }
 
         /** The Why line (web `subagentWhy`): the server's one-line Why, or the router's reasons joined when it sent none. A run on
@@ -186,13 +195,13 @@ internal data class SubagentBlock(val type: String, val background: Boolean, val
             return if (chosen != null && !why.startsWith(chosen)) "$chosen · $why" else why
         }
 
-        private fun details(run: SubagentRun?): List<String> {
+        private fun details(run: SubagentRun?, l10n: OrbitL10n): List<String> {
             if (run == null) return emptyList()
             val reasons = if (run.why.isNullOrEmpty()) emptyList() else run.reasons.filter { it.isNotEmpty() }
             return reasons + run.removed.map { c ->
                 val engine = c.engine?.ifEmpty { null }?.takeIf { it != c.provider }?.let { " ($it)" }.orEmpty()
                 val model = c.model?.ifEmpty { null }?.let { m -> ", $m" + c.effort?.ifEmpty { null }?.let { " · $it" }.orEmpty() }.orEmpty()
-                "Removed · ${c.provider}$engine$model: ${c.reason}"
+                l10n.t(Sessions.subagentRemovedLine, mapOf("line" to "${c.provider}$engine$model: ${c.reason}"))
             }
         }
 
@@ -308,31 +317,37 @@ internal data class SubagentSessionSummary(
     val current: SubagentRun? get() = rows.firstOrNull { it.isRunning }
 
     /** The band's words after "Agents". */
-    val band: String
-        get() {
-            if (running <= 0 && queued <= 0) return "$count"
-            if (running <= 0 && queued > 0) {
-                val newest = described(current)
-                if (newest.isEmpty()) return "$count · $queued queued"
-                return if (queued > 1) "$queued queued · $newest" else "Waiting for a free slot · $newest"
-            }
-            if (queued > 0) return "$running running · $queued queued"
+    val band: String get() = bandWords(OrbitL10n(UiLanguage.EN))
+
+    /** [band] in one UI language. */
+    fun bandWords(l10n: OrbitL10n): String {
+        if (running <= 0 && queued <= 0) return "$count"
+        val runningWords = l10n.t(Sessions.displayCountRunning, mapOf("count" to running))
+        val queuedWords = l10n.t(Sessions.displayCountQueued, mapOf("count" to queued))
+        if (running <= 0 && queued > 0) {
             val newest = described(current)
-            if (newest.isEmpty()) return "$count · $running running"
-            return if (running > 1) "$running running · $newest" else newest
+            if (newest.isEmpty()) return "$count · $queuedWords"
+            return if (queued > 1) "$queuedWords · $newest" else "${l10n.t(Sessions.subagentWaitingForSlot)} · $newest"
         }
+        if (queued > 0) return "$runningWords · $queuedWords"
+        val newest = described(current)
+        if (newest.isEmpty()) return "$count · $runningWords"
+        return if (running > 1) "$runningWords · $newest" else newest
+    }
 
     /** Accessibility description for the folded band row. */
-    val spoken: String
-        get() = buildList {
-            add("Agents: $band")
-            if (running > 0 || queued > 0) {
-                current?.place?.let { add("on $it") }
-            } else if (spread) {
-                if (elsewhere) add("${machines.size} machines")
-                models.forEach { m -> add("${m.label} ${if (m.count == 1) "1 run" else "${m.count} runs"}") }
-            }
-        }.joinToString(", ")
+    val spoken: String get() = spokenWords(OrbitL10n(UiLanguage.EN))
+
+    /** [spoken] in one UI language. */
+    fun spokenWords(l10n: OrbitL10n): String = buildList {
+        add(l10n.t(Sessions.subagentSpoken, mapOf("band" to bandWords(l10n))))
+        if (running > 0 || queued > 0) {
+            current?.place?.let { add(l10n.t(Sessions.transcriptOnPlace, mapOf("place" to it))) }
+        } else if (spread) {
+            if (elsewhere) add(l10n.t(Sessions.subagentMachines, mapOf("count" to machines.size)))
+            models.forEach { m -> add("${m.label} ${l10n.t(Sessions.subagentRuns, mapOf("count" to m.count))}") }
+        }
+    }.joinToString(l10n.t(Sessions.transcriptListSeparator))
 
     companion object {
         fun modelLabel(run: SubagentRun): String? =

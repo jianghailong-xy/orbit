@@ -54,23 +54,24 @@ test('authenticated client headers persist Android upgrades and preserve other c
   t.after(() => app.close());
   await app.listen(0, '127.0.0.1');
   const base = await app.getUrl();
-  const hit = async (header: string, userId: string | null = userIds[0]) => {
+  const hit = async (header: string, userId: string | null = userIds[0], locale?: string) => {
     const headers: Record<string, string> = { 'X-Orbit-Client': header };
+    if (locale) headers['X-Orbit-Locale'] = locale;
     if (userId) headers.authorization = `Bearer ${jwt.sign({ sub: userId }, { expiresIn: '1m' })}`;
     const response = await fetch(`${base}/version-fixture`, { headers });
     assert.equal(response.status, userId ? 200 : 401);
     await response.arrayBuffer();
-    console.log(`HTTP ${response.status} X-Orbit-Client=${header} user=${userId ?? 'anonymous'}`);
+    console.log(`HTTP ${response.status} X-Orbit-Client=${header} locale=${locale ?? '-'} user=${userId ?? 'anonymous'}`);
   };
-  const readVersion = async (kind: string, version: string, userId = userIds[0]) => {
+  const readVersion = async (kind: string, version: string, userId = userIds[0], expectedLocale?: string) => {
     // Interceptor writes are deliberately asynchronous; wait for the database's observed value.
     const deadline = Date.now() + 5_000;
     do {
       const row = await prisma.clientVersion.findUnique({ where: { userId_kind: { userId, kind } } });
-      if (row?.version === version) return row;
+      if (row?.version === version && (expectedLocale === undefined || row.locale === expectedLocale)) return row;
       await setTimeout(10);
     } while (Date.now() < deadline);
-    assert.fail(`database never observed ${userId} ${kind}/${version}`);
+    assert.fail(`database never observed ${userId} ${kind}/${version} locale=${expectedLocale ?? '*'}`);
   };
 
   await hit('android/0.1.114', null);
@@ -84,8 +85,12 @@ test('authenticated client headers persist Android upgrades and preserve other c
     await hit(`${kind}/0.1.100`);
     await readVersion(kind, '0.1.100');
   }
-  await hit('android/0.1.115-test.42+fe2e1bcf9');
-  await readVersion('android', '0.1.115-test.42+fe2e1bcf9');
+  await hit('android/0.1.115-test.42+fe2e1bcf9', userIds[0], 'zh-Hans');
+  const androidWithLocale = await readVersion('android', '0.1.115-test.42+fe2e1bcf9', userIds[0], 'zh-Hans');
+  assert.equal(androidWithLocale.locale, 'zh-Hans');
+  await hit('android/0.1.115-test.42+fe2e1bcf9', userIds[0], 'en');
+  const androidLocaleChanged = await readVersion('android', '0.1.115-test.42+fe2e1bcf9', userIds[0], 'en');
+  assert.equal(androidLocaleChanged.locale, 'en');
   await hit('android/0.1.99', userIds[1]);
   await readVersion('android', '0.1.99', userIds[1]);
   await hit('android/../../etc/passwd');

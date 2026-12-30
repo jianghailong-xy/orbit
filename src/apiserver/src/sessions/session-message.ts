@@ -1,6 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
+  EXTERNAL_MESSAGE_SOURCES,
   uuidToBase62,
   type CoordinatorDeliveryCard,
   type ExternalMessageFrom,
@@ -11,6 +12,7 @@ import {
   type SessionReplyOption,
   type SessionRequestState,
 } from '@orbit/shared';
+import { preferencesHolderOf, WORK_PREFERENCES } from '../auth/work-people';
 import { isWiderThanStarter, resolvePermissionMode, runningPermissionMode, whatItRunsAs } from '../common/permission-mode';
 import { taskRunResumeToken } from '../tasks/task-run-identity';
 import { readExecuteTarget, TASK_RUN_ACTION } from '../tasks/task-run-receipt';
@@ -146,13 +148,13 @@ async function readSender(
     where: { id: senderSessionId, ownerId },
     select: {
       id: true, title: true, taskId: true, workspace: { select: { name: true } },
-      permissionMode: true, actualPermissionMode: true, engine: true, owner: { select: { preferences: true } },
+      permissionMode: true, actualPermissionMode: true, engine: true, ...WORK_PREFERENCES,
     },
   });
   if (!row) return null;
-  const { permissionMode, actualPermissionMode, owner, ...sender } = row;
+  const { permissionMode, actualPermissionMode, owner, responsible, ...sender } = row;
   // R3: the sender is judged by the mode it is actually running in.
-  return { ...sender, mode: runningPermissionMode({ permissionMode, actualPermissionMode }, owner) };
+  return { ...sender, mode: runningPermissionMode({ permissionMode, actualPermissionMode }, preferencesHolderOf({ responsible, owner })) };
 }
 
 /** The session a message was sent to, for the comparison. Null when nothing is known of it. */
@@ -164,9 +166,9 @@ async function readRecipientMode(
   if (!recipientSessionId) return null;
   const row = await db.session.findFirst({
     where: { id: recipientSessionId, ownerId },
-    select: { permissionMode: true, engine: true, owner: { select: { preferences: true } } },
+    select: { permissionMode: true, engine: true, ...WORK_PREFERENCES },
   });
-  return row ? { mode: resolvePermissionMode(row.permissionMode, row.owner), engine: row.engine } : null;
+  return row ? { mode: resolvePermissionMode(row.permissionMode, preferencesHolderOf(row)), engine: row.engine } : null;
 }
 
 /** Whether the sender runs narrower than the session it wrote to: the comparison the ceiling on starting sessions uses. */
@@ -456,6 +458,7 @@ export function lastUserFromExternalOf(row: {
 /**
  * Who outside Orbit sent a turn, as the one door that knows writes it: the source, the sender's id there and their
  * name. FEISHU (feishu-group.service.ts): a Feishu open_id, and the name Feishu gave, null when it would not say.
+ * DINGTALK (dingtalk/dingtalk-group.service.ts): a senderStaffId, and the senderNick of the message.
  * ORBIT_GUEST (session-guests/guest-sessions.service.ts): the invited account's user id, and its name.
  */
 export interface ExternalTurnSender {
@@ -466,7 +469,7 @@ export interface ExternalTurnSender {
 
 /** A stored `external_sender_source` / `last_user_from_external_source` as a source this server knows, or null. */
 function externalSourceOf(stored: string | null | undefined): ExternalMessageSource | null {
-  return stored === 'FEISHU' || stored === 'ORBIT_GUEST' ? stored : null;
+  return EXTERNAL_MESSAGE_SOURCES.find((source) => source === stored) ?? null;
 }
 
 /** The turn's columns for an outside sender (migration 0502), or none. A name is kept to one line of 200 characters. */
@@ -478,6 +481,14 @@ export function externalSenderColumns(sender: ExternalTurnSender | null | undefi
   if (!sender) return {};
   const name = sender.name?.replace(/\s+/g, ' ').trim().slice(0, 200) || null;
   return { externalSenderSource: sender.source, externalSenderId: sender.id, externalSenderName: name };
+}
+
+/** A turn's outside sender as its door wrote it, for a turn that carries the same words again, or null. */
+export function externalTurnSenderOf(
+  turn: { externalSenderSource: string | null; externalSenderId: string | null; externalSenderName: string | null } | null | undefined,
+): ExternalTurnSender | null {
+  const source = externalSourceOf(turn?.externalSenderSource);
+  return source && turn?.externalSenderId ? { source, id: turn.externalSenderId, name: turn.externalSenderName } : null;
 }
 
 /** A turn's outside sender as the clients and the runner are told it — never its open_id — or null. */

@@ -20,6 +20,10 @@ import { Spinner } from './ui/Spinner';
 import './ui/Typography.css';
 import { useProjectIntegration } from '../lib/pollOwner';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
+import { useLocale } from '../lib/locale';
+import { t as englishT, type createTranslator, type PlainMessageKey } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * Where a project's work stands, and — when none of it is moving — why (the header card of the
@@ -140,24 +144,27 @@ type BucketKey =
  * colours it. See the file header for why the shape is not decoration and why `done` is `--success`
  * while `blocked` is a neutral.
  */
+type MessageKey = PlainMessageKey;
+
 export const PANORAMA_BUCKETS: ReadonlyArray<{
   key: BucketKey;
-  label: string;
+  /** A catalog key: draw it with `t(label)`. */
+  label: MessageKey;
   glyph: BucketGlyph;
   color: string;
 }> = [
-  { key: 'running', label: 'Running', glyph: 'disc', color: 'var(--brand)' },
-  { key: 'ready', label: 'Ready', glyph: 'triangle', color: 'var(--warning-solid)' },
-  { key: 'blocked', label: 'Waiting', glyph: 'square', color: 'var(--text-3)' },
+  { key: 'running', label: 'common.running', glyph: 'disc', color: 'var(--brand)' },
+  { key: 'ready', label: 'projects.projectScopeReady', glyph: 'triangle', color: 'var(--warning-solid)' },
+  { key: 'blocked', label: 'projects.projectAttentionWaiting', glyph: 'square', color: 'var(--text-3)' },
   {
     key: 'awaitingVerification',
-    label: 'Awaiting verification',
+    label: 'projects.projectBucketAwaitingVerification',
     glyph: 'hourglass',
     color: 'var(--brand)',
   },
-  { key: 'done', label: 'Done', glyph: 'check', color: 'var(--success)' },
-  { key: 'failed', label: 'Failed', glyph: 'cross', color: 'var(--error)' },
-  { key: 'cancelled', label: 'Cancelled', glyph: 'slash', color: 'var(--text-4)' },
+  { key: 'done', label: 'common.statusDone', glyph: 'check', color: 'var(--success)' },
+  { key: 'failed', label: 'common.statusFailed', glyph: 'cross', color: 'var(--error)' },
+  { key: 'cancelled', label: 'common.statusCancelled', glyph: 'slash', color: 'var(--text-4)' },
 ];
 
 /**
@@ -192,42 +199,42 @@ export function reportsIntegrationLanes(buckets: ProjectPanoramaBuckets): boolea
 export function integrationLanes(
   buckets: ProjectPanoramaBuckets,
   line: 'MAIN' | 'PROJECT_BRANCH' | null,
-  main: string = DEFAULT_MAIN_BRANCH,
+  main: string = DEFAULT_MAIN_BRANCH, t: TranslateFn = englishT,
 ): ReadonlyArray<{ key: string; label: string; value: number; footnote: string; glyph: BucketGlyph; color: string }> {
   const at = (value: number | undefined) => value ?? 0;
   const lanes = [
-    { key: 'running', label: 'Running', value: buckets.running, footnote: 'task work in progress',
+    { key: 'running', label: t('common.running'), value: buckets.running, footnote: t('projects.projectLaneInProgress'),
       glyph: 'disc' as BucketGlyph, color: 'var(--brand)' },
-    { key: 'ready', label: 'Ready', value: buckets.ready, footnote: 'can start now',
+    { key: 'ready', label: t('projects.projectScopeReady'), value: buckets.ready, footnote: t('projects.projectLaneCanStart'),
       glyph: 'triangle' as BucketGlyph, color: 'var(--text-3)' },
-    { key: 'blocked', label: 'Waiting', value: buckets.blocked,
+    { key: 'blocked', label: t('projects.projectAttentionWaiting'), value: buckets.blocked,
       footnote: at(buckets.waitingForLanding) > 0
-        ? `${buckets.waitingForLanding} waiting for a prerequisite to land`
-        : 'waiting on dependencies',
+        ? t('projects.projectLaneWaitingLanding', { count: String(at(buckets.waitingForLanding)) })
+        : t('projects.projectLaneWaitingDependencies'),
       glyph: 'square' as BucketGlyph, color: 'var(--text-3)' },
-    { key: 'integrating', label: 'Pending landing', value: at(buckets.integrating),
-      footnote: 'no landing receipt yet',
+    { key: 'integrating', label: t('projects.projectGroupPendingLanding'), value: at(buckets.integrating),
+      footnote: t('projects.projectLaneNoReceipt'),
       glyph: 'hourglass' as BucketGlyph, color: 'var(--text-3)' },
     ...(line === 'MAIN' ? [] : [{
-      key: 'onIntegrationLine', label: 'On project branch', value: at(buckets.onIntegrationLine),
-      footnote: `not on ${main} yet`, glyph: 'branch' as BucketGlyph, color: 'var(--success)',
+      key: 'onIntegrationLine', label: t('projects.projectLaneOnProjectBranch'), value: at(buckets.onIntegrationLine),
+      footnote: t('projects.projectLaneNotOnMain', { branch: main }), glyph: 'branch' as BucketGlyph, color: 'var(--success)',
     }]),
     // The two greens are deliberately different, and the meter is why: these lanes are adjacent
     // segments on one bar, and two touching blocks of the same colour read as a single larger
     // block — which is exactly the reading this split exists to break up. `--success-solid` is the
     // brighter of the pair, so main is the one that stands out.
-    { key: 'onUpstream', label: `On ${main}`, value: at(buckets.onUpstream), footnote: `landed on ${main}`,
+    { key: 'onUpstream', label: t('projects.projectLandedOn',  { branch: main }), value: at(buckets.onUpstream), footnote: t('projects.projectLaneLandedOn', { branch: main }),
       glyph: 'check' as BucketGlyph, color: 'var(--success-solid)' },
   ];
   const extras = [
-    { key: 'doneNotIntegrated', label: 'Done', value: at(buckets.doneNotIntegrated),
-      footnote: 'nothing to land', glyph: 'check' as BucketGlyph, color: 'var(--success)' },
-    { key: 'awaitingVerification', label: 'Awaiting verification', value: at(buckets.awaitingVerification),
-      footnote: 'verifier must conclude', glyph: 'hourglass' as BucketGlyph, color: 'var(--brand)' },
-    { key: 'failed', label: 'Failed', value: at(buckets.failed), footnote: 'coordinated continuation',
+    { key: 'doneNotIntegrated', label: t('common.statusDone'), value: at(buckets.doneNotIntegrated),
+      footnote: t('projects.projectLaneNothingToLand'), glyph: 'check' as BucketGlyph, color: 'var(--success)' },
+    { key: 'awaitingVerification', label: t('projects.projectBucketAwaitingVerification'), value: at(buckets.awaitingVerification),
+      footnote: t('projects.projectLaneVerifier'), glyph: 'hourglass' as BucketGlyph, color: 'var(--brand)' },
+    { key: 'failed', label: t('common.statusFailed'), value: at(buckets.failed), footnote: t('projects.projectLaneContinuation'),
       glyph: 'cross' as BucketGlyph, color: 'var(--error)' },
-    { key: 'cancelled', label: 'Cancelled', value: buckets.cancelled,
-      footnote: 'closed without completion', glyph: 'slash' as BucketGlyph, color: 'var(--text-4)' },
+    { key: 'cancelled', label: t('common.statusCancelled'), value: buckets.cancelled,
+      footnote: t('projects.projectLaneClosed'), glyph: 'slash' as BucketGlyph, color: 'var(--text-4)' },
   ].filter((lane) => lane.value > 0);
   return [...lanes, ...extras];
 }
@@ -242,10 +249,10 @@ export function panoramaBucketValue(buckets: ProjectPanoramaBuckets, key: Bucket
  * when the owner starts the project and not before, so "can start now" would be the one untrue
  * thing about them.
  */
-export const READY_UNTIL_STARTED = 'starts when you start';
+export const READY_UNTIL_STARTED = englishT('projects.projectReadyUntilStarted');
 
 /** A paused project intentionally leaves ready work undispatched. */
-export const READY_WHILE_PAUSED = 'project is paused';
+export const READY_WHILE_PAUSED = englishT('projects.projectReadyWhilePaused');
 
 /**
  * The landing in flight, in the words the card's live line uses — the one row that says what the
@@ -330,8 +337,17 @@ const MERGE_JOB_KINDS: ReadonlySet<string> = new Set<string>(['CHECK_PROMOTION',
 
 /** The words above for a project whose main branch is `main` by name: a merge names the branch it
  *  goes into. */
-export function jobWords(main: string = DEFAULT_MAIN_BRANCH): Record<IntegrationJobKind, string> {
-  return { ...JOB_WORDS, LAND_PROMOTION: `Merge to ${main}`, LAND_CANDIDATE: `Landing to ${main}` };
+export function jobWords(main: string = DEFAULT_MAIN_BRANCH, t: TranslateFn = englishT): Record<IntegrationJobKind, string> {
+  return {
+    LAND_TASK: t('sessions.projectJobLanding'),
+    STAGE_TASK: t('sessions.projectJobStaging'),
+    CHECK_PROMOTION: t('projects.projectJobMergeCheck'),
+    LAND_PROMOTION: t('projects.projectJobMergeTo', { branch: main }),
+    OBSERVE_LANDING: t('sessions.projectJobObservation'),
+    PREPARE_CANDIDATE: t('sessions.projectJobPreparing'),
+    LANDING_STEP_SHELL: t('sessions.projectJobVerifying'),
+    LAND_CANDIDATE: t('sessions.projectJobLandingTo', { branch: main }),
+  };
 }
 
 /**
@@ -343,7 +359,7 @@ export function jobWords(main: string = DEFAULT_MAIN_BRANCH): Record<Integration
  */
 export const LANDING_NO_REPORT = 'No report';
 /** The same fact with its age, for the row's right-hand slot: `No report for 11m`. */
-export const landingNoReportFor = (minutes: number): string => `No report for ${minutes}m`;
+export const landingNoReportFor = (minutes: number, t: TranslateFn = englishT): string => t('projects.projectLandingNoReportFor', { count: String(minutes) });
 /** And for a job claimed whose runner has never reported at all — the report that never came. */
 export const LANDING_NO_REPORT_YET = 'No report yet';
 
@@ -359,32 +375,45 @@ export const JOB_PHASES = {
 };
 
 /** The phases above for a project whose main branch is `main` by name: the sync takes that branch in. */
-export function jobPhases(main: string = DEFAULT_MAIN_BRANCH): typeof JOB_PHASES {
-  return { ...JOB_PHASES, MAIN_SYNC: `syncing ${main}` };
+export function jobPhases(main: string = DEFAULT_MAIN_BRANCH, t: TranslateFn = englishT): typeof JOB_PHASES {
+  return {
+    FETCH: t('sessions.projectPhaseFetching'),
+    MAIN_SYNC: t('sessions.projectPhaseSyncing', { branch: main }),
+    REBASE: t('sessions.projectPhaseRebasing'),
+    MERGE: t('sessions.projectPhaseMerging'),
+    CHECK: t('sessions.projectPhaseChecking'),
+    VERIFY: t('projects.projectPhaseVerifying'),
+    PUSH: t('sessions.projectPhasePushing'),
+    OBSERVE: t('sessions.projectPhaseObserving'),
+  };
 }
 
-export const LANDING_WORDS = {
-  TIMED_OUT: 'Timed out',
-  NO_REPORT_FOR: 'No report for',
-  RETRY: 'Retry',
-  RETRY_FAILED: 'Retry failed',
-  NO_PUSH_RECORDED: 'no push recorded',
-  MAY_HAVE_BEEN_PUSHED: 'may have been pushed',
-  RETRIED_BY_OWNER: 'retried by you',
-  RETRIED_BY_COORDINATOR: 'retried by the coordinator',
+/** The words of a landing the page draws, in one language. */
+export const landingWords = (t: TranslateFn) => ({
+  TIMED_OUT: t('projects.projectLandingTimedOut'),
+  NO_REPORT_FOR: t('projects.projectLandingNoReportForLabel'),
+  RETRY: t('common.retry'),
+  RETRY_FAILED: t('projects.projectLandingRetryFailed'),
+  NO_PUSH_RECORDED: t('projects.projectLandingNoPush'),
+  MAY_HAVE_BEEN_PUSHED: t('projects.projectLandingMayHavePushed'),
+  RETRIED_BY_OWNER: t('projects.projectLandingRetriedByYou'),
+  RETRIED_BY_COORDINATOR: t('projects.projectLandingRetriedByCoordinator'),
   /** The owner's skip of a landing still in flight (§2.4 J-S5): the check does not run for it. */
-  SKIP_CHECK: 'Land without the check',
-  SKIP_CHECK_CONFIRM: "The landing check won't run for this landing. It stops now and lands again without the check, recorded as skipped by you.",
-  SKIP_CHECK_GO: 'Land without it',
-  SKIP_CHECK_CANCEL: 'Keep checking',
-  SKIP_CHECK_FAILED: 'Could not skip the check',
+  SKIP_CHECK: t('projects.projectLandingSkipCheck'),
+  SKIP_CHECK_CONFIRM: t('projects.projectLandingSkipCheckConfirm'),
+  SKIP_CHECK_GO: t('projects.projectLandingSkipCheckGo'),
+  SKIP_CHECK_CANCEL: t('projects.projectLandingSkipCheckCancel'),
+  SKIP_CHECK_FAILED: t('projects.projectLandingSkipCheckFailed'),
   /** Where a skip stands, in the place of "Nothing to do": the stopped generation still answering… */
-  SKIP_CHECK_STOPPING: 'Stopping — it lands again without the landing check.',
+  SKIP_CHECK_STOPPING: t('projects.projectLandingSkipCheckStopping'),
   /** …and the generation that runs without it. */
-  SKIP_CHECK_SKIPPED: 'Landing without the landing check — you skipped it.',
+  SKIP_CHECK_SKIPPED: t('projects.projectLandingSkipCheckSkipped'),
   /** What the owner's press records as the reason on the landing (the door requires one). */
   SKIP_CHECK_REASON: 'The owner chose to land this without waiting for the landing check.',
-};
+});
+
+/** {@link landingWords} in English. */
+export const LANDING_WORDS = landingWords(englishT);
 
 /**
  * §7.2 V6's words, held to the Swift `ProjectPage` constants by
@@ -427,10 +456,10 @@ function localLockWait(job: Pick<LandingJobFacts, 'state' | 'liveness' | 'blocki
  * the M is the most rounds one claim of that kind can run (`LAND_TASK_ROUNDS_PER_CLAIM`), never the
  * check's count, and a kind with one round — or one this client does not know — names no M.
  */
-export function landingRoundClause(round: number, kind: string | null | undefined): string {
+export function landingRoundClause(round: number, kind: string | null | undefined, t: TranslateFn = englishT): string {
   return kind === 'LAND_TASK'
-    ? `${LANDING_LIVENESS_WORDS.ROUND} ${round} ${LANDING_LIVENESS_WORDS.OF} ${LAND_TASK_ROUNDS_PER_CLAIM}`
-    : `${LANDING_LIVENESS_WORDS.ROUND} ${round}`;
+    ? t('projects.projectLivenessRoundOf', { round: String(round), total: String(LAND_TASK_ROUNDS_PER_CLAIM) })
+    : t('projects.projectLivenessRound', { round: String(round) });
 }
 
 /** The words above mid-sentence: "output 6s ago", "no word from runner …". */
@@ -439,13 +468,13 @@ function lowerFirst(text: string): string {
 }
 
 /** "2 jobs · 1 timed out" — the row's name slot while several jobs are in flight; "2 jobs" when none timed out. */
-export function landingJobsCount(jobs: number, timedOut: number): string {
-  return timedOut > 0 ? `${jobs} jobs · ${timedOut} timed out` : `${jobs} jobs`;
+export function landingJobsCount(jobs: number, timedOut: number, t: TranslateFn = englishT): string {
+  return timedOut > 0 ? t('projects.projectLandingJobsTimedOut', { count: String(jobs), timedOut: String(timedOut) }) : t('projects.projectLandingJobs', { count: String(jobs) });
 }
 
 /** "limit 10m" — how long a timed-out job's step could go without a report, in whole minutes. */
-export function landingLimit(seconds: number): string {
-  return `limit ${Math.round(seconds / 60)}m`;
+export function landingLimit(seconds: number, t: TranslateFn = englishT): string {
+  return t('projects.projectLandingLimit', { count: String(Math.round(seconds / 60)) });
 }
 
 /** "2 jobs in flight" — the title of the list the landing row opens; "1 job" when there is one. */
@@ -470,9 +499,9 @@ export function landingClockTime(iso: string): string {
  * either: a wait is read here in the unit it started in, and "65m 0s" says "over an hour" as
  * honestly as "1h 5m" does.
  */
-export function landingClock(ms: number): string {
+export function landingClock(ms: number, t: TranslateFn = englishT): string {
   const whole = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(whole / 60)}m ${whole % 60}s`;
+  return t('projects.projectClock', { minutes: String(Math.floor(whole / 60)), seconds: String(whole % 60) });
 }
 
 /**
@@ -496,7 +525,7 @@ export function landingClock(ms: number): string {
 export function landingLine(
   view: ProjectIntegrationView,
   now: number,
-  observation: { updatedAt?: number; failed?: boolean } = {},
+  observation: { updatedAt?: number; failed?: boolean } = {}, t: TranslateFn = englishT,
 ): LandingLine | null {
   const inFlight = view.inFlight;
   if (!inFlight) return null;
@@ -518,17 +547,17 @@ export function landingLine(
   const unavailable = unreadable(now, observation);
   const main = mainBranchName(view.upstreamRef);
   const named = {
-    word: inFlight.kind ? jobWords(main)[inFlight.kind] ?? 'Integration' : 'Integration',
-    what: jobs > 1 ? landingJobsCount(jobs, timedOutJobs) : inFlight.taskTitle,
+    word: inFlight.kind ? jobWords(main, t)[inFlight.kind] ?? t('sessions.projectJobIntegration') : t('sessions.projectJobIntegration'),
+    what: jobs > 1 ? landingJobsCount(jobs, timedOutJobs, t) : inFlight.taskTitle,
   };
   // What the job waited for a runner before it was claimed — the row's own `inFlight` carries it,
   // and only a CLAIMED job has one to show: a queued job's whole clock already is that wait.
   const waitMs = running ? inFlight.waitMs : null;
-  if (!unavailable && lead?.timedOut) return { ...named, ...timedOutLine(lead, now, waitMs) };
+  if (!unavailable && lead?.timedOut) return { ...named, ...timedOutLine(lead, now, waitMs, t) };
   return {
     ...named,
     ...liveLine(inFlight, now, observation, unavailable, silent, main, waitMs,
-      firstStartedAt(view, inFlight.jobId), inFlight.runner ?? null),
+      firstStartedAt(view, inFlight.jobId), inFlight.runner ?? null, t),
   };
 }
 
@@ -591,7 +620,7 @@ function landingLiveness(
   runner: string | null,
   now: number,
   observation: { updatedAt?: number },
-  firstStartedAt: string | null,
+  firstStartedAt: string | null, t: TranslateFn,
 ): LandingLiveness | null {
   const word = job.liveness;
   if (!word || word === 'LEASE_EXPIRED' || job.state !== 'RUNNING') return null;
@@ -607,7 +636,7 @@ function landingLiveness(
   const elapsedAt = ticking ? now
     : word === 'SILENT' ? (Number.isFinite(heartbeat) ? heartbeat : stepStart)
       : (readAt ?? now);
-  const stepClock = landingClock(Number.isFinite(stepStart) ? Math.max(0, elapsedAt - stepStart) : 0);
+  const stepClock = landingClock(Number.isFinite(stepStart) ? Math.max(0, elapsedAt - stepStart) : 0, t);
   const budget = job.check ? Math.round(job.check.budgetSeconds / 60) : null;
   const minutes = (at: number): number => Math.max(0, Math.floor((now - at) / 60_000));
   // The liveness sentence leads the line, right after the step word: the narrow cards (the
@@ -622,39 +651,37 @@ function landingLiveness(
     clauses.push(lockWait);
   } else if (word === 'LIVE') {
     if (Number.isFinite(outputMoved)) {
-      clauses.push(`${lowerFirst(LANDING_LIVENESS_WORDS.OUTPUT)} ${Math.max(0, Math.round((now - outputMoved) / 1000))}s ago`);
+      clauses.push(t('projects.projectLivenessOutput', { count: String(Math.max(0, Math.round((now - outputMoved) / 1000))) }));
     }
   } else if (word === 'QUIET') {
     if (Number.isFinite(outputMoved)) {
-      clauses.push(`${lowerFirst(LANDING_LIVENESS_WORDS.NO_OUTPUT_FOR)} ${minutes(outputMoved)}m`);
+      clauses.push(t('projects.projectLivenessNoOutput', { count: String(minutes(outputMoved)) }));
     }
     if (budget !== null) {
-      clauses.push(`${LANDING_LIVENESS_WORDS.WITHIN_ITS} ${budget}m ${LANDING_LIVENESS_WORDS.BUDGET}`);
+      clauses.push(t('projects.projectLivenessBudget', { count: String(budget) }));
     }
   } else if (word === 'SILENT') {
     const since = Number.isFinite(heartbeat) ? heartbeat : stepStart;
-    const who = runner
-      ? `${lowerFirst(LANDING_LIVENESS_WORDS.NO_WORD_FROM_RUNNER)} ${runner}`
-      : lowerFirst(LANDING_LIVENESS_WORDS.NO_WORD_FROM_THE_RUNNER);
-    clauses.push(`${who} for ${minutes(since)}m`);
+    clauses.push(runner
+      ? t('projects.projectLivenessNoWordFrom', { runner, count: String(minutes(since)) })
+      : t('projects.projectLivenessNoWord', { count: String(minutes(since)) }));
   } else if (word === 'LEGACY') {
-    clauses.push(lowerFirst(LANDING_LIVENESS_WORDS.REPORTS_ONLY_BETWEEN_STEPS));
+    clauses.push(t('projects.projectLivenessLegacy'));
   }
   if (job.check?.name === 'MERGE_CHECK' && job.typicalMs != null) {
-    clauses.push(`${LANDING_LIVENESS_WORDS.USUALLY} ~${Math.round(job.typicalMs / 60_000)}m`);
+    clauses.push(t('projects.projectLivenessUsually', { count: String(Math.round(job.typicalMs / 60_000)) }));
   }
   if (typeof job.claim === 'number' && job.claim >= 1) {
-    clauses.push(`${LANDING_LIVENESS_WORDS.CLAIM} ${job.claim}`);
-    if (job.round != null) clauses.push(landingRoundClause(job.round, job.kind));
+    clauses.push(t('projects.projectLivenessClaim', { claim: String(job.claim) }));
+    if (job.round != null) clauses.push(landingRoundClause(job.round, job.kind, t));
   }
   if (typeof job.claim === 'number' && job.claim > 1 && Number.isFinite(Date.parse(job.startedAt))) {
     const first = Date.parse(firstStartedAt ?? '');
     clauses.push(Number.isFinite(first)
-      ? `${LANDING_LIVENESS_WORDS.TAKEN_OVER} ${landingClockTime(job.startedAt)} · `
-        + `${LANDING_LIVENESS_WORDS.FIRST_STARTED} ${landingClockTime(firstStartedAt!)}`
-      : `${LANDING_LIVENESS_WORDS.TAKEN_OVER} ${landingClockTime(job.startedAt)}`);
+      ? t('projects.projectLivenessTakenOverFirst', { time: landingClockTime(job.startedAt), first: landingClockTime(firstStartedAt!) })
+      : t('projects.projectLivenessTakenOver', { time: landingClockTime(job.startedAt) }));
   }
-  return { clock: budget === null ? stepClock : `${stepClock} ${LANDING_LIVENESS_WORDS.OF} ${budget}m`, clauses, ticking };
+  return { clock: budget === null ? stepClock : t('projects.projectLivenessClockOf', { clock: stepClock, count: String(budget) }), clauses, ticking };
 }
 
 function liveLine(
@@ -664,9 +691,9 @@ function liveLine(
   unavailable: boolean,
   silent: boolean,
   main: string,
-  waitMs?: number | null,
-  firstStartedAt: string | null = null,
-  runner: string | null = null,
+  waitMs: number | null | undefined,
+  firstStartedAt: string | null,
+  runner: string | null, t: TranslateFn,
 ): Omit<LandingLine, 'word' | 'what'> {
   const running = job.state === 'RUNNING';
   const startedAt = Date.parse(job.startedAt);
@@ -678,27 +705,27 @@ function liveLine(
   const updatedAt = unavailable ? observation.updatedAt : running && reported ? heartbeatAt : observation.updatedAt;
   const elapsedAt = unavailable || silent ? Math.min(now, updatedAt ?? now) : now;
   const age = updatedAt === undefined ? null : Math.max(0, Math.floor((now - updatedAt) / 60_000));
-  const liveness = unavailable ? null : landingLiveness(job, runner, now, observation, firstStartedAt);
+  const liveness = unavailable ? null : landingLiveness(job, runner, now, observation, firstStartedAt, t);
   return {
     // A legacy claim's runner reports only between steps, so its quiet is not a stall: the ring
     // keeps turning and the line says why. SILENT is the state that stops it.
     running: running && !unavailable && !silent && job.liveness !== 'SILENT',
     timedOut: false,
-    state: unavailable ? 'Update unavailable'
-      : silent ? LANDING_NO_REPORT
-        : running && localLockWait(job) !== null ? LANDING_LIVENESS_WORDS.WAITING
-          : running ? (job.phase ? jobPhases(main)[job.phase] ?? 'running' : 'running')
+    state: unavailable ? t('projects.projectLandingUpdateUnavailable')
+      : silent ? t('projects.projectLandingNoReport')
+        : running && localLockWait(job) !== null ? t('projects.projectLandingWaiting')
+          : running ? (job.phase ? jobPhases(main, t)[job.phase] ?? t('projects.projectLandingRunning') : t('projects.projectLandingRunning'))
             // Held on its pull request, not queued: GitHub is what it waits for (design §4.2).
-            : job.state === 'PULL_REQUEST' ? 'waiting for GitHub' : 'queued',
+            : job.state === 'PULL_REQUEST' ? t('projects.projectLandingWaitingGitHub') : t('projects.projectLandingQueuedState'),
     // An instant this clock cannot read is no elapsed time rather than `NaN` on the page: the row
     // stays up and counts from zero, which is the one thing it can still say truthfully.
-    clock: liveness?.clock ?? landingClock(Number.isFinite(startedAt) ? elapsedAt - startedAt : 0),
-    clockLabel: running ? 'Elapsed' : 'Queued for',
+    clock: liveness?.clock ?? landingClock(Number.isFinite(startedAt) ? elapsedAt - startedAt : 0, t),
+    clockLabel: running ? t('projects.projectLandingElapsed') : t('projects.projectLandingQueuedFor'),
     // A read that failed or went stale says how old the read is; a read that WORKED says where the
     // reports stand — and a silent job says that rather than putting a false "Updated" on itself.
-    updated: silent ? (reported && age !== null ? landingNoReportFor(age) : LANDING_NO_REPORT_YET)
-      : age === null ? null : age === 0 ? 'Updated just now' : `Updated ${age}m ago`,
-    wait: running && waitMs ? landingClock(waitMs) : null,
+    updated: silent ? (reported && age !== null ? landingNoReportFor(age, t) : t('projects.projectLandingNoReportYet'))
+      : age === null ? null : age === 0 ? t('projects.projectLandingUpdatedNow') : t('projects.projectLandingUpdatedAgo', { count: String(age) }),
+    wait: running && waitMs ? landingClock(waitMs, t) : null,
     ...(liveness ? { liveness } : {}),
   };
 }
@@ -708,17 +735,17 @@ function liveLine(
 function timedOutLine(
   job: ProjectIntegrationJob,
   now: number,
-  waitMs?: number | null,
+  waitMs: number | null | undefined, t: TranslateFn,
 ): Omit<LandingLine, 'word' | 'what'> {
   const silentSince = Date.parse(job.heartbeatAt ?? job.startedAt);
   return {
     running: false,
     timedOut: true,
-    state: LANDING_WORDS.TIMED_OUT,
-    clock: Number.isFinite(silentSince) ? `${Math.max(0, Math.floor((now - silentSince) / 60_000))}m` : '0m',
-    clockLabel: LANDING_WORDS.NO_REPORT_FOR,
-    updated: landingLimit(job.limitSeconds ?? 600),
-    wait: waitMs ? landingClock(waitMs) : null,
+    state: t('projects.projectLandingTimedOut'),
+    clock: Number.isFinite(silentSince) ? t('projects.projectClockMinutes', { count: String(Math.max(0, Math.floor((now - silentSince) / 60_000))) }) : t('projects.projectClockMinutes',  { count: String(0) }),
+    clockLabel: t('projects.projectLandingNoReportForLabel'),
+    updated: landingLimit(job.limitSeconds ?? 600, t),
+    wait: waitMs ? landingClock(waitMs, t) : null,
   };
 }
 
@@ -758,35 +785,37 @@ export interface LandingJobLine {
 export function landingJobLines(
   view: ProjectIntegrationView,
   now: number,
-  observation: { updatedAt?: number; failed?: boolean } = {},
+  observation: { updatedAt?: number; failed?: boolean } = {}, t: TranslateFn = englishT,
 ): LandingJobLine[] {
   const unavailable = unreadable(now, observation);
   const main = mainBranchName(view.upstreamRef);
   return (view.inFlightJobs ?? []).map((job) => {
-    const named = { word: jobWords(main)[job.kind] ?? 'Integration', what: job.taskTitle };
-    const stoppedAt = job.phase ? jobPhases(main)[job.phase] ?? 'running' : 'running';
+    const named = { word: jobWords(main, t)[job.kind] ?? t('sessions.projectJobIntegration'), what: job.taskTitle };
+    const stoppedAt = job.phase ? jobPhases(main, t)[job.phase] ?? t('projects.projectLandingRunning') : t('projects.projectLandingRunning');
     const pushed = job.phase === 'PUSH' || job.phase === 'VERIFY';
     // A merge check never pushes: J12's "may have been pushed" is about a landing's push, and a
     // check that stopped has nothing to say about one.
     const push = job.kind === 'CHECK_PROMOTION' ? null
-      : pushed ? LANDING_WORDS.MAY_HAVE_BEEN_PUSHED : LANDING_WORDS.NO_PUSH_RECORDED;
+      : pushed ? t('projects.projectLandingMayHavePushed') : t('projects.projectLandingNoPush');
     return {
       jobId: job.jobId,
       taskId: job.taskId,
       landingSessionId: job.landingSessionId ?? null,
       mergeJob: MERGE_JOB_KINDS.has(job.kind),
       line: !unavailable && job.timedOut
-        ? { ...named, ...timedOutLine(job, now) }
+        ? { ...named, ...timedOutLine(job, now, undefined, t) }
         : {
             ...named,
             ...liveLine(job, now, observation, unavailable, false, main, null,
-              firstStartedAt(view, job.jobId), job.runnerName),
+              firstStartedAt(view, job.jobId), job.runnerName, t),
           },
       detail: job.timedOut
-        ? `${job.runnerName ? `Runner ${job.runnerName}` : 'The runner'} took it at ${landingClockTime(job.startedAt)} · stopped at ${stoppedAt}`
+        ? (job.runnerName
+          ? t('projects.projectLandingTookItRunner', { runner: job.runnerName, time: landingClockTime(job.startedAt), step: stoppedAt })
+          : t('projects.projectLandingTookIt', { time: landingClockTime(job.startedAt), step: stoppedAt }))
           + (push ? ` · ${push}` : '')
         : job.retriedBy
-          ? `Generation ${job.generation} · ${job.retriedBy === 'OWNER' ? LANDING_WORDS.RETRIED_BY_OWNER : LANDING_WORDS.RETRIED_BY_COORDINATOR} at ${landingClockTime(job.queuedAt)}`
+          ? job.retriedBy === 'OWNER' ? t('projects.projectLandingGenerationYou', { generation: String(job.generation), time: landingClockTime(job.queuedAt) }) : t('projects.projectLandingGenerationCoordinator', { generation: String(job.generation), time: landingClockTime(job.queuedAt) })
           : null,
       retryable: job.retryable,
       skippable: job.skippable === true,
@@ -816,7 +845,7 @@ export interface LandingHeadShape {
 }
 
 export function landingHead(
-  line: Pick<LandingLine, 'state' | 'timedOut' | 'clockLabel' | 'clock' | 'wait' | 'updated' | 'liveness'>,
+  line: Pick<LandingLine, 'state' | 'timedOut' | 'clockLabel' | 'clock' | 'wait' | 'updated' | 'liveness'>, t: TranslateFn = englishT,
 ): LandingHeadShape {
   if (line.timedOut) {
     const silence = `${line.clockLabel} ${line.clock}`;
@@ -832,11 +861,11 @@ export function landingHead(
       detail: [line.state, ...line.liveness.clauses].join(' · '),
     };
   }
-  if (line.state === LANDING_NO_REPORT) {
+  if (line.state === t('projects.projectLandingNoReport')) {
     return { right: line.clock, isClock: true, detail: line.updated ?? line.state };
   }
   const parts = [line.state];
-  if (line.wait) parts.push(`${LANDING_WAITED} ${line.wait}`);
+  if (line.wait) parts.push(t('projects.projectLandingWaited', { duration: line.wait }));
   if (line.updated) parts.push(line.updated[0].toLowerCase() + line.updated.slice(1));
   return { right: line.clock, isClock: true, detail: parts.join(' · ') };
 }
@@ -992,16 +1021,18 @@ export function BucketMeter({
    *  cells directly over it. Same proportions either way — this only changes what the blocks are. */
   segments?: ReadonlyArray<{ key: string; label: string; value: number; color: string }>;
 }) {
+  const { t } = useLocale();
   const table = segments ?? PANORAMA_BUCKETS.map((bucket) => ({
     key: bucket.key as string,
-    label: bucket.label,
+    label: t(bucket.label),
     color: bucket.color,
     value: panoramaBucketValue(buckets, bucket.key),
   }));
   const drawn = table.filter((segment) => segment.value > 0);
-  const label = `Task status: ${table
-    .map((segment) => `${segment.value} ${segment.label.toLowerCase()}`)
-    .join(', ')}`;
+  const counts = table
+    .map((segment) => t('projects.projectTallyCount', { count: String(segment.value), label: segment.label.toLowerCase() }))
+    .join(t('projects.projectListSeparator'));
+  const label = t('projects.projectMeterLabel', { counts });
 
   return (
     <div role="img" aria-label={label} style={{ display: 'flex', gap: 2, height }}>
@@ -1030,6 +1061,7 @@ export function BucketMeter({
 
 /** Manual dispatch is a choice, not a runner diagnosis. The named task opens over this project. */
 function ManualReadyBanner({ manual, projectId }: { manual: ProjectManualReady; projectId: string }) {
+  const { t } = useLocale();
   return (
     <div
       style={{
@@ -1047,15 +1079,15 @@ function ManualReadyBanner({ manual, projectId }: { manual: ProjectManualReady; 
         <Glyph shape="triangle" color="var(--text-3)" size={11} />
       </span>
       <div style={{ flex: 1, minWidth: 0, fontSize: 13, lineHeight: 1.55 }}>
-        <b style={{ color: 'var(--text-1)' }}>Ready to start</b>
+        <b style={{ color: 'var(--text-1)' }}>{t('projects.projectManualReadyTitle')}</b>
         <div style={{ color: 'var(--text-2)', marginTop: 2 }}>
-          {manual.count} task{manual.count === 1 ? ' is' : 's are'} set to start manually.
+          {t('projects.projectManualReady', { count: manual.count })}
         </div>
         <ProjectTaskLink projectId={projectId} taskId={manual.taskId} className="project-manual-task">
           {manual.title}
         </ProjectTaskLink>
         <ProjectTaskLink projectId={projectId} taskId={manual.taskId} className="project-manual-open">
-          Open task
+          {t('projects.projectOpenTask')}
         </ProjectTaskLink>
       </div>
     </div>
@@ -1066,6 +1098,7 @@ function ManualReadyBanner({ manual, projectId }: { manual: ProjectManualReady; 
  *  wrapping-up state, not a contradiction between the blue OPEN tag and a full green meter, so
  *  the detail page says the missing sentence explicitly. */
 function WrappingUpBanner({ settled }: { settled: number }) {
+  const { t } = useLocale();
   return (
     <div
       style={{
@@ -1083,10 +1116,9 @@ function WrappingUpBanner({ settled }: { settled: number }) {
         <Glyph shape="check" color="var(--brand)" size={12} />
       </span>
       <div style={{ minWidth: 0, fontSize: 13, lineHeight: 1.55 }}>
-        <b style={{ color: 'var(--text-1)' }}>Ready to wrap up</b>
+        <b style={{ color: 'var(--text-1)' }}>{t('projects.projectWrapUpTitle')}</b>
         <div style={{ color: 'var(--text-2)', marginTop: 2 }}>
-          All {settled} task{settled === 1 ? ' is' : 's are'} settled. The project stays open until
-          its outcome is confirmed.
+          {t('projects.projectWrapUp', { count: settled })}
         </div>
       </div>
     </div>
@@ -1096,10 +1128,11 @@ function WrappingUpBanner({ settled }: { settled: number }) {
 /** The card chrome, so the loading, error and loaded states are the same block on the page rather
  *  than three differently-sized ones. */
 function Card({ children }: { children: ReactNode }) {
+  const { t } = useLocale();
   return (
     <section
       className="project-work-overview"
-      aria-label="Work overview"
+      aria-label={t('projects.projectWorkOverview')}
       data-project-block="work-overview"
       style={{
         background: 'var(--bg-raised)',
@@ -1134,6 +1167,7 @@ export function ProjectPanoramaHeader({
   started?: boolean | null;
   paused?: boolean;
 }) {
+  const { t } = useLocale();
   const panorama = useQuery({ ...projectPanoramaQuery(projectId), enabled: Boolean(projectId) });
 
   // The landing the line below reports on, from the same read the page's own integration row makes
@@ -1162,11 +1196,11 @@ export function ProjectPanoramaHeader({
       <Card>
         <Alert
           type="error"
-          title="Project panorama could not be loaded"
+          title={t('projects.projectOverviewLoadFailed')}
           description={panorama.error instanceof Error ? panorama.error.message : undefined}
           action={
             <Button size="small" danger onClick={() => panorama.refetch()}>
-              Retry
+              {t('common.retry')}
             </Button>
           }
         />
@@ -1220,15 +1254,16 @@ export function ProjectPanoramaCard({
   landingInFlight?: boolean;
   manualReady?: ProjectManualReady | null;
 }) {
+  const { t } = useLocale();
   const { shape } = panorama;
   const loaded = panorama.buckets;
   const notStarted = started === false;
   const manual = !notStarted && !paused && projectStatus !== 'DONE' && projectStatus !== 'CANCELLED'
     && loaded.ready > 0 ? manualReady : null;
-  const readyFootnote = notStarted ? READY_UNTIL_STARTED : paused ? READY_WHILE_PAUSED
-    : manual?.count === loaded.ready ? 'can start manually' : 'can start now';
+  const readyFootnote = notStarted ? t('projects.projectReadyUntilStarted') : paused ? t('projects.projectReadyWhilePaused')
+    : manual?.count === loaded.ready ? t('projects.projectLaneCanStartManually') : t('projects.projectLaneCanStart');
   const lanes = reportsIntegrationLanes(loaded)
-    ? integrationLanes(loaded, integrationLine ?? null, mainBranch).map((lane) =>
+    ? integrationLanes(loaded, integrationLine ?? null, mainBranch, t).map((lane) =>
         lane.key === 'ready' ? { ...lane, footnote: readyFootnote } : lane)
     : null;
   const awaitingVerification = loaded.awaitingVerification ?? 0;
@@ -1246,20 +1281,20 @@ export function ProjectPanoramaCard({
     && !landingInFlight
     && settled > 0;
   const footnotes: Record<BucketKey, string> = {
-    running: 'task work in progress',
+    running: t('projects.projectLaneInProgress'),
     ready: readyFootnote,
-    blocked: 'waiting on dependencies',
-    awaitingVerification: 'verifier must conclude',
+    blocked: t('projects.projectLaneWaitingDependencies'),
+    awaitingVerification: t('projects.projectLaneVerifier'),
     done:
       shape.taskCount > 0
-        ? `${Math.round((loaded.done / shape.taskCount) * 100)}% complete`
-        : 'no tasks yet',
-    failed: 'coordinated continuation',
-    cancelled: 'closed without completion',
+        ? t('projects.projectPercentComplete', { percent: String(Math.round((loaded.done / shape.taskCount) * 100)) })
+        : t('projects.projectLaneNoTasks'),
+    failed: t('projects.projectLaneContinuation'),
+    cancelled: t('projects.projectLaneClosed'),
   };
   const cells = lanes ?? PANORAMA_BUCKETS.map((bucket) => ({
     key: bucket.key as string,
-    label: bucket.label,
+    label: t(bucket.label),
     value: panoramaBucketValue(loaded, bucket.key),
     footnote: footnotes[bucket.key],
     glyph: bucket.glyph,
@@ -1273,14 +1308,14 @@ export function ProjectPanoramaCard({
           count keeps the footnote that says what it counts. */}
       <p className="project-status-line">
         {shape.taskCount === 0 ? (
-          <span className="project-status-total">No tasks yet</span>
+          <span className="project-status-total">{t('projects.projectNoTasksYet')}</span>
         ) : (
           <>
-            <span className="project-status-total">{`${shape.taskCount} task${shape.taskCount === 1 ? '' : 's'}`}</span>
+            <span className="project-status-total">{t('projects.projectTaskCount',  { count: shape.taskCount })}</span>
             {cells.filter((cell) => cell.value > 0).map((cell) => (
               <span key={cell.key} className="project-status-count" title={cell.footnote}>
                 <Glyph shape={cell.glyph} color={cell.color} />
-                {`${cell.value} ${cell.label.toLowerCase()}`}
+                {t('projects.projectTallyCount',  { count: String(cell.value), label: cell.label.toLowerCase() })}
                 {/* Ready work that waits on the owner's start, or on a pause, says so in the line:
                     a bare "4 ready" would read as work about to run. */}
                 {cell.key === 'ready' && (notStarted || paused) ? ` · ${cell.footnote}` : null}

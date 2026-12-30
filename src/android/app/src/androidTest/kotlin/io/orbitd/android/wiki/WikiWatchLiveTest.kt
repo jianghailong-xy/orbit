@@ -38,16 +38,16 @@ import java.time.Instant
 /** The refusal the app must show when the owner accepts a proposal whose entry moved on (the server records the
  * op `conflict` and applies nothing): "Nothing was applied: the entry changed after this was proposed." Before the
  * review-1 fix (9095a638f) the app said "Accepted" instead. */
-private const val CONFLICT_REFUSED = WikiCopy.conflictRefused
+private val CONFLICT_REFUSED = WikiCopy.conflictRefused
 
 /** What the space page says to an account the space is not theirs ("That space is not available."), and its tag. */
-private const val SPACE_UNAVAILABLE = WikiCopy.spaceUnavailable
+private val SPACE_UNAVAILABLE = WikiCopy.spaceUnavailable
 private const val SPACE_UNAVAILABLE_TAG = "wiki-space-unavailable"
 
 /** The app's own words this suite looks for. */
-private const val ACCEPTED = WikiCopy.decidedAccepted
-private const val SAVED = WikiCopy.saved
-private const val ENTRY_GONE = WikiCopy.noEntrySelected
+private val ACCEPTED = WikiCopy.decidedAccepted
+private val SAVED = WikiCopy.saved
+private val ENTRY_GONE = WikiCopy.noEntrySelected
 
 /**
  * A12 against a real Orbit server: the isolated stack of `src/android/scripts/a12-stack` (the apiserver of the

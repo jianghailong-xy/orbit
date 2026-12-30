@@ -1,11 +1,7 @@
 import { ExclamationCircleOutlined } from '@ant-design/icons';
 import { Link } from 'react-router-dom';
 import {
-  WIKI_NO_LONGER_PUSHED,
-  WIKI_STATUS_LABELS,
-  WIKI_REVIEW_REJECT,
-  WIKI_SUPERSEDED_BY,
-  WIKI_WEB_DERIVED,
+  wikiStatusLabel,
   wikiAnchorMark,
   wikiEntryPath,
   wikiRowSummary,
@@ -15,6 +11,8 @@ import {
 import { WikiAnchorMark, WikiKindMark, WikiStatusBadge, WikiTrustBadge } from './WikiMarks';
 import { WikiRejectMenu, useRejectEntry } from './WikiRunPage';
 import { wikiEntryAnswerable } from '../lib/wikiReviewMode';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 /**
  * One entry, in the two shapes the Wiki draws a row in.
@@ -51,6 +49,7 @@ export function WikiEntryRow({
   /** The entry that superseded this one, when the list already holds it. */
   successor?: WikiEntry | null;
 }) {
+  useLocale();
   const superseded = entry.status === 'superseded' || entry.status === 'retired' || entry.status === 'rejected';
   const mark = wikiAnchorMark(entry);
   return (
@@ -66,18 +65,18 @@ export function WikiEntryRow({
           <span className="tt">
             <Link to={wikiEntryPath(spaceSlug, entry.id)}>{entry.title}</Link>
           </span>
-          {!superseded && entry.tainted && <span className="tdp-badge tone-amber">{WIKI_WEB_DERIVED}</span>}
+          {!superseded && entry.tainted && <span className="tdp-badge tone-amber">{currentTranslator().t('wiki.webDerived')}</span>}
         </div>
         {superseded ? (
           <div className="supby">
             {successor ? (
               <>
-                {`${WIKI_SUPERSEDED_BY} `}
+                {`${currentTranslator().t('wiki.supersededBy')} `}
                 <Link to={wikiEntryPath(spaceSlug, successor.id)}>{successor.title}</Link>
-                {` · ${WIKI_NO_LONGER_PUSHED}`}
+                {` · ${currentTranslator().t('wiki.noLongerPushed')}`}
               </>
             ) : (
-              `${WIKI_STATUS_LABELS[entry.status] ?? entry.status} · ${WIKI_NO_LONGER_PUSHED}`
+              `${wikiStatusLabel(entry.status)} · ${currentTranslator().t('wiki.noLongerPushed')}`
             )}
           </div>
         ) : (
@@ -104,11 +103,12 @@ export function WikiEntryRow({
 }
 
 function RowReject({ entryId }: { entryId: string }) {
+  useLocale();
   const reject = useRejectEntry();
   return (
     <WikiRejectMenu onReject={(reason) => void reject(entryId, reason)}>
       <button type="button" className="wk-row-reject">
-        {WIKI_REVIEW_REJECT}
+        {currentTranslator().t('wiki.reviewReject')}
       </button>
     </WikiRejectMenu>
   );

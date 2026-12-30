@@ -242,6 +242,8 @@ object OrbitLinks {
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 
     /** An `https:`/`http:` address: a page of some server, which only the server signed in to can say is one of its own. */
+    /** Whether [raw] is a page of [server], whatever the page. */
+    fun onServer(raw: String, server: String): Boolean = runCatching { serverPath(URI(raw), server) }.getOrNull() != null
     fun isWebLink(raw: String) = runCatching { URI(raw).scheme?.lowercase() in setOf("https", "http") }.getOrDefault(false)
 
     /** [uri]'s path under [server], without the slashes at its ends ("" for the server's own root), or null for a URL of
@@ -363,7 +365,14 @@ object OrbitLinks {
         if (kind == null || canonical == null) null else {
             val query = uri.rawQuery ?: if (uri.isOpaque) uri.rawSchemeSpecificPart.substringAfter('?', "") else null
             val record = if (kind == Destination.SESSION) query?.split('&')?.firstOrNull { it.startsWith("at=") }
-                ?.substringAfter('=')?.let { URLDecoder.decode(it, "UTF-8") }?.let(ObjectId::canonical) else null
+                ?.substringAfter('=')?.let { URLDecoder.decode(it, "UTF-8").trim() }?.takeIf { it.isNotEmpty() }
+                ?.let { raw ->
+                    ObjectId.canonical(raw)
+                        ?: raw.takeIf {
+                            io.orbitd.android.core.realtime.TimelineMarker.isValidId(it) ||
+                                io.orbitd.android.core.realtime.TimelineMarker.isIsoTimestamp(it)
+                        }
+                } else null
             // A workspace's page is its own root: the workspace it is entered over is itself, as the drawer opens it.
             OrbitRoute(kind, canonical, workspaceId = canonical.takeIf { kind == Destination.WORKSPACE }, recordId = record, origin = origin)
         }

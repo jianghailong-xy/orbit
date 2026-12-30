@@ -23,6 +23,7 @@ import { AdminModelTiersController } from '../providers/admin-model-tiers.contro
 import { AdminProvidersController } from '../providers/admin-providers.controller';
 import { ProvidersController } from '../providers/providers.controller';
 import { SharedPoolsController } from '../providers/shared-pools.controller';
+import { AddedRunnersController } from '../runners/added-runners.controller';
 import { RunnersController } from '../runners/runners.controller';
 import { SessionTagsController } from '../session-tags/session-tags.controller';
 import { SessionFoldersController } from '../session-folders/session-folders.controller';
@@ -53,6 +54,7 @@ import { WikiJobsController } from '../wiki/wiki-jobs.controller';
 import { WikiPlanController } from '../wiki/wiki-plan.controller';
 import { WikiDocsController } from '../wiki/wiki-docs.controller';
 import { WikiChatController } from '../wiki/wiki-chat.controller';
+import { DingTalkAdminController } from '../dingtalk/dingtalk-admin.controller';
 import { FeishuAdminController } from '../feishu/feishu-admin.controller';
 import { FeishuController } from '../feishu/feishu.controller';
 
@@ -121,6 +123,8 @@ const CONTROLLERS = [
   // Shared Codex pools (migration 0321): the pool, a person and a key, each addressed by its public id.
   SharedPoolsController,
   RunnersController,
+  // A person's own runner in a team (migration 2410): the runner and the team, each by its public id.
+  AddedRunnersController,
   SessionTagsController,
   // Session folders (migration 0348): a folder is addressed by its public id on rename and delete.
   SessionFoldersController,
@@ -169,6 +173,9 @@ const CONTROLLERS = [
   // sessions other people start open in.
   FeishuAdminController,
   FeishuController,
+  // Each account's own DingTalk app (migration 2412, docs/design/dingtalk-bot.md §3): an administrator's removal names
+  // the account by its id. The account's own routes name nothing.
+  DingTalkAdminController,
 ];
 
 // Nest records one entry per decorated argument under `__routeArguments__`, keyed

@@ -76,6 +76,24 @@ function outcome(decision: PodAdmissionDecision): string {
   return decision.allowed ? 'ADMITTED' : `${decision.code}: ${decision.message}`;
 }
 
+test('a 4-core Windows Pod differs from a 2-core one in its resources and the size PID 1 restores, and is admitted for its row alone', () => {
+  const four = { reservedCpu: 4000, reservedMemoryMiB: 16384 };
+  const pod = buildWindowsSandboxRunPod(windowsRow('STARTING', four), sandbox);
+  const expected = structuredClone(buildWindowsSandboxRunPod(windowsRow('STARTING'), sandbox));
+  const vm = (expected.spec.containers as Array<{ env: unknown[]; resources: unknown }>)[0];
+  vm.env.push({ name: 'ORBIT_WINDOWS_CORES', value: '4' });
+  vm.resources = {
+    requests: { cpu: '2', memory: '16Gi', 'ephemeral-storage': '16Gi', 'devices.kubevirt.io/kvm': '1' },
+    limits: { cpu: '8', memory: '16Gi', 'ephemeral-storage': '16Gi', 'devices.kubevirt.io/kvm': '1' },
+  };
+  assert.deepEqual(pod, expected);
+  assert.equal(outcome(review(asAdmitted(pod), windowsRow('STARTING', four))), 'ADMITTED');
+  assert.equal(review(asAdmitted(pod), windowsRow('STARTING')).allowed, false, 'a 2-core row authorizes no 4-core Pod');
+  assert.equal(review(runPod(), windowsRow('STARTING', four)).allowed, false, 'nor a 4-core row a 2-core Pod');
+  const old = { ...sandbox, windows: { ...windows, profiles: { 'win11-dev': { ...windows.profiles['win11-dev'], cores: [2 as const] } } } };
+  assert.throws(() => buildWindowsSandboxRunPod(windowsRow('STARTING', four), old), /differs from the profile/, 'an image without the checkpoint');
+});
+
 test('the Windows run Pod is exactly the design\'s template (§4)', () => {
   const pod = buildWindowsSandboxRunPod(windowsRow('STARTING'), sandbox);
   assert.deepEqual(pod, {
@@ -124,7 +142,8 @@ test('the Windows run Pod is exactly the design\'s template (§4)', () => {
   assert.deepEqual((canary.spec.containers as Array<{ command: string[] }>)[0].command, ['/.orbit/orbit-win-init', 'canary']);
   assert.equal(canary.spec.activeDeadlineSeconds, 180);
   const { activeDeadlineSeconds: _deadline, containers: canaryContainers, ...canaryRest } = canary.spec;
-  const { containers: runContainers, ...runRest } = pod.spec;
+  // The canary is a create's default size, 4 cores.
+  const { containers: runContainers, ...runRest } = buildWindowsSandboxRunPod(windowsRow('STARTING', { reservedCpu: 4000, reservedMemoryMiB: 16384 }), sandbox).spec;
   assert.deepEqual(canaryRest, runRest, 'the same selector, security, DNS and volume');
   assert.deepEqual({ ...(canaryContainers as object[])[0], command: [] }, { ...(runContainers as object[])[0], command: [] }, 'the same image, env, resources and profiles');
   assert.deepEqual(sandboxPodOfName(canary.metadata.name), { kind: 'canary', id: CANARY });
@@ -184,8 +203,8 @@ const NEGATIVE: Array<[string, (pod: any) => void]> = [
   ['an init container', p => { p.spec.initContainers = [{ ...structuredClone(p.spec.containers[0]), name: 'init' }]; }],
   ['kvm: 2', p => { p.spec.containers[0].resources.requests['devices.kubevirt.io/kvm'] = '2'; p.spec.containers[0].resources.limits['devices.kubevirt.io/kvm'] = '2'; }],
   ['no KVM resource', p => { delete p.spec.containers[0].resources.requests['devices.kubevirt.io/kvm']; delete p.spec.containers[0].resources.limits['devices.kubevirt.io/kvm']; }],
-  ['more memory', p => { p.spec.containers[0].resources.limits.memory = '16Gi'; }],
-  ['more CPU', p => { p.spec.containers[0].resources.limits.cpu = '8'; }],
+  ['more memory', p => { p.spec.containers[0].resources.limits.memory = '32Gi'; }],
+  ['more CPU', p => { p.spec.containers[0].resources.limits.cpu = '16'; }],
   ['a tampered command', p => { p.spec.containers[0].command = ['/bin/sh', '-c', '/.orbit/orbit-win-init serve']; }],
   ['args', p => { p.spec.containers[0].args = ['--debug']; }],
   ['a tampered env value', p => { p.spec.containers[0].env[0].value = '10.0.0.1:6443'; }],
@@ -452,4 +471,23 @@ test('CONNECT: only container vm, no TTY, and the exact orbit-win-init ctl allow
   // An Android machine's argv never passes for Windows, and a Windows argv never for Android.
   row.kind = 'ANDROID';
   assert.equal(await connect(ctl('status')), 'ANDROID_EXEC_REFUSED: The device does not authorize this command.');
+});
+
+test('a macOS row runs on a Mac: it authorizes no Pod of any shape, and no exec into one', async () => {
+  const row = windowsRow('STARTING', { kind: 'MACOS', windowsProfile: null });
+  for (const object of [runPod(), asAdmitted(buildWindowsSandboxRunPod(windowsRow('QUEUED', { queuedFrom: 'STARTING' }), sandbox))]) {
+    assert.equal(outcome(review(object, row)), 'NOT_EXPECTED_NOW: A macOS sandbox runs on a Mac and has no Pod.');
+  }
+  const prisma = {
+    managedSandbox: { findUnique: async () => ({ kind: 'MACOS', state: 'RUNNING', podName: sandboxRunPodName(ID), stopReason: null }) },
+    managedRunner: { findMany: async () => [] },
+  };
+  const controller = new ManagedRunnerAdmissionController(prisma as never, { available: true, profile } as unknown as ManagedRunnerRuntime, { enabled: true, problem: null });
+  controller.log = { log: () => undefined, warn: () => undefined } as never;
+  const response = (await controller.review({ apiVersion: 'admission.k8s.io/v1', kind: 'AdmissionReview', request: {
+    ...captured('execInSandboxNamespace'), name: sandboxRunPodName(ID),
+    object: { kind: 'PodExecOptions', container: 'vm', stdout: true, stderr: true, command: ['/.orbit/orbit-win-init', 'ctl', 'status'] } as unknown as Pod,
+  } } as never)).response as { allowed: boolean; status?: { message: string } };
+  assert.equal(response.allowed, false);
+  assert.match(response.status!.message, /A macOS sandbox runs on a Mac and has no Pod\./);
 });

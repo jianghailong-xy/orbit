@@ -37,6 +37,14 @@ public enum Approvals {
     /// their yes. These carry the body about to be written rather than a preview.
     public static func isTaskCreate(toolName: String) -> Bool { toolName == "orbit_task_create" }
     public static func isProjectCreate(toolName: String) -> Bool { toolName == "orbit_project_create" }
+    /// Whether what a create files goes into a project, which then says who sees it.
+    public static func goesIntoProject(toolName: String?, input: JSONValue?) -> Bool {
+        guard !isProjectCreate(toolName: toolName ?? ""), let input else { return false }
+        let filed = { (value: JSONValue) in value["projectId"]?.stringValue?.isEmpty == false }
+        if filed(input) { return true }
+        guard case .array(let tasks)? = input["tasks"] else { return false }
+        return tasks.contains(where: filed)
+    }
     /// Ending one of a project's blockers: the one ask here that creates nothing. The blocker IS
     /// the project saying it needs a person, so the agent's part is to argue the condition is gone
     /// and the owner's is to agree or not. Web keys the same tool off `isBlockerResolve`.
@@ -208,7 +216,7 @@ public enum Approvals {
     /// of Orbit's own asks, and the confirmation card's (`OwnerConfirmations.sendBackAction`). One
     /// word, because it is one thing — the alternative was three buttons doing the same thing under
     /// three names.
-    public static let chatAction = "Chat about this"
+    public static let chatAction = OrbitL10n(.en).t(OrbitL10n.Sessions.ownerRequestChat)
 
     /// What the composer's bar says it is declining, ahead of the ask's own subject.
     public static func decliningPrefix(toolName: String) -> String {
@@ -221,7 +229,7 @@ public enum Approvals {
     }
 
     /// What the empty composer asks for while a decline is armed.
-    public static let declinePlaceholder = "Say what to do instead…"
+    public static let declinePlaceholder = OrbitL10n(.en).t(OrbitL10n.Sessions.approvalDeclinePlaceholder)
 
     private static func trimmed(_ s: String?) -> String {
         (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines)

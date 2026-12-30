@@ -81,6 +81,12 @@ import androidx.core.view.WindowInsetsControllerCompat
 import io.orbitd.android.R
 import io.orbitd.android.core.attachments.ImageViewerGeometry
 import io.orbitd.android.core.cards.EvidenceFiles
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.formatDate
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.ui.OrbitTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -88,9 +94,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Date
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.hypot
+import java.time.Instant
 
 /** One page in [ImageViewer]: a stable [key], its display [name], [mime], and a suspendable byte loader. */
 class ImageViewerPage(
@@ -108,7 +116,7 @@ private sealed interface ViewerPageState {
 }
 
 private data class SaveNotice(val saved: Boolean, val id: String = UUID.randomUUID().toString()) {
-    val message: String get() = if (saved) "Saved to Photos" else "Couldn't Save Image"
+    val message: String get() = if (saved) Sessions.transcriptPhotoSaved else Sessions.transcriptPhotoSaveFailed
 }
 
 private enum class DragMode { IDLE, PAGE, DISMISS, PAN, SCROLL, PINCH }
@@ -204,6 +212,7 @@ private fun ImageViewerBody(
     onMenuOpenChange: (Boolean) -> Unit,
     close: () -> Unit,
 ) {
+    val l10n = LocalOrbitL10n.current
     val context = LocalContext.current
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
@@ -270,12 +279,12 @@ private fun ImageViewerBody(
             .onSizeChanged { viewport = it }
             .testTag("image-viewer")
             .semantics {
-                onClick(label = "Dismiss image") {
+                onClick(label = l10n.t(Sessions.transcriptViewerDismiss)) {
                     if (!latestMenuOpen) latestClose()
                     true
                 }
                 if (currentBitmap != null) {
-                    customActions = listOf(CustomAccessibilityAction("Image actions") {
+                    customActions = listOf(CustomAccessibilityAction(l10n.t(Sessions.transcriptViewerActions)) {
                         latestOnMenuOpenChange(true)
                         true
                     })
@@ -557,7 +566,8 @@ private fun ImageViewerBody(
                     .background(Color.White.copy(alpha = 0.16f))
                     .padding(horizontal = 12.dp, vertical = 4.dp)
                     .testTag("image-viewer:counter")
-                    .semantics { contentDescription = "Image ${index + 1} of ${pages.size}" },
+                    .semantics { contentDescription = l10n.t(Sessions.transcriptImageOf,
+                        mapOf("index" to "${index + 1}", "count" to "${pages.size}")) },
             ) {
                 Text(
                     "${index + 1} / ${pages.size}",
@@ -591,7 +601,7 @@ private fun ImageViewerBody(
             onShare = {
                 onMenuOpenChange(false)
                 runAction { page, data ->
-                    handOffFile(context, page.name, page.mime, data, Intent.ACTION_SEND)
+                    handOffFile(context, page.name, page.mime, data, Intent.ACTION_SEND, l10n)
                 }
             },
         )
@@ -603,6 +613,13 @@ private fun ImageViewerBody(
             modifier = Modifier.align(Alignment.TopCenter),
         )
     }
+}
+
+/** `EvidenceFiles.expiredLine` in the reader's language: "Expired Dec 2", or "Expired" from a server that does not say when. */
+internal fun expiredLine(at: String?, l10n: OrbitL10n): String {
+    val date = at?.let { EvidenceFiles.expiryDate(it) } ?: return l10n.t(Sessions.transcriptExpired)
+    val said = if (l10n.language == UiLanguage.EN) date else l10n.formatDate(Date.from(Instant.parse(at)))
+    return l10n.t(Sessions.transcriptExpiredOn, mapOf("date" to said))
 }
 
 @Suppress("ProduceStateDoesNotAssignValue")
@@ -650,14 +667,14 @@ private fun ViewerPage(
         when (val s = state) {
             ViewerPageState.Loading -> CircularProgressIndicator(color = Color.White)
             is ViewerPageState.Expired -> Text(
-                EvidenceFiles.expiredLine(s.at),
+                expiredLine(s.at, LocalOrbitL10n.current),
                 Modifier.padding(horizontal = 24.dp).testTag("attachment-expired"),
                 color = Color.White.copy(alpha = 0.6f),
                 style = MaterialTheme.typography.bodyMedium,
             )
             ViewerPageState.Failed -> Icon(
                 painterResource(R.drawable.ic_image),
-                contentDescription = "Image unavailable",
+                contentDescription = LocalOrbitL10n.current.t(Sessions.transcriptViewerUnavailable),
                 modifier = Modifier.size(48.dp).testTag("image-viewer:failed"),
                 tint = Color.White.copy(alpha = 0.4f),
             )
@@ -695,6 +712,7 @@ private fun ImageMenuOverlay(
     onCopy: () -> Unit,
     onShare: () -> Unit,
 ) {
+    val l10n = LocalOrbitL10n.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         AnimatedVisibility(
             visible = visible,
@@ -727,14 +745,14 @@ private fun ImageMenuOverlay(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Column(Modifier.fillMaxWidth().clip(MENU_SHAPE).background(MENU_FILL)) {
-                    ImageMenuRow("Save to Photos", enabled = enabled, onClick = onSaveToPhotos)
+                    ImageMenuRow(l10n.t(Sessions.transcriptPhotoSave), enabled = enabled, onClick = onSaveToPhotos)
                     HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.16f))
-                    ImageMenuRow("Copy", enabled = enabled, onClick = onCopy)
+                    ImageMenuRow(l10n.t(Sessions.ownerRequestStepCopy), enabled = enabled, onClick = onCopy)
                     HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.16f))
-                    ImageMenuRow("Share…", enabled = enabled, onClick = onShare)
+                    ImageMenuRow(l10n.t(Sessions.listShareEllipsis), enabled = enabled, onClick = onShare)
                 }
                 Box(Modifier.fillMaxWidth().clip(MENU_SHAPE).background(MENU_FILL)) {
-                    ImageMenuRow("Cancel", weight = FontWeight.SemiBold, enabled = true, onClick = onDismiss)
+                    ImageMenuRow(l10n.t(Common.cancel), weight = FontWeight.SemiBold, enabled = true, onClick = onDismiss)
                 }
             }
         }
@@ -812,7 +830,7 @@ private fun SaveNoticeOverlay(
                     tint = if (shown.saved) NOTICE_GREEN else NOTICE_RED,
                 )
                 Text(
-                    shown.message,
+                    LocalOrbitL10n.current.t(shown.message),
                     modifier = Modifier.weight(1f),
                     color = Color.White,
                     style = MaterialTheme.typography.bodyLarge,

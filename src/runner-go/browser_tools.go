@@ -111,7 +111,13 @@ func withoutBrowserTools(tools []map[string]interface{}) []map[string]interface{
 func browserOpAbsent(op *operation) bool {
 	// The sandbox operations ride the same listings and the same rule, on their own switch (sandbox_tools.go).
 	if op != nil && op.Object == objectSandbox {
+		if sandboxPreviewToolNames[op.Tool] && !previewCLIOffered() {
+			return true
+		}
 		return !sandboxCLIOffered()
+	}
+	if op != nil && op.Object == objectService {
+		return !serviceCLIOffered()
 	}
 	if op == nil || op.Object != objectBrowser {
 		return false
@@ -405,7 +411,7 @@ func runBrowserStatus(t *Transport, sessionID string) (*browserStatus, error) {
 		return nil, fmt.Errorf("browser_status failed: %w", err)
 	}
 	if out.RunnerID == nil {
-		out.Message = "This account has no Orbit Cloud runner, so there is no browser."
+		out.Message = "Whoever asked for this session has no Orbit Cloud runner in this account, so there is no browser."
 	}
 	return &out, nil
 }

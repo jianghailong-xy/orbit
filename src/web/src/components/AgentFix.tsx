@@ -4,19 +4,21 @@ import type { RunnerAttentionFixResult } from '@orbit/shared';
 import { api } from '../api';
 import type { AgentFixTarget, AgentFixView } from '../lib/agentFix';
 import { runnersQuery } from '../lib/queries';
-import { AGENT_FIX_BUTTON, AGENT_FIX_FAILED, AGENT_FIX_OPEN_SESSION, agentFixFixing } from '../lib/runnerCopy';
+import { agentFixFixing } from '../lib/runnerCopy';
 import { useToast } from '../lib/toast';
 import { Button } from './ui/Button';
+import { useLocale } from '../lib/locale';
 
 /** One press: the session starts on the machine at once, and the runners re-read shows it fixing. */
 export function useAgentFix(runnerId: string) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const message = useToast();
   return useMutation({
     mutationFn: (target: AgentFixTarget) =>
       api<RunnerAttentionFixResult>(`/runners/${runnerId}/attention/${target.kind}/fix`, { method: 'POST', body: target.body }),
     onSettled: () => void qc.invalidateQueries({ queryKey: runnersQuery().queryKey }),
-    onError: (e: Error) => message.error(AGENT_FIX_FAILED, e.message),
+    onError: (e: Error) => message.error(t('settings.agentFixFailed'), e.message),
   });
 }
 
@@ -30,6 +32,7 @@ export function AgentFixButton({
   target: AgentFixTarget;
   runnerId: string;
 }) {
+  const { t } = useLocale();
   const fix = useAgentFix(runnerId);
   if (!view || view.state === 'fixing') return null;
   return (
@@ -39,20 +42,21 @@ export function AgentFixButton({
       loading={fix.isPending}
       onClick={() => fix.mutate(target)}
     >
-      {AGENT_FIX_BUTTON}
+      {t('settings.agentFixButton')}
     </Button>
   );
 }
 
 /** The line under it: the agent at work and its session, or why none can start, or where it would run. */
 export function AgentFixLine({ view }: { view: AgentFixView | null }) {
+  const { t } = useLocale();
   if (!view) return null;
   if (view.state === 'fixing') {
     return (
       <div className="agent-fix-line fixing">
         <span className="agent-fix-dot" aria-hidden />
-        {agentFixFixing(view.workspaceName)}
-        <Link to={`/sessions/${encodeURIComponent(view.sessionId)}`}>{AGENT_FIX_OPEN_SESSION}</Link>
+        {agentFixFixing(view.workspaceName, t)}
+        <Link to={`/sessions/${encodeURIComponent(view.sessionId)}`}>{t('settings.agentFixOpenSession')}</Link>
       </div>
     );
   }

@@ -1,7 +1,8 @@
 import { useContext, type JSX } from 'react';
 import { useInRouterContext, useNavigate } from 'react-router-dom';
 import { PublicLinkResolverCtx } from '../lib/publicLinks';
-import { SETTINGS_CHANGE_COPY as COPY, settingPathLabel, type SettingPlace } from '../lib/settingsChange';
+import { useLocale } from '../lib/locale';
+import { settingPathLabel, settingPlaceTitle, type SettingPlace } from '../lib/settingsChange';
 import { AppLink } from './AppLink';
 import './SettingsChange.css';
 
@@ -14,23 +15,26 @@ import './SettingsChange.css';
  * link to the page; on a public page, where the reader has no Settings, it is the setting's name alone.
  */
 export function SettingsLinkCard({ place }: { place: SettingPlace }): JSX.Element {
+  const { t } = useLocale();
   const inRouter = useInRouterContext();
   const isPublic = useContext(PublicLinkResolverCtx) !== null;
-  if (isPublic) return <strong>{place.title}</strong>;
+  const title = settingPlaceTitle(place, t);
+  if (isPublic) return <strong>{title}</strong>;
   return (
     <span className="settings-link-card" data-settings-link={place.anchor}>
       <span className="settings-link-card-text">
-        <span className="settings-link-card-title">{place.title}</span>
-        <span className="settings-link-card-path">{settingPathLabel(place)}</span>
+        <span className="settings-link-card-title">{title}</span>
+        <span className="settings-link-card-path">{settingPathLabel(place, t)}</span>
       </span>
       {inRouter ? <OpenButton place={place} /> : (
-        <AppLink className="settings-link-card-open" to={place.path}>{COPY.openInSettings}</AppLink>
+        <AppLink className="settings-link-card-open" to={place.path}>{t('sessions.approvalSettingsOpen')}</AppLink>
       )}
     </span>
   );
 }
 
 function OpenButton({ place }: { place: SettingPlace }): JSX.Element {
+  const { t } = useLocale();
   const navigate = useNavigate();
   return (
     <button
@@ -38,7 +42,7 @@ function OpenButton({ place }: { place: SettingPlace }): JSX.Element {
       className="settings-link-card-open"
       onClick={() => navigate(place.path, { state: { settingsAnchor: place.anchor } })}
     >
-      {COPY.openInSettings}
+      {t('sessions.approvalSettingsOpen')}
     </button>
   );
 }

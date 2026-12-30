@@ -174,6 +174,17 @@ final class MarkdownTests: XCTestCase {
                        [.paragraph(text: "- x ![i](orbit-attachment:a)")])
     }
 
+    func testTableCellLinksFile() {
+        for cell in ["[talk.pptx](orbit-drive:35K1Gjai2F4NkWN41uxfr)", "[talk.pdf](orbit-document:abc)",
+                     "see [talk.pdf](orbit-attachment:abc \"talk.pdf\")", "[App.tsx](src/web/App.tsx:42)"] {
+            XCTAssertTrue(tableCellLinksFile(cell), cell)
+        }
+        for cell in ["PPTX", "a `code` b", "[site](https://example.com/a.pdf)", "[a task](orbit-task:abc)",
+                     "![shot](orbit-attachment:abc)"] {
+            XCTAssertFalse(tableCellLinksFile(cell), cell)
+        }
+    }
+
     func testMixedDocumentLikeTheScreenshot() {
         let md = """
         ## Skill created: bytefinder

@@ -25,6 +25,10 @@ final class TasksModel {
     /// created (`creatorSessionId` on the page, its counts and its events). Set by
     /// `showCreated(in:)`, dropped by the chip's ✕ or by picking a scope.
     private(set) var creatorFilter: TaskCreatorFilter?
+    /// Whose tasks, in a team: the reader's, or everything the team shares. Every list opens on Mine.
+    private(set) var workScope = WorkScope.mine
+    /// How many tasks the team shares in this scope; nil in a person's own account.
+    private(set) var teamTotal: Int?
     /// The tab the page opens on is the one the reader last picked, else All — the web's rule, so
     /// both clients open an account onto the same list. Only a chip writes it back
     /// (`selectFilter`); a session's View all showing everything is not the reader choosing All.
@@ -116,12 +120,15 @@ final class TasksModel {
         lists.filter(TaskListLogic.listIsCompleted)
     }
 
-    var scopeTitle: String {
+    var scopeTitle: String { scopeTitle(OrbitL10n(.en)) }
+
+    func scopeTitle(_ l10n: OrbitL10n) -> String {
         switch scope {
-        case .all:      return "All tasks"
-        case .unlisted: return "No list"
+        case .all:      return l10n.taskList.allTasks
+        case .unlisted: return l10n.taskList.noList
         case .list(let id):
-            return lists.first(where: { $0.id == id })?.title ?? loadedListTitle ?? "Task List"
+            return lists.first(where: { $0.id == id })?.title ?? loadedListTitle
+                ?? l10n.t(OrbitL10n.Projects.listUntitledList)
         }
     }
 
@@ -150,7 +157,7 @@ final class TasksModel {
     /// response and made every event-driven refresh repeat it.
     var queryKey: String {
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "\(scope.id)|\(filter.rawValue)|\(q)|\(creatorFilter?.sessionID ?? "")|\(labelFilter.joined(separator: ","))"
+        return "\(workScope.rawValue)|\(scope.id)|\(filter.rawValue)|\(q)|\(creatorFilter?.sessionID ?? "")|\(labelFilter.joined(separator: ","))"
     }
 
     /// What the scope counts are read for: the list, creator and label scopes together, since all
@@ -215,6 +222,15 @@ final class TasksModel {
         sort = .created
         descending = true
     }
+
+    func selectWorkScope(_ newScope: WorkScope) {
+        guard newScope != workScope else { return }
+        resetSnapshot()
+        workScope = newScope
+    }
+
+    /// The tallies are the reader's own tasks, so the team's list shows none of them.
+    var showsTallies: Bool { workScope == .mine }
 
     /// A chip: the tab, remembered for the next time the page opens.
     func selectFilter(_ newFilter: TaskFilter) {
@@ -330,6 +346,7 @@ final class TasksModel {
         // The strip and the label table are their own bounded reads, beside the page rather than
         // in front of it: the first rows never wait on them.
         Task { await self.loadPinned() }
+        if api.account != nil { Task { await self.loadTeamTotal() } }
         if viewMode == .batches || labelSummary == nil { Task { await self.loadLabelSummary() } }
 
         do {
@@ -353,7 +370,7 @@ final class TasksModel {
                                                   counts: .none,
                                                   creatorSessionId: creatorFilter?.sessionID,
                                                   projectId: projectScope,
-                                                  labels: labelFilter)
+                                                  labels: labelFilter, scope: workScope)
             guard generation == listGeneration, key == queryKey else { return false }
             items = response.items
             // Be liberal toward a transitional server that still includes this block, but current
@@ -454,7 +471,7 @@ final class TasksModel {
                                                   counts: .none,
                                                   creatorSessionId: creatorFilter?.sessionID,
                                                   projectId: projectScope,
-                                                  labels: labelFilter)
+                                                  labels: labelFilter, scope: workScope)
             guard generation == listGeneration, key == queryKey else { return }
             let existing = Set(items.map(\.id))
             items.append(contentsOf: response.items.filter { !existing.contains($0.id) })
@@ -498,10 +515,19 @@ final class TasksModel {
             pinnedTotal = 0
             return
         }
-        guard let response = try? await api.activeTasks(listId: scope.listQueryValue, projectId: projectScope),
+        guard let response = try? await api.activeTasks(listId: scope.listQueryValue, projectId: projectScope,
+                                                           scope: workScope),
               generation == pinnedGeneration, key == queryKey else { return }
         pinned = response.items
         pinnedTotal = response.total
+    }
+
+    private func loadTeamTotal() async {
+        let key = countsScope
+        let total = try? await api.taskPage(limit: 1, listId: scope.listQueryValue, counts: .total,
+                                            creatorSessionId: creatorFilter?.sessionID, projectId: projectScope,
+                                            labels: labelFilter, scope: .team).total
+        if let total, key == countsScope { teamTotal = total }
     }
 
     /// The label table for the scope on screen — Batches, and the labels sheet's choices.
@@ -509,7 +535,8 @@ final class TasksModel {
         labelsGeneration &+= 1
         let generation = labelsGeneration
         let scopeID = scope.id
-        guard let response = try? await api.taskLabels(listId: scope.listQueryValue, projectId: projectScope),
+        guard let response = try? await api.taskLabels(listId: scope.listQueryValue, projectId: projectScope,
+                                                          scope: workScope),
               generation == labelsGeneration, scopeID == scope.id else { return }
         labelSummary = response
     }
@@ -673,6 +700,11 @@ final class TasksModel {
         var needsPageReconcile = false
 
         for id in ids.sorted() {
+            // In a team the row says nothing of which list it belongs on: only a read of the page does.
+            if api.account != nil, item(id) == nil {
+                needsPageReconcile = true
+                continue
+            }
             let changed: TaskItem
             do {
                 changed = try await api.taskRow(id)
@@ -724,7 +756,7 @@ final class TasksModel {
                                                   counts: .none,
                                                   creatorSessionId: creatorFilter?.sessionID,
                                                   projectId: projectScope,
-                                                  labels: labelFilter)
+                                                  labels: labelFilter, scope: workScope)
             guard generation == listGeneration, key == queryKey else { return }
             items = response.items
             nextCursor = response.nextCursor
@@ -1098,8 +1130,11 @@ final class TasksModel {
             // A Run over a task another run already holds is the reported failure, and the refusal
             // names that run — so it is kept whole and read as a way out. Anything this build has
             // no words for still falls through to the sentence the server wrote.
-            if let conflict = TaskRunHandoff.readConflict(error) { runConflict = conflict }
-            else { errorText = friendly(error) }
+            if let conflict = TaskRunHandoff.readConflict(error, l10n: OrbitL10n(UiLanguageCache.resolved(for: api.baseURL))) {
+                runConflict = conflict
+            } else {
+                errorText = friendly(error)
+            }
             return false
         }
     }
@@ -1107,14 +1142,28 @@ final class TasksModel {
     func clearRunConflict() { runConflict = nil }
 
     private func friendly(_ error: Error) -> String {
-        if case APIError.unauthorized = error { return "Session expired — sign in again." }
+        if case APIError.unauthorized = error { return OrbitL10n(.en).t(OrbitL10n.Sessions.listSessionExpired) }
         if case APIError.http(_, let body) = error,
            let body, let data = body.data(using: .utf8),
            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let message = object["message"] as? String, !message.isEmpty {
             return message
         }
-        return "Request failed — check your connection."
+        return OrbitL10n(.en).t(OrbitL10n.Sessions.listRequestFailed)
+    }
+
+    /// `errorText` in the UI language, for a view that draws it: the two sentences this model writes
+    /// itself are translated, and a server's own message is shown as it was sent.
+    func localizedErrorText(_ l10n: OrbitL10n) -> String? {
+        errorText.map { Self.localizedError($0, l10n) }
+    }
+
+    static func localizedError(_ text: String, _ l10n: OrbitL10n) -> String {
+        for key in [OrbitL10n.Sessions.listSessionExpired, OrbitL10n.Sessions.listRequestFailed]
+        where text == OrbitL10n(.en).t(key) {
+            return l10n.t(key)
+        }
+        return text
     }
 
     private func isCancellation(_ error: Error) -> Bool {

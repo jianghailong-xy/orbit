@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+@testable import OrbitKit
 
 /// SwiftUI doesn't exist on Linux, so nothing here compiles the app shell — CI's `client.yml` does.
 /// These hold the app to the toast system's rules where `ToastFeedTests` can't reach: every toast goes
@@ -105,7 +106,9 @@ final class ToastHostWiringTests: XCTestCase {
     func testTheConflictCardResolvesThroughItsSessionsConsole() throws {
         let worktree = code(try source("WorktreeModel.swift"))
         let conflict = try slice(worktree, from: #"case "conflict":"#, to: #"case "error":"#)
-        XCTAssertTrue(conflict.contains(#"message: "Couldn't merge into \(target)""#), conflict)
+        XCTAssertTrue(conflict.contains(#"message: l10n.t(OrbitL10n.Sessions.consoleMergeFailed, ["target": .text(target)]),"#), conflict)
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Sessions.consoleMergeFailed, ["target": "main"]), "Couldn't merge into main")
+        XCTAssertEqual(OrbitL10n(.zhHans).t(OrbitL10n.Sessions.consoleMergeFailed, ["target": "main"]), "无法合并到 main")
         XCTAssertTrue(conflict.contains("detail: Self.trimmed(detail.mergeError)"), conflict)
         XCTAssertTrue(conflict.contains("WorktreeBarLogic.conflictTarget("), conflict)
         XCTAssertTrue(conflict.contains("mergeTarget: detail.mergeTarget, targets: detail.mergeTargets ?? []"), conflict)
@@ -127,7 +130,8 @@ final class ToastHostWiringTests: XCTestCase {
         let handoff = try slice(registry, from: "func resolveInSession(", to: "\n    }")
         XCTAssertTrue(handoff.contains("model(for: sessionID).worktree.resolveInSession(branch: branch, target: target)"), handoff)
         let host = code(try source("Views/ToastHost.swift"))
-        XCTAssertTrue(host.contains(#"Button("Resolve in session") { model.resolveToastConflict(toast.id) }"#))
+        XCTAssertTrue(host.contains("Button(l10n.t(OrbitL10n.Common.resolveInSession)) { model.resolveToastConflict(toast.id) }"))
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Common.resolveInSession), "Resolve in session")
     }
 
     /// Touch-down cancels the dwell immediately; lift/cancel/unmount restarts it without replacing

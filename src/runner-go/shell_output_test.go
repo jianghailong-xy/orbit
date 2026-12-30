@@ -67,7 +67,7 @@ func TestForegroundShellStreamsOutputBeforeItsAuthoritativeResult(t *testing.T) 
 	var output string
 	var exit int
 	go func() {
-		output, exit = runShellTurn(
+		output, exit, _ = runShellTurn(
 			ctx,
 			execDir,
 			"printf stdout; printf stderr >&2; while [ ! -f release ]; do sleep 0.02; done; printf done",
@@ -75,7 +75,7 @@ func TestForegroundShellStreamsOutputBeforeItsAuthoritativeResult(t *testing.T) 
 			"turn-live",
 			nil,
 			shellTurnTimeout,
-			"",
+			"", false,
 		)
 		close(done)
 	}()

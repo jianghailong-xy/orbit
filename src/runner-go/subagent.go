@@ -67,6 +67,9 @@ const (
 	subagentStopHandedOver = "session_moved"
 	// The owner pressed Stop on this SubAgent in the app: STOPPED, and a background parent is owed a wake.
 	subagentStopOwner = "owner_stopped"
+	// The person pressed Stop on the session (bgTailer.stopBackgroundWork), which goes on: STOPPED, and no wake is
+	// owed, which would restart what they just stopped.
+	subagentStopSessionStopped = "session_stopped"
 )
 
 // subagentStopGrace is how long a SubAgent asked to stop has to exit before it is killed (§5.2: 10 s), and
@@ -901,7 +904,7 @@ func (s *bgJobService) startSubagent(args map[string]interface{}) (subagentRepor
 		if created.Remote.TargetWorkspaceMachineID != "" || created.Remote.SyncRef != "" {
 			if err := s.prepareParentSync(run, created); err != nil {
 				cancel()
-				s.requestRemoteStop(run.id)
+				s.requestRemoteStop(run.id, true)
 				return subagentReport{}, err
 			}
 		}
@@ -1096,6 +1099,11 @@ func (s *bgJobService) runSubagent(ctx context.Context, run *subagentRun, target
 				result = "The SubAgent was stopped by the owner."
 			}
 		}
+	case stopReason == subagentStopSessionStopped:
+		status = subagentStatusStopped
+		if result == "" {
+			result = "The SubAgent was stopped because its session was stopped."
+		}
 	case stopReason != "" || ctx.Err() != nil:
 		status = subagentStatusStopped
 		if result == "" {
@@ -1259,7 +1267,7 @@ func (s *bgJobService) stopSubagents(reason string) {
 		running = append(running, r)
 		if r.workspace != "" {
 			// Another runner hosts its child: the server tells it to stop, with the same grace.
-			go s.requestRemoteStop(r.id)
+			go s.requestRemoteStop(r.id, reason != subagentStopSessionStopped)
 		} else if r.cmd != nil {
 			_ = interruptSessionProcessGroup(r.cmd)
 		} else {
@@ -1287,6 +1295,9 @@ func (s *bgJobService) stopSubagents(reason string) {
 		return
 	}
 	for _, r := range running {
+		if r.workspace != "" && reason == subagentStopSessionStopped {
+			continue // The session goes on, so it follows the run to the end its target reports.
+		}
 		r.cancel()
 	}
 	if !waitAll(subagentStopReportWait) {
@@ -1462,17 +1473,9 @@ func (s *bgJobService) patchSubagent(runID string, report subagentReport, usage 
 	if usage != nil {
 		body["usage"] = usage
 	}
-	for attempt := 1; attempt <= 5; attempt++ {
-		err := s.t.do(nil, "PATCH", "/runner/sessions/"+s.sessionID+"/subagents/"+runID, body, nil, 15*time.Second)
-		if err == nil {
-			return
-		}
-		if !isRetryableTransportError(err) || attempt == 5 {
-			logln("could not report the end of SubAgent", runID+":", err)
-			return
-		}
-		time.Sleep(time.Duration(attempt) * time.Second)
-	}
+	_ = reportRunEnd("SubAgent "+runID, func() error {
+		return s.t.do(nil, "PATCH", "/runner/sessions/"+s.sessionID+"/subagents/"+runID, body, nil, 15*time.Second)
+	})
 }
 
 // subagentBackground is the call's background, or the definition's is_background when the call leaves it out.

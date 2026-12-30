@@ -28,7 +28,7 @@ import { AppLink } from './AppLink';
 import { ExportCtx } from './Transcript';
 import { Button } from './ui/Button';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
-import { OPEN_TASK_SESSION } from './ConfirmationReviewTurnCards';
+import { useLocale } from '../lib/locale';
 
 /**
  * Five more of Orbit's own turns, drawn as what they are rather than as the reader's bubble or an
@@ -213,16 +213,18 @@ function TaskTitle({ taskId, title }: { taskId: string | null; title: string }) 
 }
 
 function OpenTaskSessionPress({ sessionId }: { sessionId: string }) {
+  const { t } = useLocale();
   const navigate = useNavigate();
   return (
     <Button size="small" onClick={() => navigate(`/sessions/${encodeURIComponent(sessionId)}`)}>
-      {OPEN_TASK_SESSION}
+      {t('sessions.approvalOpenTaskSession')}
     </Button>
   );
 }
 
 /** The way onto the run, a press inside a router and a link without one (the HTML export). */
 function OpenTaskSession({ runSessionId }: { runSessionId: string }) {
+  const { t } = useLocale();
   const inRouter = useInRouterContext();
   const run = routeId(runSessionId);
   if (!run) return null;
@@ -230,7 +232,7 @@ function OpenTaskSession({ runSessionId }: { runSessionId: string }) {
     <div className="crc-actions">
       {inRouter
         ? <OpenTaskSessionPress sessionId={run} />
-        : <AppLink to={`/sessions/${encodeURIComponent(run)}`}>{OPEN_TASK_SESSION}</AppLink>}
+        : <AppLink to={`/sessions/${encodeURIComponent(run)}`}>{t('sessions.approvalOpenTaskSession')}</AppLink>}
     </div>
   );
 }

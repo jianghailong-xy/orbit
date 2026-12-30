@@ -10,12 +10,7 @@ import {
   newFolderPath,
 } from '@orbit/shared';
 import { encodeId, routeId } from './idCodec';
-import { MANAGED_RUNNER_LABEL } from './runnerCopy';
 import {
-  SETUP_FOUND_PREFIX,
-  SETUP_NEW_FOLDER_DONE,
-  SETUP_NEW_FOLDER_META,
-  SETUP_NOT_GIT,
   setupCouldNotCheck,
   setupGit,
   setupNewFolderIsFile,
@@ -23,6 +18,9 @@ import {
   setupNotADirectory,
 } from './machineSetupCopy';
 import { workspaceRunnerId, type OrderableWorkspace } from './workspaceOrder';
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * A machine with no workspace: what its first one is made from (docs/first-workspace-contract.md and
@@ -40,8 +38,9 @@ export const machineDraftPath = (runnerId: string): string => `/runners/${encode
 export const machineName = (
   runner: { id?: string; name?: string; displayName?: string | null; managed?: boolean },
   managedRunnerId?: string | null,
+  t: TranslateFn = englishT,
 ): string =>
-  runner.displayName?.trim() || (isManagedRunner(runner, managedRunnerId) ? MANAGED_RUNNER_LABEL : (runner.name ?? ''));
+  runner.displayName?.trim() || (isManagedRunner(runner, managedRunnerId) ? t('settings.managedRunnerLabel') : (runner.name ?? ''));
 
 /** Whether `runner` is the account's managed runner: its runner row says so (`managed`, RunnerRowIdentity),
  *  or — for an older server's row, or a runner nested in another answer — its id is `managedRunnerId`. */
@@ -118,30 +117,30 @@ export interface FolderVerdict {
   usable: boolean;
 }
 
-export function folderVerdict(probe: DirProbe, machine: string): FolderVerdict {
+export function folderVerdict(probe: DirProbe, machine: string, t: TranslateFn = englishT): FolderVerdict {
   const refused = (text: string): FolderVerdict => ({ tone: 'bad', text, short: text, usable: false });
-  if (probe.error) return refused(setupCouldNotCheck(machine, probe.error));
-  if (!probe.exists) return refused(setupNoSuchDirectory(machine));
-  if (!probe.isDir) return refused(setupNotADirectory(machine));
-  const short = probe.isGit ? setupGit(probe.branch) : SETUP_NOT_GIT;
-  return { tone: probe.isGit ? 'ok' : 'warn', text: `${SETUP_FOUND_PREFIX}${short}`, short, usable: true };
+  if (probe.error) return refused(setupCouldNotCheck(machine, probe.error, t));
+  if (!probe.exists) return refused(setupNoSuchDirectory(machine, t));
+  if (!probe.isDir) return refused(setupNotADirectory(machine, t));
+  const short = probe.isGit ? setupGit(probe.branch, t) : t('settings.machineSetupNotGit');
+  return { tone: probe.isGit ? 'ok' : 'warn', text: `${t('settings.machineSetupFoundPrefix')}${short}`, short, usable: true };
 }
 
 /** What the folder step's name finds at `<root>/<name>`, asked before anything is sent. Nothing there is a new
  *  folder, made as the session starts; a directory is used as it stands, read as any folder is; a file can't
  *  become one. */
-export function newFolderVerdict(probe: DirProbe, machine: string): FolderVerdict {
+export function newFolderVerdict(probe: DirProbe, machine: string, t: TranslateFn = englishT): FolderVerdict {
   const refused = (text: string): FolderVerdict => ({ tone: 'bad', text, short: text, usable: false });
-  if (probe.error) return refused(setupCouldNotCheck(machine, probe.error));
-  if (!probe.exists) return { tone: 'ok', text: SETUP_NEW_FOLDER_META, short: SETUP_NEW_FOLDER_DONE, usable: true };
-  if (!probe.isDir) return refused(setupNewFolderIsFile(machine));
-  return folderVerdict(probe, machine);
+  if (probe.error) return refused(setupCouldNotCheck(machine, probe.error, t));
+  if (!probe.exists) return { tone: 'ok', text: t('settings.machineSetupNewFolderMeta'), short: t('settings.machineSetupNewFolderDone'), usable: true };
+  if (!probe.isDir) return refused(setupNewFolderIsFile(machine, t));
+  return folderVerdict(probe, machine, t);
 }
 
 /** What Use this folder picks on that answer: a new folder while nothing is there, else the directory that is,
  *  which is then a folder like any other and is sent by its path. */
-export function newFolderPick(probe: DirProbe, name: string, root: string, machine: string): PickedFolder | null {
-  const verdict = newFolderVerdict(probe, machine);
+export function newFolderPick(probe: DirProbe, name: string, root: string, machine: string, t: TranslateFn = englishT): PickedFolder | null {
+  const verdict = newFolderVerdict(probe, machine, t);
   if (!verdict.usable) return null;
   return probe.exists
     ? { kind: 'existing', path: probe.path, note: verdict.short }
@@ -154,8 +153,8 @@ export const isFolderPath = (typed: string): boolean => /^[~/]/.test(typed);
 
 /** What Create workspace picks on a full path's answer: the directory as it stands. Nothing is made for a path outside
  *  the machine's home, so one that isn't there is refused as any folder is. */
-export function folderPathPick(probe: DirProbe, machine: string): PickedFolder | null {
-  const verdict = folderVerdict(probe, machine);
+export function folderPathPick(probe: DirProbe, machine: string, t: TranslateFn = englishT): PickedFolder | null {
+  const verdict = folderVerdict(probe, machine, t);
   return verdict.usable ? { kind: 'existing', path: probe.path, note: verdict.short } : null;
 }
 

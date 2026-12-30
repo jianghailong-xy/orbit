@@ -1,3 +1,5 @@
+import { hiddenWork, readerOf, viewerFrom, type WorkReader } from '../auth/work-visibility';
+import { seenAmong } from '../auth/work-places';
 import { randomUUID } from 'node:crypto';
 
 import {
@@ -16,6 +18,7 @@ import { Prisma } from '@prisma/client';
 import {
   COORDINATOR_LEAD_KINDS,
   type DoneRequest,
+  type OpenItemAction,
   type OpenItemChat,
   type ProjectOpenItemRow,
   type OpenItemFacts,
@@ -52,6 +55,7 @@ import { refuseProjectStatusWrite } from './coordinator-authority';
 import { settleTaskSegmentAfterHandledItem } from './landing-session';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
+import { assertInCharge } from '../auth/work-decisions';
 import { SessionNotSendable, SessionsService } from '../sessions/sessions.service';
 import { turnStateFilter } from '../sessions/session-turn-state';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -61,9 +65,10 @@ import {
   START_REQUEST_FIELDS,
   queueOwnerCardTranslation,
   translatedInto,
+  translationInto,
   type CardFields,
 } from '../sessions/card-translation';
-import { translationLanguages, type TranslationLanguages } from '../sessions/turn-translation';
+import { workTranslation, translationLanguages, type TranslationLanguages } from '../sessions/turn-translation';
 import { ownerWordsForAgent } from '../sessions/reply-translation';
 import { EVIDENCE_UNDECIDED_KIND, evidenceUndecidedDetailLine } from './evidence-undecided';
 import {
@@ -89,7 +94,6 @@ import {
   leaseFactsOf,
   markOpenItemsHandling,
   openItemActions,
-  coordinatorUnreachable,
   openItemChat,
   openItemRequiredAction,
   readCoordinatorReach,
@@ -108,19 +112,14 @@ import {
   OPEN_ITEM_WITH_WORK_SESSION_MESSAGE,
   openItemVisible,
   openItemTurnId,
+  openItemsBeingRedone,
   openItemsNoLongerOwed,
   ownerAnswerMessage,
   ownerAnswerTurnId,
   questionDetailLine,
   sessionHasEnded,
 } from './project-open-item';
-import { escalatesAt } from './open-item-escalation.service';
-import {
-  coordinatorLivenessWindowSecondsOf,
-  deadMansSwitchOf,
-  type CoordinatorHealthReason,
-  type DeadMansSwitchEscalation,
-} from './coordinator-health';
+import { coordinatorLivenessWindowSecondsOf } from './coordinator-health';
 import { COORDINATOR_PAUSE_SELECT, conversationIsPaused } from './coordinator-evidence-queue';
 import { projectsToRecordAsDone } from './project-looks-finished';
 import { canonicalJson } from './canonical-json';
@@ -214,7 +213,7 @@ import {
   PROJECT_ALWAYS_AUTOMATIC_REQUEST_MESSAGE,
   refuseAutomaticOff,
 } from './project-always-automatic';
-import { doorsForOpenItem, openItemDoorMessageNames, sourceJobForOpenItem } from './open-item-doors';
+import { openItemDoorMessageNames, sourceJobForOpenItem } from './open-item-doors';
 import { lineSyncDedupeKey } from './line-sync-hold';
 import { uuidToBase62 } from '@orbit/shared';
 import {
@@ -235,6 +234,7 @@ import {
   readDoneState,
   supersedeStaleDoneRequest,
 } from './project-done-request';
+import { preferencesHolderOf, WORK_PREFERENCES } from '../auth/work-people';
 import { sessionHeldSql } from '../common/session-release';
 import { IN_FLIGHT_JOB_STATES, IN_FLIGHT_JOB_STATES_SQL, isInFlightJobState } from './in-flight-job-states';
 
@@ -242,11 +242,6 @@ import { IN_FLIGHT_JOB_STATES, IN_FLIGHT_JOB_STATES_SQL, isInFlightJobState } fr
 export const ASK_OWNER_COORDINATOR_ONLY = 'ASK_OWNER_COORDINATOR_ONLY';
 /** A question that has been answered, withdrawn or superseded is not answered again (§4.7). */
 export const OPEN_ITEM_NOT_OPEN = 'OPEN_ITEM_NOT_OPEN';
-/** An item the coordinator is already carrying is not handed back to it (§4.7). */
-export const OPEN_ITEM_ALREADY_COORDINATORS = 'OPEN_ITEM_ALREADY_COORDINATORS';
-/** A project with no coordinator conversation — or one that has ended — has nobody to ask again
- *  (§4.7). */
-export const OPEN_ITEM_NO_COORDINATOR = 'OPEN_ITEM_NO_COORDINATOR';
 /** The item is not the coordinator's to close: an item assigned to the owner — an escalation, a
  *  question, a merge card, a pause — is theirs (§4.7). */
 export const OPEN_ITEM_NOT_COORDINATOR_ITEM = 'OPEN_ITEM_NOT_COORDINATOR_ITEM';
@@ -255,15 +250,8 @@ export const OPEN_ITEM_COORDINATOR_ONLY = 'OPEN_ITEM_COORDINATOR_ONLY';
 /** This kind is decided by a press of its own — confirming a merge, or resuming a paused project
  *  (§4.2, §4.7). */
 export const OPEN_ITEM_HAS_ITS_OWN_DOOR = 'OPEN_ITEM_HAS_ITS_OWN_DOOR';
-/** The explanation on a deliberate coordinator-to-owner hand-over is required. */
-export const OPEN_ITEM_HAND_OVER_NOTE_REQUIRED = 'OPEN_ITEM_HAND_OVER_NOTE_REQUIRED';
-/** A deliberate hand-over explanation is bounded like the other open-item prose. */
-export const OPEN_ITEM_HAND_OVER_NOTE_TOO_LONG = 'OPEN_ITEM_HAND_OVER_NOTE_TOO_LONG';
-/** Another item writer won the hand-over compare-and-set. */
-export const OPEN_ITEM_HAND_OVER_RACE = 'OPEN_ITEM_HAND_OVER_RACE';
-/** This kind is never delivered to a coordinator conversation, so it cannot be sent back to one
- *  (§4.6 X-E5, §4.4 X-D7): it is the owner's from birth, and the silence it reports is theirs. */
-export const OPEN_ITEM_NOT_RETURNABLE = 'OPEN_ITEM_NOT_RETURNABLE';
+/** A coordinator exception item is not handed to the account owner: its coordinator asks them instead. */
+export const OPEN_ITEM_STAYS_WITH_COORDINATOR = 'OPEN_ITEM_STAYS_WITH_COORDINATOR';
 /** O-X1 (§10.7): a task-landing integration item is not closed by hand while the wait it is about
  *  still stands — the task NOT_KNOWN and a dependent still waiting on it. */
 export const OPEN_ITEM_CONDITION_STANDS = 'OPEN_ITEM_CONDITION_STANDS';
@@ -344,7 +332,6 @@ export interface OpenItemRow {
   waitingSince: Date;
   escalateAt: Date | null;
   escalatedAt: Date | null;
-  handoverNote: string | null;
   taskId: string | null;
   /** Every task filed as a concrete fix for this item (one item may have several). */
   handledBy: Array<{ taskId: string; title: string; state: string }>;
@@ -387,36 +374,11 @@ export interface OpenItemRow {
     at: Date | null;
   };
   /** Doors that exist today. An action nobody can perform is not offered. */
-  actions: Array<
-    | 'REVIEW'
-    | 'OPEN_COORDINATOR'
-    | 'OPEN_TASK_SESSION'
-    | 'RETRY'
-    | 'CANCEL_TASK'
-    | 'ASK_COORDINATOR_AGAIN'
-    | 'RESUME'
-    | 'ANSWER'
-    | 'OPEN_LANDING'
-    | 'ABANDON'
-    | 'ACCEPT'
-    | 'OBSERVE'
-  >;
+  actions: OpenItemAction[];
   /** The server's one-sentence next step, optional for rolling-version readers. */
   requiredAction?: string;
   /** The first compact door for this row, when one exists. */
-  primaryAction?:
-    | 'REVIEW'
-    | 'OPEN_COORDINATOR'
-    | 'OPEN_TASK_SESSION'
-    | 'RETRY'
-    | 'CANCEL_TASK'
-    | 'ASK_COORDINATOR_AGAIN'
-    | 'RESUME'
-    | 'ANSWER'
-    | 'OPEN_LANDING'
-    | 'ABANDON'
-    | 'ACCEPT'
-    | 'OBSERVE';
+  primaryAction?: OpenItemAction;
   /** What was asked, for a `COORDINATOR_QUESTION`; null for every other kind (§5.2, §4.8). */
   question: CoordinatorQuestion | null;
   /** The card's words in the owner's language (Settings › Translation); absent until translated. */
@@ -439,17 +401,6 @@ export interface OpenItemRow {
   outcome: OpenItemOutcome<Date> | null;
   /** "Chat about this": where its handling stands, and where a message about it goes (§4.8). */
   chat: OpenItemChat;
-  /** Whether the project's coordinator can be neither asked again nor messaged right now
-   *  (`coordinatorUnreachable`), read when the list is. An escalated item's heading says so instead
-   *  of "no one acted on this". False on a settled row: nothing is asked of one. Optional for
-   *  rolling-version readers, which read its absence as false. */
-  coordinatorUnreachable?: boolean;
-  /** Platform Dead-Man's Switch trigger metadata (§8.2, R6), when escalated by coordinator health. */
-  deadMansSwitch?: DeadMansSwitchEscalation<string> | null;
-  /** Coordinator health reason code recorded when the Platform Dead-Man's Switch triggered. */
-  coordinatorHealthReason?: CoordinatorHealthReason | null;
-  /** Human-readable coordinator health reason sentence for owner Needs-you surfaces and alerts. */
-  coordinatorHealthDetail?: string | null;
   /** The task's own work session the failure went to first (revision 42, §12.7), whether it still holds it or
    *  handed it back; null for an item never offered to one. */
   workSession: OpenItemWorkSession<Date> | null;
@@ -470,25 +421,6 @@ export interface OpenItemAnswered {
   delivery: { sessionId: string; turnId: string } | null;
   /** Only for a question bound to a landing candidate: what the answer did to it. */
   landing?: LandingApprovalOutcome;
-}
-
-/** An item the owner sent back to its project's coordinator (§4.7). */
-export interface OpenItemReturned {
-  itemId: string;
-  assignee: 'COORDINATOR';
-  /** The wait starts over, which is the whole of what "ask again" gives the coordinator. */
-  waitingSince: Date;
-  escalateAt: Date | null;
-}
-
-/** The durable result of a coordinator deliberately handing an open item to the owner. */
-export interface OpenItemHandedOver {
-  itemId: string;
-  assignee: 'OWNER';
-  assigneeReason: 'HANDED_OVER';
-  handoverNote: string;
-  handedOverAt: Date;
-  handedOverBySessionId: string;
 }
 
 /** An item its assignee closed by hand, and what that ending is called (§4.7). */
@@ -672,13 +604,14 @@ export interface SignInHoldReader {
 }
 
 /**
- * The project's sign-in holds as its Needs you rows: one per runner and engine, its tasks in the order
- * the sweep offers them, "N tasks wait for a sign-in" over "Claude Code is signed out on mac".
+ * The project's sign-in holds as its Needs you rows: one per runner and engine (in a team, and member), its tasks in the
+ * order the sweep offers them, "N tasks wait for a sign-in" over "Claude Code is signed out on mac".
  */
 export function projectSignInWaits(holds: ReadonlyMap<string, TaskSignInHold>): ProjectSignInWait[] {
   const byPair = new Map<string, ProjectSignInWait>();
   for (const [taskId, hold] of holds) {
-    const key = `${hold.runnerId}\u0000${hold.engine}`;
+    const detailLine = hold.reason ?? `${hold.engineLabel} is signed out on ${hold.runnerName}`;
+    const key = [hold.runnerId, hold.engine, detailLine].join('\u0000');
     let wait = byPair.get(key);
     if (!wait) {
       wait = {
@@ -688,7 +621,7 @@ export function projectSignInWaits(holds: ReadonlyMap<string, TaskSignInHold>): 
         runnerName: hold.runnerName,
         taskIds: [],
         title: '',
-        detailLine: `${hold.engineLabel} is signed out on ${hold.runnerName}`,
+        detailLine,
       };
       byPair.set(key, wait);
     }
@@ -756,14 +689,6 @@ const TRANSLATED_ITEM_FIELDS: Readonly<Partial<Record<string, CardFields>>> = {
   START_REQUEST: START_REQUEST_FIELDS,
   DONE_REQUEST: DONE_REQUEST_FIELDS,
 };
-
-/** The fields translated on an open item's card: its kind's payload fields, and the coordinator's hand-over note
- *  (`handoverNote`, beside the payload) on an item handed to the owner. Undefined when nothing is translated. */
-function itemTranslatedFields(kind: string, handoverNote: string | null | undefined): CardFields | undefined {
-  const fields = TRANSLATED_ITEM_FIELDS[kind];
-  if (!handoverNote?.trim()) return fields;
-  return { ...fields, handoverNote: true };
-}
 
 /** W9 (revision 42, §12.5): the coordinator's and owner's resolve and retry doors refuse an item in its
  *  task's own work session's hands. */
@@ -884,24 +809,6 @@ export class ProjectOpenItemService {
         orderBy: [{ waitingSince: 'asc' }, { id: 'asc' }],
       });
       for (const item of owed) await this.deliver(item.id);
-      // The other half of "the assignee is always told": a failure opened with the OWNER on it
-      // already — no coordinator to read it, the conversation ended, or the chain ran out (§4.5
-      // X-C3) — is delivered to nobody, because a person is not a queue. Their devices are told
-      // instead (§7.6 V12). Read the same way the deliveries above are: from the committed rows,
-      // so a door that does not know whether it opened one is still right. A repeat is collapsed
-      // on the item by APNs rather than stacking a second banner about one waiting thing.
-      // Not a `LANDED_WITHOUT_CONFIRMATION`: it is no failure, and it is pushed exactly once, after
-      // the commit of the receipt that opened it (`MergeReceiptService.deliverProjectFactsAfterCommit`).
-      const mine = await this.prisma.projectOpenItem.findMany({
-        where: {
-          taskId: { in: ids }, state: 'OPEN', assignee: 'OWNER', kind: { not: LANDED_WITHOUT_CONFIRMATION_KIND },
-          // W5: an item in the task's own work session's hands asks nothing of the owner yet.
-          OR: [{ workSessionOfferedAt: null }, { workSessionReturnedAt: { not: null } }],
-        },
-        select: { id: true },
-        orderBy: [{ waitingSince: 'asc' }, { id: 'asc' }],
-      });
-      for (const item of mine) void this.push?.notifyOwnerItem(item.id);
     });
   }
 
@@ -994,7 +901,7 @@ export class ProjectOpenItemService {
    * Periodic backstop beside `CoordinatorEvidenceQueueService.deliverToIdleCoordinators`:
    * delivers waiting `COORDINATOR` exception items for every project whose coordinator is live and
    * idle (between turns, not parked on a retry, not ended), so items that waited while the
-   * coordinator was unavailable — or were reclaimed from legacy auto-escalation — reach it without
+   * coordinator was unavailable — or were returned from the owner — reach it without
    * waiting for a turn to end.
    */
   async deliverToIdleCoordinators(): Promise<void> {
@@ -1304,9 +1211,18 @@ export class ProjectOpenItemService {
       },
     });
     if (!item || item.state !== 'OPEN') return;
-    // W7: handed back because its task moved on — reopened, cancelled or replaced. §4.2's facts answer it, and nobody
-    // is told about it in the meantime.
-    if (item.workSessionReturnReason === 'TASK_MOVED_ON') return;
+    // W7: handed back because its task moved on. §4.2's facts answer a cancel or a replacement, and the next landing
+    // answers a send-back, so nobody is told in the meantime. A redo that failed, stopped short, or whose landing ended
+    // without answering the item leaves it to the coordinator, as any other.
+    if (item.workSessionReturnReason === 'TASK_MOVED_ON') {
+      if ((await openItemsNoLongerOwed(this.prisma, [itemId])).size > 0) return;
+      if ((await openItemsBeingRedone(this.prisma, [itemId])).size > 0) return;
+      const task = item.taskId
+        ? await this.prisma.task.findUnique({ where: { id: item.taskId }, select: { status: true } })
+        : null;
+      // DONE and its landing not queued yet: the enqueue is what comes next.
+      if (!task || (task.status === 'DONE' && !item.handlingJobId)) return;
+    }
     // Revision 42 (§12.5 W5, X-D4): an item in its task's own work session's hands is that session's,
     // not the coordinator's, until it is handed back (W7) — whoever asks, and whichever assignee the
     // item will have once it is handed back (W10).
@@ -1452,7 +1368,7 @@ export class ProjectOpenItemService {
       where: { id: projectId, ownerId },
       select: {
         coordinatorSessionId: true,
-        owner: { select: { preferences: true } },
+        ...WORK_PREFERENCES,
       },
     });
     if (!project) throw new NotFoundException('project not found');
@@ -1515,7 +1431,7 @@ export class ProjectOpenItemService {
           assignedAt: now,
           // Nowhere to escalate to — it is already the owner's. The account liveness window becomes their one reminder.
           escalateAt: null,
-          remindAt: new Date(now.getTime() + coordinatorLivenessWindowSecondsOf(project.owner?.preferences) * 1_000),
+          remindAt: new Date(now.getTime() + coordinatorLivenessWindowSecondsOf(preferencesHolderOf(project)?.preferences) * 1_000),
         }],
         skipDuplicates: true,
         select: { id: true },
@@ -1559,31 +1475,26 @@ export class ProjectOpenItemService {
   /** After an item is filed: queue its card's translation when the owner's translation is on (decision 1A). Never
    *  awaited and never a reason the filing fails. */
   private translateFiledItem(ownerId: string, projectId: string, itemId: string, what: string): void {
-    void translationLanguages(this.prisma, ownerId)
-      .then((langs) => { if (langs) this.queueItemTranslation(ownerId, projectId, itemId, langs); })
+    void workTranslation(this.prisma, ownerId, { projectId })
+      .then((target) => { if (target) this.queueItemTranslation(ownerId, projectId, itemId, target.langs, target.inTeam); })
       .catch((error: Error) => this.logger.warn(`translating ${what} ${itemId} failed to queue: ${error.message}`));
   }
 
-  queueItemTranslation(ownerId: string, projectId: string, itemId: string, langs: TranslationLanguages): boolean {
-    let note: string | null = null;
+  queueItemTranslation(ownerId: string, projectId: string, itemId: string, langs: TranslationLanguages, keepsEachLanguage = false): boolean {
     return queueOwnerCardTranslation({
+      keepsEachLanguage,
       key: `open-item:${itemId}`,
       read: async () => {
         const item = await this.prisma.projectOpenItem.findFirst({
           where: { id: itemId, ownerId, state: 'OPEN' },
-          select: { kind: true, payload: true, translation: true, handoverNote: true },
+          select: { kind: true, payload: true, translation: true },
         });
-        if (!item) return null;
-        // The coordinator's hand-over note is translated with the card, as `handoverNote`, on any kind.
-        note = item.handoverNote;
-        const fields = itemTranslatedFields(item.kind, note);
-        if (!fields) return null;
-        const payload = item.payload && typeof item.payload === 'object' ? item.payload : {};
-        return { source: note ? { ...payload, handoverNote: note } : payload, fields, translation: item.translation };
+        const fields = item ? TRANSLATED_ITEM_FIELDS[item.kind] : undefined;
+        if (!item || !fields) return null;
+        return { source: item.payload, fields, translation: item.translation };
       },
-      // Stored only while the note is still the one translated: a hand-over while this ran queues its own.
       write: async (translation) => (await this.prisma.projectOpenItem.updateMany({
-        where: { id: itemId, ownerId, state: 'OPEN', handoverNote: note },
+        where: { id: itemId, ownerId, state: 'OPEN' },
         data: { translation: translation as unknown as Prisma.InputJsonValue },
       })).count > 0,
       published: () => this.realtime?.publishForUser(ownerId, RunEventType.PROJECT_CHANGED, projectId),
@@ -2049,7 +1960,9 @@ export class ProjectOpenItemService {
     projectId: string,
     itemId: string,
     given: { option?: number; text?: string; sendAsWritten?: boolean },
+    actorId = ownerId,
   ): Promise<OpenItemAnswered> {
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId });
     const item = await this.prisma.projectOpenItem.findFirst({
       where: { id: itemId, projectId, ownerId, kind: 'COORDINATOR_QUESTION' },
       select: { id: true, state: true, payload: true },
@@ -2075,7 +1988,7 @@ export class ProjectOpenItemService {
     // Settings › Translation: the owner's words reach the coordinator in the agent language, or the answer is
     // refused whole (422 TRANSLATION_FAILED) before anything is written. The option goes by index either way.
     const translation = text
-      ? await ownerWordsForAgent(text, await translationLanguages(this.prisma, ownerId), given.sendAsWritten)
+      ? await ownerWordsForAgent(text, await translationLanguages(this.prisma, actorId), given.sendAsWritten)
       : null;
     // A question bound to one landing candidate: the owner's pick of its approve option is their
     // approval of exactly the bound tree and policy revision, through the `/approve` door and its
@@ -2084,14 +1997,14 @@ export class ProjectOpenItemService {
     let landing: LandingApprovalOutcome | undefined;
     if (binding) {
       landing = option === binding.approveOption && this.landingApprovalDoor
-        ? await this.landingApprovalDoor({ ownerId, projectId, binding })
+        ? await this.landingApprovalDoor({ ownerId, projectId, binding, actorId })
         : { outcome: 'NOT_APPROVED', candidateId: binding.candidateId };
     }
     const answer: OwnerAnswer = {
       ...(option !== undefined ? { option } : {}),
       ...(text ? { text } : {}),
       ...(translation ? { translation } : {}),
-      answeredByUserId: ownerId,
+      answeredByUserId: actorId,
       ...(landing ? { landing } : {}),
     };
     await withTransactionRetry(this.prisma, async tx => {
@@ -2102,7 +2015,7 @@ export class ProjectOpenItemService {
           resolution: 'ANSWERED',
           resolvedAt: new Date(),
           resolvedBy: 'USER',
-          resolvedByUserId: ownerId,
+          resolvedByUserId: actorId,
           answer: answer as unknown as Prisma.InputJsonValue,
         },
       });
@@ -2161,16 +2074,18 @@ export class ProjectOpenItemService {
     itemId: string,
     given: ProjectDoneRequestDeclineBody,
     actingSessionId?: string,
+    actorId = ownerId,
   ): Promise<ProjectDoneRequestDeclined> {
     // Keep the same authority boundary as POST /projects/:id/done.  In particular, a runner JWT
     // carrying an acting session is not turned into an owner press merely because this route writes
     // an item rather than `project.status`.
     const refusal = refuseProjectStatusWrite('DONE', actingSessionId);
     if (refusal) throw new ForbiddenException(refusal);
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId });
     const note = normalizedDoneRequestDeclineNote(given);
     // Settings › Translation: the note reaches the coordinator in the agent language, or the press is refused whole
     // (422 TRANSLATION_FAILED) before anything is written.
-    const translation = await ownerWordsForAgent(note, await translationLanguages(this.prisma, ownerId), given.sendAsWritten);
+    const translation = await ownerWordsForAgent(note, await translationLanguages(this.prisma, actorId), given.sendAsWritten);
     await withTransactionRetry(this.prisma, async (tx) => {
       // Rank 40: the same first lock as requestDone and recordProjectDone.
       const [project] = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
@@ -2220,7 +2135,7 @@ export class ProjectOpenItemService {
           resolution: 'DECLINED',
           resolvedAt: at,
           resolvedBy: 'USER',
-          resolvedByUserId: ownerId,
+          resolvedByUserId: actorId,
           answer: { note, ...(translation ? { translation } : {}) } as unknown as Prisma.InputJsonValue,
           resolutionNote: note,
         },
@@ -2258,6 +2173,7 @@ export class ProjectOpenItemService {
     projectId: string,
     given: ProjectDoneDeclineBody,
     actingSessionId?: string,
+    actorId = ownerId,
   ): Promise<ProjectDoneRequestDeclined> {
     if (given.requestId) {
       return this.declineDoneRequest(
@@ -2266,16 +2182,18 @@ export class ProjectOpenItemService {
         given.requestId,
         { note: given.note ?? '', sendAsWritten: given.sendAsWritten },
         actingSessionId,
+        actorId,
       );
     }
     const refusal = refuseProjectStatusWrite('DONE', actingSessionId);
     if (refusal) throw new ForbiddenException(refusal);
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId });
     const rawNote = typeof given.note === 'string' ? given.note.trim() : '';
     if (rawNote.length > MAX_DONE_REQUEST_DECLINE_NOTE) {
       throw new BadRequestException(`note must be at most ${MAX_DONE_REQUEST_DECLINE_NOTE} characters`);
     }
     const translation = rawNote.length > 0
-      ? await ownerWordsForAgent(rawNote, await translationLanguages(this.prisma, ownerId), given.sendAsWritten)
+      ? await ownerWordsForAgent(rawNote, await translationLanguages(this.prisma, actorId), given.sendAsWritten)
       : null;
 
     const { itemId, effectiveNote } = await withTransactionRetry(this.prisma, async (tx) => {
@@ -2330,7 +2248,7 @@ export class ProjectOpenItemService {
             resolution: 'DECLINED',
             resolvedAt: at,
             resolvedBy: 'USER',
-            resolvedByUserId: ownerId,
+            resolvedByUserId: actorId,
             answer: { note, ...(translation ? { translation } : {}) } as unknown as Prisma.InputJsonValue,
             resolutionNote: note,
           },
@@ -2366,7 +2284,7 @@ export class ProjectOpenItemService {
           resolution: 'DECLINED',
           resolvedAt: at,
           resolvedBy: 'USER',
-          resolvedByUserId: ownerId,
+          resolvedByUserId: actorId,
           answer: { note, ...(translation ? { translation } : {}) } as unknown as Prisma.InputJsonValue,
           resolutionNote: note,
         },
@@ -2387,262 +2305,21 @@ export class ProjectOpenItemService {
   }
 
   /**
-   * The owner hands an escalated item back to the project's coordinator (§4.7).
-   *
-   * An item became the owner's because nobody acted on it — that is the whole of what an escalation
-   * says — so this is the owner saying "try again", and it deliberately ends nothing: the item goes
-   * back to the coordinator with the clock the project set for it RESTARTED. Keeping the deadline it
-   * already had would hand it back already due to return, which is the same as not handing it back
-   * at all, and `waiting_since` moves with it because the wait a reader is shown is the one running
-   * now (§4.6 X-E2). `assigned_at` moves for the same kind of reason on the other side: a delivery's
-   * turn key names the assignment it was made under, so the coordinator is told in a fresh turn
-   * rather than under the key of the one it never answered (X-D2).
-   *
-   * The three refusals in front of the write are what keep the press honest. An item that is no
-   * longer open has nothing left to hand over; an item the coordinator is already carrying is not
-   * the owner's to send; and a project with no coordinator conversation — or one that has ended —
-   * has nobody to put the item in front of, so the delivery would hand it straight back and the
-   * press would be a circle.
-   *
-   * WHAT IT NO LONGER REFUSES. It used to refuse when the project's Automatic switch was off (until
-   * the account owner's report of 2026-09-22); every project is Automatic now (2026-12-04), so the
-   * door asks for a conversation and nothing else.
+   * What a runner from before `open_item_hand_over` was removed is told when it still calls it: an
+   * exception stays with the coordinator, which asks the owner for what only they can decide or do.
    */
-  async returnToCoordinator(
-    ownerId: string,
-    projectId: string,
-    itemId: string,
-  ): Promise<OpenItemReturned> {
+  async refuseHandOver(ownerId: string, projectId: string, itemId: string): Promise<never> {
     const item = await this.prisma.projectOpenItem.findFirst({
-      where: { id: itemId, projectId, ownerId },
-      select: {
-        id: true,
-        kind: true,
-        state: true,
-        assignee: true,
-        project: {
-          select: {
-            coordinatorSessionId: true,
-            coordinatorSession: { select: COORDINATOR_PAUSE_SELECT },
-          },
-        },
-      },
+      where: { id: itemId, projectId, ownerId }, select: { id: true },
     });
     if (!item) throw new NotFoundException('item not found');
-    // §4.6 X-E5 with §4.4 X-D7: this item is never delivered to a coordinator conversation — it is
-    // about a claim that stopped reporting, which no conversation can act on by reading it — so
-    // there is nowhere to send it back to. Its doors are the owner's (abandon, open the landing,
-    // close it by hand).
-    if (item.kind === LANDING_LEASE_EXPIRED_KIND) {
-      throw new ConflictException({
-        code: OPEN_ITEM_NOT_RETURNABLE,
-        message:
-          'this item is never delivered to a coordinator conversation: it is about a landing whose '
-          + 'runner stopped reporting, and only the owner can abandon it, open its landing session, '
-          + 'or close it by hand.',
-      });
-    }
-    // §10.7: the owner's from birth and never delivered to a coordinator — it asks about authority,
-    // which no conversation holds — so there is nowhere to send it either. Undoing the work is a
-    // task the coordinator files when asked in "Chat about this", not this door.
-    // 1110: the coordinator already had this evidence and did not decide it; the item is the owner's.
-    // To ask the coordinator again, "Chat about this" sends it a message.
-    if (item.kind === EVIDENCE_UNDECIDED_KIND) {
-      throw new ConflictException({
-        code: OPEN_ITEM_NOT_RETURNABLE,
-        message:
-          'this item is never delivered to a coordinator conversation: the coordinator was already '
-          + 'handed this evidence and has not decided it. Review the evidence and confirm it or send '
-          + 'it back, or use Chat about this to ask the coordinator to decide.',
-      });
-    }
-    if (item.kind === LANDED_WITHOUT_CONFIRMATION_KIND) {
-      throw new ConflictException({
-        code: OPEN_ITEM_NOT_RETURNABLE,
-        message:
-          'this item is never delivered to a coordinator conversation: it asks the account owner to '
-          + 'accept work that reached the branch without their confirmation, and only the owner can '
-          + 'accept it. To undo the work instead, use Chat about this to have the coordinator file a '
-          + 'task that reverts it.',
-      });
-    }
-    if (item.state !== 'OPEN') {
-      throw new ConflictException({
-        code: OPEN_ITEM_NOT_OPEN,
-        message:
-          'this item is no longer open: it ended when the work it was about moved on, so there is '
-          + 'nothing left to hand back.',
-      });
-    }
-    if (item.assignee !== 'OWNER') {
-      throw new ConflictException({
-        code: OPEN_ITEM_ALREADY_COORDINATORS,
-        message:
-          'this item is already the coordinator’s. Sending it back is for an item that came to the '
-          + 'owner because nobody acted on it.',
-      });
-    }
-    // What the press needs is somebody to put the item in front of (`deliver`, which this ends by
-    // calling): this refusal is about a project with NO conversation at all, one that is over, or one
-    // that is permanently unreachable.
-    const reach = await readCoordinatorReach(this.sessions, ownerId, item.project);
-    if (!reach.askable) {
-      throw new ConflictException({
-        code: OPEN_ITEM_NO_COORDINATOR,
-        message:
-          'this project has no coordinator conversation that can be asked again right now — it has '
-          + 'none, it has ended, or its runner is offline — so the item stays yours.',
-      });
-    }
-    const now = new Date();
-    // The new assignment waits under the G3 Platform Dead-Man's Switch without a legacy frozen deadline.
-    const escalateAt = null;
-    const returned = await this.prisma.$executeRaw(Prisma.sql`
-      UPDATE "project_open_item"
-         SET "assignee" = 'COORDINATOR',
-             "assignee_reason" = 'DEFAULT',
-             "assigned_at" = ${now},
-             "waiting_since" = ${now},
-             "escalate_at" = NULL,
-             "escalated_at" = NULL,
-             "payload" = COALESCE("payload", '{}'::jsonb) - 'deadMansSwitch',
-             "updated_at" = now()
-       WHERE "id" = ${itemId}::uuid
-         AND "state" = 'OPEN'
-         AND "assignee" = 'OWNER'`);
-    if (returned === 0) {
-      // The same item somebody else moved between the read and the write — the press answered a
-      // state that had already changed, so it is told to read again rather than reporting a
-      // hand-back it did not make.
-      throw new ConflictException({
-        code: OPEN_ITEM_NOT_OPEN,
-        message: 'this item changed while the press was being made — read the project again.',
-      });
-    }
-    // §4.4 X-D4 (1), after the commit, and guarded: the item is the coordinator's from here whether
-    // or not this process manages to tell it, and a delivery that fails is re-derived from the
-    // committed row at the next drain point rather than costing the owner a 500.
-    await this.guarded('returnToCoordinator', () => this.deliver(itemId));
-    this.push?.scheduleBadgeSync(ownerId);
-    return { itemId, assignee: 'COORDINATOR', waitingSince: now, escalateAt };
-  }
-
-  /**
-   * The project's coordinator deliberately hands an item to the account owner (§4.7).
-   *
-   * This is a distinct edge from the escalation clock and from the automatic hand-offs in
-   * `handToOwner`: the coordinator is making a decision, so the explanation and the session that
-   * made it are retained on the item.  The assignment is one compare-and-set.  A competing fact,
-   * escalation or second press therefore cannot be reported as a hand-over it did not make.
-   */
-  async handOver(
-    ownerId: string,
-    projectId: string,
-    itemId: string,
-    given: { note: string },
-    actor: { kind: 'SESSION'; sessionId: string },
-  ): Promise<OpenItemHandedOver> {
-    const item = await this.prisma.projectOpenItem.findFirst({
-      where: { id: itemId, projectId, ownerId },
-      select: {
-        id: true,
-        kind: true,
-        state: true,
-        assignee: true,
-        assignedAt: true,
-        taskId: true,
-        promotionId: true,
-        fuseEpisodeId: true,
-        payload: true,
-        project: { select: { coordinatorSessionId: true } },
-      },
+    throw new ConflictException({
+      code: OPEN_ITEM_STAYS_WITH_COORDINATOR,
+      message:
+        'an open item is no longer handed to the account owner: it stays with the coordinator. Ask them for a '
+        + 'decision with ask_owner, or for something only they can do with request_owner_action, and handle '
+        + 'the item when they answer.',
     });
-    if (!item) throw new NotFoundException('item not found');
-    if (item.state !== 'OPEN') {
-      throw new ConflictException({
-        code: OPEN_ITEM_NOT_OPEN,
-        message: 'this item is no longer open, so there is nothing left to hand to the owner.',
-      });
-    }
-
-    // The capability table is the allow-list for this door.  In particular, a question, pause,
-    // promotion card or delivery review is not silently converted into an owner escalation just
-    // because it happens to have an OWNER assignee in another path.
-    const doorInput = {
-      kind: item.kind,
-      taskId: item.taskId,
-      promotionId: item.promotionId,
-      fuseEpisodeId: item.fuseEpisodeId,
-      payload: item.payload,
-    };
-    const coordinatorDoor = doorsForOpenItem({ ...doorInput, assignee: 'COORDINATOR' })
-      .find((candidate) => candidate.name === 'open_item_hand_over' && candidate.implemented);
-    const ownerDoor = doorsForOpenItem({ ...doorInput, assignee: 'OWNER' })
-      .find((candidate) => candidate.name === 'open_item_hand_over' && candidate.implemented);
-    if (item.assignee !== 'COORDINATOR' || !coordinatorDoor || !ownerDoor) {
-      throw new ConflictException({
-        code: OPEN_ITEM_NOT_COORDINATOR_ITEM,
-        message:
-          'this item is not the coordinator’s to hand over. Only an open item with the hand-over '
-          + 'door may be deliberately given to the account owner.',
-      });
-    }
-
-    const sessionId = actor.kind === 'SESSION' ? actor.sessionId?.trim() : '';
-    if (!sessionId || sessionId !== item.project.coordinatorSessionId) {
-      throw new ForbiddenException({
-        code: OPEN_ITEM_COORDINATOR_ONLY,
-        message:
-          'only the conversation coordinating this project may hand an item to the account owner.',
-      });
-    }
-
-    const note = typeof given?.note === 'string' ? given.note.trim() : '';
-    if (!note) {
-      throw new BadRequestException({
-        code: OPEN_ITEM_HAND_OVER_NOTE_REQUIRED,
-        message: 'a hand-over explanation is required.',
-      });
-    }
-    if (note.length > MAX_OPEN_ITEM_RESOLUTION_NOTE) {
-      throw new BadRequestException({
-        code: OPEN_ITEM_HAND_OVER_NOTE_TOO_LONG,
-        message: `a hand-over explanation is at most ${MAX_OPEN_ITEM_RESOLUTION_NOTE} characters`,
-      });
-    }
-
-    const [changed] = await this.prisma.$queryRaw<Array<{ handedOverAt: Date }>>(Prisma.sql`
-      UPDATE "project_open_item" item
-         SET "assignee" = 'OWNER', "assignee_reason" = 'HANDED_OVER',
-             "assigned_at" = now(), "escalate_at" = NULL,
-             "handover_note" = ${note}, "handed_over_at" = now(), "translation" = NULL,
-             "handed_over_by_session_id" = ${sessionId}::uuid, "updated_at" = now()
-       WHERE item."id" = ${item.id}::uuid
-         AND item."project_id" = ${projectId}::uuid AND item."owner_id" = ${ownerId}::uuid
-         AND item."state" = 'OPEN' AND item."assignee" = 'COORDINATOR'
-         AND item."assigned_at" = ${item.assignedAt.toISOString()}::timestamptz
-         AND ${openItemOwed('item')}
-       RETURNING item."handed_over_at" AS "handedOverAt"`);
-    if (!changed) {
-      throw new ConflictException({
-        code: OPEN_ITEM_HAND_OVER_RACE,
-        message: 'this item changed while it was being handed over; read the project again.',
-      });
-    }
-
-    // The owner notification is deliberately after the CAS commit.  A failed push is harmless:
-    // the committed OWNER row is re-discovered by the normal owner-item notification sweep.
-    void this.push?.notifyOwnerItem(item.id);
-    // The card is translated again with the note (decision 1A): its translation was cleared above.
-    this.translateFiledItem(ownerId, projectId, item.id, 'handed-over item');
-    return {
-      itemId: item.id,
-      assignee: 'OWNER',
-      assigneeReason: 'HANDED_OVER',
-      handoverNote: note,
-      handedOverAt: changed.handedOverAt,
-      handedOverBySessionId: sessionId,
-    };
   }
 
   /**
@@ -2681,8 +2358,10 @@ export class ProjectOpenItemService {
     /** Who is pressing. Named rather than inferred from a nullable session id: an owner's press and
      *  a conversation's are authorized differently, and a door that reached the owner's branch by
      *  OMITTING the session would be one any machine credential could open as the owner. */
-    actor: { kind: 'OWNER' } | { kind: 'SESSION'; sessionId: string },
+    actor: { kind: 'OWNER'; userId?: string } | { kind: 'SESSION'; sessionId: string },
   ): Promise<OpenItemResolved> {
+    const pressedBy = actor.kind === 'OWNER' ? actor.userId ?? ownerId : null;
+    if (pressedBy) await assertInCharge(this.prisma, ownerId, pressedBy, { projectId });
     const item = await this.prisma.projectOpenItem.findFirst({
       where: { id: itemId, projectId, ownerId },
       select: {
@@ -2733,7 +2412,7 @@ export class ProjectOpenItemService {
     let resolvedBySessionId: string | null = null;
     if (actor.kind === 'OWNER') {
       resolvedBy = 'USER';
-      resolvedByUserId = ownerId;
+      resolvedByUserId = pressedBy;
     } else {
       const sessionId = actor.sessionId?.trim();
       if (item.kind === 'COORDINATOR_QUESTION') {
@@ -2751,14 +2430,10 @@ export class ProjectOpenItemService {
           throw new ConflictException({
             code: OPEN_ITEM_NOT_COORDINATOR_ITEM,
             message:
-              'this item is the account owner\'s — it is theirs because they were asked, or because '
-              + 'nobody acted and it escalated to them. Closing it is their press.',
+              'this item is the account owner\'s — it is theirs because they were asked. Closing it is their press.',
           });
         }
-        // The conversation the project is coordinated from (§4.7). An item arrives on a coordinator
-        // either by the platform's hand-over or by the owner's own press, and once it is its
-        // assignee's, its assignee ends it: an assignment that cannot be closed is an item with no
-        // ending but its clock.
+        // The conversation the project is coordinated from (§4.7). An item's assignee ends it.
         if (!sessionId || sessionId !== item.project.coordinatorSessionId) {
           throw new ForbiddenException({
             code: OPEN_ITEM_COORDINATOR_ONLY,
@@ -2835,6 +2510,7 @@ export class ProjectOpenItemService {
     projectId: string,
     itemId: string,
     actingSessionId?: string,
+    actorId = ownerId,
   ): Promise<OpenItemAccepted> {
     if (actingSessionId?.trim()) {
       throw new ForbiddenException({
@@ -2845,6 +2521,7 @@ export class ProjectOpenItemService {
           + 'carries.',
       });
     }
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId });
     const item = await this.prisma.projectOpenItem.findFirst({
       where: { id: itemId, projectId, ownerId },
       select: { id: true, kind: true, state: true },
@@ -2867,7 +2544,7 @@ export class ProjectOpenItemService {
     const [accepted] = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       UPDATE "project_open_item" item
          SET "state" = 'RESOLVED', "resolution" = 'ACCEPTED', "resolved_at" = now(),
-             "resolved_by" = 'USER', "resolved_by_user_id" = ${ownerId}::uuid, "updated_at" = now()
+             "resolved_by" = 'USER', "resolved_by_user_id" = ${actorId}::uuid, "updated_at" = now()
        WHERE item."id" = ${itemId}::uuid
          AND item."project_id" = ${projectId}::uuid AND item."owner_id" = ${ownerId}::uuid
          AND item."kind" = ${LANDED_WITHOUT_CONFIRMATION_KIND} AND item."state" = 'OPEN'
@@ -2901,8 +2578,10 @@ export class ProjectOpenItemService {
     ownerId: string,
     projectId: string,
     given: { reason?: unknown } | undefined,
-    actor: { kind: 'OWNER' } | { kind: 'SESSION'; sessionId: string },
+    actor: { kind: 'OWNER'; userId?: string } | { kind: 'SESSION'; sessionId: string },
   ): Promise<IntegrationObserved> {
+    const askedBy = actor.kind === 'OWNER' ? actor.userId ?? ownerId : null;
+    if (askedBy) await assertInCharge(this.prisma, ownerId, askedBy, { projectId });
     const reason = observeReason(given);
     const project = await this.prisma.project.findFirst({
       where: { id: projectId, ownerId },
@@ -2935,7 +2614,7 @@ export class ProjectOpenItemService {
       await markOpenItemsHandling(tx, handle, {
         jobId: queued.jobId,
         sessionId: asking,
-        userId: asking ? null : ownerId,
+        userId: askedBy,
         reason,
       });
       const job = await tx.projectIntegrationJob.findUniqueOrThrow({
@@ -3172,6 +2851,7 @@ export class ProjectOpenItemService {
               requestedByUserId: ownerRequester ?? undefined,
             },
           }),
+        answersItemIds: decision.handle,
       });
       if (!queued) {
         throw new ConflictException({
@@ -3208,8 +2888,9 @@ export class ProjectOpenItemService {
     projectId: string,
     taskId: string,
     given: { reason?: string },
+    actorId = ownerId,
   ): Promise<IntegrationRetried> {
-    return this.retryIntegration(ownerId, projectId, taskId, given, undefined, { userId: ownerId });
+    return this.retryIntegration(ownerId, projectId, taskId, given, undefined, { userId: actorId });
   }
 
   /**
@@ -3224,6 +2905,7 @@ export class ProjectOpenItemService {
     ownerId: string,
     projectId: string,
     jobId: string,
+    actorId = ownerId,
   ): Promise<IntegrationRetriedView> {
     const project = await this.prisma.project.findFirst({
       where: { id: projectId, ownerId },
@@ -3252,7 +2934,7 @@ export class ProjectOpenItemService {
         });
     }
     const retried = await this.retryIntegration(
-      ownerId, projectId, job.taskId, { reason: timedOutRetryReason(job) }, undefined, { userId: ownerId }, jobId,
+      ownerId, projectId, job.taskId, { reason: timedOutRetryReason(job) }, undefined, { userId: actorId }, jobId,
     );
     return {
       ...(await readProjectIntegrationView(this.prisma, projectId, projectIntegrationView(
@@ -3265,7 +2947,7 @@ export class ProjectOpenItemService {
   }
 
   /**
-   * The account owner's LAND_TASK stop (`POST /projects/:id/tasks/:taskId/integration/stop`, J-T8).
+   * The account owner's stop of a task's LAND_TASK or STAGE_TASK (`POST /projects/:id/tasks/:taskId/integration/stop`, J-T8).
    *
    * WHAT IT DOES. A QUEUED generation ends `CANCELLED` here and now: it was never claimed, nothing
    * can have pushed, and a queued row with a stop request is never claimed. A RUNNING generation
@@ -3277,8 +2959,8 @@ export class ProjectOpenItemService {
    * be collected, and it would hold its serial key for ever.
    *
    * WHAT IT REFUSES. A generation past the push boundary (J-T4) is not stopped at all: the merge
-   * may already have happened, and only the runner's result can say so. With no queued or running
-   * LAND_TASK there is nothing to stop. The door is the owner's alone — a coordinator stops its
+   * may already have happened, and only the runner's result can say so. With no landing of the
+   * task queued or running there is nothing to stop. The door is the owner's alone — a coordinator stops its
    * work by reopening the task, which is J-T8's other trigger.
    *
    * THE DONE BEHIND A STOPPED GENERATION (J-T8, revision 24). A task reopened and written DONE
@@ -3292,6 +2974,7 @@ export class ProjectOpenItemService {
     projectId: string,
     taskId: string,
     actingSessionId: string | undefined,
+    actorId = ownerId,
   ): Promise<TaskIntegrationStop> {
     if (actingSessionId?.trim()) {
       throw new ForbiddenException({
@@ -3302,6 +2985,7 @@ export class ProjectOpenItemService {
           + 'queues the generation the line should land.',
       });
     }
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId });
     return withTransactionRetry(this.prisma, async (tx) => {
       const project = await tx.project.findFirst({
         where: { id: projectId, ownerId },
@@ -3315,10 +2999,12 @@ export class ProjectOpenItemService {
       if (!task || task.projectId !== projectId) {
         throw new NotFoundException('task not found in this project');
       }
-      // J3 allows at most one in-flight LAND_TASK per task; the newest is the one that would be
+      // A task has at most one LAND_TASK or STAGE_TASK in flight; the newest is the one that would be
       // stopped, and a task with none has nothing for this door.
       const landing = await tx.projectIntegrationJob.findFirst({
-        where: { projectId, taskId, kind: 'LAND_TASK', state: { in: [...IN_FLIGHT_JOB_STATES] } },
+        where: {
+          projectId, taskId, kind: { in: ['LAND_TASK', 'STAGE_TASK'] }, state: { in: [...IN_FLIGHT_JOB_STATES] },
+        },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         select: {
           id: true, state: true, phase: true, progressProtocol: true,
@@ -3356,7 +3042,7 @@ export class ProjectOpenItemService {
         jobId: landing.id,
         now: stoppedAt,
         cause: 'STOP',
-        actor: { type: 'OWNER', userId: ownerId },
+        actor: { type: 'OWNER', userId: actorId },
       });
       if (stopped.outcome === 'NONE') {
         throw new ConflictException({
@@ -3502,6 +3188,7 @@ export class ProjectOpenItemService {
         && isInFlightJobState(newestLanding.state)) {
         return this.skipInFlightLandingCheck(tx, {
           ownerId, projectId, taskId, taskStatus: locked.status, jobId: newestLanding.id, reason,
+          approvedByUserId: ownerRequester,
         });
       }
       const openItems = await tx.projectOpenItem.findMany({
@@ -3578,6 +3265,7 @@ export class ProjectOpenItemService {
           approvedByUserId,
           approvalId: approval?.id ?? null,
         },
+        answersItemIds: decision.handle,
       });
       if (!queued) {
         throw new ConflictException({
@@ -3621,8 +3309,10 @@ export class ProjectOpenItemService {
     projectId: string,
     taskId: string,
     given: { reason?: string },
+    actorId = ownerId,
   ): Promise<IntegrationSkipChecked | InFlightLandingSkipped> {
-    return this.skipIntegrationMergeCheck(ownerId, projectId, taskId, given, undefined, { userId: ownerId });
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId });
+    return this.skipIntegrationMergeCheck(ownerId, projectId, taskId, given, undefined, { userId: actorId });
   }
 
   /**
@@ -3645,9 +3335,10 @@ export class ProjectOpenItemService {
     tx: Prisma.TransactionClient,
     input: {
       ownerId: string; projectId: string; taskId: string; taskStatus: string; jobId: string; reason: string;
+      approvedByUserId: string;
     },
   ): Promise<InFlightLandingSkipped> {
-    const { ownerId, projectId, taskId, reason } = input;
+    const { ownerId, projectId, taskId, reason, approvedByUserId } = input;
     if (input.taskStatus !== 'DONE') {
       throw new ConflictException({
         code: INTEGRATION_RETRY_NOT_APPLICABLE,
@@ -3673,15 +3364,15 @@ export class ProjectOpenItemService {
     const refusal = inFlightSkipRefusal(job);
     if (refusal) throw new ConflictException(refusal);
 
-    const skippedCheck = { reason, approvedByUserId: ownerId, approvalId: null };
+    const skippedCheck = { reason, approvedByUserId, approvalId: null };
     const stopped = await stopInFlightJob(tx, {
       projectId,
       jobId: job.id,
       now: new Date(),
       cause: SKIP_CHECK_STOP_CAUSE,
-      actor: { type: 'OWNER', userId: ownerId },
+      actor: { type: 'OWNER', userId: approvedByUserId },
       reason,
-      data: { skip: { reason, approvedByUserId: ownerId } },
+      data: { skip: { reason, approvedByUserId } },
     });
     if (stopped.outcome === 'NONE') {
       throw new ConflictException({
@@ -3855,8 +3546,9 @@ export class ProjectOpenItemService {
     projectId: string,
     promotionId: string,
     given: { reason?: string },
+    actorId = ownerId,
   ): Promise<PromotionCheckRetried> {
-    return this.retryPromotionCheck(ownerId, projectId, promotionId, given, undefined, { userId: ownerId });
+    return this.retryPromotionCheck(ownerId, projectId, promotionId, given, undefined, { userId: actorId });
   }
 
   /**
@@ -3879,6 +3571,7 @@ export class ProjectOpenItemService {
         state: true,
         resolution: true,
         resolvedAt: true,
+        resolvedByUserId: true,
         payload: true,
         answer: true,
         askedBySessionId: true,
@@ -3907,6 +3600,7 @@ export class ProjectOpenItemService {
         content,
         intent: 'NEXT_TURN',
       }, {
+        sentById: item.resolvedByUserId ?? undefined,
         participateSendTransaction: (tx) => this.acknowledgeAnswer(tx, {
           itemId: item.id,
           projectId: item.projectId,
@@ -3951,6 +3645,7 @@ export class ProjectOpenItemService {
         state: true,
         resolution: true,
         resolvedAt: true,
+        resolvedByUserId: true,
         payload: true,
         answer: true,
         project: { select: { coordinatorSessionId: true } },
@@ -3979,6 +3674,7 @@ export class ProjectOpenItemService {
         content,
         intent: 'NEXT_TURN',
       }, {
+        sentById: item.resolvedByUserId ?? undefined,
         participateSendTransaction: (tx) => this.acknowledgeDoneRequestDecline(tx, {
           itemId: item.id,
           projectId: item.projectId,
@@ -4160,10 +3856,11 @@ export class ProjectOpenItemService {
                "updated_at" = now()
           FROM "task" t
          WHERE i."task_id" = t."id"
-           AND i."kind" = 'TASK_FAILED'
+           AND i."kind" IN ('TASK_FAILED', 'CHECK_UNAVAILABLE')
            AND i."state" = 'OPEN'
            AND t."id" IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
            AND (t."status" IN ('DONE', 'CANCELLED')
+                OR (i."kind" = 'CHECK_UNAVAILABLE' AND (t."status" = 'FAILED' OR t."completion_criterion" <> 'EXECUTABLE'))
                 OR t."superseded_by_task_id" IS NOT NULL
                 OR EXISTS (
                   SELECT 1 FROM "session" s
@@ -4265,19 +3962,23 @@ export class ProjectOpenItemService {
    * catching up wants them in. Only what is still owed (`openItemOwed`): an item about a candidate or
    * a task that has moved on is in front of nobody, whether or not anything has closed it yet.
    */
-  async list(ownerId: string, projectId: string): Promise<ProjectOpenItems> {
+  async list(ownerId: string, projectId: string, reader: WorkReader = ownerId): Promise<ProjectOpenItems> {
     const project = await this.prisma.project.findFirst({
       where: { id: projectId, ownerId },
-      // Read here rather than per row: whether this project has a conversation to hand an item
-      // BACK to decides one press on every item it owns, and it is one project either way.
       select: {
         id: true,
         title: true,
         coordinatorSessionId: true,
-        coordinatorSession: { select: COORDINATOR_PAUSE_SELECT },
       },
     });
     if (!project) throw new NotFoundException('project not found');
+    if ((await hiddenWork(this.prisma, reader, [projectId])).size) {
+      return {
+        needsYou: [], withCoordinator: [], withWorkSession: [], startRequest: null, doneRequest: null,
+        recordAsDone: null, latestDoneRequestDecline: null, latestDoneRequestSuperseded: null, settled: [],
+        closedQuestions: [], mainBranch: null, signIns: [], accountWait: null, awaitingLandingCandidate: null,
+      };
+    }
     // A start request whose plan has moved is superseded before the items are read, so the owner is
     // never shown a card about a plan that is no longer there (`project-start-request.ts`).
     await this.guarded('supersedeStaleStartRequest', async () => {
@@ -4288,11 +3989,10 @@ export class ProjectOpenItemService {
     await this.guarded('supersedeStaleDoneRequest', async () => {
       await supersedeStaleDoneRequest(this.prisma, ownerId, projectId, this.sessions);
     });
-    const reach = await readCoordinatorReach(this.sessions, ownerId, project);
-    const { askable, coordinator } = reach;
-    const unreachable = coordinatorUnreachable(reach);
+    const coordinator = await readCoordinatorReach(this.sessions, ownerId, project);
+    const seen = await seenAmong(this.prisma, reader, 'project_open_item', Prisma.sql`c.project_id = ${projectId}::uuid`);
     const open = await this.prisma.projectOpenItem.findMany({
-      where: { projectId, state: 'OPEN' },
+      where: { projectId, state: 'OPEN', ...seen },
       orderBy: [{ waitingSince: 'asc' }, { id: 'asc' }],
       select: {
         id: true,
@@ -4302,9 +4002,7 @@ export class ProjectOpenItemService {
         assignee: true,
         assigneeReason: true,
         waitingSince: true,
-        escalateAt: true,
         escalatedAt: true,
-        handoverNote: true,
         taskId: true,
         sessionId: true,
         integrationJobId: true,
@@ -4335,10 +4033,24 @@ export class ProjectOpenItemService {
              -- the coordinator, and the coordinator and the owner still see it here, with Chat about this.
              AND NOT (item."work_session_offered_at" IS NOT NULL AND item."work_session_returned_at" IS NULL)`)).map((row) => row.id))
       : new Set<string>();
-    const rows = open.filter((row) => !settled.has(row.id) && !hidden.has(row.id));
+    // An item being redone is with the run redoing it, and in no list while that run has not started.
+    const redone = await openItemsBeingRedone(this.prisma, open.map((row) => row.id));
+    const rows = open.flatMap((row) => {
+      if (settled.has(row.id)) return [];
+      if (!redone.has(row.id)) return hidden.has(row.id) ? [] : [row];
+      const redoSessionId = redone.get(row.id);
+      return redoSessionId
+        ? [{
+            ...row, workSessionId: redoSessionId, workSessionOfferedAt: row.workSessionReturnedAt,
+            workSessionReturnedAt: null, workSessionReturnReason: null,
+          }]
+        : [];
+    });
     const keys = rows.flatMap((row) => row.deliveries);
+    const readerId = readerOf(viewerFrom(reader));
+    const langs = await translationLanguages(this.prisma, readerId);
     await this.guarded('translateUntranslatedItems', async () => {
-      await this.translateUntranslatedItems(ownerId, projectId, rows);
+      if (langs) this.translateUntranslatedItems(ownerId, projectId, rows, langs, readerId !== ownerId);
     });
     // §4.7 H5: what the coordinator closed in the last day — handled, or superseded by the item its
     // failed rerun opened — so the card a conversation drew for it is seen to end rather than vanish.
@@ -4347,6 +4059,7 @@ export class ProjectOpenItemService {
     const closed = await this.prisma.projectOpenItem.findMany({
       where: {
         projectId,
+        ...seen,
         kind: { in: [...COORDINATOR_LEAD_KINDS] },
         resolvedBy: { in: ['COORDINATOR', 'USER'] },
         resolvedAt: { gte: new Date(Date.now() - SETTLED_WITHIN_MS) },
@@ -4366,7 +4079,6 @@ export class ProjectOpenItemService {
         assigneeReason: true,
         waitingSince: true,
         escalatedAt: true,
-        handoverNote: true,
         taskId: true,
         sessionId: true,
         promotionId: true,
@@ -4399,19 +4111,6 @@ export class ProjectOpenItemService {
           select: { id: true, kind: true, generation: true, state: true },
         })
       : []).map((job) => [job.id, job]));
-    // When each of the coordinator's items goes to the owner, as the clock decides it (§4.6): a
-    // conversation still carrying one moves that moment on, so it is read here rather than taken
-    // from the column the item was opened with — which would have the card say "due" about an item
-    // that is not coming.
-    const goesAt = new Map<string, Date | null>();
-    if (rows.some((row) => row.assignee === 'COORDINATOR')) {
-      const due = await this.prisma.$queryRaw<Array<{ id: string; at: Date | null }>>(Prisma.sql`
-        SELECT item."id", ${escalatesAt('item')} AS "at"
-          FROM "project_open_item" item
-         WHERE item."project_id" = ${projectId}::uuid
-           AND item."state" = 'OPEN' AND item."assignee" = 'COORDINATOR'`);
-      for (const row of due) goesAt.set(row.id, row.at);
-    }
     // The tasks these items are about, read once for the whole page: the card's first row names
     // what the item is about, and a task's title is not a column of the item. A task that is gone
     // leaves the row undrawn rather than drawn empty.
@@ -4453,12 +4152,8 @@ export class ProjectOpenItemService {
     // Read now rather than filed with the request: the binding's own branch, once it has one, or the
     // name the project's title gives it today — what a start with no branch named would choose.
     const defaultProjectBranchName = defaultProjectBranchOf(codebase, project);
-    // The owner's language, read only when a question's card is translated: its detail line is served
-    // translated too, in that language alone.
-    const langs = rows.some((row) => row.kind === 'COORDINATOR_QUESTION' && row.translation)
-      ? await translationLanguages(this.prisma, ownerId)
-      : null;
     const view = rows.map((row): OpenItemRow => {
+      const translation = readerId === ownerId ? row.translation : translationInto(row.translation, langs?.owner);
       const [sent] = row.deliveries;
       const handed = sent ? deliveredAt.get(`${sent.sessionId}:${sent.clientTurnId}`) ?? null : null;
       const handling = handlingOf(row, inFlight);
@@ -4475,7 +4170,6 @@ export class ProjectOpenItemService {
         ? (row.payload as unknown as DoneRequest)
         : null;
       const title = row.taskId ? titles.get(row.taskId) : undefined;
-      const dms = deadMansSwitchOf(row.payload);
       return {
         itemId: row.id,
         kind: row.kind as OpenItemKind,
@@ -4488,8 +4182,8 @@ export class ProjectOpenItemService {
               ? doneRequestDetailLine(doneRequest)
               : detailLine(row.kind, row.payload),
         question,
-        ...(row.translation
-          ? { translation: withTranslatedDetailLine(question, row.translation as unknown as OwnerCardTranslation, langs) }
+        ...(translation
+          ? { translation: withTranslatedDetailLine(question, translation as unknown as OwnerCardTranslation, langs) }
           : {}),
         startRequest,
         doneRequest,
@@ -4503,12 +4197,9 @@ export class ProjectOpenItemService {
         assignee: row.assignee as OpenItemAssignee,
         assigneeReason: row.assigneeReason as OpenItemAssigneeReason,
         waitingSince: row.waitingSince,
-        // A live fix/handling session deliberately returns NULL from escalatesAt. Preserve that
-        // NULL instead of falling back to the frozen column, so list readers and min() agree with
-        // the sweep about an in-flight item.
-        escalateAt: goesAt.has(row.id) ? goesAt.get(row.id)! : row.escalateAt,
+        // Nothing is on a clock: a deadline an older row still stores is not shown.
+        escalateAt: null,
         escalatedAt: row.escalatedAt,
-        handoverNote: row.handoverNote,
         taskId: row.taskId,
         handledBy: handledBy.get(row.id) ?? [],
         sessionId: row.sessionId,
@@ -4531,17 +4222,13 @@ export class ProjectOpenItemService {
                 ? { state: 'DELIVERED', sessionId: sent.sessionId, at: handed }
                 : { state: 'QUEUED', sessionId: sent.sessionId, at: sent.createdAt },
         // One derivation, shared with the card recorded beside an item's delivery
-        // (`openItemActions`): the same row read twice must not offer two sets of doors. The
-        // asking press is listed only while there is a conversation to ask (see `askable` above);
-        // the card leaves it undrawn then, and the wait that ran into this escalation is the one
-        // thing left to say.
+        // (`openItemActions`): the same row read twice must not offer two sets of doors.
         actions: openItemActions({
           kind: row.kind,
           assignee: row.assignee,
           taskId: row.taskId,
           promotionId: row.promotionId,
           fuseEpisodeId: row.fuseEpisodeId,
-          askable,
           payload: row.payload,
           // W9: an item its task's own session holds offers no press here (`OPEN_ITEM_WORK_SESSION_DOOR_TABLE`).
           workSession: inWorkSessionHands(row),
@@ -4552,11 +4239,9 @@ export class ProjectOpenItemService {
           taskId: row.taskId,
           promotionId: row.promotionId,
           fuseEpisodeId: row.fuseEpisodeId,
-          askable,
           payload: row.payload,
           state: 'OPEN',
           handledBy: handledBy.get(row.id) ?? [],
-          handoverNote: row.handoverNote,
           mainBranch,
         }),
         primaryAction: primaryAction({
@@ -4565,11 +4250,9 @@ export class ProjectOpenItemService {
           taskId: row.taskId,
           promotionId: row.promotionId,
           fuseEpisodeId: row.fuseEpisodeId,
-          askable,
           payload: row.payload,
           state: 'OPEN',
           handledBy: handledBy.get(row.id) ?? [],
-          handoverNote: row.handoverNote,
           workSession: inWorkSessionHands(row),
         }),
         handling,
@@ -4580,18 +4263,11 @@ export class ProjectOpenItemService {
           resolution: null,
           coordinator,
         }),
-        coordinatorUnreachable: unreachable,
-        ...(dms ? {
-          deadMansSwitch: dms,
-          coordinatorHealthReason: dms.reason,
-          coordinatorHealthDetail: dms.detail,
-        } : {}),
         workSession: workSessions.get(row.id) ?? null,
       };
     });
     const settledView = closed.map((row): OpenItemRow => {
       const title = row.taskId ? titles.get(row.taskId) : undefined;
-      const dms = deadMansSwitchOf(row.payload);
       return {
         itemId: row.id,
         kind: row.kind as OpenItemKind,
@@ -4613,7 +4289,6 @@ export class ProjectOpenItemService {
         waitingSince: row.waitingSince,
         escalateAt: null,
         escalatedAt: row.escalatedAt,
-        handoverNote: row.handoverNote,
         taskId: row.taskId,
         handledBy: handledBy.get(row.id) ?? [],
         sessionId: row.sessionId,
@@ -4635,7 +4310,6 @@ export class ProjectOpenItemService {
           payload: row.payload,
           state: row.state,
           handledBy: handledBy.get(row.id) ?? [],
-          handoverNote: row.handoverNote,
         }),
         handling: null,
         outcome: {
@@ -4655,11 +4329,6 @@ export class ProjectOpenItemService {
           resolution: row.resolution as OpenItemOutcome['resolution'],
           coordinator,
         }),
-        ...(dms ? {
-          deadMansSwitch: dms,
-          coordinatorHealthReason: dms.reason,
-          coordinatorHealthDetail: dms.detail,
-        } : {}),
         workSession: workSessions.get(row.id) ?? null,
       };
     });
@@ -4702,7 +4371,6 @@ export class ProjectOpenItemService {
         waitingSince: cand.createdAt,
         escalateAt: null,
         escalatedAt: null,
-        handoverNote: null,
         taskId: cand.sourceTaskIds.length === 1 ? cand.sourceTaskIds[0]! : null,
         handledBy: [],
         sessionId: null,
@@ -4720,12 +4388,10 @@ export class ProjectOpenItemService {
           taskId: null,
           promotionId: null,
           fuseEpisodeId: null,
-          askable,
           payload: {},
           state: 'OPEN',
           handledBy: [],
-          handoverNote: null,
-          mainBranch: candMainBranch,
+            mainBranch: candMainBranch,
         }),
         primaryAction: 'REVIEW',
         handling: null,
@@ -4736,7 +4402,6 @@ export class ProjectOpenItemService {
           resolution: null,
           coordinator,
         }),
-        coordinatorUnreachable: unreachable,
         workSession: null,
       };
     });
@@ -4769,7 +4434,7 @@ export class ProjectOpenItemService {
       doneRequest,
       recordAsDone: recordAsDoneAt ? { escalatedAt: recordAsDoneAt } : null,
       settled: settledView,
-      closedQuestions: await this.closedQuestions(projectId),
+      closedQuestions: await this.closedQuestions(projectId, readerId !== ownerId, langs),
       mainBranch,
       signIns: await this.signInWaits(ownerId, projectId),
       accountWait: await this.accountWait(ownerId, projectId),
@@ -4778,22 +4443,21 @@ export class ProjectOpenItemService {
   }
 
   /**
-   * Decision 1A: an open item whose card is translated (TRANSLATED_ITEM_FIELDS, or a hand-over note) and that has no translation in the
+   * Decision 1A: an open item whose card is translated (TRANSLATED_ITEM_FIELDS) and that has no translation in the
    * owner's current language — translation was turned on after it was filed, or the language changed — gets one
    * queued as it is read. At most one per item and language is queued at a time (`queueItemTranslation`), so a
    * list read again while it runs queues nothing more; one already tried in this language, failed or not, is left.
    */
-  private async translateUntranslatedItems(
+  private translateUntranslatedItems(
     ownerId: string,
     projectId: string,
-    rows: ReadonlyArray<{ id: string; kind: string; translation: unknown; handoverNote: string | null }>,
-  ): Promise<void> {
-    if (!rows.some((row) => itemTranslatedFields(row.kind, row.handoverNote))) return;
-    const langs = await translationLanguages(this.prisma, ownerId);
-    if (!langs) return;
+    rows: ReadonlyArray<{ id: string; kind: string; translation: unknown }>,
+    langs: TranslationLanguages,
+    inTeam: boolean,
+  ): void {
     for (const row of rows) {
-      if (itemTranslatedFields(row.kind, row.handoverNote) && !translatedInto(row.translation, langs)) {
-        this.queueItemTranslation(ownerId, projectId, row.id, langs);
+      if (TRANSLATED_ITEM_FIELDS[row.kind] && !translatedInto(row.translation, langs)) {
+        this.queueItemTranslation(ownerId, projectId, row.id, langs, inTeam);
       }
     }
   }
@@ -4807,7 +4471,7 @@ export class ProjectOpenItemService {
    * Where the answer went is the first ANSWER delivery (§5.2 R11 may add one per later
    * coordinator); none yet is an answer still waiting for this project's next coordinator.
    */
-  private async closedQuestions(projectId: string): Promise<ProjectClosedQuestion<Date>[]> {
+  private async closedQuestions(projectId: string, inTeam: boolean, langs: TranslationLanguages | null): Promise<ProjectClosedQuestion<Date>[]> {
     const rows = await this.prisma.projectOpenItem.findMany({
       where: {
         projectId,
@@ -4851,7 +4515,8 @@ export class ProjectOpenItemService {
           ? { sessionId: delivered.sessionId, at: delivered.createdAt }
           : null,
         withdrawReason: answered ? null : row.resolutionNote,
-        ...(row.translation ? { translation: row.translation as unknown as OwnerCardTranslation } : {}),
+        ...(inTeam ? { translation: translationInto(row.translation, langs?.owner) as OwnerCardTranslation | undefined }
+          : row.translation ? { translation: row.translation as unknown as OwnerCardTranslation } : {}),
       };
     });
   }
@@ -5085,7 +4750,7 @@ function ownDoorRefusal(item: RefusedItem): string {
       doors.mergeReceiptMcp == null ? null
         : `record the commit on ${line} that carries the work with ${doors.mergeReceiptMcp}`,
       doors.taskReopenMcp == null ? null : `send the task back to push it with ${doors.taskReopenMcp}`,
-      doors.handOverMcp == null ? null : `hand the item to the account owner with ${doors.handOverMcp}`,
+      doors.askOwnerMcp == null ? null : `ask the account owner with ${doors.askOwnerMcp} when only they can decide`,
     ].filter((way): way is string => way != null);
     return `this item is not closed by hand: it ends when its task's work is on ${line}, or when the task `
       + 'is sent back, replaced, cancelled or declared codeless. Marking it handled would leave the tasks '
@@ -5144,11 +4809,10 @@ function observationFailureItem(item: RefusedItem): boolean {
 }
 
 /** O-X1's refusal: the wait still stands, and the doors of this item's cell that answer it — of
- *  `integration_retry`, `integration_observe`, `merge_receipt`, `task_reopen` and
- *  `open_item_hand_over`, only the ones the cell really has (§4.7 T17). */
+ *  `integration_retry`, `integration_observe`, `merge_receipt` and `task_reopen`, only the ones the cell really has (§4.7 T17). */
 function conditionStandsRefusal(item: RefusedItem): string {
   const doors = messageDoorsOf(item);
-  const named = [doors.retryMcp, doors.observeMcp, doors.mergeReceiptMcp, doors.taskReopenMcp, doors.handOverMcp]
+  const named = [doors.retryMcp, doors.observeMcp, doors.mergeReceiptMcp, doors.taskReopenMcp]
     .filter((name): name is string => name != null);
   if (observationFailureItem(item)) {
     return 'this item stands for the tasks of this project still waiting to be observed: until an observation '
@@ -5207,6 +4871,7 @@ function detailLine(kind: string, payload: unknown): string {
   if (kind === 'INTEGRATION_ERROR' && outdatedRunner) {
     return `Runner ${outdatedRunner} is out of date: update it, then run this check again.`;
   }
+  if (kind === 'CHECK_UNAVAILABLE') return (payload as { message?: string })?.message ?? '';
   if (kind !== 'TASK_FAILED') return '';
   const failure = (payload ?? {}) as {
     how?: string;
@@ -5281,6 +4946,8 @@ function howInEnglish(how: string | undefined): string {
       return 'Its runner went offline and the attempt was taken back';
     case 'ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED':
       return 'Its runtime never started and the attempt was taken back';
+    case 'ATTEMPT_LOST_CHECKOUT_NOT_PREPARED':
+      return 'Its checkout was not ready in time, so the engine never started and the attempt was taken back';
     case 'REPORTED_FAILED':
       return 'Somebody filed it as failed';
     default:

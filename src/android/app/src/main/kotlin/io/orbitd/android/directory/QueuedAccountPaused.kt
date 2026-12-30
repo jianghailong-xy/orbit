@@ -1,5 +1,9 @@
 package io.orbitd.android.directory
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
+
 /**
  * A queued session its paused account holds (the server's `holdReason` ACCOUNT_PAUSED): the list's and header's word (the
  * [SessionMark.ACCOUNT_PAUSED] mark), and the warning card above the composer (reader `AccountPausedCard`), which says the account was
@@ -7,14 +11,12 @@ package io.orbitd.android.directory
  * `AccountPausedCard.tsx`'s and OrbitKit `QueuedAccountPaused`'s.
  */
 internal object QueuedAccountPaused {
-    val TITLE = SessionMark.ACCOUNT_PAUSED.word
-    const val SETTINGS = "Account settings"
+    fun title(l10n: OrbitL10n) = SessionMark.ACCOUNT_PAUSED.localizedWord(l10n)
+    fun settings(l10n: OrbitL10n) = l10n.t(Projects.runnerAccountSettings)
 
     /** The card's sentence (web `accountPausedText`). This client does not name the account: it holds no runner's account list. */
-    fun text(account: String?): String {
-        val who = account ?: "The account this session runs on"
-        return "$who is paused, so this session is waiting. Switch it to another account to continue, or resume ${account ?: "the account"}."
-    }
+    fun text(account: String?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String =
+        account?.let { l10n.t(Projects.runnerAccountPausedText, mapOf("account" to it)) } ?: l10n.t(Projects.runnerAccountPausedTextUnnamed)
 
     /** Its paused account holds this session: queued, and the server says why it is held (Apple `QueuedAccountPaused.holds`). */
     fun holds(s: DirectorySession): Boolean =

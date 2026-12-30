@@ -1,4 +1,5 @@
 import type { JSX, ReactNode } from 'react';
+import { CardAnswer } from './accounts/WorkInCharge';
 import { Tooltip } from './ui/Tooltip';
 
 /**
@@ -48,9 +49,11 @@ export function CardActions({
   children: ReactNode;
 }): JSX.Element {
   return (
-    <div className={className ? `${CARD_ACTIONS_CLASS} ${className}` : CARD_ACTIONS_CLASS}>
-      {children}
-    </div>
+    <CardAnswer>
+      <div className={className ? `${CARD_ACTIONS_CLASS} ${className}` : CARD_ACTIONS_CLASS}>
+        {children}
+      </div>
+    </CardAnswer>
   );
 }
 

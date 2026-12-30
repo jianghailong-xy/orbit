@@ -51,7 +51,7 @@ function stubDeepSeek() {
   globalThis.fetch = (async (_url: string, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body)) as { messages: Array<{ role: string; content: string }> };
     const system = body.messages.find((m) => m.role === 'system')!.content;
-    const text = body.messages.find((m) => m.role === 'user')!.content;
+    const text = body.messages.find((m) => m.role === 'user')!.content.replace(/^<source_text>\n([\s\S]*)\n<\/source_text>$/, '$1');
     deepSeek.calls.push(text);
     const [, from, into] = /from (.+?) into (.+?)\. The message/.exec(system)!;
     deepSeek.pairs.push(`${from} -> ${into}`);
@@ -136,7 +136,7 @@ function world(opts: { translation?: boolean; preferences?: Record<string, unkno
     updateManyAndReturn: async () => [],
   };
   const sessionRow = {
-    id: SESSION, ownerId: OWNER, status: RunStatus.RUNNING, runtimeSessionId: 'runtime-1', cancelRequestedAt: null,
+    id: SESSION, ownerId: OWNER, requestedById: OWNER, status: RunStatus.RUNNING, runtimeSessionId: 'runtime-1', cancelRequestedAt: null,
     runningBgShells: [], runningBgJobs: [], runningSubagents: [], coordinatorContextEpoch: 0,
     assignedRunnerId: RUNNER_ID, provider: AgentProvider.CLAUDE, providerBuiltin: true, workspaceId: null,
     sessionKind: 'ENGINE', taskId: null, retryAttempts: 0, codexAccount: null, claudeAccount: null,

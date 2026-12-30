@@ -10,9 +10,9 @@ import { resetSettingsReturn } from '../../lib/settingsReturn';
 
 /**
  * Admin drawn as Settings is (owner's choice A, docs/mocks/admin-settings-style): it takes over the window, no
- * app sidebar, a nav of its pages in three groups — Accounts (Users with its count, Sign-in), Server (Email, Model tiers
- * with its row count, Help feedback),
- * Integrations (Feishu bots, GitHub App) — each setting's On / Off as a dot, and Back to Orbit and Esc return to the page Admin
+ * app sidebar, a nav of its pages in four groups — Accounts (Users with its count, Sign-in), Support (User feedback
+ * with a badge of the reports nobody answered, Help feedback), Server (Email, Model tiers with its row count),
+ * Integrations (Feishu bots, DingTalk bots, GitHub App) — each setting's On / Off as a dot, and Back to Orbit and Esc return to the page Admin
  * was opened from, across pages inside it. The addresses stay /admin, /admin/sign-in, /admin/email and
  * /admin/integrations, with the GitHub App at /admin/integrations/github; Help feedback is /admin/help-feedback and
  * Model tiers /admin/model-tiers.
@@ -49,6 +49,10 @@ vi.mock('../../pages/AdminEmailPage', async (original) => ({
   ...(await original<typeof import('../../pages/AdminEmailPage')>()),
   AdminEmailPage: () => <p data-page="email">email</p>,
 }));
+vi.mock('../../pages/AdminUserFeedbackPage', () => ({
+  AdminUserFeedbackPage: () => <p data-page="user-feedback">user feedback</p>,
+  AdminUserFeedbackDetailPage: () => <p data-page="user-feedback-detail">one report</p>,
+}));
 vi.mock('../../pages/AdminHelpFeedbackPage', () => ({ AdminHelpFeedbackPage: () => <p data-page="help-feedback">help feedback</p> }));
 vi.mock('../../pages/AdminModelTiersPage', async (original) => ({
   ...(await original<typeof import('../../pages/AdminModelTiersPage')>()),
@@ -61,6 +65,10 @@ vi.mock('../../pages/AdminSandboxesPage', async (original) => ({
 vi.mock('../../pages/AdminIntegrationsPage', async (original) => ({
   ...(await original<typeof import('../../pages/AdminIntegrationsPage')>()),
   AdminIntegrationsPage: () => <p data-page="integrations">integrations</p>,
+}));
+vi.mock('../../pages/AdminDingTalkPage', async (original) => ({
+  ...(await original<typeof import('../../pages/AdminDingTalkPage')>()),
+  AdminDingTalkPage: () => <p data-page="dingtalk">dingtalk</p>,
 }));
 vi.mock('../../pages/AdminGithubPage', async (original) => ({
   ...(await original<typeof import('../../pages/AdminGithubPage')>()),
@@ -88,10 +96,12 @@ beforeEach(() => {
     if (path === '/admin/email') return { on: true };
     if (path === '/admin/model-tiers') return { rows: [{ id: 'r1' }, { id: 'r2' }], onServer: [] };
     if (path === '/admin/integrations/feishu') return { allowed: true, connectedApps: 0, enabledApps: 0 };
+    if (path === '/admin/integrations/dingtalk') return { allowed: false, connectedApps: 0, enabledApps: 0 };
     // GitHub: saved, but switched off: Off.
     if (path === '/admin/integrations/github') {
       return { enabled: false, appId: '1', slug: 'x', clientId: 'Iv1', secretSaved: true, keySaved: true, secretUnreadable: false, callbackUrl: 'x', connectedUsers: 0, clonedWorkspaces: 0 };
     }
+    if (path === '/admin/user-feedback?status=new') return { rows: [], next: null, counts: { new: 2, planned: 0, resolved: 1, declined: 0 } };
     return [];
   }) as typeof api);
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, json: async () => ({}) })));
@@ -180,7 +190,7 @@ const page = () => container.querySelector('[data-page]')?.getAttribute('data-pa
 const button = (name: string) => [...container.querySelectorAll('button')].find((b) => b.textContent === name);
 
 describe('the Admin window', () => {
-  it('takes over the window with its own nav: three groups, a count on Users, On / Off on the rest', async () => {
+  it('takes over the window with its own nav: four groups, a count on Users, On / Off on the rest', async () => {
     await visit('/admin');
     expect(container.querySelector('[data-testid="app-shell"]')).toBeNull();
     expect(nav().querySelector('.settings-title')?.textContent).toBe('Admin');
@@ -193,21 +203,29 @@ describe('the Admin window', () => {
         ],
       },
       {
+        title: 'Support',
+        rows: [
+          { label: 'User feedback', href: '/admin/user-feedback', meta: null, dot: null },
+          { label: 'Help feedback', href: '/admin/help-feedback', meta: null, dot: null },
+        ],
+      },
+      {
         title: 'Server',
         rows: [
           { label: 'Email', href: '/admin/email', meta: null, dot: 'On' },
           { label: 'Model tiers', href: '/admin/model-tiers', meta: '2', dot: null },
-          { label: 'Help feedback', href: '/admin/help-feedback', meta: null, dot: null },
         ],
       },
       {
         title: 'Integrations',
         rows: [
           { label: 'Feishu bots', href: '/admin/integrations', meta: null, dot: 'On' },
+          { label: 'DingTalk bots', href: '/admin/integrations/dingtalk', meta: null, dot: 'Off' },
           { label: 'GitHub App', href: '/admin/integrations/github', meta: null, dot: 'Off' },
         ],
       },
     ]);
+    expect(nav().querySelector('a[href="/admin/user-feedback"] .settings-nav-count')?.textContent).toBe('2');
     expect(page()).toBe('users');
     expect(active()).toBe('Users');
   });
@@ -219,8 +237,10 @@ describe('the Admin window', () => {
       ['Email', '/admin/email', 'email'],
       ['Model tiers', '/admin/model-tiers', 'model-tiers'],
       ['Feishu bots', '/admin/integrations', 'integrations'],
+      ['User feedback', '/admin/user-feedback', 'user-feedback'],
       ['Help feedback', '/admin/help-feedback', 'help-feedback'],
       ['GitHub App', '/admin/integrations/github', 'github'],
+      ['DingTalk bots', '/admin/integrations/dingtalk', 'dingtalk'],
       ['Feishu bots', '/admin/integrations', 'integrations'],
       ['Users', '/admin', 'users'],
     ] as const) {
@@ -235,7 +255,7 @@ describe('the Admin window', () => {
   it('has Sandboxes under Server where the server has sandboxes, and no such page where it has none', async () => {
     sandboxesAvailable = true;
     await visit('/admin');
-    expect(groups()[1].rows.map((row) => row.label)).toEqual(['Email', 'Model tiers', 'Sandboxes', 'Help feedback']);
+    expect(groups()[2].rows.map((row) => row.label)).toEqual(['Email', 'Model tiers', 'Sandboxes']);
     await click(nav().querySelector('a[href="/admin/sandboxes"]'));
     expect(addressBar()).toBe('/admin/sandboxes');
     expect(page()).toBe('sandboxes');

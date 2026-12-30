@@ -257,7 +257,7 @@ async function create(h: Harness, who: Account, body: Record<string, unknown>, w
 }
 
 /**
- * Run `fire` while the owner's `user` row is held FOR UPDATE, and let go only once `waiters`
+ * Run `fire` while the owner's `account` row is held FOR UPDATE, and let go only once `waiters`
  * backends are parked on a lock. Every watch INSERT's foreign key needs that row FOR KEY SHARE, so
  * each create is inside its transaction, past its reads and its idempotency lookup, and has not
  * committed; a create with a key another create already inserted waits on that one instead.
@@ -267,7 +267,7 @@ async function whileOwnerRowIsHeld<T>(h: Harness, ownerId: string, waiters: numb
   await holder.connect();
   try {
     await holder.query('BEGIN');
-    await holder.query(`SELECT 1 FROM "user" WHERE "id" = $1 FOR UPDATE`, [ownerId]);
+    await holder.query(`SELECT 1 FROM "account" WHERE "id" = $1 FOR UPDATE`, [ownerId]);
     const holderPid = (await holder.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0].pid;
     // The first create's interactive transaction is open for as long as the row is held, and Prisma
     // gives it 5s. A racer answering 500 here is that timeout on a starved host, not the product.
@@ -1003,7 +1003,8 @@ test('a watch carries where each target stands, as its own list says it', { skip
   assert.deepEqual(created.get(busy), { status: 'OPEN', running: true, queued: false }, 'a run going');
   assert.deepEqual(created.get(waiting), { status: 'OPEN', running: false, queued: true }, 'a run queued');
   assert.deepEqual(created.get(done), { status: 'DONE', running: false, queued: false }, 'its own status');
-  const held = { released: false, lastTurnOutcome: null, holdReason: null, endReason: null, workFinished: false };
+  // failureReason as GET /sessions carries it on each row (contracts/session-state `listRow`): null, as none failed.
+  const held = { released: false, lastTurnOutcome: null, holdReason: null, endReason: null, workFinished: false, failureReason: null };
   const liveStanding = { status: 'RUNNING', running: true, queued: false, phase: 'RUNNING', waitingOn: null, ...held };
   const bySession = standing(overSessions.targets);
   assert.deepEqual(

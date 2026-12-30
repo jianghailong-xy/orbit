@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.sp
 import io.orbitd.android.core.cards.CardQuestion
 import io.orbitd.android.core.cards.QuestionOption
 import io.orbitd.android.core.cards.QuestionRecords
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 
 // An agent's question (AskUserQuestion) once it has ended, as the transcript's tool card draws it (A06-15, iOS 94f61b52c and
 // 010e59792, `QuestionRecordViews.swift`). Folded, the card is the record: what was asked, in its opening, and how it was
@@ -41,6 +43,7 @@ import io.orbitd.android.core.cards.QuestionRecords
  * keep one each, so the card stays a record instead of becoming the replay. */
 @Composable
 internal fun QuestionFoldedLines(questions: List<CardQuestion>, outcome: QuestionRecords.Outcome?, modifier: Modifier = Modifier) {
+    val l10n = LocalOrbitL10n.current
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Column(modifier.fillMaxWidth().testTag("question-record"), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         questions.forEachIndexed { index, question ->
@@ -56,7 +59,7 @@ internal fun QuestionFoldedLines(questions: List<CardQuestion>, outcome: Questio
         if (outcome is QuestionRecords.Outcome.Replied) AnswerRow({ ReplyGlyph() }) {
             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(QuestionRecords.replyLine(outcome.words), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(QuestionRecords.REPLIED_IN_CHAT, color = secondary, style = MaterialTheme.typography.labelLarge)
+                Text(l10n.t(Sessions.approvalQuestionReplied), color = secondary, style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -78,31 +81,33 @@ private fun AnswerRow(glyph: @Composable () -> Unit, words: @Composable () -> Un
  */
 @Composable
 internal fun QuestionReplay(questions: List<CardQuestion>, outcome: QuestionRecords.Outcome?) {
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.fillMaxWidth().testTag("question-replay"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         questions.forEachIndexed { index, question ->
             if (index > 0) HorizontalDivider(Modifier.padding(vertical = 2.dp))
             QuestionBlock(question, (outcome as? QuestionRecords.Outcome.Answered)?.answers?.getOrNull(index), several = questions.size > 1)
         }
-        if (outcome is QuestionRecords.Outcome.Replied) WordsBox(QuestionRecords.REPLIED_IN_CHAT, outcome.words)
+        if (outcome is QuestionRecords.Outcome.Replied) WordsBox(l10n.t(Sessions.approvalQuestionReplied), outcome.words)
     }
 }
 
 @Composable
 private fun QuestionBlock(question: CardQuestion, answer: QuestionRecords.Answer?, several: Boolean) {
+    val l10n = LocalOrbitL10n.current
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     // A header is the only way to tell several questions apart at a glance; one question's header is already in the row.
     // "Multiple choice" sits on that line, as it does when asked.
     val header = question.header?.takeIf { it.isNotEmpty() && several }
     if (header != null || question.multiSelect) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         header?.let { Text(it.uppercase(), color = secondary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp) }
-        if (question.multiSelect) Text(QuestionRecords.MULTIPLE_CHOICE, Modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
+        if (question.multiSelect) Text(l10n.t(Sessions.approvalQuestionMultiple), Modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
             RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 2.dp), color = secondary, style = MaterialTheme.typography.labelSmall)
     }
     SelectionContainer { Text(question.question, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         question.options.forEachIndexed { index, option -> OptionRow(option, picked = answer?.picked?.contains(index) == true, square = question.multiSelect) }
     }
-    answer?.typed?.let { WordsBox(QuestionRecords.YOUR_ANSWER, it) }
+    answer?.typed?.let { WordsBox(l10n.t(Sessions.ownerRequestYourAnswer), it) }
 }
 
 /** One option as it was offered, ticked when it is the answer. The glyph says what kind of question it was, as the asking card's

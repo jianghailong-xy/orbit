@@ -21,7 +21,7 @@ import '../components/ui/Typography.css';
 import { encodeId } from '../lib/idCodec';
 import { AttachmentFolderContext, AttachmentResolverContext } from '../lib/attachmentResolver';
 import { projectLinkResolver, PublicLinkResolverCtx } from '../lib/publicLinks';
-import { countOf, shortDate } from '../lib/shareLinks';
+import { shortDate } from '../lib/shareLinks';
 import { titleFirstLine } from '../lib/title';
 import { ago } from '../lib/watches';
 import {
@@ -33,9 +33,11 @@ import {
   STATUS_COLOR,
   STATUS_LABEL,
   tagTone,
-  TASK_STATUS_COLOR,
+  TASK_STATUS_COLOR, taskStatusTag,
   TaskStatusMark,
 } from './ProjectsPage';
+import { useLocale } from '../lib/locale';
+import { localizedAgo } from '../lib/cardAgo';
 
 /** The resolver of a project link's pages, from the scope each of them carries. */
 export function scopeResolver(token: string, scope: SharedScope) {
@@ -115,11 +117,12 @@ function projectTask(row: SharedProjectTaskRow): ProjectTask {
  * landed row names no branch: on the project branch, or on main.
  */
 function SharedProjectTaskRow({ task }: { task: ProjectTask }) {
-  const workLabel = projectTaskWorkLabel(task);
+  const { t } = useLocale();
+  const workLabel = projectTaskWorkLabel(task, t);
   // The public INTEGRATING value includes queued and stopped work; it does not prove a live job.
   const landing = task.integration?.state === 'RUNNING'
-    ? { text: 'Pending landing', color: 'default' }
-    : projectTaskIntegrationTag(task, { ref: null, upstreamRef: null });
+    ? { text: t('projects.projectGroupPendingLanding'), color: 'default' }
+    : projectTaskIntegrationTag(task, { ref: null, upstreamRef: null }, t);
   return (
     <li
       className="orbit-list-item project-task-row"
@@ -137,17 +140,17 @@ function SharedProjectTaskRow({ task }: { task: ProjectTask }) {
                   <AppLink className="share-project-task" to={`/tasks/${encodeId(task.id)}`}>
                     {task.title}
                   </AppLink>{' '}
-                  <Badge tone={tagTone(TASK_STATUS_COLOR[task.status] ?? 'default')}>{task.status}</Badge>
+                  <Badge tone={tagTone(TASK_STATUS_COLOR[task.status] ?? 'default')}>{taskStatusTag(task.status, t)}</Badge>
                   {workLabel ? <Badge tone={tagTone(workLabel.color)}>{workLabel.text}</Badge> : null}
                   {landing ? <Badge tone={tagTone(landing.color)}>{landing.text}</Badge> : null}
-                  {task.unmetCount > 0 ? <Badge tone="gold">waits {task.unmetCount}</Badge> : null}
-                  {task.blocksCount > 0 ? <Badge tone="blue">blocks {task.blocksCount}</Badge> : null}
+                  {task.unmetCount > 0 ? <Badge tone="gold">{t('projects.projectRowWaits',  { count: String(task.unmetCount) })}</Badge> : null}
+                  {task.blocksCount > 0 ? <Badge tone="blue">{t('projects.projectRowBlocks', { count: String(task.blocksCount) })}</Badge> : null}
                 </span>
               </h4>
             </div>
           </div>
         </div>
-        <div className="project-task-row-count">{countOf(task.childCount, 'subtask')}</div>
+        <div className="project-task-row-count">{t('projects.projectSubtaskCount', { count: task.childCount })}</div>
       </div>
     </li>
   );
@@ -171,6 +174,7 @@ export function SharedProjectPage({
   token: string;
   data: { include: ShareInclude; root: SharedProject; scope: SharedScope };
 }) {
+  const { t, resolved } = useLocale();
   const project = data.root;
   const resolve = useMemo(() => scopeResolver(token, data.scope), [token, data.scope]);
   const attachment = useMemo(() => (id: string) => fetchSharedAttachmentObjectUrl(token, id), [token]);
@@ -195,11 +199,11 @@ export function SharedProjectPage({
           <header className="project-detail-identity" data-project-block="header">
             <h2 className="page-title orbit-typography">{project.title}</h2>
             <div className="project-detail-meta">
-              <Badge tone={tagTone(STATUS_COLOR[project.status])}>{STATUS_LABEL[project.status]}</Badge>
-              <span>{countOf(project.taskCount, 'task')}</span>
-              <span className="share-project-meta is-started">Started {shortDate(project.createdAt)}</span>
+              <Badge tone={tagTone(STATUS_COLOR[project.status])}>{t(STATUS_LABEL[project.status])}</Badge>
+              <span>{t('projects.projectTaskCount', { count: project.taskCount })}</span>
+              <span className="share-project-meta is-started">{t('projects.projectSharedStarted', { date: shortDate(project.createdAt, resolved) })}</span>
               {project.lastActivityAt ? (
-                <span className="share-project-meta">Last activity {ago(project.lastActivityAt, Date.now())}</span>
+                <span className="share-project-meta">{t('projects.projectSharedLastActivity', { ago: localizedAgo(ago(project.lastActivityAt, Date.now()), t) })}</span>
               ) : null}
             </div>
           </header>
@@ -220,7 +224,7 @@ export function SharedProjectPage({
             />
             {project.coordinator ? (
               <AppLink className="share-project-coordinator" to={`/sessions/${encodeId(project.coordinator.sessionId)}`}>
-                Coordinator conversation ›
+                {t('projects.projectSharedCoordinator')}
               </AppLink>
             ) : null}
           </div>
@@ -229,7 +233,7 @@ export function SharedProjectPage({
             <ProjectTasksGraph
               projectId={project.id}
               data={project.graph}
-              footnote={data.include.taskPages ? 'Click a task to open its page.' : undefined}
+              footnote={data.include.taskPages ? t('projects.projectSharedGraphHint') : undefined}
             />
           </ProjectPageBlock>
 
@@ -247,7 +251,7 @@ export function SharedProjectPage({
 
           <ProjectPageBlock name="tasks">
             <div className="share-project-tasks">
-              <h4 className="orbit-typography">Tasks</h4>
+              <h4 className="orbit-typography">{t('projects.projectTasks')}</h4>
               {tasks.length > 0 ? (
                 <ProjectTaskGroupsList
                   items={tasks}
@@ -263,7 +267,7 @@ export function SharedProjectPage({
                   )}
                 />
               ) : (
-                <Empty description="No top-level tasks yet" />
+                <Empty description={t('projects.projectNoTopLevelTasks')} />
               )}
             </div>
           </ProjectPageBlock>

@@ -645,4 +645,101 @@ final class NeedsYouLogicTests: XCTestCase {
         let seen = NeedsYouLogic.seenApprovals([before], agentID: "orbit")
         XCTAssertEqual(NeedsYouLogic.arrivedSinceLeft([after], agentID: "orbit", seen: seen)?.id, "c")
     }
+
+    // MARK: row-indexed waiting capsule, .here on-screen detection, and moment tie-breaking
+
+    func testHereSideDropsDirectionWordAndPreservesHereForApprovals() throws {
+        let onScreenQuestion = try XCTUnwrap(NeedsYouLogic.below(rows: [questionRow("q1")], side: .here))
+        XCTAssertEqual(onScreenQuestion.text, "1 open question")
+        XCTAssertEqual(onScreenQuestion.side, .here)
+
+        let onScreenException = try XCTUnwrap(NeedsYouLogic.below(rows: [exceptionRow("e1")], side: .here))
+        XCTAssertEqual(onScreenException.text, "1 waiting")
+        XCTAssertEqual(onScreenException.side, .here)
+
+        let approvalHere = try XCTUnwrap(NeedsYouLogic.here(rows: [], approvalIDs: ["a1"], side: .here))
+        XCTAssertEqual(approvalHere.text, "1 waiting")
+        XCTAssertEqual(approvalHere.side, .here)
+        XCTAssertEqual(approvalHere.glyph, .hand)
+    }
+
+    func testIsRowOnScreenMatchesWeb48ptOrHalfHeightThreshold() {
+        // Tall row (200pt): needs at least 48pt visible inside [100, 700].
+        XCTAssertFalse(NeedsYouLogic.isRowOnScreen(minY: -53, maxY: 147, viewportMinY: 100, viewportMaxY: 700),
+                       "47pt showing is below 48pt threshold")
+        XCTAssertTrue(NeedsYouLogic.isRowOnScreen(minY: -52, maxY: 148, viewportMinY: 100, viewportMaxY: 700),
+                      "48pt showing meets 48pt threshold")
+        // Short row (60pt): needs at least half its height (30pt).
+        XCTAssertFalse(NeedsYouLogic.isRowOnScreen(minY: 671, maxY: 731, viewportMinY: 100, viewportMaxY: 700),
+                       "29pt showing is below half of 60pt")
+        XCTAssertTrue(NeedsYouLogic.isRowOnScreen(minY: 670, maxY: 730, viewportMinY: 100, viewportMaxY: 700),
+                      "30pt showing meets half of 60pt")
+        // Row spanning entire viewport is on screen; zero-height / off-screen rows are not.
+        XCTAssertTrue(NeedsYouLogic.isRowOnScreen(minY: 0, maxY: 1200, viewportMinY: 100, viewportMaxY: 700))
+        XCTAssertFalse(NeedsYouLogic.isRowOnScreen(minY: 200, maxY: 200, viewportMinY: 100, viewportMaxY: 700))
+        XCTAssertFalse(NeedsYouLogic.isRowOnScreen(minY: 800, maxY: 900, viewportMinY: 100, viewportMaxY: 700))
+        XCTAssertFalse(NeedsYouLogic.isRowOnScreen(minY: 200, maxY: 300, viewportMinY: 100, viewportMaxY: 100))
+    }
+
+    func testSideUsesAssembledRowIndicesAndOnScreenVisibility() {
+        // Row 0 is a `.beforeWindow` card at head on page 1; followed by items, a `.steps` row,
+        // an inline decision card, a `.recap` row, and a tail `.approval` row.
+        let rowIDs = ["open-item-head", "i1", "steps-1", "open-item-mid", "session-recap", "approval-a1"]
+
+        // Viewing the top of page 1: `.beforeWindow` card is ON SCREEN (`.here`), NOT `-1 < 0` (`.above`).
+        XCTAssertEqual(NeedsYouLogic.side(ofRow: "open-item-head", rowIDs: rowIDs,
+                                          topVisibleRowID: "i1", onScreenRowIDs: ["open-item-head", "i1"]),
+                       .here)
+        // Scrolled down onto a non-`.item` row (`steps-1`): head card is `.above`, mid card is `.below`.
+        XCTAssertEqual(NeedsYouLogic.side(ofRow: "open-item-head", rowIDs: rowIDs,
+                                          topVisibleRowID: "steps-1", onScreenRowIDs: ["steps-1"]),
+                       .above)
+        XCTAssertEqual(NeedsYouLogic.side(ofRow: "open-item-mid", rowIDs: rowIDs,
+                                          topVisibleRowID: "steps-1", onScreenRowIDs: ["steps-1"]),
+                       .below)
+        // Barely peeking at top (straddles top, not in onScreenRowIDs, before first on-screen row): `.above`.
+        XCTAssertEqual(NeedsYouLogic.side(ofRow: "open-item-mid", rowIDs: rowIDs,
+                                          topVisibleRowID: "open-item-mid", onScreenRowIDs: ["session-recap"]),
+                       .above)
+        // Barely peeking at bottom (not in onScreenRowIDs, after first on-screen row): `.below`.
+        XCTAssertEqual(NeedsYouLogic.side(ofRow: "approval-a1", rowIDs: rowIDs,
+                                          topVisibleRowID: "steps-1", onScreenRowIDs: ["steps-1", "open-item-mid"]),
+                       .below)
+        // Approval on screen: `.here`.
+        XCTAssertEqual(NeedsYouLogic.side(ofRow: "approval-a1", rowIDs: rowIDs,
+                                          topVisibleRowID: "session-recap", onScreenRowIDs: ["session-recap", "approval-a1"]),
+                       .here)
+        // Unrendered row or unmeasured viewport: nil.
+        XCTAssertNil(NeedsYouLogic.side(ofRow: "unrendered-before-convo", rowIDs: rowIDs,
+                                        topVisibleRowID: "i1", onScreenRowIDs: ["i1"]))
+        XCTAssertNil(NeedsYouLogic.side(ofRow: "open-item-mid", rowIDs: rowIDs,
+                                        topVisibleRowID: nil, onScreenRowIDs: []))
+    }
+
+    func testOrderBelowRowsOmitsUnrenderedAndTieBreaksByMomentBeforeOffset() {
+        let t1 = ThinkingSummary.date("2026-09-22T09:10:00.000Z")
+        let t2 = ThinkingSummary.date("2026-09-22T09:20:00.000Z")
+        let candidates: [BelowRowCandidate] = [
+            BelowRowCandidate(row: exceptionRow("unrendered-old"), moment: t1),
+            BelowRowCandidate(row: exceptionRow("tail-card"), moment: t2),
+            BelowRowCandidate(row: exceptionRow("tie-later"), moment: t2),
+            BelowRowCandidate(row: exceptionRow("tie-earlier"), moment: t1),
+            BelowRowCandidate(row: questionRow("tie-undated-1"), moment: nil),
+            BelowRowCandidate(row: questionRow("tie-undated-2"), moment: nil),
+            BelowRowCandidate(row: exceptionRow("head-card"), moment: t1),
+        ]
+        // `tie-later`, `tie-earlier`, `tie-undated-1`, `tie-undated-2` share index 2 to verify
+        // moment-before-offset tie-breaking; `unrendered-old` is absent and must be omitted.
+        let rowIndices: [String: Int] = [
+            "head-card": 0,
+            "tie-later": 2,
+            "tie-earlier": 2,
+            "tie-undated-1": 2,
+            "tie-undated-2": 2,
+            "tail-card": 5,
+        ]
+        let ordered = NeedsYouLogic.orderBelowRows(candidates, rowIndices: rowIndices)
+        XCTAssertEqual(ordered.map(\.rowID),
+                       ["head-card", "tie-earlier", "tie-later", "tie-undated-1", "tie-undated-2", "tail-card"])
+    }
 }

@@ -48,6 +48,7 @@ struct MainCheckoutStatusLetter: View {
 
 /// One changed file: letter, path, and its +/− (or "binary").
 struct MainCheckoutFileLine: View {
+    @Environment(\.l10n) private var l10n
     let file: MainCheckoutFile
     var body: some View {
         HStack(spacing: 8) {
@@ -55,7 +56,7 @@ struct MainCheckoutFileLine: View {
             Text(file.path).font(.orbitMono).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 8)
             if file.binary == true {
-                Text("binary").font(.orbitMeta).foregroundStyle(.secondary)
+                Text(MainCheckoutCopy.Words(l10n).binary).font(.orbitMeta).foregroundStyle(.secondary)
             } else {
                 if let add = file.additions, add > 0 { Text("+\(add)").font(.orbitMono).foregroundStyle(.green) }
                 if let del = file.deletions, del > 0 { Text("−\(del)").font(.orbitMono).foregroundStyle(.red) }
@@ -71,13 +72,14 @@ struct MainCheckoutFileLine: View {
 /// Without the runner's capability, or once the checkout is clean again, only the words remain.
 struct MainCheckoutCardView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     let console: ConsoleModel
     let item: MainCheckoutNoticeItem
     let notice: MainCheckoutChangedNotice
 
     var body: some View {
         let ctx = MainCheckoutContext(app: app, console: console)
-        let card = MainCheckoutCard(notice)
+        let card = MainCheckoutCard(notice, l10n: l10n)
         let actions = MainCheckoutCard.showsActions(actionsSupported: ctx.actionsSupported,
                                                     dismissed: console.mainCheckout.dismissedCards.contains(item.id))
         // Moved, saved or gone: the card stays as history, its buttons held and one muted line saying why.
@@ -122,14 +124,21 @@ struct MainCheckoutCardView: View {
 
     /// "/root/orbit on main, outside …" with the path and branch set in monospace.
     private var subtitle: Text {
-        let tail = ", outside this session's worktree. Orbit saw them appear; it can't tell who wrote them."
-        var text = Text(notice.root).font(.orbitMono)
-        if let branch = notice.branch { text = text + Text(" on ") + Text(branch).font(.orbitMono) }
-        return text + Text(tail)
+        Self.monoText(MainCheckoutCopy.cardSubtitleSegments(root: notice.root, branch: notice.branch, l10n: l10n))
+    }
+
+    /// A message's segments as one Text, every tagged part (a path, a branch) in monospace.
+    static func monoText(_ segments: [OrbitL10n.Segment]) -> Text {
+        segments.reduce(Text("")) { text, segment in
+            switch segment {
+            case .text(let value): return text + Text(value)
+            case .tag(_, let children): return text + monoText(children).font(.orbitMono)
+            }
+        }
     }
 
     private func handledLine(_ handled: MainCheckoutCardHandled) -> some View {
-        Text(handled.line).font(.orbitLabel).foregroundStyle(.secondary)
+        Text(handled.line(l10n)).font(.orbitLabel).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("main-checkout-card-handled")
     }
@@ -149,8 +158,7 @@ struct MainCheckoutCardView: View {
             if let handled {
                 handledLine(handled)
             } else if ctx.isolated, let branch = ctx.sessionBranch {
-                (Text("Copies them onto ") + Text(branch).font(.orbitMono)
-                    + Text(", then clears them from the main checkout. A recovery branch is saved first."))
+                Self.monoText(MainCheckoutCopy.moveHintSegments(sessionBranch: branch, l10n: l10n))
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -162,7 +170,7 @@ struct MainCheckoutCardView: View {
     @ViewBuilder
     private func primary(_ ctx: MainCheckoutContext) -> some View {
         if ctx.isolated, let workspaceID = ctx.workspaceID {
-            Button(MainCheckoutCopy.moveToThisWorktree) {
+            Button(MainCheckoutCopy.Words(l10n).moveToThisWorktree) {
                 let paths = notice.files.map(\.path)
                 Task {
                     if await console.mainCheckout.act(workspaceID: workspaceID, { requestId, from in
@@ -173,18 +181,18 @@ struct MainCheckoutCardView: View {
             }
             .buttonStyle(.borderedProminent)
             .disabled(ctx.turnActive)
-            .help(ctx.turnActive ? MainCheckoutCopy.targetBusy : "")
+            .help(ctx.turnActive ? MainCheckoutCopy.Words(l10n).targetBusy : "")
         }
     }
 
     private func review(_ ctx: MainCheckoutContext) -> some View {
-        Button(MainCheckoutCopy.reviewAndCommit(branch: notice.branch ?? "HEAD")) { openReview(ctx) }
+        Button(MainCheckoutCopy.reviewAndCommit(branch: notice.branch ?? "HEAD", l10n: l10n)) { openReview(ctx) }
             .buttonStyle(.bordered)
     }
 
     private func more(_ ctx: MainCheckoutContext) -> some View {
         OrbitMenu(align: .trailing, minWidth: 280, maxWidth: 400, wrapLabels: true) {
-            OrbitMenuAction(MainCheckoutCopy.saveAndClean, subtitle: MainCheckoutCopy.saveAndCleanHint) {
+            OrbitMenuAction(MainCheckoutCopy.Words(l10n).saveAndClean, subtitle: MainCheckoutCopy.Words(l10n).saveAndCleanHint) {
                 guard let workspaceID = ctx.workspaceID else { return }
                 Task {
                     if await console.mainCheckout.act(workspaceID: workspaceID, { requestId, from in
@@ -192,13 +200,13 @@ struct MainCheckoutCardView: View {
                     }) { app.refreshMainCheckoutSoon() }
                 }
             }
-            OrbitMenuAction(MainCheckoutCopy.askAgent, subtitle: MainCheckoutCopy.askAgentHint) {
+            OrbitMenuAction(MainCheckoutCopy.Words(l10n).askAgent, subtitle: MainCheckoutCopy.Words(l10n).askAgentHint) {
                 console.startMainCheckoutAsk(
                     banner: MainCheckoutCopy.askAboutChangesBanner(root: notice.root, fileCount: notice.fileCount,
-                                                                   truncated: notice.truncated),
+                                                                   truncated: notice.truncated, l10n: l10n),
                     prompt: MainCheckoutCopy.askAboutChangesPrompt(root: notice.root, paths: notice.files.map(\.path)))
             }
-            OrbitMenuAction(MainCheckoutCopy.leaveAsIs) {
+            OrbitMenuAction(MainCheckoutCopy.Words(l10n).leaveAsIs) {
                 console.mainCheckout.dismissedCards.insert(item.id)
             }
         } label: { isOpen in
@@ -209,7 +217,7 @@ struct MainCheckoutCardView: View {
             #endif
         }
         .fixedSize()
-        .accessibilityLabel("More")
+        .accessibilityLabel(MainCheckoutCopy.Words(l10n).more)
     }
 
     private func openReview(_ ctx: MainCheckoutContext) {
@@ -224,6 +232,7 @@ struct MainCheckoutCardView: View {
 /// line's link inline (View changes, Push to origin/main, Review again, Cancel, …).
 struct MainCheckoutResultRow: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     let console: ConsoleModel
     let result: MainCheckoutActionResult
     /// GIT_IDENTITY_MISSING: the refused action, sent again once the identity is saved.
@@ -252,7 +261,8 @@ struct MainCheckoutResultRow: View {
         let target = result.targetSessionId.flatMap { app.session(id: $0) }
         let line = MainCheckoutCopy.resultLine(result, view: .init(sessionId: console.sessionID,
                                                                    targetTitle: target?.title,
-                                                                   isolated: ctx.isolated))
+                                                                   isolated: ctx.isolated),
+                                              l10n: l10n)
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: line.tone == .ok ? "checkmark" : "exclamationmark")
@@ -326,13 +336,13 @@ struct MainCheckoutResultRow: View {
             guard let workspaceID else { return }
             model.openReview(workspaceID: workspaceID)
         case .askAgentCombine:
-            console.startMainCheckoutAsk(banner: MainCheckoutCopy.combineBanner(paths: paths),
+            console.startMainCheckoutAsk(banner: MainCheckoutCopy.combineBanner(paths: paths, l10n: l10n),
                                          prompt: MainCheckoutCopy.combinePrompt(root: result.root, paths: paths))
         case .askAgentRebasePush:
             let branch = result.branch ?? "HEAD"
             let upstream = result.upstream ?? "origin/\(branch)"
             console.startMainCheckoutAsk(
-                banner: MainCheckoutCopy.rebasePushBanner(branch: branch, upstream: upstream),
+                banner: MainCheckoutCopy.rebasePushBanner(branch: branch, upstream: upstream, l10n: l10n),
                 prompt: MainCheckoutCopy.rebasePushPrompt(root: result.root, branch: branch, upstream: upstream))
         case .cleanUpCheckout:
             guard let workspaceID else { return }
@@ -347,6 +357,7 @@ struct MainCheckoutResultRow: View {
 /// Under a GIT_IDENTITY_MISSING line: git's name and email for that repository, empty unless git already has one
 /// of them (never guessed from the Orbit account). Saving sends set_identity, then the refused action again.
 struct MainCheckoutIdentityForm: View {
+    @Environment(\.l10n) private var l10n
     let model: MainCheckoutModel
     let result: MainCheckoutActionResult
     let retry: MainCheckoutRetry
@@ -366,14 +377,14 @@ struct MainCheckoutIdentityForm: View {
         _email = State(initialValue: result.identityEmail ?? "")
     }
 
-    private var nameError: String? { tried ? MainCheckoutCopy.identityFieldError(.name, name) : nil }
-    private var emailError: String? { tried ? MainCheckoutCopy.identityFieldError(.email, email) : nil }
+    private var nameError: String? { tried ? MainCheckoutCopy.identityFieldError(.name, name, l10n: l10n) : nil }
+    private var emailError: String? { tried ? MainCheckoutCopy.identityFieldError(.email, email, l10n: l10n) : nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            field(MainCheckoutCopy.identityName, text: $name, error: nameError, id: "main-checkout-identity-name")
-            field(MainCheckoutCopy.identityEmail, text: $email, error: emailError, id: "main-checkout-identity-email")
-            Text(MainCheckoutCopy.identityNote(root: result.root))
+            field(MainCheckoutCopy.Words(l10n).identityName, text: $name, error: nameError, id: "main-checkout-identity-name")
+            field(MainCheckoutCopy.Words(l10n).identityEmail, text: $email, error: emailError, id: "main-checkout-identity-email")
+            Text(MainCheckoutCopy.identityNote(root: result.root, l10n: l10n))
                 .font(.orbitLabel).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("main-checkout-identity-note")
@@ -381,7 +392,7 @@ struct MainCheckoutIdentityForm: View {
                 Text(refusal).font(.orbitLabel).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
             Button { Task { await submit() } } label: {
-                Text(saving ? MainCheckoutCopy.identitySaving : MainCheckoutCopy.identitySubmit)
+                Text(saving ? MainCheckoutCopy.Words(l10n).identitySaving : MainCheckoutCopy.Words(l10n).identitySubmit)
             }
             .buttonStyle(.borderedProminent)
             .disabled(saving || model.sending)
@@ -405,13 +416,13 @@ struct MainCheckoutIdentityForm: View {
 
     private func submit() async {
         tried = true
-        guard MainCheckoutCopy.identityFieldError(.name, name) == nil,
-              MainCheckoutCopy.identityFieldError(.email, email) == nil else { return }
+        guard MainCheckoutCopy.identityFieldError(.name, name, l10n: l10n) == nil,
+              MainCheckoutCopy.identityFieldError(.email, email, l10n: l10n) == nil else { return }
         saving = true
         refusal = nil
         defer { saving = false }
         let answer = await model.setIdentity(workspaceID: workspaceID, name: name, email: email, retry: retry)
-        if let answer, answer.status != "done" { refusal = MainCheckoutCopy.resultLine(answer).text }
+        if let answer, answer.status != "done" { refusal = MainCheckoutCopy.resultLine(answer, l10n: l10n).text }
     }
 }
 
@@ -423,6 +434,7 @@ struct MainCheckoutIdentityForm: View {
 /// capability. A phone stacks files over the diff; a Mac sets them side by side.
 struct MainCheckoutReviewSheet: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     @Environment(\.dismiss) private var dismiss
     let model: MainCheckoutModel
     let workspaceID: String
@@ -437,12 +449,12 @@ struct MainCheckoutReviewSheet: View {
         NavigationStack {
             content
                 #if os(iOS)
-                .navigationTitle(MainCheckoutCopy.label)
+                .navigationTitle(MainCheckoutCopy.Words(l10n).label)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button { dismiss() } label: { Image(systemName: "xmark") }
-                            .accessibilityLabel("Close")
+                            .accessibilityLabel(MainCheckoutCopy.Words(l10n).close)
                     }
                 }
                 #else
@@ -458,8 +470,9 @@ struct MainCheckoutReviewSheet: View {
 
     #if os(macOS)
     private var windowTitle: String {
-        guard let name = app.agents?.agent(workspaceID)?.name, !name.isEmpty else { return MainCheckoutCopy.label }
-        return "\(MainCheckoutCopy.label) — \(name)"
+        let words = MainCheckoutCopy.Words(l10n)
+        guard let name = app.agents?.agent(workspaceID)?.name, !name.isEmpty else { return words.label }
+        return words.windowTitle(name)
     }
     #endif
 
@@ -472,7 +485,7 @@ struct MainCheckoutReviewSheet: View {
                 // The ways out sit with the files they act on: under the list, never under the diff.
                 let actions = read.actionsSupported && !read.snapshot.files.isEmpty
                 // Board 02-native B and D: the commits not pushed, alone when clean, folded below the files when not.
-                let notPushed = MainCheckoutNotPushed.make(snapshot: read.snapshot, expanded: allCommits)
+                let notPushed = MainCheckoutNotPushed.make(snapshot: read.snapshot, expanded: allCommits, l10n: l10n)
                 let onlyCommits = notPushed != nil && read.snapshot.files.isEmpty
                 #if os(macOS)
                 if let notPushed, onlyCommits {
@@ -514,12 +527,12 @@ struct MainCheckoutReviewSheet: View {
                 #endif
             }
         } else if model.loading {
-            ProgressView(MainCheckoutCopy.loading).frame(maxWidth: .infinity, maxHeight: .infinity)
+            ProgressView(MainCheckoutCopy.Words(l10n).loading).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             VStack(spacing: 8) {
-                Text(MainCheckoutCopy.readFailed).font(.orbitControl.weight(.semibold))
+                Text(MainCheckoutCopy.Words(l10n).readFailed).font(.orbitControl.weight(.semibold))
                 if let error = model.loadError { Text(error).font(.orbitLabel).foregroundStyle(.secondary) }
-                Button("Try again") { Task { await model.load(workspaceID: workspaceID) } }
+                Button(MainCheckoutCopy.Words(l10n).tryAgain) { Task { await model.load(workspaceID: workspaceID) } }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -533,7 +546,7 @@ struct MainCheckoutReviewSheet: View {
                 chip([s.branch ?? "HEAD", MainCheckoutCopy.shortSha(s.head)].filter { !$0.isEmpty }.joined(separator: " · "),
                      mono: true)
                 if s.fileCount > 0 {
-                    chip(MainCheckoutCopy.uncommitted(s.fileCount), tint: .orange)
+                    chip(MainCheckoutCopy.uncommitted(s.fileCount, l10n: l10n), tint: .orange)
                 }
                 Text(checked(s.checkedAt)).font(.orbitLabel).foregroundStyle(.secondary)
             }
@@ -544,7 +557,7 @@ struct MainCheckoutReviewSheet: View {
     private func checked(_ iso: String) -> String {
         guard let date = RelativeTime.parse(iso) else { return "" }
         let seconds = max(0, Int(Date().timeIntervalSince(date)))
-        return seconds < 60 ? "Checked \(seconds)s ago" : "Checked \(seconds / 60)m ago"
+        return MainCheckoutCopy.Words(l10n).checked(seconds: seconds)
     }
 
     private func chip(_ text: String, mono: Bool = false, tint: Color = .secondary) -> some View {
@@ -559,11 +572,11 @@ struct MainCheckoutReviewSheet: View {
     private func fileList(_ read: MainCheckoutRead) -> some View {
         let files = read.snapshot.files
         return VStack(alignment: .leading, spacing: 0) {
-            Text(MainCheckoutCopy.chooseFiles(chosen: model.selection.paths.count, total: files.count))
+            Text(MainCheckoutCopy.chooseFiles(chosen: model.selection.paths.count, total: files.count, l10n: l10n))
                 .font(.orbitLabel).foregroundStyle(.secondary)
                 .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 6)
             if files.isEmpty {
-                Text(MainCheckoutCopy.noFiles).font(.orbitLabel).foregroundStyle(.secondary)
+                Text(MainCheckoutCopy.Words(l10n).noFiles).font(.orbitLabel).foregroundStyle(.secondary)
                     .padding(.horizontal, 14)
             }
             ScrollView {
@@ -572,7 +585,7 @@ struct MainCheckoutReviewSheet: View {
                 }
             }
             Spacer(minLength: 0)
-            Text(MainCheckoutCopy.notShown)
+            Text(MainCheckoutCopy.Words(l10n).notShown)
                 .font(.orbitLabel).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 14).padding(.vertical, 8)
@@ -591,7 +604,7 @@ struct MainCheckoutReviewSheet: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(file.path)
-                .accessibilityValue(chosen ? "Chosen" : "Not chosen")
+                .accessibilityValue(chosen ? MainCheckoutCopy.Words(l10n).chosen : MainCheckoutCopy.Words(l10n).notChosen)
             }
             MainCheckoutFileLine(file: file)
         }
@@ -627,7 +640,7 @@ struct MainCheckoutReviewSheet: View {
                 if !group.shown.isEmpty { Divider().padding(.leading, 32) }
                 Button { allCommits = true } label: {
                     HStack(spacing: 8) {
-                        Text(MainCheckoutCopy.moreCommits(group.hidden))
+                        Text(MainCheckoutCopy.moreCommits(group.hidden, l10n: l10n))
                             .font(.orbitLabel).foregroundStyle(.secondary)
                         Spacer(minLength: 6)
                         Image(systemName: "chevron.right").font(.orbitMeta).foregroundStyle(.tertiary)
@@ -653,7 +666,7 @@ struct MainCheckoutReviewSheet: View {
                 ScrollView { rows }.frame(maxHeight: 300)
             }
             if group.notListed > 0 {
-                Text(MainCheckoutCopy.moreNotListed(group.notListed))
+                Text(MainCheckoutCopy.moreNotListed(group.notListed, l10n: l10n))
                     .font(.orbitMeta).foregroundStyle(.secondary)
                     .padding(.horizontal, 14).padding(.top, 6)
             }
@@ -669,7 +682,7 @@ struct MainCheckoutReviewSheet: View {
         HStack(spacing: 10) {
             Circle().fill(Color.secondary).frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 2) {
-                Text(commit.subject.isEmpty ? "(no message)" : commit.subject)
+                Text(commit.subject.isEmpty ? MainCheckoutCopy.Words(l10n).noMessage : commit.subject)
                     .font(.orbitLabel.weight(.semibold)).lineLimit(1)
                 HStack(spacing: 5) {
                     Text(WorktreeBarLogic.shortSha(commit.sha)).font(.orbitMonoFine)
@@ -687,8 +700,7 @@ struct MainCheckoutReviewSheet: View {
     }
 
     private func commitMeta(_ commit: BranchCommit) -> String {
-        let n = commit.files.count
-        let files = "\(n)\(commit.filesTruncated == true ? "+" : "") \(n == 1 ? "file" : "files")"
+        let files = MainCheckoutCopy.Words(l10n).commitFiles(commit.files.count, truncated: commit.filesTruncated == true)
         if let ago = RelativeTime.ago(commit.committedAt) { return "· \(ago) · \(files)" }
         return "· \(files)"
     }
@@ -706,12 +718,12 @@ struct MainCheckoutReviewSheet: View {
                     }
                     if let diff = model.diffs[path] {
                         if diff.binary {
-                            Text(MainCheckoutCopy.binaryFile).font(.orbitLabel).foregroundStyle(.secondary)
+                            Text(MainCheckoutCopy.Words(l10n).binaryFile).font(.orbitLabel).foregroundStyle(.secondary)
                         } else if let patch = diff.patch, !patch.isEmpty {
                             Text(DiffFileView.colorize(patch).0).font(.orbitDiffLine).textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             if diff.patchTruncated == true {
-                                Text(MainCheckoutCopy.patchCut).font(.orbitMeta).foregroundStyle(.secondary)
+                                Text(MainCheckoutCopy.Words(l10n).patchCut).font(.orbitMeta).foregroundStyle(.secondary)
                             }
                         }
                     } else if model.diffLoading.contains(path) {
@@ -732,7 +744,7 @@ struct MainCheckoutReviewSheet: View {
         let chosen = model.selection.paths
         return VStack(alignment: .leading, spacing: 8) {
             if let managed = read.managedBranch {
-                Label(MainCheckoutCopy.managedBranchWarning(projectTitle: managed.projectTitle),
+                Label(MainCheckoutCopy.managedBranchWarning(projectTitle: managed.projectTitle, l10n: l10n),
                       systemImage: "exclamationmark.triangle")
                     .font(.orbitLabel).foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
@@ -748,25 +760,25 @@ struct MainCheckoutReviewSheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
         .disabled(model.sending)
-        .orbitConfirmation(MainCheckoutCopy.discardTitle(chosen: discarding?.count ?? 0),
+        .orbitConfirmation(MainCheckoutCopy.discardTitle(chosen: discarding?.count ?? 0, l10n: l10n),
                            isPresented: Binding(get: { discarding != nil }, set: { if !$0 { discarding = nil } })) {
-            Button(MainCheckoutCopy.discard, role: .destructive) {
+            Button(MainCheckoutCopy.Words(l10n).discard, role: .destructive) {
                 guard let files = discarding else { return }
                 discarding = nil
                 send { requestId, from in
                     .discard(root: s.root, fingerprint: s.fingerprint, files: files, requestId: requestId, from: from)
                 }
             }
-            Button("Cancel", role: .cancel) { discarding = nil }
+            Button(MainCheckoutCopy.Words(l10n).cancel, role: .cancel) { discarding = nil }
         } message: {
-            Text(MainCheckoutCopy.discardBody(chosen: discarding?.count ?? 0, branch: branch))
+            Text(MainCheckoutCopy.discardBody(chosen: discarding?.count ?? 0, branch: branch, l10n: l10n))
         }
     }
 
     /// Only on a runner that can (`actionBar` asks): an older one would refuse it.
     private func discardButton(_ read: MainCheckoutRead, chosen: [String]) -> some View {
         Button(role: .destructive) { discarding = chosen } label: {
-            Text(MainCheckoutCopy.discardButton(chosen: chosen.count)).frame(maxWidth: .infinity)
+            Text(MainCheckoutCopy.discardButton(chosen: chosen.count, l10n: l10n)).frame(maxWidth: .infinity)
         }
         .controlSize(.large)
         .disabled(!model.selection.canCommit || read.snapshot.head == nil)
@@ -780,7 +792,7 @@ struct MainCheckoutReviewSheet: View {
                         message: message, requestId: requestId, from: from)
             }
         } label: {
-            Text(MainCheckoutCopy.commitButton(chosen: chosen.count, branch: branch)).frame(maxWidth: .infinity)
+            Text(MainCheckoutCopy.commitButton(chosen: chosen.count, branch: branch, l10n: l10n)).frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent)
         .controlSize(.large)
@@ -802,14 +814,14 @@ struct MainCheckoutReviewSheet: View {
             if !targets.isEmpty {
                 OrbitMenuSection {
                     if model.selection.canMove {
-                        OrbitMenuSubmenu(MainCheckoutCopy.moveFiles(chosen: chosen.count), maxWidth: 340, wrapLabels: true) {
+                        OrbitMenuSubmenu(MainCheckoutCopy.moveFiles(chosen: chosen.count, l10n: l10n), maxWidth: 340, wrapLabels: true) {
                             for session in targets {
                                 let busy = WorktreeBarLogic.turnActive(status: session.effectiveRunStatus,
                                                                        runningSubagents: session.runningSubagentCount, sending: false)
-                                let note: String? = busy ? MainCheckoutCopy.targetBusy
-                                    : (session.id == console?.sessionID ? MainCheckoutCopy.targetOpenedFrom : nil)
+                                let note: String? = busy ? MainCheckoutCopy.Words(l10n).targetBusy
+                                    : (session.id == console?.sessionID ? MainCheckoutCopy.Words(l10n).targetOpenedFrom : nil)
                                 OrbitMenuAction(
-                                    "\(session.title ?? "Untitled") · \(session.branch ?? "")",
+                                    "\(session.title ?? MainCheckoutCopy.Words(l10n).untitled) · \(session.branch ?? "")",
                                     subtitle: note,
                                     disabled: busy
                                 ) {
@@ -822,8 +834,8 @@ struct MainCheckoutReviewSheet: View {
                         }
                     } else {
                         OrbitMenuAction(
-                            MainCheckoutCopy.moveFiles(chosen: 0),
-                            subtitle: MainCheckoutCopy.chooseFilesFirst,
+                            MainCheckoutCopy.moveFiles(chosen: 0, l10n: l10n),
+                            subtitle: MainCheckoutCopy.Words(l10n).chooseFilesFirst,
                             disabled: true
                         ) {}
                     }
@@ -831,17 +843,18 @@ struct MainCheckoutReviewSheet: View {
             }
             OrbitMenuSection {
                 OrbitMenuAction(
-                    MainCheckoutCopy.saveAllAndClean(total: read.snapshot.fileCount, truncated: read.snapshot.truncated),
-                    subtitle: MainCheckoutCopy.saveAndCleanHint
+                    MainCheckoutCopy.saveAllAndClean(total: read.snapshot.fileCount, truncated: read.snapshot.truncated, l10n: l10n),
+                    subtitle: MainCheckoutCopy.Words(l10n).saveAndCleanHint
                 ) {
                     send { requestId, from in
                         .rescue(root: read.snapshot.root, fingerprint: read.snapshot.fingerprint, requestId: requestId, from: from)
                     }
                 }
                 if let console {
-                    OrbitMenuAction(MainCheckoutCopy.askAgent, subtitle: MainCheckoutCopy.askAgentHint) {
+                    OrbitMenuAction(MainCheckoutCopy.Words(l10n).askAgent, subtitle: MainCheckoutCopy.Words(l10n).askAgentHint) {
                         console.startMainCheckoutAsk(
-                            banner: MainCheckoutCopy.askAboutChangesBanner(root: read.snapshot.root, fileCount: chosen.count),
+                            banner: MainCheckoutCopy.askAboutChangesBanner(root: read.snapshot.root, fileCount: chosen.count,
+                                                                           l10n: l10n),
                             prompt: MainCheckoutCopy.askAboutChangesPrompt(root: read.snapshot.root, paths: chosen))
                         dismiss()
                     }
@@ -856,8 +869,8 @@ struct MainCheckoutReviewSheet: View {
             #endif
         }
         .fixedSize()
-        .help(MainCheckoutCopy.moreActions)
-        .accessibilityLabel(MainCheckoutCopy.moreActions)
+        .help(MainCheckoutCopy.Words(l10n).moreActions)
+        .accessibilityLabel(MainCheckoutCopy.Words(l10n).moreActions)
     }
 
     /// Send, and on the server's acceptance close the sheet: the outcome comes back as a line.
@@ -881,13 +894,14 @@ struct MainCheckoutCommitView: View {
     /// Closes the review sheet; the back button pops to it instead.
     let onDone: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         let stat = WorktreeBarLogic.commitStat(commit)
         List {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(commit.subject.isEmpty ? "(no message)" : commit.subject)
+                    Text(commit.subject.isEmpty ? MainCheckoutCopy.Words(l10n).noMessage : commit.subject)
                         .font(.headline).textSelection(.enabled)
                     HStack(spacing: 5) {
                         if let ago = RelativeTime.ago(commit.committedAt) {
@@ -896,8 +910,8 @@ struct MainCheckoutCommitView: View {
                         }
                         Text("+\(stat.add)").foregroundStyle(.green).font(.orbitMono)
                         Text("−\(stat.del)").foregroundStyle(.red).font(.orbitMono)
-                        Text("· \(commit.files.count) \(commit.files.count == 1 ? "file" : "files")")
-                        if let saved = WorktreeBarLogic.savedByLabel(commit.savedBy) { Text("· \(saved)") }
+                        Text("· \(MainCheckoutCopy.filesCount(commit.files.count, l10n: l10n))")
+                        if let saved = WorktreeBarLogic.savedByLabel(commit.savedBy, l10n: l10n) { Text("· \(saved)") }
                     }
                     .font(.orbitMeta).foregroundStyle(.secondary)
                     if let body = commit.body, !body.isEmpty {
@@ -917,7 +931,7 @@ struct MainCheckoutCommitView: View {
                     .accessibilityIdentifier("main-checkout-commit-file-\(file.path)")
                 }
             } header: {
-                Text("Files")
+                Text(MainCheckoutCopy.Words(l10n).files)
             }
         }
         .navigationTitle(WorktreeBarLogic.shortSha(commit.sha))
@@ -931,13 +945,13 @@ struct MainCheckoutCommitView: View {
                 Button { dismiss() } label: {
                     HStack(spacing: 3) {
                         Image(systemName: "chevron.left")
-                        Text(MainCheckoutCopy.notPushed)
+                        Text(MainCheckoutCopy.Words(l10n).notPushed)
                     }
                 }
                 .accessibilityIdentifier("main-checkout-commit-back")
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { onDone() }
+                Button(MainCheckoutCopy.Words(l10n).done) { onDone() }
             }
         }
     }
@@ -953,6 +967,7 @@ struct MainCheckoutCommitView: View {
 
 /// One file of a commit's patch, read from the main checkout with `commit=<sha>` and `<path>`.
 struct MainCheckoutCommitDiffView: View {
+    @Environment(\.l10n) private var l10n
     let model: MainCheckoutModel
     let workspaceID: String
     let sha: String
@@ -963,12 +978,12 @@ struct MainCheckoutCommitDiffView: View {
             VStack(alignment: .leading, spacing: 8) {
                 if let diff = model.commitDiff(sha: sha, path: path) {
                     if diff.binary {
-                        Text(MainCheckoutCopy.binaryFile).font(.orbitLabel).foregroundStyle(.secondary)
+                        Text(MainCheckoutCopy.Words(l10n).binaryFile).font(.orbitLabel).foregroundStyle(.secondary)
                     } else if let patch = diff.patch, !patch.isEmpty {
                         Text(DiffFileView.colorize(patch).0).font(.orbitDiffLine).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if diff.patchTruncated == true {
-                            Text(MainCheckoutCopy.patchCut).font(.orbitMeta).foregroundStyle(.secondary)
+                            Text(MainCheckoutCopy.Words(l10n).patchCut).font(.orbitMeta).foregroundStyle(.secondary)
                         }
                     }
                 } else if model.isLoadingCommitDiff(sha: sha, path: path) {
@@ -993,6 +1008,7 @@ struct MainCheckoutCommitDiffView: View {
 /// so first. Nothing in the checkout is ever touched by the switch.
 struct WorktreeIsolationSwitch: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     let workspace: Agent
     @State private var on = true
     @State private var dialog: WorktreeIsolationDialog?
@@ -1005,27 +1021,27 @@ struct WorktreeIsolationSwitch: View {
     var body: some View {
         Toggle(isOn: Binding(get: { on }, set: { request($0) })) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(WorktreeIsolationDialog.switchLabel)
-                Text(WorktreeIsolationDialog.switchDetail)
+                Text(WorktreeIsolationDialog.Words(l10n).switchLabel)
+                Text(WorktreeIsolationDialog.Words(l10n).switchDetail)
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .onAppear { on = workspace.enableWorktree ?? true }
-        .orbitConfirmation(dialog?.title ?? "", isPresented: $asking) {
+        .orbitConfirmation(dialog?.title(l10n) ?? "", isPresented: $asking) {
             if case .turnOnDirty? = dialog {
-                Button(WorktreeIsolationDialog.reviewFiles) { review() }
+                Button(WorktreeIsolationDialog.Words(l10n).reviewFiles) { review() }
             }
             if case .turnOnStuck? = dialog {
-                Button(WorktreeIsolationDialog.cleanUpCheckout) {
+                Button(WorktreeIsolationDialog.Words(l10n).cleanUpCheckout) {
                     let model = app.makeMainCheckoutModel()
                     Task { await model?.cleanUp(workspaceID: workspace.id) }
                 }
             }
-            Button(dialog?.confirm ?? WorktreeIsolationDialog.turnOn) { apply(dialog.map(turningOn) ?? !on) }
-            Button(WorktreeIsolationDialog.cancel, role: .cancel) {}
+            Button(dialog?.confirm(l10n) ?? WorktreeIsolationDialog.Words(l10n).turnOn) { apply(dialog.map(turningOn) ?? !on) }
+            Button(WorktreeIsolationDialog.Words(l10n).cancel, role: .cancel) {}
         } message: {
-            Text(dialog?.message ?? "")
+            Text(dialog?.message(l10n) ?? "")
         }
         .sheet(item: Binding(get: { reviewing.map(ReviewHandle.init) }, set: { if $0 == nil { reviewing = nil } })) { handle in
             MainCheckoutReviewSheet(model: handle.model, workspaceID: workspace.id)
@@ -1048,7 +1064,7 @@ struct WorktreeIsolationSwitch: View {
     private func request(_ want: Bool) {
         guard want != on else { return }
         let next = WorktreeIsolationDialog.make(turningOn: want, health: workspace.repoHealth, workDir: workspace.workDir,
-                                                unmergedSessions: app.worktreeSessionCount(inWorkspace: workspace.id))
+                                                unmergedSessions: app.worktreeSessionCount(inWorkspace: workspace.id), l10n: l10n)
         if let next {
             dialog = next
             asking = true

@@ -2,11 +2,16 @@ import { STRIPS_KEEP_MS } from '../lib/useStripsHeld';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ClockCircleOutlined, CloudServerOutlined, LoadingOutlined } from '@ant-design/icons';
-import { backgroundRow, type BackgroundRowInput, type SandboxView } from '@orbit/shared';
-import { ApiError, listSandboxes, stopSandbox } from '../api';
+import { backgroundRow, type BackgroundRowInput, type SandboxPreviewView, type SandboxView } from '@orbit/shared';
+import { ApiError, exposeSandbox, grantPreview, listSandboxes, stopSandbox, unexposeSandbox, wakeSandbox } from '../api';
+import { cardAgo } from '../lib/cardAgo';
+import { copyText } from '../lib/clipboard';
+import { useLocale } from '../lib/locale';
 import {
   accountDiskLine,
   ephemeralStopCopy,
+  failureReason,
+  formatPublicUntil,
   historyTime,
   machineDetail,
   machineLabel,
@@ -15,11 +20,11 @@ import {
   purposeLine,
   queuedCountLine,
   SANDBOX_REVEAL_EVENT,
+  sandboxComputeLine,
   stateLine,
   timeLine,
 } from '../lib/sandboxRows';
 import { useToast } from '../lib/toast';
-import { ago } from '../lib/watches';
 import { FoldedName, useRotation } from './BackgroundShellsTray';
 import { SandboxOsIcon } from './SandboxOsIcon';
 import { Popconfirm } from './ui/Popconfirm';
@@ -30,10 +35,10 @@ const SETTLED = new Set(['STOPPED', 'CANCELLED', 'FAILED', 'PURGED']);
 
 /**
  * The Sandboxes row of the session panel (docs/sandbox-design.md §9, S11): one row per sandbox that runs for the
- * open session, running first, then stopped, then deleted. Each is headed by its purpose, with its Android profile or its Linux image and disk,
- * the time left or the purge date under it, and its state beside it; one made without a purpose is headed by its identity. Stop is on a running one, and asks first; a queued one says
+ * open session, running first, then stopped, then deleted. Each is headed by its purpose, with its Android profile or its Linux image, its CPU and memory,
+ * a Linux one's disk, the time left or the purge date under it, and its state beside it; one made without a purpose is headed by its identity. Stop is on a running one, and asks first; a queued one says
  * "Waiting for room" with its place and since when, and has Stop waiting in Stop's place, the same stop (§16.8). There
- * is no Delete here: Android and Windows machines are discarded on stop and Linux disks are kept for 30 days. Drawn in the Background processes tray's shell (`.bg-tray`) and rows (`.bg-shell`), and folded
+ * is no Delete here: Android, Windows and macOS machines are discarded on stop and Linux disks are kept for 30 days. Drawn in the Background processes tray's shell (`.bg-tray`) and rows (`.bg-shell`), and folded
  * by the Background row's shared rule (docs/mocks/background-processes-row v2): one running sandbox is named; several
  * running take turns, newest first; with none running, the one that stopped last is named. While any runs, a spinner sits
  * at the right edge, after "N running" when more than one is listed; with none running there is no mark. A queued one
@@ -52,15 +57,19 @@ export function useSessionSandboxes(sessionId: string, enabled = true) {
     enabled,
     gcTime: STRIPS_KEEP_MS,
     retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 2,
-    // A stop or a wake takes seconds: read again soon while any sandbox is between states; never re-poll a 404.
+    // A stop or a wake takes seconds, and a preview's app starts after its sandbox: read again soon while either is
+    // between states; never re-poll a 404.
     refetchInterval: (q) => {
       if (q.state.error instanceof ApiError && q.state.error.status === 404) return false;
-      return q.state.data?.some((row) => row.state !== 'RUNNING' && !SETTLED.has(row.state)) ? 3_000 : 30_000;
+      return q.state.data?.some((row) =>
+        (row.state !== 'RUNNING' && !SETTLED.has(row.state)) || row.previews?.some((preview) => preview.state === 'STARTING'))
+        ? 3_000 : 30_000;
     },
   });
 }
 
 export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
+  const { t } = useLocale();
   const [open, setOpen] = useState(false);
   // The sandbox a notice's `Open in Sandboxes ›` asked for: the strip opens on it and marks it for a moment.
   const [revealed, setRevealed] = useState<string | null>(null);
@@ -105,7 +114,10 @@ export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
   const rotation = useRotation(folded.hidden ? null : folded.name, open);
   if (folded.hidden) return null;
   const { name } = folded;
-  const count = queuedCountLine(rows) ?? folded.countLine;
+  const count =
+    queuedCountLine(rows, t) ??
+    (folded.countLine &&
+      t('settings.sandboxesHomeRunning', { count: String(rows.filter((row) => !SETTLED.has(row.state)).length) }));
   // The rule names a running sandbox whenever one runs; a queued one counts there, but only the others spin.
   const anyRunning = name.mode === 'rotate' || name.item.mark === 'running';
   const onlyQueued = anyRunning && !rows.some((row) => row.state !== 'QUEUED' && !SETTLED.has(row.state));
@@ -116,12 +128,12 @@ export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
         <CloudServerOutlined className="bg-tray-ico" />
         {open ? (
           <>
-            <span className="bg-tray-title">Sandboxes</span>
+            <span className="bg-tray-title">{t('sessions.transcriptSandboxes')}</span>
             {count && <span className="bg-tray-count">{count}</span>}
           </>
         ) : (
           <>
-            <span className="bg-tray-title bg-tray-label">Sandboxes</span>
+            <span className="bg-tray-title bg-tray-label">{t('sessions.transcriptSandboxes')}</span>
             <FoldedName name={name} rotation={rotation} />
           </>
         )}
@@ -139,7 +151,7 @@ export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
             setOpen((o) => !o);
           }}
           aria-expanded={open}
-          aria-label={open ? 'Hide sandboxes' : `Sandboxes, ${spoken}`}
+          aria-label={open ? t('sessions.transcriptHideSandboxes') : t('sessions.transcriptSandboxesNamed', { summary: spoken })}
         >
           {open ? '▾' : '▸'}
         </button>
@@ -188,8 +200,9 @@ function SandboxRow({
   now: number;
   onStop: () => Promise<unknown>;
 }) {
+  const { t, resolved } = useLocale();
   const purpose = purposeLine(row);
-  const os = osName(row);
+  const os = osName(row, t);
   const detail = machineDetail(row);
   const machine = (
     <>
@@ -198,8 +211,10 @@ function SandboxRow({
       {detail && <span className="sandbox-image">{detail}</span>}
     </>
   );
-  const time = timeLine(row, now);
-  const facts = [accountDiskLine(row), time].filter(Boolean).join(' · ');
+  const time = timeLine(row, now, true, t, resolved);
+  // A macOS sandbox can fail for what a person has to put right (its Mac is locked): it says so here (docs/mocks/macos-sandbox, Q2).
+  const why = row.kind === 'MACOS' && row.state === 'FAILED' ? failureReason(row) : null;
+  const facts = [sandboxComputeLine(row, t, resolved), accountDiskLine(row, t), time, why].filter(Boolean).join(' · ');
   const purgedAt = row.state === 'PURGED' ? row.purgedAt : null;
   return (
     <div
@@ -218,24 +233,24 @@ function SandboxRow({
         ) : (
           <span className="bg-shell-cmd">{machine}</span>
         )}
-        <span className="sandbox-state" title={purgedAt ? historyTime(purgedAt) : undefined}>
-          {stateLine(row)}{purgedAt && ` ${ago(purgedAt, now)}`}
+        <span className="sandbox-state" title={purgedAt ? historyTime(purgedAt, resolved) : undefined}>
+          {stateLine(row, t)}{purgedAt && ` ${cardAgo(purgedAt, now, t)}`}
         </span>
         {row.state === 'QUEUED' && (
           <button type="button" className="chat-subagent-link chat-job-stop-btn" onClick={() => void onStop().catch(() => undefined)}>
-            Stop waiting
+            {t('settings.sandboxesStopWaiting')}
           </button>
         )}
         {row.state === 'RUNNING' && (
           <Popconfirm
-            title="Stop this sandbox?"
-            description={ephemeralStopCopy(row) ?? "Its processes end. Its disk is kept for 30 days, and it can be woken with everything as it was."}
-            confirmText="Stop"
+            title={t('settings.sandboxesStopTitle')}
+            description={ephemeralStopCopy(row, t) ?? t('sessions.transcriptSandboxStopDesc')}
+            confirmText={t('settings.sandboxesStop')}
             danger
             onConfirm={onStop}
             trigger={
               <button type="button" className="chat-subagent-link chat-job-stop-btn">
-                Stop
+                {t('settings.sandboxesStop')}
               </button>
             }
           />
@@ -250,6 +265,143 @@ function SandboxRow({
             </>
           )}
           {facts}
+        </div>
+      )}
+      {(row.previews?.length ?? 0) > 0 && (
+        <div className="sandbox-previews">
+          {row.previews!.map((preview) => (
+            <SandboxPreviewRow key={preview.id} sandbox={row} preview={preview} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * One preview of a sandbox. While the sandbox is stopped it offers Start again, the owner's own wake: no agent turn, and
+ * the saved start command, shown here, runs again at the same URL. A revoked preview does not offer it, and one whose
+ * session was deliberately ended says how to reopen the session instead, since that session would stop it again.
+ */
+function SandboxPreviewRow({ sandbox, preview }: { sandbox: SandboxView; preview: SandboxPreviewView }) {
+  const sandboxId = sandbox.id;
+  const { t, resolved: locale } = useLocale();
+  const toast = useToast();
+  const client = useQueryClient();
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: [QUERY_KEY] });
+    void client.invalidateQueries({ queryKey: ['share-links'] });
+  };
+  const openPreview = useMutation({
+    mutationFn: () => grantPreview(new URL(preview.url).host),
+    onSuccess: ({ authorizationUrl }) => {
+      window.open(authorizationUrl, '_blank', 'noopener,noreferrer');
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+  const toggleVisibility = useMutation({
+    mutationFn: (visibility: 'owner' | 'public') => exposeSandbox(sandboxId, { port: preview.port, visibility }),
+    onSuccess: (_data, visibility) => {
+      refresh();
+      toast.success(
+        visibility === 'public' ? t('settings.sandboxesPreviewNowPublic') : t('settings.sandboxesPreviewNowPrivate'),
+      );
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+  const removePreview = useMutation({
+    mutationFn: () => unexposeSandbox(sandboxId, { port: preview.port }),
+    onSuccess: () => {
+      refresh();
+      toast.success(t('settings.sandboxesPreviewRemoved'));
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+  const startAgain = useMutation({
+    mutationFn: () => wakeSandbox(sandboxId),
+    // Read again before the button settles, so it does not offer a second start of a sandbox already on its way.
+    onSettled: () => Promise.all([
+      client.invalidateQueries({ queryKey: [QUERY_KEY] }),
+      client.invalidateQueries({ queryKey: ['sessions'] }),
+    ]),
+  });
+  // A sandbox that failed before it ever ran kept nothing to start.
+  const stopped = preview.state === 'STOPPED' && (sandbox.state === 'STOPPED' || (sandbox.state === 'FAILED' && !!sandbox.runStartedAt));
+  const progress = preview.state !== 'STARTING' ? null
+    : sandbox.state === 'QUEUED' ? t('settings.sandboxesPreviewStartQueued') : t('settings.sandboxesPreviewStateStarting');
+  const startError = stopped ? startAgain.error?.message ?? (sandbox.state === 'FAILED' ? failureReason(sandbox) : null) : null;
+  const isPublic = preview.visibility === 'public' && preview.publicUntil !== null;
+  const chip = isPublic
+    ? t('settings.sandboxesPreviewPublicUntil', { time: formatPublicUntil(preview.publicUntil!, locale) })
+    : t('settings.sandboxesPreviewOnlyYou');
+  const canOpen = preview.state !== 'STOPPED' && preview.state !== 'REVOKED' && preview.state !== 'FAILED';
+  return (
+    <div className="sandbox-preview-row" data-preview-id={preview.id} data-preview-port={preview.port}>
+      <span className="sandbox-preview-port">:{preview.port}</span>
+      <span className={`sandbox-preview-chip${isPublic ? ' is-public' : ''}`}>{chip}</span>
+      {progress && (
+        <span className="sandbox-preview-progress" role="status">
+          {sandbox.state === 'QUEUED' ? <ClockCircleOutlined /> : <LoadingOutlined spin />} {progress}
+        </span>
+      )}
+      {preview.state === 'FAILED' && preview.failure && (
+        <span className="sandbox-preview-failure">{preview.failure}</span>
+      )}
+      <div className="sandbox-preview-actions">
+        {stopped && !sandbox.sessionEnded && (
+          <button type="button" className="chat-subagent-link" disabled={startAgain.isPending} onClick={() => startAgain.mutate()}>
+            {startAgain.isPending ? t('settings.sandboxesPreviewStateStarting') : t('settings.sandboxesPreviewStartAgain')}
+          </button>
+        )}
+        <button
+          type="button"
+          className="chat-subagent-link"
+          disabled={!canOpen || openPreview.isPending}
+          onClick={() => openPreview.mutate()}
+        >
+          {t('settings.sandboxesPreviewOpen')}
+        </button>
+        <button
+          type="button"
+          className="chat-subagent-link"
+          onClick={() =>
+            void copyText(preview.url).then((ok) =>
+              ok ? toast.success(t('settings.sandboxesPreviewUrlCopied')) : toast.error(t('settings.sandboxesPreviewCopyUrlFailed')),
+            )
+          }
+        >
+          {t('settings.sandboxesPreviewCopyUrl')}
+        </button>
+        <button
+          type="button"
+          className="chat-subagent-link"
+          disabled={toggleVisibility.isPending || preview.state === 'REVOKED'}
+          onClick={() => toggleVisibility.mutate(isPublic ? 'owner' : 'public')}
+        >
+          {isPublic ? t('settings.sandboxesPreviewMakePrivate') : t('settings.sandboxesPreviewMakePublic')}
+        </button>
+        <button
+          type="button"
+          className="chat-subagent-link chat-job-stop-btn"
+          disabled={removePreview.isPending}
+          onClick={() => removePreview.mutate()}
+        >
+          {t('settings.sandboxesPreviewRemove')}
+        </button>
+      </div>
+      {preview.command && (
+        <div className="sandbox-preview-note">
+          {t('settings.sandboxesPreviewStartCommand')} <code>{preview.command}</code>
+        </div>
+      )}
+      {stopped && (sandbox.sessionEnded || !preview.command) && (
+        <div className="sandbox-preview-note">
+          {sandbox.sessionEnded ? t('settings.sandboxesPreviewSessionEnded') : t('settings.sandboxesPreviewNoCommand')}
+        </div>
+      )}
+      {startError && (
+        <div className="sandbox-preview-note is-error" role="alert">
+          {t('settings.sandboxesPreviewStartFailed', { reason: startError })}
         </div>
       )}
     </div>

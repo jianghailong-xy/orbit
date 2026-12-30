@@ -57,6 +57,9 @@ final class WorktreeModel {
         self.api = api
     }
 
+    /// The account's UI language, for the cards this model hands the toast host.
+    private var l10n: OrbitL10n { OrbitL10n(UiLanguageCache.resolved(for: api.baseURL)) }
+
     /// Fetch the session detail behind the status bar (branch / changedFiles / merge+commit status).
     /// Best-effort: a failure keeps the last snapshot so a transient blip doesn't blank the bar.
     func loadDetail() async {
@@ -184,7 +187,7 @@ final class WorktreeModel {
         busy = true
         defer { busy = false }
         do { try await api.commit(sessionID: sessionID) }
-        catch { onOutcome(Self.failure("Couldn't start the commit", error: error, key: "commit")); return }
+        catch { onOutcome(Self.failure(l10n.t(OrbitL10n.Sessions.consoleCommitStartFailed), error: error, l10n: l10n, key: "commit")); return }
         accepted(.commit)
         // Reflect the pending commit immediately; the poll loop then follows the runner's outcome.
         await loadDetail()
@@ -194,7 +197,12 @@ final class WorktreeModel {
         busy = true
         defer { busy = false }
         do { try await api.merge(sessionID: sessionID, targetBranch: target) }
-        catch { onOutcome(Self.failure("Couldn't start the merge" + (target.map { " into \($0)" } ?? ""), error: error, key: "merge")); return }
+        catch {
+            let headline = target.map { l10n.t(OrbitL10n.Sessions.consoleMergeStartFailedInto, ["target": .text($0)]) }
+                ?? l10n.t(OrbitL10n.Sessions.consoleMergeStartFailed)
+            onOutcome(Self.failure(headline, error: error, l10n: l10n, key: "merge"))
+            return
+        }
         accepted(.merge)
         await loadDetail()
     }
@@ -206,7 +214,7 @@ final class WorktreeModel {
         do {
             try await api.merge(sessionID: sessionID, targetBranch: recovery.targetBranch,
                                 recoveryAction: action, previewId: previewID)
-        } catch { onOutcome(Self.failure("Couldn't start the recovery", error: error)); return }
+        } catch { onOutcome(Self.failure(l10n.t(OrbitL10n.Projects.worktreeRecoveryStartFailed), error: error, l10n: l10n)); return }
         // A preview only checks again, and the review sheet shows what it found — web follows every
         // recovery step to a result card but that one.
         if action != "preview" { accepted(.merge) }
@@ -220,7 +228,7 @@ final class WorktreeModel {
             let session = try await api.createMergeRepair(sessionID: sessionID, preparePR: preparePR)
             await loadDetail()
             return session.id
-        } catch { onOutcome(Self.failure("Couldn't start the repair session", error: error)); return nil }
+        } catch { onOutcome(Self.failure(l10n.t(OrbitL10n.Sessions.consoleRepairFailed), error: error, l10n: l10n)); return nil }
     }
 
     /// Adopt the worktree's actual HEAD branch (after an in-worktree `git checkout -b`) as the
@@ -230,8 +238,8 @@ final class WorktreeModel {
         busy = true
         defer { busy = false }
         do { try await api.adoptBranch(sessionID: sessionID) }
-        catch { onOutcome(Self.failure("Couldn't update the tracked branch", error: error)); return }
-        onOutcome(ToastRequest(message: "Now tracking this worktree's branch"))
+        catch { onOutcome(Self.failure(l10n.t(OrbitL10n.Sessions.consoleTrackFailed), error: error, l10n: l10n)); return }
+        onOutcome(ToastRequest(message: l10n.t(OrbitL10n.Projects.worktreeNowTracking)))
         await loadDetail()
     }
 
@@ -241,7 +249,7 @@ final class WorktreeModel {
         busy = true
         defer { busy = false }
         do { try await api.dismissMergeFailure(sessionID: sessionID) }
-        catch { onOutcome(Self.failure("Couldn't dismiss the merge failure", error: error)); return }
+        catch { onOutcome(Self.failure(l10n.t(OrbitL10n.Sessions.consoleDismissMergeFailed), error: error, l10n: l10n)); return }
         await loadDetail()
     }
 
@@ -263,10 +271,10 @@ final class WorktreeModel {
             _ = try await api.resume(sessionID: sessionID,
                                      ResumeRequest(clientTurnId: UUID().uuidString, content: content,
                                                    kind: "message"))
-            onOutcome(ToastRequest(message: "Resuming the session to resolve the conflict…",
+            onOutcome(ToastRequest(message: l10n.t(OrbitL10n.Projects.worktreeResumingToResolve),
                                    tone: .info))
         } catch {
-            onOutcome(Self.failure("Couldn't start resolving the conflict", error: error))
+            onOutcome(Self.failure(l10n.t(OrbitL10n.Sessions.consoleConflictFailed), error: error, l10n: l10n))
             return
         }
         await loadDetail()
@@ -279,14 +287,19 @@ final class WorktreeModel {
     func resolveCommitInSession(branch: String, why: String) async {
         busy = true
         defer { busy = false }
-        let content = WorktreeBarLogic.resolveCommitPrompt(branch: branch, why: why)
+        // The agent reads the prompt, so it quotes the failure in English whatever language the bar showed it in.
+        let englishWhy = detail.flatMap {
+            WorktreeBarLogic.commitFailure(commitStatus: $0.commitStatus, commitError: $0.commitError,
+                                           commitResultMessage: $0.commitResultMessage)?.why
+        } ?? why
+        let content = WorktreeBarLogic.resolveCommitPrompt(branch: branch, why: englishWhy)
         do {
             _ = try await api.resume(sessionID: sessionID,
                                      ResumeRequest(clientTurnId: UUID().uuidString, content: content,
                                                    kind: "message"))
-            onOutcome(ToastRequest(message: "Handed the commit to the session", tone: .info))
+            onOutcome(ToastRequest(message: l10n.t(OrbitL10n.Sessions.consoleCommitHanded), tone: .info))
         } catch {
-            onOutcome(Self.failure("Couldn't hand the commit to the session", error: error))
+            onOutcome(Self.failure(l10n.t(OrbitL10n.Sessions.consoleCommitHandFailed), error: error, l10n: l10n))
             return
         }
         await loadDetail()
@@ -304,12 +317,14 @@ final class WorktreeModel {
     private func surfaceRetry(from old: SessionDetail?, to new: SessionDetail) {
         guard let old else { return }
         if (old.mergeStatus == "conflict" || old.mergeStatus == "error"), new.mergeStatus == "pending" {
-            onOutcome(ToastRequest(message: "Merging into \(new.mergeTarget ?? "main")…", tone: .info,
+            onOutcome(ToastRequest(message: l10n.t(OrbitL10n.Projects.worktreeMergingInto,
+                                                   ["target": .text(new.mergeTarget ?? "main")]), tone: .info,
                                    key: "merge", inProgress: true))
             return
         }
         if old.commitStatus == "error", new.commitStatus == "pending" {
-            onOutcome(ToastRequest(message: "Committing changes…", tone: .info, key: "commit", inProgress: true))
+            onOutcome(ToastRequest(message: l10n.t(OrbitL10n.Projects.worktreeCommittingChanges), tone: .info,
+                                   key: "commit", inProgress: true))
         }
     }
 
@@ -317,7 +332,8 @@ final class WorktreeModel {
     /// same tone, same diagnostic line (`WorkspaceView`'s merge/commit notices). "status bar" in web's
     /// copy is this worktree bar; on iOS that phrase would read as the system clock strip, so it's
     /// named here. Nil when there's nothing to report: a Resume cleared the status first.
-    static func resultCard(of kind: PendingSessionOperations.Kind, in detail: SessionDetail) -> ToastRequest? {
+    static func resultCard(of kind: PendingSessionOperations.Kind, in detail: SessionDetail,
+                           l10n: OrbitL10n = OrbitL10n(.en)) -> ToastRequest? {
         switch kind {
         case .merge:
             if let recovery = detail.mergeRecovery {
@@ -327,22 +343,22 @@ final class WorktreeModel {
             let target = detail.mergeTarget ?? "main"
             switch detail.mergeStatus {
             case "merged":
-                return ToastRequest(message: "Merged into \(target)", key: "merge")
+                return ToastRequest(message: l10n.t(OrbitL10n.Sessions.consoleMergedInto, ["target": .text(target)]), key: "merge")
             case "pull_request":
                 // GitHub refused the push to the target, so the runner opened a pull request (design §4.6).
-                let notice = WorktreeBarLogic.mergePullRequestNotice(detail.mergePullRequest, target: target)
+                let notice = WorktreeBarLogic.mergePullRequestNotice(detail.mergePullRequest, target: target, l10n: l10n)
                 return ToastRequest(message: notice.headline, detail: notice.detail, tone: .neutral, key: "merge")
             case "conflict":
                 let target = WorktreeBarLogic.conflictTarget(
                     mergeTarget: detail.mergeTarget, targets: detail.mergeTargets ?? [],
                     agentDefaultTarget: detail.agent?.defaultMergeTarget)
                 return ToastRequest(
-                    message: "Couldn't merge into \(target)",
+                    message: l10n.t(OrbitL10n.Sessions.consoleMergeFailed, ["target": .text(target)]),
                     detail: Self.trimmed(detail.mergeError),
                     tone: .error, key: "merge",
                     mergeConflict: detail.branch.map { ToastMergeConflict(branch: $0, target: target) })
             case "error":
-                return ToastRequest(message: "Couldn't merge into \(target)",
+                return ToastRequest(message: l10n.t(OrbitL10n.Sessions.consoleMergeFailed, ["target": .text(target)]),
                                     detail: Self.trimmed(detail.mergeError), tone: .error, key: "merge")
             default:
                 return nil
@@ -353,13 +369,14 @@ final class WorktreeModel {
                 // The runner's plain sentence when it gave one, git's words otherwise (web does the same).
                 let failure = WorktreeBarLogic.commitFailure(commitStatus: detail.commitStatus,
                                                              commitError: detail.commitError,
-                                                             commitResultMessage: detail.commitResultMessage)
-                return ToastRequest(message: "Couldn't commit", detail: failure?.why, tone: .error, key: "commit")
+                                                             commitResultMessage: detail.commitResultMessage,
+                                                             l10n: l10n)
+                return ToastRequest(message: l10n.t(OrbitL10n.Sessions.consoleCommitFailed), detail: failure?.why, tone: .error, key: "commit")
             case "committed":
-                return ToastRequest(message: "Changes committed",
+                return ToastRequest(message: l10n.t(OrbitL10n.Sessions.consoleChangesCommitted),
                                     detail: Self.trimmed(detail.commitResultMessage), key: "commit")
             case "nochange":
-                return ToastRequest(message: "No changes to commit",
+                return ToastRequest(message: l10n.t(OrbitL10n.Sessions.consoleNothingToCommit),
                                     detail: Self.trimmed(detail.commitResultMessage),
                                     tone: .neutral, key: "commit")
             default:
@@ -370,14 +387,14 @@ final class WorktreeModel {
 
     /// A failed action as a card: the attempt as the headline, the server's own words underneath.
     /// `key` ties a merge's or a commit's failure to the operation, so a later success clears it.
-    private static func failure(_ headline: String, error: Error, key: String? = nil) -> ToastRequest {
-        ToastRequest(message: headline, detail: failureDetail(error), tone: .error, key: key)
+    private static func failure(_ headline: String, error: Error, l10n: OrbitL10n, key: String? = nil) -> ToastRequest {
+        ToastRequest(message: headline, detail: failureDetail(error, l10n: l10n), tone: .error, key: key)
     }
 
-    private static func failureDetail(_ error: Error) -> String? {
-        if case APIError.unauthorized = error { return "Session expired — sign in again." }
+    private static func failureDetail(_ error: Error, l10n: OrbitL10n) -> String? {
+        if case APIError.unauthorized = error { return l10n.t(OrbitL10n.Sessions.listSessionExpired) }
         if case APIError.http(_, let body) = error { return apiMessage(from: body) }
-        return "Check your connection."
+        return l10n.t(OrbitL10n.Projects.worktreeCheckConnection)
     }
 
     private static func trimmed(_ value: String?) -> String? {

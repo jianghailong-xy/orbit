@@ -20,7 +20,7 @@
  *   T-B2.3 a write committed during that first computation leaves the row stale, and the answer says so;
  *   T-B2.4 a computation the worker settled past does not overwrite the worker's figure;
  *   T-B2b.1 an attachment uploaded flags the row, and the next pass() counts it;
- *   T-B2b.2 an attachment the retention sweep expires flags the row, and the next pass() stops counting it;
+ *   T-B2b.2 an attachment deleted from Settings flags the row, and the next pass() stops counting it;
  *   T-B2b.3 migration 2197, run on the table as 2196 left it: it adds other_bytes, flags every row and fills its share,
  *           and makes a flagged row for an account that has unexpired attachments and none.
  *
@@ -488,7 +488,7 @@ test('Drive usage: the stored figure, flagged by every writer and kept by the wo
   const store = new HeldStore(db as never);
   /** GET /drive/usage as the route answers it; this harness has no quota, so none is read. */
   const usageRoute = (who: string) =>
-    new DriveController(null!, null!, null!, null!, null!, files, null!, null!, store).usage({ userId: who } as never);
+    new DriveController(null!, null!, null!, null!, null!, files, null!, null!, store).usage({ ownerId: who, actorId: who } as never);
   /** An attachment row naming these bytes. */
   const attachment = async (who: string, bytes: Buffer) => {
     await db.fileBlob.upsert({ where: { sha256: sha256(bytes) }, create: { sha256: sha256(bytes), sizeBytes: bytes.length, storage: 'local' }, update: {} });
@@ -631,25 +631,23 @@ test('Drive usage: the stored figure, flagged by every writer and kept by the wo
     assert.equal(await otherOf(fresh), 90);
   });
 
-  await t.test('T-B2b.2 an attachment the retention sweep expires flags the row, and the next pass() stops counting it', async () => {
+  await t.test('T-B2b.2 an attachment deleted from Settings flags the row, and the next pass() stops counting it', async () => {
     const who = await account('other-expired');
     const kept = await upload(who, bytesOf('other-stays', 40));
     const due = await upload(who, bytesOf('other-expires', 110));
     await worker.pass();
-    await assertSettled(who, 'before the expiry');
+    await assertSettled(who, 'before the delete');
     assert.equal(await otherOf(who), 150);
 
-    await sql.query(`UPDATE attachment SET expires_at = now() - interval '1 day' WHERE id = $1`, [due.id]);
-    const done = await sweep.sweep();
-    assert.ok(done.tombstoned >= 1, `tombstoned ${done.tombstoned}`);
-    assert.ok((await db.attachment.findUniqueOrThrow({ where: { id: due.id } })).expiredAt, 'the due file has its tombstone');
+    assert.equal(await files.deleteEverywhere(who, due.id), true);
+    assert.ok((await db.attachment.findUniqueOrThrow({ where: { id: due.id } })).expiredAt, 'the deleted file has its tombstone');
     assert.equal((await db.attachment.findUniqueOrThrow({ where: { id: kept.id } })).expiredAt, null);
-    assert.equal((await rowOf(who))?.stale, true, 'the expiry flagged the row');
+    assert.equal((await rowOf(who))?.stale, true, 'the delete flagged the row');
     assert.equal(await otherOf(who), 150, 'and nothing counted it yet');
     assert.deepEqual([(await usageRoute(who)).otherBytes, (await usageRoute(who)).stale], [150, true]);
 
     await worker.pass();
-    await assertSettled(who, 'after the expiry');
+    await assertSettled(who, 'after the delete');
     assert.deepEqual(
       { ...(await usageRoute(who)), asOf: undefined },
       { totalBytes: 40, driveBytes: 0, trashBytes: 0, otherBytes: 40, asOf: undefined, stale: false },

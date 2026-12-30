@@ -135,7 +135,15 @@ class SettingsLogicTest {
      * only then. */
     @Test fun aWikiLinkIsSharedAndListedAsIosSaysIt() {
         assertEquals("wiki/spaces/w1/share", sharingPath("WIKI", "w1"))
-        assertEquals("SESSION,TASK,PROJECT,WIKI", sharingKinds.joinToString(","))
+        assertEquals("SESSION,TASK,PROJECT,WIKI,PREVIEW", sharingKinds.joinToString(","))
+        assertEquals("Preview", ShareCopy.kindWord("PREVIEW"))
+        assertEquals(
+            "Preview · Port 3000",
+            ShareCopy.whereLine(buildJsonObject {
+                put("kind", "PREVIEW"); put("state", "ACTIVE")
+                put("root", buildJsonObject { put("id", "sb"); put("title", "Dev"); put("port", 3000) })
+            }),
+        )
         assertEquals("Share wiki", ShareCopy.title("WIKI"))
         assertEquals("Share wiki", io.orbitd.android.taskprojects.SharePanelCopy.title(io.orbitd.android.taskprojects.ShareRootKind.WIKI))
         assertEquals("Anyone with the link can view — no sign-in. They can’t change anything.", ShareCopy.publicDetail("WIKI"))

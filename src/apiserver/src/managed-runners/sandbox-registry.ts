@@ -30,6 +30,10 @@ export interface ResolvedSandboxImage {
   env: string[];
   /** The configuration's `WorkingDir`, or null when it names none. */
   workingDir: string | null;
+  /** The configuration's `User`, or null when it names none. A sandbox runs as root whatever it says; an App does not. */
+  user?: string | null;
+  /** The configuration's `Volumes` (VOLUME in a Dockerfile), as written: the paths an App made of it keeps. */
+  volumes?: string[];
   /** The compressed layers' bytes, summed. */
   sizeBytes: number;
 }
@@ -320,10 +324,13 @@ export class RegistryImageResolver implements SandboxImageResolver {
         `${imageRef} has ${(sizeBytes / 2 ** 30).toFixed(2)} GiB of compressed layers, over the sandbox ceiling of ${SANDBOX_IMAGE_MAX_COMPRESSED_BYTES / 2 ** 30} GiB.`,
       );
     }
-    const config = parseJson<{ config?: { Env?: unknown; WorkingDir?: unknown } }>(await session.blob(configDigest), `the configuration of ${imageRef}`);
+    const config = parseJson<{ config?: { Env?: unknown; WorkingDir?: unknown; User?: unknown; Volumes?: unknown } }>(await session.blob(configDigest), `the configuration of ${imageRef}`);
     const env = Array.isArray(config.config?.Env) ? config.config!.Env.filter((e): e is string => typeof e === 'string') : [];
     const workingDir = typeof config.config?.WorkingDir === 'string' && config.config.WorkingDir !== '' ? config.config.WorkingDir : null;
-    return { digest, env, workingDir, sizeBytes };
+    const user = typeof config.config?.User === 'string' && config.config.User !== '' ? config.config.User : null;
+    const declared = config.config?.Volumes;
+    const volumes = declared && typeof declared === 'object' && !Array.isArray(declared) ? Object.keys(declared) : [];
+    return { digest, env, workingDir, user, volumes, sizeBytes };
   }
 }
 

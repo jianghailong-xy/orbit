@@ -3,20 +3,17 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { endWebPushOffer } from '../../components/WebPushOffer';
 import { SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from '../../components/settings';
 import { Switch } from '../../components/ui/Switch';
+import { useLocale } from '../../lib/locale';
 import { disableWebPush, enableWebPush, getWebPushConfig, getWebPushState, type WebPushState } from '../../lib/webPush';
 import { usePreferences } from './preferences';
 import { PERSONAL_SETTINGS as S } from './settingsIndex';
-
-const BROWSER_PROMPT = "Allow notifications in the browser's prompt…";
-const BROWSER_BLOCKED = "Blocked for this site. Allow notifications in your browser's site settings, then turn this on.";
-const BROWSER_UNSUPPORTED =
-  "This browser can't show Orbit notifications. On iPhone, add Orbit to the Home Screen first, or use the Orbit app.";
 
 /**
  * This browser's own notifications (docs/web-push-design.md, board docs/mocks/web-push): one switch that subscribes
  * this browser to Web Push and registers it as one more of your devices, or drops it.
  */
 function ThisBrowserCard({ publicKey }: { publicKey: string }) {
+  const { t } = useLocale();
   const queryClient = useQueryClient();
   const [state, setState] = useState<WebPushState | null>(null);
   const [busy, setBusy] = useState(false);
@@ -47,7 +44,7 @@ function ThisBrowserCard({ publicKey }: { publicKey: string }) {
         setState('off');
       }
     } catch {
-      setError(on ? "Couldn't turn on notifications here. Try again." : "Couldn't turn off notifications here. Try again.");
+      setError(on ? t('settings.browserPushEnableFailed') : t('settings.browserPushDisableFailed'));
       setState(await getWebPushState().catch(() => 'off' as const));
     } finally {
       setPrompting(false);
@@ -57,21 +54,22 @@ function ThisBrowserCard({ publicKey }: { publicKey: string }) {
 
   const description =
     state === 'unsupported'
-      ? BROWSER_UNSUPPORTED
+      ? t('settings.browserPushUnsupported')
       : state === 'blocked'
-        ? BROWSER_BLOCKED
+        ? t('settings.browserPushBlocked')
         : prompting
-          ? BROWSER_PROMPT
-          : (error ?? S.browserNotifications.description);
+          ? t('settings.browserPushPrompt')
+          : (error ?? t('settings.browserNotificationsDescription'));
+  const title = t('settings.browserNotifications');
   return (
     <SettingsCard>
       <SettingsRow
         anchor={S.browserNotifications.anchor}
-        title={S.browserNotifications.title}
+        title={title}
         description={description}
         control={
           <Switch
-            aria-label={S.browserNotifications.title}
+            aria-label={title}
             checked={state === 'on' || prompting}
             onCheckedChange={(v) => void toggle(v)}
             disabled={state === null || state === 'unsupported' || state === 'blocked'}
@@ -88,6 +86,7 @@ function ThisBrowserCard({ publicKey }: { publicKey: string }) {
  * moments alert your devices. Each switch saves when changed.
  */
 export function NotificationsSettingsPage() {
+  const { t } = useLocale();
   const { prefs, save } = usePreferences();
   // A server without a VAPID key, or older than web push, shows the page as it was: no This browser card.
   const webPush = useQuery({ queryKey: ['push', 'web-config'], queryFn: getWebPushConfig, retry: false });
@@ -96,11 +95,11 @@ export function NotificationsSettingsPage() {
     <SettingsCard>
       <SettingsRow
         anchor={S.notifySessionFinished.anchor}
-        title={S.notifySessionFinished.title}
-        description={S.notifySessionFinished.description}
+        title={t('settings.notifySessionFinished')}
+        description={t('settings.notifySessionFinishedDescription')}
         control={
           <Switch
-            aria-label="When a session finishes"
+            aria-label={t('settings.notifySessionFinished')}
             checked={prefs.notifySessionFinished ?? true}
             onCheckedChange={(v) => save.mutate({ notifySessionFinished: v })}
             loading={save.isPending}
@@ -109,11 +108,11 @@ export function NotificationsSettingsPage() {
       />
       <SettingsRow
         anchor={S.notifyAgentMessage.anchor}
-        title={S.notifyAgentMessage.title}
-        description={S.notifyAgentMessage.description}
+        title={t('settings.notifyAgentMessage')}
+        description={t('settings.notifyAgentMessageDescription')}
         control={
           <Switch
-            aria-label="When an agent asks for you"
+            aria-label={t('settings.notifyAgentMessage')}
             checked={prefs.notifyAgentMessage ?? true}
             onCheckedChange={(v) => save.mutate({ notifyAgentMessage: v })}
             loading={save.isPending}
@@ -124,13 +123,13 @@ export function NotificationsSettingsPage() {
   );
   return (
     <div className="settings-page">
-      <SettingsHeader title="Notifications" />
+      <SettingsHeader title={t('settings.pageNotifications')} />
       {publicKey ? (
         <>
-          <SettingsSection title="This browser">
+          <SettingsSection title={t('settings.notificationsThisBrowser')}>
             <ThisBrowserCard publicKey={publicKey} />
           </SettingsSection>
-          <SettingsSection title="All your devices">{devicesCard}</SettingsSection>
+          <SettingsSection title={t('settings.notificationsAllDevices')}>{devicesCard}</SettingsSection>
         </>
       ) : (
         devicesCard

@@ -251,6 +251,15 @@ final class ShareInboxTests: XCTestCase {
         XCTAssertEqual(RecentSessionsSnapshotStore(root: root).load(), updated)
     }
 
+    func testSnapshotPersistsResolvedLanguageAndReadsLegacySnapshot() throws {
+        let snapshot = RecentSessionsSnapshot(sessions: [], uiLanguage: .zhHans)
+        let store = RecentSessionsSnapshotStore(root: root)
+        try store.save(snapshot)
+        XCTAssertEqual(store.load()?.uiLanguage, .zhHans)
+        let legacy = try JSONDecoder().decode(RecentSessionsSnapshot.self, from: Data(#"{"sessions":[]}"#.utf8))
+        XCTAssertNil(legacy.uiLanguage)
+    }
+
     func testMissingOrUnreadableSnapshotMeansSignedOut() throws {
         let store = RecentSessionsSnapshotStore(root: root)
         XCTAssertNil(store.load())

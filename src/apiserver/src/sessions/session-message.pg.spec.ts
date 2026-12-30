@@ -446,6 +446,13 @@ test('one session’s message to another is signed, delivered as such, and bound
     const standing = await prisma.session.findUniqueOrThrow({ where: { id: parked.coordinatorSessionId } });
     assert.equal(wordOf(standing), RunStatus.PENDING, 'the coordinator was not revived by the message');
     assert.equal(await senderOf(parked.coordinatorSessionId, 'project-revive'), worker, 'the revive dropped the sender');
+
+    // The same call again, its first answer lost: the turn that revived the coordinator, and no second one.
+    const again = await projectSend(worker, parked.projectId, 'the landing needs a decision', 'project-revive');
+    assert.equal(again.sessionId, parked.coordinatorSessionId);
+    assert.equal((await turnsOf(parked.coordinatorSessionId)).filter((row) => row.clientTurnId === 'project-revive').length, 1);
+    // Its key still belongs to that message alone.
+    await assert.rejects(() => projectSend(worker, parked.projectId, 'something else', 'project-revive'));
   });
 
   // ── 2. what the engine reads, and what the clients are told ───────────────────────────────────
@@ -934,7 +941,7 @@ test('one session’s message to another is signed, delivered as such, and bound
     const door = new SessionsController(
       sessions, prisma as unknown as PrismaService, realtime as never, {} as never, {} as never, autoRetry,
     );
-    const user = { userId: ownerId } as never;
+    const user = { ownerId: ownerId, actorId: ownerId } as never;
     // Asked through a door that records requests (this file's own `sendDoor` was built without them).
     const askingDoor = new RunnerSessionsController(
       sessions, orchestration, {} as never, attempts as never, undefined,
@@ -1033,7 +1040,7 @@ test('one session’s message to another is signed, delivered as such, and bound
     const door = new SessionsController(
       sessions, prisma as unknown as PrismaService, realtime as never, {} as never, {} as never, autoRetry,
     );
-    const user = { userId: ownerId } as never;
+    const user = { ownerId: ownerId, actorId: ownerId } as never;
     const askingDoor = new RunnerSessionsController(
       sessions, orchestration, {} as never, attempts as never, undefined,
       new SessionRequestService(prisma as unknown as PrismaService, sessions, realtime as never),
@@ -1157,7 +1164,7 @@ test('one session’s message to another is signed, delivered as such, and bound
     const door = new SessionsController(
       sessions, prisma as unknown as PrismaService, realtime as never, {} as never, {} as never, autoRetry,
     );
-    const user = { userId: ownerId } as never;
+    const user = { ownerId: ownerId, actorId: ownerId } as never;
     // Nothing to re-send is refused as itself, whatever body arrives with the call — including the
     // `clientTurnId` an older client still mints, which is ignored rather than refused (§2.1).
     const call = door.resendRetryMessage.bind(door) as unknown as (
@@ -1177,7 +1184,7 @@ test('one session’s message to another is signed, delivered as such, and bound
     const door = new SessionsController(
       sessions, prisma as unknown as PrismaService, realtime as never, {} as never, {} as never, autoRetry,
     );
-    const user = { userId: ownerId } as never;
+    const user = { ownerId: ownerId, actorId: ownerId } as never;
 
     // A session keeps its engine (providers/engine-provider.resolveSessionSwitch), so a pick that rule
     // refuses comes back as that refusal — and the refusal is the proof the pick reached the resume.
@@ -1199,7 +1206,7 @@ test('one session’s message to another is signed, delivered as such, and bound
     );
     // The provider-unavailable card's "Retry on <model>" (docs/mocks/agy-output-retries): the native
     // clients re-send through this door, so the model has to travel on it as it does on a send.
-    await door.resendRetryMessage({ userId: ownerId } as never, recipient, { model: 'claude-haiku-4-5' });
+    await door.resendRetryMessage({ ownerId: ownerId, actorId: ownerId } as never, recipient, { model: 'claude-haiku-4-5' });
     const after = await prisma.session.findUniqueOrThrow({ where: { id: recipient }, select: { model: true } });
     assert.equal(after.model, 'claude-haiku-4-5');
   });

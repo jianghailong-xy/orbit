@@ -210,6 +210,25 @@ final class SessionListingGroupingTests: XCTestCase {
         XCTAssertFalse(offline.contains(where: \.queued))
     }
 
+    func testAFolderRunsWhileAProjectTheServerFilesInItIsLanding() {
+        let at = ISO8601DateFormatter().string(from: Date())
+        let job = ProjectIntegrationInFlight(state: "RUNNING", startedAt: at, kind: "LANDING_STEP_SHELL",
+                                             phase: "FETCH", heartbeatAt: at, liveness: "LIVE")
+        let landing = ProjectSummary(id: "p1", title: "Project one",
+                                     integration: ProjectListIntegration(line: .projectBranch, ref: "project/one",
+                                                                         activeJobCount: 1, inFlight: job))
+        let folders = ["a", "b"].map { folder($0, $0) }
+        let pages = [SessionListingPage(folders: [
+            SessionListingFolder(folderId: "a", rowCount: 1, projectIds: ["p1"]),
+            // A server before the field.
+            SessionListingFolder(folderId: "b", rowCount: 1),
+        ], entries: [])]
+        XCTAssertEqual(listing(pages, view: .all, folders: folders, projects: [landing]).folders.map(\.status),
+                       [.running, .idle])
+        XCTAssertEqual(listing(pages, view: .all, folders: folders, projects: [landing], offline: true).folders.map(\.status),
+                       [.idle, .idle])
+    }
+
     // MARK: - The shared fixture
 
     private struct Fixture: Decodable {

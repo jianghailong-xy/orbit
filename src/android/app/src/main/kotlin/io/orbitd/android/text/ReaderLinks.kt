@@ -31,11 +31,16 @@ import io.orbitd.android.attachments.upright
 import io.orbitd.android.cards.ExpiredAttachmentFace
 import io.orbitd.android.core.auth.*
 import io.orbitd.android.core.cards.EvidenceFiles
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.net.AttachmentFolder
 import io.orbitd.android.core.net.attachmentFolder
+import io.orbitd.android.core.teams.TeamAccounts
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.*
 import io.orbitd.android.reader.ImageSizes
+import io.orbitd.android.teams.LocalAccountsStore
 import kotlinx.coroutines.*
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -299,24 +304,31 @@ fun openInBrowser(context: Context, url: String) = context.startActivity(Intent(
 
 @Composable
 fun rememberReaderLinkHandler(resources: ReaderResources, open: (OrbitRoute) -> Unit): (String) -> Unit {
+    val l10n = LocalOrbitL10n.current
     val context = LocalContext.current
     val latestOpen by rememberUpdatedState(open)
     var file by remember { mutableStateOf<String?>(null) }
+    // The catalog key of what to say.
     var message by remember { mutableStateOf<String?>(null) }
+    val accounts = LocalAccountsStore.current
     LaunchedEffect(resources.available()) { if (!resources.available()) file = null }
-    val handler: (String) -> Unit = remember(resources, context) { { raw ->
+    val handler: (String) -> Unit = remember(resources, context, accounts) { { raw ->
         val server = resources.handle.account.server
+        val invite = TeamAccounts.inviteToken(raw)
+        val teamPage = TeamAccounts.page(raw)?.takeIf { OrbitLinks.onServer(raw, server) }
         val route = OrbitLinks.parse(raw, server) ?: OrbitLinks.page(raw, server)
         when {
+            accounts != null && invite != null -> accounts.invite = invite
+            accounts != null && teamPage != null -> accounts.openIn(teamPage.second) { it.isTeam && it.slug == teamPage.first }
             route != null -> latestOpen(route)
             // A Scheduled chat's Run now offer: the card under the answer is the press, the link itself does nothing.
             raw.startsWith("orbit-run-now:") -> Unit
             resourceRequest(raw, resources.sessionId) != null -> file = raw
             runCatching { URI(raw).scheme?.lowercase() in setOf("https", "http", "mailto") }.getOrDefault(false) -> {
                 try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(raw))) }
-                catch (_: Exception) { message = "No application can open this link." }
+                catch (_: Exception) { message = Sessions.readerLinkNoApp }
             }
-            else -> message = "This file or link is unavailable on this device."
+            else -> message = Sessions.readerLinkUnavailable
         }
     } }
     file?.takeIf { resources.available() }?.let { source ->
@@ -332,8 +344,8 @@ fun rememberReaderLinkHandler(resources: ReaderResources, open: (OrbitRoute) -> 
             open = handler,
         ) { file = null }
     }
-    message?.let { AlertDialog(onDismissRequest = { message = null }, text = { Text(it) }, confirmButton = {
-        TextButton(onClick = { message = null }) { Text("OK") }
+    message?.let { AlertDialog(onDismissRequest = { message = null }, text = { Text(l10n.t(it)) }, confirmButton = {
+        TextButton(onClick = { message = null }) { Text(l10n.t(Common.ok)) }
     }) }
     return handler
 }
@@ -343,6 +355,7 @@ fun rememberReaderLinkHandler(resources: ReaderResources, open: (OrbitRoute) -> 
  * fitted to 300 × 360 dp, iOS `ChatAttachmentImage`; [square]: a cropped square of [squareSizeDp], iOS `ChatAttachmentThumb`). */
 @Composable
 fun TranscriptImage(source: String, alt: String, inBubble: Boolean = false, square: Boolean = false, squareSizeDp: Int = 96) {
+    val l10n = LocalOrbitL10n.current
     val resources = LocalReaderResources.current
     var retry by remember { mutableIntStateOf(0) }
     var zoom by remember { mutableStateOf(false) }
@@ -386,7 +399,7 @@ fun TranscriptImage(source: String, alt: String, inBubble: Boolean = false, squa
         when {
             bitmap != null && imageBitmap != null -> Image(
                 imageBitmap,
-                alt.ifBlank { "Image" },
+                alt.ifBlank { l10n.t(Sessions.transcriptImage) },
                 (fit?.let { Modifier.aspectRatio(it.width / it.height) } ?: Modifier.fillMaxSize())
                     .then(
                         if (inBubble) Modifier.shadow(
@@ -407,7 +420,7 @@ fun TranscriptImage(source: String, alt: String, inBubble: Boolean = false, squa
                 gone.at,
                 (if (square) Modifier.size(squareSizeDp.dp) else Modifier.size(120.dp, 90.dp)).testTag("attachment-expired"),
             )
-            failed -> TextButton(onClick = { retry++ }) { Text("Image unavailable · Retry") }
+            failed -> TextButton(onClick = { retry++ }) { Text(l10n.t(Sessions.readerLinkImageRetry)) }
             // The same ratio in the same bounds as the loaded picture's, so the two measure alike.
             fit != null -> Box(
                 Modifier.aspectRatio(fit.width / fit.height)

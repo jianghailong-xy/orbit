@@ -4,6 +4,7 @@ import { Runner } from '@prisma/client';
 import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
 import { ServiceTokenAuthorizer } from './service-token.authorizer';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * `orbit token mint | list | revoke` — the narrow credentials a headless process runs on.
@@ -14,6 +15,7 @@ import { ServiceTokenAuthorizer } from './service-token.authorizer';
  */
 @UseGuards(RunnerAuthGuard)
 @Controller('runner/service-tokens')
+@ReadsNeither()
 export class RunnerServiceTokensController {
   constructor(private readonly serviceTokens: ServiceTokenAuthorizer) {}
 

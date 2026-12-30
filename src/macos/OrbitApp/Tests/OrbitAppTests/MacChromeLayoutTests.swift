@@ -40,6 +40,7 @@ final class MacChromeLayoutTests: XCTestCase {
         XCTAssertEqual(MacChromeLayout.railWidth(fullScreen: true), 56)
         XCTAssertEqual(MacChromeLayout.windowBarHeight, 44)
         XCTAssertEqual(MacChromeLayout.panelTop, 52)
+        XCTAssertEqual(MacChromeLayout.panelHeaderTop, 11)
         XCTAssertEqual(OrbitTokens.Space.panelGap + MacChromeLayout.windowBarHeight, MacChromeLayout.panelTop)
         XCTAssertEqual(OrbitTokens.Space.panelGap + MacChromeLayout.windowBarHeight / 2, MacChromeLayout.horizonCenterY)
         XCTAssertEqual(MacChromeLayout.trafficLightsMaxX, 60 + 7)
@@ -194,6 +195,14 @@ final class MacChromeLayoutTests: XCTestCase {
                 ? close.frame.midY
                 : superview.bounds.height - close.frame.midY
             XCTAssertEqual(centerFromTop, MacChromeLayout.horizonCenterY, accuracy: 1.0)
+
+            // AppKit puts the buttons back at its own spot when it lays the titlebar out again at the same size;
+            // they must be re-anchored at once, not on the next resize or focus change.
+            for button in [close, mini, zoom] {
+                let anchored = button.frame.origin
+                button.setFrameOrigin(CGPoint(x: anchored.x + 3, y: anchored.y - 5))
+                XCTAssertEqual(button.frame.origin, anchored)
+            }
         }
     }
 

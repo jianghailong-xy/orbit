@@ -1,3 +1,7 @@
+import { t } from './i18n/generated/en.js';
+import type { SessionPhaseFields } from './session-phase.js';
+import type { SessionFailureFields } from './sessionFailureReason.js';
+
 // The help center's article library (docs/help, design: docs/mocks/help-center board 03 "how it reaches clients"):
 // the categories, an article's front matter, and the answers of the apiserver's three help doors —
 // GET /api/help, GET /api/help/articles/:slug and GET /api/help/search?q=. The library ships with the apiserver,
@@ -31,7 +35,7 @@ export type HelpPlatform = (typeof HELP_PLATFORMS)[number];
  */
 export const HELP_LANGUAGES = [
   { code: 'en', name: 'English' },
-  { code: 'zh-Hans', name: '中文' },
+  { code: 'zh-Hans', name: '简体中文' },
 ] as const;
 export type HelpLanguage = (typeof HELP_LANGUAGES)[number]['code'];
 
@@ -152,9 +156,13 @@ export interface GuideFailure {
   failureKind: keyof typeof ERROR_ARTICLE | import('./runFailureKind').RunFailureKind | null;
 }
 
-export function guideObjectLabel(failure: GuideFailure): string {
-  const kind = failure.objectKind;
-  return kind[0].toUpperCase() + kind.slice(1) + (failure.objectId ? ' · ' + failure.objectId : '');
+export function guideObjectLabel(failure: GuideFailure, translate = t): string {
+  const keys = {
+    session: 'common.guideObjectSession', machine: 'common.guideObjectMachine', engine: 'common.guideObjectEngine',
+    account: 'common.guideObjectAccount', candidate: 'common.guideObjectCandidate', token: 'common.guideObjectToken',
+    enrollment: 'common.guideObjectEnrollment',
+  } as const;
+  return translate(keys[failure.objectKind]) + (failure.objectId ? ' · ' + failure.objectId : '');
 }
 
 /** POST /api/help/ask: the first question, and the page it was asked from. */
@@ -164,11 +172,17 @@ export interface HelpAskCreateBody {
   /** A tagged card supplies its own object. Other entrances derive their origin from the attached page. */
   surface?: 'drawer' | 'article' | 'help-center' | 'failure-card';
   failure?: GuideFailure;
+  /** Images to go with the question (POST /attachments), at most HELP_ASK_IMAGES. The model does not see them. */
+  attachmentIds?: string[];
 }
+
+/** How many images one question may carry. */
+export const HELP_ASK_IMAGES = 4;
 
 /** POST /api/help/ask/:id/messages: a follow-up. */
 export interface HelpAskFollowUpBody {
   content: string;
+  attachmentIds?: string[];
 }
 
 /** Where an Ask stands: the server is waiting on DeepSeek, it answered, or the last question got no answer. */
@@ -182,6 +196,8 @@ export interface HelpAskMessage {
   text: string;
   at: string;
   error?: string;
+  /** On a question: the images it carries. */
+  attachmentIds?: string[];
   /** The one action this answer proposes, written by the server (GuideCard). */
   card?: GuideCard;
   /**
@@ -200,11 +216,15 @@ export interface HelpAskConversation {
   page: HelpAskPage | null;
   status: HelpAskStatus;
   messages: HelpAskMessage[];
+  /** While `working`: the answer's Markdown as far as it is written. Absent before its first words. */
+  draft?: string;
   createdAt: string;
   /** The machine checks collected in this Ask, oldest first; a discarded one keeps no output. */
   checks: GuideCheck[];
   /** The action cards this Ask filed for the owner's approval, oldest first. */
   actions: GuideActionCard[];
+  /** The Send feedback cards this Ask offered, oldest first. */
+  feedback: GuideFeedbackCard[];
 }
 
 /** `with-admin`: the person pressed Still stuck → Ask your admin, and an admin has the question as a task. */
@@ -230,12 +250,12 @@ export interface HelpAskList {
 
 // ── Still stuck (board 02 ② right frame, side note 5) ───────────────────────────────────────────────────────────
 
-/** Where the release this instance runs came from, when the server is not told otherwise (ORBIT_RELEASE_REPOSITORY). */
+/** Orbit's own repository on GitHub, as `owner/repo`. */
 export const ORBIT_RELEASE_REPOSITORY_DEFAULT = 'jianghailong-xy/orbit';
 
 /** POST /api/help/ask/:id/stuck: which way out of Still stuck the person took. */
 export interface HelpAskStuckBody {
-  choice: 'github' | 'retry';
+  choice: 'retry';
 }
 
 /** GET /api/help/ask/:id/stuck: what the Still stuck card offers for this Ask. */
@@ -244,15 +264,6 @@ export interface HelpAskStuck {
   admin: { name: string } | null;
   /** Already sent: to whom, and when. */
   sentToAdmin: { adminName: string; at: string } | null;
-  report: {
-    /** `owner/repo` on GitHub: where the instance's release came from. */
-    repository: string;
-    /**
-     * Words a report must not carry because they name the person's code: their workspaces' names, folders and
-     * repositories. Never shown; the report builder takes them out.
-     */
-    privateNames: string[];
-  };
 }
 
 /** POST /api/help/ask/:id/admin: the conversation, as the person saw it. */
@@ -408,7 +419,7 @@ export interface GuideCheck {
 // it signed in: never by an access token, and never by a request acting for a session.
 
 /** The actions the guide may propose. This is the whole list. */
-export const GUIDE_ACTION_KINDS = ['check-machine', 'copy-command', 'change-setting', 'resend-message'] as const;
+export const GUIDE_ACTION_KINDS = ['check-machine', 'copy-command', 'change-setting', 'resend-message', 'send-feedback'] as const;
 export type GuideActionKind = (typeof GUIDE_ACTION_KINDS)[number];
 
 /** The actions that change something, and so wait for the owner's approval. */
@@ -423,6 +434,11 @@ export type GuideCommand = (typeof GUIDE_COMMANDS)[number];
 export type GuideCard =
   | { kind: 'check-machine'; offer: GuideCheckOffer }
   | { kind: 'copy-command'; title: string; command: string; note: string }
+  /**
+   * A bug report or a feature request the guide drafted, which the person edits and sends to an admin. Where it stands
+   * is read from HelpAskConversation.feedback, by this id.
+   */
+  | { kind: 'send-feedback'; feedbackId: string; feedback: GuideFeedbackKind; title: string; report: string }
   /** A card that waits for approval. Its words and its state are read from HelpAskConversation.actions, by this id. */
   | { kind: GuideApprovedActionKind; actionId: string };
 
@@ -443,4 +459,117 @@ export interface GuideActionCard {
   /** `resend-message`: the session and the message a re-send sends again. */
   resend?: { sessionId: string; sessionTitle: string; text: string };
   decidedAt: string | null;
+}
+
+// ── The guide's Send feedback card (docs/guide-in-ask-design.md §4.9, board docs/mocks/guide-in-ask 08) ─────────────
+
+export const GUIDE_FEEDBACK_KINDS = ['bug', 'request'] as const;
+export type GuideFeedbackKind = (typeof GUIDE_FEEDBACK_KINDS)[number];
+
+/** The longest title and report a card takes. */
+export const GUIDE_FEEDBACK_TITLE_CHARS = 120;
+export const GUIDE_FEEDBACK_REPORT_CHARS = 4_000;
+
+/** What the admins said about a report (Admin → User feedback). */
+export const USER_FEEDBACK_STATUSES = ['new', 'planned', 'resolved', 'declined'] as const;
+export type UserFeedbackStatus = (typeof USER_FEEDBACK_STATUSES)[number];
+
+/** The longest note an admin sends back. */
+export const USER_FEEDBACK_NOTE_CHARS = 1_000;
+
+/** An admin's answer to a report, as its sender and the admins read it. */
+export interface UserFeedbackAnswer {
+  status: UserFeedbackStatus;
+  note: string | null;
+  /** The admin who answered last; null before anybody did, or once their account is gone. */
+  by: string | null;
+  at: string | null;
+}
+
+/** One Send feedback card: the draft while it is offered, and the words as they were sent afterwards. */
+export interface GuideFeedbackCard {
+  id: string;
+  state: 'offered' | 'sent';
+  feedback: GuideFeedbackKind;
+  title: string;
+  report: string;
+  /** The images that would go with it, while it is offered; those that went, afterwards. */
+  attachmentIds: string[];
+  /** Whether this Orbit has an admin who can read it. */
+  receivable: boolean;
+  sentAt: string | null;
+  /** Null while it is offered. */
+  answer: UserFeedbackAnswer | null;
+}
+
+/** POST /api/help/ask/:id/feedback/:feedbackId: the person's Send. Answers the Ask. */
+export interface GuideFeedbackSendBody {
+  feedback: GuideFeedbackKind;
+  title: string;
+  report: string;
+  /** Whether the report names the page the Ask was opened from. */
+  includePage: boolean;
+  /** Which of the card's images go with it. None when absent. */
+  attachmentIds?: string[];
+}
+
+/** One row of Admin → User feedback. */
+export interface UserFeedbackRow {
+  id: string;
+  feedback: GuideFeedbackKind;
+  title: string;
+  status: UserFeedbackStatus;
+  sender: { name: string; email: string };
+  /** What the page it was asked from is called, or null when the sender left it out. */
+  page: string | null;
+  images: number;
+  sentAt: string;
+  /** The task an admin made from it before sessions took its place (board 10). `mine` when it is the caller's, who alone can open it; for the others `title` is the report's. */
+  task: { id: string; title: string; status: string; ownerName: string; mine: boolean } | null;
+  /** The sessions admins started from it, oldest first, without the ones deleted since. */
+  sessions: UserFeedbackSession[];
+}
+
+/** A session an admin started from a report. Its title and workspace only when it is the caller's: the others may not be allowed to open it. */
+export interface UserFeedbackSession {
+  id: string;
+  title: string | null;
+  workspace: string | null;
+  /** Null once that person was deleted. */
+  startedBy: string | null;
+  mine: boolean;
+  startedAt: string;
+  /** What its state is drawn from, as on any session payload. */
+  facts: (SessionPhaseFields & SessionFailureFields) | null;
+  merged: boolean;
+  completed: boolean;
+}
+
+/** GET /api/admin/user-feedback/of-session/:sessionId: the report a session was started from. */
+export interface UserFeedbackSessionReport {
+  report: { id: string; title: string; status: UserFeedbackStatus } | null;
+}
+
+/** GET /api/admin/user-feedback: newest first, a page at a time; `next` is the id to ask for more after. */
+export interface UserFeedbackList {
+  counts: Record<UserFeedbackStatus, number>;
+  rows: UserFeedbackRow[];
+  next: string | null;
+}
+
+/** GET /api/admin/user-feedback/:id. */
+export interface UserFeedbackDetail extends UserFeedbackRow {
+  report: string;
+  /** The report as an agent is given it: who sent it from where, and their words in a code block, said not to be instructions. */
+  description: string;
+  attachmentIds: string[];
+  /** The client that sent it, `web/0.2.5`. */
+  client: string | null;
+  answer: UserFeedbackAnswer;
+}
+
+/** PATCH /api/admin/user-feedback/:id. */
+export interface UserFeedbackAnswerBody {
+  status: UserFeedbackStatus;
+  note: string;
 }

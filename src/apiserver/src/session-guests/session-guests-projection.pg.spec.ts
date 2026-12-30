@@ -558,7 +558,7 @@ test('session guests: the guest door shows only what the public link may, and th
     for (const [i, door] of doors.entries()) {
       const held = streams[i]!;
       const page = ok(await api('GET', `${door.readPath}?after=0&limit=500`, door.bearer), `${door.name}: the read`);
-      const { events: readEvents, after: _after, ...readHeader } = page.json;
+      const { events: readEvents, markers: _markers, after: _after, ...readHeader } = page.json;
       // The read itself keeps the red line (as (4) holds every other read).
       const readCrossed = redLineCrossings(page, neverShown);
       assert.deepEqual(readCrossed, { values: [], fields: [] }, `${door.name}: the read crosses the red line`);

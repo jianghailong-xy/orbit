@@ -4,10 +4,10 @@ import { workspaceWriteCardInput } from './runner-workspace-approval';
 
 const WORKSPACE_ID = '0190f3a2-7b1c-7d4e-9f00-000000000001';
 
-/** Just what workspaceWriteCardInput reads: the owner's switch and one workspace. */
+/** Just what workspaceWriteCardInput reads: the switch of the person the asking session is for, and one workspace. */
 function db(workspace: Record<string, unknown>) {
   return {
-    user: { findUniqueOrThrow: async () => ({ preferences: {} }) },
+    session: { findFirst: async () => ({ responsible: { preferences: {} }, owner: { user: null } }) },
     runner: { findFirst: async () => null },
     workspace: { findFirst: async () => ({ id: WORKSPACE_ID, name: 'orbit-cloud', workDir: '/home/orbit/orbit', env: {},
       runner: { id: 'r', name: 'Orbit Cloud', displayName: null }, repoUrl: null, autoInitGit: false, enableWorktree: false,
@@ -17,7 +17,7 @@ function db(workspace: Record<string, unknown>) {
 }
 
 const ask = (workspace: Record<string, unknown>, write: Record<string, unknown>) =>
-  workspaceWriteCardInput(db(workspace), { ownerId: 'o', runnerId: 'r' }, 'orbit_agent_update', WORKSPACE_ID, write as never);
+  workspaceWriteCardInput(db(workspace), { ownerId: 'o', runnerId: 'r', sessionId: 's' }, 'orbit_agent_update', WORKSPACE_ID, write as never);
 
 test('turning worktrees on in a folder known not to be a git repository is refused before its card is filed', async () => {
   await assert.rejects(ask({ workDirIsGit: false }, { enableWorktree: true }), (error: { getResponse(): { code?: string } }) => {

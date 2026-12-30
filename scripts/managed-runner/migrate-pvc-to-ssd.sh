@@ -3,7 +3,7 @@
 # to an SSD StorageClass/pool (runner-data-xfs-ssd / kubernetes-ssd) with zero data loss and
 # full rollback retention.
 #
-# Run as root on the k3s control-plane host (gateway / orbit-ws03), which has local kubectl,
+# Run as root on .3 (gateway / orbit-ws03, a k3s agent node), whose kubectl reaches the API on hpc, with
 # local /usr/bin/rbd + /etc/ceph/ceph.conf, and SSH access to orbit-prod (10.66.0.4).
 #
 # Usage:

@@ -285,7 +285,7 @@ base backups and archived WAL to `./data/pg-archive`.
   protects them. See [Attachment files](postgres-backup-restore.md#attachment-files).
 - The sidecar reads the target before mirroring, and refuses one holding another cluster's archive, with the reason in
   its log, rather than replace it: [The off-host mirror](postgres-backup-restore.md#the-off-host-mirror).
-- Files agents keep with `file_upload` expire, which is what stops `./data/files` growing without end:
+- Files do not expire, so `./data/files` grows with use until sessions or files are deleted:
   [File retention and quota](#file-retention-and-quota).
 - Uploads pass through `./data/files/tmp`, with either store. A process killed during one leaves its file there. Each
   apiserver start removes regular files there that have not been written for a day, so that file stays on disk until the
@@ -301,27 +301,21 @@ base backups and archived WAL to `./data/pg-archive`.
 
 ### File retention and quota
 
-Orbit deletes the bytes of files agents upload with `file_upload`, on these dates. Reply images, your own uploads and task
-attachments are not touched: they stay as long as their session or task.
+Files do not expire. What agents upload with `file_upload` stays, like reply images, your own uploads and task attachments,
+until its session is deleted for good or someone deletes the file under Settings → Storage. So `./data/files`, or the bucket,
+grows with use: watch its disk.
 
-| A file agents uploaded | Expires |
-| --- | --- |
-| No evidence cites it | 14 days after the upload |
-| Cited by evidence still waiting for a decision | Does not expire |
-| Cited by a version that was sent back or replaced | 30 days after that |
-| Cited by a confirmed version | When the task is deleted, or 14 days after the upload if that is later |
-| Pinned (`file_pin`, `PUT /api/attachments/:id/pin`) | Does not expire |
+Deleting a file in Settings writes a tombstone and keeps its name, size, sha256 and test summary, so evidence stays complete
+and its cards show a placeholder. A file evidence holds cannot be deleted there until that evidence is sent back or replaced.
+The bytes go a grace period later, once no row holds them: max(7 days, `ORBIT_BASE_BACKUP_INTERVAL` ×
+(`ORBIT_BASE_BACKUP_KEEP` + 1)). The apiserver reads those two values for this, so set them where the sidecar reads them, in
+`.env`, and recreate both services when they change. The sweep that deletes them runs on one apiserver about once an hour, and
+says what it did in the apiserver's log.
 
-Where several apply, the latest wins. Expiring writes a tombstone and keeps the file's name, size, sha256 and test summary, so
-evidence stays complete and its cards show an expired placeholder. The bytes go a grace period later, once no row holds them:
-max(7 days, `ORBIT_BASE_BACKUP_INTERVAL` × (`ORBIT_BASE_BACKUP_KEEP` + 1)). The apiserver reads those two values for this, so
-set them where the sidecar reads them, in `.env`, and recreate both services when they change. Pinning a file in its grace
-period brings it back. The sweep runs on one apiserver about once an hour, and says what it did in the apiserver's log.
-
-A session in Trash stays there past its 30 days while one of its files is pinned, or is cited by evidence and has not expired,
-even with a date ahead of it. Everything else in the session stays with it, including its transcript. Its other files still
-expire on their own dates, and a pin still holds the file after its task is deleted. Once nothing holds it, the hourly purge
-takes the session and its rows, an expired file's included, though that file's bytes still have their grace period.
+A session in Trash stays there past its 30 days while one of its files is pinned (`file_pin`,
+`PUT /api/attachments/:id/pin`) or held by evidence: a version still waiting for a decision, a confirmed one, or one sent back
+or replaced less than 30 days ago. Everything else in the session stays with it, including its transcript. Once nothing holds
+it, the hourly purge takes the session and its rows, and the bytes follow after their grace period.
 
 Deleting a session from Trash by hand takes its files with it, pinned or cited. Whichever way a row goes, evidence that cited it
 keeps only the sha256 it recorded, and its card shows an expired placeholder: the name and test summary went with the row.
@@ -375,7 +369,7 @@ docker compose up -d --wait prometheus node-exporter postgres-exporter nginx-exp
 | `nats-exporter` | The runner link's NATS, read from its monitoring port. Without the [runner link](#runner-link) it runs with nothing to read, and Prometheus does not scrape it. | 64 MB |
 | `grafana` | The dashboards, on `127.0.0.1` only ([below](#grafana)). | 384 MB |
 | `pg-monitor-role` | Runs once each time the profile comes up and exits: it makes `orbit_monitor` and sets its password. | 64 MB |
-| `loki` | Keeps the log lines Alloy sends, in the `loki-data` volume ([Logs](#logs)). | 512 MB |
+| `loki` | Keeps the log lines Alloy sends, in the `loki-data` volume ([Logs](#logs)). | 1 GB |
 | `alloy` | Reads this project's container logs from `/var/lib/docker/containers`, mounted read-only, and sends them to Loki. | 256 MB |
 
 **What it costs.** Measured on a test stack (postgres and one apiserver idle, no runners, no traffic) with the whole profile
@@ -389,7 +383,7 @@ up for about 15 minutes. Memory is `docker stats` in MiB; disk is `du -sb` of th
 | `nginx-exporter` | 12.7 | 64 | None |
 | `nats-exporter` | 15.6 | 64 | None |
 | `grafana` | 24.9 | 384 | 50 MiB, fixed (`grafana-data`) |
-| `loki` | 20.9 | 512 | Follows the logs: about 7 MiB a day in, so about 48 MiB for 7 days if Loki compressed nothing, and about 5 MiB at the 10x gzip measured on these logs (estimate; see below). Under 1 MiB on an idle stack |
+| `loki` | 20.9 | 1024 | Follows the logs: about 7 MiB a day in, so about 48 MiB for 7 days if Loki compressed nothing, and about 5 MiB at the 10x gzip measured on these logs (estimate; see below). Under 1 MiB on an idle stack |
 | `alloy` | 21.6 | 256 | Under 1 MiB (`alloy-data`) |
 | `pg-monitor-role` | 0 (exited after it runs) | 64 | None |
 | **Total** | **149.0** | | |
@@ -481,6 +475,7 @@ and the store ones `ORBIT_DRIVE_STORE_QUOTA_BYTES`. No label names an account, a
 | `orbit_sandboxes{state}` | Orbit Cloud sandboxes by state (`resolving` to `purged`; `other` is a state this version does not know). |
 | `orbit_sandbox_reserved{resource}` | What all sandboxes hold together: `cpu` (cores), `memory`, `ephemeral_storage` and `disk` (bytes), `pods` and `attachments`. Orbit keeps no total for them: that is the sandbox namespace's ResourceQuota, which Orbit does not read, so compare this with the quota you set. A sandbox queued for room holds no compute, and its compute is left out. |
 | `orbit_sandbox_account_limit{kind}`, `orbit_sandbox_accounts_at_limit{kind}` | The per-account limit Orbit enforces: the most sandboxes one account may have `kept` (1000, running and stopped together), and how many accounts are at it. An account at the kept limit recycles its oldest stopped sandbox on create (and refuses `SANDBOX_KEPT_LIMIT` only if all 1000 are running or queued). |
+| `orbit_sandbox_recycled_youngest_age_seconds` | Of the stopped sandboxes deleted in the last 24 hours to make room for new ones, how long the most recently stopped one had been stopped. No sample with none deleted. Stopped sandboxes are kept for 30 days when there is room; a low figure says the storage quota is too small. |
 | `orbit_sandbox_queue_length{kind, cause}` | Sandboxes queued for room now, `create` and `wake`, by `cause`: `quota` (the quota refused them), `scheduler` (the quota admitted their Pod, and for 30 seconds no node had room for it) or `behind` (behind an earlier request, with no refusal of their own). A queued create or wake waits until room frees or it is stopped: there is no time limit. |
 | `orbit_sandbox_queue_oldest_wait_seconds` | How long ago the earliest queued request was asked for; 0 with none queued. One that stays above 20 minutes is the sign of too little room: with cause `quota` the quota is too small; with cause `scheduler` the node is fuller than the quota allows for. |
 | `orbit_sandbox_queue_requested{resource}` | What the queued sandboxes ask for together: `cpu` (cores) and `memory` (bytes). |
@@ -806,10 +801,13 @@ runs as `nobody`, with every capability dropped, and the socket belongs to root 
 
 #### Grafana
 
-Grafana shows what Prometheus collects, in eight dashboards that ship in the repository
+Grafana shows what Prometheus collects, in fifteen dashboards that ship in the repository
 (`deploy/monitoring/grafana/dashboards/`) and load by themselves. Prometheus and [Loki](#logs) are its data sources,
 provisioned (`deploy/monitoring/grafana/provisioning/`); none of these can be changed or deleted from Grafana's UI. To change a dashboard,
-edit its file: Grafana picks the change up within a minute.
+edit its file: Grafana picks the change up within a minute. Those in `infrastructure/` (Ceph, Kubernetes, the database, the host and
+the edge) are in Grafana's Infrastructure folder, and those in `orbit/` in its Orbit folder, with the alert rules. Which
+directory goes in which folder is provisioning, which Grafana reads only as it starts:
+`docker compose restart grafana` applies a change to it.
 
 **It is never on the Orbit origin.** Grafana is published as `127.0.0.1:3030` (`GRAFANA_PORT`) and nowhere else, and
 neither the web gateway nor `gateway/nginx.conf` has a location for it. That is on purpose: the web app keeps its login
@@ -848,7 +846,14 @@ docker compose exec grafana grafana cli admin reset-admin-password "$GRAFANA_ADM
 | Edge | The web gateway: whether it is read, requests per second, answers by status class and the 5xx ratio, and its connections; NATS: connections, messages, slow consumers and memory; the database proxy: healthy servers, sessions, traffic and failures; the [image registry](#the-image-registry): whether it is read, requests by method and status, latency, space used and free, and pushed and pulled manifests. The NATS and proxy panels are empty without the [runner link](#runner-link) or the [database proxy](postgres-standby.md#database-proxy), the registry's without a registry target. |
 | Ceph | Health and the active health checks; OSDs up and in; raw and per-pool usage and what each pool can still take; client throughput and operations; OSD apply and commit latency. Empty without a [ceph target](#ceph). |
 | Kubernetes | Are the cluster's metrics targets up and its nodes Ready; Pods by phase and namespace; container restarts; how full each mounted volume claim is; each ResourceQuota against its limit; node conditions; CPU and memory by namespace. Empty without [Kubernetes targets](#kubernetes). |
-| Orbit capacity | How full each limit is ([the capacity gauges](#capacity-metrics)): the managed runner pool by resource, the runners' storage pool and volumes, sandboxes by state and what they hold, the sandbox quota `sandbox-budget` (storage and volume claims used against their hard limits over time) and the sandboxes queued for room, the files and Drive store against its quota, and the Drive accounts near or at their quota. A panel is empty where the deployment has no such limit. |
+| Orbit capacity | How full each limit is ([the capacity gauges](#capacity-metrics)): the managed runner pool by resource, the runners' storage pool and volumes, sandboxes by state and what they hold, the sandbox quota `sandbox-budget` (storage used against its hard limit over time), the volume claims held and the sandboxes queued for room, the files and Drive store against its quota, and the Drive accounts near or at their quota. A panel is empty where the deployment has no such limit. |
+| Orbit Cloud runners | [Managed runners](#managed-runners) on Kubernetes: how many are awake and asleep; what the budget still admits; the CPU and memory they use against what they reserve, together and by runner; how full each awake runner's volume is, and the storage pool. Its budget panels are empty without managed runners, the others without [Kubernetes targets](#kubernetes). |
+| Orbit sandboxes | Why a sandbox waits: every resource of the sandbox quota `sandbox-budget` against its hard limit, and what it still admits; sandboxes by state; the queue by cause, its oldest wait and how requests leave it; the sandbox Pods by node, with what each reserves. It shows reservations, not measured use. Empty without [Kubernetes targets](#kubernetes) or sandboxes. |
+| Orbit Hosted apps | Which hosted apps run and are ready, their CPU, memory and volumes, their quota `service-budget`, and the edge that serves them. The apps' own traffic is not measured. Empty without [Kubernetes targets](#kubernetes). |
+| Orbit Drive | The files and Drive store against its capacity; accounts near their quota; Drive requests by status, latency and route; the direct transfer probe; the object store's throughput, with a [ceph target](#ceph); the plugin that mounts Drive in cloud runners, with [Kubernetes targets](#kubernetes). |
+| Orbit watches | How late [watches](watch-operations.md) are evaluated and delivered; watches and deliveries by state; dead letters by cause; evaluations, attempts, wakes, refusals and repairs an hour. |
+| Orbit wiki | The wiki worker's heartbeat and the System model's state; the model queue; how long calls wait and run; calls by outcome and HTTP status; tokens. |
+| Orbit runner link | Runners connected through the [runner link](#runner-link), disconnects, refused handshakes, round trips and request times; the event queue; heartbeats by answer; hints and NATS reconnects; the apiservers' background loops. The link's own panels are empty without the runner link. |
 
 The runner, session, task and capacity gauges are read from the database by every apiserver, so their panels combine them with
 `max`; counters and histograms that each apiserver keeps for its own requests are combined with `sum`. Query the
@@ -877,9 +882,10 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | Database proxy backend down | HAProxy's `postgres` backend has no healthy server. | 2 min |
 | Gateway, NATS or database proxy metrics unreachable | The `nginx`, `nats` or `db-proxy` target does not answer, or nginx-exporter cannot read the gateway. | 5 min |
 | Internal gateway certificate expires within 14 days | The certificate of the web gateway's [internal TLS listener](../gateway/internal-listener/README.md) ends within 14 days, so its renewal has failed for two weeks. Quiet where the deployment has no such listener. | 1 h |
-| High p95 latency | The p95 of the last 5 minutes is over 2.5 s. The merge routes and provider key checks, which can hold for minutes on request, are left out. | 10 min |
+| High p95 latency | The p95 of the last 5 minutes is over 2.5 s. The merge routes, the provider key checks and the runners' Drive change feed, which hold a request open on purpose, are left out. | 10 min |
 | Work queued with no runner online | Sessions are queued, no runner is `online`, and the gauges could be read. | 10 min |
 | Disk over 85% | A filesystem on any monitored machine (tmpfs, overlay and the like left out) is over 85% full and has less than 50 GiB free, so a very large disk with room to spare does not alert. Each machine and mount point alerts on its own. | 5 min |
+| Cluster database disk below 200 GiB free | A filesystem mounted at `/mnt/develop`, where the k3s server keeps its datastore ([K3s deployment](managed-runner-k3s-xfs-deployment.md)), has less than 200 GiB free. No machine with that mount means no data, which is OK. | 5 min |
 | Base backup older than its interval | The newest base backup is older than `ORBIT_BASE_BACKUP_INTERVAL` plus an hour. | 10 min |
 | WAL archiving failing | `pg_stat_archiver`'s last failure is newer than its last success. | 5 min |
 | Off-host backup mirror failing | A poll's off-host copy failed in the last hour. | at once |
@@ -905,12 +911,12 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | Pod stuck Pending | A Pod has not left `Pending`: it cannot be scheduled, pull its image or attach its volume. | 10 min |
 | Pod failed | A Pod is in the `Failed` phase. It fires until the Pod is deleted. | 5 min |
 | Volume claim over 85% | A mounted PersistentVolumeClaim is over 85% full and has less than 10 GiB free. | 5 min |
-| ResourceQuota over 90% | More than 90% of a resource of a ResourceQuota is used. One alert for each resource. | 15 min |
-| Sandbox storage quota over 80% | The volumes of Orbit Cloud sandboxes request more than 80% of `requests.storage` in the ResourceQuota `sandbox-budget` (namespace `orbit-cloud-sandboxes`). At 100% every new sandbox queues for room. The volumes are thin Ceph RBD images, so a quota can promise more than Ceph holds: read it beside "Ceph pool over 80%" before raising it. | 15 min |
-| Sandbox storage quota over 95% | The same, over 95%. Critical. | 5 min |
-| Sandbox volume claim quota over 80% | More than 80% of `persistentvolumeclaims` in `sandbox-budget` is used. | 15 min |
-| Sandbox volume claim quota over 95% | The same, over 95%. Critical. | 5 min |
-| Sandboxes queued for room over 10 minutes | `orbit_sandbox_queue_oldest_wait_seconds` is over 600: a sandbox create or wake has waited for room for more than 10 minutes. The capacity dashboard's queue panels say how many wait and why. Critical. | 1 min |
+| ResourceQuota over 90% | More than 90% of a resource of a ResourceQuota is used. One alert for each resource. The volume storage of `sandbox-budget` is left out: when it is full, Orbit deletes the sandboxes stopped the longest to make room, which the next two rules watch. | 15 min |
+| Stopped sandboxes deleted within 7 days | `orbit_sandbox_recycled_youngest_age_seconds` is under 7 days: in the last 24 hours a sandbox stopped for less than that was deleted to make room. Raise `requests.storage` of the ResourceQuota `sandbox-budget` (namespace `orbit-cloud-sandboxes`). The volumes are thin Ceph RBD images, so a quota can promise more than Ceph holds: read it beside "Ceph pool over 80%" first. | 5 min |
+| Stopped sandboxes deleted within 3 days | The same, under 3 days. Critical. | 5 min |
+| Sandboxes queued for room over 10 minutes | `orbit_sandbox_queue_oldest_wait_seconds` is over 600: a sandbox create or wake has waited for room for more than 10 minutes. The capacity dashboard's queue panels say how many wait and why. | 1 min |
+| Sandboxes queued for room over 60 minutes | The same, over 3600. Critical. | 1 min |
+| More than 10 sandboxes queued for room | `orbit_sandbox_queue_length` over all causes is over 10. | 15 min |
 | Kubernetes node not ready or under pressure | A node is not `Ready`, or reports `MemoryPressure` or `DiskPressure`. | 5 min |
 | Kubernetes metrics unreachable | A configured kube-state-metrics or kubelet target does not answer. | 5 min |
 | Image registry metrics unreachable | A configured [registry target](#the-image-registry) does not answer. | 5 min |
@@ -926,10 +932,9 @@ apiserver's own checks.
 
 The standby, Ceph, registry and capacity rules treat no data as OK, so a deployment with no such target never raises them: with no
 standby, ceph or registry target, managed runners off, or no store quota set, their gauges are not served and the rule stays quiet. No
-rule compares `orbit_sandbox_reserved` with a total, because Orbit does not know it; the sandbox quota rules read the
-ResourceQuota `sandbox-budget` from kube-state-metrics instead, and with no such quota they stay quiet. The sandbox
-storage and volume claim rules overlap "ResourceQuota over 90%", which covers every quota; they add the early warning
-and the page.
+rule compares `orbit_sandbox_reserved` with a total, because Orbit does not know it; "ResourceQuota over 90%" reads the
+ResourceQuota `sandbox-budget` from kube-state-metrics instead, and with no such quota it stays quiet. It leaves out that quota's
+volume storage, which is full in normal use.
 
 A rule that cannot read Prometheus raises a "DatasourceError" alert of its own, so a broken Prometheus is not silent.
 
@@ -2069,6 +2074,8 @@ window, one turn's tool approvals ring the owner's phone once, and an agent's `n
 - **The wiki's sweeps**: one, every minute, expires the pending wiki operations whose time is up, and one deletes the
   wikis in Trash that are due.
 - **The Feishu purges**: of the inbox's and the outbox's rows settled 7 days ago, and of the expired setup sessions.
+- **DingTalk's connections**: every connected DingTalk app's one Stream connection, and the purge of the inbox's and the outbox's rows
+  settled 7 days ago. The next leader opens the connections again when this one stops.
 
 - **Which one.** The one that holds a PostgreSQL advisory lock, on a connection of its own. Its log says
   `now runs the reaper, the task sweep and the auto-retry sweep`, and it runs every job above. The others ask for the
@@ -3156,6 +3163,74 @@ docker image inspect -f '{{.Id}}' orbit-cloud-runner:local
 docker compose up -d --wait --no-deps --force-recreate apiserver
 docker compose up -d --wait --no-deps --force-recreate docker-channel
 ```
+
+### Stored progress pings after an upgrade
+
+Progress pings have not been stored in `run_event` since 2026-09-18. The ones stored before then are deleted by a
+background sweep in the apiserver (`src/apiserver/src/realtime/run-event-ping-sweep.ts`). An upgrade needs no step of
+its own: the control plane applies migration `2475_run_event_ping_sweep` on start, which creates the sweep's one-row
+state table and reads and writes no row of `run_event`. About one minute after the apiserver starts (`tickMs` is
+60 000), the process that holds the singleton lock begins deleting those old ping rows, once.
+
+**Who has anything to delete.** An install that ran a release from before 2026-09-18 still holds the pings that
+release stored. A newer install finishes in one quick pass: the sweep still walks the heap, finds nothing to delete,
+and records that it is done. After a completed sweep, `scripts/pg-run-event-pings.sh` can still report `noise_rows`
+larger than `sessions_ending_on_a_ping`: each session's highest-seq row stays if it is a ping, a ping that was locked
+when its page was passed stays, a ping kept as the highest-seq row stays even if that session later stores more
+events (the table is walked once), and a `system` row whose payload is not a JSON object is left.
+
+If you upgrade straight from a release of 2026-08-02 to 2026-09-18, let running OpenCode turns finish first. Those
+releases stored OpenCode's bare `step_start`, which the re-delivery guard reads; the sweep deletes it once the
+session has a later row, and an unanswered turn handed out again after that gets the original message instead of the
+continuation.
+
+**What it costs.** The sweep holds the WAL of its own batches to about 250 MB an hour, so the archive and any replica
+see that much from the sweep itself. That pace is `walBytesPerHour` 250 000 000 in `run-event-ping-sweep.ts`
+(`pagesPerBatch` is 256, `minPauseMs` is 250, and `tickMs` is 60 000). A million pings take about 1.5 hours: that
+duration is from the rehearsal at this pace, which deleted 680,880 rows an hour. The autovacuum that follows the
+deletes (heap pruning, and the entries leaving `run_event_pkey`, `run_event_session_id_seq_key` and
+`run_event_turn_id_idx`) writes about 0.70 to 0.91 byte for each byte the sweep writes, in bursts the pace does not
+control. Sweep and vacuum together write about 0.54 to 0.60 GB per million pings.
+
+**On disk.** The table file does not shrink. Postgres keeps the freed space and reuses it.
+
+**How to see progress.** The apiserver logs these lines (Nest prefixes them with `[RunEventPingSweep]`). `P`, `M`,
+`N`, `X` and the timestamp are filled in from the sweep's state:
+
+```text
+off (ORBIT_RUN_EVENT_PING_SWEEP=off): stored progress pings stay in run_event
+ORBIT_RUN_EVENT_PING_SWEEP="false" is none of on, off: the sweep is off
+off: stored progress pings stay in run_event
+on: not started yet; the process that runs the singleton sweeps starts it
+resuming at page P of M (N row(s) deleted, X MB of WAL so far)
+page P of M done: N row(s) deleted, X MB of WAL
+complete since TIMESTAMP: M page(s) scanned, N row(s) deleted, X MB of WAL
+failed, and the next try goes on from the saved page: ERROR
+```
+
+The off line names the container variable `ORBIT_RUN_EVENT_PING_SWEEP`. On the host you set
+`ORBIT_RUN_EVENT_PING_SWEEP_MODE` in `.env`. The first-start line is
+`on: not started yet; the process that runs the singleton sweeps starts it`. A progress line is written every five
+minutes while a pass is running.
+
+To count remaining pings, run the read-only measurement from this checkout (it talks to the `orbit-postgres`
+container by default):
+
+```bash
+scripts/pg-run-event-pings.sh
+```
+
+**How to turn it off.** Set `ORBIT_RUN_EVENT_PING_SWEEP_MODE=off` in `.env` and recreate the apiserver so Compose
+passes the new value:
+
+```bash
+docker compose up -d apiserver
+```
+
+`docker-compose.override.yml` ([Several apiservers](#several-apiservers)) is the other documented way to set an
+apiserver environment value. Turning the sweep off does not undo deletes already committed. Turning it back on
+resumes from the saved page. A value that is neither `on` nor `off` is read as off, and the apiserver logs the
+warning quoted above.
 
 ### The runner protocol switch
 

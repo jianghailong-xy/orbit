@@ -11,6 +11,7 @@ import {
 import { DONE_REQUEST_KIND, readDoneState } from './project-done-request';
 import { COORDINATOR_PAUSE_SELECT, conversationIsPaused } from './coordinator-evidence-queue';
 import { openItemOwed, conversationIsOver } from './project-open-item';
+import { readSealedUncoveredStagedTasks } from './uncovered-staged-tasks';
 import type { DoneRequest } from '@orbit/shared';
 
 /**
@@ -32,11 +33,17 @@ import type { DoneRequest } from '@orbit/shared';
  *   * a landing or merge into the upstream is queued or running (`LANDING_IN_FLIGHT`) — nothing is
  *     said to anybody. The platform is still moving the work, and the job's own result re-derives
  *     the same fact once it ends (`integrationJobResult` → `deliverProjectFactsAfterCommit`).
- *   * every criterion met, every task settled, no open item, nothing landing — and DONE still
- *     withheld (`LOOKS_FINISHED`) — the fact is DELIVERED to the project's standing coordinator
- *     conversation, with every criterion's landing reason, asking it to choose: request done
- *     (`project_request_done`), or go and do the work. No new wake event: it is
- *     `PROJECT_TASKS_SETTLED`, spent on the conversation rather than on a judgment.
+ *   * a sealed-policy project (`ProjectLandingPolicy.confirmedAt !== null`,
+ *     `deliveryMode !== 'AGENT_PUSH'`) still has uncovered staged work (`LANDING_OWED`) — nothing is
+ *     said as looks-finished and no judgment opens. Landing through a candidate is owed (driven by
+ *     `LANDING_WORK_READY`), so the project does not look finished and does not escalate an unasked
+ *     "Record as done…" card to the owner.
+ *   * every criterion met, every task settled, no open item, nothing landing, and no uncovered
+ *     staged work owed under a sealed policy — and DONE still withheld (`LOOKS_FINISHED`) — the
+ *     fact is DELIVERED to the project's standing coordinator conversation, with every criterion's
+ *     landing reason, asking it to choose: request done (`project_request_done`), or go and do the
+ *     work. No new wake event: it is `PROJECT_TASKS_SETTLED`, spent on the conversation rather than
+ *     on a judgment.
  *   * anything else — the judgment, as before.
  *
  * And then the owner: a coordinator that neither asks nor makes the project move within the
@@ -53,8 +60,13 @@ export const LOOKS_FINISHED_DELIVERY = 'PROJECT_TASKS_SETTLED' satisfies Coordin
 export type ProjectFinish =
   /** A landing or a merge into the upstream is queued or running: the work is still moving. */
   | { state: 'LANDING_IN_FLIGHT' }
-  /** Every criterion met, nothing running or queued, no open item, nothing landing — and the
-   *  projection still withholds DONE. Carries the reading it was decided on. */
+  /** A sealed-policy project (`confirmedAt !== null`, `deliveryMode !== 'AGENT_PUSH'`) has settled
+   *  with uncovered staged commits awaiting a landing candidate: not looks-finished, and not
+   *  escalated as `RECORD_AS_DONE`. */
+  | { state: 'LANDING_OWED' }
+  /** Every criterion met, nothing running or queued, no open item, nothing landing, no uncovered
+   *  staged work owed under a sealed policy — and the projection still withholds DONE. Carries the
+   *  reading it was decided on. */
   | { state: 'LOOKS_FINISHED'; reading: DerivedProjectDoneReading }
   /** Anything else: work still open, an open item, a criterion not met, DONE, CANCELLED, gone. */
   | { state: 'NOT_FINISHED' };
@@ -111,9 +123,10 @@ export async function landingDeferred(
   return row?.deferred === true;
 }
 
-/** The delegates the guardrail reads: the projection's, and the four rows it asks before it. */
+/** The delegates the guardrail reads: the projection's, and the rows it asks before it. */
 type FinishClient = Parameters<typeof readDerivedProjectDoneReading>[0]
-  & Pick<PrismaService, 'projectTaskStatusCount' | '$queryRaw'>;
+  & Pick<PrismaService, 'projectTaskStatusCount' | '$queryRaw'>
+  & Partial<Pick<PrismaService, 'projectLandingPolicy'>>;
 
 /**
  * Whether this project looks finished while Orbit cannot record it done.
@@ -176,6 +189,11 @@ export async function readProjectFinish(
   // refuses (`NO_CRITERIA_STATED`).
   if (derived.criteria.length === 0) return { state: 'NOT_FINISHED' };
   if (!derived.criteria.every((criterion) => criterion.satisfied)) return { state: 'NOT_FINISHED' };
+  // Sealed-policy projects land through candidates rather than v1 promotion: while uncovered staged
+  // work remains, landing is owed — not a looks-finished gap for the owner to record done.
+  if ((await readSealedUncoveredStagedTasks(prisma, projectId)).length > 0) {
+    return { state: 'LANDING_OWED' };
+  }
   return { state: 'LOOKS_FINISHED', reading };
 }
 

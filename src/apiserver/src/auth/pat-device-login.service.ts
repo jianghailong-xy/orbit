@@ -100,11 +100,12 @@ export class PatDeviceLoginService {
     });
     if (claimed.count === 0) return { status: 'delivered' as const };
     try {
-      const token = await this.pats.issue(row.decidedById!, {
+      const token = await this.pats.issue(row.accountId ?? row.decidedById!, {
         name: row.name,
         scopes: row.scopes,
         expiresInDays: row.expiresInDays,
         createdVia: 'CLI_DEVICE',
+        createdById: row.decidedById!,
       });
       return { status, ...token };
     } catch (error) {
@@ -115,9 +116,9 @@ export class PatDeviceLoginService {
 
   /**
    * The approval page's read of one request: what the CLI asked for, where it stands, and whether
-   * `userId` already has a live token of that name — which approving would be refused for.
+   * `accountId`, the account they are acting in, already has a live token of that name — which approving would be refused for.
    */
-  async lookup(userId: string, userCode: string) {
+  async lookup(userId: string, userCode: string, accountId = userId) {
     this.throttle(userId);
     const row = await this.open(userId, userCode);
     return {
@@ -129,24 +130,24 @@ export class PatDeviceLoginService {
       status: row.status,
       createdAt: row.createdAt,
       expiresAt: row.expiresAt,
-      nameInUse: await this.pats.nameHeld(userId, row.name),
+      nameInUse: await this.pats.nameHeld(accountId, row.name),
     };
   }
 
   /**
-   * Approve a request as `userId`, whose token it becomes when the CLI collects it. Refused, with the
+   * Approve a request as `userId`, whose token it becomes, in `accountId`'s account, when the CLI collects it. Refused, with the
    * 409 issuing would answer, when the token could not be issued to them now. Approving one already
    * approved by them answers it as it stands.
    */
-  async approve(userId: string, userCode: string) {
+  async approve(userId: string, userCode: string, accountId = userId) {
     this.throttle(userId);
     const row = await this.open(userId, userCode);
     if (row.status === 'PENDING') {
-      await this.pats.assertIssuable(userId, row.name);
+      await this.pats.assertIssuable(accountId, row.name);
       const now = new Date();
       const decided = await this.prisma.patDeviceLogin.updateMany({
         where: { id: row.id, status: 'PENDING', expiresAt: { gt: now } },
-        data: { status: 'APPROVED', decidedById: userId, decidedAt: now },
+        data: { status: 'APPROVED', decidedById: userId, accountId, decidedAt: now },
       });
       if (decided.count === 1) return { status: 'APPROVED', name: row.name };
       return this.decidedAlready(userId, await this.open(userId, userCode), 'APPROVED');

@@ -7,18 +7,20 @@ import { sanitizeRunnerRepoHealth } from '../common/runner-repo-health';
 import { sanitizeRunnerSelfUpdate } from '../common/runner-self-update';
 import { sanitizeRuntimeDefaultModels } from '../common/runtime-model';
 import { sessionHeldSql } from '../common/session-release';
+import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
 import { PREPARED_STATEMENT } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { sanitizePlanUsageAccounts } from '../providers/plan-usage-accounts';
 import { countCodexResetSnapshotWrite } from '../runners/codex-reset-metrics';
 import { RUNNER_SILENT_AFTER_MS } from '../runners/runner-presence';
 import { resourcesAfterBeatSql } from '../runners/runner-resources';
+import { OWES_SIGN_OUT_SQL } from '../runners/team-logins';
 import { storableBranchSha } from '../tasks/owner-confirmation-review';
 import { mergeHeartbeatPlanUsage } from './codex-reset-plan-usage';
 import { runnerLinkHintsOf, runnerLinkHintsSql, type RunnerLinkHintColumns, type RunnerLinkHints } from './runner-link-hints';
 import { stripNul } from './strip-nul';
 import { RUNNER_JOB_STATES_SQL } from '../projects/in-flight-job-states';
-import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
+import { jobCheckoutSql } from '../projects/integration-job-runners';
 import { machineDriftSql, primaryAutoMachineSql } from '../workspaces/workspace-machine';
 
 /**
@@ -115,6 +117,7 @@ export const HEARTBEAT_FACTS = {
   conditionSamples: 'DELIVERY',
   repos: 'REPORT',
   runsAsRoot: 'REPORT',
+  hostTools: 'REPORT',
   reposRoot: 'REPORT',
   selfUpdate: 'REPORT',
   managedWorkload: 'DELIVERY',
@@ -135,7 +138,7 @@ export const HEADERS_FACT = '@headers';
 /** The kinds the runner row is written from; unchanged, a full reconcile leaves the row as it is (item 4 of O1). */
 export const RUNNER_ROW_FACTS: readonly string[] = [
   'status', 'version', 'leaseOwner', 'draining', 'commands', 'skills', 'modelCatalog', 'engines', 'runtimeDefaultModels',
-  'repos', 'runsAsRoot', 'reposRoot', 'selfUpdate', 'managedWorkload', 'browser', HEADERS_FACT,
+  'repos', 'runsAsRoot', 'hostTools', 'reposRoot', 'selfUpdate', 'managedWorkload', 'browser', HEADERS_FACT,
 ];
 
 /**
@@ -232,15 +235,18 @@ export const HEARTBEAT_DELIVERIES = {
     writers: [
       'workspaces/workspaces.service.ts#create', 'workspaces/workspaces.service.ts#update', 'workspaces/workspaces.service.ts#remove',
       'workspaces/workspace-machines.service.ts#attach', 'workspaces/workspace-machines.service.ts#patch', 'workspaces/workspace-machines.service.ts#detach',
-      'sessions/sessions.service.ts#createInNewWorkspace',
+      'sessions/sessions.service.ts#createInNewWorkspace', 'runners/added-runners.service.ts#takeBack',
+      'accounts/accounts.service.ts#removeMember', 'accounts/accounts.service.ts#leave',
     ],
   },
   repoCleanupRequest: { how: 'MARKED', writers: ['workspaces/workspaces.service.ts#requestRepoCleanup'], pending: 'a clean-up pending' },
+  worktreeReclaimRequest: { how: 'MARKED', writers: ['runners/runners.service.ts#requestWorktreeReclaim'], pending: 'a worktree reclaim pending' },
   cloneRequests: {
     how: 'MARKED',
     writers: ['sessions/sessions.service.ts#createInNewWorkspace', 'github/github-workspace.service.ts#retryClone',
       'workspaces/workspaces.service.ts#create', 'workspaces/workspace-machines.service.ts#attach', 'workspaces/workspace-machines.service.ts#patch',
-      'workspaces/workspace-machines.service.ts#retry', 'workspaces/workspace-machines.service.ts#detach'],
+      'workspaces/workspace-machines.service.ts#retry', 'workspaces/workspace-machines.service.ts#detach',
+      'runners/added-runners.service.ts#takeBack', 'accounts/accounts.service.ts#removeMember', 'accounts/accounts.service.ts#leave'],
     pending: 'a GitHub workspace of the runner PENDING or CLONING: every full answer lists it until a report ends its clone',
   },
   sessionMoveRequests: {
@@ -273,7 +279,14 @@ export const HEARTBEAT_DELIVERIES = {
   },
   postponeSelfUpdateUntil: { how: 'MARKED', writers: ['runners/runners.service.ts#postponeSelfUpdate'], pending: 'until a beat claims it' },
   selfUpdateNow: { how: 'MARKED', writers: ['runners/runners.service.ts#updateSelfNow'], pending: 'until a beat claims it' },
-  clearBrowserProfile: { how: 'MARKED', writers: ['managed-runners/browser-state.ts#clear'], pending: 'until a beat claims it' },
+  clearBrowserProfile: {
+    how: 'MARKED',
+    writers: [
+      'managed-runners/browser-state.ts#clear', 'runners/runners.service.ts#assignMachine', 'accounts/accounts.service.ts#changeRole',
+      'accounts/accounts.service.ts#removeMember', 'accounts/accounts.service.ts#leave',
+    ],
+    pending: 'until a beat claims it',
+  },
   openBrowser: { how: 'MARKED', writers: ['managed-runners/browser-state.ts#open'], pending: 'until a beat claims it' },
   codexRateLimitResetRequest: {
     how: 'MARKED',
@@ -289,7 +302,7 @@ export const HEARTBEAT_DELIVERIES = {
       'projects/project-integration-job.ts#queueLandTask', 'projects/project-integration-job.ts#queuePromotionJob',
       'runner-api/runner-api.controller.ts#integrationJobRelease', 'queue/dispatch-pause.service.ts#wake',
     ],
-    pending: 'a job of the runner queued or running: every beat may claim it, hand it out again or take it over',
+    pending: 'a job the runner may run queued, or one of its own or that it holds running: every beat may claim it, hand it out again or take it over',
   },
   wikiRepoOps: {
     how: 'MARKED',
@@ -557,9 +570,10 @@ export async function readLinkBeat(prisma: Pick<PrismaService, '$queryRaw'>, inp
              r."version" AS "runnerVersion",
              COALESCE(u."preferences"->'acceptBetaUpdates' = 'true'::jsonb, false) AS "acceptBetaUpdates",
              prev."queued_subagent_run_ids" AS "prevQueuedSubagentRunIds",
-             ${credentialHeld} AS "credentialHeld", u."disabled_at" IS NOT NULL AS "ownerDisabled",
+             ${credentialHeld} AS "credentialHeld", (o."closed_at" IS NOT NULL OR u."disabled_at" IS NOT NULL) AS "ownerDisabled",
              EXISTS (SELECT 1 FROM "managed_runner" m WHERE m."runner_id" = r."id") AS "managed", ${landingNamed} AS "landingNamed"
-        FROM "runner" r JOIN "user" u ON u."id" = r."owner_id"
+        FROM "runner" r LEFT JOIN "user" u ON u."id" = r."owner_id"
+        LEFT JOIN "account" o ON o."id" = r."owner_id"
         LEFT JOIN "runner_presence" prev ON prev."runner_id" = r."id"
        WHERE r."id" = ${input.runnerId}::uuid AND r."owner_id" = ${input.ownerId}::uuid
     ),
@@ -962,7 +976,9 @@ const MAX_DIRECTORY_PROBES = 200;
  * directory and no address of its own. Two UPDATEs of the same readings, chained in lock order: this runner's live
  * workspaces (rank 15), then this runner's active machine rows of those workspaces (rank 18,
  * docs/workspace-machines-design.md §3.3), so the legacy columns and the machine row they mirror agree after the
- * statement. `ids` is the probed workspace ids, for the drift check the statement carries.
+ * statement. The checkout's git remotes have no legacy column: only the machine row keeps them
+ * (migration 2319_source_remote_missing_and_machine_remotes). `ids` is the probed workspace ids, for the drift check
+ * the statement carries.
  */
 function directoryProbesSql(runnerId: string, probes: readonly unknown[]): {
   workspaces: (after: Prisma.Sql) => Prisma.Sql;
@@ -1078,7 +1094,8 @@ function diskBytes(value: unknown): string | null {
 /**
  * What a full reconcile left in flight that a beat renews, settles, redelivers or claims — one statement, read after the
  * reconcile: a merge or commit pending on a session of the runner (whichever process holds it), a Codex reset of the
- * runner still active, an integration job or a repository operation of its workspaces queued or running, a GitHub
+ * runner still active, an integration job it may run queued (projects/integration-job-runners.ts) or one of its own or
+ * that it holds running, a repository operation of its workspaces queued or running, a GitHub
  * workspace's clone PENDING or CLONING, a remote
  * SubAgent run it is the target of still RUNNING, a relay slot of its own in flight. Any of them keeps the runner reconciling in full on every beat, as it would over HTTPS.
  */
@@ -1096,9 +1113,11 @@ export async function readLinkReconcilePending(prisma: Pick<PrismaService, '$que
       )
       OR EXISTS (
         SELECT 1 FROM "project_integration_job" j
-          JOIN "session" s ON s."id" = j."session_id"
-          JOIN "workspace_machine" m ON m."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`s`)}
-         WHERE m."runner_id" = ${runnerId}::uuid AND j."state" IN ${RUNNER_JOB_STATES_SQL}
+          JOIN "project_codebase" cb ON cb."id" = j."codebase_id"
+          LEFT JOIN "session" s ON s."id" = j."session_id"
+         CROSS JOIN LATERAL ${jobCheckoutSql(Prisma.sql`${runnerId}::uuid`, 'j', 'cb', 's')} checkout
+         WHERE j."state" IN ${RUNNER_JOB_STATES_SQL}
+           AND (checkout."own" OR j."state" = 'QUEUED' OR j."runner_id" = ${runnerId}::uuid)
       )
       OR EXISTS (
         SELECT 1 FROM "owner_request_secret" g
@@ -1140,6 +1159,7 @@ export async function readLinkReconcilePending(prisma: Pick<PrismaService, '$que
            AND (r."login_status" IN ('pending', 'awaiting_code', 'awaiting_approval', 'cancelling')
              OR r."install_status" IN ('pending', 'installing')
              OR r."codex_account_remove_status" = 'pending'
+             OR ${OWES_SIGN_OUT_SQL}
              OR r."claude_account_swap_status" = 'pending'
              OR r."repo_cleanup_status" = 'pending'
              OR r."claude_history_status" IN ('pending', 'scanning')
@@ -1179,6 +1199,7 @@ export function heartbeatAnswerHandsOut(answer: RunnerHeartbeatResponse): boolea
     || answer.claudeAccountSwapRequest !== undefined
     || answer.installRequest !== undefined
     || answer.repoCleanupRequest !== undefined
+    || answer.worktreeReclaimRequest !== undefined
     || answer.claudeHistoryRequest !== undefined
     || answer.dirProbeRequest !== undefined
     || answer.guideProbeRequest !== undefined

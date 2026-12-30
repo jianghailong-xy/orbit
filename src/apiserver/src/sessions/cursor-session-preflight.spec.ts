@@ -5,7 +5,7 @@ import { AgentProvider, PermissionMode } from '@orbit/shared';
 import { RunStatus } from '@orbit/shared';
 import { isReleasedStatus } from '../common/session-release';
 import { CURSOR_RUNNER_UPGRADE_ERROR } from '../runner-api/runner-provider-support';
-import { MOVE_REFUSAL, sessionMoveVerdict } from './session-move';
+import { sessionMoveVerdict } from './session-move';
 import { SessionsService } from './sessions.service';
 
 // Cursor CLI at the session doors (project P1): a session is created, resumed and reconfigured on Cursor
@@ -39,7 +39,7 @@ function fixture(options: {
     startedAt: new Date(), status: options.status ?? RunStatus.FAILED,
     // A terminal row carries its release column (session_release_fact_chk).
     ...(isReleasedStatus(options.status ?? RunStatus.FAILED) ? { finishedAt: new Date() } : {}),
-    assignedRunnerId: runner.id, assignedRunner: runner, owner: { preferences: {} },
+    assignedRunnerId: runner.id, assignedRunner: runner, owner: { user: { preferences: {} } },
     workspace: null, cancelRequestedAt: null, completedAt: null, archivedAt: null,
     deletedAt: null, mergeStatus: null, commitStatus: null,
   };
@@ -181,13 +181,12 @@ test('P1 cursor preflight: resume and reconfiguration refuse a runner that withd
   }
 });
 
-test('P1 cursor preflight: a Cursor CLI session does not move to another workspace', () => {
+test('P1 cursor preflight: a released Cursor CLI session can move to another workspace', () => {
   const verdict = sessionMoveVerdict({
-    status: RunStatus.SUCCEEDED, deletedAt: null, completedAt: new Date(), importSourceCwd: null, taskId: null,
+    status: RunStatus.SUCCEEDED, deletedAt: null, finishedAt: new Date(), importSourceCwd: null, taskId: null,
     dispatchOrigin: 'USER', cancelRequestedAt: null, engineTurnActive: false,
     runningBgShells: [], runningBgJobs: [], runningSubagents: [], mergeStatus: null, commitStatus: null,
     retryAt: null, runtime: AgentProvider.CURSOR,
   } as never);
-  assert.deepEqual(verdict, { reason: "Moving Cursor CLI sessions isn't supported yet.", needsEnd: false });
-  assert.notEqual(verdict.reason, MOVE_REFUSAL.ENGINE_UNKNOWN);
+  assert.deepEqual(verdict, { reason: null, needsEnd: false });
 });

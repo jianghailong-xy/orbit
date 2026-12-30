@@ -15,6 +15,10 @@ public struct TranscriptState: Equatable, Sendable, Codable {
     public var items: [TranscriptItem] = []
     public var pendingApprovals: [PendingApproval] = []
     public var background: [BackgroundProc] = []
+    /// What the Background processes list, its folded row and the pill draw: `background` without the
+    /// SubAgent runs, which the Agents row lists. Those rows stay in `background` because a run's end
+    /// there is what re-reads the runs (`SubagentRuns.signature`).
+    public var backgroundProcesses: [BackgroundProc] { background.filter { $0.kind != "subagent" } }
     /// Messages sent while a turn was already in flight. Held OUT of `items` — which is still
     /// growing with the running turn's output — and rendered after the transcript, so a mid-turn
     /// send isn't sandwiched into the middle of the streaming reply. Moved into `items` (as a real
@@ -103,6 +107,9 @@ public struct TranscriptState: Equatable, Sendable, Codable {
     /// Every `turn_end` in the window: where the turns the window's messages opened stopped working
     /// (`TurnHead.lines`).
     public var turnEnds: [TurnEndMark] = []
+    /// Server-projected timeline markers merged across loaded pages (`tail`, `loadOlder`,
+    /// `loadNewer`, `?around=`), kept in canonical `TimelineMarker.compare` order.
+    public var markers: [TimelineMarker] = []
     /// Sequence number and timestamp of each `.authError` card by item id, kept beside `items` so
     /// older disk snapshots of `TranscriptItem.authError` rehydrate unchanged.
     public var authErrorMeta: [String: AuthErrorMeta] = [:]
@@ -147,7 +154,7 @@ public struct TranscriptState: Equatable, Sendable, Codable {
             switch items[idx] {
             case .autoRetry(let n):
                 if n.seq > firstEndAfterUser { return true }
-            case .authError(let id, _):
+            case .authError(let id, _, _):
                 if let seq = authErrorMeta[id]?.seq, seq > 0 {
                     if seq > firstEndAfterUser { return true }
                 } else if idx > typedIndex + 1 || turnEnds.filter({ $0.seq > floor }).count >= 2 {
@@ -193,7 +200,7 @@ public struct TranscriptState: Equatable, Sendable, Codable {
                 return true
             case .autoRetry(let notice):
                 if !notice.stale { return true }
-            case .error(_, let message):
+            case .error(_, let message, _):
                 if DshRuntime.repair(message) != nil || EngineAuth.antigravityRepair(message) != nil {
                     return true
                 }
@@ -207,7 +214,7 @@ public struct TranscriptState: Equatable, Sendable, Codable {
     // Tolerant decode so snapshots written before `queued` (or the history-window cursor) existed
     // still rehydrate (the keys just default) instead of discarding the whole cached session; the
     // other fields keep their prior strictness. `encode(to:)` stays synthesized from these keys.
-    enum CodingKeys: String, CodingKey { case items, pendingApprovals, background, queued, accepted, unreadSteers, status, maxSeq, oldestSeq, hasMoreOlder, contextTokens, contextWindow, agentTurnId, agentTurnStartedAt, subagentItems, taskProgress, promptSuggestion, turnEnds, authErrorMeta, imageSizes }
+    enum CodingKeys: String, CodingKey { case items, pendingApprovals, background, queued, accepted, unreadSteers, status, maxSeq, oldestSeq, hasMoreOlder, contextTokens, contextWindow, agentTurnId, agentTurnStartedAt, subagentItems, taskProgress, promptSuggestion, turnEnds, markers, authErrorMeta, imageSizes }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         items = try c.decode([TranscriptItem].self, forKey: .items)
@@ -228,6 +235,7 @@ public struct TranscriptState: Equatable, Sendable, Codable {
         agentTurnId = (try? c.decodeIfPresent(String.self, forKey: .agentTurnId)) ?? nil
         agentTurnStartedAt = (try? c.decodeIfPresent(String.self, forKey: .agentTurnStartedAt)) ?? nil
         turnEnds = (try? c.decodeIfPresent([TurnEndMark].self, forKey: .turnEnds)) ?? []
+        markers = (try? c.decodeIfPresent([TimelineMarker].self, forKey: .markers)) ?? []
         authErrorMeta = (try? c.decodeIfPresent([String: AuthErrorMeta].self, forKey: .authErrorMeta)) ?? [:]
         imageSizes = (try? c.decodeIfPresent([String: ImageSize].self, forKey: .imageSizes)) ?? [:]
     }
@@ -502,7 +510,7 @@ public struct TranscriptReducer: Sendable, Codable {
         case .translation:    applyTranslation(ev)
         case .userDelivery:   applyUserDelivery(ev)
         case .interrupt:      appendInterrupt(seq: ev.seq, runnerRestart: Self.cutByRunnerRestart(ev),
-                                              runnerUpdate: Self.cutByRunnerUpdate(ev))
+                                              runnerUpdate: Self.cutByRunnerUpdate(ev), ts: ev.ts)
         case .error:          appendError(ev)
         case .approvalRequest:  upsertApproval(ev)
         case .approvalResolved: resolveApproval(ev)
@@ -528,24 +536,23 @@ public struct TranscriptReducer: Sendable, Codable {
                 if legacy {
                     let previous = legacyWithheld
                     let count = (previous?.count ?? 0) + 1
-                    let message = count == 1
-                        ? "Orbit held back the diff of 1 file while it checked this runner for a removed secret. No secret was found in it."
-                        : "Orbit held back the diffs of \(count) files while it checked this runner for a removed secret. No secret was found in them."
-                    if previous != nil, let last = state.items.last, case .notice(let id, _, _) = last {
-                        state.items[state.items.count - 1] = .notice(id: id, message: message, accountSwitch: false)
+                    let message = OrbitL10n(.en).t(OrbitL10n.Sessions.transcriptDiffsWithheld, ["count": .number(count)])
+                    if previous != nil, let last = state.items.last, case .notice(let id, _, _, let prevTs) = last {
+                        state.items[state.items.count - 1] = .notice(id: id, message: message, accountSwitch: false, ts: ev.ts ?? prevTs)
                     } else {
-                        state.items.append(.notice(id: nextID(), message: message, accountSwitch: false))
+                        state.items.append(.notice(id: nextID(), message: message, accountSwitch: false, ts: ev.ts))
                     }
                     legacyWithheld = (count, ev.turnId)
                 } else {
                     state.items.append(.notice(id: nextID(), message: notice,
-                                               accountSwitch: str(ev, "noticeKind") == "pool-member-switched"))
+                                               accountSwitch: str(ev, "noticeKind") == "pool-member-switched",
+                                               ts: ev.ts))
                 }
             } else if let diagnostic = recoverableDiagnostic(ev) {
                 // Current runners attach impact metadata to known startup/auxiliary failures. Keep
                 // a recoverable diagnostic as a calm row of its own kind on native too; an
                 // unclassified stderr line still follows appendEngineStderr and remains an error.
-                appendDiagnostic(diagnostic)
+                appendDiagnostic(diagnostic, ts: ev.ts)
                 lastStderr = nil
                 lastToolFailure = nil
             } else {
@@ -605,7 +612,7 @@ public struct TranscriptReducer: Sendable, Codable {
                 ["recoverable", "degraded", "warning", "warn", "non-fatal", "nonfatal"].contains(impact) else {
             return nil
         }
-        let phase = string("phase").map { $0 == "startup" ? "Startup" : $0 }
+        let phase = string("phase").map { $0 == "startup" ? OrbitL10n(.en).t(OrbitL10n.Sessions.transcriptDiagnosticStartup) : $0 }
         let component = string("component")
         let code = string("code")
         let label = [phase, component, code].compactMap { $0 }.joined(separator: " · ")
@@ -619,7 +626,7 @@ public struct TranscriptReducer: Sendable, Codable {
     /// A recoverable diagnostic's `.diagnostic` row. A repeat bumps the first row's count instead of
     /// taking a row of its own, as a repeated stderr line does (web parity: `structuredDiagnostic`).
     private mutating func appendDiagnostic(_ diagnostic: (label: String, message: String, key: String,
-                                                         component: String?, code: String?)) {
+                                                         component: String?, code: String?), ts: String? = nil) {
         if let id = diagnosticSeen[diagnostic.key],
            let i = state.items.firstIndex(where: { $0.id == id }),
            case .diagnostic(var row) = state.items[i] {
@@ -633,7 +640,8 @@ public struct TranscriptReducer: Sendable, Codable {
                                                         text: EngineStderr.logText(diagnostic.message),
                                                         message: diagnostic.message,
                                                         component: diagnostic.component,
-                                                        code: diagnostic.code)))
+                                                        code: diagnostic.code,
+                                                        ts: ts)))
     }
 
     /// Drop the loaded transcript window so a tail page can re-seed it from scratch — the reducer
@@ -708,6 +716,7 @@ public struct TranscriptReducer: Sendable, Codable {
         lastToolFailure = nil
         state.subagentItems = [:]
         state.turnEnds = []
+        state.markers = []
     }
 
     /// Fold the tail-first initial page (the newest N persisted events) and record whether older
@@ -727,6 +736,14 @@ public struct TranscriptReducer: Sendable, Codable {
         }
         if let high = bounds?.high, high > state.maxSeq { state.maxSeq = high }
         state.hasMoreOlder = page.hasMore && bounds != nil
+        state.markers = TimelineMarker.merge([], with: page.markers, canPageOlder: state.hasMoreOlder)
+    }
+
+    /// Take in markers read again for the loaded window, leaving its events alone: a card recorded
+    /// after its page was read has its marker on no page the window holds.
+    public mutating func adoptMarkers(_ markers: [TimelineMarker]) {
+        state.markers = TimelineMarker.merge(state.markers, with: markers, canPageOlder: state.hasMoreOlder,
+                                             minSeq: state.hasMoreOlder ? state.oldestSeq : nil)
     }
 
     /// Make the page around one record the whole window — a link to that record (`SessionRecordLink`).
@@ -743,7 +760,8 @@ public struct TranscriptReducer: Sendable, Codable {
     public mutating func applyRecordPage(_ page: EventPage) {
         let status = state.status
         resetForResync()
-        applyTailPage(EventPage(events: page.events, hasMore: page.before != nil))
+        applyTailPage(EventPage(events: page.events, markers: page.markers, hasMore: page.before != nil,
+                                before: page.before, after: page.after, anchor: page.anchor))
         state.status = status
     }
 
@@ -755,6 +773,10 @@ public struct TranscriptReducer: Sendable, Codable {
         for ev in page.events { apply(ev) }
         if let high = Self.persistedPageBounds(page.events)?.high, high > state.maxSeq {
             state.maxSeq = high
+        }
+        if !page.markers.isEmpty {
+            state.markers = TimelineMarker.merge(state.markers, with: page.markers,
+                                                 canPageOlder: state.hasMoreOlder)
         }
     }
 
@@ -778,6 +800,10 @@ public struct TranscriptReducer: Sendable, Codable {
         // refetching the same window forever (web parity: `oldestSeqRef` moves unconditionally).
         if let low = bounds?.low, state.oldestSeq.map({ low < $0 }) ?? true {
             state.oldestSeq = low
+        }
+        if !page.markers.isEmpty {
+            state.markers = TimelineMarker.merge(page.markers, with: state.markers,
+                                                 canPageOlder: state.hasMoreOlder)
         }
         // Only durable events build history (the live-only types fold to side effects discarded
         // below anyway), and pages are disjoint by construction (`before` is exclusive) — but
@@ -912,8 +938,10 @@ public struct TranscriptReducer: Sendable, Codable {
         state.hasMoreOlder = true
         seen = seen.filter { $0 >= newOldest }
         trimSubagentItems(below: newOldest)
-        // A paged-back cut brings its ends back with its messages.
+        // A paged-back cut brings its ends and markers back with its messages.
         state.turnEnds.removeAll { $0.seq < newOldest }
+        state.markers = TimelineMarker.merge(state.markers, with: [],
+                                             canPageOlder: true, minSeq: newOldest)
         return true
     }
 
@@ -944,7 +972,7 @@ public struct TranscriptReducer: Sendable, Codable {
         case .assistant(let b):         seq = b.seq
         case .thinking(let b):          seq = b.seq
         case .toolCall(let c):          seq = c.inputSeq
-        case .interrupt(_, let s, _, _): seq = s
+        case .interrupt(_, let s, _, _, _): seq = s
         case .autoRetry(let n):         seq = n.seq
         case .user, .error, .authError: seq = nil
         case .notice, .diagnostic:      seq = nil
@@ -1467,7 +1495,7 @@ public struct TranscriptReducer: Sendable, Codable {
         }
         if EngineErrors.isApiErrorText(settled) {
             dropOpenAssistant()
-            state.items.append(.error(id: nextID(), message: settled))
+            state.items.append(.error(id: nextID(), message: settled, ts: ts))
             return
         }
         // Already in the owner's language: the translation is the reply, so draw the reply alone.
@@ -1828,7 +1856,7 @@ public struct TranscriptReducer: Sendable, Codable {
             setStatus(.awaitingInput)
             return
         }
-        state.items.append(.error(id: nextID(), message: TurnOutcome.endedWithoutReply))
+        state.items.append(.error(id: nextID(), message: TurnOutcome.endedWithoutReply, ts: ev.ts))
         setStatus(.interrupted)
     }
 
@@ -1996,6 +2024,8 @@ public struct TranscriptReducer: Sendable, Codable {
         // And when somebody outside Orbit sent it — a Feishu group's member (`externalSender`,
         // `ExternalSender.parse`), by the same rule.
         let externalSender = ExternalSender.parse(ev.payload["externalSender"])
+        // And the message a Feishu reply was made to (`repliedTo`, `RepliedTo.parse`), by the same rule.
+        let repliedTo = RepliedTo.parse(ev.payload["repliedTo"])
         // And that Orbit wrote it (`authoredByOrbit`, apiserver runner-api ingest, by the turn's key):
         // a turn no card or line of its own knows is then Orbit's line, never the reader's bubble.
         let echoedByOrbit = ev.payload["authoredByOrbit"] == .bool(true)
@@ -2103,6 +2133,7 @@ public struct TranscriptReducer: Sendable, Codable {
                 b.startedCard = startedCard
                 b.sessionMessage = sessionMessage
                 b.externalSender = externalSender
+                b.repliedTo = repliedTo
                 b.sessionReplies = sessionReplies
                 b.reviewRequest = reviewRequest
                 b.reviewReturn = reviewReturn
@@ -2157,7 +2188,7 @@ public struct TranscriptReducer: Sendable, Codable {
                                 coordinatorDelivery: coordinatorDelivery, taskStart: taskStart,
                                 startedCard: startedCard,
                                 sessionMessage: sessionMessage,
-                                externalSender: externalSender,
+                                externalSender: externalSender, repliedTo: repliedTo,
                                 sessionReplies: sessionReplies,
                                 authoredByOrbit: echoedByOrbit || acceptedHead?.authoredByOrbit == true,
                                 reviewRequest: reviewRequest,
@@ -2176,7 +2207,8 @@ public struct TranscriptReducer: Sendable, Codable {
                                     attachments: atts.isEmpty ? placeholder.attachments : atts, ts: bubble.ts,
                                     clientTurnId: bubble.clientTurnId, turnId: bubble.turnId, pending: false,
                                     note: bubble.note, steer: true, delivery: bubble.delivery,
-                                    withdrawable: bubble.withdrawable, translation: bubble.translation)
+                                    withdrawable: bubble.withdrawable, repliedTo: bubble.repliedTo,
+                                    translation: bubble.translation)
                 if ev.seq > 0 { bubble.seq = ev.seq }
             }
             if let turnId = bubble.turnId { heldAt[turnId] = state.items.count }
@@ -2186,10 +2218,10 @@ public struct TranscriptReducer: Sendable, Codable {
         }
     }
 
-    private mutating func appendInterrupt(seq: Int, runnerRestart: Bool, runnerUpdate: RunnerUpdateCut? = nil) {
+    private mutating func appendInterrupt(seq: Int, runnerRestart: Bool, runnerUpdate: RunnerUpdateCut? = nil, ts: String? = nil) {
         turnAccountedFor = true
         flushStreaming()
-        state.items.append(.interrupt(id: nextID(), seq: seq, runnerRestart: runnerRestart, runnerUpdate: runnerUpdate))
+        state.items.append(.interrupt(id: nextID(), seq: seq, runnerRestart: runnerRestart, runnerUpdate: runnerUpdate, ts: ts))
         state.status = .interrupted
         // A Stop drops still-queued follow-ups server-side — they never get a durable `user` event
         // to reconcile them — so clear the local queue to match (web parity). A runner restart drops
@@ -2208,7 +2240,7 @@ public struct TranscriptReducer: Sendable, Codable {
         case .refusal:
             return
         case .stopped(let sentence):
-            state.items.append(.error(id: nextID(), message: sentence))
+            state.items.append(.error(id: nextID(), message: sentence, ts: ev.ts))
             return
         case .notRegion:
             break
@@ -2229,7 +2261,7 @@ public struct TranscriptReducer: Sendable, Codable {
             appendAutoRetry(msg, variant: .apiError, seq: ev.seq, ts: ev.ts)
             return
         }
-        state.items.append(.error(id: nextID(), message: msg))
+        state.items.append(.error(id: nextID(), message: msg, ts: ev.ts))
     }
 
     /// Surface an engine's stderr as an error row. A runtime's only account of why it failed to come
@@ -2287,8 +2319,8 @@ public struct TranscriptReducer: Sendable, Codable {
            last.continuing,
            !EngineStderr.startsNewLog(line),
            let i = state.items.firstIndex(where: { $0.id == last.id }) {
-            if case .error(_, let message) = state.items[i] {
-                state.items[i] = .error(id: last.id, message: "\(message)\n\(line)")
+            if case .error(_, let message, let prevTs) = state.items[i] {
+                state.items[i] = .error(id: last.id, message: "\(message)\n\(line)", ts: prevTs ?? ev.ts)
                 lastStderr = (id: last.id, seq: ev.seq, continuing: true)
                 return
             }
@@ -2297,14 +2329,16 @@ public struct TranscriptReducer: Sendable, Codable {
         if let seen = stderrSeen[key], let i = state.items.firstIndex(where: { $0.id == seen.id }) {
             let count = seen.count + 1
             stderrSeen[key] = (id: seen.id, line: seen.line, count: count)
-            state.items[i] = .error(id: seen.id, message: "\(seen.line) ×\(count)")
+            let prevTs: String?
+            if case .error(_, _, let existingTs) = state.items[i] { prevTs = existingTs } else { prevTs = nil }
+            state.items[i] = .error(id: seen.id, message: "\(seen.line) ×\(count)", ts: prevTs ?? ev.ts)
             lastStderr = (id: seen.id, seq: ev.seq, continuing: EngineStderr.canStartContinuation(line))
             return
         }
         let id = nextID()
         stderrSeen[key] = (id: id, line: line, count: 1)
         lastStderr = (id: id, seq: ev.seq, continuing: EngineStderr.canStartContinuation(line))
-        state.items.append(.error(id: id, message: line))
+        state.items.append(.error(id: id, message: line, ts: ev.ts))
     }
 
     /// Find the latest still-running top-level call that a stderr failure belongs to. Named failures
@@ -2329,7 +2363,8 @@ public struct TranscriptReducer: Sendable, Codable {
            prev.message == message, prev.variant == variant {
             state.items[state.items.count - 1] = .autoRetry(AutoRetryNotice(
                 id: prev.id, message: message, variant: variant, seq: seq, afterUserMsg: prev.afterUserMsg,
-                ts: ts.flatMap(RelativeTime.parse) ?? prev.ts, times: (prev.times ?? 1) + 1))
+                ts: ts.flatMap(RelativeTime.parse) ?? prev.ts, rawTs: ts ?? prev.rawTs,
+                times: (prev.times ?? 1) + 1))
             return
         }
         markOutageOver()
@@ -2344,7 +2379,7 @@ public struct TranscriptReducer: Sendable, Codable {
         }
         state.items.append(.autoRetry(AutoRetryNotice(id: nextID(), message: message, variant: variant,
                                                       seq: seq, afterUserMsg: afterUserMsg,
-                                                      ts: ts.flatMap(RelativeTime.parse))))
+                                                      ts: ts.flatMap(RelativeTime.parse), rawTs: ts)))
     }
 
     /// The outage the newest card describes is over — decided by the next user message, whoever
@@ -2370,12 +2405,14 @@ public struct TranscriptReducer: Sendable, Codable {
     /// new and put two live copies of a sign-in there is only one of on screen — with two codes to
     /// read and two Cancels for the same relay. A repeat folds into the card above it (web parity).
     private mutating func appendAuthError(_ message: String, seq: Int = 0, ts: String? = nil) {
-        if case .authError(let existingID, let previous)? = state.items.last, previous == message {
-            state.authErrorMeta[existingID] = AuthErrorMeta(seq: seq, ts: ts ?? state.authErrorMeta[existingID]?.ts)
+        if case .authError(let existingID, let previous, let prevTs)? = state.items.last, previous == message {
+            let mergedTs = ts ?? state.authErrorMeta[existingID]?.ts ?? prevTs
+            state.items[state.items.count - 1] = .authError(id: existingID, message: previous, ts: mergedTs)
+            state.authErrorMeta[existingID] = AuthErrorMeta(seq: seq, ts: mergedTs)
             return
         }
         let id = nextID()
-        state.items.append(.authError(id: id, message: message))
+        state.items.append(.authError(id: id, message: message, ts: ts))
         state.authErrorMeta[id] = AuthErrorMeta(seq: seq, ts: ts)
     }
 
@@ -2419,6 +2456,10 @@ public struct TranscriptReducer: Sendable, Codable {
                 // The listing may hold the card's translation (3A) that a missed re-publish carried.
                 if state.pendingApprovals[i].translation == nil, let t = appr.translation {
                     state.pendingApprovals[i].translation = t
+                }
+                // The live card named nobody, and whoever is in charge may have changed since.
+                if state.pendingApprovals[i].decider != appr.decider {
+                    state.pendingApprovals[i].decider = appr.decider
                 }
             } else {
                 state.pendingApprovals.append(appr)
@@ -2499,7 +2540,9 @@ public struct TranscriptReducer: Sendable, Codable {
         // A runner-hosted bg_run's own record states its kind (an engine's shell, agent or workflow
         // states none, and a SubAgent's report is not about a launch listed here): a `service` is
         // not listed, a `job` or `watch` is a `job` (shared `deriveBackgroundShells`).
-        let runnerKind = ev.payload["subagentRunId"] == nil ? nonEmpty(str(ev, "kind")) : nil
+        let runKind = nonEmpty(str(ev, "subagentRunId")) != nil ? "subagent"
+            : nonEmpty(str(ev, "workflowRunId")) != nil ? "workflow" : nil
+        let runnerKind = runKind == nil ? nonEmpty(str(ev, "kind")) : nil
         if runnerKind == "service" {
             if let i = index { state.background.remove(at: i) }
             return
@@ -2527,7 +2570,7 @@ public struct TranscriptReducer: Sendable, Codable {
             state.background.append(BackgroundProc(id: id, command: command,
                                                    description: launch?.description ?? named?.title,
                                                    status: status, outputTail: "", startedAt: ev.ts,
-                                                   kind: runnerKind != nil ? "job" : named?.kind, taskId: taskID,
+                                                   kind: runnerKind != nil ? "job" : runKind ?? named?.kind, taskId: taskID,
                                                    endedAt: ended ? ev.ts : nil, reason: reason, exitCode: exitCode))
         }
     }
@@ -2599,7 +2642,7 @@ public struct TranscriptReducer: Sendable, Codable {
             let text = str(ev, "text") ?? str(ev, "content") ?? ""
             guard !text.isEmpty else { return }
             if EngineErrors.isApiErrorText(text) || EngineErrors.isUsageLimitErrorText(text) || EngineAuth.isAuthErrorText(text) {
-                list.append(.error(id: nextID(), message: text))
+                list.append(.error(id: nextID(), message: text, ts: ev.ts))
             } else {
                 list.append(.assistant(AssistantBubble(id: nextID(), text: text, streamingText: "",
                                                        seq: ev.seq, turnId: ev.turnId, ts: ev.ts)))
@@ -2700,11 +2743,9 @@ enum TurnOutcome {
     static func finished(_ subtype: String) -> Bool { subtype == "success" || subtype == "completed" }
 
     /// The engine's own word for it (`error_during_execution`) is a diagnosis, not something to
-    /// show a reader — so this says what happened and what to do about it. Kept in step BY
-    /// CONVENTION with web's `TURN_ENDED_WITHOUT_REPLY` in `Transcript.tsx` (there is no shared
-    /// string table across the three clients); `TurnEndOutcomeTests` reads that file to catch a
-    /// one-sided edit.
-    static let endedWithoutReply = "This turn ended without a reply — send the message again to retry."
+    /// show a reader — so this says what happened and what to do about it, in the catalog's words
+    /// (web `sessions.transcriptTurnEndedWithoutReply`). Kept in English; drawn by `OrbitL10n.storedLine`.
+    static let endedWithoutReply = OrbitL10n(.en).t(OrbitL10n.Sessions.transcriptTurnEndedWithoutReply)
 }
 
 /// Readying an engine's raw stderr line for the transcript — the native half of the web

@@ -41,13 +41,17 @@ import { catalogModelMetadata, catalogModels, presetModelPrice } from './model-c
 import { ANTHROPIC_HOST } from './plan-usage';
 import { decryptSecret } from './provider-crypto';
 import { LANDING_PROVIDER_SLUG } from './provider-slug';
-import { followsRuntimeCatalog, noModelsRefusal, ownsNoModels, presetDefaultModel } from './preset-overlay';
+import {
+  NO_LOGIN_HERE, noLoginHere, noLoginRefusal, onKeyBesideOthers, onLoginBesideOthers, withoutOthersCredentials,
+} from './runner-logins';
+import { followsRuntimeCatalog, noModelsRefusal, ownsNoModels, presetDefaultModel, type PresetBackedRow } from './preset-overlay';
 import { stringEnv } from '../sessions/session-settings';
 import {
   firstRuntimeCatalogModel,
   runtimeCatalogModels,
   savedRuntimeDefaultModel,
 } from '../common/runtime-model';
+import { sharedPoolScope } from './usable-pools';
 
 // A built-in provider is an engine's own sign-in on the runner (or OpenCode's own configuration), named
 // by the engine. Any other `provider` value is a credential configured on the control plane — a key
@@ -333,9 +337,9 @@ export async function accountPoolRuntime(
 ): Promise<AgentProvider | null> {
   const own = await db.providerPool.findFirst({ where: { slug, ownerId }, select: { shared: true, engine: true } });
   if (own && !own.shared) return own.engine === AgentProvider.CODEX ? AgentProvider.CODEX : AgentProvider.CLAUDE;
-  // A Codex pool is reached by its people, whoever made it.
+  // A Codex pool is reached by its people, whoever made it, and a team's by the team's work alone.
   const shared = await db.providerPool.findFirst({
-    where: { slug, engine: AgentProvider.CODEX, people: { some: { userId: ownerId } } },
+    where: { slug, ...sharedPoolScope(ownerId) },
     select: { id: true },
   });
   return shared ? AgentProvider.CODEX : null;
@@ -586,6 +590,30 @@ export function engineIncompatible(
   });
 }
 
+/** Whether a session on `engine` would have no model to run on this key: its own list is empty, and only
+ *  DeepSeek Harness lists its own catalogue whatever the key's list says. */
+export function keyHasNoModelFor(engine: AgentProvider, row: PresetBackedRow): boolean {
+  return engine !== AgentProvider.DSH && ownsNoModels(row);
+}
+
+/** The refusal for a key with no model of its own (docs/mocks/provider-key-no-models). */
+export function noModelsConfigured(slug: string): BadRequestException {
+  return new BadRequestException({ code: 'PROVIDER_NO_MODELS', message: noModelsRefusal(slug), provider: slug });
+}
+
+/** The refusals of a credential that a session waits out: a protocol its engine cannot run, an empty model list, and no
+ *  login of its requester's on the runner. */
+const WAITED_OUT: readonly (string | undefined)[] = ['PROVIDER_ENGINE_INCOMPATIBLE', 'PROVIDER_NO_MODELS', NO_LOGIN_HERE];
+
+/**
+ * The sentence a session waits with when `refusal` is one its owner fixes on the key itself, or its requester by signing
+ * in on the runner, or null for any other. The session goes back to waiting with it
+ * and runs once that is done (QueueService.pausedPendingSessions holds it until then).
+ */
+export function credentialHoldMessage(refusal: { code?: string; message?: string } | null | undefined): string | null {
+  return WAITED_OUT.includes(refusal?.code) ? refusal?.message || null : null;
+}
+
 /**
  * Whether an OpenCode session may spend this configured key (shared `openCodeKeys`): enabled, on a
  * dialect OpenCode speaks — every one a configured key can speak but a Cursor key's — and holding an API
@@ -830,7 +858,8 @@ export function resolveProviderExec(args: {
   cursorAccount?: string | null;
   /** The assigned runner: its report (Runner.engines), where each account's directory is reported, and
    *  what decides where a session on a Default its owner removed from Orbit runs instead — that record,
-   *  the runner's pauses and its quota (AccountRunner). */
+   *  the runner's pauses and its quota (AccountRunner). Read for the session it is asked for (loginsFor), so that a
+   *  built-in session runs on its requester's login or is refused (NO_LOGIN_HERE). */
   runner?: AccountRunner | null;
   /** The owner's configured keys (openCodeKeyRows), for an OpenCode session whose model names one
    *  (`orbit-<slug>/<model>`): that key is written into the run's OPENCODE_CONFIG_CONTENT. */
@@ -851,8 +880,9 @@ export function resolveProviderExec(args: {
   reasoningLevels?: string[];
 } {
   const { customRow, sessionModel, workspaceModel } = args;
-  // The workspace's env with the session's own over it: everything below lays itself over this.
-  const workspaceEnv = engineBaseEnv(args.workspaceEnv, args.sessionEnv);
+  // The workspace's env with the session's own over it, and nothing in it of a login that is not the requester's
+  // (withoutOthersCredentials): everything below lays itself over this.
+  const workspaceEnv = withoutOthersCredentials(engineBaseEnv(args.workspaceEnv, args.sessionEnv), args.engine, args.runner);
   if (customRow && !customRow.enabled) {
     throw new BadRequestException('provider is disabled');
   }
@@ -882,8 +912,8 @@ export function resolveProviderExec(args: {
     // A key with no model of its own has nothing to run on: the fallbacks below would hand its endpoint
     // the engine's default (Claude Opus), which it does not serve. DeepSeek Harness lists its own catalogue
     // whatever the key's list says, and a pool's minted row names no list at all.
-    if (space !== AgentProvider.DSH && !customRow.codexLogin && ownsNoModels(customRow)) {
-      throw new BadRequestException(noModelsRefusal(customRow.slug ?? args.declaredProvider ?? ''));
+    if (!customRow.codexLogin && keyHasNoModelFor(space, customRow)) {
+      throw noModelsConfigured(customRow.slug ?? args.declaredProvider ?? '');
     }
     const pin = nonBlankModel(space, sessionModel);
     const retired = retiredPin(customRow, space, args, pin);
@@ -938,10 +968,10 @@ export function resolveProviderExec(args: {
       // Provider env wins over any user-set workspace env (e.g. a hand-typed ANTHROPIC_BASE_URL).
       // The kimi runtime also reads the model from here, so it can only be built once the
       // model above is resolved.
-      env: {
+      env: onKeyBesideOthers({
         ...(workspaceEnv ?? {}),
         ...injectedEnv(engine, customRow, model, apiKey, customRow.codexLogin ? catalogWindow(args.modelCatalog, model) : undefined),
-      },
+      }, engine, args.runner),
       ...(retired ? { retiredPin: true } : {}),
       ...(reasoningLevels ? { reasoningLevels } : {}),
     };
@@ -963,13 +993,17 @@ export function resolveProviderExec(args: {
   // The chosen account replaces any such variable typed into the workspace's env. A session that would
   // run on a Default its owner removed from Orbit is handed the directory of the account Automatic
   // picks among those that remain instead (accountOnRunner): never one without it.
+  // It is an account of the one who asked for the session, on a runner where others sign in too (runner-logins.ts).
+  // With none, and no key in its env, nothing is built.
+  const noLogin = noLoginHere(provider, args.runner, { env: workspaceEnv, model: sessionModel });
+  if (noLogin) throw noLoginRefusal(noLogin);
   const accountId = isAccountEngine(provider) ? args[ACCOUNT_CHOICE[provider]] : undefined;
   const account = accountOnRunner(provider, accountId, args.runner, workspaceEnv);
   const dirVar = accountEnvVar(provider);
   let env =
     account && dirVar
-      ? { ...(workspaceEnv ?? {}), [dirVar]: accountDir(account) }
-      : (workspaceEnv ?? undefined);
+      ? onLoginBesideOthers({ ...(workspaceEnv ?? {}), [dirVar]: accountDir(account) }, provider, accountDir(account), args.runner)
+      : (onKeyBesideOthers(workspaceEnv, provider, args.runner) ?? undefined);
   // A Cursor CLI session on its sign-in spends no key: the variable a Cursor key reaches the runner in is
   // dispatch's alone to set (injectedEnv), never one typed into the workspace's env. Same for PI's
   // runner-local `~/.pi/agent` config mode (`ORBIT_PI_MODELS_JSON`).

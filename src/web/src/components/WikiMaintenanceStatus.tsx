@@ -5,6 +5,7 @@ import { wikiStatusParts, type WikiStatusPart } from '../lib/wikiHealth';
 import { wikiSettingsPath } from '../lib/wikiReviewMode';
 import { wikiActivityRunPath } from '../lib/wikiRuns';
 import { Tooltip } from './ui/Tooltip';
+import { useLocale } from '../lib/locale';
 
 /**
  * The maintenance part of the status row, after the anchors (mocks 11 ② and 12 ④): each part behind its
@@ -28,6 +29,7 @@ export function WikiMaintenanceStatus({
   spaceSlug: string;
   now?: number;
 }) {
+  useLocale();
   const wide = wikiStatusParts(health, now);
   const narrow = wikiStatusParts(health, now, true);
   const line = (parts: WikiStatusPart[]) =>
@@ -47,6 +49,7 @@ export function WikiMaintenanceStatus({
 }
 
 function StatusPart({ part, health, spaceSlug }: { part: WikiStatusPart; health: WikiSpaceHealth; spaceSlug: string }) {
+  useLocale();
   if (part.link === 'settings') {
     return (
       <Tooltip content={part.hint} side="bottom">

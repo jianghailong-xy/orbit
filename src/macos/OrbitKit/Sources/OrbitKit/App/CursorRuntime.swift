@@ -31,6 +31,31 @@ public enum CursorRuntime {
     /// parameters, and naming no model at all runs it too.
     public static let autoModel = "default"
 
+    /// Cursor CLI's sentences in the reader's language, from the keys the web draws; the statics below are the
+    /// same ones in English.
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+
+        private func cli(_ key: String) -> String { l10n.t(key, ["cli": .text(CursorRuntime.name)]) }
+
+        public var machineEnginesFooter: String { cli(OrbitL10n.Sessions.pickerCursorMachineFooter) }
+        public var enginePageFooter: String {
+            l10n.t(OrbitL10n.Sessions.pickerCursorEngineFooter,
+                   ["cli": .text(CursorRuntime.name), "version": .text(CursorRuntime.pinnedVersion)])
+        }
+        public var moveBlockedNote: String { cli(OrbitL10n.Sessions.pickerCursorMoveBlocked) }
+        public var autoNote: String { l10n.t(OrbitL10n.Sessions.pickerCursorAutoNote) }
+        public var queueNote: String { cli(OrbitL10n.Sessions.trayCursorNote) }
+        public var runningPlaceholder: String { cli(OrbitL10n.Sessions.composerCursorPlaceholder) }
+        public var contextUnavailable: String { cli(OrbitL10n.Sessions.composerCursorContext) }
+        public var keyRejectedTag: String { l10n.t(OrbitL10n.Sessions.pickerCursorKeyRejected) }
+        public var keyRunsLine: String { l10n.t(OrbitL10n.Sessions.pickerCursorKeyBilled) }
+        public var keyRunsFooter: String { cli(OrbitL10n.Sessions.pickerCursorKeyRuns) }
+        public var keyPageFooter: String { cli(OrbitL10n.Sessions.pickerCursorKeyPage) }
+    }
+    private static let en = Words(OrbitL10n(.en))
+
     // MARK: - the runner
 
     /// Why a runner can't start Cursor CLI, most fundamental first, or `ready` (web `CursorRunnerState`).
@@ -38,13 +63,16 @@ public enum CursorRuntime {
         case ready, updateRunner, unsupportedPlatform, unsupportedVersion, notInstalled
 
         /// The words a picker row or a machine's row uses for a state that blocks a session.
-        public var label: String? {
+        public var label: String? { words(OrbitL10n(.en)) }
+
+        /// `label` in the reader's language.
+        public func words(_ l10n: OrbitL10n) -> String? {
             switch self {
             case .ready: return nil
-            case .updateRunner: return "Update runner"
-            case .unsupportedPlatform: return "Not supported here"
-            case .unsupportedVersion: return "Unsupported version"
-            case .notInstalled: return "Not installed"
+            case .updateRunner: return l10n.t(OrbitL10n.Settings.runnerResourcesUpdate)
+            case .unsupportedPlatform: return l10n.t(OrbitL10n.Sessions.pickerCursorNotSupported)
+            case .unsupportedVersion: return l10n.t(OrbitL10n.Sessions.pickerCursorUnsupportedVersion)
+            case .notInstalled: return l10n.t(OrbitL10n.Settings.runnerEngineNotInstalled)
             }
         }
 
@@ -91,20 +119,23 @@ public enum CursorRuntime {
     /// One sentence under a machine's Cursor CLI row on what the state means and what fixes it. Not
     /// installed has none: its row offers the install itself. A platform the pinned build does not run on
     /// is the runner's own sentence, which names both platforms.
-    public static func stateHint(_ state: RunnerState, installationError: String? = nil) -> String? {
+    public static func stateHint(_ state: RunnerState, installationError: String? = nil,
+                                 l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         switch state {
         case .updateRunner:
-            return "This runner predates \(name). It updates itself when no session is running on it."
+            return l10n.t(OrbitL10n.Sessions.pickerCursorPredates, ["cli": .text(name)])
         case .unsupportedVersion:
-            return "Orbit runs \(name) \(pinnedVersion). Reinstall puts that version back on this runner; "
-                + "sessions here can’t start until then."
+            return l10n.t(OrbitL10n.Sessions.pickerCursorReinstall,
+                          ["cli": .text(name), "version": .text(pinnedVersion)])
         case .unsupportedPlatform:
             var said = installationError ?? ""
             if said.hasPrefix("CURSOR_PLATFORM_UNSUPPORTED:") {
                 said = String(said.dropFirst("CURSOR_PLATFORM_UNSUPPORTED:".count))
             }
             said = said.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !said.isEmpty else { return "Orbit doesn’t run \(name) on this runner’s platform yet." }
+            guard !said.isEmpty else {
+                return l10n.t(OrbitL10n.Sessions.pickerCursorPlatform, ["cli": .text(name)])
+            }
             while said.hasSuffix(".") { said.removeLast() }
             return said + "."
         default:
@@ -113,25 +144,21 @@ public enum CursorRuntime {
     }
 
     /// The fix a machine's Cursor CLI row offers for its state: the pinned build put there, or put back.
-    public static func installLabel(_ state: RunnerState) -> String? {
+    public static func installLabel(_ state: RunnerState, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         switch state {
-        case .notInstalled: return "Install \(name)"
-        case .unsupportedVersion: return "Reinstall \(name)"
+        case .notInstalled: return l10n.t(OrbitL10n.Settings.machinesInstallEngine, ["engine": .text(name)])
+        case .unsupportedVersion: return l10n.t(OrbitL10n.Sessions.pickerCursorReinstallCli, ["cli": .text(name)])
         default: return nil
         }
     }
 
     /// The machine page's footer once it draws Cursor CLI (board iOS 2 ②): the other CLIs follow their
     /// releases every 30 minutes, Cursor CLI stays on the build Orbit pins.
-    public static let machineEnginesFooter =
-        "Orbit keeps these CLIs updated every 30 min — \(name) stays on the version Orbit pins. Sign-ins live "
-        + "on this machine — a session spends that subscription, nothing to paste."
+    public static var machineEnginesFooter: String { en.machineEnginesFooter }
 
     /// Cursor CLI's own page's footer (board iOS 2 ③), in place of the other engines' words about being
     /// kept updated: its version is the one Orbit pins.
-    public static let enginePageFooter =
-        "Orbit keeps \(name) on the version it pins, \(pinnedVersion). Sign-ins live on this machine — a "
-        + "session spends that account’s Cursor plan."
+    public static var enginePageFooter: String { en.enginePageFooter }
 
     // MARK: - a session
 
@@ -147,25 +174,21 @@ public enum CursorRuntime {
     /// Under the Provider menu of a Cursor CLI session that has talked, on a runner that can't carry its
     /// conversation: why its other accounts and keys are listed but can't be picked (D5). The server's
     /// refusal of the same request says the same in its own words.
-    public static let moveBlockedNote =
-        "\(name) can’t carry a conversation to another account or key yet. Start a new session to use one of these."
+    public static var moveBlockedNote: String { en.moveBlockedNote }
 
     /// In the model menu under Auto, which has no parameters to set (contract §10): the board's words (iOS
     /// 5 ①), context among them now that the menu has its row — the web, with none yet, leaves context out.
-    public static let autoNote =
-        "Auto picks a model for each request. Cursor doesn’t report which one it used, and Auto has no effort or context to set."
+    public static var autoNote: String { en.autoNote }
 
     /// Under the tray of messages waiting for a running Cursor CLI turn (contract §3.2: a prompt sent
     /// mid-turn cancels the turn, so Orbit queues it).
-    public static let queueNote =
-        "\(name) can’t take a message mid-turn — sending one would stop the turn. These go in order once it ends."
+    public static var queueNote: String { en.queueNote }
 
     /// The composer's placeholder while a Cursor CLI turn runs.
-    public static let runningPlaceholder = "Reply — it goes to \(name) when this turn ends…"
+    public static var runningPlaceholder: String { en.runningPlaceholder }
 
     /// The context gauge's sheet: Cursor CLI never reports context use over ACP (contract §4.1).
-    public static let contextUnavailable =
-        "\(name) doesn’t report how much of the window a session has used, so there is no reading to show."
+    public static var contextUnavailable: String { en.contextUnavailable }
 
     /// Whether `model` is Auto: its catalogue's `default`, or no model named at all, which runs as Auto
     /// (web `cursorAuto`, read off the model the value names).
@@ -264,13 +287,14 @@ public enum CursorRuntime {
     /// The menu's rows for a Cursor model's context size and fast lane, in the board's order (web
     /// `cursorSettingRows`): Context, then Speed — Cursor's `fast`, which reads Standard or Fast as every
     /// engine's Speed row does — each only where the model's row lists it. Auto has none.
-    public static func settingRows(_ pick: Pick?) -> [SettingRow] {
+    public static func settingRows(_ pick: Pick?, l10n: OrbitL10n = OrbitL10n(.en)) -> [SettingRow] {
         guard let pick else { return [] }
-        return [(contextParameter, "Context"), (fastParameter, "Speed")].compactMap { id, title in
+        return [(contextParameter, l10n.t(OrbitL10n.Sessions.composerContext)),
+                (fastParameter, l10n.t(OrbitL10n.Sessions.pickerSpeed))].compactMap { id, title in
             guard let parameter = pick.row?.parameters?.first(where: { $0.id == id }) else { return nil }
             let values = parameter.values.filter { !$0.value.isEmpty }.map { option in
-                id == fastParameter && option.value != "true"
-                    ? RunnerModelParameterValue(value: option.value, label: "Standard") : option
+                id == fastParameter ? RunnerModelParameterValue(value: option.value, label: fastLaneLabel(option, l10n))
+                    : option
             }
             guard !values.isEmpty else { return nil }
             let defaultValue = parameter.defaultValue ?? ""
@@ -280,6 +304,14 @@ public enum CursorRuntime {
             return SettingRow(id: id, title: title, value: value, label: label, defaultValue: defaultValue,
                               values: values)
         }
+    }
+
+    /// Cursor's `fast` read as every engine's Speed row does; the catalogue's own name for the lane, where it has
+    /// another one (web `fastLaneLabel`).
+    private static func fastLaneLabel(_ option: RunnerModelParameterValue, _ l10n: OrbitL10n) -> String? {
+        if option.value != "true" { return l10n.t(OrbitL10n.Sessions.pickerStandard) }
+        return option.label == OrbitL10n(.en).t(OrbitL10n.Sessions.pickerFast)
+            ? l10n.t(OrbitL10n.Sessions.pickerFast) : option.label
     }
 
     /// What the chip says after a Cursor model's effort (web `cursorChipSettings`, the board's "Claude Opus 5.5
@@ -301,12 +333,14 @@ public enum CursorRuntime {
     /// A mode's subtitle in the mode menu (board iOS 6 ②): the shared `permissionSemantics` short note
     /// for Cursor CLI, first letter capitalised — the same words the web's mode picker writes after the
     /// mode's name. Nil for a mode it keeps as it says.
-    public static func modeNote(_ mode: PermissionMode) -> String? {
+    public static func modeNote(_ mode: PermissionMode, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        let note: String
         switch mode {
-        case .default: return "Unsupported on \(name); session configuration is rejected"
-        case .dontAsk: return "Partly enforced, edits inside the workspace still run"
+        case .default: note = l10n.t(OrbitL10n.Sessions.pickerNoteUnsupported, ["engine": .text(name)])
+        case .dontAsk: note = l10n.t(OrbitL10n.Sessions.pickerNotePartly)
         default: return nil
         }
+        return note.prefix(1).uppercased() + note.dropFirst()
     }
 
     // MARK: - an account's quota (contract §11)
@@ -361,29 +395,26 @@ public enum CursorRuntime {
     }
 
     /// Cursor's included-allowance cents as "$12.34 left" (web `cursorCentsLeftLabel`).
-    public static func centsLeftLabel(_ cents: Double) -> String {
+    public static func centsLeftLabel(_ cents: Double, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let dollars = max(0, cents) / 100
-        if dollars.rounded() == dollars {
-            return "$\(Int(dollars)) left"
-        }
-        return String(format: "$%.2f left", dollars)
+        let amount = dollars.rounded() == dollars ? "$\(Int(dollars))" : String(format: "$%.2f", dollars)
+        return l10n.t(OrbitL10n.Sessions.pickerCursorCentsLeft, ["amount": .text(amount)])
     }
 
     /// What an account's line says where Cursor reports no share of its usage (board iOS 2 ③): no number
     /// at all rather than one Orbit made up — the Free plan's requests by their own name.
-    public static func usageUnavailable(plan: String?) -> String {
-        guard let plan, !plan.isEmpty else {
-            return "Usage unavailable — Cursor doesn’t report how much of this account’s usage is left."
-        }
-        if plan == "Free" { return "Usage unavailable — Cursor doesn’t report how many of the Free plan’s requests are left." }
-        return "Usage unavailable — Cursor doesn’t report how much of the \(plan) plan’s usage is left."
+    public static func usageUnavailable(plan: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let plan, !plan.isEmpty else { return l10n.t(OrbitL10n.Sessions.pickerCursorUsageUnknown) }
+        if plan == "Free" { return l10n.t(OrbitL10n.Sessions.pickerCursorUsageFree) }
+        return l10n.t(OrbitL10n.Sessions.pickerCursorUsagePlan, ["plan": .text(plan)])
     }
 
     /// A spent account's status (web's `Spent · resets …`), its reset in the reader's own words.
-    public static func spentStatus(_ limit: UsageLimit, now: Date, timeZone: TimeZone = .current) -> String {
-        guard let resets = limit.resetsAt, let when = RunnerPageFormat.resetsWhen(resets, now: now, timeZone: timeZone)
-        else { return "Spent" }
-        return "Spent · resets \(when)"
+    public static func spentStatus(_ limit: UsageLimit, now: Date, timeZone: TimeZone = .current,
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let resets = limit.resetsAt, let when = RunnerPageFormat.resetsWhen(resets, now: now, timeZone: timeZone, l10n: l10n)
+        else { return l10n.t(OrbitL10n.Settings.poolStatusSpent) }
+        return l10n.t(OrbitL10n.Settings.poolStatusSpentResets, ["when": .text(when)])
     }
 
     // MARK: - an API key (P2, P2 follow-up)
@@ -417,37 +448,37 @@ public enum CursorRuntime {
 
     /// The key's row's end in the API keys list: Rejected, in orange, where Cursor refused it — the
     /// place a DeepSeek key's balance takes.
-    public static let keyRejectedTag = "Rejected"
+    public static var keyRejectedTag: String { en.keyRejectedTag }
 
     /// The key's page's Last check (board iOS 4 ④⑤): what Cursor answered and how long ago, in the key
     /// page's own words for a time (`DeepSeekBalance.ago`).
-    public static func lastCheck(_ check: KeyCheck?, at: String?, now: Date = Date()) -> String {
-        let when = at.map { " · " + DeepSeekBalance.ago($0, now: now).lowercased() } ?? ""
+    public static func lastCheck(_ check: KeyCheck?, at: String?, now: Date = Date(),
+                                 l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let when = at.map { " · " + DeepSeekBalance.ago($0, now: now, l10n: l10n).lowercased() } ?? ""
         switch check {
-        case .valid?: return "Valid" + when
-        case .rejected?: return "Rejected" + when
-        case .unreachable?: return "Couldn’t check" + when
-        case nil: return "Not checked yet"
+        case .valid?: return l10n.t(OrbitL10n.Sessions.pickerCursorKeyValid) + when
+        case .rejected?: return l10n.t(OrbitL10n.Sessions.pickerCursorKeyRejected) + when
+        case .unreachable?: return l10n.t(OrbitL10n.Settings.runnerEngineCouldntCheck) + when
+        case nil: return l10n.t(OrbitL10n.Sessions.pickerCursorKeyNotChecked)
         }
     }
 
     /// Under the Check section: what the check is, or what its answer means (board iOS 4 ④⑤).
-    public static func checkFooter(_ check: KeyCheck?) -> String {
+    public static func checkFooter(_ check: KeyCheck?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch check {
         case .rejected?:
-            return "Cursor said “The provided API key is invalid.” Paste a new key on the web, then check again."
+            return l10n.t(OrbitL10n.Sessions.pickerCursorCheckRejected)
         case .unreachable?:
             // The server's own sentence for the same answer (providers.service `cursorKeyCheckAnswer`).
-            return "Couldn’t reach Cursor from the runner that checks keys. The key itself may be fine."
+            return l10n.t(OrbitL10n.Sessions.pickerCursorCheckUnreachable)
         default:
-            return "A runner with \(name) checks the key with Cursor (no request is spent)."
+            return l10n.t(OrbitL10n.Sessions.pickerCursorCheckHow, ["cli": .text(name)])
         }
     }
 
     /// The key's one engine, on its page (board iOS 4 ③), and the sentence under it.
-    public static let keyRunsLine = "Billed to this key’s Cursor plan"
-    public static let keyRunsFooter =
-        "Pick it for a \(name) session in the composer’s model menu → Provider. It runs no other engine."
+    public static var keyRunsLine: String { en.keyRunsLine }
+    public static var keyRunsFooter: String { en.keyRunsFooter }
     /// The key's page's footer: keys are added and changed on the web.
-    public static let keyPageFooter = "Adding or changing a key happens on the web. Turning it off there stops it on \(name)."
+    public static var keyPageFooter: String { en.keyPageFooter }
 }

@@ -584,40 +584,40 @@
           },
           {
             "itemId": "x1",
-            "kind": "TASK_FAILED",
-            "title": "Task Failed",
+            "kind": "LANDING_LEASE_EXPIRED",
+            "title": "No word from the runner: Check cards",
             "detailLine": "A decision is needed.",
             "assignee": "OWNER",
-            "assigneeReason": "DEFAULT",
+            "assigneeReason": "ESCALATED",
             "waitingSince": "2026-10-04T00:00:00.000Z",
             "escalateAt": null,
-            "escalatedAt": null,
+            "escalatedAt": "2026-10-04T00:00:00.000Z",
             "taskId": "34ZaIKb2sLBtndX7DqxHG",
             "sessionId": "failed-session",
             "promotionId": null,
             "fuseEpisodeId": null,
             "delivery": {
-              "state": "DELIVERED",
-              "sessionId": "34ZaIKKTQq8IdW0pn90xH",
-              "at": "2026-10-04T00:00:00.000Z"
+              "state": "NOT_REQUIRED",
+              "sessionId": null,
+              "at": null
             },
             "actions": [
-              "RETRY",
-              "CANCEL_TASK",
-              "OPEN_TASK_SESSION",
-              "ASK_COORDINATOR_AGAIN"
+              "ABANDON"
             ],
             "question": null,
             "startRequest": null,
-            "facts": {
-              "task": {
-                "id": "34ZaIKb2sLBtndX7DqxHG",
-                "title": "Check cards"
-              },
-              "failure": {
-                "exitCode": 1,
-                "reason": "The check failed."
-              }
+            "facts": null,
+            "integrationJobId": "34ZaIKKTQq8IdW0pn90xJ",
+            "lease": {
+              "jobKind": "LAND_TASK",
+              "generation": 1,
+              "phase": "CHECK",
+              "claimGeneration": 1,
+              "runner": "workstation",
+              "lastReportAt": "2026-10-04T00:00:00.000Z",
+              "leaseExpiredAt": "2026-10-04T00:05:00.000Z",
+              "progressProtocol": "v2",
+              "pushReported": false
             },
             "handling": null,
             "outcome": null

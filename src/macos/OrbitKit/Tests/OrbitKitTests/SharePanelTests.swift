@@ -13,7 +13,7 @@ final class SharePanelTests: XCTestCase {
     private func link(_ kind: ShareRootKind, include: ShareInclude = ShareInclude(),
                       expiresAt: String? = nil, viewCount: Int = 0, lastViewedAt: String? = nil,
                       state: ShareLinkState = .active) -> ShareLink {
-        ShareLink(id: "L1", kind: kind, token: "Hs2Lq8Vn0bXw3tPz6KcR1mY7uDe4JfAa", include: include,
+        ShareLink(id: "L1", kind: kind.linkKind, token: "Hs2Lq8Vn0bXw3tPz6KcR1mY7uDe4JfAa", include: include,
                   expiresAt: expiresAt, viewCount: viewCount, lastViewedAt: lastViewedAt, state: state,
                   root: ShareRootSummary(id: "r1", title: "Root", status: "OPEN"))
     }

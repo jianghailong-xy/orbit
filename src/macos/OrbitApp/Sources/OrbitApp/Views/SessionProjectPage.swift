@@ -5,6 +5,7 @@ import OrbitKit
 /// The shared shell (`SessionListRow`) is the button, the tag, the swipes and the menu; this is the
 /// row's content alone, so both a project with a coordinator and one without draw it the same.
 struct SessionProjectRowView: View {
+    @Environment(\.l10n) private var l10n
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
@@ -206,9 +207,9 @@ struct SessionProjectRowView: View {
 
     private var statusWords: String {
         switch row.indicator {
-        case .needsYou: return "Waiting for you"
-        case .running: return "Session running"
-        case nil: return row.status.label
+        case .needsYou: return l10n.t(OrbitL10n.Sessions.projectWaitingForYou)
+        case .running: return l10n.t(OrbitL10n.Common.sessionRunning)
+        case nil: return row.status.localizedLabel(l10n)
         }
     }
 }
@@ -225,11 +226,12 @@ extension SessionProjectRowView: Equatable {
 /// It is not pressed on its own (a phone's long press and the Mac's context menu have Sessions): it reads
 /// as the web's hover, and shows it as a tooltip where there is a pointer.
 struct SessionProjectMarkChip: View {
+    @Environment(\.l10n) private var l10n
     let mark: SessionProjectMark
 
     var body: some View {
         let name = mark.abbreviation
-        Text(name.isEmpty ? mark.status.label : name)
+        Text(name.isEmpty ? mark.status.localizedLabel(l10n) : name)
             .lineLimit(1)
             .font(.caption2.weight(.semibold))
             .foregroundStyle(mark.status == .done ? Color.green : .secondary)
@@ -238,13 +240,14 @@ struct SessionProjectMarkChip: View {
             .background(mark.status == .done ? Color.green.opacity(0.14) : Color.secondary.opacity(0.14),
                         in: RoundedRectangle(cornerRadius: 5))
             .fixedSize(horizontal: true, vertical: false)
-            .help(mark.hint)
+            .help(mark.localizedHint(l10n))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(mark.hint)
+            .accessibilityLabel(mark.localizedHint(l10n))
     }
 }
 
 private struct SessionProjectProgressChip: View {
+    @Environment(\.l10n) private var l10n
     let counts: ProjectSidebarTaskCounts?
     let running: Int
     let status: ProjectStatus
@@ -257,7 +260,7 @@ private struct SessionProjectProgressChip: View {
                     .frame(width: OrbitTextScale.points(26))
                 Text(SessionProjectCopy.progress(done: counts.done, total: counts.total))
             } else {
-                Text(status.label)
+                Text(status.localizedLabel(l10n))
             }
         }
         .font(.caption2.weight(.semibold))
@@ -319,6 +322,7 @@ private struct SessionProjectProgressBar: View {
 /// sessions (§4.3). A project with no coordinator has no session behind it, so it stays the small
 /// button-and-menu row it has always been.
 struct SessionProjectListRow: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var app
     let row: SessionProjectRow
     let view: SessionView
@@ -350,24 +354,16 @@ struct SessionProjectListRow: View {
                 leadingFullSwipe: SessionProjectRow.allowsFullSwipe,
                 draggable: navigation == .selection && SessionFolderDrag.draggable(
                     projectCoordinator: coordinator, view: view, dropTargets: dropTargets),
-                drag: drag, dragTitle: row.title,
+                drag: drag, dragTitle: row.title, lit: lit,
                 hoverMenuItems: { _ in
                     #if os(macOS)
-                    SessionProjectListRow.menuNodes(row: row, view: view, agentID: agentID, app: app, onMove: onMove)
+                    SessionProjectListRow.menuNodes(row: row, view: view, agentID: agentID, app: app, l10n: l10n, onMove: onMove)
                     #else
                     []
                     #endif
                 },
                 content: { SessionProjectRowView(row: row).equatable() },
                 menu: { menu(pin: SessionRowAction.pin(coordinator, in: app)) })
-            #if os(iOS)
-            // The row is a button, which the list does not draw as selected, so it draws the
-            // list's own selection (the accent fill, its text on a prominent background) while its
-            // coordinator or any member is the open conversation (web's `active`, the Mac's
-            // `MacSessionRowHighlight`).
-            .listRowBackground(holdsOpenConversation ? Color.accentColor : nil)
-            .environment(\.backgroundProminence, holdsOpenConversation ? .increased : .standard)
-            #endif
         } else {
             // No session to back a shell row, a swipe or a drag: the same content in a plain button,
             // with the ways into the project (Complete still applies to a finished one, §4.3).
@@ -377,6 +373,16 @@ struct SessionProjectListRow: View {
             .buttonStyle(.plain)
             .contextMenu { menu(pin: nil) }
         }
+    }
+
+    /// The iPad's row lights while its coordinator or any member is the open conversation (web's
+    /// `active`); the Mac's reads that itself (`MacSessionRowHighlight`).
+    private var lit: Bool {
+        #if os(iOS)
+        holdsOpenConversation
+        #else
+        false
+        #endif
     }
 
     #if os(iOS)
@@ -393,19 +399,19 @@ struct SessionProjectListRow: View {
     private func swipeAction(_ action: SessionProjectRowAction, _ coordinator: Session) -> RowSwipeAction {
         switch action {
         case .pause:
-            return RowSwipeAction(title: SessionProjectCopy.pause, systemImage: "pause.fill", tint: .orange) {
+            return RowSwipeAction(title: SessionProjectCopy.Words(l10n).pause, systemImage: "pause.fill", tint: .orange) {
                 app.pauseProject(row)
             }
         case .resume:
-            return RowSwipeAction(title: SessionProjectCopy.resume, systemImage: "play.fill", tint: .green) {
+            return RowSwipeAction(title: SessionProjectCopy.Words(l10n).resume, systemImage: "play.fill", tint: .green) {
                 app.resumeProject(row)
             }
         case .complete:
-            return RowSwipeAction(title: SessionProjectCopy.complete, systemImage: "checkmark", tint: .green) {
+            return RowSwipeAction(title: SessionProjectCopy.Words(l10n).complete, systemImage: "checkmark", tint: .green) {
                 app.completeProjectSessions(row)
             }
         case .pin: return SessionRowAction.pin(coordinator, in: app)
-        case .move: return SessionRowAction.move { onMove(coordinator) }
+        case .move: return SessionRowAction.move(l10n: l10n) { onMove(coordinator) }
         }
     }
 
@@ -483,16 +489,16 @@ struct SessionProjectListRow: View {
     @ViewBuilder private func menu(pin: RowSwipeAction?) -> some View {
         if row.offersComplete(in: view) {
             Button { app.completeProjectSessions(row) } label: {
-                Label(SessionProjectCopy.complete, systemImage: "checkmark")
+                Label(SessionProjectCopy.Words(l10n).complete, systemImage: "checkmark")
             }
             Divider()
         }
         Button(action: onOpenTarget) {
-            Label(SessionProjectCopy.openSession, systemImage: "bubble.left")
+            Label(SessionProjectCopy.Words(l10n).openSession, systemImage: "bubble.left")
         }
         .disabled(!canOpenSession)
-        Button(action: onSessions) { Label(SessionProjectCopy.sessions, systemImage: "list.bullet") }
-        Button(action: onProject) { Label(SessionProjectCopy.openProject, systemImage: "square.grid.2x2") }
+        Button(action: onSessions) { Label(SessionProjectCopy.Words(l10n).sessions, systemImage: "list.bullet") }
+        Button(action: onProject) { Label(SessionProjectCopy.Words(l10n).openProject, systemImage: "square.grid.2x2") }
         if let pin, let coordinator = row.coordinator {
             Divider()
             ForEach(row.menuGroup(in: view), id: \.self) { action in
@@ -500,7 +506,7 @@ struct SessionProjectListRow: View {
                 case .pin: pin.menuItem
                 case .move:
                     Button(action: { onMove(coordinator) }) {
-                        Label(SessionProjectCopy.move, systemImage: "folder")
+                        Label(SessionProjectCopy.Words(l10n).move, systemImage: "folder")
                     }
                 default: swipeAction(action, coordinator).menuItem
                 }
@@ -517,6 +523,7 @@ extension SessionProjectListRow {
         view: SessionView,
         agentID: String,
         app: AppModel,
+        l10n: OrbitL10n = OrbitL10n(.en),
         onMove: @escaping (Session) -> Void
     ) -> [OrbitMenuNode] {
         let address = SessionProjectAddress(projectID: row.projectId, agentID: agentID, view: view)
@@ -527,21 +534,21 @@ extension SessionProjectListRow {
         var nodes: [OrbitMenuNode] = []
         if row.offersComplete(in: view) {
             nodes.append(.section(header: nil, items: [
-                .action(OrbitMenuAction(SessionProjectCopy.complete, systemImage: "checkmark") {
+                .action(OrbitMenuAction(SessionProjectCopy.Words(l10n).complete, systemImage: "checkmark") {
                     app.completeProjectSessions(row)
                 })
             ]))
         }
         nodes.append(.section(header: nil, items: [
-            .action(OrbitMenuAction(SessionProjectCopy.openSession, systemImage: "bubble.left", disabled: !canOpenSession) {
+            .action(OrbitMenuAction(SessionProjectCopy.Words(l10n).openSession, systemImage: "bubble.left", disabled: !canOpenSession) {
                 if case .session(let id) = row.target, let session = held.first(where: { $0.id == id }) {
                     app.openMacProjectSessions(address, opening: session)
                 }
             }),
-            .action(OrbitMenuAction(SessionProjectCopy.sessions, systemImage: "list.bullet") {
+            .action(OrbitMenuAction(SessionProjectCopy.Words(l10n).sessions, systemImage: "list.bullet") {
                 app.openMacProjectSessions(address)
             }),
-            .action(OrbitMenuAction(SessionProjectCopy.openProject, systemImage: "square.grid.2x2") {
+            .action(OrbitMenuAction(SessionProjectCopy.Words(l10n).openProject, systemImage: "square.grid.2x2") {
                 app.openProject(row.projectId)
             }),
         ]))
@@ -553,13 +560,13 @@ extension SessionProjectListRow {
                 case .pin:
                     tail.append(.action(OrbitMenuAction(pin.title, systemImage: pin.systemImage, disabled: !pin.isEnabled, action: pin.perform)))
                 case .move:
-                    tail.append(.action(OrbitMenuAction(SessionProjectCopy.move, systemImage: "folder") { onMove(coordinator) }))
+                    tail.append(.action(OrbitMenuAction(SessionProjectCopy.Words(l10n).move, systemImage: "folder") { onMove(coordinator) }))
                 case .pause:
-                    tail.append(.action(OrbitMenuAction(SessionProjectCopy.pause, systemImage: "pause") { app.pauseProject(row) }))
+                    tail.append(.action(OrbitMenuAction(SessionProjectCopy.Words(l10n).pause, systemImage: "pause") { app.pauseProject(row) }))
                 case .resume:
-                    tail.append(.action(OrbitMenuAction(SessionProjectCopy.resume, systemImage: "play") { app.resumeProject(row) }))
+                    tail.append(.action(OrbitMenuAction(SessionProjectCopy.Words(l10n).resume, systemImage: "play") { app.resumeProject(row) }))
                 case .complete:
-                    tail.append(.action(OrbitMenuAction(SessionProjectCopy.complete, systemImage: "checkmark") { app.completeProjectSessions(row) }))
+                    tail.append(.action(OrbitMenuAction(SessionProjectCopy.Words(l10n).complete, systemImage: "checkmark") { app.completeProjectSessions(row) }))
                 }
             }
             if !tail.isEmpty {
@@ -574,6 +581,7 @@ extension SessionProjectListRow {
 /// The same page is pushed on iPhone and replaces the session column on iPad; on iPhone it is also
 /// the sheet a conversation's project sessions button puts up (board 5).
 struct SessionProjectPage: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let address: SessionProjectAddress
@@ -581,9 +589,9 @@ struct SessionProjectPage: View {
     /// Set while the page is that sheet: closes it, then runs what a press of the page opens, so
     /// the page it opens lands on the conversation's stack rather than under the sheet.
     var leaveSheet: ((@escaping () -> Void) -> Void)? = nil
-    /// Set on macOS while the right-hand column floats over a narrow conversation, where it covers the
-    /// title bar's button: folds the column (`✕`, web `Hide project sessions`). The docked column has
-    /// no ✕ (owner 2026-12-15).
+    /// Folds the right-hand column (`✕`, web `Hide project sessions`). The iPad's column always has it
+    /// (owner 2026-12-28, docs/mocks/ipad-right-sidebar); the Mac's only while it floats over a narrow
+    /// conversation, where it covers the title bar's button (owner 2026-12-15).
     var onClose: (() -> Void)? = nil
 
     #if os(iOS)
@@ -592,6 +600,8 @@ struct SessionProjectPage: View {
     /// the Mac's): it draws its own header in place of a navigation bar, and a member it opens
     /// switches only the conversation. A phone's page is pushed, or a sheet.
     private var rightColumn: Bool { rowNavigation == .selection }
+    /// The column's text: the web's smaller sizes, still following the reader's own.
+    private var listTypeSize: DynamicTypeSize { rightColumn ? dynamicTypeSize.sidebar : dynamicTypeSize }
     #endif
     @State private var movingSession: Session?
     @State private var taggingSession: Session?
@@ -626,7 +636,7 @@ struct SessionProjectPage: View {
         guard let integration = app.projectSessionsIntegration, let mergeJob else { return nil }
         return ProjectPage.landingJobLines(
             integration, now: Date(), updatedAt: app.projectSessionsIntegrationReadAt,
-            refreshFailed: app.projectSessionsIntegrationReadFailed)
+            refreshFailed: app.projectSessionsIntegrationReadFailed, l10n: l10n)
             .first { $0.jobId == mergeJob.jobId }?.detail
     }
     /// Nothing has been read for this page until its own load has begun.
@@ -669,7 +679,7 @@ struct SessionProjectPage: View {
                                     openItems: app.projectSessionsOpenItems)
     }
     private var titleText: String {
-        project?.title ?? sessions.first?.projectMembership?.projectTitle ?? "Project"
+        project?.title ?? sessions.first?.projectMembership?.projectTitle ?? l10n.t(OrbitL10n.Sessions.projectProject)
     }
     /// The member sessions by recency. No Pinned section: the page has none; and no merges into
     /// main, which are rows of the project's Landings window (owner 2026-10-27).
@@ -696,13 +706,22 @@ struct SessionProjectPage: View {
                 sessionRow(session, nextSessionID: nextID)
             }
         } title: {
-            Text(section.title).textCase(nil)
+            Text(SessionSectionL10n.title(section.title, l10n)).textCase(nil)
         }
         #else
-        Section {
-            ForEach(section.sessions) { session in sessionRow(session) }
-        } header: {
-            Text(section.title).textCase(nil)
+        if rightColumn {
+            // The heading is the section's first row, as in `TitledListSection`: a plain list's own
+            // header stands 38pt under the rows above it.
+            Section {
+                Text(SessionSectionL10n.title(section.title, l10n)).projectColumnHeading()
+                ForEach(section.sessions) { session in sessionRow(session) }
+            }
+        } else {
+            Section {
+                ForEach(section.sessions) { session in sessionRow(session) }
+            } header: {
+                Text(SessionSectionL10n.title(section.title, l10n)).textCase(nil)
+            }
         }
         #endif
     }
@@ -728,7 +747,7 @@ struct SessionProjectPage: View {
                     .macProjectCardRow()
                     .listRowSeparator(.hidden)
             }
-            if let detail = ProjectDone.staleRequest(app.projectSessionsOpenItems) {
+            if let detail = ProjectDone.staleRequest(app.projectSessionsOpenItems, l10n: l10n) {
                 ProjectStaleDoneRow(detail: detail)
                     .macProjectCardRow()
                     .listRowSeparator(.hidden)
@@ -740,12 +759,17 @@ struct SessionProjectPage: View {
             }
             if let coordinator {
                 #if os(iOS)
-                Section(SessionProjectCopy.coordinatorSection) { sessionRow(coordinator) }
+                // In the column the row is titled Coordinator itself (`SessionProjectColumn.title`).
+                if rightColumn {
+                    sessionRow(coordinator)
+                } else {
+                    Section(SessionProjectCopy.Words(l10n).coordinatorSection) { sessionRow(coordinator) }
+                }
                 #else
                 TitledListSection {
                     sessionRow(coordinator)
                 } title: {
-                    Text(SessionProjectCopy.coordinatorSection).textCase(nil)
+                    Text(SessionProjectCopy.Words(l10n).coordinatorSection).textCase(nil)
                 }
                 #endif
             }
@@ -773,6 +797,10 @@ struct SessionProjectPage: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             if rightColumn { iPadColumnHeader }
         }
+        .environment(\.inProjectColumn, rightColumn)
+        .transformEnvironment(\.defaultMinListRowHeight) { if rightColumn { $0 = 0 } }
+        // Before the sheets below, which keep the reader's own size.
+        .dynamicTypeSize(listTypeSize)
         #endif
         .refreshable {
             await withTaskGroup(of: Void.self) { group in
@@ -788,14 +816,14 @@ struct SessionProjectPage: View {
             // A failure stays up while the next poll is in flight, rather than blinking out every 4s.
             if sessions.isEmpty, app.projectSessionsAddress == address, let failure = app.projectSessionsError {
                 ContentUnavailableView {
-                    Label("Couldn't load sessions", systemImage: "exclamationmark.bubble")
+                    Label(l10n.t(OrbitL10n.Sessions.listCouldNotLoad), systemImage: "exclamationmark.bubble")
                 } description: {
                     Text(CodexSignIn.sentence(failure))
                 } actions: {
-                    Button("Retry") { Task { await app.loadProjectSessions(address) } }
+                    Button(l10n.t(OrbitL10n.Common.retry)) { Task { await app.loadProjectSessions(address) } }
                 }
             } else if sessions.isEmpty && !loading {
-                ContentUnavailableView("No sessions", systemImage: "bubble.left.and.bubble.right")
+                ContentUnavailableView(l10n.t(OrbitL10n.Sessions.listNoSessions), systemImage: "bubble.left.and.bubble.right")
             }
         }
         #if os(iOS)
@@ -803,7 +831,7 @@ struct SessionProjectPage: View {
             if leaveSheet != nil {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { leaveSheet?({}) } label: { Image(systemName: "xmark") }
-                        .accessibilityLabel("Close")
+                        .accessibilityLabel(l10n.t(OrbitL10n.Common.close))
                 }
             }
             if !rightColumn {
@@ -829,7 +857,20 @@ struct SessionProjectPage: View {
         // Hosted here rather than by the card or the row, so a poll redrawing either cannot dismiss
         // what the owner is reading. The review is the coordinator conversation's own sheet.
         .sheet(item: $promotionReview) { target in
+            #if os(macOS)
+            if let merge {
+                PromotionReviewSheet(source: merge, promotionID: target.id, askReason: mergeAskReason(merge),
+                                     onLetAgentPush: { openProject() },
+                                     onChat: coordinator.map { coordinator in
+                                         { app.chatAboutMerge($0, item: $1, coordinator: coordinator) }
+                                     },
+                                     onOpenCoordinator: coordinator.map { coordinator in
+                                         { openMember(coordinator) }
+                                     })
+            }
+            #else
             if let merge { PromotionReviewSheet(source: merge, promotionID: target.id) }
+            #endif
         }
         // The start card over this page, from the project page's own store, read afresh as it opens:
         // this page holds none of the criteria, the plan or the line it is set from.
@@ -906,8 +947,8 @@ struct SessionProjectPage: View {
             Text(titleText).font(.headline).lineLimit(1)
             // The count the conversation's project sessions button draws, from the same read: no
             // count until it has answered, since the app's lists alone hold only the Open members.
-            Text(app.projectSessionCount(address.projectID).map { SessionProjectCopy.pageSubtitle(sessions: $0) }
-                 ?? SessionProjectCopy.pageSubtitleLoading)
+            Text(app.projectSessionCount(address.projectID).map { SessionProjectCopy.pageSubtitle(sessions: $0, l10n: l10n) }
+                 ?? SessionProjectCopy.Words(l10n).pageSubtitleLoading)
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -926,7 +967,7 @@ struct SessionProjectPage: View {
     @ViewBuilder private var firstCard: some View {
         if let subject = doneSubject, ProjectPage.drawsEnding(subject) {
             ProjectNotDoneCard(subject: subject, confirmedAt: app.projectSessionsConfirmedAt, onReopen: {
-                guard let store = app.projects?.detail(address.projectID) else { return ProjectDone.notReopened }
+                guard let store = app.projects?.detail(address.projectID) else { return ProjectDone.Words(l10n).notReopened }
                 if let error = await store.setStatus(.open) { return error }
                 await app.loadProjectDone(address)
                 return nil
@@ -939,7 +980,58 @@ struct SessionProjectPage: View {
     /// The progress line and the start under it. The landing left this card on 2026-10-11: what the
     /// platform is doing with work that is already done is a card of its own below it, and a project
     /// none of whose work is in flight keeps this card exactly as it was.
-    private var progressCard: some View {
+    @ViewBuilder private var progressCard: some View {
+        #if os(iOS)
+        if rightColumn { columnProgress } else { progressBox }
+        #else
+        progressBox
+        #endif
+    }
+
+    #if os(iOS)
+    /// The iPad column's progress, under the header's rule with no card of its own: the bar across the
+    /// column, then the tally with its failures named, and the session count.
+    private var columnProgress: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            if let counts = project?.taskCounts {
+                SessionProjectProgressBar(counts: counts, running: runningCount)
+            }
+            HStack(spacing: 8) {
+                columnTally.lineLimit(1)
+                Spacer(minLength: 0)
+                if let count = app.projectSessionCount(address.projectID) {
+                    Text(l10n.t(OrbitL10n.Sessions.folderSessions, ["count": .text("\(count)")]))
+                        .fixedSize()
+                }
+            }
+            .font(.orbitListSubtitle)
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+            if startRow != nil {
+                startLine
+                    .padding(.top, 12)
+                    .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+            }
+        }
+        .padding(.top, 6)
+        .padding(.bottom, 2)
+    }
+
+    private var columnTally: Text {
+        guard let counts = project?.taskCounts else {
+            return Text((project?.status ?? sessions.first?.projectMembership?.projectStatus)?.localizedLabel(l10n)
+                        ?? l10n.t(OrbitL10n.Sessions.projectProject))
+        }
+        if notStarted { return Text(SessionProjectCopy.pageNotStarted(tasks: counts.total, l10n: l10n)) }
+        let progress = SessionProjectColumn.progress(counts, running: runningCount, l10n: l10n)
+        var tally = Text(progress.done)
+        if let running = progress.running { tally = Text("\(tally) · \(running)") }
+        if let failed = progress.failed { tally = Text("\(tally) · \(Text(failed).foregroundStyle(.red))") }
+        return tally
+    }
+    #endif
+
+    private var progressBox: some View {
         VStack(spacing: 0) {
             progressLine
             startLine
@@ -959,9 +1051,9 @@ struct SessionProjectPage: View {
             if let counts = project?.taskCounts {
                 SessionProjectProgressBar(counts: counts, running: runningCount)
                     .frame(width: OrbitTextScale.points(66))
-                Text(notStarted ? SessionProjectCopy.pageNotStarted(tasks: counts.total)
+                Text(notStarted ? SessionProjectCopy.pageNotStarted(tasks: counts.total, l10n: l10n)
                                 : SessionProjectCopy.pageProgress(done: counts.done, total: counts.total,
-                                                                  running: runningCount))
+                                                                  running: runningCount, l10n: l10n))
                     #if os(macOS)
                     .font(.orbitNote)
                     .foregroundStyle(OrbitTokens.Palette.text2)
@@ -970,7 +1062,8 @@ struct SessionProjectPage: View {
                     .foregroundStyle(.secondary)
                     #endif
             } else {
-                Text(project?.status.label ?? sessions.first?.projectMembership?.projectStatus.label ?? "Project")
+                Text((project?.status ?? sessions.first?.projectMembership?.projectStatus)?.localizedLabel(l10n)
+                     ?? l10n.t(OrbitL10n.Sessions.projectProject))
                     #if os(macOS)
                     .font(.orbitNote)
                     .foregroundStyle(OrbitTokens.Palette.text2)
@@ -1002,10 +1095,10 @@ struct SessionProjectPage: View {
                     VStack(alignment: .leading, spacing: OrbitTextScale.points(2)) {
                         HStack(spacing: OrbitTextScale.points(7)) {
                             Circle().fill(Color.orange).frame(width: OrbitTextScale.points(8), height: OrbitTextScale.points(8))
-                            Text(StartProject.readyToStart).font(.orbitLabel.weight(.semibold))
+                            Text(StartProject.Words(l10n).readyToStart).font(.orbitLabel.weight(.semibold))
                             Spacer(minLength: 8)
                             if let ago = RelativeTime.format(item.waitingSince) {
-                                Text(SessionProjectCopy.startAsked(ago))
+                                Text(SessionProjectCopy.startAsked(ago, l10n: l10n))
                                     .font(.orbitMeta).foregroundStyle(.secondary).lineLimit(1)
                             }
                         }
@@ -1013,7 +1106,7 @@ struct SessionProjectPage: View {
                             // Directly into the main branch the start card opens with, off the
                             // integration read the landing line under it holds.
                             Text(SessionProjectCopy.startSuggestion(settings, main: StartProject.mainBranch(
-                                suggested: settings.upstreamRef, standing: app.projectSessionsIntegration)))
+                                suggested: settings.upstreamRef, standing: app.projectSessionsIntegration), l10n: l10n))
                                 .font(.orbitMeta).foregroundStyle(.secondary)
                                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                                 .padding(.leading, OrbitTextScale.points(15))
@@ -1021,22 +1114,22 @@ struct SessionProjectPage: View {
                     }
                     .accessibilityElement(children: .combine)
                     Button { openStart(.asked) } label: {
-                        Text(SessionProjectCopy.startReview).font(.orbitLabel.weight(.semibold))
+                        Text(SessionProjectCopy.Words(l10n).startReview).font(.orbitLabel.weight(.semibold))
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
-                    .accessibilityHint(SessionProjectCopy.startHint)
+                    .accessibilityHint(SessionProjectCopy.Words(l10n).startHint)
                 case .own:
                     HStack(spacing: OrbitTextScale.points(7)) {
                         Circle().fill(Color.secondary.opacity(0.45)).frame(width: OrbitTextScale.points(8), height: OrbitTextScale.points(8))
-                        Text(SessionProjectCopy.startNotAsked).font(.orbitMeta).foregroundStyle(.secondary)
+                        Text(SessionProjectCopy.Words(l10n).startNotAsked).font(.orbitMeta).foregroundStyle(.secondary)
                     }
                     Button { openStart(.own) } label: {
-                        Text(StartProject.rowOwn).font(.orbitLabel.weight(.semibold))
+                        Text(StartProject.PageWords(l10n).rowOwn).font(.orbitLabel.weight(.semibold))
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
-                    .accessibilityHint(SessionProjectCopy.startHint)
+                    .accessibilityHint(SessionProjectCopy.Words(l10n).startHint)
                 }
             }
             .buttonBorderShape(.capsule)
@@ -1074,13 +1167,11 @@ struct SessionProjectPage: View {
                     },
                     // Why it asks — a main line, where no merge happens by itself — and the way to
                     // stop it asking: How it runs, on the project's page (owner decision 2026-11-10).
-                    askReason: PromotionCards.askReason(
-                        merge.current, line: app.projectSessionsIntegration?.line,
-                        deliveryMode: app.projectSessionsIntegration?.deliveryMode),
+                    askReason: mergeAskReason(merge),
                     onLetAgentPush: { openProject() },
                     blockedBy: merge.current.flatMap { view in
                         app.projectSessionsIntegration.flatMap {
-                            PromotionCards.blockedByLine(view, landings: $0.landTasks)
+                            PromotionCards.blockedByLine(view, landings: $0.landTasks, l10n: l10n)
                         }
                     },
                     now: context.date,
@@ -1102,6 +1193,11 @@ struct SessionProjectPage: View {
                     })
             }
         }
+    }
+
+    private func mergeAskReason(_ merge: ProjectMergeModel) -> String? {
+        PromotionCards.askReason(merge.current, line: app.projectSessionsIntegration?.line,
+                                 deliveryMode: app.projectSessionsIntegration?.deliveryMode, l10n: l10n)
     }
 
     /// This page's live landing — never another project's, held for the moment after an address change.
@@ -1156,40 +1252,39 @@ struct SessionProjectPage: View {
         Button { openProject() } label: {
             Image(systemName: "square.grid.2x2")
         }
-        .accessibilityLabel(SessionProjectCopy.openProject)
+        .accessibilityLabel(SessionProjectCopy.Words(l10n).openProject)
     }
 
     #if os(iOS)
-    /// The iPad's right-hand column header, as the Mac's (`macColumnHeader`) and web's
-    /// `.session-project-page-header`: title and session count, Open project, then ✕ (Hide project
-    /// sessions) while the column floats over a narrow conversation.
+    /// The iPad's right-hand column header, on the conversation header's line and height (`iPadHeader`,
+    /// 52pt and its rule): the project's name, which opens the project, then ✕ (Hide project sessions).
     private var iPadColumnHeader: some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(titleText)
-                        .font(.headline)
-                        .lineLimit(1)
-                    Text(app.projectSessionCount(address.projectID).map { SessionProjectCopy.pageSubtitle(sessions: $0) }
-                         ?? SessionProjectCopy.pageSubtitleLoading)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                Button { openProject() } label: {
+                    HStack(spacing: 5) {
+                        Text(titleText).font(.body.weight(.semibold)).lineLimit(1)
+                        Image(systemName: "chevron.right")
+                            .font(.orbitMeta.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .accessibilityElement(children: .combine)
+                .buttonStyle(.plain)
+                .accessibilityLabel(titleText)
+                .accessibilityHint(SessionProjectCopy.Words(l10n).openProject)
                 .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
-                openProjectButton
-                    .frame(width: 32, height: 32)
                 if let onClose {
-                    Button(action: onClose) { Image(systemName: "xmark") }
-                        .frame(width: 32, height: 32)
-                        .accessibilityLabel("Hide project sessions")
+                    Button(action: onClose) {
+                        Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(l10n.t(OrbitL10n.Sessions.projectHideSessions))
                 }
             }
-            .tint(.primary)
-            .padding(.leading, 16)
-            .padding(.trailing, 10)
+            .padding(.leading, ProjectColumnLayout.gutter)
+            .padding(.trailing, 4)
             .frame(height: 52)
             Divider()
         }
@@ -1200,7 +1295,7 @@ struct SessionProjectPage: View {
     #if os(macOS)
     /// The right-hand column's own header (web `.session-project-page-header`, owner 2026-11-27):
     /// project title and session count on the left, Open project at the top-right, then ✕ (Hide
-    /// project sessions) when the column floats. Drawn inline at the same 20pt top inset and pane
+    /// project sessions) when the column floats. Drawn inline on the same line and pane
     /// gutter as the session list and conversation headers, with no bottom divider line, matching
     /// the web column.
     private var macColumnHeader: some View {
@@ -1210,8 +1305,8 @@ struct SessionProjectPage: View {
                     .font(.orbitCardTitle)
                     .foregroundStyle(OrbitTokens.Palette.text1)
                     .lineLimit(1)
-                Text(app.projectSessionCount(address.projectID).map { SessionProjectCopy.pageSubtitle(sessions: $0) }
-                     ?? SessionProjectCopy.pageSubtitleLoading)
+                Text(app.projectSessionCount(address.projectID).map { SessionProjectCopy.pageSubtitle(sessions: $0, l10n: l10n) }
+                     ?? SessionProjectCopy.Words(l10n).pageSubtitleLoading)
                     .font(.orbitMeta)
                     .foregroundStyle(OrbitTokens.Palette.text4)
                     .lineLimit(1)
@@ -1223,18 +1318,21 @@ struct SessionProjectPage: View {
             MacProjectColumnHeaderIconButton(
                 systemImage: "square.grid.2x2",
                 font: .orbitGlyph,
-                label: SessionProjectCopy.openProject,
+                label: SessionProjectCopy.Words(l10n).openProject,
                 action: { openProject() })
             if let onClose {
                 MacProjectColumnHeaderIconButton(
                     systemImage: "xmark",
                     font: .orbitMeta.weight(.semibold),
-                    label: "Hide project sessions",
+                    label: l10n.t(OrbitL10n.Sessions.projectHideSessions),
                     action: onClose)
                     .padding(.trailing, -6)
             }
         }
         .frame(height: MacChromeLayout.panelHeaderHeight)
+        .padding(.top, MacChromeLayout.panelHeaderTop)
+        // The web's list starts under a 40pt head, 2 inside this band.
+        .padding(.bottom, -2)
         .padding(.horizontal, OrbitTokens.Space.sessionColGutter)
         .background(OrbitTokens.Palette.bgBase)
     }
@@ -1262,6 +1360,7 @@ struct SessionProjectPage: View {
 ///
 /// Only the asking card is orange: it is the one thing on the page waiting on the reader.
 private struct ProjectMergeCardView: View {
+    @Environment(\.l10n) private var l10n
     let merge: ProjectMergeModel
     let shape: ProjectMergeCard.Shape
     /// The merge job's live line, drawn inside the card while one is in flight.
@@ -1315,7 +1414,7 @@ private struct ProjectMergeCardView: View {
                     }
                     timedOutDoors
                 } else {
-                    if let line = PromotionCards.onPassLine(merge.current) {
+                    if let line = PromotionCards.onPassLine(merge.current, l10n: l10n) {
                         Text(line).font(.orbitMeta).foregroundStyle(.secondary)
                     }
                 }
@@ -1351,7 +1450,7 @@ private struct ProjectMergeCardView: View {
         // M-T10), before any of the card's other lines.
         let shape = merge.current?.cancelRequested == true
             ? ProjectPage.LandingHead(right: line.head.right, isClock: line.head.isClock,
-                                      detail: "\(line.head.detail) · \(PromotionCards.stopRequestedClause)")
+                                      detail: "\(line.head.detail) · \(PromotionCards.Words(l10n).stopRequestedClause)")
             : line.head
         let ink: Color = line.timedOut ? ProjectPalette.warningInk : line.running ? .accentColor : .secondary
         HStack(spacing: OrbitTextScale.points(11)) {
@@ -1395,8 +1494,8 @@ private struct ProjectMergeCardView: View {
     @ViewBuilder private var timedOutDoors: some View {
         HStack(spacing: OrbitTextScale.points(8)) {
             if mergeJobKind == "CHECK_PROMOTION", let view = merge.current {
-                Button { act { await run(PromotionCards.rerunFailed) { try await rerunCheck(view.promotionId) } } } label: {
-                    Text(PromotionCards.rerunTheCheck)
+                Button { act { await run(PromotionCards.Words(l10n).rerunFailed) { try await rerunCheck(view.promotionId) } } } label: {
+                    Text(PromotionCards.Words(l10n).rerunTheCheck)
                 }
                 .font(.orbitLabel.weight(.semibold))
                 .buttonStyle(.borderedProminent)
@@ -1406,8 +1505,8 @@ private struct ProjectMergeCardView: View {
             Spacer(minLength: 8)
             if let mergeJobID {
                 Button(role: .destructive) {
-                    act { await run(PromotionCards.abandonFailed) { try await abandon(mergeJobID) } }
-                } label: { Text(PromotionCards.abandon) }
+                    act { await run(PromotionCards.Words(l10n).abandonFailed) { try await abandon(mergeJobID) } }
+                } label: { Text(PromotionCards.Words(l10n).abandon) }
                     .font(.orbitLabel.weight(.semibold))
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
@@ -1450,12 +1549,12 @@ private struct ProjectMergeCardView: View {
     /// A: what would land, the proof it was checked, and the two presses — the full review is a
     /// tap away for anyone who wants every row before pressing.
     @ViewBuilder private func asking(_ view: ProjectPromotionView) -> some View {
-        header(PromotionCards.pageTitle(view), symbol: "arrow.triangle.merge", badge: PromotionCards.needsYouBadge)
-        Text(PromotionCards.branchLine(view))
+        header(PromotionCards.pageTitle(view, l10n: l10n), symbol: "arrow.triangle.merge", badge: PromotionCards.Words(l10n).needsYouBadge)
+        Text(PromotionCards.branchLine(view, l10n: l10n))
             .font(.orbitMeta).foregroundStyle(.secondary)
             .lineLimit(1).truncationMode(.middle)
         Divider()
-        Text(PromotionCards.pageCounts(view)).font(.orbitLabel.weight(.semibold))
+        Text(PromotionCards.pageCounts(view, l10n: l10n)).font(.orbitLabel.weight(.semibold))
         let tasks = PromotionCards.taskTitles(view)
         ForEach(Array(tasks.shown.enumerated()), id: \.offset) { _, title in
             HStack(alignment: .firstTextBaseline, spacing: OrbitTextScale.points(6)) {
@@ -1464,14 +1563,14 @@ private struct ProjectMergeCardView: View {
             }
             .font(.orbitLabel)
         }
-        if let more = PromotionCards.moreTasks(tasks.more) {
+        if let more = PromotionCards.moreTasks(tasks.more, l10n: l10n) {
             Text(more).font(.orbitMeta).foregroundStyle(.secondary)
         }
-        Text("\(PromotionCards.previewChecks(view)) · \(PromotionCards.upstreamLine(view))")
+        Text("\(PromotionCards.previewChecks(view, l10n: l10n)) · \(PromotionCards.upstreamLine(view, l10n: l10n))")
             .font(.orbitMeta.weight(.semibold))
             .foregroundStyle(!view.checks.isEmpty && view.checks.allSatisfy(\.passed) && view.conflicts.isEmpty
                              ? Color.green : Color.primary)
-        if let met = merge.criteriaMet, let line = PromotionCards.criteriaLine(met: met.met, of: met.total) {
+        if let met = merge.criteriaMet, let line = PromotionCards.criteriaLine(met: met.met, of: met.total, l10n: l10n) {
             Text(line).font(.orbitMeta).foregroundStyle(.secondary)
         }
         if let askReason {
@@ -1479,7 +1578,7 @@ private struct ProjectMergeCardView: View {
                 Text(askReason)
                     .font(.orbitMeta).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Button(PromotionCards.letAgentPushInstead, action: onLetAgentPush)
+                Button(PromotionCards.Words(l10n).letAgentPushInstead, action: onLetAgentPush)
                     .font(.orbitMeta.weight(.semibold))
                     .foregroundStyle(Color.accentColor)
                     .buttonStyle(.plain)
@@ -1490,19 +1589,19 @@ private struct ProjectMergeCardView: View {
         }
         HStack(spacing: OrbitTextScale.points(8)) {
             Button { act { await merge.confirmMergeToMain(view) } } label: {
-                Text(PromotionCards.mergeTo(RunSettings.mainBranchName(view.upstreamRef)))
+                Text(PromotionCards.mergeTo(RunSettings.mainBranchName(view.upstreamRef), l10n: l10n))
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .disabled(acting || !PromotionCards.confirmable(view))
             Button { act { await merge.declineMergeToMain(view) } } label: {
-                Text(PromotionCards.notNow)
+                Text(PromotionCards.Words(l10n).notNow)
             }
             .buttonStyle(.bordered)
             .disabled(acting)
         }
         .padding(.top, OrbitTextScale.points(2))
-        footer(left: PromotionCards.askedLine(view, now: now), view: view)
+        footer(left: PromotionCards.askedLine(view, now: now, l10n: l10n), view: view)
     }
 
     /// B: under way, and the reader may walk away; Cancel until the push begins.
@@ -1517,12 +1616,12 @@ private struct ProjectMergeCardView: View {
         let cancelling = view.cancelRequested
         let tooLate = view.pushBoundaryPassed
         header(cancelling
-               ? (tooLate ? PromotionCards.tooLateToCancel : PromotionCards.cancellingTheMerge)
-               : PromotionCards.pageTitle(view),
+               ? (tooLate ? PromotionCards.Words(l10n).tooLateToCancel : PromotionCards.Words(l10n).cancellingTheMerge)
+               : PromotionCards.pageTitle(view, l10n: l10n),
                symbol: "arrow.triangle.merge")
         Text(cancelling && !tooLate
-             ? PromotionCards.cancelStopsSoon
-             : PromotionCards.mergingStatusLine(view))
+             ? PromotionCards.Words(l10n).cancelStopsSoon
+             : PromotionCards.mergingStatusLine(view, l10n: l10n))
             .font(.orbitLabel)
         if let landing { landingRow(landing) }
         if timedOut {
@@ -1532,17 +1631,17 @@ private struct ProjectMergeCardView: View {
             }
             timedOutDoors
         } else {
-            Text(cancelling ? PromotionCards.cancelMayStillMerge : PromotionCards.pageNothingToDo)
+            Text(cancelling ? PromotionCards.Words(l10n).cancelMayStillMerge : PromotionCards.Words(l10n).pageNothingToDo)
                 .font(.orbitMeta).foregroundStyle(.secondary)
             HStack(spacing: OrbitTextScale.points(8)) {
                 Spacer(minLength: 8)
                 if cancelling {
-                    Text(PromotionCards.cancelRequestedLabel)
+                    Text(PromotionCards.Words(l10n).cancelRequestedLabel)
                         .font(.orbitLabel.weight(.semibold))
                         .foregroundStyle(.secondary)
                 } else {
                     Button { act { await merge.cancelMergeToMain(view) } } label: {
-                        Text(PromotionCards.cancel)
+                        Text(PromotionCards.Words(l10n).cancel)
                     }
                     .buttonStyle(.bordered)
                     .disabled(acting || view.execution?.phase == "PUSH")
@@ -1551,24 +1650,24 @@ private struct ProjectMergeCardView: View {
         }
     }
 
-    /// D: why it cannot merge, and who has it — the coordinator, until the clock hands it over. Once
-    /// the project's items have been read and none holds it, nobody does, and there is no press to
+    /// D: why it cannot merge, and who has it — the coordinator. Once the
+    /// project's items have been read and none holds it, nobody does, and there is no press to
     /// draw (`PromotionCards.holder`).
     @ViewBuilder private func blocked(_ view: ProjectPromotionView) -> some View {
         let holder = PromotionCards.holder(of: view.promotionId, in: merge.openItems)
-        header(PromotionCards.pageTitle(view), symbol: "exclamationmark.triangle.fill")
-        Text(PromotionCards.blockedLine(view)).font(.orbitLabel)
+        header(PromotionCards.pageTitle(view, l10n: l10n), symbol: "exclamationmark.triangle.fill")
+        Text(PromotionCards.blockedLine(view, l10n: l10n)).font(.orbitLabel)
         // Who is in front of it, when the project's own line is busy: the landing holding this
         // branch, and what is holding that one. Absent when the line is doing nothing here.
         if let inFront = blockedBy {
             HStack(alignment: .firstTextBaseline, spacing: OrbitTextScale.points(4)) {
-                Text("\(PromotionCards.blockedByLabel): ").foregroundStyle(.secondary)
+                Text("\(PromotionCards.Words(l10n).blockedByLabel): ").foregroundStyle(.secondary)
                 Text(inFront)
             }
             .font(.orbitMeta)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        if let resolving = PromotionCards.resolvingLine(holder, now: now) {
+        if let resolving = PromotionCards.resolvingLine(holder, now: now, l10n: l10n) {
             HStack(spacing: OrbitTextScale.points(6)) {
                 if PromotionCards.resolvingSpins(holder) { ProgressView().controlSize(.mini) }
                 Text(resolving)
@@ -1583,7 +1682,7 @@ private struct ProjectMergeCardView: View {
             // The whole card, as the web strip's blocked card opens it: every row, and why.
             Button { onDetails(view.promotionId) } label: {
                 HStack(spacing: OrbitTextScale.points(2)) {
-                    Text(PromotionCards.details)
+                    Text(PromotionCards.Words(l10n).details)
                     Image(systemName: "chevron.right")
                 }
             }
@@ -1592,7 +1691,7 @@ private struct ProjectMergeCardView: View {
             if let onCoordinator {
                 Button(action: onCoordinator) {
                     HStack(spacing: OrbitTextScale.points(2)) {
-                        Text(PromotionCards.openCoordinator)
+                        Text(PromotionCards.Words(l10n).openCoordinator)
                         Image(systemName: "chevron.right")
                     }
                 }
@@ -1608,7 +1707,7 @@ private struct ProjectMergeCardView: View {
             Spacer(minLength: 8)
             Button { onDetails(view.promotionId) } label: {
                 HStack(spacing: OrbitTextScale.points(2)) {
-                    Text(PromotionCards.details)
+                    Text(PromotionCards.Words(l10n).details)
                     Image(systemName: "chevron.right")
                 }
             }
@@ -1641,7 +1740,9 @@ private struct RequestedStartProjectSheet: View {
     let store: ProjectDetailModel
     /// Where the card's "View tasks ›" goes: the project's page.
     let onViewTasks: () -> Void
+    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
     @State private var held: ProjectOpenItemRow?
     @State private var edited: StartSettingsDraft?
     @State private var pressed = false
@@ -1694,8 +1795,6 @@ private struct RequestedStartProjectSheet: View {
                                                  satisfied: $0.satisfied)
                 },
                 plan: StartProject.planView(graph: store.graph, fallbackCount: document.taskCount),
-                escalationSeconds: document.integration?.escalationSeconds
-                    ?? StartProject.defaultEscalationSeconds,
                 draft: draft,
                 standing: pressed ? .live : StartProject.standing(itemID: row.itemId, request: request,
                                                                   openItems: store.openItems,
@@ -1706,15 +1805,16 @@ private struct RequestedStartProjectSheet: View {
                 onViewTasks: onViewTasks,
                 error: error,
                 graph: store.graph)
+            .modifier(AnsweredByWhoeverIsInCharge(work: model.projectWork(document.id)))
             .onAppear { if held == nil { held = row } }
         } else if store.document != nil, store.confirmation != nil, store.openItems != nil {
             // The request stopped standing before this sheet could draw it: said, not drawn blank.
-            Text(StartProject.requestGone)
+            Text(StartProject.Words(l10n).requestGone)
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding()
         } else if store.confirmationUnread {
-            Text(AcceptanceConfirmations.staleExplanation(nil) ?? "")
+            Text(AcceptanceConfirmations.staleExplanation(nil, l10n: l10n) ?? "")
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding()
@@ -1747,10 +1847,42 @@ private extension View {
             .padding(.trailing, OrbitTokens.Space.listRowPaneTrailing)
             .listRowInsets(EdgeInsets())
         #else
-        self
+        modifier(ProjectColumnCardRow())
         #endif
     }
+
+    #if os(iOS)
+    /// A recency heading in the iPad's column: small and close to its rows.
+    func projectColumnHeading() -> some View {
+        font(.orbitListSubtitle.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .listRowInsets(EdgeInsets(top: 14, leading: ProjectColumnLayout.gutter,
+                                      bottom: 4, trailing: ProjectColumnLayout.gutter))
+            .listRowSeparator(.hidden)
+            .selectionDisabled()
+            .accessibilityAddTraits(.isHeader)
+    }
+    #endif
 }
+
+#if os(iOS)
+/// The iPad's right-hand project column (docs/mocks/ipad-right-sidebar, option A).
+enum ProjectColumnLayout {
+    /// Every line of text in the column starts and ends here, its header's included.
+    static let gutter: CGFloat = 14
+}
+
+private struct ProjectColumnCardRow: ViewModifier {
+    @Environment(\.inProjectColumn) private var inProjectColumn
+
+    func body(content: Content) -> some View {
+        content.listRowInsets(inProjectColumn
+            ? EdgeInsets(top: 4, leading: ProjectColumnLayout.gutter, bottom: 6, trailing: ProjectColumnLayout.gutter)
+            : nil)
+    }
+}
+#endif
 
 #if os(macOS)
 private struct MacProjectColumnHeaderIconButton: View {

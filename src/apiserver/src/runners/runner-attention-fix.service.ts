@@ -50,6 +50,8 @@ export class RunnerAttentionFixService {
     runnerId: string,
     kind: RunnerAttentionFixKind,
     body: RunnerAttentionFixRequest | undefined,
+    /** The member who pressed it: the session is theirs. */
+    requestedById: string,
   ): Promise<RunnerAttentionFixResult> {
     let engine: ReportedEngine | null = null;
     if (attentionFixNeedsEngine(kind)) {
@@ -61,7 +63,7 @@ export class RunnerAttentionFixService {
     const runner = await this.prisma.runner.findFirst({ where: { id: runnerId, ownerId }, select: AGENT_FIX_RUNNER_SELECT });
     if (!runner) throw new NotFoundException('runner not found');
 
-    const where = (await agentFixesOf(this.prisma, ownerId, [runner], nowMs)).get(runner.id)!;
+    const where = (await agentFixesOf(this.prisma, ownerId, requestedById, [runner], nowMs)).get(runner.id)!;
     const key = attentionFixKey(kind, engine);
     const already = where.fixing.find((f) => attentionFixKey(f.kind, f.engine) === key);
     if (already) throw this.running(already.workspaceName, already.sessionId);
@@ -94,7 +96,7 @@ export class RunnerAttentionFixService {
       await this.sessions.create(
         ownerId,
         { workspaceId: where.workspaceId!, assignedRunnerId: runnerId, prompt: opening.prompt, title: opening.title },
-        { id: sessionId },
+        { id: sessionId, requestedById },
       );
     } catch (error) {
       await this.release(runnerId, key, sessionId);

@@ -26,11 +26,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.platform.app.InstrumentationRegistry
 import io.orbitd.android.MainActivity
 import io.orbitd.android.OrbitApplication
-import io.orbitd.android.R
 import io.orbitd.android.TestOrbitApplication
 import io.orbitd.android.chooseServer
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.auth.GoogleSignIn
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Auth
 import io.orbitd.android.core.net.ApiResponse
 import io.orbitd.android.core.net.NetworkException
 import io.orbitd.android.core.net.ServerAddress
@@ -70,7 +72,8 @@ class GoogleSignInFlowTest {
     private val app get() = compose.activity.application as TestOrbitApplication
     private val exchanges get() = synchronized(app.requests) { app.requests.filter { it.api.path == listOf("auth", "google", "exchange") } }
     private fun session() = (compose.activity.application as OrbitApplication).session
-    private fun sentence(id: Int) = app.getString(id)
+    private val l10n = OrbitL10n(UiLanguage.EN)
+    private fun sentence(key: String) = l10n.t(key)
 
     private fun answerMethods(google: Boolean, signup: Boolean = false) {
         app.methods = { ApiResponse(200, """{"password":true,"google":$google,"googleSignup":$signup}""".encodeToByteArray()) }
@@ -138,16 +141,16 @@ class GoogleSignInFlowTest {
         answerMethods(google = true)
         enterInstance("https://on.example")
         compose.onNodeWithText("Continue with Google").assertExists()
-        compose.onNodeWithText(sentence(R.string.google_signup_hint)).assertDoesNotExist()
+        compose.onNodeWithText(sentence(Auth.signupGoogleOnly)).assertDoesNotExist()
         answerMethods(google = true, signup = true)
         enterInstance("https://open.example")
         compose.onNodeWithText("Continue with Google").assertExists()
-        compose.onNodeWithText(sentence(R.string.google_signup_hint)).assertExists()
+        compose.onNodeWithText(sentence(Auth.signupGoogleOnly)).assertExists()
         // Another address hides them until its own instance answers; an unreachable one never does.
         app.methods = { throw NetworkException() }
         enterInstance("https://unreachable.example")
         compose.onNodeWithText("Continue with Google").assertDoesNotExist()
-        compose.onNodeWithText(sentence(R.string.google_signup_hint)).assertDoesNotExist()
+        compose.onNodeWithText(sentence(Auth.signupGoogleOnly)).assertDoesNotExist()
         // An address the app would not sign in to is refused by the Server dialog and never asked.
         answerMethods(google = true)
         compose.onNodeWithContentDescription("Orbit").performCustomAccessibilityActionWithLabel("Change server")
@@ -207,10 +210,10 @@ class GoogleSignInFlowTest {
         shadowOf(app).checkActivities(true)
         compose.onNodeWithText("Continue with Google").performScrollTo().performClick()
         compose.waitForIdle()
-        compose.onNodeWithText(sentence(R.string.auth_google_unavailable)).assertExists()
+        compose.onNodeWithText(sentence(Auth.errorGoogleUnavailableAndroid)).assertExists()
         // The sign-in that could not open was forgotten: no answer can finish it.
         deliver("orbit://auth/google?ticket=fixture-ticket&state=any")
-        compose.onNodeWithText(sentence(R.string.auth_google_interrupted)).assertExists()
+        compose.onNodeWithText(sentence(Auth.errorGoogleInterrupted)).assertExists()
         assertTrue(exchanges.isEmpty())
     }
 
@@ -219,15 +222,15 @@ class GoogleSignInFlowTest {
         answerMethods(google = true)
         enterInstance("https://orbit.example")
         val sentences = mapOf(
-            "GOOGLE_NOT_CONFIGURED" to R.string.auth_google_not_configured,
-            "GOOGLE_RATE_LIMITED" to R.string.auth_google_rate_limited,
-            "GOOGLE_SIGN_IN_BUSY" to R.string.auth_google_sign_in_busy,
-            "GOOGLE_BAD_REQUEST" to R.string.auth_google_bad_request,
-            "GOOGLE_FLOW_EXPIRED" to R.string.auth_google_flow_expired,
-            "GOOGLE_CANCELLED" to R.string.auth_google_cancelled,
-            "GOOGLE_EXCHANGE_FAILED" to R.string.auth_google_exchange_failed,
-            "GOOGLE_EMAIL_UNVERIFIED" to R.string.auth_google_email_unverified,
-            "SOMETHING_NEW" to R.string.auth_google_failed,
+            "GOOGLE_NOT_CONFIGURED" to Auth.errorGoogleNotConfigured,
+            "GOOGLE_RATE_LIMITED" to Auth.errorGoogleRateLimited,
+            "GOOGLE_SIGN_IN_BUSY" to Auth.errorGoogleSignInBusy,
+            "GOOGLE_BAD_REQUEST" to Auth.errorGoogleBadRequest,
+            "GOOGLE_FLOW_EXPIRED" to Auth.errorGoogleFlowExpired,
+            "GOOGLE_CANCELLED" to Auth.errorGoogleCancelled,
+            "GOOGLE_EXCHANGE_FAILED" to Auth.errorGoogleExchangeFailed,
+            "GOOGLE_EMAIL_UNVERIFIED" to Auth.errorGoogleEmailUnverified,
+            "SOMETHING_NEW" to Auth.errorGoogleFailed,
         )
         for ((code, sentence) in sentences) {
             val state = continueWithGoogle().data!!.getQueryParameter("client_state")
@@ -244,15 +247,15 @@ class GoogleSignInFlowTest {
         enterInstance("https://orbit.example")
         val refusals = listOf(
             ApiResponse(403, """{"code":"GOOGLE_EMAIL_NOT_AUTHORITATIVE","message":"refused"}""".encodeToByteArray())
-                to R.string.auth_google_email_not_authoritative,
+                to Auth.errorGoogleEmailNotAuthoritative,
             ApiResponse(403, """{"code":"GOOGLE_ACCOUNT_NOT_FOUND","message":"refused"}""".encodeToByteArray())
-                to R.string.auth_google_account_not_found,
+                to Auth.errorGoogleAccountNotFound,
             ApiResponse(403, """{"code":"ACCOUNT_DISABLED","message":"refused"}""".encodeToByteArray())
-                to R.string.auth_account_disabled,
+                to Auth.errorAccountDisabled,
             ApiResponse(400, """{"code":"GOOGLE_FLOW_MISMATCH","message":"refused"}""".encodeToByteArray())
-                to R.string.auth_google_flow_mismatch,
+                to Auth.errorGoogleFlowMismatch,
             ApiResponse(429, """{"statusCode":429,"message":"slow down"}""".encodeToByteArray())
-                to R.string.auth_google_rate_limited,
+                to Auth.errorGoogleRateLimited,
         )
         for ((answer, sentence) in refusals) {
             app.exchange = { answer }
@@ -271,7 +274,7 @@ class GoogleSignInFlowTest {
         enterInstance("https://orbit.example")
         val state = continueWithGoogle().data!!.getQueryParameter("client_state")
         deliver("orbit://auth/google?ticket=planted-ticket&state=planted-state")
-        compose.onNodeWithText(sentence(R.string.auth_google_state_mismatch)).assertExists()
+        compose.onNodeWithText(sentence(Auth.errorGoogleStateMismatch)).assertExists()
         assertTrue(exchanges.isEmpty())
         deliver("orbit://auth/google?ticket=fixture-ticket&state=$state")
         compose.waitUntil(60_000) { session().state.value is AuthState.SignedIn }
@@ -315,7 +318,7 @@ class GoogleSignInFlowTest {
         val second = continueWithGoogle().data!!.getQueryParameter("client_state")
         assertNotEquals(first, second)
         deliver("orbit://auth/google?ticket=old-ticket&state=$first")
-        compose.onNodeWithText(sentence(R.string.auth_google_state_mismatch)).assertExists()
+        compose.onNodeWithText(sentence(Auth.errorGoogleStateMismatch)).assertExists()
         deliver("orbit://auth/google?ticket=fixture-ticket&state=$second")
         compose.waitUntil(60_000) { session().state.value is AuthState.SignedIn }
         assertEquals("fixture-ticket", Wire.decode(exchanges.single().api.body!!, GoogleExchangeRequest.serializer()).ticket)
@@ -324,7 +327,7 @@ class GoogleSignInFlowTest {
     @Test fun aCallbackAfterTheVerifierIsGoneAsksToTryAgain() {
         // Nothing was started in this process, as after the system ended it while the browser was open.
         deliver("orbit://auth/google?ticket=fixture-ticket&state=from-before")
-        compose.onNodeWithText(sentence(R.string.auth_google_interrupted)).assertExists()
+        compose.onNodeWithText(sentence(Auth.errorGoogleInterrupted)).assertExists()
         assertTrue(session().state.value is AuthState.SignedOut)
         assertTrue(exchanges.isEmpty())
     }

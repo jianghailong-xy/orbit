@@ -1,5 +1,5 @@
 {
-  "metadataVerifiedOn": "2026-12-23",
+  "metadataVerifiedOn": "2026-12-30",
   "supportedPlatforms": [
     "linux/amd64",
     "linux/arm64"
@@ -8,21 +8,21 @@
   "goImage": "golang:1.27.1-trixie@sha256:3b77fc618ec235a1ab412de7737f120dd507c57e8d87de4cbb7994fb94275ed5",
   "nodeImage": "node:26.10.0-trixie-slim@sha256:ec7758ee051e457b468b32bde57b0879010b325bb9862718e9615225ce4aaae1",
   "debianSnapshot": "20260928T000000Z",
-  "codexPackage": "@openai/codex@0.179.0",
-  "claudeCodePackage": "@anthropic-ai/claude-code@2.1.356",
-  "openCodePackage": "@opencode/cli-linux-x64-baseline@2.6.7 (amd64), @opencode/cli-linux-arm64@2.6.7 (arm64)",
+  "codexPackage": "@openai/codex@0.180.0",
+  "claudeCodePackage": "@anthropic-ai/claude-code@2.1.358",
+  "openCodePackage": "@opencode/cli-linux-x64-baseline@2.7.0 (amd64), @opencode/cli-linux-arm64@2.7.0 (arm64)",
   "kimiCode": {
-    "version": "2.10.2",
+    "version": "2.11.1",
     "sha256": {
-      "linux/amd64": "2eff4b558cf7dea968f4e86ccb16101bd109d97b93943f90173ff8d2ea2312c4",
-      "linux/arm64": "dc044a9b587ed7c6cb472de07ac1f4689e46e4111de9fd7e0e8535c353571701"
+      "linux/amd64": "1b428052374b7f1c2b5753bccdc4f7a2d07837982f83213664a3ae798126b218",
+      "linux/arm64": "5a197a64818bcacf832179cbb9ecfde67e9bf60eac98b64be27f596e36e371a1"
     }
   },
   "antigravityCli": {
-    "version": "1.6.2",
+    "version": "1.6.5",
     "sha512": {
-      "linux/amd64": "97ce6d696c04f8cc871a92097c043e0f9d092298963a7ec2af8d9b5f72d83dc2b62ebb067fbf2ab8d4d06bbabb91408504dbfd24f93f557fd39d40088cdae971",
-      "linux/arm64": "5c5bdf9015fb5df32726e4e79d87ff19739288135281958f8c79291e2b14421283a454c3933600cc11dc0e4bc905bc62103d09df5b53046604afea968a35d05d"
+      "linux/amd64": "3b9749fb83e1b10b22aa168449467d417b216a1dac595d574453f86c7f8022c46004381f9d5bf8898b44dd5bbc6cbacc9abc3c4b338dbcafb02f4962f36bb1f8",
+      "linux/arm64": "e9133262ff02b247489eca683d912334033875cc86e59300fcaa237b84696d7b66de345a69abdec01fa15a7fd4876abbd4d87347f06a8128ff891e89c664984e"
     }
   },
   "cursorCli": {
@@ -57,14 +57,14 @@
     "go": "https://hub.docker.com/v2/repositories/library/golang/tags/1.27.1-trixie",
     "node": "https://hub.docker.com/v2/repositories/library/node/tags/26.10.0-trixie-slim",
     "dockerfileFrontend": "https://hub.docker.com/v2/repositories/docker/dockerfile/tags/1.7.1",
-    "codex": "https://registry.npmjs.org/@openai/codex/0.179.0",
-    "claudeCode": "https://registry.npmjs.org/@anthropic-ai/claude-code/2.1.356",
+    "codex": "https://registry.npmjs.org/@openai/codex/0.180.0",
+    "claudeCode": "https://registry.npmjs.org/@anthropic-ai/claude-code/2.1.358",
     "codexLayout": "https://github.com/openai/codex/blob/rust-v0.176.0/scripts/codex_package/README.md",
     "debian": "https://snapshot.debian.org/archive/debian/20260928T000000Z/dists/trixie/Release",
     "debianSecurity": "https://snapshot.debian.org/archive/debian-security/20260928T000000Z/dists/trixie-security/Release",
     "playwrightMcp": "https://registry.npmjs.org/@playwright/mcp/0.0.85",
-    "openCode": "https://registry.npmjs.org/@opencode/cli/2.6.7",
-    "kimiCode": "https://code.kimi.com/kimi-code/binaries/2.10.2/manifest.json",
+    "openCode": "https://registry.npmjs.org/@opencode/cli/2.7.0",
+    "kimiCode": "https://code.kimi.com/kimi-code/binaries/2.11.1/manifest.json",
     "antigravityCli": "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json",
     "cursorCli": "https://downloads.cursor.com/lab/2026.10.14-941492e/linux/x64/agent-cli-package.tar.gz"
   }

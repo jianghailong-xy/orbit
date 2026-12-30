@@ -82,3 +82,17 @@ screenshots and outputs to `$OUT`. Name no host path: everything is found from t
 
 `run.sh` builds a fresh lab and expects `LAB_DIR` (in `lab.env`) to be empty or its own. The
 HPC browser lab keeps its own state and scripts; leave it as it is.
+
+## Hosted services
+
+[services.sh](services.sh) sets hosted services up on the lab as they are in production, and runs the safe-deploys drill
+([docs/cloud-services-design.md](../../../docs/cloud-services-design.md) §9.7) on them. The host needs gVisor in `/usr/local/bin`,
+and the drill a disposable, migrated PostgreSQL. A full drill takes about 35 minutes. The part `backup`
+(§9.8) runs on its own, against a bucket on a public address: the lab's Pods, as production's, reach no other.
+
+```sh
+scripts/managed-runner/lab/create.sh
+scripts/managed-runner/lab/services.sh up
+COORDINATOR_PG_URL=... scripts/managed-runner/lab/services.sh drill   # with the COORDINATOR_PG_EXPECTED_* variables
+COORDINATOR_PG_URL=... scripts/managed-runner/lab/services.sh drill backup,delete   # and the ORBIT_SERVICE_BACKUP_S3_* ones
+```

@@ -1,3 +1,4 @@
+import { useLocale, useI18n } from '../../lib/locale';
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -30,6 +31,7 @@ import {
   DatabaseOutlined,
   CloudServerOutlined,
   FolderOutlined,
+  HistoryOutlined,
   HolderOutlined,
   KeyOutlined,
   LockOutlined,
@@ -40,16 +42,18 @@ import {
   SearchOutlined,
   SettingOutlined,
   SunOutlined,
+  EyeOutlined,
+  TeamOutlined,
   PieChartOutlined,
   UserOutlined,
 } from '@ant-design/icons';
-import { MANAGED_RUNNER_COPY, type ManagedRunnerRow } from '@orbit/shared';
+import { managedRunnerCopy, type ManagedRunnerRow } from '@orbit/shared';
 import { api } from '../../api';
 import { routeId } from '../../lib/idCodec';
 import { machineName } from '../../lib/machineSetup';
 import { MachineOsIcon } from '../../lib/machineOs';
-import { MANAGED_UPDATE_ROW_LABEL, MANAGED_UPDATE_ROW_TITLE } from '../../lib/runnerCopy';
 import { managedRowOf, useManagedRunner, useManagedRunnerId } from '../../lib/managedRunner';
+import { machineHolder, seatsTaken } from '../../lib/teamMachines';
 import { Avatar } from '../ui/Avatar';
 import { Spinner } from '../ui/Spinner';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from '../ui/Tooltip';
@@ -67,6 +71,7 @@ import { wikisByName } from '../WikiSettingsPage';
 import { WikiTrashDialog } from '../WikiTrashDialog';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../../lib/providerAdmin';
 import { providerPoolsQuery } from '../../lib/providerPools';
+import { sharedPoolsQuery } from '../../lib/sharedPools';
 import {
   latestRunnerVersion,
   runnerAttention,
@@ -78,6 +83,7 @@ import { settingsReturnPath } from '../../lib/settingsReturn';
 import { useToast } from '../../lib/toast';
 import { getWebPushConfig } from '../../lib/webPush';
 import { useMediaQuery } from '../../lib/useMediaQuery';
+import { auditedTeamsQuery } from '../../lib/teamAudit';
 import { useDriveEnabled } from '../../lib/driveSwitch';
 import {
   INTEGRATION_PAGES,
@@ -85,12 +91,18 @@ import {
   PERSONAL_PAGES,
   PROFILE_PAGE,
   RESOURCE_PAGES,
+  TEAM_AUDIT_PAGE,
+  TEAM_PAGES,
 } from '../../pages/settings/settingsIndex';
 import { ControlPlaneProvider } from '../../lib/useControlPlane';
+import { CloudAppIcon } from '../CloudAppIcon';
 import { ImpersonationBanner } from '../ImpersonationBanner';
 import { HelpDrawer } from '../HelpDrawer';
 import { GuidePanel } from '../GuidePanel';
 
+import { roleAtLeast, useTeam } from '../../lib/accounts';
+import { teamVars } from '../accounts/AccountMark';
+import { TeamAdminOnly } from '../accounts/TeamAdminOnly';
 import type { Runner } from '../TasksSidePanel';
 import { SettingChangedLine, SettingChangedLineSlot } from './SettingChangedLine';
 import { around, searchSettings, type SettingsHit, type SettingsHitGroup } from './settingsSearch';
@@ -107,16 +119,25 @@ const PERSONAL_ICONS: Record<(typeof PERSONAL_PAGES)[number]['path'], ReactNode>
   '/settings/secrets': <LockOutlined />,
 };
 
-/** Resources' rows' icons: account-level storage and Orbit Cloud sandboxes. */
+/** Resources' rows' icons: account-level storage, Orbit Cloud sandboxes and hosted services. */
 const RESOURCE_ICONS: Record<(typeof RESOURCE_PAGES)[number]['path'], ReactNode> = {
   '/settings/storage': <PieChartOutlined />,
   '/settings/sandboxes': <CloudServerOutlined />,
+  '/settings/apps': <CloudAppIcon />,
 };
 
 /** Integrations' rows' icons, one per connected service. */
 const INTEGRATION_ICONS: Record<(typeof INTEGRATION_PAGES)[number]['path'], ReactNode> = {
   '/settings/integrations/feishu': <ApiOutlined />,
+  '/settings/integrations/dingtalk': <ApiOutlined />,
   '/settings/integrations/github': <GithubOutlined />,
+};
+
+/** The team's rows' icons. */
+const TEAM_ICONS: Record<(typeof TEAM_PAGES)[number]['path'], ReactNode> = {
+  '/settings/team/members': <TeamOutlined />,
+  '/settings/team/visibility': <EyeOutlined />,
+  '/settings/team/github': <GithubOutlined />,
 };
 
 /** Below this width (board-6) the nav is a page of its own at /settings, and each page opens full width. */
@@ -126,10 +147,10 @@ export const NARROW_SETTINGS_QUERY = '(max-width: 759.98px)';
 export const FOUND_ROW_MS = 2000;
 
 type MachineState = 'online' | 'attention' | 'offline';
-const MACHINE_STATE_LABEL: Record<MachineState, string> = {
-  online: 'Online',
-  attention: 'Needs you',
-  offline: 'Offline',
+const MACHINE_STATE_KEY: Record<MachineState, 'common.online' | 'common.needsYou' | 'common.offline'> = {
+  online: 'common.online',
+  attention: 'common.needsYou',
+  offline: 'common.offline',
 };
 
 type SettingsWorkspace = AttentionWorkspace & {
@@ -150,7 +171,7 @@ export function byRecentUse<T extends { lastActiveAt?: string | null }>(workspac
 
 /**
  * The Settings window (owner's choice A1): Settings takes over the whole window, the app's own sidebar
- * gone, with a nav of groups on the left — Personal, Resources, Integrations, Machines, Providers, Workspaces, Wikis — and the
+ * gone, with a nav of groups on the left — Personal, Resources, Integrations, Providers, Machines, Workspaces, Wikis — and the
  * chosen page in a centred column on the right. "Back to Orbit" and Esc go back to the page Settings
  * was opened from; Esc clears a search first.
  *
@@ -158,6 +179,7 @@ export function byRecentUse<T extends { lastActiveAt?: string | null }>(workspac
  * page opens full width with "‹ Settings" above it to go back to the list.
  */
 export function SettingsLayout() {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const narrow = useMediaQuery(NARROW_SETTINGS_QUERY);
@@ -197,11 +219,11 @@ export function SettingsLayout() {
               {narrow && (
                 <button type="button" className="settings-back settings-back--list" onClick={() => navigate('/settings')}>
                   <LeftOutlined />
-                  <span>Settings</span>
+                  <span>{t('settings.title')}</span>
                 </button>
               )}
               <SettingChangedLineSlot.Provider value={SettingChangedLine}>
-                <Outlet />
+                <TeamAdminOnly><Outlet /></TeamAdminOnly>
               </SettingChangedLineSlot.Provider>
             </div>
           </main>
@@ -251,8 +273,14 @@ function useFoundRowFlash(): void {
 }
 
 function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: string) => void }) {
+  const { t } = useI18n();
   const navigate = useNavigate();
+  const team = useTeam();
+  // The team's machines, keys and workspaces are its owners' and admins' to change.
+  const manages = !team || roleAtLeast(team.role, 'ADMIN');
   const runners = (useQuery(runnersQuery()).data ?? []) as Runner[];
+  // The Team group is there for somebody who runs a team, and nobody else.
+  const audited = (useQuery(auditedTeamsQuery()).data ?? []).length > 0;
   const workspaces = (useQuery(workspacesQuery()).data ?? []) as SettingsWorkspace[];
   // Null while the server has the wiki off for this account: then there is no Wikis group at all.
   const wikiSpaces = useQuery(wikiSpacesQuery()).data;
@@ -264,10 +292,11 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
     queryFn: () => api<ProviderRow[]>(PROVIDERS_BASE),
   });
   const pools = useQuery(providerPoolsQuery());
+  const sharedPools = useQuery({ ...sharedPoolsQuery(), enabled: !!team });
   // The account's managed runner (docs/managed-runner-existing-account-entry-design.md): an entry while the
   // server offers one, then its own machine row in the shared state words. Nothing is read with the feature off.
   const { managed } = useManagedRunner();
-  const managedRowFor = (runner: Runner): ManagedRunnerRow | null => managedRowOf(managed, runner.id);
+  const managedRowFor = (runner: Runner): ManagedRunnerRow | null => managedRowOf(managed, runner.id, t);
   // Which runner is Orbit Cloud: its row's `managed`, else the status's runnerId (an older server).
   const managedRunnerId = useManagedRunnerId();
   const nowMs = Date.now();
@@ -276,15 +305,21 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
   const avatar = useQuery(avatarQuery(me?.avatarUpdatedAt)).data;
   // Sandboxes is a page only where the server has them (GET /users/me `sandboxesAvailable`).
   const sandboxes = me?.sandboxesAvailable === true;
+  // Services is a page only where the server has them (GET /users/me `servicesAvailable`).
+  const services = me?.servicesAvailable === true;
   const resourcePages = RESOURCE_PAGES.filter(
-    (page) => (drive || page.path !== '/settings/storage') && (sandboxes || page.path !== '/settings/sandboxes'),
+    (page) =>
+      (drive || page.path !== '/settings/storage') &&
+      (sandboxes || page.path !== '/settings/sandboxes') &&
+      (services || page.path !== '/settings/apps'),
   );
-  const profileName = me?.name?.trim() || me?.email || PROFILE_PAGE.label;
+  const profileLabel = t(PROFILE_PAGE.labelKey);
+  const profileName = me?.name?.trim() || me?.email || profileLabel;
   const profileSub =
     me?.name?.trim() && me?.email && me.name.trim() !== me.email
       ? me.email
       : me?.email
-        ? PROFILE_PAGE.label
+        ? profileLabel
         : null;
   const profileInitial = (me?.name || me?.email || '').trim().charAt(0).toUpperCase();
   // The keys page is every key, or one vendor's (/settings/providers/:vendor); not a key's own pages.
@@ -299,7 +334,8 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
       nowMs,
       latestVersion,
       managed: runner.managed === true || !!managedRowFor(runner),
-    });
+      team: !!team,
+    }, t);
     return items.length > 0 ? 'attention' : 'online';
   };
 
@@ -312,23 +348,24 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
   });
 
   const keyCount = providers.data?.length ?? 0;
-  const poolCount = pools.data?.length ?? 0;
+  // A team's Codex pools are all shared ones.
+  const poolCount = (pools.data?.length ?? 0) + (team ? sharedPools.data?.length ?? 0 : 0);
 
   const machineOf = (workspace: SettingsWorkspace): string | null => {
     const runner = runners.find((r) => r.id === workspace.runnerId) ?? workspace.runner;
-    return runner ? machineName(runner, managedRunnerId) || null : null;
+    return runner ? machineName(runner, managedRunnerId, t) || null : null;
   };
 
   // New workspace starts by picking its machine; with no machine at all, registering one comes first.
   const addWorkspace = () => navigate(runners.length > 0 ? '/settings/workspaces/new' : '/settings/machines/new');
 
   return (
-    <nav className="settings-nav autohide-scrollbar" aria-label="Settings" style={sidebarWidthStyle()}>
+    <nav className="settings-nav autohide-scrollbar" aria-label={t('settings.title')} data-team={team ? '' : undefined} style={{ ...sidebarWidthStyle(), ...teamVars(team) }}>
       <button type="button" className="settings-back" onClick={() => navigate(settingsReturnPath())}>
         <LeftOutlined />
-        <span>Back to Orbit</span>
+        <span>{t('settings.backToOrbit')}</span>
       </button>
-      <h1 className="settings-title">Settings</h1>
+      <h1 className="settings-title">{t('settings.title')}</h1>
       <SettingsSearch
         query={query}
         onQuery={onQuery}
@@ -340,8 +377,11 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
           webPush: Boolean(webPush.data),
           drive,
           sandboxes,
+          audited,
+          team: team ? { name: team.name, manages } : null,
+          services,
           wikis: wikis.map(({ space, name }) => ({ slug: space.slug, name, repository: space.repoUrlNorm })),
-        })}
+        }, t)}
       />
       {/* While there is a query its results are the nav; the groups stay mounted, as they were left. */}
       <div className="settings-nav-groups" hidden={query.trim() !== ''}>
@@ -363,42 +403,95 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
           </span>
         </NavLink>
 
-        <NavGroup title="Personal">
+        <NavGroup title={team ? 'You' : t('settings.groupPersonal')}>
           {PERSONAL_PAGES.map((page) => (
-            <NavRow key={page.path} to={page.path} icon={PERSONAL_ICONS[page.path]} label={page.label} />
+            <NavRow key={page.path} to={page.path} icon={PERSONAL_ICONS[page.path]} label={t(page.labelKey)} />
           ))}
         </NavGroup>
 
+        {team ? (
+          <NavGroup title={team.name}>
+            {TEAM_PAGES.map((page) => (
+              <NavRow key={page.path} to={page.path} icon={TEAM_ICONS[page.path]} label={page.label} />
+            ))}
+            {manages && (
+              <NavRow to={TEAM_AUDIT_PAGE.path} icon={<HistoryOutlined />} label={TEAM_AUDIT_PAGE.label} />
+            )}
+          </NavGroup>
+        ) : audited ? (
+          <NavGroup title="Team">
+            <NavRow to={TEAM_AUDIT_PAGE.path} icon={<HistoryOutlined />} label={TEAM_AUDIT_PAGE.label} />
+          </NavGroup>
+        ) : null}
+
         {resourcePages.length > 0 && (
-          <NavGroup title="Resources">
+          <NavGroup title={t('settings.groupResources')}>
             {resourcePages.map((page) => (
-              <NavRow key={page.path} to={page.path} icon={RESOURCE_ICONS[page.path]} label={page.label} />
+              <NavRow key={page.path} to={page.path} icon={RESOURCE_ICONS[page.path]} label={t(page.labelKey)} />
             ))}
           </NavGroup>
         )}
 
-        <NavGroup title="Integrations">
+        <NavGroup title={t('settings.groupIntegrations')}>
           {INTEGRATION_PAGES.map((page) => (
-            <NavRow key={page.path} to={page.path} icon={INTEGRATION_ICONS[page.path]} label={page.label} />
+            <NavRow key={page.path} to={page.path} icon={INTEGRATION_ICONS[page.path]} label={t(page.labelKey)} />
           ))}
         </NavGroup>
 
         <NavGroup
-          title="Machines"
-          add={{ label: 'Add a machine', onClick: () => navigate('/settings/machines/new') }}
+          title={t('settings.groupProviders')}
+          add={manages ? { label: t('settings.connectProvider'), onClick: () => navigate('/settings/providers/new') } : undefined}
+          empty={keyCount === 0 && poolCount === 0 && manages}
+        >
+          {keyCount === 0 && poolCount === 0 && manages ? (
+            // With no key and no pool at all, the group is the one way to connect a provider.
+            <>
+              <NavRow to="/settings/providers/new" icon={<PlusOutlined />} label={t('settings.connectProvider')} />
+              {/* The built-in engines have model tiers with no key at all. */}
+              <NavRow to={MODEL_ROUTING_PAGE.path} icon={<OrderedListOutlined />} label={t(MODEL_ROUTING_PAGE.labelKey)} />
+            </>
+          ) : (
+            <>
+              {/* Two rows however many vendors are connected (choice A, docs/mocks/settings-providers-compact):
+                  the keys page holds them all, and stays lit on a vendor's own address. */}
+              <NavRow
+                to="/settings/providers"
+                icon={<CloudOutlined />}
+                label={t('settings.pageApiKeys')}
+                active={keysPage}
+                trailing={keyCount > 0 ? <span className="settings-nav-meta">{keyCount}</span> : undefined}
+              />
+              <NavRow
+                to="/settings/providers/pools"
+                icon={<BlockOutlined />}
+                label={t('settings.pageAccountPools')}
+                trailing={poolCount > 0 ? <span className="settings-nav-meta">{poolCount}</span> : undefined}
+              />
+              {/* Every model's tier, keys' and built-in engines', beside how its runs went: Model tiers and the
+                  Routing report on one page. */}
+              <NavRow to={MODEL_ROUTING_PAGE.path} icon={<OrderedListOutlined />} label={t(MODEL_ROUTING_PAGE.labelKey)} />
+            </>
+          )}
+        </NavGroup>
+
+        <NavGroup
+          title={t('settings.groupMachines')}
+          add={manages ? { label: t('settings.addMachine'), onClick: () => navigate('/settings/machines/new') } : undefined}
           empty={runners.length === 0 && !managed?.display.ensure}
         >
           {managed?.display.ensure && (
             <NavRow
               to="/settings/machines/managed"
               icon={<PlusOutlined />}
-              label={MANAGED_RUNNER_COPY.entry.title}
-              trailing={<span className="settings-nav-meta">{MANAGED_RUNNER_COPY.entry.action}</span>}
+              label={managedRunnerCopy(t).entry.title}
+              trailing={<span className="settings-nav-meta">{managedRunnerCopy(t).entry.action}</span>}
             />
           )}
+          {/* Every seat of the team has its machine: the server's words where Set up would be. */}
+          {seatsTaken(managed?.status) && <p className="settings-nav-note">{seatsTaken(managed?.status)}</p>}
           {runners.length === 0 ? (
             // With no machine at all, the group is the one way to register one, as Providers does.
-            <NavRow to="/settings/machines/new" icon={<PlusOutlined />} label="Add a machine" />
+            <NavRow to="/settings/machines/new" icon={<PlusOutlined />} label={t('settings.addMachine')} />
           ) : (
             <MachineRows
               runners={runners}
@@ -410,43 +503,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
           )}
         </NavGroup>
 
-        <NavGroup
-          title="Providers"
-          add={{ label: 'Connect a provider', onClick: () => navigate('/settings/providers/new') }}
-          empty={keyCount === 0 && poolCount === 0}
-        >
-          {keyCount === 0 && poolCount === 0 ? (
-            // With no key and no pool at all, the group is the one way to connect a provider.
-            <>
-              <NavRow to="/settings/providers/new" icon={<PlusOutlined />} label="Connect a provider" />
-              {/* The built-in engines have model tiers with no key at all. */}
-              <NavRow to={MODEL_ROUTING_PAGE.path} icon={<OrderedListOutlined />} label={MODEL_ROUTING_PAGE.label} />
-            </>
-          ) : (
-            <>
-              {/* Two rows however many vendors are connected (choice A, docs/mocks/settings-providers-compact):
-                  the keys page holds them all, and stays lit on a vendor's own address. */}
-              <NavRow
-                to="/settings/providers"
-                icon={<CloudOutlined />}
-                label="API keys"
-                active={keysPage}
-                trailing={keyCount > 0 ? <span className="settings-nav-meta">{keyCount}</span> : undefined}
-              />
-              <NavRow
-                to="/settings/providers/pools"
-                icon={<BlockOutlined />}
-                label="Account pools"
-                trailing={poolCount > 0 ? <span className="settings-nav-meta">{poolCount}</span> : undefined}
-              />
-              {/* Every model's tier, keys' and built-in engines', beside how its runs went: Model tiers and the
-                  Routing report on one page. */}
-              <NavRow to={MODEL_ROUTING_PAGE.path} icon={<OrderedListOutlined />} label={MODEL_ROUTING_PAGE.label} />
-            </>
-          )}
-        </NavGroup>
-
-        <NavGroup title="Workspaces" add={{ label: 'New workspace', onClick: addWorkspace }} empty={workspaces.length === 0}>
+        <NavGroup title={t('settings.groupWorkspaces')} add={manages ? { label: t('settings.newWorkspace'), onClick: addWorkspace } : undefined} empty={workspaces.length === 0}>
           <WorkspaceRows workspaces={workspaces} machineOf={machineOf} />
         </NavGroup>
 
@@ -470,6 +527,7 @@ function SettingsSearch({
   onQuery: (query: string) => void;
   groups: SettingsHitGroup[];
 }) {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const [chosen, setChosen] = useState(0);
   const hits = groups.flatMap((group) => group.hits);
@@ -495,8 +553,8 @@ function SettingsSearch({
         <SearchOutlined />
         <input
           type="search"
-          placeholder="Search settings"
-          aria-label="Search settings"
+          placeholder={t('settings.searchSettings')}
+          aria-label={t('settings.searchSettings')}
           value={query}
           onChange={(event) => {
             onQuery(event.target.value);
@@ -505,10 +563,10 @@ function SettingsSearch({
           onKeyDown={onKeyDown}
         />
       </label>
-      {searching && hits.length === 0 && <div className="settings-nav-none">Nothing in Settings matches.</div>}
+      {searching && hits.length === 0 && <div className="settings-nav-none">{t('settings.nothingMatches')}</div>}
       {searching &&
         groups.map((group) => (
-          <div key={group.title} className="settings-nav-group" role="group" aria-label={`${group.title} results`}>
+          <div key={group.title} className="settings-nav-group" role="group" aria-label={t('settings.searchResultsGroup', { group: group.title })}>
             <div className="settings-nav-heading">
               <span>{group.title}</span>
             </div>
@@ -575,6 +633,7 @@ function MachineRows({
 }) {
   const cloud = (managedId && all.find((runner) => routeId(runner.id) === routeId(managedId))) || null;
   const runners = cloud ? all.filter((runner) => runner !== cloud) : all;
+  const { t } = useI18n();
   const qc = useQueryClient();
   const message = useToast();
   const reorderMut = useMutation({
@@ -600,7 +659,7 @@ function MachineRows({
     },
     onError: (e: Error, _ids, context) => {
       if (context?.previous) qc.setQueryData(runnersQuery().queryKey, context.previous);
-      message.error("Couldn't reorder the machines", e.message);
+      message.error(t('settings.couldNotReorderMachines'), e.message);
     },
     onSuccess: (data) => qc.setQueryData(runnersQuery().queryKey, data),
     onSettled: () => void qc.invalidateQueries({ queryKey: runnersQuery().queryKey }),
@@ -624,7 +683,8 @@ function MachineRows({
           <NavRow
             to={`/settings/machines/${cloud.id}`}
             icon={<CloudOutlined />}
-            label={machineName(cloud, cloud.id)}
+            label={machineName(cloud, cloud.id, t)}
+            sub={machineHolder(cloud)}
             trailing={<MachineRowState state={stateOf(cloud)} managedRow={managedRowOf(cloud)} update={cloudUpdate} />}
           />
         </div>
@@ -656,14 +716,16 @@ function MachineRowState({
   managedRow: ManagedRunnerRow | null;
   update?: boolean;
 }) {
+  const { t } = useI18n();
+  const stateLabel = t(MACHINE_STATE_KEY[state]);
   return managedRow ? (
     <ManagedRowState row={managedRow} update={update} />
   ) : (
-    <Tooltip content={MACHINE_STATE_LABEL[state]} delay={TEXT_TOOLTIP_DELAY_MS}>
+    <Tooltip content={stateLabel} delay={TEXT_TOOLTIP_DELAY_MS}>
       <span
         className={`settings-dot settings-dot--${state}`}
         role="img"
-        aria-label={MACHINE_STATE_LABEL[state]}
+        aria-label={stateLabel}
       />
     </Tooltip>
   );
@@ -681,10 +743,11 @@ function MachineRow({
   managedRow: ManagedRunnerRow | null;
   dragDisabled: boolean;
 }) {
+  const { t } = useI18n();
   const { attributes, listeners, setActivatorNodeRef, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: runner.id, disabled: dragDisabled });
   // The managed runner (the one with a managed row) is Orbit Cloud.
-  const name = machineName(runner, managedRow ? runner.id : null);
+  const name = machineName(runner, managedRow ? runner.id : null, t);
   // The click a drag ends with is the drag's, not the link's. dnd-kit stops that click at the
   // document, before React's handlers, which leaves the browser to follow the link's href with a
   // full page load to the machine just moved; the window sees it first, and cancels it.
@@ -724,18 +787,19 @@ function MachineRow({
     >
       <NavRow
         to={`/settings/machines/${runner.id}`}
-        icon={<MachineOsIcon runner={runner} />}
+        icon={runner.assignedTo !== undefined ? <CloudOutlined /> : <MachineOsIcon runner={runner} />}
         label={name}
+        sub={machineHolder(runner)}
         trailing={<MachineRowState state={state} managedRow={managedRow} />}
       />
-      <Tooltip content="Drag to reorder" disabled={isDragging}>
+      <Tooltip content={t('common.dragToReorder')} disabled={isDragging}>
         <button
           ref={setActivatorNodeRef}
           type="button"
           className="settings-nav-grip"
           disabled={dragDisabled}
           {...attributes}
-          aria-label={`Reorder ${name}`}
+          aria-label={t('common.reorderItem', { name })}
           onKeyDown={(event) => listeners?.onKeyDown?.(event)}
         >
           <HolderOutlined />
@@ -747,13 +811,14 @@ function MachineRow({
 
 /** The managed runner's state on its machine row: a spinner while it moves, else a dot, and the short label. */
 export function ManagedRowState({ row, update }: { row: ManagedRunnerRow; update?: boolean }) {
+  const { t } = useLocale();
   // A newer build waits (managed.status.update): the same update dot and word a self-managed machine's row gets.
   if (update && row.tone === 'ready') {
     return (
-      <Tooltip content={MANAGED_UPDATE_ROW_TITLE} delay={TEXT_TOOLTIP_DELAY_MS}>
+      <Tooltip content={t('settings.managedUpdateRowTitle')} delay={TEXT_TOOLTIP_DELAY_MS}>
         <span className="settings-managed-state" data-kind={row.kind} data-update>
           <span className="settings-dot settings-dot--update" aria-hidden />
-          <span className="settings-nav-meta settings-nav-meta--update">{MANAGED_UPDATE_ROW_LABEL}</span>
+          <span className="settings-nav-meta settings-nav-meta--update">{t('settings.managedUpdateRowLabel')}</span>
         </span>
       </Tooltip>
     );
@@ -869,12 +934,15 @@ export function NavRow({
   to,
   icon,
   label,
+  sub,
   trailing,
   active,
 }: {
   to: string;
   icon: ReactNode;
   label: string;
+  /** A second line under the label. */
+  sub?: string | null;
   trailing?: ReactNode;
   /** Lit on more addresses than its own, where it is given. */
   active?: boolean;
@@ -884,10 +952,10 @@ export function NavRow({
     <NavLink
       to={to}
       draggable={false}
-      className={({ isActive }) => `settings-nav-row${(active ?? isActive) ? ' active' : ''}`}
+      className={({ isActive }) => `settings-nav-row${sub ? ' settings-nav-row--two' : ''}${(active ?? isActive) ? ' active' : ''}`}
     >
       <span className="settings-nav-icon">{icon}</span>
-      <span className="settings-nav-label">{label}</span>
+      <span className="settings-nav-label">{label}{sub && <span className="settings-nav-sub">{sub}</span>}</span>
       {trailing}
     </NavLink>
   );

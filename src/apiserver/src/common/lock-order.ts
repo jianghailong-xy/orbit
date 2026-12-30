@@ -26,7 +26,8 @@ import type { Prisma } from '@prisma/client';
  *  05:53:11 two-party cycle. An EDGE write used to need this too, because
  *  `task_dependency_dispatch_touch` made it re-write its dependent Task; since 0132 it writes no
  *  `task` row and takes no Session lock at all (its statement triggers advance only the
- *  `task_dispatch_epoch` rows of rank 70), so the pure edge paths take rank 10 and nothing else.
+ *  `task_dispatch_epoch` rows of rank 70), so the pure edge paths take the mutex (ranks 10 and 12)
+ *  and nothing else.
  *
  *  **I4 — a lock an insert's foreign key will take later is taken first, at the same mode.** A
  *  transaction that would otherwise reach a low rank only IMPLICITLY, through a foreign key that
@@ -54,9 +55,9 @@ import type { Prisma } from '@prisma/client';
  *  when no key column changed, *except* when the row being updated was written by the current
  *  transaction (`ri_triggers.c`, `RI_FKey_fk_upd_check_required`). So the SECOND write of one
  *  `session` row re-runs every Session foreign key and silently takes `FOR KEY SHARE` on `user`,
- *  `workspace`, `runner` and `task` — the reverse of I1/I2's direction, and the third edge of
+ *  `account`, `workspace`, `runner` and `task` — the reverse of I1/I2's direction, and the third edge of
  *  the 2026-08-21 05:47:43 cycle. A transaction that writes the row once takes none of them.
- *  Measured, not assumed: `lock-order.pg.spec.ts` reads the four locks appearing on the second
+ *  Measured, not assumed: `lock-order.pg.spec.ts` reads the five locks appearing on the second
  *  write and being absent on the first.
  *
  * Rank order, lowest first. A transaction acquires locks in non-decreasing rank, and where it
@@ -68,8 +69,42 @@ export const LOCK_ORDER = [
   {
     rank: 10,
     relation: 'user',
-    modes: 'FOR UPDATE (owner graph mutex) · FOR KEY SHARE (task/session owner FK)',
-    why: 'The graph mutex every multi-row Task write takes first (I1).',
+    modes: 'FOR NO KEY UPDATE (the first half of the owner graph mutex; a settings write) · FOR UPDATE (account closure, account purge) · FOR KEY SHARE (a person key: session.creator_id FK)',
+    why:
+      'A person\'s own row, before the account they own things as (12): closing and purging an account start from it, '
+      + 'and so does the graph mutex every multi-row Task write takes first (I1). The mutex takes it FOR NO KEY UPDATE, '
+      + 'which FOR KEY SHARE does not conflict with: a transaction that inserted an owned row (12) and then a session, '
+      + 'whose creator is checked here, would otherwise close a cycle with a mutex waiting for that account.',
+  },
+  {
+    rank: 12,
+    relation: 'account, account_member',
+    modes: 'FOR UPDATE (owner graph mutex, account closure, account purge) · FOR KEY SHARE (every owner FK: task, session) · FOR NO KEY UPDATE (a Drive quota; a user\'s name carried to their PERSONAL account) · FOR SHARE (one member\'s row, as a report of their sign-in on a team\'s runner is applied) · INSERT/DELETE (with the user)',
+    why:
+      'The row every `owner_id` key checks (2344 to 2353; the user row before), so this is where an insert of an owned '
+      + 'row waits for the graph mutex. Right after `user`, because the triggers 2342 put on `user` write a person\'s '
+      + 'PERSONAL account from the statement that has just written the user row (10): made with the user, renamed with it, '
+      + 'deleted with it. The one other writer, an administrator\'s Drive quota (AdminController.setDriveQuota), locks one '
+      + 'account row and then only appends an `activity` row, which waits on nothing. Before everything an account owns, so '
+      + 'the purge takes the row here and not when its user delete reaches it. A sign-in on a team\'s runner '
+      + '(runners/team-logins.ts#reportTeamSignIn) takes its member\'s row FOR SHARE first, then the runner, then writes the '
+      + '`runner_login` row, and a member who leaves writes that row after their own (#signOutLeaver), so one waits for the '
+      + 'other here. `runner_login` is a leaf: neither takes anything after it. Under a team\'s row its Cloud Machines are made, '
+      + 'assigned and given back too (managed-runners/team-machines.ts): `managed_runner` and then `runner`, as the manager '
+      + 'takes them.',
+  },
+  {
+    rank: 13,
+    relation: 'added_runner',
+    modes: "FOR UPDATE (opening and closing a member's own runner, taking it back, deleting it) · FOR KEY SHARE (a machine attached to it) · INSERT/DELETE (with the runner or the membership)",
+    why:
+      'After `account` (12), under whose lock a team\'s members change: a runner is added, opened, closed and taken back by '
+      + 'somebody who is a member while it commits (runners/added-runners.service.ts), and goes back when they leave '
+      + '(accounts.service.ts#end, account-closure.ts). Before `workspace` (15) and `workspace_machine` (18): taking one back '
+      + 'takes the row, then the workspaces with a machine there, then those machines, which its DELETE reaches through '
+      + '`workspace_machine_added_runner_fkey` ON DELETE CASCADE, and last the sessions (30) whose merge nobody has picked '
+      + 'up. A machine attached to such a runner names the row through that key, so the attach takes it FOR KEY SHARE before '
+      + 'its workspace (I4), and a runner delete takes it before the workspaces it finds.',
   },
   {
     rank: 15,
@@ -80,7 +115,7 @@ export const LOCK_ORDER = [
       + 'those are ordinary UPDATEs of a non-key column — which FOR KEY SHARE does not conflict '
       + 'with, so the FK lock a task INSERT takes anyway cannot keep the answer true. L4 takes both '
       + 'at FOR SHARE before the first write and re-reads them there. Rank 15 rather than a place '
-      + 'of their own further down because the INSERT reaches them at 10 through user and would '
+      + 'of their own further down because the INSERT reaches them at 12 through account and would '
       + 'otherwise be locking upward after having locked at 40; neither relation waits on anything '
       + 'these paths hold (see LOCK_ORDER_COMPATIBLE), so this adds an ordering and no edge. A '
       + 'session moved to another workspace holds that workspace the same way, for the same reason, '
@@ -188,15 +223,15 @@ export const LOCK_ORDER = [
   {
     rank: 60,
     relation: 'task_dependency, task_comment, task_progress, task_completion_evidence, task_completion_evidence_idempotency, task_evidence_decision, task_acceptance_round, conversation_turn, background_job_wake, session_wakeup_loop, session_scheduled_wakeup, session_request, session_message_charge, run_event, attachment, project_event, project_handoff_approval, project_coordinator_wake, project_blocker, project_convergence_decision, project_standard_set_confirmation, project_open_item, project_open_item_delivery, project_integration_job, project_integration_job_log, project_integration_job_event, project_landing, project_landing_policy, project_landing_candidate, project_landing_candidate_ref_cleanup, project_landing_plan, project_landing_plan_step, project_promotion, project_promotion_request, project_task_status_count, project_rollup_candidate, project_fuse_episode, project_fuse_held_action, github_pull_request',
-    modes: 'INSERT/UPDATE/DELETE · on `project_integration_job` also FOR UPDATE SKIP LOCKED (the claim, one job), FOR NO KEY UPDATE (the progress, release and output gates) and FOR SHARE SKIP LOCKED (the X-E5 insert) · on `project_promotion` also FOR KEY SHARE SKIP LOCKED (the X-E5 tick\'s hold)',
+    modes: 'INSERT/UPDATE/DELETE · on `project_integration_job` also FOR UPDATE SKIP LOCKED (the claim, one job), FOR NO KEY UPDATE (the progress, release, output and fast-carry gates) and FOR SHARE SKIP LOCKED (the X-E5 insert) · on `project_landing_candidate` also FOR UPDATE (one candidate) and FOR UPDATE SKIP LOCKED (the landing queue, its head) · on `project_promotion` also FOR KEY SHARE SKIP LOCKED (the X-E5 tick\'s hold)',
     why:
       'Child rows whose FK parents are already held by this point, so they add no wait edge of their '
       + 'own. `project_integration_job` is here rather than at a rank of its own for that reason: '
       + 'enqueue runs in the transaction that wrote a Task DONE (50) and locked the codebase row '
       + '(55), and inserts here last. The claim path (`integration-job-relay.ts#claimOne`) is one '
-      + 'autocommit statement whose candidate CTE joins the job to its source `session` and that '
-      + 'session\'s `workspace`, but takes `FOR UPDATE OF c SKIP LOCKED`: it row-locks ONE job (60) '
-      + 'and reads the session (30) and workspace (15) for their committed values, so a job gate '
+      + 'autocommit statement whose candidate CTE joins the job to its source `session` and to the '
+      + 'checkouts that may run it, but takes `FOR UPDATE OF c SKIP LOCKED`: it row-locks ONE job (60) '
+      + 'and reads the session (30), the workspaces (15) and their machines (18) for their committed values, so a job gate '
       + 'never waits on — or is skipped by — a session lock, which is the requirement §2.9 LS2 puts '
       + 'on it. The narrowing was decided by the cancel-and-takeover task '
       + '(`34bVVGb6S37cw25OkI7lN`), with `projects/integration-job-claim-race.pg.spec.ts`: a session '
@@ -292,7 +327,8 @@ export const LOCK_ORDER = [
       + 'has just made (ReaperService.forceFinalize). Rank 30, then 60, so it meets the worker\'s drop and a '
       + 'stop on the loop row, in their order. The one-shot wakeup it re-arms for an armed retry is an INSERT '
       + 'whose foreign key takes the session FOR KEY SHARE, which the held lock covers. `github_pull_request` (1527) is written beside the job row it belongs to, in the transaction that holds it: J-T14\'s runner result, the pull request door\'s J-T15, and a session\'s Merge result, which holds its session (30) first. '
-      + '`project_landing_candidate`, `project_landing_plan`, and `project_landing_plan_step` (2230, Agent-First Landing §10.2) stay strictly at rank 60: candidate/plan/step transactions pre-allocate deterministic UUIDs (`policy_session_id`, `verifier_session_id`) under the rank-60 row lock and never call `SessionsService.create`, `createTurn`, or `interrupt` (ranks 10–40) inside the transaction; every `POLICY_GATE` / `LANDING_VERIFIER` session spawn, turn, teardown, sandbox stop, and `settleCandidateLanding` (`session(30) → project_landing(60)`) runs strictly on the post-commit edge.',
+      + 'A Smart Catch-Up moves the parent landing\'s open one to the child\'s landing under the parent candidate\'s row (`landing-candidate.service.ts` `handleUpstreamMoved`, rank 60 too). '
+      + '`project_landing_candidate`, `project_landing_plan`, and `project_landing_plan_step` (2230, Agent-First Landing §10.2) stay strictly at rank 60: candidate/plan/step transactions pre-allocate deterministic UUIDs (`policy_session_id`, `verifier_session_id`) under the rank-60 row lock and never call `SessionsService.create`, `createTurn`, or `interrupt` (ranks 10–40) inside the transaction; every `POLICY_GATE` / `LANDING_VERIFIER` session spawn, turn, teardown, sandbox stop, and `settleCandidateLanding` (`session(30) → project_landing(60)`) runs strictly on the post-commit edge. The landing queue never adds a second candidate row to a transaction: a serial line is promoted by a transaction of its own, run after the one that queued a candidate or freed the line has committed, and it locks the head of the queue alone, SKIP LOCKED, so it waits for no candidate (docs/design/parallel-landing-queue.md §3.6). A fast carry (`attestFastCarry`, §3.9 there) holds one candidate and then that candidate\'s running job, the order a job\'s result takes them in, and inserts the carried candidate: it locks no second one.',
   },
   {
     rank: 70,
@@ -360,7 +396,7 @@ export const LOCK_ORDER_EXCEPTIONS = [
       'Same shape and same ' +
       'argument as the pause projector\'s watermark: every multi-row task write holds the owner ' +
       'graph mutex (I1) first, and the one path that takes task_list FOR UPDATE — ' +
-      'TaskListsService.writePolicy — takes user FOR UPDATE before it, so a task write can never ' +
+      'TaskListsService.writePolicy — takes that mutex before it, so a task write can never ' +
       'be interleaved with it. A single-row delete takes no owner lock, but its counterpart would ' +
       'have to hold task_list in a conflicting mode AND wait on a task row, and neither holder ' +
       'does: writePolicy writes no task row at all since 0276, and the projector takes the ' +
@@ -423,7 +459,9 @@ export const LOCK_ORDER_COMPATIBLE = [
       'lock-free reads of the transition tables and the session rows they name; `open_list_bump` is unchanged, ' +
       'so each of those keys is taken the same way, a statement in k workspaces takes k such rows, and none waits. ' +
       'Since 2000 a session UPDATE takes its keys through `open_list_bump_keys`, one statement that takes each ' +
-      'as `open_list_bump` does: the first shard row no one holds, SKIP LOCKED, or a new one keyed from the sequence.',
+      'as `open_list_bump` does: the first shard row no one holds, SKIP LOCKED, or a new one keyed from the sequence. ' +
+      '2473 adds `project_landing_candidate` and `managed_sandbox`, whose UPDATEs compare the transition tables the same way: ' +
+      'a candidate\'s bump takes the account\'s key, a sandbox\'s its session\'s workspace key.',
   },
 ] as const;
 
@@ -438,16 +476,24 @@ export function orderedIds(ids: ReadonlyArray<string | null | undefined>): strin
 }
 
 /**
- * The owner graph mutex (I1). Locking the owner's own row serializes every dependency-graph
- * mutation for one user: it is what makes concurrent A->B and B->A edge writes see each other's
+ * The owner graph mutex (I1). Locking the owner's own rows serializes every dependency-graph
+ * mutation for one account: it is what makes concurrent A->B and B->A edge writes see each other's
  * result instead of both passing cycle detection against the same stale graph, and it is what
  * keeps two multi-row Task writes from taking the same Tasks in opposite orders.
+ *
+ * The `account` row FOR UPDATE is the mutex: every owner key checks that row, so an insert of
+ * anything the account owns waits for the holder. The `user` row comes first (10 before 12) because
+ * a holder can still reach it, through `session.creator_id`, and closing or purging the account
+ * takes the two in that order. FOR NO KEY UPDATE, not FOR UPDATE: see rank 10. It is also the row an
+ * apiserver of the release before 2344 takes as the whole mutex, so the two exclude each other while
+ * both serve. A team's account has no user row, and the account alone is the mutex.
  */
 export async function lockOwnerTaskGraph(
   tx: Prisma.TransactionClient,
   ownerId: string,
 ): Promise<void> {
-  await tx.$queryRaw`SELECT "id" FROM "user" WHERE "id" = ${ownerId}::uuid FOR UPDATE`;
+  await tx.$queryRaw`SELECT "id" FROM "user" WHERE "id" = ${ownerId}::uuid FOR NO KEY UPDATE`;
+  await tx.$queryRaw`SELECT "id" FROM "account" WHERE "id" = ${ownerId}::uuid FOR UPDATE`;
 }
 
 /**

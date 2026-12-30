@@ -305,6 +305,7 @@ export const WIKI_LIMITS = {
   /** A pending op expires after this many days. */
   pendingExpiryDays: 14,
   searchLimitMax: 10,
+  docSearchMax: 20,
   getIdsMax: 10,
 } as const;
 
@@ -1250,6 +1251,9 @@ export interface WikiBreakerReading {
   remaining: number | null;
 }
 
+export const WIKI_PRIVATE_SOURCE_NOTICE =
+  'This comes from a private session. Once accepted, it is visible to everyone in the team.';
+
 export interface WikiProposeResult {
   /** Null when nothing was recorded: a dry run, or every op refused. */
   changesetId: string | null;
@@ -1258,6 +1262,8 @@ export interface WikiProposeResult {
   ops: WikiOpOutcome[];
   /** A dry run's: the breaker as the request found it, before any of its ops. */
   breaker?: WikiBreakerReading;
+  /** WIKI_PRIVATE_SOURCE_NOTICE, when the proposing session is private in a team. */
+  notice?: string;
 }
 
 /** `wiki_search` returns entries, and nothing else (contract `agentSurface.toolSpecs.wiki_search`
@@ -1307,6 +1313,29 @@ export interface WikiSearchRowAdditions {
 }
 
 export type WikiSearchRow = WikiSearchHit & WikiSearchRowAdditions;
+
+/** A written section of a document that answers a search (contract `docs.reads.search`). Its page is
+ *  `/wiki/<spaceSlug>/d/<docSlug>#sec-<sectionKey>`. */
+export interface WikiDocSearchHit {
+  spaceSlug: string;
+  docSlug: string;
+  docTitle: string;
+  sectionKey: string;
+  sectionTitle: string;
+  /** The sentence that says the most of the query, cut around the match; null when only titles matched. */
+  snippet: string | null;
+}
+
+/** What `GET /wiki/search?include=docs` adds beside `hits`. */
+export interface WikiDocSearch {
+  /** False when the documents were not looked at: a path, or a query too short for them. */
+  searched: boolean;
+  /** Every section that matched, of which `hits` carries the first `limits.docSearchMax`. */
+  total: number;
+  /** The words matched on, in lower case: a client that cannot split a Chinese query itself marks these. */
+  words: string[];
+  hits: WikiDocSearchHit[];
+}
 
 /** One row of Wiki settings' Workspaces card, or of what `Add workspace…` offers (contract `space.workspaces`). */
 export interface WikiSpaceWorkspaceRow {
@@ -2041,6 +2070,8 @@ export interface WikiChangeset {
   createdAt: string;
   decidedAt: string | null;
   expiresAt: string | null;
+  /** In Review: WIKI_PRIVATE_SOURCE_NOTICE, when the session that proposed it is private in a team. */
+  notice?: string;
   ops: WikiChangesetOp[];
 }
 

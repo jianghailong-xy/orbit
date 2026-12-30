@@ -29,7 +29,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
-import { SCHEDULE_PAGE_CHAT_COPY, sessionOriginTag, toUuid, uuidToBase62 } from '@orbit/shared';
+import { SCHEDULE_PAGE_CHAT_COPY, sessionOriginTag, t as englishT, toUuid, uuidToBase62 } from '@orbit/shared';
 import type { PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
@@ -180,7 +180,7 @@ test('the Scheduled page chat: an opening that writes nothing, a marked MANUAL s
     assert.equal((await schedulePageChatOpeningOf(prisma as never, owner.id, now, 'Europe/Berlin')).nextText,
       'Next: Nightly dependency audit, tomorrow at 06:00 Asia/Shanghai on dev-box.', "another clock: the schedule's zone is named");
     assert.equal(opening.examplesLead, 'Ask about them, or tell me what to change. For example:');
-    assert.deepEqual(opening.examples, [...T.examples]);
+    assert.deepEqual(opening.examples, T.examples.map((key) => englishT(key)));
     assert.equal(opening.closing,
       'Moving a time, rewording what a task checks or how it reports applies at once, and you can undo it. More runs, '
       + 'more access or another workspace need your Allow.');

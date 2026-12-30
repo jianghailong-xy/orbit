@@ -29,6 +29,7 @@ import AppKit
 // orbitListTitle   list row titles (macOS only)                      —                     14
 // orbitPageTitle   a page's header title (macOS only)                —                     20 semi
 // orbitHeader      a column's / session's header (macOS only)        —                     17 semi
+// orbitBriefHeadline a Brief row's headline (macOS only)             —                     19 semi
 // orbitComposer    the composer's field (macOS only)                 —                     15
 // orbitInlineCode  inline `code` on its chip (macOS only)            —                     12.3 mono
 // orbitBilingual*  bilingual English original strong / inline code   13 med / 11 mono      12.5 med / 11 mono
@@ -58,6 +59,7 @@ import AppKit
 // orbitViewer*Glyph the Drive viewer's fixed-button glyphs (macOS)   —                     44/15 semi/16 semi/15 (static)
 // orbitSchedule*   the Scheduled page and run column (macOS only)   —                     12–19 at the web's sizes (static)
 // orbitMachineBadge, orbitSignInNote  Settings badge, sign-in note  —                     12/12 (static)
+// orbitMark(side) the letter on an account's or a member's mark    0.47 of the mark's side, on both platforms
 // orbitPip … orbitChipLabel  micro marks and chips (both, static)    8/9/9.5/10/10.5/11/11.5 on both platforms
 //
 // Rule of thumb when adding UI: reading text → prose family; tappable words → orbitLabel or
@@ -65,6 +67,9 @@ import AppKit
 // Bare `system(size:)` in views fails CI (client.yml `font-tokens`) — this file is the one
 // place fixed sizes may live.
 extension Font {
+    /// The letter on an account's or a person's mark, by the mark's side: the mark is a fixed size, so its letter is too.
+    static func orbitMark(_ side: CGFloat) -> Font { .system(size: side * 0.47, weight: .semibold) }
+
     #if os(iOS)
     static let orbitProse: Font = .callout
     static let orbitProseAside: Font = .subheadline
@@ -128,6 +133,8 @@ extension Font {
     static var orbitPageTitle: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.pageTitle), weight: .semibold) }
     /// A column's or a session's header (a workspace's name, a session's title): 17 semibold.
     static var orbitHeader: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.header), weight: .semibold) }
+    /// A Brief row's headline: 19 semibold.
+    static var orbitBriefHeadline: Font { .system(size: OrbitTextScale.points(19), weight: .semibold) }
     /// The composer's field: 15 (`.composer-input`).
     static var orbitComposer: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.composer)) }
     /// Inline `code` in a message, on its chip: 12.3 mono (`.md code`).

@@ -12,6 +12,9 @@
  *   (e) The DTO carries `ownerActions` and `verification` (docs/landing-agent-first-design.md §2.3, 2307):
  *       a drawn Merge is accepted by the approve door, an undrawn one is refused by it, and the 2307
  *       columns read back with their defaults and CHECKs.
+ *   (f) Every candidate's DTO carries `sourceTasks`, its tasks in order; a LANDED one's also `sourceTaskTitles`.
+ *   (g) A LANDED candidate's DTO carries `evidencePictures`: a folder is opened, a reused check brings its original's,
+ *       and an earlier attempt's are used only when it passed with the same change.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/landing-candidate-review-fields.pg.spec.ts
  */
@@ -660,5 +663,95 @@ test('Landing review fields: needsOwnerReason, decline reason, replacement, boun
     const withBaseline = await dtoOf(s.projectId, judging.candidateId);
     assert.equal(withBaseline.ownerBrief, 'x'.repeat(600));
     assert.deepEqual(withBaseline.plan?.steps[0]?.baseline, { outcome: 'SAME', baseSha7: 'aaaaaaa', exitCode: 1, summary: null });
+  });
+
+  // ── (f) sourceTaskTitles ─────────────────────────────────────────────────────────────────────
+  await t.test('(f) a DTO names its tasks in order in every state, without a task that is gone; only a LANDED one has sourceTaskTitles', async () => {
+    const p = await makeProject('titles');
+    const [first, second] = p.tasks;
+    const landed = await seedCandidate(p, {
+      state: 'LANDED', gateVerdict: 'PASS', sourceTaskIds: [second!.id, randomUUID(), first!.id],
+    });
+    assert.deepEqual((await dtoOf(p.projectId, landed.candidateId)).sourceTaskTitles, ['titles task 2', 'titles task 1']);
+    const failed = await seedCandidate(p, { state: 'FAILED', sourceTaskIds: [second!.id, randomUUID(), first!.id] });
+    const failedDto = await dtoOf(p.projectId, failed.candidateId);
+    assert.equal(failedDto.sourceTaskTitles, undefined);
+    for (const dto of [failedDto, await dtoOf(p.projectId, landed.candidateId)]) {
+      assert.deepEqual(dto.sourceTasks, [{ id: second!.id, title: 'titles task 2' }, { id: first!.id, title: 'titles task 1' }]);
+    }
+  });
+
+  // ── (g) evidencePictures ─────────────────────────────────────────────────────────────────────
+  await t.test('(g) a LANDED DTO carries the pictures to show, and never those of a different change', async () => {
+    const verifier = await makeSession('verifier', 'LANDING_VERIFIER');
+    const upload = async (fileName: string, over: Partial<Prisma.AttachmentUncheckedCreateInput> = {}) => {
+      const id = randomUUID();
+      await prisma.attachment.create({
+        data: { id, ownerId, sessionId: verifier, mimeType: 'image/png', sizeBytes: 1, data: Buffer.from('x'), fileName, ...over },
+      });
+      return id;
+    };
+    const DIGEST = 'e'.repeat(64);
+    /** One attempt whose only check cites `files`; `digest` names its change. */
+    const attempt = async (p: Fixture, state: string, opts: {
+      files?: string[]; digest?: string; from?: string; reused?: string; verdict?: string;
+    }) => {
+      const { candidateId } = await seedCandidate(p, { state: 'JUDGING', gateVerdict: opts.verdict ?? 'PASS' });
+      await prisma.projectLandingPlanStep.updateMany({
+        where: { candidateId },
+        data: {
+          summary: opts.reused ? 'Reused verified receipt.' : 'Matches the board.', evidenceFileIds: opts.files ?? [],
+          ...(opts.reused ? { status: 'REUSED', reusedStepId: opts.reused } : {}),
+        },
+      });
+      // Settled last: a settled row is immutable.
+      await prisma.projectLandingCandidate.update({
+        where: { id: candidateId },
+        data: { state, candidatePatchDigest: opts.digest ?? DIGEST, catchUpFromId: opts.from ?? null, settledAt: new Date() },
+      });
+      const step = await prisma.projectLandingPlanStep.findFirstOrThrow({ where: { candidateId } });
+      return { candidateId, stepId: step.id };
+    };
+    const picturesOf = async (p: Fixture, id: string) => (await dtoOf(p.projectId, id)).evidencePictures;
+
+    const single = await upload('best.png', { label: 'Projects page, dark mode' });
+    const log = await upload('run.txt', { mimeType: 'text/plain' });
+    const expired = await upload('old.png', { expiredAt: new Date() });
+    const folder = await upload('shots.json', { mimeType: 'application/vnd.orbit.file-bundle+json' });
+    await prisma.attachment.update({ where: { id: folder }, data: { fileBundleId: folder } });
+    const inFolder: string[] = [];
+    for (let n = 10; n < 24; n += 1) inFolder.push(await upload(`shot-${n}.png`, { fileBundleId: folder }));
+    await upload('a-notes.txt', { mimeType: 'text/plain', fileBundleId: folder });
+
+    const p = await makeProject('pictures');
+    const own = await attempt(p, 'LANDED', { files: [folder, log, expired, single] });
+    const ownPictures = await picturesOf(p, own.candidateId);
+    assert.deepEqual(ownPictures?.map((group) => group.summary), ['Matches the board.', 'Matches the board.']);
+    assert.deepEqual(ownPictures?.[0]?.files, [{ id: single, label: 'Projects page, dark mode' }], 'a file cited by itself comes first');
+    assert.deepEqual(ownPictures?.[1]?.files.map((file) => file.id), inFolder.slice(0, 11), 'then the folder\'s images, 12 in all');
+
+    const reused = await attempt(p, 'LANDED', { reused: own.stepId, digest: 'f'.repeat(64) });
+    assert.deepEqual(await picturesOf(p, reused.candidateId), ownPictures, 'a reused check shows its original\'s, with its words');
+
+    // Earlier attempts: the nearest that passed with the same change, past one that took no picture.
+    const earlier = await attempt(p, 'SUPERSEDED', { files: [single] });
+    const between = await attempt(p, 'SUPERSEDED', { from: earlier.candidateId });
+    const carried = await attempt(p, 'LANDED', { from: between.candidateId });
+    assert.deepEqual((await picturesOf(p, carried.candidateId))?.flatMap((group) => group.files.map((file) => file.id)), [single]);
+    const changed = await attempt(p, 'LANDED', { from: earlier.candidateId, digest: 'f'.repeat(64) });
+    assert.deepEqual(await picturesOf(p, changed.candidateId), [], 'the change is not the one pictured');
+    const refused = await attempt(p, 'SUPERSEDED', { files: [single], verdict: 'FAIL' });
+    const afterRefused = await attempt(p, 'LANDED', { from: refused.candidateId });
+    assert.deepEqual(await picturesOf(p, afterRefused.candidateId), [], 'that attempt did not pass');
+    assert.equal(await picturesOf(p, earlier.candidateId), undefined, 'only a LANDED candidate carries them');
+
+    // Another account's file is not found, whatever a check cites.
+    const strangerId = randomUUID();
+    await prisma.user.create({
+      data: { id: strangerId, email: `rf-stranger-${RUN}@test.invalid`, name: 'Stranger', passwordHash: hashPassword('pw') },
+    });
+    const foreign = await upload('theirs.png', { ownerId: strangerId, sessionId: null });
+    const citing = await attempt(p, 'LANDED', { files: [foreign] });
+    assert.deepEqual(await picturesOf(p, citing.candidateId), []);
   });
 });

@@ -1847,3 +1847,20 @@ func TestWikiSearchIncludeChallengedAndGetOpenChallenges(t *testing.T) {
 		t.Fatalf("expected openChallenges in wiki_get output, got:\n%s", getText)
 	}
 }
+
+func TestWikiProposePassesOnWhoReadsAPrivateSessionsEntry(t *testing.T) {
+	notice := "This comes from a private session. Once accepted, it is visible to everyone in the team."
+	pending := []map[string]interface{}{{"status": "pending", "op": "add"}}
+	for _, answer := range []wikiProposeAnswer{
+		{ChangesetID: "cs-1", Ops: pending, Notice: notice},
+		{Status: "draft", DraftID: "d-1", Ops: pending, Notice: notice},
+	} {
+		if text := describeWikiPropose(answer, nil, false); !strings.Contains(text, notice) {
+			t.Fatalf("the notice is not passed on: %s", text)
+		}
+		answer.Notice = ""
+		if text := describeWikiPropose(answer, nil, false); strings.Contains(text, "private session") {
+			t.Fatalf("a notice nobody sent: %s", text)
+		}
+	}
+}

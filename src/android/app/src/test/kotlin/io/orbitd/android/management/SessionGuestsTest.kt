@@ -1,5 +1,8 @@
 package io.orbitd.android.management
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Settings
 import java.io.File
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -33,7 +36,15 @@ class SessionGuestsTest {
         both(SessionGuestsCopy.invite)
         both(SessionGuestsCopy.remove)
         both(SessionGuestsCopy.acknowledge, "export const GUESTS_ACKNOWLEDGE = '${SessionGuestsCopy.acknowledge}';")
-        both(SessionGuestsCopy.privateDetail, "'${SessionGuestsCopy.privateDetail}'")
+        assertTrue(
+            "ShareModal.tsx no longer uses settings.sharePrivateWithGuestsDetail",
+            modal.contains("'settings.sharePrivateWithGuestsDetail'"),
+        )
+        assertEquals(SessionGuestsCopy.privateDetail, OrbitL10n(UiLanguage.EN).t(Settings.sharePrivateWithGuestsDetail))
+        assertTrue(
+            "SessionGuestsPanel.swift no longer says \"${SessionGuestsCopy.privateDetail}\"",
+            swift.contains("\"${SessionGuestsCopy.privateDetail}\""),
+        )
         both(SessionGuestsCopy.couldNotRemove, "\"${SessionGuestsCopy.couldNotRemove}\"")
         both(SessionGuestsCopy.invitedBefore)
         assertTrue(web.contains("'${SessionGuestsCopy.notOpenedYet}'"))

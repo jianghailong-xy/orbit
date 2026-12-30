@@ -91,24 +91,26 @@ export const SANDBOX_PURPOSE_RELEASE = '0.1.261-beta.145';
 export const SANDBOX_EXEC_VERSION_REFUSED = 'SANDBOX_EXEC_VERSION';
 export const SANDBOX_EXEC_BAD_REQUEST = 'SANDBOX_EXEC_BAD_REQUEST';
 
-export type SandboxKind = 'LINUX' | 'ANDROID' | 'WINDOWS';
+export type SandboxKind = 'LINUX' | 'ANDROID' | 'WINDOWS' | 'MACOS';
 
 /**
  * Which kinds take which operation (docs/windows-sandbox-design.md §7), and the refusal of the rest: HTTP 400 with
  * the operation and an English message. Linux keeps SANDBOX_ANDROID_REQUIRED for a screenshot or a reset, so an older
- * runner still reads it; only its message names Windows too.
+ * runner still reads it; only its message names Windows and macOS too. macOS takes what Windows takes
+ * (docs/macos-sandbox-plan.md §4).
  */
 export function execKindRefusal(op: ExecRequest['op'], kind: SandboxKind): { code: string; operation: string; message: string } | null {
   const mount = op === 'mount' || op === 'mount-attach' || op === 'mount-direct' || op === 'unmount';
   if (op === 'adb') {
     if (kind === 'ANDROID') return null;
+    if (kind === 'MACOS') return { code: 'SANDBOX_MACOS_ACTION_UNSUPPORTED', operation: op, message: 'This sandbox runs macOS. Use orbit sandbox exec.' };
     return kind === 'WINDOWS'
       ? { code: 'SANDBOX_WINDOWS_ACTION_UNSUPPORTED', operation: op, message: 'This sandbox runs Windows. Use orbit sandbox exec.' }
       : { code: 'SANDBOX_ANDROID_REQUIRED', operation: op, message: 'This operation requires an Android device.' };
   }
   if (op === 'emu-screenshot' || op === 'emu-reset') {
     if (kind !== 'LINUX') return null;
-    return { code: 'SANDBOX_ANDROID_REQUIRED', operation: op, message: 'This operation requires an Android or Windows sandbox.' };
+    return { code: 'SANDBOX_ANDROID_REQUIRED', operation: op, message: 'This operation requires an Android, Windows or macOS sandbox.' };
   }
   if (kind === 'ANDROID') {
     const message = mount ? 'Worktree mounts require a Linux sandbox.'
@@ -116,8 +118,8 @@ export function execKindRefusal(op: ExecRequest['op'], kind: SandboxKind): { cod
       : 'This device takes adb commands. Run adb on the runner.';
     return { code: 'SANDBOX_ANDROID_ACTION_UNSUPPORTED', operation: op, message };
   }
-  if (kind === 'WINDOWS' && mount) {
-    return { code: 'SANDBOX_WINDOWS_ACTION_UNSUPPORTED', operation: op, message: 'Worktree mounts require a Linux sandbox. Use --seed checkout or orbit sandbox cp.' };
+  if ((kind === 'WINDOWS' || kind === 'MACOS') && mount) {
+    return { code: `SANDBOX_${kind}_ACTION_UNSUPPORTED`, operation: op, message: 'Worktree mounts require a Linux sandbox. Use --seed checkout or orbit sandbox cp.' };
   }
   return null;
 }
@@ -307,7 +309,16 @@ export function windowsRunRecord(request: Extract<ExecRequest, { op: 'run' }>, e
   }), 'utf8'));
 }
 
-/** The largest Windows run record PID 1 reads (src/vm-init/internal/wire, MaxRunRequest). */
+/**
+ * A macOS run's first stdin record: a Windows one's (docs/macos-sandbox-plan.md §3), with the terminal's name, which
+ * the guest agent leaves to the caller. No argv: an interactive zsh in the work directory.
+ */
+export function macosRunRecord(request: Extract<ExecRequest, { op: 'run' }>, env: string[]): Buffer {
+  const named = !request.tty || env.some((kv) => kv.startsWith('TERM='));
+  return windowsRunRecord(request, named ? env : [...env, `TERM=${request.term ?? 'xterm-256color'}`]);
+}
+
+/** The largest Windows or macOS run record the guest's side reads (src/vm-init/internal/wire, MaxRunRequest). */
 export const WINDOWS_RUN_RECORD_MAX = 64 << 10;
 
 /** What a Windows run Pod's `orbit-win-init ctl` is asked (§4's allowlist); the command itself goes in windowsRunRecord. */
@@ -325,19 +336,20 @@ function windowsCtlCommand(request: ExecRequest): string[] {
     case 'emu-screenshot':
       return [WINDOWS_INIT, 'ctl', 'screenshot'];
     case 'emu-reset':
-      throw new Error('Windows reset runs through the sandbox lifecycle.');
+      throw new Error('A machine reset runs through the sandbox lifecycle.');
     default:
-      throw new Error(`A Windows sandbox has no ${request.op}.`);
+      throw new Error(`A Windows or macOS sandbox has no ${request.op}.`);
   }
 }
 
 /**
  * What the relay runs in the run Pod for a request: always the supervisor's `ctl`, never the command itself (§2).
  * `env` is the image's environment (the row's `imageEnv`), and `workingDir` its working directory. A Windows row's
- * supervisor is `orbit-win-init` (windowsCtlCommand).
+ * supervisor is `orbit-win-init` (windowsCtlCommand); a macOS machine's channel takes the same verbs with no program.
  */
 export function ctlCommand(request: ExecRequest, image: { env: string[]; workingDir: string | null }, kind: SandboxKind = 'LINUX'): string[] {
   if (kind === 'WINDOWS') return windowsCtlCommand(request);
+  if (kind === 'MACOS') return windowsCtlCommand(request).slice(2);
   switch (request.op) {
     case 'adb':
       return ['/.orbit/orbit-emu-init', 'ctl', 'adb', request.resume ? 'resume' : 'open', request.id, String(request.offset)];

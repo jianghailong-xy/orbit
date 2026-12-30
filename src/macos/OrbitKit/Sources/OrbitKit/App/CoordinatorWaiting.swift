@@ -2,73 +2,58 @@ import Foundation
 
 /// Copy for the pinned recovery & waiting-items strip above the composer when a project's
 /// coordinator is unavailable (`failed` with no auto-retry armed, or paused for `COORDINATOR_ENDED`).
-/// Matches web `COORDINATOR_WAITING_COPY` (`src/web/src/components/CoordinatorWaitingStrip.tsx`) verbatim.
-public enum CoordinatorWaitingCopy {
-    public static func failedTitle(count: Int, hasEvidence: Bool) -> String {
-        if count <= 0 { return "Coordinator failed" }
-        let noun: String
-        if hasEvidence {
-            noun = count == 1 ? "item" : "items"
-        } else {
-            noun = count == 1 ? "exception" : "exceptions"
-        }
-        return "\(count) \(noun) waiting for this coordinator"
+/// Matches web `coordinatorWaitingCopy` (`src/web/src/components/CoordinatorWaitingStrip.tsx`) key for key.
+public struct CoordinatorWaitingCopy: Sendable {
+    private let l10n: OrbitL10n
+    public init(_ l10n: OrbitL10n = OrbitL10n(.en)) { self.l10n = l10n }
+
+    private typealias P = OrbitL10n.Projects
+
+    public func failedTitle(count: Int, hasEvidence: Bool) -> String {
+        if count <= 0 { return l10n.t(OrbitL10n.Sessions.projectCoordinatorFailed) }
+        return l10n.t(hasEvidence ? P.coordWaitItems : P.coordWaitExceptions, ["count": .number(count)])
     }
 
-    public static func failedHint(count: Int) -> String {
-        if count <= 0 {
-            return "Resume this coordinator to continue the project, or start a fresh coordinator."
-        }
-        if count == 1 {
-            return "Held until this coordinator runs again — resuming delivers it automatically, or start a fresh coordinator."
-        }
-        return "Held until this coordinator runs again — resuming delivers them automatically, or start a fresh coordinator."
+    public func failedHint(count: Int) -> String {
+        count <= 0 ? l10n.t(P.coordWaitResumeHint) : l10n.t(P.coordWaitHeldHint, ["count": .number(count)])
     }
 
-    public static func endedTitle(count: Int) -> String {
-        if count <= 0 { return "Project paused — coordinator ended" }
-        let noun = count == 1 ? "item" : "items"
-        return "Project paused — coordinator ended · \(count) \(noun) waiting"
+    public func endedTitle(count: Int) -> String {
+        count <= 0 ? l10n.t(P.coordWaitPaused) : l10n.t(P.coordWaitPausedItems, ["count": .number(count)])
     }
 
-    public static func endedHint(count: Int) -> String {
-        if count <= 0 {
-            return "Resume this coordinator to continue the project, or start a fresh coordinator."
-        }
-        if count == 1 {
-            return "Resume this coordinator to deliver it, or start a fresh coordinator."
-        }
-        return "Resume this coordinator to deliver them, or start a fresh coordinator."
+    public func endedHint(count: Int) -> String {
+        count <= 0 ? l10n.t(P.coordWaitResumeHint) : l10n.t(P.coordWaitDeliverHint, ["count": .number(count)])
     }
 
-    public static let resumeCoordinator = "Resume coordinator"
-    public static let resumingCoordinator = "Resuming…"
-    public static let startNewCoordinator = "Start a new coordinator"
-    public static let startingCoordinator = "Starting…"
-    public static let replaceConfirmText = "Complete this failed conversation and open a fresh coordinator with the project's state digest?"
-    public static let replaceConfirmAction = "Complete and start new"
-    public static let cancel = "Cancel"
-    public static let show = "Show"
-    public static let hide = "Hide"
-    public static let taskLink = "Task ↗"
+    public var resumeCoordinator: String { l10n.t(P.coordWaitResume) }
+    public var resumingCoordinator: String { l10n.t(OrbitL10n.Sessions.consoleMergeResuming) }
+    public var startNewCoordinator: String { l10n.t(OrbitL10n.Sessions.composerNewCoordinator) }
+    public var startingCoordinator: String { l10n.t(P.projectChangeStarting) }
+    public var replaceConfirmText: String { l10n.t(P.coordWaitReplaceConfirm) }
+    public var replaceConfirmAction: String { l10n.t(P.coordWaitReplaceGo) }
+    public var cancel: String { l10n.t(OrbitL10n.Common.cancel) }
+    public var show: String { l10n.t(P.landingReviewShow) }
+    public var hide: String { l10n.t(P.landingReviewHide) }
+    public var taskLink: String { l10n.t(P.coordWaitTask) }
 
-    public static func evidenceTitle(_ title: String, revision: String) -> String {
-        "\(title) (rev \(revision))"
+    public func evidenceTitle(_ title: String, revision: String) -> String {
+        l10n.t(P.coordWaitEvidenceTitle, ["title": .text(title), "revision": .text(revision)])
     }
 
-    public static func kindLabel(_ kind: ProjectOpenItemKind) -> String {
+    public func kindLabel(_ kind: ProjectOpenItemKind) -> String {
         switch kind {
-        case .taskFailed: return "Task failed"
-        case .integrationConflict: return "Merge conflict"
-        case .integrationCheckFailed: return "Check failed"
-        case .integrationError: return "Landing error"
-        case .deliveryReview: return "Delivery review"
-        case .landingUnobserved: return "Landing check"
-        default: return "Exception"
+        case .taskFailed: return l10n.t(P.projectItemTaskFailed)
+        case .integrationConflict: return l10n.t(P.projectBlockerMergeConflict)
+        case .integrationCheckFailed: return l10n.t(P.landingFixCheckFailed)
+        case .integrationError: return l10n.t(P.landingTaskError)
+        case .deliveryReview: return l10n.t(P.projectKindDeliveryReview)
+        case .landingUnobserved: return l10n.t(P.landingCheckLabel)
+        default: return l10n.t(P.coordWaitException)
         }
     }
 
-    public static let evidenceKindLabel = "Evidence waiting"
+    public var evidenceKindLabel: String { l10n.t(P.coordWaitEvidence) }
 }
 
 public enum CoordinatorWaitingMode: Equatable, Sendable {
@@ -98,8 +83,8 @@ public struct CoordinatorWaitingEntry: Equatable, Identifiable, Sendable {
 /// Pure rules for when the coordinator waiting strip appears and which items it lists (web
 /// `CoordinatorWaitingStrip.tsx`).
 public enum CoordinatorWaiting {
-    public static func elapsedLabel(_ iso: String?, now: Date = Date()) -> String? {
-        ProjectAttention.elapsedLabel(iso, now: now)
+    public static func elapsedLabel(_ iso: String?, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        ProjectAttention.elapsedLabel(iso, now: now, l10n: l10n)
     }
 
     public static func mode(session: Session?, project: ProjectSummary?) -> CoordinatorWaitingMode? {
@@ -122,12 +107,14 @@ public enum CoordinatorWaiting {
 
     public static func entries(openItems: ProjectOpenItemsView?,
                                evidenceDecisions: EvidenceDecisionQueue?,
-                               now: Date = Date()) -> [CoordinatorWaitingEntry] {
+                               now: Date = Date(),
+                               l10n: OrbitL10n = OrbitL10n(.en)) -> [CoordinatorWaitingEntry] {
+        let copy = CoordinatorWaitingCopy(l10n)
         var rows: [CoordinatorWaitingEntry] = []
         for item in openItems?.withCoordinator ?? [] {
             rows.append(CoordinatorWaitingEntry(
                 id: "item:\(item.itemId)",
-                kindLabel: CoordinatorWaitingCopy.kindLabel(item.kind),
+                kindLabel: copy.kindLabel(item.kind),
                 title: item.title,
                 waitingSince: item.waitingSince,
                 taskId: item.taskId,
@@ -145,8 +132,8 @@ public enum CoordinatorWaiting {
             }
             rows.append(CoordinatorWaitingEntry(
                 id: "evidence:\(row.taskId):\(row.evidenceRevision)",
-                kindLabel: CoordinatorWaitingCopy.evidenceKindLabel,
-                title: CoordinatorWaitingCopy.evidenceTitle(row.title, revision: row.evidenceRevision),
+                kindLabel: copy.evidenceKindLabel,
+                title: copy.evidenceTitle(row.title, revision: row.evidenceRevision),
                 waitingSince: since,
                 taskId: row.taskId,
                 isEvidence: true))

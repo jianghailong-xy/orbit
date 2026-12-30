@@ -5,6 +5,7 @@ import { api } from '../api';
 import { SettingsCard, SettingsHeader, SettingsRow } from '../components/settings';
 import { Spinner } from '../components/ui/Spinner';
 import { Switch } from '../components/ui/Switch';
+import { englishTranslator, useLocale, type Translator } from '../lib/locale';
 import { useToast } from '../lib/toast';
 
 /** `GET` and `PUT /admin/integrations/feishu` (docs/feishu-bot-design.md §4.1). */
@@ -14,16 +15,17 @@ export const feishuAdminQuery = () =>
     queryFn: () => api<FeishuAdminSettings>('/admin/integrations/feishu'),
   });
 
-export const ALLOW_FEISHU_LABEL = 'Allow accounts to connect Feishu bots';
-export const ALLOW_FEISHU_HINT =
-  'Each account connects a Feishu or Lark app of its own. Every app that is switched on is one long connection from '
-  + 'each apiserver to Feishu. Turning this off disconnects them all; the apps stay saved.';
+export const ALLOW_FEISHU_LABEL = englishTranslator.t('admin.feishuAllowLabel');
+export const ALLOW_FEISHU_HINT = englishTranslator.t('admin.feishuAllowHint');
 
 /** "3 apps connected, 2 of them on". */
-export function connectedAppsText({ connectedApps, enabledApps }: FeishuAdminSettings): string {
-  if (connectedApps === 0) return 'No account has connected an app.';
-  const apps = connectedApps === 1 ? '1 app connected' : `${connectedApps} apps connected`;
-  return enabledApps === connectedApps ? `${apps}, all switched on.` : `${apps}, ${enabledApps} of them switched on.`;
+export function connectedAppsText(
+  { connectedApps, enabledApps }: FeishuAdminSettings,
+  t: Translator['t'] = englishTranslator.t,
+): string {
+  if (connectedApps === 0) return t('admin.feishuNoConnectedApps');
+  if (enabledApps === connectedApps) return t('admin.feishuConnectedAllOn', { count: connectedApps });
+  return t('admin.feishuConnectedSomeOn', { count: connectedApps, enabled: String(enabledApps) });
 }
 
 /**
@@ -32,6 +34,7 @@ export function connectedAppsText({ connectedApps, enabledApps }: FeishuAdminSet
  * moment it is switched.
  */
 export function AdminIntegrationsPage() {
+  const { t } = useLocale();
   const message = useToast();
   const qc = useQueryClient();
   const settings = useQuery(feishuAdminQuery());
@@ -40,25 +43,25 @@ export function AdminIntegrationsPage() {
     mutationFn: (allowed: boolean) => api<FeishuAdminSettings>('/admin/integrations/feishu', { method: 'PUT', body: { allowed } }),
     onSuccess: (saved) => {
       qc.setQueryData(feishuAdminQuery().queryKey, saved);
-      message.success(saved.allowed ? 'Feishu bots allowed' : 'Feishu bots turned off');
+      message.success(saved.allowed ? t('admin.feishuAllowedToast') : t('admin.feishuOffToast'));
     },
-    onError: (e: Error) => message.error("Couldn't change the setting", e.message),
+    onError: (e: Error) => message.error(t('admin.couldNotChangeSetting'), e.message),
   });
 
   return (
     <div className="settings-page">
-      <SettingsHeader title="Feishu bots" description="Lets each account connect a Feishu or Lark app of its own." />
+      <SettingsHeader title={t('admin.navFeishuBots')} description={t('admin.feishuDesc')} />
       {settings.isPending ? (
         <Spinner />
       ) : settings.isError ? (
         <p className="admin-signin-error" role="alert">
-          Couldn’t load the integrations: {settings.error.message}
+          {t('admin.feishuLoadError', { error: settings.error.message })}
         </p>
       ) : (
         <SettingsCard>
           <SettingsRow
-            title={<span id={switchId}>{ALLOW_FEISHU_LABEL}</span>}
-            description={ALLOW_FEISHU_HINT}
+            title={<span id={switchId}>{t('admin.feishuAllowLabel')}</span>}
+            description={t('admin.feishuAllowHint')}
             control={
               <Switch
                 aria-labelledby={switchId}
@@ -68,7 +71,7 @@ export function AdminIntegrationsPage() {
               />
             }
           />
-          <SettingsRow title="Connected apps" description={connectedAppsText(settings.data)} />
+          <SettingsRow title={t('admin.feishuConnectedAppsTitle')} description={connectedAppsText(settings.data, t)} />
         </SettingsCard>
       )}
     </div>

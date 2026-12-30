@@ -5,18 +5,17 @@ import { Link } from 'react-router-dom';
 import type { WatchTargetView, WatchView } from '@orbit/shared';
 import { watchesQuery } from '../lib/queries';
 import {
-  SESSION_TARGET_WORDS,
   STRIP_LABEL,
   STRIP_OPEN_COORDINATOR,
   STRIP_OPEN_SESSION,
   STRIP_OPEN_TASK,
-  ago,
   describeCondition,
   describeProgress,
   expiryLabel,
   isLiveWatch,
   progressOf,
   sessionTargetStanding,
+  sessionTargetWord,
   stripCounts,
   stripLine,
   stripStaleLine,
@@ -30,6 +29,8 @@ import {
   watchesFollowedBy,
   watchesFollowing,
 } from '../lib/watches';
+import { cardAgo } from '../lib/cardAgo';
+import { useLocale } from '../lib/locale';
 import { CountLine } from './SessionCreatedTasksStrip';
 import { TaskStatusPill } from './TaskStatusPill';
 import { WatchEditorModal } from './WatchEditor';
@@ -42,31 +43,38 @@ const rowsOf = (data: unknown): WatchView[] => (Array.isArray(data) ? (data as W
 
 /** One watch on one line, where it is shown beside what it relates to rather than on its own. */
 export function WatchRow({ watch }: { watch: WatchView }) {
+  const { t } = useLocale();
   const now = useNow();
-  const problem = watchProblem(watch);
-  const expiry = isLiveWatch(watch) ? expiryLabel(watch, now) : null;
+  const problem = watchProblem(watch, t);
+  const expiry = isLiveWatch(watch) ? expiryLabel(watch, now, t) : null;
+  // The line is worded whole; the session it wakes is a link in the middle of it.
+  const [beforeSession, afterSession] = t('projects.watchThenResume', { session: '\u0000' }).split('\u0000');
   return (
     <div className={`watch-row${problem ? ` tone-${problem.tone}` : ''}`} data-watch-id={watch.id}>
       <WatchStatePill state={watch.state} />
       <div className="watch-row-main">
-        <div className="watch-row-condition">{describeCondition(watch.predicate, watch.targets)}</div>
+        <div className="watch-row-condition">{describeCondition(watch.predicate, watch.targets, t)}</div>
         <div className="watch-row-sub">
           {problem ? (
             problem.title
           ) : watch.action === 'NOTIFY_USER' ? (
-            'Then notify you'
+            t('projects.watchThenNotify')
           ) : (
             <>
-              Then resume{' '}
+              {beforeSession}
               {watch.observerSessionId ? (
                 <ObserverLink sessionId={watch.observerSessionId} />
               ) : (
-                'the waiting session'
+                t('projects.watchWaitingSession')
               )}
+              {afterSession}
             </>
           )}
-          {` · ${describeProgress(progressOf(watch))} · checked ${ago(watch.lastEvaluatedAt, now)}`}
-          {expiry ? ` · expires ${expiry.text}` : ''}
+          {` · ${describeProgress(progressOf(watch), undefined, t)} · `}
+          {watch.lastEvaluatedAt
+            ? t('projects.watchChecked', { ago: cardAgo(watch.lastEvaluatedAt, now, t) })
+            : t('projects.watchCheckedNever')}
+          {expiry ? ` · ${t('projects.watchExpires', { when: expiry.text })}` : ''}
         </div>
       </div>
     </div>
@@ -88,6 +96,7 @@ function WatchRowList({ watches }: { watches: readonly WatchView[] }) {
  * listed.
  */
 export function TaskFollowedBy({ taskId, hideWhenEmpty = false }: { taskId: string; hideWhenEmpty?: boolean }) {
+  const { t } = useLocale();
   const watchesQ = useQuery(watchesQuery());
   const [following, setFollowing] = useState(false);
   const related = useMemo(
@@ -99,19 +108,19 @@ export function TaskFollowedBy({ taskId, hideWhenEmpty = false }: { taskId: stri
   // menu, and an empty block saying so is noise there.
   if (hideWhenEmpty && !following && (watchesQ.isPending || watchesQ.isError || related.length === 0)) return null;
   return (
-    <section className="tdp-section watch-relations" aria-label="Followed by">
+    <section className="tdp-section watch-relations" aria-label={t('projects.watchFollowedBy')}>
       <div className="tdp-section-title watch-relations-title">
-        <span>Followed by ({live.length})</span>
+        <span>{t('projects.watchFollowedByCount', { count: String(live.length) })}</span>
         <Button size="small" icon={<EyeOutlined />} onClick={() => setFollowing(true)}>
-          Follow task
+          {t('projects.watchFollowTask')}
         </Button>
       </div>
       {watchesQ.isPending ? (
-        <div className="tdp-muted">Loading watches…</div>
+        <div className="tdp-muted">{t('projects.watchLoading')}</div>
       ) : watchesQ.isError ? (
-        <div className="tdp-muted">Couldn’t load watches.</div>
+        <div className="tdp-muted">{t('projects.watchLoadFailed')}</div>
       ) : live.length === 0 ? (
-        <div className="tdp-muted">Nothing is watching this task.</div>
+        <div className="tdp-muted">{t('projects.watchNoneOnTask')}</div>
       ) : (
         <WatchRowList watches={live} />
       )}
@@ -131,6 +140,7 @@ export function TaskFollowedBy({ taskId, hideWhenEmpty = false }: { taskId: stri
  * eye in its Tasks card, anything else is the Watching strip above the composer.
  */
 export function SessionWatchBadges({ sessionId, follow = true }: { sessionId: string; follow?: boolean }) {
+  const { t } = useLocale();
   const watchesQ = useQuery(watchesQuery());
   const [following, setFollowing] = useState(false);
   const rows = rowsOf(watchesQ.data);
@@ -141,11 +151,11 @@ export function SessionWatchBadges({ sessionId, follow = true }: { sessionId: st
         <Popover
           side="bottom"
           align="start"
-          title="Watches on this session"
+          title={t('projects.watchOnSession')}
           popupClassName="watch-popover"
           trigger={
             <button type="button" className="watch-chip is-quiet">
-              Followed by {watchedBy.length}
+              {t('projects.watchFollowedByChip', { count: String(watchedBy.length) })}
             </button>
           }
         >
@@ -153,12 +163,12 @@ export function SessionWatchBadges({ sessionId, follow = true }: { sessionId: st
         </Popover>
       )}
       {/* A wide session header offers Follow… in its ⋯ instead (docs/mocks/session-header-compact). */}
-      {follow && <Tooltip content="Follow this session: be notified, or resume another session, when it reaches a condition" side="bottom" align="end"><button
+      {follow && <Tooltip content={t('projects.watchFollowSessionHint')} side="bottom" align="end"><button
         type="button"
         className="watch-chip is-action"
         onClick={() => setFollowing(true)}
       >
-        Follow
+        {t('projects.watchFollow')}
       </button></Tooltip>}
       {following && (
         <WatchEditorModal
@@ -182,6 +192,7 @@ export function SessionWatchBadges({ sessionId, follow = true }: { sessionId: st
  * process, and contract §9.2 keeps it out of the Background processes tray beside it.
  */
 export function SessionWatchStrip({ sessionId }: { sessionId: string }) {
+  const { t } = useLocale();
   const watchesQ = useQuery(watchesQuery());
   const now = useNow();
   const [open, setOpen] = useState(false);
@@ -191,13 +202,13 @@ export function SessionWatchStrip({ sessionId }: { sessionId: string }) {
     .filter(isLiveWatch)
     .filter(waitsBeyondTasks);
   if (waitingOn.length === 0) return null;
-  const { live, single, targetLine } = stripLine(waitingOn);
+  const { live, single, targetLine } = stripLine(waitingOn, t);
   const toggle = () => setOpen((o) => !o);
   return (
     <div className={`bg-tray watch-strip${open ? ' bg-open' : ''}`}>
       <div className="bg-tray-row" onClick={toggle}>
         <EyeOutlined className="bg-tray-ico" />
-        <span className="bg-tray-title ct-head">{STRIP_LABEL}</span>
+        <span className="bg-tray-title ct-head">{t(STRIP_LABEL)}</span>
         {single ? (
           <>
             <Tooltip content={targetName(single)} truncatedOnly>
@@ -223,7 +234,7 @@ export function SessionWatchStrip({ sessionId }: { sessionId: string }) {
             e.stopPropagation();
             toggle();
           }}
-          aria-label={open ? 'Hide what this session waits on' : 'Show what this session waits on'}
+          aria-label={t(open ? 'projects.watchStripHide' : 'projects.watchStripShow')}
         >
           {open ? '▾' : '▸'}
         </button>
@@ -238,9 +249,9 @@ export function SessionWatchStrip({ sessionId }: { sessionId: string }) {
           {single && (
             <div className="ct-foot">
               <Link to={stripTargetHref(single)}>
-                {single.targetLanding?.coordinatorSessionId
+                {t(single.targetLanding?.coordinatorSessionId
                   ? STRIP_OPEN_COORDINATOR
-                  : single.targetKind === 'SESSION' ? STRIP_OPEN_SESSION : STRIP_OPEN_TASK}
+                  : single.targetKind === 'SESSION' ? STRIP_OPEN_SESSION : STRIP_OPEN_TASK)}
               </Link>
             </div>
           )}
@@ -267,6 +278,7 @@ const SESSION_TARGET_TONE: Record<string, string> = {
  * as its own row words it (`sessionTargetStanding`). Nothing when the watch carries no standing for it.
  */
 function WatchTargetPill({ target }: { target: WatchTargetView }) {
+  const { t } = useLocale();
   const standing = target.targetStatus;
   if (!standing) return null;
   if (target.targetKind === 'TASK') {
@@ -280,17 +292,17 @@ function WatchTargetPill({ target }: { target: WatchTargetView }) {
     return (
       <span className={`status-pill ${landingTone}`}>
         <span className="status-dot" />
-        {landingTargetWord(settled)}
+        {landingTargetWord(settled, t)}
       </span>
     );
   }
   // Worded as its own row words it; from an older server, and once released, by its run state.
-  const display = sessionTargetStanding(standing);
+  const display = sessionTargetStanding(standing, t);
   const tone = display?.tone ?? SESSION_TARGET_TONE[standing.status] ?? 'cancelled';
   return (
     <span className={`status-pill ${tone}`}>
       {tone === 'running' ? <LoadingOutlined spin /> : <span className="status-dot" />}
-      {display?.word ?? SESSION_TARGET_WORDS[standing.status] ?? standing.status}
+      {display?.word ?? sessionTargetWord(standing.status, t)}
     </span>
   );
 }
@@ -303,7 +315,8 @@ function WatchTargetPill({ target }: { target: WatchTargetView }) {
  * group.
  */
 function StripWatch({ watch, now, listsTargets }: { watch: WatchView; now: number; listsTargets: boolean }) {
-  const stale = stripStaleLine(watch, now);
+  const { t } = useLocale();
+  const stale = stripStaleLine(watch, now, t);
   const targets = [
     ...new Map(
       watch.targets

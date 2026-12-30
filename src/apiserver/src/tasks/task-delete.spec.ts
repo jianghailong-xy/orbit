@@ -52,7 +52,7 @@ test('batch delete is exposed as POST tasks/batch-delete and forwards the authen
   const controller = new TasksController(tasks, {} as never);
 
   const result = await controller.batchDelete(
-    { userId: OWNER_ID, email: 'owner@example.com' },
+    { ownerId: OWNER_ID, actorId: OWNER_ID, email: 'owner@example.com' },
     { taskIds: [TASK_A, TASK_B] },
   );
 
@@ -203,7 +203,7 @@ function deleteRecorder(runs: string[], deleted = 1) {
       const sql = query.text.replace(/\s+/g, ' ').trim();
       // The task detail's progress read (`readTaskProgress`): `remove()` loads the detail before
       // it deletes, and this read takes no lock — so it answers "never reported" and stays out of
-      // `calls`, which are about the four locks this delete does take.
+      // `calls`, which are about the five locks this delete does take.
       if (sql.includes('"task_progress"')) return [];
       // The same detail load's current-check read (`readCurrentVerifier`), which is the same kind
       // of statement: it takes no lock, asks no hierarchy question, and this task has no check —
@@ -290,30 +290,32 @@ test('the runs are read under a lock on the task, before it is deleted', async (
   // Order is the whole fix: after the delete the SET NULL foreign key has already erased the
   // link, and there is nothing left to scan for.
   //
-  // Four locks now, in the ranks of the canonical order (common/lock-order.ts): the owner graph
-  // mutex (10), because a delete cascades edges away and writes many `task` rows; the runs
+  // Five locks now, in the ranks of the canonical order (common/lock-order.ts): the owner graph
+  // mutex (10, 12), because a delete cascades edges away and writes many `task` rows; the runs
   // attached to those tasks (30), because the DELETE's SET NULL cascade writes them and this is
   // the one transaction that would otherwise take a `session` lock from inside a `task` lock;
   // their projects (40), the lock `project_acceptance_reopen` takes from an AFTER trigger on each
   // DELETE; then the tasks themselves (50).
   assert.deepEqual(
     calls.filter((c) => ['lock', 'scan', 'file', 'delete', 'cancel'].includes(c)),
-    ['lock', 'lock', 'lock', 'lock', 'scan', 'file', 'delete', 'cancel'],
+    ['lock', 'lock', 'lock', 'lock', 'lock', 'scan', 'file', 'delete', 'cancel'],
   );
   const sql = calls.filter((c) => c.startsWith('SELECT'));
   assert.match(sql[0], /FROM "user"/);
-  assert.match(sql[0], /FOR UPDATE/);
-  assert.match(sql[1], /FROM "session"/);
-  assert.match(sql[1], /ORDER BY "id"/);
+  assert.match(sql[0], /FOR NO KEY UPDATE/);
+  assert.match(sql[1], /FROM "account"/);
   assert.match(sql[1], /FOR UPDATE/);
-  assert.match(sql[2], /FROM "project"/);
+  assert.match(sql[2], /FROM "session"/);
   assert.match(sql[2], /ORDER BY "id"/);
-  assert.match(sql[2], /FOR NO KEY UPDATE/);
+  assert.match(sql[2], /FOR UPDATE/);
+  assert.match(sql[3], /FROM "project"/);
+  assert.match(sql[3], /ORDER BY "id"/);
+  assert.match(sql[3], /FOR NO KEY UPDATE/);
   // FOR UPDATE on the task row conflicts with the FOR KEY SHARE a session insert takes on it,
   // so a dispatch landing mid-delete either commits before the scan or fails its foreign key.
   // Without it, a run could slip in between the scan and the delete and be stranded.
-  assert.match(sql[3], /FROM "task"/);
-  assert.match(sql[3], /FOR UPDATE/);
+  assert.match(sql[4], /FROM "task"/);
+  assert.match(sql[4], /FOR UPDATE/);
 });
 
 test('a run that cannot be ended does not fail the delete', async () => {

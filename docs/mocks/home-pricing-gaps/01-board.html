@@ -1,0 +1,51 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Homepage pricing: the three remaining gaps</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef0f3;font:15px/1.5 -apple-system,"SF Pro Text",Inter,"Segoe UI",system-ui,sans-serif;color:#1f2329}
+.sheet{width:1600px;padding:36px 40px 44px;background:#f5f6f8}h1{font-size:28px;margin:0 0 6px}.lede{color:#555;margin:0;max-width:1300px}
+h2{font-size:18px;margin:30px 0 10px;display:flex;gap:9px;align-items:center}img{display:block;border-radius:12px}
+.n{display:inline-flex;width:24px;height:24px;border-radius:12px;background:#1f2329;color:#fff;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex:none}
+.rec{background:#e7f0ff;color:#2563eb;font-size:12px;padding:2px 8px;border-radius:6px;font-weight:600}.alt{background:#e6e8ec;color:#555;font-size:12px;padding:2px 8px;border-radius:6px;font-weight:600}
+.three{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:14px}.note{background:#fff;border:1px solid #e3e6eb;border-radius:12px;padding:14px 16px;font-size:14px}.note b{display:block;margin-bottom:2px}
+.card{background:#fff;border:1px solid #dee0e3;border-radius:14px;padding:18px}.card h3{margin:0 0 4px;font-size:16px;display:flex;gap:8px;align-items:center}.card>p{margin:0 0 14px;color:#555;font-size:14px}
+.btn{height:38px;border:1px solid #dee0e3;border-radius:999px;display:flex;align-items:center;justify-content:center;font-weight:500;font-size:14px;background:#fff}.btn.dark{background:#1f2329;color:#fff;border-color:#1f2329}.btn.off{background:#f1f1f4;color:#6d7178;border-color:#f1f1f4}
+.win{margin-top:12px;border:1px solid #dee0e3;border-radius:12px;box-shadow:0 14px 36px -20px rgba(15,23,42,.35);overflow:hidden;font-size:14px}.win .bar{background:#f1f1f4;padding:7px 14px;font-size:12.5px;color:#646a73}.ln{padding:8px 14px;border-bottom:1px solid #eceef1}.ln span{color:#6d7178;margin-right:8px}
+.body{padding:12px 14px;min-height:104px}.q{background:#fff1b8;border-radius:3px;padding:0 3px}.f{padding:14px}.f label{display:block;font-size:12.5px;color:#646a73;margin-bottom:4px}.in{height:36px;border:1px solid #8b8f95;border-radius:8px;padding:7px 11px;margin-bottom:12px;font-size:14px;line-height:20px}
+.card>p.arrow{color:#6d7178;font-size:13px;margin:12px 0 0}.ask{margin-top:18px;background:#fffaf0;border:1px solid #f3dfb0;border-radius:12px;padding:14px 18px;font-size:14.5px}.ask ol{margin:4px 0 0;padding-left:20px}
+</style></head><body>
+<div class="sheet">
+<h1>Homepage pricing: the three remaining gaps</h1>
+<p class="lede">Drawn with the homepage's own markup and styles at 1440px. Nothing in the product has changed yet.</p>
+<h2><span class="n">1</span>Today <span class="alt">problems outlined in red</span></h2>
+<img src="{{img:today}}" style="width:100%">
+<h2><span class="n">2</span>Option A: same seven rows on every card <span class="rec">Recommended</span></h2>
+<img src="{{img:a}}" style="width:100%">
+<div class="three">
+<div class="note"><b>Free: the tag is gone</b>The page is already on orbitd.io, and "$0 forever" says the rest. The other two tags still carry news.</div>
+<div class="note"><b>Team: Sandbox cap takes the fifth row</b><span class="q">16 cores and 30 days are Pro's numbers</span>, drawn as an assumption: no Team figure is recorded.</div>
+<div class="note"><b>Team: "Shared infra" is not lost</b>Pools and runners are already in the first two rows. Secrets moves into the description.</div>
+</div>
+</div>
+<div class="sheet">
+<h2 style="margin-top:0"><span class="n">3</span>Option B: an eighth row, Sharing <span class="alt">alternative</span></h2>
+<p class="lede">Says more about working together, but each card grows by a row, and Free and Pro have little to show in it. Also shown: a "No card needed" tag on Free instead of none.</p>
+<img src="{{img:b}}" style="width:100%;margin-top:10px">
+<h2><span class="n">4</span>What "Request early access" does</h2>
+<p class="lede">Today it opens sign-in, and no request reaches anyone. There is no form, inbox or Team sign-up to connect it to yet.</p>
+<div class="three">
+<div class="card"><h3>E1 · Email <span class="rec">Recommended</span></h3><p>Opens a message that is ready to send. Nothing to build on the server.</p>
+<div class="btn">Request early access</div><p class="arrow">Opens in the visitor's mail app</p>
+<div class="win"><div class="bar">New message</div><div class="ln"><span>To</span><span class="q" style="color:inherit">team@orbitd.io</span></div><div class="ln"><span>Subject</span>Orbit Team early access</div><div class="body">Team size:<br>What we'd use Orbit for:</div></div></div>
+<div class="card"><h3>E2 · Form on the page <span class="alt">more work</span></h3><p>Works without a mail app. Needs a server endpoint, storage, spam limits and a place to read requests.</p>
+<div class="btn">Request early access</div><p class="arrow">Opens a small dialog</p>
+<div class="win"><div class="bar">Orbit Team early access</div><div class="f"><label>Work email</label><div class="in">sam@example.com</div><label>Team size</label><div class="in">5</div><div class="btn dark">Send request</div></div></div></div>
+<div class="card"><h3>E3 · No request yet <span class="alt">smallest</span></h3><p>Promises nothing until Team is ready. Interested teams have no way to say so.</p>
+<div class="btn off">Coming soon</div><p class="arrow">Not clickable. The tag at the top of the card goes, since the button now says it.</p></div>
+</div>
+</div>
+<div class="sheet">
+<h2 style="margin-top:0"><span class="n">5</span>Option A in dark mode and on a phone</h2>
+<div style="display:grid;grid-template-columns:1fr 360px;gap:28px;align-items:start"><img src="{{img:dark}}" style="width:100%"><img src="{{img:phone}}" style="width:100%"></div>
+<div class="ask"><b>To decide</b><ol><li>Rows: A or B.</li><li>Team's real sandbox cap: cores for one sandbox, and days kept after it stops.</li><li>Early access: E1, E2 or E3. For E1, an address that someone reads (team@orbitd.io is a placeholder).</li></ol></div>
+</div>
+</body></html>

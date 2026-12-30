@@ -4,7 +4,6 @@ import { Prisma } from '@prisma/client';
 import { ProjectStatus, uuidToBase62 } from '@orbit/shared';
 import { everyPrerequisiteDoneOrRetiredSql } from '../tasks/task-dependencies';
 import { criterionKeyOf } from './project-acceptance';
-import { IN_FLIGHT_JOB_STATES } from './in-flight-job-states';
 import { ProjectsService } from './projects.service';
 import { renderRawQuery } from '../test-support/prisma-transaction-double';
 
@@ -240,6 +239,12 @@ test('the index is owner-scoped and newest first, and narrows only when asked', 
   assert.equal(rawQueries, 0);
 });
 
+/** A queued landing, as the page's one in-flight read answers it. */
+const inFlightRow = (projectId: string, id: string) => ({
+  id, projectId, state: 'QUEUED', kind: 'LAND_TASK', targetRef: 'refs/heads/project/bg',
+  upstreamRef: 'refs/heads/main', createdAt: new Date(),
+});
+
 // The one claim a fake Prisma can settle about the buckets: what they COST. Their values are
 // SQL and are checked against a real server, and against the project page's own numbers, in
 // project-list-rollup.pg.spec.ts.
@@ -258,8 +263,7 @@ test('the index buckets every project in one aggregate, not one query per projec
         bindingReads += 1;
         return [{ projectId: 'a1', upstreamRef: 'main', integrationRef: 'refs/heads/project/bg',
           integrationRefSource: 'EXPLICIT', integrationStartedAt: new Date('2026-07-30T00:00:00.000Z'),
-          mergeCheckCommand: null, mergeCheckTimeoutSeconds: null,
-          _count: { integrationJobs: 2 } }];
+          mergeCheckCommand: null, mergeCheckTimeoutSeconds: null }];
       },
     },
     $queryRaw: async (...args: unknown[]) => {
@@ -282,7 +286,7 @@ test('the index buckets every project in one aggregate, not one query per projec
         }];
       }
       // The page's in-flight jobs, read by the same function the project page uses.
-      if (rawQueries === 4) return [];
+      if (rawQueries === 4) return [inFlightRow('a1', 'j1'), inFlightRow('a1', 'j2')];
       // Two of the three projects grouped; `c3` has no tasks and so has no row here at all.
       return [
         { projectId: 'a1', taskCount: 15, running: 1, ready: 2, blocked: 3,
@@ -305,7 +309,9 @@ test('the index buckets every project in one aggregate, not one query per projec
   assert.equal(bindingReads, 1);
   // The line each project lands on, read through the one definition of "which line is this" and
   // stated as a branch name: null for the two bindings nobody decided a line for.
-  assert.deepEqual(rows[0].integration, { line: 'PROJECT_BRANCH', ref: 'project/bg', activeJobCount: 2 });
+  const { inFlight, ...line } = rows[0].integration;
+  assert.deepEqual(line, { line: 'PROJECT_BRANCH', ref: 'project/bg', activeJobCount: 2 });
+  assert.equal(inFlight.jobId, 'j1');
   assert.equal(rows[1].integration, null);
   assert.deepEqual(rows[0].buckets, {
     running: 1, ready: 2, blocked: 3, awaitingVerification: 0, done: 4, failed: 0, cancelled: 5,
@@ -362,27 +368,25 @@ test('the sidebar reads queued and running integration work once for the whole p
       findMany: async (args: any) => {
         bindingReads += 1;
         assert.deepEqual(args.where, { projectId: { in: ids }, slot: 'primary' });
-        // An observation is not an integration attempt (§10.6, A-Q23): it is not counted as in flight. A landing
-        // waiting on its pull request is (docs/design/protected-branch-landing.md §4.2).
-        assert.deepEqual(args.select._count, {
-          select: { integrationJobs: {
-            where: { state: { in: [...IN_FLIGHT_JOB_STATES] }, kind: { not: 'OBSERVE_LANDING' } },
-          } },
-        });
         return [{ projectId: ids[0], upstreamRef: 'main', integrationRef: 'refs/heads/project/bg',
           integrationRefSource: 'EXPLICIT', integrationStartedAt: null,
-          mergeCheckCommand: null, mergeCheckTimeoutSeconds: null,
-          _count: { integrationJobs: 1 } }];
+          mergeCheckCommand: null, mergeCheckTimeoutSeconds: null }];
       },
     },
-    $queryRaw: async () => { rawQueries += 1; return []; },
+    // The count and the line's job come from the one in-flight read, so what it leaves out is in neither.
+    $queryRaw: async (sql: { sql: string }) => {
+      rawQueries += 1;
+      return sql.sql.includes('in_flight_jobs')
+        ? [inFlightRow(ids[0], 'job')] : [];
+    },
   });
   const rows = await service.listSidebar(OWNER_ID);
   assert.equal(bindingReads, 1);
   assert.equal(rawQueries, 6,
     'the sidebar keeps its page-wide task/attention readers, the closed-landing read, the one in-flight read and the one fuse read');
-  assert.deepEqual(rows[0].integration,
-    { line: 'PROJECT_BRANCH', ref: 'project/bg', activeJobCount: 1 });
+  const { inFlight, ...line } = rows[0].integration!;
+  assert.deepEqual(line, { line: 'PROJECT_BRANCH', ref: 'project/bg', activeJobCount: 1 });
+  assert.equal(inFlight?.jobId, 'job');
   assert.deepEqual(rows[0].buckets, { running: 0 }, 'integration work is not a task session');
   assert.deepEqual(rows[0].taskCounts, { done: 0, failed: 0, total: 0 });
   assert.equal(rows[1].integration, null);
@@ -471,6 +475,23 @@ test('the sidebar says when each project was started, and null for one nobody ha
 
   const rows = await service.listSidebar(OWNER_ID);
   assert.deepEqual(rows.map((row) => row.startedAt), [startedAt, null]);
+});
+
+// A landing is no session, so a workspace row runs with one off this field.
+test('the sidebar names the workspace each project\'s coordinator runs in, and null with no coordinator', async () => {
+  const service = serviceWith({
+    project: {
+      findMany: async (args: any) => {
+        assert.equal(args.select.coordinatorSession.select.workspaceId, true, 'the rail selects the workspace');
+        return [{ id: 'led', coordinatorSession: { workspaceId: 'w1', runningSubagents: [], _count: { approvals: 0 } } }, { id: 'bare', coordinatorSession: null }];
+      },
+    },
+    projectCodebase: { findMany: async () => [] },
+    $queryRaw: async () => [],
+  });
+
+  const rows = await service.listSidebar(OWNER_ID);
+  assert.deepEqual(rows.map((row) => row.coordinatorWorkspaceId), ['w1', null]);
 });
 
 // The sidebar's working dot and its order both read this, so it has to be the session list's own
@@ -887,6 +908,7 @@ test('an update writes only the fields it was sent, and null clears one', async 
   assert.deepEqual(writes[0], {
     status: 'CANCELLED',
     doneBy: null,
+    doneById: null,
     doneAt: null,
     doneCriteriaDigest: null,
     doneTaskEpochs: Prisma.DbNull,

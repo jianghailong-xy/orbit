@@ -228,8 +228,10 @@ public enum SessionProviderChoices {
     /// The runner's accounts of an engine (`health`) as picker rows, each with its own quota — nil
     /// unless it has signed in more than one (web `accountChoices`). `usage` is the engine's snapshot
     /// (`CodexAccounts.usage`). An account signed out on this runner is not one it can run: no row.
+    /// On Antigravity the windows weighed are those a session on `model` spends
+    /// (`PlanUsageBucket.spent(by:of:)`); every one when no model is named.
     public static func accountChoices(_ health: RunnerEngineHealth?, usage: PlanUsageSnapshot?,
-                                      now: Date = Date()) -> [AccountChoice]? {
+                                      now: Date = Date(), model: String? = nil) -> [AccountChoice]? {
         guard let health, let accounts = health.accounts, accounts.count >= 2 else { return nil }
         return accounts.filter { $0.auth != "no" || RunnerPageFormat.runsOnEnvKey(health, account: $0.id, auth: $0.auth) }.map { account in
             // Antigravity's Default on the runner's own Gemini key runs, on the key, with no quota of its
@@ -245,14 +247,16 @@ public enum SessionProviderChoices {
                                      quota: "Spent", nearLimit: true)
             }
             let own = account.auth == "yes" ? CodexAccounts.snapshot(usage, account: account.id) : nil
-            let rows = own?.rows ?? []
+            let spends = own?.provider == "antigravity"
+                ? Set(PlanUsageBucket.spent(by: model, of: own?.buckets ?? []).map(\.id)) : nil
+            let rows = (own?.rows ?? []).filter { spends?.contains($0.key) ?? true }
             // The window closest to its limit: a Claude login's 5-hour window can read 0% while its
             // weekly one is spent, and the first window alone would say it has room. A row that counts
             // what is left rather than what is used has its tightest in the one with least left: the
             // binding row, judged by use.
             let row: PlanUsageRow?
             if rows.contains(where: \.remaining) {
-                row = own?.bindingRow()
+                row = own?.bindingRow(model: model)
             } else {
                 row = rows.reduce(nil as PlanUsageRow?) { tightest, next in
                     tightest.map { next.percent > $0.percent ? next : $0 } ?? next
@@ -410,11 +414,12 @@ public enum SessionProviderChoices {
 
     /// The formatted reason shown on an unavailable engine row, or nil when the engine can run.
     /// Greyed-out rows and region-blocked rows carry no fix arrow because no install/sign-in fixes them.
-    public static func engineReasonText(_ engine: EngineChoice) -> String? {
+    public static func engineReasonText(_ engine: EngineChoice, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let reason = engine.unavailable else { return nil }
         let greyed = engine.fixEngine == nil
         return greyed || engine.regionBlocked
-            ? reason : "\(reason)\(fixSuffix(engine.fixEngine, unavailable: reason))"
+            ? ComposerWords(l10n).word(reason)
+            : ComposerWords(l10n).reason(reason, fix: fixSuffix(engine.fixEngine, unavailable: reason))
     }
 
     /// Whether an unavailable engine row prints its reason under the engine name instead of at the

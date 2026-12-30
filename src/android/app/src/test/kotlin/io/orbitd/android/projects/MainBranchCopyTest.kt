@@ -31,6 +31,16 @@ class MainBranchCopyTest {
     private val b = "§1"
     private fun j(text: String) = Json.parseToJsonElement(text).jsonObject
 
+    private val en = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.EN)
+    private val zh = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.ZH_HANS)
+    /** How it runs' words are the shared catalog's: the web's [source] draws `projects.[key]`, [said] is its English with [params], and a
+     * Simplified Chinese reader gets other words. */
+    private fun assertCatalog(source: String, key: String, said: String, params: Map<String, Any> = emptyMap()) {
+        assertTrue("the web no longer draws projects.$key", source.contains("'projects.$key'"))
+        assertEquals(en.t("projects.$key", params), said)
+        assertTrue("projects.$key reads the same in Simplified Chinese", zh.t("projects.$key", params) != said)
+    }
+
     private fun assertDeclares(source: String, name: String, value: String) =
         assertTrue("$name drifted: the web no longer declares it as '$value'", source.contains("export const $name = '$value';"))
 
@@ -42,39 +52,46 @@ class MainBranchCopyTest {
 
     @Test fun theNewWordsAreTheWebsDeclarations() {
         assertDeclares(start, "DEFAULT_MAIN_BRANCH", RunSettings.defaultMainBranch)
-        assertDeclares(start, "RUN_MAIN_BRANCH", RunSettings.mainBranch)
-        assertDeclares(start, "RUN_MAIN_BRANCH_HINT", RunSettings.mainBranchHint)
-        assertDeclares(start, "RUN_LAST_CHOSEN", RunSettings.lastChosen)
-        assertDeclares(start, "RUN_TYPE_A_BRANCH", RunSettings.typeABranch)
-        assertTemplate(start, RunSettings.lastChoiceFor(b), b to "\${repository}")
-        assertTemplate(start, RunSettings.mainBranchRemembers(b), b to "\${repository}")
-        assertTemplate(start, RunSettings.branchesIn(b), b to "\${workspace}")
-        assertTemplate(start, RunSettings.useBranch(b), b to "\${name}")
+        assertCatalog(start, "startRunMainBranch", RunSettings.mainBranch)
+        assertCatalog(start, "startRunMainBranchHint", RunSettings.mainBranchHint)
+        assertCatalog(start, "startRunLastChosen", RunSettings.lastChosen)
+        assertCatalog(start, "startRunTypeABranch", RunSettings.typeABranch)
+        assertCatalog(start, "startRunLastChoiceFor", RunSettings.lastChoiceFor(b), mapOf("repository" to b))
+        assertCatalog(start, "startRunMainBranchRemembers", RunSettings.mainBranchRemembers(b), mapOf("repository" to b))
+        assertCatalog(start, "startRunBranchesIn", RunSettings.branchesIn(b), mapOf("workspace" to b))
+        assertCatalog(start, "startRunUseBranch", RunSettings.useBranch(b), mapOf("name" to b))
         assertTemplate(start, RunSettings.mainBranchRef(b), b to "\${name}")
-        assertTemplate(start, RunSettings.mainBranchLocked(b, "§2"), " $b" to "\${since ? ` \${since}` : ''}", "§2" to "\${main}")
+        assertCatalog(start, "startRunMainBranchLockedSince", RunSettings.mainBranchLocked(b, "§2"), mapOf("since" to b, "main" to "§2"))
+        assertCatalog(start, "startRunMainBranchLocked", RunSettings.mainBranchLocked(null, "§2"), mapOf("main" to "§2"))
+        assertEquals(zh.t("projects.startRunLastChoiceFor", mapOf("repository" to b)), RunSettings.lastChoiceFor(b, zh))
     }
 
     /** The start card's and How it runs' sentences that name the branch, each beside the constant the Swift parity tests read. */
     @Test fun theSettingsSentencesAreTheWebsFunctionsOfTheBranch() {
         val main = "\${main}"
-        assertTemplate(start, RunSettings.lineMain(b), b to main)
-        assertTemplate(start, RunSettings.lineMainHint(b), b to main)
-        assertTemplate(start, RunSettings.pauseHint(b), b to main)
-        assertTemplate(start, RunSettings.automaticHint("PROJECT_BRANCH", b), b to main)
-        assertTemplate(start, RunSettings.automaticHint("MAIN", b), b to main)
+        val branch = mapOf("main" to b)
+        assertCatalog(start, "startRunLineMain", RunSettings.lineMain(b), branch)
+        assertCatalog(start, "startRunLineMainHint", RunSettings.lineMainHint(b), branch)
+        assertCatalog(start, "startRunPauseHint", RunSettings.pauseHint(b), branch)
+        assertCatalog(start, "startRunAutomaticHintProjectBranch", RunSettings.automaticHint("PROJECT_BRANCH", b), branch)
+        assertCatalog(start, "startRunAutomaticHintMain", RunSettings.automaticHint("MAIN", b), branch)
+        assertEquals(zh.t("projects.startRunLineMain", branch), RunSettings.lineMain(b, zh))
         // Every project is Automatic (docs/mocks/all-projects-automatic ③): the web says only the On sentences; the Off ones, and
         // "Merging into main" under them, are this end's until its switch goes.
-        for (line in listOf("MAIN", "PROJECT_BRANCH")) for (checked in listOf(true, false)) {
-            assertTemplate(start, RunSettings.automaticSays(line, checked, b), b to main)
-        }
-        assertTemplate(start, StartProjectCopy.eachMergeInto(b), b to main)
-        assertTrue(start.contains("return line === 'MAIN' ? `directly into \${main}` : 'a project branch';"))
+        assertCatalog(start, "startRunAutomaticOnMain", RunSettings.automaticSays("MAIN", true, b), branch)
+        assertCatalog(start, "startRunAutomaticOnMain", RunSettings.automaticSays("MAIN", false, b), branch)
+        assertCatalog(start, "startRunAutomaticOnChecked", RunSettings.automaticSays("PROJECT_BRANCH", true, b), branch)
+        assertCatalog(start, "startRunAutomaticOnUnchecked", RunSettings.automaticSays("PROJECT_BRANCH", false, b), branch)
+        assertCatalog(start, "startEachMergeInto", StartProjectCopy.eachMergeInto(b), branch)
+        assertTrue(start.contains("return t('projects.startEachMergeInto', { main });"))
+        assertTrue(start.contains("return line === 'MAIN' ? t('projects.startRunLineInSentenceMain', { main }) : t('projects.startRunLineInSentenceBranch');"))
         assertEquals("directly into $b", RunSettings.lineInSentence("MAIN", b))
         assertEquals("a project branch", RunSettings.lineInSentence("PROJECT_BRANCH", b))
+        assertEquals(zh.t("projects.startRunLineInSentenceBranch"), RunSettings.lineInSentence("PROJECT_BRANCH", b, zh))
         // The request's row says the line the way the browser's does, directly into the branch the card opens with.
-        assertTrue(start.contains("settings.line ? runLineInSentence(settings.line, main) : START_NO_LINE,"))
-        assertTrue(web("components/ProjectProgressStatus.tsx").contains("startRequestSummary(settings, startMainBranch(settings.upstreamRef, standing))"))
-        assertTrue(web("components/ProjectIntegrationLine.tsx").contains("runLineInSentence(suggested, startMainBranch(suggestion?.upstreamRef, view))"))
+        assertTrue(start.contains("settings.line ? runLineInSentence(settings.line, main, t) : t('projects.startNoLine'),"))
+        assertTrue(web("components/ProjectProgressStatus.tsx").contains("startRequestSummary(settings, startMainBranch(settings.upstreamRef, standing), t)"))
+        assertTrue(web("components/ProjectIntegrationLine.tsx").contains("runLineInSentence(suggested, startMainBranch(suggestion?.upstreamRef, view), t)"))
     }
 
     /** The order a start opens with, what a press sends and what How it runs writes: the web's code, line for line. */
@@ -95,8 +112,8 @@ class MainBranchCopyTest {
         listOf("return view.repository ? mainBranchName(view.upstreamRef ?? view.lastMainBranch?.branch) : null;",
             "...(!view.locked && draft.upstream !== null && draft.upstream !== storedUpstream(view)",
             "? { upstreamRef: mainBranchRef(draft.upstream) }",
-            "? runMainBranchLocked(view.startedAt ? ago(view.startedAt, now) : null, main)",
-            ": `\${RUN_MAIN_BRANCH_HINT} \${runMainBranchRemembers(repository)}`}",
+            "? runMainBranchLocked(view.startedAt ? cardAgo(view.startedAt, now, t) : null, main, t)",
+            ": `\${t('projects.startRunMainBranchHint')} \${runMainBranchRemembers(repository, t)}`}",
             "{view.locked && repository === null ? (").forEach {
             assertTrue("ProjectRunSettings.tsx no longer says $it", settings.contains(it))
         }
@@ -109,9 +126,9 @@ class MainBranchCopyTest {
         listOf("const BRANCH_NAME = /^(?![-/])(?!.*\\.\\.)(?!.*\\/$)(?!.*\\.lock$)[^\\s~^:?*[\\\\]+$/u;",
             "const names = [...new Set([...(branches?.names ?? []), ...(remembered ? [remembered] : []), value])];",
             "...(typed && !names.includes(typed) && BRANCH_NAME.test(typed)",
-            "{branches ? runBranchesIn(branches.workspaceName) : RUN_TYPE_A_BRANCH}",
-            "{option.value === remembered ? <span className=\"main-branch-tag\">{RUN_LAST_CHOSEN}</span> : null}",
-            "footer={<div className=\"main-branch-menu-foot\">{RUN_MAIN_BRANCH_HINT}</div>}").forEach {
+            "{branches ? runBranchesIn(branches.workspaceName, t) : t('projects.startRunTypeABranch')}",
+            "{option.value === remembered ? <span className=\"main-branch-tag\">{t('projects.startRunLastChosen')}</span> : null}",
+            "footer={<div className=\"main-branch-menu-foot\">{t('projects.startRunMainBranchHint')}</div>}").forEach {
             assertTrue("MainBranchSelect.tsx no longer says $it", select.contains(it))
         }
     }
@@ -119,54 +136,79 @@ class MainBranchCopyTest {
     /** The rest of the project page, where the web names the branch: the overview's lanes, the landing words, where met criteria
      * landed, Copy as Markdown, the done cards, the merge card and what waits on the owner. */
     @Test fun theProjectPagesOtherSentencesAreTheWebs() {
-        val main = "\${main}"
+        /** [source] makes the call [call] and this end's [said] is its key's English, branch [b] in [params]. */
+        fun assertCall(source: String, call: String, key: String, said: String, params: Map<String, Any>) {
+            assertTrue("the web no longer says $call", source.contains(call))
+            assertEquals(en.t(key, params), said)
+            assertTrue("$key reads the same in Simplified Chinese", zh.t(key, params) != said)
+        }
+        val branch = mapOf("branch" to b)
+        val mainArg = mapOf("main" to b)
         val lanes = ProjectPage.overviewCells(j("""{"running":0,"ready":0,"blocked":0,"integrating":0,"onIntegrationLine":1,"onUpstream":1}"""),
             2, "PROJECT_BRANCH", true, main = b).associateBy { it.key }
         val panorama = web("components/ProjectPanoramaHeader.tsx")
-        assertTemplate(panorama, lanes.getValue("onIntegrationLine").footnote, b to main)
-        assertTemplate(panorama, lanes.getValue("onUpstream").label, b to main)
-        assertTemplate(panorama, lanes.getValue("onUpstream").footnote, b to main)
-        assertTemplate(panorama, ProjectPage.jobWords(b).getValue("LAND_PROMOTION"), b to main)
-        assertTemplate(panorama, ProjectPage.phaseWords(b).getValue("MAIN_SYNC"), b to main)
+        assertCall(panorama, "t('projects.projectLaneNotOnMain', { branch: main })", "projects.projectLaneNotOnMain",
+            lanes.getValue("onIntegrationLine").footnote, branch)
+        assertCall(panorama, "t('projects.projectLandedOn',  { branch: main })", "projects.projectLandedOn", lanes.getValue("onUpstream").label, branch)
+        assertCall(panorama, "t('projects.projectLaneLandedOn', { branch: main })", "projects.projectLaneLandedOn",
+            lanes.getValue("onUpstream").footnote, branch)
+        assertCall(panorama, "LAND_PROMOTION: t('projects.projectJobMergeTo', { branch: main }),", "projects.projectJobMergeTo",
+            ProjectPage.jobWords(b).getValue("LAND_PROMOTION"), branch)
+        assertCall(panorama, "MAIN_SYNC: t('sessions.projectPhaseSyncing', { branch: main }),", "sessions.projectPhaseSyncing",
+            ProjectPage.phaseWords(b).getValue("MAIN_SYNC"), branch)
         assertTrue(panorama.contains("LAND_PROMOTION: 'Merge to main',") && panorama.contains("MAIN_SYNC: 'syncing main',"))
         val line = web("components/ProjectIntegrationLine.tsx")
-        assertTrue(line.contains("ahead of {main} at last measurement") && line.contains("<span>synced with {main} {ago("))
+        assertTrue(line.contains("segments('projects.projectCommitsAhead', { count: ahead, main })")
+            && line.contains("t('projects.projectSyncedWith', { main, ago: cardAgo(view.lastUpstreamSyncAt, Date.now(), t) })"))
 
         val acceptance = web("components/ProjectAcceptanceCard.tsx")
         val landed = j("""{"satisfied":true,"landing":"LANDED","unmet":[]}""")
         val onLine = j("""{"satisfied":true,"landing":"ON_INTEGRATION_LINE","unmet":[]}""")
-        assertTemplate(acceptance, ProjectPage.criterionWork(landed, null, b)!!.landing!!, b to main)
-        assertTemplate(acceptance, ProjectPage.criterionWork(onLine, null, b)!!.landingWarning!!, b to main)
+        assertCall(acceptance, "if (landing === 'LANDED') return { text: t('projects.acceptLandingOn', { branch: main }) };",
+            "projects.acceptLandingOn", ProjectPage.criterionWork(landed, null, b)!!.landing!!, branch)
+        assertCall(acceptance, "tail: t('projects.acceptLandingNotOn', { main }),", "projects.acceptLandingNotOn",
+            ProjectPage.criterionWork(onLine, null, b)!!.landingWarning!!, mainArg)
         val share = web("components/ProjectShareControls.tsx")
-        assertTemplate(share, ProjectMarkdown.landingWords(b).getValue("LANDED"), b to main)
-        assertTemplate(share, ProjectMarkdown.landingWords(b).getValue("ON_INTEGRATION_LINE"), b to main)
+        assertCall(share, "if (landing === 'LANDED') return t('projects.projectCopyOnMain', { main });", "projects.projectCopyOnMain",
+            ProjectMarkdown.landingWords(b).getValue("LANDED"), mainArg)
+        assertCall(share, "if (landing === 'ON_INTEGRATION_LINE') return t('projects.projectCopyOnBranch', { main });", "projects.projectCopyOnBranch",
+            ProjectMarkdown.landingWords(b).getValue("ON_INTEGRATION_LINE"), mainArg)
 
         val done = web("lib/projectDone.ts")
-        assertTemplate(done, ProjectDone.on(b), b to main)
-        assertTemplate(done, ProjectDone.landedOn(b), b to main)
-        assertTemplate(done, ProjectDone.landingReasonLabel(null, b), b to main)
+        assertCall(done, "onMain: t('projects.doneWhyOnMain', { main: DEFAULT_MAIN_BRANCH }),", "projects.doneWhyOnMain", ProjectDone.on(b), mainArg)
+        assertCall(done, "landedOnMain: t('projects.doneLandedOnMain', { main: DEFAULT_MAIN_BRANCH }),", "projects.doneLandedOnMain",
+            ProjectDone.landedOn(b), mainArg)
+        assertCall(done, "default: return t('projects.doneLandingLandedOn', { main });", "projects.doneLandingLandedOn",
+            ProjectDone.landingReasonLabel(null, b), mainArg)
         // The web no longer draws a gap of its own for a card nobody asked for (1a05fa4bc: the done-check's findings
         // stand in for it), so the synthetic gap's sentence has no web twin to compare with; MainBranchTest pins it.
 
         val promotion = web("components/ProjectPromotionCard.tsx")
-        assertTemplate(promotion, PromotionCards.mergeTo(b), b to main)
-        assertTemplate(promotion, PromotionCards.mergedHeading(b), b to main)
-        assertTemplate(promotion, PromotionCards.mergedAutomaticallyHeading(b), b to main)
-        assertTemplate(promotion, PromotionCards.nowOn(b), b to "\${mainBranchName(promotion.upstreamRef)}")
+        assertCall(promotion, "return t('sessions.approvalMergeTo', { branch: main });", "sessions.approvalMergeTo", PromotionCards.mergeTo(b), branch)
+        assertCall(promotion, "return t('projects.mergePageMerged', { branch: main });", "projects.mergePageMerged", PromotionCards.mergedHeading(b), branch)
+        assertCall(promotion, "return t('projects.mergePageMergedAuto', { branch: main });", "projects.mergePageMergedAuto",
+            PromotionCards.mergedAutomaticallyHeading(b), branch)
+        assertCall(promotion, "t('projects.promoteNowOn', { branch: mainBranchName(promotion.upstreamRef) })", "projects.promoteNowOn",
+            PromotionCards.nowOn(b), branch)
 
-        assertTrue(web("lib/projectAttention.ts").contains("PROMOTION_APPROVAL: (_item, main) => `Needs you · Approve merge to \${main}`,"))
+        assertTrue(web("lib/projectAttention.ts").contains("PROMOTION_APPROVAL: (_item, main, t) => t('projects.projectNeedsMergeApproval', { main }),"))
+        assertEquals(en.t("projects.projectNeedsMergeApproval", mapOf("main" to b)),
+            ProjectAttention.ownerItemSays(buildJsonObject { put("kind", "PROMOTION_APPROVAL") }, b))
         assertEquals("Needs you · Approve merge to $b", ProjectAttention.ownerItemSays(buildJsonObject { put("kind", "PROMOTION_APPROVAL") }, b))
-        val workspace = web("components/WorkspaceView.tsx")
-        assertTrue(workspace.contains("const OWNER_ITEM_APPROVE_MERGE = '${NeedsYouLogic.kindWord("PROMOTION_APPROVAL")}';"))
-        assertTrue(workspace.contains("PROMOTION_APPROVAL: `${NeedsYouLogic.kindWord("PROMOTION_APPROVAL", b)!!.replace(b, main)}`"))
+        assertTrue(web("components/WorkspaceView.tsx").contains("PROMOTION_APPROVAL: t('sessions.lineApproveMerge', { branch: main }),"))
+        assertEquals("Approve merge to $b", NeedsYouLogic.kindWord("PROMOTION_APPROVAL", b))
+        assertEquals("Approve merge to main", NeedsYouLogic.kindWord("PROMOTION_APPROVAL"))
     }
 
     /** The session list's start suggestion: directly into the branch the start opens with, as sessionProjects.ts builds it. */
     @Test fun theSessionListsSuggestionIsTheWebs() {
         val sessions = web("lib/sessionProjects.ts")
-        val suggestion = SessionProjectCopy.startSuggestion(buildJsonObject { put("line", "PROJECT_BRANCH"); put("automatic", true); put("maxConcurrentTasks", 23) })
-        assertTemplate(sessions, suggestion, "Project branch" to "\${settings.line === 'MAIN' ? runLineMain(main) : 'Project branch'}",
-            "23 at" to "\${settings.maxConcurrentTasks} at")
+        fun suggestion(line: String) = SessionProjectCopy.startSuggestion(
+            buildJsonObject { put("line", line); put("automatic", true); put("maxConcurrentTasks", 23) }, b)
+        assertEquals("Project branch · 23 at a time", suggestion("PROJECT_BRANCH"))
+        assertEquals("Directly into $b · 23 at a time", suggestion("MAIN"))
+        assertTrue(sessions.contains("t('sessions.projectSuggestMain', { branch: main, count: String(settings.maxConcurrentTasks) })"))
+        assertTrue(sessions.contains("t('sessions.projectSuggestBranch', { count: String(settings.maxConcurrentTasks) })"))
         assertTrue(sessions.contains("main: string = mainBranchName(settings.upstreamRef),"))
     }
 }

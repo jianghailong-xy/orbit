@@ -132,12 +132,22 @@ export class GoogleExchangeDto {
 }
 
 /**
- * `POST /auth/google/link` (docs/google-sign-in-design.md §5.3): the S256 challenge of the verifier the
+ * `POST /auth/google/link` (docs/google-sign-in-design.md §5.3) and `POST /auth/google/password` (§5.4): the S256 challenge of the verifier the
  * profile page keeps for the confirmation. Its shape is the service's to check, as /start's is.
  */
 export class GoogleLinkDto {
   @IsString()
   codeChallenge!: string;
+}
+
+/**
+ * `POST /auth/google/password/confirm` (docs/google-sign-in-design.md §5.4): what a link's confirmation
+ * takes, and the password. One too short is refused before the ticket is read, so it does not spend it.
+ */
+export class GoogleSetPasswordDto extends GoogleExchangeDto {
+  @IsString()
+  @MinLength(6)
+  newPassword!: string;
 }
 
 /** `PUT /admin/sign-in/google` (docs/google-sign-in-design.md §6, §7.1): the whole setting. */

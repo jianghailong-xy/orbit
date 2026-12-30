@@ -165,27 +165,29 @@ final class SessionLineSenderTests: XCTestCase {
 
     /// WorkspaceView.tsx's `sentLine` and `sentBy`: the same sentence, the sender before the message;
     /// the same word for the owner, and only where nobody else is named; and the card's word for an
-    /// untitled sender, which `SessionMessageCopyParityTests` holds to `SESSION_MESSAGE_UNTITLED`.
+    /// untitled sender.
     func testTheSenderWordsAreTheWebsOwn() throws {
         let web = try web()
-        // The sentence as this end builds it, spelled back with the web's own interpolations.
+        // The sentence as this end builds it, and the catalog's own, which the web's draws.
         let built = SessionLine.sentLine("MESSAGE", from: SessionMessageFrom(sessionId: "s", title: "SENDER")).text
         XCTAssertEqual(built, "SENDER: MESSAGE")
-        let template = built.replacingOccurrences(of: "SENDER", with: "${sender}")
-            .replacingOccurrences(of: "MESSAGE", with: "${plainPreview(text)}")
-        XCTAssertTrue(web.contains("text: `\(template)`,"), "the web's sentence drifted from \(built.debugDescription)")
-        XCTAssertTrue(web.contains("export const SENT_BY_YOU = '\(SessionLine.you)';"),
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Sessions.lineSaid, ["sender": .text("SENDER"), "text": .text("MESSAGE")]), built)
+        XCTAssertTrue(web.contains("text: t('sessions.lineSaid', { sender, text: plainPreview(text) }),"),
+                      "the web's sentence drifted from \(built.debugDescription)")
+        XCTAssertTrue(web.contains("export const SENT_BY_YOU = englishT('sessions.lineYou');"),
                       "the web no longer calls the owner \(SessionLine.you.debugDescription)")
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Sessions.lineYou), SessionLine.you)
         XCTAssertEqual(SessionLine.sender(nil), SessionLine.you)
         XCTAssertTrue(web.contains("const from = s.lastUserFrom;"), "the web no longer reads the row's lastUserFrom")
-        XCTAssertTrue(web.contains("if (!from || typeof from !== 'object') return SENT_BY_YOU;"),
+        XCTAssertTrue(web.contains("if (!from || typeof from !== 'object') return t('sessions.lineYou');"),
                       "the web says You for something other than no sender")
-        XCTAssertTrue(web.contains("return (typeof from.title === 'string' ? from.title.trim() : '') || SESSION_MESSAGE_UNTITLED;"),
+        XCTAssertTrue(web.contains("return (typeof from.title === 'string' ? from.title.trim() : '') || t('sessions.listUntitled');"),
                       "the web no longer names an untitled sender as the card does")
         XCTAssertEqual(SessionLine.sender(SessionMessageFrom(sessionId: "s", title: " ")), SessionMessageCard.untitled)
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Sessions.listUntitled), SessionMessageCard.untitled)
         // Both of the web's lines that show a pending message name who sent it — Orbit, when Orbit wrote it
         // (SessionLineOrbitTests) — and neither says You alone.
-        XCTAssertEqual(web.components(separatedBy: "return orbitLine(s) ?? sentLine(s.lastUserText, sentBy(s));").count - 1, 2)
+        XCTAssertEqual(web.components(separatedBy: "return orbitLine(s, t) ?? sentLine(s.lastUserText, sentBy(s, t), t);").count - 1, 2)
         XCTAssertFalse(web.contains("`You: "), "the web still says You: whoever sent the message")
     }
 }

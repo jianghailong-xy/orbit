@@ -26,9 +26,10 @@ import (
 //     process-group kill (STEP_OUTPUT_STALLED) + 3h hard wall-clock ceiling, and enforces post-exit
 //     CHECK_MUTATED_TREE.
 //   - LAND_CANDIDATE: fetches the holding ref, asserts candidateCommitSha^{tree} == candidateTreeSha (J2),
-//     runs secretPushRefusalOf, executes synchronous phase = PUSH + direct push / PUSH_AS_ME (retiring the
-//     owner token right after the attempt) / GH006/GH013 or requireGithubPr fallback to
-//     refs/heads/orbit/land/<landingId> (PULL_REQUEST), and cleans up holding refs on settlement.
+//     carries the candidate onto a target that moved when the repository's rules allow it
+//     (landing_fast_carry.go), runs secretPushRefusalOf, executes synchronous phase = PUSH + direct push /
+//     PUSH_AS_ME (retiring the owner token right after the attempt) / GH006/GH013 or requireGithubPr fallback
+//     to refs/heads/orbit/land/<landingId> (PULL_REQUEST), and cleans up holding refs on settlement.
 
 const (
 	// Operational constants for LANDING_STEP_SHELL (agent-first-landing.md §7.3): never a project form field.
@@ -226,8 +227,15 @@ func prepareCandidateOnce(stop context.Context, cmd IntegrationJobCommand, repoR
 		return result
 	}
 	treeSha = strings.ToLower(strings.TrimSpace(treeSha))
+	patchDigest, err := computeCandidatePatchDigest(stop, scratch, baseSha, current)
+	if err != nil {
+		result.State, result.Phase, result.ErrorCode = "ERROR", "MERGE", "PREPARE_ERROR"
+		result.ErrorDetail = map[string]any{"detail": "could not compute candidate patch digest: " + errText(err)}
+		return result
+	}
 	result.TestedSha = current
 	result.TestedTreeSha = treeSha
+	result.CandidatePatchDigest = patchDigest
 	if ahead, err := git(scratch, "rev-list", "--count", baseSha+".."+current); err == nil {
 		if n, convErr := strconv.Atoi(strings.TrimSpace(ahead)); convErr == nil {
 			result.AheadOfUpstream = &n
@@ -912,17 +920,8 @@ func landCandidateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot
 	}
 	result.UnknownPushes = checkUnknownPushes(repoRoot, upstreamSha, cmd.UnknownPushes)
 
-	if err := addIntegrationWorktree(stop, repoRoot, scratch, candidateCommitSha); err != nil {
-		if stop.Err() != nil {
-			return integrationStoppedResult(stop, "FETCH")
-		}
-		return errorResult("FETCH", "FETCH_FAILED", map[string]any{
-			"detail": "could not stage candidate land worktree: " + gitStderr(err),
-		})
-	}
-
 	// ── J2: verified tree == landed tree ─────────────────────────────────────────────────────
-	actualTreeSha, err := git(scratch, "rev-parse", candidateCommitSha+"^{tree}")
+	actualTreeSha, err := git(repoRoot, "rev-parse", candidateCommitSha+"^{tree}")
 	actualTreeSha = strings.ToLower(strings.TrimSpace(actualTreeSha))
 	if err != nil || actualTreeSha != candidateTreeSha {
 		result.State, result.Phase, result.ErrorCode = "ERROR", "VERIFY", "LANDED_TREE_MISMATCH"
@@ -936,19 +935,20 @@ func landCandidateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot
 	result.TestedTreeSha = candidateTreeSha
 
 	// Already on upstream: settle without pushing and clean up holding refs.
-	if isAncestor(scratch, candidateCommitSha, upstreamSha) {
-		cleanupCandidateHoldingRefs(repoRoot, scratch, remote, candidateRef, cmd.CandidateSourceCommits, local)
+	if isAncestor(repoRoot, candidateCommitSha, upstreamSha) {
+		cleanupCandidateHoldingRefs(repoRoot, repoRoot, remote, candidateRef, cmd.CandidateSourceCommits, local)
 		result.State, result.Phase = "ALREADY_LANDED", "VERIFY"
 		return result
 	}
 
-	// Upstream moved out from under candidateCommitSha before push: report TARGET_MOVED so
-	// Smart Catch-Up (D3) creates a child candidate on the new upstream tip.
-	if !isAncestor(scratch, upstreamSha, candidateCommitSha) {
+	// Upstream moved out from under candidateCommitSha before push: carry the candidate onto the new tip when
+	// nothing depends on both changes, and otherwise report TARGET_MOVED so Smart Catch-Up (D3) creates a child
+	// candidate there, saying why it was not carried.
+	targetMoved := func(refusal *fastCarryRefusal) integrationResult {
 		result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "TARGET_MOVED"
 		fromSha := strings.TrimSpace(cmd.UpstreamShaChecked)
 		if fromSha == "" {
-			fromSha, _ = git(scratch, "merge-base", candidateCommitSha, upstreamSha)
+			fromSha, _ = git(repoRoot, "merge-base", candidateCommitSha, upstreamSha)
 			fromSha = strings.TrimSpace(fromSha)
 		}
 		if fromSha != "" && fromSha != upstreamSha {
@@ -958,7 +958,34 @@ func landCandidateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot
 			"detail": fmt.Sprintf("%s moved to %s and is no longer an ancestor of candidate %s",
 				upstreamRef, shortSha(upstreamSha), shortSha(candidateCommitSha)),
 		}
+		if refusal != nil {
+			logln("integration job", cmd.JobID, "did not carry its candidate:", refusal.Code, refusal.Detail)
+			result.ErrorDetail["fastCarryRefusal"] = refusal.Code
+			result.ErrorDetail["fastCarryDetail"] = refusal.Detail
+		}
 		return result
+	}
+	var carried *carriedCandidate
+	var fastCarryStarted time.Time
+	pushDir := repoRoot
+	if !isAncestor(repoRoot, upstreamSha, candidateCommitSha) {
+		if cmd.FastCarry == nil || cmd.attestFastCarry == nil {
+			return targetMoved(nil)
+		}
+		report("REBASE", nil)
+		fastCarryStarted = time.Now()
+		var refusal *fastCarryRefusal
+		carried, refusal = fastCarryCandidate(stop, fastCarryStarted, cmd, repoRoot, scratch, remote, upstreamRef, upstreamSha, local)
+		if stop.Err() != nil {
+			return integrationStoppedResult(stop, "REBASE")
+		}
+		if refusal != nil {
+			return targetMoved(refusal)
+		}
+		pushDir = scratch
+		// From here on this job lands the carried candidate, held to its own tree like any other.
+		candidateRef, candidateCommitSha, candidateTreeSha = carried.ref, carried.commitSha, carried.treeSha
+		result.SourceSha, result.TestedSha, result.TestedTreeSha = candidateCommitSha, candidateCommitSha, candidateTreeSha
 	}
 
 	// ── Synchronous PUSH boundary ────────────────────────────────────────────────────────────
@@ -977,6 +1004,14 @@ func landCandidateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot
 		return result
 	}
 
+	// The last look at the clock before anything reaches the target. The carried candidate is checked again too.
+	if carried != nil && time.Since(fastCarryStarted) > fastCarryWallCeiling {
+		overdue := fastCarryOverdue()
+		result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "TARGET_MOVED"
+		result.ErrorDetail = map[string]any{"detail": overdue.Detail, "fastCarryRefusal": overdue.Code}
+		return result
+	}
+
 	viaPullRequest := landsCandidateThroughPullRequest(cmd, local)
 	// Hard guardrail requireGithubPr (§7.5) or already-open Orbit PR goes straight to landingRef.
 	if cmd.RequireGithubPr && !local {
@@ -987,21 +1022,21 @@ func landCandidateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot
 			}
 			return result
 		}
-		return toLandingBranch(result, cmd, scratch, remote, candidateCommitSha, candidateTreeSha, upstreamSha, "")
+		return toLandingBranch(result, cmd, pushDir, remote, candidateCommitSha, candidateTreeSha, upstreamSha, "")
 	}
 	if viaPullRequest && cmd.PullRequestOpen {
-		return toLandingBranch(result, cmd, scratch, remote, candidateCommitSha, candidateTreeSha, upstreamSha, "")
+		return toLandingBranch(result, cmd, pushDir, remote, candidateCommitSha, candidateTreeSha, upstreamSha, "")
 	}
 
 	// Direct push (or PUSH_AS_ME with immediate token retirement after the single push attempt).
-	owner, refusal := ownerCredentialForJob(cmd, scratch, remote, viaPullRequest, progress)
+	owner, refusal := ownerCredentialForJob(cmd, pushDir, remote, viaPullRequest, progress)
 	if refusal != "" {
-		return toLandingBranch(result, cmd, scratch, remote, candidateCommitSha, candidateTreeSha, upstreamSha, refusal)
+		return toLandingBranch(result, cmd, pushDir, remote, candidateCommitSha, candidateTreeSha, upstreamSha, refusal)
 	}
 	usedOwner := owner != nil
 	mergeLock.Lock()
 	unlockCheckout := lockMainCheckout(repoRoot)
-	ownerSaid, pushErr := pushIntegrationTarget(owner, repoRoot, scratch, remote, upstreamRef, candidateCommitSha, upstreamSha, local)
+	ownerSaid, pushErr := pushIntegrationTarget(owner, repoRoot, pushDir, remote, upstreamRef, candidateCommitSha, upstreamSha, local)
 	if pushErr == nil {
 		advanceLocalRef(repoRoot, upstreamRef, candidateCommitSha)
 	}
@@ -1012,14 +1047,14 @@ func landCandidateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot
 
 	if pushErr != nil && usedOwner {
 		if refusal, ok := ownerPushRefusal(ownerSaid, pushErr); ok {
-			return toLandingBranch(result, cmd, scratch, remote, candidateCommitSha, candidateTreeSha, upstreamSha, refusal)
+			return toLandingBranch(result, cmd, pushDir, remote, candidateCommitSha, candidateTreeSha, upstreamSha, refusal)
 		}
 	}
 	if pushErr != nil {
 		stderr := gitStderr(pushErr)
 		if (cmd.LandVia != "" || viaPullRequest) && isProtectedRefusal(stderr) {
 			if viaPullRequest {
-				return toLandingBranch(result, cmd, scratch, remote, candidateCommitSha, candidateTreeSha, upstreamSha, githubRefusalWords(stderr))
+				return toLandingBranch(result, cmd, pushDir, remote, candidateCommitSha, candidateTreeSha, upstreamSha, githubRefusalWords(stderr))
 			}
 			return protectedPushResult(result, stderr)
 		}
@@ -1061,7 +1096,7 @@ func landCandidateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot
 	}
 
 	// Best-effort cleanup of holding refs on settlement (never fails an already-verified LANDED result).
-	cleanupCandidateHoldingRefs(repoRoot, scratch, remote, candidateRef, cmd.CandidateSourceCommits, local)
+	cleanupCandidateHoldingRefs(repoRoot, pushDir, remote, candidateRef, cmd.CandidateSourceCommits, local)
 
 	result.LandedSha = landed
 	result.LandedTreeSha = landedTree
@@ -1088,7 +1123,7 @@ func retireOwnerCredential(owner *orbitGitCredential, progress *integrationProgr
 
 // cleanupCandidateHoldingRefs removes refs/heads/orbit/candidate/<id> and any task holding refs
 // (refs/heads/orbit/task/<id>) once a candidate has settled. Never touches upstream or project refs.
-func cleanupCandidateHoldingRefs(repoRoot, scratch, remote, candidateRef string, sources []IntegrationCandidateSourceCommit, local bool) {
+func cleanupCandidateHoldingRefs(repoRoot, gitDir, remote, candidateRef string, sources []IntegrationCandidateSourceCommit, local bool) {
 	refs := make([]string, 0, 1+len(sources))
 	seen := map[string]bool{}
 	add := func(ref string) {
@@ -1111,7 +1146,7 @@ func cleanupCandidateHoldingRefs(repoRoot, scratch, remote, candidateRef string,
 			_, _ = git(repoRoot, "update-ref", "-d", ref)
 			continue
 		}
-		_, _ = networkGit(scratch, networkGitTimeout, "push", remote, ":"+ref)
+		_, _ = networkGit(gitDir, networkGitTimeout, "push", remote, ":"+ref)
 		branch := strings.TrimPrefix(ref, "refs/heads/")
 		_, _ = git(repoRoot, "update-ref", "-d", "refs/remotes/"+remote+"/"+branch)
 	}

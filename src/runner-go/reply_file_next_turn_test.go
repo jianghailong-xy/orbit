@@ -35,14 +35,14 @@ func TestEveryEnginesNextMessageIsLedByTheReplyFileCorrectionOnce(t *testing.T) 
 	}
 	for name, read := range map[string]func(job *ClaimedSession, resp *RunInboxResponse, shell []string) string{
 		"antigravity and dsh": func(job *ClaimedSession, resp *RunInboxResponse, shell []string) string {
-			text, _ := prepareTextOnlyPrompt(context.Background(), nil, job, resp, shell)
+			text, _ := prepareTextOnlyPrompt(context.Background(), nil, job, resp, shell, nil)
 			return text
 		},
 		"codex": func(job *ClaimedSession, resp *RunInboxResponse, shell []string) string {
 			return prepareCodexTurn(context.Background(), nil, job, resp, shell).Prompt
 		},
 		"cursor": func(job *ClaimedSession, resp *RunInboxResponse, shell []string) string {
-			blocks, _ := prepareCursorPrompt(context.Background(), nil, job, resp, true, shell, "")
+			blocks, _ := prepareCursorPrompt(context.Background(), nil, job, resp, true, shell, "", nil)
 			return cursorText(blocks)
 		},
 		"kimi": func(job *ClaimedSession, resp *RunInboxResponse, shell []string) string {
@@ -82,7 +82,7 @@ func TestEveryEnginesNextMessageIsLedByTheReplyFileCorrectionOnce(t *testing.T) 
 // A session no supervisor runs has no memo, and reading its prompt makes none.
 func TestAPromptBuiltOutsideARunningSessionKeepsNoMemo(t *testing.T) {
 	job := &ClaimedSession{SessionID: "s-no-supervisor"}
-	text, _ := prepareTextOnlyPrompt(context.Background(), nil, job, &RunInboxResponse{Kind: "message", Content: "hi"}, nil)
+	text, _ := prepareTextOnlyPrompt(context.Background(), nil, job, &RunInboxResponse{Kind: "message", Content: "hi"}, nil, nil)
 	if _, kept := replyFileMemos.Load(job.SessionID); text != "hi" || kept {
 		t.Fatalf("text = %q, memo kept = %v", text, kept)
 	}

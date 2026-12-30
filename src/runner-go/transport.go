@@ -132,6 +132,8 @@ func init() {
 		integrationPullRequestCapabilityV1,
 		landingStepSandboxCapabilityV1,
 		landingStepSandboxMountCapabilityV1,
+		landingStepSandboxKindsCapabilityV1,
+		landingFastCarryCapabilityV1,
 		sessionMergePullRequestCapabilityV1,
 		pushAsMeCapabilityV1,
 		codexAccountLoginCapabilityV1,
@@ -153,6 +155,7 @@ func init() {
 		kimiAccountRemoveCapabilityV1,
 		kimiAccountMoveCapabilityV1,
 		sessionMoveCapabilityV1,
+		sessionHandoffCapabilityV1,
 		sessionMachineMoveCapabilityV1,
 		wikiRepoOpCapabilityV1,
 		wikiRepoOpReadCapabilityV1,
@@ -161,6 +164,7 @@ func init() {
 		wikiRepoOpGrepCapabilityV1,
 		cursorKeyCheckCapabilityV1,
 		dirProbeCapabilityV1,
+		worktreeReclaimCapabilityV1,
 		guideProbeCapabilityV1,
 		createWorkDirCapabilityV1,
 		cloneWorkDirCapabilityV1,
@@ -189,6 +193,7 @@ func init() {
 		sessionAttachV1,
 		linkEventsRevivableV1,
 		sessionReleasedV1,
+		noMachineLoginCapabilityV1,
 	}, append(cursorAccountCapabilities(), defaultSignOutCapabilities()...)...), declaredSteerCapabilities()...), ",")
 	// Where 0600 means something (secret_file_unix.go); a Windows runner is never handed a secret.
 	if secretFilesSupported {
@@ -395,6 +400,11 @@ func (t *Transport) eventStreams() *linkEvents {
 // The daemon's transport never sets it (TestTheDaemonNeverSaysWhoIsCalling).
 const runnerCallerHeader = "X-Orbit-Runner-Caller"
 
+// callerSessionHeader names the Orbit session that process runs in, on every call it makes: in a team, what an agent may
+// read is what the people who read its session see (docs/team-design.md §7.1). It says who reads and nothing more. A call
+// that acts for its session says so in X-Orbit-Session-Id, which some leave out on purpose and some guards refuse by.
+const callerSessionHeader = "X-Orbit-Caller-Session"
+
 // The callers runnerCallerHeader names.
 const (
 	runnerCallerMCP             = "mcp"
@@ -410,11 +420,15 @@ func newCallerTransport(baseURL, token, caller string) *Transport {
 	return t
 }
 
-// setCaller marks a request made with the runner credential as this transport's caller's, when it
-// is not the daemon's.
+// setCaller marks a request made with the runner credential as this transport's caller's, and as made from the session
+// the caller runs in, when it is not the daemon's.
 func (t *Transport) setCaller(h http.Header) {
-	if t.caller != "" {
-		h.Set(runnerCallerHeader, t.caller)
+	if t.caller == "" {
+		return
+	}
+	h.Set(runnerCallerHeader, t.caller)
+	if sessionID := strings.TrimSpace(os.Getenv("ORBIT_SESSION_ID")); sessionID != "" {
+		h.Set(callerSessionHeader, sessionID)
 	}
 }
 
@@ -1158,6 +1172,12 @@ func takeoverClaimedSession(ctx context.Context, t *Transport, job *ClaimedSessi
 	return response.Status, err
 }
 
+// turnCompleteShellOutputCap is how much of a shell turn's output, its end, goes with the turn's completion. The whole
+// of it is the transcript's: the control plane keeps the last 16 KiB of an acceptance command's, for its round's record,
+// and reads nothing more. Sent whole, an output of some 8 MB made the completion more than the link carries in one call,
+// so an acceptance command that had passed was never settled and was handed out and run again without end.
+const turnCompleteShellOutputCap = 64 << 10
+
 func (t *Transport) turnComplete(ctx context.Context, sessionID string, b TurnCompleteRequest) (string, error) {
 	var r TurnCompleteResponse
 	b.LeaseOwner = t.leaseOwner
@@ -1167,13 +1187,27 @@ func (t *Transport) turnComplete(ctx context.Context, sessionID string, b TurnCo
 	b.Draining = t.draining != nil && t.draining()
 	// Every path a completion is sent by, a kept one an earlier process journaled included (secret_wire.go).
 	b = scrubTurnComplete(b, sessionID)
+	// Cut after the scrub, so that no held value is cut in two and missed by it.
+	if b.ShellOutput != nil && len(*b.ShellOutput) > turnCompleteShellOutputCap {
+		tail := string(cappedUTF8Tail([]byte(*b.ShellOutput), turnCompleteShellOutputCap))
+		b.ShellOutput = &tail
+	}
 	// What this completion reports of the worktree is newer than any heartbeat sample scanned before
 	// now (worktreeReportClock). Recorded before the send: one still in flight already outranks them.
 	worktreeReports.reported(sessionID)
-	err := retryIdempotentWhile(ctx, func(attemptCtx context.Context) error {
-		r = TurnCompleteResponse{}
-		return t.do(attemptCtx, "POST", "/runner/sessions/"+sessionID+"/turn-complete", b, &r, 35*time.Second)
-	}, isRetryableTransportError)
+	send := func() error {
+		return retryIdempotentWhile(ctx, func(attemptCtx context.Context) error {
+			r = TurnCompleteResponse{}
+			return t.do(attemptCtx, "POST", "/runner/sessions/"+sessionID+"/turn-complete", b, &r, 35*time.Second)
+		}, isRetryableTransportError)
+	}
+	err := send()
+	if b.ShellOutput != nil && isTransportHTTPStatus(err, http.StatusRequestEntityTooLarge) {
+		// The exit code is what settles the turn, and the output only illustrates it.
+		logln("the completion of shell turn", b.TurnID, "of", sessionID, "is too large; sending it without its output:", err)
+		b.ShellOutput = nil
+		err = send()
+	}
 	if err != nil {
 		return "", err
 	}
@@ -1299,6 +1333,13 @@ func (t *Transport) integrationJobProgress(ctx context.Context, jobID string, b 
 func (t *Transport) integrationJobOutput(ctx context.Context, jobID string, b IntegrationJobOutputRequest) error {
 	var out IntegrationJobOutputResponse
 	return t.do(ctx, "POST", "/runner/integration-jobs/"+jobID+"/output", b, &out, 15*time.Second)
+}
+
+// integrationJobFastCarryAttest has the control plane record the candidate a LAND_CANDIDATE carried onto its moved
+// target (landing_fast_carry.go). Asked again with the same carry it answers the same, and a 409 is a refusal: the claim
+// moved on, or the candidate may not be carried any more.
+func (t *Transport) integrationJobFastCarryAttest(ctx context.Context, jobID string, b IntegrationFastCarryAttestRequest) error {
+	return t.do(ctx, "POST", "/runner/integration-jobs/"+jobID+"/fast-carry-attest", b, nil, 15*time.Second)
 }
 
 // integrationJobRelease hands a claimed job back (contract §2.2 J-T11): released, it is queued for the
@@ -1440,6 +1481,10 @@ func (t *Transport) installResult(b InstallResultRequest) error {
 // content it was holding was saved.
 func (t *Transport) repoCleanupResult(b RepoCleanupResultRequest) error {
 	return t.do(nil, "POST", "/runner/repo-cleanup-result", b, nil, 15*time.Second)
+}
+
+func (t *Transport) worktreeReclaimResult(b WorktreeReclaimResult) error {
+	return t.do(nil, "POST", "/runner/worktree-reclaim-result", b, nil, 30*time.Second)
 }
 
 // mainCheckoutSnapshot answers a heartbeat-delivered main checkout read (contract §10.2).
@@ -1874,6 +1919,22 @@ type backgroundWakeReceipt struct {
 func (t *Transport) backgroundWake(sessionID string, wake bgWake) (backgroundWakeReceipt, error) {
 	var receipt backgroundWakeReceipt
 	err := t.do(nil, "POST", "/runner/sessions/"+sessionID+"/background-wake", wake, &receipt, 15*time.Second)
+	return receipt, err
+}
+
+// acceptancePreflightReceipt is what the control plane did with a preflight's missing names: WARNED when it told the
+// task's owner and coordinator and holds the warning for the run's opening message, ALREADY_WARNED for a report it
+// had, IGNORED when the session is no task run with an acceptance command.
+type acceptancePreflightReceipt struct {
+	Outcome string `json:"outcome"`
+}
+
+// acceptancePreflight reports the programs a task's acceptance command calls that this runner's login shell cannot
+// find (acceptance_preflight.go).
+func (t *Transport) acceptancePreflight(sessionID string, missing []string) (acceptancePreflightReceipt, error) {
+	var receipt acceptancePreflightReceipt
+	err := t.do(nil, "POST", "/runner/sessions/"+sessionID+"/acceptance-preflight",
+		map[string][]string{"missing": missing}, &receipt, 15*time.Second)
 	return receipt, err
 }
 
@@ -2506,23 +2567,6 @@ func (t *Transport) resolveOpenItem(sessionID, id, itemID, note string) (json.Ra
 	var out json.RawMessage
 	err := t.doHeaders(nil, "POST",
 		"/runner/projects/"+url.PathEscape(id)+"/open-items/"+url.PathEscape(itemID)+"/resolve",
-		map[string]interface{}{"note": note}, &out, taskOpTimeout, sessionHeader(sessionID))
-	return out, err
-}
-
-// handOverOpenItem deliberately gives one of the project's coordinator items to the account
-// owner, retaining the explanation on the item.  The session header is the authority: the server
-// checks it against the project's coordinator pointer and performs the assignment CAS.
-func (t *Transport) handOverOpenItem(sessionID, id, itemID, note string) (json.RawMessage, error) {
-	if err := validatePathSegmentID(id); err != nil {
-		return nil, err
-	}
-	if err := validatePathSegmentID(itemID); err != nil {
-		return nil, err
-	}
-	var out json.RawMessage
-	err := t.doHeaders(nil, "POST",
-		"/runner/projects/"+url.PathEscape(id)+"/open-items/"+url.PathEscape(itemID)+"/hand-over",
 		map[string]interface{}{"note": note}, &out, taskOpTimeout, sessionHeader(sessionID))
 	return out, err
 }
@@ -3645,6 +3689,29 @@ func (t *Transport) engineInstallState(sessionID, orchestrationToken, runnerID s
 	}
 	var out json.RawMessage
 	err := t.doOrchestration("GET", "/runner/runners/"+url.PathEscape(runnerID)+"/engine-install", nil, &out, sessionID, orchestrationToken)
+	return out, err
+}
+
+func (t *Transport) requestWorktreeReclaim(sessionID, orchestrationToken, runnerID string, includeIdle bool) (json.RawMessage, error) {
+	if err := validatePathSegmentID(runnerID); err != nil {
+		return nil, err
+	}
+	var out json.RawMessage
+	err := t.doOrchestration("POST", "/runner/runners/"+url.PathEscape(runnerID)+"/worktree-reclaim",
+		map[string]bool{"includeIdle": includeIdle}, &out, sessionID, orchestrationToken)
+	return out, err
+}
+
+func (t *Transport) worktreeReclaimState(sessionID, orchestrationToken, runnerID, operationID string) (json.RawMessage, error) {
+	if err := validatePathSegmentID(runnerID); err != nil {
+		return nil, err
+	}
+	if err := validatePathSegmentID(operationID); err != nil {
+		return nil, err
+	}
+	var out json.RawMessage
+	path := "/runner/runners/" + url.PathEscape(runnerID) + "/worktree-reclaim?operationId=" + url.QueryEscape(operationID)
+	err := t.doOrchestration("GET", path, nil, &out, sessionID, orchestrationToken)
 	return out, err
 }
 

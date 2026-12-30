@@ -28,12 +28,16 @@ export function sessionPhaseFactsAnswer(query: unknown, rows: Record<string, Rec
     if (!row) return [];
     return [{
       id: value,
-      ownerId: row.ownerId ?? null,
+      ownerId: row.ownerId ?? 'owner',
       taskId: row.taskId ?? null,
       status: row.status,
       finishedAt: row.finishedAt ?? null,
       lastTurnOutcome: row.lastTurnOutcome ?? null,
       error: row.error ?? null,
+      failureCode: row.failureCode ?? null,
+      failureKind: row.failureKind ?? null,
+      failureSaid: row.failureSaid ?? null,
+      sourceRefusalCode: row.sourceRefusalCode ?? null,
       endReason: row.endReason ?? null,
       sessionKind: row.sessionKind ?? 'CONVERSATION',
       engineTurnActive: row.engineTurnActive ?? false,

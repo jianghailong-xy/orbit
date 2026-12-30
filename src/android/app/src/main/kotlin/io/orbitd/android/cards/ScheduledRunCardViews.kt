@@ -28,7 +28,9 @@ import io.orbitd.android.core.cards.InteractionCard
 import io.orbitd.android.core.cards.OwnerAnswerLine
 import io.orbitd.android.core.cards.ScheduledRunCard
 import io.orbitd.android.core.cards.ScheduledRunCards
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.RunEvent
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.reader.body
 import io.orbitd.android.ui.LocalOrbitColors
 import io.orbitd.android.wiki.RelativeTime
@@ -45,8 +47,8 @@ import io.orbitd.android.wiki.RelativeTime
 @Composable
 internal fun ScheduledRunCardView(card: InteractionCard, event: RunEvent?, open: (String) -> Unit, undelivered: Boolean) {
     val model = remember(card.source) { ScheduledRunCards.parse(card.source) } ?: return
+    val l10n = LocalOrbitL10n.current
     var shown by rememberSaveable(card.key) { mutableStateOf(false) }
-    val fired = model.trigger == "CONDITION"
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.conversationCard().testTag("turn-scheduled-run")
@@ -56,39 +58,39 @@ internal fun ScheduledRunCardView(card: InteractionCard, event: RunEvent?, open:
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(painterResource(R.drawable.ic_calendar), null, Modifier.size(16.dp), tint = primary)
-            Text(ScheduledRunCards.head(model), Modifier.weight(1f).testTag("turn-scheduled-run:head"),
+            Text(ScheduledRunCards.head(model, l10n), Modifier.weight(1f).testTag("turn-scheduled-run:head"),
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = primary)
-            Text(ScheduledRunCards.run(model.runNumber),
+            Text(ScheduledRunCards.run(model.runNumber, l10n),
                 Modifier.border(1.dp, primary.copy(alpha = 0.4f), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
                 style = MaterialTheme.typography.labelSmall, color = primary)
         }
         Text(model.title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold))
-        if (model.intent.isNotBlank()) Text("${ScheduledRunCards.asked}: “${model.intent}”",
+        if (model.intent.isNotBlank()) Text(ScheduledRunCards.asked(model.intent, l10n),
             style = MaterialTheme.typography.bodyMedium, color = secondary)
         // What carries over from the runs before, as the raised table the board draws.
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
             .padding(horizontal = 10.dp, vertical = 8.dp).testTag("turn-scheduled-run:facts"),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             model.firing?.let { firing ->
-                Fact(ScheduledRunCards.firedBecause) {
-                    Text("${firing.condition} · ${firing.reading}" + (firing.held?.let { ", ${ScheduledRunCards.held(it)}" } ?: ""),
+                Fact(l10n.t(ScheduledRunCards.firedBecause)) {
+                    Text(ScheduledRunCards.firingText(firing, l10n),
                         style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            Fact(ScheduledRunCards.lastRun) {
-                Text(model.lastRun?.let { "${ScheduledRunCards.state(it.state)} · ${ScheduledRunCards.day(it.date)}" }
-                    ?: ScheduledRunCards.firstRun, style = MaterialTheme.typography.bodyMedium)
+            Fact(l10n.t(ScheduledRunCards.lastRun)) {
+                Text(model.lastRun?.let { "${ScheduledRunCards.state(it.state, l10n)} · ${ScheduledRunCards.day(it.date, l10n)}" }
+                    ?: l10n.t(ScheduledRunCards.firstRun), style = MaterialTheme.typography.bodyMedium)
             }
-            Fact(ScheduledRunCards.reported) { ReportedKeys(model, shown) }
+            Fact(l10n.t(ScheduledRunCards.reported)) { ReportedKeys(model, shown) }
             model.note?.let { note ->
-                Fact(ScheduledRunCards.note) {
+                Fact(l10n.t(ScheduledRunCards.note)) {
                     Text(note, style = MaterialTheme.typography.bodyMedium,
                         maxLines = if (shown) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
         if (model.prompt.isNotBlank()) {
-            Text(ScheduledRunCards.prompt, style = MaterialTheme.typography.labelMedium, color = secondary)
+            Text(l10n.t(ScheduledRunCards.prompt), style = MaterialTheme.typography.labelMedium, color = secondary)
             Text(model.prompt, Modifier.testTag("turn-scheduled-run:prompt"), style = MaterialTheme.typography.bodyMedium,
                 maxLines = if (shown) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
         }
@@ -96,19 +98,19 @@ internal fun ScheduledRunCardView(card: InteractionCard, event: RunEvent?, open:
         FlowRow {
             TextButton(onClick = { shown = !shown }, Modifier.testTag("turn-scheduled-run:details"),
                 colors = ButtonDefaults.textButtonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                Text(if (shown) ScheduledRunCards.hideDetails else ScheduledRunCards.showDetails, softWrap = false)
+                Text(l10n.t(if (shown) ScheduledRunCards.hideDetails else ScheduledRunCards.showDetails), softWrap = false)
             }
             model.scheduleId?.let { scheduleId ->
                 TextButton(onClick = { open("orbit://schedule/$scheduleId") }, Modifier.testTag("turn-scheduled-run:open")) {
-                    Text(ScheduledRunCards.openSchedule, softWrap = false)
+                    Text(l10n.t(ScheduledRunCards.openSchedule), softWrap = false)
                 }
             }
         }
         // The footnote: which run, and when it was planned — or fired — in the schedule's own zone.
-        Text(listOfNotNull(ScheduledRunCards.run(model.runNumber), "${if (fired) ScheduledRunCards.fired else ScheduledRunCards.planned} ${model.plannedLocal}",
+        Text(listOfNotNull(ScheduledRunCards.meta(model, l10n),
             event?.ts?.let(RelativeTime::format)).joinToString(" · "),
             style = MaterialTheme.typography.labelSmall, color = secondary)
-        if (undelivered) Text(OwnerAnswerLine.undelivered, style = MaterialTheme.typography.labelSmall,
+        if (undelivered) Text(l10n.t(Sessions.ownerAnswerUndelivered), style = MaterialTheme.typography.labelSmall,
             color = LocalOrbitColors.current.needsYou)
         ScheduledRunRaw("${card.key}:raw", event)
     }
@@ -135,8 +137,9 @@ private fun ReportedKeys(model: ScheduledRunCard, shown: Boolean) {
     val newestFirst = model.reported.asReversed()
     val keys = if (shown) newestFirst else newestFirst.take(ScheduledRunCards.foldedKeys)
     val hidden = newestFirst.size - keys.size + model.reportedMore
+    val l10n = LocalOrbitL10n.current
     if (keys.isEmpty() && model.reportedMore == 0) {
-        Text(ScheduledRunCards.nothingReported, style = MaterialTheme.typography.bodyMedium)
+        Text(l10n.t(ScheduledRunCards.nothingReported), style = MaterialTheme.typography.bodyMedium)
         return
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -146,11 +149,11 @@ private fun ReportedKeys(model: ScheduledRunCard, shown: Boolean) {
             Column(Modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 1.dp)) {
                 Text(key.key, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
                     maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                if (shown) Text(key.firstReported?.let(ScheduledRunCards::day) ?: ScheduledRunCards.baseline,
+                if (shown) Text(key.firstReported?.let { ScheduledRunCards.day(it, l10n) } ?: l10n.t(ScheduledRunCards.baseline),
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        if (hidden > 0) Text(ScheduledRunCards.more(hidden), Modifier.align(Alignment.CenterVertically),
+        if (hidden > 0) Text(ScheduledRunCards.more(hidden, l10n), Modifier.align(Alignment.CenterVertically),
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -159,15 +162,16 @@ private fun ReportedKeys(model: ScheduledRunCard, shown: Boolean) {
 @Composable
 private fun ScheduledRunRaw(tag: String, event: RunEvent?) {
     val text = event?.body()?.takeIf { it.isNotBlank() } ?: return
+    val l10n = LocalOrbitL10n.current
     var open by rememberSaveable(tag) { mutableStateOf(false) }
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth().padding(top = 4.dp).testTag(tag), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.clickable(role = Role.Button) { open = !open }
-            .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
+            .semantics { stateDescription = l10n.t(if (open) Sessions.trayExpanded else Sessions.trayCollapsed) }
             .padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("▸", Modifier.rotate(if (open) 90f else 0f).clearAndSetSemantics { }, color = secondary,
                 style = MaterialTheme.typography.labelMedium)
-            Text(ScheduledRunCards.raw, color = secondary, style = MaterialTheme.typography.bodySmall)
+            Text(l10n.t(ScheduledRunCards.raw), color = secondary, style = MaterialTheme.typography.bodySmall)
         }
         if (open) SelectionContainer {
             Text(text, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), RoundedCornerShape(6.dp))

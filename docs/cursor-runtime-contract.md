@@ -1354,8 +1354,9 @@ body: {}
     - `PATCH /sessions/:id/account`（`switchAccount`）：账号 ↔ 账号。
     - 没说过话的会话（PENDING，或在 Cursor 开对话之前就结束了）在任何 runner 上都能换。
   - **现在没有 runner 声明 `cursor-account-move/v1`**：`src/runner-go/cursor_account_slot_test.go` 的 `TestCursorRunnerDoesNotDeclareAccountMove` 钉住这一点。
-  - Cursor 会话的工作区移动目前整个拒绝（`session-move.ts` 的 `sessionMoveVerdict`）。`accountsAfterMove` 另外保证同一 runner 上的移动不改它的账号（同 Kimi），
-    换 runner 时清掉账号列。
+  - Workspace moves start a fresh Cursor conversation with Orbit's recorded history in the first prompt
+    (`session-move.ts`, `cursor_acp.go`, `TestCursorACPSeededMove`). `accountsAfterMove` preserves the account
+    on the same runner and clears the runner-specific account fields on a move to another runner.
   - 客户端灰掉 Provider 菜单用同一条规则（`numTurns > 0 || runtimeSessionId != null || generating`，runner 声明了能力时除外），请求到了服务端被拒时显示 409 的文案。
   - 跟着工作区账号或工作区 key 走的会话（会话自己没选账号）没有入口可拦，由 runner 的身份固定兜住（§13.4）。
 

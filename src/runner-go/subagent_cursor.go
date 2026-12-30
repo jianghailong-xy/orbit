@@ -135,7 +135,7 @@ func runCursorChild(ctx context.Context, c subagentChild) (ExecResult, string, e
 		return fail(err)
 	}
 	blocks, _ := prepareCursorPrompt(ctx, c.t, child, &RunInboxResponse{TurnID: cursorChildTurnID, Content: c.prompt},
-		app.images, nil, instructions)
+		app.images, nil, instructions, nil)
 	bridge.begin(cursorChildTurnID)
 	promptDone := make(chan cursorPromptResult, 1)
 	go func() {

@@ -13,17 +13,20 @@ struct SessionRunStartCardView: View {
     /// Opens Move for this session, the console's own sheet: the region card's Move to another machine.
     var onMove: (() -> Void)? = nil
     @Environment(AppModel.self) private var appModel
+    @Environment(\.l10n) private var l10n
     /// Use another provider's list of the credentials the session's Claude Code can move to.
     @State private var choosingProvider = false
     @State private var retryingClone = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(SessionRunStart.title, systemImage: "exclamationmark.triangle.fill")
+            Label(card.title ?? SessionRunStart.title(l10n), systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange).font(.orbitProse.bold())
             VStack(alignment: .leading, spacing: 4) {
-                Text(card.why).font(.orbitLabel.weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true)
+                if !card.why.isEmpty {
+                    Text(card.why).font(.orbitLabel.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if !card.body.isEmpty || card.link != nil {
                     Text(bodyText).font(.orbitLabel).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -45,7 +48,7 @@ struct SessionRunStartCardView: View {
             // card's three (board 03) — in the card's order, the order they are read in.
             FlowLayout(spacing: 8) {
                 ForEach(card.actions.filter(drawable), id: \.kind) { action in
-                    if action.primary {
+                    if action.primary || card.cause == .waitingForSignIn {
                         Button(action.label) { press(action) }
                             .buttonStyle(.borderedProminent)
                             .disabled(busy(action))
@@ -66,13 +69,13 @@ struct SessionRunStartCardView: View {
         .composerBandWash(.orange, opacity: 0.08)
         .accessibilityIdentifier("session-run-start")
         .task(id: console.sessionID) { await console.refreshRetryText() }
-        .orbitConfirmation(ClaudeRegionCopy.CLAUDE_REGION_USE_ANOTHER_PROVIDER, isPresented: $choosingProvider) {
+        .orbitConfirmation(ClaudeRegionCopy.useAnotherProvider(l10n), isPresented: $choosingProvider) {
             ForEach(otherProviders) { choice in
                 Button(SessionProviderChoices.providerName(on: console.engine, choice)) {
                     Task { await console.selectProvider(choice.slug) }
                 }
             }
-            Button("Cancel", role: .cancel) {}
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         }
     }
 

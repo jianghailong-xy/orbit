@@ -23,6 +23,21 @@ change, the affected surface, and the upgrade or migration impact.
   @mentions, up to 25 MB a file; before, it answered that only text was supported. **Upgrade impact:** an app connected
   earlier needs the `im:message:readonly` permission added in its developer console and a new version published; until
   then text keeps working and the bot answers a file with what to add.
+- After an upgrade, the apiserver deletes `run_event`'s stored progress pings in the background
+  (`src/apiserver/src/realtime/run-event-ping-sweep.ts`). The host switch is `ORBIT_RUN_EVENT_PING_SWEEP_MODE`
+  (`on` by default, `off` to stop); Compose maps it to the container's `ORBIT_RUN_EVENT_PING_SWEEP`. Migration
+  `2475_run_event_ping_sweep` creates only the sweep's state table and reads and writes no row of `run_event`.
+  About a minute after start the leader walks the heap once, paced to about 250 MB of the sweep's own WAL an hour.
+  A million pings take about 1.5 hours (from the rehearsal at this pace). The autovacuum that follows writes about
+  0.70 to 0.91 byte for each byte the sweep writes, in bursts the pace does not control; sweep and vacuum together
+  write about 0.54 to 0.60 GB per million pings. Installs that ran a release from before 2026-09-18 still hold
+  those pings; a newer install finishes in one quick pass. The table file does not shrink; the space is reused. Progress is in
+  the apiserver log and `scripts/pg-run-event-pings.sh`. Turning the switch off and recreating the apiserver
+  stops the sweep; turning it back on resumes from the saved page. See
+  [self-hosting](docs/self-hosting.md#stored-progress-pings-after-an-upgrade) and
+  [configuration](docs/configuration.md). **Upgrade impact:** no operator step; recreate the apiserver so
+  Compose passes the new mapping. An install that upgrades straight from a release of 2026-08-02 to 2026-09-18
+  should let running OpenCode turns finish first.
 - A public front page on the hosted service (web): a signed-out visitor to `orbitd.io/` now sees what Orbit is
   (every machine, many agents, one project, Orbit Cloud, and the requests that reach a person) instead of the sign-in
   page, with links to sign in, the downloads, the help center and the source. A server you run yourself is unchanged:
@@ -47,6 +62,12 @@ change, the affected surface, and the upgrade or migration impact.
 
 ### Changed
 
+- Runners follow OpenCode 2 (npm's `@opencode/cli`). They used to ask npm for `opencode-ai`, OpenCode 1's package,
+  which stopped at 1.19.6, so OpenCode 1.19 counted as up to date for good and OpenCode 2 was never updated. The Orbit
+  Cloud image moves from OpenCode 2.6.3 to 2.6.4. **Upgrade impact:** a runner on OpenCode 1 moves to OpenCode 2 by
+  itself (`opencode upgrade --major`) once no OpenCode session is running on it, and conversations started on
+  OpenCode 1 go on there. To keep a runner on OpenCode 1, set `ORBIT_NO_ENGINE_UPDATE=1` on it, which also stops the
+  updates of its other engines.
 - The public roadmap now separates current work, recently shipped work, and later direction, and no longer
   lists the onboarding, configuration-reference, API-reference, or release-verification work as upcoming.
 - The community guide states a sustainable maintainer response and community update cadence, including the

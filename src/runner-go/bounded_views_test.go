@@ -300,6 +300,7 @@ func TestMCPSessionGetKeepsTheSessionStateFieldsInBothViews(t *testing.T) {
 	srv := fakeSession(t, map[string]interface{}{
 		"id": "sess1", "status": "FAILED", "prompt": strings.Repeat("p", 42200),
 		"phase": "IDLE", "released": true, "lastTurnOutcome": "FAILED", "waitingOn": nil,
+		"failureReason": map[string]interface{}{"class": "HARNESS", "code": "ENGINE_EXITED", "said": nil, "canRetry": true},
 	})
 	mcp := &mcpServer{t: NewTransport(srv.URL, "tok"), sessionID: "caller", allowOrchestration: true}
 	for name, args := range map[string]map[string]interface{}{
@@ -320,17 +321,20 @@ func TestMCPSessionGetKeepsTheSessionStateFieldsInBothViews(t *testing.T) {
 		if v, ok := got["waitingOn"]; !ok || v != nil {
 			t.Errorf("%s view lost waitingOn: %v", name, got)
 		}
+		if reason, _ := got["failureReason"].(map[string]interface{}); reason["class"] != "HARNESS" || reason["code"] != "ENGINE_EXITED" || reason["canRetry"] != true {
+			t.Errorf("%s view lost failureReason: %v", name, got)
+		}
 	}
 }
 
 // session_list returns the server's rows as they are, the new fields included.
 func TestMCPSessionListReturnsTheSessionStateFields(t *testing.T) {
-	body := `[{"id":"s1","status":"AWAITING_INPUT","phase":"IDLE","released":false,"lastTurnOutcome":"ANSWERED","waitingOn":"PERSON"}]`
+	body := `[{"id":"s1","status":"AWAITING_INPUT","phase":"IDLE","released":false,"lastTurnOutcome":"ANSWERED","waitingOn":"PERSON","failureReason":{"class":"POLICY_GATE","code":"DEPENDENCY_BASE_NOT_LANDED","said":null,"canRetry":false}}]`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }))
 	t.Cleanup(srv.Close)
 	mcp := &mcpServer{t: NewTransport(srv.URL, "tok"), sessionID: "caller", allowOrchestration: true}
 	text := boundedToolText(t, mcp.callTool("session_list", map[string]interface{}{}))
-	for _, want := range []string{`"phase": "IDLE"`, `"released": false`, `"lastTurnOutcome": "ANSWERED"`, `"waitingOn": "PERSON"`} {
+	for _, want := range []string{`"phase": "IDLE"`, `"released": false`, `"lastTurnOutcome": "ANSWERED"`, `"waitingOn": "PERSON"`, `"class": "POLICY_GATE"`, `"canRetry": false`} {
 		if !strings.Contains(text, want) {
 			t.Errorf("session_list lost %s: %s", want, text)
 		}
@@ -346,7 +350,7 @@ func TestSessionToolDescriptionsNameTheSessionStateFields(t *testing.T) {
 				desc, _ = d["description"].(string)
 			}
 		}
-		for _, field := range []string{"phase", "released", "lastTurnOutcome", "waitingOn"} {
+		for _, field := range []string{"phase", "released", "lastTurnOutcome", "waitingOn", "failureReason", "HARNESS", "PROVIDER_LIMIT", "PROVIDER_UNAVAILABLE", "AUTH", "SETUP", "REQUEST", "TASK_CHECK", "POLICY_GATE"} {
 			if !strings.Contains(desc, field) {
 				t.Errorf("%s description does not name %s", tool, field)
 			}

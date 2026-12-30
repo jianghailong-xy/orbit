@@ -224,8 +224,8 @@ final class ProjectMainBranchTests: XCTestCase {
     func testWhatComesToTheOwnerIsListedByTheProjectsMainBranch() {
         func texts(_ line: IntegrationLine, _ main: String?) -> [String] {
             let items = main.map {
-                StartProject.comesToYou(line: line, ownerConfirmed: [], escalationSeconds: 7_200, main: $0)
-            } ?? StartProject.comesToYou(line: line, ownerConfirmed: [], escalationSeconds: 7_200)
+                StartProject.comesToYou(line: line, ownerConfirmed: [], main: $0)
+            } ?? StartProject.comesToYou(line: line, ownerConfirmed: [])
             return items.map(\.text)
         }
         XCTAssertEqual(texts(.main, "master").first, "Each merge into master")

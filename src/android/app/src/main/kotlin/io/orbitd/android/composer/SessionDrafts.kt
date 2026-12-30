@@ -3,6 +3,8 @@ package io.orbitd.android.composer
 import io.orbitd.android.core.auth.AuthSession
 import io.orbitd.android.core.auth.DataKind
 import io.orbitd.android.core.auth.SessionHandle
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.navigation.ObjectId
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +23,14 @@ import kotlinx.serialization.builtins.serializer
 @Serializable
 data class SessionDraftPreview(val text: String, val attachmentOnly: Boolean = false) {
     val hint: String get() = "Draft: $text"
+
+    /** [text] as a row shows it: the words themselves, or in the reader's language how many attachments stand in for them — which are
+     * kept in English, as the saved index holds them. */
+    fun shown(l10n: OrbitL10n): String {
+        val count = text.takeIf { attachmentOnly }?.substringBefore(' ')?.toIntOrNull() ?: return text
+        return l10n.t(if ("image" in text) Sessions.trayImages else if ("file" in text) Sessions.trayFiles else Sessions.composerAttachments,
+            mapOf("count" to count))
+    }
 }
 
 object SessionDrafts {
@@ -33,12 +43,8 @@ object SessionDrafts {
         if (attachmentMimeTypes.isEmpty()) return null
         val imageCount = attachmentMimeTypes.count { it.lowercase().startsWith("image/") }
         val count = attachmentMimeTypes.size
-        val label = when {
-            imageCount == count -> if (count == 1) "1 image" else "$count images"
-            imageCount == 0 -> if (count == 1) "1 file" else "$count files"
-            else -> "$count attachments"
-        }
-        return SessionDraftPreview(text = label, attachmentOnly = true)
+        val key = when (imageCount) { count -> Sessions.trayImages; 0 -> Sessions.trayFiles; else -> Sessions.composerAttachments }
+        return SessionDraftPreview(text = ENGLISH.t(key, mapOf("count" to count)), attachmentOnly = true)
     }
 }
 

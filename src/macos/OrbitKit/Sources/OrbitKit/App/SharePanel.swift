@@ -1,76 +1,84 @@
 import Foundation
 
-/// The words the Share panel and the task and project ⋯ menus say about a public link — web's
-/// `ShareModal`, `lib/shareLinks.ts` and those two ⋯ menus, word for word
-/// (`SharePanelCopyParityTests` reads each one back out of the web source). A button or a menu item
-/// takes the platform's title case where the contract spells it so for the apps
-/// (docs/share-links-design.md §8: `Copy Link`, `Share Link…`); every other string is the web's,
-/// byte for byte.
+/// The words the Share panel and the task and project ⋯ menus say about a public link — backed by
+/// shared `OrbitL10n.Settings` and `OrbitL10n.Common` keys matching web's `ShareModal`,
+/// `lib/shareLinks.ts`, and those two ⋯ menus. A button or a menu item takes the platform's title
+/// case where the contract spells it so for the apps (docs/share-links-design.md §8: `Copy Link`,
+/// `Share Link…`).
 public enum SharePanelCopy {
-    public static let access = "Access"
-    public static let onlyYou = "Only you"
-    public static let onlyYouDetail = "Turns the link off. Turning it on again makes a new link."
-    public static let anyoneWithTheLink = "Anyone with the link"
-    public static let anyoneWithTheLinkDetail = "No sign-in needed to view."
+    private static let en = OrbitL10n(.en)
+
+    public static var access: String { en.t(OrbitL10n.Settings.shareAccess) }
+    public static var onlyYou: String { en.t(OrbitL10n.Settings.shareOnlyYou) }
+    public static var onlyYouDetail: String { en.t(OrbitL10n.Settings.shareOnlyYouDetail) }
+    public static var anyoneWithTheLink: String { en.t(OrbitL10n.Settings.shareAnyoneWithLink) }
+    public static var anyoneWithTheLinkDetail: String { en.t(OrbitL10n.Settings.shareAnyoneWithLinkDetail) }
     /// Under Access while no public link is open.
-    public static let privateDetail =
-        "Only you can open it, signed in. Choose “Anyone with the link” to make a public link."
+    public static var privateDetail: String { en.t(OrbitL10n.Settings.sharePrivateDetail) }
 
     /// Access → Only you asks first (§8): whoever has the link loses it at once.
-    public static let turnOffTitle = "Turn off this link?"
-    public static let turnOffDetail = "Anyone who has it loses access right away."
-    public static let turnOff = "Turn off"
-    public static let cancel = "Cancel"
+    public static var turnOffTitle: String { en.t(OrbitL10n.Settings.sharedLinksTurnOffTitle) }
+    public static var turnOffDetail: String { en.t(OrbitL10n.Settings.sharedLinksTurnOffDetail) }
+    public static var turnOff: String { en.t(OrbitL10n.Settings.sharedLinksTurnOff) }
+    public static var cancel: String { en.t(OrbitL10n.Common.cancel) }
 
     /// The public link's two presses. `Share Link…` hands it to the system share sheet, which only
     /// the apps have.
-    public static let copyLink = "Copy Link"
-    public static let copied = "Copied"
-    public static let shareLink = "Share Link…"
+    public static var copyLink: String { en.t(OrbitL10n.Settings.sharedLinksCopyLinkTitle) }
+    public static var copied: String { en.t(OrbitL10n.Settings.shareCopied) }
+    public static var shareLink: String { en.t(OrbitL10n.Settings.sharedLinksShareLinkTitle) }
 
-    public static let includes = "Includes"
+    public static var includes: String { en.t(OrbitL10n.Settings.shareIncludes) }
     /// The Conversations layer's risk, in the contract's fixed words (§8) — a wiki's Footnotes say it too.
-    public static let conversationsRisk = "Can include command output and file contents."
+    public static var conversationsRisk: String { en.t(OrbitL10n.Settings.shareConversationsRisk) }
     /// What a wiki's Footnotes are, said before that risk.
-    public static let footnotesDetail = "The quotes and code each sentence cites, with file paths and lines."
+    public static var footnotesDetail: String { en.t(OrbitL10n.Settings.shareFootnotesDetail) }
     /// The count beside the root's own content, which every link includes.
-    public static let always = "Always"
+    public static var always: String { en.t(OrbitL10n.Settings.shareAlways) }
 
-    public static let updates = "Updates"
+    public static var updates: String { en.t(OrbitL10n.Settings.shareUpdates) }
     /// Live is the only kind of link there is (§2), so it is said as a fact rather than offered.
-    public static let live = "Live — viewers see changes as they happen"
-    public static let expires = "Expires"
-    public static let notOpenedYet = "Not opened yet"
-    public static let done = "Done"
+    public static var live: String { en.t(OrbitL10n.Settings.shareLiveLine) }
+    public static var expires: String { en.t(OrbitL10n.Settings.shareExpires) }
+    public static var notOpenedYet: String { en.t(OrbitL10n.Settings.shareNotOpenedYet) }
+    public static var done: String { en.t(OrbitL10n.Common.done) }
     /// Before the reason a read failed, and the press that asks again.
-    public static let couldNotLoad = "Couldn’t load this link:"
-    public static let retry = "Retry"
+    public static var couldNotLoad: String { en.t(OrbitL10n.Settings.shareCouldNotLoad) }
+    public static var retry: String { en.t(OrbitL10n.Common.retry) }
 
     // The ⋯ menus of a task and a project. Copy Link there is the signed-in address, for yourself;
     // Share… is the public link (§8).
-    public static let share = "Share…"
+    public static var share: String { en.t(OrbitL10n.Settings.shareMenuAction) }
     /// Beside Share… while the root has a public link open.
-    public static let liveLink = "Live link"
-    public static let copyAsMarkdown = "Copy as Markdown"
-    public static let linkCopied = "Link copied"
-    public static let markdownCopied = "Markdown copied"
+    public static var liveLink: String { en.t(OrbitL10n.Settings.shareLiveLink) }
+    public static var copyAsMarkdown: String { en.t(OrbitL10n.Settings.shareCopyAsMarkdown) }
+    public static var linkCopied: String { en.t(OrbitL10n.Settings.sharedLinksLinkCopied) }
+    public static var markdownCopied: String { en.t(OrbitL10n.Settings.shareMarkdownCopied) }
 
     public static func title(_ kind: ShareRootKind) -> String {
+        title(kind, l10n: en)
+    }
+
+    public static func title(_ kind: ShareRootKind, l10n: OrbitL10n) -> String {
         switch kind {
-        case .session: return "Share session"
-        case .task: return "Share task"
-        case .project: return "Share project"
-        case .wiki: return "Share wiki"
+        case .session: return l10n.t(OrbitL10n.Settings.shareTitleSession)
+        case .task:    return l10n.t(OrbitL10n.Settings.shareTitleTask)
+        case .project: return l10n.t(OrbitL10n.Settings.shareTitleProject)
+        case .wiki:    return l10n.t(OrbitL10n.Settings.shareTitleWiki)
         }
     }
 
     /// Under "Anyone with the link": what a visitor can and cannot do.
     public static func publicDetail(_ kind: ShareRootKind) -> String {
+        publicDetail(kind, l10n: en)
+    }
+
+    public static func publicDetail(_ kind: ShareRootKind, l10n: OrbitL10n) -> String {
         switch kind {
         case .session:
-            return "Anyone with the link can view — no sign-in. They can’t reply or change anything."
+            return l10n.t(OrbitL10n.Settings.sharePublicDetailSession)
         case .task, .project, .wiki:
-            return "Anyone with the link can view — no sign-in. They can’t change anything."
+            return l10n.t(OrbitL10n.Settings.sharePublicDetailOther)
         }
     }
 
@@ -81,23 +89,26 @@ public enum SharePanelCopy {
 
     /// "Viewed 14 times · last 2h ago", or "Not opened yet". Only opening the root page counts.
     public static func viewsLine(viewCount: Int, lastViewedAt: String?, now: Date) -> String {
-        if viewCount == 0 { return notOpenedYet }
-        let times = viewCount == 1 ? "once" : "\(viewCount) times"
-        guard let lastViewedAt else { return "Viewed \(times)" }
-        return "Viewed \(times) · last \(RelativeTime.ago(lastViewedAt, now: now) ?? "unknown")"
+        viewsLine(viewCount: viewCount, lastViewedAt: lastViewedAt, now: now, l10n: en)
     }
 
-    /// "Oct 2", the way the panel names a day.
+    public static func viewsLine(viewCount: Int, lastViewedAt: String?, now: Date, l10n: OrbitL10n) -> String {
+        if viewCount == 0 { return l10n.t(OrbitL10n.Settings.shareNotOpenedYet) }
+        guard let lastViewedAt else {
+            return l10n.t(OrbitL10n.Settings.shareViewedCount, ["count": .number(viewCount)])
+        }
+        let ago = RelativeTime.ago(lastViewedAt, now: now) ?? l10n.t(OrbitL10n.Common.unknown)
+        return l10n.t(OrbitL10n.Settings.shareViewedCountLast, ["count": .number(viewCount), "ago": .text(ago)])
+    }
+
+    /// "Oct 2" in English, locale-formatted in other UI languages.
     public static func shortDate(_ iso: String) -> String? {
-        RelativeTime.parse(iso).map { monthDay.string(from: $0) }
+        shortDate(iso, l10n: en)
     }
 
-    private static let monthDay: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "MMM d"
-        return f
-    }()
+    public static func shortDate(_ iso: String, l10n: OrbitL10n) -> String? {
+        RelativeTime.parse(iso).map { l10n.formatDate($0, template: "MMMd") }
+    }
 }
 
 /// Expires: Never (the default) or a number of days from now; expiring ends the link.
@@ -107,12 +118,16 @@ public struct ShareExpiryChoice: Equatable, Sendable, Identifiable {
     public let days: Int?
     public var id: String { value }
 
-    public static let all: [ShareExpiryChoice] = [
-        ShareExpiryChoice(value: "never", label: "Never", days: nil),
-        ShareExpiryChoice(value: "1", label: "1 day", days: 1),
-        ShareExpiryChoice(value: "7", label: "7 days", days: 7),
-        ShareExpiryChoice(value: "30", label: "30 days", days: 30),
-    ]
+    public static var all: [ShareExpiryChoice] { all(l10n: OrbitL10n(.en)) }
+
+    public static func all(l10n: OrbitL10n) -> [ShareExpiryChoice] {
+        [
+            ShareExpiryChoice(value: "never", label: l10n.t(OrbitL10n.Settings.accessTokensExpiryNever), days: nil),
+            ShareExpiryChoice(value: "1", label: l10n.t(OrbitL10n.Settings.shareExpiry1Day), days: 1),
+            ShareExpiryChoice(value: "7", label: l10n.t(OrbitL10n.Settings.shareExpiry7Days), days: 7),
+            ShareExpiryChoice(value: "30", label: l10n.t(OrbitL10n.Settings.shareExpiry30Days), days: 30),
+        ]
+    }
 }
 
 /// One row of Includes, as the panel draws it.
@@ -144,6 +159,8 @@ public struct ShareLayerRow: Equatable, Sendable, Identifiable {
 /// once, and turning it on again makes a new one. docs/share-links-design.md §2, §3, §8;
 /// docs/mocks/share-links/07-mobile ③.
 public struct SharePanel: Equatable, Sendable {
+    private static let en = OrbitL10n(.en)
+
     public enum Phase: Equatable, Sendable {
         case loading
         case failed(String)
@@ -155,11 +172,14 @@ public struct SharePanel: Equatable, Sendable {
         case anyoneWithTheLink
 
         public var id: String { rawValue }
-        public var label: String {
-            self == .onlyYou ? SharePanelCopy.onlyYou : SharePanelCopy.anyoneWithTheLink
+        public var label: String { label(l10n: SharePanel.en) }
+        public var detail: String { detail(l10n: SharePanel.en) }
+
+        public func label(l10n: OrbitL10n) -> String {
+            self == .onlyYou ? l10n.t(OrbitL10n.Settings.shareOnlyYou) : l10n.t(OrbitL10n.Settings.shareAnyoneWithLink)
         }
-        public var detail: String {
-            self == .onlyYou ? SharePanelCopy.onlyYouDetail : SharePanelCopy.anyoneWithTheLinkDetail
+        public func detail(l10n: OrbitL10n) -> String {
+            self == .onlyYou ? l10n.t(OrbitL10n.Settings.shareOnlyYouDetail) : l10n.t(OrbitL10n.Settings.shareAnyoneWithLinkDetail)
         }
     }
 
@@ -229,14 +249,20 @@ public struct SharePanel: Equatable, Sendable {
 
     // MARK: what it draws, and what a press sends
 
-    public var title: String { SharePanelCopy.title(kind) }
+    public var title: String { title(l10n: Self.en) }
+
+    public func title(l10n: OrbitL10n) -> String { SharePanelCopy.title(kind, l10n: l10n) }
 
     public var access: Access { link == nil ? .onlyYou : .anyoneWithTheLink }
 
     /// The line under Access: what a visitor can do, or how to make a public link.
-    public var accessDetail: String {
-        guard link == nil else { return SharePanelCopy.publicDetail(kind) }
-        return invitesPeople ? SessionGuestsCopy.privateDetail : SharePanelCopy.privateDetail
+    public var accessDetail: String { accessDetail(l10n: Self.en) }
+
+    public func accessDetail(l10n: OrbitL10n) -> String {
+        guard link == nil else { return SharePanelCopy.publicDetail(kind, l10n: l10n) }
+        return invitesPeople
+            ? l10n.t(OrbitL10n.Settings.sharePrivateWithGuestsDetail)
+            : l10n.t(OrbitL10n.Settings.sharePrivateDetail)
     }
 
     public func step(to access: Access) -> AccessStep {
@@ -252,10 +278,12 @@ public struct SharePanel: Equatable, Sendable {
         link.map { base.appendingPathComponent("s").appendingPathComponent($0.token) }
     }
 
-    public var layers: [ShareLayerRow] {
+    public var layers: [ShareLayerRow] { layers(l10n: Self.en) }
+
+    public func layers(l10n: OrbitL10n) -> [ShareLayerRow] {
         var include = link?.include ?? ShareInclude()
         for layer in ShareLayer.allCases where pending[layer] != nil { include[layer] = pending[layer] }
-        return Self.layerSpecs(kind).map { spec in
+        return Self.layerSpecs(kind, l10n: l10n).map { spec in
             let on = spec.layer.map { include[$0] != false } ?? true
             let idle = spec.under.map { include[$0] == false } ?? false
             return ShareLayerRow(layer: spec.layer, name: spec.name, detail: spec.detail(counts),
@@ -280,15 +308,21 @@ public struct SharePanel: Equatable, Sendable {
     }
 
     /// "Until Oct 2": the selection of a link reopened with an expiry.
-    public var untilLabel: String? {
-        link?.expiresAt.flatMap(SharePanelCopy.shortDate).map { "Until \($0)" }
+    public var untilLabel: String? { untilLabel(l10n: Self.en) }
+
+    public func untilLabel(l10n: OrbitL10n) -> String? {
+        link?.expiresAt.flatMap { SharePanelCopy.shortDate($0, l10n: l10n) }
+            .map { l10n.t(OrbitL10n.Settings.shareUntilDate, ["date": .text($0)]) }
     }
 
     /// What Expires offers: Never and the three durations, and while the selection is "until" that
     /// day as well, so the picker has an option to show as chosen.
-    public var expiryOptions: [ShareExpiryChoice] {
-        guard expirySelection == "until", let untilLabel else { return ShareExpiryChoice.all }
-        return ShareExpiryChoice.all + [ShareExpiryChoice(value: "until", label: untilLabel, days: nil)]
+    public var expiryOptions: [ShareExpiryChoice] { expiryOptions(l10n: Self.en) }
+
+    public func expiryOptions(l10n: OrbitL10n) -> [ShareExpiryChoice] {
+        let base = ShareExpiryChoice.all(l10n: l10n)
+        guard expirySelection == "until", let until = untilLabel(l10n: l10n) else { return base }
+        return base + [ShareExpiryChoice(value: "until", label: until, days: nil)]
     }
 
     /// Choose an Expires option: remembered for this sitting, and answered with the save it needs —
@@ -304,22 +338,34 @@ public struct SharePanel: Equatable, Sendable {
 
     /// "Stops working Oct 2", under a duration picked in this sitting — which says how long, not
     /// until when.
-    public var expiryHint: String? {
+    public var expiryHint: String? { expiryHint(l10n: Self.en) }
+
+    public func expiryHint(l10n: OrbitL10n) -> String? {
         guard let expiry = link?.expiresAt, expirySelection != "until",
-              let day = SharePanelCopy.shortDate(expiry) else { return nil }
-        return "Stops working \(day)"
+              let day = SharePanelCopy.shortDate(expiry, l10n: l10n) else { return nil }
+        return l10n.t(OrbitL10n.Settings.shareStopsWorkingDate, ["date": .text(day)])
     }
 
     /// How often the link was opened; nil with no link open.
     public func viewsLine(now: Date) -> String? {
-        link.map { SharePanelCopy.viewsLine(viewCount: $0.viewCount, lastViewedAt: $0.lastViewedAt, now: now) }
+        viewsLine(now: now, l10n: Self.en)
+    }
+
+    public func viewsLine(now: Date, l10n: OrbitL10n) -> String? {
+        link.map { SharePanelCopy.viewsLine(viewCount: $0.viewCount, lastViewedAt: $0.lastViewedAt, now: now, l10n: l10n) }
     }
 
     /// What a ⋯ menu's Share… says under itself: "Live link" while the root has a public link open,
     /// "Only you" while it has none, and nothing before that has been read.
     public static func menuStatus(_ read: ShareLinkRead?) -> String? {
+        menuStatus(read, l10n: Self.en)
+    }
+
+    public static func menuStatus(_ read: ShareLinkRead?, l10n: OrbitL10n) -> String? {
         guard let read else { return nil }
-        return open(read.link) == nil ? SharePanelCopy.onlyYou : SharePanelCopy.liveLink
+        return open(read.link) == nil
+            ? l10n.t(OrbitL10n.Settings.shareOnlyYou)
+            : l10n.t(OrbitL10n.Settings.shareLiveLink)
     }
 
     private static let isoOut: ISO8601DateFormatter = {
@@ -339,70 +385,112 @@ public struct SharePanel: Equatable, Sendable {
         var under: ShareLayer?
     }
 
-    private static func commentsAndFiles(_ counts: ShareCounts) -> String {
+    private static func commentsAndFiles(_ counts: ShareCounts, l10n: OrbitL10n) -> String {
         let files = counts.files ?? 0
-        return ([SharePanelCopy.countOf(counts.comments ?? 0, "comment")]
-            + (files > 0 ? [SharePanelCopy.countOf(files, "file")] : [])).joined(separator: " · ")
+        var parts = [l10n.t(OrbitL10n.Settings.shareCountComments, ["count": .number(counts.comments ?? 0)])]
+        if files > 0 {
+            parts.append(l10n.t(OrbitL10n.Settings.shareCountFiles, ["count": .number(files)]))
+        }
+        return parts.joined(separator: " · ")
     }
 
-    private static func layerSpecs(_ kind: ShareRootKind) -> [LayerSpec] {
-        let comments = LayerSpec(layer: .commentsAndFiles, name: "Comments & files",
-                                 detail: { _ in "Written by agents and people" },
-                                 count: commentsAndFiles)
+    private static func layerSpecs(_ kind: ShareRootKind, l10n: OrbitL10n) -> [LayerSpec] {
+        let risk = l10n.t(OrbitL10n.Settings.shareConversationsRisk)
+        let always = l10n.t(OrbitL10n.Settings.shareAlways)
+        let comments = LayerSpec(
+            layer: .commentsAndFiles,
+            name: l10n.t(OrbitL10n.Settings.shareLayerCommentsFiles),
+            detail: { _ in l10n.t(OrbitL10n.Settings.shareLayerCommentsFilesDetail) },
+            count: { commentsAndFiles($0, l10n: l10n) }
+        )
         let transcripts: (ShareCounts) -> String = {
-            SharePanelCopy.countOf($0.transcripts ?? 0, "transcript")
+            l10n.t(OrbitL10n.Settings.shareCountTranscripts, ["count": .number($0.transcripts ?? 0)])
         }
         switch kind {
         case .session:
             return [
-                LayerSpec(layer: nil, name: "Messages", detail: { _ in "What you and the agent wrote" },
-                          count: { SharePanelCopy.countOf($0.messages ?? 0, "message") }),
-                LayerSpec(layer: .toolOutput, name: "Tool calls and output",
-                          detail: { _ in
-                              "Commands, file reads and what they returned. Off shows only which tools ran."
-                          },
-                          count: { SharePanelCopy.countOf($0.toolCalls ?? 0, "call") }),
+                LayerSpec(
+                    layer: nil,
+                    name: l10n.t(OrbitL10n.Settings.shareLayerMessages),
+                    detail: { _ in l10n.t(OrbitL10n.Settings.shareLayerMessagesDetail) },
+                    count: { l10n.t(OrbitL10n.Settings.shareCountMessages, ["count": .number($0.messages ?? 0)]) }
+                ),
+                LayerSpec(
+                    layer: .toolOutput,
+                    name: l10n.t(OrbitL10n.Settings.shareLayerToolOutput),
+                    detail: { _ in l10n.t(OrbitL10n.Settings.shareLayerToolOutputDetail) },
+                    count: { l10n.t(OrbitL10n.Settings.shareCountCalls, ["count": .number($0.toolCalls ?? 0)]) }
+                ),
             ]
         case .task:
             return [
-                LayerSpec(layer: nil, name: "Overview",
-                          detail: { _ in "Description, acceptance, dependencies and runs" },
-                          count: { _ in SharePanelCopy.always }),
+                LayerSpec(
+                    layer: nil,
+                    name: l10n.t(OrbitL10n.Settings.shareLayerOverview),
+                    detail: { _ in l10n.t(OrbitL10n.Settings.shareLayerOverviewTaskDetail) },
+                    count: { _ in always }
+                ),
                 comments,
-                LayerSpec(layer: .conversations, name: "Conversations",
-                          detail: { _ in SharePanelCopy.conversationsRisk }, count: transcripts, warns: true),
+                LayerSpec(
+                    layer: .conversations,
+                    name: l10n.t(OrbitL10n.Settings.shareLayerConversations),
+                    detail: { _ in risk },
+                    count: transcripts,
+                    warns: true
+                ),
             ]
         case .project:
             var nested = comments
             nested.under = .taskPages
             return [
-                LayerSpec(layer: nil, name: "Overview",
-                          detail: { _ in "Goal, work overview, acceptance criteria and task graph" },
-                          count: { _ in SharePanelCopy.always }),
-                LayerSpec(layer: .taskPages, name: "Task pages",
-                          detail: { _ in "Description, acceptance and runs for each task" },
-                          count: { SharePanelCopy.countOf($0.tasks ?? 0, "task") }),
+                LayerSpec(
+                    layer: nil,
+                    name: l10n.t(OrbitL10n.Settings.shareLayerOverview),
+                    detail: { _ in l10n.t(OrbitL10n.Settings.shareLayerOverviewProjectDetail) },
+                    count: { _ in always }
+                ),
+                LayerSpec(
+                    layer: .taskPages,
+                    name: l10n.t(OrbitL10n.Settings.shareLayerTaskPages),
+                    detail: { _ in l10n.t(OrbitL10n.Settings.shareLayerTaskPagesDetail) },
+                    count: { l10n.t(OrbitL10n.Settings.shareCountTasks, ["count": .number($0.tasks ?? 0)]) }
+                ),
                 nested,
                 // What the transcripts are, then the fixed risk sentence (§8).
-                LayerSpec(layer: .conversations, name: "Conversations",
-                          detail: { counts in
-                              guard let counts else { return SharePanelCopy.conversationsRisk }
-                              let runs = counts.runs ?? 0
-                              let coordinator = (counts.transcripts ?? 0) > runs ? " and the coordinator" : ""
-                              return "\(SharePanelCopy.countOf(runs, "run"))\(coordinator). "
-                                  + SharePanelCopy.conversationsRisk
-                          },
-                          count: transcripts, warns: true, under: .taskPages),
+                LayerSpec(
+                    layer: .conversations,
+                    name: l10n.t(OrbitL10n.Settings.shareLayerConversations),
+                    detail: { counts in
+                        guard let counts else { return risk }
+                        let runs = counts.runs ?? 0
+                        let hasCoord = (counts.transcripts ?? 0) > runs
+                        let prefix = l10n.t(
+                            hasCoord ? OrbitL10n.Settings.shareCountRunsCoordinator : OrbitL10n.Settings.shareCountRuns,
+                            ["count": .number(runs)]
+                        )
+                        return "\(prefix). \(risk)"
+                    },
+                    count: transcripts,
+                    warns: true,
+                    under: .taskPages
+                ),
             ]
         case .wiki:
             return [
-                LayerSpec(layer: nil, name: "Documents",
-                          detail: { _ in "The wiki’s home and every document written so far" },
-                          count: { SharePanelCopy.countOf($0.documents ?? 0, "document") }),
+                LayerSpec(
+                    layer: nil,
+                    name: l10n.t(OrbitL10n.Settings.shareLayerDocuments),
+                    detail: { _ in l10n.t(OrbitL10n.Settings.shareLayerDocumentsDetail) },
+                    count: { l10n.t(OrbitL10n.Settings.shareCountDocuments, ["count": .number($0.documents ?? 0)]) }
+                ),
                 // What a footnote shows, then the fixed risk sentence (§8).
-                LayerSpec(layer: .footnotes, name: "Footnotes",
-                          detail: { _ in SharePanelCopy.footnotesDetail + " " + SharePanelCopy.conversationsRisk },
-                          count: { SharePanelCopy.countOf($0.footnotes ?? 0, "footnote") }, warns: true),
+                LayerSpec(
+                    layer: .footnotes,
+                    name: l10n.t(OrbitL10n.Settings.shareLayerFootnotes),
+                    detail: { _ in l10n.t(OrbitL10n.Settings.shareFootnotesDetail) + " " + risk },
+                    count: { l10n.t(OrbitL10n.Settings.shareCountFootnotes, ["count": .number($0.footnotes ?? 0)]) },
+                    warns: true
+                ),
             ]
         }
     }

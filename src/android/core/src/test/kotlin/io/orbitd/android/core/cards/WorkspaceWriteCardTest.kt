@@ -1,7 +1,6 @@
 package io.orbitd.android.core.cards
 
 import io.orbitd.android.core.protocol.Wire
-import java.io.File
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -117,22 +116,22 @@ class WorkspaceWriteCardTest {
         assertEquals(listOf(WorkspaceWriteField("Worktree", "Each session gets its own git worktree")), made.fields)
     }
 
-    /** The words are the web's and iOS's, read out of the sources that say them there. A missing source fails, never skips. */
+    /** The words are the web's, by the catalog keys both read; the tools are the server's. */
     @Test fun everyClientSaysTheCardTheSameWay() {
-        val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }.first { File(it, "src/web/src/components/ApprovalPanel.tsx").exists() }
-        val join = Regex("['\"`]\\s*\\+\\s*\\n?\\s*['\"`]")
-        val web = File(root, "src/web/src/components/ApprovalPanel.tsx").readText().replace(join, "")
-        val swift = File(root, "src/macos/OrbitKit/Sources/OrbitKit/App/OrbitAskPreview.swift").readText().replace(join, "")
-        listOf(CardVerb.SAVE_CHANGES.label, CardVerb.CREATE_WORKSPACE.label, WorkspaceWriteCards.variables, WorkspaceWriteCards.noVariables,
-            WorkspaceWriteCards.removed, WorkspaceWriteCards.note, "Working directory", "Base instructions", "Runtime instructions", "Runner", "Worktree",
-            "Each session gets its own git worktree", "Sessions run in the shared folder", "Name", "Description", "Merge target", "Cleared").forEach { words ->
-            assertTrue("the web says \"$words\"", web.contains(words))
-            assertTrue("iOS says \"$words\"", swift.contains(words))
+        ApprovalCopyParity.assertShared("WorkspaceWriteCards.kt", listOf("approvalWorkspaceNote", "approvalWorkspaceDirectory", "approvalWorkspaceBaseInstructions", "approvalWorkspaceRuntimeInstructions",
+            "approvalWorkspaceRunner", "approvalWorkspaceWorktree", "approvalWorkspaceWorktreeOn", "approvalWorkspaceWorktreeOff", "approvalWorkspaceName",
+            "approvalWorkspaceDescription", "approvalWorkspaceMergeTarget", "approvalWorkspaceCleared", "approvalWorkspaceVariables",
+            "approvalWorkspaceNoVariables", "approvalWorkspaceVariablesRemoved"))
+        ApprovalCopyParity.assertShared("ApprovalWords.kt", listOf("approvalSaveChanges", "approvalCreateIt"))
+        ApprovalCopyParity.assertTranslated("Create this workspace?") { WorkspaceWriteCards.title(WorkspaceWriteCards.createTool, it) }
+        val cleared = buildJsonObject { put("name", "ops"); putJsonObject("changes") { put("systemPrompt", "") } }
+        ApprovalCopyParity.assertTranslated("Base instructions: Cleared") {
+            WorkspaceWriteCards.read(WorkspaceWriteCards.updateTool, cleared, it).fields.single().run { "$caption: $value" }
         }
-        listOf(WorkspaceWriteCards.title(WorkspaceWriteCards.createTool), WorkspaceWriteCards.title(WorkspaceWriteCards.updateTool)).forEach {
-            assertTrue("iOS says \"$it\"", swift.contains(it))
-        }
-        val server = File(root, "src/apiserver/src/sessions/workspace-write-card-values.ts").readText()
+        // What the asker wrote is theirs in any language, even where it reads like one of the card's own words.
+        val named = buildJsonObject { put("name", "ops"); putJsonObject("changes") { put("description", "Cleared") } }
+        assertEquals("Cleared", WorkspaceWriteCards.read(WorkspaceWriteCards.updateTool, named, ApprovalCopyParity.zh).fields.single().value)
+        val server = ApprovalCopyParity.source("src/apiserver/src/sessions/workspace-write-card-values.ts")
         listOf(WorkspaceWriteCards.createTool, WorkspaceWriteCards.updateTool).forEach { assertTrue("the server files its card as $it", server.contains("'$it'")) }
     }
 }

@@ -22,6 +22,10 @@ import {
   type RunnerEngineHealth,
 } from '@orbit/shared';
 import { ApiError } from '../api';
+import { type PlainMessageKey } from '@orbit/shared';
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * The web half of Codex earned rate-limit reset (docs/codex-rate-limit-reset-contract.md §6.1, §7.3).
@@ -70,32 +74,32 @@ export interface CodexResetCard {
   availability: CodexResetAvailability;
 }
 
-/** What each refusal tells the reader. Codes the card never draws a button for still need words:
+/** What each refusal tells the reader, by catalog key. Codes the card never draws a button for still need words:
  *  the create route can answer with any of them. */
-export const CODEX_RESET_REFUSAL_REASON: Readonly<Record<CodexRateLimitResetRefusalCode, string>> = {
-  REQUEST_ID_REUSED: "That request couldn't be matched to this runner. Try again.",
+export const CODEX_RESET_REFUSAL_REASON: Readonly<Record<CodexRateLimitResetRefusalCode, PlainMessageKey>> = {
+  REQUEST_ID_REUSED: 'sessions.composerResetUnmatched',
   ACCOUNT_OVERRIDE:
-    "This workspace doesn't run on the runner's own Codex sign-in, so its reset credits can't be used here.",
-  OPERATION_IN_FLIGHT: 'A reset is already in progress for this Codex account.',
-  RUNNER_OFFLINE: 'The runner is offline.',
-  CAPABILITY_MISSING: 'Update this runner to use reset credits.',
-  NO_ACTIVE_LEASE: "The runner hasn't checked in yet.",
-  RUNNER_DRAINING: 'The runner is restarting.',
-  SNAPSHOT_MISSING: "This runner hasn't reported reset credits.",
-  UNSUPPORTED_AUTH: 'Reset credits need a ChatGPT sign-in on this runner.',
-  PROVIDER_UNSUPPORTED: "This runner's Codex CLI doesn't support reset credits.",
-  ACCOUNT_UNIDENTIFIED: "Codex didn't say which account this is.",
-  ACCOUNT_MISMATCH: "The runner's Codex account changed. Check the updated usage before trying again.",
-  SNAPSHOT_STALE: 'Usage is out of date. Waiting for the runner to refresh it.',
-  CREDITS_UNAVAILABLE: "Codex isn't reporting reset credits right now.",
-  NO_CREDIT_AVAILABLE: 'No reset credits available.',
+    'projects.codexResetNotOwnSignIn',
+  OPERATION_IN_FLIGHT: 'sessions.composerResetInProgress',
+  RUNNER_OFFLINE: 'sessions.composerResetRunnerOffline',
+  CAPABILITY_MISSING: 'sessions.composerResetUpdateRunner',
+  NO_ACTIVE_LEASE: 'sessions.composerResetNotCheckedIn',
+  RUNNER_DRAINING: 'sessions.composerResetRestarting',
+  SNAPSHOT_MISSING: 'sessions.composerResetNotReported',
+  UNSUPPORTED_AUTH: 'sessions.composerResetNeedsSignIn',
+  PROVIDER_UNSUPPORTED: 'sessions.composerResetCliUnsupported',
+  ACCOUNT_UNIDENTIFIED: 'sessions.composerResetWhichAccount',
+  ACCOUNT_MISMATCH: 'projects.codexResetAccountMismatch',
+  SNAPSHOT_STALE: 'sessions.composerResetStale',
+  CREDITS_UNAVAILABLE: 'sessions.composerResetNotReporting',
+  NO_CREDIT_AVAILABLE: 'sessions.composerResetNone',
 };
 
 /** SNAPSHOT_STALE for a block still inside the freshness window, which only `readRequiredAfter` refuses:
  *  it was read before a reset that may have used a credit settled, and no read since has confirmed the
  *  count. "Out of date" beside "Updated 2 min ago" would explain nothing. */
 export const CODEX_RESET_UNREFRESHED_SPEND_REASON =
-  "The last reset may have used a credit, and usage hasn't refreshed since. Try again once the runner refreshes it.";
+  'projects.codexResetUnrefreshedSpend';
 
 /** §6.1's "hide" answers: nothing about reset credits is worth drawing for these. */
 export const CODEX_RESET_HIDDEN_REFUSALS: ReadonlySet<CodexRateLimitResetRefusalCode> = new Set([
@@ -139,6 +143,7 @@ export function codexResetCard(
   activeOperation: boolean,
   operations?: CodexRateLimitResetOperations | null,
   accountSlot: string = CODEX_DEFAULT_ACCOUNT_SLOT,
+  t: TranslateFn = englishT,
 ): CodexResetCard | null {
   const block = codexRateLimitResetOf(runner.planUsage, accountSlot);
   if (!block || codexRateLimitResetViolations(block).length > 0) return null;
@@ -172,15 +177,15 @@ export function codexResetCard(
               code: refusal,
               reason:
                 refusal === 'SNAPSHOT_STALE' && codexResetSnapshotFresh(block, now)
-                  ? CODEX_RESET_UNREFRESHED_SPEND_REASON
-                  : CODEX_RESET_REFUSAL_REASON[refusal],
+                  ? t(CODEX_RESET_UNREFRESHED_SPEND_REASON)
+                  : t(CODEX_RESET_REFUSAL_REASON[refusal]),
             },
   };
 }
 
 /** The count, from `availableCount` alone: the credit list is detail and may be null or capped. */
-export function codexResetCountLabel(details: CodexResetCreditDetails): string {
-  return details.availableCount === null ? 'Count unavailable' : `${details.availableCount} available`;
+export function codexResetCountLabel(details: CodexResetCreditDetails, t: TranslateFn = englishT): string {
+  return details.availableCount === null ? t('sessions.composerResetCountUnknown') : t('sessions.composerResetAvailable', { count: String(details.availableCount) });
 }
 
 export interface CodexResetExpiry {
@@ -197,20 +202,21 @@ export interface CodexResetExpiry {
 export function codexResetExpiry(
   block: PlanUsageRateLimitReset,
   formatDate: (iso: string) => string,
+  t: TranslateFn = englishT,
 ): CodexResetExpiry | null {
   const summary = block.rateLimitResetCredits;
   if (!summary || summary.availableCount === 0) return null;
-  if (summary.credits === null) return { label: 'Expiry not reported', at: null };
+  if (summary.credits === null) return { label: t('sessions.composerResetExpiryUnknown'), at: null };
   const { details, nextExpiresAt } = codexResetCreditDetails(block);
   const listed = summary.credits.filter((credit) => credit.status === 'available');
   const partial = details === 'TRUNCATED' || listed.length < summary.availableCount;
   if (nextExpiresAt) {
     const date = formatDate(nextExpiresAt);
-    if (partial) return { label: `Earliest listed expires ${date} · partial list`, at: nextExpiresAt };
-    return { label: summary.availableCount > 1 ? `Next expires ${date}` : `Expires ${date}`, at: nextExpiresAt };
+    if (partial) return { label: t('sessions.composerResetExpiresEarliest', { date }), at: nextExpiresAt };
+    return { label: summary.availableCount > 1 ? t('sessions.composerResetExpiresNext', { date }) : t('sessions.composerResetExpires', { date }), at: nextExpiresAt };
   }
-  if (listed.length === 0) return { label: 'Expiry not reported', at: null };
-  return { label: partial ? 'Listed credits don’t expire · partial list' : 'Doesn’t expire', at: null };
+  if (listed.length === 0) return { label: t('sessions.composerResetExpiryUnknown'), at: null };
+  return { label: partial ? t('projects.codexResetListedNeverExpire') : t('projects.codexResetNeverExpires'), at: null };
 }
 
 export interface CodexResetFreshness {
@@ -219,15 +225,15 @@ export interface CodexResetFreshness {
 }
 
 /** How old the block is, by the read's own start time — the same fetchedAt admission judges. */
-export function codexResetFreshness(block: PlanUsageRateLimitReset, now: Date): CodexResetFreshness {
+export function codexResetFreshness(block: PlanUsageRateLimitReset, now: Date, t: TranslateFn = englishT): CodexResetFreshness {
   const at = Date.parse(block.fetchedAt);
   const stale = !codexResetSnapshotFresh(block, now);
   if (at > now.getTime() + CODEX_RATE_LIMIT_RESET_TIMING.snapshotFutureSkewMs) {
-    return { label: "Updated at a time ahead of this device's clock", stale };
+    return { label: t('sessions.composerResetUpdatedAhead'), stale };
   }
   const minutes = Math.max(0, Math.floor((now.getTime() - at) / 60_000));
-  const ago = minutes < 1 ? 'just now' : minutes < 60 ? `${minutes} min ago` : `${Math.floor(minutes / 60)} h ago`;
-  return { label: stale ? `Updated ${ago} · out of date` : `Updated ${ago}`, stale };
+  const ago = minutes < 1 ? t('settings.deepseekAgoJustNow') : minutes < 60 ? t('settings.deepseekAgoMin', { count: String(minutes) }) : t('settings.deepseekAgoHour', { count: String(Math.floor(minutes / 60)) });
+  return { label: stale ? t('projects.codexResetUpdatedStale', { ago }) : t('settings.deepseekUpdatedAgo', { ago }), stale };
 }
 
 export type CodexResetTone = 'progress' | 'success' | 'info' | 'warning' | 'error';
@@ -242,13 +248,13 @@ export interface CodexResetStatusCopy {
   spent: CodexResetCreditSpent;
 }
 
-const RECOVERING: Partial<Record<CodexRateLimitResetResultCode, string>> = {
-  PROVIDER_ERROR: 'Codex returned an error',
-  PROVIDER_TIMEOUT: 'Codex took too long to answer',
-  APP_SERVER_UNAVAILABLE: "The runner couldn't start Codex",
-  READ_FAILED: "The runner couldn't read the Codex account",
-  ACCOUNT_UNIDENTIFIED: "Codex didn't say which account this is",
-  RUNNER_DRAINING: 'The runner is restarting',
+const RECOVERING: Partial<Record<CodexRateLimitResetResultCode, PlainMessageKey>> = {
+  PROVIDER_ERROR: 'projects.codexResetProviderError',
+  PROVIDER_TIMEOUT: 'projects.codexResetProviderTimeout',
+  APP_SERVER_UNAVAILABLE: 'projects.codexResetServerUnavailable',
+  READ_FAILED: 'projects.codexResetReadFailed',
+  ACCOUNT_UNIDENTIFIED: 'projects.codexResetUnidentified',
+  RUNNER_DRAINING: 'projects.codexResetDraining',
 };
 
 const ACCOUNT_FAILURES = new Set(['ACCOUNT_CHANGED', 'ACCOUNT_MISMATCH']);
@@ -261,118 +267,114 @@ const ACCOUNT_FAILURES = new Set(['ACCOUNT_CHANGED', 'ACCOUNT_MISMATCH']);
 export function codexResetStatusCopy(
   op: CodexRateLimitResetOperationView,
   context: { runnerOnline: boolean; accountChanged: boolean },
+  t: TranslateFn = englishT,
 ): CodexResetStatusCopy {
-  const recovering = op.lastErrorCode ? RECOVERING[op.lastErrorCode] : undefined;
+  const recoveringKey = op.lastErrorCode ? RECOVERING[op.lastErrorCode] : undefined;
+  const recovering = recoveringKey && t(recoveringKey);
   const already = op.consumeOutcome === 'alreadyRedeemed';
   const used = already
-    ? 'Codex had already applied this reset (1 credit, used once)'
-    : 'Codex used 1 credit and reset your eligible usage windows';
+    ? t('projects.codexResetUsedAlready')
+    : t('projects.codexResetUsedNow');
   switch (op.status) {
     case 'PENDING':
       return {
         tone: 'progress',
         spent: 'not-yet',
-        title: 'Starting reset…',
+        title: t('projects.codexResetStarting'),
         detail: context.accountChanged
-          ? "The runner's Codex account changed, so this reset will stop without using a credit."
+          ? t('projects.codexResetWillStop')
           : context.runnerOnline
-            ? 'Waiting for the runner to pick this up. No credit has been used yet.'
-            : 'Waiting for the runner to come back online. No credit has been used yet.',
+            ? t('projects.codexResetWaitingPickup')
+            : t('projects.codexResetWaitingOnline'),
       };
     case 'CONSUMING':
       return {
         tone: 'progress',
         spent: 'not-yet',
-        title: 'Using reset credit…',
+        title: t('sessions.composerResetUsing'),
         detail: context.accountChanged
-          ? "The runner's Codex account changed. Waiting for the runner to report whether a credit was used."
+          ? t('projects.codexResetAccountChangedWaiting')
           : !context.runnerOnline
-            ? 'The runner went offline while redeeming. Orbit finishes once it reconnects, reusing the same request, so at most 1 credit is used.'
+            ? t('projects.codexResetOfflineRedeeming')
             : recovering
-              ? `${recovering}. Retrying the same request, so at most 1 credit is used.`
-              : 'The runner is redeeming 1 credit with Codex.',
+              ? t('projects.codexResetRecoveringRetry', { recovering })
+              : t('projects.codexResetRedeeming'),
       };
     case 'REFRESHING':
       return {
         tone: 'progress',
         spent: 'yes',
-        title: already ? 'Reset already applied — refreshing usage…' : 'Limits reset — refreshing usage…',
+        title: already ? t('projects.codexResetAlreadyRefreshing') : t('sessions.composerResetRefreshingAfter'),
         detail: context.accountChanged
-          ? `${used}. The runner's Codex account changed, so usage may not refresh.`
+          ? t('projects.codexResetUsedAccountChanged', { used })
           : !context.runnerOnline
-            ? `${used}. Usage refreshes once the runner reconnects.`
+            ? t('projects.codexResetUsedOffline', { used })
             : recovering
-              ? `${used}. ${recovering}; retrying the usage refresh.`
-              : `${used}. Waiting for updated usage.`,
+              ? t('projects.codexResetUsedRecovering', { used, recovering })
+              : t('projects.codexResetUsedWaiting', { used }),
       };
     case 'SUCCEEDED':
       return {
         tone: 'success',
         spent: 'yes',
-        title: 'Usage limits reset',
+        title: t('projects.codexResetSucceeded'),
         detail: already
-          ? 'Codex had already applied this reset, so no extra credit was used. Plan usage has been refreshed.'
-          : '1 credit used. Plan usage has been refreshed.',
+          ? t('projects.codexResetSucceededAlready')
+          : t('projects.codexResetSucceededUsed'),
       };
     case 'REFRESH_FAILED':
       return {
         tone: 'warning',
         spent: 'yes',
-        title: 'Limits reset — usage not refreshed',
-        detail: `${used}, but Orbit couldn't read the updated usage${
-          op.failureCode && ACCOUNT_FAILURES.has(op.failureCode) ? " because the runner's Codex account changed" : ''
-        }. The numbers above may be out of date until the runner's next update.`,
+        title: t('projects.codexResetNotRefreshedTitle'),
+        detail: t(op.failureCode && ACCOUNT_FAILURES.has(op.failureCode) ? 'projects.codexResetUsageNotRefreshedAccount' : 'projects.codexResetUsageNotRefreshed', { used }),
       };
     case 'NOTHING_TO_RESET':
       return {
         tone: 'info',
         spent: 'no',
-        title: 'Nothing to reset',
-        detail: 'None of your Codex usage windows can be reset right now. No credit was used.',
+        title: t('sessions.composerResetNothing'),
+        detail: t('projects.codexResetNothingDetail'),
       };
     case 'NO_CREDIT':
       return {
         tone: 'info',
         spent: 'no',
-        title: 'No reset credit available',
-        detail: 'Codex reports no earned reset credits on this account. No credit was used.',
+        title: t('projects.codexResetNoCreditTitle'),
+        detail: t('projects.codexResetNoCreditDetail'),
       };
     case 'NOT_ATTEMPTED':
       if (op.failureCode && ACCOUNT_FAILURES.has(op.failureCode)) {
         return {
           tone: 'warning',
           spent: 'no',
-          title: 'Codex account changed',
-          detail: 'The runner is signed in to a different Codex account, so nothing was reset. No credit was used.',
+          title: t('projects.codexResetAccountChangedTitle'),
+          detail: t('projects.codexResetAccountChangedDetail'),
         };
       }
       if (op.failureCode === 'CONSUME_EXPIRED') {
         return {
           tone: 'warning',
           spent: 'no',
-          title: "Reset didn't start",
-          detail: "The runner didn't pick up the request in time. No credit was used.",
+          title: t('projects.codexResetExpiredTitle'),
+          detail: t('projects.codexResetExpiredDetail'),
         };
       }
       return {
         tone: 'warning',
         spent: 'no',
-        title: 'Reset not available',
+        title: t('projects.codexResetUnavailableTitle'),
         detail:
           op.failureCode === 'UNSUPPORTED_AUTH'
-            ? 'Reset credits need a ChatGPT sign-in on this runner. No credit was used.'
-            : "This runner's Codex can't use reset credits. No credit was used.",
+            ? t('projects.codexResetUnavailableAuth')
+            : t('projects.codexResetUnavailableCodex'),
       };
     case 'UNRESOLVED':
       return {
         tone: 'error',
         spent: 'maybe',
-        title: 'Result unknown',
-        detail: `${
-          op.failureCode && ACCOUNT_FAILURES.has(op.failureCode)
-            ? "The runner's Codex account changed before Codex confirmed the reset."
-            : 'The runner stopped reporting before Codex confirmed the reset.'
-        } A credit may have been used — check the count once usage refreshes.`,
+        title: t('projects.codexResetUnknownTitle'),
+        detail: t(op.failureCode && ACCOUNT_FAILURES.has(op.failureCode) ? 'projects.codexResetUnknownAccount' : 'projects.codexResetUnknownSilent'),
       };
   }
 }

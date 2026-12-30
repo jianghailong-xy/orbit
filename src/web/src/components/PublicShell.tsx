@@ -1,5 +1,8 @@
 import { Fragment, type ReactNode, type Ref, type UIEventHandler } from 'react';
 import { Link } from 'react-router-dom';
+import { getToken } from '../api';
+import { useLocale } from '../lib/locale';
+import { SignedOutLanguageSwitcher } from './SignedOutLanguageSwitcher';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 
 /** One step of a public page's breadcrumb. `to` makes it a link: only to a page the same link shares. */
@@ -7,10 +10,6 @@ export interface PublicCrumb {
   label: string;
   to?: string;
 }
-
-/** The dialog's own sentence for a Live link (docs/share-links-design.md §2), said again where the
- *  link is read. */
-const PUBLIC_LIVE_NOTE = 'Live — viewers see changes as they happen';
 
 /**
  * The frame every public (signed-out, read-only) page shares: the brand, the breadcrumb — which is
@@ -26,10 +25,10 @@ export function PublicShell({
   onScroll,
   wide = false,
   subtitle,
-  badge = 'Read-only',
+  badge,
   live = true,
   dock,
-  footer = 'Shared from Orbit · read-only',
+  footer,
   children,
 }: {
   crumbs: PublicCrumb[];
@@ -51,11 +50,15 @@ export function PublicShell({
   footer?: ReactNode;
   children: ReactNode;
 }) {
+  const { t } = useLocale();
+  const resolvedBadge = badge === undefined ? t('common.publicReadOnly') : badge;
+  const resolvedFooter = footer === undefined ? t('common.publicFooter') : footer;
+  const signedOut = !getToken();
   return (
     <div className="share-page">
       <header className="share-header">
         <div className="share-brand">Orbit</div>
-        <nav className="share-crumbs" aria-label="Breadcrumb">
+        <nav className="share-crumbs" aria-label={t('common.helpBreadcrumb')}>
           {crumbs.map((crumb, i) => {
             const here = i === crumbs.length - 1;
             return (
@@ -85,14 +88,15 @@ export function PublicShell({
         <div className="share-right">
           {status}
           {live && (
-            <Tooltip content={PUBLIC_LIVE_NOTE} side="bottom" align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+            <Tooltip content={t('common.publicLiveNote')} side="bottom" align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
               <span className="share-live">
                 <i aria-hidden />
-                Live
+                {t('common.publicLiveBadge')}
               </span>
             </Tooltip>
           )}
-          <span className="share-badge">{badge}</span>
+          <span className="share-badge">{resolvedBadge}</span>
+          {signedOut && <SignedOutLanguageSwitcher />}
           {actions}
         </div>
       </header>
@@ -100,7 +104,7 @@ export function PublicShell({
         <div className={`share-inner${wide ? ' is-wide' : ''}`}>{children}</div>
       </main>
       {dock}
-      {footer != null && <footer className="share-footer">{footer}</footer>}
+      {resolvedFooter != null && <footer className="share-footer">{resolvedFooter}</footer>}
     </div>
   );
 }

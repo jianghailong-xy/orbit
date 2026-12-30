@@ -31,6 +31,8 @@ struct OrbitiOSApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
+                .environment(\.l10n, model.l10n)
+                .environment(\.locale, Locale(identifier: model.resolvedUiLanguage.rawValue))
                 // Honor the saved Theme preference (System/Light/Dark) app-wide. Without this the
                 // dynamic color tokens follow the device appearance only, so the picker did nothing.
                 .preferredColorScheme(model.preferredColorScheme)
@@ -140,6 +142,8 @@ private struct RootView: View {
                     CompactShell().environment(\.horizontalSizeClass, .compact)
                 } else if hSize == .compact { CompactShell() } else { MainView() }
             }
+            // Another account is another set of lists: every page and its reads start over in it.
+            .id(model.accounts.actingID)
             // Register for "needs your reply" pushes once signed in (idempotent).
             .task { model.enablePush() }
             .sessionSearchSheet(model)
@@ -150,6 +154,7 @@ private struct RootView: View {
             .enrollSheet(model)
             .sessionCompletionConfirmation($model.sessionCompletionConfirmation)
             .sessionRowModals(model)
+            .accountSheets(model)
         } else {
             LoginView()
         }

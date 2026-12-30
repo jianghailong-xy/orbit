@@ -77,12 +77,12 @@ final class TaskRunHandoffWiringTests: XCTestCase {
         let model = try source(Self.tasksModel)
         let mutate = try section(model, from: "private func mutate(", to: "private func friendly(")
 
-        XCTAssertTrue(mutate.contains("TaskRunHandoff.readConflict(error)"),
+        XCTAssertTrue(mutate.contains("TaskRunHandoff.readConflict(error, l10n: "),
                       "the refusal is read as structure before anything else is done with it")
         XCTAssertTrue(mutate.contains("runConflict = conflict"))
         // The fallback survives, and is a fallback: an `else`, not the unconditional assignment
         // that used to be the whole handler.
-        XCTAssertTrue(mutate.contains("else { errorText = friendly(error) }"),
+        XCTAssertTrue(mutate.contains("} else {\n                errorText = friendly(error)\n            }"),
                       "a code this build has no words for still shows the server's own sentence")
         XCTAssertFalse(mutate.contains("catch {\n            errorText = friendly(error)"),
                        "this is the exact line the reported failure came through")
@@ -97,7 +97,7 @@ final class TaskRunHandoffWiringTests: XCTestCase {
         let model = try source(Self.consoleModel)
         let handler = try section(model, from: "if let held = error as? TaskRunStillHeld",
                                   to: "/// Answer the one question")
-        XCTAssertTrue(handler.contains("TaskRunHandoff.readConflict(error)"))
+        XCTAssertTrue(handler.contains("TaskRunHandoff.readConflict(error, l10n: self.l10n)"))
         XCTAssertTrue(handler.contains("runConflict = conflict"))
         // Anything else keeps its bubble, `Not sent`, with the server's own words as the reason
         // (docs/mocks/composer-sending-bubble, board 04-native-parity): no "Couldn't send" line.
@@ -143,7 +143,7 @@ final class TaskRunHandoffWiringTests: XCTestCase {
         XCTAssertTrue(post.contains("conflict.kind == .ending"),
                       "read the field, not the status: a cancelled run is still RUNNING")
         XCTAssertTrue(post.contains("waits < TaskRunHandoff.resendMaxAttempts"))
-        XCTAssertTrue(post.contains("TaskRunHandoff.stillHeldAfterWaiting(conflict)"),
+        XCTAssertTrue(post.contains("TaskRunHandoff.stillHeldAfterWaiting(conflict, l10n: self.l10n)"),
                       "once the resends are spent the card says the true thing instead")
         XCTAssertTrue(post.contains("TaskRunHandoff.resendAfter"))
         // The wait shows where its outcome will: one message, one place it is being answered.
@@ -213,7 +213,7 @@ final class TaskRunHandoffWiringTests: XCTestCase {
         let select = try section(model, from: "func selectProvider(", to: "func pickDraft(")
         // Said by the credentials' own names: the engine stays, only the credential moves. A session held for
         // the Claude region has no turn in flight (ClaudeRegionWiringTests).
-        XCTAssertTrue(select.contains("TaskRunHandoff.providerSwitchNote(from: name(from), to: name(slug), liveRun: isLive && !regionHeld)"))
+        XCTAssertTrue(select.contains("TaskRunHandoff.providerSwitchNote(from: name(from), to: name(slug), liveRun: isLive && !regionHeld, l10n: self.l10n)"))
         XCTAssertTrue(select.contains("let from = provider"),
                       "read before the assignment, or the note describes a move from X to X")
 
@@ -230,7 +230,7 @@ final class TaskRunHandoffWiringTests: XCTestCase {
         let view = try source(Self.tasksView)
 
         let row = try section(view, from: "private func rowMenu(", to: "private func emptyOverlay(")
-        XCTAssertTrue(row.contains("TaskRunHandoff.entry(for: task)"))
+        XCTAssertTrue(row.contains("TaskRunHandoff.entry(for: task, l10n: l10n)"))
         XCTAssertTrue(row.contains("entry.kind == .openRun"))
         // A list row names no run, so it opens the task rather than guessing at one.
         XCTAssertTrue(row.contains("model.route(to: .task(task.id))"))
@@ -244,7 +244,7 @@ final class TaskRunHandoffWiringTests: XCTestCase {
 
         let detail = try section(view, from: "private func actionRow(_ task: TaskItem)",
                                  to: "private func runDisabledHint")
-        XCTAssertTrue(detail.contains("TaskRunHandoff.entry(for: task)"))
+        XCTAssertTrue(detail.contains("TaskRunHandoff.entry(for: task, l10n: l10n)"))
         XCTAssertTrue(detail.contains("TaskDetailLogic.actionRow("), "one rule lays the presses out")
         // `openRoute`: the same route everywhere, plus closing the wide shells' task sheet first
         // where the detail is drawn over a page (owner decision 2026-11-12).
@@ -281,9 +281,8 @@ final class TaskRunHandoffWiringTests: XCTestCase {
             // SF Symbols, which are identifiers rather than words.
             "xmark", "clock.fill", "questionmark.circle.fill", "exclamationmark.triangle.fill",
             "checkmark.circle.fill", "arrow.clockwise",
-            // The one sentence that is about this card and not about the refusal, plus the label
-            // a screen reader needs for a glyph.
-            "Re-sending as soon as it lets go", "Dismiss",
+            // Nothing else: the one sentence about this card (`projects.taskRunResending`) and the
+            // glyph's label (`common.dismiss`) come from the catalog too.
         ]
         for literal in literals {
             XCTAssertTrue(allowed.contains(literal),
@@ -291,9 +290,11 @@ final class TaskRunHandoffWiringTests: XCTestCase {
                               + "wording belongs in TaskRunHandoff, where the parity test reads it.")
         }
         // …and it does take its words from there.
-        XCTAssertTrue(card.contains("TaskRunHandoff.handedOverTitle"))
-        XCTAssertTrue(card.contains("TaskRunHandoff.handedOverBody"))
-        XCTAssertTrue(card.contains("TaskRunHandoff.openTheRun"))
+        XCTAssertTrue(card.contains("TaskRunHandoff.Words(l10n).handedOverTitle"))
+        XCTAssertTrue(card.contains("TaskRunHandoff.Words(l10n).handedOverBody"))
+        XCTAssertTrue(card.contains("TaskRunHandoff.Words(l10n).openTheRun"))
+        XCTAssertTrue(card.contains("l10n.t(OrbitL10n.Projects.taskRunResending)"))
+        XCTAssertTrue(card.contains("l10n.t(OrbitL10n.Common.dismiss)"))
         XCTAssertTrue(card.contains("Text(conflict.title)"))
         XCTAssertTrue(card.contains("Text(conflict.body)"))
     }

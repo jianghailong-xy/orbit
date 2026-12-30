@@ -5,6 +5,7 @@ import {
   normalizeTaskDependencyGraph,
   type TaskDependencyGraphResponse,
 } from '../lib/taskDependencyGraph';
+import { useLocale } from '../lib/locale';
 import { TaskStatusPill } from './TaskStatusPill';
 import { Popconfirm } from './ui/Popconfirm';
 import { Tooltip } from './ui/Tooltip';
@@ -21,10 +22,11 @@ export function TaskDependencyList({
   onRemoveDependency?: (taskId: string) => void;
   removingTaskId?: string | null;
 }) {
+  const { t } = useLocale();
   const normalized = useMemo(() => normalizeTaskDependencyGraph(graph), [graph]);
   const direct = useMemo(() => getFocusPathSets(normalized).directPrerequisiteIds, [normalized]);
   return (
-    <div className="tdg-list" role="list" aria-label="Dependency graph as a list">
+    <div className="tdg-list" role="list" aria-label={t('projects.depListLabel')}>
       {normalized.nodes
         .map((node) => {
           const isFocus = node.id === normalized.focusTaskId;
@@ -37,8 +39,8 @@ export function TaskDependencyList({
             .filter(Boolean)
             .join(', ');
           const relationships = [
-            prerequisites ? `Depends on ${prerequisites}` : '',
-            targets ? `Required by ${targets}` : '',
+            prerequisites ? t('projects.depListDependsOn', { titles: prerequisites }) : '',
+            targets ? t('projects.depListRequiredBy', { titles: targets }) : '',
           ].filter(Boolean).join(' · ');
           return (
             <div
@@ -59,20 +61,20 @@ export function TaskDependencyList({
                     <Tooltip content={node.title} truncatedOnly>
                       <span className="tdg-list-title">{node.title}</span>
                     </Tooltip>
-                    {isFocus && <span className="tdg-current-tag">Current</span>}
+                    {isFocus && <span className="tdg-current-tag">{t('projects.depListCurrent')}</span>}
                   </span>
                   <Tooltip content={relationships} truncatedOnly>
                     <span className="tdg-list-relation">
-                      {relationships || 'No adjacent relationships'}
+                      {relationships || t('projects.depListNoRelations')}
                     </span>
                   </Tooltip>
                 </span>
               </button>
               {direct.has(node.id) && onRemoveDependency && (
                 <Popconfirm
-                  title="Remove prerequisite?"
-                  description="This task will no longer wait for this prerequisite."
-                  confirmText="Remove"
+                  title={t('projects.depRemoveTitle')}
+                  description={t('projects.depRemoveDetail')}
+                  confirmText={t('projects.taskRemove')}
                   danger
                   onConfirm={() => onRemoveDependency(node.id)}
                   trigger={
@@ -80,7 +82,7 @@ export function TaskDependencyList({
                       type="button"
                       className="tdg-list-remove"
                       disabled={removingTaskId === node.id}
-                      aria-label={`Remove ${node.title} as a prerequisite`}
+                      aria-label={t('projects.depRemoveLabel', { title: node.title })}
                     >
                       <CloseOutlined />
                     </button>

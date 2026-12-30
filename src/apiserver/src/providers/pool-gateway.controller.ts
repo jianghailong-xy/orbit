@@ -13,6 +13,7 @@ import { loginGatewayAllows } from './codex-login-gateway';
 import { PoolLoginGatewayService } from './pool-login-gateway.service';
 import { ANTHROPIC_GATEWAY_PATH } from './key-gateway';
 import { POOL_LOGIN_TOKEN_PREFIX } from './shared-pool';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * `/api/gw/codex/*` — the Codex pools' gateway. No guard: the caller's only credential is the session token
@@ -29,6 +30,7 @@ import { POOL_LOGIN_TOKEN_PREFIX } from './shared-pool';
  * token belongs to: a login pool's as a pool holding no account, a person's as a pool with no key for them.
  */
 @Controller('gw/codex')
+@ReadsNeither()
 export class PoolGatewayController {
   constructor(
     private readonly gateway: PoolGatewayService,

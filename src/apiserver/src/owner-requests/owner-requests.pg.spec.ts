@@ -76,7 +76,7 @@ import { ownerRequestRowWord } from '@orbit/shared';
 import { OwnerRequestsController } from './owner-requests.controller';
 import { WikiRefusalError, WikiService } from '../wiki/wiki.service';
 import { wikiSpaceSettings } from '@orbit/shared';
-import { WIKI_CREATE_DECLINED, WIKI_CREATE_NO_REPOSITORY, ownerRequestResolutionTurn } from './owner-request';
+import { WIKI_CREATE_DECLINED, ownerRequestResolutionTurn } from './owner-request';
 import { OwnerRequestsService, type OwnerRequestView } from './owner-requests.service';
 import { OwnerSecretsService } from './owner-secrets.service';
 import type { AuthUser } from '../common/current-user.decorator';
@@ -356,7 +356,7 @@ test('owner requests: any session files one, and every ending is final', {
   });
 
   await t.test('(g) the client that ended a request is recorded from X-Orbit-Client', async () => {
-    const user = { userId: a.ownerId } as AuthUser;
+    const user = { ownerId: a.ownerId, actorId: a.ownerId } as AuthUser;
     const stored = async (id: string) =>
       (await sql.query<{ resolved_client: string | null }>(`SELECT resolved_client FROM owner_request WHERE id = $1`, [id]))
         .rows[0].resolved_client;
@@ -420,7 +420,7 @@ test('owner requests: WIKI_CREATE asks the owner for a wiki, and only the owner 
   const door = new RunnerOwnerRequestsController(prisma, service);
 
   const a = await account(db, 'wiki-create');
-  const user = { userId: a.ownerId, email: 'owner@owner-requests.invalid', credential: { kind: 'LOGIN' } } as AuthUser;
+  const user = { ownerId: a.ownerId, actorId: a.ownerId, email: 'owner@owner-requests.invalid', credential: { kind: 'LOGIN' } } as AuthUser;
   const code = (error: unknown): string | undefined =>
     ((error as HttpException).getResponse?.() as { code?: string } | undefined)?.code;
   const message = (error: unknown): string | undefined =>
@@ -459,9 +459,8 @@ test('owner requests: WIKI_CREATE asks the owner for a wiki, and only the owner 
   const lfsAgain = await sessionOn('https://github.com/jianghailong-xy/lfs-builder', 'lfs-again');
   let card: OwnerRequestView & { created: boolean };
 
-  await t.test('(w1) no repository, or a title of its own: refused, and nothing is written', async () => {
+  await t.test('(w1) a title of its own, or tasks it blocks: refused, and nothing is written', async () => {
     const before = await counts();
-    await assert.rejects(ask(a.workerSessionId), (e) => e instanceof ConflictException && code(e) === WIKI_CREATE_NO_REPOSITORY);
     await assert.rejects(ask(lfs.sessionId, { title: 'Make me a wiki' }), BadRequestException);
     await assert.rejects(ask(lfs.sessionId, { blocksTaskIds: [a.taskId] }), BadRequestException);
     assert.deepEqual(await counts(), before);
@@ -576,6 +575,63 @@ test('owner requests: WIKI_CREATE asks the owner for a wiki, and only the owner 
         && message(e) === `The owner declined a wiki for this repository on ${date}.`);
     }
     assert.deepEqual(await counts(), before, 'nothing written');
+  });
+
+  await t.test('(w9) a workspace with no repository gets a wiki of its own, one card at a time', async () => {
+    const folder = await sessionOn(null, 'folder');
+    const other = await sessionOn(null, 'other-folder');
+    const asked = await ask(folder.sessionId);
+    assert.equal(asked.title, 'Create a wiki for wiki-create-folder?');
+    assert.equal(asked.repoUrlNorm, null);
+    assert.equal(asked.workspaceId, folder.workspaceId);
+    const again = await ask(folder.sessionId);
+    assert.deepEqual([again.id, again.created], [asked.id, false], 'filing again answers the open card');
+    const otherCard = await ask(other.sessionId);
+    assert.notEqual(otherCard.id, asked.id, 'another folder has a card of its own');
+
+    const done = await owner.createWiki(user, asked.id, { headers: {} }, 'web/1.0');
+    assert.equal(done.state, 'DONE');
+    const { spaceId } = done.answer as { spaceId: string };
+    const space = await db.wikiSpace.findUniqueOrThrow({ where: { id: spaceId } });
+    assert.deepEqual([space.title, space.repoUrlNorm], ['wiki-create-folder', null]);
+    const member = await db.wikiSpaceWorkspace.findUniqueOrThrow({ where: { workspaceId: folder.workspaceId } });
+    assert.deepEqual([member.spaceId, member.leftOutAt], [spaceId, null], 'the workspace is in it');
+    assert.equal((await service.get(a.ownerId, otherCard.id)).state, 'PENDING', 'the other folder still waits');
+
+    const before = await counts();
+    await assert.rejects(ask(folder.sessionId), (e) => e instanceof ConflictException && code(e) === 'WIKI_SPACE_EXISTS');
+    await assert.rejects(
+      wiki.createSpace(a.ownerId, { title: 'Second', maintenance: { enabled: true, workspaceId: folder.workspaceId } }),
+      (e) => code(e) === 'WIKI_SPACE_EXISTS' && message(e) === 'This workspace is already in a wiki.',
+    );
+    assert.deepEqual(await counts(), before, 'a refused create leaves no wiki');
+
+    // The Create wiki form, with no repository to send, settles the card too.
+    const made = await wiki.createSpace(a.ownerId, { title: 'By form', maintenance: { enabled: true, workspaceId: other.workspaceId } });
+    const read = await owner.get(user, otherCard.id);
+    assert.equal(read.state, 'DONE');
+    assert.deepEqual(read.answer, { spaceId: made.id, name: 'By form' });
+  });
+
+  await t.test('(w10) two creates at once for one folder make one wiki', async () => {
+    const race = await sessionOn(null, 'race');
+    const create = (title: string) => wiki.createSpace(a.ownerId, { title, maintenance: { enabled: true, workspaceId: race.workspaceId } });
+    const before = (await counts()).spaces;
+    const settled = await Promise.allSettled([create('Race one'), create('Race two')]);
+    assert.deepEqual(settled.map((s) => s.status).sort(), ['fulfilled', 'rejected']);
+    assert.equal(code((settled.find((s) => s.status === 'rejected') as PromiseRejectedResult).reason), 'WIKI_SPACE_EXISTS');
+    assert.equal((await counts()).spaces, before + 1);
+  });
+
+  await t.test('(w11) after a decline, filing for that folder is refused, and another folder is not', async () => {
+    const no = await sessionOn(null, 'declined-folder');
+    const yes = await sessionOn(null, 'undeclined-folder');
+    const asked = await ask(no.sessionId);
+    const declined = await owner.decline(user, asked.id, { reason: 'Not for this workspace' }, 'web/1.0');
+    assert.match(await turn(asked.id), /The owner does not want a wiki for this workspace\. Do not ask again\./);
+    await assert.rejects(ask(no.sessionId), (e) => code(e) === WIKI_CREATE_DECLINED
+      && message(e) === `The owner declined a wiki for this workspace on ${declined.resolvedAt!.toISOString().slice(0, 10)}.`);
+    assert.equal((await ask(yes.sessionId)).created, true);
   });
 });
 

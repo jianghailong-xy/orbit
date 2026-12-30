@@ -72,12 +72,12 @@ class OrbitEventWrittenTest {
     fun writtenNoticeReconcilesWindowsSandboxes() {
         val text = "Sandbox 62IYPZY9VidKktIJZ8pazi is running, registry.example/win11@sha256:cccc (sha256:cccc), " +
             "until 2026-12-10T19:05:23.839Z."
-        fun read(state: String, reason: String? = null) = OrbitEvent.parseWrittenNotice(text) {
+        fun read(state: String, reason: String? = null, kind: String = "WINDOWS") = OrbitEvent.parseWrittenNotice(text) {
             SessionSandbox(
                 id = "62IYPZY9VidKktIJZ8pazi", state = state, runsForSessionId = null, createdAt = "",
                 purpose = null, imageRef = "", imageDigest = null, stopReason = reason,
                 purgeAt = null, purgedAt = null, stopsAt = null, diskUsedBytes = null, diskGiB = 0,
-                kind = "WINDOWS", profile = "win11-dev",
+                kind = kind, profile = "win11-dev",
             )
         }!!
         assertEquals("Sandbox running", read("RUNNING").title)
@@ -90,6 +90,9 @@ class OrbitEventWrittenTest {
         assertEquals("win11 · stopped by you", purged.summary)
         assertEquals(OrbitEventFact("Status", "Stopped: stopped by you · files deleted"), purged.facts.first())
         assertEquals("win11 · files deleted", read("PURGED").summary)
+        // A macOS one's read the same.
+        assertEquals("Sandbox resetting", read("STOPPING", kind = "MACOS").title)
+        assertEquals(OrbitEventFact("Status", "Stopped · files deleted"), read("PURGED", kind = "MACOS").facts.first())
     }
 
     @Test

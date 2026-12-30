@@ -1,4 +1,8 @@
 import type { QueryClient } from '@tanstack/react-query';
+import { t as englishT, type UiLanguage, type createTranslator } from '@orbit/shared';
+import { dateLocales } from './timeWords';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * A task's scheduled start, converted between the two spellings that matter.
@@ -31,11 +35,14 @@ const RUN_AT_FORMAT: Intl.DateTimeFormatOptions = {
  * Null for an absent, cleared or unparseable value alike, so a row renders no schedule at all
  * rather than the words "Invalid Date" — the one thing a stray `new Date(...)` puts on screen.
  */
-export function scheduledStart(runAt: string | null | undefined): { iso: string; local: string } | null {
+export function scheduledStart(
+  runAt: string | null | undefined,
+  language: UiLanguage = 'en',
+): { iso: string; local: string } | null {
   if (!runAt) return null;
   const at = new Date(runAt);
   if (Number.isNaN(at.getTime())) return null;
-  return { iso: at.toISOString(), local: at.toLocaleString([], RUN_AT_FORMAT) };
+  return { iso: at.toISOString(), local: at.toLocaleString(dateLocales(language), RUN_AT_FORMAT) };
 }
 
 /**
@@ -115,8 +122,7 @@ export function runAtLocalValue(runAt: string | null | undefined): string {
 
 /** Said to the reader, and thrown at a caller that tries to send one anyway — one sentence, so the
  *  two can never drift into describing the same refusal differently. */
-export const RUN_AT_IMPOSSIBLE =
-  'That is not a time that exists. Check the date — and on a daylight-saving change, your clock skips an hour.';
+export const RUN_AT_IMPOSSIBLE = englishT('projects.scheduleRunAtImpossible');
 
 /**
  * What is wrong with the start a control currently holds, or null when nothing is.
@@ -130,9 +136,9 @@ export const RUN_AT_IMPOSSIBLE =
  * about the reader's daylight-saving rules, so it will happily offer 02:30 on a spring-forward day
  * — a time their own clock skips.
  */
-export function runAtProblem(local: string | undefined): string | null {
+export function runAtProblem(local: string | undefined, t: TranslateFn = englishT): string | null {
   if (!local) return null;
-  return runAtIso(local) ? null : RUN_AT_IMPOSSIBLE;
+  return runAtIso(local) ? null : t('projects.scheduleRunAtImpossible');
 }
 
 /**

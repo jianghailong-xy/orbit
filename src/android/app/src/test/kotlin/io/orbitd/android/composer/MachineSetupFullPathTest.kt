@@ -1,5 +1,9 @@
 package io.orbitd.android.composer
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.OrbitRoute
@@ -174,15 +178,23 @@ class MachineSetupFullPathTest {
 
     /** The words are iOS's `NewWorkspaceCopy.swift`, read from the tree: a missing file fails, never skips. */
     @Test fun theNewWorkspaceWordsAreSwifts() {
+        val en = OrbitL10n(UiLanguage.EN)
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
         val swift = generateSequence(java.io.File(System.getProperty("user.dir"))) { it.parentFile }
             .map { java.io.File(it, "src/macos/OrbitKit/Sources/OrbitKit/App/NewWorkspaceCopy.swift") }
             .firstOrNull { it.isFile }
             .also { assertNotNull("NewWorkspaceCopy.swift was not found above the test's working directory", it) }!!
             .readText()
-        assertTrue(swift.contains("""public static let NEW_WORKSPACE = "${NewWorkspaceCopy.NEW_WORKSPACE}""""))
-        assertTrue(swift.contains("""public static let NEW_WORKSPACE_ON = "${NewWorkspaceCopy.NEW_WORKSPACE_ON}""""))
-        assertTrue(swift.contains("""let held = workspaces == 0 ? "No workspaces yet" : workspaces == 1 ? "1 workspace" : "\(workspaces) workspaces""""))
-        assertTrue(swift.contains("""return online ? held : "Offline · \(held)""""))
+        // Both draw the catalog's sentence, so the words are the same key's in every language.
+        for ((key, drawn) in listOf("Settings.newWorkspace" to NewWorkspaceCopy::newWorkspace, "Sessions.pickerNewWorkspaceOn" to NewWorkspaceCopy::newWorkspaceOn)) {
+            assertTrue(key, swift.contains("l10n.t(OrbitL10n.$key)"))
+            assertNotEquals(key, drawn(en), drawn(zh))
+        }
+        assertEquals("New workspace", NewWorkspaceCopy.newWorkspace(en))
+        assertEquals("New workspace on", NewWorkspaceCopy.newWorkspaceOn(en))
+        assertTrue(swift.contains("l10n.t(OrbitL10n.Sessions.pickerWorkspacesHeld, [\"count\": .number(workspaces)])"))
+        assertTrue(swift.contains("""return online ? held : "\(l10n.t(OrbitL10n.Common.offline)) · \(held)""""))
+        assertEquals("${zh.t(Common.offline)} · ${zh.t(Sessions.pickerWorkspacesHeld, mapOf("count" to 2))}", NewWorkspaceCopy.machineDetail(2, online = false, zh))
     }
 
     /** A machine with a workspace opens its page as New workspace; one with none gets the page its Set up row opens. */

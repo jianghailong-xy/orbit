@@ -11,7 +11,7 @@ import {
   WarningOutlined,
 } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { machineName } from '../../lib/machineSetup';
+import { isManagedRunner, machineName } from '../../lib/machineSetup';
 import { startHistoryImport, useClaudeHistory } from '../../lib/claudeHistoryImport';
 import { useManagedRunner, useManagedRunnerId } from '../../lib/managedRunner';
 import type { SessionReach } from '../../lib/sessionReach';
@@ -70,6 +70,10 @@ import { WorkspaceLandingSetting } from './WorkspaceLandingSetting';
 import { DANGER_ZONE, SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from './SettingsBlocks';
 import { AgentToolsDrawer } from '../AgentToolsDrawer';
 import './Settings.css';
+import { useLocale } from '../../lib/locale';
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** `owner/repo` of a GitHub URL, for words that name the repository. */
 function repoSlug(url: string | null | undefined): string | null {
@@ -155,7 +159,8 @@ type WorkspacePatch = Partial<
 const runnerName = (
   runner: { id?: string; name?: string; displayName?: string | null } | null | undefined,
   managedRunnerId: string | null,
-): string => (runner ? machineName(runner, managedRunnerId) : '');
+  t: TranslateFn = englishT,
+): string => (runner ? machineName(runner, managedRunnerId, t) : '');
 
 /**
  * /settings/workspaces/:id — one workspace's own Settings page; /settings/workspaces/new, the create
@@ -174,6 +179,7 @@ export function SettingsWorkspacePage() {
  * or Enter, a drawer on its Save — each with one PATCH carrying only that field.
  */
 function WorkspaceSettingsPage({ id }: { id: string }) {
+  const { t } = useLocale();
   const managedRunnerId = useManagedRunnerId();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -293,7 +299,7 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
   const repairMut = useMutation({
     mutationFn: () => cleanUpWorkspaceRepo(id),
     onSuccess: () => {
-      message.success(REPO_CLEANUP_QUEUED);
+      message.success(t(REPO_CLEANUP_QUEUED));
       void qc.invalidateQueries({ queryKey: ['workspaces'] });
     },
     onError: (e: Error) => message.error("Couldn't clean up the checkout", e.message),
@@ -330,7 +336,7 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
   }
   if (!workspace) return <p className="settings-empty">This workspace doesn't exist, or isn't yours.</p>;
 
-  const machineName = runnerName(runner ?? workspace.runner, managedRunnerId);
+  const machineName = runnerName(runner ?? workspace.runner, managedRunnerId, t);
   const sessionCount = detail.data?.sessionCount;
   const lastActiveAt = detail.data?.lastActiveAt ?? workspace.lastActiveAt;
   const headline = [
@@ -347,8 +353,8 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
   // model that resolves to, by its catalogue name.
   const provider = workspace.lastProvider ?? workspace.provider ?? 'claude';
   const engine = sessionEngineOf(workspace.lastEngine, provider, configuredProviders);
-  const via = engineVia(engine, provider, configuredProviders);
-  const model = defaultModelLabel(engine, provider, runner?.modelCatalog, configuredProviders, runner?.runtimeDefaultModels);
+  const via = engineVia(engine, provider, configuredProviders, t);
+  const model = defaultModelLabel(engine, provider, runner?.modelCatalog, configuredProviders, runner?.runtimeDefaultModels, t);
 
   // What the runner last found at this path. It answers for the *saved* path, so a field being edited
   // says so instead of showing a verdict about a directory that is no longer named here.
@@ -381,6 +387,10 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
     dir === (workspace.workDir ?? '').trim() &&
     !workspace.repoUrl?.trim() &&
     !workspace.autoInitGit;
+
+  // The server refuses a Repository URL on such a directory (REPO_URL_NEEDS_GIT), whatever isolation says.
+  const folderIsNotGit =
+    workspace.source !== 'GITHUB' && workspace.workDirIsGit === false && dir === (workspace.workDir ?? '').trim();
 
   const env = workspace.env ?? {};
   const envKeys = Object.keys(env);
@@ -478,7 +488,13 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
           />}
           <SettingsRow
             title="Repository URL"
-            description="Used for project integration. Detected from origin when empty."
+            description={
+              !folderIsNotGit
+                ? 'Used for project integration. Detected from origin when empty.'
+                : workspace.repoUrl
+                  ? 'The working directory is not a git repository, so projects ignore this URL. Clear it, or point the workspace at the repository’s own folder.'
+                  : 'Unavailable: the working directory is not a git repository.'
+            }
             tooltip="Used for project integration. When empty, the runner detects origin on its next directory scan and fills this in. You can also enter the repository URL here."
             control={
               <TextSetting
@@ -486,6 +502,8 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
                 mono
                 value={workspace.repoUrl ?? ''}
                 placeholder="https://github.com/owner/repo"
+                clearable={folderIsNotGit}
+                disabled={folderIsNotGit && !workspace.repoUrl}
                 onCommit={(repoUrl) => save({ repoUrl })}
               />
             }
@@ -552,7 +570,7 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
             }
             onCleanUp={() => {
               setIsolationDialog(null);
-              const cleanup = repoCleanupConfirm(isolationDialog && 'root' in isolationDialog ? isolationDialog.root : '');
+              const cleanup = repoCleanupConfirm(isolationDialog && 'root' in isolationDialog ? isolationDialog.root : '', t);
               void confirm({
                 title: cleanup.title,
                 description: cleanup.content,
@@ -775,7 +793,7 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
 
 /**
  * A text setting saved on its own: on blur, or on Enter. A value that did not change sends nothing,
- * and an emptied field goes back to what is saved — none of these can be cleared from here (as before).
+ * and an emptied field goes back to what is saved, unless it is `clearable`: then it saves empty.
  */
 function TextSetting({
   label,
@@ -785,6 +803,8 @@ function TextSetting({
   placeholder,
   maxLength,
   mono,
+  clearable,
+  disabled,
 }: {
   label: string;
   value: string;
@@ -793,6 +813,8 @@ function TextSetting({
   placeholder?: string;
   maxLength?: number;
   mono?: boolean;
+  clearable?: boolean;
+  disabled?: boolean;
 }) {
   const [draft, setDraft] = useState(value);
   // The last value this field saved or was given: Enter and the blur after it send it once.
@@ -805,7 +827,7 @@ function TextSetting({
   }, [value]);
   const commit = () => {
     const next = draft.trim();
-    if (!next) {
+    if (!next && !clearable) {
       setDraft(committed.current);
       onDraft?.(null);
       return;
@@ -821,6 +843,7 @@ function TextSetting({
       value={draft}
       placeholder={placeholder}
       maxLength={maxLength}
+      disabled={disabled}
       onChange={(e) => {
         setDraft(e.target.value);
         onDraft?.(e.target.value);
@@ -1087,7 +1110,9 @@ function NewWorkspacePage() {
   // The account's managed runner reads its shared state here (Asleep, Waking up…), never Offline.
   const { managed } = useManagedRunner();
   const machineId = routeId(params.get('machine'));
-  const runner = runners.find((r) => r.id === machineId) ?? runners[0];
+  // Opened from a machine, the form starts on it; otherwise on Orbit Cloud, or the first machine without one.
+  const runner = runners.find((r) => r.id === machineId)
+    ?? runners.find((r) => isManagedRunner(r, managed?.status.runnerId)) ?? runners[0];
 
   if (runnersQ.isPending) {
     return (

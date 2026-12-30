@@ -22,6 +22,7 @@ import { SessionsService } from '../sessions/sessions.service';
 import { OpenListHints } from './open-list-hints';
 import { RealtimeService } from './realtime.service';
 import { turnStateOfWord } from '../sessions/session-turn-state';
+import { seedCrossingDeadlines, seedFiledEvidence } from '../test-support/passed-deadlines';
 import { fixtureFacts, type SessionFixture } from '../test-support/session-word';
 
 /**
@@ -133,7 +134,7 @@ type Received = Array<{ at: number; event: ControlEvent }>;
 /** One `GET /api/events` stream, recording every `sessions.list_changed` it is sent. */
 function open(f: Fixture, t: T, hints?: string): { hints: Received; subscription: Subscription } {
   const received: Received = [];
-  const subscription = f.events.events({ userId: f.ownerId } as never, hints).subscribe((m: MessageEvent) => {
+  const subscription = f.events.events({ ownerId: f.ownerId, actorId: f.ownerId } as never, hints).subscribe((m: MessageEvent) => {
     const event = m.data as ControlEvent | { type: 'ping' };
     if (event.type === ControlEventType.SESSIONS_LIST_CHANGED) received.push({ at: Date.now(), event: event as ControlEvent });
   });
@@ -283,6 +284,33 @@ test('rule 3 in one workspace: an OPEN RUN_QUESTION to a completed coordinator i
   assert.ok(scopes?.includes(pub(f.a)), `the hint did not name A (${scopes === undefined ? 'every list' : scopes.join(', ')})`);
 });
 
+test('rule 6: the session in B that filed an evidence task going to Trash, and back, names A, whose run\'s row gets and loses the card', { skip }, async (t) => {
+  const f = await fixture(t);
+  const sessions = new SessionsService(
+    f.prisma,
+    inert<ConstructorParameters<typeof SessionsService>[1]>(),
+    inert<ConstructorParameters<typeof SessionsService>[2]>(),
+  );
+  await seedFiledEvidence(f.db, { ownerId: f.ownerId, filer: f.b1, run: f.a1, deliveredAt: new Date() });
+  const scoped = open(f, t, SCOPED);
+  await settled(scoped.hints);
+  const read = (since: string) => sessions.listOpenSince(f.ownerId, { runnerId: f.runnerId, workspaceId: f.a }, since) as Promise<Delta>;
+  let { cursor } = await read('');
+  for (const [what, move] of [
+    ['going to Trash', () => sessions.remove(f.ownerId, f.b1)],
+    ['its restore', () => sessions.restore(f.ownerId, f.b1)],
+  ] as const) {
+    const told = scoped.hints.length;
+    await move();
+    const delta = await read(cursor);
+    assert.equal(delta.upserts?.length, 1, `${what} did not move A's column (the case proves nothing)`);
+    cursor = delta.cursor;
+    assert.deepEqual(scopesOf(await nextHint(scoped.hints, told)), [pub(f.a), pub(f.b)].sort(), what);
+    // The next tick's hint, if any, is not this move's.
+    await sleep(1_200);
+  }
+});
+
 test('a workspace holding a PENDING row is named whenever any workspace moves', { skip }, async (t) => {
   const f = await fixture(t);
   await session(f.db, f, f.c, { status: RunStatus.PENDING, startedAt: null });
@@ -326,6 +354,30 @@ test('a runner going offline by the clock alone gives a list_scopes stream a hin
   const hint = await nextHint(scoped.hints, 1, offlineAt + 20_000 - Date.now());
   assert.ok(hint.at >= offlineAt && hint.at - offlineAt <= 20_000);
   assert.equal(scopesOf(hint), undefined, 'a clock threshold named workspaces');
+});
+
+test('a deadline that passes while another is taken back is told to the workspace its row is in', { skip }, async (t) => {
+  const f = await fixture(t);
+  const crossing = await seedCrossingDeadlines(f.db, {
+    ownerId: f.ownerId, reviewer: f.a1, asker: f.c1, dispatcher: f.b1, run: f.bDone, closesInMs: 2_000,
+  });
+  // Ticked here, and every tick reads the clock part.
+  const poller = new OpenListHints(f.prisma, 3_600_000, 0);
+  t.after(() => poller.stop());
+  const told: Received = [];
+  const subscription = poller.watch(f.ownerId, { scoped: true }).subscribe((event) => told.push({ at: Date.now(), event }));
+  t.after(() => subscription.unsubscribe());
+  const tick = () => (poller as unknown as { tick(): Promise<void> }).tick();
+  await tick();
+  assert.equal(told.length, 1);
+  assert.ok(Date.now() < crossing.closesAt, 'the first tick came too late');
+  // The re-delivery names A, its session's workspace; the row that changes is in B.
+  await crossing.redeliver();
+  await sleep(crossing.closesAt - Date.now() + 200);
+  await tick();
+  assert.equal(told.length, 2, 'no hint');
+  const scopes = scopesOf(told[1]);
+  assert.ok(scopes === undefined || scopes.includes(pub(f.b)), `the hint named ${scopes?.join(', ')} and not B`);
 });
 
 /** A small seeded PRNG (mulberry32), so a red reproduces from its seed. */

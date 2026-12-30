@@ -1,5 +1,7 @@
 package io.orbitd.android.composer
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.net.HttpMethod
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -115,9 +117,21 @@ class CoordinatorHandoffTest {
     }
 
     @Test fun aFailureOffersItsThreeExitsButOnlyHandOverOnceTheCoordinatorIsCompleted() {
-        assertEquals(listOf("Try again", "Hand over without a note", "Keep this coordinator"), CoordinatorHandoff.failureActions("TURN_FAILED"))
-        assertEquals(listOf("Hand over without a note"), CoordinatorHandoff.failureActions("REPLACE_FAILED"))
+        assertEquals(listOf("Try again", "Hand over without a note", "Keep this coordinator"), CoordinatorHandoff.failureActions("TURN_FAILED").map { CoordinatorHandoff.failureActionLabel(it) })
+        assertEquals(listOf("Hand over without a note"), CoordinatorHandoff.failureActions("REPLACE_FAILED").map { CoordinatorHandoff.failureActionLabel(it) })
         assertEquals("The handoff note wasn't written: the turn timed out.", CoordinatorHandoffCopy.failureSentence("TIMED_OUT"))
+    }
+
+    /** The server keeps a code's sentence in English: a reader of another language gets it from the code, any other sentence as it was sent. */
+    @Test fun aFailureIsSaidAgainFromItsCodeInTheReadersLanguage() {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        fun failed(code: String?, reason: String?) = OutgoingHandoff("FAILED", null, code, reason, null)
+        val own = failed("TIMED_OUT", "The handoff note wasn't written: the turn timed out.")
+        assertEquals(own.failureReason, CoordinatorHandoff.failure(own))
+        assertEquals(CoordinatorHandoffCopy.failureSentence("TIMED_OUT", zh), CoordinatorHandoff.failure(own, zh))
+        assertEquals("Something the server wrote.", CoordinatorHandoff.failure(failed("TIMED_OUT", "Something the server wrote."), zh))
+        assertEquals("The handoff note wasn't written: the turn failed.", CoordinatorHandoff.failure(failed(null, null)))
+        assertEquals("15:42", CoordinatorHandoff.clock("2026-11-14T15:42:00Z", ZoneId.of("UTC"), zh))
     }
 
     /** A session as the server says it — not running: the note turn has ended — with its handoff in [state], or none. */
@@ -213,12 +227,10 @@ class CoordinatorHandoffTest {
             {"id":"w2","label":"Session finishing its turn","paused":true}]}}"""))!!
         assertEquals("S0", received.from); assertNull(received.note); assertEquals(2, received.movedWaits.size)
         assertTrue(received.movedWaits[1].paused)
-        assertEquals("a paused wait says so", "Session finishing its turn (paused)", received.movedWaits[1].shownLabel)
-        assertEquals("Waiting for \"Fix login redirect\" to be DONE", received.movedWaits[0].shownLabel)
+        assertEquals("a paused wait says so", "Session finishing its turn (paused)", received.movedWaits[1].shownLabel())
+        assertEquals("Waiting for \"Fix login redirect\" to be DONE", received.movedWaits[0].shownLabel())
         assertEquals("2 waits moved here", CoordinatorHandoffCopy.waitsMovedHere(2))
         assertEquals("1 wait moved here", CoordinatorHandoffCopy.waitsMovedHere(1))
-        assertEquals("2 pending waits move over", CoordinatorHandoffCopy.waitsRowTitle(2))
-        assertEquals("1 pending wait moves over", CoordinatorHandoffCopy.waitsRowTitle(1))
     }
 
     /** Handoff v2 §1: each wait names its kind after its label; a watch, and a wait from a server without `kind`, read as before. */
@@ -233,7 +245,7 @@ class CoordinatorHandoffTest {
             {"id":"x1","kind":"SOMETHING_NEW","label":"Something new","paused":false}]"""))
         assertEquals(listOf("Deploy 55a189aa3 to production · SubAgent", "Check the deploy · Scheduled wakeup", "pnpm test · Background job",
             "Babysit CI · Wakeup loop", "Waiting for Fix login redirect (paused)", "Session finishing its turn", "Something new"),
-            waits.map { it.shownLabel })
+            waits.map { it.shownLabel() })
     }
 
     /** Board 03 iOS 2's body, word for word as OrbitKit's `phoneConfirmBody` pins it: the waits a count, none when there are none. */

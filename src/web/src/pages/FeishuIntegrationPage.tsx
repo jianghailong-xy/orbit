@@ -9,6 +9,8 @@ import {
   FEISHU_CHAT_SESSIONS_PER_DAY_LIMIT,
   FEISHU_OPEN_PLATFORM_ORIGINS,
   FEISHU_PLATFORMS,
+  formatUiDate,
+  formatUiTime,
   type FeishuAccessChange,
   type FeishuAccessMode,
   type FeishuAccessSettings,
@@ -21,6 +23,7 @@ import {
   type FeishuIntegration,
   type FeishuPlatform,
   type FeishuTestMessageResult,
+  type UiLanguage,
 } from '@orbit/shared';
 import { api } from '../api';
 import { Alert } from '../components/ui/Alert';
@@ -36,10 +39,11 @@ import { Switch } from '../components/ui/Switch';
 import '../components/ui/Card.css';
 import { SettingsHeader } from '../components/settings';
 import { copyText } from '../lib/clipboard';
+import { englishTranslator, renderSegments, useLocale, type Translator } from '../lib/locale';
 import { useToast } from '../lib/toast';
 import { workspacesQuery } from '../lib/queries';
 import { useManagedRunnerId } from '../lib/managedRunner';
-import { FEISHU_GROUP_MODES, feishuChatsQuery, modeLabel, runnerName, type WorkspaceRow } from './FeishuConnectGroupPage';
+import { feishuChatsQuery, getFeishuGroupModes, modeLabel, runnerName, type WorkspaceRow } from './FeishuConnectGroupPage';
 import {
   FeishuAgentManageCard,
   FeishuAgentSetupHero,
@@ -52,6 +56,11 @@ import {
 } from './FeishuAgentSetup';
 import { Tooltip } from '../components/ui/Tooltip';
 
+const enT = englishTranslator.t;
+type TranslateFn = Translator['t'];
+const pickT = (t?: TranslateFn): TranslateFn => (typeof t === 'function' ? t : englishTranslator.t);
+const pickLocale = (locale?: UiLanguage): UiLanguage => (locale === 'en' || locale === 'zh-Hans' ? locale : 'en');
+
 /** `GET /integrations/feishu` (docs/feishu-bot-design.md §4.1, §10): never the App Secret, only whether one is saved and readable. */
 export const feishuIntegrationQuery = () =>
   queryOptions({
@@ -59,7 +68,13 @@ export const feishuIntegrationQuery = () =>
     queryFn: () => api<FeishuIntegration>('/integrations/feishu'),
   });
 
-export const FEISHU_PLATFORM_NAMES: Readonly<Record<FeishuPlatform, string>> = { FEISHU: 'Feishu', LARK: 'Lark' };
+const platformLabel = (platform: FeishuPlatform, t?: TranslateFn) =>
+  pickT(t)(platform === 'LARK' ? 'settings.feishuPlatformLark' : 'settings.feishuPlatformFeishu');
+
+export const FEISHU_PLATFORM_NAMES: Readonly<Record<FeishuPlatform, string>> = {
+  FEISHU: enT('settings.feishuPlatformFeishu'),
+  LARK: enT('settings.feishuPlatformLark'),
+};
 
 /** The open platform's host, as each platform's choice names it. */
 const hostOf = (platform: FeishuPlatform) => new URL(FEISHU_OPEN_PLATFORM_ORIGINS[platform]).host;
@@ -67,75 +82,74 @@ const hostOf = (platform: FeishuPlatform) => new URL(FEISHU_OPEN_PLATFORM_ORIGIN
 /** Where a platform's apps are made: its developer console. */
 const consoleOf = (platform: FeishuPlatform) => `${FEISHU_OPEN_PLATFORM_ORIGINS[platform]}/app`;
 
+const FEISHU_SCOPE_PURPOSE_KEYS = {
+  'im:message:send_as_bot': 'settings.feishuScopeSendAsBot',
+  'im:message.p2p_msg:readonly': 'settings.feishuScopeP2pMsg',
+  'im:message.group_at_msg:readonly': 'settings.feishuScopeGroupAtMsg',
+  'im:message:readonly': 'settings.feishuScopeMessageRead',
+  'im:chat:readonly': 'settings.feishuScopeChatRead',
+  'contact:user.base:readonly': 'settings.feishuScopeUserBase',
+  'application:application:self_manage': 'settings.feishuScopeAppSelfManage',
+} as const;
+
 /** What each permission the app needs lets it do (§4.2), in the order the steps list them. */
 export const FEISHU_SCOPE_PURPOSES: Readonly<Record<(typeof FEISHU_APP_SCOPES)[number], string>> = {
-  'im:message:send_as_bot': 'Send messages as the app',
-  'im:message.p2p_msg:readonly': 'Read the direct messages people send the bot',
-  'im:message.group_at_msg:readonly': 'Read group messages that @mention the bot',
-  'im:message:readonly': 'Download the images and files people send the bot',
-  'im:chat:readonly': 'Read group information',
-  'contact:user.base:readonly': "Read people's basic information, to show their names",
-  'application:application:self_manage': "Check that a person is in the app's availability before the bot answers them",
+  'im:message:send_as_bot': enT('settings.feishuScopeSendAsBot'),
+  'im:message.p2p_msg:readonly': enT('settings.feishuScopeP2pMsg'),
+  'im:message.group_at_msg:readonly': enT('settings.feishuScopeGroupAtMsg'),
+  'im:message:readonly': enT('settings.feishuScopeMessageRead'),
+  'im:chat:readonly': enT('settings.feishuScopeChatRead'),
+  'contact:user.base:readonly': enT('settings.feishuScopeUserBase'),
+  'application:application:self_manage': enT('settings.feishuScopeAppSelfManage'),
 };
 
 /** What the alerts switch says. Off by default. */
-export const ALERTS_IN_FEISHU_HINT =
-  'Off by default. On, approvals, finished and failed sessions, owner items and other alerts are sent to you as cards in Feishu. '
-  + 'Off, Orbit sends no alert cards there; you can still chat with the bot.';
+export const ALERTS_IN_FEISHU_HINT = enT('settings.feishuAlertsHint');
 
 /** §6.4: what the detail switch says, off (the default) and on. Feishu keeps whatever a card carries. */
-export const MESSAGE_DETAIL_HINT =
-  "On by default: alerts carry tool inputs, recaps, failure reasons, the agent's messages and questions, and owner item text, "
-  + "and all of it is stored on Feishu's servers. "
-  + "Off, they carry only the session or project title, the kind of event and a tool's name.";
+export const MESSAGE_DETAIL_HINT = enT('settings.feishuMessageDetailHint');
 
 /** §7.2, decision 1: what the approvals switch says. "Always allow" stays in Orbit either way. */
-export const APPROVALS_IN_FEISHU_HINT =
-  "On, a tool approval's card has Allow once and Deny, answered by you only. "
-  + '"Always allow", questions, and Orbit\'s own confirmation cards are answered in Orbit. Off, cards only open Orbit.';
+export const APPROVALS_IN_FEISHU_HINT = enT('settings.feishuApprovalsHint');
 
 /** §15.2: what the Show Orbit in Feishu switch says (board 01-hide-orbit ①). On by default. */
-export const SHOW_ORBIT_HINT =
-  'Off, cards have no Open in Orbit button and the bot sends nobody a link to Orbit. '
-  + 'Alert cards, when sent, can still be answered there; open Orbit yourself for anything else.';
+export const SHOW_ORBIT_HINT = enT('settings.feishuShowOrbitHint');
 
 /** §7.3: what the default workspace is for. */
-export const DEFAULT_WORKSPACE_HINT =
-  'A new direct message to the bot starts a session here. With none chosen, the bot asks you to choose one in Feishu.';
+export const DEFAULT_WORKSPACE_HINT = enT('settings.feishuDefaultWorkspaceHint');
 
-export const NOT_ALLOWED_NOTICE = 'An administrator has turned off Feishu bots on this Orbit server.';
+export const NOT_ALLOWED_NOTICE = enT('settings.feishuNotAllowedNotice');
 /** Said when the saved secret no longer decrypts (§4.1): the app stays, but Orbit cannot act as it until the secret is entered again. */
-export const SECRET_UNREADABLE_NOTICE =
-  'The saved App Secret can no longer be decrypted, usually because PROVIDER_SECRET_KEY changed on this server. '
-  + 'Orbit cannot reach Feishu as this app until you enter the App Secret again.';
+export const SECRET_UNREADABLE_NOTICE = enT('settings.feishuSecretUnreadableNotice');
 /** §3.2: an app's events go to one of its long connections at random, so it serves one consumer. */
-export const ONE_CONSUMER_NOTE =
-  "Use this app for Orbit alone. Feishu hands each of an app's events to one of its long connections at random, "
-  + 'so another tool or another Orbit server connected to the same app would take some of them.';
+export const ONE_CONSUMER_NOTE = enT('settings.feishuOneConsumerNote');
 
 /** A name to type into the developer console exactly as written, with a button that copies it. */
 function CopyName({ name, onCopy }: { name: string; onCopy: (name: string) => void }) {
+  const { t } = useLocale();
   return (
     <span className="feishu-copy">
       <code>{name}</code>
-      <Button size="small" aria-label={`Copy ${name}`} onClick={() => onCopy(name)}>
-        Copy
+      <Button size="small" aria-label={t('settings.feishuCopyNameAria', { name })} onClick={() => onCopy(name)}>
+        {t('settings.accessTokensCopy')}
       </Button>
     </span>
   );
 }
 
 /** How many Orbit servers hold the app's long connection now (§4.4): each server connects every app on its own. */
-export function connectionText(app: FeishuAppSettings): string {
-  if (!app.enabled) return 'Off';
-  if (app.connectedReplicas === 0) return 'Not connected';
-  return app.connectedReplicas === 1 ? 'Connected on 1 Orbit server' : `Connected on ${app.connectedReplicas} Orbit servers`;
+export function connectionText(app: FeishuAppSettings, t?: TranslateFn): string {
+  const tr = pickT(t);
+  if (!app.enabled) return tr('common.off');
+  if (app.connectedReplicas === 0) return tr('settings.feishuConnNotConnected');
+  return tr('settings.feishuConnReplicas', { count: app.connectedReplicas });
 }
 
 /** The app as it stands: its platform and App ID, whether its secret is saved, its switch, and its removal. */
 function AppSummary({
   app, allowed, onReplace,
 }: { app: FeishuAppSettings; allowed: boolean; onReplace: () => void }) {
+  const { t, resolved } = useLocale();
   const qc = useQueryClient();
   const message = useToast();
   const switchId = useId();
@@ -148,62 +162,66 @@ function AppSummary({
   const change = useMutation({
     mutationFn: (body: FeishuAppChange) => api<FeishuIntegration>('/integrations/feishu', { method: 'PATCH', body }),
     onSuccess: (integration) => qc.setQueryData(feishuIntegrationQuery().queryKey, integration),
-    onError: (e: Error) => message.error("Couldn't change the app", e.message),
+    onError: (e: Error) => message.error(t('settings.feishuChangeAppFailed'), e.message),
   });
   const remove = useMutation({
     mutationFn: () => api<FeishuIntegration>('/integrations/feishu', { method: 'DELETE' }),
     onSuccess: (integration) => {
       qc.setQueryData(feishuIntegrationQuery().queryKey, integration);
-      message.success('Feishu app removed');
+      message.success(t('settings.feishuAppRemoved'));
     },
-    onError: (e: Error) => message.error("Couldn't remove the app", e.message),
+    onError: (e: Error) => message.error(t('settings.feishuRemoveAppFailed'), e.message),
   });
   const badge = app.secretUnreadable
-    ? <Badge tone="warning">Needs its App Secret</Badge>
+    ? <Badge tone="warning">{t('settings.feishuBadgeNeedsSecret')}</Badge>
     : !app.enabled
-      ? <Badge>Off</Badge>
-      : <Badge tone="success">Saved</Badge>;
+      ? <Badge>{t('common.off')}</Badge>
+      : <Badge tone="success">{t('settings.feishuBadgeSaved')}</Badge>;
   return (
-    <section className="orbit-card feishu-card" aria-label="Your app">
+    <section className="orbit-card feishu-card" aria-label={t('settings.feishuYourApp')}>
       <div className="orbit-card-head">
-        <h2 className="orbit-card-title">Your app</h2>
+        <h2 className="orbit-card-title">{t('settings.feishuYourApp')}</h2>
         {badge}
       </div>
       <div className="orbit-card-body feishu-fields">
-        {app.secretUnreadable && <div className="admin-signin-warning" role="alert">{SECRET_UNREADABLE_NOTICE}</div>}
+        {app.secretUnreadable && <div className="admin-signin-warning" role="alert">{t('settings.feishuSecretUnreadableNotice')}</div>}
         {app.lastError && (
-          <Alert type="error" title="Feishu reported a problem with this app" description={app.lastError} />
+          <Alert type="error" title={t('settings.feishuAppProblemTitle')} description={app.lastError} />
         )}
         <dl className="feishu-facts">
-          <dt>Platform</dt>
+          <dt>{t('settings.feishuPlatformLabel')}</dt>
           <dd>
-            {FEISHU_PLATFORM_NAMES[app.platform]} <span className="feishu-hint">({hostOf(app.platform)})</span>
+            {platformLabel(app.platform, t)} <span className="feishu-hint">({hostOf(app.platform)})</span>
           </dd>
-          <dt>App ID</dt>
+          <dt>{t('settings.feishuAppIdLabel')}</dt>
           <dd>
             <code className="feishu-app-id">{app.appId}</code>
           </dd>
-          <dt>App Secret</dt>
+          <dt>{t('settings.feishuAppSecretLabel')}</dt>
           <dd className="feishu-hint">
-            {app.secretUnreadable ? 'Saved, but no longer readable' : 'Saved. It is never shown again.'}
+            {app.secretUnreadable ? t('settings.feishuSecretUnreadableState') : t('settings.feishuSecretSavedState')}
           </dd>
-          <dt>Connection</dt>
-          <dd>{connectionText(app)}</dd>
+          <dt>{t('settings.feishuConnectionLabel')}</dt>
+          <dd>{connectionText(app, t)}</dd>
           {app.botName && (
             <>
-              <dt>Bot</dt>
+              <dt>{t('settings.feishuBotLabel')}</dt>
               <dd>{app.botName}</dd>
             </>
           )}
-          <dt>Last event</dt>
-          <dd className="feishu-hint">{app.lastEventAt ? new Date(app.lastEventAt).toLocaleString() : 'None received yet'}</dd>
+          <dt>{t('settings.feishuLastEventLabel')}</dt>
+          <dd className="feishu-hint">
+            {app.lastEventAt
+              ? formatUiDate(new Date(app.lastEventAt), resolved, { dateStyle: 'medium', timeStyle: 'short' })
+              : t('settings.feishuNoEventsYet')}
+          </dd>
         </dl>
         <div className="admin-signin-row">
           <div>
             <div className="admin-signin-label" id={switchId}>
-              Use this app
+              {t('settings.feishuUseThisApp')}
             </div>
-            <div className="admin-signin-hint">Off, Orbit keeps the app but neither connects it nor sends anything through it.</div>
+            <div className="admin-signin-hint">{t('settings.feishuUseThisAppHint')}</div>
           </div>
           <Switch
             aria-labelledby={switchId}
@@ -215,9 +233,9 @@ function AppSummary({
         <div className="admin-signin-row">
           <div>
             <div className="admin-signin-label" id={alertsId}>
-              Send alerts to Feishu
+              {t('settings.feishuSendAlerts')}
             </div>
-            <div className="admin-signin-hint">{ALERTS_IN_FEISHU_HINT}</div>
+            <div className="admin-signin-hint">{t('settings.feishuAlertsHint')}</div>
           </div>
           <Switch
             aria-labelledby={alertsId}
@@ -232,9 +250,9 @@ function AppSummary({
             <div className="admin-signin-row">
               <div>
                 <div className="admin-signin-label" id={detailId}>
-                  Include details in alerts
+                  {t('settings.feishuIncludeDetails')}
                 </div>
-                <div className="admin-signin-hint">{MESSAGE_DETAIL_HINT}</div>
+                <div className="admin-signin-hint">{t('settings.feishuMessageDetailHint')}</div>
               </div>
               <Switch
                 aria-labelledby={detailId}
@@ -246,9 +264,9 @@ function AppSummary({
             <div className="admin-signin-row">
               <div>
                 <div className="admin-signin-label" id={approvalsId}>
-                  Answer approvals in Feishu
+                  {t('settings.feishuAnswerApprovals')}
                 </div>
-                <div className="admin-signin-hint">{APPROVALS_IN_FEISHU_HINT}</div>
+                <div className="admin-signin-hint">{t('settings.feishuApprovalsHint')}</div>
               </div>
               <Switch
                 aria-labelledby={approvalsId}
@@ -262,9 +280,9 @@ function AppSummary({
         <div className="admin-signin-row">
           <div>
             <div className="admin-signin-label" id={showOrbitId}>
-              Show Orbit in Feishu
+              {t('settings.feishuShowOrbit')}
             </div>
-            <div className="admin-signin-hint">{SHOW_ORBIT_HINT}</div>
+            <div className="admin-signin-hint">{t('settings.feishuShowOrbitHint')}</div>
           </div>
           <Switch
             aria-labelledby={showOrbitId}
@@ -276,16 +294,16 @@ function AppSummary({
         <div className="admin-signin-row">
           <div>
             <div className="admin-signin-label" id={workspaceId}>
-              Default workspace
+              {t('settings.feishuDefaultWorkspace')}
             </div>
-            <div className="admin-signin-hint">{DEFAULT_WORKSPACE_HINT}</div>
+            <div className="admin-signin-hint">{t('settings.feishuDefaultWorkspaceHint')}</div>
           </div>
           <Select
             aria-labelledby={workspaceId}
             style={{ minWidth: 200 }}
-            placeholder="None"
+            placeholder={t('common.none')}
             clearable
-            clearLabel="No default workspace"
+            clearLabel={t('settings.feishuNoDefaultWorkspace')}
             loading={workspaces.isPending || (change.isPending && change.variables?.defaultWorkspaceId !== undefined)}
             value={app.defaultWorkspaceId}
             onValueChange={(defaultWorkspaceId) => change.mutate({ defaultWorkspaceId })}
@@ -294,17 +312,17 @@ function AppSummary({
         </div>
         <div className="feishu-actions">
           <Button onClick={onReplace} disabled={!allowed}>
-            Replace credentials
+            {t('settings.feishuReplaceCredentials')}
           </Button>
           <Popconfirm
-            title="Remove this Feishu app from Orbit?"
-            description="Orbit forgets its App ID and App Secret. The app itself stays in your Feishu developer console."
-            confirmText="Remove app"
+            title={t('settings.feishuRemoveAppTitle')}
+            description={t('settings.feishuRemoveAppDescription')}
+            confirmText={t('settings.feishuRemoveApp')}
             danger
             onConfirm={() => remove.mutateAsync()}
             trigger={
               <Button danger loading={remove.isPending}>
-                Remove app
+                {t('settings.feishuRemoveApp')}
               </Button>
             }
           />
@@ -314,14 +332,12 @@ function AppSummary({
   );
 }
 
-export const CONNECT_ACCOUNT = 'Connect your Feishu account';
-export const OPEN_BOT = 'Open the bot in Feishu';
-export const SEND_TEST = 'Send me a test message';
-export const DISCONNECT_OWNER = 'Disconnect';
+export const CONNECT_ACCOUNT = enT('settings.feishuConnectAccount');
+export const OPEN_BOT = enT('settings.feishuOpenBot');
+export const SEND_TEST = enT('settings.feishuSendTest');
+export const DISCONNECT_OWNER = enT('settings.githubDisconnect');
 /** §5.1: what the owner's identity is for, and who can take it. */
-export const OWNER_HINT =
-  'Orbit sends your alerts to this Feishu account, and only takes direct messages and card answers from it. '
-  + 'Whoever sends the bot a code you generate here becomes the owner, so keep the code to yourself.';
+export const OWNER_HINT = enT('settings.feishuOwnerHint');
 
 /**
  * Who the app's owner is (docs/feishu-bot-design.md §5): the Feishu account Orbit sends alerts to. Connect your Feishu
@@ -330,6 +346,7 @@ export const OWNER_HINT =
  * Disconnect clears it; the app stays connected. Send me a test message checks the whole way to the owner's chat.
  */
 function OwnerSection({ app }: { app: FeishuAppSettings }) {
+  const { t, segments, resolved } = useLocale();
   const qc = useQueryClient();
   const message = useToast();
   const [code, setCode] = useState<FeishuConnectCode | null>(null);
@@ -345,73 +362,75 @@ function OwnerSection({ app }: { app: FeishuAppSettings }) {
       setOwnerAtCode(owner);
       setCode(answer);
     },
-    onError: (e: Error) => message.error("Couldn't generate a code", e.message),
+    onError: (e: Error) => message.error(t('settings.feishuGenerateCodeFailed'), e.message),
   });
   const disconnect = useMutation({
     mutationFn: () => api<FeishuIntegration>('/integrations/feishu/owner', { method: 'DELETE' }),
     onSuccess: (integration) => {
       qc.setQueryData(feishuIntegrationQuery().queryKey, integration);
       setCode(null);
-      message.success('Feishu account disconnected', 'Orbit stops sending alerts to Feishu until you connect an account again.');
+      message.success(t('settings.feishuOwnerDisconnected'), t('settings.feishuOwnerDisconnectedDetail'));
     },
-    onError: (e: Error) => message.error("Couldn't disconnect", e.message),
+    onError: (e: Error) => message.error(t('settings.feishuDisconnectFailed'), e.message),
   });
   const test = useMutation({
     mutationFn: () => api<FeishuTestMessageResult>('/integrations/feishu/test', { method: 'POST' }),
-    onSuccess: () => message.success('Test message sent', 'Look for it in your direct messages with the bot.'),
-    onError: (e: Error) => message.error("Couldn't send the test message", e.message),
+    onSuccess: () => message.success(t('settings.feishuTestSent'), t('settings.feishuTestSentDetail')),
+    onError: (e: Error) => message.error(t('settings.feishuTestFailed'), e.message),
   });
   const copy = async (text: string) => {
-    if (await copyText(text)) message.success('Code copied');
-    else message.error("Couldn't copy the code", 'Select it and copy it by hand.');
+    if (await copyText(text)) message.success(t('settings.feishuCodeCopied'));
+    else message.error(t('settings.feishuCopyCodeFailed'), t('settings.feishuCopyByHand'));
   };
   return (
-    <section className="orbit-card feishu-card" aria-label="Your Feishu account">
+    <section className="orbit-card feishu-card" aria-label={t('settings.feishuYourFeishuAccount')}>
       <div className="orbit-card-head">
-        <h2 className="orbit-card-title">Your Feishu account</h2>
-        {owner ? <Badge tone="success">Connected</Badge> : <Badge>Not connected</Badge>}
+        <h2 className="orbit-card-title">{t('settings.feishuYourFeishuAccount')}</h2>
+        {owner ? <Badge tone="success">{t('settings.githubBadgeConnected')}</Badge> : <Badge>{t('settings.feishuNotConnected')}</Badge>}
       </div>
       <div className="orbit-card-body feishu-fields">
         <p className="feishu-owner-state">
           {owner ? (
-            <>
-              Connected as <strong className="feishu-owner-name">{app.ownerName ?? 'a Feishu user whose name Orbit could not read'}</strong>.
-            </>
+            renderSegments(
+              segments('settings.feishuConnectedAs', { name: app.ownerName ?? t('settings.feishuUnknownOwnerName') }),
+              [(children) => <strong className="feishu-owner-name">{children}</strong>],
+            )
           ) : (
-            'No Feishu account is connected yet, so Orbit has nobody to send alerts to.'
+            t('settings.feishuNoOwnerYet')
           )}
         </p>
         {owner && !app.ownerName && (
           <Alert
             type="warning"
-            title="Orbit could not read your name from Feishu"
-            description="Grant contact:user.base:readonly in your app's Permissions & Scopes and publish a new version, then reconnect your account."
+            title={t('settings.feishuOwnerNameMissingTitle')}
+            description={t('settings.feishuOwnerNameMissingDesc')}
             action={
               <Button
                 size="small"
                 onClick={() => void copy(feishuOwnerNameFixPrompt(feishuOrigin(), app))}
               >
-                Copy fix prompt
+                {t('settings.feishuCopyFixPrompt')}
               </Button>
             }
           />
         )}
-        <p className="feishu-hint">{OWNER_HINT}</p>
+        <p className="feishu-hint">{t('settings.feishuOwnerHint')}</p>
         {shown && (
-          <div className="feishu-code" aria-label="Your code">
+          <div className="feishu-code" aria-label={t('settings.feishuYourCodeAria')}>
             <div className="feishu-code-row">
               <code className="feishu-code-value">{shown.code}</code>
               <Button size="small" onClick={() => void copy(shown.code)}>
-                Copy
+                {t('settings.accessTokensCopy')}
               </Button>
             </div>
             <p className="feishu-hint">
-              Send this code to the bot in a direct message, not in a group. It works once, until{' '}
-              {new Date(shown.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.
+              {t('settings.feishuSendCodeHint', {
+                time: formatUiTime(new Date(shown.expiresAt), resolved, { hour: '2-digit', minute: '2-digit' }),
+              })}
             </p>
             <div>
               <LinkButton variant="primary" href={shown.applink} target="_blank" rel="noreferrer">
-                {OPEN_BOT}
+                {t('settings.feishuOpenBot')}
               </LinkButton>
             </div>
           </div>
@@ -419,28 +438,30 @@ function OwnerSection({ app }: { app: FeishuAppSettings }) {
         <div className="feishu-actions">
           {owner && (
             <Popconfirm
-              title="Disconnect your Feishu account?"
-              description="Orbit stops sending alerts to Feishu. The app stays connected, and you can connect an account again with a new code."
-              confirmText={DISCONNECT_OWNER}
+              title={t('settings.feishuDisconnectOwnerTitle')}
+              description={t('settings.feishuDisconnectOwnerDesc')}
+              confirmText={t('settings.githubDisconnect')}
               danger
               onConfirm={() => disconnect.mutateAsync()}
               trigger={
                 <Button danger loading={disconnect.isPending}>
-                  {DISCONNECT_OWNER}
+                  {t('settings.githubDisconnect')}
                 </Button>
               }
             />
           )}
           {/* The span takes the pointer while the button is disabled, so the reason still shows. */}
-          <Tooltip content={owner ? undefined : 'Connect your Feishu account first'}>
+          <Tooltip content={owner ? undefined : t('settings.feishuConnectAccountFirst')}>
             <span style={{ display: 'inline-flex' }}>
               <Button disabled={!owner} loading={test.isPending} onClick={() => test.mutate()}>
-                {SEND_TEST}
+                {t('settings.feishuSendTest')}
               </Button>
             </span>
           </Tooltip>
           <Button variant={owner ? 'default' : 'primary'} loading={generate.isPending} onClick={() => generate.mutate()}>
-            {owner ? (shown ? 'Generate another code' : 'Connect a different account') : shown ? 'Generate another code' : CONNECT_ACCOUNT}
+            {owner
+              ? (shown ? t('settings.feishuGenerateAnotherCode') : t('settings.feishuConnectDifferentAccount'))
+              : shown ? t('settings.feishuGenerateAnotherCode') : t('settings.feishuConnectAccount')}
           </Button>
         </div>
       </div>
@@ -448,29 +469,21 @@ function OwnerSection({ app }: { app: FeishuAppSettings }) {
   );
 }
 
+const ACCESS_CHOICE_KEYS = [
+  { value: 'OWNER_ONLY' as FeishuAccessMode, labelKey: 'settings.feishuAccessOwnerOnly', hintKey: 'settings.feishuAccessOwnerOnlyHint' },
+  { value: 'AVAILABILITY_SCOPE' as FeishuAccessMode, labelKey: 'settings.feishuAccessAvailability', hintKey: 'settings.feishuAccessAvailabilityHint' },
+] as const;
+
 /** §14.1: the two answers to "Who can use the bot", each with what it means. */
-export const ACCESS_CHOICES: ReadonlyArray<{ value: FeishuAccessMode; label: string; hint: string }> = [
-  {
-    value: 'OWNER_ONLY',
-    label: 'Only you',
-    hint: 'Direct messages from anyone else are refused, and a group works only once you connect it.',
-  },
-  {
-    value: 'AVAILABILITY_SCOPE',
-    label: 'Everyone the app is available to in Feishu',
-    hint: "Feishu's availability decides who. They can message the bot directly, or @mention it in any group inside your "
-      + 'organization that it is in. No group needs connecting.',
-  },
-];
-export const OPEN_TO_OTHERS = 'Open to others';
+export const ACCESS_CHOICES: ReadonlyArray<{ value: FeishuAccessMode; label: string; hint: string }> =
+  ACCESS_CHOICE_KEYS.map((c) => ({ value: c.value, label: enT(c.labelKey), hint: enT(c.hintKey) }));
+export const OPEN_TO_OTHERS = enT('settings.feishuOpenToOthers');
 /** §14.5: what opening the bot means, under the consequence's title. */
-export const OPEN_ACCESS_CONSEQUENCE =
-  "Approvals and agents' questions come to you in Feishu, never to the person who asked. They get each turn's final "
-  + 'reply only: no tool output, files or Orbit links.';
-export const OPEN_ACCESS_AVAILABILITY = "Who can use the app is set in Feishu's developer console, under the app's availability.";
-export const ACCESS_OWNER_CHANNEL_NOTE = 'Only you, signed in to Orbit, can change this. An access token cannot.';
-export const openAccessConsequence = (runner: string, mode: string) =>
-  `Anyone the app is available to in Feishu can make agents act on ${runner} in ${modeLabel(mode)} mode.`;
+export const OPEN_ACCESS_CONSEQUENCE = enT('settings.feishuOpenAccessConsequence');
+export const OPEN_ACCESS_AVAILABILITY = enT('settings.feishuOpenAccessAvailability');
+export const ACCESS_OWNER_CHANNEL_NOTE = enT('settings.feishuAccessOwnerChannelNote');
+export const openAccessConsequence = (runner: string, mode: string, t?: TranslateFn) =>
+  pickT(t)('settings.feishuOpenAccessConsequenceTitle', { runner, mode: modeLabel(mode, t) });
 
 type AccessDraft = Omit<FeishuAccessSettings, 'maxRunningPerPerson' | 'sessionsPerDayPerPerson' | 'maxRunningTotal' | 'sessionsPerDayTotal'> & {
   maxRunningPerPerson: number | null;
@@ -486,6 +499,7 @@ const LIMIT_KEYS = ['maxRunningPerPerson', 'sessionsPerDayPerPerson', 'maxRunnin
  * PUT /integrations/feishu/access, an owner-channel route: the signed-in owner only, never an access token.
  */
 function AccessSection({ app }: { app: FeishuAppSettings }) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const message = useToast();
   const managedRunnerId = useManagedRunnerId();
@@ -496,6 +510,7 @@ function AccessSection({ app }: { app: FeishuAppSettings }) {
   const live = ((workspaces.data ?? []) as WorkspaceRow[]).filter((w) => !w.deletedAt && w.enabled !== false);
   const workspace = live.find((w) => w.id === draft.workspaceId);
   const open = draft.mode === 'AVAILABILITY_SCOPE';
+  const groupModes = getFeishuGroupModes(t);
   const save = useMutation({
     mutationFn: (body: FeishuAccessChange) => api<FeishuIntegration>('/integrations/feishu/access', { method: 'PUT', body }),
     onSuccess: (integration) => {
@@ -503,7 +518,7 @@ function AccessSection({ app }: { app: FeishuAppSettings }) {
       if (integration.app) setDraft(integration.app.access);
       void qc.invalidateQueries({ queryKey: ['integrations', 'feishu', 'chats'] });
       message.success(
-        integration.app?.access.mode === 'AVAILABILITY_SCOPE' ? 'The bot is open to others' : 'Only you can use the bot now',
+        integration.app?.access.mode === 'AVAILABILITY_SCOPE' ? t('settings.feishuBotOpenToast') : t('settings.feishuBotOwnerOnlyToast'),
       );
     },
   });
@@ -545,9 +560,9 @@ function AccessSection({ app }: { app: FeishuAppSettings }) {
     <form className="orbit-card feishu-card" onSubmit={submit} aria-labelledby={ids.title}>
       <div className="orbit-card-head">
         <h2 className="orbit-card-title" id={ids.title}>
-          Who can use the bot
+          {t('settings.feishuWhoCanUseBot')}
         </h2>
-        {saved.mode === 'AVAILABILITY_SCOPE' && <Badge tone="warning">{OPEN_TO_OTHERS}</Badge>}
+        {saved.mode === 'AVAILABILITY_SCOPE' && <Badge tone="warning">{t('settings.feishuOpenToOthers')}</Badge>}
       </div>
       <div className="orbit-card-body feishu-fields">
         <RadioGroup<FeishuAccessMode>
@@ -556,89 +571,89 @@ function AccessSection({ app }: { app: FeishuAppSettings }) {
           value={draft.mode}
           onValueChange={(mode) => edit({ mode })}
         >
-          {ACCESS_CHOICES.map((choice) => (
+          {ACCESS_CHOICE_KEYS.map((choice) => (
             <Radio key={choice.value} value={choice.value}>
-              <span className="admin-signin-choice">{choice.label}</span>
-              <span className="admin-signin-hint">{choice.hint}</span>
+              <span className="admin-signin-choice">{t(choice.labelKey)}</span>
+              <span className="admin-signin-hint">{t(choice.hintKey)}</span>
             </Radio>
           ))}
         </RadioGroup>
         {open && (
-          <div className="feishu-open" role="group" aria-label="Sessions other people start">
-            <div className="admin-signin-label">Sessions other people start</div>
+          <div className="feishu-open" role="group" aria-label={t('settings.feishuSessionsOthersStart')}>
+            <div className="admin-signin-label">{t('settings.feishuSessionsOthersStart')}</div>
             <div className="admin-signin-row">
               <div>
                 <div className="admin-signin-label" id={ids.workspace}>
-                  Workspace
+                  {t('settings.feishuWorkspaceLabel')}
                 </div>
-                <div className="admin-signin-hint">A workspace of its own, with nothing sensitive in its folder, is safest.</div>
+                <div className="admin-signin-hint">{t('settings.feishuWorkspaceSafeHint')}</div>
               </div>
               <Select
                 aria-labelledby={ids.workspace}
                 style={{ minWidth: 220 }}
-                placeholder="Choose a workspace"
+                placeholder={t('settings.feishuChooseWorkspace')}
                 loading={workspaces.isPending}
                 value={draft.workspaceId}
-                options={live.map((w) => ({ value: w.id, label: `${w.name} · ${runnerName(w, managedRunnerId)}` }))}
+                options={live.map((w) => ({ value: w.id, label: `${w.name} · ${runnerName(w, managedRunnerId, t)}` }))}
                 onValueChange={(workspaceId) => edit({ workspaceId })}
               />
             </div>
             <div className="admin-signin-row">
               <div>
                 <div className="admin-signin-label" id={ids.permission}>
-                  Permission mode
+                  {t('settings.feishuPermissionModeLabel')}
                 </div>
-                <div className="admin-signin-hint">{FEISHU_GROUP_MODES.find((m) => m.value === draft.permissionMode)?.hint}</div>
+                <div className="admin-signin-hint">{groupModes.find((m) => m.value === draft.permissionMode)?.hint}</div>
               </div>
               <Select
                 aria-labelledby={ids.permission}
                 style={{ minWidth: 220 }}
                 value={draft.permissionMode}
-                options={FEISHU_GROUP_MODES.map((m) => ({ value: m.value, label: m.label }))}
+                options={groupModes.map((m) => ({ value: m.value, label: m.label }))}
                 onValueChange={(permissionMode) => permissionMode && edit({ permissionMode })}
               />
             </div>
             <div>
               <div className="admin-signin-label" id={ids.limits}>
-                Limits
+                {t('settings.feishuLimitsLabel')}
               </div>
-              <div className="admin-signin-hint">A message past a limit starts nothing; the bot says why.</div>
+              <div className="admin-signin-hint">{t('settings.feishuLimitsHint')}</div>
               <div className="feishu-open-limits" role="group" aria-labelledby={ids.limits}>
-                <span>Each person</span>
+                <span>{t('settings.feishuEachPerson')}</span>
                 <span className="feishu-open-limit">
-                  {limit('maxRunningPerPerson', 'Each person at a time', FEISHU_CHAT_MAX_CONCURRENT_LIMIT)} at a time
-                  {limit('sessionsPerDayPerPerson', 'Each person a day', FEISHU_CHAT_SESSIONS_PER_DAY_LIMIT)} a day
+                  {limit('maxRunningPerPerson', t('settings.feishuEachPersonAtATime'), FEISHU_CHAT_MAX_CONCURRENT_LIMIT)} {t('settings.feishuAtATime')}
+                  {limit('sessionsPerDayPerPerson', t('settings.feishuEachPersonADay'), FEISHU_CHAT_SESSIONS_PER_DAY_LIMIT)} {t('settings.feishuADay')}
                 </span>
-                <span>Everyone together</span>
+                <span>{t('settings.feishuEveryoneTogether')}</span>
                 <span className="feishu-open-limit">
-                  {limit('maxRunningTotal', 'Everyone together at a time', FEISHU_CHAT_MAX_CONCURRENT_LIMIT)} at a time
-                  {limit('sessionsPerDayTotal', 'Everyone together a day', FEISHU_CHAT_SESSIONS_PER_DAY_LIMIT)} a day
+                  {limit('maxRunningTotal', t('settings.feishuEveryoneAtATime'), FEISHU_CHAT_MAX_CONCURRENT_LIMIT)} {t('settings.feishuAtATime')}
+                  {limit('sessionsPerDayTotal', t('settings.feishuEveryoneADay'), FEISHU_CHAT_SESSIONS_PER_DAY_LIMIT)} {t('settings.feishuADay')}
                 </span>
               </div>
             </div>
             <Alert
               type="warning"
               className="feishu-consequence"
-              title={openAccessConsequence(runnerName(workspace, managedRunnerId), draft.permissionMode)}
+              title={openAccessConsequence(runnerName(workspace, managedRunnerId, t), draft.permissionMode, t)}
               description={
                 <>
-                  {OPEN_ACCESS_CONSEQUENCE} {OPEN_ACCESS_AVAILABILITY}{' '}
+                  {t('settings.feishuOpenAccessConsequence')} {t('settings.feishuOpenAccessAvailability')}{' '}
                   <a href={`${consoleOf(app.platform)}/${encodeURIComponent(app.appId)}`} target="_blank" rel="noreferrer">
-                    Open the developer console ↗
+                    {t('settings.feishuOpenDevConsole')}
                   </a>
                 </>
               }
             />
           </div>
         )}
-        {save.isError && <Alert type="error" title="Couldn't save who can use the bot" description={save.error.message} />}
+        {save.isError && <Alert type="error" title={t('settings.feishuSaveAccessFailed')} description={save.error.message} />}
         <div className="feishu-actions">
-          <span className="feishu-hint feishu-access-note">{ACCESS_OWNER_CHANNEL_NOTE}</span>
+          <span className="feishu-hint feishu-access-note">{t('settings.feishuAccessOwnerChannelNote')}</span>
           <Button onClick={() => edit(saved)} disabled={!changed || save.isPending}>
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button variant="primary" type="submit" disabled={!ready} loading={save.isPending}>
-            Save
+            {t('common.save')}
           </Button>
         </div>
       </div>
@@ -647,47 +662,65 @@ function AccessSection({ app }: { app: FeishuAppSettings }) {
 }
 
 /** Why a connected group is off, in a sentence. */
-const OFF_REASON: Readonly<Record<string, string>> = {
-  BOT_REMOVED: 'The bot was removed from the group. Add it back and send "@bot connect" there to connect it again.',
-  OWNER: 'Switched off: mentions in the group start nothing.',
+const offReasonText = (reason: string, t?: TranslateFn): string | undefined => {
+  const tr = pickT(t);
+  if (reason === 'BOT_REMOVED') return tr('settings.feishuOffReasonBotRemoved');
+  if (reason === 'OWNER') return tr('settings.feishuOffReasonOwner');
+  return undefined;
 };
 
-export const OWN_SETTINGS = 'Own settings';
-export const USES_SETTINGS_ABOVE = 'Uses the settings above';
+export const OWN_SETTINGS = enT('settings.feishuOwnSettings');
+export const USES_SETTINGS_ABOVE = enT('settings.feishuUsesSettingsAbove');
 /** An OPEN_ACCESS group switched off by the owner (§14.2): the bot answers a mention there with a sentence. */
-export const OPEN_GROUP_OFF = 'Switched off: a mention here starts nothing, and the bot says so.';
+export const OPEN_GROUP_OFF = enT('settings.feishuOpenGroupOff');
 /** An OPEN_ACCESS group while only the owner can use the bot (§14.2): it answers as an unconnected group. */
-export const OPEN_GROUP_IDLE = 'Not in use while only you can use the bot.';
+export const OPEN_GROUP_IDLE = enT('settings.feishuOpenGroupIdle');
 
 /** Who first used a group that uses the settings above, when, and how many sessions it started today (§14.2). */
-export function firstUseText(route: Pick<FeishuChatRoute, 'firstUsedByName' | 'firstUsedAt' | 'sessionsToday'>, now = new Date()): string {
+export function firstUseText(
+  route: Pick<FeishuChatRoute, 'firstUsedByName' | 'firstUsedAt' | 'sessionsToday'>,
+  now = new Date(),
+  t?: TranslateFn,
+  locale?: UiLanguage,
+): string {
+  const tr = pickT(t);
+  const loc = pickLocale(locale);
   const at = route.firstUsedAt ? new Date(route.firstUsedAt) : null;
-  const time = at?.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  const when = !at ? '' : at.toDateString() === now.toDateString() ? ` today at ${time}` : ` on ${at.toLocaleDateString()} at ${time}`;
-  const today = route.sessionsToday === 1 ? '1 session today' : `${route.sessionsToday} sessions today`;
-  return `First used by ${route.firstUsedByName ?? 'someone Feishu did not name'}${when} · ${today}`;
+  const time = at ? formatUiTime(at, loc, { hour: '2-digit', minute: '2-digit' }) : '';
+  const when = !at
+    ? ''
+    : at.toDateString() === now.toDateString()
+      ? tr('settings.feishuFirstUseTodayAt', { time })
+      : tr('settings.feishuFirstUseOnDateAt', { date: formatUiDate(at, loc, { dateStyle: 'short' }), time });
+  const today = tr('settings.feishuSessionsToday', { count: route.sessionsToday });
+  return tr('settings.feishuFirstUsedBy', {
+    who: route.firstUsedByName ?? tr('settings.feishuFirstUseUnknown'),
+    when,
+    today,
+  });
 }
 
 /** One group that uses the settings above: who used it first, today's sessions, and its own switch. No removal: it comes back with the next mention. */
 function OpenGroupRow({ route, open }: { route: FeishuChatRoute; open: boolean }) {
+  const { t, resolved } = useLocale();
   const qc = useQueryClient();
   const message = useToast();
   const switchId = useId();
   const change = useMutation({
     mutationFn: (body: FeishuChatChange) => api<FeishuChatRoute>(`/integrations/feishu/chats/${route.id}`, { method: 'PATCH', body }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['integrations', 'feishu', 'chats'] }),
-    onError: (e: Error) => message.error("Couldn't change the group", e.message),
+    onError: (e: Error) => message.error(t('settings.feishuChangeGroupFailed'), e.message),
   });
-  const name = route.chatName ?? 'Unnamed group';
+  const name = route.chatName ?? t('settings.feishuUnnamedGroup');
   const state = !route.enabled
-    ? route.disabledReason === 'BOT_REMOVED' ? OFF_REASON.BOT_REMOVED : OPEN_GROUP_OFF
-    : open ? firstUseText(route) : OPEN_GROUP_IDLE;
+    ? route.disabledReason === 'BOT_REMOVED' ? offReasonText('BOT_REMOVED', t) : t('settings.feishuOpenGroupOff')
+    : open ? firstUseText(route, new Date(), t, resolved) : t('settings.feishuOpenGroupIdle');
   return (
     <li className="feishu-group" aria-label={name}>
       <div className="admin-signin-row">
         <div>
           <div className="admin-signin-label">
-            <span id={switchId}>{name}</span> <Badge tone="info">{USES_SETTINGS_ABOVE}</Badge>
+            <span id={switchId}>{name}</span> <Badge tone="info">{t('settings.feishuUsesSettingsAbove')}</Badge>
           </div>
           <div className="admin-signin-hint">{state}</div>
         </div>
@@ -707,6 +740,7 @@ function OpenGroupRow({ route, open }: { route: FeishuChatRoute; open: boolean }
 
 /** One connected group: where its sessions open and how, with its switch and its removal. */
 function GroupRow({ route, workspaceName }: { route: FeishuChatRoute; workspaceName: string }) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const message = useToast();
   const switchId = useId();
@@ -714,34 +748,39 @@ function GroupRow({ route, workspaceName }: { route: FeishuChatRoute; workspaceN
   const change = useMutation({
     mutationFn: (body: FeishuChatChange) => api<FeishuChatRoute>(`/integrations/feishu/chats/${route.id}`, { method: 'PATCH', body }),
     onSuccess: () => void refresh(),
-    onError: (e: Error) => message.error("Couldn't change the group", e.message),
+    onError: (e: Error) => message.error(t('settings.feishuChangeGroupFailed'), e.message),
   });
   const remove = useMutation({
     mutationFn: () => api<{ removed: true }>(`/integrations/feishu/chats/${route.id}`, { method: 'DELETE' }),
     onSuccess: () => {
       void refresh();
-      message.success('Group removed');
+      message.success(t('settings.feishuGroupRemoved'));
     },
-    onError: (e: Error) => message.error("Couldn't remove the group", e.message),
+    onError: (e: Error) => message.error(t('settings.feishuRemoveGroupFailed'), e.message),
   });
-  const name = route.chatName ?? 'Unnamed group';
+  const name = route.chatName ?? t('settings.feishuUnnamedGroup');
   const who = route.allowedOpenIds.length === 0
-    ? 'Everyone in the group'
-    : `${route.allowedOpenIds.length} ${route.allowedOpenIds.length === 1 ? 'person' : 'people'} and you`;
+    ? t('settings.feishuEveryoneInGroup')
+    : t('settings.feishuPeopleAndYou', { count: route.allowedOpenIds.length });
   return (
     <li className="feishu-group" aria-label={name}>
       <div className="admin-signin-row">
         <div>
           <div className="admin-signin-label">
-            <span id={switchId}>{name}</span> <Badge tone="success">{OWN_SETTINGS}</Badge>
+            <span id={switchId}>{name}</span> <Badge tone="success">{t('settings.feishuOwnSettings')}</Badge>
           </div>
           <div className="admin-signin-hint">
-            {workspaceName} · {modeLabel(route.permissionMode)} mode · {who} · up to {route.maxConcurrentSessions} at a time,{' '}
-            {route.sessionsPerDay} a day
+            {t('settings.feishuGroupSummary', {
+              workspace: workspaceName,
+              mode: modeLabel(route.permissionMode, t),
+              who,
+              concurrent: String(route.maxConcurrentSessions),
+              perDay: String(route.sessionsPerDay),
+            })}
           </div>
           {!route.enabled && route.disabledReason && (
             <div className="admin-signin-hint">
-              {OFF_REASON[route.disabledReason]}
+              {offReasonText(route.disabledReason, t)}
               {route.disabledReason === 'BOT_REMOVED' && (
                 <>
                   {' '}
@@ -750,11 +789,11 @@ function GroupRow({ route, workspaceName }: { route: FeishuChatRoute; workspaceN
                     className="runner-link feishu-inline-fix"
                     onClick={() => {
                       void copyText(feishuGroupRemovedFixPrompt(feishuOrigin(), name)).then((ok) => {
-                        if (ok) message.success('Copied fix prompt');
+                        if (ok) message.success(t('settings.feishuCopiedFixPrompt'));
                       });
                     }}
                   >
-                    Copy fix prompt
+                    {t('settings.feishuCopyFixPrompt')}
                   </button>
                 </>
               )}
@@ -770,14 +809,14 @@ function GroupRow({ route, workspaceName }: { route: FeishuChatRoute; workspaceN
             onCheckedChange={(enabled) => change.mutate({ enabled })}
           />
           <Popconfirm
-            title={`Remove ${name} from Orbit?`}
-            description="Mentions in the group start nothing until it is connected again. Sessions it already started stay."
-            confirmText="Remove group"
+            title={t('settings.feishuRemoveGroupTitle', { name })}
+            description={t('settings.feishuRemoveGroupDesc')}
+            confirmText={t('settings.feishuRemoveGroup')}
             danger
             onConfirm={() => remove.mutateAsync()}
             trigger={
               <Button size="small" danger loading={remove.isPending}>
-                Remove
+                {t('settings.poolRemove')}
               </Button>
             }
           />
@@ -788,33 +827,29 @@ function GroupRow({ route, workspaceName }: { route: FeishuChatRoute; workspaceN
 }
 
 /** What the Groups card says, by who can use the bot (§8.1, §14.2). */
-export const GROUPS_HINT_OWNER_ONLY =
-  'To connect a group, add the bot to it and send "@bot connect" there. The bot answers with a link to choose the '
-  + 'workspace, the permission mode and who can start sessions. Only groups inside your organization can be connected.';
-export const GROUPS_HINT_OPEN =
-  'Everyone the app is available to can use the bot in any group inside your organization that it is in, with the '
-  + 'settings above. To give a group its own workspace, mode or people, send "@bot connect" there. Groups with people '
-  + 'from other organizations are never served.';
+export const GROUPS_HINT_OWNER_ONLY = enT('settings.feishuGroupsHintOwnerOnly');
+export const GROUPS_HINT_OPEN = enT('settings.feishuGroupsHintOpen');
 
 /**
  * §8.1, §14.2: the groups connected to Orbit — a group is connected from Feishu, the owner sends `@bot connect` in it —
  * and, once the bot is open to others, the groups that used it with the settings above, each with its own switch.
  */
 function GroupsSection({ open }: { open: boolean }) {
+  const { t } = useLocale();
   const chats = useQuery(feishuChatsQuery());
   const workspaces = useQuery(workspacesQuery());
-  const nameOf = (id: string) => ((workspaces.data ?? []) as Array<{ id: string; name: string }>).find((w) => w.id === id)?.name ?? 'A workspace';
+  const nameOf = (id: string) => ((workspaces.data ?? []) as Array<{ id: string; name: string }>).find((w) => w.id === id)?.name ?? t('settings.feishuAWorkspace');
   return (
-    <section className="orbit-card feishu-card" aria-label="Groups">
+    <section className="orbit-card feishu-card" aria-label={t('settings.feishuGroupsTitle')}>
       <div className="orbit-card-head">
-        <h2 className="orbit-card-title">Groups</h2>
+        <h2 className="orbit-card-title">{t('settings.feishuGroupsTitle')}</h2>
       </div>
       <div className="orbit-card-body feishu-fields">
-        <p className="feishu-hint">{open ? GROUPS_HINT_OPEN : GROUPS_HINT_OWNER_ONLY}</p>
+        <p className="feishu-hint">{open ? t('settings.feishuGroupsHintOpen') : t('settings.feishuGroupsHintOwnerOnly')}</p>
         {chats.isPending && <Spinner />}
-        {chats.isError && <Alert type="error" title="Couldn't load the groups" description={chats.error.message} />}
+        {chats.isError && <Alert type="error" title={t('settings.feishuLoadGroupsFailed')} description={chats.error.message} />}
         {chats.isSuccess && chats.data.routes.length === 0 && (
-          <p className="feishu-hint">{open ? 'No group has used the bot yet.' : 'No groups are connected.'}</p>
+          <p className="feishu-hint">{open ? t('settings.feishuNoGroupUsedYet') : t('settings.feishuNoGroupsConnected')}</p>
         )}
         {chats.isSuccess && chats.data.routes.length > 0 && (
           <ul className="feishu-groups">
@@ -833,6 +868,7 @@ function GroupsSection({ open }: { open: boolean }) {
 function CredentialsForm({
   app, allowed, onDone,
 }: { app: FeishuAppSettings | null; allowed: boolean; onDone?: () => void }) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const message = useToast();
   const [platform, setPlatform] = useState<FeishuPlatform>(app?.platform ?? 'FEISHU');
@@ -844,7 +880,7 @@ function CredentialsForm({
     onSuccess: (integration) => {
       qc.setQueryData(feishuIntegrationQuery().queryKey, integration);
       setSecret('');
-      message.success('Feishu app saved', 'Feishu accepted the App ID and App Secret.');
+      message.success(t('settings.feishuAppSaved'), t('settings.feishuAppSavedDetail'));
       onDone?.();
     },
   });
@@ -862,13 +898,13 @@ function CredentialsForm({
     <form className="orbit-card feishu-card" onSubmit={submit} aria-labelledby={ids.title}>
       <div className="orbit-card-head">
         <h2 className="orbit-card-title" id={ids.title}>
-          {app ? 'Replace credentials' : 'Connect your app'}
+          {app ? t('settings.feishuReplaceCredentials') : t('settings.feishuConnectYourApp')}
         </h2>
       </div>
       <div className="orbit-card-body feishu-fields">
         <div className="admin-signin-field">
           <div className="admin-signin-label" id={ids.platform}>
-            Platform
+            {t('settings.feishuPlatformLabel')}
           </div>
           <RadioGroup<FeishuPlatform>
             aria-labelledby={ids.platform}
@@ -879,7 +915,7 @@ function CredentialsForm({
           >
             {FEISHU_PLATFORMS.map((value) => (
               <Radio key={value} value={value}>
-                <span className="admin-signin-choice">{FEISHU_PLATFORM_NAMES[value]}</span>
+                <span className="admin-signin-choice">{platformLabel(value, t)}</span>
                 <span className="admin-signin-hint">{hostOf(value)}</span>
               </Radio>
             ))}
@@ -887,7 +923,7 @@ function CredentialsForm({
         </div>
         <div className="admin-signin-field">
           <label className="admin-signin-label" htmlFor={ids.appId}>
-            App ID
+            {t('settings.feishuAppIdLabel')}
           </label>
           <Input
             id={ids.appId}
@@ -901,33 +937,33 @@ function CredentialsForm({
         </div>
         <div className="admin-signin-field">
           <label className="admin-signin-label" htmlFor={ids.secret}>
-            App Secret
+            {t('settings.feishuAppSecretLabel')}
           </label>
           <Input
             id={ids.secret}
             type="password"
             value={secret}
-            placeholder={app ? 'Enter the App Secret again' : 'Paste the App Secret'}
+            placeholder={app ? t('settings.feishuSecretReenterPlaceholder') : t('settings.feishuSecretPastePlaceholder')}
             autoComplete="new-password"
             spellCheck={false}
             disabled={!allowed}
             onChange={(e) => edit(() => setSecret(e.target.value))}
           />
           <div className="admin-signin-hint">
-            Orbit asks Feishu whether these credentials work before saving them, keeps the secret encrypted, and never shows it again.
+            {t('settings.feishuSecretVerifyHint')}
           </div>
         </div>
         {save.isError && (
-          <Alert type="error" title="Couldn't save the app" description={save.error.message} className="feishu-save-error" />
+          <Alert type="error" title={t('settings.feishuSaveAppFailed')} description={save.error.message} className="feishu-save-error" />
         )}
         <div className="feishu-actions">
           {onDone && (
             <Button onClick={onDone} disabled={save.isPending}>
-              Cancel
+              {t('common.cancel')}
             </Button>
           )}
           <Button variant="primary" type="submit" disabled={!ready} loading={save.isPending}>
-            {app ? 'Save' : 'Connect'}
+            {app ? t('common.save') : t('settings.githubConnect')}
           </Button>
         </div>
       </div>
@@ -937,59 +973,52 @@ function CredentialsForm({
 
 /** §4.2: what to do in Feishu's developer console, in the order that works. */
 function SetupSteps() {
+  const { t, segments } = useLocale();
   const message = useToast();
   const copy = async (name: string) => {
-    if (await copyText(name)) message.success(`Copied ${name}`);
-    else message.error(`Couldn't copy ${name}`, 'Select it and copy it by hand.');
+    if (await copyText(name)) message.success(t('settings.feishuCopiedName', { name }));
+    else message.error(t('settings.feishuCopyNameFailed', { name }), t('settings.feishuCopyByHand'));
   };
   return (
-    <section className="orbit-card feishu-card" aria-label="Set up the app in Feishu">
+    <section className="orbit-card feishu-card" aria-label={t('settings.feishuSetupStepsTitle')}>
       <div className="orbit-card-head">
-        <h2 className="orbit-card-title">Set up the app in Feishu</h2>
+        <h2 className="orbit-card-title">{t('settings.feishuSetupStepsTitle')}</h2>
       </div>
       <div className="orbit-card-body">
         <ol className="feishu-steps">
           <li>
-            <div className="admin-signin-label">Create a custom app</div>
+            <div className="admin-signin-label">{t('settings.feishuStep1Title')}</div>
             <p>
-              In the developer console of{' '}
-              <a href={consoleOf('FEISHU')} target="_blank" rel="noreferrer">
-                Feishu
-              </a>{' '}
-              or{' '}
-              <a href={consoleOf('LARK')} target="_blank" rel="noreferrer">
-                Lark
-              </a>
-              , create a custom app for your organization and add the Bot feature to it. In a company workspace,
-              publishing an app usually needs an administrator&apos;s approval.
+              {renderSegments(segments('settings.feishuStep1Body'), [
+                (children) => <a href={consoleOf('FEISHU')} target="_blank" rel="noreferrer">{children}</a>,
+                (children) => <a href={consoleOf('LARK')} target="_blank" rel="noreferrer">{children}</a>,
+              ])}
             </p>
           </li>
           <li>
-            <div className="admin-signin-label">Grant it these permissions</div>
+            <div className="admin-signin-label">{t('settings.feishuStep2Title')}</div>
             <ul className="feishu-names">
               {FEISHU_APP_SCOPES.map((scope) => (
                 <li key={scope}>
                   <CopyName name={scope} onCopy={(n) => void copy(n)} />
-                  <span className="feishu-hint">{FEISHU_SCOPE_PURPOSES[scope]}</span>
+                  <span className="feishu-hint">{t(FEISHU_SCOPE_PURPOSE_KEYS[scope])}</span>
                 </li>
               ))}
             </ul>
             <p className="feishu-hint">
-              Don&apos;t grant reading every message in a group: only messages that @mention the bot reach Orbit.
+              {t('settings.feishuStep2Note')}
             </p>
           </li>
           <li>
-            <div className="admin-signin-label">Enter its App ID and App Secret in Orbit first</div>
+            <div className="admin-signin-label">{t('settings.feishuStep3Title')}</div>
             <p>
-              Copy them from the app&apos;s credentials page into the form on this page and save, then wait until Orbit
-              shows the app as connected.
+              {t('settings.feishuStep3Body')}
             </p>
           </li>
           <li>
-            <div className="admin-signin-label">Switch to the long connection</div>
+            <div className="admin-signin-label">{t('settings.feishuStep4Title')}</div>
             <p>
-              Back in the console, set both events and callbacks to be received through the long connection
-              (persistent connection), then subscribe to these events:
+              {t('settings.feishuStep4Body')}
             </p>
             <ul className="feishu-names">
               {FEISHU_APP_EVENTS.map((event) => (
@@ -998,7 +1027,7 @@ function SetupSteps() {
                 </li>
               ))}
             </ul>
-            <p>and to this callback:</p>
+            <p>{t('settings.feishuStep4CallbackIntro')}</p>
             <ul className="feishu-names">
               {FEISHU_APP_CALLBACKS.map((callback) => (
                 <li key={callback}>
@@ -1007,19 +1036,17 @@ function SetupSteps() {
               ))}
             </ul>
             <p className="feishu-hint">
-              The console only saves the long connection once Orbit is connected to the app, which is why the
-              credentials go into Orbit first.
+              {t('settings.feishuStep4Note')}
             </p>
           </li>
           <li>
-            <div className="admin-signin-label">Publish it</div>
+            <div className="admin-signin-label">{t('settings.feishuStep5Title')}</div>
             <p>
-              Set who can use the app (at least you, and the members of any group you will use it in) and publish a
-              version.
+              {t('settings.feishuStep5Body')}
             </p>
           </li>
         </ol>
-        <p className="feishu-hint">{ONE_CONSUMER_NOTE}</p>
+        <p className="feishu-hint">{t('settings.feishuOneConsumerNote')}</p>
       </div>
     </section>
   );
@@ -1032,6 +1059,7 @@ function SetupSteps() {
  * the console accepts the long connection only once Orbit holds the credentials.
  */
 export function FeishuIntegrationPage() {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -1074,12 +1102,12 @@ export function FeishuIntegrationPage() {
   if (integration.isError) {
     return (
       <div className="settings-page feishu-page">
-        <SettingsHeader title="Feishu" />
+        <SettingsHeader title={t('settings.pageFeishu')} />
         <Alert
           type="error"
-          title="Couldn't load your Feishu settings"
+          title={t('settings.feishuLoadFailed')}
           description={integration.error.message}
-          action={<Button size="small" onClick={() => void integration.refetch()}>Retry</Button>}
+          action={<Button size="small" onClick={() => void integration.refetch()}>{t('common.retry')}</Button>}
         />
       </div>
     );
@@ -1089,14 +1117,14 @@ export function FeishuIntegrationPage() {
   return (
     <div className="settings-page feishu-page">
       <SettingsHeader
-        title="Feishu"
-        description="Connect a Feishu or Lark app of your own to Orbit as its bot. Orbit reaches Feishu over a long connection it opens itself, so this server needs no public address."
+        title={t('settings.pageFeishu')}
+        description={t('settings.feishuPageDescription')}
       />
       {!allowed && (
         <Alert
           type="warning"
-          title={NOT_ALLOWED_NOTICE}
-          description={app ? 'Your app stays saved, but Orbit does not connect it.' : 'You can connect an app once it is turned back on.'}
+          title={t('settings.feishuNotAllowedNotice')}
+          description={app ? t('settings.feishuNotAllowedWithApp') : t('settings.feishuNotAllowedNoApp')}
           className="feishu-not-allowed"
         />
       )}

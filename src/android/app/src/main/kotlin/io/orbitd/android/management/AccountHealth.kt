@@ -8,6 +8,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Settings
+import io.orbitd.android.i18n.LocalOrbitL10n
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -47,19 +51,22 @@ internal data class AccountHealthBlock(
         fun forLogin(blocks: List<AccountHealthBlock>, poolId: String, account: String) =
             blocks.firstOrNull { it.poolId == poolId && it.account == account && it.scopeModel.isEmpty() }
 
-        private fun clock(ms: Long, zone: ZoneId, pattern: String) = DateTimeFormatter.ofPattern(pattern, Locale.US).withZone(zone).format(Instant.ofEpochMilli(ms))
+        private fun clock(ms: Long, zone: ZoneId, pattern: String, l10n: OrbitL10n) = DateTimeFormatter
+            .ofPattern(pattern, Locale.forLanguageTag(l10n.language.tag)).withZone(zone).format(Instant.ofEpochMilli(ms))
 
         /**
          * The row's line: `Needs action · Cursor said "Add a payment method to continue" · since Nov 22, 17:19 · tried again at 21:19`;
          * the breaker's guess `Not used for now · failed to start 2 runs · since … · tried again at …` (web `AccountHealthBlockLine`).
          */
-        fun text(block: AccountHealthBlock, zone: ZoneId = ZoneId.systemDefault()): String {
-            val product = block.engine?.let { PRODUCT[it] } ?: "The provider"
+        fun text(block: AccountHealthBlock, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String {
+            val product = block.engine?.let { PRODUCT[it] } ?: l10n.t(Settings.accountHealthTheProvider)
             val lead = block.line?.takeIf { it.isNotBlank() } ?: if (block.classified)
-                block.said?.let { "Needs action · $product said \"$it\"" } ?: "Needs action · $product refused this account"
-            else "Not used for now · failed to start ${block.trips + 1} runs"
-            val since = isoMs(block.since)?.let { "since ${clock(it, zone, "MMM d, HH:mm")}" }
-            val next = if (block.trialRunning) "trying it now" else isoMs(block.nextTrialAt)?.let { "tried again at ${clock(it, zone, "HH:mm")}" }
+                block.said?.let { l10n.t(Settings.accountHealthNeedsActionSaid, mapOf("product" to product, "said" to it)) }
+                    ?: l10n.t(Settings.accountHealthNeedsActionRefused, mapOf("product" to product))
+            else l10n.t(Settings.accountHealthNotUsedFailedRuns, mapOf("count" to block.trips + 1))
+            val day = if (l10n.language == UiLanguage.EN) "MMM d" else l10n.t(Settings.machineSetupDateSameYearPattern)
+            val since = isoMs(block.since)?.let { l10n.t(Settings.accountHealthSince, mapOf("since" to clock(it, zone, "$day, HH:mm", l10n))) }
+            val next = if (block.trialRunning) l10n.t(Settings.accountHealthTryingNow) else isoMs(block.nextTrialAt)?.let { l10n.t(Settings.accountHealthTriedAgainAt, mapOf("time" to clock(it, zone, "HH:mm", l10n))) }
             return listOfNotNull(lead, since, next).joinToString(" · ")
         }
     }
@@ -94,22 +101,23 @@ internal fun AccountHealthLoginLine(api: ManagementApi, poolId: String, memberId
 
 @Composable
 internal fun AccountHealthBlockLine(block: AccountHealthBlock, check: suspend () -> Unit, onChecked: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val scope = rememberCoroutineScope()
     var pressing by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxWidth().testTag("account-health"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(AccountHealthBlock.text(block), Modifier.weight(1f).testTag("account-health:line"),
+            Text(AccountHealthBlock.text(block, l10n = l10n), Modifier.weight(1f).testTag("account-health:line"),
                 style = MaterialTheme.typography.labelMedium.let { if (block.classified) it.copy(fontWeight = FontWeight.SemiBold) else it },
                 color = if (block.classified) Ink.amber else Ink.muted)
             OutlinedButton(enabled = !pressing, modifier = Modifier.testTag("account-health:check"), onClick = {
                 pressing = true; failure = null
                 scope.launch {
                     // A row already cleared answers 404: nothing to clear, not an error to show.
-                    runCatching { check() }.onFailure { if (!it.toString().contains("404")) failure = "Couldn't check again" }
+                    runCatching { check() }.onFailure { if (!it.toString().contains("404")) failure = l10n.t(Settings.accountHealthCheckFailed) }
                     pressing = false; onChecked()
                 }
-            }) { Text("Check again") }
+            }) { Text(l10n.t(Settings.claudeRegionCheckAgain)) }
         }
         failure?.let { Text(it, Modifier.testTag("account-health:error"), style = MaterialTheme.typography.labelMedium, color = Ink.red) }
     }

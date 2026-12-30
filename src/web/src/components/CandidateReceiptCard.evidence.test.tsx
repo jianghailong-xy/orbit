@@ -231,9 +231,9 @@ describe('4 · long step summaries do not stretch evidence tiles', () => {
     const tileRule = /\.candidate-evidence-tile\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
     expect(tileRule).toMatch(/min-width:\s*0/);
 
-    const previewCss = readFileSync(resolve(import.meta.dirname, 'ui/ImagePreview.css'), 'utf8');
-    const previewCaptionRule = /\.orbit-image-preview-captioned\s+\.orbit-image-preview-caption\s*\{([^}]*)\}/.exec(previewCss)?.[1] ?? '';
-    expect(previewCaptionRule).toMatch(/max-height:/);
-    expect(previewCaptionRule).toMatch(/overflow-y:\s*auto/);
+    // The viewer names the picture, and keeps the summary to a line of its own (ImagePreview.test.tsx opens it in full).
+    await act(async () => host.querySelector<HTMLButtonElement>('.candidate-evidence-tile')!.click());
+    expect(document.querySelector('.orbit-image-preview-name')?.textContent).toBe('ipad-home.png');
+    expect(document.querySelector('.orbit-image-preview-report-line')?.textContent).toBe(longReport);
   });
 });

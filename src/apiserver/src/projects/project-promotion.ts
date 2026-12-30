@@ -116,6 +116,15 @@ export const PROMOTION_NOT_READY = 'PROMOTION_NOT_READY';
 /** The refusal code for a request that is not the account owner's own (§3.4 M-F3). */
 export const PROMOTION_OWNER_ONLY = 'PROMOTION_OWNER_ONLY';
 
+/** Who is asking at a promotion's doors. */
+export interface PromotionPrincipal {
+  /** The account the credential authenticates. */
+  userId: string;
+  /** The person it is, who in a team is not the account. */
+  actorId?: string;
+  actingSessionId?: string | null;
+}
+
 /**
  * Why this caller may not decide a promotion, or null for the account owner in the app.
  *
@@ -125,7 +134,7 @@ export const PROMOTION_OWNER_ONLY = 'PROMOTION_OWNER_ONLY';
  */
 export function promotionPrincipalRefusal(
   ownerId: string,
-  principal: { userId: string; actingSessionId?: string | null },
+  principal: PromotionPrincipal,
 ): string | null {
   const session = principal.actingSessionId?.trim() ? principal.actingSessionId.trim() : null;
   if (session) {

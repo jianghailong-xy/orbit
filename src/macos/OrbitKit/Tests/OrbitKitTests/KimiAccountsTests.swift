@@ -152,17 +152,17 @@ final class KimiAccountsTests: XCTestCase {
     /// month drawn once, as its total (the owner's call on 02-ios ①), its coding share never a row.
     func testEachAccountShowsItsOwnThreeWindows() throws {
         let machine = try hpc()
-        let own = RunnerPageFormat.accountWindows(machine, engine: "kimi", account: "default")
+        let own = RunnerPageFormat.accountWindows(machine, engine: "kimi", account: "default", now: now)
         XCTAssertEqual(own.map(\.label), ["5h limit", "Weekly limit", "Monthly limit"])
         XCTAssertEqual(own.map(\.key), ["fiveHour", "sevenDay", "month"])
         XCTAssertEqual(own.map(\.percent), [12, 34, 8])
         XCTAssertFalse(own.contains { $0.remaining }, "Kimi says what is used, as Claude and Codex do")
-        let theirs = RunnerPageFormat.accountWindows(machine, engine: "kimi", account: work)
+        let theirs = RunnerPageFormat.accountWindows(machine, engine: "kimi", account: work, now: now)
         XCTAssertEqual(theirs.map(\.percent), [91, 61, 22])
         XCTAssertEqual(theirs.map(\.nearLimit), [true, false, false], "Work's 5 hours turn amber")
         XCTAssertEqual(RunnerPageFormat.resetsLine(theirs[2], now: now, timeZone: TimeZone(identifier: "Asia/Shanghai")!),
                        "Resets Thu, Oct 29 at 3:12 PM")
-        XCTAssertEqual(RunnerPageFormat.accountWindows(machine, engine: "kimi", account: "gone"), [])
+        XCTAssertEqual(RunnerPageFormat.accountWindows(machine, engine: "kimi", account: "gone", now: now), [])
         // Claude's windows keep Claude's words.
         let claude = PlanUsageSnapshot(provider: "claude", fiveHour: PlanUsageWindow(utilization: 1),
                                        sevenDay: PlanUsageWindow(utilization: 2), month: PlanUsageWindow(utilization: 3))

@@ -78,12 +78,7 @@ test('every owner open-item resolution door calls scheduleBadgeSync(ownerId)', (
     {
       name: 'declineDoneRequest',
       start: '  async declineDoneRequest(',
-      end: '  async returnToCoordinator(',
-    },
-    {
-      name: 'returnToCoordinator',
-      start: '  async returnToCoordinator(',
-      end: '  async handOver(',
+      end: '  async declineProjectDone(',
     },
     {
       name: 'resolveOpenItem',

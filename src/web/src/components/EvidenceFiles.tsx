@@ -7,46 +7,25 @@ import {
   type MouseEvent as ReactMouseEvent,
   type RefObject,
 } from 'react';
-import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import {
   CheckCircleFilled,
   CloseCircleFilled,
   DownloadOutlined,
-  PushpinFilled,
-  PushpinOutlined,
   RightOutlined,
 } from '@ant-design/icons';
-import { fetchAttachmentObjectUrl, setAttachmentPinned } from '../api';
+import { fetchAttachmentObjectUrl } from '../api';
 import {
-  EVIDENCE_FILES_HEADING,
-  EVIDENCE_FILES_LOADING,
-  EVIDENCE_FILES_SHOW_MORE,
-  EVIDENCE_FILES_TITLE,
-  EVIDENCE_FILES_UNREAD,
-  EVIDENCE_FILE_DOWNLOAD,
-  EVIDENCE_FILE_DOWNLOAD_FAILED,
-  EVIDENCE_FILE_EXPIRED,
-  EVIDENCE_FILE_PIN,
-  EVIDENCE_FILE_PINNED,
-  EVIDENCE_FILE_PIN_FAILED,
-  EVIDENCE_FILE_UNPIN,
-  EVIDENCE_FILE_UNPIN_FAILED,
-  EVIDENCE_REPORT_FAILED,
   EVIDENCE_REPORT_NAMES_SHOWN,
-  EVIDENCE_REPORT_SKIPPED,
   evidenceExpiryDate,
-  evidenceFileCanPin,
   evidenceFileDownloadName,
   evidenceFileFacts,
   evidenceFileGroups,
   evidenceFileIsGone,
-  evidenceFileIsPinned,
-  evidenceFileKeep,
   evidenceFileKind,
   evidenceFileName,
   evidenceFilePosition,
   evidenceFileSaveName,
-  evidenceFileWithPin,
   evidenceFilesAllGone,
   evidenceFilesCount,
   evidenceFilesHeadline,
@@ -65,10 +44,11 @@ import {
   type EvidenceFile,
   type EvidenceFileCitation,
   type EvidenceFileList,
-  type EvidenceFilePage,
   type EvidenceTestReport,
 } from '../lib/evidenceFiles';
-import { evidenceFilesKey, evidenceFilesQuery } from '../lib/queries';
+import { evidenceFilesQuery } from '../lib/queries';
+import { useLocale } from '../lib/locale';
+import { dateLocales } from '../lib/timeWords';
 import { useToast } from '../lib/toast';
 import { useIsMobile } from '../lib/useMediaQuery';
 import { saveUserFile } from '../lib/userFile';
@@ -157,66 +137,24 @@ function useSeen(element: RefObject<Element | null>): boolean {
   return seen;
 }
 
-interface FilePins {
-  /** The files with a press on its way. */
-  pinning: ReadonlySet<string>;
-  press: (file: EvidenceFile) => void;
-}
-
-/**
- * A press of a file's pin, and what comes back of it. A file can be cited by several versions of its task, so the answer goes
- * into every list read of that task. Told the bytes have gone since the list was read, the file stops offering a pin.
- */
-function useFilePins(taskId: string): FilePins {
-  const qc = useQueryClient();
-  const toast = useToast();
-  const [pinning, setPinning] = useState<ReadonlySet<string>>(() => new Set());
-  const change = (id: string, update: (file: EvidenceFile) => EvidenceFile): void => {
-    qc.setQueriesData<InfiniteData<EvidenceFilePage>>({ queryKey: evidenceFilesKey(taskId) }, (read) => read && {
-      ...read,
-      pages: read.pages.map((page) => ({
-        ...page,
-        files: page.files.map((file) => (file.id === id ? update(file) : file)),
-      })),
-    });
-  };
-  const press = (file: EvidenceFile): void => {
-    const pin = !evidenceFileIsPinned(file);
-    setPinning((previous) => new Set(previous).add(file.id));
-    setAttachmentPinned(file.id, pin)
-      .then(
-        (answer) => change(file.id, (each) => evidenceFileWithPin(each, answer)),
-        (error: Error & { status?: number }) => {
-          if (error.status === 410) change(file.id, (each) => ({ ...each, pinnable: false }));
-          toast.error(pin ? EVIDENCE_FILE_PIN_FAILED : EVIDENCE_FILE_UNPIN_FAILED, error.message);
-        },
-      )
-      .finally(() => setPinning((previous) => {
-        const next = new Set(previous);
-        next.delete(file.id);
-        return next;
-      }));
-  };
-  return { pinning, press };
-}
-
 /** What fills a tile: the picture, the grey that takes its place once it has expired, or the file's kind. */
 function TileFace({ file, files }: { file: EvidenceFile; files: FileUrls }): JSX.Element {
+  const { t, resolved } = useLocale();
   if (evidenceFileIsGone(file)) {
     return (
       <span className="evidence-tile-expired">
-        {EVIDENCE_FILE_EXPIRED}
+        {t('projects.evidenceFileExpired')}
         {file.expiredAt === null ? null : (
           <>
             <br />
-            {evidenceExpiryDate(file.expiredAt)}
+            {evidenceExpiryDate(file.expiredAt, undefined, resolved)}
           </>
         )}
       </span>
     );
   }
   if (!isEvidencePicture(file) || files.failed.has(file.id)) {
-    return <span className="evidence-tile-kind">{evidenceFileKind(file)}</span>;
+    return <span className="evidence-tile-kind">{evidenceFileKind(file, t)}</span>;
   }
   const url = files.urls.get(file.id);
   return url
@@ -232,6 +170,7 @@ function ReportMark({ report, quiet }: { report: EvidenceTestReport; quiet: bool
 
 /** The report's line on the card, with the failed cases it can name. The page has the rest. */
 function ReportLine({ report, quiet }: { report: EvidenceTestReport; quiet: boolean }): JSX.Element {
+  const { t } = useLocale();
   const names = report.failedNames.slice(0, EVIDENCE_REPORT_NAMES_SHOWN);
   const rest = report.failed - names.length;
   return (
@@ -239,7 +178,7 @@ function ReportLine({ report, quiet }: { report: EvidenceTestReport; quiet: bool
       <ReportMark report={report} quiet={quiet} />
       <span className="evidence-report-text">
         <b>{evidenceReportFormat(report)}</b>
-        {` · ${evidenceReportCounts(report)}`}
+        {` · ${evidenceReportCounts(report, t)}`}
       </span>
       {names.map((name, k) => (
         <Tooltip key={k} content={name} truncatedOnly>
@@ -247,7 +186,7 @@ function ReportLine({ report, quiet }: { report: EvidenceTestReport; quiet: bool
         </Tooltip>
       ))}
       {names.length > 0 && rest > 0 ? (
-        <span className="evidence-report-name">{evidenceReportNamesMore(rest)}</span>
+        <span className="evidence-report-name">{evidenceReportNamesMore(rest, t)}</span>
       ) : null}
     </span>
   );
@@ -262,6 +201,7 @@ export function EvidenceFilesArea({ taskId, revision, citations }: {
   revision: string;
   citations: readonly EvidenceFileCitation[];
 }): JSX.Element {
+  const { t, resolved } = useLocale();
   const [open, setOpen] = useState(false);
   const read = useInfiniteQuery(evidenceFilesQuery(taskId, revision));
   const pages = read.data?.pages ?? [];
@@ -286,7 +226,7 @@ export function EvidenceFilesArea({ taskId, revision, citations }: {
         aria-expanded={open}
         onClick={() => setOpen(true)}
       >
-        <span className="evidence-files-head">{list ? evidenceFilesHeadline(list) : EVIDENCE_FILES_HEADING}</span>
+        <span className="evidence-files-head">{list ? evidenceFilesHeadline(list, undefined, t, resolved) : t('projects.evidenceFilesHeading')}</span>
         {list ? (
           <span className="evidence-files-row">
             {onCard.shown.map((file) => (
@@ -301,14 +241,13 @@ export function EvidenceFilesArea({ taskId, revision, citations }: {
             ) : null}
           </span>
         ) : (
-          <span className="evidence-files-quiet">{read.isError ? EVIDENCE_FILES_UNREAD : EVIDENCE_FILES_LOADING}</span>
+          <span className="evidence-files-quiet">{read.isError ? t('projects.evidenceFilesUnread') : t('projects.evidenceReading')}</span>
         )}
         {reports.map((report, k) => <ReportLine key={k} report={report} quiet={quiet} />)}
       </button>
       <EvidenceFilesSheet
         open={open}
         onClose={() => setOpen(false)}
-        taskId={taskId}
         revision={revision}
         list={list}
         unread={read.isError}
@@ -322,7 +261,6 @@ export function EvidenceFilesArea({ taskId, revision, citations }: {
 }
 
 interface EvidenceFilesPageProps {
-  taskId: string;
   revision: string;
   /** Null until the list is read. */
   list: EvidenceFileList | null;
@@ -339,16 +277,18 @@ function EvidenceFilesSheet({ open, onClose, ...page }: EvidenceFilesPageProps &
   open: boolean;
   onClose: () => void;
 }): JSX.Element {
+  const { t } = useLocale();
   const narrow = useIsMobile();
   // Drawn only while the sheet is (the overlay mounts nothing closed), so its pictures go with it.
   const body = <EvidenceFilesPage {...page} />;
   return narrow ? (
-    <Drawer open={open} onClose={onClose} title={EVIDENCE_FILES_TITLE} placement="bottom" height="92%"
+    <Drawer open={open} onClose={onClose} title={t('projects.evidenceFilesTitle')} placement="bottom" height="92%"
       className="evidence-files-sheet">
       {body}
     </Drawer>
   ) : (
-    <Dialog open={open} onClose={onClose} title={EVIDENCE_FILES_TITLE} width={720} className="evidence-files-dialog">
+    <Dialog open={open} onClose={onClose} title={t('projects.evidenceFilesTitle')} width="clamp(720px, 80vw, 1600px)"
+      className="evidence-files-dialog">
       {body}
     </Dialog>
   );
@@ -356,19 +296,20 @@ function EvidenceFilesSheet({ open, onClose, ...page }: EvidenceFilesPageProps &
 
 /** One report at the top of the page, opening into the cases it failed and skipped. */
 function ReportBlock({ report, quiet }: { report: EvidenceTestReport; quiet: boolean }): JSX.Element {
+  const { t } = useLocale();
   const [open, setOpen] = useState(false);
   const lists = [
-    { word: EVIDENCE_REPORT_FAILED, count: report.failed, names: report.failedNames },
-    { word: EVIDENCE_REPORT_SKIPPED, count: report.skipped, names: report.skippedNames },
+    { word: t('projects.evidenceReportFailed'), count: report.failed, names: report.failedNames },
+    { word: t('projects.evidenceReportSkipped'), count: report.skipped, names: report.skippedNames },
   ].filter((list) => list.count > 0);
   const head = (
     <>
       <ReportMark report={report} quiet={quiet} />
-      <span className="evidence-report-title">{evidenceReportTitle(report)}</span>
+      <span className="evidence-report-title">{evidenceReportTitle(report, t)}</span>
       {lists.length > 0 ? (
         <RightOutlined className={`evidence-report-caret${open ? ' is-open' : ''}`} aria-hidden />
       ) : null}
-      <span className="evidence-report-facts">{evidenceReportFacts(report)}</span>
+      <span className="evidence-report-facts">{evidenceReportFacts(report, t)}</span>
     </>
   );
   return (
@@ -388,7 +329,7 @@ function ReportBlock({ report, quiet }: { report: EvidenceTestReport; quiet: boo
           </ul>
           {/* The server keeps twenty names of each: the count is the whole of it. */}
           {count > names.length ? (
-            <div className="evidence-report-list-more">{evidenceReportNamesMore(count - names.length)}</div>
+            <div className="evidence-report-list-more">{evidenceReportNamesMore(count - names.length, t)}</div>
           ) : null}
         </div>
       )) : null}
@@ -396,38 +337,16 @@ function ReportBlock({ report, quiet }: { report: EvidenceTestReport; quiet: boo
   );
 }
 
-/** A file's pin on a tile. A tile holding one of these has no viewer to pin it from. */
-function PinButton({ file, pins }: { file: EvidenceFile; pins: FilePins }): JSX.Element {
-  const pinned = evidenceFileIsPinned(file);
-  const label = pinned ? EVIDENCE_FILE_UNPIN : EVIDENCE_FILE_PIN;
-  return (
-    <Tooltip content={label}>
-      <button
-        type="button"
-        className={`evidence-tile-pin${pinned ? ' is-pinned' : ''}`}
-        aria-label={label}
-        aria-pressed={pinned}
-        disabled={pins.pinning.has(file.id)}
-        onClick={() => pins.press(file)}
-      >
-        {pinned ? <PushpinFilled aria-hidden /> : <PushpinOutlined aria-hidden />}
-      </button>
-    </Tooltip>
-  );
-}
-
 /** A tile on the page. A picture opens the viewer and any other file with bytes is saved, because neither
  *  an SVG nor a page may be opened. An expired one does neither, and says what it was.
- *
- *  A picture is pinned from the viewer, so here it only says that it is. Everything else has no viewer: its
- *  pin is on the tile, as long as the server offers one. */
-function PageTile({ file, files, pins, onView, onSave }: {
+ */
+function PageTile({ file, files, onView, onSave }: {
   file: EvidenceFile;
   files: FileUrls;
-  pins: FilePins;
   onView: (file: EvidenceFile, event: ReactMouseEvent<HTMLElement>) => void;
   onSave: (file: EvidenceFile) => void;
 }): JSX.Element {
+  const { t } = useLocale();
   const tile = useRef<HTMLDivElement>(null);
   const seen = useSeen(tile);
   const { read } = files;
@@ -437,38 +356,28 @@ function PageTile({ file, files, pins, onView, onSave }: {
   }, [seen, picture, read, file.id]);
   const name = evidenceFileName(file);
   const face = <TileFace file={file} files={files} />;
-  const keep = evidenceFileKeep(file);
   return (
     <div ref={tile} className="evidence-page-tile">
       {evidenceFileIsGone(file) ? (
         <div className="evidence-tile">{face}</div>
       ) : (
-        <Tooltip content={picture ? name : evidenceFileDownloadName(name)}>
+        <Tooltip content={picture ? name : evidenceFileDownloadName(name, t)}>
           <button
             type="button"
             className="evidence-tile evidence-tile-press"
-            aria-label={picture ? name : evidenceFileDownloadName(name)}
+            aria-label={picture ? name : evidenceFileDownloadName(name, t)}
             onClick={(event) => (picture ? onView(file, event) : onSave(file))}
           >
             {face}
           </button>
         </Tooltip>
       )}
-      {picture ? null : evidenceFileCanPin(file) ? <PinButton file={file} pins={pins} /> : null}
-      {picture && evidenceFileIsPinned(file) ? (
-        <Tooltip content={EVIDENCE_FILE_PINNED} delay={TEXT_TOOLTIP_DELAY_MS}>
-          <span className="evidence-tile-pin is-pinned" role="img" aria-label={EVIDENCE_FILE_PINNED}>
-            <PushpinFilled aria-hidden />
-          </span>
-        </Tooltip>
-      ) : null}
       {picture ? null : (
         <div className="evidence-tile-caption">
           <Tooltip content={name} delay={TEXT_TOOLTIP_DELAY_MS}>
             <div className="evidence-tile-name">{evidenceFileSaveName(file)}</div>
           </Tooltip>
           <div className="evidence-tile-facts">{evidenceFileFacts(file)}</div>
-          {keep === null ? null : <div className="evidence-tile-facts">{keep}</div>}
         </div>
       )}
     </div>
@@ -483,17 +392,17 @@ function PageTile({ file, files, pins, onView, onSave }: {
  * Focus can rest on this page's popup, and a bare Enter there would otherwise reach the card it was
  * opened from and press `Confirm done`.
  */
-function EvidenceFilesPage({ taskId, revision, list, unread, reports, quiet, fetchingMore, onMore }: EvidenceFilesPageProps): JSX.Element {
+function EvidenceFilesPage({ revision, list, unread, reports, quiet, fetchingMore, onMore }: EvidenceFilesPageProps): JSX.Element {
+  const { t, resolved } = useLocale();
   const urls = useFileUrls();
   const toast = useToast();
-  const pins = useFilePins(taskId);
   const [viewing, setViewing] = useState<{ id: string; origin: { x: number; y: number } } | null>(null);
   const suspendKeys = useCallback(() => {
     refreshCardKeys();
-    // Told again once it is out of the document, which is what the cards read.
+    // Tell cards again after this element leaves the document.
     return () => queueMicrotask(refreshCardKeys);
   }, []);
-  const groups = evidenceFileGroups(list?.files ?? []);
+  const groups = evidenceFileGroups(list?.files ?? [], t);
   const pictures = groups
     .flatMap((group) => group.files)
     .filter((file) => isEvidencePicture(file) && !urls.failed.has(file.id));
@@ -502,7 +411,7 @@ function EvidenceFilesPage({ taskId, revision, list, unread, reports, quiet, fet
   const save = (file: EvidenceFile): void => {
     fetchAttachmentObjectUrl(file.id)
       .then((url) => saveUserFile(url, evidenceFileSaveName(file)))
-      .catch((error: Error) => toast.error(EVIDENCE_FILE_DOWNLOAD_FAILED, error.message));
+      .catch((error: Error) => toast.error(t('projects.evidenceFileDownloadFailed'), error.message));
   };
   const view = (file: EvidenceFile, event: ReactMouseEvent<HTMLElement>): void => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -511,12 +420,12 @@ function EvidenceFilesPage({ taskId, revision, list, unread, reports, quiet, fet
   return (
     <div ref={suspendKeys} className="review-card-content evidence-files-page" data-review-open="true">
       <div className="evidence-files-version">
-        <span>{evidenceRevisionLine(revision)}{list ? ` · ${decisionReceiptTime(list.submittedAt)}` : ''}</span>
-        {list ? <span>{evidenceFilesCount(list)}</span> : null}
+        <span>{evidenceRevisionLine(revision, t)}{list ? ` · ${decisionReceiptTime(list.submittedAt, undefined, dateLocales(resolved))}` : ''}</span>
+        {list ? <span>{evidenceFilesCount(list, t)}</span> : null}
       </div>
       {reports.map((report, k) => <ReportBlock key={k} report={report} quiet={quiet} />)}
       {list ? null : (
-        <div className="evidence-files-quiet">{unread ? EVIDENCE_FILES_UNREAD : EVIDENCE_FILES_LOADING}</div>
+        <div className="evidence-files-quiet">{unread ? t('projects.evidenceFilesUnread') : t('projects.evidenceReading')}</div>
       )}
       {groups.map((group) => (
         <section key={group.name} className="evidence-files-group">
@@ -525,15 +434,15 @@ function EvidenceFilesPage({ taskId, revision, list, unread, reports, quiet, fet
           </h3>
           <div className="evidence-files-grid">
             {group.files.map((file) => (
-              <PageTile key={file.id} file={file} files={urls} pins={pins} onView={view} onSave={save} />
+              <PageTile key={file.id} file={file} files={urls} onView={view} onSave={save} />
             ))}
           </div>
         </section>
       ))}
       {list?.nextOffset != null ? (
         <div className="evidence-files-showing">
-          <span>{evidenceFilesShowing(list.files.length, list.fileCount)}</span>
-          <Button size="small" loading={fetchingMore} onClick={onMore}>{EVIDENCE_FILES_SHOW_MORE}</Button>
+          <span>{evidenceFilesShowing(list.files.length, list.fileCount, t)}</span>
+          <Button size="small" loading={fetchingMore} onClick={onMore}>{t('projects.evidenceFilesShowMore')}</Button>
         </div>
       ) : null}
       {viewing && shown ? (
@@ -545,7 +454,6 @@ function EvidenceFilesPage({ taskId, revision, list, unread, reports, quiet, fet
           onView={(file) => setViewing({ ...viewing, id: file.id })}
           onClose={() => setViewing(null)}
           onSave={save}
-          pins={pins}
         />
       ) : null}
     </div>
@@ -569,7 +477,7 @@ function usePictureSize(file: EvidenceFile, url: string | undefined): { width: n
 }
 
 /** The viewer, paging the pictures in the order the page shows them, and reading ahead one either way. */
-function EvidenceFileViewer({ pictures, file, origin, urls, onView, onClose, onSave, pins }: {
+function EvidenceFileViewer({ pictures, file, origin, urls, onView, onClose, onSave }: {
   pictures: EvidenceFile[];
   file: EvidenceFile;
   origin: { x: number; y: number };
@@ -577,16 +485,14 @@ function EvidenceFileViewer({ pictures, file, origin, urls, onView, onClose, onS
   onView: (file: EvidenceFile) => void;
   onClose: () => void;
   onSave: (file: EvidenceFile) => void;
-  pins: FilePins;
 }): JSX.Element {
+  const { t } = useLocale();
   const { read } = urls;
   const current = pictures.indexOf(file);
   useEffect(() => {
     for (const each of pictures.slice(Math.max(0, current - 1), current + 2)) read(each.id);
   }, [pictures, current, read]);
   const size = usePictureSize(file, urls.urls.get(file.id));
-  const pinned = evidenceFileIsPinned(file);
-  const keep = evidenceFileKeep(file);
   return (
     <ImagePreview
       group
@@ -596,28 +502,20 @@ function EvidenceFileViewer({ pictures, file, origin, urls, onView, onClose, onS
       onCurrentChange={(index) => onView(pictures[index])}
       onClose={onClose}
       origin={origin}
-      position={evidenceFilePosition}
+      position={(position, total) => evidenceFilePosition(position, total, t)}
       caption={(
         <>
           <div className="evidence-viewer-path">{evidenceFileName(file)}</div>
           <div>{evidenceFileFacts(file, size)}</div>
-          {keep === null ? null : <div>{keep}</div>}
         </>
       )}
       actions={[
         {
           key: 'download',
-          label: EVIDENCE_FILE_DOWNLOAD,
+          label: t('projects.evidenceFileDownload'),
           icon: <DownloadOutlined aria-hidden />,
           onClick: () => onSave(file),
         },
-        ...(evidenceFileCanPin(file) ? [{
-          key: 'pin',
-          label: pinned ? EVIDENCE_FILE_UNPIN : EVIDENCE_FILE_PIN,
-          icon: pinned ? <PushpinFilled className="evidence-viewer-pinned" aria-hidden /> : <PushpinOutlined aria-hidden />,
-          disabled: pins.pinning.has(file.id),
-          onClick: () => pins.press(file),
-        }] : []),
       ]}
     />
   );

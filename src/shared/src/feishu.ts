@@ -113,6 +113,11 @@ export const FEISHU_OPEN_WORKSPACE_REQUIRED = 'FEISHU_OPEN_WORKSPACE_REQUIRED';
 export const FEISHU_OPEN_WORKSPACE_REQUIRED_MESSAGE =
   'Choose the workspace that sessions other people start open in before opening the bot to them.';
 
+/** The 400 an access save answers in a team, whose bot serves its members and nobody else (docs/team-design.md §8.2). */
+export const FEISHU_TEAM_MEMBERS_ONLY = 'FEISHU_TEAM_MEMBERS_ONLY';
+export const FEISHU_TEAM_MEMBERS_ONLY_MESSAGE =
+  "A team's bot serves only the team's members. Invite people to the team to let them use it.";
+
 /** `GET /api/integrations/feishu`, and what `PUT`, `PATCH` and `DELETE` answer. */
 export interface FeishuIntegration {
   /** Whether this server lets accounts connect Feishu bots: the administrators' switch (§4.1). */
@@ -356,6 +361,22 @@ export const FEISHU_CHAT_USES_APP_SETTINGS_MESSAGE =
   'This group uses the settings of "Who can use the bot". To give it its own, send "@bot connect" in the group.';
 /** The 404 a route answers for a group the account has not connected. */
 export const FEISHU_CHAT_NOT_FOUND_MESSAGE = 'No such connected group.';
+
+/**
+ * Catalog keys for the shared Feishu refusal constants above, so human edges (`HumanErrorLocaleFilter`
+ * and Feishu `refusalWords`) localize them while thrown `HttpException`s keep canonical English `message`.
+ */
+export const FEISHU_REFUSAL_ERROR_KEYS = {
+  [FEISHU_OPEN_WORKSPACE_REQUIRED]: 'server.errFeishuOpenWorkspaceRequired',
+  [FEISHU_APP_TAKEN]: 'server.errFeishuAppTaken',
+  [FEISHU_NOT_ALLOWED]: 'server.errFeishuNotAllowed',
+  [FEISHU_NO_OWNER]: 'server.errFeishuNoOwner',
+  [FEISHU_CHAT_TICKET_INVALID]: 'server.errFeishuChatTicketInvalid',
+  [FEISHU_CHAT_BOT_REMOVED]: 'server.errFeishuChatBotRemoved',
+  NO_APP: 'server.errFeishuNoApp',
+  CHAT_USES_APP_SETTINGS: 'server.errFeishuChatUsesAppSettings',
+  CHAT_NOT_FOUND: 'server.errFeishuChatNotFound',
+} as const;
 
 /**
  * Agent-First Feishu setup handoff (docs/design/feishu-agent-setup.md): secret-free device-code staging.

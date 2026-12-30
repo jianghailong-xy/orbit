@@ -62,13 +62,13 @@ const DRIVE_USAGE_WRITERS: Record<string, Declared> = {
   },
   'users/account-purge.ts#eraseRows': { exempt: 'the account goes, and its drive_usage row with it (ON DELETE CASCADE)' },
 
+
   // The attachments' share: every upload door ends in createAttachment.
   [`${FILES}#createAttachment`]: { flaggedBy: [`${FILES}#createAttachment`] },
   [`${FILES}#createBundle`]: { flaggedBy: [`${FILES}#createBundle`] },
   [`${FILES}#referenceOf`]: { flaggedBy: [`${FILES}#referenceOf`] },
   [`${FILES}#setPinned`]: { flaggedBy: [`${FILES}#setPinned`] },
   [`${FILES}#deleteEverywhere`]: { flaggedBy: [`${FILES}#deleteEverywhere`] },
-  'files/file-retention-sweep.ts#tombstoneDue': { flaggedBy: ['files/file-retention-sweep.ts#tombstoneDue'] },
   'attachments/attachments.service.ts#removeTaskInput': { flaggedBy: ['attachments/attachments.service.ts#removeTaskInput'] },
   'feishu/feishu-attachments.ts#discard': { flaggedBy: ['feishu/feishu-attachments.ts#discard'] },
   [`${SESSIONS}#assertLinkableAttachments`]: { flaggedBy: [`${SESSIONS}#createTurn`, `${SESSIONS}#interrupt`, `${SESSIONS}#resume`] },

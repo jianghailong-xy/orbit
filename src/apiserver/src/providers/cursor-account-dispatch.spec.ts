@@ -33,7 +33,7 @@ const ENGINES: RunnerEngineHealth[] = [
 
 /** A runner as the account helpers read it, reporting `engines`, with no Default removed from Orbit. */
 const reporting = (engines: unknown, accountPauses: unknown = null): AccountRunner =>
-  ({ engines, defaultRemoved: [], accountPauses, planUsage: null });
+  ({ engines, defaultRemoved: [], accountPauses, planUsage: null, noLoginFor: null });
 
 /** The environment a built-in Cursor CLI session is handed, on `args`' accounts and runner report. */
 function cursorEnv(args: Partial<Parameters<typeof resolveProviderExec>[0]>) {

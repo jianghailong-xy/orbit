@@ -15,12 +15,14 @@ import { Textarea } from './ui/Textarea';
 import './settings/WorkspaceMachines.css';
 import { Button } from './ui/Button';
 import { SettingsCard, SettingsHeader, SettingsRow } from './settings/SettingsBlocks';
+import { useLocale } from '../lib/locale';
 
 const NO_APPROVALS: readonly never[] = [];
 
 export function EmptyMachineWorkspace({ workspace, session }: {
   workspace: { id: string; name: string }; session?: { id: string; title?: string } | null;
 }) {
+  const { t } = useLocale();
   const message = useToast();
   const me = useQuery(meQuery());
   const list = useQuery({ ...sessionsQuery({ workspaceId: workspace.id, view: 'all' }), enabled: !session });
@@ -48,16 +50,16 @@ export function EmptyMachineWorkspace({ workspace, session }: {
     retryReply: (seq) =>
       session?.id
         ? retryReplyTranslation(session.id, seq).catch((e: unknown) =>
-            message.error("Couldn't retry the translation", e instanceof Error ? e.message : undefined),
+            message.error(t('projects.machineRetryTranslationFailed'), e instanceof Error ? e.message : undefined),
           )
         : Promise.resolve(),
-  }), [translationIsOn, translationBilingual, translationAgentLanguage, session?.id, message]);
+  }), [translationIsOn, translationBilingual, translationAgentLanguage, session?.id, message, t]);
   return <section className="wm-empty-console">
     <div className="wm-empty-history">
-      <SettingsHeader title={session?.title ?? workspace.name} description="Previous conversations are still available." />
+      <SettingsHeader title={session?.title ?? workspace.name} description={t('sessions.consolePreviousAvailable')} />
       {session ? <>
-        <Link to={'/workspaces/' + encodeId(workspace.id)}>All conversations</Link>
-        {history.hasNextPage && <Button loading={history.isFetchingNextPage} onClick={() => void history.fetchNextPage()}>Load earlier messages</Button>}
+        <Link to={'/workspaces/' + encodeId(workspace.id)}>{t('sessions.consoleAllConversations')}</Link>
+        {history.hasNextPage && <Button loading={history.isFetchingNextPage} onClick={() => void history.fetchNextPage()}>{t('projects.machineLoadEarlier')}</Button>}
         <GuideSession.Provider value={session.id}>
           <TranslationCtx.Provider value={translationActions}>
             <QuestionTranslationsCtx.Provider value={questionTranslations}>
@@ -66,7 +68,7 @@ export function EmptyMachineWorkspace({ workspace, session }: {
           </TranslationCtx.Provider>
         </GuideSession.Provider>
       </> : <SettingsCard>{list.data?.map(row => <SettingsRow key={row.id}
-        title={<Link to={'/sessions/' + encodeId(row.id)}>{row.title || 'Untitled session'}</Link>} description="Previous session · View transcript" />)}</SettingsCard>}
+        title={<Link to={'/sessions/' + encodeId(row.id)}>{row.title || t('settings.secretsUntitledSession')}</Link>} description={t('projects.machinePreviousSession')} />)}</SettingsCard>}
       {(history.error || list.error) && <p role="alert">{(history.error || list.error)?.message}</p>}
     </div>
     <EmptyMachineComposer workspaceId={workspace.id} />
@@ -74,12 +76,13 @@ export function EmptyMachineWorkspace({ workspace, session }: {
 }
 
 export function EmptyMachineComposer({ workspaceId }: { workspaceId: string }) {
+  const { t } = useLocale();
   return <div className="wm-empty-composer">
     <div className="wm-recover">
-      <p>No machines attached. Add a machine to start new sessions in this workspace.</p>
-      <Link className="orbit-button orbit-button-primary orbit-button-middle" to={'/settings/workspaces/' + encodeId(workspaceId) + '?addMachine=1'}>Add a machine</Link>
+      <p>{t('sessions.consoleMachinesNone')}</p>
+      <Link className="orbit-button orbit-button-primary orbit-button-middle" to={'/settings/workspaces/' + encodeId(workspaceId) + '?addMachine=1'}>{t('settings.addMachine')}</Link>
     </div>
-    <Textarea rows={3} variant="borderless" aria-label="Message" placeholder="Attach a machine to start a session" disabled />
-    <Button variant="primary" disabled>Send</Button>
+    <Textarea rows={3} variant="borderless" aria-label={t('sessions.exchangeMessage')} placeholder={t('sessions.composerAttachMachine')} disabled />
+    <Button variant="primary" disabled>{t('sessions.composerSend')}</Button>
   </div>;
 }

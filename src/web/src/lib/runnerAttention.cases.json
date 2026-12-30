@@ -1571,6 +1571,76 @@
     }
   },
   {
+    "name": "in a team, no CLI of the reader's signed in: the card says so of the reader",
+    "input": {
+      "runner": {
+        "name": "acme-build",
+        "hostname": "acme-build",
+        "version": "0.1.240",
+        "online": true,
+        "lastHeartbeatAt": "2026-09-29T00:14:45Z",
+        "maxConcurrent": 4,
+        "activeSessions": 0,
+        "runsAsRoot": true,
+        "engines": [
+          { "engine": "claude", "installed": true, "version": "2.1.302 (Claude Code)", "auth": "no" },
+          { "engine": "codex", "installed": true, "version": "codex-cli 0.164.0", "auth": "no" }
+        ]
+      },
+      "workspaces": [],
+      "nowMs": 1790640900000,
+      "latestVersion": "0.1.240",
+      "team": true
+    },
+    "expected": {
+      "items": [
+        {
+          "kind": "noCliSignedIn",
+          "tone": "bad",
+          "short": "You're not signed in here",
+          "title": "You're not signed in here",
+          "actionKind": "signIn"
+        }
+      ],
+      "listLine": "You're not signed in here",
+      "subtitle": "v0.1.240",
+      "disk": null
+    }
+  },
+  {
+    "name": "another member's Cloud Machine with no CLI of the reader's signed in: no card",
+    "input": {
+      "runner": {
+        "name": "cloud-2",
+        "displayName": "Cloud Machine 2",
+        "hostname": "cloud-2",
+        "version": "0.1.240",
+        "online": true,
+        "lastHeartbeatAt": "2026-09-29T00:14:45Z",
+        "maxConcurrent": 4,
+        "activeSessions": 1,
+        "runsAsRoot": true,
+        "assignedTo": { "id": "mei", "name": "Mei" },
+        "engines": [
+          { "engine": "claude", "installed": true, "version": "2.1.302 (Claude Code)", "auth": "no" },
+          { "engine": "codex", "installed": true, "version": "codex-cli 0.164.0", "auth": "no" }
+        ]
+      },
+      "workspaces": [],
+      "nowMs": 1790640900000,
+      "latestVersion": "0.1.240",
+      "team": true,
+      "anothersMachine": true,
+      "readerId": "reader"
+    },
+    "expected": {
+      "items": [],
+      "listLine": null,
+      "subtitle": "cloud-2 · v0.1.240",
+      "disk": null
+    }
+  },
+  {
     "name": "no CLI signed in, but a workspace runs on a DeepSeek key: nothing, as on the Mac mini",
     "input": {
       "runner": {

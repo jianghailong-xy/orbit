@@ -10,6 +10,11 @@ import { describe, expect, it } from 'vitest';
  * be approved on its machine's page. The old `/waiting` address keeps redirecting. Scheduled keeps its own page,
  * entry and count.
  *
+ * The owner decided on 2026-12-21 that a person in several accounts gets one page back, for a different question: what
+ * waits in the account on screen, and which of the others hold something (docs/mocks/team-accounts ⑦). It opens from
+ * the account menu, at `/account/waiting`; it has no sidebar entry and no count of its own, and a person in one
+ * account never sees it.
+ *
  * The status chip a card wears ("Waiting on you") is not an inbox and is not looked for here.
  */
 
@@ -83,6 +88,12 @@ describe('no Waiting on you navigation, page, route or sheet on any client', () 
     const app = read('src/web/src/App.tsx');
     const waiting = [...app.matchAll(/<Route\s+path="waiting"[^>]*element=\{([^}]*)\}/g)].map((m) => m[1]!.trim());
     expect(waiting).toEqual(['<OwnerRequestRedirect />']);
+  });
+
+  it('web: the page for several accounts opens from the account menu only, and turns a person in one away', () => {
+    expect(read('src/web/src/components/TasksSidePanel.tsx')).not.toContain('account/waiting');
+    expect(read('src/web/src/components/accounts/AccountSwitcher.tsx')).toMatch(/accounts\.length > 1 \? \[\{ key: 'waiting'/);
+    expect(read('src/web/src/pages/AccountWaitingPage.tsx')).toMatch(/accounts\.length < 2 .*<Navigate to="\/" replace \/>/);
   });
 
   it('apple: the drawer has no Waiting on you row', () => {

@@ -6,6 +6,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectLandingCandidateDto } from '@orbit/shared';
 import { api } from '../api';
+import { closeLandingPanel } from '../lib/landingPanel';
+import { LandingPanelHost } from '../test/LandingPanelHost';
 import { Transcript, type RunEvent } from './Transcript';
 
 vi.mock('../api', async (importOriginal) => {
@@ -53,7 +55,7 @@ beforeEach(() => {
   root = createRoot(container);
 });
 afterEach(() => {
-  act(() => root.unmount());
+  act(() => { closeLandingPanel(); root.unmount(); });
   container.remove();
   vi.mocked(api).mockReset();
 });
@@ -61,7 +63,7 @@ afterEach(() => {
 function mount(events: RunEvent[]) {
   act(() => root.render(
     <QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter><Transcript events={events} /></MemoryRouter>
+      <MemoryRouter><Transcript events={events} /><LandingPanelHost /></MemoryRouter>
     </QueryClientProvider>,
   ));
 }
@@ -315,12 +317,12 @@ describe('Inline live Landing Card in Coordinator chat (§11.3)', () => {
     }
   }
 
-  /** The chat card is compact; its details open in a popup rendered in a portal (board landing-card-compact-popup). */
+  /** The chat card is compact; its details open in a side panel (board landing-details-side-panel). */
   async function openDetails(card: HTMLElement): Promise<HTMLElement> {
     const details = [...card.querySelectorAll<HTMLButtonElement>('button')]
       .find((b) => (b.textContent ?? '').trim() === 'Details ›')!;
     await act(async () => { details.click(); });
-    return document.body.querySelector<HTMLElement>('.candidate-details-dialog')!;
+    return document.body.querySelector<HTMLElement>('.landing-details-panel')!;
   }
 
   it('renders a compact card with the 5-stage strip and QUIET liveness, and the plan, rows and session links in its popup', async () => {
@@ -378,8 +380,8 @@ describe('Inline live Landing Card in Coordinator chat (§11.3)', () => {
     expect(wrap.textContent).toContain('verified tree 5e5bfca');
     expect(wrap.textContent).not.toContain('POLICY AGENT · TURN 2 SIGN-OFF');
     const popup = await openDetails(wrap);
-    expect(popup.textContent).toContain('POLICY AGENT · TURN 2 SIGN-OFF');
-    expect(popup.textContent).toContain('Verdict: PASS.');
+    expect(popup.querySelector('[data-policy-turn="2"]')?.textContent).toContain('Reviewed all 3 receipts');
+    expect(popup.textContent).toContain('Verdict: PASS');
 
     const mergeBtn = [...wrap.querySelectorAll<HTMLButtonElement>('button')]
       .find((b) => (b.textContent ?? '').trim() === 'Merge into main')!;
@@ -419,6 +421,6 @@ describe('Inline live Landing Card in Coordinator chat (§11.3)', () => {
 
     const popup = await openDetails(card);
     expect(popup.textContent).toContain('verified tree 5e5bfca == landed tree 5e5bfca');
-    expect(popup.textContent).toContain('POLICY AGENT · TURN 2 SIGN-OFF');
+    expect(popup.querySelector('[data-policy-turn="2"]')?.textContent).toContain('All checks passed cleanly.');
   });
 });

@@ -26,7 +26,6 @@ import {
   AbandonIntegrationJobDto,
   AskOwnerDto,
   CreateProjectDto,
-  HandOverOpenItemDto,
   ObserveIntegrationDto,
   ProposeLandingPolicyChangeDto,
   RecordProjectRulingDto,
@@ -57,10 +56,13 @@ import { CreateRequestReceipts, readRequestId, REQUEST_ID_HEADER } from './creat
 import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
 import { RunnerOrchestrationAuthorizer } from './runner-orchestration-authorizer';
+import { IntegrationAbandonAftermath } from './integration-abandon-aftermath';
 import {
   IntegrationJobRelay,
   integrationAbandonHttpError,
 } from './integration-job-relay';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import { MakesWork } from '../auth/work-visibility.interceptor';
 
 /**
  * A project's durable context, read and written by `orbit project` and the `project_*` MCP tools
@@ -91,6 +93,7 @@ import {
  */
 @UseGuards(RunnerAuthGuard)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerProjectsController {
   constructor(
     private readonly projects: ProjectsService,
@@ -134,6 +137,8 @@ export class RunnerProjectsController {
     @Optional() private readonly policyGate?: PolicyGateService,
     /** Agent-First Landing Phase 1 (§6.4, §7.2): LANDING_VERIFIER step result endpoint. */
     @Optional() private readonly landingCandidates?: LandingCandidateService,
+    /** What follows the abandon's commit. `@Optional()` for the hand-built specs: absent, only its items are delivered. */
+    @Optional() private readonly abandonAftermath?: IntegrationAbandonAftermath,
   ) {}
 
   /**
@@ -164,6 +169,7 @@ export class RunnerProjectsController {
    * here: `RunnerAuthGuard` takes the machine's own credential and nothing else — a minted token
    * reaches the session routes and only those.
    */
+  @MakesWork()
   @Post('projects')
   async createProject(
     @CurrentRunner() runner: Runner,
@@ -520,7 +526,7 @@ export class RunnerProjectsController {
     @Body() dto: UpdateProjectDto,
   ) {
     RunnerProjectsController.refuseGovernance(dto);
-    return this.projects.update(runner.ownerId, id, dto, sessionId);
+    return this.projects.update(runner.ownerId, id, dto, sessionId, undefined, undefined, runner);
   }
 
   /**
@@ -710,25 +716,14 @@ export class RunnerProjectsController {
     });
   }
 
-  /**
-   * A coordinator deliberately handing an open item to the account owner (§4.7).
-   *
-   * The acting session is the authority, checked against the project's coordinator pointer.  The
-   * service performs the capability-table check and the assignment CAS, then notifies the owner
-   * only after the OWNER row is committed.
-   */
+  /** The retired `open_item_hand_over`, still called by runners from before it was removed: always refused. */
   @Post('projects/:id/open-items/:itemId/hand-over')
   handOverOpenItem(
     @CurrentRunner() runner: Runner,
-    @Headers('x-orbit-session-id') sessionId: string | undefined,
     @Param('id', PublicIdPipe) id: string,
     @Param('itemId', PublicIdPipe) itemId: string,
-    @Body() dto: HandOverOpenItemDto,
   ) {
-    return this.openItems.handOver(runner.ownerId, id, itemId, dto, {
-      kind: 'SESSION',
-      sessionId: sessionId?.trim() ?? '',
-    });
+    return this.openItems.refuseHandOver(runner.ownerId, id, itemId);
   }
 
   /** K7: the current coordinator requests a candidate; normal merge authorization still applies. */
@@ -858,7 +853,9 @@ export class RunnerProjectsController {
         sessionId: sessionId?.trim(),
         reason,
       });
-      if (applied.after && this.openItems) {
+      if (this.abandonAftermath) {
+        await this.abandonAftermath.deliver(applied);
+      } else if (applied.after && this.openItems) {
         await this.openItems.deliverForItems(applied.after.openItemIds);
       }
       return applied.abandoned;

@@ -251,6 +251,17 @@
         "request_owner_action"
       ],
       "topic": "owner-request"
+    },
+    {
+      "route": "R1.16",
+      "intent": "Preview a sandbox app, or host a persistent service on Orbit Cloud",
+      "object": "none",
+      "operations": [
+        "sandbox_expose",
+        "service_create",
+        "service_deploy"
+      ],
+      "topic": "service"
     }
   ],
   "rules": [
@@ -797,7 +808,6 @@
       "tools": [
         "ask_owner",
         "notify",
-        "open_item_hand_over",
         "request_owner_action",
         "settings_get",
         "settings_propose",
@@ -833,12 +843,32 @@
       "tools": [
         "sandbox_create",
         "sandbox_delete",
+        "sandbox_expose",
         "sandbox_extend",
         "sandbox_list",
         "sandbox_mount",
         "sandbox_stop",
+        "sandbox_unexpose",
         "sandbox_unmount",
         "sandbox_wake"
+      ]
+    },
+    {
+      "id": "services",
+      "label": "Orbit Cloud services",
+      "tools": [
+        "service_create",
+        "service_delete",
+        "service_deploy",
+        "service_get",
+        "service_grow_disk",
+        "service_list",
+        "service_logs",
+        "service_restart",
+        "service_rollback",
+        "service_secret_request",
+        "service_start",
+        "service_stop"
       ]
     },
     {
@@ -889,6 +919,7 @@
         "runner_engine_install",
         "runner_engine_install_status",
         "runner_list",
+        "runner_worktree_reclaim",
         "session_await",
         "session_complete",
         "session_create",
@@ -946,7 +977,7 @@
         "title": "Orbit's runtime instructions",
         "role": "system",
         "roleLabel": "System · appended",
-        "detail": "The primer 1.8.3, then the CLI's absolute path, files, evidence, progress, waits and the wiki. Appended to the system prompt, so a compaction does not touch them.",
+        "detail": "The primer 1.8.4, then the CLI's absolute path, files, evidence, progress, waits and the wiki. Appended to the system prompt, so a compaction does not touch them.",
         "source": "orbit"
       },
       {
@@ -1038,7 +1069,7 @@
         "title": "Orbit's runtime instructions",
         "role": "developer",
         "roleLabel": "Developer",
-        "detail": "The primer 1.8.3, then the CLI's absolute path, files, evidence, progress, waits and the wiki. Application context, sent with every turn, so a compaction cannot drop them.",
+        "detail": "The primer 1.8.4, then the CLI's absolute path, files, evidence, progress, waits and the wiki. Application context, sent with every turn, so a compaction cannot drop them.",
         "source": "orbit",
         "when": [
           "additional_context"
@@ -1061,7 +1092,7 @@
         "title": "Orbit's runtime instructions",
         "role": "developer",
         "roleLabel": "Developer",
-        "detail": "The primer 1.8.3, then the CLI's absolute path, files, evidence, progress, waits and the wiki. One developer message, sent again after a compaction.",
+        "detail": "The primer 1.8.4, then the CLI's absolute path, files, evidence, progress, waits and the wiki. One developer message, sent again after a compaction.",
         "source": "orbit",
         "when": [
           "developer_message"
@@ -1084,7 +1115,7 @@
         "title": "Orbit's runtime instructions",
         "role": "user",
         "roleLabel": "User · turn input",
-        "detail": "The primer 1.8.3, then the CLI's absolute path, files, evidence, progress, waits and the wiki. At the top of every turn's input.",
+        "detail": "The primer 1.8.4, then the CLI's absolute path, files, evidence, progress, waits and the wiki. At the top of every turn's input.",
         "source": "orbit",
         "when": [
           "turn_input"

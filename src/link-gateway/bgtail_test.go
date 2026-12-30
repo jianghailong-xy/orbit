@@ -26,7 +26,7 @@ func (h *harness) connectTailing(runner, process string) *testConn {
 
 func tailRequestMessage(requestID string) []byte {
 	return []byte(`{"backgroundJobTailRequest":{"requestId":"` + requestID + `","sessionId":"` + watchedSession +
-		`","jobId":"bgj_0a0b0c0d0e0f","maxLines":40,"maxBytes":8192}}`)
+		`","jobId":"bgj_0a0b0c0d0e0f","maxLines":40,"maxBytes":8192,"foldRepeats":true}}`)
 }
 
 // tailAnswer reads the one answer published on reply.
@@ -62,12 +62,12 @@ func TestABackgroundJobTailRequestIsRelayedToTheRunnerAndItsAnswerBack(t *testin
 	nats.deliverMsg("rnr."+runnerA, reply, nil, tailRequestMessage("t-1"))
 	req := tc.await("background_job_tail_request", 5*time.Second, nil).GetBackgroundJobTailRequest()
 	if req.GetRequestId() != "t-1" || req.GetSessionId() != watchedSession || req.GetJobId() != "bgj_0a0b0c0d0e0f" ||
-		req.GetMaxLines() != 40 || req.GetMaxBytes() != 8192 {
+		req.GetMaxLines() != 40 || req.GetMaxBytes() != 8192 || !req.GetFoldRepeats() {
 		t.Fatalf("request %v", req)
 	}
 	answer := &linkpb.BackgroundJobTailResponse{RequestId: "t-1", SessionId: watchedSession, JobId: "bgj_0a0b0c0d0e0f",
 		Outcome: linkpb.BackgroundJobTailOutcome_BACKGROUND_JOB_TAIL_OUTCOME_OK, Status: "running", Text: "line 1\nline 2\n",
-		Truncated: true, OutputBytes: 4096}
+		Truncated: true, OutputBytes: 4096, LineCounts: []uint32{1, 12}}
 	tc.send(&linkpb.Frame{Body: &linkpb.Frame_BackgroundJobTailResponse{BackgroundJobTailResponse: answer}})
 	if got := tailAnswer(t, nats, reply); !proto.Equal(got, answer) {
 		t.Fatalf("published %v", got)

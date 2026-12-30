@@ -13,7 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -33,7 +32,8 @@ import io.orbitd.android.core.guests.GuestConversation
 import io.orbitd.android.core.guests.GuestCopy
 import io.orbitd.android.core.guests.GuestImage
 import io.orbitd.android.core.guests.GuestView
-import io.orbitd.android.core.promptoptimizer.PromptOptimizerCopy
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.management.LocalPromptOptimizer
 import io.orbitd.android.ui.OrbitDropdownMenu
 
@@ -47,12 +47,12 @@ import io.orbitd.android.ui.OrbitDropdownMenu
 @Composable
 internal fun GuestSessionComposer(model: GuestConversation, view: GuestView, pickImage: () -> Unit, pasteImage: (() -> Unit)?,
     openImage: (GuestImage) -> Unit, notice: String? = null) {
+    val l10n = LocalOrbitL10n.current
     var field by remember(model) { mutableStateOf(TextFieldValue(view.draft, TextRange(view.draft.length))) }
     // The model owns the words (a recall, Use, a failed send's words back): the box follows it, the caret at the end.
     LaunchedEffect(view.draft) { if (field.text != view.draft) field = TextFieldValue(view.draft, TextRange(view.draft.length)) }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    var inputFocused by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var editFocus by remember { mutableIntStateOf(0) }
     LaunchedEffect(editFocus) { if (editFocus > 0) { focus.requestFocus(); keyboard?.show() } }
@@ -79,17 +79,17 @@ internal fun GuestSessionComposer(model: GuestConversation, view: GuestView, pic
                 }
             }
             Column(Modifier.weight(1f, fill = false).fillMaxWidth().composerCardLift().clip(ComposerCardShape).background(composerCardColor())
-                .border(1.dp, composerCardBorder(inputFocused), ComposerCardShape).testTag("composer-card")) {
+                .border(1.dp, composerCardBorder(), ComposerCardShape).testTag("composer-card")) {
                 view.replyTo?.let { quote -> GuestReplyBanner(quote.text, model::cancelReply) }
                 AttachmentStrip(view.images.map { StagedAttachment(it.id, it.name, it.mime, it.size) },
                     uploads = view.images.filter { it.uploading }.associate { it.id to 0f },
-                    bytes = { id -> model.imageBytes(id) ?: error("This image is no longer attached.") },
+                    bytes = { id -> model.imageBytes(id) ?: error(l10n.t(Sessions.composerImageDetached)) },
                     open = { att -> view.images.firstOrNull { it.id == att.id }?.let(openImage) },
                     remove = { att -> model.removeImage(att.id) })
                 Box(Modifier.weight(1f, fill = false).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)) {
                     val textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
                     BasicTextField(field, onValueChange = { next -> field = next; if (next.text != view.draft) model.edit(next.text) },
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { inputFocused = it.isFocused }
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus)
                             .testTag("guest-composer-input")
                             .onPreviewKeyEvent { key ->
                                 if (key.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -118,10 +118,10 @@ internal fun GuestSessionComposer(model: GuestConversation, view: GuestView, pic
                 Row(Modifier.fillMaxWidth().padding(horizontal = (TOOLBAR_EDGE / 2).dp).padding(bottom = 4.dp).height(48.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box {
-                        ToolbarPlus(enabled = enabled, description = GUEST_PLUS_DESCRIPTION) { menu = true }
+                        ToolbarPlus(enabled = enabled, description = l10n.t(Sessions.composerAddImage)) { menu = true }
                         ComposerAddMenu(menu, onDismissRequest = { menu = false }) {
-                            pasteImage?.let { paste -> ComposerAddMenuItem("Paste image", R.drawable.ic_clipboard) { menu = false; paste() } }
-                            ComposerAddMenuItem("Image", R.drawable.ic_image) { menu = false; pickImage() }
+                            pasteImage?.let { paste -> ComposerAddMenuItem(l10n.t(Sessions.composerMenuPasteImage), R.drawable.ic_clipboard) { menu = false; paste() } }
+                            ComposerAddMenuItem(l10n.t(Sessions.composerMenuImage), R.drawable.ic_image) { menu = false; pickImage() }
                         }
                     }
                     Text(view.limitsLine, Modifier.weight(1f).padding(horizontal = 4.dp).testTag("guest-limits"),
@@ -132,12 +132,12 @@ internal fun GuestSessionComposer(model: GuestConversation, view: GuestView, pic
                     LaunchedEffect(queueOffered) { if (!queueOffered) queueMenu = false }
                     Box {
                         RoundSend(stop = false, waiting = view.sending && view.uploading, enabled = view.canSend,
-                            label = if (view.sending && view.uploading) "Uploading…" else if (view.sending) "Sending…" else "Send",
+                            label = l10n.t(if (view.sending && view.uploading) Sessions.composerUploading else if (view.sending) Sessions.trayStateSending else Sessions.composerSend),
                             modifier = Modifier.testTag("guest-send").holdToOffer(queueOffered) { queueMenu = true }.semantics {
-                                if (queueOffered) customActions = listOf(CustomAccessibilityAction(PendingTray.QUEUE_FOR_NEXT_TURN) { send(true); true })
+                                if (queueOffered) customActions = listOf(CustomAccessibilityAction(l10n.t(Sessions.trayQueueForNextTurn)) { send(true); true })
                             }, press = { send(false) })
                         OrbitDropdownMenu(queueMenu, onDismissRequest = { queueMenu = false }) {
-                            DropdownMenuItem(text = { Text(PendingTray.QUEUE_FOR_NEXT_TURN) }, modifier = Modifier.testTag("guest-queue-next-turn"),
+                            DropdownMenuItem(text = { Text(l10n.t(Sessions.trayQueueForNextTurn)) }, modifier = Modifier.testTag("guest-queue-next-turn"),
                                 leadingIcon = { Icon(painterResource(R.drawable.ic_queue_next), null, Modifier.size(16.dp)) },
                                 onClick = { queueMenu = false; send(true) })
                         }
@@ -154,8 +154,8 @@ internal fun GuestSessionComposer(model: GuestConversation, view: GuestView, pic
     }
 }
 
-/** What the guest's `+` is called aloud: it holds pictures only. */
-internal const val GUEST_PLUS_DESCRIPTION = "Add an image"
+/** What the guest's `+` is called aloud, in English: it holds pictures only. */
+internal val GUEST_PLUS_DESCRIPTION get() = ENGLISH.t(Sessions.composerAddImage)
 
 /** The quoted message at the top of the card (web `composer-replyto`): ↩, "Replying to: "…"" on one line, and × to drop it. */
 @Composable
@@ -180,11 +180,12 @@ private fun GuestReplyBanner(quote: String, cancel: () -> Unit) {
 @Composable
 private fun GuestOptimizerLimitLine(message: String, dismiss: () -> Unit) {
     val red = MaterialTheme.colorScheme.error
+    val words = promptOptimizerWords()
     Row(Modifier.fillMaxWidth().testTag("guest-optimizer-limit")
         .background(red.copy(alpha = 0.08f), RoundedCornerShape(8.dp)).border(1.dp, red.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
         .padding(start = 12.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(message, Modifier.weight(1f).padding(vertical = 8.dp), color = red, style = MaterialTheme.typography.bodySmall)
-        IconButton(onClick = dismiss, modifier = Modifier.size(36.dp).semantics { contentDescription = PromptOptimizerCopy.DISMISS }) {
+        IconButton(onClick = dismiss, modifier = Modifier.size(36.dp).semantics { contentDescription = words.dismiss }) {
             Text("✕", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
     }

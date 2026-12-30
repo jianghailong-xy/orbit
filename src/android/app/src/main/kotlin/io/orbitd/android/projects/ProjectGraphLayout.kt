@@ -1,6 +1,11 @@
 package io.orbitd.android.projects
 
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import kotlinx.serialization.json.*
 import kotlin.math.abs
 import kotlin.math.max
@@ -18,7 +23,7 @@ data class GraphMember(val taskId: String, val title: String, val status: String
 data class GraphMark(val kind: MarkKind, val id: String, val title: String, val parentTaskId: String? = null, val taskId: String? = null,
     val status: String? = null, val running: Boolean = false, val queued: Boolean = false, val workState: String? = null,
     val verificationState: String? = null, val taskCount: Int = 1, val statusCounts: Map<String, Int> = emptyMap(),
-    val members: List<GraphMember> = emptyList(), val samples: List<GraphMember> = emptyList(), val expandable: Boolean = false,
+    val instanceCount: Int? = null, val members: List<GraphMember> = emptyList(), val samples: List<GraphMember> = emptyList(), val expandable: Boolean = false,
     /** How the task is settled and whether Orbit starts it once ready — what the start card reads; absent from an older server. */
     val completionCriterion: String? = null, val autoRunWhenReady: Boolean? = null) {
     companion object {
@@ -30,7 +35,7 @@ data class GraphMark(val kind: MarkKind, val id: String, val title: String, val 
                 json.text("parentTaskId"), json.text("taskId"), json.text("status"), json.flag("running"), json.flag("queued"), json.text("workState"),
                 json.text("verificationState"), json.number("taskCount") ?: 1,
                 json.obj("statusCounts")?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.intOrNull?.let { k to it } }?.toMap().orEmpty(),
-                json.objects("members").mapNotNull(::member), json.objects("samples").mapNotNull(::member), json.flag("expandable"),
+                json.number("instanceCount"), json.objects("members").mapNotNull(::member), json.objects("samples").mapNotNull(::member), json.flag("expandable"),
                 completionCriterion = json.text("completionCriterion"), autoRunWhenReady = (json["autoRunWhenReady"] as? JsonPrimitive)?.booleanOrNull)
         }
     }
@@ -51,11 +56,30 @@ data class DependencyGraph(val marks: List<GraphMark>, val edges: List<GraphEdge
 }
 
 object ProjectGraphLayout {
-    /** The project page's graph with no marks, word for word as the web's `ProjectDependencyGraph` says it. */
-    const val empty = "No tasks to draw yet"
+    /** The project page's graph with nothing to draw, word for word as the web's `ProjectDependencyGraph` says it. */
+    private val en = OrbitL10n(UiLanguage.EN)
+    val empty get() = en.t(Projects.projectGraphEmpty)
     enum class State { PENDING, ACTIVE, QUEUED, COMPLETE, FAILED }
     enum class Tone { READY, BLOCKED, ACTIVE, QUEUED, COMPLETE, FAILED }
     enum class Direction { LEFT_TO_RIGHT, TOP_TO_BOTTOM }
+
+    /** The graph without the tasks no dependency ties to anything (`linked`): what the project page draws. A parent and its
+     * subtasks stay or go together; a run, and a motif with fewer components than tasks, hold dependencies of their own. */
+    fun linked(graph: DependencyGraph): DependencyGraph {
+        val byId = graph.marks.associateBy { it.id }
+        val parents = graph.marks.mapNotNull { it.parentTaskId?.takeIf(byId::containsKey) }.toSet()
+        fun unit(mark: GraphMark) = if (mark.id in parents) mark.id else mark.parentTaskId?.takeIf(byId::containsKey) ?: mark.id
+        val linked = mutableSetOf<String>()
+        graph.edges.forEach { edge ->
+            val source = byId[edge.source] ?: return@forEach
+            val target = byId[edge.target] ?: return@forEach
+            linked += unit(source); linked += unit(target)
+        }
+        graph.marks.filter { it.kind == MarkKind.RUN || (it.kind == MarkKind.MOTIF && (it.instanceCount ?: it.taskCount) < it.taskCount) }
+            .forEach { linked += unit(it) }
+        val (drawn, dropped) = graph.marks.partition { unit(it) in linked }
+        return graph.copy(marks = drawn, taskCount = graph.taskCount - dropped.sumOf { if (it.kind == MarkKind.TASK) 1 else it.taskCount })
+    }
 
     /** Fold each connected block of finished tasks into one mark (`foldSettled`). */
     fun foldSettled(marks: List<GraphMark>, edges: List<GraphEdge>, expanded: Set<String>): Pair<List<GraphMark>, List<GraphEdge>> {
@@ -176,46 +200,53 @@ object ProjectGraphLayout {
         return waiting
     }
 
-    private val statusWord = mapOf("DONE" to "Done", "IN_PROGRESS" to "In progress", "OPEN" to "Open", "FAILED" to "Failed", "CANCELLED" to "Cancelled")
+    private val statusWord = mapOf("DONE" to Common.statusDone, "IN_PROGRESS" to Common.statusInProgress, "OPEN" to Common.statusOpen,
+        "FAILED" to Common.statusFailed, "CANCELLED" to Common.statusCancelled)
 
     /** A task mark's one line under its title (`meta(of:waitingOn:)`). */
-    fun meta(mark: GraphMark, waitingOn: Int): String {
-        if (mark.workState == "AWAITING_VERIFICATION") return when (mark.verificationState) {
-            "FAILED" -> "Verification failed"; "MISSING" -> "Missing verifier"; "RUNNING" -> "Awaiting verification · verifier running"
-            "BLOCKED" -> "Awaiting verification · verifier blocked"; "PASSED" -> "Awaiting verification · applying result"
-            else -> "Awaiting verification"
-        }
+    fun meta(mark: GraphMark, waitingOn: Int, l10n: OrbitL10n = en): String {
+        if (mark.workState == "AWAITING_VERIFICATION") return l10n.t(when (mark.verificationState) {
+            "FAILED" -> Projects.projectVerificationFailed; "MISSING" -> Projects.projectVerifierMissing; "RUNNING" -> Projects.projectAwaitingVerifierRunning
+            "BLOCKED" -> Projects.projectAwaitingVerifierBlocked; "PASSED" -> Projects.projectAwaitingApplyingResult
+            else -> Projects.projectAwaitingVerification
+        })
         return when (tone(mark)) {
-            Tone.READY -> "Ready to run"
-            Tone.BLOCKED -> if (waitingOn > 0) "Waiting on $waitingOn" else "Blocked"
-            else -> if (mark.running) "Running" else if (mark.queued) "Queued" else statusWord[mark.status.orEmpty()] ?: mark.status.orEmpty()
+            Tone.READY -> l10n.t(Projects.projectNodeReadyToRun)
+            Tone.BLOCKED -> if (waitingOn > 0) l10n.t(Projects.projectNodeWaitingOn, mapOf("count" to waitingOn.toString())) else l10n.t(Projects.projectWorkBlocked)
+            else -> if (mark.running) l10n.t(Common.running) else if (mark.queued) l10n.t(Sessions.displayQueued)
+                else statusWord[mark.status.orEmpty()]?.let { l10n.t(it) } ?: mark.status.orEmpty()
         }
     }
 
     fun number(value: Int): String = value.toString().reversed().chunked(3).joinToString(",").reversed()
-    fun foldTitle(mark: GraphMark) = if (mark.kind == MarkKind.SETTLED) "${number(mark.taskCount)} done" else mark.title
-    private val foldOrder = listOf("DONE" to "done", "IN_PROGRESS" to "running", "FAILED" to "failed", "CANCELLED" to "cancelled", "OPEN" to "open")
-    fun foldLegend(mark: GraphMark): String = if (mark.kind == MarkKind.SETTLED) "Finished · tap to open"
-        else foldOrder.mapNotNull { (key, word) -> (mark.statusCounts[key] ?: 0).takeIf { it > 0 }?.let { "${number(it)} $word" } }.joinToString(" · ")
+    fun foldTitle(mark: GraphMark, l10n: OrbitL10n = en) =
+        if (mark.kind == MarkKind.SETTLED) l10n.t(Projects.projectCopyDone, mapOf("count" to number(mark.taskCount))) else mark.title
+    private val foldOrder = listOf("DONE" to Projects.projectCopyDone, "IN_PROGRESS" to Projects.projectCopyRunning, "FAILED" to Projects.projectCopyFailed,
+        "CANCELLED" to Projects.projectCopyCancelled, "OPEN" to Projects.projectLegendOpen)
+    fun foldLegend(mark: GraphMark, l10n: OrbitL10n = en): String = if (mark.kind == MarkKind.SETTLED) l10n.t(Projects.projectNativeFoldFinishedTap)
+        else foldOrder.mapNotNull { (key, words) -> (mark.statusCounts[key] ?: 0).takeIf { it > 0 }?.let { l10n.t(words, mapOf("count" to number(it))) } }
+            .joinToString(" · ")
     fun foldSegments(mark: GraphMark): List<Pair<String, Int>> =
         listOf("DONE", "IN_PROGRESS", "FAILED", "CANCELLED", "OPEN").mapNotNull { key -> (mark.statusCounts[key] ?: 0).takeIf { it > 0 }?.let { key to it } }
     /** A finished block always opens; a run when its steps came with it; a motif never. */
     fun canOpen(mark: GraphMark) = mark.kind == MarkKind.SETTLED || (mark.kind == MarkKind.RUN && mark.expandable && mark.members.isNotEmpty())
 
     /** "13 tasks · 7 ready to run · 5 done · dashed marks are folded". */
-    fun summary(taskCount: Int, marks: List<GraphMark>): String {
+    fun summary(taskCount: Int, marks: List<GraphMark>, l10n: OrbitL10n = en): String {
         var ready = 0; var done = 0; var folded = 0
         marks.forEach { mark ->
             if (mark.kind != MarkKind.TASK) folded += mark.taskCount
             if (state(mark) == State.COMPLETE) done += if (mark.kind == MarkKind.TASK) 1 else mark.taskCount
             else if (mark.kind == MarkKind.TASK && mark.workState == "READY") ready += 1
         }
-        return listOfNotNull("${number(taskCount)} tasks", if (ready > 0) "${number(ready)} ready to run" else null,
-            if (done > 0) "${number(done)} done" else null, if (folded > 0) "dashed marks are folded" else null).joinToString(" · ")
+        return listOfNotNull(l10n.t(Projects.projectGraphTasks, mapOf("count" to number(taskCount))),
+            if (ready > 0) l10n.t(Projects.projectGraphReady, mapOf("count" to number(ready))) else null,
+            if (done > 0) l10n.t(Projects.projectCopyDone, mapOf("count" to number(done))) else null,
+            if (folded > 0) l10n.t(Projects.projectGraphFolded) else null).joinToString(" · ")
     }
-    fun truncatedNotice(maxTasks: Int?): Pair<String, String> =
-        "This project is larger than one graph request reads${maxTasks?.let { " (${number(it)} tasks)" } ?: ""}." to
-            "The task list below has all of them, in dependency order."
+    fun truncatedNotice(maxTasks: Int?, l10n: OrbitL10n = en): Pair<String, String> =
+        (maxTasks?.let { l10n.t(Projects.projectGraphTruncatedAt, mapOf("count" to number(it))) } ?: l10n.t(Projects.projectGraphTruncated)) to
+            l10n.t(Projects.projectGraphTruncatedBody)
 
     data class Metrics(val taskWidth: Double = 172.0, val taskHeight: Double = 52.0, val foldWidth: Double = 116.0, val foldHeight: Double = 74.0,
         val rankGap: Double = 32.0, val markGap: Double = 8.0, val margin: Double = 12.0)

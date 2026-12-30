@@ -22,8 +22,8 @@ or infer permission from available credentials. Local fixtures are preparation e
 ## Image and build
 
 [Dockerfile](image/Dockerfile) pins the base images by digest, Go 1.27.1, Node 26.10.0, a dated Debian
-package snapshot and every engine Orbit runs: Codex 0.179.0, Claude Code 2.1.356 (which also runs
-Anthropic-dialect API keys, DeepSeek's included), OpenCode 2.6.7, Kimi Code 2.10.2, Antigravity CLI 1.6.2,
+package snapshot and every engine Orbit runs: Codex 0.180.0, Claude Code 2.1.358 (which also runs
+Anthropic-dialect API keys, DeepSeek's included), OpenCode 2.7.0, Kimi Code 2.11.1, Antigravity CLI 1.6.5,
 Cursor CLI 2026.10.14-941492e and DeepSeek Harness 0.2.0-rc.2. [pins.json](image/pins.json) records each
 pin and where its digest comes from. Kimi Code and Antigravity CLI are fetched by URL and checked against
 the SHA-256/SHA-512 their publishers' manifests give; Codex, Claude Code and OpenCode are their npm
@@ -421,9 +421,9 @@ In the managed namespace: Pods get, create (including `dryRun`), delete, patch (
 finalizer off a Pod whose stop it recorded); PVCs get, create, patch (only to raise a runner's claim when a resize to
 more cores grows its volume, below); Secrets get, create, delete;
 ConfigMaps get. Cluster-scoped and read-only: PersistentVolumes get, VolumeAttachments list. Nothing
-on nodes, Ceph or the webhook configuration. With the pool of blank volumes (`volumePool`,
+on nodes, Ceph or the webhook configuration. For the purge of a closed account and for the pool of blank volumes (`volumePool`,
 [docs/managed-runner-volume-pool.md](../../docs/managed-runner-volume-pool.md)), also PVCs delete and PersistentVolumes
-patch, which `admission/volume-pool-admission-webhook.template.json` limits to the pool's own claims and one reservation. With the Drive (the profile's `files`
+patch, which `admission/volume-pool-admission-webhook.template.json` limits to a purged account's own claim and PV, the pool's own claims and one reservation. With the Drive (the profile's `files`
 section), also Secrets get, create, update and delete in `orbit-drive-system`, for the mount
 credentials (drive-csi/rbac.yaml).
 

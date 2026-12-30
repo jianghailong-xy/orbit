@@ -724,7 +724,7 @@ test('sandbox exec relay: version, auth, exit codes, a shell, the cap, unattache
     for (const query of [[['op', 'emu-screenshot']], [['op', 'emu-reset'], ['id', 'b'.repeat(32)]]] as Array<Array<[string, string]>>) {
       const o = await openExec(B, sbx.spelled, [['v', '1'], ...query], asRunner(r1, s1));
       assert.ok(!o.ok);
-      assert.deepEqual([o.status, o.body.code, o.body.message], [400, 'SANDBOX_ANDROID_REQUIRED', 'This operation requires an Android or Windows sandbox.']);
+      assert.deepEqual([o.status, o.body.code, o.body.message], [400, 'SANDBOX_ANDROID_REQUIRED', 'This operation requires an Android, Windows or macOS sandbox.']);
     }
   });
 

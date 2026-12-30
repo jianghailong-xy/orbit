@@ -21,15 +21,17 @@ const (
 	// Codex 0.146 keeps an interrupted backfill lease for up to 15 minutes. The
 	// runner-owned bootstrap outlives an individual session and gets enough time to
 	// cross that lease and finish the real backfill before the server's watchdog.
-	codexStateInitTimeout      = 20 * time.Minute
-	codexConnectionInitTimeout = 2 * time.Minute
-	codexStateRetryDelay       = 2 * time.Second
+	codexStateInitTimeout = 20 * time.Minute
+	codexStateRetryDelay  = 2 * time.Second
 
 	// How long a starting app-server waits for its partition's handshake lock. Long enough for
 	// the handshakes queued ahead of it on a busy runner, and bounded so a stuck holder degrades
 	// to the unserialized start this replaced instead of stalling every Codex start.
 	codexStateHandshakeLockTimeout = 45 * time.Second
 )
+
+// The fake-process session tests shorten the per-attempt deadline.
+var codexConnectionInitTimeout = 5 * time.Minute
 
 type codexStateSelection struct {
 	Dir       string
@@ -351,6 +353,21 @@ func resolveCodexStateDir(scratch, runtimeSessionID string, meta *sessionMeta, e
 		return isolatedCodexStateForEnv(scratch)
 	}
 	return sharedCodexStateForEnv(env, execDir)
+}
+
+// codexStateFor is resolveCodexStateDir for job, except that a session whose requester may not use the machine's own login
+// (ClaimedSession.NoMachineLogin) never runs in the machine's own home. Codex sends the login there as it starts, on
+// another provider's key too, and offers the model that person's connectors. A thread that would lead there, as one does
+// whose run folder was cleaned up since, is passed over, and the session is placed as a new one is.
+func codexStateFor(scratch string, job *ClaimedSession, meta *sessionMeta, env []string, execDir string) (codexStateSelection, error) {
+	state, err := resolveCodexStateDir(scratch, job.RuntimeSessionID, meta, env, execDir)
+	if err != nil || !job.NoMachineLogin {
+		return state, err
+	}
+	if own, err := effectiveCodexHome(os.Environ(), execDir); err != nil || own != state.CodexHome {
+		return state, err
+	}
+	return resolveCodexStateDir(scratch, "", nil, env, execDir)
 }
 
 func codexStateForResume(sessionDir string, meta *sessionMeta) (codexStateSelection, error) {

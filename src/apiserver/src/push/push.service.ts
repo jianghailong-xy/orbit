@@ -2,6 +2,7 @@ import { readByLiveBackgroundJob, runningSubagentCards } from '../sessions/aband
 import { isSessionGenerating } from '../common/session-generating';
 import { ENGINE_TURN } from '../common/session-working';
 import { RELEASE_FACTS_SELECT } from '../common/session-release';
+import { SESSION_FAILURE_COPY_SELECT, sessionFailureCopyInput } from '../common/session-failure-copy';
 import { visibleQuestions, questionHolds } from '../sessions/run-question';
 import http2 from 'node:http2';
 import { randomUUID } from 'node:crypto';
@@ -19,46 +20,53 @@ import { Prisma, type DeviceToken } from '@prisma/client';
 import { accountSubjectNames } from '../providers/account-health-subject';
 import { accountNeedsActionBody } from '../providers/account-health-copy';
 import type { AccountNeedsAction } from '../providers/account-health.service';
-import { AgentProvider, ENGINE_CLI_NAMES, RUN_NOTICE_MESSAGE_MAX, SCHEDULE_COPY, TRANSLATION_TIMEOUT_MS, uuidToBase62, type LoginEngine } from '@orbit/shared';
+import { AgentProvider, ENGINE_CLI_NAMES, RUN_NOTICE_MESSAGE_MAX, TRANSLATION_TIMEOUT_MS, uuidToBase62, type LoginEngine, type UiLanguage } from '@orbit/shared';
+import { resolveAccountLocale, resolveDevicePushLocale, serverTranslator } from '../common/server-locale';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { returnedToolCalls, toolCallKey } from '../common/run-event-tool-calls';
-import { readOwnerItemSessionIds, readOwnerRequestSessionIds } from '../projects/owner-decision-signal';
+import { readOwnerItemSessionIds, readOwnerRequestWaits } from '../projects/owner-decision-signal';
 import {
   SESSION_ENDING_SELECT,
   conversationIsOver,
-  coordinatorUnreachable,
+  openItemsBeingRedone,
   openItemsNoLongerOwed,
-  readCoordinatorReach,
   type SessionEnding,
 } from '../projects/project-open-item';
-import { deadMansSwitchOf } from '../projects/coordinator-health';
 import { agentAlert } from './agent-alert';
 import { badgeDiff, BadgeState } from './badge-diff';
 import { ownerItemAlert } from './owner-item-alert';
 import { ownerRequestAlert, ownerRequestPushCategory, type FiledOwnerRequestKind } from '../owner-requests/owner-request';
 import { ownerStarted, settleAlert } from './settle-alert';
 import { crossingRequestAlert } from './crossing-request-alert';
-import { DECISION_CARD_PUSH_KIND, ownerConfirmationCardKey, ownersWithPossibleCards, readOwnerCards, type OwnerCard } from './owner-cards';
+import { DECISION_CARD_PUSH_KIND, ownerCardBodyForLocale, ownerCardTitleForLocale, ownerConfirmationCardKey, ownersWithPossibleCards, readOwnerCards, type OwnerCard } from './owner-cards';
 import { CARD_SESSION_SELECT, crossingCardSessionId } from '../projects/project-handoff.service';
 import { FcmTransport } from './fcm-transport';
 import { WebPushTransport, webPushMessage, type WebPushKeys } from './web-push-transport';
-import { FeishuTransport, orbitUrl, type FeishuTarget } from './feishu-transport';
+import type { ChatChannel, ChatTransport } from './chat-transport';
+import { FeishuChannel, FeishuChatTransport } from './feishu-chat-transport';
+import { FeishuTransport } from './feishu-transport';
 import { fcmData } from './fcm-payload';
+import { namingAccount, type PushAccount } from './push-account';
 import { claudeRegionPushBody, regionMachineName } from '../runners/runner-region';
 import { HELD_TURN_STATUS, translationLanguages } from '../sessions/turn-translation';
+import { translationInto } from '../sessions/card-translation';
 import { waitForCardTranslation } from '../sessions/card-translation-wait';
 import { cardHasText } from '../sessions/reply-translation';
 import { isScheduleItemKind } from '../schedules/schedule-attention';
 import type { NotifyPriority } from './dto';
+import { hiddenWork, seesAll, viewerFrom, type WorkReader } from '../auth/work-visibility';
+import { adminsOf } from '../auth/work-decisions';
+import { decidersOf } from '../owner-requests/request-deciders';
+import { answerersOf, type WorkRef } from './work-recipient';
 
 const APNS_HOST_PROD = 'api.push.apple.com';
 const APNS_HOST_SANDBOX = 'api.sandbox.push.apple.com';
 type ApnsEnvironment = 'production' | 'sandbox';
 type ApnsCredentials = { keyId: string; p8: string; cached?: { token: string; iat: number } };
 const SYNC_DEBOUNCE_MS = 300; // coalesce a burst of resolutions into one silent badge sync
-/** How soon a reconcile looks again at a Feishu card another call was drawing (FeishuTransport.closeSettled). */
-const FEISHU_BUSY_RETRY_MS = 5_000;
+/** How soon a reconcile looks again at a chat bot's card another call was drawing (ChatTransport.reconcile). */
+const CHAT_BUSY_RETRY_MS = 5_000;
 /**
  * Shortest gap between two agent-sent notifications about the same session. Every other push here
  * is edge-triggered by something that happens at most a few times per run; this one fires whenever
@@ -66,6 +74,16 @@ const FEISHU_BUSY_RETRY_MS = 5_000;
  * milestone actually occurs at and far below the rate that turns a phone into an alarm.
  */
 const AGENT_NOTIFY_MIN_INTERVAL_MS = 60_000;
+
+/** A registration, and the account an alert to it names (`channels`). */
+type PushToken = DeviceToken & { account?: PushAccount };
+
+type TeamChatChannel = ChatChannel & {
+  joinTeamStretch?: (sessionId: string, approvalId: string, elsewhere: readonly string[]) => Promise<void>;
+};
+
+/** What `badgeState` is kept by: a person has one count in each account they are in. */
+const badgeKey = (ownerId: string, personId: string): string => `${ownerId}:${personId}`;
 
 /** Whole seconds until a session that last rang at `rang` may ring again; null when it may now. */
 function agentNotifyWait(rang: Date | null, now: Date): number | null {
@@ -79,15 +97,24 @@ export const RUNNER_OFFLINE_PUSH_KIND = 'runner-offline';
 export const RUNNER_ONLINE_PUSH_KIND = 'runner-online';
 
 /** What a runner presence push says. */
-export function runnerPresencePushBody(runner: { name: string | null; displayName: string | null }, presence: 'offline' | 'online'): string {
-  const machine = runner.displayName || runner.name || 'Your runner';
+export function runnerPresencePushBody(
+  runner: { name: string | null; displayName: string | null },
+  presence: 'offline' | 'online',
+  locale: UiLanguage = 'en',
+): string {
+  const { t } = serverTranslator(locale);
+  const machine = runner.displayName || runner.name || t('server.pushRunnerDefaultName');
   return presence === 'offline'
-    ? `${machine} is offline: Orbit hasn't heard from it for 5 minutes. Sessions on it can't run until it's back.`
-    : `${machine} is back online.`;
+    ? t('server.pushRunnerOffline', { machine })
+    : t('server.pushRunnerOnline', { machine });
 }
 
 /** The held-message push's body (frame 4B of docs/ux/translation-failure-policy.html). */
-export const HELD_MESSAGE_PUSH_BODY = "Your message wasn't sent: it couldn't be translated.";
+export const HELD_MESSAGE_PUSH_BODY = serverTranslator('en').t('server.pushHeldMessage');
+
+export function heldMessagePushBody(locale: UiLanguage = 'en'): string {
+  return serverTranslator(locale).t('server.pushHeldMessage');
+}
 
 /** Engine names as the user sees them elsewhere in Orbit (matches the web's RunnerSignIn). */
 const ENGINE_LABELS: Record<LoginEngine, string> = {
@@ -105,11 +132,11 @@ const ENGINE_LABELS: Record<LoginEngine, string> = {
  */
 export type WakeupMissedReason = 'RUNNER_OFFLINE' | 'SESSION_FAILED' | 'TURN_QUEUED';
 
-const WAKEUP_MISSED_REASONS: Record<WakeupMissedReason, string> = {
-  RUNNER_OFFLINE: 'the runner is offline',
-  SESSION_FAILED: 'the session failed',
-  TURN_QUEUED: 'its turn is queued and has not started',
-};
+const WAKEUP_MISSED_REASON_KEYS = {
+  RUNNER_OFFLINE: 'server.pushWakeupReasonRunnerOffline',
+  SESSION_FAILED: 'server.pushWakeupReasonSessionFailed',
+  TURN_QUEUED: 'server.pushWakeupReasonTurnQueued',
+} as const satisfies Record<WakeupMissedReason, string>;
 
 /** What became of an agent's own `notify` call — the answer handed straight back to the agent. */
 export interface AgentNotifyResult {
@@ -122,6 +149,8 @@ export interface AgentNotifyResult {
   devices?: number;
   /** The owner's Feishu app took it as a card (docs/feishu-bot-design.md §6.1). Present only when it did. */
   feishu?: boolean;
+  /** It is on its way to the owner in DingTalk (docs/design/dingtalk-bot.md §6). Present only when it is. */
+  dingtalk?: boolean;
   /** The message was longer than a notification carries and was cut. */
   truncated?: boolean;
   /** Why nothing was sent. Present only when not delivered, and written to be read by an agent. */
@@ -138,33 +167,54 @@ export type OwnerNotificationResult =
   | { delivered: false; reason: 'PUSH_NOT_CONFIGURED' | 'NO_DEVICES' | 'NOT_ACCEPTED' };
 
 /**
- * What the Feishu card of an alert that is neither an approval, a settlement, an agent's message nor an owner item says
+ * What the chat alert of a push that is neither an approval, a settlement, an agent's message nor an owner item says
  * its kind is (docs/feishu-bot-design.md §6.1, last row), by the push's `kind`.
  */
-const FEISHU_EVENT_KINDS: Readonly<Record<string, string>> = {
-  'engine-signed-out': 'Engine signed out',
-  'account-needs-action': 'Account needs action',
-  'claude-region-blocked': 'Claude is not available on this runner',
-  'runner-updating': 'Runner updating',
-  [RUNNER_OFFLINE_PUSH_KIND]: 'Runner offline',
-  [RUNNER_ONLINE_PUSH_KIND]: 'Runner back online',
-  'confirmation-raised': 'Coordinator raised this for your decision',
-  'confirmation-problems': 'Problems found after you confirmed',
-  'owner-request': 'Request for you',
-  'crossing-request': 'Cross-project request',
-  [DECISION_CARD_PUSH_KIND]: 'Decision for you',
-  'watch-matched': 'Watch matched',
-  'loop-missed': 'Wakeup loop missed',
-  'wakeup-dropped': 'Scheduled wakeup dropped',
-  'wiki-review-mode-manual': 'Wiki switched to Manual',
-  'wiki-review-mode-tiered': 'Wiki extraction paused for cooldown',
-  'wiki-maintenance-failing': 'Wiki maintenance needs attention',
-  'project-orphan': 'Nobody has this',
-  'held-message': 'Message not sent',
-  'landing-awaiting-owner': 'Merge approval needed',
-  schedule: 'Scheduled task',
-  condition: 'Condition',
+const CHAT_EVENT_KIND_KEYS = {
+  'engine-signed-out': 'server.pushFeishuEventEngineSignedOut',
+  'account-needs-action': 'server.pushFeishuEventAccountNeedsAction',
+  'claude-region-blocked': 'server.pushFeishuEventClaudeRegionBlocked',
+  'runner-updating': 'server.pushFeishuEventRunnerUpdating',
+  [RUNNER_OFFLINE_PUSH_KIND]: 'server.pushFeishuEventRunnerOffline',
+  [RUNNER_ONLINE_PUSH_KIND]: 'server.pushFeishuEventRunnerOnline',
+  'confirmation-raised': 'server.pushFeishuEventConfirmationRaised',
+  'confirmation-problems': 'server.pushFeishuEventConfirmationProblems',
+  'owner-request': 'server.pushFeishuEventOwnerRequest',
+  'crossing-request': 'server.pushFeishuEventCrossingRequest',
+  [DECISION_CARD_PUSH_KIND]: 'server.pushFeishuEventDecisionCard',
+  'watch-matched': 'server.pushFeishuEventWatchMatched',
+  'loop-missed': 'server.pushFeishuEventLoopMissed',
+  'wakeup-dropped': 'server.pushFeishuEventWakeupDropped',
+  'wiki-review-mode-manual': 'server.pushFeishuEventWikiReviewModeManual',
+  'wiki-review-mode-tiered': 'server.pushFeishuEventWikiReviewModeTiered',
+  'wiki-maintenance-failing': 'server.pushFeishuEventWikiMaintenanceFailing',
+  'project-orphan': 'server.pushFeishuEventProjectOrphan',
+  'held-message': 'server.pushFeishuEventHeldMessage',
+  'landing-awaiting-owner': 'server.pushFeishuEventLandingAwaitingOwner',
+  schedule: 'server.pushFeishuEventSchedule',
+  condition: 'server.pushFeishuEventCondition',
+} as const;
+
+const TEAM_CHAT_EVENT_KINDS: Readonly<Record<string, string>> = {
+  approval: 'Approval for you',
+  'work-passed-on': 'Work passed to you',
 };
+
+/** The alerts about Orbit's own upkeep, which no device is told of (ChatAlert's `housekeeping`). */
+const HOUSEKEEPING_KINDS: ReadonlySet<string> = new Set([
+  'loop-missed', 'wakeup-dropped', 'wiki-review-mode-manual', 'wiki-review-mode-tiered', 'wiki-maintenance-failing',
+]);
+
+type ChatEventKindKey = (typeof CHAT_EVENT_KIND_KEYS)[keyof typeof CHAT_EVENT_KIND_KEYS];
+
+function chatEventLabel(kind: string, locale: UiLanguage = 'en'): string {
+  const key = (CHAT_EVENT_KIND_KEYS as Record<string, ChatEventKindKey | undefined>)[kind];
+  if (key) return serverTranslator(locale).t(key);
+  return TEAM_CHAT_EVENT_KINDS[kind] ?? serverTranslator(locale).t('server.pushFeishuEventDefault');
+}
+
+/** A push payload string, or a builder called once per distinct resolved device `UiLanguage`. */
+export type PushPayloadBuilder = string | ((locale: UiLanguage) => string);
 
 /**
  * The sessions that can hold a card raised outside a dispatched turn, which that work leaves parked
@@ -196,9 +246,10 @@ function outsideTurnCards<T extends { backgroundJobId?: string | null; toolUseId
 }
 
 /**
- * Shared reminder eligibility and reconciliation, with independent transports: APNs, FCM, and the account's own Feishu
- * app (FeishuTransport, docs/feishu-bot-design.md §6.1). Every alert below decides once whether and when to ring, with
- * the same claims for all three; a channel that fails never costs another one its delivery.
+ * Shared reminder eligibility and reconciliation, with independent transports: APNs, FCM, and the account's own chat
+ * bots (chat-transport.ts): its Feishu app (docs/feishu-bot-design.md §6.1) and its DingTalk app
+ * (docs/design/dingtalk-bot.md §6). Every alert below decides once whether and when to ring, with the same claims for all
+ * of them; a channel that fails never costs another one its delivery.
  */
 @Injectable()
 export class PushService {
@@ -209,13 +260,16 @@ export class PushService {
   private readonly blockedApnsEnvironments = new Set<ApnsEnvironment>();
   private readonly fcm: FcmTransport;
   private readonly web: WebPushTransport;
-  // Per-owner "needs you" state last pushed to that user's devices, so a reconcile pushes only on a
+  // Per account and person (`badgeKey`), the "needs you" state last pushed to that person's devices, so a reconcile pushes only on a
   // real change and can tell iOS which sessions' banners to clear. In-memory/per-replica; pushes are
   // idempotent so a rare cross-replica double-send is harmless. See docs/cross-platform-badge-sync.md.
   private readonly badgeState = new Map<string, BadgeState>();
+  /** Whether an account is a team, which never changes. */
+  private readonly teams = new Map<string, boolean>();
   private readonly syncTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  /** Feishu cards started in the background and not settled yet (`background`). */
-  private readonly feishuInFlight = new Set<Promise<unknown>>();
+  private readonly chatTransports: ChatTransport[] = [];
+  /** Chat alerts started in the background and not settled yet (`background`). */
+  private readonly chatInFlight = new Set<Promise<unknown>>();
   /** How long an alert quoting an agent's words waits for its card's translation (decision 3A of 'Translate every
    *  owner card'): the translation timeout. A field so specs can shorten it. */
   translationWaitMs = TRANSLATION_TIMEOUT_MS;
@@ -226,6 +280,7 @@ export class PushService {
     @Optional() private readonly feishu?: FeishuTransport,
     @Optional() private readonly moduleRef?: ModuleRef,
   ) {
+    if (feishu) this.useChat(new FeishuChatTransport(feishu));
     this.teamId = config.get<string>('APNS_TEAM_ID');
     this.bundleId = config.get<string>('APNS_BUNDLE_ID') ?? 'io.orbitd.app';
     for (const environment of ['production', 'sandbox'] as const) {
@@ -247,6 +302,11 @@ export class PushService {
     if (!this.web.enabled) this.log.warn('Web Push not configured — browser pushes disabled');
   }
 
+  /** Alerts go to this bot too from now on. The DingTalk module, which PushModule cannot import, registers itself so. */
+  useChat(transport: ChatTransport): void {
+    this.chatTransports.push(transport);
+  }
+
   private get apnsEnabled(): boolean {
     return Object.keys(this.apnsCredentials).length > 0;
   }
@@ -257,52 +317,184 @@ export class PushService {
   }
 
   /**
-   * Start a Feishu card without waiting for it. FeishuTransport never throws, and with a Feishu outage one card can take
+   * Start a chat alert without waiting for it. A transport never throws, and with a Feishu outage one card can take
    * its three attempts and their waits (§6.3): a caller that awaits an alert — the watch delivery drain, a request — must
-   * not be held by that, nor see APNs/FCM wait on it. Only notifyAgentMessage, which reports whether Feishu took it, awaits.
+   * not be held by that, nor see APNs/FCM wait on it. Only notifyAgentMessage, which reports whether a bot took it, awaits.
    */
-  private background(work: Promise<unknown> | null | false): void {
-    if (!work) return;
-    const tracked = work.catch(() => undefined).finally(() => this.feishuInFlight.delete(tracked));
-    this.feishuInFlight.add(tracked);
+  private background(work: Promise<unknown>): void {
+    const tracked = work.catch(() => undefined).finally(() => this.chatInFlight.delete(tracked));
+    this.chatInFlight.add(tracked);
   }
 
-  /** Resolves once every Feishu card started so far has been sent, updated or given up on (specs; a drain at shutdown). */
+  /** Resolves once every chat alert started so far has been sent, updated or given up on (specs; a drain at shutdown). */
   async feishuIdle(): Promise<void> {
-    while (this.feishuInFlight.size > 0) await Promise.allSettled([...this.feishuInFlight]);
+    while (this.chatInFlight.size > 0) await Promise.allSettled([...this.chatInFlight]);
   }
 
-  /** APNs, FCM or Feishu can carry an alert (§6.1). Whether this account has a device or a bound app is `channels`'. */
+  /** APNs, FCM or a chat bot can carry an alert (§6.1). Whether this account has a device or a bound app is `channels`'. */
   private get enabled(): boolean {
-    return this.devicePushEnabled || Boolean(this.feishu);
+    return this.devicePushEnabled || this.chatTransports.length > 0;
   }
 
-  /** The account's registered devices, and its Feishu app when alerts reach its owner there ("Send alerts to Feishu" on). */
-  private async channels(ownerId: string): Promise<{ tokens: DeviceToken[]; feishu: FeishuTarget | null }> {
-    const [tokens, feishu] = await Promise.all([this.targets(ownerId), this.feishu ? this.feishu.target(ownerId) : null]);
-    return { tokens, feishu: feishu?.alertsInFeishu ? feishu : null };
+  /** Read the account's preferences JSON, or null when unavailable in a minimal test stub. */
+  private async readUserPreferences(ownerId: string): Promise<unknown> {
+    if (!this.prisma?.user?.findUnique) return null;
+    const user = await this.prisma.user.findUnique({ where: { id: ownerId }, select: { preferences: true } });
+    return user?.preferences ?? null;
   }
 
-  /** The card of an alert in §6.1's last row: its kind in words, the push's title, and its body (FULL only). */
-  private feishuOther(
-    feishu: FeishuTarget | null,
-    input: { kind: string; title: string; body: string; collapseId?: string; sessionId?: string | null; projectId?: string | null; taskId?: string | null },
-  ): Promise<boolean> {
-    if (!feishu || !this.feishu) return Promise.resolve(false);
-    return this.feishu.post(feishu, {
-      collapseKey: input.collapseId ? fitCollapseId(input.collapseId) : `${input.kind}-${randomUUID()}`,
-      kind: 'other',
-      sessionId: input.sessionId ?? null,
-      openUrl: orbitUrl(input),
-      render: async () => ({ kind: 'other', eventKind: FEISHU_EVENT_KINDS[input.kind] ?? 'Orbit alert', title: input.title, body: input.body }),
-    });
+  /** Account-level locale for channel-less / Feishu alerts (explicit uiLanguage, else latest ClientVersion.locale, else 'en'). */
+  private async accountLocale(ownerId: string, knownPreferences?: unknown): Promise<UiLanguage> {
+    return resolveAccountLocale(this.prisma, ownerId, knownPreferences);
   }
 
-  /** `feishuOther` with the title, body and kind an APNs payload built above already carries. */
-  private feishuOfPush(feishu: FeishuTarget | null, body: string): Promise<boolean> {
-    if (!feishu) return Promise.resolve(false);
+  /**
+   * Where an alert about `ownerId`'s work reaches `personId`: their own devices, and the chat bots that carry alerts to
+   * them ("Send alerts to Feishu" / "Send alerts to DingTalk" on). A personal account's person is its owner. In a team it
+   * is whoever the work waits on (docs/team-design.md §8.2): somebody who left, or who only looks on (unless `viewers`),
+   * is told nothing.
+   */
+  private async channels(
+    ownerId: string,
+    personId = ownerId,
+    viewers = false,
+    knownPreferences?: unknown,
+  ): Promise<{ tokens: PushToken[]; chats: TeamChatChannel[]; preferences?: unknown }> {
+    const accounts = await this.accountsOf(personId, viewers);
+    const account = accounts.find((a) => a.id === ownerId);
+    if (personId !== ownerId && !account) return { tokens: [], chats: [] };
+    const personal = personId === ownerId && !(await this.isTeam(ownerId));
+    const [tokens, chats, preferences] = await Promise.all([
+      this.targets(personId),
+      personal
+        ? Promise.all<TeamChatChannel | null>(this.chatTransports.map((transport) => transport.channel(ownerId)))
+        : personId !== ownerId
+          ? [await this.teamFeishuChannel(ownerId, personId)]
+          : ([] as Array<TeamChatChannel | null>),
+      knownPreferences !== undefined ? knownPreferences : this.readUserPreferences(personId),
+    ]);
+    return {
+      tokens: account && accounts.length > 1 ? tokens.map((token) => ({ ...token, account })) : tokens,
+      chats: chats.filter((chat): chat is TeamChatChannel => chat !== null),
+      preferences,
+    };
+  }
+
+  private async teamFeishuChannel(ownerId: string, personId: string): Promise<TeamChatChannel | null> {
+    if (!this.feishu) return null;
+    const target = await this.feishu.target(ownerId, personId);
+    if (!target?.alertsInFeishu) return null;
+    const channel = new FeishuChannel(this.feishu, target);
+    const feishu = this.feishu;
+    return {
+      transport: 'feishu',
+      approvalRaised: (approval) => channel.approvalRaised(approval),
+      joinTeamStretch: (sessionId, approvalId, elsewhere) => feishu.joinApprovalStretch(target, sessionId, approvalId, elsewhere),
+      alert: (alert) => channel.alert(alert),
+    };
+  }
+
+  /**
+   * The accounts something can wait on this person in: every one they are in and, unless `viewers`, not a VIEWER of. None on a failed read,
+   * so an alert is sent without an account's name, and a badge without the other accounts, rather than not at all.
+   */
+  private async accountsOf(personId: string, viewers = false): Promise<PushAccount[]> {
+    if (!this.prisma?.accountMember?.findMany) return [];
+    try {
+      const rows = await this.prisma.accountMember.findMany({
+        where: { userId: personId, removedAt: null, ...(viewers ? {} : { role: { not: 'VIEWER' } }) },
+        select: { account: { select: { id: true, name: true } } },
+      });
+      return rows.map((row) => row.account);
+    } catch (err) {
+      this.log.warn(`reading a person's accounts failed: ${(err as Error).message}`);
+      return [];
+    }
+  }
+
+  private async isTeam(ownerId: string): Promise<boolean> {
+    const known = this.teams.get(ownerId);
+    if (known !== undefined) return known;
+    if (!this.prisma?.account?.findUnique) return false;
+    try {
+      const account = await this.prisma.account.findUnique({ where: { id: ownerId }, select: { kind: true } });
+      if (account) this.teams.set(ownerId, account.kind === 'TEAM');
+      return account?.kind === 'TEAM';
+    } catch (err) {
+      // Read as a person's own: in a team that is an id no device is registered to, so nobody is told by mistake.
+      this.log.warn(`reading an account's kind failed: ${(err as Error).message}`);
+      return false;
+    }
+  }
+
+  /**
+   * Who an alert about this work goes to: a personal account's owner, and in a team the one the work answers to
+   * (docs/team-design.md §5), never the whole team. The account's own id, which reaches nobody, where nobody is named.
+   */
+  private async answersFor(ownerId: string, work: WorkRef): Promise<string> {
+    if (!(await this.isTeam(ownerId))) return ownerId;
+    return (await answerersOf(this.prisma, ownerId, [work]))[0] ?? ownerId;
+  }
+
+  /**
+   * Whom an alert about a card reaches, by the card's id (docs/team-design.md §5): a personal account's owner, and in a
+   * team whoever answers it, who for one about the team's own resources is each admin (owner-requests/request-deciders.ts).
+   * With no card, the one `work` answers to. `asker` is for somebody who does not see that work: they are told who asks,
+   * and nothing that leads there (§7.3).
+   */
+  private async cardReaches(ownerId: string, cardId: string | null, work: WorkRef): Promise<Array<{ person: string; asker: string | null; tokens: PushToken[]; chats: TeamChatChannel[]; preferences?: unknown }>> {
+    const reached = await Promise.all((await this.answering(ownerId, cardId, work)).map(async (person) => ({
+      person, asker: await this.unseenAsker(ownerId, person, work), ...await this.channels(ownerId, person),
+    })));
+    return reached.filter(({ tokens, chats }) => tokens.length > 0 || chats.length > 0);
+  }
+
+  private async answering(ownerId: string, cardId: string | null, work: WorkRef): Promise<string[]> {
+    if (!(await this.isTeam(ownerId))) return [ownerId];
+    const by = cardId ? (await decidersOf(this.prisma, ownerId, [cardId])).get(cardId) : undefined;
+    if (by === 'ADMINS') return adminsOf(this.prisma, ownerId);
+    return [by ? by.personId : (await answerersOf(this.prisma, ownerId, [work]))[0]].flatMap((person) => person ?? []);
+  }
+
+  /** The name of the member this work answers to, for somebody who does not see it; null for one who does. */
+  private async unseenAsker(ownerId: string, personId: string, work: WorkRef): Promise<string | null> {
+    const ids = Object.values(work).flatMap((id: string | null | undefined) => id ?? []);
+    if (personId === ownerId || (await hiddenWork(this.prisma, { ownerId, people: [personId] }, ids)).size === 0) return null;
+    const [asker] = await answerersOf(this.prisma, ownerId, [work]);
+    return (asker && (await this.prisma.user.findUnique({ where: { id: asker }, select: { name: true } }))?.name) || 'A member';
+  }
+
+  /** The badge an alert carries, recorded so a follow-up reconcile does not send it again. */
+  private async alertBadge(ownerId: string, personId: string, ids: string[]): Promise<number> {
+    this.badgeState.set(badgeKey(ownerId, personId), { badge: ids.length, sessions: new Set(ids) });
+    return this.appBadge(ownerId, personId, ids.length);
+  }
+
+  /** The app's badge: the `here` conversations waiting on the person in this account, and those in their other accounts. */
+  private async appBadge(ownerId: string, personId: string, here: number): Promise<number> {
+    const others = (await this.accountsOf(personId)).filter((account) => account.id !== ownerId);
+    const counts = await Promise.all(others.map((account) => this.needsYouSessions({ ownerId: account.id, people: [personId] }).then((ids) => ids.length)));
+    return counts.reduce((sum, count) => sum + count, here);
+  }
+
+  /** An alert in §6.1's last row, to every bot: its kind in words, the push's title, and its body. */
+  private async chatOther(
+    chats: ChatChannel[],
+    input: {
+      kind: string; title: string; body: string; collapseId?: string;
+      sessionId?: string | null; projectId?: string | null; taskId?: string | null;
+    },
+    locale: UiLanguage = 'en',
+  ): Promise<void> {
+    const { kind, ...alert } = input;
+    const housekeeping = HOUSEKEEPING_KINDS.has(kind) ? { housekeeping: true as const } : {};
+    await Promise.all(chats.map((chat) => chat.alert({ kind: 'other', event: kind, eventLabel: chatEventLabel(kind, locale), ...alert, ...housekeeping })));
+  }
+
+  /** `chatOther` with the title, body and kind an APNs payload built above already carries. */
+  private chatOfPush(chats: ChatChannel[], body: string, locale: UiLanguage = 'en'): Promise<void> {
     const payload = JSON.parse(body) as { aps: { alert: { title: string; body: string } }; kind: string };
-    return this.feishuOther(feishu, { kind: payload.kind, title: payload.aps.alert.title, body: payload.aps.alert.body });
+    return this.chatOther(chats, { kind: payload.kind, title: payload.aps.alert.title, body: payload.aps.alert.body }, locale);
   }
 
   /**
@@ -313,14 +505,14 @@ export class PushService {
    * `read` answers the card's stored `translation`, or null when there is nothing to wait for (gone, no text).
    */
   private async cardTranslation<T>(
-    ownerId: string,
+    person: string,
     card: string,
     read: () => Promise<{ translation: unknown } | null>,
   ): Promise<T | null> {
-    const langs = await translationLanguages(this.prisma, ownerId).catch(() => null);
+    const langs = await translationLanguages(this.prisma, person).catch(() => null);
     if (!langs) return null;
     const ready = (row: { translation: unknown } | null): boolean =>
-      (row?.translation as { lang?: unknown } | null | undefined)?.lang === langs.owner;
+      !!translationInto(row?.translation, langs.owner);
     // Waiting starts before the read, so a translation stored in between still wakes it.
     const wait = waitForCardTranslation(card, langs.owner, this.translationWaitMs);
     try {
@@ -329,8 +521,8 @@ export class PushService {
         await wait.settled;
         row = await read();
       }
-      const translation = row?.translation as { lang?: unknown; failed?: unknown } | null | undefined;
-      return row && ready(row) && translation?.failed !== true ? (translation as T) : null;
+      const translation = translationInto(row?.translation, langs.owner);
+      return translation && !translation.failed ? (translation as T) : null;
     } finally {
       wait.cancel();
     }
@@ -394,63 +586,121 @@ export class PushService {
       // The session's own switches (Settings → Notifications): muted silences it, and 'off' turns this alert off. There
       // is no account preference for it, so inherit keeps it on. Decided before the stretch is claimed, so a silenced
       // approval leaves `alerted_approval_at` where it was, and the next stretch still rings once the switch is back.
-      if (session.notificationsMuted || session.notifyNeedsYou === 'off') return;
+      // They are the switches of those who see the session, so one who does not is told of its card all the same.
+      const silenced = session.notificationsMuted || session.notifyNeedsYou === 'off';
+      if (silenced && !(await this.isTeam(session.ownerId))) return;
 
       // App-icon badge = the owner's sessions that need a reply (the authoritative count, shared
       // with the in-app "needs you" list and the silent sync below). Record it so a follow-up
       // reconcile won't re-push this same value. See docs/cross-platform-badge-sync.md.
-      const ids = await this.needsYouSessions(session.ownerId);
-      // Completion can race this fire-and-forget path after the approval is created. Requiring the
-      // target to remain in the authoritative set prevents a stale alert from being delivered.
-      if (!ids.includes(sessionId)) return;
-      const { tokens, feishu } = await this.channels(session.ownerId);
-      if (tokens.length === 0 && !feishu) return;
-      this.badgeState.set(session.ownerId, { badge: ids.length, sessions: new Set(ids) });
+      // In a team, whoever answers it (docs/team-design.md §5, sessions/card-deciders.ts), and nobody else.
+      const { people, elsewhere } = await this.approvalGoesTo(session.ownerId, sessionId, approvalId);
+      const told: Array<{ person: string; tokens: PushToken[]; chats: TeamChatChannel[]; badge: number; asker: string | null; preferences?: unknown }> = [];
+      for (const person of people) {
+        const ids = await this.needsYouSessions({ ownerId: session.ownerId, people: [person] });
+        // Completion can race this fire-and-forget path after the approval is created. Requiring the
+        // target to remain in the authoritative set prevents a stale alert from being delivered.
+        const sees = ids.includes(sessionId);
+        if (sees ? silenced : !ids.includes(approvalId)) continue;
+        const { tokens, chats, preferences } = await this.channels(session.ownerId, person);
+        if (tokens.length === 0 && chats.length === 0) continue;
+        told.push({
+          person, tokens, chats, badge: await this.alertBadge(session.ownerId, person, ids),
+          asker: sees ? null : await this.unseenAsker(session.ownerId, person, { sessionId }), preferences,
+        });
+      }
+      if (told.length === 0) return;
       // A turn asking permission for several tools at once creates an approval apiece, and each one
       // lands here. The badge counts sessions, so it hasn't moved, and the app coalesces them into a
       // single "N pending" row — only the alerts didn't coalesce, so a parallel tool call rang the
       // phone once per tool. Alert on the session's 0 → pending edge, which is the transition the
       // clients notify on too (SessionDelta.diff). Decided on the session row, not in this process's
       // memory: the approvals of one turn can reach different apiservers, and each used to ring once.
-      if (!coordinatorFallback && !(await this.claimApprovalAlert(sessionId, approvalId))) {
-        // Feishu shows the stretch on one card, each approval with its own buttons (§6.2): one that did not open the
-        // stretch is added to the card the opening one sent, rather than sending a second.
-        if (feishu && this.feishu) this.background(this.feishu.joinApprovalStretch(feishu, sessionId, approvalId));
+      const opensStretch = coordinatorFallback || (await this.claimApprovalAlert(sessionId, approvalId, elsewhere));
+      if (!opensStretch) {
+        // A bot shows each approval of the stretch (Feishu adds it to the stretch's card, DingTalk sends a card per approval).
+        for (const { person, chats, asker } of told) {
+          if (asker) continue;
+          for (const chat of chats) {
+            this.background(chat.joinTeamStretch && elsewhere.length > 0
+              ? chat.joinTeamStretch(sessionId, approvalId, elsewhere)
+              : chat.approvalRaised({
+                sessionId, approvalId, opensStretch: false, coordinatorFallback,
+                translated: () => this.approvalTranslation(person, approvalId),
+              }));
+          }
+        }
         return;
       }
-      const badge = ids.length;
+      for (const { person, tokens, chats, badge, asker, preferences } of told) {
+        if (asker) {
+          const alert = { title: `${asker} asks`, body: `Needs your reply · ${toolName}` };
+          const collapseId = `approval-${approvalId}`;
+          if (chats.length > 0) {
+            const locale = await this.accountLocale(person, preferences);
+            this.background(this.chatOther(chats, { kind: 'approval', ...alert, collapseId }, locale));
+          }
+          await this.deliver(tokens, JSON.stringify({ aps: { alert, sound: 'default', badge }, approvalID: approvalId, kind: 'approval' }), 'alert', '10', collapseId);
+          continue;
+        }
+      const buildPayload = (locale: UiLanguage) => {
+        const { t } = serverTranslator(locale);
+        const bodyText = coordinatorFallback
+          ? t('server.pushApprovalBodyFallback', { toolName })
+          : t('server.pushApprovalBody', { toolName });
+        return JSON.stringify({
+          aps: {
+            alert: { title: session.title || 'Orbit', body: bodyText },
+            sound: 'default',
+            badge,
+            category: 'ORBIT_APPROVAL', // matches OrbitKit Notifications.approvalCategory
+            'thread-id': sessionId,
+          },
+          sessionID: sessionId, // OrbitKit Notifications.keySession — routes the tap to this session
+          kind: 'approval',
+        });
+      };
 
-      const body = JSON.stringify({
-        aps: {
-          alert: { title: session.title || 'Orbit', body: `${coordinatorFallback ? 'Not reviewed by the coordinator · ' : ''}Needs your reply · ${toolName}` },
-          sound: 'default',
-          badge,
-          category: 'ORBIT_APPROVAL', // matches OrbitKit Notifications.approvalCategory
-          'thread-id': sessionId,
-        },
-        sessionID: sessionId, // OrbitKit Notifications.keySession — routes the tap to this session
-        kind: 'approval',
-      });
-
-      const transport = this.feishu;
-      this.background(feishu && transport
-        ? (async () => {
-          // A FULL card quotes the agent's words: it waits for the approval's translation as the owner cards do (3A),
-          // and draws approval.translation when there is one. The phone's banner names only the tool, and never waits.
-          if (feishu.detail === 'FULL') await this.approvalTranslation(session.ownerId, approvalId);
-          return transport.post(feishu, transport.approvalCard(feishu, sessionId, approvalId, coordinatorFallback));
-        })()
-        : null);
-
-      await this.deliver(tokens, body, 'alert', '10');
+      for (const chat of chats) {
+        this.background(chat.approvalRaised({
+          sessionId, approvalId, opensStretch: true, coordinatorFallback,
+          translated: () => this.approvalTranslation(person, approvalId),
+        }));
+      }
+      await this.deliver(tokens, buildPayload, 'alert', '10', undefined, preferences);
+      }
     } catch (err) {
       this.log.warn(`push notify failed: ${(err as Error).message}`);
     }
   }
 
+  /**
+   * Who an approval is announced to: a personal account's owner, and in a team the one who answers it, or every admin for
+   * one about the team's own resources. `elsewhere` are the session's other approvals that somebody else answers: each
+   * member's are a stretch of their own (claimApprovalAlert).
+   */
+  private async approvalGoesTo(ownerId: string, sessionId: string, approvalId: string): Promise<{ people: string[]; elsewhere: string[] }> {
+    if (!(await this.isTeam(ownerId))) return { people: [ownerId], elsewhere: [] };
+    const asked = await this.prisma.approval.findUnique({ where: { id: approvalId }, select: { createdAt: true } });
+    if (!asked) return { people: [], elsewhere: [] };
+    const near = await this.prisma.approval.findMany({
+      where: { sessionId, OR: [{ id: approvalId }, { status: 'PENDING' }, { decidedAt: { gt: asked.createdAt } }] }, select: { id: true },
+    });
+    const deciders = await decidersOf(this.prisma, ownerId, near.map(({ id }) => id));
+    const answers = (id: string) => {
+      const by = deciders.get(id);
+      return by === 'ADMINS' ? 'ADMINS' : by?.personId ?? '';
+    };
+    const to = answers(approvalId);
+    return {
+      people: to === 'ADMINS' ? await adminsOf(this.prisma, ownerId) : to ? [to] : [],
+      elsewhere: near.map(({ id }) => id).filter((id) => answers(id) !== to),
+    };
+  }
+
   /** Waits (cardTranslation) for an approval card's translation, when it has words to translate. */
-  private async approvalTranslation(ownerId: string, approvalId: string): Promise<void> {
-    await this.cardTranslation(ownerId, `approval:${approvalId}`, async () => {
+  private async approvalTranslation(person: string, approvalId: string): Promise<void> {
+    await this.cardTranslation(person, `approval:${approvalId}`, async () => {
       const approval = await this.prisma.approval.findFirst({
         where: { id: approvalId, status: 'PENDING' },
         select: { input: true, toolName: true, translation: true },
@@ -476,18 +726,23 @@ export class PushService {
    * The row lock comes first and the decision after it, in a statement of its own, so each decision
    * reads every approval committed before it held the lock: of two approvals asked together,
    * whichever is decided second sees the other.
+   *
+   * In a team, the approvals another member answers (`elsewhere`) are none of this one's stretch, and neither is a mark
+   * one of theirs left.
    */
-  private async claimApprovalAlert(sessionId: string, approvalId: string): Promise<boolean> {
+  private async claimApprovalAlert(sessionId: string, approvalId: string, elsewhere: readonly string[] = []): Promise<boolean> {
     return withTransactionRetry(this.prisma, async (tx) => {
       await tx.$queryRaw`SELECT 1 FROM "session" WHERE "id" = ${sessionId}::uuid FOR NO KEY UPDATE`;
       const candidates = await tx.approval.findMany({ where: { sessionId, toolName: 'AskUserQuestion', status: 'PENDING' }, select: { id: true, toolName: true } });
       const holds = await questionHolds(tx, candidates.map(a => a.id));
-      const held = [...holds].filter(([, h]) => h?.place === 'HELD').map(([id]) => id);
+      const held = [...[...holds].filter(([, h]) => h?.place === 'HELD').map(([id]) => id), ...elsewhere];
       const claimed = await tx.$executeRaw`
-        UPDATE "session" AS s SET "alerted_approval_at" = x."created_at"
+        UPDATE "session" AS s SET "alerted_approval_at" = GREATEST(s."alerted_approval_at", x."created_at")
           FROM "approval" AS x
          WHERE s."id" = ${sessionId}::uuid AND x."id" = ${approvalId}::uuid AND x."session_id" = s."id"
-           AND (s."alerted_approval_at" IS NULL OR s."alerted_approval_at" < x."created_at")
+           AND (s."alerted_approval_at" IS NULL OR s."alerted_approval_at" < x."created_at"
+             OR EXISTS (SELECT 1 FROM "approval" AS o
+                         WHERE o."id" = ANY(${[...elsewhere]}::uuid[]) AND o."created_at" = s."alerted_approval_at"))
            AND NOT EXISTS (
              SELECT 1 FROM "approval" AS a
               WHERE a."session_id" = s."id" AND a."id" <> x."id"
@@ -520,15 +775,15 @@ export class PushService {
         select: { name: true, displayName: true, ownerId: true },
       });
       if (!runner) return;
-      const { tokens, feishu } = await this.channels(runner.ownerId);
-      if (tokens.length === 0 && !feishu) return;
-      const alert = {
+      const { tokens, chats, preferences } = await this.channels(runner.ownerId);
+      if (tokens.length === 0 && chats.length === 0) return;
+      const alertFor = (locale: UiLanguage) => ({
         title: runner.displayName || runner.name || 'Orbit',
-        body: `${ENGINE_LABELS[engine]} signed out — sessions on this runner won't start until you sign in again.`,
-      };
-      const body = JSON.stringify({
+        body: serverTranslator(locale).t('server.pushEngineSignedOut', { engine: ENGINE_LABELS[engine] }),
+      });
+      const buildPayload = (locale: UiLanguage) => JSON.stringify({
         aps: {
-          alert,
+          alert: alertFor(locale),
           sound: 'default',
           'thread-id': `runner-${runnerId}`,
         },
@@ -540,9 +795,12 @@ export class PushService {
         kind: 'engine-signed-out',
       });
 
-      this.background(this.feishuOther(feishu, { kind: 'engine-signed-out', ...alert }));
+      if (chats.length > 0) {
+        const locale = await this.accountLocale(runner.ownerId, preferences);
+        this.background(this.chatOther(chats, { kind: 'engine-signed-out', ...alertFor(locale) }, locale));
+      }
 
-      await this.deliver(tokens, body, 'alert', '10');
+      await this.deliver(tokens, buildPayload, 'alert', '10', undefined, preferences);
     } catch (err) {
       this.log.warn(`engine sign-out notify failed: ${(err as Error).message}`);
     }
@@ -559,14 +817,14 @@ export class PushService {
     if (!this.enabled) return;
     try {
       const subject = await accountSubjectNames(this.prisma, ownerId, alert.subjectKey);
-      const { tokens, feishu } = await this.channels(ownerId);
-      if (tokens.length === 0 && !feishu) return;
-      const text = {
+      const { tokens, chats, preferences } = await this.channels(ownerId);
+      if (tokens.length === 0 && chats.length === 0) return;
+      const textFor = (locale: UiLanguage) => ({
         title: subject.title,
-        body: accountNeedsActionBody({ product: subject.product, kind: alert.kind, said: alert.said, trips: alert.trips }),
-      };
-      const body = JSON.stringify({
-        aps: { alert: text, sound: 'default', 'thread-id': subject.runnerId ? `runner-${subject.runnerId}` : `account-${alert.subjectKey}` },
+        body: accountNeedsActionBody({ product: subject.product, kind: alert.kind, said: alert.said, trips: alert.trips }, locale),
+      });
+      const buildPayload = (locale: UiLanguage) => JSON.stringify({
+        aps: { alert: textFor(locale), sound: 'default', 'thread-id': subject.runnerId ? `runner-${subject.runnerId}` : `account-${alert.subjectKey}` },
         kind: 'account-needs-action',
         ...(subject.runnerId ? { runnerID: subject.runnerId } : {}),
         accountHealthID: alert.rowId,
@@ -574,8 +832,11 @@ export class PushService {
         failureKind: alert.kind,
         ...(alert.blockedUntil ? { blockedUntil: alert.blockedUntil.toISOString() } : {}),
       });
-      this.background(this.feishuOther(feishu, { kind: 'account-needs-action', ...text }));
-      await this.deliver(tokens, body, 'alert', '10');
+      if (chats.length > 0) {
+        const locale = await this.accountLocale(ownerId, preferences);
+        this.background(this.chatOther(chats, { kind: 'account-needs-action', ...textFor(locale) }, locale));
+      }
+      await this.deliver(tokens, buildPayload, 'alert', '10', undefined, preferences);
     } catch (err) {
       this.log.warn(`account needs action notify failed: ${(err as Error).message}`);
     }
@@ -599,15 +860,15 @@ export class PushService {
         select: { name: true, displayName: true, ownerId: true },
       });
       if (!runner) return;
-      const { tokens, feishu } = await this.channels(runner.ownerId);
-      if (tokens.length === 0 && !feishu) return;
-      const alert = {
+      const { tokens, chats, preferences } = await this.channels(runner.ownerId);
+      if (tokens.length === 0 && chats.length === 0) return;
+      const alertFor = (locale: UiLanguage) => ({
         title: runner.displayName || runner.name || 'Orbit',
-        body: claudeRegionPushBody(regionMachineName(runner), region),
-      };
-      const body = JSON.stringify({
+        body: claudeRegionPushBody(regionMachineName(runner), region, locale),
+      });
+      const buildPayload = (locale: UiLanguage) => JSON.stringify({
         aps: {
-          alert,
+          alert: alertFor(locale),
           sound: 'default',
           'thread-id': `runner-${runnerId}`,
         },
@@ -616,9 +877,12 @@ export class PushService {
         kind: 'claude-region-blocked',
       });
 
-      this.background(this.feishuOther(feishu, { kind: 'claude-region-blocked', ...alert }));
+      if (chats.length > 0) {
+        const locale = await this.accountLocale(runner.ownerId, preferences);
+        this.background(this.chatOther(chats, { kind: 'claude-region-blocked', ...alertFor(locale) }, locale));
+      }
 
-      await this.deliver(tokens, body, 'alert', '10');
+      await this.deliver(tokens, buildPayload, 'alert', '10', undefined, preferences);
     } catch (err) {
       this.log.warn(`Claude region notify failed: ${(err as Error).message}`);
     }
@@ -638,18 +902,24 @@ export class PushService {
         select: { name: true, displayName: true, ownerId: true },
       });
       if (!runner) return;
-      const { tokens, feishu } = await this.channels(runner.ownerId);
-      if (tokens.length === 0 && !feishu) return;
-      const alert = { title: runner.displayName || runner.name || 'Orbit', body: runnerPresencePushBody(runner, presence) };
+      const { tokens, chats, preferences } = await this.channels(runner.ownerId);
+      if (tokens.length === 0 && chats.length === 0) return;
+      const alertFor = (locale: UiLanguage) => ({
+        title: runner.displayName || runner.name || 'Orbit',
+        body: runnerPresencePushBody(runner, presence, locale),
+      });
       const kind = presence === 'offline' ? RUNNER_OFFLINE_PUSH_KIND : RUNNER_ONLINE_PUSH_KIND;
       const collapseId = `runner-presence-${runnerId}`;
-      const body = JSON.stringify({
-        aps: { alert, sound: 'default', 'thread-id': `runner-${runnerId}` },
+      const buildPayload = (locale: UiLanguage) => JSON.stringify({
+        aps: { alert: alertFor(locale), sound: 'default', 'thread-id': `runner-${runnerId}` },
         runnerID: runnerId,
         kind,
       });
-      this.background(this.feishuOther(feishu, { kind, ...alert, collapseId }));
-      await this.deliver(tokens, body, 'alert', '10', collapseId);
+      if (chats.length > 0) {
+        const locale = await this.accountLocale(runner.ownerId, preferences);
+        this.background(this.chatOther(chats, { kind, ...alertFor(locale), collapseId }, locale));
+      }
+      await this.deliver(tokens, buildPayload, 'alert', '10', collapseId, preferences);
     } catch (err) {
       this.log.warn(`runner ${presence} notify failed: ${(err as Error).message}`);
     }
@@ -687,13 +957,13 @@ export class PushService {
           retryAt: true,
           completedAt: true,
           deletedAt: true,
-          error: true,
+          ...SESSION_FAILURE_COPY_SELECT,
           // The rolling recap, when one has been written: `settleAlert` prefers it over the
           // rules line, and falls back to that line when it is null.
           recapText: true,
           notificationsMuted: true,
           notifyTurnFinished: true,
-          owner: { select: { preferences: true } },
+          owner: { select: { user: { select: { preferences: true } } } },
           runSource: true,
           parentSessionId: true,
           coordinatorForProject: { select: { id: true } },
@@ -704,7 +974,8 @@ export class PushService {
       // A scheduled task's run is not a conversation anybody waits on: what it found or how it failed is told by
       // §7.3's rules (notifySchedule), and a run with nothing new rings nobody.
       if (session.runSource === 'SCHEDULE') return;
-      const alert = settleAlert(session);
+      const failure = session.lastTurnOutcome === 'FAILED' ? await sessionFailureCopyInput(this.prisma, session) : null;
+      const alert = settleAlert({ ...session, failure });
       if (!alert) return;
       // Muted silences the session; its own 'on' or 'off' wins over the account's switch; inherit (null) reads that.
       if (session.notificationsMuted || session.notifyTurnFinished === 'off') return;
@@ -712,33 +983,53 @@ export class PushService {
       // whoever started it, and a project's end is told by its own push (notifyProjectDone). The session's
       // own 'on' is the owner asking for this one anyway.
       if (session.notifyTurnFinished !== 'on' && !ownerStarted(session)) return;
-      const prefs = (session.owner?.preferences ?? {}) as { notifySessionFinished?: boolean };
+      const person = await this.repliesTo(session.ownerId, sessionId);
+      const preferences = person === session.ownerId
+        ? session.owner.user?.preferences
+        : (await this.prisma.user.findUnique({ where: { id: person }, select: { preferences: true } }))?.preferences;
+      const prefs = (preferences ?? {}) as { notifySessionFinished?: boolean };
       if (session.notifyTurnFinished !== 'on' && prefs.notifySessionFinished === false) return;
-      const { tokens, feishu } = await this.channels(session.ownerId);
-      if (tokens.length === 0 && !feishu) return;
+      const { tokens, chats } = await this.channels(session.ownerId, person, false, preferences ?? null);
+      if (tokens.length === 0 && chats.length === 0) return;
 
-      const body = JSON.stringify({
-        aps: {
-          alert: { title: session.title || 'Orbit', body: alert.body },
-          sound: 'default',
-          // Registered by the clients with a Reply action (OrbitKit Notifications), so a
-          // finished run can be answered from the banner. No badge: that count means
-          // "sessions needing your reply", and a settled session is not one.
-          category: 'ORBIT_SESSION',
-          'thread-id': sessionId,
-        },
-        sessionID: sessionId, // OrbitKit Notifications.keySession — routes the tap to this session
-        kind: alert.kind,
-      });
+      const buildPayload = (locale: UiLanguage) => {
+        const localized = settleAlert({ ...session, failure }, locale) ?? alert;
+        return JSON.stringify({
+          aps: {
+            alert: { title: session.title || 'Orbit', body: localized.body },
+            sound: 'default',
+            // Registered by the clients with a Reply action (OrbitKit Notifications), so a
+            // finished run can be answered from the banner. No badge: that count means
+            // "sessions needing your reply", and a settled session is not one.
+            category: 'ORBIT_SESSION',
+            'thread-id': sessionId,
+          },
+          sessionID: sessionId, // OrbitKit Notifications.keySession — routes the tap to this session
+          kind: localized.kind,
+        });
+      };
 
       // Collapse on the session: the two triggers can both fire for one settlement (a runner
       // finalize the reaper also force-finalizes), and APNs replaces a same-id banner instead
       // of stacking a second one. Cheaper and more robust than remembering what we've sent.
-      this.background(feishu ? this.feishuSettled(feishu, sessionId, session.title, alert) : null);
-      await this.deliver(tokens, body, 'alert', '10', `settled-${sessionId}`);
+      if (chats.length > 0) {
+        const locale = await this.accountLocale(person, preferences ?? null);
+        this.background(this.chatSettled(chats, sessionId, session.title, settleAlert({ ...session, failure }, locale) ?? alert));
+      }
+      await this.deliver(tokens, buildPayload, 'alert', '10', `settled-${sessionId}`, preferences);
     } catch (err) {
       this.log.warn(`settle notify failed: ${(err as Error).message}`);
     }
+  }
+
+  /** Whose turn a conversation answered last, the one its end is told to (docs/team-design.md §5.1): the member who sent
+   *  it, and the conversation's own person when nobody did. */
+  private async repliesTo(ownerId: string, sessionId: string): Promise<string> {
+    if (!(await this.isTeam(ownerId))) return ownerId;
+    const turn = await this.prisma.conversationTurn.findFirst({
+      where: { sessionId, status: { notIn: ['PENDING', HELD_TURN_STATUS] } }, orderBy: { seq: 'desc' }, select: { sentById: true },
+    });
+    return turn?.sentById ?? this.answersFor(ownerId, { sessionId });
   }
 
   /**
@@ -753,7 +1044,7 @@ export class PushService {
     try {
       const turn = await this.prisma.conversationTurn.findFirst({
         where: { id: turnId, sessionId, status: HELD_TURN_STATUS, translationState: 'FAILED' },
-        select: { id: true },
+        select: { id: true, sentById: true },
       });
       if (!turn) return;
       const session = await this.prisma.session.findFirst({
@@ -761,48 +1052,43 @@ export class PushService {
         select: { title: true, ownerId: true, notificationsMuted: true },
       });
       if (!session || session.notificationsMuted) return;
-      const { tokens, feishu } = await this.channels(session.ownerId);
-      if (tokens.length === 0 && !feishu) return;
+      const person = turn.sentById ?? await this.answersFor(session.ownerId, { sessionId });
+      const { tokens, chats, preferences } = await this.channels(session.ownerId, person);
+      if (tokens.length === 0 && chats.length === 0) return;
       const title = session.title || 'Orbit';
-      const body = JSON.stringify({
-        aps: { alert: { title, body: HELD_MESSAGE_PUSH_BODY }, sound: 'default', 'thread-id': sessionId },
+      const buildPayload = (locale: UiLanguage) => JSON.stringify({
+        aps: { alert: { title, body: heldMessagePushBody(locale) }, sound: 'default', 'thread-id': sessionId },
         sessionID: sessionId, // OrbitKit Notifications.keySession — routes the tap to this session
         kind: 'held-message',
       });
       const collapseId = `held-${turnId}`;
-      this.background(this.feishuOther(feishu, { kind: 'held-message', title, body: HELD_MESSAGE_PUSH_BODY, collapseId, sessionId }));
-      await this.deliver(tokens, body, 'alert', '10', collapseId);
+      if (chats.length > 0) {
+        const locale = await this.accountLocale(person, preferences);
+        this.background(this.chatOther(chats, { kind: 'held-message', title, body: heldMessagePushBody(locale), collapseId, sessionId }, locale));
+      }
+      await this.deliver(tokens, buildPayload, 'alert', '10', collapseId, preferences);
     } catch (err) {
       this.log.warn(`held message notify failed: ${(err as Error).message}`);
     }
   }
 
   /**
-   * A settlement's card (§6.1, §6.2): one per settlement, which the two triggers of one settlement (a runner finalize the
-   * reaper also force-finalizes, or a give-up after it) update rather than stack. A settlement is the session's latest
-   * turn, so a session settled again after another turn gets a card of its own.
+   * A settlement in the chat bots: the session's latest turn names it, so the two triggers of one settlement (a runner
+   * finalize the reaper also force-finalizes, or a give-up after it) are one alert, and a session settled again after
+   * another turn is another.
    */
-  private async feishuSettled(
-    feishu: FeishuTarget,
+  private async chatSettled(
+    chats: ChatChannel[],
     sessionId: string,
     title: string | null,
-    alert: { kind: 'finished' | 'failed'; body: string },
-  ): Promise<boolean> {
-    if (!this.feishu) return false;
-    let seq = 0;
+    { kind, body }: { kind: 'finished' | 'failed'; body: string },
+  ): Promise<void> {
     try {
-      seq = (await this.prisma.conversationTurn.findFirst({ where: { sessionId }, orderBy: { seq: 'desc' }, select: { seq: true } }))?.seq ?? 0;
+      const turn = await this.prisma.conversationTurn.findFirst({ where: { sessionId }, orderBy: { seq: 'desc' }, select: { seq: true } });
+      await Promise.all(chats.map((chat) => chat.alert({ kind, sessionId, sessionTitle: title ?? '', seq: turn?.seq ?? 0, body })));
     } catch (err) {
-      this.log.warn(`feishu settle card failed: ${(err as Error).message}`);
-      return false;
+      this.log.warn(`settle alert to the chat bots failed: ${(err as Error).message}`);
     }
-    return this.feishu.post(feishu, {
-      collapseKey: `settled-${sessionId}-${seq}`,
-      kind: alert.kind,
-      sessionId,
-      openUrl: orbitUrl({ sessionId }),
-      render: async () => ({ kind: alert.kind, sessionTitle: title ?? '', body: alert.body }),
-    });
   }
 
   /**
@@ -833,8 +1119,8 @@ export class PushService {
     /** Alert title when there is no session to take it from (the runner's name). */
     fallbackTitle: string;
     message: string;
-  }, alreadyClaimed = false): Promise<AgentNotifyResult> {
-    const alert = agentAlert(input.message);
+  }, alreadyClaimed = false, coordinatorFallback = false): Promise<AgentNotifyResult> {
+    const alert = agentAlert(input.message, { coordinatorFallback, locale: 'en' });
     if (!alert) return { delivered: false, reason: 'message is empty' };
     try {
       let title = input.fallbackTitle;
@@ -898,7 +1184,7 @@ export class PushService {
               fallback = 'UNREACHABLE';
             }
           }
-          const result = await this.notifyAgentMessage({ ...input, message: `Not reviewed by the coordinator · ${input.message.trim()}` }, true);
+          const result = await this.notifyAgentMessage(input, true, true);
           return { ...result, recipient: 'owner', fallback };
         }
         // Before the claim, so a muted session spends none of its once-a-minute turn.
@@ -907,8 +1193,10 @@ export class PushService {
         rang = session.agentNotifiedAt ?? null;
       }
       if (!this.enabled) return { delivered: false, reason: 'push is not configured on this server' };
+      // An agent's own words go to the one its session answers to; a call that names no session reaches nobody in a team.
+      const person = input.sessionId ? await this.answersFor(input.ownerId, { sessionId: input.sessionId }) : input.ownerId;
       const user = await this.prisma.user.findUnique({
-        where: { id: input.ownerId },
+        where: { id: person },
         select: { preferences: true, agentNotifiedAt: true },
       });
       const prefs = (user?.preferences ?? {}) as { notifyAgentMessage?: boolean };
@@ -921,8 +1209,8 @@ export class PushService {
       const wait = agentNotifyWait(rang, now);
       if (!alreadyClaimed && wait !== null) return { delivered: false, reason: `rate limited — try again in ${wait}s` };
 
-      const { tokens, feishu } = await this.channels(input.ownerId);
-      if (tokens.length === 0 && !feishu) {
+      const { tokens, chats, preferences } = await this.channels(input.ownerId, person, false, user?.preferences ?? null);
+      if (tokens.length === 0 && chats.length === 0) {
         // Nothing to reach this account through. Without device push on this server that is the
         // server's answer, not the account's: registering a device would change nothing.
         return this.devicePushEnabled
@@ -930,22 +1218,25 @@ export class PushService {
           : { delivered: false, reason: 'push is not configured on this server' };
       }
 
-      const body = JSON.stringify({
-        aps: {
-          alert: { title, body: alert.body },
-          sound: 'default',
-          // The category the clients register with a Reply action, so an agent's question can be
-          // answered from the banner without opening the app — which is the whole point of asking.
-          // Only with a session: without one there is nothing to reply into.
-          ...(input.sessionId
-            ? { category: 'ORBIT_SESSION', 'thread-id': input.sessionId }
-            : { 'thread-id': `owner-${input.ownerId}` }),
-        },
-        // OrbitKit Notifications.keySession — routes the tap to this session. Omitted headless,
-        // where the clients correctly ignore a payload that names no session.
-        ...(input.sessionId ? { sessionID: input.sessionId } : {}),
-        kind: 'agent-message',
-      });
+      const buildPayload = (locale: UiLanguage) => {
+        const localized = agentAlert(input.message, { coordinatorFallback, locale }) ?? alert;
+        return JSON.stringify({
+          aps: {
+            alert: { title, body: localized.body },
+            sound: 'default',
+            // The category the clients register with a Reply action, so an agent's question can be
+            // answered from the banner without opening the app — which is the whole point of asking.
+            // Only with a session: without one there is nothing to reply into.
+            ...(input.sessionId
+              ? { category: 'ORBIT_SESSION', 'thread-id': input.sessionId }
+              : { 'thread-id': `owner-${input.ownerId}` }),
+          },
+          // OrbitKit Notifications.keySession — routes the tap to this session. Omitted headless,
+          // where the clients correctly ignore a payload that names no session.
+          ...(input.sessionId ? { sessionID: input.sessionId } : {}),
+          kind: 'agent-message',
+        });
+      };
 
       // Recorded before the round-trip: an APNs call that is slow or fails still consumed this
       // session's turn to interrupt, and retrying it in a tight loop is exactly what the limit is for.
@@ -954,21 +1245,26 @@ export class PushService {
       if (taken !== null) {
         return { delivered: false, reason: `rate limited — try again in ${agentNotifyWait(taken, now) ?? 1}s` };
       }
-      const [devices, carded] = await Promise.all([
-        this.deliver(tokens, body, 'alert', '10'),
-        feishu && this.feishu
-          ? this.feishu.post(feishu, {
-            collapseKey: `agent-message-${randomUUID()}`,
-            kind: 'agent-message',
-            sessionId: input.sessionId ?? null,
-            openUrl: orbitUrl({ sessionId: input.sessionId }),
-            // The whole message: a card has room for more than a banner (FULL only, §6.4).
-            render: async () => ({ kind: 'agent-message', sessionTitle: title, message: input.message.trim(), ...(input.sessionId ? {} : { sessionless: true }) }),
-          })
-          : false,
+      const effectivePrefs = preferences ?? user?.preferences ?? null;
+      const chatMessage = async () => {
+        const raw = input.message.trim();
+        if (!coordinatorFallback) return raw;
+        const locale = await this.accountLocale(person, effectivePrefs);
+        return serverTranslator(locale).t('server.pushAgentMessageFallback', { body: raw });
+      };
+      const [devices, ...took] = await Promise.all([
+        this.deliver(tokens, buildPayload, 'alert', '10', undefined, effectivePrefs),
+        ...chats.map(async (chat) => ({
+          transport: chat.transport,
+          took: await chat.alert({ kind: 'agent-message', sessionId: input.sessionId ?? null, sessionTitle: title, message: await chatMessage() }),
+        })),
       ]);
-      if (devices === 0 && !carded) return { delivered: false, reason: 'no device accepted the notification' };
-      return { delivered: true, devices, ...(carded ? { feishu: true } : {}), ...(alert.truncated ? { truncated: true } : {}) };
+      const by = (name: ChatChannel['transport']) => took.some((chat) => chat.transport === name && chat.took);
+      if (devices === 0 && !by('feishu') && !by('dingtalk')) return { delivered: false, reason: 'no device accepted the notification' };
+      return {
+        delivered: true, devices, ...(by('feishu') ? { feishu: true } : {}), ...(by('dingtalk') ? { dingtalk: true } : {}),
+        ...(alert.truncated ? { truncated: true } : {}),
+      };
     } catch (err) {
       const message = (err as Error).message;
       this.log.warn(`agent notify failed: ${message}`);
@@ -978,13 +1274,17 @@ export class PushService {
 
   /**
    * POST /notify (push/notify.controller.ts): a notification someone holding the owner's `notify` token sent, pushed to
-   * that owner's own iOS and Android apps and no one else's. Only APNs and FCM: the account's Feishu app is not a device.
+   * that owner's own iOS and Android apps and no one else's; in a team, `personId`'s. Only APNs and FCM: the account's Feishu app is not a device.
    * No badge, no session: the tap opens Orbit. The caller's rate limit is the controller's. A transport failure is a
    * device that did not accept it, so this answers rather than throws.
    */
-  async notifyOwner(ownerId: string, input: { title: string; message: string; priority: NotifyPriority; url?: string }): Promise<OwnerNotificationResult> {
+  async notifyOwner(
+    ownerId: string,
+    input: { title: string; message: string; priority: NotifyPriority; url?: string },
+    personId = ownerId,
+  ): Promise<OwnerNotificationResult> {
     if (!this.devicePushEnabled) return { delivered: false, reason: 'PUSH_NOT_CONFIGURED' };
-    const tokens = await this.targets(ownerId);
+    const { tokens } = await this.channels(ownerId, personId, true);
     if (tokens.length === 0) return { delivered: false, reason: 'NO_DEVICES' };
     const body = JSON.stringify({
       aps: {
@@ -1023,44 +1323,62 @@ export class PushService {
     return holder?.agentNotifiedAt ?? now;
   }
 
+  /**
+   * Somebody left a team and their work passed on (auth/work-people.ts, handoverMemberWork), once that has committed: one
+   * alert to each person who received some, saying how much, and to nobody else. It names none of the work, which may be
+   * private. Best-effort: a failure is logged, never thrown.
+   */
+  async notifyWorkPassedOn(input: { accountId: string; leaver: string; received: ReadonlyMap<string, number> }): Promise<void> {
+    if (!this.enabled || input.received.size === 0) return;
+    try {
+      const team = await this.prisma.account.findUniqueOrThrow({ where: { id: input.accountId }, select: { name: true } });
+      for (const [person, count] of input.received) {
+        const { tokens, chats, preferences } = await this.channels(input.accountId, person);
+        if (tokens.length === 0 && chats.length === 0) continue;
+        const alert = {
+          title: 'Work passed to you',
+          body: `${input.leaver} left ${team.name}. ${count === 1 ? '1 piece of their work' : `${count} pieces of their work`} passed to you.`,
+        };
+        const body = JSON.stringify({
+          aps: { alert, sound: 'default', 'thread-id': `account-${input.accountId}` },
+          // An alert that leads nowhere, as an agent's without a session is: the Android app drops a kind it does not know.
+          kind: 'agent-message',
+        });
+        if (chats.length > 0) {
+          const locale = await this.accountLocale(person, preferences);
+          this.background(this.chatOther(chats, { kind: 'work-passed-on', ...alert }, locale));
+        }
+        await this.deliver(tokens, body, 'alert', '10');
+      }
+    } catch (err) {
+      this.log.warn(`work passed on notify failed: ${(err as Error).message}`);
+    }
+  }
+
   /** The projection's successful OPEN → DONE edge, after its compare-and-set commits. */
   async notifyProjectDone(input: {
     ownerId: string; projectId: string; title: string;
     criteriaCount: number;
   }): Promise<void> {
     if (!this.enabled) return;
-    const { tokens } = await this.channels(input.ownerId);
-    const body = JSON.stringify({
-      aps: {
-        alert: {
-          title: `${input.title} is done`,
-          body: `Orbit recorded it: all ${input.criteriaCount} criteria met and on main.`,
+    const person = await this.answersFor(input.ownerId, { projectId: input.projectId });
+    const { tokens, preferences } = await this.channels(input.ownerId, person);
+    const buildPayload = (locale: UiLanguage) => {
+      const { t } = serverTranslator(locale);
+      return JSON.stringify({
+        aps: {
+          alert: {
+            title: t('server.pushProjectDoneTitle', { title: input.title }),
+            body: t('server.pushProjectDoneBody', { count: String(input.criteriaCount) }),
+          },
+          sound: 'default',
+          'thread-id': input.projectId,
         },
-        sound: 'default',
-        'thread-id': input.projectId,
-      },
-      kind: 'project-done',
-      projectID: input.projectId,
-    });
-    await this.deliver(tokens, body, 'alert', '10');
-  }
-
-  /**
-   * Whether the owner item's project has no coordinator to turn to as the push is sent — the same
-   * reading the project page draws the card from (`readCoordinatorReach`), so the banner and the
-   * card it opens name the same cause. Without the sessions service (a test module that never
-   * wired one) it answers false, and the banner says what it always said.
-   */
-  private async coordinatorUnreachableFor(
-    ownerId: string,
-    project: { coordinatorSessionId: string | null; coordinatorSession: SessionEnding | null } | null,
-  ): Promise<boolean> {
-    if (!project) return false;
-    if (!this.moduleRef) return false;
-    // Loaded where it is used, as the run-notify turn above does: the sessions module imports this one.
-    const { SessionsService } = await import('../sessions/sessions.service.js');
-    const sessions = this.moduleRef.get(SessionsService, { strict: false });
-    return coordinatorUnreachable(await readCoordinatorReach(sessions, ownerId, project));
+        kind: 'project-done',
+        projectID: input.projectId,
+      });
+    };
+    await this.deliver(tokens, buildPayload, 'alert', '10', undefined, preferences);
   }
 
   /**
@@ -1106,7 +1424,6 @@ export class PushService {
             select: {
               title: true,
               coordinatorSessionId: true,
-              coordinatorSession: { select: { ...SESSION_ENDING_SELECT, retryAt: true } },
             },
           },
         },
@@ -1116,72 +1433,71 @@ export class PushService {
       // candidate or task has moved on, which nothing closed yet (`openItemOwed`).
       if (!item || item.state !== 'OPEN') return;
       if ((await openItemsNoLongerOwed(this.prisma, [itemId])).size > 0) return;
+      if ((await openItemsBeingRedone(this.prisma, [itemId])).size > 0) return;
       const input = {
         ...item,
         projectTitle: item.project?.title ?? null,
         promotion: await this.promotionFor(item.promotionId),
-        coordinatorUnreachable: await this.coordinatorUnreachableFor(item.ownerId, item.project),
       };
-      let alert = ownerItemAlert(input);
-      if (!alert) return;
-      const { tokens, feishu } = await this.channels(item.ownerId);
-      if (tokens.length === 0 && !feishu) return;
+      const baseAlert = ownerItemAlert(input, 'en');
+      if (!baseAlert) return;
+      const person = await this.answersFor(item.ownerId, { projectId: item.projectId });
+      const { tokens, chats, preferences } = await this.channels(item.ownerId, person);
+      if (tokens.length === 0 && chats.length === 0) return;
+      let alertInput = input;
       if (item.kind === 'COORDINATOR_QUESTION') {
         // The body quotes the coordinator's question: in the owner's language when its translation is ready in time.
-        const translation = await this.cardTranslation<{ question?: string }>(item.ownerId, `open-item:${itemId}`, async () => {
+        const translation = await this.cardTranslation<{ question?: string }>(person, `open-item:${itemId}`, async () => {
           const row = await this.prisma.projectOpenItem.findUnique({ where: { id: itemId }, select: { translation: true } });
           return row ? { translation: row.translation } : null;
         });
         if (translation?.question) {
-          alert = ownerItemAlert({ ...input, payload: { ...(item.payload as object), question: translation.question } }) ?? alert;
+          alertInput = { ...input, payload: { ...(item.payload as object), question: translation.question } };
         }
       }
+      const alertFor = (locale: UiLanguage) => ownerItemAlert(alertInput, locale) ?? baseAlert;
 
-      const dms = deadMansSwitchOf(item.payload);
-      const body = JSON.stringify({
-        aps: {
-          alert: { title: alert.title, body: alert.body },
-          sound: 'default',
-          // Its own category: the clients open the card this item is, which is not what the
-          // approval and session categories do with their taps.
-          category: 'ORBIT_OWNER_ITEM',
-          // One thread per project, so a project that asks twice reads as one conversation.
-          'thread-id': item.projectId,
-        },
-        kind: alert.kind,
-        // Where the card is drawn: the project's own coordinator conversation. Omitted when the
-        // project has none — the clients ignore a payload naming no session, and an item whose
-        // project is not coordinated has no conversation to open (the project page still has it).
-        //
-        // The BINDING, not the switch, for the reason `readOwnerItemSignals` gives at length: a
-        // switched-off coordinator still draws this project's owner items in the conversation bound
-        // to it, and this notification is sent exactly when nobody else will take the item, so the
-        // tap has to land on the card — the switch decides whether the coordinator may act, never
-        // where the card is.
-        ...(item.project?.coordinatorSessionId ? { sessionID: item.project.coordinatorSessionId } : {}),
-        projectID: item.projectId,
-        openItemID: itemId,
-        ...(dms ? {
-          coordinatorHealthReason: dms.reason,
-          coordinatorHealthDetail: dms.detail,
-        } : {}),
-      });
+      const buildPayload = (locale: UiLanguage) => {
+        const localized = alertFor(locale);
+        return JSON.stringify({
+          aps: {
+            alert: { title: localized.title, body: localized.body },
+            sound: 'default',
+            // Its own category: the clients open the card this item is, which is not what the
+            // approval and session categories do with their taps.
+            category: 'ORBIT_OWNER_ITEM',
+            // One thread per project, so a project that asks twice reads as one conversation.
+            'thread-id': item.projectId,
+          },
+          kind: localized.kind,
+          // Where the card is drawn: the project's own coordinator conversation. Omitted when the
+          // project has none — the clients ignore a payload naming no session, and an item whose
+          // project is not coordinated has no conversation to open (the project page still has it).
+          //
+          // The BINDING, not the switch, for the reason `readOwnerItemSignals` gives at length: a
+          // switched-off coordinator still draws this project's owner items in the conversation bound
+          // to it, and this notification is sent exactly when nobody else will take the item, so the
+          // tap has to land on the card — the switch decides whether the coordinator may act, never
+          // where the card is.
+          ...(item.project?.coordinatorSessionId ? { sessionID: item.project.coordinatorSessionId } : {}),
+          projectID: item.projectId,
+          openItemID: itemId,
+        });
+      };
 
-      // Collapse on the item: an item can be pushed twice — handed to the owner and then escalated
-      // again, or re-announced by a replica that raced — and APNs replaces the delivered banner
-      // instead of stacking a second one about the same waiting thing.
-      this.background(feishu && this.feishu
-          ? this.feishu.post(feishu, {
-            // The same grain as the banner: an item announced again updates its card (§6.2).
-            collapseKey: `owner-item-${itemId}`,
-            kind: 'owner-item',
-            sessionId: item.project?.coordinatorSessionId ?? null,
-            openItemId: itemId,
-            openUrl: orbitUrl({ sessionId: item.project?.coordinatorSessionId, projectId: item.projectId }),
-            render: async () => ({ kind: 'owner-item', projectTitle: item.project?.title ?? null, alert }),
-          })
-          : null);
-      await this.deliver(tokens, body, 'alert', '10', `owner-item-${itemId}`);
+      // Collapse on the item: an item can be pushed twice, re-announced by a replica that raced, and
+      // APNs replaces the delivered banner instead of stacking a second one about the same waiting
+      // thing.
+      if (chats.length > 0) {
+        const localized = alertFor(await this.accountLocale(person, preferences));
+        for (const chat of chats) {
+          this.background(chat.alert({
+            kind: 'owner-item', itemId, sessionId: item.project?.coordinatorSessionId ?? null, projectId: item.projectId,
+            projectTitle: item.project?.title ?? null, alert: localized,
+          }));
+        }
+      }
+      await this.deliver(tokens, buildPayload, 'alert', '10', `owner-item-${itemId}`, preferences);
     } catch (err) {
       this.log.warn(`owner item notify failed: ${(err as Error).message}`);
     }
@@ -1207,36 +1523,37 @@ export class PushService {
           gateSummary: true,
           sourceTaskIds: true,
           ownerReviewHolder: true,
-          ownerApprovalQueuedAt: true,
         },
       });
       if (!candidate || candidate.state !== 'AWAITING_OWNER') return;
       // Held by its coordinator (NEEDS_OWNER, coordinator first): the owner is told when it surfaces.
       if (candidate.ownerReviewHolder === 'COORDINATOR') return;
-      // Already approved by the owner and waiting for the serial line to free.
-      if (candidate.ownerApprovalQueuedAt !== null) return;
       const project = await this.prisma.project.findFirst({
         where: { id: candidate.projectId, ownerId: candidate.ownerId },
         select: { title: true, coordinatorSessionId: true },
       });
       if (!project) return;
-      const { tokens, feishu } = await this.channels(candidate.ownerId);
-      if (tokens.length === 0 && !feishu) return;
+      const person = await this.answersFor(candidate.ownerId, { projectId: candidate.projectId });
+      const { tokens, chats, preferences } = await this.channels(candidate.ownerId, person);
+      if (tokens.length === 0 && chats.length === 0) return;
 
-      const ids = await this.needsYouSessions(candidate.ownerId);
-      this.badgeState.set(candidate.ownerId, { badge: ids.length, sessions: new Set(ids) });
+      const ids = await this.needsYouSessions({ ownerId: candidate.ownerId, people: [person] });
+      const badge = await this.alertBadge(candidate.ownerId, person, ids);
       const targetBranch = candidate.upstreamRef.startsWith('refs/heads/')
         ? candidate.upstreamRef.slice('refs/heads/'.length)
         : candidate.upstreamRef;
       const title = project.title || 'Orbit';
-      const bodyText = candidate.gateVerdict === 'NEEDS_OWNER'
-        ? `Policy Gate flagged a landing into ${targetBranch} for your review`
-        : `Ready to approve landing into ${targetBranch} (${candidate.sourceTaskIds.length} task${candidate.sourceTaskIds.length === 1 ? '' : 's'})`;
-      const payload = JSON.stringify({
+      const bodyTextFor = (locale: UiLanguage) => {
+        const { t } = serverTranslator(locale);
+        return candidate.gateVerdict === 'NEEDS_OWNER'
+          ? t('server.pushLandingGateFlagged', { branch: targetBranch })
+          : t('server.pushLandingReadyToApprove', { branch: targetBranch, count: candidate.sourceTaskIds.length });
+      };
+      const buildPayload = (locale: UiLanguage) => JSON.stringify({
         aps: {
-          alert: { title, body: bodyText },
+          alert: { title, body: bodyTextFor(locale) },
           sound: 'default',
-          badge: ids.length,
+          badge,
           category: 'ORBIT_OWNER_ITEM',
           'thread-id': candidate.projectId,
         },
@@ -1245,15 +1562,19 @@ export class PushService {
         projectID: candidate.projectId,
         candidateID: candidate.id,
       });
-      this.background(this.feishuOther(feishu, {
-        kind: 'landing-awaiting-owner',
-        title,
-        body: candidate.gateSummary ? `${bodyText}\n\n${candidate.gateSummary}` : bodyText,
-        collapseId: `landing-candidate-${candidate.id}`,
-        sessionId: project.coordinatorSessionId ?? null,
-        projectId: candidate.projectId,
-      }));
-      await this.deliver(tokens, payload, 'alert', '10', `landing-candidate-${candidate.id}`);
+      if (chats.length > 0) {
+        const locale = await this.accountLocale(person, preferences);
+        const bodyText = bodyTextFor(locale);
+        this.background(this.chatOther(chats, {
+          kind: 'landing-awaiting-owner',
+          title,
+          body: candidate.gateSummary ? `${bodyText}\n\n${candidate.gateSummary}` : bodyText,
+          collapseId: `landing-candidate-${candidate.id}`,
+          sessionId: project.coordinatorSessionId ?? null,
+          projectId: candidate.projectId,
+        }, locale));
+      }
+      await this.deliver(tokens, buildPayload, 'alert', '10', `landing-candidate-${candidate.id}`, preferences);
     } catch (err) {
       this.log.warn(`landing candidate notify failed: ${(err as Error).message}`);
     }
@@ -1273,38 +1594,46 @@ export class PushService {
         select: { kind: true, state: true, title: true, ownerId: true, askedBySessionId: true, projectId: true },
       });
       if (!request || request.state !== 'PENDING') return;
-      const { tokens, feishu } = await this.channels(request.ownerId);
-      if (tokens.length === 0 && !feishu) return;
-      // The title is the agent's: in the owner's language when its translation is ready in time. A schedule's item is
-      // never translated (OwnerRequestsService.queueTranslation), so nothing waits for one.
-      const translation = isScheduleItemKind(request.kind) ? null : await this.cardTranslation<{ title?: string }>(
-        request.ownerId,
-        `owner-request:${requestId}`,
-        async () => {
-          const row = await this.prisma.ownerRequest.findUnique({ where: { id: requestId }, select: { translation: true } });
-          return row ? { translation: row.translation } : null;
-        },
-      );
-      const alert = ownerRequestAlert(request.kind as FiledOwnerRequestKind, translation?.title || request.title);
-      const body = JSON.stringify({
-        aps: {
-          alert,
-          sound: 'default',
-          // Per kind: the clients' actions open the card on its input, or put it off ("Later").
-          category: ownerRequestPushCategory(request.kind as FiledOwnerRequestKind),
-          'thread-id': `owner-request-${request.askedBySessionId}`,
-        },
-        kind: 'owner-request',
-        sessionID: request.askedBySessionId,
-        ...(request.projectId ? { projectID: request.projectId } : {}),
-        ownerRequestID: requestId,
-        ownerRequestKind: request.kind,
-      });
-      this.background(this.feishuOther(feishu, {
-        kind: 'owner-request', ...alert, collapseId: `owner-request-${requestId}`,
-        sessionId: request.askedBySessionId, projectId: request.projectId,
-      }));
-      await this.deliver(tokens, body, 'alert', '10', `owner-request-${requestId}`);
+      const told = await this.cardReaches(request.ownerId, requestId, { sessionId: request.askedBySessionId });
+      if (told.length === 0) return;
+      const collapseId = `owner-request-${requestId}`;
+      for (const { person, tokens, chats, asker, preferences } of told) {
+        // The title is the agent's: in the owner's language when its translation is ready in time. A schedule's item is
+        // never translated (OwnerRequestsService.queueTranslation), so nothing waits for one.
+        const translation = isScheduleItemKind(request.kind) ? null : await this.cardTranslation<{ title?: string }>(
+          person,
+          `owner-request:${requestId}`,
+          async () => {
+            const row = await this.prisma.ownerRequest.findUnique({ where: { id: requestId }, select: { translation: true } });
+            return row ? { translation: row.translation } : null;
+          },
+        );
+        const alertTitleText = translation?.title || request.title;
+        const alertFor = (locale: UiLanguage) => {
+          const alert = ownerRequestAlert(request.kind as FiledOwnerRequestKind, alertTitleText, locale);
+          return { ...alert, title: asker ? `${alert.title} · ${asker}` : alert.title };
+        };
+        const from = asker ? null : { sessionId: request.askedBySessionId, projectId: request.projectId };
+        const buildPayload = (locale: UiLanguage) => JSON.stringify({
+          aps: {
+            alert: alertFor(locale),
+            sound: 'default',
+            // Per kind: the clients' actions open the card on its input, or put it off ("Later").
+            category: ownerRequestPushCategory(request.kind as FiledOwnerRequestKind),
+            'thread-id': from ? `owner-request-${from.sessionId}` : collapseId,
+          },
+          kind: 'owner-request',
+          ...(from ? { sessionID: from.sessionId } : {}),
+          ...(from?.projectId ? { projectID: from.projectId } : {}),
+          ownerRequestID: requestId,
+          ownerRequestKind: request.kind,
+        });
+        if (chats.length > 0) {
+          const locale = await this.accountLocale(person, preferences);
+          this.background(this.chatOther(chats, { kind: 'owner-request', ...alertFor(locale), collapseId, ...from }, locale));
+        }
+        await this.deliver(tokens, buildPayload, 'alert', '10', collapseId, preferences);
+      }
     } catch (err) {
       this.log.warn(`owner request notify failed: ${(err as Error).message}`);
     }
@@ -1325,29 +1654,31 @@ export class PushService {
     ownerRequestId: string | null;
     title: string;
     body: string;
+    render?: (locale: UiLanguage) => { title: string; body: string };
     collapseId: string;
   }): Promise<void> {
     if (!this.enabled) return;
     try {
-      const { tokens, feishu } = await this.channels(alert.ownerId);
-      if (tokens.length === 0 && !feishu) return;
-      const sessionId = 'sessionId' in alert.opens ? alert.opens.sessionId : null;
-      const body = JSON.stringify({
-        aps: {
-          alert: { title: alert.title, body: alert.body },
-          sound: 'default',
-          'thread-id': `schedule-${alert.scheduleId}`,
-        },
-        kind: 'schedule',
-        scheduleKind: alert.kind,
-        scheduleID: alert.scheduleId,
-        ...(sessionId ? { sessionID: sessionId } : {}),
-        ...(alert.ownerRequestId ? { ownerRequestID: alert.ownerRequestId } : {}),
-      });
-      this.background(this.feishuOther(feishu, {
-        kind: 'schedule', title: alert.title, body: alert.body, collapseId: alert.collapseId, sessionId,
-      }));
-      await this.deliver(tokens, body, 'alert', '10', alert.collapseId);
+      for (const { person, tokens, chats, asker, preferences } of await this.cardReaches(alert.ownerId, alert.ownerRequestId, { scheduleId: alert.scheduleId })) {
+        const sessionId = !asker && 'sessionId' in alert.opens ? alert.opens.sessionId : null;
+        const alertFor = (locale: UiLanguage) => {
+          const said = alert.render ? alert.render(locale) : { title: alert.title, body: alert.body };
+          return { ...said, title: asker ? `${said.title} · ${asker}` : said.title };
+        };
+        const buildPayload = (locale: UiLanguage) => JSON.stringify({
+          aps: { alert: alertFor(locale), sound: 'default', 'thread-id': `schedule-${alert.scheduleId}` },
+          kind: 'schedule',
+          scheduleKind: alert.kind,
+          ...(asker ? {} : { scheduleID: alert.scheduleId }),
+          ...(sessionId ? { sessionID: sessionId } : {}),
+          ...(alert.ownerRequestId ? { ownerRequestID: alert.ownerRequestId } : {}),
+        });
+        if (chats.length > 0) {
+          const locale = await this.accountLocale(person, preferences);
+          this.background(this.chatOther(chats, { kind: 'schedule', ...alertFor(locale), collapseId: alert.collapseId, sessionId }, locale));
+        }
+        await this.deliver(tokens, buildPayload, 'alert', '10', alert.collapseId, preferences);
+      }
     } catch (err) {
       this.log.warn(`schedule notify failed: ${(err as Error).message}`);
     }
@@ -1377,27 +1708,32 @@ export class PushService {
         },
       });
       if (!row || row.state !== 'PENDING') return;
-      const { tokens, feishu } = await this.channels(row.ownerId);
-      if (tokens.length === 0 && !feishu) return;
+      const person = await this.answersFor(row.ownerId, { projectId: row.toProjectId ?? row.fromProjectId });
+      const { tokens, chats, preferences } = await this.channels(row.ownerId, person);
+      if (tokens.length === 0 && chats.length === 0) return;
       // The request's title is the agent's: in the owner's language when its translation is ready in time.
-      const translation = await this.cardTranslation<{ title?: string }>(row.ownerId, `crossing:${handoffId}`, async () => {
+      const translation = await this.cardTranslation<{ title?: string }>(person, `crossing:${handoffId}`, async () => {
         const stored = await this.prisma.projectHandoffApproval.findUnique({ where: { id: handoffId }, select: { translation: true } });
         return stored ? { translation: stored.translation } : null;
       });
-      const alert = crossingRequestAlert({ ...row, title: translation?.title || row.title });
+      const translatedRow = { ...row, title: translation?.title || row.title };
+      const alertFor = (locale: UiLanguage) => crossingRequestAlert(translatedRow, locale);
       const sessionId = crossingCardSessionId(row);
       const projectId = row.toProjectId ?? row.fromProjectId;
-      const body = JSON.stringify({
-        aps: { alert, sound: 'default', 'thread-id': `crossing-request-${sessionId ?? projectId}` },
+      const buildPayload = (locale: UiLanguage) => JSON.stringify({
+        aps: { alert: alertFor(locale), sound: 'default', 'thread-id': `crossing-request-${sessionId ?? projectId}` },
         kind: 'crossing-request',
         ...(sessionId ? { sessionID: sessionId } : {}),
         projectID: projectId,
         handoffID: handoffId,
       });
-      this.background(this.feishuOther(feishu, {
-        kind: 'crossing-request', ...alert, collapseId: `crossing-request-${handoffId}`, sessionId, projectId,
-      }));
-      await this.deliver(tokens, body, 'alert', '10', `crossing-request-${handoffId}`);
+      if (chats.length > 0) {
+        const locale = await this.accountLocale(person, preferences);
+        this.background(this.chatOther(chats, {
+          kind: 'crossing-request', ...alertFor(locale), collapseId: `crossing-request-${handoffId}`, sessionId, projectId,
+        }, locale));
+      }
+      await this.deliver(tokens, buildPayload, 'alert', '10', `crossing-request-${handoffId}`, preferences);
     } catch (err) {
       this.log.warn(`crossing request notify failed: ${(err as Error).message}`);
     }
@@ -1448,20 +1784,30 @@ export class PushService {
         sessionId: record.review.request.sessionId,
       }))) return;
       const count = ((record.body ?? {}) as { needsYou?: unknown[] }).needsYou?.length ?? 0;
-      const { tokens, feishu } = await this.channels(record.ownerId);
-      if (tokens.length === 0 && !feishu) return;
-      const alert = { title: record.task.title, body: count
-        ? `Coordinator raised this for your decision · ${count} to decide`
-        : 'Coordinator raised this for your confirmation' };
+      const person = await this.answersFor(record.ownerId, { taskId: record.taskId });
+      const { tokens, chats, preferences } = await this.channels(record.ownerId, person);
+      if (tokens.length === 0 && chats.length === 0) return;
+      const alertFor = (locale: UiLanguage) => {
+        const { t } = serverTranslator(locale);
+        return {
+          title: record.task.title,
+          body: count
+            ? t('server.pushConfirmationRaisedWithCount', { count: String(count) })
+            : t('server.pushConfirmationRaised'),
+        };
+      };
       const collapseId = `confirmation-raised-${recordId}`;
-      const body = JSON.stringify({
-        aps: { alert, sound: 'default', 'thread-id': `task-${record.taskId}` },
+      const buildPayload = (locale: UiLanguage) => JSON.stringify({
+        aps: { alert: alertFor(locale), sound: 'default', 'thread-id': `task-${record.taskId}` },
         kind: 'confirmation-raised', sessionID: record.review.request.sessionId,
         taskID: record.taskId, recordID: recordId,
       });
-      this.background(this.feishuOther(feishu, { kind: 'confirmation-raised', ...alert,
-        collapseId, sessionId: record.review.request.sessionId }));
-      await this.deliver(tokens, body, 'alert', '10', collapseId);
+      if (chats.length > 0) {
+        const locale = await this.accountLocale(person, preferences);
+        this.background(this.chatOther(chats, { kind: 'confirmation-raised', ...alertFor(locale),
+          collapseId, sessionId: record.review.request.sessionId }, locale));
+      }
+      await this.deliver(tokens, buildPayload, 'alert', '10', collapseId, preferences);
     } catch (err) {
       this.log.warn(`confirmation raised notify failed: ${(err as Error).message}`);
     }
@@ -1528,30 +1874,45 @@ export class PushService {
         where: { id: card.sessionId, ownerId, deletedAt: null },
         select: { notificationsMuted: true, notifyNeedsYou: true },
       });
-      if (!session || session.notificationsMuted || session.notifyNeedsYou === 'off') return;
-      const { tokens, feishu } = await this.channels(ownerId);
-      if (tokens.length === 0 && !feishu) return;
-      const ids = await this.needsYouSessions(ownerId);
-      this.badgeState.set(ownerId, { badge: ids.length, sessions: new Set(ids) });
-      const alert = { title: card.title, body: card.body };
+      if (!session) return;
+      // As an approval's: whoever does not see the session does not have its switches.
+      const silenced = session.notificationsMuted || session.notifyNeedsYou === 'off';
+      if (silenced && !(await this.isTeam(ownerId))) return;
+      const { sessionId, projectId, taskId } = card;
       const collapseId = `decision-card-${card.key}`;
-      const body = JSON.stringify({
-        aps: {
-          alert,
-          sound: 'default',
-          badge: ids.length,
-          'thread-id': card.taskId ? `task-${card.taskId}` : card.projectId ?? card.sessionId,
-        },
-        kind: DECISION_CARD_PUSH_KIND,
-        cardKind: card.kind,
-        sessionID: card.sessionId, // OrbitKit Notifications.keySession — the tap opens the conversation the card is drawn in
-        ...(card.projectId ? { projectID: card.projectId } : {}),
-        ...(card.taskId ? { taskID: card.taskId } : {}),
-      });
-      this.background(this.feishuOther(feishu, {
-        kind: DECISION_CARD_PUSH_KIND, ...alert, collapseId, sessionId: card.sessionId, projectId: card.projectId,
-      }));
-      await this.deliver(tokens, body, 'alert', '10', collapseId);
+      const told = card.kind === 'SCHEDULE_CARD'
+        ? await this.cardReaches(ownerId, card.subjectId, { sessionId })
+        : await this.cardReaches(ownerId, null, { projectId, taskId, sessionId });
+      for (const { person, tokens, chats, asker, preferences } of told) {
+        if (silenced && !asker) continue;
+        const badge = await this.alertBadge(ownerId, person, await this.needsYouSessions({ ownerId, people: [person] }));
+        const alertFor = (locale: UiLanguage) => {
+          const alert = { title: ownerCardTitleForLocale(card, locale), body: ownerCardBodyForLocale(card, locale) };
+          return { ...alert, title: asker ? `${alert.title} · ${asker}` : alert.title };
+        };
+        const buildPayload = (locale: UiLanguage) => JSON.stringify({
+          aps: {
+            alert: alertFor(locale),
+            sound: 'default',
+            badge,
+            'thread-id': asker ? card.key : taskId ? `task-${taskId}` : projectId ?? sessionId,
+          },
+          kind: DECISION_CARD_PUSH_KIND,
+          cardKind: card.kind,
+          ...(asker ? { scheduleRequestID: card.subjectId } : {
+            sessionID: sessionId, // OrbitKit Notifications.keySession — the tap opens the conversation the card is drawn in
+            ...(projectId ? { projectID: projectId } : {}),
+            ...(taskId ? { taskID: taskId } : {}),
+          }),
+        });
+        if (chats.length > 0) {
+          const locale = await this.accountLocale(person, preferences);
+          this.background(this.chatOther(chats, {
+            kind: DECISION_CARD_PUSH_KIND, ...alertFor(locale), collapseId, ...(asker ? {} : { sessionId, projectId }),
+          }, locale));
+        }
+        await this.deliver(tokens, buildPayload, 'alert', '10', collapseId, preferences);
+      }
     } catch (err) {
       this.log.warn(`decision card notify failed: ${(err as Error).message}`);
     }
@@ -1576,7 +1937,12 @@ export class PushService {
       });
       if (!request || request.state !== 'PENDING' || request.askedBy === 'RUN' || !request.askedBySessionId) return;
       const proposedTitle = (request.proposed as { title?: unknown } | null)?.title;
-      const title = request.schedule?.title ?? (typeof proposedTitle === 'string' ? proposedTitle : 'Scheduled task');
+      const explicitTitle = request.schedule?.title ?? (typeof proposedTitle === 'string' ? proposedTitle : null);
+      const renderTitle = explicitTitle
+        ? undefined
+        : (locale: UiLanguage) => serverTranslator(locale).t('server.pushOwnerCardScheduleDefaultTitle');
+      const renderBody = (locale: UiLanguage) =>
+        serverTranslator(locale).t(request.kind === 'CREATE' ? 'server.pushOwnerCardScheduleCreate' : 'server.pushOwnerCardScheduleUpdate');
       await this.sendDecisionCard(request.ownerId, {
         key: `schedule-card:${requestId}`,
         kind: 'SCHEDULE_CARD',
@@ -1584,8 +1950,10 @@ export class PushService {
         projectId: null,
         taskId: null,
         subjectId: requestId,
-        title,
-        body: request.kind === 'CREATE' ? SCHEDULE_COPY.createCard.title : 'A change to this scheduled task is waiting for you',
+        title: explicitTitle ?? serverTranslator('en').t('server.pushOwnerCardScheduleDefaultTitle'),
+        body: renderBody('en'),
+        renderTitle,
+        renderBody,
         open: true,
       });
     } catch (err) {
@@ -1605,21 +1973,26 @@ export class PushService {
    */
   async notifyProjectOrphan(input: {
     ownerId: string; projectId: string; noticeId: string; title: string; body: string;
+    render?: (locale: UiLanguage) => { title: string; body: string };
     taskId: string; sessionId: string | null;
   }): Promise<void> {
     if (!this.enabled) return;
     try {
-      const { tokens, feishu } = await this.channels(input.ownerId);
-      if (tokens.length === 0 && !feishu) return;
-      const alert = { title: input.title, body: input.body };
+      const person = await this.answersFor(input.ownerId, { projectId: input.projectId });
+      const { tokens, chats, preferences } = await this.channels(input.ownerId, person);
+      if (tokens.length === 0 && chats.length === 0) return;
+      const alertFor = (locale: UiLanguage) => (input.render ? input.render(locale) : { title: input.title, body: input.body });
       const collapseId = `project-orphan-${input.noticeId}`;
-      const body = JSON.stringify({
-        aps: { alert, sound: 'default', 'thread-id': input.projectId },
+      const buildPayload = (locale: UiLanguage) => JSON.stringify({
+        aps: { alert: alertFor(locale), sound: 'default', 'thread-id': input.projectId },
         kind: 'project-orphan', projectID: input.projectId, taskID: input.taskId,
         ...(input.sessionId ? { sessionID: input.sessionId } : {}),
       });
-      this.background(this.feishuOther(feishu, { kind: 'project-orphan', ...alert, collapseId, projectId: input.projectId }));
-      await this.deliver(tokens, body, 'alert', '10', collapseId);
+      if (chats.length > 0) {
+        const locale = await this.accountLocale(person, preferences);
+        this.background(this.chatOther(chats, { kind: 'project-orphan', ...alertFor(locale), collapseId, projectId: input.projectId }, locale));
+      }
+      await this.deliver(tokens, buildPayload, 'alert', '10', collapseId, preferences);
     } catch (err) {
       this.log.warn(`project orphan notify failed: ${(err as Error).message}`);
     }
@@ -1641,15 +2014,16 @@ export class PushService {
       });
       if (!record || record.kind !== 'PROBLEMS') return;
       const count = ((record.body ?? {}) as { problems?: unknown[] }).problems?.length ?? 0;
-      const { tokens, feishu } = await this.channels(record.ownerId);
-      if (tokens.length === 0 && !feishu) return;
-      const alert = {
+      const person = await this.answersFor(record.ownerId, { taskId: record.taskId });
+      const { tokens, chats, preferences } = await this.channels(record.ownerId, person);
+      if (tokens.length === 0 && chats.length === 0) return;
+      const alertFor = (locale: UiLanguage) => ({
         title: record.task.title,
-        body: count === 1 ? '1 problem found after you confirmed' : `${count} problems found after you confirmed`,
-      };
-      const body = JSON.stringify({
+        body: serverTranslator(locale).t('server.pushConfirmationProblems', { count }),
+      });
+      const buildPayload = (locale: UiLanguage) => JSON.stringify({
         aps: {
-          alert,
+          alert: alertFor(locale),
           sound: 'default',
           'thread-id': `task-${record.taskId}`,
         },
@@ -1658,11 +2032,14 @@ export class PushService {
         taskID: record.taskId,
         recordID: recordId,
       });
-      this.background(this.feishuOther(feishu, {
-          kind: 'confirmation-problems', ...alert, collapseId: `confirmation-problems-${recordId}`,
+      if (chats.length > 0) {
+        const locale = await this.accountLocale(person, preferences);
+        this.background(this.chatOther(chats, {
+          kind: 'confirmation-problems', ...alertFor(locale), collapseId: `confirmation-problems-${recordId}`,
           sessionId: record.review.request.sessionId,
-        }));
-      await this.deliver(tokens, body, 'alert', '10', `confirmation-problems-${recordId}`);
+        }, locale));
+      }
+      await this.deliver(tokens, buildPayload, 'alert', '10', `confirmation-problems-${recordId}`, preferences);
     } catch (err) {
       this.log.warn(`confirmation problems notify failed: ${(err as Error).message}`);
     }
@@ -1681,27 +2058,29 @@ export class PushService {
     ownerRequestId: string | null;
     title: string;
     body: string;
+    render?: (locale: UiLanguage) => { title: string; body: string };
     collapseId: string;
   }): Promise<void> {
     if (!this.enabled) return;
     try {
-      const { tokens, feishu } = await this.channels(alert.ownerId);
-      if (tokens.length === 0 && !feishu) return;
-      const body = JSON.stringify({
-        aps: {
-          alert: { title: alert.title, body: alert.body },
-          sound: 'default',
-          'thread-id': `condition-${alert.conditionId}`,
-        },
-        kind: 'condition',
-        conditionID: alert.conditionId,
-        ...(alert.sessionId ? { sessionID: alert.sessionId } : {}),
-        ...(alert.ownerRequestId ? { ownerRequestID: alert.ownerRequestId } : {}),
-      });
-      this.background(this.feishuOther(feishu, {
-        kind: 'condition', title: alert.title, body: alert.body, collapseId: alert.collapseId, sessionId: alert.sessionId,
-      }));
-      await this.deliver(tokens, body, 'alert', '10', alert.collapseId);
+      for (const { person, tokens, chats, asker, preferences } of await this.cardReaches(alert.ownerId, alert.ownerRequestId, { sessionId: alert.sessionId })) {
+        const sessionId = asker ? null : alert.sessionId;
+        const alertFor = (locale: UiLanguage) => (alert.render ? alert.render(locale) : { title: alert.title, body: alert.body });
+        const buildPayload = (locale: UiLanguage) => JSON.stringify({
+          aps: { alert: alertFor(locale), sound: 'default', 'thread-id': `condition-${alert.conditionId}` },
+          kind: 'condition',
+          conditionID: alert.conditionId,
+          ...(sessionId ? { sessionID: sessionId } : {}),
+          ...(alert.ownerRequestId ? { ownerRequestID: alert.ownerRequestId } : {}),
+        });
+        if (chats.length > 0) {
+          const locale = await this.accountLocale(person, preferences);
+          this.background(this.chatOther(chats, {
+            kind: 'condition', ...alertFor(locale), collapseId: alert.collapseId, sessionId,
+          }, locale));
+        }
+        await this.deliver(tokens, buildPayload, 'alert', '10', alert.collapseId, preferences);
+      }
     } catch (err) {
       this.log.warn(`condition notify failed: ${(err as Error).message}`);
     }
@@ -1724,11 +2103,16 @@ export class PushService {
   }): Promise<void> {
     if (!this.enabled) return;
     try {
-      const { tokens, feishu } = await this.channels(input.ownerId);
-      if (tokens.length === 0 && !feishu) return;
-      const body = JSON.stringify({
+      const watch = await this.isTeam(input.ownerId)
+        ? await this.prisma.watch.findUnique({ where: { id: input.watchId }, select: { observerSessionId: true } })
+        : null;
+      const person = await this.answersFor(input.ownerId, { sessionId: watch?.observerSessionId });
+      const { tokens, chats, preferences } = await this.channels(input.ownerId, person);
+      if (tokens.length === 0 && chats.length === 0) return;
+      const titleFor = (locale: UiLanguage) => serverTranslator(locale).t('server.pushWatchMatchedTitle');
+      const buildPayload = (locale: UiLanguage) => JSON.stringify({
         aps: {
-          alert: { title: 'Watch matched', body: input.reason },
+          alert: { title: titleFor(locale), body: input.reason },
           sound: 'default',
           'thread-id': `watch-${input.watchId}`,
         },
@@ -1736,10 +2120,13 @@ export class PushService {
         generation: input.generation,
         kind: 'watch-matched',
       });
-      this.background(this.feishuOther(feishu, {
-          kind: 'watch-matched', title: 'Watch matched', body: input.reason, collapseId: `watch-${input.watchId}-${input.generation}`,
-        }));
-      await this.deliver(tokens, body, 'alert', '10', `watch-${input.watchId}-${input.generation}`);
+      if (chats.length > 0) {
+        const locale = await this.accountLocale(person, preferences);
+        this.background(this.chatOther(chats, {
+          kind: 'watch-matched', title: titleFor(locale), body: input.reason, collapseId: `watch-${input.watchId}-${input.generation}`,
+        }, locale));
+      }
+      await this.deliver(tokens, buildPayload, 'alert', '10', `watch-${input.watchId}-${input.generation}`, preferences);
     } catch (err) {
       this.log.warn(`watch notify failed: ${(err as Error).message}`);
     }
@@ -1770,20 +2157,23 @@ export class PushService {
     try {
       // Feishu only, never a device: nobody has to act on it now, and the session or the space shows it
       // when its owner next looks (a phone banner here was a lock-screen line about Orbit's own housekeeping).
-      const { feishu } = await this.channels(input.ownerId);
-      if (!feishu) return;
+      const person = await this.answersFor(input.ownerId, { sessionId: input.sessionId });
+      const { chats, preferences } = await this.channels(input.ownerId, person);
+      if (chats.length === 0) return;
+      const locale = await this.accountLocale(person, preferences);
+      const { t } = serverTranslator(locale);
       const { missed } = input;
-      const because = WAKEUP_MISSED_REASONS[input.reason];
+      const reason = t(WAKEUP_MISSED_REASON_KEYS[input.reason]);
       const alert = {
         title: input.title || 'Orbit',
         body: 'loopId' in missed
-          ? `Wakeup loop missed ${missed.ticks === 1 ? '1 tick' : `${missed.ticks} ticks`}: ${because}.`
-          : `Scheduled wakeup dropped: ${because}.`,
+          ? t('server.pushLoopMissedBody', { ticks: missed.ticks, reason })
+          : t('server.pushWakeupDroppedBody', { reason }),
       };
       const collapseId = 'loopId' in missed ? `loop-${missed.loopId}-${missed.alertedAt.getTime()}` : `wakeup-${missed.wakeupId}`;
-      this.background(this.feishuOther(feishu, {
-          kind: 'loopId' in missed ? 'loop-missed' : 'wakeup-dropped', ...alert, collapseId, sessionId: input.sessionId,
-        }));
+      this.background(this.chatOther(chats, {
+        kind: 'loopId' in missed ? 'loop-missed' : 'wakeup-dropped', ...alert, collapseId, sessionId: input.sessionId,
+      }, locale));
     } catch (err) {
       this.log.warn(`wakeup missed notify failed: ${(err as Error).message}`);
     }
@@ -1809,14 +2199,19 @@ export class PushService {
     try {
       // Feishu only, never a device: nobody has to act on it now, and the session or the space shows it
       // when its owner next looks (a phone banner here was a lock-screen line about Orbit's own housekeeping).
-      const { feishu } = await this.channels(input.ownerId);
-      if (!feishu) return;
+      const { chats, preferences } = await this.channels(input.ownerId);
+      if (chats.length === 0) return;
+      const locale = await this.accountLocale(input.ownerId, preferences);
+      const { t } = serverTranslator(locale);
       const body = JSON.stringify({
         aps: {
           alert: {
-            title: 'Wiki switched to Manual',
-            body: `${input.title}: ${input.rejected} of the last ${input.window} spot checks were rejected, so `
-              + 'nothing applies without your review until you switch the mode back.',
+            title: t('server.pushWikiReviewModeManualTitle'),
+            body: t('server.pushWikiReviewModeManualBody', {
+              title: input.title,
+              rejected: String(input.rejected),
+              window: String(input.window),
+            }),
           },
           sound: 'default',
           'thread-id': `wiki-${input.spaceId}`,
@@ -1824,7 +2219,7 @@ export class PushService {
         wikiSpaceID: input.spaceId,
         kind: 'wiki-review-mode-manual',
       });
-      this.background(this.feishuOfPush(feishu, body));
+      this.background(this.chatOfPush(chats, body, locale));
     } catch (err) {
       this.log.warn(`wiki review-mode notify failed: ${(err as Error).message}`);
     }
@@ -1848,14 +2243,19 @@ export class PushService {
     try {
       // Feishu only, never a device: nobody has to act on it now, and the session or the space shows it
       // when its owner next looks (a phone banner here was a lock-screen line about Orbit's own housekeeping).
-      const { feishu } = await this.channels(input.ownerId);
-      if (!feishu) return;
+      const { chats, preferences } = await this.channels(input.ownerId);
+      if (chats.length === 0) return;
+      const locale = await this.accountLocale(input.ownerId, preferences);
+      const { t } = serverTranslator(locale);
       const body = JSON.stringify({
         aps: {
           alert: {
-            title: 'Wiki extraction paused for cooldown',
-            body: `${input.title}: ${input.unsupported} of the last ${input.window} verified maintenance proposals had no support in `
-              + 'their sources, so maintenance extraction paused for cooldown while Automatic verification and challenge triage stay active.',
+            title: t('server.pushWikiVerificationTrippedTitle'),
+            body: t('server.pushWikiVerificationTrippedBody', {
+              title: input.title,
+              unsupported: String(input.unsupported),
+              window: String(input.window),
+            }),
           },
           sound: 'default',
           'thread-id': `wiki-${input.spaceId}`,
@@ -1863,7 +2263,7 @@ export class PushService {
         wikiSpaceID: input.spaceId,
         kind: 'wiki-review-mode-tiered',
       });
-      this.background(this.feishuOfPush(feishu, body));
+      this.background(this.chatOfPush(chats, body, locale));
     } catch (err) {
       this.log.warn(`wiki verification notify failed: ${(err as Error).message}`);
     }
@@ -1886,13 +2286,15 @@ export class PushService {
     try {
       // Feishu only, never a device: nobody has to act on it now, and the session or the space shows it
       // when its owner next looks (a phone banner here was a lock-screen line about Orbit's own housekeeping).
-      const { feishu } = await this.channels(input.ownerId);
-      if (!feishu) return;
+      const { chats, preferences } = await this.channels(input.ownerId);
+      if (chats.length === 0) return;
+      const locale = await this.accountLocale(input.ownerId, preferences);
+      const { t } = serverTranslator(locale);
       const body = JSON.stringify({
         aps: {
           alert: {
-            title: `Wiki maintenance saw no memory writes in ${input.runs} runs`,
-            body: `${input.title}: Claude sessions were read, but none wrote to its memory files. Claude may have changed how it saves them.`,
+            title: t('server.pushWikiMemoryWritesQuietTitle', { runs: String(input.runs) }),
+            body: t('server.pushWikiMemoryWritesQuietBody', { title: input.title }),
           },
           sound: 'default',
           'thread-id': `wiki-${input.spaceId}`,
@@ -1900,7 +2302,7 @@ export class PushService {
         wikiSpaceID: input.spaceId,
         kind: 'wiki-maintenance-failing',
       });
-      this.background(this.feishuOfPush(feishu, body));
+      this.background(this.chatOfPush(chats, body, locale));
     } catch (err) {
       this.log.warn(`wiki memory writes notify failed: ${(err as Error).message}`);
     }
@@ -1916,14 +2318,17 @@ export class PushService {
     try {
       // Feishu only, never a device: nobody has to act on it now, and the session or the space shows it
       // when its owner next looks (a phone banner here was a lock-screen line about Orbit's own housekeeping).
-      const { feishu } = await this.channels(input.ownerId);
-      if (!feishu) return;
-      const detail = input.detail.split('\n', 1)[0]!.trim();
+      const { chats, preferences } = await this.channels(input.ownerId);
+      if (chats.length === 0) return;
+      const locale = await this.accountLocale(input.ownerId, preferences);
+      const { t } = serverTranslator(locale);
+      const rawDetail = input.detail.split('\n', 1)[0]!.trim();
+      const detail = rawDetail.length > 160 ? `${rawDetail.slice(0, 159)}…` : rawDetail;
       const body = JSON.stringify({
         aps: {
           alert: {
-            title: `Wiki code checks paused for ${input.runs} runs`,
-            body: `${input.title}: ${detail.length > 160 ? `${detail.slice(0, 159)}…` : detail}. Fix it in the wiki's Settings.`,
+            title: t('server.pushWikiRepositoryAttentionTitle', { runs: String(input.runs) }),
+            body: t('server.pushWikiRepositoryAttentionBody', { title: input.title, detail }),
           },
           sound: 'default',
           'thread-id': `wiki-${input.spaceId}`,
@@ -1931,7 +2336,7 @@ export class PushService {
         wikiSpaceID: input.spaceId,
         kind: 'wiki-maintenance-failing',
       });
-      this.background(this.feishuOfPush(feishu, body));
+      this.background(this.chatOfPush(chats, body, locale));
     } catch (err) {
       this.log.warn(`wiki repository notify failed: ${(err as Error).message}`);
     }
@@ -1948,15 +2353,19 @@ export class PushService {
     try {
       // Feishu only, never a device: nobody has to act on it now, and the session or the space shows it
       // when its owner next looks (a phone banner here was a lock-screen line about Orbit's own housekeeping).
-      const { feishu } = await this.channels(input.ownerId);
-      if (!feishu) return;
+      const { chats, preferences } = await this.channels(input.ownerId);
+      if (chats.length === 0) return;
+      const locale = await this.accountLocale(input.ownerId, preferences);
+      const { t } = serverTranslator(locale);
       const said = (input.lastError ?? '').split('\n', 1)[0]!.trim();
+      const error = said.length > 160 ? `${said.slice(0, 159)}…` : said;
       const body = JSON.stringify({
         aps: {
           alert: {
-            title: `Wiki maintenance failed ${input.failures} times`,
-            body: `${input.title}: nothing new reaches the wiki until a run succeeds.`
-              + (said ? ` Last error: ${said.length > 160 ? `${said.slice(0, 159)}…` : said}` : ''),
+            title: t('server.pushWikiMaintenanceFailingTitle', { failures: String(input.failures) }),
+            body: error
+              ? t('server.pushWikiMaintenanceFailingBodyWithError', { title: input.title, error })
+              : t('server.pushWikiMaintenanceFailingBody', { title: input.title }),
           },
           sound: 'default',
           'thread-id': `wiki-${input.spaceId}`,
@@ -1964,7 +2373,7 @@ export class PushService {
         wikiSpaceID: input.spaceId,
         kind: 'wiki-maintenance-failing',
       });
-      this.background(this.feishuOfPush(feishu, body));
+      this.background(this.chatOfPush(chats, body, locale));
     } catch (err) {
       this.log.warn(`wiki maintenance notify failed: ${(err as Error).message}`);
     }
@@ -1989,8 +2398,23 @@ export class PushService {
    *
    *  The open owner requests (`request_owner_action`) and the waiting task moves are counted the
    *  same way and for the same reason: a card only the owner can answer, on the conversation that
-   *  asked (and, for a move, the target project's coordinator) — `readOwnerRequestSessionIds`. */
-  async needsYouSessions(ownerId: string): Promise<string[]> {
+   *  asked (and, for a move, the target project's coordinator) — `readOwnerRequestWaits`.
+   *
+   *  In a team, only what waits on the reader (docs/team-design.md §5): a permission prompt on the member whose turn is
+   *  running, a card about the team's own resources on each admin, everything else on the one the work answers to.
+   *  Another member's is theirs to answer, shared or not. A card asked in a conversation the reader does not see is
+   *  named by its own id instead. */
+  async needsYouSessions(reader: WorkReader): Promise<string[]> {
+    const viewer = viewerFrom(reader);
+    const waits = await this.waits(viewer.ownerId);
+    if (seesAll(viewer)) return [...new Set(waits.map((wait) => wait.sessionId))];
+    const waiting = await this.waitsByPerson(viewer.ownerId, waits);
+    const [first, ...others] = await Promise.all(viewer.people.map((person) => this.waitingOn(viewer.ownerId, person, waiting.get(person))));
+    return first.filter((id) => others.every((ids) => ids.includes(id)));
+  }
+
+  /** The conversations of the account's that need somebody, and about what: the `cards` asked in one, or the work an item is about. */
+  private async waits(ownerId: string): Promise<Array<WorkRef & { sessionId: string; cards?: string[] }>> {
     const [rows, blockedOnOwner, withSubagents, outsideTurn, askedOfOwner, decisionCards] = await Promise.all([
       this.prisma.session.findMany({
         where: {
@@ -2051,7 +2475,7 @@ export class PushService {
         },
       }),
       // The conversations an open owner request or a waiting task move is counted on (MOVE_REQUEST).
-      readOwnerRequestSessionIds(this.prisma, ownerId),
+      readOwnerRequestWaits(this.prisma, ownerId),
       // The conversations a decision card of the owner's is drawn in (`owner-cards.ts`): what `notifyDecisionCards`
       // pushes about, so the badge its push carries counts the conversation it opens.
       readOwnerCards(this.prisma, ownerId),
@@ -2067,26 +2491,79 @@ export class PushService {
       .filter((card) => card.backgroundJobId == null && card.toolUseId)
       .map((card) => ({ sessionId: r.id, toolUseId: card.toolUseId as string })));
     const returned = await returnedToolCalls(this.prisma, turnCalls);
-    const outsideTurnIds: string[] = [];
+    const ids = (cards: Array<{ id: string }> | undefined) => (cards ?? []).map((card) => card.id);
+    const askedOutsideTurn: Array<{ sessionId: string; cards: string[] }> = [];
     for (const r of outsideTurn ?? []) {
       const cards = outsideTurnCards(r).filter((card) => !card.toolUseId || !returned.has(toolCallKey(r.id, card.toolUseId)));
-      if (cards.length > 0 && (!r.taskId || (await visibleQuestions(this.prisma, cards)).length > 0)) outsideTurnIds.push(r.id);
+      const shown = cards.length > 0 && r.taskId ? await visibleQuestions(this.prisma, cards) : cards;
+      if (shown.length > 0) askedOutsideTurn.push({ sessionId: r.id, cards: ids(shown) });
     }
-    return [...new Set([
-      ...rows.filter(r => !r.taskId || r.approvals.some(a => visible.has(a.id))).map(r => r.id),
-      ...subagentCards.map(card => card.sessionId),
-      ...outsideTurnIds,
-      ...blockedOnOwner,
+    return [
+      ...rows.filter(r => !r.taskId || r.approvals.some(a => visible.has(a.id)))
+        .map(r => ({ sessionId: r.id, cards: ids(r.taskId ? r.approvals.filter(a => visible.has(a.id)) : r.approvals) })),
+      ...subagentCards.map(card => ({ sessionId: card.sessionId, cards: [card.id] })),
+      ...askedOutsideTurn,
+      ...blockedOnOwner.map((sessionId) => ({ sessionId })),
       ...askedOfOwner,
-      ...decisionCards.filter((card) => card.open).map((card) => card.sessionId),
-    ])];
+      ...decisionCards.filter((card) => card.open).map(({ sessionId, projectId, taskId }) => ({ sessionId, projectId, taskId })),
+    ];
+  }
+
+  /** Of a team's `waits`, the conversations waiting on each member, each with the cards in it they answer. */
+  private async waitsByPerson(ownerId: string, waits: Awaited<ReturnType<PushService['waits']>>): Promise<Map<string, Map<string, Set<string>>>> {
+    const deciders = await decidersOf(this.prisma, ownerId, waits.flatMap((wait) => wait.cards ?? []));
+    const admins = [...deciders.values()].includes('ADMINS') ? await adminsOf(this.prisma, ownerId) : [];
+    const answerers = await answerersOf(this.prisma, ownerId, waits);
+    const waiting = new Map<string, Map<string, Set<string>>>();
+    const add = (person: string | null | undefined, sessionId: string, card?: string) => {
+      if (!person) return;
+      const theirs = waiting.get(person) ?? new Map<string, Set<string>>();
+      const cards = theirs.get(sessionId) ?? new Set<string>();
+      waiting.set(person, theirs.set(sessionId, card ? cards.add(card) : cards));
+    };
+    waits.forEach(({ sessionId, cards }, i) => {
+      if (!cards) return add(answerers[i], sessionId);
+      for (const id of cards) {
+        const by = deciders.get(id);
+        for (const person of by === 'ADMINS' ? admins : [by?.personId]) add(person, sessionId, id);
+      }
+    });
+    return waiting;
+  }
+
+  /**
+   * What waits on one member, of what `waitsByPerson` found: a conversation they see, and out of one they do not see each
+   * card they answer, by its own id (docs/team-design.md §7.3).
+   */
+  private async waitingOn(ownerId: string, personId: string, waiting: ReadonlyMap<string, ReadonlySet<string>> = new Map()): Promise<string[]> {
+    const hidden = await hiddenWork(this.prisma, { ownerId, people: [personId] }, [...waiting.keys()]);
+    return [...waiting].flatMap(([sessionId, cards]) => (hidden.has(sessionId) ? [...cards] : [sessionId]));
+  }
+
+  /**
+   * Everybody whose badge or Feishu cards a reconcile of this account may move, and what waits on them in it. In a team:
+   * the members something waits on, those a card may still be open for, and whoever this process last sent a count that
+   * has since left or only looks on, for whom nothing waits any more.
+   */
+  private async waitingPerPerson(ownerId: string): Promise<Array<[string, string[]]>> {
+    if (!(await this.isTeam(ownerId))) return [[ownerId, await this.needsYouSessions(ownerId)]];
+    const waiting = await this.waitsByPerson(ownerId, await this.waits(ownerId));
+    const [members, carded] = await Promise.all([
+      this.prisma.accountMember.findMany({ where: { accountId: ownerId, removedAt: null, role: { not: 'VIEWER' } }, select: { userId: true } }),
+      this.feishu ? this.prisma.feishuMember.findMany({ where: { app: { ownerId } }, select: { userId: true } }) : [],
+    ]);
+    const live = new Set(members.map((member) => member.userId));
+    const told = [...this.badgeState.keys()].filter((key) => key.startsWith(badgeKey(ownerId, ''))).map((key) => key.slice(ownerId.length + 1));
+    const people = new Set([...[...waiting.keys()].filter((id) => live.has(id)), ...carded.map((member) => member.userId), ...told]);
+    return Promise.all([...people].map(async (personId): Promise<[string, string[]]> =>
+      [personId, live.has(personId) ? await this.waitingOn(ownerId, personId, waiting.get(personId)) : []]));
   }
 
   /** Debounced: something that could lower `ownerId`'s "needs you" count happened (an approval
    *  resolved, a session left RUNNING, a session ended — possibly on another device). Coalesce a
    *  burst into one silent sync. Called from RealtimeService.publish() on the event's origin replica. */
   scheduleBadgeSync(ownerId: string): void {
-    // The same reconcile closes the owner's Feishu cards that no longer hold (§6.2), so it runs with Feishu alone too.
+    // The same reconcile closes the owner's chat cards that no longer hold (§6.2), so it runs with a chat bot alone too.
     if (!this.enabled) return;
     clearTimeout(this.syncTimers.get(ownerId));
     this.syncTimers.set(
@@ -2100,36 +2577,49 @@ export class PushService {
 
   /** Recompute the owner's badge; if it moved or a session dropped out of "needs you", push a
    *  silent badge update to their devices and name the sessions whose banners should be cleared.
-   *  Then, from the same "needs you", close the owner's Feishu cards whose matter was settled
+   *  Then, from the same "needs you", close the owner's cards in the chat bots whose matter was settled
    *  elsewhere (docs/feishu-bot-design.md §6.2) — whether or not the badge moved: an approval
    *  answered beside another still pending leaves the count where it was. */
   private async reconcileBadge(ownerId: string): Promise<void> {
     try {
-      const delta = badgeDiff(this.badgeState.get(ownerId), await this.needsYouSessions(ownerId));
-      if (delta.badge === 0) this.badgeState.delete(ownerId);
-      else this.badgeState.set(ownerId, { badge: delta.badge, sessions: delta.sessions });
-      if (this.feishu) this.background(this.closeFeishuCards(ownerId, delta.sessions));
-      if (delta.changed) await this.syncBadge(ownerId, delta.badge, delta.clearSessions);
+      for (const [personId, ids] of await this.waitingPerPerson(ownerId)) {
+        const key = badgeKey(ownerId, personId);
+        const delta = badgeDiff(this.badgeState.get(key), ids);
+        if (delta.badge === 0) this.badgeState.delete(key);
+        else this.badgeState.set(key, { badge: delta.badge, sessions: delta.sessions });
+        if (personId === ownerId) {
+          for (const transport of this.chatTransports) this.background(this.reconcileChat(transport, ownerId, delta.sessions));
+        } else if (this.feishu) {
+          this.background(this.closeFeishuCards(ownerId, personId, delta.sessions));
+        }
+        if (delta.changed) await this.syncBadge(ownerId, personId, delta.badge, delta.clearSessions);
+      }
     } catch (err) {
       this.log.warn(`badge sync failed: ${(err as Error).message}`);
     }
   }
 
-  /** The Feishu half of the reconcile. A card another call held is looked at again once that call can have let go. */
-  private async closeFeishuCards(ownerId: string, needsYou: ReadonlySet<string>): Promise<void> {
-    const target = this.feishu ? await this.feishu.target(ownerId) : null;
+  /** A chat bot's half of the reconcile. A card another call held is looked at again once that call can have let go. */
+  private async reconcileChat(transport: ChatTransport, ownerId: string, needsYou: ReadonlySet<string>): Promise<void> {
+    const { busy } = await transport.reconcile(ownerId, needsYou);
+    if (busy) setTimeout(() => this.scheduleBadgeSync(ownerId), CHAT_BUSY_RETRY_MS).unref?.();
+  }
+
+  /** The Feishu half of a team member's reconcile. A card another call held is looked at again once that call can have let go. */
+  private async closeFeishuCards(ownerId: string, personId: string, needsYou: ReadonlySet<string>): Promise<void> {
+    const target = this.feishu ? await this.feishu.target(ownerId, personId) : null;
     if (!target || !this.feishu) return;
     const { busy } = await this.feishu.closeSettled(target, needsYou);
-    if (busy) setTimeout(() => this.scheduleBadgeSync(ownerId), FEISHU_BUSY_RETRY_MS).unref?.();
+    if (busy) setTimeout(() => this.scheduleBadgeSync(ownerId), CHAT_BUSY_RETRY_MS).unref?.();
   }
 
   /** Silent (content-available) push: updates the icon badge with no banner/sound, and carries
    *  `clearSessions` so a backgrounded app can remove the now-stale delivered approval banners. */
-  private async syncBadge(ownerId: string, badge: number, clearSessions: string[]): Promise<void> {
-    const tokens = await this.targets(ownerId);
+  private async syncBadge(ownerId: string, personId: string, badge: number, clearSessions: string[]): Promise<void> {
+    const tokens = await this.targets(personId);
     if (tokens.length === 0) return;
     const body = JSON.stringify({
-      aps: { 'content-available': 1, badge },
+      aps: { 'content-available': 1, badge: await this.appBadge(ownerId, personId, badge) },
       ...(clearSessions.length ? { clearSessions } : {}),
     });
     await this.deliver(tokens, body, 'background', '5');
@@ -2137,73 +2627,98 @@ export class PushService {
 
   /**
    * Route only eligible registrations; stale failures cannot prune a newer token/account binding.
+   * When `buildPayload` is a locale-parameterized builder, target `DeviceToken[]` are grouped by
+   * resolved `UiLanguage` (`user.preferences.uiLanguage !== 'system' ? user.preferences.uiLanguage : (token.locale ?? 'en')`)
+   * before fanning out so each locale is built once per group.
    * Each send (and FCM retry) first checks the row is unchanged and its login session still live.
    */
   private async deliver(
-    tokens: DeviceToken[],
-    body: string,
+    tokens: PushToken[],
+    buildPayload: PushPayloadBuilder,
     pushType: 'alert' | 'background',
     priority: '10' | '5',
     rawCollapseId?: string,
+    ownerPreferences?: unknown,
   ): Promise<number> {
+    if (tokens.length === 0) return 0;
     const collapseId = rawCollapseId === undefined ? undefined : fitCollapseId(rawCollapseId);
-    const data = fcmData(body, pushType, randomUUID(), new Date().toISOString(), collapseId);
-    const results = await Promise.all(tokens.map(async (t) => {
-      const where = { id: t.id, token: t.token, userId: t.userId, updatedAt: t.updatedAt,
-        platform: t.platform, bundleId: t.bundleId, environment: t.environment };
-      const isCurrent = async () => Boolean(await this.prisma.deviceToken.findFirst({ where, select: { id: true } }))
-        && (await this.withLiveSession([t])).length === 1;
-      try {
-        if (t.platform === 'android' && this.fcm.enabled && t.bundleId === this.fcm.packageName
-          && t.environment === 'production') {
-          const res = await this.fcm.send(t.token, { ...data, registrationKey: t.id }, isCurrent);
-          if (res.invalidToken) await this.prisma.deviceToken.deleteMany({ where });
-          else if (!res.accepted) this.log.warn(`FCM ${res.reason}`);
-          return res.accepted;
-        }
-        if (t.platform === 'web' && this.web.enabled && t.bundleId === 'web' && t.environment === 'production') {
-          const message = webPushMessage(body, pushType, collapseId);
-          if (!message) return false;
-          const res = await this.web.send(t.token, t.webKeys as unknown as WebPushKeys, message, isCurrent);
-          if (res.invalidToken) await this.prisma.deviceToken.deleteMany({ where });
-          else if (!res.accepted) this.log.warn(`Web Push ${res.reason}`);
-          return res.accepted;
-        }
-        if (t.platform !== 'ios' || !this.apnsEnabled || t.bundleId !== this.bundleId
-          || !['sandbox', 'production'].includes(t.environment)) return false;
-        const environment = t.environment === 'sandbox' ? 'sandbox' : 'production';
-        const host = environment === 'sandbox' ? APNS_HOST_SANDBOX : APNS_HOST_PROD;
-        if (this.blockedApnsEnvironments.has(environment)) return false;
-        if (!this.apnsCredentials[environment]) {
-          this.blockedApnsEnvironments.add(environment);
-          this.log.warn(`APNs ${environment} (${host}) skipped: no complete credentials configured; configure APNS_${environment.toUpperCase()}_KEY and APNS_${environment.toUpperCase()}_KEY_ID`);
+    const sendGroup = async (group: PushToken[], unnamed: string): Promise<number> => {
+      // Every registration here is one person's, and the alert about one account.
+      const account = pushType === 'alert' ? group[0]?.account : undefined;
+      const body = account ? namingAccount(unnamed, account) : unnamed;
+      const data = fcmData(body, pushType, randomUUID(), new Date().toISOString(), collapseId);
+      const results = await Promise.all(group.map(async (t) => {
+        const where = { id: t.id, token: t.token, userId: t.userId, updatedAt: t.updatedAt,
+          platform: t.platform, bundleId: t.bundleId, environment: t.environment };
+        const isCurrent = async () => Boolean(await this.prisma.deviceToken.findFirst({ where, select: { id: true } }))
+          && (await this.withLiveSession([t])).length === 1;
+        try {
+          if (t.platform === 'android' && this.fcm.enabled && t.bundleId === this.fcm.packageName
+            && t.environment === 'production') {
+            const res = await this.fcm.send(t.token, { ...data, registrationKey: t.id }, isCurrent);
+            if (res.invalidToken) await this.prisma.deviceToken.deleteMany({ where });
+            else if (!res.accepted) this.log.warn(`FCM ${res.reason}`);
+            return res.accepted;
+          }
+          if (t.platform === 'web' && this.web.enabled && t.bundleId === 'web' && t.environment === 'production') {
+            const message = webPushMessage(body, pushType, collapseId);
+            if (!message) return false;
+            const res = await this.web.send(t.token, t.webKeys as unknown as WebPushKeys, message, isCurrent);
+            if (res.invalidToken) await this.prisma.deviceToken.deleteMany({ where });
+            else if (!res.accepted) this.log.warn(`Web Push ${res.reason}`);
+            return res.accepted;
+          }
+          if (t.platform !== 'ios' || !this.apnsEnabled || t.bundleId !== this.bundleId
+            || !['sandbox', 'production'].includes(t.environment)) return false;
+          const environment = t.environment === 'sandbox' ? 'sandbox' : 'production';
+          const host = environment === 'sandbox' ? APNS_HOST_SANDBOX : APNS_HOST_PROD;
+          if (this.blockedApnsEnvironments.has(environment)) return false;
+          if (!this.apnsCredentials[environment]) {
+            this.blockedApnsEnvironments.add(environment);
+            this.log.warn(`APNs ${environment} (${host}) skipped: no complete credentials configured; configure APNS_${environment.toUpperCase()}_KEY and APNS_${environment.toUpperCase()}_KEY_ID`);
+            return false;
+          }
+          const auth = this.authToken(environment);
+          if (!auth || !await isCurrent() || this.blockedApnsEnvironments.has(environment)) return false;
+          const res = await this.send(host, t.token, body, auth, pushType, priority, collapseId);
+          if (res.status === 403 && res.reason === 'BadEnvironmentKeyInToken') {
+            // This rejects the signing key for the host, not the device token. Keep the registration.
+            if (!this.blockedApnsEnvironments.has(environment)) {
+              this.blockedApnsEnvironments.add(environment);
+              this.log.warn(`APNs 403 BadEnvironmentKeyInToken for ${environment} (${host}); further sends skipped until API restart. Configure a key authorized for this environment with APNS_${environment.toUpperCase()}_KEY and APNS_${environment.toUpperCase()}_KEY_ID`);
+            }
+          } else if (res.status === 410 || res.reason === 'BadDeviceToken' || res.reason === 'Unregistered') {
+            await this.prisma.deviceToken.deleteMany({ where });
+          } else if (res.status >= 400) {
+            this.log.warn(`APNs ${res.status} ${res.reason ?? ''} for ${environment} (${host})`);
+          } else if (res.status === 0) {
+            // send() folds a connection error and its 10 s timeout into status 0: without this line a
+            // push that never reached Apple left no trace, indistinguishable from one Apple accepted.
+            this.log.warn(`APNs no response (connection error or timeout) for ${environment} (${host})`);
+          }
+          return res.status >= 200 && res.status < 300;
+        } catch {
+          this.log.warn(`Push transport failed for ${t.platform}`);
           return false;
         }
-        const auth = this.authToken(environment);
-        if (!auth || !await isCurrent() || this.blockedApnsEnvironments.has(environment)) return false;
-        const res = await this.send(host, t.token, body, auth, pushType, priority, collapseId);
-        if (res.status === 403 && res.reason === 'BadEnvironmentKeyInToken') {
-          // This rejects the signing key for the host, not the device token. Keep the registration.
-          if (!this.blockedApnsEnvironments.has(environment)) {
-            this.blockedApnsEnvironments.add(environment);
-            this.log.warn(`APNs 403 BadEnvironmentKeyInToken for ${environment} (${host}); further sends skipped until API restart. Configure a key authorized for this environment with APNS_${environment.toUpperCase()}_KEY and APNS_${environment.toUpperCase()}_KEY_ID`);
-          }
-        } else if (res.status === 410 || res.reason === 'BadDeviceToken' || res.reason === 'Unregistered') {
-          await this.prisma.deviceToken.deleteMany({ where });
-        } else if (res.status >= 400) {
-          this.log.warn(`APNs ${res.status} ${res.reason ?? ''} for ${environment} (${host})`);
-        } else if (res.status === 0) {
-          // send() folds a connection error and its 10 s timeout into status 0: without this line a
-          // push that never reached Apple left no trace, indistinguishable from one Apple accepted.
-          this.log.warn(`APNs no response (connection error or timeout) for ${environment} (${host})`);
-        }
-        return res.status >= 200 && res.status < 300;
-      } catch {
-        this.log.warn(`Push transport failed for ${t.platform}`);
-        return false;
-      }
-    }));
-    return results.filter(Boolean).length;
+      }));
+      return results.filter(Boolean).length;
+    };
+    if (typeof buildPayload === 'string') return sendGroup(tokens, buildPayload);
+    const prefs = ownerPreferences !== undefined
+      ? ownerPreferences
+      : await this.readUserPreferences(tokens[0].userId);
+    const groups = new Map<UiLanguage, PushToken[]>();
+    for (const token of tokens) {
+      const locale = resolveDevicePushLocale(prefs, token.locale);
+      const bucket = groups.get(locale);
+      if (bucket) bucket.push(token);
+      else groups.set(locale, [token]);
+    }
+    const counts = await Promise.all(
+      [...groups.entries()].map(([locale, group]) => sendGroup(group, buildPayload(locale))),
+    );
+    return counts.reduce((sum, n) => sum + n, 0);
   }
 
   /** Cached provider JWT (ES256, kid=keyId, iss=teamId). Refreshed well before APNs's 1h limit. */

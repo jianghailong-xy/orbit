@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Publishes the Orbit Cloud sandboxes' two images of a release tag (docs/sandbox-design.md §4.3, §4.5): orbit-sandbox,
 # the default image (deploy/managed-runner/sandbox-image/Dockerfile), and orbit-sandbox-base, the run Pod's image that
-# holds only the supervisor at /.orbit/init (deploy/managed-runner/sandbox-base/Dockerfile). Both are built from the
-# tag's commit and pushed to ORBIT_REGISTRY as <name>:<version>; the manager profile names them by digest
+# holds the supervisor at /.orbit/init and what a service's backup uses (deploy/managed-runner/sandbox-base/Dockerfile).
+# Both are built from the tag's commit and pushed to ORBIT_REGISTRY as <name>:<version>; the manager profile names them by digest
 # (sandbox.baseImage, and sandbox.defaultImage for a sandbox_create that names no image). /release runs it on the build
 # host right after publish-managed-runner.sh, since the registry is reached only over WireGuard.
 #
@@ -116,10 +116,10 @@ if ! in_registry "$SANDBOX_IMAGE"; then
   docker run --rm --network none "$SANDBOX_IMAGE" bash -euc \
     'for c in postgres initdb redis-server node npm go python3 gcc git curl; do command -v "$c" >/dev/null || { echo "missing: $c" >&2; exit 1; }; done'
   echo "==> Pushing $SANDBOX_IMAGE"
-  docker push "$SANDBOX_IMAGE"
+  push_image "$SANDBOX_IMAGE"
 fi
 
-# orbit-sandbox-base: scratch plus /.orbit/init, so nothing can be run in it to check; its files are listed instead
+# orbit-sandbox-base: scratch plus three files, so nothing can be run in it to check; its files are listed instead
 # (less the few entries `docker export` adds to any container).
 if ! in_registry "$BASE_IMAGE"; then
   echo "==> Building $BASE_IMAGE"
@@ -127,15 +127,15 @@ if ! in_registry "$BASE_IMAGE"; then
     -f "$CONTEXT/deploy/managed-runner/sandbox-base/Dockerfile" -t "$BASE_IMAGE" "$CONTEXT"
   CID="$(docker create "$BASE_IMAGE")"
   FILES="$(docker export "$CID" | tar -t | grep -v '/$' \
-    | grep -vxE '\.dockerenv|dev/console|etc/hostname|etc/hosts|etc/mtab|etc/resolv\.conf' | sort | tr '\n' ' ' || true)"
+    | grep -vxE '\.dockerenv|dev/console|etc/hostname|etc/hosts|etc/mtab|etc/resolv\.conf' | LC_ALL=C sort | tr '\n' ' ' || true)"
   docker rm "$CID" >/dev/null
-  if [ "$FILES" != ".orbit/init " ]; then
-    echo "error: $BASE_IMAGE holds \"$FILES\", not only .orbit/init. Nothing of it was pushed." >&2
+  if [ "$FILES" != ".orbit/init .orbit/restic etc/ssl/certs/ca-certificates.crt " ]; then
+    echo "error: $BASE_IMAGE holds \"$FILES\", not only the supervisor, restic and the CA certificates. Nothing of it was pushed." >&2
     exit 1
   fi
-  echo "    files: .orbit/init only"
+  echo "    files: $FILES"
   echo "==> Pushing $BASE_IMAGE"
-  docker push "$BASE_IMAGE"
+  push_image "$BASE_IMAGE"
 fi
 echo "✓ $SANDBOX_IMAGE is in $REGISTRY ($(registry_digest "$SANDBOX_IMAGE"))"
 echo "✓ $BASE_IMAGE is in $REGISTRY ($(registry_digest "$BASE_IMAGE"))"

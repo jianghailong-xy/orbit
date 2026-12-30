@@ -44,7 +44,8 @@ final class OwnerRequestDoorsWiringTests: XCTestCase, WiringTestCase {
         let console = try appSource("ConsoleModel.swift")
         XCTAssertTrue(console.contains("private(set) var ownerRequestRequest: ScrollRequest?"))
         let focus = try slice(console, from: "func focus(ownerRequestID: String) {", to: "\n    }")
-        XCTAssertTrue(focus.contains("DeliveredDecisionCard(kind: .ownerRequest(requestID: PublicID.toPublic(ownerRequestID))).id"))
+        XCTAssertTrue(focus.contains("let publicID = PublicID.toPublic(ownerRequestID)")
+                      && focus.contains("DeliveredDecisionCard(kind: .ownerRequest(requestID: publicID)).id"))
         let adopt = try slice(console, from: "func adoptOwnerRequests(_ requests: [OwnerRequest]) {", to: "\n    }")
         XCTAssertTrue(adopt.contains("ownerRequestRequest = ScrollRequest(rowID: request.rowID, tick: scrollTick)"),
                       "the press is re-issued once the request read has drawn its row")
@@ -74,12 +75,12 @@ final class OwnerRequestDoorsWiringTests: XCTestCase, WiringTestCase {
         XCTAssertNil(code.range(of: #"\bLink\("#, options: .regularExpression),
                      "bare Link inside a List row fires alongside sibling links on iOS")
 
-        let facts = try slice(code, from: "private var facts: some View {", to: "\n    }")
+        let facts = try slice(code, from: "struct OwnerRequestFacts: View {", to: "\n}")
         XCTAssertTrue(facts.contains("appModel.openFromConversation(.task(PublicID.toPublic(id)),"))
         XCTAssertTrue(facts.contains(".buttonStyle(.plain)"))
 
         let steps = try slice(code, from: "struct OwnerRequestSteps: View {", to: "\n    private func valueRow")
-        XCTAssertTrue(steps.contains("Button(\"Open\") { openURL(url) }"))
+        XCTAssertTrue(steps.contains("Button(l10n.t(OrbitL10n.Sessions.ownerRequestStepOpen)) { openURL(url) }"))
         XCTAssertTrue(steps.contains(".buttonStyle(.borderless)"))
     }
 

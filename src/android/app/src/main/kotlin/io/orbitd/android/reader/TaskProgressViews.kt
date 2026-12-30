@@ -1,5 +1,7 @@
 package io.orbitd.android.reader
 
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -59,8 +61,9 @@ internal val LocalTaskActivity = compositionLocalOf<TaskActivity?> { null }
 /** How far a workflow (or an agent) has got: its agents by phase and the totals underneath (iOS `TaskProgressView`). */
 @Composable
 internal fun TaskProgressView(progress: TaskProgress, workflow: TranscriptRow? = null, agentRow: @Composable (TranscriptRow) -> Unit = {}) {
+    val l10n = LocalOrbitL10n.current
     val groups = remember(progress) { TaskProgressCopy.phaseGroups(progress) }
-    val footer = remember(progress) { TaskProgressCopy.footer(progress) }
+    val footer = remember(progress, l10n) { TaskProgressCopy.footer(progress, l10n) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         groups.forEach { group ->
             if (group.title.isNotEmpty() || groups.size > 1) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -85,11 +88,12 @@ internal fun TaskProgressView(progress: TaskProgress, workflow: TranscriptRow? =
 @Composable
 private fun TaskAgentRow(agent: TaskProgress.Agent, workflow: TranscriptRow?, agentRow: @Composable (TranscriptRow) -> Unit) {
     var expanded by rememberSaveable(workflow?.key, agent.index) { mutableStateOf(false) }
+    val l10n = LocalOrbitL10n.current
     val now = TaskProgressCopy.now(agent)
-    val detail = TaskProgressCopy.detail(agent)
+    val detail = TaskProgressCopy.detail(agent, l10n)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Show agent activity") { expanded = !expanded }
-            .semantics(mergeDescendants = true) { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+        Column(Modifier.fillMaxWidth().clickable(onClickLabel = l10n.t(Sessions.transcriptAgentShowActivity)) { expanded = !expanded }
+            .semantics(mergeDescendants = true) { stateDescription = l10n.t(if (expanded) Sessions.trayExpanded else Sessions.trayCollapsed) }
             .padding(vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (expanded) "▾" else "▸", color = MaterialTheme.colorScheme.outline, modifier = Modifier.clearAndSetSemantics { })
@@ -107,6 +111,7 @@ private fun TaskAgentRow(agent: TaskProgress.Agent, workflow: TranscriptRow?, ag
 
 @Composable
 private fun AgentActivity(agent: TaskProgress.Agent, workflow: TranscriptRow?, agentRow: @Composable (TranscriptRow) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     // The Agent call this workflow agent ran as: a child of the Workflow call, its own calls nested under it.
     val card = agent.transcriptKey?.let { key -> workflow?.children?.firstOrNull { it.event.type == "tool_use" && it.event.toolId() == key } }
     agent.model?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -116,10 +121,10 @@ private fun AgentActivity(agent: TaskProgress.Agent, workflow: TranscriptRow?, a
     } else {
         val latest = listOfNotNull(agent.lastToolName, agent.lastToolSummary).filter { it.isNotEmpty() }.joinToString("\n")
         if (latest.isNotEmpty()) {
-            Text("Latest tool", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(l10n.t(Sessions.transcriptAgentLatestTool), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             CodeText(latest)
         }
-        Text(if (agent.transcriptKey == null) "Detailed activity is not available for this agent." else "No activity received yet.",
+        Text(l10n.t(if (agent.transcriptKey == null) Sessions.transcriptAgentNoDetail else Sessions.transcriptAgentNoActivity),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

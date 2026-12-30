@@ -32,6 +32,7 @@ import {
   type WikiJobKind,
   type WikiSimilar,
 } from '@orbit/shared';
+import { seenWhere, viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { isHeld } from '../common/session-release';
 import type { PrismaService } from '../prisma/prisma.service';
 import { readWikiRepoReadiness } from '../wiki-worker/wiki-repo-ops';
@@ -679,7 +680,8 @@ export async function cardsOfChats(db: Reader, ownerId: string, chatIds: readonl
  * waits on the owner — held up, or read the same or failed and not yet seen — one each, over its chats not in Trash.
  * Only an applied card not undone, not seen and with Rewrites — or a plan card with sections — can wait, so only those are read.
  */
-export async function chatWaitingOfSpaces(db: Reader, ownerId: string, spaceIds: readonly string[]): Promise<Map<string, number>> {
+export async function chatWaitingOfSpaces(db: Reader, reader: WorkReader, spaceIds: readonly string[]): Promise<Map<string, number>> {
+  const { ownerId } = viewerFrom(reader);
   const out = new Map<string, number>(spaceIds.map((id) => [id, 0]));
   if (spaceIds.length === 0) return out;
   const rows = await db.wikiChatDraft.findMany({
@@ -688,11 +690,11 @@ export async function chatWaitingOfSpaces(db: Reader, ownerId: string, spaceIds:
   });
   const candidates = rows.filter((row) => pressedSections(row).length > 0);
   if (candidates.length === 0) return out;
-  const trashed = new Set((await db.session.findMany({
-    where: { ownerId, id: { in: [...new Set(candidates.map((row) => row.sessionId))] }, deletedAt: { not: null } },
+  const chats = new Set((await db.session.findMany({
+    where: { ...seenWhere(reader, 'session'), id: { in: [...new Set(candidates.map((row) => row.sessionId))] }, deletedAt: null },
     select: { id: true },
   })).map((session) => session.id));
-  const counted = candidates.filter((row) => !trashed.has(row.sessionId));
+  const counted = candidates.filter((row) => chats.has(row.sessionId));
   const rewrites = await draftRewrites(db, ownerId, counted);
   for (const row of counted) {
     const card = cardOf(row, row.autoQueuedAt !== null ? 'rewritten' : 'applied', rewrites.get(row.id), null);

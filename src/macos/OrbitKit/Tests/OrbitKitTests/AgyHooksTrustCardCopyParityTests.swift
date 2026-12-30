@@ -172,32 +172,28 @@ final class AgyHooksTrustCardCopyParityTests: XCTestCase {
 
     // MARK: copy parity with src/shared/src/agyHookTrust.ts
 
+    /// Both ends read the card's words from the same shared catalog keys: the TS copy factory's keys are the
+    /// ones `ApprovalWords` reads, so a word re-worded in the catalog is re-worded on every client at once.
     func testCopyStringsMatchSharedTypeScriptSource() throws {
         let shared = try source("src/shared/src/agyHookTrust.ts")
-            .replacingOccurrences(of: "['`]\\s*\\+\\s*\\n?\\s*['`]", with: "", options: .regularExpression)
+        let words = try source("src/macos/OrbitKit/Sources/OrbitKit/App/ApprovalWords.swift")
 
-        for (what, needle) in [
-            ("tool name", "'\(Approvals.agyHooksTrustToolName)'"),
-            ("title", "'\(Approvals.agyHooksTrustTitle)'"),
-            ("lead", "`\(Approvals.agyHooksTrustLead("${path}"))`"),
-            ("before", "`Before ${agyHookMatcherWords(matcher)}`"),
-            ("timeout", "`timeout ${seconds}s`"),
-            ("every tool call", "'\(Approvals.agyHookMatcherWords(""))'"),
-            ("pinned", "'\(Approvals.agyHooksTrustPinned)'"),
-            ("trust", "'\(Approvals.agyHooksTrustTrust)'"),
-            ("openFile", "'\(Approvals.agyHooksTrustOpenFile)'"),
-            ("hideFile", "'\(Approvals.agyHooksTrustHideFile)'"),
-            ("useBypass", "'\(Approvals.agyHooksTrustUseBypass)'"),
-            ("useBypassHint", "'\(Approvals.agyHooksTrustUseBypassHint)'"),
-            ("bypassUnavailable", "'\(Approvals.agyHooksTrustBypassUnavailable)'"),
-            ("footnote", "'\(Approvals.agyHooksTrustFootnote)'"),
-            ("waiting", "'\(Approvals.agyHooksTrustWaiting)'"),
+        for key in [
+            "agyHooksTrustTitle", "agyHooksTrustLead", "agyHooksTrustBefore", "agyHooksTrustTimeout",
+            "agyHooksMatcherEvery", "agyHooksMatcherList", "agyHooksMatcherCalls", "agyHooksMatcherMatching",
+            "agyHooksTrustPinned", "agyHooksTrustAction", "agyHooksTrustOpenFile", "agyHooksTrustHideFile",
+            "agyHooksTrustUseBypass", "agyHooksTrustUseBypassHint", "agyHooksTrustBypassUnavailable",
+            "agyHooksTrustFootnote", "agyHooksTrustWaiting",
         ] {
-            XCTAssertTrue(shared.contains(needle),
-                          "\(what) drifted: no \(needle.debugDescription) in src/shared/src/agyHookTrust.ts")
+            XCTAssertTrue(shared.contains("'sessions.\(key)'"),
+                          "src/shared/src/agyHookTrust.ts no longer reads sessions.\(key)")
+            XCTAssertTrue(words.contains("S.\(key)"),
+                          "ApprovalWords.swift no longer reads sessions.\(key)")
         }
         XCTAssertEqual(Approvals.agyHooksTrustBefore("delegate"), "Before delegate calls")
         XCTAssertEqual(Approvals.agyHooksTrustTimeout(10), "timeout 10s")
+        XCTAssertNotEqual(ApprovalWords(OrbitL10n(.zhHans)).agyHooksTrustWaiting, Approvals.agyHooksTrustWaiting,
+                          "the waiting line is translated")
     }
 
     // MARK: SwiftUI & ConsoleModel wiring
@@ -210,23 +206,23 @@ final class AgyHooksTrustCardCopyParityTests: XCTestCase {
         let card = try slice(cards, from: "private struct AgyHooksTrustCard: View {",
                              to: "/// One consequence line of a restructure")
         for wire in [
-            "Approvals.agyHooksTrustTitle",
-            "preview.lead",
-            "hook.caption",
+            "words.agyHooksTrustTitle",
+            "words.agyHooksTrustLead(preview.path)",
+            "words.agyHooksTrustCaption(hook)",
             "hook.command",
-            "Approvals.agyHooksTrustPinned",
+            "words.agyHooksTrustPinned",
             "executable.path",
             "sha256 \\(executable.shortSha)",
-            "Approvals.agyHooksTrustFootnote",
-            "Approvals.agyHooksTrustTrust",
-            "Approvals.agyHooksTrustOpenFile",
-            "Approvals.agyHooksTrustHideFile",
-            "Approvals.agyHooksTrustUseBypass",
-            "Approvals.agyHooksTrustUseBypassHint",
-            "Approvals.agyHooksTrustBypassUnavailable",
+            "words.agyHooksTrustFootnote",
+            "words.agyHooksTrustTrust",
+            "words.agyHooksTrustOpenFile",
+            "words.agyHooksTrustHideFile",
+            "words.agyHooksTrustUseBypass",
+            "words.agyHooksTrustUseBypassHint",
+            "words.agyHooksTrustBypassUnavailable",
             "preview.bypassUnavailable",
             ".disabled(!answerable || preview.bypassUnavailable)",
-            "Approvals.agyHooksTrustWaiting",
+            "words.agyHooksTrustWaiting",
             "preview.fileCaption",
             "preview.content",
             "decide(console, approval, .allow)",
@@ -236,9 +232,9 @@ final class AgyHooksTrustCardCopyParityTests: XCTestCase {
         }
 
         // Exact button order: Review and trust -> Open/Hide file -> Use Bypass for this session.
-        let trustPos = try XCTUnwrap(card.range(of: "Approvals.agyHooksTrustTrust")?.lowerBound)
-        let openPos = try XCTUnwrap(card.range(of: "Approvals.agyHooksTrustOpenFile")?.lowerBound)
-        let bypassPos = try XCTUnwrap(card.range(of: "Approvals.agyHooksTrustUseBypass")?.lowerBound)
+        let trustPos = try XCTUnwrap(card.range(of: "words.agyHooksTrustTrust")?.lowerBound)
+        let openPos = try XCTUnwrap(card.range(of: "words.agyHooksTrustOpenFile")?.lowerBound)
+        let bypassPos = try XCTUnwrap(card.range(of: "words.agyHooksTrustUseBypass")?.lowerBound)
         XCTAssertTrue(trustPos < openPos && openPos < bypassPos, "buttons must be in order")
 
         // No keyboard shortcut approves this card, and no Reject / Always allow / Chat about this.
