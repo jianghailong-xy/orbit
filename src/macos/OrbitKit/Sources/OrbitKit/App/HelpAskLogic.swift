@@ -191,11 +191,12 @@ public enum HelpAskLogic {
 
     /// The body for the app's own Markdown view: each citation is a link to its article on `server`, and one whose
     /// source is not known yet (the answer is still being written) stays a plain `[n]`.
+    /// The brackets are not escaped: `mendCjkMarkdown` would take a digit between two escapes for one it had held.
     public static func markdown(_ answer: ParsedAnswer, server: URL?) -> String {
         citationLink.replace(answer.body) { m in
             let source = Int(m[1]).flatMap { n in answer.sources.first { $0.n == n } }
-            guard let url = source.flatMap({ webURL($0.path, server: server) }) else { return "\\[\(m[1])\\]" }
-            return "[\\[\(m[1])\\]](\(url.absoluteString))"
+            guard let url = source.flatMap({ webURL($0.path, server: server) }) else { return "[\(m[1])]" }
+            return "[[\(m[1])]](\(url.absoluteString))"
         }
     }
 

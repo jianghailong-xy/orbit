@@ -255,9 +255,14 @@ final class HelpAskLogicTests: XCTestCase {
         let server = URL(string: "https://orbit.example.com")
         let answer = HelpAskLogic.parseAnswer("Raise it [1], or wait [2].\n\nSources:\n[1] [Limits](orbit:/help/machines/limits)")
         XCTAssertEqual(HelpAskLogic.markdown(answer, server: server),
-                       #"Raise it [\[1\]](https://orbit.example.com/help/machines/limits), or wait [2]."#)
+                       #"Raise it [[1]](https://orbit.example.com/help/machines/limits), or wait [2]."#)
         // Its source comes last, so a citation in an answer still being written goes nowhere yet.
-        XCTAssertEqual(HelpAskLogic.markdown(HelpAskLogic.parseDraft("Raise it [1] and"), server: server), #"Raise it \[1\] and"#)
+        XCTAssertEqual(HelpAskLogic.markdown(HelpAskLogic.parseDraft("Raise it [1] and"), server: server), "Raise it [1] and")
+        // What the Markdown view mends before it draws leaves two in a row as they are.
+        let two = HelpAskLogic.markdown(HelpAskLogic.parseAnswer(
+            "Do it [1][2].\n\nSources:\n[1] [A](orbit:/help/m/a)\n[2] [B](orbit:/help/m/b)"), server: server)
+        XCTAssertEqual(two, "Do it [[1]](https://orbit.example.com/help/m/a) [[2]](https://orbit.example.com/help/m/b).")
+        XCTAssertEqual(mendCjkMarkdown(two), two)
         XCTAssertEqual(HelpAskLogic.webURL("/settings/general#top", server: server)?.absoluteString,
                        "https://orbit.example.com/settings/general#top")
     }
