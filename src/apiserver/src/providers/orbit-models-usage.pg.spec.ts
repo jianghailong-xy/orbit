@@ -924,9 +924,9 @@ suite('orbit_model_usage: holds, settlement, expiry, peak pricing, erasure and a
       assert.equal((await usageRowsForSession(sessionId))[2].state, 'HELD');
       now = atLimit;
       await waitUntil('max-duration upstream closed', () => sent.length === 1 && sent[0].isClosed());
+      await waitUntil('max-duration row settled', async () => (await usageRowsForSession(sessionId)).length === 3 && (await usageRowsForSession(sessionId))[2].state === 'SETTLED');
       const timed = await timedReq;
       assert.ok(timed === undefined || timed.status === 200);
-      await waitUntil('max-duration row settled', async () => (await usageRowsForSession(sessionId)).length === 3 && (await usageRowsForSession(sessionId))[2].state === 'SETTLED');
       const maxRow = (await usageRowsForSession(sessionId))[2];
       const maxWant = tokensCostMicros({ cachedInput: 0n, input: 1_500n, output: 3n }, FLASH_USD);
       assert.equal(maxRow.input_tokens, '1500');
