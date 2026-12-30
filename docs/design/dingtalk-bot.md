@@ -144,7 +144,9 @@ Details the rules leave open, as built in S2:
   nothing is created or sent and the bot says so in the chat. It is not held as the App's opening is: the hold and its Retry are
   only visible in Orbit, and the owner is in DingTalk.
 - The answer of rule 2 says to quote one of the bot's replies, not a message of one's own.
-- Starting a session or sending a turn is not confirmed in the chat; the finished turn's reply is the answer (§6).
+- A session that starts is said at once, with the key or pool and the model it runs on (changed 2026-12-30 at the owner's request: a run
+  that took minutes to fail looked like a bot that was broken). It goes through the send API, so a quote of it continues the session.
+  A message that continues a session is not confirmed; the finished turn's reply is the answer (§6).
 
 So "yes, go ahead" never reaches a session other than the one the owner was looking at; at worst it starts a new one. Feishu starts
 a new session for every unquoted message; its topics and quotes make that workable, and DingTalk's do not.
@@ -163,8 +165,9 @@ its text. A group has no current session: an unquoted mention always starts one.
   mentioned the bot there in the last 7 days.
 - **Limits.** Sessions at a time (2 unless changed) and a day, from midnight UTC (20). The slot is taken in the transaction that decides
   what the message comes to, with the group's row locked, so two requests at once cannot both have the last one. A quote takes no slot.
-- **What the group reads.** Each finished turn's last words under the session's title, with no link, at most 15,000 bytes, and one line
-  when something is refused. None of the bot's own words names Orbit. Approvals and questions go to the owner alone, when their alerts
+- **What the group reads.** That a session started, each finished turn's last words under the session's title, with no link, at most
+  15,000 bytes, and one line when something is refused. Of a failed turn, only that it failed and a link to the session, which opens for
+  those who may see it: not the reason, the key or the bill. None of the bot's own words names Orbit. Approvals and questions go to the owner alone, when their alerts
   are on; an approval's card says who started the session and in which group.
 - **Which chat an answer goes to.** A session of a group can be continued by its owner directly too, by quoting its card. An answer goes to
   the chat whose message it answers, and one that answers no chat's message (written in Orbit) to the chat that spoke last. A message sent
@@ -214,9 +217,12 @@ Not tried on a real organization yet: adding the bot, and whether this app's bot
 
 ## 6. Sending
 
-- One message per finished turn, no progress messages. A session spoken to in the chat sends its reply there, and no "finished" alert
-  beside it. Alerts are off by default. A card approval costs two calls.
+- One message when a session starts and one per finished turn, no other progress. A session spoken to in the chat sends its reply there,
+  and no "finished" or "failed" alert beside it. Alerts are off by default. A card approval costs two calls.
 - An alert is sent once and never edited. The same thing announced twice within 2 minutes, by two apiservers for example, is one message.
+- **A failed turn** is answered with the failure card's own words (`sessionFailureCopy`), never its last text, which may be an engine's raw
+  error. It is registered when the settlement is announced (`RealtimeService`), so a start that failed or a runner that was lost is told
+  too. While the server is to send the message again, that is said once, with when; the last failure follows if it comes to one.
 - **Over quota:** recognised from the send error or an inbound 20001, shown on the settings page, and probed occasionally rather than
   locked until next month. Orbit and phone notifications remain the dependable route for approvals. An old card's buttons may still
   show; clicking one finds the approval already settled.

@@ -14,6 +14,7 @@ import {
   LANDED_WITHOUT_CONFIRMATION_KIND,
   LANDING_LEASE_EXPIRED_KIND,
   LANDING_UNOBSERVED_KIND,
+  openItemCandidateReplaced,
   openItemOwed,
 } from './project-open-item';
 import { EVIDENCE_UNDECIDED_KIND, evidenceUndecidedEnding } from './evidence-undecided';
@@ -488,7 +489,7 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
       UPDATE "project_open_item" item
          SET "state" = CASE WHEN stale."kind" = ${LANDING_LEASE_EXPIRED_KIND} THEN 'RESOLVED'
                             WHEN stale."kind" = ${EVIDENCE_UNDECIDED_KIND} THEN 'RESOLVED'
-                            WHEN stale."promotionState" = 'SUPERSEDED' THEN 'SUPERSEDED'
+                            WHEN stale."promotionState" = 'SUPERSEDED' OR stale."replaced" THEN 'SUPERSEDED'
                             ELSE 'RESOLVED' END,
              "resolution" = stale."resolution",
              "resolved_by" = 'PLATFORM', "resolved_at" = now(), "updated_at" = now(),
@@ -496,7 +497,7 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
                                  || '; no edge closed this item when that happened'
         FROM (
           SELECT stale_item."id", stale_item."kind",
-                 promotion."state" AS "promotionState",
+                 promotion."state" AS "promotionState", candidate."replaced",
                  CASE WHEN stale_item."kind" = ${LANDING_LEASE_EXPIRED_KIND}
                         THEN 'job ' || job."id"::text || '@' || job."state"
                       WHEN stale_item."kind" = ${EVIDENCE_UNDECIDED_KIND}
@@ -504,6 +505,8 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
                              || COALESCE(task."id"::text || '@' || task."status"::text, 'gone')
                       WHEN stale_item."promotion_id" IS NOT NULL
                       THEN 'promotion ' || promotion."id"::text || '@' || promotion."state"
+                      WHEN candidate."replaced"
+                      THEN 'candidate ' || candidate."id"::text || '@' || candidate."state"
                       ELSE 'task ' || task."id"::text || '@' || task."status"::text END AS "about",
                  -- resolveByFact's three CASEs, family by family, in their own order: the ending
                  -- each family's edge writes, read off the same two rows that edge reads. X-E5's
@@ -520,7 +523,7 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
                       WHEN stale_item."kind" = ${LANDED_WITHOUT_CONFIRMATION_KIND} THEN
                         CASE WHEN task."superseded_by_task_id" IS NOT NULL THEN 'SUCCESSOR_FILED'
                              ELSE 'TASK_CLOSED' END
-                      WHEN stale_item."promotion_id" IS NOT NULL THEN 'PROMOTION_MOVED_ON'
+                      WHEN stale_item."promotion_id" IS NOT NULL OR candidate."replaced" THEN 'PROMOTION_MOVED_ON'
                       WHEN stale_item."kind" = 'TASK_FAILED' THEN
                         CASE WHEN task."status" = 'DONE' THEN 'TASK_DONE'
                              WHEN task."superseded_by_task_id" IS NOT NULL THEN 'SUCCESSOR_FILED'
@@ -551,6 +554,7 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
                       WHEN stale_item."kind" = 'PROMOTION_APPROVAL'
                         THEN ' is not READY, so the card asks nothing'
                       WHEN stale_item."promotion_id" IS NOT NULL THEN ' is no longer live'
+                      WHEN candidate."replaced" THEN ' was replaced by newer candidates carrying all of its tasks'
                       WHEN stale_item."kind" = 'TASK_FAILED' THEN
                         CASE WHEN task."status" = 'DONE' THEN ' left FAILED'
                              WHEN task."superseded_by_task_id" IS NOT NULL
@@ -569,6 +573,11 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
             LEFT JOIN "project_promotion" promotion ON promotion."id" = stale_item."promotion_id"
             LEFT JOIN "task" task ON task."id" = stale_item."task_id"
             LEFT JOIN "project_integration_job" job ON job."id" = stale_item."integration_job_id"
+            LEFT JOIN LATERAL (
+              SELECT landing."id", landing."state", ${openItemCandidateReplaced('stale_item')} AS "replaced"
+                FROM "project_landing_candidate" landing
+               WHERE landing."project_id" = stale_item."project_id"
+                 AND landing."id"::text = stale_item."payload"->>'candidateId') candidate ON true
            WHERE stale_item."state" = 'OPEN' AND NOT ${openItemOwed('stale_item')}
         ) stale
        WHERE item."id" = stale."id" AND item."state" = 'OPEN'

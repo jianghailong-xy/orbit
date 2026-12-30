@@ -33,7 +33,7 @@ import { call } from '../auth/pat-test-apiserver';
 import { PAT_SCOPES, PatService } from '../auth/pat.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { DingTalkClient } from './dingtalk-client';
-import { dingtalkSessionId } from './dingtalk-direct.service';
+import { DINGTALK_DIRECT_REPLIES as DIRECT, dingtalkSessionId } from './dingtalk-direct.service';
 import { DINGTALK_GROUP_REPLIES as SAYS, DINGTALK_MAKE_GROUP_REPLIES as MAKES, DingTalkGroupService } from './dingtalk-group.service';
 import { renderGroupMessage } from './dingtalk-outbox';
 import { ADD_BOT_PATH, CREATE_GROUP_PATH, CREATE_TEMPLATE_GROUP_PATH, SEND_TO_GROUP_PATH, SEND_TO_USERS_PATH } from './dingtalk-protocol';
@@ -231,7 +231,22 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     const request = fake.requestsTo(SEND_TO_GROUP_PATH).at(-1)!.body;
     assert.deepEqual([request.robotCode, request.openConversationId, request.msgKey], [alice.clientId, GROUP, 'sampleMarkdown']);
     assert.equal(chat.sent().length, direct, 'and the owner’s chat reads no reply of it');
+    assert.equal(chat.started(GROUP).at(-1), `**${title}**\n\n${DIRECT.started(null)}`, 'nor is it told what the session runs on');
     await idle(mine);
+
+    // A failure: only that, and the way to the session; who pays for what is the owner's.
+    const failing = await starts('Fail at it', BOB);
+    const raw = 'Failed to authenticate. API Error: 401 {"code":401,"msg":"account overdue bills"}';
+    assert.equal((await chat.runTurn(failing, await chat.firstTurn(failing), raw, alice, {
+      status: 'FAILED', result: raw, error: raw, failure: { kind: 'ACCOUNT_ACTION_REQUIRED', said: raw }, admission: true,
+    })).status, 200);
+    const told = await until('the failure in the group', () => chat.sentToGroup(GROUP).slice(before + 1).at(-1));
+    assert.match(told, /\n\nThis run failed\.\n\n\[Open the session\]\(\S+\)$/);
+    assert.doesNotMatch(told, /overdue|account|authenticate/);
+    // The owner, whose alerts are on, is told why in their own chat.
+    const alerts = () => chat.sent().slice(direct).map((x) => x.split('\n\n')[1]);
+    await until('the owner’s alert', () => alerts().includes('Failed · Claude account needs attention'), 10_000)
+      .catch(() => assert.fail(`the owner read only: ${JSON.stringify(alerts())}`));
 
     for (const words of ['x'.repeat(40_000), '"\n'.repeat(20_000), '好'.repeat(20_000)]) {
       const param = renderGroupMessage('', words).msgParam as { text: string };

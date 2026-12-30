@@ -380,7 +380,7 @@ struct WikiMaintenanceForm: View {
     let note: String
     /// The answer: Turn on, Save or Create.
     let submitLabel: String
-    /// The workspaces offered: one group with no name, or a group a repository.
+    /// The workspaces offered: one group with no name, a group a repository, or the folder workspaces under No repository.
     let groups: [WikiStartLogic.WorkspaceGroup]
     /// The workspace the form stands on until one is picked (`WikiStartLogic.opensOn`), which moves as the reads come in.
     let opensOn: String?
@@ -422,8 +422,13 @@ struct WikiMaintenanceForm: View {
     /// The workspace the form stands on: the one picked, else the one it opens on.
     private var chosen: String? { choice.workspaceID ?? opensOn }
 
-    /// What may be picked: a repository that has a wiki is listed, greyed, and not offered (design §3.4).
-    private var offeredIDs: Set<String> { Set(groups.filter { !$0.hasWiki }.flatMap(\.choices).map(\.id)) }
+    /// What may be picked: a repository that has a wiki is listed, greyed, and not offered (design §3.4), and so is a
+    /// folder workspace already in a wiki in use.
+    private var offeredIDs: Set<String> {
+        Set(groups.filter { !$0.hasWiki }.flatMap { group in
+            group.choices.filter { !group.greyedIDs.contains($0.id) }.map(\.id)
+        })
+    }
 
     private var chosenChoice: WikiStartLogic.WorkspaceChoice? {
         groups.flatMap(\.choices).first { $0.id == chosen }
@@ -448,6 +453,21 @@ struct WikiMaintenanceForm: View {
         }
     }
 
+    /// Folder workspaces: one already in a wiki in use is greyed and cannot be picked; the rest are offered.
+    private func folderOptions(_ group: WikiStartLogic.WorkspaceGroup) -> some View {
+        ForEach(group.choices) { workspace in
+            if group.greyedIDs.contains(workspace.id) {
+                Text(WikiStartLogic.optionLabel(workspace, l10n: l10n))
+                    .foregroundStyle(.secondary)
+                    .tag(Optional(workspace.id))
+                    .selectionDisabled()
+                    .disabled(true)
+            } else {
+                Text(WikiStartLogic.optionLabel(workspace, l10n: l10n)).tag(Optional(workspace.id))
+            }
+        }
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -461,6 +481,8 @@ struct WikiMaintenanceForm: View {
                                 Section("\(repository) · \(WikiStartCopy.hasAWiki(l10n))") { greyed(group.choices) }
                             } else if let repository = group.repository {
                                 Section(repository) { options(group.choices) }
+                            } else if group.noRepository {
+                                Section(WikiStartCopy.createNoRepository(l10n)) { folderOptions(group) }
                             } else {
                                 options(group.choices)
                             }
@@ -610,15 +632,15 @@ struct WikiSetUpSheet: View {
     }
 }
 
-/// Create wiki (mock 41 ⑨): the same form, its workspaces under their repositories. Choosing the workspace chooses the
-/// repository, so there is no second field; a workspace on no repository has nothing to describe and is not offered.
-/// The server makes the space, turns maintenance on and asks for the plan's first draft in the one request, which is
-/// what the home then shows.
+/// Create wiki (mock 41 ⑨): the same form, its workspaces under their repositories, and those with none under
+/// `No repository`. Choosing the workspace chooses what the wiki describes, so there is no second field. The server
+/// makes the space, turns maintenance on and asks for the plan's first draft in the one request, which is what the
+/// home then shows.
 ///
 /// A REPOSITORY HAS ONE WIKI (docs/wiki-explicit-creation-design.md §3.4, board 46 part 5): one with a wiki in use stays
-/// in the list, greyed as a group under `Has a wiki`, and cannot be picked; a wiki made meanwhile elsewhere is the
-/// server's 409 WIKI_SPACE_EXISTS, whose message the form shows. `workspaceID` opens it on that workspace (a
-/// WIKI_CREATE card's Change settings…) when it can be picked.
+/// in the list, greyed as a group under `Has a wiki`, and cannot be picked; a folder workspace already in a wiki in
+/// use is greyed the same way. A wiki made meanwhile elsewhere is the server's 409 WIKI_SPACE_EXISTS, whose message
+/// the form shows. `workspaceID` opens it on that workspace (a WIKI_CREATE card's Change settings…) when it can be picked.
 struct WikiCreateSheet: View {
     @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
@@ -629,9 +651,11 @@ struct WikiCreateSheet: View {
 
     var body: some View {
         let groups = WikiStartLogic.repositoryGroups(model.wikiWorkspaceChoices, wikis: wiki.spaces.map(\.repoUrlNorm))
-        let offered = WikiStartLogic.createOffered(groups)
+        let inWiki = wiki.spaces.flatMap { $0.workspaceIds ?? [] }
+        let folders = WikiStartLogic.folderChoices(model.wikiWorkspaceChoices, inWiki: inWiki)
+        let offered = WikiStartLogic.createOffered(groups, folders: folders)
         WikiMaintenanceForm(title: WikiStartCopy.create(l10n), note: WikiStartCopy.createNote(l10n), submitLabel: WikiStartCopy.createAnswer(l10n),
-                            groups: groups,
+                            groups: WikiStartLogic.createMenuGroups(groups, folders: folders),
                             opensOn: WikiStartLogic.opensOn(offered, current: WikiStartLogic.asked(offered, workspaceId: workspaceID),
                                                             from: wiki.fromWorkspaceID),
                             initial: WikiMaintenanceChoice(.default), server: wiki.serverModel,
