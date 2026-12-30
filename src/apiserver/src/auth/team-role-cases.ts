@@ -132,6 +132,7 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
     'POST /landing-holds/:id/approve',
     'POST /landing-holds/:id/decline',
     'POST /landing-holds/:id/extend',
+    'POST /landing-holds/:id/merge-first',
   ],
   /**
    * Everything else that writes. A scheduled task given LAND access needs an ADMIN (schedules/schedules.service.ts), and so

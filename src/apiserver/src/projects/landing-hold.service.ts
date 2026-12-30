@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import type { LandingHold } from '@prisma/client';
-import { toUuid, type LandingHoldDto, type LandingHoldsResponse } from '@orbit/shared';
+import { toUuid, type LandingHoldDto, type LandingHoldsResponse, type MergeFirstBody, type MergeFirstResponse } from '@orbit/shared';
 
 import type { AuthUser } from '../common/current-user.decorator';
 import { assertAdmin, assertInCharge, notInCharge } from '../auth/work-decisions';
@@ -9,6 +9,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
 import { answerersOf } from '../push/work-recipient';
 import { approveHold, declineHold, extendHold, releaseHold, requestHold, startHold } from './landing-hold';
+import { LandingHoldLineService } from './landing-hold-line.service';
 import { holdSubjects, landingHoldDtos, personReading, sessionReading, type HoldReader } from './landing-hold-view';
 
 /** A route only a person may take, reached by a request that acts for a session. */
@@ -44,6 +45,7 @@ export class LandingHoldService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly push?: PushService,
+    @Optional() private readonly line?: LandingHoldLineService,
   ) {}
 
   // ── A person ───────────────────────────────────────────────────────────────────────────────────
@@ -81,6 +83,24 @@ export class LandingHoldService {
     return this.shown(
       await extendHold(this.prisma, { ownerId: user.ownerId, holdId: input.holdId, minutes: input.minutes }), await this.personReading(user),
     );
+  }
+
+  /** Merge now: one ready item goes in past the hold, which goes on. The answer's `hold.mergeFirst` is what that costs. */
+  async mergeFirst(user: Person, input: Partial<MergeFirstBody> & { holdId: string; actingSessionId?: string }): Promise<MergeFirstResponse> {
+    await this.assertApprover(user, input.actingSessionId);
+    const { kind, id, holdId, extendMinutes } = input;
+    if (kind !== 'SESSION_MERGE' && kind !== 'PROJECT_LANDING') throw new BadRequestException('kind must be SESSION_MERGE or PROJECT_LANDING');
+    if (!id) throw new BadRequestException('id is required');
+    await this.hold(user.ownerId, holdId);
+    // The work it is part of. Another member's private work is named to nobody else, so it is answered as if it were not there.
+    const workId = kind === 'SESSION_MERGE'
+      ? (await this.prisma.session.findFirst({ where: { id, ownerId: user.ownerId }, select: { id: true } }))?.id
+      : (await this.prisma.projectLandingCandidate.findFirst({ where: { id, ownerId: user.ownerId }, select: { projectId: true } }))?.projectId;
+    if (!workId || (await hiddenWork(this.prisma, viewerOf(user), [workId])).has(workId)) {
+      throw new NotFoundException(kind === 'SESSION_MERGE' ? 'session not found' : 'landing candidate not found');
+    }
+    const went = await this.line!.letFirst({ ownerId: user.ownerId, holdId, kind, id, extendMinutes, allowedById: user.actorId });
+    return { ...went, hold: await this.shown(await this.hold(user.ownerId, holdId), await this.personReading(user)) };
   }
 
   async release(user: Person, input: { holdId: string; actingSessionId?: string }): Promise<LandingHoldDto> {

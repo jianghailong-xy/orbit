@@ -761,7 +761,7 @@ The production data gave no reason to change these:
 
 ### 3.12 Hold main
 
-Rules, wording and the board are in [the design](../landing-hold-design.md) (its rules are cited here as R1–R10). This section settles what it leaves open, against the code at `66652bd3f4`. Built so far: the table (migrations `2522` and `2531`), the switch, a hold's own life in `projects/landing-hold.ts`, how one is asked for, approved, extended and released (the routes, the two agent tools, what people are told, and the suggestion to the coordinator, §3.12.6), the check in `projects/landing-hold-check.ts`, and the line in `projects/landing-hold-line.service.ts` for project landings and session merges (migration `2532`). Pull requests, pushes and `LAND_PROMOTION` do not ask the check yet, the holder's Prepare is still handed out during `TAKING`, and no client draws a hold. The other names below are the ones to build.
+Rules, wording and the board are in [the design](../landing-hold-design.md) (its rules are cited here as R1–R10). This section settles what it leaves open, against the code at `66652bd3f4`. Built so far: the table (migrations `2522` and `2531`), the switch, a hold's own life in `projects/landing-hold.ts`, how one is asked for, approved, extended and released (the routes, the two agent tools, what people are told, and the suggestion to the coordinator, §3.12.6), the check in `projects/landing-hold-check.ts`, and the line in `projects/landing-hold-line.service.ts` for project landings and session merges (migration `2532`), and Merge now for those two (`POST /landing-holds/:id/merge-first`). Pull requests, pushes and `LAND_PROMOTION` do not ask the check yet, the holder's Prepare is still handed out during `TAKING`, and no client draws a hold. The other names below are the ones to build.
 
 #### 3.12.1 The table
 
@@ -976,12 +976,13 @@ The types go in `src/shared/src/landing-hold.ts`. Times are ISO 8601; clients tu
 | `heldUntil` | `expires_at`; null before `HELD` and once it has ended |
 | `waitingCount` | "3 waiting" |
 | `movedOutsideAt` | Last time the branch moved outside Orbit under this hold |
-| `request` | Only in `REQUESTED`: `movesDuringChecks`, `checkMinutes` (null when no check was ever measured), `movesLast24Hours`, `defaultLimitMinutes`, `maxLimitMinutes`, `proposedUntil` (the end time if it were approved now), and `takenBy` (a `heldFor`, or null) |
+| `request` | Only in `REQUESTED`: `movesDuringChecks`, `checkMinutes` (null when no check was ever measured), `movesLast24Hours`, `defaultLimitMinutes`, `maxLimitMinutes`, `proposedUntil` (the end time if it were approved now), `takenBy` (a `heldFor`, or null), and `waitsFor`: `HOLD` or `QUEUED_MERGES`, null while `takenBy` is |
+| `mergeFirst` | What Merge now would cost the holder, for the confirmation: `checksMayStartAgain` (always true), `checkMinutes` (null when no check was ever measured), `minutesLeft`, `enoughForARound`. Null unless the hold is `HELD` and this reader may use it |
 | `actions` | What this reader may do: `approve`, `decline`, `extend`, `release` |
 
 `ProjectLandingCandidateDto.canHold` is true when the reader may start a hold directly.
 
-`movesLast24Hours` is what the design's card writes as "moved 5 times today": the server does not know the reader's time zone, so it counts the 24 hours before the request, and clients say "in the last 24 hours". It counts the moves Orbit recorded (landings, and session merges with a receipt), not a push made outside Orbit. While `takenBy` is set, `actions.approve` is false: the card says the branch is already held and offers no approval.
+`movesLast24Hours` is what the design's card writes as "moved 5 times today": the server does not know the reader's time zone, so it counts the 24 hours before the request, and clients say "in the last 24 hours". It counts the moves Orbit recorded (landings, and session merges with a receipt), not a push made outside Orbit. While `takenBy` is set, `actions.approve` is false: the card says the branch is already held and offers no approval. That includes a hold in `DRAINING` whose waiting merges are still going in (`waitsFor: QUEUED_MERGES`), during which `canHold` is not set either. One in `DRAINING` with nothing left in line does not count, because an approval sets it `FREE` itself.
 
 **A queued merge**, `QueuedMergeDto`: on the session as `queuedMerge`, null when none.
 
@@ -1032,6 +1033,8 @@ The reminder and the result are claimed in the database before they are sent, so
 
 Merge now is accepted in `HELD` for a `READY` item, and refused while the holder is `LANDING` or another turn is running. It does not end the hold. The holder finds out that the branch moved as it does today, when it comes to land.
 
+It gives the item the hold's turn and sends it at once, so the item meets every gate it would meet in its own turn. The hold's end moves only by the `extendMinutes` the owner chose. It answers `{ outcome, reason, message, hold }`: `GOING_IN`, `MERGED`, `STILL_WAITING` (it could not go now and keeps its place; `reason` is its `skippedReason`) or `REFUSED` (a gate refused it and it left the line; `message` is the gate's sentence). `hold` is the hold afterwards, with `mergeFirst`. It is written down in `figures.letFirst` (§3.12.7) in the transaction that gives the turn.
+
 | Refusal code | When |
 | --- | --- |
 | `LANDING_HOLD_DISABLED` | The repository is not switched on |
@@ -1072,7 +1075,7 @@ Times and the outcome are columns of `landing_hold`. The rest is written in the 
 | `catchUps`, `catchUpsLanded` | Catch-up candidates that were the holder while it was `HELD`, and how many of them landed |
 | `firstRounds`, `firstRoundsLanded` | The same for a root candidate the owner gave a hold directly |
 | `movedOutside` | Times the holder found the branch moved by a commit Orbit did not write |
-| `letFirst` | Merge now, and pushes the owner insisted on |
+| `letFirst` | A list, one entry for each item let in past the hold by Merge now, and for each push the owner insisted on: `kind`, `id`, `allowedById`, `allowedAt`. It records the permission; how the merge ended is in its receipt |
 
 `delayed`, one entry for each write that waited: `kind`, `id`, `requestedBy`, `queuedAt`, `dispatchedAt`, `settledAt`, `result` (`MERGED`, `CONFLICT`, `ERROR`, `REFUSED`, `CATCHING_UP`, `PULL_REQUEST`, `CANCELLED`), `skips` and `letFirst`. No title is stored: the reader looks it up under its own access rules.
 

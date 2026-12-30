@@ -589,6 +589,13 @@ test('the owner channel refuses a personal access token door by door and field b
       body: { limitMinutes: 60 },
       login: 409,
     },
+    {
+      // Its repository is not switched on, which a login is told once it is let through.
+      route: 'POST /landing-holds/:id/merge-first',
+      path: `/landing-holds/${await hold('HELD')}/merge-first`,
+      body: { kind: 'SESSION_MERGE', id: sessionId },
+      login: 409,
+    },
     ...(await Promise.all((['decline', 'extend', 'release'] as const).map(async (verb): Promise<Door> => {
       const id = await hold(verb === 'decline' ? 'REQUESTED' : 'HELD');
       return {

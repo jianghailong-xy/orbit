@@ -1,6 +1,6 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma, type LandingHold, type Session } from '@prisma/client';
-import type { QueuedMergeSkip } from '@orbit/shared';
+import type { MergeFirstBody, MergeFirstResponse, QueuedMergeSkip } from '@orbit/shared';
 
 import { personOf } from '../auth/work-people';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -10,8 +10,8 @@ import { answerersOf } from '../push/work-recipient';
 import { mergeQueueTurnId, queuedMergeResult, queuedMergeSkipped, type QueuedMergeOutcome } from '../sessions/merge-queue-turn';
 import { QUEUED_MERGE_CLAIM_MS, moveMergeToLine } from '../sessions/queued-merge';
 import { SessionsService } from '../sessions/sessions.service';
-import { LANDING_HOLD_LOST_WRITE_MS } from './landing-hold';
-import { lockHoldInTx, mergesOutOfLine, nextInLine, unclaimedMergesInto, writeUnderWay } from './landing-hold-line';
+import { LANDING_HOLD_LOST_WRITE_MS, assertSwitchedOn, checkedMinutes, lockHeldBranchInTx, outdated } from './landing-hold';
+import { lineOf, lockHoldInTx, mergesOutOfLine, nextInLine, unclaimedMergesInto, writeUnderWay } from './landing-hold-line';
 import { branchName } from './project-criterion-landing';
 
 /** How LandingCandidateService lands a waiting candidate whose turn it is, and takes back one no runner took up. */
@@ -73,6 +73,87 @@ export class LandingHoldLineService {
     } catch (error) {
       this.logger.warn(`the lines of held branches were not worked off: ${(error as Error)?.message ?? error}`);
     }
+  }
+
+  // ── Merge now ──────────────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Let one ready item go in while the hold goes on (docs/landing-hold-design.md R8): it is given the turn, and from there
+   * goes in like anything whose turn has come, past every other gate. The hold keeps its end unless `extendMinutes` says
+   * otherwise. Who may do this is the caller's to decide. `figures.letFirst` keeps what was let in, by whom and when.
+   */
+  async letFirst(input: MergeFirstBody & { ownerId: string; holdId: string; allowedById: string }): Promise<Omit<MergeFirstResponse, 'hold'>> {
+    const now = new Date();
+    const extendMinutes = input.extendMinutes === undefined ? null : checkedMinutes('extendMinutes', input.extendMinutes);
+    const seen = await this.prisma.landingHold.findFirst({ where: { id: input.holdId, ownerId: input.ownerId } });
+    if (!seen) throw new NotFoundException('landing hold not found');
+    assertSwitchedOn(seen.repoKey);
+    const busy = (message: string) => new ConflictException({ code: 'LANDING_HOLD_BUSY', message });
+    await withTransactionRetry(this.prisma, async (tx) => {
+      // The lock a landing is let into the branch under, so the holder does not begin to land meanwhile.
+      await lockHeldBranchInTx(tx, seen);
+      const hold = await lockHoldInTx(tx, seen.id);
+      if (hold?.state === 'TAKING') throw busy('The merges that were already under way are still finishing. Try again in a moment.');
+      if (hold?.state !== 'HELD') throw outdated('This landing does not hold the branch.');
+      // Pressed twice: it is going in already.
+      if (hold.turnKind === input.kind && hold.turnId === input.id) return;
+      const holder = await tx.projectLandingCandidate.findUnique({ where: { id: hold.candidateId }, select: { state: true } });
+      if (holder?.state === 'LANDING') throw busy('The landing that holds the branch is going in now.');
+      if (hold.turnKind || await writeUnderWay(tx, hold, new Date(now.getTime() - LANDING_HOLD_LOST_WRITE_MS))) {
+        throw busy('Another merge is going in now. Try again when it has finished.');
+      }
+      if (!(await lineOf(tx, hold)).some((item) => item.kind === input.kind && item.id === input.id)) {
+        throw new ConflictException({
+          code: 'LANDING_HOLD_ITEM_NOT_READY',
+          message: 'Only a merge that waits in line, or a landing that has passed its checks and waits to land, can go in first.',
+        });
+      }
+      const figures = hold.figures as { letFirst?: Prisma.InputJsonValue[] };
+      await tx.landingHold.update({
+        where: { id: hold.id },
+        data: {
+          turnKind: input.kind, turnId: input.id, turnAt: now,
+          figures: {
+            ...figures,
+            letFirst: [...(figures.letFirst ?? []), { kind: input.kind, id: input.id, allowedById: input.allowedById, allowedAt: now.toISOString() }],
+          },
+          ...(extendMinutes === null ? {} : {
+            expiresAt: new Date(Math.max(hold.expiresAt!.getTime(), now.getTime()) + extendMinutes * 60_000),
+            extensionCount: { increment: 1 }, extendedMinutes: { increment: extendMinutes }, remindedAt: null,
+          }),
+        },
+        select: { id: true },
+      });
+    }, loggedRetry(this.logger, 'landingHoldLine.letFirst'));
+    // The turn stands on the hold's row, so a dispatch that fails here is made by the next pass.
+    await this.quietly(`landing hold ${seen.id}`, () => this.work(seen.id));
+    return this.wentFirst(input, now);
+  }
+
+  /** What became of an item that was let go first at `since`, as its own row says. */
+  private async wentFirst({ kind, id }: MergeFirstBody, since: Date): Promise<Omit<MergeFirstResponse, 'hold'>> {
+    const answer = (outcome: MergeFirstResponse['outcome'], more: { reason?: QueuedMergeSkip; message?: string } = {}) =>
+      ({ outcome, reason: more.reason ?? null, message: more.message ?? null });
+    if (kind === 'PROJECT_LANDING') {
+      const candidate = await this.prisma.projectLandingCandidate.findUnique({ where: { id }, select: { state: true, landSkippedAt: true } });
+      if (candidate?.state === 'LANDED') return answer('MERGED');
+      if (candidate?.state === 'LANDING' || candidate?.state === 'PULL_REQUEST') return answer('GOING_IN');
+      if (candidate?.state === 'QUEUED_TO_LAND') {
+        return candidate.landSkippedAt && candidate.landSkippedAt >= since ? answer('STILL_WAITING', { reason: 'NOT_CLAIMED' }) : answer('GOING_IN');
+      }
+      return answer('REFUSED', { message: candidate?.state === 'AWAITING_OWNER'
+        ? 'What let this landing go in no longer holds, so it waits for your approval.' : 'This landing no longer waits to land.' });
+    }
+    const session = await this.prisma.session.findUnique({
+      where: { id }, select: { mergeHeldAt: true, mergeHeldSkippedAt: true, mergeHeldSkippedReason: true, mergeStatus: true, mergeError: true },
+    });
+    if (session?.mergeHeldAt) {
+      return session.mergeHeldSkippedAt && session.mergeHeldSkippedAt >= since
+        ? answer('STILL_WAITING', { reason: session.mergeHeldSkippedReason as QueuedMergeSkip }) : answer('GOING_IN');
+    }
+    if (session?.mergeStatus === 'pending') return answer('GOING_IN');
+    if (session?.mergeStatus === 'merged') return answer('MERGED');
+    return answer('REFUSED', { message: (session?.mergeStatus === 'error' && session.mergeError) || 'This merge is no longer in line.' });
   }
 
   private async quietly(what: string, work: () => Promise<void>): Promise<void> {

@@ -1,6 +1,6 @@
 import { Prisma, type LandingHold } from '@prisma/client';
 import type {
-  LandingHoldDto, LandingHoldOutcome, LandingHoldReason, LandingHoldState, LandingHoldSubject,
+  LandingHoldDto, LandingHoldMergeFirstCost, LandingHoldOutcome, LandingHoldReason, LandingHoldState, LandingHoldSubject,
 } from '@orbit/shared';
 
 import { roleIn } from '../auth/work-decisions';
@@ -8,7 +8,7 @@ import { roleCovers } from '../auth/team-role';
 import { hiddenWork, viewerOf, type WorkViewer } from '../auth/work-visibility';
 import { answerersOf } from '../push/work-recipient';
 import { isTerminalCandidateState } from './landing-candidate';
-import { landingHoldEnabled, readLandingHoldSwitch, type LandingHoldRequestFacts } from './landing-hold';
+import { landingHoldEnabled, lineIsEmpty, readLandingHoldSwitch, type LandingHoldRequestFacts } from './landing-hold';
 import { lineOf as waitingLine } from './landing-hold-line';
 import { branchName, landingRepositoryIdentity } from './project-criterion-landing';
 
@@ -72,15 +72,26 @@ export async function waitingBehind(db: Prisma.TransactionClient, hold: LandingH
 
 const lineOf = (hold: { repoKey: string; branchRef: string }) => `${hold.repoKey} ${hold.branchRef}`;
 
-/** The holds that have the branch of any of these lines now, by line. */
+/**
+ * The holds that keep another from being approved on any of these lines now, by line: one that has the branch, or one that
+ * has ended while what waited for it is still going in. One whose line is empty is set FREE by the approval itself
+ * (landing-hold.ts#takeHold), so it is left out.
+ */
 async function holdersOf(
-  db: Prisma.TransactionClient, ownerId: string, lines: ReadonlyArray<{ repoKey: string; branchRef: string }>,
+  db: Prisma.TransactionClient, ownerId: string, lines: ReadonlyArray<{ repoKey: string; branchRef: string }>, now: Date,
 ): Promise<Map<string, LandingHold>> {
   if (lines.length === 0) return new Map();
   const holders = await db.landingHold.findMany({
-    where: { ownerId, state: { in: HOLDS_BRANCH }, OR: lines.map(({ repoKey, branchRef }) => ({ repoKey, branchRef })) },
+    where: { ownerId, state: { in: [...HOLDS_BRANCH, 'DRAINING'] }, OR: lines.map(({ repoKey, branchRef }) => ({ repoKey, branchRef })) },
   });
-  return new Map(holders.map((hold) => [lineOf(hold), hold]));
+  const empty = await Promise.all(holders.map((hold) => hold.state === 'DRAINING' && lineIsEmpty(db, hold, now)));
+  return new Map(holders.filter((_, index) => !empty[index]).map((hold) => [lineOf(hold), hold]));
+}
+
+function mergeFirstCost(hold: LandingHold, now: Date): LandingHoldMergeFirstCost {
+  const { checkMinutes } = hold.requestFacts as unknown as LandingHoldRequestFacts;
+  const minutesLeft = Math.max(0, Math.floor((hold.expiresAt!.getTime() - now.getTime()) / 60_000));
+  return { checksMayStartAgain: true, checkMinutes, minutesLeft, enoughForARound: checkMinutes === null ? null : minutesLeft >= checkMinutes };
 }
 
 /** These holds of one account as `reader` sees them, in their order. */
@@ -88,7 +99,7 @@ export async function landingHoldDtos(
   db: Prisma.TransactionClient, ownerId: string, holds: readonly LandingHold[], reader: HoldReader, now = new Date(),
 ): Promise<LandingHoldDto[]> {
   if (holds.length === 0) return [];
-  const holders = await holdersOf(db, ownerId, holds.filter((hold) => hold.state === 'REQUESTED'));
+  const holders = await holdersOf(db, ownerId, holds.filter((hold) => hold.state === 'REQUESTED'), now);
   const [subjects, inCharge, coordinated, waiting] = await Promise.all([
     holdSubjects(db, reader.viewer, [...holds, ...holders.values()]),
     reader.personId ? answerersOf(db, ownerId, holds.map(({ projectId }) => ({ projectId }))) : holds.map(() => null),
@@ -126,7 +137,9 @@ export async function landingHoldDtos(
         maxLimitMinutes: facts.maxLimitMinutes,
         proposedUntil: new Date(now.getTime() + facts.defaultLimitMinutes * 60_000).toISOString(),
         takenBy: holder ? subjects.get(holder.candidateId)! : null,
+        waitsFor: holder ? (holder.state === 'DRAINING' ? 'QUEUED_MERGES' : 'HOLD') : null,
       } : null,
+      mergeFirst: reader.approver && hold.state === 'HELD' && landingHoldEnabled(hold.repoKey) ? mergeFirstCost(hold, now) : null,
       actions: {
         approve: reader.approver && requested && !holder && landingHoldEnabled(hold.repoKey),
         decline: reader.approver && requested,
@@ -171,7 +184,7 @@ export async function candidateHolds(
     return reader.approver && free && repoKey && landingHoldEnabled(repoKey)
       ? [{ id: candidate.id, repoKey, branchRef: `refs/heads/${branchName(candidate.upstreamRef)}` }] : [];
   });
-  const holders = await holdersOf(db, ownerId, lines);
+  const holders = await holdersOf(db, ownerId, lines, now);
   return new Map(candidates.map(({ id }): [string, CandidateHold] => {
     const at = newest.findIndex((hold) => hold.candidateId === id);
     const line = lines.find((one) => one.id === id);

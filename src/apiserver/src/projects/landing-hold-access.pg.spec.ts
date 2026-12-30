@@ -1,5 +1,5 @@
 /**
- * Who may ask for a hold, approve, decline, extend and release one (docs/landing-hold-design.md §5), over HTTP to the
+ * Who may ask for a hold, approve, decline, extend and release one, and use Merge now during it (docs/landing-hold-design.md §5), over HTTP to the
  * production apiserver, in a personal account and in a team: each door is taken by those the table names and refused to
  * everybody else, with nothing written. Beside them, what the owner's card says (§6 A): its figures against rows whose
  * figures are known, and the other card once one of two requests for a branch is approved.
@@ -14,7 +14,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
 import { JwtService } from '@nestjs/jwt';
-import { toUuid, type LandingHoldDto, type LandingHoldSubject } from '@orbit/shared';
+import { SESSION_MERGE_BESIDE_TURN_V1, SESSION_MERGE_RECOVERY_V1, toUuid, type LandingHoldDto, type LandingHoldSubject, type MergeFirstResponse } from '@orbit/shared';
 import type { PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
@@ -25,6 +25,7 @@ import { WRITE_TRAP, censusFixtures, headersOf, runnerTokenOf, takeSingletonSwee
 import { NOT_IN_CHARGE } from '../auth/work-decisions';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
+import { landingHoldWorld } from '../test-support/landing-hold-world';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from './coordinator-pg-test-safety';
 import { LANDING_HOLD_COORDINATOR_ONLY, LANDING_HOLD_OWNER_CHANNEL_ONLY } from './landing-hold.service';
 
@@ -317,6 +318,101 @@ test('a hold is asked for, approved, extended and released by those who may, and
     assert.equal(took(await agent('its coordinator', shared.runnerId, theirs.coordinatorId).send('POST', `${ofHold(started.id)}/release`)).outcome, 'RELEASED');
   });
 
+  // ── Merge now ─────────────────────────────────────────────────────────────────────────────────
+
+  /** A session with a branch in this place whose merge into main waits for the hold, asked for by `who` over HTTP. */
+  async function queued(at: Place, who: Caller, personId: string, repo: string): Promise<string> {
+    await db.workspace.update({ where: { id: at.workspaceId }, data: { repoUrl: repo } });
+    await db.runner.update({ where: { id: at.runnerId }, data: {
+      status: 'ONLINE', lastHeartbeatAt: new Date(), capabilities: [SESSION_MERGE_RECOVERY_V1, SESSION_MERGE_BESIDE_TURN_V1],
+    } });
+    const id = await session(at.ownerId, at.workspaceId, at.runnerId, 'a hotfix', personId);
+    await db.session.update({ where: { id }, data: { branch: `orbit/${id.slice(0, 8)}`, isolationStatus: 'worktree', baseSha: sha(), branchSha: sha(), mergeDefaultTarget: 'main' } });
+    const reply = await who.send('POST', `/sessions/${id}/merge`, { targetBranch: 'main' });
+    assert.equal(reply.json?.outcome, 'QUEUED_BEHIND_HOLD', reply.text);
+    // The runner's next report, which settles the commit.
+    await db.session.update({ where: { id }, data: { mergeHeldShaAskedAt: null } });
+    return id;
+  }
+  const mergeStatusOf = async (id: string) => (await db.session.findUniqueOrThrow({ where: { id } })).mergeStatus;
+  const went = (reply: Reply): MergeFirstResponse => {
+    assert.equal(reply.status, 200, reply.text);
+    return reply.json;
+  };
+  /** The hold after Merge now: held as before, to the same time, and the person who allowed it kept with what went in. */
+  async function goesOn(before: LandingHoldDto, answer: MergeFirstResponse, kind: string, itemId: string, allowedById: string): Promise<void> {
+    assert.deepEqual([answer.outcome, answer.hold.state, answer.hold.heldUntil], ['GOING_IN', 'HELD', before.heldUntil]);
+    const row = await rowOf(before.id);
+    assert.deepEqual([row.state, row.expiresAt!.toISOString(), row.extensionCount, row.turnId], ['HELD', before.heldUntil, 0, itemId]);
+    const { letFirst } = row.figures as { letFirst: Array<Record<string, string>> };
+    assert.deepEqual(letFirst.map(({ allowedAt: _, ...one }) => one), [{ kind, id: itemId, allowedById }]);
+  }
+
+  await t.test('Merge now in a personal account: its owner lets a ready merge or landing in, and nobody else and nothing unready', async () => {
+    const repo = newRepo();
+    const l = await landing(own, solo, { repo });
+    const held = took(await me.send('POST', ofLanding(l), { limitMinutes: 60 }));
+    const ready = await queued(own, me, solo.userId, repo);
+    const checking = await landing(own, solo, { repo });
+    const unqueued = await session(own.ownerId, own.workspaceId, own.runnerId, 'nothing queued');
+    const theirs = await session(strangers.ownerId, strangers.workspaceId, strangers.runnerId, 'another account');
+    const door = `${ofHold(held.id)}/merge-first`;
+    const item = { kind: 'SESSION_MERGE', id: ready };
+    await refused([
+      [myToken, 'POST', door, 403, 'OWNER_INTERACTIVE_CREDENTIAL_REQUIRED', item],
+      [person('a login that acts for a session', solo, { 'x-orbit-session-id': l.coordinatorId }), 'POST', door, 403, LANDING_HOLD_OWNER_CHANNEL_ONLY, item],
+      [runnerAsPerson('the runner on the person\'s door', own.runnerId, l.coordinatorId), 'POST', door, 401, undefined, item],
+      [agent('the coordinator', own.runnerId, l.coordinatorId), 'POST', door, 404, undefined, item],
+      [agent('the session that waits', own.runnerId, ready), 'POST', door, 404, undefined, item],
+      [outsider, 'POST', door, 404, undefined, item],
+      [me, 'POST', door, 409, 'LANDING_HOLD_ITEM_NOT_READY', { kind: 'PROJECT_LANDING', id: checking.candidateId }],
+      [me, 'POST', door, 409, 'LANDING_HOLD_ITEM_NOT_READY', { kind: 'PROJECT_LANDING', id: l.candidateId }],
+      [me, 'POST', door, 409, 'LANDING_HOLD_ITEM_NOT_READY', { kind: 'SESSION_MERGE', id: unqueued }],
+      [me, 'POST', door, 404, undefined, { kind: 'SESSION_MERGE', id: theirs }], [me, 'POST', door, 404, undefined, { kind: 'PROJECT_LANDING', id: ready }],
+      [me, 'POST', door, 400, undefined, { kind: 'PUSH', id: ready }], [me, 'POST', door, 400, undefined, { kind: 'SESSION_MERGE' }],
+      [me, 'POST', door, 400, undefined, { ...item, extendMinutes: 181 }],
+    ]);
+    await goesOn(held, went(await me.send('POST', door, item)), 'SESSION_MERGE', ready, solo.userId);
+    assert.equal(await mergeStatusOf(ready), 'pending', 'it is sent to its runner at once');
+
+    // A landing that really passed its checks, on another branch line; with the time the owner chose to add.
+    process.env.ORBIT_LANDING_HOLD_REPOS = REPOS.join(',');
+    const world = await landingHoldWorld(t, url);
+    const landings = newRepo();
+    const at = { ownerId: own.ownerId, runnerId: own.runnerId, workspaceId: own.workspaceId };
+    const holder = took(await me.send('POST', ofLanding(await landing(own, solo, { repo: landings })), { limitMinutes: 60 }));
+    const passed = await world.judged(await world.submitted(await world.newProject(landings, at)));
+    await world.pass(passed);
+    assert.equal((await world.rowOf(passed.id)).state, 'QUEUED_TO_LAND');
+    const answer = went(await me.send('POST', `${ofHold(holder.id)}/merge-first`, { kind: 'PROJECT_LANDING', id: passed.id, extendMinutes: 30 }));
+    assert.deepEqual([answer.outcome, (await world.rowOf(passed.id)).state], ['GOING_IN', 'LANDING']);
+    assert.equal(Date.parse(answer.hold.heldUntil!) - Date.parse(holder.heldUntil!), 30 * 60_000, 'extended only because the owner said so');
+  });
+
+  await t.test('Merge now in a team: an ADMIN and the OWNER may, and nobody else', async () => {
+    for (const [index, [who, whoId]] of ([[admin!, people.admin.userId], [owner!, people.owner.userId]] as const).entries()) {
+      const repo = newRepo();
+      const l = await landing(shared, leadOf!, { repo });
+      const held = took(await admin!.send('POST', ofLanding(l), { limitMinutes: 60 }));
+      const ready = await queued(shared, lead!, people.lead.userId, repo);
+      await db.session.update({ where: { id: ready }, data: { visibility: 'TEAM' } });
+      const door = `${ofHold(held.id)}/merge-first`;
+      const item = { kind: 'SESSION_MERGE', id: ready };
+      if (index === 0) {
+        const hidden = await queued(shared, lead!, people.lead.userId, repo);
+        await db.session.update({ where: { id: hidden }, data: { visibility: 'PRIVATE' } });
+        await refused([
+          ...notAnAdmin(l).map(([caller, status, code]): Refusal => [caller, 'POST', door, status, code, item]),
+          [agent('the coordinator', shared.runnerId, l.coordinatorId), 'POST', door, 404, undefined, item],
+          [admin!, 'POST', door, 404, undefined, { kind: 'SESSION_MERGE', id: hidden }],
+        ]);
+      }
+      assert.equal((await member!.send('GET', `/landing-holds?projectId=${l.projectId}`)).json.holds[0].mergeFirst, null, 'a member is not offered it');
+      await goesOn(held, went(await who.send('POST', door, item)), 'SESSION_MERGE', ready, whoId);
+      assert.equal(await mergeStatusOf(ready), 'pending');
+    }
+  });
+
   // ── The owner's card ───────────────────────────────────────────────────────────────────────────
 
   await t.test('of two requests for one branch, once one is approved the other says the branch is held', async () => {
@@ -429,7 +525,7 @@ test('a hold is asked for, approved, extended and released by those who may, and
     const card: LandingHoldDto = json.holds[0];
     const { proposedUntil, ...figures } = card.request!;
     assert.deepEqual(figures, {
-      movesDuringChecks: 2, checkMinutes: 60, movesLast24Hours: 4, defaultLimitMinutes: 90, maxLimitMinutes: 180, takenBy: null,
+      movesDuringChecks: 2, checkMinutes: 60, movesLast24Hours: 4, defaultLimitMinutes: 90, maxLimitMinutes: 180, takenBy: null, waitsFor: null,
     });
     const ahead = (Date.parse(proposedUntil) - Date.now()) / 60_000;
     assert.ok(ahead > 89 && ahead <= 90, `approved now, it would end in 90 minutes, not ${ahead}`);
@@ -440,5 +536,14 @@ test('a hold is asked for, approved, extended and released by those who may, and
     assert.equal(toUuid(candidate.hold.id), asked.id);
     const held = took(await me.send('POST', `${ofHold(asked.id)}/approve`));
     assert.equal(Date.parse(held.heldUntil!) - Date.parse(held.heldAt!), 90 * 60_000);
+
+    // What Merge now would cost this landing: a check of 60 minutes, and whether the time left is enough for one.
+    const { minutesLeft, ...cost } = held.mergeFirst!;
+    assert.deepEqual(cost, { checksMayStartAgain: true, checkMinutes: 60, enoughForARound: true });
+    assert.ok(minutesLeft === 89 || minutesLeft === 90, `${minutesLeft} minutes left`);
+    const hotfix = await queued(at, me, solo.userId, repo);
+    await db.landingHold.update({ where: { id: held.id }, data: { expiresAt: new Date(Date.now() + 30.5 * 60_000) } });
+    const costs = went(await me.send('POST', `${ofHold(held.id)}/merge-first`, { kind: 'SESSION_MERGE', id: hotfix }));
+    assert.deepEqual([costs.outcome, costs.hold.mergeFirst], ['GOING_IN', { checksMayStartAgain: true, checkMinutes: 60, minutesLeft: 30, enoughForARound: false }]);
   });
 });
