@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -486,6 +487,35 @@ func TestCloudRunnerSessionsAreToldLocalhostIsNotTheUsers(t *testing.T) {
 		}
 		if strings.Contains(local, "requires an owner card") {
 			t.Errorf("%s: the preview line still promises public access for an owner card", profile.Engine)
+		}
+	}
+}
+
+// An agent that never opens the guide still reads, wherever it picks a seed, that a web app preview takes none: a
+// seeded checkout would leave its .env in the sandbox.
+func TestWebAppPreviewIsToldToLeaveSeedOut(t *testing.T) {
+	var seed map[string]interface{}
+	for _, tool := range toolDescriptors(false, false) {
+		if tool["name"] == "sandbox_create" {
+			seed = tool["inputSchema"].(map[string]interface{})["properties"].(map[string]interface{})["seed"].(map[string]interface{})
+		}
+	}
+	if seed == nil {
+		t.Fatal("sandbox_create has no seed input")
+	}
+	if got := fmt.Sprint(seed["enum"]); got != "[checkout none]" {
+		t.Errorf("sandbox_create's seed takes %s, want checkout and none", got)
+	}
+	for _, text := range []struct{ name, body, want string }{
+		{"sandbox_create's seed input", seed["description"].(string),
+			"To show a web app, leave seed out and copy in only the files the app needs: guide topic sandbox has the recipe."},
+		{"the Cloud runner line", cloudLocalhostInstructionLine,
+			"Create that sandbox without seed and copy in only the files the app needs: guide topic sandbox has the recipe."},
+		{"orbit sandbox create --help", strings.Join(strings.Fields(sandboxActionHelp["create"]), " "),
+			"To show a web app, leave --seed out and copy in only the files the app needs: orbit guide sandbox has the recipe."},
+	} {
+		if !strings.Contains(text.body, text.want) {
+			t.Errorf("%s does not say %q: %s", text.name, text.want, text.body)
 		}
 	}
 }

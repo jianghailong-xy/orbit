@@ -168,7 +168,17 @@ export class PreviewController {
   async stopped(@Req() req: Request, @Res() res: Response, @Query('format') format?: string): Promise<void> {
     const answer = await this.previews.stoppedPage(req.headers.host);
     previewResponseHeaders(res);
+    const state = answer.state ?? 'STOPPED';
+    if (state === 'STARTING') res.setHeader('Retry-After', '3');
     if (format === 'json') {
+      if (state === 'STARTING') {
+        res.status(503).json({ code: 'PREVIEW_STARTING', message: 'This preview is starting' });
+        return;
+      }
+      if (state === 'FAILED') {
+        res.status(503).json({ code: 'PREVIEW_FAILED', message: 'This preview could not start', sessionUrl: answer.sessionUrl });
+        return;
+      }
       res.status(503).json({ code: 'PREVIEW_STOPPED', message: 'This preview is stopped', sessionUrl: answer.sessionUrl });
       return;
     }

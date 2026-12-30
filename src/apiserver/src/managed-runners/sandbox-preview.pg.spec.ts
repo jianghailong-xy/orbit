@@ -26,10 +26,12 @@
  *      run Pod is the same Pod it is without a preview.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
+import { PREVIEW_MOUNT_V1, PREVIEW_MOUNT_WAIT_MS } from '@orbit/shared';
 import type { PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
@@ -40,8 +42,12 @@ import { POSTGRES, sandboxWorld, type SandboxWorld } from '../test-support/sandb
 import type { NetworkPolicy } from './kube-client';
 import { reviewPolicyAdmission } from './managed-runner-admission.controller';
 import { sandboxRunPodName, sandboxUnpackPodName } from './managed-sandbox-pods';
+import { takePreviewMountRefusals } from './preview-mounts';
+import { SandboxControl } from './sandbox-control';
 import type { PolicyAdmissionRequest } from './sandbox-mount-direct';
+import { endMount, reportMount, takeMount, unmountAsked } from './sandbox-mount-records';
 import { buildExposePolicy, PREVIEW_COMMAND_MAX, PREVIEW_CWD_MAX, previewHost } from './sandbox-preview';
+import type { SandboxRuntime } from './sandbox-worker';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const MINUTE = 60_000;
@@ -193,7 +199,7 @@ test('sandbox preview routes', { skip: !URL, concurrency: 1, timeout: 900_000 },
 
     await db.managedSandboxRoute.update({
       where: { id: asked.id },
-      data: { visibility: 'PUBLIC', publicUntil: new Date(Date.now() - 1_000), pendingPublicApproval: false },
+      data: { visibility: 'PUBLIC', publicUntil: new Date(w.clock.now.getTime() - 1_000), pendingPublicApproval: false },
     });
     const renewed = await expose(w, accountId, id, 3000, 'public', sessionId);
     assert.deepEqual([renewed.visibility, renewed.pendingPublicApproval, renewed.publicUntil], ['owner', true, null], 'an expired grant asks for a fresh card');
@@ -1032,5 +1038,281 @@ test('sandbox preview routes', { skip: !URL, concurrency: 1, timeout: 900_000 },
       assert.equal(w.forwarderOf(sandboxRunPodName(id)).service ?? null, null, `${ends}: nor after a wake`);
       await stop(w, accountId, id);
     }
+  });
+
+  await t.test('(15) live-edit preview ordering: wait for files, mount report, server crash recovery, 3-minute limit, refusals, other mount guard, restarts, Try again, no capability, and row/list fields', async () => {
+    const w = await world();
+    w.lifecycle.previews.startTimeoutMs = 60;
+    w.lifecycle.previews.startPollMs = 10;
+    const runtime = { enabled: true, lifecycle: w.lifecycle, readiness: w.readiness, sweep: w.sweep } as unknown as SandboxRuntime;
+    const control = new SandboxControl(db as unknown as PrismaService, runtime);
+
+    const accountId = await w.account();
+    const sessionId = await w.session(accountId);
+    const { assignedRunnerId } = await db.session.findUniqueOrThrow({ where: { id: sessionId }, select: { assignedRunnerId: true } });
+    const runnerId = assignedRunnerId!;
+    await db.runner.update({ where: { id: runnerId }, data: { capabilities: [PREVIEW_MOUNT_V1] } });
+    const mr = await db.managedRunner.create({
+      data: {
+        ownerId: accountId,
+        runnerId,
+        clusterKey: w.profile.clusterKey,
+        namespace: w.profile.kubernetes.namespace,
+        pvcName: `mr-data-${runnerId}`,
+        desiredState: 'RUNNING',
+        managementState: 'READY',
+        generation: 1,
+        podUid: randomUUID(),
+      },
+    });
+
+    const mountCounter = () => randomUUID().replace(/-/g, '');
+    const attachStandingMount = async (sandboxId: string, opts: { waitSince?: string; filesForMs?: number; crashBeforeStart?: boolean } = {}) => {
+      const mId = mountCounter();
+      const at = await takeMount(db, { accountId, sandboxId, sessionId, mountId: mId, mode: 'READ_ONLY' }, w.clock.now);
+      const pod = sandboxRunPodName(sandboxId);
+      w.supervisors.set(pod, { ...(w.supervisors.get(pod) ?? {}), mounts: [{ id: mId, state: 'live' }] });
+      const heard = await reportMount(
+        db,
+        at,
+        { unwatched: 0, standing: true, filesForMs: opts.filesForMs ?? 5, ...(opts.waitSince ? { waitSince: opts.waitSince } : {}) },
+        runnerId,
+        w.clock.now,
+        w.lifecycle.previewMounts.on,
+      );
+      assert.equal(heard, 'heard');
+      if (!opts.crashBeforeStart) {
+        await w.lifecycle.previewMountReported(sandboxId);
+        await w.lifecycle.previews.waitForBackgroundStarts();
+      }
+      return { mId, at };
+    };
+
+    // 1. Agent mounts standing read-only and exposes `/mnt/worktree/app`: starts once, wish is CONNECTED.
+    const { id } = await w.running(accountId, sessionId);
+    const pod = sandboxRunPodName(id);
+    const firstMount = await attachStandingMount(id);
+    const initial = await w.lifecycle.previews.expose({
+      accountId,
+      sandboxId: id,
+      sessionId,
+      fromRunner: true,
+      port: 5173,
+      command: 'npx vite --host 127.0.0.1 --port 5173',
+      cwd: '/mnt/worktree/app',
+    });
+    assert.deepEqual([initial.state, initial.filesStep, initial.filesReason], ['LIVE', undefined, undefined]);
+    assert.equal(w.forwarderOf(pod).serviceStarts, 1);
+
+    // 2. Stop with sleeping managed runner: session row and sandbox_list report `runnerSleeping: true`;
+    //    on wake, start waits for the files (runner waking -> waiting capacity -> connecting files) and runs once mount reports in.
+    await stop(w, accountId, id);
+    await w.sweepNow();
+    await db.managedRunner.update({ where: { id: mr.id }, data: { desiredState: 'SLEEPING', managementState: 'SLEEPING' } });
+    const [stoppedSessionRow] = await control.list({ accountId, runnerId: null }, accountId, sessionId);
+    assert.equal(stoppedSessionRow.previews?.[0].state, 'STOPPED');
+    assert.equal(stoppedSessionRow.previews?.[0].runnerSleeping, true, 'session row reports sleeping runner');
+    const runnerPage = await control.listPage({ accountId, runnerId }, accountId, {});
+    assert.equal(runnerPage.items.find((i) => i.id === id)?.previews?.[0].runnerSleeping, true, 'sandbox_list reports sleeping runner');
+
+    w.later(MINUTE);
+    await wake(w, accountId, id);
+    assert.equal(w.forwarderOf(pod).serviceStarts, 0, 'start held back while WAITING for files');
+    await openFor(w, id, []);
+
+    await db.managedRunner.update({ where: { id: mr.id }, data: { desiredState: 'RUNNING', managementState: 'STARTING' } });
+    assert.equal((await viewOf(w, id))[0].filesStep, 'WAKING_RUNNER');
+    await db.managedRunner.update({ where: { id: mr.id }, data: { managementState: 'WAITING_CAPACITY' } });
+    assert.equal((await viewOf(w, id))[0].filesStep, 'RUNNER_WAITING_CAPACITY');
+    await db.managedRunner.update({ where: { id: mr.id }, data: { managementState: 'READY' } });
+    assert.equal((await viewOf(w, id))[0].filesStep, 'CONNECTING_FILES');
+    await w.sweepNow();
+    assert.equal(w.forwarderOf(pod).serviceStarts, 0, 'sweep also waits within the 3-minute window');
+
+    const waitSince1 = (await w.row(id)).keptMountSince!.toISOString();
+    const secondMount = await attachStandingMount(id, { waitSince: waitSince1 });
+    assert.equal(w.forwarderOf(pod).serviceStarts, 1, 'app started once mount reported in');
+    await openFor(w, id, [5173]);
+    assert.deepEqual([(await viewOf(w, id))[0].state, (await viewOf(w, id))[0].filesStep], ['LIVE', undefined]);
+    assert.equal(firstMount.mId !== secondMount.mId, true);
+
+    // 3. Reconnect of the same mount restarts nothing; a new mount restarts the app once.
+    await reportMount(db, secondMount.at, { unwatched: 1, standing: true, filesForMs: 1_000 }, runnerId, w.clock.now, true);
+    await w.lifecycle.previewMountReported(id);
+    await w.lifecycle.previews.waitForBackgroundStarts();
+    assert.equal(w.forwarderOf(pod).serviceStarts, 1, 'reconnect of the same mount restarts nothing');
+
+    await endMount(db, secondMount.at.execId, 'LOST', 'connection dropped', w.clock.now);
+    w.supervisors.set(pod, { mounts: [] });
+    assert.deepEqual([(await viewOf(w, id))[0].state, (await viewOf(w, id))[0].filesStep], ['LIVE', 'RECONNECTING_FILES']);
+    w.later(1_000);
+    const waitSince2 = (await w.row(id)).keptMountSince!.toISOString();
+    const thirdMount = await attachStandingMount(id, { waitSince: waitSince2, filesForMs: 5 });
+    assert.equal(w.forwarderOf(pod).serviceStarts, 2, 'new mount restarted the app once');
+
+    // 4. Server dies between reportMount's transaction and startReady: route is Starting + CONNECTED, and next sweep starts it.
+    await endMount(db, thirdMount.at.execId, 'LOST', 'runner restarted', w.clock.now);
+    w.supervisors.set(pod, { mounts: [] });
+    w.later(1_000);
+    const waitSince3 = (await w.row(id)).keptMountSince!.toISOString();
+    const crashMount = await attachStandingMount(id, { waitSince: waitSince3, filesForMs: 5, crashBeforeStart: true });
+    assert.equal((await w.row(id)).keptMountState, 'CONNECTED');
+    assert.equal((await viewOf(w, id))[0].state, 'STARTING', 'set to Starting in the report transaction');
+    assert.equal(w.forwarderOf(pod).serviceStarts, 2, 'died before starting');
+    await w.sweepNow();
+    await w.lifecycle.previews.waitForBackgroundStarts();
+    assert.equal(w.forwarderOf(pod).serviceStarts, 3, 'next sweep started the app');
+    await openFor(w, id, [5173]);
+
+    // 5. An app already up is left alone when a wait goes overdue (and on a refusal), and a late runner still connects and restarts once.
+    await endMount(db, crashMount.at.execId, 'LOST', 'runner went offline', w.clock.now);
+    w.supervisors.set(pod, { mounts: [] });
+    w.later(PREVIEW_MOUNT_WAIT_MS + 1_000);
+    await w.sweepNow();
+    await w.lifecycle.previews.waitForBackgroundStarts();
+    assert.equal(w.forwarderOf(pod).serviceStarts, 3, 'already-up app is left alone when wait is overdue');
+    assert.deepEqual([(await viewOf(w, id))[0].state, (await viewOf(w, id))[0].filesReason], ['LIVE', 'RUNNER_NO_ANSWER']);
+    await db.managedRunner.update({ where: { id: mr.id }, data: { managementState: 'WAITING_CAPACITY' } });
+    assert.equal((await viewOf(w, id))[0].filesReason, 'RUNNER_NO_CAPACITY');
+    await db.managedRunner.update({ where: { id: mr.id }, data: { managementState: 'READY' } });
+
+    const lateWait = (await w.row(id)).keptMountSince!.toISOString();
+    w.later(1_000);
+    const lateMount = await attachStandingMount(id, { waitSince: lateWait, filesForMs: 5 });
+    assert.equal(w.forwarderOf(pod).serviceStarts, 4, 'late runner still connects and restarts once');
+    assert.deepEqual([(await viewOf(w, id))[0].state, (await viewOf(w, id))[0].filesReason], ['LIVE', undefined]);
+    await endMount(db, lateMount.at.execId, 'EXITED', null, w.clock.now);
+
+    // 6. Files present before the app's latest start: per-command mount up first, agent exposes, then mount reports standing -> no restart.
+    await unmountAsked(db, accountId, id);
+    w.supervisors.set(pod, { mounts: [] });
+    const preMountId = mountCounter();
+    const preAt = await takeMount(db, { accountId, sandboxId: id, sessionId, mountId: preMountId, mode: 'READ_ONLY' }, w.clock.now);
+    w.supervisors.set(pod, { mounts: [{ id: preMountId, state: 'live' }] });
+    w.later(2_000);
+    await w.lifecycle.previews.expose({
+      accountId,
+      sandboxId: id,
+      sessionId,
+      fromRunner: true,
+      port: 5173,
+      command: 'npx vite --host 127.0.0.1 --port 5173',
+      cwd: '/mnt/worktree/app',
+    });
+    assert.equal(w.forwarderOf(pod).serviceStarts, 5);
+    w.later(1_000);
+    // Files have been there for 3_000 ms (1_000 ms before the expose start at +2_000 ms).
+    await reportMount(db, preAt, { unwatched: 0, standing: true, filesForMs: 3_000 }, runnerId, w.clock.now, true);
+    await w.lifecycle.previewMountReported(id);
+    await w.lifecycle.previews.waitForBackgroundStarts();
+    assert.equal((await w.row(id)).keptMountState, 'CONNECTED');
+    assert.equal(w.forwarderOf(pod).serviceStarts, 5, 'files present before latest start restart nothing');
+
+    // 7. Unstarted app starts after 3 minutes (counted from runStartedAt when later than keptMountSince), and on a refusal.
+    await stop(w, accountId, id);
+    w.later(MINUTE);
+    await w.lifecycle.wake({ accountId, sandboxId: id, runsForSessionId: null });
+    // Delay 2 minutes before the sandbox reaches RUNNING so runStartedAt is 2 minutes after keptMountSince.
+    w.later(2 * MINUTE);
+    await w.drive(id, 'RUNNING');
+    w.later(2 * MINUTE); // 4 min after keptMountSince, but only 2 min after runStartedAt!
+    await w.sweepNow();
+    assert.equal(w.forwarderOf(pod).serviceStarts, 0, 'not overdue yet at runStartedAt + 2 min');
+    w.later(MINUTE); // now 3 min after runStartedAt!
+    await w.sweepNow();
+    await w.lifecycle.previews.waitForBackgroundStarts();
+    assert.equal(w.forwarderOf(pod).serviceStarts, 1, 'unstarted app starts without files 3 minutes after sandbox ran');
+    assert.equal((await viewOf(w, id))[0].filesReason, 'RUNNER_NO_ANSWER');
+
+    // Refusal starts an unstarted app immediately (and records CHECKOUT_GONE).
+    await stop(w, accountId, id);
+    w.later(MINUTE);
+    await wake(w, accountId, id);
+    assert.equal(w.forwarderOf(pod).serviceStarts, 0, 'waiting after wake');
+    const refusalWait = (await w.row(id)).keptMountSince!.toISOString();
+    w.supervisors.set(pod, { previewStartFailure: { exitCode: 1, logs: 'missing /mnt/worktree/app' } });
+    const ended = await takePreviewMountRefusals(db, { id: runnerId, ownerId: accountId }, [
+      { sandboxId: id, waitSince: refusalWait, reason: 'CHECKOUT_GONE' },
+    ]);
+    assert.equal(ended.length, 1);
+    await w.lifecycle.previews.startReady(id, { awaitStarts: true });
+    assert.equal(w.forwarderOf(pod).serviceStarts, 1, 'unstarted app tried starting as soon as runner refused');
+    const [refusedView] = await viewOf(w, id);
+    assert.deepEqual([refusedView.state, refusedView.filesReason], ['FAILED', 'CHECKOUT_GONE']);
+    assert.ok(refusedView.failure, 'both filesReason and app failure are reported');
+    w.supervisors.delete(pod);
+
+    // 8. Try again: two presses when files are not connected answer at once, share one wait, and give one start.
+    const [press1, press2] = await Promise.all([
+      w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId: null, port: 5173 }),
+      w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId: null, port: 5173 }),
+    ]);
+    assert.equal(press1.state, 'STARTING');
+    assert.equal(press2.state, 'STARTING');
+    assert.equal(w.forwarderOf(pod).serviceStarts, 1, 'Try again answers at once without starting before files');
+    const afterPresses = await w.row(id);
+    assert.equal(afterPresses.keptMountState, 'WAITING');
+    assert.notEqual(afterPresses.keptMountSince!.toISOString(), refusalWait, 'first press began a new wait');
+    w.later(500);
+    const press3 = await w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId: null, port: 5173 });
+    assert.equal(press3.state, 'STARTING');
+    assert.equal((await w.row(id)).keptMountSince!.getTime(), afterPresses.keptMountSince!.getTime(), 'second press joined the wait that just begun');
+    const tryAgainMount = await attachStandingMount(id, { waitSince: afterPresses.keptMountSince!.toISOString() });
+    assert.equal(w.forwarderOf(pod).serviceStarts, 2, 'two presses give one start');
+    assert.equal((await viewOf(w, id))[0].state, 'LIVE');
+    await endMount(db, tryAgainMount.at.execId, 'EXITED', null, w.clock.now);
+
+    // 9. Another mount is live: blocks refusal start, overdue start, and owner Try again; agent's own sandbox_expose and no-wish previews stay as today.
+    await stop(w, accountId, id);
+    w.later(MINUTE);
+    await wake(w, accountId, id);
+    const otherSession = await w.session(accountId);
+    const otherMountId = mountCounter();
+    const otherAt = await takeMount(db, { accountId, sandboxId: id, sessionId: otherSession, mountId: otherMountId, mode: 'READ_ONLY' }, w.clock.now);
+    w.supervisors.set(pod, { mounts: [{ id: otherMountId, state: 'live' }] });
+    const otherWait = (await w.row(id)).keptMountSince!.toISOString();
+    await takePreviewMountRefusals(db, { id: runnerId, ownerId: accountId }, [
+      { sandboxId: id, waitSince: otherWait, reason: 'OTHER_MOUNT' },
+    ]);
+    await w.lifecycle.previews.startReady(id, { awaitStarts: true });
+    w.later(PREVIEW_MOUNT_WAIT_MS + 1_000);
+    await w.sweepNow();
+    await w.lifecycle.previews.waitForBackgroundStarts();
+    assert.equal(w.forwarderOf(pod).serviceStarts, 0, 'app is NOT started while another mount is live');
+    assert.deepEqual([(await viewOf(w, id))[0].state, (await viewOf(w, id))[0].filesReason, (await viewOf(w, id))[0].failure], ['FAILED', 'OTHER_MOUNT', null]);
+
+    // Owner's Try again also does not start on the other mount: starts a new wait, then on refusal stays held back.
+    const tryOnOther = await w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId: null, port: 5173 });
+    assert.equal(tryOnOther.state, 'STARTING');
+    assert.equal(w.forwarderOf(pod).serviceStarts, 0);
+    await takePreviewMountRefusals(db, { id: runnerId, ownerId: accountId }, [
+      { sandboxId: id, waitSince: (await w.row(id)).keptMountSince!.toISOString(), reason: 'OTHER_MOUNT' },
+    ]);
+    await w.lifecycle.previews.startReady(id, { awaitStarts: true });
+    assert.equal(w.forwarderOf(pod).serviceStarts, 0);
+
+    // Agent's own sandbox_expose stays as today even with another mount live.
+    const agentExposed = await w.lifecycle.previews.expose({
+      accountId,
+      sandboxId: id,
+      sessionId,
+      fromRunner: true,
+      port: 5173,
+      command: 'npx vite --host 127.0.0.1 --port 5173',
+      cwd: '/mnt/worktree/app',
+    });
+    assert.equal(agentExposed.state, 'LIVE');
+    assert.equal(w.forwarderOf(pod).serviceStarts, 1);
+    await endMount(db, otherAt.execId, 'EXITED', null, w.clock.now);
+    w.supervisors.set(pod, { mounts: [] });
+
+    // 10. Without the capability (`preview-mount/v1` removed, as on a rolled-back runner), nothing waits.
+    await db.runner.update({ where: { id: runnerId }, data: { capabilities: [] } });
+    await stop(w, accountId, id);
+    w.later(MINUTE);
+    await wake(w, accountId, id);
+    assert.equal((await w.row(id)).keptMountState, 'WAITING', 'wish stays on the row');
+    assert.equal(w.forwarderOf(pod).serviceStarts, 1, 'without the capability, start runs immediately on wake');
+    assert.deepEqual([(await viewOf(w, id))[0].state, (await viewOf(w, id))[0].filesReason], ['LIVE', 'ASK_AGENT']);
   });
 });

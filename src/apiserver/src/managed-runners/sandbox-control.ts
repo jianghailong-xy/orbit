@@ -1039,6 +1039,7 @@ export class SandboxControl {
         actorId: caller.actorId,
         sandboxId,
         sessionId: session?.id ?? null,
+        fromRunner: caller.runnerId !== null,
         port: dto.port,
         visibility: dto.visibility,
         ownerDirectPublic,
