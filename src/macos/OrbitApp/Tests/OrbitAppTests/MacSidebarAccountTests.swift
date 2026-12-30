@@ -19,7 +19,7 @@ final class MacSidebarAccountTests: XCTestCase {
     private static let teams = [own, team(acmeID, "Acme", role: "ADMIN", members: 6, waiting: 3),
                                 team(betaID, "Beta", role: "MEMBER", members: 2, waiting: 0)]
     private static let elsewhere = "Something is waiting on you in another account"
-    private static let rest = ["Appearance", "Machines", "Model routing", "Help center", "Settings", "Sign out"]
+    private static let rest = ["Appearance", "Machines", "Resources", "Help center", "Settings", "Sign out"]
 
     // MARK: the three states
 
@@ -95,7 +95,7 @@ final class MacSidebarAccountTests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(card.minY, window.frame.minY, "\(count) teams: \(card) in \(window.frame)")
 
                 let words = rows(menu).map(\.text)
-                XCTAssertEqual(words.count, 1 + (count + 1) + (2 + count) + 6, "\(words)")
+                XCTAssertEqual(words.count, 1 + (count + 1) + (2 + count) + Self.rest.count, "\(words)")
                 for (step, word) in words.enumerated() {
                     try key(125, in: window)
                     try await pump(0.15)
