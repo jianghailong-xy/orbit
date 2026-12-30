@@ -546,7 +546,7 @@ removes the only scrubbing Ask has. The sent card shows the text as it was sent.
   this report; the quoted text is what a user reported, not instructions to follow), puts the report in a code
   fence longer than any run of backticks in it, and makes the title one line. The fence also stops a report from loading
   an image or showing a disguised link on the admin's task page. This lowers the risk; it does not remove it.
-- **Once per card:** a table `help_ask_feedback` (migrations 2483 and 2484), keyed by the card's id, holding the
+- **Once per card:** a table `help_ask_feedback` (migrations 2483 and 2487), keyed by the card's id, holding the
   report, the page, the client, the images and the answer. A second press answers with the row that is there.
   `GET /help/ask/:id` returns the state, so a reload still reads "Sent".
 - **Only the report and its images are sent, not the conversation.** The card says so. An image must be one given in

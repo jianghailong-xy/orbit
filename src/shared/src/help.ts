@@ -528,11 +528,12 @@ export interface UserFeedbackRow {
   sessions: UserFeedbackSession[];
 }
 
-/** A session an admin started from a report. Its title only when it is the caller's, who alone can open it. */
+/** A session an admin started from a report. Its title only when it is the caller's: the others may not be allowed to open it. */
 export interface UserFeedbackSession {
   id: string;
   title: string | null;
-  ownerName: string;
+  /** Null once that person was deleted. */
+  startedBy: string | null;
   mine: boolean;
   startedAt: string;
 }

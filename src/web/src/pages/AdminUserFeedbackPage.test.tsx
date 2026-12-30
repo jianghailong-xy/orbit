@@ -151,8 +151,8 @@ describe('Admin → User feedback', () => {
   it('names the sessions started from it, and links only the reader’s own', async () => {
     const at = '2026-12-29T10:00:00.000Z';
     detail = { ...detail, sessions: [
-      { id: 's1', title: 'Fix pasting', ownerName: 'Alex Li', mine: true, startedAt: at },
-      { id: 's2', title: null, ownerName: 'Bo Sun', mine: false, startedAt: at },
+      { id: 's1', title: 'Fix pasting', startedBy: 'Alex Li', mine: true, startedAt: at },
+      { id: 's2', title: null, startedBy: 'Bo Sun', mine: false, startedAt: at },
     ] };
     await open('/admin/user-feedback/f1');
     const links = [...container.querySelectorAll('.user-feedback-sessions a')];

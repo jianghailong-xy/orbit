@@ -83,7 +83,7 @@ export const ROUTE_WORDS: ReadonlySet<string> = new Set([
   'integrations', 'keys', 'lists', 'login', 'machines', 'managed', 'members', 'model-tiers', 'new', 'notifications', 'open',
   'plan', 'pools', 'preview', 'privacy', 'profile', 'projects', 'providers', 'questions', 'register', 'review',
   'routing', 'routing-report', 'run', 'runners', 's', 'sandboxes', 'scheduled', 'secrets', 'sessions',
-  'settings', 'setup', 'shared-links', 'sign-in', 'storage', 't', 'tasks', 'tiers', 'trash', 'user-feedback', 'waiting',
+  'settings', 'setup', 'shared-links', 'sign-in', 'storage', 't', 'tasks', 'team', 'team-invite', 'tiers', 'trash', 'user-feedback', 'visibility', 'waiting',
   'whats-new', 'wiki', 'wikis', 'workspaces',
 ]);
 

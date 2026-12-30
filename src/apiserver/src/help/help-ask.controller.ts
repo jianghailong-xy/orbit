@@ -4,7 +4,7 @@ import type {
 } from '@orbit/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden, PatScope } from '../auth/pat-scope.decorator';
-import { AuthUser, CurrentUser } from '../common/current-user.decorator';
+import { AuthCredential, AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { humanErrorBody, resolveRequestLocale } from '../common/human-error';
 import { PublicIdPipe } from '../common/public-id';
 import { ownerRequestClient } from '../owner-requests/owner-requests.service';

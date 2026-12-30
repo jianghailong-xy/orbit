@@ -426,7 +426,7 @@ export class HelpAsk {
       const { text: said, proposal, brokenFeedback } = splitProposal(answered);
       // A card offered beside the question it still needs answered waits for the answer.
       const early = !!proposal && feedbackTooEarly(proposal, said, earlier.filter((m) => m.role === 'assistant').map((m) => m.text));
-      const card = cards && proposal && !early ? await this.cardFor(ownerId, id, proposal, language) : null;
+      const card = cards && proposal && !early ? await this.cardFor(ownerId, id, proposal, language, account) : null;
       // The person answered questions for a report: one that could not be drafted says so.
       const lost = cards && !card && !early && (brokenFeedback || proposal?.kind === 'send-feedback');
       const text = lost ? `${said}\n\n${uiTranslator(language).t('server.helpAskFeedbackDraftFailed')}`.trim() : said;

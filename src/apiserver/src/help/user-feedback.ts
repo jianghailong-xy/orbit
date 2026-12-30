@@ -13,6 +13,7 @@ import {
 } from '@orbit/shared';
 import type { Response } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { humanErrorBody } from '../common/human-error';
@@ -28,7 +29,7 @@ import { feedbackAnswer } from './help-ask-feedback';
 import { refuseActingSession } from './help-ask-owner-door';
 
 /**
- * Admin → User feedback (docs/guide-in-ask-design.md §4.9, board docs/mocks/guide-in-ask 09; migration 2484): the
+ * Admin → User feedback (docs/guide-in-ask-design.md §4.9, board docs/mocks/guide-in-ask 09; migration 2487): the
  * reports people sent from the assistant (help-ask-feedback.ts), read and answered by every administrator. An answer
  * is a status and a note, which the sender reads on their card. A report becomes a task only when an administrator
  * makes one of it, in their own list, not started.
@@ -106,19 +107,19 @@ export class UserFeedbacks {
     if (ids.length === 0) return new Map();
     const sessions = await this.prisma.session.findMany({
       where: { id: { in: ids }, deletedAt: null },
-      select: { id: true, title: true, ownerId: true, createdAt: true, owner: { select: { name: true } } },
+      select: { id: true, title: true, requestedById: true, createdAt: true, requestedBy: { select: { name: true } } },
     });
-    return new Map(sessions.map(({ id, title, ownerId, createdAt, owner }) => {
-      const mine = ownerId === adminId;
-      return [id, { id, title: mine ? title : null, ownerName: owner.name, mine, startedAt: createdAt.toISOString() }];
+    return new Map(sessions.map(({ id, title, requestedById, createdAt, requestedBy }) => {
+      const mine = requestedById === adminId;
+      return [id, { id, title: mine ? title : null, startedBy: requestedBy?.name ?? null, mine, startedAt: createdAt.toISOString() }];
     }));
   }
 
-  /** Records a session of the administrator's own as started from the report. Recorded once, however often it is sent. */
+  /** Records a session the administrator started, in any of their accounts, as from the report. Recorded once, however often it is sent. */
   async addSession(adminId: string, id: string, sessionId: string): Promise<void> {
     const [report, session] = await Promise.all([
       this.prisma.helpAskFeedback.findUnique({ where: { id }, select: { id: true } }),
-      this.prisma.session.findFirst({ where: { id: sessionId, ownerId: adminId }, select: { id: true } }),
+      this.prisma.session.findFirst({ where: { id: sessionId, requestedById: adminId }, select: { id: true } }),
     ]);
     if (!report || !session) throw notFound();
     await this.prisma.helpAskFeedback.updateMany({
@@ -203,16 +204,19 @@ export class UserFeedbackController {
   constructor(private readonly feedback: UserFeedbacks) {}
 
   @Get()
+  @Reads('actorId')
   list(@CurrentUser() user: AuthUser, @Query('status') status?: string, @Query('after', PublicIdPipe) after?: string): Promise<UserFeedbackList> {
-    return this.feedback.list(user.userId, status, after);
+    return this.feedback.list(user.actorId, status, after);
   }
 
   @Get(':id')
+  @Reads('actorId')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<UserFeedbackDetail> {
-    return this.feedback.get(user.userId, id);
+    return this.feedback.get(user.actorId, id);
   }
 
   @Get(':id/images/:attachmentId')
+  @ReadsNeither()
   async image(
     @Param('id', PublicIdPipe) id: string,
     @Param('attachmentId', PublicIdPipe) attachmentId: string,
@@ -222,6 +226,7 @@ export class UserFeedbackController {
   }
 
   @Patch(':id')
+  @Reads('actorId')
   answer(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -229,22 +234,24 @@ export class UserFeedbackController {
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ): Promise<UserFeedbackDetail> {
     refuseActingSession(request.headers);
-    return this.feedback.answer(user.userId, id, body);
+    return this.feedback.answer(user.actorId, id, body);
   }
 
   @Post(':id/task')
   @HttpCode(HttpStatus.OK)
+  @Reads('actorId')
   createTask(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ): Promise<UserFeedbackDetail> {
     refuseActingSession(request.headers);
-    return this.feedback.createTask(user.userId, id);
+    return this.feedback.createTask(user.actorId, id);
   }
 
   @Put(':id/sessions/:sessionId')
   @HttpCode(HttpStatus.NO_CONTENT)
+  @Reads('actorId')
   addSession(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -252,6 +259,6 @@ export class UserFeedbackController {
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ): Promise<void> {
     refuseActingSession(request.headers);
-    return this.feedback.addSession(user.userId, id, sessionId);
+    return this.feedback.addSession(user.actorId, id, sessionId);
   }
 }

@@ -1283,7 +1283,7 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   'POST /help/ask/:id/actions/:actionId/dismiss':
     'the card is read by (id, the person asking, the Ask) and declined by one UPDATE keyed the same, so another person\'s answers 404 and stays as it was (help/help-ask-actions.ts:291, :367); help-ask-actions.pg.spec.ts section 2 presses it as another account',
   'POST /help/ask/:id/feedback/:feedbackId':
-    'the Ask is read by (id, the caller) before anything else and the card is looked for only in that Ask, so another account\'s Ask or card answers 404 with no row written (help/help-ask-feedback.ts:189); help-ask-feedback.pg.spec.ts section 2 sends it as another account',
+    'the Ask is read by (id, the person asking) before anything else and the card is looked for only in that Ask, so another person\'s Ask or card answers 404 with no row written (help/help-ask-feedback.ts:189); help-ask-feedback.pg.spec.ts section 2 sends it as another account',
   'GET /integrations/github/repos/:id/branches':
     '`:id` is GitHub\'s repository id, not an Orbit object: the repository is looked up only in the caller\'s own listing, '
     + 'read from GitHub with the caller\'s own user-to-server token (github/github-connection.service.ts:241), and '

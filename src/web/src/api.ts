@@ -98,7 +98,7 @@ import type { Me } from './lib/queries';
 import { compatibleUuid as uuid } from './lib/uuid';
 import type { AgentToolsReport } from './lib/agentTools';
 import { trackApiCall } from './lib/analytics';
-import { ACCOUNT_HEADER, accountHeaders, accountQuery, noteTeamRefusal } from './lib/accounts';
+import { ACCOUNT_HEADER, accountHeaders, accountQuery, noteTeamRefusal, pinnedHeaders } from './lib/accounts';
 import type { WorkAccess } from './lib/teamAccount';
 
 const TOKEN_KEY = 'orbit_token';
@@ -1144,6 +1144,7 @@ export const uploadAttachment = async (
   file: File,
   sessionId?: string,
   taskId?: string,
+  headers?: Record<string, string>,
 ): Promise<{ id: string }> => {
   const form = new FormData();
   form.append('file', file);
@@ -1156,6 +1157,7 @@ export const uploadAttachment = async (
   const res = await authedFetch(`/api/attachments${qs}`, {
     method: 'POST',
     // No content-type header: the browser sets the multipart boundary itself.
+    headers,
     body: form,
   });
   if (!res.ok) {
@@ -1163,6 +1165,17 @@ export const uploadAttachment = async (
     throw new Error(msg.message || res.statusText);
   }
   return (await res.json()) as { id: string };
+};
+
+/**
+ * The images of an Ask, kept in the person's own account whichever one the tab is in: an Ask is theirs, not the team's
+ * they ask it in (docs/team-design.md §7.1).
+ */
+export const uploadOwnAttachment = (file: File): Promise<{ id: string }> =>
+  uploadAttachment(file, undefined, undefined, pinnedHeaders(tokenUserId()));
+export const fetchOwnAttachmentObjectUrl = async (id: string): Promise<string> => {
+  const res = await authedFetch(`/api/attachments/${encodeURIComponent(id)}`, { headers: pinnedHeaders(tokenUserId()) });
+  return userFileUrl(await attachmentBlob(res, id));
 };
 
 /** Remove one of a task's input files. Task inputs only — the server refuses a transcript's

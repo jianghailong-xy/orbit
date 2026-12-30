@@ -6,7 +6,7 @@ import {
   USER_FEEDBACK_NOTE_CHARS, USER_FEEDBACK_STATUSES, type GuideFeedbackKind, type UserFeedbackDetail, type UserFeedbackStatus,
 } from '@orbit/shared';
 import { copyUserFeedbackImage, fetchUserFeedbackImageUrl } from '../api';
-import { AppLink } from '../components/AppLink';
+import { SameOriginLink } from '../components/SameOriginLink';
 import { FEEDBACK_STATUS_KEY, FeedbackReport, FeedbackStatus } from '../components/help/FeedbackParts';
 import { SettingsCard, SettingsHeader } from '../components/settings';
 import { AttachmentImage, AttachmentResolverContext } from '../components/Transcript';
@@ -225,10 +225,10 @@ function NewSession({ report, time }: { report: UserFeedbackDetail; time: (at: s
         <ul className="user-feedback-sessions">
           {report.sessions.map((session) => (
             <li key={session.id}>
-              {/* A session is its owner's alone to open. */}
+              {/* Whether another admin may open it is up to its account. */}
               {session.mine
-                ? <AppLink to={sessionHref(session.id)}>{session.title}</AppLink>
-                : t('admin.userFeedbackSessionOther', { name: session.ownerName })}
+                ? <SameOriginLink href={sessionHref(session.id)}>{session.title}</SameOriginLink>
+                : t('admin.userFeedbackSessionOther', { name: session.startedBy ?? '—' })}
               <span>{time(session.startedAt)}</span>
             </li>
           ))}
@@ -259,9 +259,9 @@ function Task({ report }: { report: UserFeedbackDetail }) {
           <Button loading={create.isPending} onClick={() => create.mutate()}>{t('admin.userFeedbackCreateTask')}</Button>
         </>
       ) : task.mine ? (
-        <AppLink to={`/tasks/${encodeURIComponent(task.id)}`}>{t('admin.userFeedbackOpenTask')}</AppLink>
+        <SameOriginLink href={`/tasks/${encodeURIComponent(task.id)}`}>{t('admin.userFeedbackOpenTask')}</SameOriginLink>
       ) : (
-        // A task is its owner's alone to open.
+        // It is in the other admin's own account.
         <p>{t('admin.userFeedbackTaskOther', { name: task.ownerName, title: task.title })}</p>
       )}
     </section>

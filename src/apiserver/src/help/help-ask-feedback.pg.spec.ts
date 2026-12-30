@@ -15,7 +15,7 @@
  *      two at once, keep no other; the card reads sent and the model is told so;
  *   4. images: a question takes the caller's own, loose uploads and nothing else; the model is told how many, never
  *      given one; the card carries them, and only those the person left on it go with the report;
- *   5. Admin → User feedback: every admin reads every report, one from before 2484 included, by status, a page at a
+ *   5. Admin → User feedback: every admin reads every report, one from before 2487 included, by status, a page at a
  *      time, and opens its images; nobody else does, nor an access token, and a session acting for an admin changes nothing;
  *   6. an answer is a status and a note, and the sender reads it on the card;
  *   7. Create task makes one task in the admin's own list, not started, with copies of the images, however often and by
@@ -197,7 +197,7 @@ test('the Send feedback card: a report every admin reads and answers, sent only 
     api(method, `/admin/user-feedback${path}`, bearer, sent, headers);
   await t.test('5. every admin reads every report, and nobody else', async () => {
     const id = pictured.feedback[0].id;
-    // A report from before 2484, still being written by an older server: an admin_id, no page and no time sent.
+    // A report from before 2487, still being written by an older server: an admin_id, no page and no time sent.
     const old = randomUUID();
     await sql.query(
       `INSERT INTO help_ask_feedback (id, ask_id, owner_id, admin_id, kind, title, report, description) VALUES ($1, $2, $3, $4, 'request', 'Old', 'Old words', 'Old')`,
@@ -266,7 +266,7 @@ test('the Send feedback card: a report every admin reads and answers, sent only 
     const id = pictured.feedback[0].id;
     const session = async (ownerId: string) => {
       const made = randomUUID();
-      await sql.query(`INSERT INTO session (id, title, prompt, owner_id, creator_id, updated_at) VALUES ($1, 'Merge fix', 'x', $2, $2, now())`, [made, ownerId]);
+      await sql.query(`INSERT INTO session (id, title, prompt, owner_id, creator_id, requested_by_id, responsible_id, updated_at) VALUES ($1, 'Merge fix', 'x', $2, $2, $2, $2, now())`, [made, ownerId]);
       return made;
     };
     const [mine, theirs, foreign] = [await session(admin.id), await session(second.id), await session(member.id)];
@@ -275,7 +275,7 @@ test('the Send feedback card: a report every admin reads and answers, sent only 
     assert.deepEqual(pressed.map((reply) => reply.status), [204, 204, 204]);
     assert.equal((await add(foreign, adminToken)).status, 404, 'a session of somebody else');
     const seen = async () => (await feedback('GET', `/${id}`, adminToken)).json.sessions
-      .map((s: any) => [toUuid(s.id), s.title, s.ownerName, s.mine]).sort((a: any, b: any) => Number(b[3]) - Number(a[3]));
+      .map((s: any) => [toUuid(s.id), s.title, s.startedBy, s.mine]).sort((a: any, b: any) => Number(b[3]) - Number(a[3]));
     assert.deepEqual(await seen(), [[mine, 'Merge fix', admin.name, true], [theirs, null, second.name, false]]);
     await sql.query('UPDATE session SET deleted_at = now() WHERE id = $1', [mine]);
     assert.deepEqual(await seen(), [[theirs, null, second.name, false]], 'a deleted session is left out');

@@ -6,7 +6,8 @@ import remarkGfm from 'remark-gfm';
 import { CheckOutlined, CloseOutlined, EditOutlined, FileTextOutlined, RightOutlined } from '@ant-design/icons';
 import { HELP_ASK_IMAGES, guideObjectLabel, type GuideActionCard, type GuideCheck, type GuideFeedbackCard, type HelpAskPage } from '@orbit/shared';
 import Markdown from '../Markdown';
-import { AttachmentImage } from '../Transcript';
+import { fetchOwnAttachmentObjectUrl, uploadOwnAttachment } from '../../api';
+import { AttachmentImage, AttachmentResolverContext } from '../Transcript';
 import { SessionComposer, useComposerImages, type ComposerImage } from '../WorkspaceView';
 import { forThisPage, routeLabel } from '../../lib/help/drawerArticles';
 import { askAnswerId, useHelpVote } from '../../lib/help/helpFeedback';
@@ -61,7 +62,7 @@ export function isCoarsePointer(): boolean {
 function useAskImages(images: ComposerImage[], setImages: Dispatch<SetStateAction<ComposerImage[]>>) {
   const { t } = useLocale();
   const toast = useToast();
-  const { addImage, removeImage } = useComposerImages(true, undefined, setImages, { imagesOnly: true });
+  const { addImage, removeImage } = useComposerImages(true, undefined, setImages, { upload: uploadOwnAttachment, imagesOnly: true });
   // Counted ahead of the render, as one paste can bring several.
   const shown = useRef(0);
   const count = useRef(0);
@@ -394,6 +395,8 @@ export function AskConversation({
         className="help-ask-scroll help-ask-thread"
         onScroll={({ currentTarget: el }) => { atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}
       >
+        {/* An Ask's images are in the person's own account, whichever one the tab is in. */}
+        <AttachmentResolverContext.Provider value={fetchOwnAttachmentObjectUrl}>
         {exchanges.map((ex, i) => (
           <Exchange
             key={ex.index}
@@ -416,6 +419,7 @@ export function AskConversation({
             }
           />
         ))}
+        </AttachmentResolverContext.Provider>
         {conversation.isError && <div className="help-ask-error">{(conversation.error as Error).message || t('common.helpAskReadError')}</div>}
         <div ref={bottom} />
       </div>
