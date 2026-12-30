@@ -79,29 +79,32 @@ internal class SessionActions(private val api: DirectoryApi, private val scope: 
             OrbitToasts.show(ProjectPauseCopy.pausedTitle(l10n), toastTitle(row.title), detail = ProjectPauseCopy.pausedDetail(row.runningCount, l10n),
                 undo = ToastUndo(ProjectPauseCopy.undoDescription(l10n)) { resumeProject(row.copy(pause = ProjectPause.NONE)) })
         } catch (cancel: CancellationException) { throw cancel }
-        catch (failure: Exception) { refused(row, false, failure) }
+        catch (failure: Exception) { refused(row.title, false, failure) }
         ProjectSidebarNudge.nudge()
         changed()
     }
 
     /** Resume on a paused row: the daily limit's door when that pause holds (never raising the limit, and saying so), else the
      * project's own. A resume of yours leaves no toast and no Undo; pausing again is one swipe. */
-    fun resumeProject(row: SessionProjectRow) = scope.launch {
+    fun resumeProject(row: SessionProjectRow) = resumeProject(row.projectId, row.title, row.pause)
+
+    /** The same press from the project's sessions page. */
+    fun resumeProject(projectId: String, title: String, pause: ProjectPause) = scope.launch {
         try {
-            val episode = row.pause.fuseEpisodeId?.takeIf { row.pause.fusePaused }
+            val episode = pause.fuseEpisodeId?.takeIf { pause.fusePaused }
             if (episode != null) {
-                api.resumeFuse(row.projectId, episode)
-                OrbitToasts.show(ProjectPauseCopy.resumedTitle(l10n), toastTitle(row.title), detail = ProjectPauseCopy.limitNotRaised(l10n))
-            } else api.resumeProject(row.projectId)
+                api.resumeFuse(projectId, episode)
+                OrbitToasts.show(ProjectPauseCopy.resumedTitle(l10n), toastTitle(title), detail = ProjectPauseCopy.limitNotRaised(l10n))
+            } else api.resumeProject(projectId)
         } catch (cancel: CancellationException) { throw cancel }
-        catch (failure: Exception) { refused(row, true, failure) }
+        catch (failure: Exception) { refused(title, true, failure) }
         ProjectSidebarNudge.nudge()
         changed()
     }
 
-    private fun refused(row: SessionProjectRow, resume: Boolean, failure: Exception) {
+    private fun refused(title: String, resume: Boolean, failure: Exception) {
         val error = failure as? ApiError
-        OrbitToasts.show(ProjectPauseCopy.couldNot(resume, l10n), toastTitle(row.title), tone = ToastTone.ERROR,
+        OrbitToasts.show(ProjectPauseCopy.couldNot(resume, l10n), toastTitle(title), tone = ToastTone.ERROR,
             detail = ProjectPauseCopy.refusal(resume, error?.status, error?.code, error?.messages?.joinToString("\n"), l10n) ?: toastDetail(failure, l10n))
     }
 

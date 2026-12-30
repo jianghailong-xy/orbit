@@ -4249,7 +4249,7 @@ final class AppModel {
         Task { @MainActor [self] in
             do { _ = try await api.pauseProject(row.projectId) }
             catch {
-                showPauseRefusal(error, row: row, resuming: false)
+                showPauseRefusal(error, title: row.title, resuming: false)
                 return
             }
             await projects?.load()
@@ -4262,34 +4262,39 @@ final class AppModel {
     /// Resume: the daily limit's episode when that paused it, the owner's pause when that did, both
     /// when both. Neither raises the limit, and only the limit's says so in a toast.
     func resumeProject(_ row: SessionProjectRow) {
-        guard let api else { return }
-        let calls = row.resumeCalls
-        Task { @MainActor in
+        resumeProject(row.projectId, title: row.title, calls: row.resumeCalls)
+    }
+
+    /// The same press from the project's sessions page, which waits for it.
+    @discardableResult
+    func resumeProject(_ projectID: String, title: String, calls: [SessionProjectResumeCall]) -> Task<Void, Never>? {
+        guard let api else { return nil }
+        return Task { @MainActor in
             do {
                 for call in calls {
                     switch call {
-                    case .fuse(let episodeID): _ = try await api.resumeProjectFuse(projectID: row.projectId, episodeID: episodeID)
-                    case .owner: _ = try await api.resumeProject(row.projectId)
+                    case .fuse(let episodeID): _ = try await api.resumeProjectFuse(projectID: projectID, episodeID: episodeID)
+                    case .owner: _ = try await api.resumeProject(projectID)
                     }
                 }
             } catch {
-                showPauseRefusal(error, row: row, resuming: true)
+                showPauseRefusal(error, title: title, resuming: true)
                 await projects?.load()
                 return
             }
             await projects?.load()
             if calls.contains(where: { if case .fuse = $0 { return true } else { return false } }) {
-                showToast(SessionProjectCopy.Words(l10n).resumedTitle, subtitle: row.title,
+                showToast(SessionProjectCopy.Words(l10n).resumedTitle, subtitle: title,
                           detail: SessionProjectCopy.Words(l10n).resumedLimitNote, icon: "play.fill")
             }
         }
     }
 
-    private func showPauseRefusal(_ error: Error, row: SessionProjectRow, resuming: Bool) {
+    private func showPauseRefusal(_ error: Error, title: String, resuming: Bool) {
         var status: Int?
         var body: String?
         if case APIError.http(let code, let text) = error { status = code; body = text }
-        showToast(SessionProjectCopy.refusedTitle(resuming: resuming, l10n: l10n), subtitle: row.title,
+        showToast(SessionProjectCopy.refusedTitle(resuming: resuming, l10n: l10n), subtitle: title,
                   detail: SessionProjectCopy.refusedReason(status: status, body: body, resuming: resuming, l10n: l10n),
                   tone: .error)
     }

@@ -912,6 +912,20 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(started.allSatisfy { $0 < firstWait }, "the merge card's follow-up reads go side by side")
     }
 
+    /// A paused project says so under the progress line, with the row's own Resume.
+    func testAPausedProjectOffersResumeUnderTheProgressLine() throws {
+        let source = code(try appSource("Views/SessionProjectPage.swift"))
+        let page = try slice(source, from: "struct SessionProjectPage: View {", to: "\n}\n")
+        XCTAssertTrue(try slice(page, from: "private var progressBox: some View {", to: "\n    }").contains("pausedLine"))
+        XCTAssertTrue(try slice(page, from: "private var columnProgress: some View {", to: "\n    }").contains("pausedLine"),
+                      "the iPad's column has it too")
+        let row = try slice(page, from: "@ViewBuilder private var pausedLine: some View {", to: "private func openStart(")
+        for part in ["pause.line(project, now: Date(), l10n: l10n).text", "SessionProjectCopy.Words(l10n).resume",
+                     ".disabled(resuming)", "app.resumeProject(project.id, title: project.title, calls: calls)"] {
+            XCTAssertTrue(row.contains(part), "the paused row keeps `\(part)`")
+        }
+    }
+
     /// A project nobody has started says so on its progress line and offers its start under it
     /// (docs/mocks/project-start-sessions-page): the project page's own rule, the start card over
     /// this page, and the open items read only while the sidebar says nobody has started it.

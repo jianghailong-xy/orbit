@@ -608,6 +608,8 @@ struct SessionProjectPage: View {
     @State private var sharingSession: Session?
     @State private var promotionReview: PromotionReviewTarget?
     @State private var startSheet: StartSheet?
+    /// A Resume on its way: its button takes no second press.
+    @State private var resuming = false
     /// The project's landing into main still under way (`GET …/landings?state=active`), as web's
     /// `ProjectMergeStrip` reads it: while there is one, its card takes the merge card's place.
     @State private var activeLanding: (projectID: String, candidate: ProjectLandingCandidate?)?
@@ -677,6 +679,11 @@ struct SessionProjectPage: View {
         guard let project else { return nil }
         return StartProject.pageRow(status: project.status, started: project.started,
                                     openItems: app.projectSessionsOpenItems)
+    }
+    /// What Resume calls while the project is paused; nil while it is not, or nothing here can lift it.
+    private var pausedCalls: [SessionProjectResumeCall]? {
+        guard let calls = SessionProjectPause(project)?.resumeCalls, !calls.isEmpty else { return nil }
+        return calls
     }
     private var titleText: String {
         project?.title ?? sessions.first?.projectMembership?.projectTitle ?? l10n.t(OrbitL10n.Sessions.projectProject)
@@ -1012,6 +1019,11 @@ struct SessionProjectPage: View {
                     .padding(.top, 12)
                     .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
             }
+            if pausedCalls != nil {
+                pausedLine
+                    .padding(.top, 12)
+                    .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+            }
         }
         .padding(.top, 6)
         .padding(.bottom, 2)
@@ -1035,6 +1047,7 @@ struct SessionProjectPage: View {
         VStack(spacing: 0) {
             progressLine
             startLine
+            pausedLine
         }
         #if os(macOS)
         .background(OrbitTokens.Palette.fillMuted, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous))
@@ -1138,6 +1151,50 @@ struct SessionProjectPage: View {
             .tint(Color.accentColor)
             .padding(.horizontal, OrbitTextScale.points(12))
             .padding(.bottom, OrbitTextScale.points(12))
+        }
+    }
+
+    /// A paused project's line and its Resume, under the progress line where the start sits while nobody
+    /// has started it (web `SessionProjectPausedRow`): the row's own words and call.
+    @ViewBuilder private var pausedLine: some View {
+        if let project, let pause = SessionProjectPause(project), let calls = pausedCalls {
+            VStack(alignment: .leading, spacing: OrbitTextScale.points(10)) {
+                VStack(alignment: .leading, spacing: OrbitTextScale.points(2)) {
+                    HStack(spacing: OrbitTextScale.points(7)) {
+                        Image(systemName: "pause.fill").font(.caption2).foregroundStyle(.secondary)
+                            .frame(width: OrbitTextScale.points(8))
+                            .accessibilityHidden(true)
+                        Text(pause.line(project, now: Date(), l10n: l10n).text).font(.orbitLabel.weight(.semibold))
+                    }
+                    // A daily-limit pause stops the coordinator only, so it does not claim this.
+                    if case .owner = pause {
+                        Text(SessionProjectCopy.pausedStill(running: 0, l10n: l10n))
+                            .font(.orbitMeta).foregroundStyle(.secondary)
+                            .padding(.leading, OrbitTextScale.points(15))
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                Button { resume(project, calls: calls) } label: {
+                    Text(SessionProjectCopy.Words(l10n).resume).font(.orbitLabel.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(resuming)
+            }
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
+            .tint(Color.accentColor)
+            .padding(.horizontal, OrbitTextScale.points(12))
+            .padding(.bottom, OrbitTextScale.points(12))
+        }
+    }
+
+    private func resume(_ project: ProjectSummary, calls: [SessionProjectResumeCall]) {
+        PlatformHaptics.tap()
+        resuming = true
+        Task {
+            await app.resumeProject(project.id, title: project.title, calls: calls)?.value
+            resuming = false
         }
     }
 
