@@ -20,7 +20,7 @@ import {
  * terminal out of the conversation), Orbit checked leaves out only the DONE_REQUEST under review
  * (a START_REQUEST still counts), and the receipt is drawn only for a project whose status is DONE.
  */
-vi.mock('../api', () => ({ api: vi.fn() }));
+vi.mock('../api', () => ({ api: vi.fn(), tokenUserId: () => null }));
 
 const PROJECT = '34Y7My8sqhKLWtmCQYv1l';
 const MINUTE = 60 * 1000;
