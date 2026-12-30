@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 52 |
-| `user` | 726 |
+| `user` | 728 |
 | `admin` | 71 |
-| `runner` | 312 |
+| `runner` | 314 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1165** |
+| **Total** | **1169** |
 
 ## Public routes
 
@@ -693,6 +693,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `DELETE` | `/api/sessions/:id/pin` | path `id` | `SessionsController.unpin` |
 | `POST` | `/api/sessions/:id/pin` | path `id` | `SessionsController.pin` |
 | `DELETE` | `/api/sessions/:id/purge` | path `id` | `SessionsController.purge` |
+| `POST` | `/api/sessions/:id/queued-merge/cancel` | path `id` | `SessionsController.cancelQueuedMerge` |
+| `POST` | `/api/sessions/:id/queued-merge/include-newer` | path `id` | `SessionsController.includeNewerCommits` |
 | `POST` | `/api/sessions/:id/recap` | path `id` | `SessionsController.refreshRecap` |
 | `POST` | `/api/sessions/:id/restart` | path `id` | `SessionsController.restart` |
 | `POST` | `/api/sessions/:id/restore` | path `id` | `SessionsController.restore` |
@@ -1179,6 +1181,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/sessions/:id/naming` | body `SessionNamingDto`; path `id` | `RunnerApiController.sessionNaming` |
 | `POST` | `/api/runner/sessions/:id/notify` | body `NotifyDto`; path `id` | `RunnerApiController.sessionNotify` |
 | `POST` | `/api/runner/sessions/:id/orchestration-credential` | path `id` | `RunnerApiController.refreshOrchestrationCredential` |
+| `POST` | `/api/runner/sessions/:id/queued-merge/cancel` | path `id` | `RunnerSessionsController.cancelQueuedMerge` |
+| `POST` | `/api/runner/sessions/:id/queued-merge/include-newer` | path `id` | `RunnerSessionsController.includeNewerCommits` |
 | `POST` | `/api/runner/sessions/:id/release` | body `Object`; path `id` | `RunnerApiController.release` |
 | `POST` | `/api/runner/sessions/:id/release-leases` | body `Object`; path `id` | `RunnerApiController.releaseLeases` |
 | `POST` | `/api/runner/sessions/:id/reply-file-wake` | body `ReplyFileWakeDto`; path `id` | `RunnerApiController.replyFileWake` |
