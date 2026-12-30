@@ -167,7 +167,8 @@ passed on as one, and the engine tries again.
 ### 6.1 Free credit
 
 - **$0.50 or ¥3.50, once for each person**, on their personal account. A team gets none.
-- It is a `GRANT` marked **models only**: it cannot pay for compute or a plan, and is never refunded.
+- It has a record of its own, `orbit_model_credit`, and is **not a balance entry**: it cannot pay for compute or a plan, is
+  never refunded, and can open before billing is built.
 - It lasts 30 days.
 - **A limit for the whole server each day**, $50 to begin with, counted at what DeepSeek charges Orbit. When it is reached,
   free use waits until the next UTC day and says so. This is the most Orbit can lose in a day on free use if somebody makes
@@ -197,7 +198,8 @@ this before payment.
 | --- | --- |
 | `orbit_model_token` | §5.1 |
 | `orbit_model_usage` | one per request: account, person, session, model, state (`HELD`, `SETTLED`, `RELEASED`), tokens, the price used, amount held, amount charged and DeepSeek's cost |
-| `billing_entry` | gains the kind `MODEL`, and a models-only mark on `GRANT` |
+| `orbit_model_credit` | one per person: the amount, its currency, when it was accepted and when it ends |
+| `billing_entry` | gains the kind `MODEL` |
 | `billing_account` | gains: paying for models on or off, the monthly limit, continuing on Orbit models on or off |
 
 `orbit_model_usage` must outlive its session: deleting a session must not erase what it cost before it was charged. The
@@ -235,6 +237,9 @@ Before the free credit opens: 1, 2, 4 and 5. Before anyone pays: all of them.
 
 Paying is part of this work, not an option for later. It waits only for the ledger and for payments.
 
+The project "Cloud billing" builds steps 1 to 3 of the balance design. Steps 1 and 2 here do not need it. Step 3 starts once
+it is on main. Step 4 needs real payments, which no project covers yet.
+
 1. **Probe** (no product change). OpenCode through a pass-through to DeepSeek.
    *Settles:* what usage an interrupted stream reports; which moment decides DeepSeek's peak price; how far the input estimate
    is off, on real sessions; which status stops the engine from retrying when money runs out.
@@ -267,13 +272,9 @@ They do not decide whether paying is built. After step 4, watch the share of use
 - Free accounts can add money, for models only (§6.3).
 - OpenCode is the first engine (§5.4).
 
-**Open,** with a recommendation for each:
+- The free use is shown as money (board 01, A1).
+- Add money opens a dialog over the conversation, and it turns paying on (board 01, B1; board 02, B1).
+- Cloud time and models have a limit each (board 02, A1).
+- The largest monthly limit an account may set is $100 or ¥700.
 
-| | Question | Recommended |
-| --- | --- | --- |
-| Q1 | Is the free use shown as money or as sessions? (board 01, A) | Money |
-| Q2 | Where does Add money open from the conversation? (board 01, B) | A dialog over the conversation |
-| Q3 | One limit for cloud time and models, or two? (board 02, A) | Two |
-| Q4 | Does adding money from that dialog turn paying on? (board 02, B) | Yes, and the dialog says so |
-| Q5 | The yuan prices | Set before step 3 |
-| Q6 | The largest monthly limit an account may set | $100 or ¥700, since Orbit can lose as much (§4) |
+**Open:** the yuan prices, to be set before step 3.
