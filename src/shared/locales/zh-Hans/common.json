@@ -344,7 +344,6 @@
   "helpStuckSendingToAdmin": "正在发送给 {name}…",
   "helpStuckAdminHint": "{name} · 将此对话作为任务发给对方",
   "helpStuckAdminError": "无法将此问题发送给管理员。",
-
   "publicLiveNote": "实时更新 — 访问者可实时看到最新变化",
   "publicLiveBadge": "实时",
   "publicReadOnly": "只读",
@@ -354,7 +353,6 @@
   "sharedRunCrumb": "运行 · {date}",
   "sharedCoordinatorCrumb": "协调员",
   "sharedLoadingEarlier": "正在加载更早的消息…",
-
   "sharedWithMeGroup": "与我共享",
   "sharedWithMeOpen": "打开",
   "sharedWithMeCopyLink": "复制链接",
@@ -455,5 +453,12 @@
   "feedbackSentLine": "{kind}：{title}",
   "feedbackSentAt": "由你发送 · {time}",
   "feedbackShowSent": "查看发送的内容",
-  "feedbackHideSent": "收起发送的内容"
+  "feedbackHideSent": "收起发送的内容",
+  "feedbackByAgent": "{name} 的智能体",
+  "feedbackMarked": "标记为{status}",
+  "feedbackNew": "新消息",
+  "feedbackUnreadStatus": "{status}：{title}",
+  "feedbackUnreadUpdate": "有进展：{title}",
+  "guideTitleUnread": "{count, plural, one {Orbit 助手，# 条未读进展} other {Orbit 助手，# 条未读进展}}",
+  "guideHistoryUnread": "{count, plural, one {历史对话，# 条未读进展} other {历史对话，# 条未读进展}}"
 }

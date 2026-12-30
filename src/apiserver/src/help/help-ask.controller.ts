@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Req, UseGuards } from '@nestjs/common';
 import type {
-  GuideCheck, GuideCheckCollectBody, GuideFeedbackSendBody, HelpAskAdminResult, HelpAskConversation, HelpAskCreateBody, HelpAskFollowUpBody, HelpAskList, HelpAskStuck, HelpAskStuckBody, UiLanguage,
+  FeedbackUnreadList, GuideCheck, GuideCheckCollectBody, GuideFeedbackSendBody, HelpAskAdminResult, HelpAskConversation, HelpAskCreateBody, HelpAskFollowUpBody, HelpAskList, HelpAskStuck, HelpAskStuckBody, UiLanguage,
 } from '@orbit/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden, PatScope } from '../auth/pat-scope.decorator';
@@ -13,6 +13,7 @@ import { HelpAsk } from './help-ask';
 import { TeamRole } from '../auth/team-role';
 import { Reads } from '../auth/owner-actor-reads.decorator';
 import { viewerOf } from '../auth/work-visibility';
+import { FeedbackUpdates } from './feedback-updates';
 import { HelpAskActions } from './help-ask-actions';
 import { HelpAskFeedbacks } from './help-ask-feedback';
 import { refuseActingSession } from './help-ask-owner-door';
@@ -47,7 +48,7 @@ function explicitRequestLocale(headers: Record<string, unknown> | undefined): Ui
 @UseGuards(JwtAuthGuard)
 @Controller('help/ask')
 export class HelpAskController {
-  constructor(private readonly ask: HelpAsk, private readonly probes: HelpAskProbes, private readonly actions: HelpAskActions, private readonly feedback: HelpAskFeedbacks) {}
+  constructor(private readonly ask: HelpAsk, private readonly probes: HelpAskProbes, private readonly actions: HelpAskActions, private readonly feedback: HelpAskFeedbacks, private readonly updates: FeedbackUpdates) {}
 
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Post()
@@ -62,6 +63,14 @@ export class HelpAskController {
   @Reads('actorId')
   list(@CurrentUser() user: AuthUser, @Req() req: RequestWithHeaders): Promise<HelpAskList> {
     return this.ask.list(user.actorId, explicitRequestLocale(req?.headers));
+  }
+
+  /** The person's reports with updates they have not read: the red dot on the assistant, and the lines in its panel (board 11). */
+  @PatScope('sessions:read', { workspaceConfinable: false })
+  @Get('updates')
+  @Reads('actorId')
+  unread(@CurrentUser() user: AuthUser): Promise<FeedbackUnreadList> {
+    return this.updates.unread(user.actorId);
   }
 
   @PatScope('sessions:read', { workspaceConfinable: false })
@@ -194,6 +203,23 @@ export class HelpAskController {
     refuseActingSession(request.headers);
     await this.feedback.send(user.actorId, id, feedbackId, body, request.headers['x-orbit-client']);
     return this.ask.get(user.actorId, id, explicitRequestLocale(request?.headers));
+  }
+
+  /** The person has the report open: its updates up to this one are read, on every device of theirs. */
+  @PatForbidden('OWNER_INTERACTIVE')
+  @TeamRole('MEMBER')
+  @Post(':id/feedback/:feedbackId/updates/:updateId/read')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Reads('actorId')
+  readUpdates(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('feedbackId', PublicIdPipe) feedbackId: string,
+    @Param('updateId', PublicIdPipe) updateId: string,
+    @Req() request: { headers: Headers },
+  ): Promise<void> {
+    refuseActingSession(request.headers);
+    return this.updates.read(user.actorId, id, feedbackId, updateId);
   }
 
   /** Still stuck (board 02 ② right frame): who Ask your admin sends to. */

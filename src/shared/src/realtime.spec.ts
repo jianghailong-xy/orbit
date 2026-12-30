@@ -22,6 +22,7 @@ describe('control-plane protocol', () => {
       RunEventType.DRIVE_CHANGED,
       RunEventType.SCHEDULE_CARDS_CHANGED,
       RunEventType.PREFERENCES_CHANGED,
+      RunEventType.FEEDBACK_UPDATES_CHANGED,
     ]) {
       expect(isLifecycleType(t)).toBe(true);
     }
