@@ -23,11 +23,14 @@ extension View {
 
 /// A card's title, with who drafted it beside it.
 private struct AssistantCardHead: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let title: String
     var tag: String? = nil
 
     var body: some View {
-        HStack(spacing: 8) {
+        // At an accessibility size the tag goes under the title: beside it, it is wider than a phone.
+        let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 8))
+        row {
             Text(title)
                 .font(AssistantType.card.weight(.semibold))
                 .foregroundStyle(AssistantInk.text1)
@@ -39,7 +42,7 @@ private struct AssistantCardHead: View {
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1)
                     .background(AssistantInk.fillMuted, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                    .fixedSize()
+                    .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
             }
         }
         .assistantCardRow()
@@ -55,10 +58,12 @@ private struct AssistantCardFoot<Buttons: View>: View {
     @ViewBuilder let buttons: () -> Buttons
 
     var body: some View {
-        HStack(spacing: 6) {
-            Spacer(minLength: 0)
-            buttons()
+        // One under another where a large text size leaves no room for a row.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) { buttons() }
+            VStack(alignment: .trailing, spacing: 6) { buttons() }
         }
+        .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
     }

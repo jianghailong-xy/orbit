@@ -12,6 +12,7 @@ struct AssistantComposer: View {
     @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     @Environment(AttachmentImageStore.self) private var attachments
+    @Environment(\.dynamicTypeSize) private var typeSize
     let store: AssistantStore
 
     @FocusState private var focused: Bool
@@ -47,7 +48,7 @@ struct AssistantComposer: View {
                 Text(l10n.t(store.images.isEmpty ? OrbitL10n.Common.helpAskReadOnly : OrbitL10n.Common.helpAskImagesLine))
                     .font(AssistantType.note)
                     .foregroundStyle(AssistantInk.text3)
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 sendButton
             }

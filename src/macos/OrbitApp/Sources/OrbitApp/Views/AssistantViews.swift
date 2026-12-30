@@ -275,15 +275,17 @@ private struct AssistantHistory: View {
 
 private struct AssistantHistoryRow: View {
     @Environment(\.l10n) private var l10n
+    @Environment(\.dynamicTypeSize) private var typeSize
     let row: HelpAskRow
     let unread: Bool
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
+        let line = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
         VStack(spacing: 0) {
             Button(action: action) {
-                HStack(spacing: 12) {
+                line {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 7) {
                             if unread { AssistantUnreadDot() }
