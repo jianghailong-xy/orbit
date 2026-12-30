@@ -12,11 +12,11 @@ import { ownerWordsForAgent } from '../sessions/reply-translation';
 import { SessionNotSendable, SessionsService } from '../sessions/sessions.service';
 import { isSlashCommand, translationLanguages } from '../sessions/turn-translation';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
-import { newSessionModelOf } from './dingtalk-app.service';
 import { DingTalkClient, describeFailure, mayHaveArrived } from './dingtalk-client';
 import { DingTalkGroupService, NEW_GROUP, NEW_SESSION } from './dingtalk-group.service';
 import { DINGTALK_OWNER_REPLIES, DingTalkOwnerService } from './dingtalk-owner.service';
 import type { InboundMessage } from './dingtalk-protocol';
+import { newSessionModelOf } from './dingtalk-session-model';
 
 /** What the bot answers in the chat. English, as every word the bot sends (CLAUDE.md §5). */
 export const DINGTALK_DIRECT_REPLIES = {

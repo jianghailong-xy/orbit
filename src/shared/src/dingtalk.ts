@@ -32,6 +32,12 @@ export interface DingTalkSessionModel {
 }
 
 /**
+ * The key `settings_get` and `settings_propose` know `newSessionModel` by. It is the app's, not a preference, so it is in no tier table
+ * (settingsTiers.ts); a card treats it as tier 2, a default for new work. Its value is a `DingTalkSessionModel` or null.
+ */
+export const DINGTALK_SESSION_MODEL_SETTING = 'dingtalkSessionModel';
+
+/**
  * The account's app, as `GET /api/integrations/dingtalk` and every write answer it. Never the Client Secret in any
  * form: only whether one is saved, and whether the server can still decrypt it.
  */

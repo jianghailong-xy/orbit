@@ -74,10 +74,10 @@ export const DINGTALK_INFRASTRUCTURE = [
 ] as const;
 
 /**
- * Files whose calls answer the signed-in owner's HTTP request, not a DingTalk message: the list above does not cover them. The
- * settings' one call outside the module checks the model chosen for new sessions, and writes nothing.
+ * Files whose calls answer the signed-in owner's HTTP request, not a DingTalk message: the list above does not cover them. Nor does it
+ * see `checkedSessionModel` (dingtalk-session-model.ts), which the settings hand SessionsService to: it reads whether a start resolves.
  */
-export const DINGTALK_OWNER_ROUTE_SOURCES: readonly string[] = ['dingtalk-agent-setup.service.ts', 'dingtalk-app.service.ts'];
+export const DINGTALK_OWNER_ROUTE_SOURCES: readonly string[] = ['dingtalk-agent-setup.service.ts'];
 
 /**
  * Every action a DingTalk message or card click can take: the handler that takes it, the listed methods it calls (none: it writes only

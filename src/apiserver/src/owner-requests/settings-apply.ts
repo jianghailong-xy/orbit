@@ -1,6 +1,7 @@
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { settingValueInForce } from '@orbit/shared';
+import { DINGTALK_SESSION_MODEL_SETTING, isTieredSettingKey, settingValueInForce, type DingTalkSessionModel } from '@orbit/shared';
+import { sessionModelColumns } from '../dingtalk/dingtalk-session-model';
 import { mergePreferences, recordDefaultPermissionModeChange, withChangedBy } from '../users/preferences-merge';
 import { SETTINGS_STALE } from './owner-request';
 import { sameSettingValue, type SettingsChangeEntry } from './settings-change';
@@ -48,17 +49,26 @@ export async function applySettingsChanges(
     await tx.activity.create({ data: { actorId: card.ownerId, type: 'team.visibility_default_changed', payload: { accountId: card.teamId, visibility: visibility.to }, credentialKind: 'LOGIN' } });
     return;
   }
+  const stale409 = (keys: readonly string[]) => new ConflictException({
+    code: SETTINGS_STALE,
+    message: 'This setting changed since it was proposed; nothing was written.',
+    settings: keys,
+  });
+  const sessionModel = card.changes.find((change) => change.key === DINGTALK_SESSION_MODEL_SETTING);
+  if (sessionModel) {
+    // Proposed alone, and the app's rather than a preference. The app replaced or removed since matches nothing too.
+    const { count } = await tx.dingTalkApp.updateMany({
+      where: { ownerId: card.ownerId, ...sessionModelColumns(sessionModel.from as DingTalkSessionModel | null) },
+      data: sessionModelColumns(sessionModel.to as DingTalkSessionModel | null),
+    });
+    if (count === 0) throw stale409([sessionModel.key]);
+    return;
+  }
   const [row] = await tx.$queryRaw<Array<{ preferences: Prisma.JsonValue }>>`
     SELECT "preferences" FROM ${Prisma.raw(card.account ? 'account' : '"user"')} WHERE "id" = ${card.ownerId}::uuid FOR NO KEY UPDATE`;
   const current = (row?.preferences ?? {}) as Record<string, unknown>;
-  const stale = card.changes.filter((change) => change.key === 'newWorkVisibility' || !sameSettingValue(change.key, settingValueInForce(change.key, current), change.from));
-  if (stale.length > 0) {
-    throw new ConflictException({
-      code: SETTINGS_STALE,
-      message: 'This setting changed since it was proposed; nothing was written.',
-      settings: stale.map((change) => change.key),
-    });
-  }
+  const stale = card.changes.filter((change) => !isTieredSettingKey(change.key) || !sameSettingValue(change.key, settingValueInForce(change.key, current), change.from));
+  if (stale.length > 0) throw stale409(stale.map((change) => change.key));
   const { merged, written } = mergePreferences(current, Object.fromEntries(card.changes.map((change) => [change.key, change.to])));
   const from = new Map<string, unknown>(card.changes.map((change) => [change.key, change.from]));
   const preferences = withChangedBy(merged, written, (key) => ({

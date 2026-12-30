@@ -5,7 +5,8 @@ import { PublicIdPipe } from '../common/public-id';
 import { FileOwnerRequestDto, ProposeSettingsDto, WithdrawOwnerRequestDto } from '../owner-requests/dto';
 import { OwnerRequestsService } from '../owner-requests/owner-requests.service';
 import { askerInSession } from '../auth/work-people';
-import { settingsView } from '../owner-requests/settings-change';
+import { newSessionModelOf, SESSION_MODEL_COLUMNS } from '../dingtalk/dingtalk-session-model';
+import { sessionModelView, settingsView } from '../owner-requests/settings-change';
 import { PrismaService } from '../prisma/prisma.service';
 import { CurrentRunner } from './current-runner.decorator';
 import { assertOwnerDirectSession } from './owner-direct-session';
@@ -68,7 +69,9 @@ export class RunnerOwnerRequestsController {
     const sessionId = await this.callingSession(runner, sessionHeader);
     await assertOwnerDirectSession(this.prisma, runner.ownerId, sessionId);
     const user = await this.prisma.user.findUnique({ where: { id: runner.ownerId }, select: { preferences: true } });
-    if (user) return { settings: settingsView((user.preferences ?? {}) as Record<string, unknown>) };
+    const app = await this.prisma.dingTalkApp.findUnique({ where: { ownerId: runner.ownerId }, select: SESSION_MODEL_COLUMNS });
+    const bot = app ? [sessionModelView(newSessionModelOf(app))] : [];
+    if (user) return { settings: [...settingsView((user.preferences ?? {}) as Record<string, unknown>), ...bot] };
     const personId = await askerInSession(this.prisma, sessionId);
     const member = personId && await this.prisma.accountMember.findFirst({
       where: { accountId: runner.ownerId, userId: personId, removedAt: null },
@@ -79,6 +82,7 @@ export class RunnerOwnerRequestsController {
       ...settingsView(member.user.preferences as Record<string, unknown>).filter((row) => row.scope === 'person'),
       ...settingsView(member.account.preferences as Record<string, unknown>).filter((row) => row.scope === 'account'),
       { key: 'newWorkVisibility', scope: 'person', tier: 2, value: member.newWorkVisibility, title: 'Visibility of new work', path: '/settings/team', link: null },
+      ...bot,
     ] };
   }
 
