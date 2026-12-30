@@ -45,10 +45,26 @@ export async function checkedSessionModel(
   return { engine, provider, model };
 }
 
+/** The name of the key or pool an account knows by `slug`; null for one it cannot use, or an engine's own sign-in. */
+export async function keyOrPoolLabel(db: Prisma.TransactionClient, ownerId: string, slug: string): Promise<string | null> {
+  const named = await keyRowForSlug(db, ownerId, slug)
+    ?? await db.providerPool.findFirst({ where: { slug, OR: [{ ownerId }, sharedPoolScope(ownerId)] }, select: { label: true } });
+  return named?.label ?? null;
+}
+
+const engineName = (engine: string): string => (isEngine(engine) ? ENGINE_CLI_NAMES[engine] : engine);
+
 /** What a card calls a choice: the key's or pool's name and the engine, `Company gateway · Claude Code`. A removed one goes by its slug. */
 export async function sessionModelLabel(db: Prisma.TransactionClient, ownerId: string, choice: DingTalkSessionModel): Promise<string> {
   const { engine, provider: slug } = choice;
-  const named = await keyRowForSlug(db, ownerId, slug)
-    ?? await db.providerPool.findFirst({ where: { slug, OR: [{ ownerId }, sharedPoolScope(ownerId)] }, select: { label: true } });
-  return `${named?.label ?? slug} · ${isEngine(engine) ? ENGINE_CLI_NAMES[engine] : engine}`;
+  return `${(await keyOrPoolLabel(db, ownerId, slug)) ?? slug} · ${engineName(engine)}`;
+}
+
+/** What a started session runs on, as its owner's chat is told: `Company gateway · glm-5.3`. */
+export async function runsOnLabel(
+  db: Prisma.TransactionClient, session: { ownerId: string; engine: string | null; provider: string; model: string | null },
+): Promise<string> {
+  const { ownerId, engine, provider, model } = session;
+  const name = isEngine(provider) ? engineName(engine ?? provider) : (await keyOrPoolLabel(db, ownerId, provider)) ?? provider;
+  return model ? `${name} · ${model}` : name;
 }

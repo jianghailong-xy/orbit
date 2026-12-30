@@ -69,6 +69,8 @@ export const DINGTALK_INFRASTRUCTURE = [
   'DingTalkAgentSetupService',
   // Where the module hands its own alerts in, and nothing it asks on a message's behalf.
   'PushService',
+  // Where the module hears that a session settled (DingTalkFailures): it only listens.
+  'RealtimeService',
   // What a Stream connection (dingtalk-stream.ts) hands its frames to: the link's own callbacks.
   'StreamHandlers',
 ] as const;
