@@ -1811,6 +1811,8 @@ struct BackgroundTrayView: View {
     @State private var expandedID: String? = nil
     /// Which of the rotating names shows, counted up for good and read modulo their number.
     @State private var turn = 0
+    /// The open list's rows at their own height; nil until they are first laid out.
+    @State private var rowsHeight: CGFloat?
 
     var body: some View {
         if let row {
@@ -1821,22 +1823,20 @@ struct BackgroundTrayView: View {
                 }
                 if open {
                     Divider().opacity(0.5)
-                    // Web parity (.bg-tray-list: max-height 320px + overflow auto): cap the open
-                    // list and scroll INSIDE it. Uncapped, a tall expanded row (multi-line command
-                    // + a 16-line output tail) competes with the transcript for the console's
-                    // vertical space, and when the screen can't fit it (iPhone) SwiftUI squeezes
-                    // the row's Texts — a height-squeezed Text tail-truncates with "…" even with
-                    // no lineLimit, so an expanded process showed only its first few lines. The
-                    // plain branch keeps a short list at its natural height (a bare ScrollView is
-                    // greedy: capped at 320 it would pad a two-row list out to 320 of empty chrome).
-                    // And never below two rows' worth: with another card open above it, the band's
-                    // share can run out first, and a scroll area with no floor is squeezed to nothing
-                    // under its own header (`CreatedTasksCard.listFloor`, the same rule).
-                    ViewThatFits(in: .vertical) {
-                        rows
-                        ScrollView { rows }
-                            .frame(minHeight: CGFloat(min(procs.count, 2)) * 30, maxHeight: 320)
+                    // Web parity (.bg-tray-list: max-height 320px + overflow auto): the list is as tall
+                    // as its rows up to 320, and scrolls inside that. The height is the rows' own,
+                    // measured, not a `ViewThatFits` choice between the bare rows and a capped scroll
+                    // area: the floating band is measured with more room than it is drawn in, so a long
+                    // list was measured whole and drawn capped, and the difference stood as a blank strip
+                    // under the composer (the owner's screenshot, 2026-12-30). And never below two rows'
+                    // worth: with another card open above it, the band's share can run out first
+                    // (`CreatedTasksCard.listFloor`, the same rule).
+                    ScrollView {
+                        rows.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowsHeight = $0 }
                     }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(minHeight: CGFloat(min(procs.count, 2)) * 28,
+                           maxHeight: min(rowsHeight ?? CGFloat(procs.count) * 28, 320))
                 }
             }
             // Match the worktree pill's floating-card language (rounded + hairline border + inset) so
@@ -1848,8 +1848,7 @@ struct BackgroundTrayView: View {
         }
     }
 
-    /// The open tray's accordion rows — one per shell. A computed var so both ViewThatFits
-    /// branches render the identical stack.
+    /// The open tray's accordion rows — one per shell.
     private var rows: some View {
         VStack(spacing: 0) {
             ForEach(procs) { proc in

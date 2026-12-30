@@ -50,7 +50,7 @@ final class CreatedTasksWiringTests: XCTestCase {
     func testTheCardStandsBetweenTheBackgroundTrayAndTheBranchBar() throws {
         let band = code(try slice(source("Views/Console/ConsoleView.swift"),
                                   from: "ComposerBand {", to: "ComposerView(console: console)"))
-        let tray = try XCTUnwrap(band.range(of: "BackgroundTrayView(procs: console.state.background"))
+        let tray = try XCTUnwrap(band.range(of: "BackgroundTrayView(procs: console.state.backgroundProcesses"))
         let card = try XCTUnwrap(band.range(of: "CreatedTasksCard(console: console)"))
         let bar = try XCTUnwrap(band.range(of: "WorktreeBar(console: console)"))
         XCTAssertLessThan(tray.lowerBound, card.lowerBound)
@@ -263,7 +263,7 @@ final class CreatedTasksWiringTests: XCTestCase {
         XCTAssertTrue(watching.contains(".frame(minHeight: Self.listFloor, maxHeight: Self.listCap)"),
                       "the strip's list scrolls inside past a cap, above a floor")
         XCTAssertTrue(code(try source("Views/WorktreeBar.swift"))
-            .contains(".frame(minHeight: CGFloat(min(procs.count, 2)) * 30, maxHeight: 320)"),
+            .contains(".frame(minHeight: CGFloat(min(procs.count, 2)) * 28,"),
                       "and the Background processes list keeps its floor too")
     }
 
