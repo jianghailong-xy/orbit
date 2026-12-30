@@ -11,7 +11,7 @@ import { test } from 'node:test';
 
 import type { Prisma } from '@prisma/client';
 import {
-  RunStatus, SESSION_MERGE_BESIDE_TURN_V1, SESSION_MERGE_RECOVERY_V1, type QueuedBehindHoldAnswer, type SessionMergeResultRequest,
+  RunStatus, SESSION_MERGE_BESIDE_TURN_V1, SESSION_MERGE_RECOVERY_V1, type MergeRecovery, type QueuedBehindHoldAnswer, type SessionMergeResultRequest,
 } from '@orbit/shared';
 
 import type { PrismaService } from '../prisma/prisma.service';
@@ -405,10 +405,11 @@ test('what waits for a held branch goes in afterwards, one at a time', { skip: !
     const scene = await held();
     const { account } = scene;
     const { id } = await session(account);
-    await prisma.session.update({ where: { id }, data: { mergeStatus: 'conflict', mergeTarget: 'main', mergeRecovery: {
+    const candidate: MergeRecovery = {
       code: 'READY', targetBranch: 'main', previewId: 'checked-1', sourceSha: QUEUED, localSha: BASE, remoteSha: BASE, candidateSha: NEWER,
       candidateTreeSha: NEWEST, patch: 'diff', check: { status: 'passed' },
-    } } });
+    };
+    await prisma.session.update({ where: { id }, data: { mergeStatus: 'conflict', mergeTarget: 'main', mergeRecovery: { ...candidate } as never } });
     const recover = (recoveryAction: 'apply' | 'preview') => sessions.mergeToMain(account.ownerId, id, 'main', undefined,
       { recoveryAction, previewId: recoveryAction === 'apply' ? 'checked-1' : undefined, requestedBy: 'USER', requestedById: account.ownerId });
     const answer = waits(await recover('apply'));
@@ -418,7 +419,7 @@ test('what waits for a held branch goes in afterwards, one at a time', { skip: !
     await line.advance();
     const sent = await row(id);
     assert.deepEqual([sent.mergeStatus, sent.mergeRecoveryAction], ['pending', 'apply']);
-    await runnerMerges(account, id, { sourceSha: QUEUED });
+    await runnerMerges(account, id, { mergedSha: NEWER, recovery: { ...candidate, code: 'DONE' } });
     assert.equal((await holdOf(scene.hold.id)).state, 'FREE');
 
     // A check writes no branch, so it does not wait.
