@@ -1,0 +1,164 @@
+#!/bin/bash
+# Daily backup of the k3s server on HPC to Ceph's S3 gateway. Runbook: docs/k3s-backup-restore.md.
+#   k3s-ceph-backup            copy, encrypt, upload and check one backup
+#   k3s-ceph-backup --upload   only send and check what still waits in the spool
+# Needs age, curl, openssl, python3, tar and gzip. It uses no kubectl, containerd or Pod.
+set -euo pipefail
+shopt -s inherit_errexit # without it, a failure inside $(...) goes unnoticed
+umask 077
+CONF=${K3SBK_CONF:-/etc/k3s-backup}
+ROOT=${K3SBK_ROOT:-} # only for tests on generated data
+. "$CONF/env"
+: "${ENDPOINT:?}" "${BUCKET:?}" "${LOCK_DAYS:?}" "${SPOOL:?}" "${PROM:?}"
+
+now=$(date +%s)
+stage=start
+work=
+rev=
+
+s3() { curl -sS --fail-with-body --connect-timeout 10 --max-time 300 -K "$CONF/s3.curlrc" "$@"; } # the key is never in argv
+
+# $1 is 1 or 0. What the last good backup was comes from the spool's state, so a failed run keeps it.
+metrics() {
+  local good=0 good_rev=0 good_size=0 waiting=0 f
+  [ ! -f "$SPOOL/state" ] || . "$SPOOL/state"
+  for f in "$SPOOL"/*.age; do
+    if [ -e "$f" ] && [ ! -e "$f.done" ]; then waiting=$((waiting + 1)); fi
+  done
+  cat >"$PROM.tmp" <<M
+orbit_k3s_backup_last_verified_timestamp_seconds $good
+orbit_k3s_backup_last_attempt_timestamp_seconds $now
+orbit_k3s_backup_last_attempt_success $1
+orbit_k3s_backup_datastore_revision $good_rev
+orbit_k3s_backup_size_bytes $good_size
+orbit_k3s_backup_waiting_for_upload $waiting
+M
+  chmod 644 "$PROM.tmp"
+  mv "$PROM.tmp" "$PROM"
+}
+
+finish() {
+  local code=$?
+  [ -z "$work" ] || rm -rf "$work"
+  [ "$code" = 0 ] || { echo "FAILED at: $stage" >&2; metrics 0; }
+}
+
+# Exactly two keys: HPC's check key and the owner's recovery key. With HPC's alone, losing its system disk loses every backup.
+two_keys() {
+  local keys key own
+  mapfile -t keys < <(grep -vE '^[[:space:]]*(#|$)' "$CONF/recipients")
+  [ "${#keys[@]}" = 2 ] || { echo "refusing: $CONF/recipients holds ${#keys[@]} key(s), not 2" >&2; return 1; }
+  [ "${keys[0]}" != "${keys[1]}" ] || { echo "refusing: $CONF/recipients holds the same key twice" >&2; return 1; }
+  for key in "${keys[@]}"; do
+    [[ $key =~ ^age1[02-9ac-hj-np-z]{58}$ ]] || { echo "refusing: a line in $CONF/recipients is not an age public key" >&2; return 1; }
+  done
+  own=$(age-keygen -y "$CONF/check.key")
+  [ "${keys[0]}" = "$own" ] || [ "${keys[1]}" = "$own" ] || { echo "refusing: neither key in $CONF/recipients is check.key's" >&2; return 1; }
+}
+
+make_one() {
+  local bundle=$work/bundle db=var/lib/rancher/k3s/server/db/state.db p part=$SPOOL/unfinished
+  stage="copy the database"
+  grep -q '^node-name: hpc' "$ROOT/etc/rancher/k3s/config.yaml" # this is the k3s server, not .3
+  mkdir -p "$bundle/files/${db%/*}"
+  python3 - "$ROOT/$db" "$bundle/files/$db" "$bundle/db.json" <<'P'
+import json, sqlite3, sys
+src, dst, meta = sys.argv[1:]
+live = sqlite3.connect(f"file:{src}?mode=ro", uri=True, timeout=30)  # can neither write nor checkpoint the live files
+copy = sqlite3.connect(dst)
+live.backup(copy, pages=-1)  # every page in one step is one point in time
+live.close()
+copy.execute("PRAGMA journal_mode=DELETE")  # one file; k3s turns WAL on again
+one = lambda q: copy.execute(q).fetchone()[0]
+if one("PRAGMA integrity_check") != "ok":
+    sys.exit("the copy failed its integrity check")
+json.dump({"rows": one("SELECT count(*) FROM kine"), "max_id": one("SELECT max(id) FROM kine")}, open(meta, "w"))
+copy.close()
+P
+
+  stage="collect the files"
+  while read -r p; do
+    [[ -z $p || $p = '#'* || -e $ROOT/$p || -L $ROOT/$p ]] || { echo "missing: /$p" >&2; return 1; }
+  done <"$CONF/files"
+  grep -v '^#' "$CONF/files" | tar -C "$ROOT/" --exclude=server-staged -cpf - -T - | tar -C "$bundle/files" -xpf -
+  {
+    echo "taken=$(date -u +%FT%TZ)"
+    echo "host=$(hostname)"
+    k3s --version 2>/dev/null | head -1 || true
+    sha256sum /usr/local/bin/{k3s,runsc,containerd-shim-runsc-v1} 2>/dev/null || true
+  } >"$bundle/about.txt"
+  (cd "$bundle" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS)
+
+  stage="encrypt"
+  tar -C "$bundle" -cpf - . | gzip -6 | age -R "$CONF/recipients" -o "$part"
+  [ "$(head -c 2000 "$part" | grep -ac '^-> X25519 ')" = 2 ] || { echo "not encrypted to exactly two keys" >&2; return 1; }
+  sync "$part" # this one file
+  mv "$part" "$SPOOL/$(date -u +%Y%m%dT%H%M%SZ).tar.gz.age"
+}
+
+# Download it again, open it with the check key and compare the database with what was noted when it was copied. Sets rev.
+check() {
+  local v
+  stage="check $1"
+  v=$(mktemp -d "$work/verify.XXXXXX")
+  s3 -o "$v/stored" "$ENDPOINT/$BUCKET/daily/$1"
+  cmp "$v/stored" "$SPOOL/$1"
+  mkdir "$v/x"
+  age -d -i "$CONF/check.key" "$v/stored" | tar -xzpf - -C "$v/x"
+  (cd "$v/x" && sha256sum -c --quiet SHA256SUMS)
+  rev=$(python3 - "$v/x" <<'P'
+import json, sqlite3, sys
+noted = json.load(open(sys.argv[1] + "/db.json"))
+db = sqlite3.connect(f"file:{sys.argv[1]}/files/var/lib/rancher/k3s/server/db/state.db?mode=ro", uri=True)
+one = lambda q: db.execute(q).fetchone()[0]
+if one("PRAGMA integrity_check") != "ok" or [one("SELECT count(*) FROM kine"), one("SELECT max(id) FROM kine")] != [noted["rows"], noted["max_id"]]:
+    sys.exit("the stored database is not the one that was copied")
+print(noted["max_id"])
+P
+  )
+}
+
+# An earlier run may have stored it and failed later; sending it again would only add another locked version.
+already_stored() { s3 -o "$work/stored" "$ENDPOINT/$BUCKET/daily/$1" 2>/dev/null && cmp -s "$work/stored" "$SPOOL/$1"; }
+
+send() {
+  local f=$SPOOL/$1 t=${1%%.*} taken good=0
+  stage="upload $1"
+  already_stored "$1" || s3 -o /dev/null -T "$f" \
+    -H "Content-MD5: $(openssl md5 -binary "$f" | base64)" \
+    -H 'x-amz-acl: bucket-owner-full-control' \
+    -H 'x-amz-object-lock-mode: COMPLIANCE' \
+    -H "x-amz-object-lock-retain-until-date: $(date -u -d "+$LOCK_DAYS days" +%FT%TZ)" \
+    "$ENDPOINT/$BUCKET/daily/$1"
+  check "$1"
+  touch "$f.done"
+  taken=$(date -u -d "${t:0:8} ${t:9:2}:${t:11:2}:${t:13:2}" +%s)
+  [ ! -f "$SPOOL/state" ] || . "$SPOOL/state"
+  if [ "$taken" -gt "$good" ]; then
+    printf 'good=%s\ngood_rev=%s\ngood_size=%s\n' "$taken" "$rev" "$(stat -c %s "$f")" >"$SPOOL/state"
+  fi
+  echo "ok $1 revision $rev"
+}
+
+trap finish EXIT
+stage="check the keys"
+two_keys
+stage="wait for the other run"
+exec 9>"$SPOOL/.lock"
+if [ "${1:-}" = --upload ]; then
+  flock -n 9 || { echo "another run is at work"; exit 0; }
+else
+  flock -w 1800 9
+fi
+work=$(mktemp -d "${K3SBK_TMP:-/run}/k3s-backup.XXXXXX") # memory: the plain copy never reaches a disk
+[ "${1:-}" = --upload ] || make_one
+stage="tidy the spool" # it keeps the newest 3, sent or not
+find "$SPOOL" -maxdepth 1 -name '*.tar.gz.age' | sort | head -n -3 | while read -r f; do rm -f "$f" "$f.done"; done
+sent=0
+# Newest first, so that an old one that cannot be sent does not hold up today's.
+for f in $(find "$SPOOL" -maxdepth 1 -name '*.tar.gz.age' | sort -r); do
+  [ ! -e "$f.done" ] || continue
+  send "$(basename "$f")"
+  sent=1
+done
+[ "$sent" = 0 ] || metrics 1
