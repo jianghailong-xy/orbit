@@ -27,6 +27,9 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 
 import { toUuid, uuidToBase62 } from '@orbit/shared';
@@ -59,12 +62,15 @@ test('the Send feedback card: a report every admin reads and answers, sent only 
   const db = prismaClientFor(url);
   let scripted = propose(BUG);
   const deepSeek = await startDeepSeekStub(() => scripted);
+  // The images' bytes: the default directory is the container's, which only root can make.
+  const filesDir = mkdtempSync(path.join(tmpdir(), 'orbit-help-feedback-'));
   let server: Apiserver | undefined;
   t.after(async () => {
     await server?.stop();
     await deepSeek.stop();
     await db.$disconnect().catch(() => undefined);
     await sql.end().catch(() => undefined);
+    rmSync(filesDir, { recursive: true, force: true });
   });
 
   const account = async (name: string, role: 'ADMIN' | 'MEMBER', createdAt?: string) => {
@@ -81,7 +87,7 @@ test('the Send feedback card: a report every admin reads and answers, sent only 
   const member = await account('member', 'MEMBER');
   const stranger = await account('stranger', 'MEMBER');
   const second = await account('second', 'ADMIN');
-  server = await startApiserver(url, `guide-feedback-${randomUUID()}`, { DEEPSEEK_API_KEY: 'test-deepseek-key', DEEPSEEK_BASE_URL: deepSeek.url });
+  server = await startApiserver(url, `guide-feedback-${randomUUID()}`, { ORBIT_DRIVE_DIR: filesDir, DEEPSEEK_API_KEY: 'test-deepseek-key', DEEPSEEK_BASE_URL: deepSeek.url });
   const api = (method: string, route: string, bearer?: string, body?: unknown, headers?: Record<string, string>): Promise<Reply> =>
     call(server!, method, `/api${route}`, bearer, body, headers);
   const signIn = async (who: { email: string; password: string }) => {
