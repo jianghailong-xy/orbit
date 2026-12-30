@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { IncomingHttpHeaders } from 'node:http';
+import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import { Agent as HttpsAgent } from 'node:https';
 import { StringDecoder } from 'node:string_decoder';
 import { Inject, Injectable, Logger } from '@nestjs/common';
@@ -45,7 +45,7 @@ import {
   type OrbitModelsFundsReader,
   type OrbitModelStoredPrice,
 } from './orbit-models-usage';
-import { exchangeUpstream, parseJson, rateLimitWait, readAll, readBody, relayStream, type RelayConversion } from './pool-gateway.service';
+import { exchangeUpstream, parseJson, rateLimitWait, readAll, readBody, relayHead } from './pool-gateway.service';
 
 /**
  * Where the gateway sends every request: DeepSeek's Anthropic endpoint. Fixed here, so that no request, row, setting
@@ -465,14 +465,12 @@ export class OrbitModelsGatewayService {
         return;
       }
       const passed = new MessagesPassThrough((type, message) => said(null, type, message, response.headers));
-      let outcome: OrbitModelsSettleOutcome = { kind: 'RELEASED' };
-      await relayStream(response, res, (_used, complete) => {
+      await relayMessagesStream(response, res, passed, async (complete) => {
         if (passed.failed) response.destroy();
-        outcome = passed.outcome();
+        settled = true;
+        await this.settle(hold, passed.outcome());
         line(passed.failed ? `DeepSeek failed during output, ${kind(passed.failed)}` : complete ? 'answered' : 'cut off');
-      }, passed);
-      settled = true;
-      await this.settle(hold, outcome);
+      });
     } catch (e) {
       // Only the code: the error itself can hold the request.
       const code = (e as NodeJS.ErrnoException).code ?? 'no code';
@@ -582,7 +580,65 @@ function countBig(value: unknown): bigint {
  * told in Orbit's words (upstreamFailure). Tracks `message_start` input, `content_block_delta` count and final
  * `message_delta` usage so interrupted and complete streams settle per design §5.3.
  */
-class MessagesPassThrough implements RelayConversion {
+/**
+ * Passes a Messages SSE stream through while awaiting settlement before closing a completed response, so sequential
+ * requests sent immediately on HTTP EOF never observe a stale HELD row or concurrency slot.
+ */
+function relayMessagesStream(
+  response: IncomingMessage,
+  res: Response,
+  passed: MessagesPassThrough,
+  onFinish: (complete: boolean) => Promise<void>,
+): Promise<void> {
+  return new Promise((resolve) => {
+    relayHead(res, response);
+    res.removeHeader('content-length');
+    res.removeHeader('content-encoding');
+    res.setHeader('content-type', passed.contentType);
+    res.flushHeaders();
+    let finished = false;
+    const finish = async (complete: boolean, tail?: string) => {
+      if (finished) return;
+      finished = true;
+      try {
+        await onFinish(complete);
+      } finally {
+        if (complete && !res.destroyed) {
+          if (tail) res.end(tail);
+          else res.end();
+        }
+        resolve();
+      }
+    };
+    response.on('data', (chunk: Buffer) => {
+      const out = passed.push(chunk);
+      if (out.length > 0 && !res.write(out)) {
+        response.pause();
+        res.once('drain', () => response.resume());
+      }
+    });
+    response.on('end', () => {
+      const tail = passed.end();
+      void finish(true, tail);
+    });
+    response.on('error', () => {
+      res.destroy();
+      void finish(false);
+    });
+    response.on('close', () => {
+      if (!response.complete && !finished) {
+        res.destroy();
+        void finish(false);
+      }
+    });
+    res.once('close', () => {
+      if (!res.writableFinished) response.destroy();
+      void finish(false);
+    });
+  });
+}
+
+class MessagesPassThrough {
   readonly contentType = 'text/event-stream; charset=utf-8';
   /** The type of the error the stream ended in, if it did. */
   failed?: string;

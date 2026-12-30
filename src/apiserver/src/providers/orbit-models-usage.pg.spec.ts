@@ -138,7 +138,6 @@ suite('orbit_model_usage: holds, settlement, expiry, peak pricing, erasure and a
 
   const logged: string[] = [];
   const keepLog = (...args: unknown[]) => void logged.push(args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' '));
-  Logger.overrideLogger({ log: keepLog, warn: keepLog, error: keepLog, debug: keepLog, verbose: keepLog, fatal: keepLog });
 
   process.env[ORBIT_MODELS_FLAG] = 'true';
   process.env[ORBIT_MODELS_KEY_ENV] = KEY;
@@ -210,6 +209,8 @@ suite('orbit_model_usage: holds, settlement, expiry, peak pricing, erasure and a
   })
   class TestDoors {}
   const app = await NestFactory.create(TestDoors, { bodyParser: false, logger: false, abortOnError: false });
+  // NestFactory(..., { logger: false }) clears Logger.overrideLogger, so install our capture after creating the app.
+  Logger.overrideLogger({ log: keepLog, warn: keepLog, error: keepLog, debug: keepLog, verbose: keepLog, fatal: keepLog });
   app.setGlobalPrefix('api');
   await app.listen(0, '127.0.0.1');
   const base = (await app.getUrl()).replace('[::1]', '127.0.0.1');
@@ -238,13 +239,13 @@ suite('orbit_model_usage: holds, settlement, expiry, peak pricing, erasure and a
     return { id, email, runnerId, workspaceId, bearer };
   }
 
-  async function makeSession(owner: { id: string; workspaceId: string }, memberId = owner.id, engine = 'opencode') {
+  async function makeSession(owner: { id: string; workspaceId: string }, memberId = owner.id, engine: 'opencode' | 'claude' = 'opencode') {
     const sessionId = (await sessions.create(owner.id, {
-      prompt: PROMPT, title: 'Orbit models test', workspaceId: owner.workspaceId, provider: 'claude',
+      prompt: PROMPT, title: 'Orbit models test', workspaceId: owner.workspaceId, engine, provider: engine,
     } as never, { requestedById: memberId })).id;
     const session = await db.session.update({
       where: { id: sessionId },
-      data: { provider: ORBIT_MODELS_PROVIDER_SLUG, engine, model: 'deepseek-flash' },
+      data: { provider: ORBIT_MODELS_PROVIDER_SLUG, model: 'deepseek-flash' },
     });
     const token = await mintOrbitModelToken(db, session, new Date());
     return { sessionId, token };
@@ -734,41 +735,45 @@ suite('orbit_model_usage: holds, settlement, expiry, peak pricing, erasure and a
     assert.equal(await gatewayBooksSpend(db, { id: sessionId, provider: ORBIT_MODELS_PROVIDER_SLUG, engine: 'claude' }), true);
 
     // Simulate OpenCode turn-complete reporting its own cost and usage (no runningTotals).
-    await db.conversationTurn.updateMany({ where: { sessionId }, data: { status: 'ANSWERED', answeredAt: new Date() } });
-    const runTurnComplete = async (extra: Record<string, unknown>) => {
-      await db.session.update({ where: { id: sessionId }, data: { turnState: 'IN_FLIGHT', engineTurnActive: true, assignedRunnerId: acc.runnerId } });
-      const { _max } = await db.conversationTurn.aggregate({ where: { sessionId }, _max: { seq: true } });
+    const runTurnComplete = async (targetSessionId: string, extra: Record<string, unknown>) => {
+      await db.conversationTurn.updateMany({ where: { sessionId: targetSessionId }, data: { status: 'ANSWERED', answeredAt: new Date() } });
+      await db.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('orbit.claim_reads_session_engine', '1', true), set_config('orbit.runner_supports_opencode', '1', true)`;
+        await tx.session.update({ where: { id: targetSessionId }, data: { turnState: 'IN_FLIGHT', engineTurnActive: true, assignedRunnerId: acc.runnerId } });
+      });
+      const { _max } = await db.conversationTurn.aggregate({ where: { sessionId: targetSessionId }, _max: { seq: true } });
       const { id: turnId } = await db.conversationTurn.create({
         data: {
-          sessionId, seq: (_max.seq ?? 0) + 1, clientTurnId: `oc-${randomUUID()}`, kind: 'message', content: 'hi',
+          sessionId: targetSessionId, seq: (_max.seq ?? 0) + 1, clientTurnId: `oc-${randomUUID()}`, kind: 'message', content: 'hi',
           status: 'IN_FLIGHT', deliveredAt: new Date(), leaseDeadlineAt: new Date(Date.now() + 300_000),
         },
         select: { id: true },
       });
-      await runnerApi.events({ id: acc.runnerId }, sessionId, {
+      await runnerApi.events({ id: acc.runnerId }, targetSessionId, {
         events: [{ seq: 10_000 + (_max.seq ?? 0), type: RunEventType.ASSISTANT, ts: new Date().toISOString(), turnId, payload: { text: 'ok' } }],
       });
-      const ack = await runnerApi.turnComplete({ id: acc.runnerId }, sessionId, {
+      const ack = await runnerApi.turnComplete({ id: acc.runnerId }, targetSessionId, {
         turnId, status: RunStatus.SUCCEEDED, subtype: 'success', numTurns: 1, ...extra,
       } as never);
       assert.deepEqual(ack, { ok: true, status: RunStatus.AWAITING_INPUT });
     };
-    await runTurnComplete({
+    await runTurnComplete(sessionId, {
       costUsd: 0.99,
       usage: { input_tokens: 99_999, output_tokens: 9_999, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
     });
     assert.equal((await db.session.findUniqueOrThrow({ where: { id: sessionId }, select: { costUsd: true } })).costUsd, expectedUsd);
     assert.equal(await db.llmUsage.count({ where: { sessionId } }), 1);
 
-    // Also verify Claude-style runningTotals completion does not double-count either.
-    await db.session.update({ where: { id: sessionId }, data: { engine: 'claude' } });
-    await runTurnComplete({
+    // Also verify Claude-style runningTotals completion does not double-count either (separate session; engine never changes).
+    const claudeSession = await makeSession(acc, acc.id, 'claude');
+    assert.equal((await postMessage(claudeSession.token, baseBody)).status, 200);
+    await runTurnComplete(claudeSession.sessionId, {
       costUsd: 0.5,
       modelUsage: { 'deepseek-flash': { inputTokens: 1_000, outputTokens: 100, cacheCreationInputTokens: 0, cacheReadInputTokens: 0, costUSD: 0.5 } },
       runningTotals: { process: randomUUID(), restored: { costUsd: 0, modelUsage: {} } },
     });
-    assert.equal((await db.session.findUniqueOrThrow({ where: { id: sessionId }, select: { costUsd: true } })).costUsd, expectedUsd);
-    assert.equal(await db.llmUsage.count({ where: { sessionId } }), 1);
+    assert.equal((await db.session.findUniqueOrThrow({ where: { id: claudeSession.sessionId }, select: { costUsd: true } })).costUsd, expectedUsd);
+    assert.equal(await db.llmUsage.count({ where: { sessionId: claudeSession.sessionId } }), 1);
   });
 
   await t.test('(6) peak and off-peak requests charge the person identically and record 2x vs 1x DeepSeek cost', async () => {
@@ -777,11 +782,11 @@ suite('orbit_model_usage: holds, settlement, expiry, peak pricing, erasure and a
     fundsByAccount.set(acc.id, { currency: 'USD', gross: 10_000_000n, paying: true });
     const wantOffPeak = tokensCostMicros({ cachedInput: 10_000n, input: 5_000n, output: 1_000n }, FLASH_USD);
     const cases: Array<{ label: string; sentAt: string; endedAt: string; peak: boolean }> = [
+      { label: 'Chinese public holiday (National Day)', sentAt: '2026-10-01T02:00:00.000Z', endedAt: '2026-10-01T02:01:00.000Z', peak: false },
+      { label: 'weekend', sentAt: '2026-12-27T02:00:00.000Z', endedAt: '2026-12-27T02:01:00.000Z', peak: false },
       { label: 'weekday off-peak', sentAt: '2026-12-30T00:30:00.000Z', endedAt: '2026-12-30T00:31:00.000Z', peak: false },
       { label: 'weekday peak window 1', sentAt: '2026-12-30T02:00:00.000Z', endedAt: '2026-12-30T02:01:00.000Z', peak: true },
       { label: 'crosses into peak window 2', sentAt: '2026-12-30T05:59:30.000Z', endedAt: '2026-12-30T06:00:30.000Z', peak: true },
-      { label: 'weekend', sentAt: '2026-12-27T02:00:00.000Z', endedAt: '2026-12-27T02:01:00.000Z', peak: false },
-      { label: 'Chinese public holiday (National Day)', sentAt: '2026-10-01T02:00:00.000Z', endedAt: '2026-10-01T02:01:00.000Z', peak: false },
     ];
     for (const c of cases) {
       let calls = 0;
@@ -796,6 +801,8 @@ suite('orbit_model_usage: holds, settlement, expiry, peak pricing, erasure and a
     const rows = await usageRowsForSession(sessionId);
     assert.equal(rows.length, cases.length);
     for (let i = 0; i < cases.length; i += 1) {
+      assert.equal(rows[i].state, 'SETTLED', cases[i].label);
+      assert.equal(rows[i].sent_at.toISOString(), cases[i].sentAt, cases[i].label);
       assert.equal(rows[i].peak, cases[i].peak, cases[i].label);
       assert.equal(rows[i].charged_amount, wantOffPeak.toString(), `${cases[i].label}: same charge to person`);
       assert.equal(rows[i].deepseek_cost, (cases[i].peak ? 2n * wantOffPeak : wantOffPeak).toString(), `${cases[i].label}: deepseek cost`);
