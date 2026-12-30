@@ -25,13 +25,13 @@ export const DINGTALK_ALLOWED_ACTIONS: readonly DingTalkAllowedAction[] = [
   {
     service: 'SessionsService',
     method: 'createTurn',
-    condition: 'The owner’s direct message that quotes a message of the session (rule 1), or that continues the chat’s live'
-      + ' current session while no other has posted (rule 4). In a connected group, only a quote, by the same people as above.',
+    condition: 'The owner’s direct message that quotes a message of the session (rule 1), or that continues the chat’s'
+      + ' current session, live or switched to, while no other has posted (rule 4). In a connected group, only a quote, by the same people as above.',
   },
   {
     service: 'SessionsService',
     method: 'resume',
-    condition: 'A quoting message createTurn takes above, when the session has ended: it revives the session with that turn, as'
+    condition: 'A quoting message createTurn takes above, or the first after `/switch`, when the session has ended: it revives the session with that turn, as'
       + ' the App does, and changes none of its settings. Never one in Trash.',
   },
   {
@@ -122,6 +122,10 @@ export const DINGTALK_ACTIONS: readonly DingTalkInboundAction[] = [
     key: 'make-group', handler: 'dingtalk-group.service.ts#make', calls: [],
     scope: 'The quoted message’s session, or the chat’s current one, as for `continue`: read only as a session of the app’s ownerId. The'
       + ' group is a dingtalk_chat_route row of this app.',
+  },
+  {
+    key: 'switch', handler: 'dingtalk-direct.service.ts#planSwitch', calls: [],
+    scope: 'The session of the link: read only as a session of the app’s ownerId. It becomes a dingtalk_thread row of this app and chat.',
   },
   {
     key: 'continue', handler: 'dingtalk-direct.service.ts#continue', calls: ['SessionsService.createTurn', 'SessionsService.resume'],

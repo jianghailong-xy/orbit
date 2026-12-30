@@ -408,6 +408,7 @@ export function AskConversation({
             checks={checksUnder(checks, exchanges, i)}
             action={actionUnder(data?.actions ?? [], ex)}
             feedback={feedbackUnder(data?.feedback ?? [], ex)}
+            lastFeedbackId={data?.feedback?.at(-1)?.id}
             pageLabel={data?.page?.label ?? null}
             onOpenArticle={onOpenArticle}
             unknownCause={!!data?.failure && !data.failure.failureKind && i === 0}
@@ -459,6 +460,7 @@ function Exchange({
   checks,
   action,
   feedback,
+  lastFeedbackId,
   pageLabel,
   unknownCause,
   onOpenArticle,
@@ -476,6 +478,8 @@ function Exchange({
   action: GuideActionCard | null;
   /** The Send feedback card this answer offered. */
   feedback: GuideFeedbackCard | null;
+  /** The conversation's newest Send feedback card. */
+  lastFeedbackId: string | undefined;
   /** What the page this Ask was opened from is called, for the card to name. */
   pageLabel: string | null;
   unknownCause: boolean;
@@ -487,6 +491,7 @@ function Exchange({
   const { vote: verdict, choose: setVerdict } = useHelpVote('answer', askAnswerId(askId, exchange.index));
   const text = exchange.answer;
   const parsed = useMemo(() => (draft ? parseDraft(draft) : parseAnswer(text)), [draft, text]);
+  const sentReport = feedback?.state === 'sent';
   return (
     <div className="help-ask-exchange">
       <div className="help-ask-question">
@@ -511,15 +516,16 @@ function Exchange({
       ))}
       {exchange.card?.kind === 'copy-command' && <GuideCommandCard card={exchange.card} />}
       {action && <GuideActionView askId={askId} action={action} />}
-      {feedback && <GuideFeedbackView key={feedback.id} askId={askId} card={feedback} pageLabel={pageLabel} />}
-      {last && !working && text && (
+      {feedback && <GuideFeedbackView key={feedback.id} askId={askId} card={feedback} pageLabel={pageLabel} superseded={feedback.id !== lastFeedbackId} />}
+      {/* Under a sent report it would read as "is the bug fixed?". */}
+      {last && !working && text && !sentReport && (
         <div className="help-ask-verdict">
           <span>{t('common.helpAskDidThisAnswer')}</span>
           <button type="button" aria-pressed={verdict === 'yes'} onClick={() => setVerdict('yes')}>{t('common.helpYes')}</button>
           <button type="button" aria-pressed={verdict === 'no'} onClick={() => setVerdict('no')}>{t('common.helpNo')}</button>
         </div>
       )}
-      {last && !working && (unknownCause || verdict === 'no') && stillStuck}
+      {last && !working && (unknownCause || (verdict === 'no' && !sentReport)) && stillStuck}
     </div>
   );
 }

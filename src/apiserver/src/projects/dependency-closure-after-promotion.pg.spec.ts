@@ -331,6 +331,57 @@ test('a dependent started right after its prerequisite was promoted requires the
   });
 
 /**
+ * The 2026-12-30 incident: the prerequisite reached upstream through a landing candidate, whose receipt
+ * keeps the line receipt's `source_sha`. The line had rebased that commit, so no branch holds it, and
+ * every dependent was refused DEPENDENCY_BASE_NOT_LANDED for good. The candidate's receipt names the
+ * project branch as its source, or the task's own branch when the candidate recorded that.
+ */
+for (const sourceOf of ['the project branch', 'the task branch'] as const) {
+  test(`a prerequisite a landing candidate took upstream is required by its commit on the project branch, not the one before its rebase (receipt from ${sourceOf})`,
+    { skip, timeout: 120_000 }, async () => {
+      assertCoordinatorPgUrlIsIsolated(URL!);
+      const stack = connect();
+      const repo = repository('closure-after-candidate');
+      try {
+        const ids = await world(stack.db, 'closure-candidate');
+        const base = commitFile(repo, 'base');
+        const prerequisite = await donePrerequisite(stack, ids, 'orbit/spec');
+        git(repo, 'checkout', '--quiet', '-b', 'orbit/spec', base);
+        const source = commitFile(repo, 'spec-work');
+        git(repo, 'checkout', '--quiet', 'main');
+        const moved = commitFile(repo, 'main-moved-on');
+        git(repo, 'checkout', '--quiet', '-b', ids.branch, moved);
+        git(repo, 'cherry-pick', source);
+        const landed = git(repo, 'rev-parse', 'HEAD');
+        git(repo, 'checkout', '--quiet', 'main');
+        git(repo, 'merge', '--quiet', '--no-ff', '-m', 'land the candidate', ids.branch);
+        const upstream = git(repo, 'rev-parse', 'HEAD');
+        const receipt = {
+          ownerId: ids.ownerId, sessionId: prerequisite.sessionId, taskId: prerequisite.taskId,
+          projectId: ids.projectId, state: 'LANDED' as const, sourceSha: source, targetShaBefore: moved,
+          rebaseBaseSha: moved, testedTreeSha: null, landedTreeSha: null, mainSyncSha: null,
+        };
+        await MergeReceiptService.fromIntegrationJob(stack.db, {
+          ...receipt, jobId: randomUUID(), sourceBranch: 'orbit/spec', targetBranch: ids.branch, landedSha: landed,
+        });
+        await MergeReceiptService.fromIntegrationJob(stack.db, {
+          ...receipt, jobId: randomUUID(), targetBranch: 'main', landedSha: upstream,
+          sourceBranch: sourceOf === 'the project branch' ? ids.branch : 'orbit/spec',
+        });
+        assert.equal(contains(repo, upstream, source), false, 'the fixture is not the shape seen in production');
+
+        const dependent = await resolvedSource(stack, await dependentOf(stack, ids, prerequisite.taskId, 'after the candidate'));
+        assert.equal(dependent.columns.sourceRef, `refs/heads/${ids.branch}`);
+        assert.deepEqual(dependent.columns.sourceRequiredContains, [landed]);
+        assert.ok(contains(repo, git(repo, 'rev-parse', ids.branch), landed));
+      } finally {
+        await stack.db.$disconnect();
+        rmSync(repo, { recursive: true, force: true });
+      }
+    });
+}
+
+/**
  * The 2026-11-27 incident (project INV-A), on the receipt's half. The batch queue merged the
  * prerequisite's branch into main; the project line was a mirror of an older main; the LAND_TASK
  * found the source only inside the main sync it had just made and answered ALREADY_LANDED. The
