@@ -18,7 +18,6 @@ import {
   MenuUnfoldOutlined,
   MoonOutlined,
   MoreOutlined,
-  OrderedListOutlined,
   PlusOutlined,
   QuestionCircleOutlined,
   SettingOutlined,
@@ -120,7 +119,7 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { HELP_PATH } from '../lib/helpDrawer';
 import { useGuide } from '../lib/guide';
 import { useGuideAvailable } from '../lib/guideSwitch';
-import { availableResourcePages, MODEL_ROUTING_PAGE } from '../pages/settings/settingsIndex';
+import { availableResourcePages } from '../pages/settings/settingsIndex';
 import { RESOURCE_ICONS } from './settings/resourceIcons';
 import { useTeam } from '../lib/accounts';
 import { AccountMark, teamVars } from './accounts/AccountMark';
@@ -1420,30 +1419,6 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                   },
                 ]
               : []),
-            // Model routing, one step from anywhere: its end column says how routing runs now, Off or the Optimize For
-            // it routes by (absent means on, and Balance).
-            {
-              key: 'model-routing',
-              icon: <OrderedListOutlined />,
-              textValue: t(MODEL_ROUTING_PAGE.labelKey),
-              label: (
-                <span className="tp-account-appearance-label">
-                  <span>{t(MODEL_ROUTING_PAGE.labelKey)}</span>
-                  <span className="tp-account-current-theme">
-                    {me.data?.preferences?.modelRouting === false
-                      ? t('common.off')
-                      : t(
-                          me.data?.preferences?.optimizeFor === 'cost'
-                            ? 'settings.optimizeCost'
-                            : me.data?.preferences?.optimizeFor === 'intelligence'
-                              ? 'settings.optimizeIntelligence'
-                              : 'settings.optimizeBalance',
-                        )}
-                  </span>
-                </span>
-              ),
-              onSelect: () => navigate(MODEL_ROUTING_PAGE.path),
-            },
             // Native client downloads (Mac, iPhone/iPad, Android), one click from the account menu.
             {
               key: 'download-apps',
