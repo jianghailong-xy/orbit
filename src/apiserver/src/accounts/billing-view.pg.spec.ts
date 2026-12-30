@@ -210,11 +210,11 @@ test("who reads what of an account's billing", { skip: !URL_, concurrency: 1, ti
   });
 
   await t.test('(6) without billing there is none of it', async () => {
-    const me = async () => ok(await api({ ...olga }, 'GET', '/api/users/me'), 'me').json.billingAvailable;
-    assert.equal(await me(), true);
+    const me = async () => ok(await api({ ...olga }, 'GET', '/api/users/me'), 'me').json as Record<string, unknown>;
+    assert.equal((await me()).billingAvailable, true);
     process.env[BILLING_ENABLED_ENV] = 'false';
     try {
-      assert.equal(await me(), false);
+      assert.equal('billingAvailable' in (await me()), false, 'left out, not false');
       for (const path of ['/api/account/billing', '/api/account/billing/entries']) refused(await api(owner, 'GET', path), 404, BILLING_DISABLED);
       refused(await agent('/api/runner/billing'), 404, BILLING_DISABLED);
     } finally {

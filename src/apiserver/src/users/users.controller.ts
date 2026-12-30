@@ -133,7 +133,7 @@ export class UsersController {
     // Whether this server has sandboxes at all: Settings › Sandboxes is a page only where it does.
     // Whether it bills: Settings › Billing is a page only where it does (docs/account-balance-design.md §6.6).
     // Whether it serves preview routes: the previews list is drawn only while it does.
-    return { ...asMe(account), sandboxesAvailable: this.sandboxes?.available === true, previewsAvailable: this.previews?.enabled === true, servicesAvailable: this.servicesGate?.enabled === true, billingAvailable: billingEnabled(), changedBy, changedByGuide };
+    return { ...asMe(account), sandboxesAvailable: this.sandboxes?.available === true, previewsAvailable: this.previews?.enabled === true, servicesAvailable: this.servicesGate?.enabled === true, ...(billingEnabled() && { billingAvailable: true }), changedBy, changedByGuide };
   }
 
   /**

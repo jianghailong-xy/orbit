@@ -292,7 +292,7 @@ export interface Me {
   previewsAvailable?: boolean;
   /** The server has hosted services enabled (`ORBIT_MANAGED_RUNNER_SERVICES_ENABLED`). */
   servicesAvailable?: boolean;
-  /** The server has billing on (`ORBIT_BILLING_ENABLED`), so Settings has a Billing page. Absent from a server that predates it. */
+  /** The server has billing on (`ORBIT_BILLING_ENABLED`), so Settings has a Billing page. Absent where it is off. */
   billingAvailable?: boolean;
   /** Each setting last changed from a conversation's card, by preference key (docs/settings-from-conversation-design.md
    *  §5.3). Absent from a server that predates it. */
