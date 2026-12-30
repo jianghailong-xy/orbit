@@ -17983,12 +17983,22 @@ export function SessionComposer(
           // array's last entry is the one beside the `+` — while the native menu
           // (ComposerView.swift `addMenu`) hands its items to the system with the first one
           // nearest the button and gets them back reversed. Hence the native source reads
-          // Command…File and this reads File…Command: both clients put Command under the
-          // thumb and File at the far end, and a divider between the two groups. Pinned by
+          // Command…Drive and this reads Drive…Command: both clients put Command under the
+          // thumb and Drive at the far end, and a divider between the two groups. Pinned by
           // WorkspaceView.composerMenu.test.tsx, drawn in
           // docs/mocks/composer-attach-menu-phone.html.
           items={[
-              // This device's File and Image, then the account's Drive.
+              // The account's Drive, then this device's File and Image.
+              ...(driveEnabled
+                ? [
+                    {
+                      key: 'drive',
+                      icon: <FolderOpenOutlined />,
+                      label: t('sessions.composerMenuDrive'),
+                      onSelect: () => setTimeout(() => setDrivePickerOpen(true), 0),
+                    },
+                  ]
+                : []),
               {
                 key: 'file',
                 icon: <PaperClipOutlined />,
@@ -18003,16 +18013,6 @@ export function SessionComposer(
                 label: t('sessions.composerMenuImage'),
                 onSelect: () => imageInputRef.current?.click(),
               },
-              ...(driveEnabled
-                ? [
-                    {
-                      key: 'drive',
-                      icon: <FolderOpenOutlined />,
-                      label: t('sessions.composerMenuDrive'),
-                      onSelect: () => setTimeout(() => setDrivePickerOpen(true), 0),
-                    },
-                  ]
-                : []),
               { key: 'divider', type: 'separator' },
               {
                 key: 'shell',

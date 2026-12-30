@@ -14,6 +14,7 @@ import {
   criterionUnlandedFact,
   dependentReadyFact,
   landingCandidateDeclinedFact,
+  landingHoldSuggestedFact,
   landingWorkReadyFact,
   projectAcceptanceLandedFact,
   projectBlockerRaisedFact,
@@ -117,6 +118,11 @@ test('each fact the coordinator is told is the card its line is drawn from', () 
 test('a fact this carrier does not write, or a wake missing what its sentence needs, is no card', () => {
   const ended = attemptEndedUnsettledFact({ projectId: PROJECT, taskId: TASK, taskStatus: 'IN_PROGRESS', sessionId: randomUUID() })!;
   assert.equal(coordinatorDeliveryCardOf(wakeOf(ended), null), null, 'a fact no conversation is told');
+  const suggested = landingHoldSuggestedFact({
+    projectId: PROJECT, rootCandidateId: TASK, candidateId: TASK, upstreamRef: 'refs/heads/main', startedOver: 2,
+  });
+  assert.equal(coordinatorDeliveryCardOf(wakeOf(suggested), buildCoordinatorDeliveryMessage(suggested, 'Runner link v1')), null,
+    'drawn as its words: no installed client knows a card for it');
   const at = (event: string, detail: unknown) => coordinatorDeliveryCardOf({ event, subjectId: TASK, detail, updatedAt: BOUND }, null);
   assert.equal(at('DEPENDENT_READY', {}), null, 'no title');
   assert.equal(at('DEPENDENT_READY', { title: '  ' }), null, 'a blank title');

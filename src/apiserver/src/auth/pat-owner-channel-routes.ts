@@ -121,6 +121,13 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   'POST /projects/:id/landings/:candidateId/decline',
   'POST /projects/:id/landings/:candidateId/clear-injection',
   'POST /projects/:id/landings/:candidateId/cancel',
+  // Hold main (docs/landing-hold-design.md §5): nobody but the owner, or in a team an ADMIN or OWNER, starts, approves,
+  // declines or extends a hold. Releasing one is also the responsible person's, and no token's.
+  'POST /projects/:id/landings/:candidateId/hold',
+  'POST /landing-holds/:id/approve',
+  'POST /landing-holds/:id/decline',
+  'POST /landing-holds/:id/extend',
+  'POST /landing-holds/:id/release',
   // The two doors that take work off the integration line without retrying it (§2.2 J-T8, J-T10;
   // §4.7). Each refuses an acting session: a coordinator abandons through `integration_abandon`,
   // and a coordinator that wants work stopped reopens the task instead.

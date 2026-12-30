@@ -128,6 +128,10 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
     'PUT /services/:id/secrets/:name',
     'DELETE /services/:id/secrets/:name',
     'POST /previews/grant',
+    'POST /projects/:id/landings/:candidateId/hold',
+    'POST /landing-holds/:id/approve',
+    'POST /landing-holds/:id/decline',
+    'POST /landing-holds/:id/extend',
   ],
   /**
    * Everything else that writes. A scheduled task given LAND access needs an ADMIN (schedules/schedules.service.ts), and so
@@ -248,6 +252,8 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
     'POST /projects/:id/landings/:candidateId/cancel',
     'POST /projects/:id/landings/:candidateId/clear-injection',
     'POST /projects/:id/landings/:candidateId/decline',
+    'POST /projects/:id/landings/:candidateId/hold/request',
+    'POST /landing-holds/:id/release',
     'POST /projects/:id/landings/candidates',
     'POST /projects/:id/open-items/:itemId/accept',
     'POST /projects/:id/open-items/:itemId/answer',

@@ -212,7 +212,7 @@ test('what waits for a held branch goes in afterwards, one at a time', { skip: !
     await prisma.landingHold.updateMany({ where: { id: scene.hold.id, turnId: id }, data: { turnAt: seconds(-91) } });
     await prisma.session.update({ where: { id }, data: { mergeRequestedAt: seconds(-91) } });
   }
-  const passedOver = (said: string[]) => said.filter((one) => one.includes('passed over')).length;
+  const passedOver = (said: Array<string | null>) => said.filter((one) => one?.includes('passed over')).length;
 
   await t.test('one sent after the line and never taken up goes back to its place, and does not keep the others out', async () => {
     const scene = await held();

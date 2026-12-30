@@ -11,6 +11,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { RUNNER_JOB_STATES } from '../projects/in-flight-job-states';
+import type { LandingCandidateCoordinatorProducer } from '../projects/landing-candidate-coordinator.producer';
 import { LandingCandidateService } from '../projects/landing-candidate.service';
 import { startHold } from '../projects/landing-hold';
 import { LandingHoldLineService } from '../projects/landing-hold-line.service';
@@ -65,7 +66,12 @@ async function seedAccount(prisma: PrismaClient): Promise<HoldAccount> {
  * The real candidate, Policy Gate and relay services over PostgreSQL, with holds switched on for the repositories made here.
  * With `line`, what waits for a branch is let in after its hold (landing-hold-line.service.ts); without it nothing is.
  */
-export async function landingHoldWorld(t: TestContext, url: string, options: { line?: boolean } = {}) {
+export async function landingHoldWorld(t: TestContext, url: string, own: {
+  line?: boolean;
+  /** What stands in for the parts that tell people and coordinators; without them nobody is told. */
+  push?: (db: PrismaService) => PushService;
+  landingCoordinator?: (db: PrismaService, sessions: SessionsService) => LandingCandidateCoordinatorProducer;
+} = {}) {
   assertCoordinatorPgUrlIsIsolated(url);
   const side = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
   await side.connect();
@@ -81,9 +87,9 @@ export async function landingHoldWorld(t: TestContext, url: string, options: { l
   });
 
   const realtime = new Proxy({}, { get: () => () => undefined }) as unknown as RealtimeService;
-  /** Every notification sent to a person. */
+  /** Every notification sent to a person, unless the spec brings its own `push`. */
   const notices: Array<{ personId: string; title: string; message: string }> = [];
-  const push = new Proxy({}, {
+  const push = own.push?.(db) ?? new Proxy({}, {
     get: (_, name) => (ownerId: string, said: { title: string; message: string }, personId?: string) => {
       if (name === 'notifyOwner') notices.push({ personId: personId ?? ownerId, title: said.title, message: said.message });
       return Promise.resolve();
@@ -96,7 +102,7 @@ export async function landingHoldWorld(t: TestContext, url: string, options: { l
   const line = new LandingHoldLineService(db, sessions, push);
   const newCandidateService = () => new LandingCandidateService(
     db, policyGate, verifiers, sessions, openItems, realtime, { cleanupHoldingRef: async () => undefined }, push,
-    undefined, undefined, undefined, undefined, options.line ? line : undefined,
+    undefined, undefined, own.landingCoordinator?.(db, sessions), undefined, own.line ? line : undefined,
   );
   const candidates = newCandidateService();
   const warnings: string[] = [];

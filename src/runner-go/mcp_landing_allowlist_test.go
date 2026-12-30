@@ -112,7 +112,7 @@ func TestMCPPolicyGateAllowlistEnforced(t *testing.T) {
 		"provider_create", "provider_list", "settings_propose",
 		"ask_owner", "request_owner_action", "notify",
 		"verifier_report_step_result",
-		"landing_submit_candidate", "landing_policy_propose_change",
+		"landing_submit_candidate", "landing_policy_propose_change", "landing_hold_request", "landing_hold_release",
 	} {
 		resp := callMCPJSONRPC(srv, "tools/call", map[string]interface{}{
 			"name":      disallowed,
@@ -548,7 +548,7 @@ func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
 		"session_send", "task_create", "merge_receipt", "wiki_propose", "wiki_search",
 		"browser_request_sign_in",
 		"policy_gate_submit_plan", "policy_gate_record_verdict", "policy_gate_amend_plan",
-		"delegate", "subagent_send", "landing_submit_candidate", "landing_policy_propose_change",
+		"delegate", "subagent_send", "landing_submit_candidate", "landing_policy_propose_change", "landing_hold_request", "landing_hold_release",
 	} {
 		resp := callMCPJSONRPC(srv, "tools/call", map[string]interface{}{
 			"name":      disallowed,
@@ -646,7 +646,7 @@ func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
 		t.Fatalf("verifier report hit %s %s (session=%q, body=%+v)", lastMethod, lastPath, lastSession, lastBody)
 	}
 
-	// Ordinary session: sees landing_policy_propose_change, landing_submit_candidate, project_landing_get;
+	// Ordinary session: sees landing_policy_propose_change, landing_submit_candidate, landing_hold_*, project_landing_get;
 	// does NOT see or execute internal POLICY_GATE / LANDING_VERIFIER tools.
 	t.Setenv(envSessionRole, "")
 	t.Setenv("ORBIT_SESSION_ID", "sess-coordinator-1")
@@ -655,7 +655,7 @@ func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
 	for _, name := range sortedMCPToolNames(ordinary.listedToolDescriptors()) {
 		ordSet[name] = true
 	}
-	for _, expected := range []string{landingPolicyProposeChangeTool, landingSubmitCandidateTool, projectLandingGetTool} {
+	for _, expected := range []string{landingPolicyProposeChangeTool, landingSubmitCandidateTool, landingHoldRequestTool, landingHoldReleaseTool, projectLandingGetTool} {
 		if !ordSet[expected] {
 			t.Errorf("ordinary session missing %q", expected)
 		}
@@ -700,6 +700,18 @@ func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
 			},
 			wantMethod: http.MethodPost,
 			wantPath:   "/api/runner/projects/proj-1/landings/candidates",
+		},
+		{
+			tool:       landingHoldRequestTool,
+			args:       map[string]interface{}{"projectId": "proj-1", "candidateId": "cand-7"},
+			wantMethod: http.MethodPost,
+			wantPath:   "/api/runner/projects/proj-1/landings/cand-7/hold/request",
+		},
+		{
+			tool:       landingHoldReleaseTool,
+			args:       map[string]interface{}{"holdId": "hold-3"},
+			wantMethod: http.MethodPost,
+			wantPath:   "/api/runner/landing-holds/hold-3/release",
 		},
 		{
 			tool: projectLandingGetTool,

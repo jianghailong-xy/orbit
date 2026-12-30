@@ -22,6 +22,7 @@ import {
   dependentReadyFact,
   isSettledTaskStatus,
   landingCandidateDeclinedFact,
+  landingHoldSuggestedFact,
   landingWorkReadyFact,
   landingWorkReadyVersion,
   projectAcceptanceLandedFact,
@@ -534,8 +535,8 @@ test('LANDING_WORK_READY is null when empty, dedupes by (taskId, sha), and ignor
   assert.notEqual(wakeIdempotencyKey(afterReopenAndCancel), wakeIdempotencyKey(afterCancel1));
 });
 
-// Pointed at the newest migration — 2287 since `LANDING_CANDIDATE_DECLINED` joined the set
-// (2235 before, for `LANDING_WORK_READY`). This
+// Pointed at the newest migration — 2531 since `LANDING_HOLD_SUGGESTED` joined the set
+// (2287 before, for `LANDING_CANDIDATE_DECLINED`). This
 // assertion went red on purpose the moment the constant grew: the CHECK before
 // it did not list the new live event, and a wake the database refuses is a delivery that throws —
 // and it is repointed rather than loosened, because each migration restates the whole list, so the
@@ -544,12 +545,12 @@ test('the events this unit knows about are exactly those the latest migration ac
   const sql = readFileSync(
     path.resolve(
       __dirname,
-      '../../prisma/migrations/2287_landing_candidate_coordinator_first/migration.sql',
+      '../../prisma/migrations/2531_landing_hold_words/migration.sql',
     ),
     'utf8',
   );
   const check = /"event" IN \(([\s\S]*?)\)\)/.exec(sql);
-  assert.ok(check, 'migration 2287 no longer constrains the event column');
+  assert.ok(check, 'migration 2531 no longer constrains the event column');
   const accepted = [...check[1].matchAll(/'([A-Z_]+)'/g)].map((hit) => hit[1]).sort();
   assert.deepEqual(
     accepted,
@@ -713,6 +714,9 @@ test('every wake event has a non-default describeWakeFact rendering and sealed l
       taskCount: 1,
       declineReason: null,
       declineReasonKind: 'NEEDS_CHANGES',
+    }),
+    LANDING_HOLD_SUGGESTED: landingHoldSuggestedFact({
+      projectId: PROJECT, rootCandidateId: SESSION_TWO, candidateId: SESSION_TWO, upstreamRef: 'refs/heads/main', startedOver: 2,
     }),
   };
 

@@ -24,6 +24,7 @@ import {
   type SubmitLandingCandidateResponse,
 } from '@orbit/shared';
 import { assertInCharge } from '../auth/work-decisions';
+import type { WorkViewer } from '../auth/work-visibility';
 import { timeLoopTick, type LoopTick } from '../common/background-loop-metrics';
 import { isReleased } from '../common/session-release';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -89,10 +90,12 @@ import { writeCandidateLandedReceiptsInTx } from './landing-candidate-receipts';
 import { carriedPlanSteps, fastCarryAttestOf, fastCarryOffer, type FastCarryProof } from './landing-fast-carry';
 import { openCandidateFailureItemInTx } from './landing-fix-handoff';
 import {
-  followCandidateInTx, landingHoldEnabled, lockHeldBranchInTx, readLandingHoldSwitch, reapLandingHolds,
+  claimHoldReminders, claimHoldResults, followCandidateInTx, landingHoldEnabled, lockHeldBranchInTx, readLandingHoldSwitch,
+  reapLandingHolds,
 } from './landing-hold';
 import { holdOnBranch, landingHoldsInUse, waitsFor } from './landing-hold-check';
 import { LandingHoldLineService } from './landing-hold-line.service';
+import { candidateHolds, personReading, sessionReading, type HoldReader } from './landing-hold-view';
 import { openCandidateLanding, settleCandidateLanding } from './landing-session';
 import { appendIntegrationJobEvent, fastCarriedText } from './project-integration-event';
 import { stopInFlightJob } from './project-integration-line';
@@ -371,7 +374,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       this.reapingOrphans = true;
       void timeLoopTick('landing_candidate_reaper', (tick) => runSettledStagingPass(this.prisma)
         .catch((error) => this.logger.warn(`settled staging pass failed: ${(error as Error)?.message ?? error}`))
-        .then(() => reapLandingHolds(this.prisma))
+        .then(() => this.lookAfterHolds())
         .catch((error) => this.logger.warn(`landing hold pass failed: ${(error as Error)?.message ?? error}`))
         .then(() => this.holdLine?.advance())
         .then(() => this.reconcileCandidateJobs(undefined, tick))
@@ -389,6 +392,16 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         });
     }, POLICY_GATE_ORPHAN_REAPER_TICK_MS);
     this.reaperTimer.unref();
+  }
+
+  /**
+   * The minute's pass over holds, and what it has to say: each end that comes within 15 minutes, and each hold that has
+   * ended. Each is told once, and at most a minute late.
+   */
+  async lookAfterHolds(now = new Date()): Promise<void> {
+    await reapLandingHolds(this.prisma, now);
+    for (const hold of await claimHoldReminders(this.prisma, now)) await this.push?.notifyLandingHold('REMINDER', hold, now);
+    for (const hold of await claimHoldResults(this.prisma, now)) await this.push?.notifyLandingHold('RESULT', hold, now);
   }
 
   onModuleDestroy(): void {
@@ -2213,6 +2226,9 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     state?: string;
     followLineage?: boolean;
     now?: Date;
+    /** Who reads, for what they may do about a hold: this person (the account's owner when absent), or an agent. */
+    personId?: string;
+    agent?: HoldReader;
   }): Promise<ProjectLandingsResponse> {
     const project = await this.prisma.project.findFirst({
       where: { id: input.projectId, ownerId: input.ownerId },
@@ -2221,6 +2237,9 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     if (!project) throw new NotFoundException('project not found');
 
     const now = input.now ?? new Date();
+    const holdsOf = (rows: Parameters<typeof candidateHolds>[2]) => candidateHolds(
+      this.prisma, input.ownerId, rows, () => input.agent ?? personReading(this.prisma, input.ownerId, input.personId ?? input.ownerId), now,
+    );
     const trimmedState = input.state?.trim();
     const stateFilter: Prisma.ProjectLandingCandidateWhereInput = trimmedState
       ? trimmedState.toLowerCase() === 'active'
@@ -2267,7 +2286,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       }
 
       const toHydrate = latestDescendant ? [requested, latestDescendant] : [requested];
-      const hydrated = await hydrateLandingCandidateDtos(this.prisma, input.ownerId, toHydrate, { now });
+      const hydrated = await hydrateLandingCandidateDtos(this.prisma, input.ownerId, toHydrate, { now, holdById: await holdsOf(toHydrate) });
       const requestedDto = hydrated[0]!;
       const latestInLineageDto = latestDescendant ? hydrated[1]! : null;
 
@@ -2302,7 +2321,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       return { projectId: input.projectId, landingPolicy, candidates: [], latestInLineage: null };
     }
 
-    const dtos = await hydrateLandingCandidateDtos(this.prisma, input.ownerId, candidates, { now });
+    const dtos = await hydrateLandingCandidateDtos(this.prisma, input.ownerId, candidates, { now, holdById: await holdsOf(candidates) });
 
     return { projectId: input.projectId, landingPolicy, candidates: dtos, latestInLineage: null };
   }
@@ -2315,6 +2334,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     ownerId: string;
     projectId: string;
     sessionId: string | undefined;
+    viewer: WorkViewer;
     candidateId?: string;
     state?: string;
     followLineage?: boolean;
@@ -2361,6 +2381,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       state: input.state,
       followLineage: input.followLineage,
       now: input.now,
+      agent: sessionReading(input.viewer, resolvedSessionId),
     });
   }
 
@@ -3090,6 +3111,13 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       for (const runnerId of committed.wakeRunnerIds) this.realtime?.notifyRunnerWake(runnerId);
       if (committed.openItemId) {
         await this.openItems?.deliverForItems([committed.openItemId]).catch(() => undefined);
+      }
+      if (committed.childCandidateId) {
+        await this.landingCoordinator?.afterStartedOver(committed.childCandidateId).catch((error: unknown) => {
+          this.logger.warn(
+            `LANDING_HOLD_SUGGESTED delivery for candidate ${committed.childCandidateId} failed: ${(error as Error)?.message ?? error}`,
+          );
+        });
       }
     }
 

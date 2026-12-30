@@ -687,11 +687,15 @@ export interface ServiceBackupView {
   restoreTest: ServiceRestoreView | null;
 }
 
+export type RestoreUndoOffer = 'offers' | 'withholds' | 'unknown';
+
 export interface ServiceBackupList {
   /** The stretches of time the database can be brought back to any moment of, newest first. */
   moments: { from: string; to: string }[];
   /** Newest first. */
   backups: { id: string; kind: 'HOURLY' | 'BEFORE_RESTORE'; dataAt: string; folders: { name: string; files: number; bytes: number }[] }[];
+  /** Whether a restore would copy the live disk first; read with this list when the restore dialog opens. */
+  restoreUndoOffer: RestoreUndoOffer;
 }
 
 export interface ServiceView {
@@ -744,6 +748,10 @@ export interface ServiceView {
   unhealthySince: string | null;
   /** When Orbit next tries by itself to start an app that keeps failing. */
   nextRetryAt: string | null;
+  /** Orbit is bringing back a release that was live, not starting one that never was. */
+  recovering: boolean;
+  /** Whether a restore is allowed now; matches what the restore endpoint accepts before caller checks. */
+  canRestore: boolean;
   stopReason: string | null;
   failure: string | null;
   createdBySessionId: string | null;

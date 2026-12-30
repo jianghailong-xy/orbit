@@ -7,7 +7,7 @@ import XCTest
 ///
 /// The web composer (`WorkspaceView.tsx`'s `menu.items`) and the native one (`ComposerAddMenu.rows`
 /// rendered by `ComposerView.swift`'s `addMenu` on both macOS and iOS) draw the same items in the
-/// same top-to-bottom order: `File`, `Image`, optional `Drive`, divider, `Shell`, `Skill`,
+/// same top-to-bottom order: optional `Drive`, `File`, `Image`, divider, `Shell`, `Skill`,
 /// `Command`. The words are the catalog's (`sessions.composerMenu*`), which both ends name. Nothing
 /// in a build catches a key or order changed at one end only — the Swift client and the browser
 /// bundle share no compiler — so this check reads the web source and compares it against
@@ -18,7 +18,7 @@ final class ComposerMenuCopyParityTests: XCTestCase {
     private static let nativeComposer = "src/macos/OrbitApp/Sources/OrbitApp/Views/ComposerView.swift"
 
     /// The shared items in top-to-bottom order, spelled the way the web's `menu.items` keys spell them.
-    private static let orderedKeys = ["file", "image", "drive", "divider", "shell", "skill", "command"]
+    private static let orderedKeys = ["drive", "file", "image", "divider", "shell", "skill", "command"]
 
     /// The two that hand the runner a file.
     private static let attachKeys = ["file", "image"]
@@ -155,9 +155,9 @@ final class ComposerMenuCopyParityTests: XCTestCase {
                        "the web composer's `+` menu order changed from \(Self.orderedKeys)")
 
         let rows = ComposerAddMenu.rows(driveShown: true)
-        XCTAssertEqual(rows.map(\.kind), [.file, .image, .drive, .separator, .shell, .skill, .command])
+        XCTAssertEqual(rows.map(\.kind), [.drive, .file, .image, .separator, .shell, .skill, .command])
         XCTAssertEqual(rows.map { $0.kind == .separator ? "─" : $0.title },
-                       ["File", "Image", "Drive", "─", "Shell", "Skill", "Command"])
+                       ["Drive", "File", "Image", "─", "Shell", "Skill", "Command"])
 
         let actionKeys = Self.orderedKeys.filter { $0 != "divider" }
         let labels = try webLabels(actionKeys)

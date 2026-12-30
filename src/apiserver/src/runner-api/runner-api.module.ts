@@ -21,6 +21,7 @@ import { RunnerSessionsController } from './runner-sessions.controller';
 import { RunnerAgentsController } from './runner-agents.controller';
 import { RunnerRunnersController } from './runner-runners.controller';
 import { RunnerEngineInstallController } from './runner-engine-install.controller';
+import { RunnerLandingHoldsController } from './runner-landing-holds.controller';
 import { RunnerWorktreeReclaimController } from './runner-worktree-reclaim.controller';
 import { RunnerDeleteController } from './runner-delete.controller';
 import { RunnerProvidersController } from './runner-providers.controller';
@@ -146,6 +147,8 @@ import { AdminRoleGuard } from '../users/admin-role.guard';
     // An engine CLI installed or updated on one of them (runner-engine-install.controller.ts).
     RunnerEngineInstallController,
     RunnerWorktreeReclaimController,
+    // A coordinator's two doors to a hold on a branch (runner-landing-holds.controller.ts).
+    RunnerLandingHoldsController,
     // One of them, or one of the account's workspaces, deleted on the owner's card (runner-delete.controller.ts).
     RunnerDeleteController,
     RunnerProvidersController,

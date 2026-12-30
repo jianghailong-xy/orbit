@@ -3,8 +3,7 @@ import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@ne
 import type { PrismaClient } from '@prisma/client';
 import { RunEventType } from '@orbit/shared';
 import type { Subscription } from 'rxjs';
-import { SESSION_FAILURE_COPY_SELECT } from '../common/session-failure-copy';
-import { RELEASE_FAILURE_SELECT, releaseWasFailure } from '../common/session-release';
+import { settledFailure } from '../common/session-failure-words';
 import { feishuDerivedUuid as derivedUuid } from '../feishu/feishu-derived-uuid';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -25,18 +24,11 @@ export async function registerDingTalkFailure(
 ): Promise<void> {
   try {
     if ((await prisma.dingTalkThread.count({ where: { sessionId } })) === 0) return;
-    const session = await prisma.session.findUnique({
-      where: { id: sessionId },
-      select: { ownerId: true, retryAt: true, retryAttempts: true, deletedAt: true, ...RELEASE_FAILURE_SELECT, ...SESSION_FAILURE_COPY_SELECT },
-    });
-    if (!session || session.deletedAt || !releaseWasFailure(session)) return;
-    if (session.retryAt && session.retryAttempts > 0) return;
-    const failed = await prisma.conversationTurn.findFirst({
-      where: { sessionId, outcome: 'FAILED' }, orderBy: { seq: 'desc' }, select: { id: true },
-    });
-    // One refused before its first turn was laid down is known by its own id.
-    const turn = { sessionId, ownerId: session.ownerId, turnId: failed?.id ?? sessionId };
-    const key = session.retryAt ? derivedUuid('dingtalk-retrying', sessionId, turn.turnId) : turn.turnId;
+    const failure = await settledFailure(prisma, sessionId);
+    if (!failure) return;
+    const { session, turnId } = failure;
+    const turn = { sessionId, ownerId: session.ownerId, turnId };
+    const key = session.retryAt ? derivedUuid('dingtalk-retrying', sessionId, turnId) : turnId;
     const words = await dingtalkFailureWords(prisma, sessionId, session);
     await prisma.$executeRaw`
       INSERT INTO "dingtalk_outbox" ("id", "app_id", "session_id", "turn_id", "conversation_id", "staff_id", "text")

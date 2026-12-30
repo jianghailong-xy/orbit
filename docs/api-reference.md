@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 52 |
-| `user` | 719 |
+| `user` | 726 |
 | `admin` | 71 |
-| `runner` | 310 |
+| `runner` | 312 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1156** |
+| **Total** | **1165** |
 
 ## Public routes
 
@@ -379,6 +379,11 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/integrations/github/repos` | query `cursor`, `q` | `GithubController.repositories` |
 | `GET` | `/api/integrations/github/repos/:id/branches` | path `id`; query `q` | `GithubController.branches` |
 | `GET` | `/api/integrations/github/start` | query `return` | `GithubController.start` |
+| `GET` | `/api/landing-holds` | query `projectId`, `state` | `LandingHoldController.list` |
+| `POST` | `/api/landing-holds/:id/approve` | body `Object`; path `id` | `LandingHoldController.approve` |
+| `POST` | `/api/landing-holds/:id/decline` | path `id` | `LandingHoldController.decline` |
+| `POST` | `/api/landing-holds/:id/extend` | body `Object`; path `id` | `LandingHoldController.extend` |
+| `POST` | `/api/landing-holds/:id/release` | path `id` | `LandingHoldController.release` |
 | `POST` | `/api/link-previews` | body `LinkPreviewsDto` | `LinkPreviewsController.read` |
 | `GET` | `/api/managed-runner` | — | `ManagedRunnerController.status` |
 | `POST` | `/api/managed-runner/delete` | body `ManagedRunnerWriteDto` | `ManagedRunnerController.delete` |
@@ -453,6 +458,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/projects/:id/landings/:candidateId/cancel` | body `Object`; path `candidateId`, `id` | `LandingCandidateController.cancel` |
 | `POST` | `/api/projects/:id/landings/:candidateId/clear-injection` | path `candidateId`, `id` | `LandingCandidateController.clearInjection` |
 | `POST` | `/api/projects/:id/landings/:candidateId/decline` | body `Object`; path `candidateId`, `id` | `LandingCandidateController.decline` |
+| `POST` | `/api/projects/:id/landings/:candidateId/hold` | body `Object`; path `candidateId`, `id` | `LandingHoldController.start` |
+| `POST` | `/api/projects/:id/landings/:candidateId/hold/request` | path `candidateId`, `id` | `LandingHoldController.request` |
 | `POST` | `/api/projects/:id/landings/candidates` | body `Object`; path `id` | `LandingCandidateController.submit` |
 | `GET` | `/api/projects/:id/open-items` | path `id`; query `scope` | `ProjectsController.openItemsOf` |
 | `POST` | `/api/projects/:id/open-items/:itemId/accept` | path `id`, `itemId` | `ProjectsController.acceptOpenItem` |
@@ -1031,6 +1038,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/integration-jobs/:jobId/release` | body `Object`; path `jobId` | `RunnerApiController.integrationJobRelease` |
 | `POST` | `/api/runner/integration-jobs/:jobId/result` | body `Object`; path `jobId` | `RunnerApiController.integrationJobResult` |
 | `POST` | `/api/runner/integration-jobs/:jobId/sandbox` | body `Object`; path `jobId` | `RunnerApiController.integrationJobSandbox` |
+| `POST` | `/api/runner/landing-holds/:id/release` | path `id` | `RunnerLandingHoldsController.release` |
 | `GET` | `/api/runner/landings/:id` | path `id` | `RunnerSessionsController.getOwnTaskLanding` |
 | `POST` | `/api/runner/link-token` | body `Object` | `RunnerLinkTokenController.issue` |
 | `POST` | `/api/runner/link/welcome` | body `Object` | `RunnerLinkWelcomeController.welcome` |
@@ -1062,6 +1070,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/projects/:id/integration/observe` | body `ObserveIntegrationDto`; path `id` | `RunnerProjectsController.observeIntegration` |
 | `POST` | `/api/runner/projects/:id/landing-policy/propose-change` | body `ProposeLandingPolicyChangeDto`; path `id` | `RunnerProjectsController.proposeLandingPolicyChange` |
 | `GET` | `/api/runner/projects/:id/landings` | path `id`; query `candidateId`, `followLineage`, `state` | `RunnerProjectsController.getProjectLandings` |
+| `POST` | `/api/runner/projects/:id/landings/:candidateId/hold/request` | path `candidateId`, `id` | `RunnerLandingHoldsController.request` |
 | `POST` | `/api/runner/projects/:id/landings/:candidateId/policy-gate/amend` | body `Object`; path `candidateId`, `id` | `RunnerProjectsController.amendPolicyGatePlan` |
 | `POST` | `/api/runner/projects/:id/landings/:candidateId/policy-gate/plan` | body `Object`; path `candidateId`, `id` | `RunnerProjectsController.submitPolicyGatePlan` |
 | `POST` | `/api/runner/projects/:id/landings/:candidateId/policy-gate/verdict` | body `Object`; path `candidateId`, `id` | `RunnerProjectsController.recordPolicyGateVerdict` |

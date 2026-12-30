@@ -74,6 +74,7 @@ export * from './dingtalk';
 export * from './feishu';
 export * from './github';
 export * from './pull-request-landing';
+export * from './landing-hold';
 export * from './translation';
 export * from './help';
 export * from './clients';

@@ -5758,6 +5758,8 @@ model LandingHold {
   awaitingOwnerSince   DateTime? @map("awaiting_owner_since") @db.Timestamptz(3)
   endedAt              DateTime? @map("ended_at") @db.Timestamptz(3)
   freedAt              DateTime? @map("freed_at") @db.Timestamptz(3)
+  /// When whoever approved it was told how it ended (2531).
+  resultNotifiedAt     DateTime? @map("result_notified_at") @db.Timestamptz(3)
   /// The one waiting write let through now.
   turnKind             String?   @map("turn_kind")
   turnId               String?   @map("turn_id") @db.Uuid

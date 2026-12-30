@@ -150,6 +150,8 @@ test('the owner channel refuses a personal access token door by door and field b
   server = await startApiserver(url, jwtSecret, {
     ORBIT_WIKI: 'on', PROVIDER_SECRET_KEY: `owner-channel-secrets-${RUN}`,
     NODE_OPTIONS: `--require ${servicesOn}`, SPEC_BUILD_DIR: path.resolve(__dirname, '..'), SPEC_SERVICE_DEPLOYMENT: SERVICE_DEPLOYMENT,
+    // It would end the holds the doors below are knocked on with: no landing stands behind them.
+    ORBIT_DISABLE_LANDING_REAPER: '1',
   });
   const api = (method: string, path: string, bearer: string, body?: unknown): Promise<Reply> =>
     call(server!, method, `/api${path}`, bearer, body);
@@ -320,6 +322,17 @@ test('the owner channel refuses a personal access token door by door and field b
   const cardToDecline = await scheduleCard();
   const cardForASession = await scheduleCard();
   const cardState = async (id: string) => (await db.scheduleChangeRequest.findUniqueOrThrow({ where: { id } })).state;
+
+  /** A hold of a landing nothing runs for, on a branch of its own. */
+  const hold = async (state: 'REQUESTED' | 'HELD') => {
+    const [candidateId, now] = [nobody(), new Date()];
+    return (await db.landingHold.create({ data: {
+      ownerId: userId, repoKey: `https://git.invalid/${candidateId}`, branchRef: 'refs/heads/main', projectId: anyProject,
+      rootCandidateId: candidateId, candidateId, state, requestedAt: now,
+      requestFacts: { checkMinutes: 60, movesDuringChecks: 2, movesLast24Hours: 5, defaultLimitMinutes: 90, maxLimitMinutes: 180 },
+      ...(state === 'HELD' ? { approvedAt: now, approvedById: userId, limitMinutes: 90, takingAt: now, heldAt: now, expiresAt: new Date(now.getTime() + 90 * 60_000) } : {}),
+    } })).id;
+  };
 
   const doors: Door[] = [
     {
@@ -562,6 +575,29 @@ test('the owner channel refuses a personal access token door by door and field b
       path: `/projects/${anyProject}/landings/${nobody()}/cancel`,
       login: 404,
     },
+    // Hold main (docs/landing-hold-design.md §5). Holds are switched off in this server, so nothing starts; what a login's
+    // start and approval write is landing-hold-access.pg.spec.ts's.
+    {
+      route: 'POST /projects/:id/landings/:candidateId/hold',
+      path: `/projects/${anyProject}/landings/${nobody()}/hold`,
+      body: { limitMinutes: 60 },
+      login: 404,
+    },
+    {
+      route: 'POST /landing-holds/:id/approve',
+      path: `/landing-holds/${await hold('REQUESTED')}/approve`,
+      body: { limitMinutes: 60 },
+      login: 409,
+    },
+    ...(await Promise.all((['decline', 'extend', 'release'] as const).map(async (verb): Promise<Door> => {
+      const id = await hold(verb === 'decline' ? 'REQUESTED' : 'HELD');
+      return {
+        route: `POST /landing-holds/:id/${verb}`,
+        path: `/landing-holds/${id}/${verb}`,
+        login: 200,
+        observe: () => db.landingHold.findUniqueOrThrow({ where: { id } }),
+      };
+    }))),
     // The two doors that take work off the line without retrying it (§2.2 J-T8, J-T10). The ids
     // name nothing, so a login is answered not-found — the point held here is that the token is
     // refused before either door is reached.

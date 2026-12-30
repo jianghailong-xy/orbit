@@ -146,6 +146,7 @@ export const CHECK_ONLY_CLAUDE_DENIED_ORBIT_TOOLS: readonly string[] = [
   'mcp__orbit__file_upload', 'mcp__orbit__integration_abandon', 'mcp__orbit__integration_observe',
   'mcp__orbit__integration_request_promotion', 'mcp__orbit__integration_retry',
   'mcp__orbit__integration_skip_merge_check', 'mcp__orbit__landing_policy_propose_change',
+  'mcp__orbit__landing_hold_request', 'mcp__orbit__landing_hold_release',
   'mcp__orbit__landing_submit_candidate', 'mcp__orbit__merge_receipt', 'mcp__orbit__merge_receipts',
   'mcp__orbit__open_item_resolve', 'mcp__orbit__policy_gate_amend_plan',
   'mcp__orbit__policy_gate_record_verdict',

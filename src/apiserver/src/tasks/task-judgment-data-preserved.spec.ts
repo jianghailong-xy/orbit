@@ -4370,6 +4370,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2530 adds two nullable session columns without a default: the commit a queued merge puts in, and the branch a merge
       // with no target goes into. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
       '2530_session_merge_pinned_commit',
+      // 2531 adds `landing_hold.result_notified_at` and restates `project_coordinator_wake_event_chk` with
+      // `LANDING_HOLD_SUGGESTED` added and every other spelling kept. No row is written, and no task, preserved
+      // relation, trigger, function or DONE fence is named.
+      '2531_landing_hold_words',
       // 2532 adds nullable columns without a default to `session` (a merge waiting for a held branch) and one to
       // `project_landing_candidate`. No row is written, and no task, preserved relation, trigger, function or DONE fence is
       // named.

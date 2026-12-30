@@ -5,7 +5,7 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import type { PrismaService } from '../prisma/prisma.service';
 import { lockHoldInTx, nextInLine, writeUnderWay } from './landing-hold-line';
 import { ownerReviewHolderOf } from './landing-owner-review';
-import { branchName, landingRepositoryIdentity } from './project-criterion-landing';
+import { branchName, landingRepositoryIdentity, landingRepositoryIdentitySql, receiptTargetBranches } from './project-criterion-landing';
 
 /**
  * Hold main: one landing keeps its target branch to itself while it is checked
@@ -32,6 +32,8 @@ export const LANDING_HOLD_EXTENSION_MINUTES = 30;
 export const LANDING_HOLD_LOST_WRITE_MS = 2 * 60_000;
 /** How long a hold waits for the owner's approval of its landing. */
 export const LANDING_HOLD_OWNER_ANSWER_MS = 15 * 60_000;
+/** How long before its end a hold is announced. */
+export const LANDING_HOLD_REMINDER_MS = 15 * 60_000;
 
 /** Holds that keep the branch, or ask to: the ones that follow their candidate. */
 const LIVE_STATES = ['REQUESTED', 'TAKING', 'HELD'];
@@ -56,6 +58,10 @@ const END_BY_CANDIDATE_STATE: Record<string, HoldEnd> = {
 export interface LandingHoldRequestFacts {
   /** The estimated minutes of one round; null when none was ever measured. */
   checkMinutes: number | null;
+  /** Rounds of this chain that had to be checked again because the branch moved. */
+  movesDuringChecks: number;
+  /** How often Orbit moved the branch in the 24 hours before the request. */
+  movesLast24Hours: number;
   defaultLimitMinutes: number;
   maxLimitMinutes: number;
 }
@@ -88,16 +94,76 @@ export function limitMinutesFor(checkMinutes: number | null): number {
   return Math.min(LANDING_HOLD_MAX_LIMIT_MINUTES, Math.max(LIMIT_STEP_MINUTES, rounded));
 }
 
-/** The candidates before this one in its chain, itself first, oldest last. */
-async function chainOf(db: Prisma.TransactionClient, candidateId: string): Promise<string[]> {
-  const rows = await db.$queryRaw<Array<{ id: string }>>`
+/**
+ * The candidates before this one in its chain, itself first, oldest last. `startedOver` counts those that were checked
+ * again because the branch had moved; one carried onto the moved branch without a new check is not counted.
+ */
+async function chainOf(db: Prisma.TransactionClient, candidateId: string): Promise<{ ids: string[]; startedOver: number }> {
+  const rows = await db.$queryRaw<Array<{ id: string; startedOver: boolean }>>`
     WITH RECURSIVE chain AS (
-      SELECT "id", "catch_up_from_id", 0 AS "depth" FROM "project_landing_candidate" WHERE "id" = ${candidateId}::uuid
+      SELECT "id", "catch_up_from_id", "fast_carried", 0 AS "depth" FROM "project_landing_candidate" WHERE "id" = ${candidateId}::uuid
       UNION ALL
-      SELECT parent."id", parent."catch_up_from_id", chain."depth" + 1
+      SELECT parent."id", parent."catch_up_from_id", parent."fast_carried", chain."depth" + 1
         FROM "project_landing_candidate" parent JOIN chain ON parent."id" = chain."catch_up_from_id")
-    SELECT "id" FROM chain ORDER BY "depth"`;
-  return rows.map((row) => row.id);
+    SELECT "id", "catch_up_from_id" IS NOT NULL AND NOT "fast_carried" AS "startedOver" FROM chain ORDER BY "depth"`;
+  return { ids: rows.map((row) => row.id), startedOver: rows.filter((row) => row.startedOver).length };
+}
+
+/**
+ * How often Orbit moved this branch in the 24 hours before `now`: landings, and session merges with a receipt. A landing
+ * that left both counts once, by the commit the branch moved to. Moves made outside Orbit are not known here.
+ */
+async function movesLast24Hours(
+  db: Prisma.TransactionClient, line: { ownerId: string; repoKey: string; branchRef: string }, now: Date,
+): Promise<number> {
+  const refs = receiptTargetBranches(line.branchRef);
+  const since = new Date(now.getTime() - 24 * 60 * 60_000);
+  const identity = (column: string) => Prisma.raw(landingRepositoryIdentitySql(column));
+  const [{ moves }] = await db.$queryRaw<[{ moves: number }]>`
+    SELECT COUNT(*)::int AS "moves" FROM (
+      SELECT job."landed_sha" AS "sha"
+        FROM "project_integration_job" job
+        JOIN "project_codebase" codebase ON codebase."id" = job."codebase_id"
+       WHERE job."owner_id" = ${line.ownerId}::uuid
+         AND job."kind" IN ('LAND_CANDIDATE', 'LAND_PROMOTION')
+         AND job."state" = 'LANDED'
+         AND job."landed_sha" IS NOT NULL
+         AND job."target_ref" = ANY(${refs}::text[])
+         AND job."finished_at" > ${since}::timestamptz AND job."finished_at" <= ${now}::timestamptz
+         AND ${identity('codebase."canonical_repo_url"')} = ${line.repoKey}
+      UNION
+      SELECT receipt."target_sha_after"
+        FROM "session_merge_receipt" receipt
+        JOIN "session" s ON s."id" = receipt."session_id"
+        JOIN "workspace" w ON w."id" = s."workspace_id"
+       WHERE receipt."owner_id" = ${line.ownerId}::uuid
+         AND receipt."result" = 'MERGED'
+         AND receipt."target_branch" = ANY(${refs}::text[])
+         AND receipt."created_at" > (${since}::timestamptz AT TIME ZONE 'UTC') AND receipt."created_at" <= (${now}::timestamptz AT TIME ZONE 'UTC')
+         AND ${identity('w."repo_url"')} = ${line.repoKey}) moved`;
+  return moves;
+}
+
+/**
+ * Whether to suggest a hold to this landing's coordinator: its checks have started over twice because the branch moved,
+ * holds are switched on for the repository, and nobody has asked for one yet (docs/landing-hold-design.md R2).
+ */
+export async function holdSuggestionFor(
+  prisma: PrismaService, candidateId: string,
+): Promise<{ projectId: string; rootCandidateId: string; candidateId: string; upstreamRef: string; startedOver: number } | null> {
+  if (readLandingHoldSwitch().repoKeys.size === 0) return null;
+  const candidate = await prisma.projectLandingCandidate.findUnique({
+    where: { id: candidateId }, select: { projectId: true, codebaseId: true, upstreamRef: true },
+  });
+  if (!candidate) return null;
+  const codebase = await prisma.projectCodebase.findUnique({ where: { id: candidate.codebaseId }, select: { canonicalRepoUrl: true } });
+  const repoKey = landingRepositoryIdentity(codebase?.canonicalRepoUrl);
+  if (!repoKey || !landingHoldEnabled(repoKey)) return null;
+  const { ids, startedOver } = await chainOf(prisma, candidateId);
+  if (startedOver < 2) return null;
+  const rootCandidateId = ids[ids.length - 1]!;
+  const asked = await prisma.landingHold.findFirst({ where: { rootCandidateId }, select: { id: true } });
+  return asked ? null : { projectId: candidate.projectId, rootCandidateId, candidateId, upstreamRef: candidate.upstreamRef, startedOver };
 }
 
 const minutesBetween = (from: Date | null | undefined, to: Date | null | undefined): number =>
@@ -287,9 +353,11 @@ async function createRequestInTx(
   now: Date,
 ): Promise<LandingHold> {
   const chain = await chainOf(tx, target.id);
-  const checkMinutes = await roundMinutes(tx, { ...target, chain });
+  const checkMinutes = await roundMinutes(tx, { ...target, chain: chain.ids });
   const facts: LandingHoldRequestFacts = {
     checkMinutes: checkMinutes === null ? null : Math.round(checkMinutes),
+    movesDuringChecks: chain.startedOver,
+    movesLast24Hours: await movesLast24Hours(tx, target, now),
     defaultLimitMinutes: limitMinutesFor(checkMinutes),
     maxLimitMinutes: LANDING_HOLD_MAX_LIMIT_MINUTES,
   };
@@ -299,7 +367,7 @@ async function createRequestInTx(
       repoKey: target.repoKey,
       branchRef: target.branchRef,
       projectId: target.projectId,
-      rootCandidateId: chain[chain.length - 1]!,
+      rootCandidateId: chain.ids[chain.ids.length - 1]!,
       candidateId: target.id,
       state: 'REQUESTED',
       requestedAt: now,
@@ -461,11 +529,22 @@ export async function declineHold(prisma: PrismaService, input: { ownerId: strin
 }
 
 /** Give the branch back early. The landing goes on without it. Releasing one that has ended changes nothing. */
-export async function releaseHold(prisma: PrismaService, input: { ownerId: string; holdId: string; now?: Date }): Promise<LandingHold> {
+export async function releaseHold(prisma: PrismaService, input: {
+  ownerId: string;
+  holdId: string;
+  /** The person who releases it; absent for a session. Whoever approved the hold is not told of their own release. */
+  releasedById?: string;
+  now?: Date;
+}): Promise<LandingHold> {
   const now = input.now ?? new Date();
+  const { approvedById } = await readHold(prisma, input);
+  const theirOwn = input.releasedById !== undefined && input.releasedById === approvedById;
   await prisma.landingHold.updateMany({
     where: { id: input.holdId, ownerId: input.ownerId, state: { in: ['TAKING', 'HELD'] } },
-    data: { state: 'DRAINING', outcome: 'RELEASED', endedAt: now, awaitingOwnerSince: null },
+    data: {
+      state: 'DRAINING', outcome: 'RELEASED', endedAt: now, awaitingOwnerSince: null,
+      ...(theirOwn ? { resultNotifiedAt: now } : {}),
+    },
   });
   const hold = await readHold(prisma, input);
   if (hold.state === 'REQUESTED' || hold.state === 'CLOSED') throw outdated('This landing does not hold the branch.');
@@ -492,6 +571,36 @@ export async function extendHold(prisma: PrismaService, input: {
   const hold = await readHold(prisma, input);
   if (extended === 0) throw outdated('This landing does not hold the branch.');
   return hold;
+}
+
+// ── What people are told ─────────────────────────────────────────────────────────────────────────
+
+/**
+ * The holds that end within 15 minutes and have not been announced yet, each handed out once: whoever gets it announces
+ * it. An extension clears the mark, so the new end is announced too. A holder that has passed and is landing is left out,
+ * since its limit no longer cuts it off.
+ */
+export async function claimHoldReminders(prisma: PrismaService, now = new Date()): Promise<LandingHold[]> {
+  const claimed = await prisma.$queryRaw<Array<{ id: string }>>`
+    UPDATE "landing_hold" hold
+       SET "reminded_at" = ${now}::timestamptz
+     WHERE hold."state" = 'HELD' AND hold."reminded_at" IS NULL
+       AND hold."expires_at" > ${now}::timestamptz
+       AND hold."expires_at" <= ${new Date(now.getTime() + LANDING_HOLD_REMINDER_MS)}::timestamptz
+       AND NOT EXISTS (SELECT 1 FROM "project_landing_candidate" holder
+                        WHERE holder."id" = hold."candidate_id" AND holder."state" IN ('QUEUED_TO_LAND', 'LANDING'))
+    RETURNING hold."id"`;
+  return prisma.landingHold.findMany({ where: { id: { in: claimed.map(({ id }) => id) } } });
+}
+
+/** The holds that ended and whose approver has not been told how, each handed out once. */
+export async function claimHoldResults(prisma: PrismaService, now = new Date()): Promise<LandingHold[]> {
+  const claimed = await prisma.$queryRaw<Array<{ id: string }>>`
+    UPDATE "landing_hold"
+       SET "result_notified_at" = ${now}::timestamptz
+     WHERE "state" IN ('DRAINING', 'FREE') AND "result_notified_at" IS NULL AND "approved_by_id" IS NOT NULL
+    RETURNING "id"`;
+  return prisma.landingHold.findMany({ where: { id: { in: claimed.map(({ id }) => id) } } });
 }
 
 // ── The reaper ───────────────────────────────────────────────────────────────────────────────────

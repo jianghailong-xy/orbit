@@ -283,7 +283,9 @@ func TestProjectCLICapabilitiesAreAccurate(t *testing.T) {
 	// Agent-First Landing adds four: `landing-policy` and `landings` read the policy and the
 	// candidates, and `landing-propose` and `landing-submit` act as the coordinator session. The
 	// owner's own doors (the policy edit, a candidate's approve, decline and cancel) stay in the app.
-	if len(specs) != 19 {
+	// Two more are the hold: `landing-hold-request` asks the owner and `landing-hold-release` gives one back. Starting,
+	// approving and extending a hold stay in the app.
+	if len(specs) != 21 {
 		t.Fatalf("project capabilities = %#v", projectCLICapabilities)
 	}
 	spec, ok := specs["project_get"]

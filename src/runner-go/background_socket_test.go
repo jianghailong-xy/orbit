@@ -251,6 +251,57 @@ func TestBgJobCarriesItsOwnIdSoItsCardsOutliveTheTurn(t *testing.T) {
 	}
 }
 
+// A job has the session's browser, sandbox, preview and hosted services switches, as its claim says them and never as
+// the caller does. Without them `orbit browser`, `orbit sandbox expose` and `orbit service` were unknown commands
+// inside a job while the engine's own shell had them, so a job polling `orbit service get` for a state never saw one
+// and never woke its session.
+func TestBgJobCarriesTheSessionsSwitches(t *testing.T) {
+	for _, c := range []struct {
+		enabled bool
+		claimed string
+		want    string
+	}{{true, "off", "on"}, {false, "on", "off"}} {
+		t.Run(c.want, func(t *testing.T) {
+			svc, bg, stop := newTestBgJobService(t)
+			defer stop()
+			svc.job = &ClaimedSession{BrowserEnabled: c.enabled, SandboxEnabled: c.enabled, PreviewEnabled: c.enabled, ServicesEnabled: c.enabled}
+			socket := filepath.Join(shortSocketDir(t), "bg.sock")
+			stopService, err := startBgJobService(context.Background(), svc, socket, filepath.Join(t.TempDir(), "bg.token"))
+			if err != nil {
+				t.Fatalf("service did not start: %v", err)
+			}
+			defer stopService()
+
+			raw, err := bgSocketCall(socket, "test-token", "run", map[string]interface{}{
+				"command": `echo "SWITCHES=[$ORBIT_BROWSER $ORBIT_SANDBOX $ORBIT_PREVIEW $ORBIT_SERVICES]"`,
+				"kind":    bgKindJob,
+				"env":     map[string]interface{}{envBrowser: c.claimed, envSandbox: c.claimed, envPreview: c.claimed, envServices: c.claimed},
+			})
+			if err != nil {
+				t.Fatalf("run failed: %v", err)
+			}
+			var started bgJobStatus
+			if err := json.Unmarshal(raw, &started); err != nil {
+				t.Fatal(err)
+			}
+			deadline := time.Now().Add(10 * time.Second)
+			for time.Now().Before(deadline) {
+				if status, _ := bg.jobStatus(started.JobID); status.Status != bgStatusRunning {
+					break
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			out, err := os.ReadFile(started.OutputPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := "SWITCHES=[" + strings.Join([]string{c.want, c.want, c.want, c.want}, " ") + "]"; !strings.Contains(string(out), want) {
+				t.Fatalf("job environment = %q, want %s", strings.TrimSpace(string(out)), want)
+			}
+		})
+	}
+}
+
 // kind is required and has no default. Guessing it is how a six-hour build gets
 // treated as a restartable dev server, so the door refuses rather than assumes.
 func TestBgJobSocketRefusesAJobWithoutAKind(t *testing.T) {
