@@ -1076,10 +1076,33 @@ func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath strin
 	var ctxPing contextPinger
 	sawEvent := false
 	var attachErrMsg string
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
+	lines := readOpenCodeLines(scanner)
+	// A `background_wait` of this turn, until its last events are in too (openCodeWaitSettle).
+	var wait map[string]interface{}
+	var settled <-chan time.Time
+	lastStepClosed := false
+	for {
+		if wait != nil && (lastStepClosed || settled == nil) {
+			if openCodeTurnOverAtWait(ctx, running, wait, emit, &result) && untie() {
+				followed = true
+				server.follow(running, cmd, cancelProc, lines, &stderrWG, emit, job)
+				if result.Result == "" {
+					result.Result = result.Error
+				}
+				return openCodeExecOutcome{result: result, sawEvent: true}
+			}
+			wait = nil
+		}
+		var line string
+		open := true
+		select {
+		case line, open = <-lines:
+		case <-settled:
+			settled = nil
 			continue
+		}
+		if !open {
+			break
 		}
 		var event map[string]interface{}
 		if err := json.Unmarshal([]byte(line), &event); err != nil {
@@ -1099,14 +1122,11 @@ func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath strin
 			silence.Stop()
 			showStderr()
 		}
-		if running != nil && firstString(event, "type") == "background_wait" &&
-			openCodeTurnOverAtWait(ctx, running, event, emit, &result) && untie() {
-			followed = true
-			server.follow(running, cmd, cancelProc, scanner, &stderrWG, emit, job)
-			if result.Result == "" {
-				result.Result = result.Error
-			}
-			return openCodeExecOutcome{result: result, sawEvent: true}
+		switch eventType := firstString(event, "type"); {
+		case eventType == "background_wait" && running != nil:
+			wait, settled = event, time.After(openCodeWaitSettle)
+		case eventType == "step_start" || eventType == "step_finish":
+			lastStepClosed = openCodeLastStepClosed(event)
 		}
 		handleOpenCodeEvent(event, emit, &result)
 		ctxPing.ping(emit, result.ContextTokens, job)

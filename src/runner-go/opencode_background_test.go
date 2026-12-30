@@ -29,7 +29,7 @@ import (
 const openCodeLimitMessage = "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models."
 
 // openCodeTurnEndsWithin is how soon a turn has to be reported, counted from OpenCode's own end of it.
-const openCodeTurnEndsWithin = 5 * time.Second
+const openCodeTurnEndsWithin = 8 * time.Second
 
 func fakeBackgroundCommand(prompt string) string {
 	switch {
@@ -107,11 +107,26 @@ func runFakeOpenCodeBackground(serverURL, sessionID, prompt string) int {
 		part("step_start", map[string]interface{}{})
 		record(map[string]interface{}{"outcome": "failed", "error": failure})
 	} else {
-		reply("answer to " + prompt)
 		record(map[string]interface{}{"outcome": "succeeded"})
 	}
-	if command != "" {
+	wait := func() {
 		say("background_wait", map[string]interface{}{"jobs": []interface{}{map[string]interface{}{"id": "sh_1", "kind": "shell", "title": command}}})
+	}
+	// OpenCode 2.6.7 can say that it waits before it prints the turn's last reply.
+	early := !failed && strings.Contains(prompt, "serve")
+	if early {
+		part("step_start", map[string]interface{}{})
+		wait()
+		time.Sleep(300 * time.Millisecond)
+		part("text", map[string]interface{}{"text": "answer to " + prompt})
+		part("step_finish", map[string]interface{}{"reason": "stop"})
+	} else if !failed {
+		reply("answer to " + prompt)
+	}
+	if command != "" {
+		if !early {
+			wait()
+		}
 		<-shell
 		reply("woken after " + prompt)
 	}
@@ -331,10 +346,20 @@ func TestOpenCodeTurnThatAnsweredEndsWhileItsBackgroundShellRuns(t *testing.T) {
 			t.Fatal("the next turn ended the background shell")
 		}
 
-		// A Stop between turns ends what the turn left running, as it did while that held the turn open.
-		pid := s.shellPID()
+		// So is one that leaves a second shell beside the first.
+		first := s.shellPID()
+		if req = s.run("serve again"); req.Status != stSucceeded || req.Result != "answer to serve again" {
+			t.Fatalf("third turn = %s %q", req.Status, req.Result)
+		}
+		s.eventually(5*time.Second, "both background shells run on", func() bool {
+			return s.shellPID() != first && s.shellAlive() && processAlive(first)
+		})
+
+		// A Stop between turns ends what the turns left running, as it did while that held a turn open.
+		second := s.shellPID()
 		s.inbox <- RunInboxResponse{TurnID: "stop", Kind: "interrupt"}
-		waitForPIDDead(t, pid, "background shell after a Stop")
+		waitForPIDDead(t, first, "first background shell after a Stop")
+		waitForPIDDead(t, second, "second background shell after a Stop")
 	})
 }
 
@@ -390,7 +415,7 @@ func TestOpenCodeFollowerRepeatsNoTurnOrbitDelivered(t *testing.T) {
 		running := &openCodeRunningServer{}
 		running.follower.Store(f)
 		var got []string
-		f.read(running, bufio.NewScanner(strings.NewReader(turn(100, "delivered")+turn(200, "woken")+event(300, "error", `{}`))),
+		f.read(running, readOpenCodeLines(bufio.NewScanner(strings.NewReader(turn(100, "delivered")+turn(200, "woken")+event(300, "error", `{}`)))),
 			func(kind string, payload map[string]interface{}) {
 				switch kind {
 				case evAssistant:

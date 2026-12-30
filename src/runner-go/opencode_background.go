@@ -28,8 +28,14 @@ import (
 // (engineTurnEvent). The jobs are left alone. They belong to the private server and end with it, as an engine's own
 // background work does everywhere here: when the session ends, is stopped or its idle engine is recycled.
 
-// openCodeOutcomeTimeout bounds the loopback read of a turn's recorded outcome.
-const openCodeOutcomeTimeout = 5 * time.Second
+const (
+	// openCodeOutcomeTimeout bounds the loopback read of a turn's recorded outcome.
+	openCodeOutcomeTimeout = 5 * time.Second
+	// openCodeWaitSettle is how long the turn's last events may come after `background_wait`, which can overtake them
+	// (seen with 2.6.7: the wait before the final text). An answered turn ends as soon as its last step is closed; a
+	// failed one closes no step, so it ends this long after the wait.
+	openCodeWaitSettle = 2 * time.Second
+)
 
 // openCodeFollower is a `run` whose own turn is over, still waiting for background jobs.
 type openCodeFollower struct {
@@ -68,6 +74,25 @@ func openCodeTurnOverAtWait(ctx context.Context, running *openCodeRunningServer,
 		}
 	}
 	return true
+}
+
+// openCodeLastStepClosed reports whether event closes a model step that asked for no tool: the agent has stopped.
+func openCodeLastStepClosed(event map[string]interface{}) bool {
+	return firstString(event, "type") == "step_finish" && firstString(mapValue(event["part"]), "reason") != "tool-calls"
+}
+
+// readOpenCodeLines passes scanner's non-empty lines on, and closes at its end.
+func readOpenCodeLines(scanner *bufio.Scanner) <-chan string {
+	lines := make(chan string)
+	go func() {
+		defer close(lines)
+		for scanner.Scan() {
+			if line := strings.TrimSpace(scanner.Text()); line != "" {
+				lines <- line
+			}
+		}
+	}()
+	return lines
 }
 
 // openCodeRecordedOutcome is how the session's last execution ended: its newest `idle` message.
@@ -110,14 +135,14 @@ func openCodeRecordedOutcome(ctx context.Context, running *openCodeRunningServer
 
 // follow keeps cmd, whose turn has just ended, as running's follower. A follower waits for every later job too, so a
 // second one is not needed: its `run`, only a client of the server, is ended instead.
-func (s *openCodeSessionServer) follow(running *openCodeRunningServer, cmd *exec.Cmd, cancel context.CancelCauseFunc, scanner *bufio.Scanner, stderrWG *sync.WaitGroup, emit emitFn, job *ClaimedSession) {
+func (s *openCodeSessionServer) follow(running *openCodeRunningServer, cmd *exec.Cmd, cancel context.CancelCauseFunc, lines <-chan string, stderrWG *sync.WaitGroup, emit emitFn, job *ClaimedSession) {
 	f := &openCodeFollower{cancel: cancel, done: make(chan struct{})}
 	if !running.follower.CompareAndSwap(nil, f) {
 		cancel(nil)
 	}
 	go func() {
 		defer close(f.done)
-		f.read(running, scanner, emit, job)
+		f.read(running, lines, emit, job)
 		cancel(nil)
 		_ = waitSessionProcessTree(cmd)
 		stderrWG.Wait()
@@ -126,11 +151,11 @@ func (s *openCodeSessionServer) follow(running *openCodeRunningServer, cmd *exec
 }
 
 // read shows the turns OpenCode starts by itself between Orbit's, each closed by a turn_end.
-func (f *openCodeFollower) read(running *openCodeRunningServer, scanner *bufio.Scanner, emit emitFn, job *ClaimedSession) {
+func (f *openCodeFollower) read(running *openCodeRunningServer, lines <-chan string, emit emitFn, job *ClaimedSession) {
 	var turn *openCodeTurnResult
-	for scanner.Scan() {
+	for line := range lines {
 		var event map[string]interface{}
-		if json.Unmarshal([]byte(strings.TrimSpace(scanner.Text())), &event) != nil {
+		if json.Unmarshal([]byte(line), &event) != nil {
 			continue
 		}
 		if running.follower.Load() != f || int64(toFloat(event["timestamp"])) <= f.quietUntil.Load() {
@@ -146,9 +171,11 @@ func (f *openCodeFollower) read(running *openCodeRunningServer, scanner *bufio.S
 			turn = &openCodeTurnResult{Subtype: "success", RuntimeSessionID: firstString(event, "sessionID"), Model: job.Agent.Model}
 		}
 		handleOpenCodeEvent(event, emit, turn)
-		if eventType == "error" ||
-			eventType == "step_finish" && firstString(mapValue(event["part"]), "reason") != "tool-calls" ||
-			eventType == "background_wait" && openCodeTurnOverAtWait(context.Background(), running, event, emit, turn) {
+		if eventType == "background_wait" {
+			// Read for a failure, which nothing else reports; a reply's own last step ends its turn.
+			openCodeTurnOverAtWait(context.Background(), running, event, emit, turn)
+		}
+		if turn.Status == stFailed || openCodeLastStepClosed(event) {
 			emit(evTurnEnd, withContextWindow(map[string]interface{}{
 				"subtype":       turn.Subtype,
 				"numTurns":      max(turn.NumTurns, 1),
