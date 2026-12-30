@@ -252,7 +252,7 @@ export function startReadiness(
             : 'a main branch is a branch of a repository, and this project names none: its '
             + 'coordination workspace has no recorded remote',
       'Wait for the runner to detect origin, or set Repository URL in the coordination workspace '
-        + 'settings. For a project without a repository, suggest line MAIN with no merge check'
+        + 'settings; a folder that is not a git repository has none. For a project without a repository, suggest line MAIN with no merge check'
         + `${policyNamed ? ', no landingPolicy' : ''}${settings.upstreamRef ? ' and no upstreamRef' : ''}.`);
   }
 

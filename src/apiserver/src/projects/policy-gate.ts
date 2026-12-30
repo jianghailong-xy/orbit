@@ -227,14 +227,53 @@ export function extractWikiEntryPaths(entry: { anchors: unknown; fields: unknown
   return [...paths];
 }
 
-/** True when a candidate's changed file path matches a Wiki entry path (exact file or directory prefix). */
-export function wikiPathMatchesChangedPath(entryPath: string, changedPath: string): boolean {
-  const a = entryPath.trim().replace(/^\.?\//u, '').replace(/\/+$/u, '');
-  const b = changedPath.trim().replace(/^\.?\//u, '').replace(/\/+$/u, '');
-  if (!a || !b) return false;
-  if (a === b) return true;
-  if (b.startsWith(`${a}/`)) return true;
-  if (a.startsWith(`${b}/`)) return true;
+/** Same path spelling as the former pairwise matcher: trim, one leading `./` or `/`, trailing slashes. */
+function normalizePolicyGateMatchPath(path: string): string {
+  return path.trim().replace(/^\.?\//u, '').replace(/\/+$/u, '');
+}
+
+/** Every prefix of `path` that ends just before a `/`. */
+function policyGatePathAncestors(path: string): string[] {
+  const ancestors: string[] = [];
+  for (let i = 0; i < path.length; i += 1) {
+    if (path[i] === '/') ancestors.push(path.slice(0, i));
+  }
+  return ancestors;
+}
+
+/**
+ * Index the landing's changed paths once: the normalized files, and every parent directory of those
+ * files. An entry path then matches by lookup instead of by comparing with each changed path.
+ */
+function indexPolicyGateChangedPaths(normalizedChanged: readonly string[]): {
+  files: Set<string>;
+  dirs: Set<string>;
+} {
+  const files = new Set<string>();
+  const dirs = new Set<string>();
+  for (const changedPath of normalizedChanged) {
+    // `normalizedChanged` already trimmed and stripped one leading `./` or `/`; normalize again
+    // so trailing slashes drop the same way the pairwise matcher dropped them.
+    const file = normalizePolicyGateMatchPath(changedPath);
+    if (file.length === 0) continue;
+    files.add(file);
+    for (const dir of policyGatePathAncestors(file)) dirs.add(dir);
+  }
+  return { files, dirs };
+}
+
+/** True when `entryPath` is a changed file, a parent of one, or sits under a changed directory. */
+function wikiPathMatchesChangedIndex(
+  entryPath: string,
+  files: ReadonlySet<string>,
+  dirs: ReadonlySet<string>,
+): boolean {
+  const a = normalizePolicyGateMatchPath(entryPath);
+  if (a.length === 0) return false;
+  if (files.has(a) || dirs.has(a)) return true;
+  for (const dir of policyGatePathAncestors(a)) {
+    if (files.has(dir)) return true;
+  }
   return false;
 }
 
@@ -264,6 +303,7 @@ export function partitionPolicyGateWikiEntries(
   const normalizedChanged = [...new Set(
     changedPaths.map((p) => p.trim().replace(/^\.?\//u, '')).filter((p) => p.length > 0),
   )];
+  const { files: changedFiles, dirs: changedDirs } = indexPolicyGateChangedPaths(normalizedChanged);
   const trustedEntries: PolicyGateWikiEntry[] = [];
   const unverifiedAgentNotes: PolicyGateWikiEntry[] = [];
 
@@ -271,7 +311,7 @@ export function partitionPolicyGateWikiEntries(
     if (entry.status !== 'active' || entry.challenged || entry.unsupported) continue;
     const entryPaths = extractWikiEntryPaths(entry);
     const matchedPaths = entryPaths.filter((ep) =>
-      normalizedChanged.some((cp) => wikiPathMatchesChangedPath(ep, cp)));
+      wikiPathMatchesChangedIndex(ep, changedFiles, changedDirs));
     if (matchedPaths.length === 0) continue;
 
     const mapped: PolicyGateWikiEntry = {

@@ -392,7 +392,9 @@ import {
   type ChoiceSources,
   type ProviderChoice,
 } from '../lib/sessionProviderChoices';
+import { withFeedbackReference, type FeedbackAttachment } from '../lib/feedbackReference';
 import { addUserFeedbackSession, USER_FEEDBACK_KEY } from '../lib/help/userFeedback';
+import { FeedbackDraftCard, SessionFeedbackLine } from './help/FeedbackCard';
 import { clearKeyFixHandoff, readKeyFixHandoff, type KeyFixHandoff } from '../lib/keyFixPrompt';
 import { BackgroundShellsTray } from './BackgroundShellsTray';
 import { SessionCreatedTasksStrip } from './SessionCreatedTasksStrip';
@@ -1005,6 +1007,8 @@ interface ComposerSendVars {
   signedInEngine?: string;
   /** A new session in a team: who sees it, as the composer said at the press. */
   visibility?: Visibility;
+  /** A new session started from this report, which `content` ends in the reference of; `words` is the text without it. */
+  feedback?: FeedbackAttachment & { words: string };
 }
 
 /** Navigation state for opening a project's page from here: its "← Back" comes back to this
@@ -5647,10 +5651,8 @@ export function WorkspaceView({
   // A Fix with an agent message waiting while the New Session already holds a draft (docs/mocks/
   // provider-connect-fix-with-agent ④): offered above the composer rather than put over what was typed.
   const [pendingKeyFix, setPendingKeyFix] = useState<KeyFixHandoff | null>(null);
-  // A report handed over from Admin → User feedback: its screenshots staged (set below, where the composer's images are),
-  // and the report the session sent from this draft is recorded on.
-  const takeFeedback = useRef<(handoff: KeyFixHandoff) => void>(NOOP);
-  const draftFeedback = useRef<{ id: string; title: string } | null>(null);
+  // The report from Admin → User feedback the New Session draft carries (docs/mocks/guide-in-ask board 10).
+  const [draftFeedback, setDraftFeedback] = useState<FeedbackAttachment | null>(null);
 
   // Remember the open session as this workspace's last-viewed one, so returning to the workspace
   // (a workspace-switch away and back, or clicking it in the sidebar) restores it below.
@@ -7035,7 +7037,7 @@ export function WorkspaceView({
     }
     clearKeyFixHandoff();
     setText(handoff.text);
-    takeFeedback.current(handoff);
+    setDraftFeedback(handoff.feedback ?? null);
     setTimeout(() => taRef.current?.focus(), 0);
   }, [draftKey]);
 
@@ -8972,15 +8974,11 @@ export function WorkspaceView({
         navigate(`/sessions/${encodeId(routedToSessionId)}`);
         return;
       }
-      // Started from a user's report (Admin → User feedback), if the message is still about it: recorded there.
-      const report = draftFeedback.current;
-      if (created && report) {
-        draftFeedback.current = null;
-        if (vars.content.includes(report.title)) {
-          addUserFeedbackSession(report.id, id)
-            .then(() => qc.invalidateQueries({ queryKey: USER_FEEDBACK_KEY }))
-            .catch((error: Error) => message.error(t('sessions.consoleFeedbackLinkError'), error.message));
-        }
+      // Started from a user's report (Admin → User feedback): recorded there.
+      if (created && vars.feedback) {
+        addUserFeedbackSession(vars.feedback.id, id)
+          .then(() => qc.invalidateQueries({ queryKey: USER_FEEDBACK_KEY }))
+          .catch((error: Error) => message.error(t('sessions.consoleFeedbackLinkError'), error.message));
       }
       // For a freshly created session, prime its detail cache so the sidebar resolves
       // its workspace row synchronously. Otherwise activeWorkspaceId (TasksSidePanel) falls
@@ -10437,10 +10435,6 @@ export function WorkspaceView({
     !sameSessionSendBlocked &&
     (selected ? live || resumable : composing);
   const { addImage, stageRestored, removeImage } = useComposerImages(canAttach, selected?.id, setImages);
-  takeFeedback.current = ({ feedback, label }) => {
-    draftFeedback.current = feedback ? { id: feedback.id, title: label } : null;
-    if (feedback) stageRestored(feedback.images);
-  };
   // A send waits for every staged upload to finish (so all ids are known), and goes out
   // with whatever images are ready plus the text. Either text or an image is enough.
   const uploading = images.some((im) => im.status === 'uploading');
@@ -10589,7 +10583,18 @@ export function WorkspaceView({
   // with one it is on its way to that workspace's page.
   const sendFromComposer = (sent: ComposerSendVars): void => {
     if (machineDraft) return;
-    const vars = !selected && draftVisibility ? { ...sent, visibility: draftVisibility } : sent;
+    const vars: ComposerSendVars = {
+      ...sent,
+      ...(!selected && draftVisibility ? { visibility: draftVisibility } : {}),
+      ...(!selected && !sent.shell && !sent.held && draftFeedback
+        ? {
+            content: withFeedbackReference(sent.content, draftFeedback),
+            attachmentIds: draftFeedback.images.map((image) => image.id),
+            attachmentRefs: draftFeedback.images,
+            feedback: { ...draftFeedback, words: sent.content },
+          }
+        : {}),
+    };
     // A message leaves the box now and waits as its own bubble (lib/pendingSend): in the transcript of
     // a session that exists, or — a new session's first message — on the new-session page, keyed so
     // its Retry opens no second session. A `!cmd` settles into a Bash card rather than a bubble, so
@@ -10625,6 +10630,7 @@ export function WorkspaceView({
       setText('');
       setComposerRefs({});
       setImages([]);
+      setDraftFeedback(null);
       if (holds) setHeldForTrial({ key, connecting: false });
       else send.mutate(pendingVars);
       return;
@@ -10677,6 +10683,12 @@ export function WorkspaceView({
     pendingSendsRef.current.delete(key);
     setAcceptedUserTurns((current) => dropPendingSend(current, key));
     setDraftPending((turn) => (turn?.key === key ? null : turn));
+    if (vars.feedback) {
+      const { words, ...report } = vars.feedback;
+      setDraftFeedback(report);
+      restoreUndelivered?.(words, pendingAttachmentsOf({ ...vars, attachmentIds: [] }));
+      return;
+    }
     restoreUndelivered?.(vars.content, pendingAttachmentsOf(vars));
   };
   // The first message's bubble, as the one event of the conversation it opens.
@@ -10842,7 +10854,7 @@ export function WorkspaceView({
       }
       return;
     }
-    if (!c && readyImages.length === 0) return;
+    if (!c && readyImages.length === 0 && !(composing && draftFeedback)) return;
     pinToBottom();
     setHistIdx(-1);
     // `!cmd` runs a raw shell command on the runner (bypassing claude): on a live session,
@@ -10911,7 +10923,7 @@ export function WorkspaceView({
   const canSend = localSlashReady
     ? !send.isPending
     : // The main checkout's ask is a whole request on its own, so it sends with nothing typed.
-      (!!text.trim() || images.length > 0 || replyTo?.target.kind === 'mainCheckout') &&
+      (!!text.trim() || images.length > 0 || (composing && !!draftFeedback) || replyTo?.target.kind === 'mainCheckout') &&
       !send.isPending &&
       runnerTakesWork &&
       !(placement.machines.length > 1 && placement.refusal && !placement.override && !trialOffer) &&
@@ -15351,6 +15363,8 @@ export function WorkspaceView({
           )}
         </div>}
 
+        {!composing && selectedId && !selectedMissing && me.data?.role === 'ADMIN' && <SessionFeedbackLine sessionId={selectedId} />}
+
         {followOpen && selectedId && (
           <WatchEditorModal
             targets={[{ kind: 'SESSION', id: selectedId }]}
@@ -16281,7 +16295,7 @@ export function WorkspaceView({
               className="link-button"
               onClick={() => {
                 setText(pendingKeyFix.text);
-                takeFeedback.current(pendingKeyFix);
+                setDraftFeedback(pendingKeyFix.feedback ?? null);
                 setPendingKeyFix(null);
                 clearKeyFixHandoff();
                 taRef.current?.focus();
@@ -16344,6 +16358,7 @@ export function WorkspaceView({
           setHistDraft={setHistDraft}
           selectedId={selectedId ?? null}
           images={images}
+          attachmentsBefore={composing && draftFeedback && <FeedbackDraftCard report={draftFeedback} onRemove={() => setDraftFeedback(null)} />}
           readyImages={readyImages}
           addImage={addImage}
           removeImage={removeImage}

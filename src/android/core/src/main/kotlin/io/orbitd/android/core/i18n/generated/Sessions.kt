@@ -229,6 +229,7 @@ object Sessions {
     const val ownerRequestWikiMaintenanceOn = "sessions.ownerRequestWikiMaintenanceOn"
     const val ownerRequestWikiChangeSettings = "sessions.ownerRequestWikiChangeSettings"
     const val ownerRequestWikiNotHere = "sessions.ownerRequestWikiNotHere"
+    const val ownerRequestWikiNotThisWorkspace = "sessions.ownerRequestWikiNotThisWorkspace"
     const val ownerRequestCompleteTitle = "sessions.ownerRequestCompleteTitle"
     const val ownerRequestCompleteDescription = "sessions.ownerRequestCompleteDescription"
     const val ownerRequestCompleteConfirm = "sessions.ownerRequestCompleteConfirm"
@@ -2162,6 +2163,8 @@ object Sessions {
     const val consoleNewCoordinatorDetail = "sessions.consoleNewCoordinatorDetail"
     const val consoleKeepCoordinator = "sessions.consoleKeepCoordinator"
     const val consoleFeedbackLinkError = "sessions.consoleFeedbackLinkError"
+    const val consoleFeedbackFrom = "sessions.consoleFeedbackFrom"
+    const val consoleFeedbackRemove = "sessions.consoleFeedbackRemove"
     const val consoleFeedbackReady = "sessions.consoleFeedbackReady"
     const val consoleKeyFixReady = "sessions.consoleKeyFixReady"
     const val subagentChangedFiles = "sessions.subagentChangedFiles"
@@ -3460,6 +3463,7 @@ private fun putSessionsEn2(m: MutableMap<String, List<Node>>) {
     m["sessions.ownerRequestWikiMaintenanceOn"] = listOf(Node.Plural("runs", mapOf("one" to listOf(Node.Text("On · "), Node.Arg("runs"), Node.Text(" run a day · last "), Node.Arg("days"), Node.Text(" days")), "other" to listOf(Node.Text("On · "), Node.Arg("runs"), Node.Text(" runs a day · last "), Node.Arg("days"), Node.Text(" days")))))
     m["sessions.ownerRequestWikiChangeSettings"] = listOf(Node.Text("Change settings…"))
     m["sessions.ownerRequestWikiNotHere"] = listOf(Node.Text("Not for this repository"))
+    m["sessions.ownerRequestWikiNotThisWorkspace"] = listOf(Node.Text("Not for this workspace"))
     m["sessions.ownerRequestCompleteTitle"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("This session has a question waiting on you")), "other" to listOf(Node.Text("This session has "), Node.Arg("count"), Node.Text(" questions waiting on you")))))
     m["sessions.ownerRequestCompleteDescription"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Completing it withdraws the question unanswered, and the session goes ahead as if nobody answered.")), "other" to listOf(Node.Text("Completing it withdraws them unanswered, and the session goes ahead as if nobody answered.")))))
     m["sessions.ownerRequestCompleteConfirm"] = listOf(Node.Text("Complete and withdraw"))
@@ -3534,10 +3538,10 @@ private fun putSessionsEn2(m: MutableMap<String, List<Node>>) {
     m["sessions.listOptionsFor"] = listOf(Node.Text("Options for "), Node.Arg("name"))
     m["sessions.listCoordinator"] = listOf(Node.Text("Coordinator"))
     m["sessions.listProjectCoordinator"] = listOf(Node.Text("Project coordinator"))
-    m["sessions.listCoordinates"] = listOf(Node.Text("Coordinates "), Node.Arg("project"))
 }
 
 private fun putSessionsEn3(m: MutableMap<String, List<Node>>) {
+    m["sessions.listCoordinates"] = listOf(Node.Text("Coordinates "), Node.Arg("project"))
     m["sessions.listCoordinatesAProject"] = listOf(Node.Text("Coordinates a project"))
     m["sessions.listMoreActions"] = listOf(Node.Text("More actions"))
     m["sessions.listSelectWorkspace"] = listOf(Node.Text("Select a workspace"))
@@ -3637,10 +3641,10 @@ private fun putSessionsEn3(m: MutableMap<String, List<Node>>) {
     m["sessions.folderNewFolderTitle"] = listOf(Node.Text("New Folder"))
     m["sessions.folderNewFolderAppears"] = listOf(Node.Text("It appears at the top of this list."))
     m["sessions.folderNewFolderMovesInto"] = listOf(Node.Text("The session moves into it."))
-    m["sessions.folderNewFolderName"] = listOf(Node.Text("New folder name"))
 }
 
 private fun putSessionsEn4(m: MutableMap<String, List<Node>>) {
+    m["sessions.folderNewFolderName"] = listOf(Node.Text("New folder name"))
     m["sessions.folderDialogNew"] = listOf(Node.Text("New folder"))
     m["sessions.folderDialogOptions"] = listOf(Node.Text("Folder options"))
     m["sessions.folderDialogName"] = listOf(Node.Text("Folder name"))
@@ -3740,10 +3744,10 @@ private fun putSessionsEn4(m: MutableMap<String, List<Node>>) {
     m["sessions.displayRunning"] = listOf(Node.Text("Running"))
     m["sessions.displayIdle"] = listOf(Node.Text("Idle"))
     m["sessions.displaySandboxQueued"] = listOf(Node.Text("Sandbox waiting for room"))
-    m["sessions.displayRunnerStopped"] = listOf(Node.Text("Runner stopped"))
 }
 
 private fun putSessionsEn5(m: MutableMap<String, List<Node>>) {
+    m["sessions.displayRunnerStopped"] = listOf(Node.Text("Runner stopped"))
     m["sessions.displayRunnerStoppedLine"] = listOf(Node.Text("Runner stopped — resumes when it restarts"))
     m["sessions.displayFailed"] = listOf(Node.Text("Failed"))
     m["sessions.displayRetrying"] = listOf(Node.Text("Retrying"))
@@ -3843,10 +3847,10 @@ private fun putSessionsEn5(m: MutableMap<String, List<Node>>) {
     m["sessions.projectPauseRefused"] = listOf(Node.Text("Couldn't pause the project"))
     m["sessions.projectResumeRefused"] = listOf(Node.Text("Couldn't resume the project"))
     m["sessions.projectOnlyOwnerPause"] = listOf(Node.Text("Only the project's owner can pause it"))
-    m["sessions.projectOnlyOwnerResume"] = listOf(Node.Text("Only the project's owner can resume it"))
 }
 
 private fun putSessionsEn6(m: MutableMap<String, List<Node>>) {
+    m["sessions.projectOnlyOwnerResume"] = listOf(Node.Text("Only the project's owner can resume it"))
     m["sessions.projectNotStartedYet"] = listOf(Node.Text("The project hasn't started yet"))
     m["sessions.projectUndoDescription"] = listOf(Node.Text("Resume the project"))
     m["sessions.projectPageSubtitle"] = listOf(Node.Text("Project · "), Node.Arg("count"), Node.Text(" sessions"))
@@ -3946,10 +3950,10 @@ private fun putSessionsEn6(m: MutableMap<String, List<Node>>) {
     m["sessions.agyHooksTrustOpenFile"] = listOf(Node.Text("Open file"))
     m["sessions.agyHooksTrustHideFile"] = listOf(Node.Text("Hide file"))
     m["sessions.agyHooksTrustUseBypass"] = listOf(Node.Text("Use Bypass for this session"))
-    m["sessions.agyHooksTrustUseBypassThere"] = listOf(Node.Text("Use Bypass for that session"))
 }
 
 private fun putSessionsEn7(m: MutableMap<String, List<Node>>) {
+    m["sessions.agyHooksTrustUseBypassThere"] = listOf(Node.Text("Use Bypass for that session"))
     m["sessions.agyHooksTrustUseBypassHint"] = listOf(Node.Text("Bypass turns off permission checks for the whole session. Nothing is trusted."))
     m["sessions.agyHooksTrustBypassUnavailable"] = listOf(Node.Text("This runner runs as root, so its sessions can’t use Bypass."))
     m["sessions.agyHooksTrustFootnote"] = listOf(Node.Text("Trust stays while this file and the programs it runs are unchanged; any edit asks again. A trusted hook can block a tool call, never approve one: Orbit’s own permission checks still apply."))
@@ -4049,10 +4053,10 @@ private fun putSessionsEn7(m: MutableMap<String, List<Node>>) {
     m["sessions.approvalBlockerUnblock"] = listOf(Node.Text("Unblock “"), Node.Arg("project"), Node.Text("”?"))
     m["sessions.approvalBlockerUnblockThis"] = listOf(Node.Text("Unblock this blocker?"))
     m["sessions.approvalBlockerBadge"] = listOf(Node.Text("blocker"))
-    m["sessions.approvalSkipConfirm"] = listOf(Node.Text("⏭ Confirm: land "), Node.Arg("task"), Node.Text(" without the merge check?"))
 }
 
 private fun putSessionsEn8(m: MutableMap<String, List<Node>>) {
+    m["sessions.approvalSkipConfirm"] = listOf(Node.Text("⏭ Confirm: land "), Node.Arg("task"), Node.Text(" without the merge check?"))
     m["sessions.approvalSkipThisTask"] = listOf(Node.Text("this task"))
     m["sessions.approvalSkipTitle"] = listOf(Node.Text("Land without the check?"))
     m["sessions.approvalSkipTaskFallback"] = listOf(Node.Text("This task"))
@@ -4152,10 +4156,10 @@ private fun putSessionsEn8(m: MutableMap<String, List<Node>>) {
     m["sessions.approvalCoordinatorWithdrawn"] = listOf(Node.Text("Withdrawn"))
     m["sessions.approvalCoordinatorAnsweredByYou"] = listOf(Node.Text("Answered by you"))
     m["sessions.approvalCoordinatorWithdrawnByCoordinator"] = listOf(Node.Text("Withdrawn by the coordinator"))
-    m["sessions.approvalCoordinatorWithdrawnByYou"] = listOf(Node.Text("Withdrawn by you"))
 }
 
 private fun putSessionsEn9(m: MutableMap<String, List<Node>>) {
+    m["sessions.approvalCoordinatorWithdrawnByYou"] = listOf(Node.Text("Withdrawn by you"))
     m["sessions.approvalCoordinatorItWithdrew"] = listOf(Node.Text("The coordinator withdrew it"))
     m["sessions.approvalCoordinatorYouWithdrew"] = listOf(Node.Text("You withdrew it"))
     m["sessions.approvalCoordinatorYourNote"] = listOf(Node.Text("Your note"))
@@ -4255,10 +4259,10 @@ private fun putSessionsEn9(m: MutableMap<String, List<Node>>) {
     m["sessions.transcriptUpdateApiKey"] = listOf(Node.Text("Update the API key"))
     m["sessions.transcriptInstall"] = listOf(Node.Text("Install"))
     m["sessions.transcriptRetryResend"] = listOf(Node.Text("Retry — re-send my last message"))
-    m["sessions.transcriptAgyNeedsAuthTitle"] = listOf(Node.Text("Antigravity needs authentication"))
 }
 
 private fun putSessionsEn10(m: MutableMap<String, List<Node>>) {
+    m["sessions.transcriptAgyNeedsAuthTitle"] = listOf(Node.Text("Antigravity needs authentication"))
     m["sessions.transcriptAgyNotInstalledTitle"] = listOf(Node.Text("Antigravity CLI isn't installed on "), Node.Arg("machine"))
     m["sessions.transcriptAgyNeedsKeyDesc"] = listOf(Node.Text("Sign in with Google on this runner, or connect a Gemini API key on the Machines & models page."))
     m["sessions.transcriptAgyOldRunnerDesc"] = listOf(Node.Arg("machine"), Node.Text(" runs Orbit runner "), Node.Arg("version"), Node.Text("; Antigravity needs 0.1.209 or newer. The runner updates itself when no session is running on it, and this session starts then."))
@@ -4358,10 +4362,10 @@ private fun putSessionsEn10(m: MutableMap<String, List<Node>>) {
     m["sessions.transcriptOtherModel"] = listOf(Node.Text("Other model…"))
     m["sessions.transcriptOrWaitRetry"] = listOf(Node.Text("Or wait: retry on "), Node.Arg("model"), Node.Text(" when it resets"))
     m["sessions.transcriptOrWaitContinue"] = listOf(Node.Text("Or wait: continue on "), Node.Arg("model"), Node.Text(" when it resets"))
-    m["sessions.transcriptContinueWhenQuotaResets"] = listOf(Node.Text("Continue when the quota resets"))
 }
 
 private fun putSessionsEn11(m: MutableMap<String, List<Node>>) {
+    m["sessions.transcriptContinueWhenQuotaResets"] = listOf(Node.Text("Continue when the quota resets"))
     m["sessions.transcriptContinueUsuallyClears"] = listOf(Node.Text("Continue — this usually clears"))
     m["sessions.transcriptAutoRetryWhenQuotaResets"] = listOf(Node.Text("Auto-retry when the quota resets"))
     m["sessions.transcriptAutoRetryUsuallyClears"] = listOf(Node.Text("Auto-retry — this usually clears"))
@@ -4461,10 +4465,10 @@ private fun putSessionsEn11(m: MutableMap<String, List<Node>>) {
     m["sessions.approvalDiffNothingMoves"] = listOf(Node.Text("nothing moves"))
     m["sessions.approvalRecordAnswered"] = listOf(Node.Text("Answered by you · "), Node.Arg("time"))
     m["sessions.approvalRecordApproved"] = listOf(Node.Text("Approved by you · "), Node.Arg("time"))
-    m["sessions.approvalRecordKept"] = listOf(Node.Text("Kept planning · by you · "), Node.Arg("time"))
 }
 
 private fun putSessionsEn12(m: MutableMap<String, List<Node>>) {
+    m["sessions.approvalRecordKept"] = listOf(Node.Text("Kept planning · by you · "), Node.Arg("time"))
     m["sessions.approvalRecordDone"] = listOf(Node.Text("Confirmed done by you · "), Node.Arg("time"))
     m["sessions.approvalRecordConfirmed"] = listOf(Node.Text("Confirmed by you · "), Node.Arg("time"))
     m["sessions.approvalRecordStarted"] = listOf(Node.Text("Started by you · "), Node.Arg("time"))
@@ -4564,10 +4568,10 @@ private fun putSessionsEn12(m: MutableMap<String, List<Node>>) {
     m["sessions.approvalCreateGoal"] = listOf(Node.Text("Goal"))
     m["sessions.approvalCreateCriteriaNote"] = listOf(Node.Text("The criteria are confirmed when you start the project."))
     m["sessions.approvalDagDependencies"] = listOf(Node.Text("Dependencies"))
-    m["sessions.approvalNote"] = listOf(Node.Text("Note"))
 }
 
 private fun putSessionsEn13(m: MutableMap<String, List<Node>>) {
+    m["sessions.approvalNote"] = listOf(Node.Text("Note"))
     m["sessions.approvalQuestion"] = listOf(Node.Text("Question"))
     m["sessions.approvalProviderIsDefault"] = listOf(Node.Text("· default"))
     m["sessions.approvalEvidenceCriterion"] = listOf(Node.Text("Criterion"))
@@ -4667,10 +4671,10 @@ private fun putSessionsEn13(m: MutableMap<String, List<Node>>) {
     m["sessions.composerRefNothing"] = listOf(Node.Text("Nothing matches. Keep typing, or press Esc to write it as text."))
     m["sessions.composerRemoveImage"] = listOf(Node.Text("Remove image"))
     m["sessions.composerRemoveFile"] = listOf(Node.Text("Remove file"))
-    m["sessions.composerRemoveVideo"] = listOf(Node.Text("Remove video"))
 }
 
 private fun putSessionsEn14(m: MutableMap<String, List<Node>>) {
+    m["sessions.composerRemoveVideo"] = listOf(Node.Text("Remove video"))
     m["sessions.composerRemoveNamed"] = listOf(Node.Text("Remove "), Node.Arg("name"))
     m["sessions.composerPreviewImage"] = listOf(Node.Text("Preview image"))
     m["sessions.composerPreviewNamed"] = listOf(Node.Text("Preview "), Node.Arg("name"))
@@ -4770,10 +4774,10 @@ private fun putSessionsEn14(m: MutableMap<String, List<Node>>) {
     m["sessions.composerSwitchAccount"] = listOf(Node.Text("Switch account"))
     m["sessions.composerSwitchingTo"] = listOf(Node.Text("Switching to "), Node.Arg("account"))
     m["sessions.composerSwitchTo"] = listOf(Node.Text("Switch to "), Node.Arg("account"))
-    m["sessions.composerSignIn"] = listOf(Node.Text("Sign in"))
 }
 
 private fun putSessionsEn15(m: MutableMap<String, List<Node>>) {
+    m["sessions.composerSignIn"] = listOf(Node.Text("Sign in"))
     m["sessions.composerSignInTo"] = listOf(Node.Text("Sign in to "), Node.Arg("account"))
     m["sessions.composerSignedOut"] = listOf(Node.Text("Signed out"))
     m["sessions.composerResets"] = listOf(Node.Text(" · resets "), Node.Arg("time"))
@@ -4873,10 +4877,10 @@ private fun putSessionsEn15(m: MutableMap<String, List<Node>>) {
     m["sessions.consoleModeByWeb"] = listOf(Node.Text("by you, on the web"))
     m["sessions.consoleModeByIphone"] = listOf(Node.Text("by you, on iPhone"))
     m["sessions.consoleModeByMac"] = listOf(Node.Text("by you, on Mac"))
-    m["sessions.consoleModeByAndroid"] = listOf(Node.Text("by you, on Android"))
 }
 
 private fun putSessionsEn16(m: MutableMap<String, List<Node>>) {
+    m["sessions.consoleModeByAndroid"] = listOf(Node.Text("by you, on Android"))
     m["sessions.consoleModeByTerminal"] = listOf(Node.Text("by you, in the terminal"))
     m["sessions.consoleModeByFeishu"] = listOf(Node.Text("by you, in Feishu"))
     m["sessions.consoleModeBySession"] = listOf(Node.Text("by another session"))
@@ -4976,10 +4980,10 @@ private fun putSessionsEn16(m: MutableMap<String, List<Node>>) {
     m["sessions.messageRequestExpired"] = listOf(Node.Text("Closed: the deadline passed"))
     m["sessions.messageRequestUndelivered"] = listOf(Node.Text("Closed: never delivered"))
     m["sessions.messageReplyFrom"] = listOf(Node.Text("Reply from"))
-    m["sessions.messageOutcomeNoReply"] = listOf(Node.Text("No reply"))
 }
 
 private fun putSessionsEn17(m: MutableMap<String, List<Node>>) {
+    m["sessions.messageOutcomeNoReply"] = listOf(Node.Text("No reply"))
     m["sessions.messageOutcomeEnded"] = listOf(Node.Text("Session ended"))
     m["sessions.messageOutcomeExpired"] = listOf(Node.Text("Expired"))
     m["sessions.messageOutcomeUndelivered"] = listOf(Node.Text("Not delivered"))
@@ -5079,10 +5083,10 @@ private fun putSessionsEn17(m: MutableMap<String, List<Node>>) {
     m["sessions.transcriptJobStopTitle"] = listOf(Node.Text("Stop this job?"))
     m["sessions.transcriptJobQuiet"] = listOf(Node.Text("quiet "), Node.Arg("span"))
     m["sessions.transcriptJobNewOutput"] = listOf(Node.Text("new output"))
-    m["sessions.transcriptJobExit"] = listOf(Node.Text("exit "), Node.Arg("code"))
 }
 
 private fun putSessionsEn18(m: MutableMap<String, List<Node>>) {
+    m["sessions.transcriptJobExit"] = listOf(Node.Text("exit "), Node.Arg("code"))
     m["sessions.transcriptJobShowFull"] = listOf(Node.Text("Show full output"))
     m["sessions.transcriptJobStarted"] = listOf(Node.Text("started "), Node.Arg("time"))
     m["sessions.transcriptJobRan"] = listOf(Node.Text("ran "), Node.Arg("duration"))
@@ -5182,10 +5186,10 @@ private fun putSessionsEn18(m: MutableMap<String, List<Node>>) {
     m["sessions.approvalMergeBranch"] = listOf(Node.Text("Branch"))
     m["sessions.approvalMergeChecks"] = listOf(Node.Text("Checks"))
     m["sessions.approvalMergeCriteria"] = listOf(Node.Text("Criteria"))
-    m["sessions.approvalMergeLands"] = listOf(Node.Text("Lands"))
 }
 
 private fun putSessionsEn19(m: MutableMap<String, List<Node>>) {
+    m["sessions.approvalMergeLands"] = listOf(Node.Text("Lands"))
     m["sessions.approvalMergeLanded"] = listOf(Node.Text("Landed"))
     m["sessions.approvalMergeChanges"] = listOf(Node.Text("Changes"))
     m["sessions.approvalMergeStatus"] = listOf(Node.Text("Status"))
@@ -5285,10 +5289,10 @@ private fun putSessionsEn19(m: MutableMap<String, List<Node>>) {
     m["sessions.consoleSessionStatus"] = listOf(Node.Text("Session status"))
     m["sessions.consoleLoadingConversation"] = listOf(Node.Text("Loading conversation"))
     m["sessions.consolePickedComplete"] = listOf(Node.Text("Complete "), Node.Arg("count"))
-    m["sessions.consolePickedTrash"] = listOf(Node.Text("Move "), Node.Arg("count"), Node.Text(" to Trash"))
 }
 
 private fun putSessionsEn20(m: MutableMap<String, List<Node>>) {
+    m["sessions.consolePickedTrash"] = listOf(Node.Text("Move "), Node.Arg("count"), Node.Text(" to Trash"))
     m["sessions.consolePickedOpen"] = listOf(Node.Text("Move "), Node.Arg("count"), Node.Text(" to Open"))
     m["sessions.consolePickedDelete"] = listOf(Node.Text("Delete "), Node.Arg("count"), Node.Text(" Permanently…"))
     m["sessions.consolePickedFiled"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" session")), "other" to listOf(Node.Arg("count"), Node.Text(" sessions")))), Node.Text(" moved to “"), Node.Arg("folder"), Node.Text("”"))
@@ -5388,10 +5392,10 @@ private fun putSessionsEn20(m: MutableMap<String, List<Node>>) {
     m["sessions.consoleSpeedFailed"] = listOf(Node.Text("Couldn't change the speed"))
     m["sessions.consoleAccountFailed"] = listOf(Node.Text("Couldn't switch the account"))
     m["sessions.consolePickSlashCommand"] = listOf(Node.Text("Pick a slash command before sending"))
-    m["sessions.consoleUnknownCommand"] = listOf(Node.Text("/"), Node.Arg("command"), Node.Text(" isn't in this runner's catalog — sending anyway"))
 }
 
 private fun putSessionsEn21(m: MutableMap<String, List<Node>>) {
+    m["sessions.consoleUnknownCommand"] = listOf(Node.Text("/"), Node.Arg("command"), Node.Text(" isn't in this runner's catalog — sending anyway"))
     m["sessions.consoleNewCoordinatorFailed"] = listOf(Node.Text("Could not start a new coordinator"))
     m["sessions.consoleReplyingToClaude"] = listOf(Node.Text("Replying to Claude’s question"))
     m["sessions.consoleReplyingToClaudeAbout"] = listOf(Node.Text("Replying to Claude’s question: "), Node.Arg("question"))
@@ -5450,6 +5454,8 @@ private fun putSessionsEn21(m: MutableMap<String, List<Node>>) {
     m["sessions.consoleNewCoordinatorDetail"] = listOf(Node.Text("the current one is completed when you send. Pick what it runs on above, and say what it should pick up first"))
     m["sessions.consoleKeepCoordinator"] = listOf(Node.Text("Keep the current coordinator"))
     m["sessions.consoleFeedbackLinkError"] = listOf(Node.Text("Couldn’t add this session to the feedback"))
+    m["sessions.consoleFeedbackFrom"] = listOf(Node.Text("From feedback:"))
+    m["sessions.consoleFeedbackRemove"] = listOf(Node.Text("Remove the feedback"))
     m["sessions.consoleFeedbackReady"] = listOf(Node.Text("The feedback “"), Node.Arg("label"), Node.Text("” is ready to be the message."))
     m["sessions.consoleKeyFixReady"] = listOf(Node.Text("A message to fix “"), Node.Arg("label"), Node.Text("” is ready."))
     m["sessions.subagentChangedFiles"] = listOf(Node.Text("Changed files"))
@@ -5489,12 +5495,12 @@ private fun putSessionsEn21(m: MutableMap<String, List<Node>>) {
     m["sessions.transcriptPhotoSaveFailed"] = listOf(Node.Text("Couldn't Save Image"))
     m["sessions.transcriptPhotoDenied"] = listOf(Node.Text("Can't Save to Photos"))
     m["sessions.transcriptPhotoAllow"] = listOf(Node.Text("Allow Orbit to add photos in Settings."))
-    m["sessions.transcriptPhotoSettings"] = listOf(Node.Text("Open Settings"))
-    m["sessions.transcriptImageFit"] = listOf(Node.Text("Fit to window"))
-    m["sessions.transcriptImageActualSize"] = listOf(Node.Text("Actual size"))
 }
 
 private fun putSessionsEn22(m: MutableMap<String, List<Node>>) {
+    m["sessions.transcriptPhotoSettings"] = listOf(Node.Text("Open Settings"))
+    m["sessions.transcriptImageFit"] = listOf(Node.Text("Fit to window"))
+    m["sessions.transcriptImageActualSize"] = listOf(Node.Text("Actual size"))
     m["sessions.transcriptImageCopy"] = listOf(Node.Text("Copy Image"))
     m["sessions.transcriptImageOf"] = listOf(Node.Text("Image "), Node.Arg("index"), Node.Text(" of "), Node.Arg("count"))
     m["sessions.transcriptFileOpen"] = listOf(Node.Text("Open file"))
@@ -5592,12 +5598,12 @@ private fun putSessionsEn22(m: MutableMap<String, List<Node>>) {
     m["sessions.consoleHandoffPickModel"] = listOf(Node.Text("Pick a model…"))
     m["sessions.consoleHandoffFailedChoice"] = listOf(Node.Arg("label"), Node.Text(" (this one) · "), Node.Arg("reason"))
     m["sessions.consoleHandoffQuotaUsedUp"] = listOf(Node.Text("Quota used up"))
-    m["sessions.consoleHandoffRefused"] = listOf(Node.Text("Couldn't hand over"))
-    m["sessions.consoleHandoffRefusedReason"] = listOf(Node.Text("Couldn't hand over: "), Node.Arg("reason"))
-    m["sessions.consoleHandoffRefusedSentence"] = listOf(Node.Text("Couldn't hand over: "), Node.Arg("reason"), Node.Text("."))
 }
 
 private fun putSessionsEn23(m: MutableMap<String, List<Node>>) {
+    m["sessions.consoleHandoffRefused"] = listOf(Node.Text("Couldn't hand over"))
+    m["sessions.consoleHandoffRefusedReason"] = listOf(Node.Text("Couldn't hand over: "), Node.Arg("reason"))
+    m["sessions.consoleHandoffRefusedSentence"] = listOf(Node.Text("Couldn't hand over: "), Node.Arg("reason"), Node.Text("."))
     m["sessions.consoleHandoffNotWritten"] = listOf(Node.Text("The handoff note wasn't written: "), Node.Arg("reason"))
     m["sessions.consoleHandoffWhyTurnFailed"] = listOf(Node.Text("the turn failed."))
     m["sessions.consoleHandoffWhyTurnStopped"] = listOf(Node.Text("the turn was stopped."))
@@ -5695,12 +5701,12 @@ private fun putSessionsEn23(m: MutableMap<String, List<Node>>) {
     m["sessions.consoleMerged"] = listOf(Node.Text("✓ Merged"))
     m["sessions.consoleMergedArrow"] = listOf(Node.Text("✓ Merged → "), Node.Arg("target"))
     m["sessions.consoleMergeAlreadyIn"] = listOf(Node.Text("This branch is already in "), Node.Arg("target"))
-    m["sessions.consoleMergeIn"] = listOf(Node.Text("✓ In "), Node.Arg("target"))
-    m["sessions.consoleMergePrOpen"] = listOf(Node.Text("Pull request open"))
-    m["sessions.consoleMergeConflictWith"] = listOf(Node.Text("Merge conflict with "), Node.Arg("target"))
 }
 
 private fun putSessionsEn24(m: MutableMap<String, List<Node>>) {
+    m["sessions.consoleMergeIn"] = listOf(Node.Text("✓ In "), Node.Arg("target"))
+    m["sessions.consoleMergePrOpen"] = listOf(Node.Text("Pull request open"))
+    m["sessions.consoleMergeConflictWith"] = listOf(Node.Text("Merge conflict with "), Node.Arg("target"))
     m["sessions.consoleMergeConflictAborted"] = listOf(Node.Text("The merge was aborted and nothing changed."))
     m["sessions.consoleMergeConflictUse"] = listOf(Node.Text("Use "), Node.Tag(0, listOf(Node.Arg("action"))), Node.Text(", or resolve it by hand:"))
     m["sessions.consoleMergeConflictByHand"] = listOf(Node.Text("Resolve it by hand:"))
@@ -5798,12 +5804,12 @@ private fun putSessionsEn24(m: MutableMap<String, List<Node>>) {
     m["sessions.transcriptFindSearching"] = listOf(Node.Text("Searching…"))
     m["sessions.transcriptFindNewestFirst"] = listOf(Node.Text("Newest first"))
     m["sessions.transcriptFindOlder"] = listOf(Node.Text("older history"))
-    m["sessions.transcriptFindPrevious"] = listOf(Node.Text("Previous match"))
-    m["sessions.transcriptFindNext"] = listOf(Node.Text("Next match"))
-    m["sessions.transcriptFindClose"] = listOf(Node.Text("Close find"))
 }
 
 private fun putSessionsEn25(m: MutableMap<String, List<Node>>) {
+    m["sessions.transcriptFindPrevious"] = listOf(Node.Text("Previous match"))
+    m["sessions.transcriptFindNext"] = listOf(Node.Text("Next match"))
+    m["sessions.transcriptFindClose"] = listOf(Node.Text("Close find"))
     m["sessions.transcriptFindClear"] = listOf(Node.Text("Clear search"))
     m["sessions.transcriptFindEdit"] = listOf(Node.Text("Edit search"))
     m["sessions.transcriptFindHint"] = listOf(Node.Text("Search messages, tool calls, and thinking across the entire session."))
@@ -5901,12 +5907,12 @@ private fun putSessionsEn25(m: MutableMap<String, List<Node>>) {
     m["sessions.composerWindowAnnual"] = listOf(Node.Text("Annual"))
     m["sessions.composerWindowUsage"] = listOf(Node.Text("Usage"))
     m["sessions.composerWindowSecondary"] = listOf(Node.Text("Secondary usage"))
-    m["sessions.pickerModeUnconfirmed"] = listOf(Node.Text("Mode unconfirmed"))
-    m["sessions.pickerModeScheduled"] = listOf(Node.Text("Scheduled runs always use Auto."))
-    m["sessions.pickerModeRootAsked"] = listOf(Node.Text("You asked for Bypass, which can’t run on a root runner."))
 }
 
 private fun putSessionsEn26(m: MutableMap<String, List<Node>>) {
+    m["sessions.pickerModeUnconfirmed"] = listOf(Node.Text("Mode unconfirmed"))
+    m["sessions.pickerModeScheduled"] = listOf(Node.Text("Scheduled runs always use Auto."))
+    m["sessions.pickerModeRootAsked"] = listOf(Node.Text("You asked for Bypass, which can’t run on a root runner."))
     m["sessions.pickerModePickAuto"] = listOf(Node.Text("Claude started below the Auto you asked for. Pick Auto to switch it."))
     m["sessions.pickerModeSwitchingTo"] = listOf(Node.Arg("from"), Node.Text(", switching to "), Node.Arg("to"))
     m["sessions.consoleModeChangedTo"] = listOf(Node.Text("Mode changed to "), Node.Tag(0, listOf(Node.Arg("mode"))))
@@ -6004,12 +6010,12 @@ private fun putSessionsEn26(m: MutableMap<String, List<Node>>) {
     m["sessions.composerResetExpires"] = listOf(Node.Text("Expires "), Node.Arg("date"))
     m["sessions.composerResetNeverExpiresListed"] = listOf(Node.Text("Listed credits don't expire · partial list"))
     m["sessions.composerResetNeverExpires"] = listOf(Node.Text("Doesn't expire"))
-    m["sessions.composerResetDatePattern"] = listOf(Node.Text("MMM d, h:mm a"))
-    m["sessions.composerResetUpdatedAhead"] = listOf(Node.Text("Updated at a time ahead of this device's clock"))
-    m["sessions.composerResetOutOfDate"] = listOf(Node.Arg("updated"), Node.Text(" · out of date"))
 }
 
 private fun putSessionsEn27(m: MutableMap<String, List<Node>>) {
+    m["sessions.composerResetDatePattern"] = listOf(Node.Text("MMM d, h:mm a"))
+    m["sessions.composerResetUpdatedAhead"] = listOf(Node.Text("Updated at a time ahead of this device's clock"))
+    m["sessions.composerResetOutOfDate"] = listOf(Node.Arg("updated"), Node.Text(" · out of date"))
     m["sessions.composerResetNotOwnSignIn"] = listOf(Node.Text("This workspace doesn't run on the runner's own Codex sign-in."))
     m["sessions.composerResetInProgress"] = listOf(Node.Text("A reset is already in progress for this Codex account."))
     m["sessions.composerResetRunnerOffline"] = listOf(Node.Text("The runner is offline."))
@@ -6107,12 +6113,12 @@ private fun putSessionsEn27(m: MutableMap<String, List<Node>>) {
     m["sessions.composerReplyKept"] = listOf(Node.Text("Keeping it: "), Node.Arg("title"))
     m["sessions.composerReplyLoginsKept"] = listOf(Node.Text("Keeping the saved logins: "), Node.Arg("title"))
     m["sessions.composerReplyAsItIs"] = listOf(Node.Text("Leaving it as it is: "), Node.Arg("title"))
-    m["sessions.composerReplyNotCreated"] = listOf(Node.Text("Not creating: "), Node.Arg("title"))
-    m["sessions.consoleMoreSettingsTitle"] = listOf(Node.Text("Session Settings"))
-    m["sessions.consoleMoreLinkOffTitle"] = listOf(Node.Text("Turn off the public link?"))
 }
 
 private fun putSessionsEn28(m: MutableMap<String, List<Node>>) {
+    m["sessions.composerReplyNotCreated"] = listOf(Node.Text("Not creating: "), Node.Arg("title"))
+    m["sessions.consoleMoreSettingsTitle"] = listOf(Node.Text("Session Settings"))
+    m["sessions.consoleMoreLinkOffTitle"] = listOf(Node.Text("Turn off the public link?"))
     m["sessions.consoleMoreLinkOffBody"] = listOf(Node.Text("The link stops working at once. Turning it on again makes a new link."))
     m["sessions.consoleMoreLinkOffAction"] = listOf(Node.Text("Turn Off"))
     m["sessions.consoleMoreCopyIdClick"] = listOf(Node.Text("Right-click an ID to copy it."))
@@ -6210,12 +6216,12 @@ private fun putSessionsEn28(m: MutableMap<String, List<Node>>) {
     m["sessions.deliveryLineSettledUnmerged"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Settled with work not on main: "), Node.Arg("count"), Node.Text(" commit")), "other" to listOf(Node.Text("Settled with work not on main: "), Node.Arg("count"), Node.Text(" commits")))))
     m["sessions.deliveryLineMerged"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Merged into main: "), Node.Arg("count"), Node.Text(" task")), "other" to listOf(Node.Text("Merged into main: "), Node.Arg("count"), Node.Text(" tasks")))))
     m["sessions.deliveryLineLandingWorkReady"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Staged work ready to land: "), Node.Arg("count"), Node.Text(" task")), "other" to listOf(Node.Text("Staged work ready to land: "), Node.Arg("count"), Node.Text(" tasks")))))
-    m["sessions.deliveryLineLandingCandidateDeclined"] = listOf(Node.Text("Landing candidate declined"))
-    m["sessions.deliveryLineCriteriaApproved"] = listOf(Node.Text("Criteria proposal approved"))
-    m["sessions.deliveryLineCriteriaRejected"] = listOf(Node.Text("Criteria proposal rejected"))
 }
 
 private fun putSessionsEn29(m: MutableMap<String, List<Node>>) {
+    m["sessions.deliveryLineLandingCandidateDeclined"] = listOf(Node.Text("Landing candidate declined"))
+    m["sessions.deliveryLineCriteriaApproved"] = listOf(Node.Text("Criteria proposal approved"))
+    m["sessions.deliveryLineCriteriaRejected"] = listOf(Node.Text("Criteria proposal rejected"))
     m["sessions.deliveryLineNobodyHasThis"] = listOf(Node.Text("Nobody has this: "), Node.Arg("task"))
     m["sessions.deliveryLineEvidenceUndecided"] = listOf(Node.Text("Evidence still undecided: "), Node.Arg("task"))
     m["sessions.deliveryLineSentToSession"] = listOf(Node.Text("Sent to this session · "), Node.Arg("time"))
@@ -6313,12 +6319,12 @@ private fun putSessionsEn29(m: MutableMap<String, List<Node>>) {
     m["sessions.mentionQueued"] = listOf(Node.Text("queued"))
     m["sessions.mentionDelivered"] = listOf(Node.Text("delivered"))
     m["sessions.mentionBlocked"] = listOf(Node.Text("not delivered yet"))
-    m["sessions.mentionDead"] = listOf(Node.Text("not delivered"))
-    m["sessions.mentionNotTracked"] = listOf(Node.Text("delivery not tracked"))
-    m["sessions.mentionNotTrackedTooltip"] = listOf(Node.Text("This comment predates mention delivery tracking, so whether these agents received it was never recorded."))
 }
 
 private fun putSessionsEn30(m: MutableMap<String, List<Node>>) {
+    m["sessions.mentionDead"] = listOf(Node.Text("not delivered"))
+    m["sessions.mentionNotTracked"] = listOf(Node.Text("delivery not tracked"))
+    m["sessions.mentionNotTrackedTooltip"] = listOf(Node.Text("This comment predates mention delivery tracking, so whether these agents received it was never recorded."))
     m["sessions.openItemHeader"] = listOf(Node.Text("Exception item"))
     m["sessions.openItemKindConflict"] = listOf(Node.Text("Merge conflict"))
     m["sessions.openItemKindCheckFailed"] = listOf(Node.Text("Check failed"))
@@ -6416,12 +6422,12 @@ private fun putSessionsEn30(m: MutableMap<String, List<Node>>) {
     m["sessions.repliedToHeading"] = listOf(Node.Text("Replying to"))
     m["sessions.openItemKindCheckUnavailable"] = listOf(Node.Text("The check could not run"))
     m["sessions.openItemHowLostCheckout"] = listOf(Node.Text("Its checkout was not ready in time, so the engine never started and the attempt was taken back"))
-    m["sessions.projectLeadCheckUnavailable"] = listOf(Node.Text("Handling an unavailable check"))
-    m["sessions.failureMarkOrbitError"] = listOf(Node.Text("Orbit error"))
-    m["sessions.failureMarkLimitReached"] = listOf(Node.Text("Limit reached"))
 }
 
 private fun putSessionsEn31(m: MutableMap<String, List<Node>>) {
+    m["sessions.projectLeadCheckUnavailable"] = listOf(Node.Text("Handling an unavailable check"))
+    m["sessions.failureMarkOrbitError"] = listOf(Node.Text("Orbit error"))
+    m["sessions.failureMarkLimitReached"] = listOf(Node.Text("Limit reached"))
     m["sessions.failureMarkProviderUnavailable"] = listOf(Node.Text("Provider unavailable"))
     m["sessions.failureMarkSignInNeeded"] = listOf(Node.Text("Sign-in needed"))
     m["sessions.failureMarkSetupNeeded"] = listOf(Node.Text("Setup needed"))
@@ -6519,12 +6525,12 @@ private fun putSessionsEn31(m: MutableMap<String, List<Node>>) {
     m["sessions.timelineMarkerKindAcceptance"] = listOf(Node.Text("Acceptance"))
     m["sessions.timelineMarkerKindOwnerDecision"] = listOf(Node.Text("Owner decision"))
     m["sessions.timelineMarkerKindReviewerReturn"] = listOf(Node.Text("Reviewer return"))
-    m["sessions.timelineMarkerKindMergeReceipt"] = listOf(Node.Text("Merge receipt"))
-    m["sessions.timelineMarkerKindMergeBlocked"] = listOf(Node.Text("Merge blocked"))
-    m["sessions.timelineMarkerKindProjectDone"] = listOf(Node.Text("Project done"))
 }
 
 private fun putSessionsEn32(m: MutableMap<String, List<Node>>) {
+    m["sessions.timelineMarkerKindMergeReceipt"] = listOf(Node.Text("Merge receipt"))
+    m["sessions.timelineMarkerKindMergeBlocked"] = listOf(Node.Text("Merge blocked"))
+    m["sessions.timelineMarkerKindProjectDone"] = listOf(Node.Text("Project done"))
     m["sessions.timelineMarkerKindException"] = listOf(Node.Text("Exception"))
     m["sessions.timelineMarkerKindOwnerRequest"] = listOf(Node.Text("Owner request"))
     m["sessions.timelineMarkerKindCrossing"] = listOf(Node.Text("Cross-project handoff"))
@@ -6549,7 +6555,7 @@ private fun putSessionsEn32(m: MutableMap<String, List<Node>>) {
     m["sessions.transcriptEarlierWaiting"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Earlier · still waiting on you")), "other" to listOf(Node.Text("Earlier · "), Node.Arg("count"), Node.Text(" still waiting on you")))))
 }
 
-internal val sessionsEn: Map<String, List<Node>> = buildMap(3222) {
+internal val sessionsEn: Map<String, List<Node>> = buildMap(3225) {
     putSessionsEn0(this)
     putSessionsEn1(this)
     putSessionsEn2(this)
@@ -6817,6 +6823,7 @@ private fun putSessionsZhHans2(m: MutableMap<String, List<Node>>) {
     m["sessions.ownerRequestWikiMaintenanceOn"] = listOf(Node.Plural("runs", mapOf("one" to listOf(Node.Text("已开启 · 每天 "), Node.Arg("runs"), Node.Text(" 次 · 最近 "), Node.Arg("days"), Node.Text(" 天")), "other" to listOf(Node.Text("已开启 · 每天 "), Node.Arg("runs"), Node.Text(" 次 · 最近 "), Node.Arg("days"), Node.Text(" 天")))))
     m["sessions.ownerRequestWikiChangeSettings"] = listOf(Node.Text("更改设置…"))
     m["sessions.ownerRequestWikiNotHere"] = listOf(Node.Text("不为此仓库创建"))
+    m["sessions.ownerRequestWikiNotThisWorkspace"] = listOf(Node.Text("不为此工作区创建"))
     m["sessions.ownerRequestCompleteTitle"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此会话有一个问题等待你处理")), "other" to listOf(Node.Text("此会话有 "), Node.Arg("count"), Node.Text(" 个问题等待你处理")))))
     m["sessions.ownerRequestCompleteDescription"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("完成会话会撤回该未回答的问题，会话将按无人回答继续。")), "other" to listOf(Node.Text("完成会话会撤回这些未回答的问题，会话将按无人回答继续。")))))
     m["sessions.ownerRequestCompleteConfirm"] = listOf(Node.Text("完成并撤回"))
@@ -6891,10 +6898,10 @@ private fun putSessionsZhHans2(m: MutableMap<String, List<Node>>) {
     m["sessions.listOptionsFor"] = listOf(Node.Arg("name"), Node.Text("的选项"))
     m["sessions.listCoordinator"] = listOf(Node.Text("协调者"))
     m["sessions.listProjectCoordinator"] = listOf(Node.Text("项目协调者"))
-    m["sessions.listCoordinates"] = listOf(Node.Text("协调 "), Node.Arg("project"))
 }
 
 private fun putSessionsZhHans3(m: MutableMap<String, List<Node>>) {
+    m["sessions.listCoordinates"] = listOf(Node.Text("协调 "), Node.Arg("project"))
     m["sessions.listCoordinatesAProject"] = listOf(Node.Text("协调一个项目"))
     m["sessions.listMoreActions"] = listOf(Node.Text("更多操作"))
     m["sessions.listSelectWorkspace"] = listOf(Node.Text("选择一个工作区"))
@@ -6994,10 +7001,10 @@ private fun putSessionsZhHans3(m: MutableMap<String, List<Node>>) {
     m["sessions.folderNewFolderTitle"] = listOf(Node.Text("新建文件夹"))
     m["sessions.folderNewFolderAppears"] = listOf(Node.Text("它会显示在此列表顶部。"))
     m["sessions.folderNewFolderMovesInto"] = listOf(Node.Text("会话会移入其中。"))
-    m["sessions.folderNewFolderName"] = listOf(Node.Text("新文件夹名称"))
 }
 
 private fun putSessionsZhHans4(m: MutableMap<String, List<Node>>) {
+    m["sessions.folderNewFolderName"] = listOf(Node.Text("新文件夹名称"))
     m["sessions.folderDialogNew"] = listOf(Node.Text("新建文件夹"))
     m["sessions.folderDialogOptions"] = listOf(Node.Text("文件夹选项"))
     m["sessions.folderDialogName"] = listOf(Node.Text("文件夹名称"))
@@ -7097,10 +7104,10 @@ private fun putSessionsZhHans4(m: MutableMap<String, List<Node>>) {
     m["sessions.displayRunning"] = listOf(Node.Text("运行中"))
     m["sessions.displayIdle"] = listOf(Node.Text("空闲"))
     m["sessions.displaySandboxQueued"] = listOf(Node.Text("沙盒正在等待空位"))
-    m["sessions.displayRunnerStopped"] = listOf(Node.Text("运行器已停止"))
 }
 
 private fun putSessionsZhHans5(m: MutableMap<String, List<Node>>) {
+    m["sessions.displayRunnerStopped"] = listOf(Node.Text("运行器已停止"))
     m["sessions.displayRunnerStoppedLine"] = listOf(Node.Text("运行器已停止，重启后继续"))
     m["sessions.displayFailed"] = listOf(Node.Text("失败"))
     m["sessions.displayRetrying"] = listOf(Node.Text("正在重试"))
@@ -7200,10 +7207,10 @@ private fun putSessionsZhHans5(m: MutableMap<String, List<Node>>) {
     m["sessions.projectPauseRefused"] = listOf(Node.Text("无法暂停该项目"))
     m["sessions.projectResumeRefused"] = listOf(Node.Text("无法继续该项目"))
     m["sessions.projectOnlyOwnerPause"] = listOf(Node.Text("只有项目所有者可以暂停"))
-    m["sessions.projectOnlyOwnerResume"] = listOf(Node.Text("只有项目所有者可以继续"))
 }
 
 private fun putSessionsZhHans6(m: MutableMap<String, List<Node>>) {
+    m["sessions.projectOnlyOwnerResume"] = listOf(Node.Text("只有项目所有者可以继续"))
     m["sessions.projectNotStartedYet"] = listOf(Node.Text("项目尚未开始"))
     m["sessions.projectUndoDescription"] = listOf(Node.Text("继续项目"))
     m["sessions.projectPageSubtitle"] = listOf(Node.Text("项目 · "), Node.Arg("count"), Node.Text(" 个会话"))
@@ -7303,10 +7310,10 @@ private fun putSessionsZhHans6(m: MutableMap<String, List<Node>>) {
     m["sessions.agyHooksTrustOpenFile"] = listOf(Node.Text("打开文件"))
     m["sessions.agyHooksTrustHideFile"] = listOf(Node.Text("收起文件"))
     m["sessions.agyHooksTrustUseBypass"] = listOf(Node.Text("为此会话使用 Bypass"))
-    m["sessions.agyHooksTrustUseBypassThere"] = listOf(Node.Text("为该会话使用 Bypass"))
 }
 
 private fun putSessionsZhHans7(m: MutableMap<String, List<Node>>) {
+    m["sessions.agyHooksTrustUseBypassThere"] = listOf(Node.Text("为该会话使用 Bypass"))
     m["sessions.agyHooksTrustUseBypassHint"] = listOf(Node.Text("Bypass 会关闭整个会话的权限检查，不会信任任何内容。"))
     m["sessions.agyHooksTrustBypassUnavailable"] = listOf(Node.Text("此运行器以 root 身份运行，因此其会话无法使用 Bypass。"))
     m["sessions.agyHooksTrustFootnote"] = listOf(Node.Text("只要此文件及其中运行的程序保持不变，信任就会持续；任何修改都会再次询问。受信任的钩子可以阻止工具调用，但绝不能批准调用：Orbit 自身的权限检查仍然适用。"))
@@ -7406,10 +7413,10 @@ private fun putSessionsZhHans7(m: MutableMap<String, List<Node>>) {
     m["sessions.approvalBlockerUnblock"] = listOf(Node.Text("解除“"), Node.Arg("project"), Node.Text("”的阻塞？"))
     m["sessions.approvalBlockerUnblockThis"] = listOf(Node.Text("解除此阻塞？"))
     m["sessions.approvalBlockerBadge"] = listOf(Node.Text("阻塞"))
-    m["sessions.approvalSkipConfirm"] = listOf(Node.Text("⏭ 确认：跳过合并检查，直接合入 "), Node.Arg("task"), Node.Text("？"))
 }
 
 private fun putSessionsZhHans8(m: MutableMap<String, List<Node>>) {
+    m["sessions.approvalSkipConfirm"] = listOf(Node.Text("⏭ 确认：跳过合并检查，直接合入 "), Node.Arg("task"), Node.Text("？"))
     m["sessions.approvalSkipThisTask"] = listOf(Node.Text("此任务"))
     m["sessions.approvalSkipTitle"] = listOf(Node.Text("跳过检查直接合入？"))
     m["sessions.approvalSkipTaskFallback"] = listOf(Node.Text("此任务"))
@@ -7509,10 +7516,10 @@ private fun putSessionsZhHans8(m: MutableMap<String, List<Node>>) {
     m["sessions.approvalCoordinatorWithdrawn"] = listOf(Node.Text("已撤回"))
     m["sessions.approvalCoordinatorAnsweredByYou"] = listOf(Node.Text("由你回答"))
     m["sessions.approvalCoordinatorWithdrawnByCoordinator"] = listOf(Node.Text("由协调者撤回"))
-    m["sessions.approvalCoordinatorWithdrawnByYou"] = listOf(Node.Text("由你撤回"))
 }
 
 private fun putSessionsZhHans9(m: MutableMap<String, List<Node>>) {
+    m["sessions.approvalCoordinatorWithdrawnByYou"] = listOf(Node.Text("由你撤回"))
     m["sessions.approvalCoordinatorItWithdrew"] = listOf(Node.Text("协调者已撤回此问题"))
     m["sessions.approvalCoordinatorYouWithdrew"] = listOf(Node.Text("你已撤回此问题"))
     m["sessions.approvalCoordinatorYourNote"] = listOf(Node.Text("你的备注"))
@@ -7612,10 +7619,10 @@ private fun putSessionsZhHans9(m: MutableMap<String, List<Node>>) {
     m["sessions.transcriptUpdateApiKey"] = listOf(Node.Text("更新 API 密钥"))
     m["sessions.transcriptInstall"] = listOf(Node.Text("安装"))
     m["sessions.transcriptRetryResend"] = listOf(Node.Text("重试 — 重新发送我的上一条消息"))
-    m["sessions.transcriptAgyNeedsAuthTitle"] = listOf(Node.Text("Antigravity 需要身份验证"))
 }
 
 private fun putSessionsZhHans10(m: MutableMap<String, List<Node>>) {
+    m["sessions.transcriptAgyNeedsAuthTitle"] = listOf(Node.Text("Antigravity 需要身份验证"))
     m["sessions.transcriptAgyNotInstalledTitle"] = listOf(Node.Arg("machine"), Node.Text(" 上未安装 Antigravity CLI"))
     m["sessions.transcriptAgyNeedsKeyDesc"] = listOf(Node.Text("请在此运行器上使用 Google 登录，或在“机器与模型”页面连接 Gemini API 密钥。"))
     m["sessions.transcriptAgyOldRunnerDesc"] = listOf(Node.Arg("machine"), Node.Text(" 运行的 Orbit 运行器版本为 "), Node.Arg("version"), Node.Text("；Antigravity 需要 0.1.209 或更高版本。没有会话运行时，运行器会自动更新，届时此会话将启动。"))
@@ -7715,10 +7722,10 @@ private fun putSessionsZhHans10(m: MutableMap<String, List<Node>>) {
     m["sessions.transcriptOtherModel"] = listOf(Node.Text("其他模型…"))
     m["sessions.transcriptOrWaitRetry"] = listOf(Node.Text("或等待："), Node.Arg("model"), Node.Text(" 重置后重试"))
     m["sessions.transcriptOrWaitContinue"] = listOf(Node.Text("或等待："), Node.Arg("model"), Node.Text(" 重置后继续"))
-    m["sessions.transcriptContinueWhenQuotaResets"] = listOf(Node.Text("配额重置后继续"))
 }
 
 private fun putSessionsZhHans11(m: MutableMap<String, List<Node>>) {
+    m["sessions.transcriptContinueWhenQuotaResets"] = listOf(Node.Text("配额重置后继续"))
     m["sessions.transcriptContinueUsuallyClears"] = listOf(Node.Text("继续 — 通常会自行恢复"))
     m["sessions.transcriptAutoRetryWhenQuotaResets"] = listOf(Node.Text("配额重置后自动重试"))
     m["sessions.transcriptAutoRetryUsuallyClears"] = listOf(Node.Text("自动重试 — 通常会自行恢复"))
@@ -7818,10 +7825,10 @@ private fun putSessionsZhHans11(m: MutableMap<String, List<Node>>) {
     m["sessions.approvalDiffNothingMoves"] = listOf(Node.Text("没有变动"))
     m["sessions.approvalRecordAnswered"] = listOf(Node.Text("由你回答 · "), Node.Arg("time"))
     m["sessions.approvalRecordApproved"] = listOf(Node.Text("由你批准 · "), Node.Arg("time"))
-    m["sessions.approvalRecordKept"] = listOf(Node.Text("由你选择继续规划 · "), Node.Arg("time"))
 }
 
 private fun putSessionsZhHans12(m: MutableMap<String, List<Node>>) {
+    m["sessions.approvalRecordKept"] = listOf(Node.Text("由你选择继续规划 · "), Node.Arg("time"))
     m["sessions.approvalRecordDone"] = listOf(Node.Text("由你确认完成 · "), Node.Arg("time"))
     m["sessions.approvalRecordConfirmed"] = listOf(Node.Text("由你确认 · "), Node.Arg("time"))
     m["sessions.approvalRecordStarted"] = listOf(Node.Text("由你启动 · "), Node.Arg("time"))
@@ -7921,10 +7928,10 @@ private fun putSessionsZhHans12(m: MutableMap<String, List<Node>>) {
     m["sessions.approvalCreateGoal"] = listOf(Node.Text("目标"))
     m["sessions.approvalCreateCriteriaNote"] = listOf(Node.Text("验收标准将在你启动项目时确认。"))
     m["sessions.approvalDagDependencies"] = listOf(Node.Text("依赖关系"))
-    m["sessions.approvalNote"] = listOf(Node.Text("备注"))
 }
 
 private fun putSessionsZhHans13(m: MutableMap<String, List<Node>>) {
+    m["sessions.approvalNote"] = listOf(Node.Text("备注"))
     m["sessions.approvalQuestion"] = listOf(Node.Text("问题"))
     m["sessions.approvalProviderIsDefault"] = listOf(Node.Text("· 默认"))
     m["sessions.approvalEvidenceCriterion"] = listOf(Node.Text("验收标准"))
@@ -8024,10 +8031,10 @@ private fun putSessionsZhHans13(m: MutableMap<String, List<Node>>) {
     m["sessions.composerRefNothing"] = listOf(Node.Text("没有匹配项。继续输入，或按 Esc 作为普通文本保留。"))
     m["sessions.composerRemoveImage"] = listOf(Node.Text("移除图片"))
     m["sessions.composerRemoveFile"] = listOf(Node.Text("移除文件"))
-    m["sessions.composerRemoveVideo"] = listOf(Node.Text("移除视频"))
 }
 
 private fun putSessionsZhHans14(m: MutableMap<String, List<Node>>) {
+    m["sessions.composerRemoveVideo"] = listOf(Node.Text("移除视频"))
     m["sessions.composerRemoveNamed"] = listOf(Node.Text("移除 "), Node.Arg("name"))
     m["sessions.composerPreviewImage"] = listOf(Node.Text("预览图片"))
     m["sessions.composerPreviewNamed"] = listOf(Node.Text("预览 "), Node.Arg("name"))
@@ -8127,10 +8134,10 @@ private fun putSessionsZhHans14(m: MutableMap<String, List<Node>>) {
     m["sessions.composerSwitchAccount"] = listOf(Node.Text("切换账号"))
     m["sessions.composerSwitchingTo"] = listOf(Node.Text("正在切换到 "), Node.Arg("account"))
     m["sessions.composerSwitchTo"] = listOf(Node.Text("切换到 "), Node.Arg("account"))
-    m["sessions.composerSignIn"] = listOf(Node.Text("登录"))
 }
 
 private fun putSessionsZhHans15(m: MutableMap<String, List<Node>>) {
+    m["sessions.composerSignIn"] = listOf(Node.Text("登录"))
     m["sessions.composerSignInTo"] = listOf(Node.Text("登录 "), Node.Arg("account"))
     m["sessions.composerSignedOut"] = listOf(Node.Text("未登录"))
     m["sessions.composerResets"] = listOf(Node.Text(" · "), Node.Arg("time"), Node.Text(" 重置"))
@@ -8230,10 +8237,10 @@ private fun putSessionsZhHans15(m: MutableMap<String, List<Node>>) {
     m["sessions.consoleModeByWeb"] = listOf(Node.Text("你在网页上"))
     m["sessions.consoleModeByIphone"] = listOf(Node.Text("你在 iPhone 上"))
     m["sessions.consoleModeByMac"] = listOf(Node.Text("你在 Mac 上"))
-    m["sessions.consoleModeByAndroid"] = listOf(Node.Text("你在 Android 上"))
 }
 
 private fun putSessionsZhHans16(m: MutableMap<String, List<Node>>) {
+    m["sessions.consoleModeByAndroid"] = listOf(Node.Text("你在 Android 上"))
     m["sessions.consoleModeByTerminal"] = listOf(Node.Text("你在终端中"))
     m["sessions.consoleModeByFeishu"] = listOf(Node.Text("你在飞书中"))
     m["sessions.consoleModeBySession"] = listOf(Node.Text("另一个会话"))
@@ -8333,10 +8340,10 @@ private fun putSessionsZhHans16(m: MutableMap<String, List<Node>>) {
     m["sessions.messageRequestExpired"] = listOf(Node.Text("已关闭：已过截止时间"))
     m["sessions.messageRequestUndelivered"] = listOf(Node.Text("已关闭：始终未送达"))
     m["sessions.messageReplyFrom"] = listOf(Node.Text("回复来自"))
-    m["sessions.messageOutcomeNoReply"] = listOf(Node.Text("没有回复"))
 }
 
 private fun putSessionsZhHans17(m: MutableMap<String, List<Node>>) {
+    m["sessions.messageOutcomeNoReply"] = listOf(Node.Text("没有回复"))
     m["sessions.messageOutcomeEnded"] = listOf(Node.Text("会话已结束"))
     m["sessions.messageOutcomeExpired"] = listOf(Node.Text("已过期"))
     m["sessions.messageOutcomeUndelivered"] = listOf(Node.Text("未送达"))
@@ -8436,10 +8443,10 @@ private fun putSessionsZhHans17(m: MutableMap<String, List<Node>>) {
     m["sessions.transcriptJobStopTitle"] = listOf(Node.Text("停止此后台任务？"))
     m["sessions.transcriptJobQuiet"] = listOf(Node.Text("已静默 "), Node.Arg("span"))
     m["sessions.transcriptJobNewOutput"] = listOf(Node.Text("有新输出"))
-    m["sessions.transcriptJobExit"] = listOf(Node.Text("退出码 "), Node.Arg("code"))
 }
 
 private fun putSessionsZhHans18(m: MutableMap<String, List<Node>>) {
+    m["sessions.transcriptJobExit"] = listOf(Node.Text("退出码 "), Node.Arg("code"))
     m["sessions.transcriptJobShowFull"] = listOf(Node.Text("显示完整输出"))
     m["sessions.transcriptJobStarted"] = listOf(Node.Arg("time"), Node.Text(" 开始"))
     m["sessions.transcriptJobRan"] = listOf(Node.Text("运行了 "), Node.Arg("duration"))
@@ -8539,10 +8546,10 @@ private fun putSessionsZhHans18(m: MutableMap<String, List<Node>>) {
     m["sessions.approvalMergeBranch"] = listOf(Node.Text("分支"))
     m["sessions.approvalMergeChecks"] = listOf(Node.Text("检查"))
     m["sessions.approvalMergeCriteria"] = listOf(Node.Text("验收标准"))
-    m["sessions.approvalMergeLands"] = listOf(Node.Text("合入"))
 }
 
 private fun putSessionsZhHans19(m: MutableMap<String, List<Node>>) {
+    m["sessions.approvalMergeLands"] = listOf(Node.Text("合入"))
     m["sessions.approvalMergeLanded"] = listOf(Node.Text("已合入"))
     m["sessions.approvalMergeChanges"] = listOf(Node.Text("变更"))
     m["sessions.approvalMergeStatus"] = listOf(Node.Text("状态"))
@@ -8642,10 +8649,10 @@ private fun putSessionsZhHans19(m: MutableMap<String, List<Node>>) {
     m["sessions.consoleSessionStatus"] = listOf(Node.Text("会话状态"))
     m["sessions.consoleLoadingConversation"] = listOf(Node.Text("正在加载对话"))
     m["sessions.consolePickedComplete"] = listOf(Node.Text("完成 "), Node.Arg("count"), Node.Text(" 个"))
-    m["sessions.consolePickedTrash"] = listOf(Node.Text("将 "), Node.Arg("count"), Node.Text(" 个移到废纸篓"))
 }
 
 private fun putSessionsZhHans20(m: MutableMap<String, List<Node>>) {
+    m["sessions.consolePickedTrash"] = listOf(Node.Text("将 "), Node.Arg("count"), Node.Text(" 个移到废纸篓"))
     m["sessions.consolePickedOpen"] = listOf(Node.Text("将 "), Node.Arg("count"), Node.Text(" 个移到开启"))
     m["sessions.consolePickedDelete"] = listOf(Node.Text("永久删除 "), Node.Arg("count"), Node.Text(" 个…"))
     m["sessions.consolePickedFiled"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个会话")), "other" to listOf(Node.Arg("count"), Node.Text(" 个会话")))), Node.Text("已移到“"), Node.Arg("folder"), Node.Text("”"))
@@ -8745,10 +8752,10 @@ private fun putSessionsZhHans20(m: MutableMap<String, List<Node>>) {
     m["sessions.consoleSpeedFailed"] = listOf(Node.Text("无法更改速度"))
     m["sessions.consoleAccountFailed"] = listOf(Node.Text("无法切换账号"))
     m["sessions.consolePickSlashCommand"] = listOf(Node.Text("请先选择一个斜杠命令再发送"))
-    m["sessions.consoleUnknownCommand"] = listOf(Node.Text("此运行器的命令目录中没有 /"), Node.Arg("command"), Node.Text("，仍会发送"))
 }
 
 private fun putSessionsZhHans21(m: MutableMap<String, List<Node>>) {
+    m["sessions.consoleUnknownCommand"] = listOf(Node.Text("此运行器的命令目录中没有 /"), Node.Arg("command"), Node.Text("，仍会发送"))
     m["sessions.consoleNewCoordinatorFailed"] = listOf(Node.Text("无法启动新的协调者"))
     m["sessions.consoleReplyingToClaude"] = listOf(Node.Text("正在回复 Claude 的问题"))
     m["sessions.consoleReplyingToClaudeAbout"] = listOf(Node.Text("正在回复 Claude 的问题："), Node.Arg("question"))
@@ -8807,6 +8814,8 @@ private fun putSessionsZhHans21(m: MutableMap<String, List<Node>>) {
     m["sessions.consoleNewCoordinatorDetail"] = listOf(Node.Text("发送后，当前的协调者会移到已完成。请在上方选择新协调者的运行方式，并说明它应先处理什么"))
     m["sessions.consoleKeepCoordinator"] = listOf(Node.Text("保留当前协调者"))
     m["sessions.consoleFeedbackLinkError"] = listOf(Node.Text("无法把此会话记录到反馈中"))
+    m["sessions.consoleFeedbackFrom"] = listOf(Node.Text("来自反馈："))
+    m["sessions.consoleFeedbackRemove"] = listOf(Node.Text("移除反馈"))
     m["sessions.consoleFeedbackReady"] = listOf(Node.Text("反馈“"), Node.Arg("label"), Node.Text("”已准备好，可以作为消息使用。"))
     m["sessions.consoleKeyFixReady"] = listOf(Node.Text("修复“"), Node.Arg("label"), Node.Text("”的消息已准备好。"))
     m["sessions.subagentChangedFiles"] = listOf(Node.Text("更改的文件"))
@@ -8846,12 +8855,12 @@ private fun putSessionsZhHans21(m: MutableMap<String, List<Node>>) {
     m["sessions.transcriptPhotoSaveFailed"] = listOf(Node.Text("无法存储图片"))
     m["sessions.transcriptPhotoDenied"] = listOf(Node.Text("无法存储到照片"))
     m["sessions.transcriptPhotoAllow"] = listOf(Node.Text("请在“设置”中允许 Orbit 添加照片。"))
-    m["sessions.transcriptPhotoSettings"] = listOf(Node.Text("打开设置"))
-    m["sessions.transcriptImageFit"] = listOf(Node.Text("适应窗口"))
-    m["sessions.transcriptImageActualSize"] = listOf(Node.Text("实际大小"))
 }
 
 private fun putSessionsZhHans22(m: MutableMap<String, List<Node>>) {
+    m["sessions.transcriptPhotoSettings"] = listOf(Node.Text("打开设置"))
+    m["sessions.transcriptImageFit"] = listOf(Node.Text("适应窗口"))
+    m["sessions.transcriptImageActualSize"] = listOf(Node.Text("实际大小"))
     m["sessions.transcriptImageCopy"] = listOf(Node.Text("复制图片"))
     m["sessions.transcriptImageOf"] = listOf(Node.Text("第 "), Node.Arg("index"), Node.Text(" 张图片，共 "), Node.Arg("count"), Node.Text(" 张"))
     m["sessions.transcriptFileOpen"] = listOf(Node.Text("打开文件"))
@@ -8949,12 +8958,12 @@ private fun putSessionsZhHans22(m: MutableMap<String, List<Node>>) {
     m["sessions.consoleHandoffPickModel"] = listOf(Node.Text("选择模型…"))
     m["sessions.consoleHandoffFailedChoice"] = listOf(Node.Arg("label"), Node.Text("（此协调者）· "), Node.Arg("reason"))
     m["sessions.consoleHandoffQuotaUsedUp"] = listOf(Node.Text("配额已用完"))
-    m["sessions.consoleHandoffRefused"] = listOf(Node.Text("无法交接"))
-    m["sessions.consoleHandoffRefusedReason"] = listOf(Node.Text("无法交接："), Node.Arg("reason"))
-    m["sessions.consoleHandoffRefusedSentence"] = listOf(Node.Text("无法交接："), Node.Arg("reason"), Node.Text("。"))
 }
 
 private fun putSessionsZhHans23(m: MutableMap<String, List<Node>>) {
+    m["sessions.consoleHandoffRefused"] = listOf(Node.Text("无法交接"))
+    m["sessions.consoleHandoffRefusedReason"] = listOf(Node.Text("无法交接："), Node.Arg("reason"))
+    m["sessions.consoleHandoffRefusedSentence"] = listOf(Node.Text("无法交接："), Node.Arg("reason"), Node.Text("。"))
     m["sessions.consoleHandoffNotWritten"] = listOf(Node.Text("交接说明没有写成："), Node.Arg("reason"))
     m["sessions.consoleHandoffWhyTurnFailed"] = listOf(Node.Text("该轮次失败了。"))
     m["sessions.consoleHandoffWhyTurnStopped"] = listOf(Node.Text("该轮次被停止了。"))
@@ -9052,12 +9061,12 @@ private fun putSessionsZhHans23(m: MutableMap<String, List<Node>>) {
     m["sessions.consoleMerged"] = listOf(Node.Text("✓ 已合并"))
     m["sessions.consoleMergedArrow"] = listOf(Node.Text("✓ 已合并 → "), Node.Arg("target"))
     m["sessions.consoleMergeAlreadyIn"] = listOf(Node.Text("此分支已在 "), Node.Arg("target"), Node.Text(" 中"))
-    m["sessions.consoleMergeIn"] = listOf(Node.Text("✓ 已在 "), Node.Arg("target"), Node.Text(" 中"))
-    m["sessions.consoleMergePrOpen"] = listOf(Node.Text("拉取请求已打开"))
-    m["sessions.consoleMergeConflictWith"] = listOf(Node.Text("与 "), Node.Arg("target"), Node.Text(" 发生合并冲突"))
 }
 
 private fun putSessionsZhHans24(m: MutableMap<String, List<Node>>) {
+    m["sessions.consoleMergeIn"] = listOf(Node.Text("✓ 已在 "), Node.Arg("target"), Node.Text(" 中"))
+    m["sessions.consoleMergePrOpen"] = listOf(Node.Text("拉取请求已打开"))
+    m["sessions.consoleMergeConflictWith"] = listOf(Node.Text("与 "), Node.Arg("target"), Node.Text(" 发生合并冲突"))
     m["sessions.consoleMergeConflictAborted"] = listOf(Node.Text("合并已中止，未做任何更改。"))
     m["sessions.consoleMergeConflictUse"] = listOf(Node.Text("点按"), Node.Tag(0, listOf(Node.Arg("action"))), Node.Text("，或手动解决："))
     m["sessions.consoleMergeConflictByHand"] = listOf(Node.Text("手动解决："))
@@ -9155,12 +9164,12 @@ private fun putSessionsZhHans24(m: MutableMap<String, List<Node>>) {
     m["sessions.transcriptFindSearching"] = listOf(Node.Text("正在搜索…"))
     m["sessions.transcriptFindNewestFirst"] = listOf(Node.Text("最新的在前"))
     m["sessions.transcriptFindOlder"] = listOf(Node.Text("更早的历史"))
-    m["sessions.transcriptFindPrevious"] = listOf(Node.Text("上一个匹配项"))
-    m["sessions.transcriptFindNext"] = listOf(Node.Text("下一个匹配项"))
-    m["sessions.transcriptFindClose"] = listOf(Node.Text("关闭查找"))
 }
 
 private fun putSessionsZhHans25(m: MutableMap<String, List<Node>>) {
+    m["sessions.transcriptFindPrevious"] = listOf(Node.Text("上一个匹配项"))
+    m["sessions.transcriptFindNext"] = listOf(Node.Text("下一个匹配项"))
+    m["sessions.transcriptFindClose"] = listOf(Node.Text("关闭查找"))
     m["sessions.transcriptFindClear"] = listOf(Node.Text("清除搜索内容"))
     m["sessions.transcriptFindEdit"] = listOf(Node.Text("修改搜索内容"))
     m["sessions.transcriptFindHint"] = listOf(Node.Text("在整个会话中搜索消息、工具调用和思考过程。"))
@@ -9258,12 +9267,12 @@ private fun putSessionsZhHans25(m: MutableMap<String, List<Node>>) {
     m["sessions.composerWindowAnnual"] = listOf(Node.Text("每年"))
     m["sessions.composerWindowUsage"] = listOf(Node.Text("用量"))
     m["sessions.composerWindowSecondary"] = listOf(Node.Text("次要用量"))
-    m["sessions.pickerModeUnconfirmed"] = listOf(Node.Text("模式待确认"))
-    m["sessions.pickerModeScheduled"] = listOf(Node.Text("定时运行始终使用自动模式。"))
-    m["sessions.pickerModeRootAsked"] = listOf(Node.Text("你选择的是跳过检查，但 root 运行器无法使用它。"))
 }
 
 private fun putSessionsZhHans26(m: MutableMap<String, List<Node>>) {
+    m["sessions.pickerModeUnconfirmed"] = listOf(Node.Text("模式待确认"))
+    m["sessions.pickerModeScheduled"] = listOf(Node.Text("定时运行始终使用自动模式。"))
+    m["sessions.pickerModeRootAsked"] = listOf(Node.Text("你选择的是跳过检查，但 root 运行器无法使用它。"))
     m["sessions.pickerModePickAuto"] = listOf(Node.Text("Claude 启动时的模式低于你选择的自动。选择自动即可切换。"))
     m["sessions.pickerModeSwitchingTo"] = listOf(Node.Arg("from"), Node.Text("，正在切换到"), Node.Arg("to"))
     m["sessions.consoleModeChangedTo"] = listOf(Node.Text("模式已更改为"), Node.Tag(0, listOf(Node.Arg("mode"))))
@@ -9361,12 +9370,12 @@ private fun putSessionsZhHans26(m: MutableMap<String, List<Node>>) {
     m["sessions.composerResetExpires"] = listOf(Node.Arg("date"), Node.Text(" 到期"))
     m["sessions.composerResetNeverExpiresListed"] = listOf(Node.Text("已列出的额度不会过期 · 列表不完整"))
     m["sessions.composerResetNeverExpires"] = listOf(Node.Text("不会过期"))
-    m["sessions.composerResetDatePattern"] = listOf(Node.Text("M月d日 HH:mm"))
-    m["sessions.composerResetUpdatedAhead"] = listOf(Node.Text("更新时间晚于此设备的时钟"))
-    m["sessions.composerResetOutOfDate"] = listOf(Node.Arg("updated"), Node.Text(" · 已过期"))
 }
 
 private fun putSessionsZhHans27(m: MutableMap<String, List<Node>>) {
+    m["sessions.composerResetDatePattern"] = listOf(Node.Text("M月d日 HH:mm"))
+    m["sessions.composerResetUpdatedAhead"] = listOf(Node.Text("更新时间晚于此设备的时钟"))
+    m["sessions.composerResetOutOfDate"] = listOf(Node.Arg("updated"), Node.Text(" · 已过期"))
     m["sessions.composerResetNotOwnSignIn"] = listOf(Node.Text("此工作区没有使用运行器自己的 Codex 登录。"))
     m["sessions.composerResetInProgress"] = listOf(Node.Text("此 Codex 账号正在进行一次重置。"))
     m["sessions.composerResetRunnerOffline"] = listOf(Node.Text("运行器已离线。"))
@@ -9464,12 +9473,12 @@ private fun putSessionsZhHans27(m: MutableMap<String, List<Node>>) {
     m["sessions.composerReplyKept"] = listOf(Node.Text("保留："), Node.Arg("title"))
     m["sessions.composerReplyLoginsKept"] = listOf(Node.Text("保留已保存的登录状态："), Node.Arg("title"))
     m["sessions.composerReplyAsItIs"] = listOf(Node.Text("保持原样："), Node.Arg("title"))
-    m["sessions.composerReplyNotCreated"] = listOf(Node.Text("不创建："), Node.Arg("title"))
-    m["sessions.consoleMoreSettingsTitle"] = listOf(Node.Text("会话设置"))
-    m["sessions.consoleMoreLinkOffTitle"] = listOf(Node.Text("关闭公开链接？"))
 }
 
 private fun putSessionsZhHans28(m: MutableMap<String, List<Node>>) {
+    m["sessions.composerReplyNotCreated"] = listOf(Node.Text("不创建："), Node.Arg("title"))
+    m["sessions.consoleMoreSettingsTitle"] = listOf(Node.Text("会话设置"))
+    m["sessions.consoleMoreLinkOffTitle"] = listOf(Node.Text("关闭公开链接？"))
     m["sessions.consoleMoreLinkOffBody"] = listOf(Node.Text("链接会立即失效。重新开启时会生成新的链接。"))
     m["sessions.consoleMoreLinkOffAction"] = listOf(Node.Text("关闭"))
     m["sessions.consoleMoreCopyIdClick"] = listOf(Node.Text("右键点按 ID 可复制。"))
@@ -9567,12 +9576,12 @@ private fun putSessionsZhHans28(m: MutableMap<String, List<Node>>) {
     m["sessions.deliveryLineSettledUnmerged"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("已结束，但有工作未进入 main："), Node.Arg("count"), Node.Text(" 个提交")), "other" to listOf(Node.Text("已结束，但有工作未进入 main："), Node.Arg("count"), Node.Text(" 个提交")))))
     m["sessions.deliveryLineMerged"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("已合并到 main："), Node.Arg("count"), Node.Text(" 个任务")), "other" to listOf(Node.Text("已合并到 main："), Node.Arg("count"), Node.Text(" 个任务")))))
     m["sessions.deliveryLineLandingWorkReady"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("暂存改动已就绪待合入："), Node.Arg("count"), Node.Text(" 个任务")), "other" to listOf(Node.Text("暂存改动已就绪待合入："), Node.Arg("count"), Node.Text(" 个任务")))))
-    m["sessions.deliveryLineLandingCandidateDeclined"] = listOf(Node.Text("已拒绝合入候选"))
-    m["sessions.deliveryLineCriteriaApproved"] = listOf(Node.Text("验收标准提案已批准"))
-    m["sessions.deliveryLineCriteriaRejected"] = listOf(Node.Text("验收标准提案已拒绝"))
 }
 
 private fun putSessionsZhHans29(m: MutableMap<String, List<Node>>) {
+    m["sessions.deliveryLineLandingCandidateDeclined"] = listOf(Node.Text("已拒绝合入候选"))
+    m["sessions.deliveryLineCriteriaApproved"] = listOf(Node.Text("验收标准提案已批准"))
+    m["sessions.deliveryLineCriteriaRejected"] = listOf(Node.Text("验收标准提案已拒绝"))
     m["sessions.deliveryLineNobodyHasThis"] = listOf(Node.Text("无人处理："), Node.Arg("task"))
     m["sessions.deliveryLineEvidenceUndecided"] = listOf(Node.Text("证据仍未裁定："), Node.Arg("task"))
     m["sessions.deliveryLineSentToSession"] = listOf(Node.Text("已发送给此会话 · "), Node.Arg("time"))
@@ -9670,12 +9679,12 @@ private fun putSessionsZhHans29(m: MutableMap<String, List<Node>>) {
     m["sessions.mentionQueued"] = listOf(Node.Text("已排队"))
     m["sessions.mentionDelivered"] = listOf(Node.Text("已送达"))
     m["sessions.mentionBlocked"] = listOf(Node.Text("暂未送达"))
-    m["sessions.mentionDead"] = listOf(Node.Text("未送达"))
-    m["sessions.mentionNotTracked"] = listOf(Node.Text("未跟踪送达状态"))
-    m["sessions.mentionNotTrackedTooltip"] = listOf(Node.Text("此评论早于提及送达跟踪功能，因此未记录这些代理是否已收到。"))
 }
 
 private fun putSessionsZhHans30(m: MutableMap<String, List<Node>>) {
+    m["sessions.mentionDead"] = listOf(Node.Text("未送达"))
+    m["sessions.mentionNotTracked"] = listOf(Node.Text("未跟踪送达状态"))
+    m["sessions.mentionNotTrackedTooltip"] = listOf(Node.Text("此评论早于提及送达跟踪功能，因此未记录这些代理是否已收到。"))
     m["sessions.openItemHeader"] = listOf(Node.Text("异常待办"))
     m["sessions.openItemKindConflict"] = listOf(Node.Text("合并冲突"))
     m["sessions.openItemKindCheckFailed"] = listOf(Node.Text("检查失败"))
@@ -9773,12 +9782,12 @@ private fun putSessionsZhHans30(m: MutableMap<String, List<Node>>) {
     m["sessions.repliedToHeading"] = listOf(Node.Text("回复"))
     m["sessions.openItemKindCheckUnavailable"] = listOf(Node.Text("无法运行检查"))
     m["sessions.openItemHowLostCheckout"] = listOf(Node.Text("工作目录未能及时准备就绪，引擎未启动，本次尝试已收回"))
-    m["sessions.projectLeadCheckUnavailable"] = listOf(Node.Text("正在处理无法运行的检查"))
-    m["sessions.failureMarkOrbitError"] = listOf(Node.Text("Orbit 错误"))
-    m["sessions.failureMarkLimitReached"] = listOf(Node.Text("已达限额"))
 }
 
 private fun putSessionsZhHans31(m: MutableMap<String, List<Node>>) {
+    m["sessions.projectLeadCheckUnavailable"] = listOf(Node.Text("正在处理无法运行的检查"))
+    m["sessions.failureMarkOrbitError"] = listOf(Node.Text("Orbit 错误"))
+    m["sessions.failureMarkLimitReached"] = listOf(Node.Text("已达限额"))
     m["sessions.failureMarkProviderUnavailable"] = listOf(Node.Text("服务商不可用"))
     m["sessions.failureMarkSignInNeeded"] = listOf(Node.Text("需要登录"))
     m["sessions.failureMarkSetupNeeded"] = listOf(Node.Text("需要配置"))
@@ -9876,12 +9885,12 @@ private fun putSessionsZhHans31(m: MutableMap<String, List<Node>>) {
     m["sessions.timelineMarkerKindAcceptance"] = listOf(Node.Text("验收确认"))
     m["sessions.timelineMarkerKindOwnerDecision"] = listOf(Node.Text("所有者决策"))
     m["sessions.timelineMarkerKindReviewerReturn"] = listOf(Node.Text("审核退回"))
-    m["sessions.timelineMarkerKindMergeReceipt"] = listOf(Node.Text("合并回执"))
-    m["sessions.timelineMarkerKindMergeBlocked"] = listOf(Node.Text("合并受阻"))
-    m["sessions.timelineMarkerKindProjectDone"] = listOf(Node.Text("项目完成"))
 }
 
 private fun putSessionsZhHans32(m: MutableMap<String, List<Node>>) {
+    m["sessions.timelineMarkerKindMergeReceipt"] = listOf(Node.Text("合并回执"))
+    m["sessions.timelineMarkerKindMergeBlocked"] = listOf(Node.Text("合并受阻"))
+    m["sessions.timelineMarkerKindProjectDone"] = listOf(Node.Text("项目完成"))
     m["sessions.timelineMarkerKindException"] = listOf(Node.Text("异常"))
     m["sessions.timelineMarkerKindOwnerRequest"] = listOf(Node.Text("所有者请求"))
     m["sessions.timelineMarkerKindCrossing"] = listOf(Node.Text("跨项目交接"))
@@ -9906,7 +9915,7 @@ private fun putSessionsZhHans32(m: MutableMap<String, List<Node>>) {
     m["sessions.transcriptEarlierWaiting"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("较早 · 仍在等你处理")), "other" to listOf(Node.Text("较早 · "), Node.Arg("count"), Node.Text(" 项仍在等你处理")))))
 }
 
-internal val sessionsZhHans: Map<String, List<Node>> = buildMap(3222) {
+internal val sessionsZhHans: Map<String, List<Node>> = buildMap(3225) {
     putSessionsZhHans0(this)
     putSessionsZhHans1(this)
     putSessionsZhHans2(this)

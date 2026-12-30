@@ -287,6 +287,7 @@ const WIKI_HTTP_STATUS: Readonly<Record<WikiRefusalCode, number>> = {
 
 /** POST /api/wiki/spaces for a repository that already has a wiki in use (docs/wiki-explicit-creation-design.md §3.4). */
 const SPACE_EXISTS = 'This repository already has a wiki.';
+const WORKSPACE_IN_WIKI = 'This workspace is already in a wiki.';
 
 /** A unique index refused the row (Prisma's P2002, or PostgreSQL's 23505 however it is wrapped). */
 function isUniqueViolation(error: unknown): boolean {
@@ -1151,6 +1152,19 @@ export class WikiService {
     }
   }
 
+  /** A workspace with no repository put in the space just made for it: refused while another wiki in use has it. */
+  private async joinNewSpace(tx: Tx, ownerId: string, spaceId: string, workspaceId: string): Promise<void> {
+    // The row is taken or made first, so two creates for one workspace wait here and the second reads the first's.
+    await tx.wikiSpaceWorkspace.createMany({ data: [{ spaceId, ownerId, workspaceId }], skipDuplicates: true });
+    const [row] = await tx.$queryRaw<Array<{ spaceId: string; taken: boolean }>>`
+      SELECT m."space_id"::text AS "spaceId", (m."left_out_at" IS NULL AND s."deleted_at" IS NULL) AS "taken"
+        FROM "wiki_space_workspace" m JOIN "wiki_space" s ON s."id" = m."space_id"
+       WHERE m."workspace_id" = ${workspaceId}::uuid AND m."owner_id" = ${ownerId}::uuid FOR UPDATE OF m`;
+    if (row.spaceId === spaceId) return;
+    if (row.taken) return refuse('WIKI_SPACE_EXISTS', WORKSPACE_IN_WIKI);
+    await tx.wikiSpaceWorkspace.update({ where: { workspaceId }, data: { spaceId, leftOutAt: null } });
+  }
+
   /** One space row, under a slug and a repository that are unique within its owner. */
   private async createSpaceRow(
     tx: Tx,
@@ -1292,9 +1306,18 @@ export class WikiService {
       normalized !== null && (await this.prisma.wikiSpace.count({ where: { ownerId, repoUrlNorm: normalized } })) > 0;
     if (await repositoryTaken()) return refuse('WIKI_SPACE_EXISTS', SPACE_EXISTS);
     if (input.maintenance !== undefined) await checkWikiMaintenanceInput(this.prisma, ownerId, input.maintenance);
+    // With no repository to join it by, the workspace the wiki is made from is put in it by a row of its own.
+    const folder = normalized === null && input.maintenance?.workspaceId
+      ? await this.prisma.workspace.findFirst({ where: { id: input.maintenance.workspaceId, ownerId, deletedAt: null }, select: { id: true, repoUrl: true } })
+      : null;
+    const joins = folder && !(folder.repoUrl && normalizeRepoUrl(folder.repoUrl)) ? folder.id : null;
     const spaceId = await withTransactionRetry(
       this.prisma,
-      (tx) => this.createSpaceRow(tx, ownerId, input.title, normalized, input.slug),
+      async (tx) => {
+        const id = await this.createSpaceRow(tx, ownerId, input.title, normalized, input.slug);
+        if (joins) await this.joinNewSpace(tx, ownerId, id, joins);
+        return id;
+      },
       loggedRetry(this.logger, 'wiki.createSpace'),
     ).catch(async (error: unknown) => {
       // A create that raced this one may meet the slug's index first (both read the same free slug), so whichever

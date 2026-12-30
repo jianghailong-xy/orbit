@@ -475,8 +475,8 @@ question, an offline machine or a refused token. The owner decided that feedback
 Orbit, and not as a GitHub issue.
 
 **Changed the same day (owner, board 09): a report is not a task.** The first build made each report a task in one
-admin's list. Reports now have their own page, **Admin → User feedback**, which every admin reads and answers, and a
-report becomes a task only when an admin makes one of it. "What the admins do with it" below is that page.
+admin's list. Reports now have their own page, **Admin → User feedback**, which every admin reads and answers, and the
+work on one is the sessions an admin starts from it (board 10). "What the admins do with it" below is that page.
 
 **Today.** "I want to report a bug" is answered like any question: the rules let the assistant answer only from the
 articles and the account. The one way to a person is **Still stuck**, after a **No** or an unclassified failure. It
@@ -559,14 +559,17 @@ removes the only scrubbing Ask has. The sent card shows the text as it was sent.
   shows how many are new. Reports sent before the page existed are listed as New, with the task already made of them.
 - An answer is a status and an optional note, and the sender reads both on their card. Of two admins, the later one
   stands.
-- **Create task** makes one task in that admin's own list, with the report and copies of its images:
-  `autoRunWhenReady: false`, `OWNER_CONFIRMED`, labelled `feedback`. A report has at most one task.
-- **New session** (owner, 2026-12-29) opens the New Session page with the report as the first message and copies of its
-  images, through the same hand-off as Fix with an agent on a key (`lib/keyFixPrompt.ts`). The admin picks the workspace
-  and the model there; nothing starts before they send it. The session is recorded on the report
-  once it is sent, if the message still names the report's title. Every admin sees that there is one and whose it is;
-  its title and link are for its owner, who alone can open it.
-- Only an admin signed in: no access token, and no session acting for them may answer or create a task. Images are read
+- **New session** (owner, 2026-12-29; board 10, 2026-12-30) opens the New Session page with the report attached, and one
+  sentence of instruction to change, through the same hand-off as Fix with an agent on a key (`lib/keyFixPrompt.ts`).
+  The admin picks the workspace and the model there; nothing starts before they send it. The message ends in an
+  `orbit-feedback:<id>` link (`lib/feedbackReference.ts`), drawn as a card, with copies of the images. The server gives
+  the agent the whole report at delivery (`tasks/reference-expansion.ts`), only when an enabled admin sent the message.
+- The session is recorded on the report once it is sent, unless the report was removed from the message. The report's page
+  lists each session with where it stands, and a line under the session's title leads back, for admins. Every admin sees
+  that there is one and whose it is; its title and link are for its owner, who alone can open it.
+- **There is no Create task** (owner, 2026-12-30): the sessions are the work. A task made before that stays listed.
+- A session that is merged or completed does not change the report's status, which the sender reads.
+- Only an admin signed in: no access token, and no session acting for them may answer or record a session. Images are read
   through the report, so an admin reaches none of the sender's other files.
 
 **Report on GitHub is removed** from Still stuck: its review pane, styles and strings, the report half of
@@ -592,8 +595,8 @@ report to an admin, a GitHub copy, native clients (they have no Ask).
 
 **What proves it.** A pg spec (`help-ask-feedback.pg.spec.ts`): two presses at once keep one report and make no task;
 every admin reads and answers it, and a member, a token and an acting session are refused; an image from outside the
-Ask is refused, and one outside the report is not served; two admins at once make one task, which does not start by
-itself; both limits refuse; a report cannot leave its fence; a pasted key is removed. Unit tests: a broken or cut-off proposal. Web tests: the card's states. Test-set conversations (§4.1): a
+Ask is refused, and one outside the report is not served; a session is recorded once and leads back to
+its report; the report reaches the agent of an admin and nobody else's; both limits refuse; a report cannot leave its fence; a pasted key is removed. Unit tests: a broken or cut-off proposal. Web tests: the card's states. Test-set conversations (§4.1): a
 vague bug is asked about, a complete one gets its card at once, a report holds nothing the person or the account did
 not say, and a how-to question gets no card.
 
