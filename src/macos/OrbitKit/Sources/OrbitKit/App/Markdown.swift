@@ -74,7 +74,8 @@ public struct StreamingMarkdownParts: Equatable {
     /// either as running to the end of the text. Drawn as prose until it completed, the whole block
     /// changed font and height at once and the transcript jumped.
     public let open: Substring
-    /// What looks like a table's first line, while the `|---|` line that decides it is on its way.
+    /// What looks like a table's first line, while the `|---|` line that decides it is on its way, or
+    /// the bar a table's next row starts with, which Markdown reads as a paragraph below the table.
     /// Not drawn: it would show its bars for a moment.
     public let undecided: Substring
 }
@@ -84,7 +85,7 @@ public struct StreamingMarkdownParts: Equatable {
 /// `StreamingProse` (the streaming counterpart of `MarkdownView`).
 public func splitStreamingMarkdown(_ source: String) -> StreamingMarkdownParts {
     var fence: (marker: FenceMarker, start: String.Index)?
-    var header: String.Index?             // a line that may be a table's first, just above this one
+    var header: String.Index?             // a line that may be a table's first, or its next row's bar
     var table: String.Index?              // the first line of the table being written
     var cut = source.startIndex           // end of the last completed block
     var lineStart = source.startIndex
@@ -113,13 +114,15 @@ public func splitStreamingMarkdown(_ source: String) -> StreamingMarkdownParts {
             } else {
                 header = isTableRow(line) ? lineStart : nil
             }
+        } else if !ended, line.allSatisfy({ "| \t".contains($0) }) {
+            header = lineStart
         }
         lineStart = afterLine
     }
     // Four columns in (a fence in a nested list item), the fence read on its own is an indented code
     // block with its marks showing: it stays plain until it closes.
     if let open = fence, open.marker.indent >= 4 { fence = nil }
-    let undecided = header ?? source.endIndex   // never beside an open fence or table
+    let undecided = header ?? source.endIndex
     let open = fence?.start ?? table ?? undecided
     return StreamingMarkdownParts(stable: source[..<cut], tail: source[cut..<open],
                                   open: source[open..<undecided], undecided: source[undecided...])

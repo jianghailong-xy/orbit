@@ -352,6 +352,19 @@ final class MarkdownTests: XCTestCase {
         assertSplit("| a |\n\nprose", stable: "| a |\n\n", tail: "prose")
     }
 
+    /// Every length a reveal can stop at: the table is one table, with nothing below it.
+    func testATableCutAnywhereIsNeverDrawnWithItsBars() {
+        let table = "| a | b |\n|---|:-:|\n| 1 | 2 |\n| 3 | 4 |\n"
+        for length in 1...table.count {
+            let parts = splitStreamingMarkdown(String(table.prefix(length)))
+            XCTAssertEqual(String(parts.tail), "", "at \(length)")
+            let blocks = parseMarkdownBlocks(String(parts.open))
+            guard !blocks.isEmpty else { continue }
+            guard blocks.count == 1, case .table = blocks[0] else { return XCTFail("at \(length): \(blocks)") }
+        }
+        assertSplit("| a |\n|---|\n|", stable: "", tail: "", open: "| a |\n|---|\n", undecided: "|")
+    }
+
     func testAnOpenTableDrawsAsATable() {
         let open = String(splitStreamingMarkdown("| a | b |\n|---|---|\n| 1 | 2 |\n| 3").open)
         guard case .table? = parseMarkdownBlocks(open).first else { return XCTFail("drawn as \(parseMarkdownBlocks(open))") }
