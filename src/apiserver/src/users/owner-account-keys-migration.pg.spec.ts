@@ -61,6 +61,7 @@ const PEOPLE: Record<string, string> = {
   'help_ask_admin_request.admin_id': 'the administrator asked',
   'help_ask_conversation.admin_id': 'the administrator asked',
   'help_ask_feedback.admin_id': 'the administrator it was sent to',
+  'help_ask_feedback.answered_by_id': 'who last answered the report',
   'help_ask_feedback.owner_id': 'who sent it: an Ask is a person\'s, whichever account it was made in',
   'help_feedback.user_id': 'who voted',
   'key_gateway_token.user_id': 'whose allowance the session spends',
