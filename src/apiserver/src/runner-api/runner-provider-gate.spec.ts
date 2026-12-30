@@ -269,6 +269,7 @@ function reclaimRow(id: string, provider: AgentProvider, status: string) {
     error: null,
     workspace: null,
     ownerId: RUNNER.ownerId,
+    owner: { user: { preferences: {} } },
     model: 'pinned-model',
     usesRuntimeDefaultModel: true,
     inboxLeaseOwner: null,

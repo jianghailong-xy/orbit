@@ -35,11 +35,17 @@ var kimiAccountKind = accountSlotKind{
 	varName:        "KIMI_CODE_HOME",
 	dirName:        "kimi-accounts",
 	resolveDefault: effectiveKimiHome,
+	standIns:       kimiLoginStandIns,
 	loginStatus:    kimiSlotLoginStatus,
 	liveDirs:       kimiSessionAccountHomes,
 }
 
 func init() { accountSlotKinds = append(accountSlotKinds, kimiAccountKind) }
+
+// kimiLoginStandIns is accountSlotKind.standIns for Kimi Code: a model of the environment's and its key.
+func kimiLoginStandIns(string) map[string]string {
+	return map[string]string{"KIMI_MODEL_NAME": "", "KIMI_MODEL_API_KEY": ""}
+}
 
 // kimiSlotLoginStatus asks one Kimi account's own login: the ACP handshake doctor's probe makes
 // (probeKimiACPAuth), run in that account's KIMI_CODE_HOME. A directory that is not there is signed
@@ -52,7 +58,8 @@ func kimiSlotLoginStatus(ctx context.Context, binPath, dir string) authState {
 		}
 		return authUnknown
 	}
-	return probeKimiACPAuth(ctx, binPath, envWithValue(os.Environ(), "KIMI_CODE_HOME", dir))
+	kind, _ := accountSlotKindFor(providerKimi)
+	return probeKimiACPAuth(ctx, binPath, kind.loginEnv(dir))
 }
 
 // kimiSessionAccountHomes is every KIMI_CODE_HOME a session this runner is running is on — read from

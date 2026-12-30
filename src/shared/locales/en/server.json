@@ -463,5 +463,10 @@
   "errFeedbackBody": "Feedback needs a kind, a title of at most {title} characters and a report of at most {report}.",
   "errFeedbackNoAdmin": "There is no admin on this Orbit to send it to.",
   "errFeedbackSenderLimit": "You can send {count} reports a day. Try again tomorrow.",
-  "errFeedbackAdminLimit": "{name} has received too many reports today. Try again tomorrow."
+  "errFeedbackDayLimit": "This Orbit has received too many reports today. Try again tomorrow.",
+  "errHelpAskImages": "Attach at most {count} of your own PNG, JPEG, WebP or GIF images, up to 5 MB each.",
+  "errUserFeedbackNotFound": "no such feedback",
+  "errUserFeedbackImageGone": "this image was deleted by the person who sent it",
+  "errUserFeedbackStatus": "status must be new, planned, resolved or declined",
+  "errUserFeedbackAnswer": "An answer needs a status and a note of at most {max} characters."
 }

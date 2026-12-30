@@ -21,6 +21,7 @@ import { Client } from 'pg';
 
 import { sha256 } from '../common/crypto.util';
 import { activeSessionsOn } from '../providers/active-sessions';
+import { everyLogin } from '../providers/runner-logins';
 import { runningSubagentsByAccount } from './subagent-route';
 import { prismaClientFor } from '../prisma/prisma-client';
 import {
@@ -104,7 +105,7 @@ test('running SubAgent children share a runner\'s equal Claude accounts', { skip
 
   await t.test('three delegates opened back to back split 2/1 over two equal accounts', async () => {
     const sessionId = await parent();
-    const sessionsBefore = await activeSessionsOn(prisma, [runner], new Date());
+    const sessionsBefore = await activeSessionsOn(prisma, [everyLogin(runner)], new Date());
     const picks = [await open(sessionId, 'toolu_1'), await open(sessionId, 'toolu_2'), await open(sessionId, 'toolu_3')];
     const counts = new Map<string | undefined, number>();
     for (const { account } of picks) counts.set(account, (counts.get(account) ?? 0) + 1);
@@ -113,7 +114,7 @@ test('running SubAgent children share a runner\'s equal Claude accounts', { skip
     assert.deepEqual(Object.fromEntries(await runningSubagentsByAccount(prisma, ownerId, runnerId)), Object.fromEntries(counts));
 
     // Control: session Automatic's share counts sessions, never the children running under them.
-    assert.deepEqual(await activeSessionsOn(prisma, [runner], new Date()), sessionsBefore, 'children do not enter the sessions\' share');
+    assert.deepEqual(await activeSessionsOn(prisma, [everyLogin(runner)], new Date()), sessionsBefore, 'children do not enter the sessions\' share');
 
     // A child that ends stops counting: the next delegate takes the account that freed.
     const freed = picks[0];

@@ -17,6 +17,7 @@ import { isRunnerLinkCall } from '../common/runner-link-call';
 import { readLinkEventCall, type LinkEventCall, type LinkEventCallAnswer } from './link-events';
 import { RunnerApiController } from './runner-api.controller';
 import { RUNNER_LINK, runnerLinkNotConfigured, type RunnerLinkState } from './runner-link-token';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The merged call's door: the runner link's internal listener alone, which admits only the link gateway, by its
@@ -53,6 +54,7 @@ export class RunnerLinkGatewayCallGuard implements CanActivate {
  */
 @MachineProtocol()
 @Controller('runner/link')
+@ReadsNeither()
 export class RunnerLinkEventsController {
   constructor(
     private readonly moduleRef: ModuleRef,

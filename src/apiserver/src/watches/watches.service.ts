@@ -34,6 +34,8 @@ import {
 } from '@orbit/shared';
 import { PENDING_WAKEUP, RESUME_WATCH, SANDBOX_ON_ITS_WAY } from '../common/session-working';
 import { loggedRetry, transactionRetryDelayMs, withTransactionRetry } from '../common/transaction-retry';
+import { seenAmong, visibleUnderSql } from '../auth/work-places';
+import { viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { legacySessionStatus, LEGACY_STATUS_SELECT, readLandingSettlements } from '../sessions/session-legacy-words';
@@ -385,14 +387,20 @@ export class WatchesService {
     return (await this.named(ownerId, [watch]))[0];
   }
 
-  async list(ownerId: string, state?: string, scope: WatchScope = {}): Promise<NamedWatchRow[]> {
-    return this.named(ownerId, await this.newestRows(ownerId, state, scope));
+  async list(reader: WorkReader, state?: string, scope: WatchScope = {}): Promise<NamedWatchRow[]> {
+    return this.named(viewerFrom(reader).ownerId, await this.newestRows(reader, state, scope));
   }
 
-  private async newestRows(ownerId: string, state?: string, scope: WatchScope = {}): Promise<WatchRow[]> {
+  private async newestRows(reader: WorkReader, state?: string, scope: WatchScope = {}): Promise<WatchRow[]> {
     assertListState(state);
+    const { ownerId } = viewerFrom(reader);
+    const observer = scope.observerSessionId ?? null;
+    const seen = await seenAmong(this.prisma, reader, 'watch', Prisma.sql`c."owner_id" = ${ownerId}::uuid
+      AND (${state ?? null}::text IS NULL OR c."state" = ${state ?? null}::text)
+      AND (${observer}::uuid IS NULL OR c."observer_session_id" = ${observer}::uuid)
+      ORDER BY c."created_at" DESC, c."id" DESC LIMIT ${LIST_LIMIT}::int`);
     return this.prisma.watch.findMany({
-      where: { ownerId, ...(state !== undefined ? { state } : {}), ...scopeWhere(scope) },
+      where: { ownerId, ...(state !== undefined ? { state } : {}), ...scopeWhere(scope), ...seen },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: LIST_LIMIT,
       select: WATCH_VIEW_SELECT,
@@ -405,12 +413,12 @@ export class WatchesService {
    * LIST_LIMIT each) the newest did not already hold, each watch once. The four reads a client
    * would otherwise make and merge, with every target named in one pass.
    */
-  async listFollowing(ownerId: string): Promise<NamedWatchRow[]> {
+  async listFollowing(reader: WorkReader): Promise<NamedWatchRow[]> {
     const [newest, active, paused, attention] = await Promise.all([
-      this.newestRows(ownerId),
-      this.newestRows(ownerId, 'ACTIVE'),
-      this.newestRows(ownerId, 'PAUSED'),
-      this.attentionRows(ownerId),
+      this.newestRows(reader),
+      this.newestRows(reader, 'ACTIVE'),
+      this.newestRows(reader, 'PAUSED'),
+      this.attentionRows(reader),
     ]);
     const seen = new Set<string>();
     const union = [newest, active, paused, attention].flat().filter((watch) => {
@@ -418,7 +426,7 @@ export class WatchesService {
       seen.add(watch.id);
       return true;
     });
-    return this.named(ownerId, union);
+    return this.named(viewerFrom(reader).ownerId, union);
   }
 
   /**
@@ -563,12 +571,13 @@ export class WatchesService {
    * dead letter nobody has to act on never takes a place in the answer: its code is the heading of `last_error`,
    * read here as `watchDeadLetterCodeOf` reads it (and as the gauges in watch-metrics.ts already read it).
    */
-  async listNeedingAttention(ownerId: string, state?: string): Promise<NamedWatchRow[]> {
-    return this.named(ownerId, await this.attentionRows(ownerId, state));
+  async listNeedingAttention(reader: WorkReader, state?: string): Promise<NamedWatchRow[]> {
+    return this.named(viewerFrom(reader).ownerId, await this.attentionRows(reader, state));
   }
 
-  private async attentionRows(ownerId: string, state?: string): Promise<WatchRow[]> {
+  private async attentionRows(reader: WorkReader, state?: string): Promise<WatchRow[]> {
     assertListState(state);
+    const { ownerId } = viewerFrom(reader);
     const needsLooking = Prisma.sql`(
           (d."state" = 'DEAD_LETTER'
             AND COALESCE(substring(d."last_error" FROM '^([A-Z][A-Z0-9_]*):'), '') <> ALL(${textArray(WATCH_QUIET_DEAD_LETTER_CODES)}))
@@ -576,7 +585,7 @@ export class WatchesService {
     const picked = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT w."id"
         FROM "watch" w
-       WHERE w."owner_id" = ${ownerId}::uuid
+       WHERE w."owner_id" = ${ownerId}::uuid AND ${visibleUnderSql(reader, 'watch', 'w')}
          AND (${state ?? null}::text IS NULL OR w."state" = ${state ?? null}::text)
          AND (w."state" = ANY(${textArray(WATCH_ATTENTION_STATES)})
            OR (w."state" = 'EXPIRED' AND w."action" = ANY(${textArray(WATCH_ATTENTION_EXPIRED_ACTIONS)}))
@@ -659,12 +668,17 @@ export class WatchesService {
    * asked for (docs/watch-operations.md §5). Each names its watch, its dead-letter code and whether a redrive is
    * allowed, so a dead letter is something to act on, not only a line on one watch's read.
    */
-  async listDeliveries(ownerId: string, state = 'DEAD_LETTER'): Promise<DeliveryOpsView[]> {
+  async listDeliveries(reader: WorkReader, state = 'DEAD_LETTER'): Promise<DeliveryOpsView[]> {
     if (!(WATCH_DELIVERY_STATES as readonly string[]).includes(state)) {
       throw new BadRequestException(`state is one of ${WATCH_DELIVERY_STATES.join(', ')}`);
     }
+    const { ownerId } = viewerFrom(reader);
+    const seen = await seenAmong(this.prisma, reader, 'watch_delivery', Prisma.sql`c."state" = ${state}
+      AND EXISTS (SELECT 1 FROM "watch" w WHERE w."owner_id" = ${ownerId}::uuid
+        AND w."id" = COALESCE(c."watch_id", (SELECT m."watch_id" FROM "watch_match" m WHERE m."id" = c."match_id")))
+      ORDER BY c."updated_at" DESC, c."id" DESC LIMIT ${LIST_LIMIT}::int`);
     const rows = await this.prisma.watchDelivery.findMany({
-      where: { state, ...ownedBy(ownerId) },
+      where: { state, ...ownedBy(ownerId), ...seen },
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
       take: LIST_LIMIT,
       select: DELIVERY_OPS_SELECT,

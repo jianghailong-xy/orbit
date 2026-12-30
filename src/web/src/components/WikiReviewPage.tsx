@@ -502,6 +502,7 @@ function ReviewCard({
         <span className="age">{relTime(changeset.createdAt)}</span>
       </div>
       <div className="approval-body">
+        {changeset.notice && <p className="dim">{changeset.notice}</p>}
         {research && typeof research.verdict === 'string' && research.verdict !== 'escalate' && typeof research.rationale === 'string' && (
           <p><b>Research recommends {research.verdict}</b> · {research.rationale}
             {typeof research.ref === 'string' && <span className="dim"> · {research.source === 'folder' ? currentTranslator().t('wiki.folderLabel') : currentTranslator().t('wiki.repositoryLabel')} {research.ref.slice(0, 12)}</span>}

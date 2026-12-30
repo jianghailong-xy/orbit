@@ -1,3 +1,4 @@
+import { ACCOUNT_STATE, accountOff } from '../auth/disabled-accounts';
 import { EXEC_STALE_MS } from './sandbox-exec-records';
 import { Logger } from '@nestjs/common';
 import { uuidToBase62 } from '@orbit/shared';
@@ -166,11 +167,13 @@ export class SandboxSweep {
 
   /** §3: every sandbox still on its way or running of an account whose owner turned sandboxes off in Settings stops. */
   private async turnedOffInSettings(report: SandboxSweepReport): Promise<void> {
+    const off = { path: ['sandboxesEnabled'], equals: false };
     const rows = await this.prisma.managedSandbox.findMany({
       where: {
         deploymentId: this.deploymentId,
         OR: [{ state: { in: [...SWITCH_OFF_STOPS] } }, RESETTING],
-        account: { preferences: { path: ['sandboxesEnabled'], equals: false } },
+        // A person's switch is in their settings, a team's in its own (managed-sandbox-capacity.ts, SANDBOX_SWITCH).
+        account: { OR: [{ user: { preferences: off } }, { kind: 'TEAM', preferences: off }] },
       },
       select: { id: true, accountId: true },
     });
@@ -185,14 +188,14 @@ export class SandboxSweep {
     const rows = await this.prisma.managedSandbox.findMany({
       where: { deploymentId: this.deploymentId, state: 'QUEUED' },
       include: {
-        account: { select: { disabledAt: true } },
+        account: { select: ACCOUNT_STATE },
         routes: LIVE_ROUTE,
         runsForSession: { select: SESSION_END_SELECT },
       },
     });
     for (const row of rows) {
       try {
-        if (row.account.disabledAt) await this.stop(row, 'ACCOUNT_DISABLED', report);
+        if (accountOff(row.account)) await this.stop(row, 'ACCOUNT_DISABLED', report);
         else if (sessionStopsSandbox(row)) await this.stop(row, 'SESSION_ENDED', report);
       } catch (error) {
         this.log.error(`sandbox ${row.id}: the sweep failed on it and tries again next minute: ${(error as Error).message}`);
@@ -205,7 +208,7 @@ export class SandboxSweep {
     const rows = await this.prisma.managedSandbox.findMany({
       where: { deploymentId: this.deploymentId, OR: [{ state: { in: [...RUNNING_STATES] } }, RESETTING] },
       include: {
-        account: { select: { disabledAt: true } },
+        account: { select: ACCOUNT_STATE },
         routes: LIVE_ROUTE,
         runsForSession: {
           select: {
@@ -224,7 +227,7 @@ export class SandboxSweep {
     const now = this.now();
     for (const row of rows) {
       try {
-        if (row.account.disabledAt) {
+        if (accountOff(row.account)) {
           await this.stop(row, 'ACCOUNT_DISABLED', report);
           continue;
         }

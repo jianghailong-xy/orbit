@@ -250,7 +250,7 @@ test('managed runner capacity admission: persistent, atomic reservations of a fi
     // One sized 1 core before it is first admitted (as the administrator's endpoint stores it).
     const smallOwner = await w.makeUser('per-core-1');
     await w.service.ensure(smallOwner, 'ensure-per-core-1');
-    await db.managedRunner.update({ where: { ownerId: smallOwner }, data: { sizeCpuMillis: 1000, sizeMemoryMiB: 4096, sizeSetBy: smallOwner, sizeSetAt: new Date(), revision: { increment: 1 } } });
+    await db.managedRunner.updateMany({ where: { ownerId: smallOwner }, data: { sizeCpuMillis: 1000, sizeMemoryMiB: 4096, sizeSetBy: smallOwner, sizeSetAt: new Date(), revision: { increment: 1 } } });
     assert.equal((await w.drive(smallOwner)).at(-1), 'READY');
     const small = await w.mappingOf(smallOwner);
     assert.equal(durableOf(small), 128 * GiB, '1 core × 128 GiB, not storage.capacity\'s 20 GiB');

@@ -33,7 +33,7 @@ import { ServiceSweep } from './service-sweep';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const GATE = { enabled: true, problem: null };
-const ADMIN = { userId: '00000000-0000-4000-8000-000000000001', email: 'admin@example.invalid' };
+const ADMIN = { ownerId: '00000000-0000-4000-8000-000000000001', actorId: '00000000-0000-4000-8000-000000000001', email: 'admin@example.invalid' };
 const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
 const EVERY_OP: FakeKubeOp[] = ['get', 'create', 'delete', 'patch', 'list', 'listVolumeAttachments', 'exec'];
@@ -554,7 +554,7 @@ test('a hosted service recovers by itself, and its owner hears of every spell an
     const live = await running('Disabled');
     const admin = await db.user.create({ data: { email: 'admin@example.invalid', name: 'Admin', role: 'ADMIN' } });
     await new AdminController(w.prisma, undefined as never, undefined as never)
-      .setDisabled({ userId: admin.id, email: admin.email }, w.owner.id, { disabled: true });
+      .setDisabled({ ownerId: admin.id, actorId: admin.id, email: admin.email }, w.owner.id, { disabled: true });
     await assert.rejects(authorize(live.id), /not found/);
     await passFor(MINUTE);
     assert.equal((await read(live.id)).state, 'DELETED');

@@ -170,7 +170,7 @@ enum OrbitTokens {
         /// `.tp-group-head` `height`.
         static var groupHeadHeight: CGFloat { OrbitTextScale.points(32) }
         /// `.tp-brand` `height`.
-        static var brandHeight: CGFloat { OrbitTextScale.points(52) }
+        static var brandHeight: CGFloat { OrbitTextScale.points(56) }
         /// `.tp-user-trigger` `height`.
         static var accountHeight: CGFloat { OrbitTextScale.points(44) }
         /// `.app-nav.collapsed` `width`: the collapsed icon rail's width.

@@ -52,6 +52,7 @@ import type {
   RunnerAccountRemoveState,
   RunnerBetaHeld,
   RunnerClaudeAccountSwapState,
+  RunnerMemberLogin,
   RunnerEngineHealth,
   RunnerEngineUpdateDismissals,
   RunnerAgentFix,
@@ -73,6 +74,7 @@ import { WebPushOffer } from './WebPushOffer';
 import { useDriveEnabled } from '../lib/driveSwitch';
 import { SIDEBAR_WIDTH_KEY, DEFAULT_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH } from '../lib/sidebarWidth';
 import { managedFirst, managedRowOf, useManagedRunner, useManagedRunnerId } from '../lib/managedRunner';
+import { machineHolder, type TeamPerson } from '../lib/teamMachines';
 import { routeId, encodeId } from '../lib/idCodec';
 import { setConversationProjectPage, useConversationProjectPage } from '../lib/conversationProjectPage';
 import { SharedWithMeGroup } from './SharedWithMe';
@@ -118,6 +120,10 @@ import { HELP_PATH } from '../lib/helpDrawer';
 import { useGuide } from '../lib/guide';
 import { useGuideAvailable } from '../lib/guideSwitch';
 import { MODEL_ROUTING_PAGE } from '../pages/settings/settingsIndex';
+import { useTeam } from '../lib/accounts';
+import { teamVars } from './accounts/AccountMark';
+import { AccountSwitcher } from './accounts/AccountSwitcher';
+import { OrbitMark } from './OrbitMark';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -341,6 +347,13 @@ export interface Runner {
    *  (docs/claude-region-check-contract.md §6). null/undefined for a runner that does not check, one
    *  no check has decided yet, or an older control plane: never gated, drawn as before. */
   region?: RunnerRegionView | null;
+  /** What the runner's page says where other members' agents run on the machine too; null where only its person's do.
+   *  Absent from an older server. */
+  sharedNotice?: string | null;
+  /** The member a team's Cloud Machine is assigned to, null while it is nobody's. Absent on every other runner. */
+  assignedTo?: TeamPerson | null;
+  /** The sign-ins members have on a team's runner, for its owners and admins alone. */
+  memberLogins?: RunnerMemberLogin[];
 }
 
 interface Workspace {
@@ -453,6 +466,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   const settingUpRunnerId = routeId(useMatch('/runners/:id/new')?.params.id);
   const sessionId = routeId(useMatch('/sessions/:id')?.params.id);
   const narrow = useIsMobile();
+  const team = useTeam();
   const sessionQ = useQuery({
     ...sessionQuery(sessionId),
     // Keep the previous session's data while the next one loads so activeWorkspaceId
@@ -910,27 +924,12 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   return (
     <aside
       className={`app-nav${open ? ' open' : ''}${collapsed ? ' collapsed' : ''}${resizing ? ' resizing' : ''}`}
-      style={{ width: collapsed ? undefined : sidebarWidth }}
+      data-team={team ? '' : undefined}
+      style={{ ...teamVars(team), width: collapsed ? undefined : sidebarWidth }}
     >
+      {/* Whose account this is, where the Orbit name was: the switcher, and a team's colour over it (docs/mocks/team-accounts 1). */}
       <div className="tp-brand">
-        <span className="tp-brand-logo">
-          <svg width={22} height={22} viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <defs>
-              <linearGradient id="og-nav" x1="14" y1="12" x2="50" y2="54" gradientUnits="userSpaceOnUse">
-                <stop stopColor="#5b8bff" />
-                <stop offset="1" stopColor="#3370ff" />
-              </linearGradient>
-            </defs>
-            <g transform="rotate(-26 32 32)">
-              <ellipse cx="32" cy="32" rx="28" ry="12.5" stroke="url(#og-nav)" strokeWidth="3.4" opacity="0.6" />
-              <circle cx="56" cy="25.6" r="5.4" fill="url(#og-nav)" />
-            </g>
-            <rect x="19" y="20" width="26" height="24" rx="6" fill="url(#og-nav)" />
-            <path d="M25 27.5 L30 32 L25 36.5" stroke="#fff" strokeWidth="2.9" strokeLinecap="round" strokeLinejoin="round" />
-            <line x1="33" y1="35.8" x2="39.5" y2="35.8" stroke="#fff" strokeWidth="2.9" strokeLinecap="round" />
-          </svg>
-        </span>
-        <span className="tp-brand-name">Orbit</span>
+        <AccountSwitcher collapsed={collapsed && !narrow} onNavigate={onNavigate} />
         <Tooltip side="bottom" content={collapsed ? t('common.expandSidebar') : t('common.collapseSidebar')}>
           <button
             type="button"
@@ -1313,6 +1312,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                       const ready = managedRow ? managedRow.tone === 'ready' : runner.online;
                       // Orbit Cloud, pinned first with its blue cloud icon, no divider before your own machines.
                       const cloud = index === 0 && !!managedRunnerId && routeId(runner.id) === routeId(managedRunnerId);
+                      const holder = machineHolder(runner);
                       return {
                         key: `machine-${runner.id}`,
                         textValue: machineName(runner, managedRunnerId, t),
@@ -1336,8 +1336,10 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                                 {machineName(runner, managedRunnerId, t)}
                               </span>
                             )}
-                            {!ready && (
-                              <span className="tp-account-current-theme">{managedRow?.label ?? t('common.offline')}</span>
+                            {(!ready || holder) && (
+                              <span className="tp-account-current-theme">
+                                {holder ? [holder, ready ? null : managedRow?.label ?? t('common.offline')].filter(Boolean).join(' · ') : managedRow?.label ?? t('common.offline')}
+                              </span>
                             )}
                           </span>
                         ),
@@ -1444,15 +1446,8 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
               className={`tp-user-trigger ${accountMenuOpen ? 'open' : ''}`}
               aria-label={t('common.accountMenu', { name: me.data?.name || me.data?.email || t('settings.groupProfile') })}
             >
-              <Avatar
-                size={32}
-                src={avatar.data}
-                icon={<UserOutlined />}
-                style={{ background: 'var(--brand)', flex: 'none' }}
-              />
-              {me.data && (
-                <span className="tp-user-name">{me.data.name || me.data.email}</span>
-              )}
+              <OrbitMark className="tp-user-mark" />
+              <span className="tp-user-name">Settings · Help</span>
             </button>
           }
         />

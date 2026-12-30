@@ -62,7 +62,15 @@ internal class MemoryData : SessionDataStore {
     val values = mutableMapOf<Triple<AccountKey, DataKind, String>, ByteArray>()
     override suspend fun read(account: AccountKey, kind: DataKind, key: String) = values[Triple(account, kind, key)]
     override suspend fun write(account: AccountKey, kind: DataKind, key: String, bytes: ByteArray) { values[Triple(account, kind, key)] = bytes }
+    override suspend fun clear(account: AccountKey) { values.keys.removeAll { it.first == account } }
     override suspend fun clearAll() { values.clear() }
+}
+internal class MemoryLastAccounts : LastAccountStore {
+    val values = mutableMapOf<Pair<String, String>, String>()
+    override suspend fun load(server: String, userId: String) = values[server to userId]
+    override suspend fun save(server: String, userId: String, accountId: String?) {
+        if (accountId == null) values -= server to userId else values[server to userId] = accountId
+    }
 }
 
 internal class Harness(scope: TestScope) {
@@ -70,6 +78,7 @@ internal class Harness(scope: TestScope) {
     val instances = MemoryInstances()
     val data = MemoryData()
     val emails = MemoryEmails()
+    val lastAccounts = MemoryLastAccounts()
     val requests = mutableListOf<HttpRequest>()
     val logs = mutableListOf<String>()
     var handler: suspend (HttpRequest) -> ApiResponse = { ok() }
@@ -78,7 +87,7 @@ internal class Harness(scope: TestScope) {
     fun launch() = AuthSession(HttpTransport {
         requests += it
         if (it.api.path == listOf("auth", "logout")) ok() else handler(it)
-    }, credentials, instances, data, "test", dispatcher = dispatcher, emails = emails, log = { logs += it })
+    }, credentials, instances, data, "test", dispatcher = dispatcher, emails = emails, lastAccounts = lastAccounts, log = { logs += it })
     val client = launch()
 
     suspend fun seed(): SessionHandle {

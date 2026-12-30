@@ -111,7 +111,12 @@ struct NoMachineWelcomeGate<Fallback: View>: View {
 
     var body: some View {
         Group {
-            if welcomes == true {
+            if noMachine, let team = app.accounts.team, !app.accounts.manages, app.managedRunner?.display?.ensure != true {
+                // A machine is an owner's or an admin's to add: anyone else has no step to take here, but for a Cloud
+                // Machine of their own while the team has one for them.
+                ContentUnavailableView(TeamAccounts.noMachine(team.name), systemImage: "desktopcomputer",
+                                       description: Text(TeamAccounts.noMachineHelp))
+            } else if welcomes == true {
                 NoMachineWelcomePage()
             } else {
                 fallback()
@@ -139,7 +144,8 @@ struct NoMachineWelcomeGate<Fallback: View>: View {
         else { return nil }
         guard noMachine else { return false }
         guard let new = app.newAccount else { return nil }
-        return new && ManagedRunnerLogic.onboarding(app.managedRunner?.display, runnerCount: 0) == nil
+        return new && ManagedRunnerLogic.onboarding(app.managedRunner?.display, runnerCount: 0,
+                                                     status: app.managedRunner?.status, teamRole: app.accounts.team?.role) == nil
     }
 }
 

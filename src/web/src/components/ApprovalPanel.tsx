@@ -1,5 +1,5 @@
 import { LANDING_CHECK_COPY } from '../lib/landingCheck';
-import { Fragment, useRef, useState, type JSX } from 'react';
+import { Fragment, useRef, useState, type JSX, type ReactNode } from 'react';
 import Markdown from './Markdown';
 import remarkGfm from 'remark-gfm';
 import type { ApprovalInfo, PermissionRule } from '../api';
@@ -39,6 +39,7 @@ import { Tooltip } from './ui/Tooltip';
 import { ToolCallBody, toolCallHeading, toolCallSummary } from './ToolCallBody';
 import { encodeId } from '../lib/idCodec';
 import { Link } from 'react-router-dom';
+import { AnsweredBy, AnswersTo, answersByTurn, answersToMe, WhereLine, type WorkRef } from './accounts/WorkInCharge';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -186,6 +187,12 @@ function StartWhenFacts({ lines: said }: { lines: StartWhenCardLines }): JSX.Ele
  */
 const isTaskCreate = (a: ApprovalInfo): boolean => a.toolName === 'orbit_task_create';
 const isProjectCreate = (a: ApprovalInfo): boolean => a.toolName === 'orbit_project_create';
+
+/** Whether the tasks a card creates go into a project, which then says who sees them. */
+function goesIntoProject(a: ApprovalInfo): boolean {
+  const input = (a.input ?? {}) as { projectId?: unknown; tasks?: Array<{ projectId?: unknown } | null> };
+  return !isProjectCreate(a) && (!!input.projectId || (Array.isArray(input.tasks) && input.tasks.some((task) => !!task?.projectId)));
+}
 
 interface CreateInput {
   isProject: boolean;
@@ -799,11 +806,15 @@ function HooksTrustCard({
   input,
   onDecide,
   answerable,
+  waiting,
+  answersTo,
 }: {
   approval: ApprovalInfo;
   input: AgyHooksTrustCardInput;
   onDecide: OnDecide;
   answerable: boolean;
+  waiting: boolean;
+  answersTo: ReactNode;
 }): JSX.Element {
   const { t } = useLocale();
   const [fileOpen, setFileOpen] = useState(false);
@@ -851,7 +862,8 @@ function HooksTrustCard({
           <p className="create-criteria-note">{copy.footnote}</p>
         </div>
       </div>
-      {!answerable && <UnanswerableNote />}
+      {answersTo}
+      {!waiting && <UnanswerableNote />}
       <CardActions className="approval-actions">
         <CardActionButton tone="primary" disabled={!answerable} onClick={() => onDecide(approval.id, 'allow')}>
           {copy.trust}
@@ -916,18 +928,13 @@ function seededAnswers(questions: QItem[], held: HeldDecision | undefined) {
 
 /** An inline card for a pending tool-permission request: an interactive multiple-choice
  *  form for AskUserQuestion, otherwise a plain allow/deny (with a rich render for plans). */
-export function ApprovalPanel({
-  approval,
-  onDecide,
-  active = false,
-  answerable = true,
-  onChatAbout,
-  onDecline,
-  rememberable = true,
-  subagent = null,
-  untranslated,
-}: {
+interface ApprovalPanelProps {
   approval: ApprovalInfo;
+  /** In a team, the work this card's conversation goes by: who sees what it creates, and what an admin may put
+   *  somebody else in charge of. */
+  work?: WorkRef | null;
+  /** Somebody else was put in charge from here: the card is read again. */
+  onHandedOver?: () => void;
   /** For a card a SubAgent asked: its delegate call's description, '' when unknown. Drawn as a grey line above the
    *  card (docs/subagent-design.md §5.3). Null for a card the session asked itself. */
   subagent?: string | null;
@@ -944,10 +951,39 @@ export function ApprovalPanel({
   /** Arm the composer to decline one of Orbit's own asks with the reason beside it; absent, the
    *  press falls back to denying where it stands. See `decliningPrefix`. */
   onDecline?: (id: string, toolName: string, subject: string) => void;
-}): JSX.Element {
+  /** False where this person does not see the conversation that asked: there is nowhere to talk about it. */
+  talkable?: boolean;
+}
+
+/** This card says itself whose answer it waits for, so the conversation around it does not. */
+export function ApprovalPanel(props: ApprovalPanelProps): JSX.Element {
+  return <AnsweredBy work={props.work}><ApprovalCard {...props} /></AnsweredBy>;
+}
+
+function ApprovalCard({
+  approval,
+  onDecide,
+  active = false,
+  answerable = true,
+  onChatAbout,
+  onDecline,
+  rememberable = true,
+  subagent = null,
+  untranslated,
+  work = null,
+  onHandedOver,
+  talkable = true,
+}: ApprovalPanelProps): JSX.Element {
   const { t } = useLocale();
   const isQuestion = approval.toolName === 'AskUserQuestion';
   const hooksTrust = agyHooksTrustCard(approval.toolName, approval.input);
+  // Whether it still waits for an answer, and whether that answer is this person's to give: in a team a card is its
+  // own person's, and everybody else sees it with its buttons off.
+  const waiting = answerable;
+  answerable = waiting && answersToMe(approval);
+  const answersTo = waiting && approval.decider
+    ? <AnswersTo decider={approval.decider} work={work} byTurn={answersByTurn(approval.toolName)} onHandedOver={onHandedOver} />
+    : null;
   const narrow = useIsMobile();
   const [reviewOpen, setReviewOpen] = useState(false);
   // One flip for the whole card (board 04-owner-cards, mark A), never persisted.
@@ -1012,13 +1048,24 @@ export function ApprovalPanel({
         approval={approval}
         onDecide={onDecide}
         answerable={answerable}
+        waiting={waiting}
+        answersTo={answersTo}
         onChatAbout={onChatAbout}
         untranslated={untranslated}
       />
     );
   }
   if (hooksTrust) {
-    return <HooksTrustCard approval={approval} input={hooksTrust} onDecide={onDecide} answerable={answerable} />;
+    return (
+      <HooksTrustCard
+        approval={approval}
+        input={hooksTrust}
+        onDecide={onDecide}
+        answerable={answerable}
+        waiting={waiting}
+        answersTo={answersTo}
+      />
+    );
   }
   // Settings › Translation (3A): the plan and a tool card's description as the owner reads them.
   const shown = approval.translation && !approval.translation.failed ? approval.translation : undefined;
@@ -1102,7 +1149,7 @@ export function ApprovalPanel({
   return (
     <ReviewCard enabled={compact} title={heading}
       summary={plainCall ? toolCallSummary(approval.toolName, approval.input) : markdownToPlainLines(plan || create?.prose || '')}
-      meta={!answerable ? t('sessions.approvalNoLongerWaiting') : undefined}
+      meta={!waiting ? t('sessions.approvalNoLongerWaiting') : undefined}
       open={reviewOpen} onOpenChange={setReviewOpen}>
     <div ref={anchor} className={plainCall ? 'approval-card is-tool-call' : 'approval-card'}>
       {subagent !== null && (
@@ -1157,7 +1204,15 @@ export function ApprovalPanel({
           <CardTranslationFoot flipped={cardOriginal} onFlip={() => setCardOriginal((v) => !v)} />
         )}
       </div>
-      {!answerable && <UnanswerableNote />}
+      {waiting && (batch || create) && (
+        <WhereLine
+          visibility={work?.visibility}
+          project={goesIntoProject(approval)}
+          decider={approval.decider}
+        />
+      )}
+      {answersTo}
+      {!waiting && <UnanswerableNote />}
       {untranslated && answerable && <UntranslatedFoot id={approval.id} held={untranslated} onDecide={onDecide} />}
       <CardActions className={rules.length > 0 ? 'approval-actions has-remember-scope' : 'approval-actions'}>
         <CardActionButton
@@ -1222,7 +1277,7 @@ export function ApprovalPanel({
               are refused where they stand, with nothing to discuss. */}
           {app ? 'Decline' : t(isPlan(approval)
             ? 'sessions.approvalPlanKeep'
-            : declineSubject !== null ? 'sessions.approvalChatEmoji' : 'sessions.approvalReject')}
+            : declineSubject !== null && talkable ? 'sessions.approvalChatEmoji' : 'sessions.approvalReject')}
         </CardActionButton>
       </CardActions>
       {rules.length > 0 && (
@@ -1835,12 +1890,19 @@ function QuestionForm({
   approval,
   onDecide,
   answerable,
+  waiting,
+  answersTo,
   onChatAbout,
   untranslated,
 }: {
   approval: ApprovalInfo;
   onDecide: OnDecide;
+  /** Whether this person's answer reaches anybody. */
   answerable: boolean;
+  /** Whether anybody's does. */
+  waiting: boolean;
+  /** Whose it is, when it is somebody else's. */
+  answersTo: ReactNode;
   onChatAbout?: (id: string, question: string, about: string) => void;
   untranslated?: HeldDecision;
 }): JSX.Element {
@@ -1901,7 +1963,7 @@ function QuestionForm({
   return (
     <ReviewCard title={t('sessions.approvalQuestionTitle')}
       summary={questions.map((question) => question.question ?? '').join(' · ')}
-      meta={!answerable ? t('sessions.approvalNoLongerWaiting') : t('sessions.approvalQuestionCount', { count: questions.length })}
+      meta={!waiting ? t('sessions.approvalNoLongerWaiting') : t('sessions.approvalQuestionCount', { count: questions.length })}
       open={reviewOpen} onOpenChange={setReviewOpen}>
     <div className="approval-card">
       <div className="approval-head">{t('sessions.approvalQuestionHead')}</div>
@@ -1947,7 +2009,8 @@ function QuestionForm({
           })}
         </div>
       </div>
-      {!answerable && <UnanswerableNote />}
+      {answersTo}
+      {!waiting && <UnanswerableNote />}
       {untranslated && answerable && <UntranslatedFoot id={approval.id} held={untranslated} onDecide={onDecide} />}
       <CardActions className="approval-actions">
         {/* Unanswered questions cannot be submitted, so the control that would submit them is not

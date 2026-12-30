@@ -43,9 +43,9 @@ test('runner restart reclaims every open session so cold checkouts remain protec
     }),
     { sessions: [] },
   );
+  // Whatever account a session is of: a member's own runner holds those of a team it is added to.
   assert.deepEqual(where, {
     assignedRunnerId: '11111111-1111-4111-8111-111111111111',
-    ownerId: '22222222-2222-4222-8222-222222222222',
     finishedAt: null,
     sessionKind: 'CONVERSATION',
   });
@@ -65,6 +65,7 @@ test('reclaim preserves lease state and snapshots an inherited runtime model onc
         {
           id: sessionId,
           ownerId: '22222222-2222-4222-8222-222222222222',
+          owner: { user: { preferences: {} } },
           status: RunStatus.AWAITING_INPUT,
           provider: 'codex',
           providerBuiltin: true,
@@ -140,6 +141,7 @@ test('a concurrent Session model edit wins reclaim materialization', async () =>
         {
           id: sessionId,
           ownerId: '22222222-2222-4222-8222-222222222222',
+          owner: { user: { preferences: {} } },
           status: RunStatus.AWAITING_INPUT,
           provider: 'codex',
           providerBuiltin: true,
@@ -272,6 +274,7 @@ test('reclaim answers a page of the snapshot, in id order, with the cursor of th
   const row = (id: string) => ({
     id,
     ownerId: '22222222-2222-4222-8222-222222222222',
+    owner: { user: { preferences: {} } },
     status: RunStatus.AWAITING_INPUT,
     provider: 'codex',
     providerBuiltin: true,
@@ -447,6 +450,7 @@ test('a capable runner is reclaimed its cold rows with their scalars alone, and 
   const row = (id: string, turnState: string | null) => ({
     id,
     ownerId: '22222222-2222-4222-8222-222222222222',
+    owner: { user: { preferences: {} } },
     turnState,
     provider: 'codex',
     providerBuiltin: true,
@@ -526,6 +530,7 @@ test('a reclaim pass writes a mode record only where the mode moved, and reads e
   const row = (id: string, i: number) => ({
     id,
     ownerId: '22222222-2222-4222-8222-222222222222',
+    owner: { user: { preferences: {} } },
     status: RunStatus.AWAITING_INPUT,
     provider: 'codex',
     providerBuiltin: true,
@@ -589,7 +594,7 @@ test('reclaim scope=needed pages the rows P names, and says so', async () => {
     '11111111-1111-4111-8111-111111111113',
   ];
   const row = (id: string) => ({
-    id, ownerId: '22222222-2222-4222-8222-222222222222', status: RunStatus.AWAITING_INPUT, provider: 'codex',
+    id, ownerId: '22222222-2222-4222-8222-222222222222', owner: { user: { preferences: {} } }, status: RunStatus.AWAITING_INPUT, provider: 'codex',
     providerBuiltin: true, model: 'gpt-catalog', permissionMode: null, effort: null, title: 'needed session',
     runtimeSessionId: null, inboxLeaseOwner: null, branch: null, mergeTarget: null, workspaceId: null, taskId: null,
     workspace: null,
@@ -681,7 +686,6 @@ test('reclaim ids= reads exactly the named rows of the calling runner, a page at
   const answer = await controller.reclaim(runner, undefined, undefined, a, '200', undefined, undefined, undefined, `${a},${b}`);
   assert.deepEqual(asked[0].where.id, { gt: a, in: [a, b] }, 'the named rows, paged by id');
   assert.equal(asked[0].where.assignedRunnerId, runner.id, 'the calling runner\'s rows alone');
-  assert.equal(asked[0].where.ownerId, runner.ownerId);
   assert.equal(asked[0].where.finishedAt, null, 'open rows alone');
   assert.equal(asked[0].take, 201);
   assert.equal('scope' in answer, false, 'ids= is no scope');
@@ -708,6 +712,7 @@ test('reclaim emits openedBy for POLICY_GATE and LANDING_VERIFIER sessions and o
   const mkRow = (suffix: string, openedBy: string | null) => ({
     id: `11111111-1111-4111-8111-11111111111${suffix}`,
     ownerId: '22222222-2222-4222-8222-222222222222',
+    owner: { user: { preferences: {} } },
     status: RunStatus.AWAITING_INPUT,
     provider: 'codex',
     providerBuiltin: true,

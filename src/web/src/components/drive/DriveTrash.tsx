@@ -430,7 +430,7 @@ export function DriveTrash() {
       )}
       {groups.length > 0 && (
         <div className="files-body files-trash-body">
-          <div className="files-list-wrap">
+          <div className="files-list-wrap autohide-scrollbar">
             {lede}
             <table className="files-list files-trash-list">
               <colgroup>

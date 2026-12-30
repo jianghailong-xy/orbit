@@ -32,7 +32,7 @@ const POLL_INTERVAL_S = 3;
 export const DINGTALK_SETUP_MAX_PENDING_PER_IP = 5;
 const START_WINDOW_MS = 10 * 60_000;
 const START_MAX_PER_IP = 10;
-/** Lookups and decisions per account, so nobody guesses a code. */
+/** Lookups and decisions per person, so nobody guesses a code. */
 const DECIDE_WINDOW_MS = 5 * 60_000;
 const DECIDE_MAX_PER_USER = 20;
 const POLL_WINDOW_MS = 60_000;
@@ -118,7 +118,7 @@ export class DingTalkSetupSessionsService implements OnApplicationBootstrap, OnM
     const status = statusOf(row);
     if (status !== 'APPROVED') return { status };
     if (!row.decidedById || row.pollExpiresAt <= new Date()) return { status: 'EXPIRED' };
-    const { app } = await this.apps.integration(row.decidedById);
+    const { app } = await this.apps.integration(row.accountId ?? row.decidedById);
     if (app?.clientId !== row.clientId) return { status: 'REPLACED' };
     return {
       status,
@@ -133,8 +133,8 @@ export class DingTalkSetupSessionsService implements OnApplicationBootstrap, OnM
   }
 
   /** `GET /integrations/dingtalk/setup-sessions/:userCode`: what the owner checks before approving. */
-  async lookup(userId: string, rawCode: string, browserIp: string | null): Promise<DingTalkSetupLookupResponse> {
-    const row = await this.find(userId, rawCode);
+  async lookup(ownerId: string, rawCode: string, browserIp: string | null, actorId: string): Promise<DingTalkSetupLookupResponse> {
+    const row = await this.find(ownerId, rawCode, actorId);
     return {
       userCode: row.userCode,
       clientId: row.clientId,
@@ -142,7 +142,7 @@ export class DingTalkSetupSessionsService implements OnApplicationBootstrap, OnM
       sameNetworkAsBrowser: row.requesterIp !== null && row.requesterIp === browserIp,
       status: statusOf(row),
       approvalExpiresAt: row.approvalExpiresAt.toISOString(),
-      existingApp: await this.existingApp(userId, row.clientId),
+      existingApp: await this.existingApp(ownerId, row.clientId),
     };
   }
 
@@ -151,34 +151,34 @@ export class DingTalkSetupSessionsService implements OnApplicationBootstrap, OnM
    * DingTalkAppService.connect, which checks everything a save checks. When that refuses, the request stays pending, so a
    * mistyped secret can be entered again. Another app of the account's is only replaced when the owner said so.
    */
-  async approve(userId: string, rawCode: string, input: DingTalkSetupApproveRequest): Promise<DingTalkIntegration> {
-    const row = await this.find(userId, rawCode);
+  async approve(ownerId: string, rawCode: string, input: DingTalkSetupApproveRequest, actorId: string): Promise<DingTalkIntegration> {
+    const row = await this.find(ownerId, rawCode, actorId);
     this.assertPending(row);
-    const existing = await this.existingApp(userId, row.clientId);
+    const existing = await this.existingApp(ownerId, row.clientId);
     if (existing && !existing.isSameApp && input.confirmReplace !== true) {
       throw new ConflictException({
         code: DINGTALK_SETUP_REPLACE_CONFIRM_REQUIRED,
         message: 'Confirm that you want to replace your current DingTalk app and remove its connected group settings.',
       });
     }
-    const integration = await this.apps.connect(userId, { clientId: row.clientId, clientSecret: input.clientSecret });
+    const integration = await this.apps.connect(ownerId, { clientId: row.clientId, clientSecret: input.clientSecret });
     const { count } = await this.prisma.dingTalkSetupSession.updateMany({
       where: { id: row.id, status: 'PENDING' },
-      data: { status: 'APPROVED', decidedById: userId, decidedAt: new Date() },
+      data: { status: 'APPROVED', decidedById: actorId, accountId: ownerId, decidedAt: new Date() },
     });
     if (count === 0) throw new ConflictException('This setup request was already decided.');
-    this.logger.log(`account ${userId} approved the DingTalk setup of ${row.clientId}`);
+    this.logger.log(`account ${ownerId} approved the DingTalk setup of ${row.clientId}`);
     return integration;
   }
 
   /** `POST /integrations/dingtalk/setup-sessions/:userCode/deny`. */
-  async deny(userId: string, rawCode: string): Promise<{ status: 'DENIED' }> {
-    const row = await this.find(userId, rawCode);
+  async deny(ownerId: string, rawCode: string, actorId: string): Promise<{ status: 'DENIED' }> {
+    const row = await this.find(ownerId, rawCode, actorId);
     if (row.status === 'DENIED') return { status: 'DENIED' };
     this.assertPending(row);
     const { count } = await this.prisma.dingTalkSetupSession.updateMany({
       where: { id: row.id, status: 'PENDING' },
-      data: { status: 'DENIED', decidedById: userId, decidedAt: new Date() },
+      data: { status: 'DENIED', decidedById: actorId, accountId: ownerId, decidedAt: new Date() },
     });
     if (count === 0) throw new ConflictException('This setup request was already decided.');
     return { status: 'DENIED' };
@@ -200,11 +200,11 @@ export class DingTalkSetupSessionsService implements OnApplicationBootstrap, OnM
   }
 
   /** A code another account decided is as unknown as one that never was. */
-  private async find(userId: string, rawCode: string): Promise<DingTalkSetupSession> {
-    windowThrottle(this.decisions, userId, DECIDE_WINDOW_MS, DECIDE_MAX_PER_USER, 'Too many setup code attempts; wait a few minutes.');
+  private async find(ownerId: string, rawCode: string, actorId: string): Promise<DingTalkSetupSession> {
+    windowThrottle(this.decisions, actorId, DECIDE_WINDOW_MS, DECIDE_MAX_PER_USER, 'Too many setup code attempts; wait a few minutes.');
     const userCode = normalizeFeishuSetupCode(rawCode);
     const row = userCode && (await this.prisma.dingTalkSetupSession.findUnique({ where: { userCode } }));
-    if (!row || (row.decidedById && row.decidedById !== userId)) throw new NotFoundException('Setup code not found.');
+    if (!row || (row.decidedById && (row.accountId ?? row.decidedById) !== ownerId)) throw new NotFoundException('Setup code not found.');
     return row;
   }
 

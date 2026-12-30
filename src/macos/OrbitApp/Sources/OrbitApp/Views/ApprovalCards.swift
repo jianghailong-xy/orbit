@@ -14,6 +14,7 @@ import OrbitKit
 /// (`ApprovalMetrics`): on iPhone these controls are the only way to answer, so every target is a
 /// real one, where macOS keeps the denser layout a pointer is fine with.
 struct ApprovalCard: View {
+    @Environment(AppModel.self) private var app: AppModel?
     let console: ConsoleModel
     let approval: PendingApproval
 
@@ -28,6 +29,7 @@ struct ApprovalCard: View {
             UntranslatedDecisionRow(console: console, approval: approval)
         }
         .environment(\.approvalReviewTarget, .approval(id: approval.id))
+        .answeredBy(approval.decider, byTurn: TeamAccounts.answersByTurn(approval.toolName), work: app?.work(of: console.sessionID))
         #if os(macOS)
         .environment(\.askingSubagent, SubagentBlock.askingLine(approval, state: console.state,
                                                                 runs: console.subagentRuns))
@@ -225,6 +227,10 @@ struct ApprovalActions<Content: View>: View {
     }
 
     var body: some View {
+        CardAnswer { buttons }
+    }
+
+    @ViewBuilder private var buttons: some View {
         #if os(iOS)
         VStack(spacing: 10) { content() }
         #else
@@ -535,6 +541,9 @@ struct ToolApprovalCard: View {
 
     @ViewBuilder private var details: some View {
         cardDetails
+        if batch != nil || create != nil {
+            CardWhereLine(decider: approval.decider, intoProject: Approvals.goesIntoProject(toolName: approval.toolName, input: approval.input))
+        }
         // A translated Orbit card's one foot: "Translated · Show original" flips the whole card.
         TranslationFootView(parts: Approvals.orbitCardFoot(approval, showOriginal: showOriginal)) { _ in
             showOriginal.toggle()
@@ -1122,6 +1131,7 @@ struct QuestionCard: View {
     @Environment(\.dismissApprovalReview) private var dismissReview
     /// Answered in this review: the question is drawn as its record, with what it sent ticked.
     @Environment(\.reviewRecord) private var record
+    @Environment(\.cardAnswerer) private var answerer
     @Environment(\.inApprovalReview) private var inReview
     #if os(macOS)
     /// Which question's own-answer field is being typed in: it draws the field's focused edge.
@@ -1317,8 +1327,9 @@ struct QuestionCard: View {
                     customField(q)
                     #endif
                 }
+                .disabled(answerer != nil)
                 #if os(iOS)
-                customField(q)
+                customField(q).disabled(answerer != nil)
                 #endif
                 #if os(macOS)
                 // Web's `.chat-q-multi`: grey words under the field.
@@ -1993,7 +2004,7 @@ private struct EvidenceDecisionFacts: View {
 /// The plain tool-call card's body (`ToolCallPreview`): one description line, the call in the
 /// transcript's own blocks — the `$` command, the diff — folded at 12 lines, and the settings that
 /// change the risk as chips under it. Web parity: `ToolCallBody`.
-private struct ToolCallBodyView: View {
+struct ToolCallBodyView: View {
     @Environment(\.l10n) private var l10n
     let preview: ToolCallPreview
     @State private var rawOpen = false
@@ -3042,6 +3053,7 @@ struct PlanCard: View {
 /// the address: `console` re-derives the standing from the server's read on every body pass, which
 /// is what makes the disabled state honest rather than a guess (OrbitKit `CriteriaDecision.swift`).
 struct DeliveredDecisionCardView: View {
+    @Environment(AppModel.self) private var app: AppModel?
     let console: ConsoleModel
     let card: DeliveredDecisionCard
 
@@ -3107,6 +3119,9 @@ struct DeliveredDecisionCardView: View {
             }
         }
         .environment(\.approvalReviewTarget, .delivered(card))
+        // The project's and the task's own cards say nothing of who decides: whoever is in charge of the work does. The two
+        // kinds that carry it say so themselves (`OwnerRequestContent`, `ScheduleConsoleCard`).
+        .modifier(AnsweredByWhoeverIsInCharge(work: app?.work(of: console.sessionID), applies: !card.kind.saysWhoAnswers))
         // A card re-derives itself when it comes into view, on top of the reads the console runs
         // when it loads and when the stream reconnects: the question this card is about can be
         // answered in a browser while a phone is asleep, and the phone has to find that out by

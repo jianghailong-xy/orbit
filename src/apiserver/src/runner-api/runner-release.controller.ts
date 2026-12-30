@@ -15,6 +15,7 @@ import {
   type RunnerReleaseAssignment,
   type RunnerReleasePolicy,
 } from './runner-release';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * GET /api/runner/release?latest=<version>&previous=<version>: which of the releases /dl publishes this runner is to
@@ -27,6 +28,7 @@ import {
  */
 @UseGuards(RunnerAuthGuard)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerReleaseController {
   constructor(
     /** Optional for unit specs that construct the controller without Prisma (reads acceptBetaUpdates as off). */

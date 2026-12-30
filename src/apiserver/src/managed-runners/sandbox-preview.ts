@@ -6,9 +6,10 @@ import type { ManagedSandbox, ManagedSandboxRoute, Prisma, PrismaClient } from '
 
 export type { SandboxPreviewView } from '@orbit/shared';
 
+import { accountPreviewHost, PREVIEW_ACCOUNT_SITE, previewSignupSite } from '../preview/preview-domain';
 import type { KubeExec, NetworkPolicy, SandboxKubeClient } from './kube-client';
 import type { ManagedRunnerSandboxProfile } from './managed-runner-profile';
-import { inSandboxAccount, isSandboxUnkept, SANDBOX_NO_COMPUTE_STATES, SANDBOX_NOT_WAKEABLE, SANDBOX_UNKEPT_WHERE } from './managed-sandbox-capacity';
+import { inSandboxAccount, isSandboxUnkept, SANDBOX_NO_COMPUTE_STATES, SANDBOX_NOT_WAKEABLE, SANDBOX_SWITCH, SANDBOX_UNKEPT_WHERE } from './managed-sandbox-capacity';
 import { SANDBOX_APP_LABEL_VALUE, SANDBOX_DEPLOYMENT_LABEL, SANDBOX_ID_LABEL, SANDBOX_INIT, SANDBOX_POD_LABEL, sandboxRunPodName } from './managed-sandbox-pods';
 import { MOUNT_DIRECT_PORT, writeMountPeerPolicy } from './sandbox-mount-direct';
 
@@ -138,8 +139,10 @@ export function buildExposePolicy(peer: ExposePeer): NetworkPolicy {
 // ---- the route ---------------------------------------------------------------------------------------------------
 
 /** The account's own switch (Settings → Sandboxes, `previewsEnabled`): on unless its owner turned it off. */
-export function accountPreviewsEnabled(account: { preferences: unknown } | null): boolean {
-  const prefs = (account?.preferences ?? {}) as { previewsEnabled?: unknown };
+export function accountPreviewsEnabled(
+  account: { preferences: unknown; user?: { preferences: unknown } | null } | null,
+): boolean {
+  const prefs = ((account?.user ?? account)?.preferences ?? {}) as { previewsEnabled?: unknown };
   return prefs.previewsEnabled !== false;
 }
 
@@ -209,14 +212,14 @@ export function previewStartInProgress(
     && route.startClaimUntil.getTime() > now.getTime();
 }
 
-export function previewView(route: ManagedSandboxRoute, sandbox: RunOf, now = new Date()): SandboxPreviewView {
+export function previewView(route: ManagedSandboxRoute, sandbox: RunOf, now = new Date(), signupSite: string | null = null): SandboxPreviewView {
   const stopped = sandbox.state === 'STOPPING' || SANDBOX_NO_COMPUTE_STATES.includes(sandbox.state);
   const isPublic = publicPreviewActive(route, now);
   const failed = previewIsFailed(route, sandbox);
   return {
     id: route.id,
     sandboxId: route.sandboxId ?? '',
-    url: `https://${route.host}`,
+    url: `https://${accountPreviewHost(route.host, signupSite)}`,
     port: route.port,
     visibility: isPublic ? 'public' : 'owner',
     state: route.revokedAt ? 'REVOKED' : previewIsLive(route, sandbox) ? 'LIVE' : failed ? 'FAILED' : stopped ? 'STOPPED' : 'STARTING',
@@ -265,6 +268,7 @@ export function checkedPublicPreviewMinutes(value: unknown): number {
 
 /** What expose is asked, once the door has settled who asks and in what mode (sandbox-control.ts). */
 export interface ExposeRequest {
+  actorId?: string | null;
   accountId: string;
   sandboxId: string;
   sessionId: string | null;
@@ -287,10 +291,13 @@ export interface ExposeRequest {
   cwd?: string;
 }
 
-type Db = Pick<PrismaClient, '$transaction' | 'managedSandbox' | 'managedSandboxRoute' | 'sandboxDeploymentSetting'>;
+type Db = Pick<PrismaClient, '$transaction' | 'managedSandbox' | 'managedSandboxRoute' | 'sandboxDeploymentSetting' | 'session' | 'user'>;
 
-const WITH_ROUTES = { routes: true, account: { select: { preferences: true } } } as const;
-type SandboxWithRoutes = ManagedSandbox & { routes: ManagedSandboxRoute[]; account: { preferences: unknown } };
+const WITH_ROUTES = { routes: true, account: { select: { ...SANDBOX_SWITCH, user: { select: { ...SANDBOX_SWITCH.user.select, signupSite: true } } } } } as const;
+type SandboxWithRoutes = ManagedSandbox & {
+  routes: ManagedSandboxRoute[];
+  account: { preferences: unknown; user: { preferences: unknown; signupSite: string | null } | null };
+};
 
 export class SandboxPreviews {
   /** The administrators' "Public previews" switch (§3.2), read on every request and off when no setting row exists. */
@@ -436,13 +443,14 @@ export class SandboxPreviews {
         : { startCommand: nextCommand, startCwd: nextCwd };
       return { row, route: await tx.managedSandboxRoute.update({ where, data: { host, ...change, ...resetStart } }), created: false, restartCommand, claimId, joinClaimId: null };
     });
-    if (row.state !== 'RUNNING') return previewView(route, row, this.now());
-    if (joinClaimId) return this.awaitJoinedStart(row, route, joinClaimId);
+    const signupSite = await previewSignupSite(this.prisma, found.account, request.actorId, request.sessionId);
+    if (row.state !== 'RUNNING') return previewView(route, row, this.now(), signupSite);
+    if (joinClaimId) return this.awaitJoinedStart(row, route, joinClaimId, signupSite);
     if (!created && !restartCommand && route.startCommand !== null && previewIsLive(route, row)) {
-      return previewView(route, row, this.now());
+      return previewView(route, row, this.now(), signupSite);
     }
     try {
-      return previewView(await this.open(row, route, claimId ?? undefined), row, this.now());
+      return previewView(await this.open(row, route, claimId ?? undefined), row, this.now(), signupSite);
     } catch (error) {
       // A failed start keeps the route in FAILED state so the caller and owner both see why it is not live;
       // a superseded start belongs to the newer caller; infrastructure refusals on a brand-new route leave nothing behind.
@@ -466,13 +474,21 @@ export class SandboxPreviews {
   }
 
   /** The previews of the sandboxes given, by sandbox, oldest first: what the lists show. */
-  async viewsOf(rows: ManagedSandbox[]): Promise<Map<string, SandboxPreviewView[]>> {
+  async viewsOf(rows: ManagedSandbox[], actorId?: string | null, sessionId?: string | null): Promise<Map<string, SandboxPreviewView[]>> {
     const byId = new Map(rows.map((row) => [row.id, row]));
-    const routes = byId.size === 0 ? [] : await this.prisma.managedSandboxRoute.findMany({ where: { sandboxId: { in: [...byId.keys()] } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+    const routes = byId.size === 0 ? [] : await this.prisma.managedSandboxRoute.findMany({
+      where: { sandboxId: { in: [...byId.keys()] } },
+      include: { sandbox: { select: { account: { select: PREVIEW_ACCOUNT_SITE } } } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    const teamRoute = routes.find((route) => route.sandbox && !route.sandbox.account?.user);
+    const teamSite = teamRoute ? await previewSignupSite(this.prisma, null, actorId, sessionId) : null;
     const views = new Map<string, SandboxPreviewView[]>();
     for (const route of routes) {
       if (!route.sandboxId) continue;
-      views.set(route.sandboxId, [...(views.get(route.sandboxId) ?? []), previewView(route, byId.get(route.sandboxId)!)]);
+      const person = route.sandbox?.account?.user;
+      const view = previewView(route, byId.get(route.sandboxId)!, this.now(), person ? person.signupSite : teamSite);
+      views.set(route.sandboxId, [...(views.get(route.sandboxId) ?? []), view]);
     }
     return views;
   }
@@ -660,7 +676,7 @@ export class SandboxPreviews {
     return current !== null;
   }
 
-  private async awaitJoinedStart(row: ManagedSandbox, route: ManagedSandboxRoute, joinClaimId: string): Promise<SandboxPreviewView> {
+  private async awaitJoinedStart(row: ManagedSandbox, route: ManagedSandboxRoute, joinClaimId: string, signupSite: string | null): Promise<SandboxPreviewView> {
     const deadline = Date.now() + this.startTimeoutMs + CTL_TIMEOUT_MS;
     for (;;) {
       const current = await this.withRoutes(row.id);
@@ -673,9 +689,9 @@ export class SandboxPreviews {
         });
       }
       if (current.state !== 'RUNNING' || current.runStartedAt?.getTime() !== row.runStartedAt?.getTime() || found.revokedAt !== null) {
-        return previewView(found, current, this.now());
+        return previewView(found, current, this.now(), signupSite);
       }
-      if (previewIsLive(found, current)) return previewView(found, current, this.now());
+      if (previewIsLive(found, current)) return previewView(found, current, this.now(), signupSite);
       if (previewIsFailed(found, current)) {
         throw new ConflictException({ code: PREVIEW_START_FAILED, message: found.startFailure! });
       }

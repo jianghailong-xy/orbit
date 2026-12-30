@@ -27,6 +27,8 @@ import {
   Min,
 } from 'class-validator';
 
+import { preferencesHolderOf, WORK_PREFERENCES } from '../auth/work-people';
+import { accountPreviewHost, PREVIEW_ACCOUNT_SITE, previewSignupSite } from '../preview/preview-domain';
 import { PrismaService } from '../prisma/prisma.service';
 import type { OwnerRequestsService, OwnerRequestView } from '../owner-requests/owner-requests.service';
 import { ownerSecretValueError } from '../owner-requests/owner-secrets.service';
@@ -166,6 +168,7 @@ export const PUBLIC_ACCESS_BLOCKED = 'PUBLIC_ACCESS_BLOCKED';
 
 export interface ServiceCaller {
   accountId: string;
+  actorId?: string;
   /** The calling runner; null at the owner's web door. */
   runnerId: string | null;
   /** `X-Orbit-Session-Id` header on runner routes. */
@@ -319,7 +322,8 @@ export class ServiceControl {
     id: string;
     permissionMode: string | null;
     actualPermissionMode: string | null;
-    owner: { preferences: unknown };
+    responsible: { preferences: unknown } | null;
+    owner: { user: { preferences: unknown } | null };
   } | null> {
     const named = caller.sessionHeader?.trim();
     if (!named) return null;
@@ -337,7 +341,7 @@ export class ServiceControl {
     }
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId: caller.accountId, assignedRunnerId: caller.runnerId, deletedAt: null, completedAt: null },
-      select: { id: true, permissionMode: true, actualPermissionMode: true, owner: { select: { preferences: true } } },
+      select: { id: true, permissionMode: true, actualPermissionMode: true, ...WORK_PREFERENCES },
     });
     if (!session) throw refused();
     return session;
@@ -365,7 +369,7 @@ export class ServiceControl {
 
     if (caller.runnerId !== null) {
       const session = await this.requireRunnerSession(caller);
-      refuseServiceWriteInMode(session, session.owner, 'be created');
+      refuseServiceWriteInMode(session, preferencesHolderOf(session), 'be created');
       await claimServiceApproval(this.prisma, session.id, dto.approvalId, SERVICE_CREATE_APPROVAL_TOOL_NAME, canonical);
       sessionId = session.id;
     }
@@ -385,7 +389,7 @@ export class ServiceControl {
       },
     );
 
-    const view = await this.viewFor(row);
+    const view = await this.viewFor(row, caller.actorId, sessionId);
     if (caller.runnerId !== null && canonical.visibility === 'public' && view.pendingPublicApproval && sessionId && options.ownerRequests) {
       const route = await this.prisma.managedSandboxRoute.findUnique({ where: { serviceId: row.id }, select: { id: true } });
       if (route) {
@@ -400,13 +404,15 @@ export class ServiceControl {
 
   async list(caller: ServiceCaller): Promise<ServiceView[]> {
     const lifecycle = this.requireLifecycle();
-    if (caller.runnerId !== null) await this.callingSession(caller);
+    const session = caller.runnerId !== null ? await this.callingSession(caller) : null;
     const rows = await this.prisma.managedService.findMany({
       where: { accountId: caller.accountId, deploymentId: lifecycle.deploymentId, deletedAt: null, state: { not: 'DELETED' } },
-      include: { routes: true },
+      include: { routes: true, account: { select: PREVIEW_ACCOUNT_SITE } },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
-    return Promise.all(rows.map((row) => this.buildView(row, row.routes[0] ?? null)));
+    if (rows.length === 0) return [];
+    const signupSite = await previewSignupSite(this.prisma, rows[0].account, caller.actorId, session?.id);
+    return Promise.all(rows.map((row) => this.buildView(row, row.routes[0] ?? null, signupSite)));
   }
 
   async usage(caller: ServiceCaller, now = new Date(), timeZone = 'UTC'): Promise<SandboxUsage> {
@@ -421,13 +427,13 @@ export class ServiceControl {
 
   async get(caller: ServiceCaller, id: string): Promise<ServiceView> {
     const lifecycle = this.requireLifecycle();
-    if (caller.runnerId !== null) await this.callingSession(caller);
+    const session = caller.runnerId !== null ? await this.callingSession(caller) : null;
     const row = await this.prisma.managedService.findFirst({
       where: { id, accountId: caller.accountId, deploymentId: lifecycle.deploymentId, deletedAt: null, state: { not: 'DELETED' } },
-      include: { routes: true },
+      include: { routes: true, account: { select: PREVIEW_ACCOUNT_SITE } },
     });
     if (!row) throw new NotFoundException('Hosted service not found.');
-    return this.buildView(row, row.routes[0] ?? null);
+    return this.buildView(row, row.routes[0] ?? null, await previewSignupSite(this.prisma, row.account, caller.actorId, session?.id));
   }
 
   async logs(caller: ServiceCaller, id: string, query: ServiceLogsQuery): Promise<ServiceLogsResult> {
@@ -445,7 +451,7 @@ export class ServiceControl {
 
     if (caller.runnerId !== null) {
       const session = await this.requireRunnerSession(caller);
-      const gate = refuseServiceWriteInMode(session, session.owner, 'be deployed');
+      const gate = refuseServiceWriteInMode(session, preferencesHolderOf(session), 'be deployed');
       if (gate.decision === 'CARD') {
         await claimServiceApproval(this.prisma, session.id, dto.approvalId, SERVICE_DEPLOY_APPROVAL_TOOL_NAME, canonical);
       }
@@ -453,13 +459,13 @@ export class ServiceControl {
     }
 
     const row = await lifecycle.deploy({ accountId: caller.accountId, sessionId }, id, { components: canonical.components });
-    return this.viewFor(row);
+    return this.viewFor(row, caller.actorId, sessionId);
   }
 
   /** The owner's door alone. An agent changes variables with a deploy, under the same card rules. */
   async setEnvironment(caller: ServiceCaller, id: string, component: string, dto: ServiceEnvironmentDto): Promise<ServiceView> {
     const row = await this.requireLifecycle().setEnvironment({ accountId: caller.accountId }, id, component, dto.environment);
-    return this.viewFor(row);
+    return this.viewFor(row, caller.actorId);
   }
 
   async rollback(caller: ServiceCaller, id: string, approvalId?: string): Promise<ServiceView> {
@@ -467,14 +473,14 @@ export class ServiceControl {
     let sessionId: string | undefined;
     if (caller.runnerId !== null) {
       const session = await this.requireRunnerSession(caller);
-      const gate = refuseServiceWriteInMode(session, session.owner, 'be returned to its previous version');
+      const gate = refuseServiceWriteInMode(session, preferencesHolderOf(session), 'be returned to its previous version');
       if (gate.decision === 'CARD') {
         await claimServiceApproval(this.prisma, session.id, approvalId, SERVICE_ROLLBACK_APPROVAL_TOOL_NAME, { serviceId: id });
       }
       sessionId = session.id;
     }
     const row = await lifecycle.rollback({ accountId: caller.accountId, sessionId }, id);
-    return this.viewFor(row);
+    return this.viewFor(row, caller.actorId, sessionId);
   }
 
   async listBackups(caller: ServiceCaller, id: string): Promise<ServiceBackupList> {
@@ -491,7 +497,7 @@ export class ServiceControl {
       throw new BadRequestException('backupId is not the id of a copy.');
     }
     if ('at' in to && !/(Z|[+-]\d{2}:?\d{2})$/.test(dto.at!)) throw new BadRequestException('at needs a time zone, such as 2026-01-31T09:30:00Z.');
-    return this.viewFor(await this.requireBackups().restore({ accountId: caller.accountId }, id, to, dto.withoutUndo ?? false));
+    return this.viewFor(await this.requireBackups().restore({ accountId: caller.accountId }, id, to, dto.withoutUndo ?? false), caller.actorId);
   }
 
   private requireBackups(): ServiceBackups {
@@ -507,14 +513,14 @@ export class ServiceControl {
     let sessionId: string | undefined;
     if (caller.runnerId !== null) {
       const session = await this.requireRunnerSession(caller);
-      const gate = refuseServiceWriteInMode(session, session.owner, 'be restarted');
+      const gate = refuseServiceWriteInMode(session, preferencesHolderOf(session), 'be restarted');
       if (gate.decision === 'CARD') {
         await claimServiceApproval(this.prisma, session.id, approvalId, SERVICE_RESTART_APPROVAL_TOOL_NAME, { serviceId: id });
       }
       sessionId = session.id;
     }
     const row = await lifecycle.restart({ accountId: caller.accountId, sessionId }, id);
-    return this.viewFor(row);
+    return this.viewFor(row, caller.actorId, sessionId);
   }
 
   /** Asks the owner in every mode: the disk never shrinks again, and takes its room from every app of the cluster. */
@@ -524,12 +530,12 @@ export class ServiceControl {
     let sessionId: string | undefined;
     if (caller.runnerId !== null) {
       const session = await this.requireRunnerSession(caller);
-      refuseServiceWriteInMode(session, session.owner, 'get a larger disk');
+      refuseServiceWriteInMode(session, preferencesHolderOf(session), 'get a larger disk');
       await lifecycle.requireGrowth(await lifecycle.owned({ accountId: caller.accountId }, id), canonical.diskGiB);
       await claimServiceApproval(this.prisma, session.id, dto.approvalId, SERVICE_GROW_DISK_APPROVAL_TOOL_NAME, canonical);
       sessionId = session.id;
     }
-    return this.viewFor(await lifecycle.growDisk({ accountId: caller.accountId, sessionId }, id, canonical.diskGiB));
+    return this.viewFor(await lifecycle.growDisk({ accountId: caller.accountId, sessionId }, id, canonical.diskGiB), caller.actorId, sessionId);
   }
 
   async stop(caller: ServiceCaller, id: string, approvalId?: string): Promise<ServiceView> {
@@ -538,7 +544,7 @@ export class ServiceControl {
     let ownerAsked = true;
     if (caller.runnerId !== null) {
       const session = await this.requireRunnerSession(caller);
-      const gate = refuseServiceWriteInMode(session, session.owner, 'be stopped');
+      const gate = refuseServiceWriteInMode(session, preferencesHolderOf(session), 'be stopped');
       ownerAsked = gate.decision === 'CARD';
       if (gate.decision === 'CARD') {
         await claimServiceApproval(this.prisma, session.id, approvalId, SERVICE_STOP_APPROVAL_TOOL_NAME, { serviceId: id });
@@ -546,7 +552,7 @@ export class ServiceControl {
       sessionId = session.id;
     }
     const row = await lifecycle.stop({ accountId: caller.accountId, sessionId }, id, caller.runnerId ? 'AGENT' : 'OWNER', ownerAsked);
-    return this.viewFor(row);
+    return this.viewFor(row, caller.actorId, sessionId);
   }
 
   async start(caller: ServiceCaller, id: string, approvalId?: string): Promise<ServiceView> {
@@ -554,14 +560,14 @@ export class ServiceControl {
     let sessionId: string | undefined;
     if (caller.runnerId !== null) {
       const session = await this.requireRunnerSession(caller);
-      const gate = refuseServiceWriteInMode(session, session.owner, 'be started');
+      const gate = refuseServiceWriteInMode(session, preferencesHolderOf(session), 'be started');
       if (gate.decision === 'CARD') {
         await claimServiceApproval(this.prisma, session.id, approvalId, SERVICE_START_APPROVAL_TOOL_NAME, { serviceId: id });
       }
       sessionId = session.id;
     }
     const row = await lifecycle.startService({ accountId: caller.accountId, sessionId }, id);
-    return this.viewFor(row);
+    return this.viewFor(row, caller.actorId, sessionId);
   }
 
   async delete(caller: ServiceCaller, id: string, approvalId?: string): Promise<ServiceView> {
@@ -569,12 +575,12 @@ export class ServiceControl {
     let sessionId: string | undefined;
     if (caller.runnerId !== null) {
       const session = await this.requireRunnerSession(caller);
-      refuseServiceWriteInMode(session, session.owner, 'be deleted');
+      refuseServiceWriteInMode(session, preferencesHolderOf(session), 'be deleted');
       await claimServiceApproval(this.prisma, session.id, approvalId, SERVICE_DELETE_APPROVAL_TOOL_NAME, { serviceId: id });
       sessionId = session.id;
     }
     const row = await lifecycle.delete({ accountId: caller.accountId, sessionId }, id, caller.runnerId ? 'AGENT' : 'OWNER');
-    return this.viewFor(row);
+    return this.viewFor(row, caller.actorId, sessionId);
   }
 
   async requestSecrets(
@@ -585,7 +591,7 @@ export class ServiceControl {
   ): Promise<ServiceSecretRequestReceipt> {
     const lifecycle = this.requireLifecycle();
     const session = await this.requireRunnerSession(caller);
-    refuseServiceWriteInMode(session, session.owner, 'request secrets');
+    refuseServiceWriteInMode(session, preferencesHolderOf(session), 'request secrets');
     const row = await lifecycle.owned({ accountId: caller.accountId }, id);
     const names = [...new Set(dto.names.map((n) => n.trim()))];
     let component = '';
@@ -637,7 +643,7 @@ export class ServiceControl {
     const lifecycle = this.requireLifecycle();
     const row = await this.prisma.managedService.findFirst({
       where: { id, accountId: caller.accountId, deploymentId: lifecycle.deploymentId, deletedAt: null, state: { not: 'DELETED' } },
-      include: { routes: true },
+      include: { routes: true, account: { select: PREVIEW_ACCOUNT_SITE } },
     });
     if (!row) throw new NotFoundException('Hosted service not found.');
     const route = row.routes[0];
@@ -662,21 +668,24 @@ export class ServiceControl {
           message: 'An administrator of this Orbit server revoked public access to this app. It stays private until an administrator allows it again.',
         });
       }
-      return this.viewFor(row);
+      return this.viewFor(row, caller.actorId);
     }
     const updated = await this.prisma.managedSandboxRoute.update({
       where: { id: route.id },
       data: NOT_PUBLIC,
     });
-    return this.buildView(row, updated);
+    return this.buildView(row, updated, await previewSignupSite(this.prisma, row.account, caller.actorId));
   }
 
-  private async viewFor(row: ManagedService): Promise<ServiceView> {
-    const route = await this.prisma.managedSandboxRoute.findUnique({ where: { serviceId: row.id } });
-    return this.buildView(row, route);
+  private async viewFor(row: ManagedService, actorId?: string, sessionId?: string): Promise<ServiceView> {
+    const route = await this.prisma.managedSandboxRoute.findUnique({
+      where: { serviceId: row.id },
+      include: { service: { select: { account: { select: PREVIEW_ACCOUNT_SITE } } } },
+    });
+    return this.buildView(row, route, route ? await previewSignupSite(this.prisma, route.service?.account, actorId, sessionId) : null);
   }
 
-  private async buildView(row: ManagedService, route: ManagedSandboxRoute | null): Promise<ServiceView> {
+  private async buildView(row: ManagedService, route: ManagedSandboxRoute | null, signupSite: string | null): Promise<ServiceView> {
     const lifecycle = this.requireLifecycle();
     const stored = await lifecycle.secrets.listSecrets({ serviceId: row.id, ownerId: row.accountId });
     const releases = await this.prisma.managedServiceRelease.findMany({ where: { serviceId: row.id }, orderBy: { sequence: 'desc' } });
@@ -727,7 +736,7 @@ export class ServiceControl {
         healthDetail: health[component.name]?.detail ?? (components.length === 1 && row.state === 'RUNNING' ? row.healthDetail : null),
       })),
       pendingChanges: pendingChanges(row, components, stored),
-      url: route ? `https://${route.host}` : null,
+      url: route ? `https://${accountPreviewHost(route.host, signupSite)}` : null,
       port: row.port,
       visibility: isPublic ? 'public' : 'owner',
       publicUntil: isPublic && route?.publicUntil ? route.publicUntil.toISOString() : null,

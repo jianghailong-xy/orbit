@@ -19,7 +19,7 @@ export function managedRunnerAdmissionWebhook(prisma: Pick<PrismaService, 'manag
 }
 
 /** The guard's second configuration: the manager's claim deletes and PV updates, decided over the test's database. */
-export function managedRunnerVolumeAdmissionWebhook(prisma: Pick<PrismaService, 'managedVolumePool'>, profile: ManagedRunnerProfile): FakeVolumeAdmissionWebhook {
+export function managedRunnerVolumeAdmissionWebhook(prisma: Pick<PrismaService, 'managedRunner' | 'managedVolumePool'>, profile: ManagedRunnerProfile): FakeVolumeAdmissionWebhook {
   return async (request) => {
     const decision = await reviewVolumePoolAdmission(prisma, profile, request);
     return decision.allowed

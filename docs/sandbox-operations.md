@@ -361,15 +361,16 @@ deployment.
   volume; until then the row is `PURGED` and still holds its disk (`reserved_disk_gib > 0`).
 - **The quota is reached first, and makes its own room for a volume.** The kept limit bounds one account; the namespace's
   ResourceQuota bounds every account together, and usually fills long before one account keeps 1000. When it
-  refuses a new sandbox's volume on `persistentvolumeclaims` or `requests.storage` alone, the deployment's oldest stopped Linux sandboxes, of any
+  refuses a new sandbox's volume on `requests.storage` alone (or `persistentvolumeclaims`, which .3 no longer sets), the deployment's oldest stopped Linux sandboxes, of any
   account, are deleted until the volume fits (owner, 2026-12-15; [design §16.13](sandbox-design.md#1613-a-full-storage-budget-deletes-the-oldest-stopped-sandboxes-2026-12-15)).
   Each is `PURGED` with the reason `RECYCLED` and logged as a warning; the new sandbox waits `QUEUED` for a few seconds
   meanwhile. Running, queued and waking sandboxes are never deleted. If deleting every stopped one would not be enough,
   none is, and the new one waits.
-- **So a stopped sandbox is kept for 30 days at most,** not always. A PVC count at its total is normal and needs no
+- **So a stopped sandbox is kept for 30 days at most,** not always. Storage at its total is normal and needs no
   action. For how long they are really kept, look at the age of the oldest claim (`$S get pvc
-  --sort-by=.metadata.creationTimestamp`). To keep them longer, raise `persistentvolumeclaims`,
-  and `requests.storage` if that is what fills. A refused Pod (CPU, memory, Pods) deletes nothing.
+  --sort-by=.metadata.creationTimestamp`). To keep them longer, raise `requests.storage`.
+  Do not add the storage class's own `requests.storage` key: a refusal that names it deletes nothing. A refused Pod (CPU, memory, ephemeral
+  storage) deletes nothing.
 - **Metrics.** `orbit_sandbox_account_limit{kind="kept"}` is 1000, and `orbit_sandbox_accounts_at_limit{kind="kept"}`
   counts the accounts at it: for each of those, every create recycles one sandbox.
 
@@ -657,8 +658,8 @@ owner settles production licensing ([design §9](windows-sandbox-design.md#9-ope
    Check: `ls /var/lib/kubelet/seccomp/profiles/orbit-win-passt.json` and
    `grep -c orbit-win-passt /sys/kernel/security/apparmor/profiles` (at least 1).
 3. **Ephemeral-storage quota.** A Windows Pod requests 16 GiB of ephemeral storage, so the quota's 8Gi refuses every
-   one. `.3` runs `requests.ephemeral-storage` and `limits.ephemeral-storage` at **40Gi** (owner, 2026-12-13). CPU,
-   memory and Pods stay as they are. Keep the annotation in step with the values:
+   one. `.3` runs `requests.ephemeral-storage` and `limits.ephemeral-storage` at **40Gi** (owner, 2026-12-13). CPU
+   and memory stay as they are. Keep the annotation in step with the values:
 
    ```bash
    $S get resourcequota sandbox-budget -o json > sandbox-budget-before.json   # the backup
@@ -1443,7 +1444,9 @@ old gateway limits in front of the App:
    <https://www.cloudflare.com/ips-v4/> and <https://www.cloudflare.com/ips-v6/>, rewrites the single source file
    `gateway/preview-listener/trusted-proxies/cloudflare.conf.example`, and prints the matching `TRUSTED_PROXIES` value.
    Copy the example to `trusted-proxies/cloudflare.conf` and put the printed value in `.env`. Re-run those steps for a
-   Cloudflare range change. With no `cloudflare.conf` and an empty `TRUSTED_PROXIES`, visitor headers are ignored and
+   Cloudflare range change. Where the preview domain arrives through a Cloudflare tunnel, `cloudflare.conf` is a copy of
+   `tunnel.conf.example` instead, and a range change only changes `.env`
+   ([Behind a Cloudflare tunnel](../gateway/preview-listener/README.md#behind-a-cloudflare-tunnel)). With no `cloudflare.conf` and an empty `TRUSTED_PROXIES`, visitor headers are ignored and
    addresses are counted from the connecting proxy, as before.
 3. **Recreate both services** so the apiserver reads `TRUSTED_PROXIES` and the gateway reads the two rendered files:
 

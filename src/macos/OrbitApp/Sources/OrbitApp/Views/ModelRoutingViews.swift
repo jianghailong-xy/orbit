@@ -34,7 +34,7 @@ struct ModelRoutingPage: View {
     @State private var open: Set<String> = []
 
     var body: some View {
-        Form {
+        TeamForm {
             Section {
                 Toggle(l10n.t(OrbitL10n.Settings.routeByTier), isOn: $modelRouting)
                     .settingRow("modelRouting")

@@ -58,6 +58,7 @@ import { useLocale } from '../lib/locale';
 import { projectOpenItemsQuery } from '../lib/queries';
 import { dateLocales } from '../lib/timeWords';
 import { AppLink } from './AppLink';
+import { CardAnswer, useAnswersToAnother } from './accounts/WorkInCharge';
 import { LandingStepOutput } from './LandingStepOutput';
 import { LandingStepTerminal } from './LandingStepTerminal';
 import { Alert } from './ui/Alert';
@@ -619,6 +620,7 @@ export function CandidateReceiptCard({
   projectId,
   variant,
   onOpenSession,
+  onWatchSession,
   onSettled,
   now = Date.now(),
   defaultExpanded,
@@ -630,6 +632,7 @@ export function CandidateReceiptCard({
   projectId: string;
   variant: 'inline' | 'window';
   onOpenSession?: (sessionId: string) => void;
+  onWatchSession?: (sessionId: string) => void;
   onSettled?: () => void;
   now?: number;
   defaultExpanded?: boolean;
@@ -996,7 +999,7 @@ export function CandidateReceiptCard({
       <SessionLinkAction
         sessionId={step.verifierSessionId}
         label={`${step.status === 'RUNNING' ? COPY.WATCH : stepFailed ? COPY.SCREENSHOT : COPY.REPORT} ›`}
-        onOpenSession={onOpenSession}
+        onOpenSession={step.status === 'RUNNING' && onWatchSession ? onWatchSession : onOpenSession}
       />
     ) : null;
     if (details) {
@@ -1421,41 +1424,44 @@ export function CandidateReceiptCard({
   );
 
   // Only the buttons the server's ownerActions allows (design §2.4): a drawn button is never refused.
-  const ownerBusy = approve.isPending || decline.isPending || clearInjection.isPending;
+  const theirs = useAnswersToAnother();
+  const ownerBusy = approve.isPending || decline.isPending || clearInjection.isPending || theirs;
   const ownerButtons = ownerActions ? (
-    <span className="candidate-actions">
-      {ownerActions.decline ? (
-        <Button size="small" disabled={ownerBusy} onClick={() => setDeclineOpen(true)}>
-          {REVIEW.DECLINE_ELLIPSIS}
-        </Button>
-      ) : null}
-      {ownerActions.clearInjection ? (
-        <Button
-          variant="primary"
-          size="small"
-          data-clear-injection="true"
-          disabled={ownerBusy}
-          loading={clearInjection.isPending}
-          onClick={() => clearInjection.mutate()}
-        >
-          {REVIEW.LET_AGENTS_CONTINUE}
-        </Button>
-      ) : null}
-      {candidate.approvalQueued ? (
-        <span className="candidate-tree-seal" data-approval-queued="true">{`✓ ${REVIEW.APPROVED_WAITS_FOR_LINE}`}</span>
-      ) : null}
-      {ownerActions.merge ? (
-        <Button
-          variant="primary"
-          size="small"
-          disabled={!candidate.candidateTreeSha || ownerBusy}
-          loading={approve.isPending}
-          onClick={() => approve.mutate()}
-        >
-          {COPY.MERGE_INTO(branch)}
-        </Button>
-      ) : null}
-    </span>
+    <CardAnswer>
+      <span className="candidate-actions">
+        {ownerActions.decline ? (
+          <Button size="small" disabled={ownerBusy} onClick={() => setDeclineOpen(true)}>
+            {REVIEW.DECLINE_ELLIPSIS}
+          </Button>
+        ) : null}
+        {ownerActions.clearInjection ? (
+          <Button
+            variant="primary"
+            size="small"
+            data-clear-injection="true"
+            disabled={ownerBusy}
+            loading={clearInjection.isPending}
+            onClick={() => clearInjection.mutate()}
+          >
+            {REVIEW.LET_AGENTS_CONTINUE}
+          </Button>
+        ) : null}
+        {candidate.approvalQueued ? (
+          <span className="candidate-tree-seal" data-approval-queued="true">{`✓ ${REVIEW.APPROVED_WAITS_FOR_LINE}`}</span>
+        ) : null}
+        {ownerActions.merge ? (
+          <Button
+            variant="primary"
+            size="small"
+            disabled={!candidate.candidateTreeSha || ownerBusy}
+            loading={approve.isPending}
+            onClick={() => approve.mutate()}
+          >
+            {COPY.MERGE_INTO(branch)}
+          </Button>
+        ) : null}
+      </span>
+    </CardAnswer>
   ) : null;
 
   const candidateTree = treeSha7 ? t('projects.landingCardCandidateTree', { sha: treeSha7 }) : null;

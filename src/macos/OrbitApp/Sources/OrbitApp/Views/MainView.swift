@@ -743,6 +743,10 @@ struct SectionSidebar: View {
             Color.clear
                 .frame(height: MacChromeLayout.sidebarTopBarHeight)
                 .zIndex(1)
+            // Whose account this is, where the web's Orbit name was (docs/mocks/team-accounts ④).
+            AccountSwitchRow()
+                .padding(.horizontal, OrbitTokens.Space.sidebarInset)
+                .padding(.bottom, 6)
             ScrollViewReader { proxy in
             VStack(spacing: 0) {
             // The fixed rows and their line stay pinned under the brand row; only the groups below them scroll.
@@ -770,7 +774,7 @@ struct SectionSidebar: View {
                                  expanded: $workspacesExpanded, first: true) {
                         workspaceRows(shortcutIndex: shortcutIndex)
                     } trailing: { hovering in
-                        NewWorkspaceButton(machines: model.agents?.newWorkspaceMachines ?? [], visible: hovering) { model.openNewWorkspace($0) }
+                        NewWorkspaceButton(machines: model.accounts.manages ? model.agents?.newWorkspaceMachines ?? [] : [], visible: hovering) { model.openNewWorkspace($0) }
                     }
 
                     // A group, not a row: an account with no open project draws no Projects group at all.
@@ -857,6 +861,7 @@ struct SectionSidebar: View {
         }
         // The brand row adapts to macOS windowed vs. fullscreen: windowed reserves Row 1 for the traffic lights and
         // trailing search/collapse controls with the brand below; fullscreen collapses Row 1 into one 52pt row.
+        .overlay(alignment: .top) { TeamColorLine() }
         .ignoresSafeArea(.container, edges: .top)
         .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
         .trackCommandKeyHeld($commandHeld)
@@ -1839,8 +1844,8 @@ extension View {
 }
 #endif
 
-/// Pinned to the bottom of the sidebar, the web's `tp-user` footer: the account's avatar plus the
-/// signed-in user's name, and no gear (owner ruling 3, 2026-12-01). Clicking it opens the web-aligned
+/// Pinned to the bottom of the sidebar, the web's `tp-user` footer: Orbit's mark and "Settings · Help",
+/// since the sidebar's top row names the account (docs/mocks/team-accounts ②). Clicking it opens the web-aligned
 /// account menu (`TasksSidePanel.tsx` `.tp-account-menu`): Profile card, Appearance submenu,
 /// Machines submenu (Orbit Cloud pinned first, OS marks, status dots, Add a machine), Model routing,
 /// Help center, Settings, and Sign out.
@@ -1853,7 +1858,6 @@ struct AccountFooter: View {
     @State private var addingRunner = false
 
     var body: some View {
-        let display = model.user?.name ?? model.user?.email
         HStack(spacing: 0) {
             OrbitMenu(side: .top, align: .leading, minWidth: 280, maxWidth: 280, itemMinHeight: 44) {
                 let now = Date()
@@ -1877,7 +1881,7 @@ struct AccountFooter: View {
                             nowMs: RunnerPageFormat.nowMs(now),
                             latestVersion: runnersModel.latestVersion,
                             managed: false
-                        , l10n: l10n)
+                        , l10n: l10n, team: model.accounts.team != nil)
                         return !items.isEmpty
                     }()
                     return LocalMacSidebarState.resolve(
@@ -1978,14 +1982,16 @@ struct AccountFooter: View {
                                     machineMenuAction(row, runners: runners)
                                 }
                             }
-                            OrbitMenuSection {
-                                OrbitMenuAction(
-                                    AccountMenuLogic.addMachineTitle(l10n: l10n),
-                                    id: "machines-add",
-                                    icon: .system("plus", tone: .quiet),
-                                    iconInLabel: true
-                                ) {
-                                    addingRunner = true
+                            if model.accounts.manages {
+                                OrbitMenuSection {
+                                    OrbitMenuAction(
+                                        AccountMenuLogic.addMachineTitle(l10n: l10n),
+                                        id: "machines-add",
+                                        icon: .system("plus", tone: .quiet),
+                                        iconInLabel: true
+                                    ) {
+                                        addingRunner = true
+                                    }
                                 }
                             }
                         }
@@ -2024,11 +2030,12 @@ struct AccountFooter: View {
                     }
                 }
             } label: { isOpen in
-                // `.tp-user-trigger`: 44 tall, the 32pt avatar, the name at 14 medium (avatar alone when collapsed).
+                // `.tp-user-trigger`: 44 tall, a 32pt mark, the words at 14 medium (the mark alone when collapsed).
                 HStack(spacing: collapsed ? 0 : 10) {
-                    AccountAvatar(name: display)
+                    // Whose account it is stands at the sidebar's top (`AccountSwitchRow`), so its foot is Orbit's own.
+                    OrbitBrandMark(size: 24).frame(width: 32, height: 32)
                     if !collapsed {
-                        Text(display ?? l10n.t(OrbitL10n.Common.account))
+                        Text("Settings · Help")
                             .font(.orbitSidebarLabel.weight(.medium))
                             .lineLimit(1)
                             .foregroundStyle(OrbitTokens.Palette.text1)
@@ -2045,7 +2052,7 @@ struct AccountFooter: View {
                 .contentShape(Rectangle())
             }
             .onHover { hovering = $0 }
-            .orbitTooltip(collapsed ? (display ?? l10n.t(OrbitL10n.Common.account)) : "", side: .trailing)
+            .orbitTooltip(collapsed ? ("Settings · Help") : "", side: .trailing)
         }
         .padding(OrbitTokens.Space.sidebarInset)
         .sheet(isPresented: $addingRunner) { AddRunnerSheet() }
@@ -2056,7 +2063,7 @@ struct AccountFooter: View {
 
     private func machineMenuAction(_ row: AccountMenuLogic.MachineRow, runners: [Runner]) -> OrbitMenuAction {
         let icon: OrbitMenuIcon
-        if row.isManaged {
+        if row.isManaged || row.assignedLine != nil {
             icon = .system("cloud", tone: .brand)
         } else if let path = MachineOSMark.path(row.os) {
             icon = .vectorPath(path, tone: .quiet)
@@ -2083,6 +2090,7 @@ struct AccountFooter: View {
         return OrbitMenuAction(
             row.name,
             id: "machine-\(row.id)",
+            subtitle: row.assignedLine,
             icon: icon,
             trailing: trailing,
             iconInLabel: true
@@ -3070,7 +3078,7 @@ struct SectionDetail: View {
         case .agents:
             AgentConsoleDetail()
         case .runners:
-            RunnerDetailView()
+            RunnerDetailView().teamMachinePage()
         case .settings:
             #if os(iOS)
             // A sheet on iOS, never the section — see `SectionContent`.

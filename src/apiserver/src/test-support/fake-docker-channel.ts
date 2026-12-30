@@ -118,6 +118,17 @@ export class FakeDockerChannel implements DockerChannel {
     });
   }
 
+  /** The channel's `allowVolumeRemoval`, on here. */
+  volumeRemoval = true;
+
+  async removeVolume(name: string, uid: string): Promise<void> {
+    this.effect('removeVolume', () => {
+      if (!this.volumeRemoval) throw new DockerChannelError(403, 'REMOVAL_REFUSED', 'volume removal is off on this channel');
+      if (this.volumes.has(name) && this.volumes.get(name)!.uid !== uid) throw new DockerChannelError(409, 'UID_MISMATCH', `volume ${name} is not the one with UID ${uid}`);
+      this.volumes.delete(name);
+    });
+  }
+
   async volumeHolders(name: string): Promise<ChannelHolder[]> {
     this.call('volumeHolders');
     if (!this.volumes.has(name)) throw new DockerChannelError(404, 'NOT_FOUND', `no data volume ${name} of this instance`);

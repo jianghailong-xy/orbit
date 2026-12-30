@@ -28,6 +28,8 @@ import io.orbitd.android.core.i18n.generated.Common
 import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.directory.ProjectMergeCard
+import io.orbitd.android.teams.AnswersToStrip
+import io.orbitd.android.teams.ReviewHandOverLink
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.ui.LocalOrbitColors
 import java.time.Instant
@@ -198,6 +200,7 @@ internal fun PromotionReview(view: JsonObject?, criteriaMet: Pair<Int, Int>?, ho
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                     Text(l10n.t(Sessions.transcriptWorking), style = MaterialTheme.typography.labelLarge)
                 }
+                if (stage == PromotionStage.ASKING_YOU || stage == PromotionStage.MERGING) AnswersToStrip()
                 when (stage) {
                     PromotionStage.ASKING_YOU -> {
                         Button(onClick = confirm, enabled = pressable && words.confirmable(view),
@@ -225,6 +228,7 @@ internal fun PromotionReview(view: JsonObject?, criteriaMet: Pair<Int, Int>?, ho
                     }
                     else -> Unit
                 }
+                ReviewHandOverLink()
             }
         }
     }

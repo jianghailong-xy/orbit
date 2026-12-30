@@ -98,6 +98,8 @@ import type { Me } from './lib/queries';
 import { compatibleUuid as uuid } from './lib/uuid';
 import type { AgentToolsReport } from './lib/agentTools';
 import { trackApiCall } from './lib/analytics';
+import { ACCOUNT_HEADER, accountHeaders, accountQuery, noteTeamRefusal, pinnedHeaders } from './lib/accounts';
+import type { WorkAccess } from './lib/teamAccount';
 
 const TOKEN_KEY = 'orbit_token';
 const REFRESH_KEY = 'orbit_refresh';
@@ -206,6 +208,12 @@ function jwtSubject(token: string): string | null {
   return typeof sub === 'string' ? sub : null;
 }
 
+/** Whose session this browser holds: the user the stored token names, or null signed out. */
+export function tokenUserId(): string | null {
+  const token = getToken();
+  return token ? jwtSubject(token) : null;
+}
+
 /** The user `token` views Orbit as, when it is an administrator's token for looking at another user:
  *  their email, and when the look ends (seconds since epoch). Null for every other token. */
 function lookOf(token: string | null): { email: string; expiresAt: number } | null {
@@ -289,6 +297,7 @@ export function readSignedOut(pathname: string): boolean {
   return (
     pathname === '/login' ||
     pathname === '/privacy' ||
+    pathname === '/team-invite' ||
     pathname.startsWith('/s/') ||
     pathname === '/help' ||
     pathname.startsWith('/help/')
@@ -299,9 +308,13 @@ export function readSignedOut(pathname: string): boolean {
  *  unrecoverable 401 clear the session and bounce to /login. Every token-bearing call goes through
  *  here (the JSON `api()` helper, uploads, and the attachment/artifact blob fetches). */
 export async function authedFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  // The account the tab is in as the call is made, on its retry too. A caller that names another in its own headers is
+  // asking that one.
+  const account = accountHeaders();
   const withAuth = (token: string | null): RequestInit => ({
     ...init,
     headers: {
+      ...account,
       ...init.headers,
       'x-orbit-client': `web/${__APP_VERSION__}`,
       'X-Orbit-Locale': requestUiLanguage(),
@@ -328,6 +341,7 @@ export async function authedFetch(input: string, init: RequestInit = {}): Promis
     // stored session found dead under one (the theme's read of the account) is cleared, and the reader stays.
     if (!readSignedOut(location.pathname)) location.href = '/login';
   }
+  void noteTeamRefusal(res, { ...account, ...(init.headers as Record<string, string> | undefined) }[ACCOUNT_HEADER]);
   return res;
 }
 
@@ -424,7 +438,7 @@ export const MAX_EVENT_PAYLOAD = 2048;
 export const sessionEventsUrl = (sessionId: string, sinceSeq?: number): string => {
   const tok = encodeURIComponent(getToken() ?? '');
   const since = sinceSeq && sinceSeq > 0 ? `&sinceSeq=${sinceSeq}` : '';
-  return `/api/sessions/${sessionId}/events?access_token=${tok}${since}&maxPayload=${MAX_EVENT_PAYLOAD}`;
+  return `/api/sessions/${sessionId}/events?access_token=${tok}${since}&maxPayload=${MAX_EVENT_PAYLOAD}${accountQuery()}`;
 };
 
 export interface EventPageEvent {
@@ -916,6 +930,8 @@ export const getTaskRoutingReport = (opts: { since?: string; agentId?: string })
  *  is derived server-side) and/or pin a runner; the first message seeds the prompt. */
 export const createInteractiveSession = (body: {
   prompt: string;
+  /** In a team, who sees it: `PRIVATE` is this person alone. Omitted is their own setting there. */
+  visibility?: 'PRIVATE' | 'TEAM';
   assignedRunnerId?: string;
   workspaceId?: string;
   /** The engine picked on the New Session screen — the CLI the session runs on for good: `claude`,
@@ -1128,6 +1144,7 @@ export const uploadAttachment = async (
   file: File,
   sessionId?: string,
   taskId?: string,
+  headers?: Record<string, string>,
 ): Promise<{ id: string }> => {
   const form = new FormData();
   form.append('file', file);
@@ -1140,6 +1157,7 @@ export const uploadAttachment = async (
   const res = await authedFetch(`/api/attachments${qs}`, {
     method: 'POST',
     // No content-type header: the browser sets the multipart boundary itself.
+    headers,
     body: form,
   });
   if (!res.ok) {
@@ -1147,6 +1165,17 @@ export const uploadAttachment = async (
     throw new Error(msg.message || res.statusText);
   }
   return (await res.json()) as { id: string };
+};
+
+/**
+ * The images of an Ask, kept in the person's own account whichever one the tab is in: an Ask is theirs, not the team's
+ * they ask it in (docs/team-design.md §7.1).
+ */
+export const uploadOwnAttachment = (file: File): Promise<{ id: string }> =>
+  uploadAttachment(file, undefined, undefined, pinnedHeaders(tokenUserId()));
+export const fetchOwnAttachmentObjectUrl = async (id: string): Promise<string> => {
+  const res = await authedFetch(`/api/attachments/${encodeURIComponent(id)}`, { headers: pinnedHeaders(tokenUserId()) });
+  return userFileUrl(await attachmentBlob(res, id));
 };
 
 /** Remove one of a task's input files. Task inputs only — the server refuses a transcript's
@@ -1212,6 +1241,20 @@ export const fetchAttachment = async (id: string): Promise<FetchedAttachment> =>
 export const fetchAttachmentObjectUrl = async (id: string): Promise<string> => {
   const res = await authedFetch(`/api/attachments/${encodeURIComponent(id)}`);
   return userFileUrl(await attachmentBlob(res, id));
+};
+
+/** One screenshot of a report in Admin → User feedback, as `fetchAttachmentObjectUrl` hands one back. */
+export const fetchUserFeedbackImageUrl = async (feedbackId: string, id: string): Promise<string> => {
+  const res = await authedFetch(`/api/admin/user-feedback/${encodeURIComponent(feedbackId)}/images/${encodeURIComponent(id)}`);
+  return userFileUrl(await attachmentBlob(res, id));
+};
+
+/** A copy of a report's screenshot among the administrator's own files, to go with a new session's first message. */
+export const copyUserFeedbackImage = async (feedbackId: string, id: string, name: string): Promise<{ id: string; mime: string; name: string }> => {
+  const res = await authedFetch(`/api/admin/user-feedback/${encodeURIComponent(feedbackId)}/images/${encodeURIComponent(id)}`);
+  const blob = await attachmentBlob(res, id);
+  const file = new File([blob], `${name}.${blob.type.split('/')[1] ?? 'png'}`, { type: blob.type });
+  return { ...(await uploadAttachment(file)), mime: file.type, name: file.name };
 };
 
 /** A folder bundle a link opens (`GET /attachments/:id/folder`): its files by path, ids public. */
@@ -1457,7 +1500,7 @@ export const resumeSession = (
     signal,
   });
 
-export interface ApprovalInfo extends Pick<SharedApprovalInfo, 'createdProject' | 'childSession'> {
+export interface ApprovalInfo extends Pick<SharedApprovalInfo, 'createdProject' | 'childSession' | 'decider' | 'sessionTitle' | 'requestedById'> {
   id: string;
   sessionId: string;
   toolName: string;
@@ -1541,6 +1584,20 @@ export const decideApproval = (
       ...(useBypass ? { useBypass: true } : {}),
     },
   });
+
+/** The same by the approval's own id, for one listed as waiting on this person (`GET /account/approvals`): its
+ *  conversation may be one they do not see. */
+export const decideWaitingApproval = (
+  approvalId: string,
+  decision: {
+    behavior: 'allow' | 'deny';
+    message?: string;
+    answers?: Record<string, string[]>;
+    rememberRules?: PermissionRule[];
+    startAfterCreate?: boolean;
+    sendAsWritten?: boolean;
+  },
+) => api<ApprovalInfo>(`/account/approvals/${encodeURIComponent(approvalId)}/decision`, { method: 'POST', body: decision });
 
 /** Change a live session's model, permission mode, effort, fast mode and/or provider — mid-turn
  *  included. Model, permission mode and effort are handed to the running engine over its control
@@ -2627,7 +2684,7 @@ export interface TaskRunRoute {
 /** A single session's detail, as returned by GET /sessions/:id. Only the fields the web
  *  reads are typed; `branch`/`baseSha`/`changedFiles`/`isolationStatus` carry the
  *  per-session git worktree result (null until the runner reports completion). */
-export interface SessionDetail {
+export interface SessionDetail extends WorkAccess {
   id: string;
   /** A free-model trial session (POST /sessions `freeTrial`, migration 2144): its model pill says "Free trial"
    *  while it runs a free model. Optional, because an older server does not send it. */

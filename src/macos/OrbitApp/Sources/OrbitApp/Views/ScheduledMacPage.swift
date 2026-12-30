@@ -40,6 +40,7 @@ struct ScheduledMacPage: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 header(scheduled)
+                ScheduleScopeBar(scheduled: scheduled)
                 // A condition's items and a scheduled task's, whole, under the head: each answers at its own door. There is
                 // no Waiting on you sheet (docs/mocks/waiting-on-you-removal; the owner, 2026-11-16).
                 ForEach(model.ownerRequests?.conditionItems ?? []) { item in
@@ -52,7 +53,7 @@ struct ScheduledMacPage: View {
                     // Empty (board ⑤): the tools row holds the Chat button alone, then the lead, the line, and three
                     // examples a click puts on the line.
                     HStack { Spacer(); chatButton }.padding(.top, 6)
-                    Text(l10n.t(SC.Empty.lead))
+                    Text(model.accounts.nothingShared("scheduled task", in: scheduled.workScope) ?? l10n.t(SC.Empty.lead))
                         .font(.orbitSubtext).foregroundStyle(.secondary)
                         .padding(.top, 10).padding(.bottom, 14)
                     quickAdd(scheduled)
@@ -127,6 +128,7 @@ struct ScheduledMacPage: View {
         } message: { _ in
             Text(l10n.t(SC.StopConfirm.body))
         }
+        .environment(\.workScope, scheduled.workScope)
         .accessibilityIdentifier("scheduled-mac-page")
     }
 
@@ -181,6 +183,7 @@ struct ScheduledMacPage: View {
                     .accessibilityIdentifier("scheduled-count")
             }
             Spacer()
+            PageAccountChip()
             chatButton
         }
         // The pre-bar 44pt band centred on the 34pt title line. The 11 under it keeps the filter's original spacing.
@@ -304,7 +307,9 @@ struct ScheduledMacPage: View {
                         Text(end).font(.orbitLabel).foregroundStyle(.secondary).accessibilityIdentifier("schedule-row-end")
                     }
                     if let last = row.last { ScheduleLastRunText(line: last) }
+                    TeamRowLine(standing: row.standing)
                 }
+                TeamRowMark(standing: row.standing, size: 22)
             }
             .padding(.top, 9).padding(.bottom, 10).padding(.horizontal, 8)
             .background(selected ? OrbitTokens.Palette.brandTint : Color.clear,

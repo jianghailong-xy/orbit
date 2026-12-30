@@ -364,7 +364,7 @@ export const CRITERION_MOVED_ACTIVITY = 'project.criterion_moved';
 export async function writeCriterionMove(
   tx: Db,
   ownerId: string,
-  move: { sourceId: string; targetId: string; criterionId: string; plan: CriterionMovePlan },
+  move: { sourceId: string; targetId: string; criterionId: string; plan: CriterionMovePlan; actorId: string },
   credential?: AuthCredential,
 ): Promise<{ before: string; after: string }> {
   const { sourceId, targetId, criterionId, plan } = move;
@@ -417,7 +417,7 @@ export async function writeCriterionMove(
 
   await tx.activity.create({
     data: {
-      actorId: ownerId,
+      actorId: move.actorId,
       type: CRITERION_MOVED_ACTIVITY,
       payload: {
         criterionDefinitionId: criterionId,

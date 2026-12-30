@@ -186,7 +186,7 @@ function guardOf(fixture: GuardFixture, link: 'on' | 'off' | 'absent' = 'on') {
     runner: {
       findUnique: async ({ where }: { where: { id: string } }) =>
         where.id === fixture.runnerId
-          ? { id: fixture.runnerId, ownerId: fixture.ownerId, tokenHash: fixture.tokenHash, owner: { disabledAt: fixture.disabledAt } }
+          ? { id: fixture.runnerId, ownerId: fixture.ownerId, tokenHash: fixture.tokenHash, owner: { user: { disabledAt: fixture.disabledAt } } }
           : null,
       findFirst: async () => assert.fail('a link call looked the runner up by a runner token'),
     },
@@ -318,7 +318,7 @@ test('a route that admits link calls itself is handed the token\'s word and read
   const https = { headers: { authorization: 'Bearer the runner token' } };
   prisma.runner.findFirst = async () => {
     reads.push('runner by token');
-    return { id: fixture.runnerId, ownerId: fixture.ownerId, tokenHash: fixture.tokenHash, owner: { disabledAt: null } };
+    return { id: fixture.runnerId, ownerId: fixture.ownerId, tokenHash: fixture.tokenHash, owner: { user: { disabledAt: null } } };
   };
   assert.equal(await guard.canActivate(contextOf(https, MachineDoor, admitsItself)), true);
   assert.deepEqual(reads, ['runner by token', 'managedRunner']);
@@ -360,7 +360,7 @@ test('a request over HTTPS is the runner its runner token names, whatever link h
     runner: {
       findFirst: async ({ where }: { where: { tokenHash: string } }) =>
         where.tokenHash === sha256('the runner token')
-          ? { id: fixture.runnerId, ownerId: fixture.ownerId, tokenHash: fixture.tokenHash, owner: { disabledAt: null } }
+          ? { id: fixture.runnerId, ownerId: fixture.ownerId, tokenHash: fixture.tokenHash, owner: { user: { disabledAt: null } } }
           : null,
       findUnique: async () => assert.fail('an HTTPS request was read as a link call'),
     },

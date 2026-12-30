@@ -29,7 +29,7 @@ func runCodexChild(ctx context.Context, c subagentChild) (ExecResult, string, er
 	_ = os.MkdirAll(stateHome, 0o700)
 
 	processEnv := envWithAgent(child.Agent.Env)
-	state, err := resolveCodexStateDir(stateHome, child.RuntimeSessionID, readSessionMeta(filepath.Join(stateHome, "meta.json")), processEnv, c.cwd)
+	state, err := codexStateFor(stateHome, child, readSessionMeta(filepath.Join(stateHome, "meta.json")), processEnv, c.cwd)
 	if err != nil {
 		return ExecResult{Status: stFailed}, "", errors.New("failed to prepare codex state: " + err.Error())
 	}

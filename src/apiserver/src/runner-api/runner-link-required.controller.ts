@@ -1,5 +1,6 @@
 import { Controller, Get, UseGuards } from '@nestjs/common';
 import { RunnerLinkGatewayGuard } from './runner-link-token.controller';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /** GET /api/runner/link/mode: what the link gateway tells runners, as it reads it. */
 export interface RunnerLinkModeResponse {
@@ -16,6 +17,7 @@ export interface RunnerLinkModeResponse {
  */
 @UseGuards(RunnerLinkGatewayGuard)
 @Controller('runner/link')
+@ReadsNeither()
 export class RunnerLinkModeController {
   @Get('mode')
   mode(): RunnerLinkModeResponse {

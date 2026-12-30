@@ -2,6 +2,7 @@ import type { LoginEngine, PlanUsageBucket, PlanUsageSnapshot, ReportedEngine, R
 import { antigravitySpentBuckets, codexAccountSnapshot, withEnginePlanUsage } from '@orbit/shared';
 import type { Runner } from '../components/TasksSidePanel';
 import { claudeRegionAttentionDetail } from './claudeRegionCopy';
+import { isMyMachine } from './teamMachines';
 import { engineKeepsAccounts, runsOnEnvKey } from './engineAccounts';
 import { planUsageRows, planUsageSnapshotForProvider, type PlanUsageDisplayRow } from './planUsage';
 import { ago, ENGINE_CLI_NAME, engineUpdateDismissedFor, updateNoteOf, webShowsEngine } from './runnerEngines';
@@ -108,6 +109,7 @@ export type AttentionRunner = Pick<
   | 'engineUpdateDismissals'
   | 'planUsage'
   | 'region'
+  | 'assignedTo'
 >;
 
 /** One of that runner's workspaces as GET /workspaces reports it. */
@@ -159,6 +161,10 @@ export interface RunnerAttentionInput {
   latestVersion: string | null;
   /** The account's managed runner (Orbit Cloud): Orbit rolls its image, so it is never told to update itself. */
   managed?: boolean;
+  /** The reader is in a team: a sign-in here is theirs alone, and another member's may already be running. */
+  team?: boolean;
+  /** A team's Cloud Machine that is not the reader's own. The case file sets it; a page reads it from the runner. */
+  anothersMachine?: boolean;
 }
 
 /** Most severe first — the order items come out in. */
@@ -473,19 +479,30 @@ export function noCliSignedIn(
   return installed;
 }
 
+/** The reader's own words when a team runner has none of their sign-ins. */
+export const TEAM_NOT_SIGNED_IN = "You're not signed in here";
+export const TEAM_NOT_SIGNED_IN_DETAIL = "Your sessions can't run on a subscription here until you sign in.";
+
+/** A team's Cloud Machine that is not the reader's own: its sign-ins are not theirs to be told about. */
+export function anothersCloudMachine(runner: Pick<AttentionRunner, 'assignedTo'>): boolean {
+  return runner.assignedTo !== undefined && !isMyMachine(runner);
+}
+
 /** One item for the machine noCliSignedIn names, listing every CLI it has and signing in the first. */
-function noCliSignedInItem(engines: LoginEngine[], t: TranslateFn = englishT): AttentionItem {
+function noCliSignedInItem(engines: LoginEngine[], t: TranslateFn = englishT, team = false): AttentionItem {
   const names = engines.map((engine) => LOGIN_CLI_NAME[engine]);
   const last = names[names.length - 1];
+  const installed =
+    names.length === 1
+      ? attentionNoCliSignedInDetail(last, t)
+      : attentionNoCliSignedInDetailMany(runnerNamesTwo(names.slice(0, -1).join(t('settings.runnerNamesComma')), last, t), t);
+  const listed = names.length === 1 ? `${last} is installed here.` : `${runnerNamesTwo(names.slice(0, -1).join(t('settings.runnerNamesComma')), last, t)} are installed here.`;
   return {
     kind: 'noCliSignedIn',
     tone: 'bad',
-    short: t('settings.attentionNoCliSignedInShort'),
-    title: t('settings.attentionNoCliSignedIn'),
-    detail:
-      names.length === 1
-        ? attentionNoCliSignedInDetail(last, t)
-        : attentionNoCliSignedInDetailMany(runnerNamesTwo(names.slice(0, -1).join(t('settings.runnerNamesComma')), last, t), t),
+    short: team ? TEAM_NOT_SIGNED_IN : t('settings.attentionNoCliSignedInShort'),
+    title: team ? TEAM_NOT_SIGNED_IN : t('settings.attentionNoCliSignedIn'),
+    detail: team ? `${TEAM_NOT_SIGNED_IN_DETAIL} ${listed}` : installed,
     action: { kind: 'signIn', engine: engines[0] },
     params: { engines },
   };
@@ -893,8 +910,9 @@ export function runnerAttention(input: RunnerAttentionInput, t: TranslateFn = en
   if (offline) {
     items.push(offlineItem(runner, nowMs, t));
   } else {
-    const noCli = noCliSignedIn(runner, workspaces);
-    items.push(...(noCli ? [noCliSignedInItem(noCli, t)] : signedOutItems(runner, workspaces, t)));
+    const team = input.team === true || runner.assignedTo !== undefined;
+    const noCli = input.anothersMachine === true || (team && anothersCloudMachine(runner)) ? null : noCliSignedIn(runner, workspaces);
+    items.push(...(noCli ? [noCliSignedInItem(noCli, t, team)] : signedOutItems(runner, workspaces, t)));
     const region = claudeRegionItem(runner, t);
     if (region) items.push(region);
     items.push(...checkoutItems(workspaces, t));

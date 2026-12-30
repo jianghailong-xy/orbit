@@ -387,7 +387,7 @@ private struct MachineSetupCard: View {
     private func machineLine(_ row: Runner) -> String {
         let presence = ManagedRunnerLogic.row(runnerID: row.id, status: app.managedRunner?.status, l10n: l10n)?.label
             ?? (AgentListLogic.isOnline(row) ? RunnerPageCopy.online(l10n) : RunnerPageCopy.offline(l10n))
-        return "\(machineLabel(row)) · \(presence)"
+        return [machineLabel(row), presence, TeamMachines.listLine(row)].compactMap { $0 }.joined(separator: " · ")
     }
 
     @ViewBuilder private var githubMachines: some View {
@@ -395,7 +395,7 @@ private struct MachineSetupCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(l10n.t(OrbitL10n.Projects.machineSetupRunOn)).fontWeight(.semibold)
                 ForEach(RunnerPageFormat.managedFirst(runners, managedRunnerID: app.managedRunner?.status?.runnerId)) { row in
-                    Toggle(machineLabel(row), isOn: Binding(get: { githubRunnerIDs.contains(row.id) }, set: { selected in
+                    Toggle([machineLabel(row), TeamMachines.listLine(row)].compactMap { $0 }.joined(separator: " · "), isOn: Binding(get: { githubRunnerIDs.contains(row.id) }, set: { selected in
                         setup.githubRunnerIDs = githubRunnerIDs.filter { $0 != row.id }
                         if selected { setup.githubRunnerIDs.append(row.id) }
                     }))

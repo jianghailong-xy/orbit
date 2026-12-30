@@ -92,7 +92,7 @@ test('§4 R1: the owner\'s own move, with no session, is unchanged', { skip, con
     return id;
   }
 
-  const user = { userId: ownerId, email: `owner-${ownerId}@move.invalid`, credential: { kind: 'LOGIN' as const } };
+  const user = { ownerId: ownerId, actorId: ownerId, email: `owner-${ownerId}@move.invalid`, credential: { kind: 'LOGIN' as const } };
   const patch = (id: string, dto: Record<string, unknown>) =>
     door.update(user, id, dto as never) as Promise<{ id: string; projectId: string | null }>;
 

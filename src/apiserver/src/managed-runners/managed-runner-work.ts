@@ -1,3 +1,4 @@
+import { ACCOUNT_OFF } from '../auth/disabled-accounts';
 import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
 import { Prisma, type ManagedRunner } from '@prisma/client';
 
@@ -7,6 +8,7 @@ import { sessionExecutingOutsideTurnSql } from '../common/session-working';
 import { sessionTurnStateSql } from '../sessions/session-turn-state';
 import { autoRetryEligibleSql } from '../sessions/auto-retry-eligibility';
 import type { PrismaService } from '../prisma/prisma.service';
+import { OWES_SIGN_OUT_SQL } from '../runners/team-logins';
 
 /**
  * What the control plane records that a runner still has to do, and the demand counter a mapping
@@ -15,6 +17,9 @@ import type { PrismaService } from '../prisma/prisma.service';
  * a hook missed; written by the demand hook (managed-runner-demand.ts) and that sweep. Plain
  * functions over the database, so the manager uses them without the Nest service.
  */
+
+/** A mapping whose owner's account is not off (`accountOff`): no administrator disabled it, and it was not closed. */
+export const OWNER_NOT_DISABLED = { NOT: { owner: ACCOUNT_OFF } } satisfies Prisma.ManagedRunnerWhereInput;
 
 /**
  * Record demand on the runner's mapping: the demand counter and time, and RUNNING desired — which
@@ -29,7 +34,7 @@ export async function recordManagedDemand(
   now: Date,
 ): Promise<ManagedRunner | null> {
   const { count } = await prisma.managedRunner.updateMany({
-    where: { runnerId, desiredState: { not: 'DELETED' }, owner: { disabledAt: null } },
+    where: { runnerId, desiredState: { not: 'DELETED' }, ...OWNER_NOT_DISABLED },
     data: { demandRevision: { increment: 1 }, lastDemandAt: now, desiredState: 'RUNNING' },
   });
   return count === 0 ? null : prisma.managedRunner.findUnique({ where: { runnerId } });
@@ -98,10 +103,11 @@ function workSql(runner: Prisma.Sql) {
     RESET_OPERATION: Prisma.sql`EXISTS (SELECT 1 FROM "codex_rate_limit_reset_operation" c WHERE c."runner_id" = ${runner}
       AND (c."consume_state" IN ('PENDING', 'CLAIMED') OR (c."consume_state" = 'CONFIRMED' AND c."refresh_state" = 'PENDING')))`,
     // The runner's one-slot relays: a sign-in, an install, a checkout clean-up, an account removal, a
-    // history scan, a directory probe, a catalog refresh or a release check asked for and not yet over.
+    // history scan, a directory probe, a catalog refresh or a release check asked for and not yet over. And a login of
+    // somebody who left the team, still to be signed out.
     RUNNER_OPERATION: Prisma.sql`EXISTS (SELECT 1 FROM "runner" r WHERE r."id" = ${runner} AND (
       r."login_status" = ANY (${LOGIN_IN_FLIGHT}) OR r."install_status" IN ('pending', 'installing')
-      OR r."repo_cleanup_status" = 'pending' OR r."codex_account_remove_status" = 'pending'
+      OR r."repo_cleanup_status" = 'pending' OR r."codex_account_remove_status" = 'pending' OR ${OWES_SIGN_OUT_SQL}
       OR r."claude_account_swap_status" = 'pending'
       OR r."claude_history_status" = 'pending' OR r."dir_probe_status" = 'pending' OR r."model_catalog_refresh_at" IS NOT NULL
       OR r."self_update_requested_at" IS NOT NULL OR r."self_update_postpone_until" IS NOT NULL
@@ -160,8 +166,9 @@ export async function sleepingRunnersWithDemand(prisma: Pick<PrismaService, '$qu
   const work = workSql(Prisma.raw('m."runner_id"'));
   const rows = await prisma.$queryRaw<Array<{ runnerId: string }>>(Prisma.sql`
     SELECT m."runner_id"::text AS "runnerId" FROM "managed_runner" m
-      JOIN "user" u ON u."id" = m."owner_id" AND u."disabled_at" IS NULL
-     WHERE m."management_state" = 'SLEEPING' AND m."desired_state" = 'SLEEPING'
+      LEFT JOIN "user" u ON u."id" = m."owner_id"
+      LEFT JOIN "account" o ON o."id" = m."owner_id"
+     WHERE m."management_state" = 'SLEEPING' AND m."desired_state" = 'SLEEPING' AND u."disabled_at" IS NULL AND o."closed_at" IS NULL
        AND (${Prisma.join(WAKING_WORK.map((kind) => work[kind]), ' OR ')})
      ORDER BY m."state_entered_at" ASC
      LIMIT ${limit}`);
