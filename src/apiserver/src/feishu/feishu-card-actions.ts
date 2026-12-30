@@ -38,8 +38,6 @@ export function feishuCardReplies(locale: UiLanguage = 'en') {
   };
 }
 
-export const FEISHU_CARD_REPLIES = feishuCardReplies('en');
-
 /** A card callback's synchronous answer, as Feishu takes it: a toast, and the card to draw in place of the clicked one. */
 export interface FeishuCardAnswer {
   toast: { type: 'success' | 'info' | 'warning' | 'error'; content: string };
@@ -180,7 +178,7 @@ export class FeishuCardActions implements OnModuleInit {
     });
     // In a team, nor does a session the member no longer sees, whose card is not drawn again either.
     if (approval && (await hiddenWork(this.prisma, feishuViewerOf(actor), [approval.sessionId])).size > 0) {
-      return { toast: { type: 'info', content: FEISHU_CARD_REPLIES.stale } };
+      return { toast: { type: 'info', content: replies.stale } };
     }
     // Allow once and Deny answer a tool permission; the form answers the agent's question; nothing answers the rest.
     if (approval && approvalClass(approval.toolName) !== (answering ? 'question' : 'tool')) {
@@ -199,7 +197,7 @@ export class FeishuCardActions implements OnModuleInit {
           );
         } catch (error) {
           if (!(error instanceof ForbiddenException)) throw error;
-          return { toast: { type: 'error', content: FEISHU_CARD_REPLIES.handedOver } };
+          return { toast: { type: 'error', content: replies.handedOver } };
         }
       }
       // Whether the decision on the row is this click's: it landed now, or when this same event was handled before.
