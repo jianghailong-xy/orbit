@@ -2560,6 +2560,7 @@ private struct TaskDetailContent: View {
                                                  runnerName: runnerName, l10n: l10n)
         }
         if ProviderEngines.isLoginProvider(pinned) { return signInLabel(runnerName) }
+        if pinned == OrbitModels.provider { return OrbitModels.name(l10n: l10n) }
         let rows = SessionProviderChoices.providers(for: pin.runEngine, sources: sources)
         return SessionProviderChoices.current(engine: pin.runEngine, provider: pinned, in: rows, sources: sources).label
     }
