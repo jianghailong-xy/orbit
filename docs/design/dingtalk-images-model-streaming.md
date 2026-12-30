@@ -95,6 +95,10 @@ offered: a group can run on another machine, where the same choice would mean th
   none, so nothing changes there.
 - If the choice no longer resolves, nothing else runs in its place. A silent switch could send work to an account the owner did not choose.
 
+**From a conversation.** An agent can read the choice and propose another, over MCP (`settings_get`, `settings_propose`) or with `orbit settings`,
+as `dingtalkSessionModel`. The owner's card shows the old and the new choice and only their press writes it
+(`docs/settings-from-conversation-design.md` §3.1). The DingTalk settings routes themselves stay closed to access tokens.
+
 **What "company account" covers.** A company's API key or an account pool that is already in the Orbit account. Not a company sign-in on a machine,
 which the workspace's own settings choose, and not an Orbit *team* account.
 
