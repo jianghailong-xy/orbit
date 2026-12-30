@@ -643,6 +643,7 @@ class SessionProjectsTest {
         assertEquals("Not started · 5 tasks", SessionProjectCopy.pageNotStarted(5))
         assertEquals("Project branch · 3 at a time", SessionProjectCopy.startSuggestion(buildJsonObject { put("line", "PROJECT_BRANCH"); put("automatic", true); put("maxConcurrentTasks", 3) }))
         assertEquals("Directly into main · 1 at a time", SessionProjectCopy.startSuggestion(buildJsonObject { put("line", "MAIN"); put("automatic", false); put("maxConcurrentTasks", 1) }))
+        assertEquals("3 at a time", SessionProjectCopy.startSuggestion(buildJsonObject { put("line", "MAIN"); put("maxConcurrentTasks", 3) }, notGit = true))
     }
 
     // SessionProjectMembersTests

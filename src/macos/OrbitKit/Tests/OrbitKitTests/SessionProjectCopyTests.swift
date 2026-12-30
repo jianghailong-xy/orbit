@@ -41,6 +41,8 @@ final class SessionProjectCopyTests: XCTestCase {
         let main = StartProject.mainBranch(suggested: suggested.upstreamRef, standing: chosen)
         XCTAssertEqual(SessionProjectCopy.startSuggestion(suggested, main: main),
                        "Directly into trunk · 2 at a time")
+        // Nothing lands for a folder that is not a git repository.
+        XCTAssertEqual(SessionProjectCopy.startSuggestion(suggested, folderNotGit: true), "2 at a time")
         XCTAssertEqual(SessionProjectCopy.startSuggestion(ProjectStartSettings(line: .main, automatic: false,
                                                                                maxConcurrentTasks: 1)),
                        "Directly into main · 1 at a time")

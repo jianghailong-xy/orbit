@@ -445,7 +445,7 @@ final class ProjectMainBranchSitesCopyParityTests: XCTestCase {
             assertSays(web, call, in: Self.sessionProjects)
         }
         let console = try self.web(Self.console)
-        assertSays(console, "copy.startSuggestion(settings, startMainBranch(settings.upstreamRef, standing))",
+        assertSays(console, "copy.startSuggestion(settings, startMainBranch(settings.upstreamRef, standing), standing?.folderNotGit)",
                    in: Self.console)
         let settings = ProjectStartSettings(line: .main, automatic: false, maxConcurrentTasks: 1)
         XCTAssertEqual(SessionProjectCopy.startSuggestion(settings, main: Self.branch),

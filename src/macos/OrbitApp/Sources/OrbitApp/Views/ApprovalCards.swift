@@ -4643,7 +4643,7 @@ struct StartProjectCard: View {
                 // A request that named no line (P-M2, board D1, D8): one sentence where the line, its
                 // main branch, its delivery and its landing check were, and the merge check kept.
                 Divider()
-                Text(StartProject.Words(l10n).landsWhenCommits)
+                Text(draft.folderNotGit ? StartProject.Words(l10n).notGitHint : StartProject.Words(l10n).landsWhenCommits)
                     .font(.orbitProse)
                     .fixedSize(horizontal: false, vertical: true)
                     .startRow()
