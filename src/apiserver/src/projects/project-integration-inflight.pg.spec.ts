@@ -552,7 +552,7 @@ test('the landing line describes running work before the queue, on real PostgreS
             jobId: running, kind: 'LAND_TASK', state: 'RUNNING', phase: 'REBASE',
             taskId: landing, taskTitle: 'C5 · 登录后开通默认托管 runner', generation: 2,
             startedAt: jobs[0].startedAt, queuedAt: jobs[0].queuedAt, heartbeatAt: jobs[0].heartbeatAt,
-            runnerName: 'workstation-gpu', retriedBy: null, timedOut: false, limitSeconds: 600,
+            runnerName: 'workstation-gpu', retriedBy: null, retryRequestedByUserId: null, timedOut: false, limitSeconds: 600,
             retryable: false,
             // The fixture's project runs no landing check, so there is none to skip.
             skippable: false,
@@ -995,7 +995,7 @@ test('the landing line describes running work before the queue, on real PostgreS
           jobId: running, kind: 'LAND_TASK', state: 'RUNNING', phase: null, taskId,
           taskTitle: 'A live v2 landing', promotionId: null, generation: 1,
           startedAt, queuedAt, heartbeatAt,
-          runnerName: 'v2-runner', retriedBy: null, timedOut: false, limitSeconds: 600,
+          runnerName: 'v2-runner', retriedBy: null, retryRequestedByUserId: null, timedOut: false, limitSeconds: 600,
           progressProtocol: 'v2', claim: 2, round: 2,
           check: { name: 'MERGE_CHECK', index: 1, count: 2, budgetSeconds: 3600,
             startedAt: checkStartedAt },

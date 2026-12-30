@@ -203,6 +203,7 @@ test('an ended coordinator question is read back with what it asked and how it e
       askedAt: row.created_at,
       resolution: 'ANSWERED',
       resolvedBy: 'USER',
+      resolvedByUserId: p.ownerId,
       resolvedAt: row.resolved_at,
       answer: { option: 0, text: null },
       delivery: { sessionId: p.coordinatorSessionId, at: delivery.created_at },
