@@ -128,18 +128,14 @@ struct WikiChatHost: ViewModifier {
             .overlay(alignment: .topTrailing) {
                 if shown {
                     PageChatButton(
-                        open: chat.presented,
+                        open: model.pageChatShowing(chat),
                         working: counts.working,
                         needsYouCount: counts.needsYou,
                         updated: counts.updated > 0,
                         identifier: "wiki-chat-button"
                     ) {
-                        if chat.presented {
-                            chat.closeByOwner()
-                        } else {
-                            detent = .medium
-                            chat.openFromButton(spaceID: space.id)
-                        }
+                        if !chat.presented { detent = .medium }
+                        model.pressPageChatButton(chat, scope: space.id)
                     }
                     .padding(.trailing, 20)
                     .padding(.top, 14)
