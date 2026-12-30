@@ -321,6 +321,8 @@ test('Feishu: a group is connected only by the owner\'s connect and the confirm 
       chatId: TEAM,
       chatName: 'Release team',
       connected: false,
+      follows: null,
+      askedBy: ALICE,
       // Read from Feishu page by page, by name, for the picker; the owner is always allowed, so is not offered.
       members: [{ openId: 'ou_bob', name: 'Bob' }, { openId: 'ou_carol', name: 'Carol' }, { openId: MALLORY, name: 'Mallory' }],
     });

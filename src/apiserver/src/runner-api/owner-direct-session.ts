@@ -30,7 +30,7 @@ export async function assertOwnerDirectSession(
     }),
     prisma.feishuThread.findMany({
       where: { ownerId, sessionId: { in: ancestry } },
-      select: { appId: true, chatId: true, rootMessageId: true, sessionId: true, openAccessOpenId: true },
+      select: { appId: true, chatId: true, rootMessageId: true, sessionId: true, openAccessOpenId: true, isGroup: true },
     }),
     prisma.dingTalkThread.findFirst({
       where: { app: { ownerId }, sessionId: { in: ancestry }, isGroup: true },
@@ -44,7 +44,7 @@ export async function assertOwnerDirectSession(
 
   if (threads.length > 0) {
     for (const thread of threads) {
-      if (thread.openAccessOpenId !== null) throw ownerSessionRequired();
+      if (thread.openAccessOpenId !== null || thread.isGroup) throw ownerSessionRequired();
       if (thread.sessionId === feishuDerivedUuid('feishu-group-session', thread.appId, thread.rootMessageId)) {
         throw ownerSessionRequired();
       }

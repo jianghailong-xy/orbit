@@ -62,17 +62,19 @@ final class FeishuCopyParityTests: XCTestCase {
             S.feishuStep2Title, S.feishuStep2Note, S.feishuStep3Title, S.feishuStep3Body,
             S.feishuStep4Title, S.feishuStep4Body, S.feishuStep4CallbackIntro, S.feishuStep4Note,
             S.feishuStep5Title, S.feishuStep5Body, S.feishuOneConsumerNote,
+            S.dingtalkOnlyYou, S.dingtalkGroupFollowsSummary, S.dingtalkSessionGone,
             S.feishuGroupModeDefault, S.feishuGroupModeDefaultHint, S.feishuGroupModePlan, S.feishuGroupModePlanHint,
             S.feishuGroupModeAcceptEdits, S.feishuGroupModeAcceptEditsHint, S.feishuGroupModeAuto,
             S.feishuGroupModeAutoHint, S.feishuGroupModeDontAsk, S.feishuGroupModeDontAskHint,
             S.feishuGroupModeBypass, S.feishuGroupModeBypassHint,
             S.feishuScopeSendAsBot, S.feishuScopeP2pMsg, S.feishuScopeGroupAtMsg, S.feishuScopeMessageRead,
-            S.feishuScopeChatRead, S.feishuScopeUserBase, S.feishuScopeAppSelfManage,
+            S.feishuScopeChatRead, S.feishuScopeChatCreate, S.feishuScopeUserBase, S.feishuScopeAppSelfManage,
         ]
+        let arguments: [String: OrbitL10n.Argument] = ["time": .text("10:00"), "session": .text("s"), "who": .text("w")]
         for key in keys {
             XCTAssertTrue(web.contains("'\(key)'"), "web no longer references \(key)")
-            XCTAssertFalse(en.t(key, ["time": .text("10:00")]).isEmpty, "missing en for \(key)")
-            XCTAssertFalse(zh.t(key, ["time": .text("10:00")]).isEmpty, "missing zh-Hans for \(key)")
+            XCTAssertFalse(en.t(key, arguments).isEmpty, "missing en for \(key)")
+            XCTAssertFalse(zh.t(key, arguments).isEmpty, "missing zh-Hans for \(key)")
         }
         // Agent-facing prompts stay English and match the web's prompts.
         XCTAssertTrue(web.contains(FeishuCopy.agentPrompt(origin: "${origin}")))

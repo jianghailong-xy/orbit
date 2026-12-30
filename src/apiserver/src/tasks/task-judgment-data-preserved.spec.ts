@@ -4364,9 +4364,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2490 creates `help_ask_feedback_update`, what the admins told the sender of a report, and copies each earlier answer
       // into it. No task, preserved relation, trigger, function or DONE fence is named.
       '2490_feedback_updates',
-      // 2491 adds five nullable columns with no default to managed_sandbox, and their enum: what a sandbox remembers of its
+      // 2491 adds a nullable column to feishu_chat_route and a default-false flag to feishu_thread. No row is written, and no task,
+      // preserved relation, trigger, function or DONE fence is named: its session_id is only a pointer.
+      '2491_feishu_make_group',
+      // 2492 adds five nullable columns with no default to managed_sandbox, and their enum: what a sandbox remembers of its
       // preview's files. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
-      '2491_sandbox_kept_mount'],
+      '2492_sandbox_kept_mount'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

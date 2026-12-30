@@ -64,39 +64,71 @@ public func parseMarkdownBlocks(_ source: String) -> [MarkdownBlock] {
 }
 
 /// Split a *streaming* Markdown string into the leading portion that's safe to render as Markdown
-/// now and the still-growing tail to keep as plain text until it completes. A block completes at a
-/// blank line, so everything up to the last top-level blank line is `stable`; the unfinished block
-/// after it stays in `tail`. Text inside an unclosed ``` / ~~~ fence is never complete, so an open
-/// fence keeps its own lines in `tail` too (otherwise a half-written fence would render as a code
-/// block, then reflow). `stable + tail == source` exactly, so the two halves render adjacently with
-/// no gap or dropped character. See `StreamingProse` (the streaming counterpart of `MarkdownView`).
-public func splitStreamingMarkdown(_ source: String) -> (stable: Substring, tail: Substring) {
-    var inFence = false
+/// now, the still-growing block to keep as plain text until it completes, and the code fence still
+/// being written. A block completes at a blank line, and a fence at its closing line, so everything
+/// up to the last of those is `stable` and the unfinished block after it is `tail`. An unclosed
+/// ``` / ~~~ fence is `fence`, from its opening line on: Markdown reads it as a code block running to
+/// the end, so it is drawn as one from its first line (web parity). Drawn as prose until it closed,
+/// the whole block changed font and height at once and the transcript jumped.
+/// `stable + tail + fence == source` exactly, so the parts render adjacently with no gap or dropped
+/// character. See `StreamingProse` (the streaming counterpart of `MarkdownView`).
+public func splitStreamingMarkdown(_ source: String) -> (stable: Substring, tail: Substring, fence: Substring) {
+    var open: (marker: FenceMarker, start: String.Index)?
     var cut = source.startIndex           // end of the last completed block
     var lineStart = source.startIndex
     while lineStart < source.endIndex {
         let lineEnd = source[lineStart...].firstIndex(of: "\n") ?? source.endIndex
         let line = source[lineStart..<lineEnd]
         let afterLine = lineEnd < source.endIndex ? source.index(after: lineEnd) : source.endIndex
-        if isFenceMarker(line) {
-            inFence.toggle()
-        } else if !inFence && isBlankLine(line) {
+        if let fence = open {
+            if let marker = FenceMarker(line), marker.closes(fence.marker) {
+                open = nil
+                cut = afterLine
+            }
+        } else if let marker = FenceMarker(line), marker.opens {
+            open = (marker, lineStart)
+        } else if isBlankLine(line) {
             // A top-level blank line closes the block(s) before it: everything up to and including
             // this line's trailing newline is stable.
             cut = afterLine
         }
         lineStart = afterLine
     }
-    return (source[..<cut], source[cut...])
+    // Four columns in (a fence in a nested list item), the fence read on its own is an indented code
+    // block with its marks showing: it stays plain until it closes.
+    guard let open, open.marker.indent < 4 else { return (source[..<cut], source[cut...], source[source.endIndex...]) }
+    return (source[..<cut], source[cut..<open.start], source[open.start...])
 }
 
 private func isBlankLine(_ line: Substring) -> Bool {
     line.allSatisfy { $0 == " " || $0 == "\t" }
 }
 
-private func isFenceMarker(_ line: Substring) -> Bool {
-    let body = line.drop { $0 == " " || $0 == "\t" }
-    return body.hasPrefix("```") || body.hasPrefix("~~~")
+/// A line that starts with three or more backticks or tildes.
+private struct FenceMarker {
+    let mark: Character
+    let length: Int
+    let indent: Int
+    /// What follows the marks: the language on an opening line, nothing on a closing one.
+    let info: Substring
+
+    init?(_ line: Substring) {
+        let body = line.drop { $0 == " " || $0 == "\t" }
+        guard let mark = body.first, mark == "`" || mark == "~" else { return nil }
+        let info = body.drop { $0 == mark }
+        self.mark = mark
+        self.info = info
+        length = body.count - info.count
+        indent = line.prefix { $0 == " " || $0 == "\t" }.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
+        guard length >= 3 else { return nil }
+    }
+
+    /// Backticks followed by another backtick on the line are inline code, not a fence.
+    var opens: Bool { mark == "~" || !info.contains("`") }
+
+    func closes(_ opening: FenceMarker) -> Bool {
+        mark == opening.mark && length >= opening.length && info.allSatisfy(\.isWhitespace)
+    }
 }
 
 // MARK: - AST → block mapping

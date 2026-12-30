@@ -11726,6 +11726,9 @@ model FeishuChatRoute {
   workspace             Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade, map: "feishu_chat_route_workspace_id_fkey")
   /// The PermissionMode every session of the group runs in; set once confirmed.
   permissionMode        String?    @map("permission_mode")
+  /// The one session the group follows (migration 2491); null is a group whose messages start sessions. No foreign key, as
+  /// FeishuThread.sessionId has none.
+  sessionId             String?    @map("session_id") @db.Uuid
   /// open_ids that may start sessions; empty means everyone in the group. The owner always may.
   allowedOpenIds        String[]   @default([]) @map("allowed_open_ids")
   maxConcurrentSessions Int        @default(2) @map("max_concurrent_sessions")
@@ -11848,6 +11851,8 @@ model FeishuThread {
   /// The non-owner whose request opened this chain's session while the bot was open (migration 1140, §14.4); null for
   /// every other chain. The open-access limits count these. Their partial index lives in the migration.
   openAccessOpenId String? @map("open_access_open_id")
+  /// A chain in a group that follows its session (migration 2491), known for a group's after the route was removed.
+  isGroup       Boolean   @default(false) @map("is_group")
   /// The start of a session's answer, on the row of the bot's own message (feishu/feishu-bot-message.ts, migration
   /// 2378): what a reply to it quotes for the agent. Null for every other row.
   messageText   String?   @map("message_text")
@@ -13034,7 +13039,7 @@ enum ManagedSandboxExecState {
   @@map("managed_sandbox_exec_state")
 }
 
-/// How a preview's connection to its session's files stands (ManagedSandbox.keptMountState; migration 2491).
+/// How a preview's connection to its session's files stands (ManagedSandbox.keptMountState; migration 2492).
 enum ManagedSandboxKeptMountState {
   WAITING
   CONNECTED
@@ -13140,7 +13145,7 @@ model ManagedSandbox {
   /// The first refusal of a Pod while the namespace held no other Pod of the deployment (§16.4's cannot-fit rule);
   /// cleared by any other outcome.
   queueEmptyRefusedAt   DateTime?                  @map("queue_empty_refused_at") @db.Timestamptz(3)
-  /// What its preview wants of its session's files (docs/sandbox-worktree-mount-plan.md §6.14; migration 2491), written
+  /// What its preview wants of its session's files (docs/sandbox-worktree-mount-plan.md §6.14; migration 2492), written
   /// only by managed-runners/kept-mount.ts under the account's lock; all five null: nothing. Whose files (no foreign key):
   keptMountSessionId    String?                    @map("kept_mount_session_id") @db.Uuid
   /// The last mount that carried them, ManagedSandboxExec.commandId.

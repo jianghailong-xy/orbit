@@ -138,9 +138,9 @@ export class FeishuController {
   /** Switch a group off or on, or change what a connected one was confirmed with. */
   @Patch('chats/:id')
   @PatForbidden('OWNER_INTERACTIVE')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   changeChat(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: ChangeFeishuChatDto) {
-    return this.chats.change(user.ownerId, id, dto);
+    return this.chats.change(user.ownerId, id, dto, user.actorId);
   }
 
   /** The group is no longer connected. */

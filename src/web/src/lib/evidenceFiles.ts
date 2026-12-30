@@ -1,6 +1,6 @@
 import { t as englishT, type createTranslator, type UiLanguage } from '@orbit/shared';
 import { checkDuration } from './checkDuration';
-import { fileKind } from './fileKind';
+import { isMarkdown } from './fileExtension';
 import { spanWords } from './timeWords';
 import { isRasterImage } from './userFile';
 import { formatFileSize } from './worktreeFile';
@@ -155,10 +155,9 @@ export function isEvidencePicture(file: Pick<EvidenceFile, 'gone' | 'expiredAt' 
   return !evidenceFileIsGone(file) && file.mimeType !== null && isRasterImage(file.mimeType);
 }
 
-/** Whether this file opens in the Markdown reader. By its name alone: an HTML page labelled as Markdown is still only saved.
- *  Not `lib/drive`'s `isMarkdown`: that file imports `api`, which imports this one. */
+/** Whether this file opens in the Markdown reader. By its name alone: an HTML page labelled as Markdown is still only saved. */
 export function isEvidenceMarkdown(file: Pick<EvidenceFile, 'gone' | 'expiredAt' | 'name' | 'id' | 'mimeType'>): boolean {
-  return !evidenceFileIsGone(file) && !isEvidencePicture(file) && fileKind(evidenceFileSaveName(file), null).kind === 'Markdown';
+  return !evidenceFileIsGone(file) && !isEvidencePicture(file) && isMarkdown(evidenceFileSaveName(file));
 }
 
 /** The label on a tile with no picture: `HTML`, `JSON`, `FILE`. */
