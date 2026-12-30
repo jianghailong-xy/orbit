@@ -285,6 +285,15 @@ test("a team's decisions are each made by the one they wait for, by name", { ski
 
     'POST /owner-requests/:id/done': () => request('MANUAL_STEP'),
     'POST /owner-requests/:id/decline': () => request('MANUAL_STEP', {}, { reason: 'not now' }),
+    'POST /owner-requests/:id/confirm-public-preview': async () => {
+      await db.sandboxDeploymentSetting.upsert({ where: { id: 1 }, create: { id: 1, publicPreviews: true }, update: { publicPreviews: true } });
+      const sandboxId = randomUUID();
+      await sql.query(
+        `INSERT INTO "managed_sandbox"("id","account_id","runs_for_session_id","deployment_id","purpose","image_ref","pvc_name","cpu","memory_mib","disk_gib","state","stopped_at")
+         VALUES ($1::uuid,$2,$3,'census','a preview','census',$1::text,1000,1024,10,'STOPPED',now())`, [sandboxId, teamId, of.sessionId]);
+      const { id: routeId } = await db.managedSandboxRoute.create({ data: { sandboxId, port: 3000, host: `${randomUUID()}.preview.invalid`, pendingPublicApproval: true } });
+      return request('PUBLIC_PREVIEW', { payload: { routeId, publicMinutes: 60 } });
+    },
     'POST /owner-requests/:id/create-wiki': async () => {
       const [workspaceId, repoUrlNorm] = [randomUUID(), `github.com/decisions/${RUN}`];
       await db.workspace.create({ data: { id: workspaceId, ownerId: teamId, runnerId: of.runnerId, name: `wiki ${RUN}`, enabled: true, repoUrl: `https://${repoUrlNorm}` } });
