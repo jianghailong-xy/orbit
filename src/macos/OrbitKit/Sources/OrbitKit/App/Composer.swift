@@ -709,7 +709,7 @@ public struct ComposerAddMenuRow: Equatable, Sendable {
 }
 
 /// Top-to-bottom layout of the composer's `+` menu, matching the web composer (`WorkspaceView.tsx`):
-/// attachments first (`File`, `Image`, optional `Drive`, iOS-only `Paste image`), a rule, then the
+/// attachments first (optional `Drive`, `File`, `Image`, iOS-only `Paste image`), a rule, then the
 /// command group nearest the `+` (`Shell`, `Skill`, `Command`).
 public enum ComposerAddMenu {
     public static func rows(
@@ -719,13 +719,14 @@ public enum ComposerAddMenu {
         skillsEnabled: Bool = true,
         commandsEnabled: Bool = true
     ) -> [ComposerAddMenuRow] {
-        var items: [ComposerAddMenuRow] = [
-            ComposerAddMenuRow(kind: .file, title: "File", systemImage: "paperclip"),
-            ComposerAddMenuRow(kind: .image, title: "Image", systemImage: "photo"),
-        ]
+        var items: [ComposerAddMenuRow] = []
         if driveShown {
             items.append(ComposerAddMenuRow(kind: .drive, title: DriveLogic.fromDrive, systemImage: "folder"))
         }
+        items += [
+            ComposerAddMenuRow(kind: .file, title: "File", systemImage: "paperclip"),
+            ComposerAddMenuRow(kind: .image, title: "Image", systemImage: "photo"),
+        ]
         if pasteImageShown {
             items.append(ComposerAddMenuRow(kind: .pasteImage, title: "Paste image", systemImage: "doc.on.clipboard"))
         }

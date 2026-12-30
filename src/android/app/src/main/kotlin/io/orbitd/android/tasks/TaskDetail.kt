@@ -636,7 +636,7 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
         "runs-with" -> RunsWithSheet(app, handle, task, data, workspaces, assigneeWorkspace, enabled, close = ::closeSheet, edit = { sheet = it },
             pin = { pin(it) }, view = { viewing = it }, remove = { confirm = DetailConfirm.RemoveInput(it) },
             uploaded = { message -> if (message != null) data.error = message; scope.launch { load() } }) { fields -> patch(fields) }
-        "evidence" -> data.evidence.lastOrNull()?.let { TaskEvidenceDetails(app, handle, id, it) { sheet = null } }
+        "evidence" -> data.evidence.lastOrNull()?.let { TaskEvidenceDetails(app, handle, id, it, open) { sheet = null } }
         "share" -> ShareSheet(app, handle, ShareRootKind.TASK, id, close = { sheet = null }) { data.share = it }
         // Each sheet stays up until the server takes what it sent (iOS `TaskDetailParts`), so a refusal
         // — an override reason the server asks for, the account going offline, an unknown answer —

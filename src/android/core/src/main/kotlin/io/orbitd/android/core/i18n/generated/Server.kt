@@ -416,6 +416,11 @@ object Server {
     const val feishuDirectNotLinked = "server.feishuDirectNotLinked"
     const val feishuDirectNoWorkspace = "server.feishuDirectNoWorkspace"
     const val feishuDirectStarted = "server.feishuDirectStarted"
+    const val feishuDirectStartedOn = "server.feishuDirectStartedOn"
+    const val feishuOthersFailed = "server.feishuOthersFailed"
+    const val feishuOthersRetrying = "server.feishuOthersRetrying"
+    const val failureRetryMinutes = "server.failureRetryMinutes"
+    const val failureRetryHours = "server.failureRetryHours"
     const val feishuDirectNotStarted = "server.feishuDirectNotStarted"
     const val feishuDirectNotSent = "server.feishuDirectNotSent"
     const val feishuDirectWorkspaceGone = "server.feishuDirectWorkspaceGone"
@@ -926,6 +931,11 @@ private fun putServerEn4(m: MutableMap<String, List<Node>>) {
     m["server.feishuDirectNotLinked"] = listOf(Node.Text("This message isn't linked to an Orbit session. To start a new session, send a new message rather than a reply."))
     m["server.feishuDirectNoWorkspace"] = listOf(Node.Text("You have no workspace in Orbit yet. Create one in Orbit, then send your message again."))
     m["server.feishuDirectStarted"] = listOf(Node.Text("Started · "), Node.Arg("title"))
+    m["server.feishuDirectStartedOn"] = listOf(Node.Text("Started · "), Node.Arg("title"), Node.Text("\nRunning on "), Node.Arg("runsOn"))
+    m["server.feishuOthersFailed"] = listOf(Node.Text("This run failed."))
+    m["server.feishuOthersRetrying"] = listOf(Node.Text("This run hit a problem. It will be tried again "), Node.Arg("retrying"), Node.Text("."))
+    m["server.failureRetryMinutes"] = listOf(Node.Text("in about "), Node.Arg("minutes"), Node.Text(" min"))
+    m["server.failureRetryHours"] = listOf(Node.Text("in about "), Node.Arg("hours"), Node.Text(" hr"))
     m["server.feishuDirectNotStarted"] = listOf(Node.Text("Orbit didn't start a session: "), Node.Arg("reason"), Node.Text("."))
     m["server.feishuDirectNotSent"] = listOf(Node.Text("Orbit didn't send this to the session: "), Node.Arg("reason"), Node.Text("."))
     m["server.feishuDirectWorkspaceGone"] = listOf(Node.Text("That workspace is no longer in Orbit. Send a new message to choose another."))
@@ -1011,7 +1021,7 @@ private fun putServerEn4(m: MutableMap<String, List<Node>>) {
     m["server.errFeedbackUpdateLimit"] = listOf(Node.Text("Agents can add "), Node.Arg("count"), Node.Text(" updates a day to one report. Try again tomorrow."))
 }
 
-internal val serverEn: Map<String, List<Node>> = buildMap(495) {
+internal val serverEn: Map<String, List<Node>> = buildMap(500) {
     putServerEn0(this)
     putServerEn1(this)
     putServerEn2(this)
@@ -1444,6 +1454,11 @@ private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
     m["server.feishuDirectNotLinked"] = listOf(Node.Text("此消息未关联到任何 Orbit 会话。如需开启新会话，请直接发送新消息而不是回复。"))
     m["server.feishuDirectNoWorkspace"] = listOf(Node.Text("你在 Orbit 中还没有工作区。请先在 Orbit 中创建一个，然后重新发送消息。"))
     m["server.feishuDirectStarted"] = listOf(Node.Text("已启动 · "), Node.Arg("title"))
+    m["server.feishuDirectStartedOn"] = listOf(Node.Text("已启动 · "), Node.Arg("title"), Node.Text("\n使用 "), Node.Arg("runsOn"))
+    m["server.feishuOthersFailed"] = listOf(Node.Text("本次运行失败。"))
+    m["server.feishuOthersRetrying"] = listOf(Node.Text("本次运行遇到问题，将于"), Node.Arg("retrying"), Node.Text("自动重试。"))
+    m["server.failureRetryMinutes"] = listOf(Node.Text("约 "), Node.Arg("minutes"), Node.Text(" 分钟后"))
+    m["server.failureRetryHours"] = listOf(Node.Text("约 "), Node.Arg("hours"), Node.Text(" 小时后"))
     m["server.feishuDirectNotStarted"] = listOf(Node.Text("Orbit 未能启动会话："), Node.Arg("reason"), Node.Text("。"))
     m["server.feishuDirectNotSent"] = listOf(Node.Text("Orbit 未能将此消息发送到会话："), Node.Arg("reason"), Node.Text("。"))
     m["server.feishuDirectWorkspaceGone"] = listOf(Node.Text("该工作区在 Orbit 中已不存在，请发送新消息以选择其他工作区。"))
@@ -1529,7 +1544,7 @@ private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
     m["server.errFeedbackUpdateLimit"] = listOf(Node.Text("智能体每天最多可以给一条反馈添加 "), Node.Arg("count"), Node.Text(" 条进展。请明天再试。"))
 }
 
-internal val serverZhHans: Map<String, List<Node>> = buildMap(495) {
+internal val serverZhHans: Map<String, List<Node>> = buildMap(500) {
     putServerZhHans0(this)
     putServerZhHans1(this)
     putServerZhHans2(this)

@@ -23,6 +23,8 @@ import {
   asJson, BACKUP_EVERY_MS, BACKUP_LATE_MS, type Caller, codeOf, FRESH_START, NO_BACKUP_JOB, podReady, type ServiceLifecycle,
   TERMINAL_STATES, within,
 } from './service-lifecycle';
+import { restoreEligible, serviceSettled } from './service-restore-eligibility';
+import { restoreUndoOffer, type RestoreUndoOffer } from './service-restore-undo-offer';
 import { openServiceSecret, sealServiceSecret, serviceSecretAad } from './service-secret-crypto';
 
 /**
@@ -159,12 +161,13 @@ export class ServiceBackups {
   // ---- What the owner asks for ----------------------------------------------------------------------------------
 
   async list(caller: Caller, id: string): Promise<ServiceBackupList> {
-    await this.lifecycle.owned(caller, id);
-    const [copies, all, logs, restores] = await Promise.all([
+    const row = await this.lifecycle.owned(caller, id);
+    const [copies, all, logs, restores, undoOffer] = await Promise.all([
       this.restorable(id),
       this.goodCopies(id),
       this.db.managedServiceDatabaseLog.findMany({ where: { serviceId: id } }),
       this.db.managedServiceRestore.findMany({ where: { serviceId: id }, orderBy: { startedAt: 'desc' }, take: 50 }),
+      restoreUndoOffer(this.lifecycle, row),
     ]);
     return {
       moments: moments(all, logs, after(this.now(), -BACKUP_KEPT_MS)),
@@ -173,6 +176,7 @@ export class ServiceBackups {
         folders: copiedFolders(copy.folders).map(({ name, files, bytes }) => ({ name, files, bytes })),
       })),
       restores: restores.map(restoreView),
+      restoreUndoOffer: undoOffer,
     };
   }
 
@@ -182,7 +186,8 @@ export class ServiceBackups {
     return this.lifecycle.serial(id, async () => {
       const row = await this.lifecycle.owned(caller, id);
       this.lifecycle.refuseWhileRestoring(row);
-      if ((row.state !== 'RUNNING' && !TERMINAL_STATES.includes(row.state) && !(await this.lifecycle.recovering(row))) || !settled(row)) {
+      const recovering = await this.lifecycle.recovering(row);
+      if (!restoreEligible(row, recovering)) {
         throw new ConflictException('The hosted service is already changing state.');
       }
       const copy = 'at' in to ? await this.copyBefore(row, to.at) : (await this.restorable(id)).find((one) => one.id === to.backupId);
@@ -254,7 +259,7 @@ export class ServiceBackups {
       const restore = await this.db.managedServiceRestore.update({ where: { id: row.restoreId }, data: { attempts: { increment: 1 } } });
       return () => this.restoreApp(job, restore);
     }
-    if (!settled(row)) return null;
+    if (!serviceSettled(row)) return null;
     const releases = await this.db.managedServiceRelease.findMany({ where: { serviceId: row.id } });
     if (!keptFolders(row, releases).length) {
       // Nothing to back up. A deploy that lists a folder makes a copy due.
@@ -926,11 +931,6 @@ export class ServiceBackups {
   }
 }
 
-/** The release that runs is the one that worked last, on the volume it belongs to: no deploy is under way. */
-function settled(row: ManagedService): boolean {
-  return row.snapshotPvcName === null && (row.targetReleaseId ?? row.currentReleaseId) === row.currentReleaseId;
-}
-
 /** What a set is encrypted with. Orbit's database has it, sealed with PROVIDER_SECRET_KEY, and nothing else does. */
 function setPassword(set: SetRow): string {
   if (!set.passwordEnc) throw new BackupFailure('The copies of this app can no longer be read.');
@@ -1019,6 +1019,8 @@ export interface ServiceBackupList {
     folders: { name: string; files: number; bytes: number }[];
   }[];
   restores: ServiceRestoreView[];
+  /** Whether a restore would copy the live disk first; computed when this list is read for the restore dialog. */
+  restoreUndoOffer: RestoreUndoOffer;
 }
 
 const restoreView = (r: ManagedServiceRestore): ServiceRestoreView => ({

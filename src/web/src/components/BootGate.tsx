@@ -32,7 +32,8 @@ import { Result } from './ui/Result';
 
 // Routes that render their own loaders and have no first-screen data to wait on. The privacy policy,
 // the account deletion page and the client download page open on any deployment — even one still waiting for its first-run setup.
-const BYPASS = ['/login', '/enroll', '/setup', '/team-invite', '/privacy', '/delete-account', '/delete-data', '/download'];
+// The preview handoff (/preview/open) only trades the sign-in for a grant and leaves for the preview.
+const BYPASS = ['/login', '/enroll', '/setup', '/team-invite', '/privacy', '/delete-account', '/delete-data', '/download', '/preview/open'];
 // The public share page (/s/<token>) is signed-out and self-loading — never gate it behind
 // the splash or the setup-status check.
 // The help center reads signed out too, and loads its own pages.

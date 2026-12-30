@@ -2,6 +2,7 @@ import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { toUuid, type TranslationLanguage } from '@orbit/shared';
 import type { AuthCredential } from '../common/current-user.decorator';
+import { runsOnLabel } from '../common/runs-on-label';
 import { isReleased } from '../common/session-release';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { feishuDerivedUuid as derivedUuid } from '../feishu/feishu-derived-uuid';
@@ -16,7 +17,7 @@ import { DingTalkClient, describeFailure, mayHaveArrived } from './dingtalk-clie
 import { DingTalkGroupService, NEW_GROUP, NEW_SESSION } from './dingtalk-group.service';
 import { DINGTALK_OWNER_REPLIES, DingTalkOwnerService } from './dingtalk-owner.service';
 import type { InboundMessage } from './dingtalk-protocol';
-import { newSessionModelOf, runsOnLabel } from './dingtalk-session-model';
+import { newSessionModelOf } from './dingtalk-session-model';
 
 /** `/switch`, alone or with the link of the session to switch to. */
 const SWITCH_SESSION = /^\/switch(?:\s+([\s\S]+))?$/i;
