@@ -128,6 +128,7 @@ import {
 } from './project-criterion-landing';
 import { awaitingOwnerCandidateTitle } from './landing-candidate';
 import { hydrateLandingCandidateDtos } from './landing-candidate-dto';
+import { candidateHolds, personReading } from './landing-hold-view';
 import {
   LANDING_APPROVE_MARKER_PHRASE,
   OWNER_HELD_CANDIDATE_WHERE,
@@ -4354,7 +4355,10 @@ export class ProjectOpenItemService {
         })
       : [];
     const hydratedAwaitingCandidates = awaitingCandidateRows.length > 0
-      ? await hydrateLandingCandidateDtos(this.prisma, ownerId, awaitingCandidateRows)
+      ? await hydrateLandingCandidateDtos(this.prisma, ownerId, awaitingCandidateRows, {
+          holdById: await candidateHolds(this.prisma, ownerId, awaitingCandidateRows,
+            () => personReading(this.prisma, ownerId, readerOf(viewerFrom(reader)))),
+        })
       : [];
     const awaitingLandingCandidate = hydratedAwaitingCandidates[0] ?? null;
     const synthesizedAwaitingItems: OpenItemRow[] = awaitingCandidateRows.map((cand, index) => {

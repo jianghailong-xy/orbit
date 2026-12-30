@@ -604,7 +604,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'projects/landing-hold.ts#requestHold',
     shape: 'TX_RETRIED',
-    locks: 'project FOR KEY SHARE (rank 40, the parent of a new hold), the project_landing_candidate FOR UPDATE, then its landing_hold FOR UPDATE or one INSERT of it (rank 60). The figures come from plain reads of the chain, its jobs, plan steps and review session.',
+    locks: 'project FOR KEY SHARE (rank 40, the parent of a new hold), the project_landing_candidate FOR UPDATE, then its landing_hold FOR UPDATE or one INSERT of it (rank 60). The figures come from plain reads of the chain, its jobs, plan steps and review session, and of the last day\'s merges into the branch.',
     identity: 'One live hold per chain of candidates (landing_hold_chain_key), read under the candidate lock: asking again answers the one there is.',
     isolation: '',
     attempts: 4,
@@ -6166,6 +6166,8 @@ export const STATEMENT_UNITS: readonly StatementUnit[] = [
   { at: 'projects/landing-hold.ts#settleTakingHold', class: 'ONE_ROW_CAS', statements: 1, note: 'TAKING to HELD with its end time, by (id, state = TAKING), once a read finds no write under way on the branch. A hold that ended meanwhile matches nothing.' },
   { at: 'projects/landing-hold.ts#declineHold', class: 'ONE_ROW_CAS', statements: 1, note: 'REQUESTED to CLOSED, by (id, owner_id, state). A request already answered matches nothing.' },
   { at: 'projects/landing-hold.ts#releaseHold', class: 'ONE_ROW_CAS', statements: 1, note: 'TAKING or HELD to DRAINING with outcome RELEASED, by (id, owner_id, state). Released twice, the second matches nothing.' },
+  { at: 'projects/landing-hold.ts#claimHoldReminders', class: 'RAW_FENCE', statements: 1, note: 'Marks HELD holds that end within 15 minutes as announced, WHERE reminded_at IS NULL, and answers those it marked: of two passes one gets each. The announcement is sent after, so a crash between the two loses it rather than sends it twice.' },
+  { at: 'projects/landing-hold.ts#claimHoldResults', class: 'RAW_FENCE', statements: 1, note: 'The same for holds that ended, WHERE result_notified_at IS NULL: whoever approved each is told once how it ended.' },
   { at: 'projects/landing-hold.ts#extendHold', class: 'RAW_FENCE', statements: 1, note: 'Adds minutes to a HELD hold by (id, owner_id, state). Not to be issued twice for one press: each adds its minutes.' },
   { at: 'projects/landing-candidate.service.ts#teardownLandingSessionPostCommit', class: 'ONE_ROW_CAS', statements: 1, note: 'Post-commit cancellation/supersession teardown of a POLICY_GATE or LANDING_VERIFIER session: one UPDATE of that session by (id, owner_id) predicated on finished_at IS NULL, setting cancel_requested_at, end_reason = cancelled, turn_state = NULL, finished_at and completed_at. Never runs inside a rank-60 transaction.' },
   { at: 'managed-runners/sandbox-exec-records.ts#nameExec', class: 'ONE_ROW_CAS', statements: 1, note: "The supervisor's `started` for a new command (docs/sandbox-design.md §8): one UPDATE of its managed_sandbox_exec row by id while command_id is NULL." },

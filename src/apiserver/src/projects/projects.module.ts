@@ -8,6 +8,8 @@ import { CoordinatorHandoffController } from './coordinator-handoff.controller';
 import { CoordinatorHandoffService } from './coordinator-handoff.service';
 import { LandingCandidateController } from './landing-candidate.controller';
 import { LandingCandidateService } from './landing-candidate.service';
+import { LandingHoldController } from './landing-hold.controller';
+import { LandingHoldService } from './landing-hold.service';
 import { LandingVerifierService } from './landing-verifier.service';
 import { PolicyGateService } from './policy-gate.service';
 import { ProjectDoneNotYetController } from './project-done-not-yet.controller';
@@ -50,6 +52,7 @@ import { IntegrationJobRelay } from '../runner-api/integration-job-relay';
     ProjectsController,
     ProjectPromotionController,
     LandingCandidateController,
+    LandingHoldController,
     ProjectDoneNotYetController,
     ProjectIntegrationRetryController,
     SessionTaskMovesController,
@@ -87,6 +90,7 @@ import { IntegrationJobRelay } from '../runner-api/integration-job-relay';
     LandingVerifierService,
     PolicyGateService,
     LandingCandidateService,
+    LandingHoldService,
   ],
   exports: [
     ProjectHandoffModule,
@@ -110,6 +114,7 @@ import { IntegrationJobRelay } from '../runner-api/integration-job-relay';
     LandingVerifierService,
     PolicyGateService,
     LandingCandidateService,
+    LandingHoldService,
   ],
 })
 export class ProjectsModule {}

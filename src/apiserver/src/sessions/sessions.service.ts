@@ -6437,7 +6437,7 @@ export class SessionsService implements OnModuleDestroy {
     });
     if (!session) {
       // LS1: before the first claim inserts the row, the link still reaches its subject.
-      const landing = await readLandingView(this.prisma, ownerId, id);
+      const landing = await readLandingView(this.prisma, ownerId, id, personId);
       if (landing) return SessionsService.landingOnlyDetail(id, landing);
       throw new NotFoundException('session not found');
     }
@@ -6546,7 +6546,7 @@ export class SessionsService implements OnModuleDestroy {
     // liveness, blocking reason, todos and generations. Rendered from `project_landing` so the row
     // being there or not never changes the answer.
     const landing = session.sessionKind === SESSION_KIND_LANDING
-      ? await readLandingView(this.prisma, ownerId, session.id)
+      ? await readLandingView(this.prisma, ownerId, session.id, personId)
       : undefined;
     // As clients have always read it: `lastHeartbeatAt` is its last beat, from either record of it.
     const assignedRunner = session.assignedRunner

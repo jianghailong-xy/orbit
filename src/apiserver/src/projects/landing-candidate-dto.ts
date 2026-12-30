@@ -24,6 +24,7 @@ import {
   ownerActionsFor,
   verificationOf,
 } from './landing-candidate';
+import type { CandidateHold } from './landing-hold-view';
 import { landedPicturesOf } from './landing-evidence-pictures';
 import { PULL_REQUEST_VIEW_SELECT, pullRequestViewOf } from './pull-request-landing';
 
@@ -71,6 +72,8 @@ export interface HydrateLandingCandidateDtosOptions {
   now?: Date;
   landingSessionIdById?: ReadonlyMap<string, string | null>;
   pullRequestById?: ReadonlyMap<string, NonNullable<ProjectLandingCandidateDto['pullRequest']>>;
+  /** What each says about a hold on its branch, for the one who reads (`candidateHolds`). */
+  holdById?: ReadonlyMap<string, CandidateHold>;
 }
 
 type HydrationPrisma = Pick<
@@ -524,6 +527,7 @@ export async function hydrateLandingCandidateDtos(
       fastCarryFromBaseSha: c.fastCarryFromBaseSha ?? null,
       candidatePatchDigest: c.candidatePatchDigest ?? null,
       approvalCarried: c.queuedBy === 'INHERITED_OWNER_APPROVAL' || (Boolean(c.fastCarried) && c.approvedAt != null),
+      ...options.holdById?.get(c.id),
     };
   });
 }
