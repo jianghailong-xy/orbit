@@ -249,7 +249,7 @@ test('the Send feedback card: a report every admin reads and answers, sent only 
   await t.test('7. a task made from a report before sessions took its place is named to its own admin', async () => {
     const id = pictured.feedback[0].id;
     assert.equal((await feedback('POST', `/${id}/task`, adminToken)).status, 404, 'none is made any more');
-    const made = await api('POST', '/tasks', adminToken, { title: 'Bug: Merge spins', completionCriterion: 'EVIDENCE_JUDGMENT', autoRunWhenReady: false });
+    const made = await api('POST', '/tasks', adminToken, { title: 'Bug: Merge spins', completionCriterion: 'OWNER_CONFIRMED', autoRunWhenReady: false });
     assert.equal(made.status, 201, made.text);
     await sql.query('UPDATE help_ask_feedback SET task_id = $2 WHERE id = $1', [toUuid(id), toUuid(made.json.id)]);
     for (const [bearer, mine, title] of [[adminToken, true, 'Bug: Merge spins'], [secondToken, false, 'Merge spins forever']] as const) {
