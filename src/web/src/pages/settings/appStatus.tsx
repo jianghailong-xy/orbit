@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { DatabaseOutlined, GlobalOutlined } from '@ant-design/icons';
 import type { ServiceComponentView, ServiceState, ServiceView } from '../../api';
+import { englishTranslator, type Translator } from '../../lib/locale';
 import { formatPublicUntil } from '../../lib/sandboxRows';
 import './Apps.css';
 
@@ -87,7 +88,10 @@ export function serviceRunningNowLine(runningCount: number, cores: number): stri
 }
 
 /** What is wrong with an app and what Orbit does about it, or null when there is nothing to say. */
-export function appProblem(service: ServiceView): { tone: 'warning' | 'danger'; text: string } | null {
+export function appProblem(
+  service: ServiceView,
+  t: Translator['t'] = englishTranslator.t,
+): { tone: 'warning' | 'danger'; text: string } | null {
   if (service.failure) return { tone: 'danger', text: service.failure };
   if (service.health === 'UNHEALTHY') {
     const from = service.unhealthySince ? ` since ${when(service.unhealthySince)}` : '';
@@ -95,6 +99,10 @@ export function appProblem(service: ServiceView): { tone: 'warning' | 'danger'; 
   }
   if (service.state === 'CRASH_LOOP' && service.nextRetryAt) {
     return { tone: 'danger', text: `It keeps failing. Orbit tries again at ${when(service.nextRetryAt)}.` };
+  }
+  if (service.state === 'STOPPED' || service.state === 'STOPPING') {
+    if (service.stopReason === 'PLAN_LIMIT') return { tone: 'warning', text: t('settings.servicesStoppedPlanLimit') };
+    if (service.stopReason === 'PLAN_NOT_STARTED') return { tone: 'warning', text: t('settings.servicesStoppedPlanNotStarted') };
   }
   return null;
 }

@@ -819,4 +819,32 @@ describe('Settings → Apps: the side panel', () => {
       expect(panel().getAttribute('aria-label')).toBe(id);
     }
   });
+
+  it('explains when a stopped app ran out of core-hours, waits for the plan to start, or had its crash-loop retry blocked by limits, and stays quiet for an owner stop', async () => {
+    services = [
+      wikids({ id: 'limit', name: 'limit-app', state: 'STOPPED', stopReason: 'PLAN_LIMIT', health: null, failure: null }),
+      wikids({ id: 'unstarted', name: 'team-app', state: 'STOPPED', stopReason: 'PLAN_NOT_STARTED', health: null, failure: null }),
+      wikids({
+        id: 'crash-blocked',
+        name: 'crash-blocked-app',
+        state: 'CRASH_LOOP',
+        stopReason: 'CRASH_LOOP',
+        health: null,
+        nextRetryAt: null,
+        failure: "The app kept failing, and Orbit did not try it again: this team's plan has not started, and an administrator of this Orbit server must start it. Start it again once the limit allows.",
+      }),
+      wikids({ id: 'owner', name: 'owner-app', state: 'STOPPED', stopReason: 'OWNER', health: null, failure: null }),
+    ];
+    await open('limit');
+    expect(row('limit').textContent).toContain('Stopped because no core-hours are left. Orbit starts it again once an hour is available.');
+    expect(panel().textContent).toContain('Stopped because no core-hours are left. Orbit starts it again once an hour is available.');
+    expect(row('unstarted').textContent).toContain('Stopped because the plan has not started. Orbit starts it again once the plan starts.');
+    expect(row('crash-blocked').textContent).toContain('Crash loop');
+    expect(row('crash-blocked').textContent).toContain("The app kept failing, and Orbit did not try it again: this team's plan has not started");
+    await click(row('crash-blocked'));
+    expect(panel().textContent).toContain("The app kept failing, and Orbit did not try it again: this team's plan has not started");
+    expect(button('Start app', panel())).toBeTruthy();
+    expect(button('Restart app', panel())).toBeTruthy();
+    expect(row('owner').querySelector('.app-row-problem')).toBeNull();
+  });
 });

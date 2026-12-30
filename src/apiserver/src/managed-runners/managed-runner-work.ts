@@ -1,3 +1,5 @@
+import { teamWithoutPlanWhere } from '../accounts/billing-running';
+import { billingEnabled, billingLimitsEnforced } from '../accounts/billing-switch';
 import { ACCOUNT_OFF } from '../auth/disabled-accounts';
 import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
 import { Prisma, type ManagedRunner } from '@prisma/client';
@@ -21,12 +23,19 @@ import { OWES_SIGN_OUT_SQL } from '../runners/team-logins';
 /** A mapping whose owner's account is not off (`accountOff`): no administrator disabled it, and it was not closed. */
 export const OWNER_NOT_DISABLED = { NOT: { owner: ACCOUNT_OFF } } satisfies Prisma.ManagedRunnerWhereInput;
 
+/** A mapping whose owner is neither disabled nor a team without a paid period while billing limits are enforced. */
+export function ownerMayWakeWhere(now: Date): Prisma.ManagedRunnerWhereInput {
+  return billingEnabled() && billingLimitsEnforced()
+    ? { NOT: { owner: { OR: [ACCOUNT_OFF, teamWithoutPlanWhere(now)] } } }
+    : OWNER_NOT_DISABLED;
+}
+
 /**
  * Record demand on the runner's mapping: the demand counter and time, and RUNNING desired — which
  * is what wakes a sleeping mapping and calls off a drain that has not been acknowledged. One
  * statement by the runner's unique key; a deleted mapping is not woken, and neither is one whose
- * owner an administrator disabled — nothing is recorded for it, and its account enabled again, the
- * work still waiting is found by the sweep. Null: not a managed runner, or not one demand may wake.
+ * owner an administrator disabled or whose team plan has not started — nothing is recorded for it,
+ * and once the account is enabled or a plan starts, the work still waiting is found by the sweep.
  */
 export async function recordManagedDemand(
   prisma: Pick<PrismaService, 'managedRunner'>,
@@ -34,7 +43,7 @@ export async function recordManagedDemand(
   now: Date,
 ): Promise<ManagedRunner | null> {
   const { count } = await prisma.managedRunner.updateMany({
-    where: { runnerId, desiredState: { not: 'DELETED' }, ...OWNER_NOT_DISABLED },
+    where: { runnerId, desiredState: { not: 'DELETED' }, ...ownerMayWakeWhere(now) },
     data: { demandRevision: { increment: 1 }, lastDemandAt: now, desiredState: 'RUNNING' },
   });
   return count === 0 ? null : prisma.managedRunner.findUnique({ where: { runnerId } });
@@ -162,13 +171,25 @@ export async function managedRunnerWaitingWork(prisma: Pick<PrismaService, '$que
  * them (demand would wake nothing, and they would keep the batch from the rest) until the account is
  * enabled again.
  */
-export async function sleepingRunnersWithDemand(prisma: Pick<PrismaService, '$queryRaw'>, limit: number): Promise<string[]> {
+export async function sleepingRunnersWithDemand(
+  prisma: Pick<PrismaService, '$queryRaw'>,
+  limit: number,
+  now: Date = new Date(),
+): Promise<string[]> {
   const work = workSql(Prisma.raw('m."runner_id"'));
+  const planGuard = billingEnabled() && billingLimitsEnforced()
+    ? Prisma.sql`AND (o."kind" <> 'TEAM' OR EXISTS (
+        SELECT 1 FROM "billing_account" ba
+          JOIN "billing_period" bp ON bp."billing_account_id" = ba."id"
+         WHERE ba."account_id" = o."id" AND bp."seats" > 0 AND (bp."ends_at" > ${now} OR bp."renews")
+      ))`
+    : Prisma.empty;
   const rows = await prisma.$queryRaw<Array<{ runnerId: string }>>(Prisma.sql`
     SELECT m."runner_id"::text AS "runnerId" FROM "managed_runner" m
       LEFT JOIN "user" u ON u."id" = m."owner_id"
       LEFT JOIN "account" o ON o."id" = m."owner_id"
      WHERE m."management_state" = 'SLEEPING' AND m."desired_state" = 'SLEEPING' AND u."disabled_at" IS NULL AND o."closed_at" IS NULL
+       ${planGuard}
        AND (${Prisma.join(WAKING_WORK.map((kind) => work[kind]), ' OR ')})
      ORDER BY m."state_entered_at" ASC
      LIMIT ${limit}`);

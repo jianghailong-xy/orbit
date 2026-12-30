@@ -1,4 +1,12 @@
 import { ACCOUNT_STATE, accountOff } from '../auth/disabled-accounts';
+import {
+  accountOwnerUserIds,
+  clearSandboxBillingStoppedMark,
+  decideSandboxBilling,
+  sandboxBillingStoppedForOwners,
+  sandboxBillingWarningForOwners,
+  sandboxBillingWarningForSession,
+} from '../accounts/billing-running';
 import { billingEnabled } from '../accounts/billing-switch';
 import { EXEC_STALE_MS, lastCommandAt } from './sandbox-exec-records';
 import { Logger } from '@nestjs/common';
@@ -85,9 +93,10 @@ const RUNNING_STATES = ['RUNNING', 'SEEDING'] as const;
 /** Everything a switch-off stops: what holds compute, is on its way to, or is queued for room. */
 const SWITCH_OFF_STOPS = ['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'RUNNING', 'WAKING', 'QUEUED'] as const;
 
-/** Tells a session something about one of its sandboxes, as a turn of its own, once per `key`. */
+/** Tells a session something about one of its sandboxes, as a turn of its own, once per `key`, and pushes account warnings to owners. */
 export interface SandboxNotifier {
   tell(accountId: string, sessionId: string, key: string, text: string): Promise<void>;
+  tellOwner?(accountId: string, userId: string, notice: { title: string; message: string }): Promise<void>;
 }
 
 /** What one sweep did: for the log, and what the specs read. */
@@ -147,6 +156,7 @@ export class SandboxSweep {
     if (!this.lifecycle.enabled) await this.switchOff(report);
     await this.turnedOffInSettings(report);
     await this.queued(report);
+    if (billingEnabled()) await this.billingLimits(report);
     await this.running(report);
     await this.endedSessionMounts(report);
     try {
@@ -201,6 +211,95 @@ export class SandboxSweep {
         else if (sessionStopsSandbox(row)) await this.stop(row, 'SESSION_ENDED', report);
       } catch (error) {
         this.log.error(`sandbox ${row.id}: the sweep failed on it and tries again next minute: ${(error as Error).message}`);
+      }
+    }
+  }
+
+  /**
+   * §5 of docs/account-balance-design.md: while billing is on, compare what is left with the account's current rate.
+   * At 30 minutes or less, warn the owners and the session once per crossing; at nothing left (or a team without a paid
+   * period), stop running and starting sandboxes with PLAN_LIMIT or PLAN_NOT_STARTED. Record-only mode records both and
+   * does neither.
+   */
+  private async billingLimits(report: SandboxSweepReport): Promise<void> {
+    const [active, tracked] = await Promise.all([
+      this.prisma.managedSandbox.findMany({
+        where: {
+          deploymentId: this.deploymentId,
+          OR: [{ state: { in: ['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'RUNNING', 'WAKING'] } }, RESETTING],
+        },
+        select: { accountId: true },
+        distinct: ['accountId'],
+      }),
+      this.prisma.billingLimitState.findMany({
+        where: {
+          OR: [
+            { sandboxWarnedAt: { not: null } },
+            { sandboxStoppedAt: { not: null } },
+            { sandboxRecordedWarnedAt: { not: null } },
+            { sandboxRecordedStoppedAt: { not: null } },
+          ],
+        },
+        select: { accountId: true },
+      }),
+    ]);
+    const accountIds = [...new Set([...active, ...tracked].map((r) => r.accountId))];
+    const now = this.now();
+    for (const accountId of accountIds) {
+      try {
+        const decision = await decideSandboxBilling(this.prisma, this.deploymentId, accountId, now);
+        if (decision.action === 'warn') {
+          const ownerNotice = sandboxBillingWarningForOwners(
+            decision.sandboxes, decision.leftMillicoreMs, decision.rateCpu, decision.depletionReason,
+          );
+          await this.tellOwners(accountId, ownerNotice);
+          for (const row of decision.sandboxes) {
+            try {
+              if (!row.runsForSessionId || await wokenByOwner(this.prisma, row)) continue;
+              await this.tell(
+                row,
+                `billing-warn:${decision.warnedAt.getTime()}`,
+                sandboxBillingWarningForSession(row, decision.leftMillicoreMs, decision.rateCpu, decision.depletionReason),
+              );
+            } catch (error) {
+              this.log.warn(`sandbox ${row.id}: its session could not be sent the billing warning: ${(error as Error).message}`);
+            }
+          }
+        } else if (decision.action === 'stop') {
+          let stoppedAny = false;
+          for (const row of decision.sandboxes) {
+            try {
+              await this.lifecycle.note(row, { failure: decision.failureDetail });
+              await this.stop(row, decision.stopReason, report);
+              stoppedAny = true;
+            } catch (error) {
+              this.log.error(`sandbox ${row.id}: the billing stop failed on it and tries again next minute: ${(error as Error).message}`);
+            }
+          }
+          if (decision.notifyOwners) {
+            if (stoppedAny) {
+              await this.tellOwners(
+                accountId,
+                sandboxBillingStoppedForOwners(decision.sandboxes, decision.stopReason, decision.depletionReason),
+              );
+            } else {
+              await clearSandboxBillingStoppedMark(this.prisma, accountId);
+            }
+          }
+        }
+      } catch (error) {
+        this.log.error(`account ${accountId}: the sandbox billing sweep failed and tries again next minute: ${(error as Error).message}`);
+      }
+    }
+  }
+
+  private async tellOwners(accountId: string, notice: { title: string; message: string }): Promise<void> {
+    if (!this.notifier?.tellOwner) return;
+    for (const userId of await accountOwnerUserIds(this.prisma, accountId)) {
+      try {
+        await this.notifier.tellOwner(accountId, userId, notice);
+      } catch (error) {
+        this.log.warn(`account ${accountId}: owner ${userId} was not sent the sandbox billing notice: ${(error as Error).message}`);
       }
     }
   }
@@ -524,6 +623,18 @@ export function stoppedNotice(row: Pick<ManagedSandbox, 'id' | 'kind' | 'stopRea
   const name = `${row.kind === 'ANDROID' ? 'Android sandbox' : row.kind === 'WINDOWS' ? 'Windows sandbox' : row.kind === 'MACOS' ? 'macOS sandbox' : 'Sandbox'} ${uuidToBase62(row.id)}`;
   const why = row.failure ? ` ${row.failure.trim().replace(/([^.!?])$/, '$1.')}` : '';
   const kept = ephemeral ? 'It was discarded with everything on it.' : 'Its files are kept.';
+  if (row.stopReason === 'PLAN_LIMIT') {
+    const next = ephemeral
+      ? `${kept} Create a new one once more core-hours or balance are available; it starts from a clean image.`
+      : `${kept} Once more core-hours or balance are available, sandbox_wake starts it again.`;
+    return `${name} stopped (PLAN_LIMIT).${why} ${next}`;
+  }
+  if (row.stopReason === 'PLAN_NOT_STARTED') {
+    const next = ephemeral
+      ? `${kept} Create a new one once the team's plan starts; it starts from a clean image.`
+      : `${kept} Once the team's plan starts, sandbox_wake starts it again.`;
+    return `${name} stopped (PLAN_NOT_STARTED).${why} ${next}`;
+  }
   let next: string;
   if (row.stopReason === 'NETWORK_UNCONFINED') {
     next = `${kept} Orbit stopped it because its network was not confined, and refuses new sandboxes and wakes until its network check passes again; try again later.`;

@@ -217,6 +217,10 @@ export function sandboxSessionNotifier(moduleRef: Pick<ModuleRef, 'get'>): Sandb
         throw error;
       }
     },
+    async tellOwner(accountId, userId, { title, message }) {
+      const { PushService } = await import('../push/push.service.js');
+      await moduleRef.get(PushService, { strict: false }).notifyOwner(accountId, { title, message, priority: 'normal' }, userId);
+    },
   };
 }
 

@@ -1039,6 +1039,10 @@ export interface MessageParams {
   "settings.sandboxesStopReasonNetwork": undefined;
   "settings.sandboxesStopReasonNoCapacity": undefined;
   "settings.sandboxesStopReasonSettings": undefined;
+  "settings.sandboxesStopReasonPlanLimit": undefined;
+  "settings.sandboxesStopReasonPlanNotStarted": undefined;
+  "settings.servicesStoppedPlanLimit": undefined;
+  "settings.servicesStoppedPlanNotStarted": undefined;
   "settings.sandboxesPurgeReasonExpired": undefined;
   "settings.sandboxesPurgeReasonAgent": undefined;
   "settings.sandboxesPurgeReasonOwner": undefined;

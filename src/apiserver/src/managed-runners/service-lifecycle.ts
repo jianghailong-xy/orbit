@@ -6,7 +6,13 @@ import type { ManagedService, ManagedServiceRelease, ManagedServiceState, Manage
 import { PLAN_NOT_STARTED_REASON, planNotStarted, TEAM_PLAN_NOT_STARTED } from '../accounts/allowances';
 import { BILLED } from '../accounts/billing';
 import { type ComputeLimit, limitOf, limitRefusal } from '../accounts/billing-limits';
-import { billingEnabled } from '../accounts/billing-switch';
+import {
+  accountOwnerUserIds,
+  type BillingStopReason,
+  canRestartLimitStoppedServicesInTx,
+  LIMIT_STOPPED_SERVICE_REASONS,
+} from '../accounts/billing-running';
+import { billingEnabled, billingLimitsEnforced } from '../accounts/billing-switch';
 import { accountOff } from '../auth/disabled-accounts';
 import { redactSecrets } from '../common/secret-redaction';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -108,14 +114,14 @@ type CreateInput = ComponentsInput & {
 type Options = {
   enabled: boolean;
   now?: () => Date;
-  notify?: (accountId: string, notice: ServiceNotice) => Promise<void>;
+  notify?: (accountId: string, notice: ServiceNotice, ownerUserIds?: readonly string[]) => Promise<void>;
   /** Copies are made outside the cluster (service-backups.ts). */
   backups?: boolean;
 };
 /** What the owner is told about one of their apps. */
 export type ServiceNotice = {
   serviceId: string;
-  kind: 'UNHEALTHY' | 'RECOVERED' | 'STOPPED' | 'RETURNED' | 'DISK_LOW'
+  kind: 'UNHEALTHY' | 'RECOVERED' | 'STOPPED' | 'RETURNED' | 'DISK_LOW' | 'USAGE_LOW' | 'USAGE_FORECAST'
     | 'PUBLIC_REVOKED' | 'PUBLIC_ALLOWED' | 'BACKUPS_STOPPED' | 'BACKUPS_BACK' | 'DATABASE_LOG_STOPPED' | 'DATABASE_LOG_BACK' | 'RESTORED' | 'RESTORE_FAILED' | 'RESTORE_TEST_FAILED';
   title: string;
   message: string;
@@ -554,6 +560,72 @@ export class ServiceLifecycle {
     });
   }
 
+  /**
+   * Stops a running or starting hosted service when its account runs out of core-hours (`PLAN_LIMIT`) or its team has no
+   * paid period (`PLAN_NOT_STARTED`). Its disk is kept, its open run ends, and its owner is told once.
+   */
+  async stopForBilling(id: string, reason: BillingStopReason): Promise<void> {
+    let notices: { accountId: string; notice: ServiceNotice }[] = [];
+    try {
+      await this.serial(id, async () => {
+        try {
+          const row = await this.db.managedService.findFirst({
+            where: { id, deploymentId: this.deploymentId, deletedAt: null },
+          });
+          if (!row || ['STOPPING', 'DELETED', 'AWAITING_SECRETS', ...TERMINAL_STATES].includes(row.state)) return;
+          await this.requestStop(row, reason);
+          const stopping = await this.db.managedService.findUnique({ where: { id } });
+          if (stopping && stopping.state === 'STOPPING') await this.finishStop(stopping);
+        } finally {
+          notices = await this.dueNotices(id);
+        }
+      });
+    } finally {
+      for (const { accountId, notice } of notices) await this.notify(accountId, notice);
+    }
+  }
+
+  /**
+   * Automatically starts a hosted service stopped by `PLAN_LIMIT` or `PLAN_NOT_STARTED` once at least one hour is left for
+   * all of the account's limit-stopped hosted services and active compute together (docs/account-balance-design.md §5).
+   */
+  async restartForBilling(id: string): Promise<boolean> {
+    return this.serial(id, async () => {
+      const row = await this.db.managedService.findFirst({
+        where: {
+          id,
+          deploymentId: this.deploymentId,
+          deletedAt: null,
+          state: 'STOPPED',
+          stopReason: { in: [...LIMIT_STOPPED_SERVICE_REASONS] },
+        },
+        include: { account: { select: ELIGIBLE_ACCOUNT_SELECT } },
+      });
+      if (!row || !this.enabled || !this.sandbox.preview || this.accountDisabled(row.account) || !accountServicesEnabled(row.account) || row.restoreId) {
+        return false;
+      }
+      const missing = await this.missingRequiredSecrets(row);
+      return withTransactionRetry(this.db, async (tx) => {
+        await lockSandboxAccount(tx, row.accountId);
+        if (!(await canRestartLimitStoppedServicesInTx(tx, row.accountId, this.now()))) return false;
+        const target = await targetRelease(tx, row);
+        if (target.state === 'FAILED') {
+          await tx.managedServiceRelease.update({
+            where: { id: target.id },
+            data: { state: target.filesystemReadyAt ? 'DEPLOYING' : 'PENDING', endedAt: null, failure: null },
+          });
+        }
+        await tx.managedService.update({
+          where: { id, state: 'STOPPED', stopReason: row.stopReason },
+          data: {
+            ...FRESH_START, state: missing ? 'AWAITING_SECRETS' : 'DEPLOYING', stopNoticeAt: missing ? this.now() : null,
+          },
+        });
+        return true;
+      }, loggedRetry(logger, 'services.restartForBilling'));
+    });
+  }
+
   async restart(caller: Caller, id: string): Promise<ManagedService> {
     await this.requireEligible(this.db, caller.accountId);
     return this.serial(id, async () => {
@@ -757,9 +829,26 @@ export class ServiceLifecycle {
     }
     const waiting = row.nextRetryAt !== null && row.nextRetryAt > this.now();
     if (row.state === 'CRASH_LOOP' && row.nextRetryAt && !waiting) {
+      if (billingEnabled() && billingLimitsEnforced()) {
+        const limit: ComputeLimit | null = planNotStarted(row.account) || planNotStarted(row.account, this.now())
+          ? { reason: 'PLAN_NOT_STARTED' }
+          : await this.db.$transaction((tx) => this.overPlan(tx, row));
+        if (limit) {
+          const failure = limitRefusal(
+            limit,
+            'The app kept failing, and Orbit did not try it again',
+            'Start it again once the limit allows.',
+          ).message;
+          await this.db.managedService.update({
+            where: { id, state: row.state, stopReason: row.stopReason },
+            data: { nextRetryAt: null, failure },
+          });
+          return;
+        }
+      }
       await this.db.managedService.update({ where: { id, state: row.state, stopReason: row.stopReason }, data: {
         state: 'DEPLOYING', stopReason: null, stoppedAt: null, stopNoticeAt: null, nextRetryAt: null, stateDeadlineAt: null,
-        podFailureTimes: [], crashCount: 0, crashWindowStartedAt: null,
+        podFailureTimes: [], crashCount: 0, crashWindowStartedAt: null, failure: null,
         health: 'UNHEALTHY', healthDetail: 'The app kept failing. Orbit is starting it again.',
       } });
       return;
@@ -864,7 +953,14 @@ export class ServiceLifecycle {
   }
 
   async notify(accountId: string, notice: ServiceNotice): Promise<void> {
-    await this.options.notify?.(accountId, notice)
+    if (!this.options.notify) return;
+    if (!billingEnabled()) {
+      await this.options.notify(accountId, notice)
+        .catch(() => logger.warn(`The ${notice.kind} notice of hosted service ${notice.serviceId} was not sent.`));
+      return;
+    }
+    const owners = await accountOwnerUserIds(this.db, accountId).catch(() => [accountId]);
+    await this.options.notify(accountId, notice, owners)
       .catch(() => logger.warn(`The ${notice.kind} notice of hosted service ${notice.serviceId} was not sent.`));
   }
 
@@ -1647,6 +1743,10 @@ function unrequestedStop(row: ManagedService, now: Date): string | null {
       return 'Hosted apps were turned off in Settings.';
     case 'SWITCHED_OFF':
       return 'Hosted apps are no longer available to your account on this server.';
+    case 'PLAN_LIMIT':
+      return 'No core-hours are left on this account. Its files are kept, and Orbit starts it again once an hour is available.';
+    case 'PLAN_NOT_STARTED':
+      return "This team's plan has not started. Its files are kept, and Orbit starts it again once the plan starts.";
     case null:
       return row.failure ? `The new release failed. ${row.failure}` : null;
     default:
