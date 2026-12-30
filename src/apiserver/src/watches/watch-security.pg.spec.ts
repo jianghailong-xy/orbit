@@ -20,6 +20,8 @@
  *        effective wake, and every alert firing and clearing
  *   S-12 sixteen creates of one account queued for its turn behind a capacity check slowed to a second each: every one
  *        is a 201, the quotas stay exact under the same race, and a turn that never comes is a retryable 503
+ *   S-13 S-01 and S-02 in a team, where the permission is taken by making the work private: from the sessions of members
+ *        who no longer see it, and from no other
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/watches/watch-security.pg.spec.ts
  *     WATCH_SECURITY_ONLY=S-05,S-06 bash scripts/run-pg-spec.sh src/apiserver/src/watches/watch-security.pg.spec.ts
@@ -256,24 +258,24 @@ async function insertRunner(owner: string): Promise<string> {
   return id;
 }
 
-async function insertTask(owner: string, status: string): Promise<string> {
+async function insertTask(owner: string, status: string, person = owner): Promise<string> {
   const id = randomUUID();
   await sql.query(
-    `INSERT INTO "task"("id","title","owner_id","creator_type","creator_id","updated_at","completion_criterion","status")
-     VALUES ($1,'watched work',$2,'USER',$2,now(),'EVIDENCE_JUDGMENT',$3)`,
-    [id, owner, status],
+    `INSERT INTO "task"("id","title","owner_id","creator_type","creator_id","requested_by_id","updated_at","completion_criterion","status")
+     VALUES ($1,'watched work',$2,'USER',$4,$4,now(),'EVIDENCE_JUDGMENT',$3)`,
+    [id, owner, status, person],
   );
   return id;
 }
 
 /** A session that has run on an online runner: an observer a wake can be queued on, or a target a watch can wait on. */
-async function insertSession(owner: string, status: string, runnerId: string): Promise<string> {
+async function insertSession(owner: string, status: string, runnerId: string, person = owner): Promise<string> {
   const id = randomUUID();
   await sql.query(
-    `INSERT INTO "session"("id","title","prompt","owner_id","creator_id","updated_at","turn_state","assigned_runner_id",
+    `INSERT INTO "session"("id","title","prompt","owner_id","creator_id","requested_by_id","updated_at","turn_state","assigned_runner_id",
                            "provider","provider_builtin","num_turns","started_at","runtime_session_id")
-     VALUES ($1,'watch security','the opening prompt',$2,$2,now(),(CASE ($3)::text WHEN 'PENDING' THEN 'QUEUED' WHEN 'RUNNING' THEN 'IN_FLIGHT' WHEN 'INTERRUPTED' THEN 'ABANDONED' END),$4,'claude',TRUE,1,now(),$5)`,
-    [id, owner, status, runnerId, `runtime-${id}`],
+     VALUES ($1,'watch security','the opening prompt',$2,$6,$6,now(),(CASE ($3)::text WHEN 'PENDING' THEN 'QUEUED' WHEN 'RUNNING' THEN 'IN_FLIGHT' WHEN 'INTERRUPTED' THEN 'ABANDONED' END),$4,'claude',TRUE,1,now(),$5)`,
+    [id, owner, status, runnerId, `runtime-${id}`, person],
   );
   return id;
 }
@@ -1223,3 +1225,37 @@ security('S-12', 'sixteen creates of one account queued behind a capacity check 
     for (const app of apps) await (await app).app.close().catch(() => undefined);
   }
 }, 600_000);
+
+security('S-13', "in a team, work made private ends the watch of a member who no longer sees it, delivers nothing to their session, and leaves its own person's watch as it was", async () => {
+  const [requester, member] = [await insertUser(), await insertUser()];
+  const team = randomUUID();
+  await prisma.account.create({ data: {
+    id: team, kind: 'TEAM', name: 'watch security', slug: team, plan: 'TEAM', members: { create: [requester, member].map((userId) => ({ userId, role: 'MEMBER' as const })) },
+  } });
+  const runner = await insertRunner(team);
+  const [open, done] = [await insertTask(team, 'OPEN', requester), await insertTask(team, 'DONE', requester)];
+  await sql.query(`UPDATE "task" SET "visibility" = 'TEAM' WHERE "id" = ANY($1::uuid[])`, [[open, done]]);
+  const [theirs, own] = await Promise.all([member, requester].map(async (person) => {
+    const observer = await insertSession(team, 'AWAITING_INPUT', runner, person);
+    return { observer, waiting: await wake(team, observer, open), matched: await wake(team, observer, done) };
+  }));
+  for (const { waiting, matched } of [theirs, own]) assert.deepEqual([waiting.state, matched.state], ['ACTIVE', 'MATCHED']);
+
+  // Made private after one watch matched and before the other did, and before anything was delivered.
+  await sql.query(`UPDATE "task" SET "visibility" = 'PRIVATE' WHERE "id" = ANY($1::uuid[])`, [[open, done]]);
+  await sql.query(`UPDATE "task" SET "status" = 'FAILED' WHERE "id" = $1`, [open]);
+  assert.deepEqual([(await evaluator.evaluate(theirs.waiting.id)).outcome, (await evaluator.evaluate(own.waiting.id)).outcome], ['REVOKED', 'MATCHED']);
+  await worker().drain();
+
+  const refused = await onlyDelivery(theirs.matched.id);
+  assert.equal(refused.state, 'DEAD_LETTER');
+  assert.match(refused.lastError ?? '', /^PERMISSION_REVOKED: /);
+  const [told, ...others] = await wakesOn(theirs.observer);
+  assert.deepEqual([told.clientTurnId, others], [`watch:${theirs.waiting.id}:revoked`, []]);
+  assert.deepEqual(payloadOf(told.content), { watchId: theirs.waiting.id, state: 'REVOKED' });
+  assert.deepEqual((await wakesOn(own.observer)).map((turn) => turn.clientTurnId).sort(), [`watch:${own.waiting.id}:1`, `watch:${own.matched.id}:1`].sort());
+
+  // And each member is listed the watches whose targets they see.
+  const listed = async (person: string) => (await watches.list({ ownerId: team, people: [person] })).map((watch) => watch.id).sort();
+  assert.deepEqual([await listed(member), await listed(requester)], [[], [own.waiting.id, own.matched.id].sort()]);
+});

@@ -104,7 +104,7 @@ span.files-title-parent {
   z-index: 5;
   cursor: col-resize;
 }
-.files-side-resizer:hover {
+.files-side-resizer:is(:hover, :focus-visible) {
   background: rgba(51, 112, 255, 0.12);
 }
 .files-tree {

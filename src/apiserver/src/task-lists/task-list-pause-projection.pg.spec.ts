@@ -258,6 +258,12 @@ async function converge(
   }
 }
 
+/** The owner graph mutex, as `lockOwnerTaskGraph` takes it. */
+async function lockOwnerScope(client: Client, ownerId: string): Promise<void> {
+  await client.query('SELECT "id" FROM "user" WHERE "id" = $1::uuid FOR NO KEY UPDATE', [ownerId]);
+  await client.query('SELECT "id" FROM "account" WHERE "id" = $1::uuid FOR UPDATE', [ownerId]);
+}
+
 /**
  * Take the owner graph mutex on a SECOND connection — the lock `writePolicy` holds — and let it go.
  *
@@ -271,7 +277,7 @@ async function acquireOwnerScope(ownerId: string, label: string): Promise<void> 
   try {
     await client.query('BEGIN');
     await client.query(`SET LOCAL lock_timeout = '500ms'`);
-    await client.query('SELECT "id" FROM "user" WHERE "id" = $1::uuid FOR UPDATE', [ownerId]);
+    await lockOwnerScope(client, ownerId);
     await client.query('COMMIT');
   } catch (e) {
     throw new Error(`${label}: the owner scope was not free: ${e instanceof Error ? e.message : e}`);
@@ -285,7 +291,7 @@ async function holdOwnerScope(ownerId: string): Promise<() => Promise<void>> {
   const client = new Client({ connectionString: URL! });
   await client.connect();
   await client.query('BEGIN');
-  await client.query('SELECT "id" FROM "user" WHERE "id" = $1::uuid FOR UPDATE', [ownerId]);
+  await lockOwnerScope(client, ownerId);
   return async () => {
     await client.query('ROLLBACK');
     await client.end();

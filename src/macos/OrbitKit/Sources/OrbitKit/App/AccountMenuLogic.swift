@@ -83,6 +83,8 @@ public enum AccountMenuLogic {
         public let tag: String?
         /// Combined local + server indicator for the unified local-Mac row.
         public let localIndicator: LocalMacSidebarIndicator?
+        /// Whose a team's Cloud Machine is (`TeamMachines.listLine`); nil on every other machine.
+        public let assignedLine: String?
 
         public init(
             id: String,
@@ -94,7 +96,8 @@ public enum AccountMenuLogic {
             isLocalMac: Bool = false,
             runnerID: String? = nil,
             tag: String? = nil,
-            localIndicator: LocalMacSidebarIndicator? = nil
+            localIndicator: LocalMacSidebarIndicator? = nil,
+            assignedLine: String? = nil
         ) {
             self.id = id
             self.name = name
@@ -106,6 +109,7 @@ public enum AccountMenuLogic {
             self.runnerID = runnerID ?? (isLocalMac ? nil : id)
             self.tag = tag
             self.localIndicator = localIndicator
+            self.assignedLine = assignedLine
         }
     }
 
@@ -154,7 +158,7 @@ public enum AccountMenuLogic {
         let ordered = RunnerPageFormat.managedFirst(runners, managedRunnerID: managedRunnerID)
         let localKey = localMac?.runnerID.map(PublicID.storageKey)
         let serverRows: [MachineRow] = ordered.map { runner in
-            let isManaged = RunnerPageFormat.isManaged(runner, managedRunnerID: managedRunnerID)
+            let isManaged = RunnerPageFormat.isOwnManaged(runner, managedRunnerID: managedRunnerID)
             let managedRow = ManagedRunnerLogic.row(runnerID: runner.id, status: managedStatus, l10n: l10n)
             let ready = managedRow.map { $0.tone == .ready } ?? !RunnerPageFormat.isOffline(runner, now: now)
             let offlineLabel: String? = ready ? nil : (managedRow?.label ?? RunnerPageCopy.offline(l10n))
@@ -164,7 +168,8 @@ public enum AccountMenuLogic {
                 isManaged: isManaged,
                 os: RunnerPageFormat.os(runner),
                 ready: ready,
-                offlineLabel: offlineLabel
+                offlineLabel: offlineLabel,
+                assignedLine: TeamMachines.listLine(runner)
             )
         }
 

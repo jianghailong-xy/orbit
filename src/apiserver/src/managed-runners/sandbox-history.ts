@@ -43,8 +43,14 @@ export async function recordSandboxEvent(tx: Prisma.TransactionClient, event: Sa
 }
 
 /** A run starts: the sandbox is RUNNING or SEEDING from `at`, holding `cpuMillis`. */
-export async function openSandboxRun(tx: Prisma.TransactionClient, sandboxId: string, cpuMillis: number, at: Date): Promise<void> {
-  await tx.managedSandboxRun.create({ data: { sandboxId, cpu: cpuMillis, startedAt: at }, select: { id: true } });
+export async function openSandboxRun(
+  tx: Prisma.TransactionClient,
+  sandboxId: string,
+  cpuMillis: number,
+  at: Date,
+  actorId: string | null = null,
+): Promise<void> {
+  await tx.managedSandboxRun.create({ data: { sandboxId, actorId, cpu: cpuMillis, startedAt: at }, select: { id: true } });
 }
 
 /** The sandbox's run, if one is open, ends at `at`. A sandbox with none (one that was WAKING) is left as it is. */

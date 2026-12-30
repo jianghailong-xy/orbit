@@ -30,7 +30,7 @@ function world(runtimeDefaultModel?: string) {
   const creates: Array<Record<string, unknown>> = [];
   const workspace = { id: 'workspace-1', runnerId: 'runner-1', enableWorktree: false, enabled: true, env: null };
   const runner = {
-    id: 'runner-1', name: 'build-box', status: 'ONLINE', lastHeartbeatAt: new Date(), engines: ENGINES,
+    id: 'runner-1', ownerId: 'owner-1', logins: [], name: 'build-box', status: 'ONLINE', lastHeartbeatAt: new Date(), engines: ENGINES,
     capabilities: ['antigravity-account-login/v1'], runtimeDefaultModels: { antigravity: runtimeDefaultModel },
   };
   const prisma = {
@@ -83,7 +83,7 @@ test('a message moves a session only when the quota its model spends is out', as
     };
     inner.insertTurnLocked = async () => undefined;
     return inner.accountMoveBeforeTurn(tx, {
-      id: 'session-1', ownerId: 'owner-1', assignedRunnerId: 'runner-1', workspaceId: 'workspace-1',
+      id: 'session-1', ownerId: 'owner-1', requestedById: 'owner-1', assignedRunnerId: 'runner-1', workspaceId: 'workspace-1',
       provider: 'antigravity', providerBuiltin: true, engine: 'antigravity', model,
       antigravityAccount: PAUL, antigravityAccountPinned: false, turnState: null, finishedAt: null, startedAt: new Date(),
     });

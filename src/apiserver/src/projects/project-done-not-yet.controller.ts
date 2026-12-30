@@ -6,6 +6,7 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { DeclineDoneRequestDto, DeclineProjectDoneDto } from './dto';
 import { ProjectOpenItemService } from './project-open-item.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The owner's "Not yet…" door for a coordinator's `DONE_REQUEST` or an Orbit-escalated
@@ -28,6 +29,7 @@ export class ProjectDoneNotYetController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/done-requests/:itemId/decline')
+  @Reads('actorId', 'ownerId')
   decline(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -35,7 +37,7 @@ export class ProjectDoneNotYetController {
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
     @Body() dto: DeclineDoneRequestDto,
   ) {
-    return this.openItems.declineDoneRequest(user.userId, id, itemId, dto, actingSessionId);
+    return this.openItems.declineDoneRequest(user.ownerId, id, itemId, dto, actingSessionId, user.actorId);
   }
 
   /**
@@ -44,13 +46,14 @@ export class ProjectDoneNotYetController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/done/decline')
+  @Reads('actorId', 'ownerId')
   declineProjectDone(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
     @Body() dto: DeclineProjectDoneDto,
   ) {
-    return this.openItems.declineProjectDone(user.userId, id, dto, actingSessionId);
+    return this.openItems.declineProjectDone(user.ownerId, id, dto, actingSessionId, user.actorId);
   }
 }
 

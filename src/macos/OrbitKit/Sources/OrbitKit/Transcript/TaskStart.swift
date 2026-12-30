@@ -174,18 +174,19 @@ public enum TaskStartCard {
 
     /// The judgment the task declared, in the words the task panel's chip already uses
     /// (`TaskJudgmentCopy.completionCriterionChip`); nil when it declared none.
-    public static func judgedBy(_ card: TaskStart, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
-        card.completionCriterion.flatMap { judgedByKeys[$0] }.map { l10n.t($0) }
+    public static func judgedBy(_ card: TaskStart, inTeam: Bool = false, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        if inTeam, card.completionCriterion == .ownerConfirmed { return TeamAccounts.judgedByInCharge }
+        return card.completionCriterion.flatMap { judgedByKeys[$0] }.map { l10n.t($0) }
     }
 
     /// What the declared judgment means for this run, in one line.
-    public static func judgedHow(_ card: TaskStart, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+    public static func judgedHow(_ card: TaskStart, inTeam: Bool = false, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         switch card.completionCriterion {
         case .executable:
             return l10n.t(OrbitL10n.Projects.taskStartHowCommand,
                           ["code": .text(String(card.acceptanceExpectedExitCode ?? 0))])
         case .ownerConfirmed:
-            return l10n.t(OrbitL10n.Projects.taskStartHowOwner)
+            return inTeam ? TeamAccounts.judgedHowInCharge : l10n.t(OrbitL10n.Projects.taskStartHowOwner)
         case .evidenceJudgment:
             return l10n.t(OrbitL10n.Projects.taskStartHowEvidence)
         case .verification:

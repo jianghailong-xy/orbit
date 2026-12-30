@@ -1,3 +1,4 @@
+import { ACCOUNT_STATE, accountOff } from '../auth/disabled-accounts';
 import { EXEC_STALE_MS } from './sandbox-exec-records';
 import { Logger } from '@nestjs/common';
 import { uuidToBase62 } from '@orbit/shared';
@@ -14,6 +15,7 @@ import { SANDBOX_DEPLOYMENT_LABEL, SANDBOX_TERMINATION_GRACE_SECONDS, WINDOWS_SC
 import { SANDBOX_TTL_MAX_MINUTES, UNREQUESTED_STOPS, type SandboxEvent, type SandboxLifecycle } from './sandbox-lifecycle';
 import { isLandingShellStepSandbox } from './sandbox-control';
 import { ctlUnmount, endMount, noteMountMemory } from './sandbox-mount-records';
+import { staysForPreview } from './preview-mounts';
 import { wokenByOwner } from './sandbox-history';
 import { LIVE_ROUTE, SESSION_END_SELECT, sessionStopsSandbox } from './sandbox-session-end';
 import { sandboxSizes } from './sandbox-sizes';
@@ -166,11 +168,13 @@ export class SandboxSweep {
 
   /** §3: every sandbox still on its way or running of an account whose owner turned sandboxes off in Settings stops. */
   private async turnedOffInSettings(report: SandboxSweepReport): Promise<void> {
+    const off = { path: ['sandboxesEnabled'], equals: false };
     const rows = await this.prisma.managedSandbox.findMany({
       where: {
         deploymentId: this.deploymentId,
         OR: [{ state: { in: [...SWITCH_OFF_STOPS] } }, RESETTING],
-        account: { preferences: { path: ['sandboxesEnabled'], equals: false } },
+        // A person's switch is in their settings, a team's in its own (managed-sandbox-capacity.ts, SANDBOX_SWITCH).
+        account: { OR: [{ user: { preferences: off } }, { kind: 'TEAM', preferences: off }] },
       },
       select: { id: true, accountId: true },
     });
@@ -185,14 +189,14 @@ export class SandboxSweep {
     const rows = await this.prisma.managedSandbox.findMany({
       where: { deploymentId: this.deploymentId, state: 'QUEUED' },
       include: {
-        account: { select: { disabledAt: true } },
+        account: { select: ACCOUNT_STATE },
         routes: LIVE_ROUTE,
         runsForSession: { select: SESSION_END_SELECT },
       },
     });
     for (const row of rows) {
       try {
-        if (row.account.disabledAt) await this.stop(row, 'ACCOUNT_DISABLED', report);
+        if (accountOff(row.account)) await this.stop(row, 'ACCOUNT_DISABLED', report);
         else if (sessionStopsSandbox(row)) await this.stop(row, 'SESSION_ENDED', report);
       } catch (error) {
         this.log.error(`sandbox ${row.id}: the sweep failed on it and tries again next minute: ${(error as Error).message}`);
@@ -205,7 +209,7 @@ export class SandboxSweep {
     const rows = await this.prisma.managedSandbox.findMany({
       where: { deploymentId: this.deploymentId, OR: [{ state: { in: [...RUNNING_STATES] } }, RESETTING] },
       include: {
-        account: { select: { disabledAt: true } },
+        account: { select: ACCOUNT_STATE },
         routes: LIVE_ROUTE,
         runsForSession: {
           select: {
@@ -224,7 +228,7 @@ export class SandboxSweep {
     const now = this.now();
     for (const row of rows) {
       try {
-        if (row.account.disabledAt) {
+        if (accountOff(row.account)) {
           await this.stop(row, 'ACCOUNT_DISABLED', report);
           continue;
         }
@@ -279,13 +283,15 @@ export class SandboxSweep {
    * the sandbox, and the row ended EXITED, as an unmount ends it. One `ctl unmount` could not end stays for the next
    * sweep; the settle pass ends it LOST once its daemon is gone (sandbox-exec.ts). A landing SHELL step's mount has no
    * session by design (agent-first-landing.md §6.4.1): its runner holds it for the step and the step's sandbox is
-   * deleted after it, so it is not a deleted session's and is left alone.
+   * deleted after it, so it is not a deleted session's and is left alone. So is the mount of a listed preview whose
+   * session ended without being ended (a failed run; preview-mounts.ts): sessionStopsSandbox decides there, as it does
+   * for the sandbox itself.
    */
   private async endedSessionMounts(report: SandboxSweepReport): Promise<void> {
     const rows = await this.prisma.managedSandboxExec.findMany({
       where: { state: 'RUNNING', mountMode: { not: null }, sandbox: { deploymentId: this.deploymentId, state: { in: [...RUNNING_STATES] }, podName: { not: null } } },
       select: {
-        id: true, sandboxId: true, commandId: true, sessionId: true,
+        id: true, sandboxId: true, commandId: true, sessionId: true, mountMode: true,
         session: { select: { ...TURN_STATE_SELECT, endReason: true, completedAt: true, archivedAt: true, deletedAt: true } },
         sandbox: { select: { podName: true, purpose: true, createdBySessionId: true } },
       },
@@ -294,6 +300,8 @@ export class SandboxSweep {
       if (row.commandId === null || (row.session !== null && !sessionHasEnded(row.session))) continue;
       if (row.sessionId === null && isLandingShellStepSandbox(row.sandbox)) continue;
       try {
+        const mount = { sandboxId: row.sandboxId, mountId: row.commandId, sessionId: row.sessionId, mode: row.mountMode };
+        if (await staysForPreview(this.prisma, this.lifecycle.previewMounts, mount, this.now())) continue;
         if (!(await ctlUnmount(this.kube, row.sandbox.podName!, row.commandId))) {
           this.log.warn(`sandbox ${row.sandboxId}: mount ${row.commandId} of an ended session could not be unmounted; tried again next minute`);
           continue;

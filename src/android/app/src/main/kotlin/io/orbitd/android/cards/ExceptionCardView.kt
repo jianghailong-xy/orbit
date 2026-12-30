@@ -30,6 +30,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
 import io.orbitd.android.navigation.ObjectId
+import io.orbitd.android.teams.AnswersToStrip
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.projects.RunSettings
@@ -94,6 +95,7 @@ internal fun ExceptionCard(card: InteractionCard, fresh: Boolean, result: CardAc
                 Spacer(Modifier.weight(1f))
             }
         }
+        AnswersToStrip()
         Text(words.provenance, style = MaterialTheme.typography.labelSmall, color = secondary)
         if (gone) {
             Text(words.gone, Modifier.testTag("${card.key}:gone"), style = MaterialTheme.typography.bodySmall, color = secondary)

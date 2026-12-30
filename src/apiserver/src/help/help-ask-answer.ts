@@ -81,10 +81,13 @@ export function helpAskContextPrompt(input: {
   return out;
 }
 
+/** What the model is told of a question's images, which it is not given. */
+const imagesNote = (m: HelpAskMessage) => (m.attachmentIds?.length ? `\n\n[Attached images: ${m.attachmentIds.length}. You cannot see them.]` : '');
+
 /** The conversation as chat messages: each question, and each answer that came. */
 export function helpAskChatMessages(messages: readonly HelpAskMessage[]): { role: 'user' | 'assistant'; content: string }[] {
   // Earlier assistant answers may quote a diagnostic from the old sessions or quota read.
-  return messages.filter((m) => (m.role === 'user' || m.classifiedContext) && !m.error && m.text.trim() !== '').map((m) => ({ role: m.role, content: m.text }));
+  return messages.filter((m) => (m.role === 'user' || m.classifiedContext) && !m.error && m.text.trim() !== '').map((m) => ({ role: m.role, content: m.text + imagesNote(m) }));
 }
 
 /**

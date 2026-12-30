@@ -12,6 +12,7 @@ import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { uuidToBase62 } from '@orbit/shared';
 
+import { accountOff } from '../auth/disabled-accounts';
 import { storedPreviewHost } from './preview-domain';
 import { generateToken, sha256 } from '../common/crypto.util';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -50,8 +51,8 @@ import {
 import { PreviewRateLimiter } from './preview-rate-limiter';
 
 const ROUTE_INCLUDE = {
-  sandbox: { include: { account: { select: { preferences: true, disabledAt: true } } } },
-  service: { include: { account: { select: { preferences: true, disabledAt: true } } } },
+  sandbox: { include: { account: { select: { preferences: true, closedAt: true, user: { select: { disabledAt: true, preferences: true } } } } } },
+  service: { include: { account: { select: { preferences: true, closedAt: true, user: { select: { disabledAt: true, preferences: true } } } } } },
 } satisfies Prisma.ManagedSandboxRouteInclude;
 type RouteRow = Prisma.ManagedSandboxRouteGetPayload<{ include: typeof ROUTE_INCLUDE }>;
 
@@ -103,7 +104,7 @@ export class PreviewService {
       include: ROUTE_INCLUDE,
     });
     const ownerAccount = route?.sandbox?.account ?? route?.service?.account ?? null;
-    if (!route || !ownerAccount || ownerAccount.disabledAt) throw notFound();
+    if (!route || !ownerAccount || accountOff(ownerAccount)) throw notFound();
     if (route.service && !this.serviceRouteEnabled(route)) throw notFound();
     if (route.sandbox && (!this.previewEnabled() || !accountPreviewsEnabled(ownerAccount))) throw notFound();
 
@@ -151,7 +152,7 @@ export class PreviewService {
     const route = await this.route(host);
     if (!route || route.revokedAt) throw notFound();
     const targetRow = route.sandbox ?? route.service;
-    if (!targetRow || targetRow.account.disabledAt) throw notFound();
+    if (!targetRow || accountOff(targetRow.account)) throw notFound();
     const now = this.now();
     const navigation = isPreviewHtmlNavigation(input.method, input.accept);
     if (route.sandbox) {
@@ -255,7 +256,7 @@ export class PreviewService {
     this.environment();
     const host = normalizePreviewHost(hostInput);
     const route = host ? await this.route(host) : null;
-    if (!route || !(route.sandbox?.account ?? route.service?.account) || (route.sandbox?.account ?? route.service?.account)!.disabledAt) throw notFound();
+    if (!route || !(route.sandbox?.account ?? route.service?.account) || accountOff((route.sandbox?.account ?? route.service?.account)!)) throw notFound();
     return { html: previewReportHtml(host!) };
   }
 
@@ -265,7 +266,7 @@ export class PreviewService {
     const route = host ? await this.route(host) : null;
     const reason = typeof reasonInput === 'string' ? reasonInput.trim() : '';
     const account = route?.sandbox?.account ?? route?.service?.account ?? null;
-    if (!route || !account || account.disabledAt) throw notFound();
+    if (!route || !account || accountOff(account)) throw notFound();
     if (!reason || reason.length > 200) throw new BadRequestException('reason is required and may be at most 200 characters');
     const details = typeof detailsInput === 'string' ? detailsInput.trim() : '';
     if (details.length > 4_000) throw new BadRequestException('details may be at most 4000 characters');
@@ -299,7 +300,7 @@ export class PreviewService {
 
   private serviceRouteEnabled(route: RouteRow): boolean {
     const service = route.service;
-    return !!(this.services?.enabled && service && !service.deletedAt && !service.account.disabledAt
+    return !!(this.services?.enabled && service && !service.deletedAt && !accountOff(service.account)
       && service.deploymentId === this.services.deploymentId && accountServicesEnabled(service.account));
   }
 
@@ -340,4 +341,3 @@ function previewAuthUrl(host: string, code: string, state: string): string {
 function notReady(): ServiceUnavailableException {
   return new ServiceUnavailableException({ code: 'PREVIEW_NOT_READY', message: 'This preview is not ready yet. Try again shortly.' });
 }
-

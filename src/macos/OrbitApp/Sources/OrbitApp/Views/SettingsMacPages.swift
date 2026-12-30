@@ -1146,9 +1146,10 @@ struct SettingsMacKeysPage: View {
                                    count: l10n.t(OrbitL10n.Settings.providersKeysCount, ["count": .number(group.keys.count)])) {
                     SettingsMacCard {
                         ForEach(Array(group.keys.enumerated()), id: \.offset) { index, key in
+                            let opens = model.accounts.manages && Self.editable(key)
                             let row = keyRow(key, first: index == 0, balance: key.providerID.flatMap { balances[$0] },
-                                             cursorModel: cursorModel, opens: Self.editable(key))
-                            if Self.editable(key) {
+                                             cursorModel: cursorModel, opens: opens)
+                            if opens {
                                 Button { editing = key } label: { row.contentShape(Rectangle()) }
                                     .buttonStyle(.plain)
                                     .help(ProviderKeyEdit.edit(l10n))
@@ -2146,6 +2147,9 @@ private struct SettingsMacWorkspaceMachines: View {
                     if let os = WorkspaceMachineRow.os(capabilities) {
                         Text(os).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2)
                     }
+                }
+                if let assigned = runner.flatMap({ TeamMachines.listLine($0) }) {
+                    Text(assigned).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2).lineLimit(1)
                 }
                 if failed {
                     HStack(spacing: 8) {

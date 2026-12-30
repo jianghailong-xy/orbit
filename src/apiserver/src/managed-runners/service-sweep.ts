@@ -4,6 +4,7 @@ import { Inject, Injectable, Logger, Optional, type OnApplicationBootstrap, type
 import { HttpAdapterHost, type ModuleRef } from '@nestjs/core';
 import type { Prisma, PrismaClient } from '@prisma/client';
 
+import { ACCOUNT_OFF } from '../auth/disabled-accounts';
 import { serviceKubeClientFromProfile } from './kube-http-client';
 import type { ManagedRunnerRuntime } from './managed-runner-runtime';
 import { RegistryImageResolver } from './sandbox-registry';
@@ -64,7 +65,7 @@ export class ServiceSweep {
         { state: 'CRASH_LOOP', nextRetryAt: { lte: this.lifecycle.now() } },
         { state: { in: ['STOPPED', 'FAILED', 'CRASH_LOOP'] }, stopNoticeAt: null },
         { retiredPvcNames: { isEmpty: false } },
-        { account: { disabledAt: { not: null } } },
+        { account: ACCOUNT_OFF },
         { stopReason: { in: ['ACCOUNT_DISABLED', 'ACCOUNT_DELETED'] } },
       ],
     } satisfies Prisma.ManagedServiceWhereInput;

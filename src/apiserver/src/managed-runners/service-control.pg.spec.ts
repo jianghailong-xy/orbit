@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
 import type { ExecutionContext } from '@nestjs/common';
@@ -11,6 +12,7 @@ import { OwnerRequestsService } from '../owner-requests/owner-requests.service';
 import { OwnerSecretsService } from '../owner-requests/owner-secrets.service';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
+import { ShareLinksService } from '../share-links/share-links.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { FakeKubeCluster } from '../test-support/fake-kube-client';
 import { testManagedRunnerProfile } from '../test-support/managed-runner-profile.fixture';
@@ -373,8 +375,8 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
     const [gotRunner, listRunner, gotOwner, metaOwner] = await Promise.all([
       runnerCtrl.get(runner as Runner, sPlan.id, serviceId),
       runnerCtrl.list(runner as Runner, sPlan.id),
-      ownerCtrl.get({ userId: owner.id, email: owner.email } as never, serviceId),
-      ownerCtrl.listSecrets({ userId: owner.id, email: owner.email } as never, serviceId),
+      ownerCtrl.get({ ownerId: owner.id, actorId: owner.id, email: owner.email } as never, serviceId),
+      ownerCtrl.listSecrets({ ownerId: owner.id, actorId: owner.id, email: owner.email } as never, serviceId),
     ]);
     assert.deepEqual(gotRunner.secrets, [{ component: 'web', name: 'API_TOKEN', set: true }]);
     for (const payload of [gotRunner, listRunner, gotOwner, metaOwner]) {
@@ -451,8 +453,8 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
   });
 
   await t.test('cross-account access answers 404 and owner secret/visibility routes require interactive LOGIN without acting session', async () => {
-    const otherUser = { userId: other.id, email: other.email, credential: { kind: 'LOGIN' } } as never;
-    const ownerPat = { userId: owner.id, email: owner.email, credential: { kind: 'PAT' } } as never;
+    const otherUser = { ownerId: other.id, actorId: other.id, email: other.email, credential: { kind: 'LOGIN' } } as never;
+    const ownerPat = { ownerId: owner.id, actorId: owner.id, email: owner.email, credential: { kind: 'PAT' } } as never;
     const reqNoSession = { headers: {} } as Request;
     const reqWithSession = { headers: { 'x-orbit-session-id': sAuto.id } } as unknown as Request;
 
@@ -481,7 +483,7 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
       /SECRET_OWNER_CHANNEL_ONLY|Only the account owner/,
     );
     await assert.rejects(
-      ownerCtrl.putSecret({ userId: owner.id, email: owner.email, credential: { kind: 'LOGIN' } } as never, reqWithSession, serviceId, 'SECOND_KEY', { value: 'another_secret_value' }),
+      ownerCtrl.putSecret({ ownerId: owner.id, actorId: owner.id, email: owner.email, credential: { kind: 'LOGIN' } } as never, reqWithSession, serviceId, 'SECOND_KEY', { value: 'another_secret_value' }),
       /SECRET_OWNER_CHANNEL_ONLY|Only the account owner/,
     );
     await assert.rejects(
@@ -532,7 +534,7 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
     assert.equal(previousRelease?.imageRef, 'postgres:19');
     assert.equal((await runnerCtrl.rollback(runner as Runner, sAuto.id, serviceId, {})).imageRef, 'postgres:19');
     await stepTo(serviceId, 'RUNNING');
-    await assert.rejects(ownerCtrl.rollback({ userId: other.id, email: other.email, credential: { kind: 'LOGIN' } } as never, serviceId), /not found/i);
+    await assert.rejects(ownerCtrl.rollback({ ownerId: other.id, actorId: other.id, email: other.email, credential: { kind: 'LOGIN' } } as never, serviceId), /not found/i);
     assert.match(String((await cardFor(SERVICE_DELETE_APPROVAL_TOOL_NAME, { serviceId }))?.notice), /Permanently deletes .* with the data in every folder it keeps/);
   });
 
@@ -603,5 +605,172 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
     assert.equal(await kube.persistentVolumeClaims.get(`svc-${serviceId}`), null);
     assert.equal(await kube.pods.get(serviceRunPodName(serviceId)), null);
     assert.deepEqual(await runnerCtrl.list(runner as Runner, sAuto.id), []);
+  });
+
+  await t.test('unnamed-mode sessions read defaultPermissionMode from the person in personal and team accounts', async () => {
+    const modePayload = {
+      name: 'mode-svc',
+      purpose: 'Mode test',
+      from: { image: 'postgres:17' },
+      command: 'serve --port 8080',
+      port: 8080,
+      cpu: 0.25,
+      healthPath: '/health',
+    };
+    const createCard = await approveCard(sAuto.id, SERVICE_CREATE_APPROVAL_TOOL_NAME, modePayload);
+    const modeSvc = await runnerCtrl.create(runner as Runner, sAuto.id, { ...modePayload, approvalId: createCard.id });
+    await stepTo(modeSvc.id, 'RUNNING');
+
+    const sUnnamed = await db.session.create({
+      data: {
+        ownerId: owner.id,
+        creatorId: owner.id,
+        workspaceId: workspace.id,
+        assignedRunnerId: runner.id,
+        title: 's-unnamed',
+        prompt: 'test',
+        permissionMode: null,
+        actualPermissionMode: null,
+      },
+    });
+
+    const teamId = randomUUID();
+    await db.account.create({
+      data: {
+        id: teamId,
+        kind: 'TEAM',
+        plan: 'TEAM',
+        name: 'Service Mode Team',
+        slug: `svc-mode-${teamId.slice(0, 8)}`,
+        members: { create: [{ userId: owner.id, role: 'OWNER' }, { userId: other.id, role: 'MEMBER' }] },
+      },
+    });
+    const teamRunner = await db.runner.create({
+      data: { ownerId: teamId, name: 'ws-s4-team', tokenHash: `h-s4-team-${teamId}`, status: 'ONLINE' },
+    });
+    const teamWorkspace = await db.workspace.create({
+      data: { ownerId: teamId, runnerId: teamRunner.id, name: 'ws-s4-team-a', workDir: '/tmp/ws-s4-team' },
+    });
+    const sTeam = await db.session.create({
+      data: {
+        ownerId: teamId,
+        creatorId: owner.id,
+        requestedById: owner.id,
+        responsibleId: owner.id,
+        workspaceId: teamWorkspace.id,
+        assignedRunnerId: teamRunner.id,
+        title: 's-team-unnamed',
+        prompt: 'test',
+        permissionMode: null,
+        actualPermissionMode: null,
+      },
+    });
+
+    try {
+      await db.user.update({ where: { id: owner.id }, data: { preferences: { defaultPermissionMode: 'plan' } } });
+      await assert.rejects(
+        serviceCardInput(prisma, lifecycle, { ownerId: owner.id, runnerId: runner.id, sessionId: sUnnamed.id }, SERVICE_STOP_APPROVAL_TOOL_NAME, { serviceId: modeSvc.id }),
+        (e) => errCode(e) === SERVICE_REFUSED_IN_MODE,
+      );
+      await assert.rejects(
+        runnerCtrl.stop(runner as Runner, sUnnamed.id, modeSvc.id, {}),
+        (e) => errCode(e) === SERVICE_REFUSED_IN_MODE,
+      );
+
+      await db.user.update({ where: { id: owner.id }, data: { preferences: { defaultPermissionMode: 'default' } } });
+      await assert.rejects(
+        runnerCtrl.stop(runner as Runner, sUnnamed.id, modeSvc.id, {}),
+        (e) => errCode(e) === SERVICE_APPROVAL_REQUIRED,
+      );
+      const stopCardInput = await serviceCardInput(
+        prisma,
+        lifecycle,
+        { ownerId: owner.id, runnerId: runner.id, sessionId: sUnnamed.id },
+        SERVICE_STOP_APPROVAL_TOOL_NAME,
+        { serviceId: modeSvc.id },
+      );
+      assert.ok(stopCardInput, 'default mode allows filing a stop card');
+
+      await db.user.update({ where: { id: owner.id }, data: { preferences: { defaultPermissionMode: 'auto' } } });
+      assert.equal((await runnerCtrl.stop(runner as Runner, sUnnamed.id, modeSvc.id, {})).state, 'STOPPED');
+
+      await db.user.update({ where: { id: owner.id }, data: { preferences: { defaultPermissionMode: 'plan' } } });
+      await db.user.update({ where: { id: other.id }, data: { preferences: { defaultPermissionMode: 'default' } } });
+      await assert.rejects(
+        serviceCardInput(prisma, lifecycle, { ownerId: teamId, runnerId: teamRunner.id, sessionId: sTeam.id }, SERVICE_CREATE_APPROVAL_TOOL_NAME, modePayload),
+        (e) => errCode(e) === SERVICE_REFUSED_IN_MODE,
+      );
+      await db.session.update({ where: { id: sTeam.id }, data: { responsibleId: other.id } });
+      const teamCardInput = await serviceCardInput(
+        prisma,
+        lifecycle,
+        { ownerId: teamId, runnerId: teamRunner.id, sessionId: sTeam.id },
+        SERVICE_CREATE_APPROVAL_TOOL_NAME,
+        modePayload,
+      );
+      assert.equal(teamCardInput?.action, 'create');
+    } finally {
+      await db.user.update({ where: { id: owner.id }, data: { preferences: {} } });
+      await db.user.update({ where: { id: other.id }, data: { preferences: {} } });
+    }
+  });
+
+  await t.test('preview, service and shared links use the actual person or default to .app for a team', async () => {
+    await world.sweepNow();
+    world.sandbox.preview!.domain = 'orbitd.app';
+    await db.user.update({ where: { id: owner.id }, data: { signupSite: 'orbitd.work' } });
+    const teamId = randomUUID();
+    await db.account.create({
+      data: {
+        id: teamId, kind: 'TEAM', plan: 'TEAM', name: 'Link Team', slug: `links-${teamId}`,
+        members: { create: [{ userId: owner.id, role: 'OWNER' }, { userId: other.id, role: 'MEMBER' }] },
+      },
+    });
+    assert.equal(await db.user.findUnique({ where: { id: teamId } }), null);
+    const shareLinks = new ShareLinksService(prisma);
+
+    for (const accountId of [owner.id, teamId]) {
+      const personal = accountId === owner.id;
+      const caller = { accountId, runnerId: null };
+      const box = await world.running(accountId, null);
+      const preview = await world.lifecycle.previews.expose({ accountId, sandboxId: box.id, sessionId: null, port: 3000 });
+      const service = await control.create(caller, {
+        name: 'domain-test',
+        purpose: 'Check link domains',
+        from: { image: 'postgres:17' },
+        command: 'serve --port 8080',
+        port: 8080,
+        cpu: 0.25,
+      });
+      const routes = await db.managedSandboxRoute.findMany({
+        where: { OR: [{ sandboxId: box.id }, { serviceId: service.id }] },
+      });
+      const previewRoute = routes.find(({ sandboxId }) => sandboxId === box.id)!;
+      const serviceRoute = routes.find(({ serviceId }) => serviceId === service.id)!;
+      assert.match(previewRoute.host, /\.orbitd\.app$/);
+      assert.match(serviceRoute.host, /\.orbitd\.app$/);
+      const url = (host: string, china: boolean) => `https://${china ? host.replace(/\.app$/, '.cn') : host}`;
+      assert.equal(preview.url, url(previewRoute.host, personal));
+      assert.equal(service.url, url(serviceRoute.host, personal));
+
+      await db.managedSandboxRoute.updateMany({
+        where: { id: { in: routes.map(({ id }) => id) } },
+        data: { visibility: 'PUBLIC', publicUntil: new Date(Date.now() + 60 * 60_000) },
+      });
+
+      for (const actorId of [undefined, owner.id, other.id]) {
+        const china = personal || actorId === owner.id;
+        const previewViews = await world.lifecycle.previews.viewsOf([box], actorId);
+        assert.equal(previewViews.get(box.id)?.[0].url, url(previewRoute.host, china));
+        assert.equal((await control.get({ ...caller, actorId }, service.id)).url, url(serviceRoute.host, china));
+        const { links } = await shareLinks.list(accountId, ['PREVIEW', 'SERVICE'], actorId);
+        const sharedPreview = links.find(({ id }) => id === previewRoute.id);
+        const sharedService = links.find(({ id }) => id === serviceRoute.id);
+        assert.ok(sharedPreview?.kind === 'PREVIEW' && 'url' in sharedPreview.root);
+        assert.ok(sharedService?.kind === 'SERVICE' && 'url' in sharedService.root);
+        assert.equal(sharedPreview.root.url, url(previewRoute.host, china));
+        assert.equal(sharedService.root.url, url(serviceRoute.host, china));
+      }
+    }
   });
 });

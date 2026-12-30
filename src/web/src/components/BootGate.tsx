@@ -32,7 +32,7 @@ import { Result } from './ui/Result';
 
 // Routes that render their own loaders and have no first-screen data to wait on. The privacy policy,
 // the account deletion page and the client download page open on any deployment — even one still waiting for its first-run setup.
-const BYPASS = ['/login', '/enroll', '/setup', '/privacy', '/delete-account', '/delete-data', '/download'];
+const BYPASS = ['/login', '/enroll', '/setup', '/team-invite', '/privacy', '/delete-account', '/delete-data', '/download'];
 // The public share page (/s/<token>) is signed-out and self-loading — never gate it behind
 // the splash or the setup-status check.
 // The help center reads signed out too, and loads its own pages.
@@ -47,7 +47,7 @@ const setBootProgress = (pct: number) => {
   const fill = document.getElementById('boot-fill');
   if (fill) fill.style.width = `${bootShown}%`;
 };
-const finishBoot = () => {
+export const finishBoot = () => {
   setBootProgress(100);
   document.documentElement.removeAttribute('data-boot');
   const boot = document.getElementById('boot');
@@ -157,8 +157,11 @@ export function AppBoundary({ children }: { children: React.ReactNode }) {
  * to first-run /setup before any page renders. The bypass routes (login/enroll/setup)
  * pass straight through. The decision is latched on mount, so the 4s/15s background
  * refetches and later in-app navigations never bring the splash back.
+ *
+ * `opening` is false when the person has switched account in an open tab (accounts/AccountRoot): the splash is long gone,
+ * so the pages fill in as any page does.
  */
-export function BootGate({ children }: { children: React.ReactNode }) {
+export function BootGate({ children, opening = true }: { children: React.ReactNode; opening?: boolean }) {
   const { ready: localeReady } = useI18n();
   const loc = useLocation();
   const sessionMatch = useMatch('/sessions/:id');
@@ -176,7 +179,7 @@ export function BootGate({ children }: { children: React.ReactNode }) {
   const [needsSetupCheck] = useState(() => !hasToken && !onBypass);
   // Hold the splash for any non-bypass route — signed-in to pre-warm the first screen,
   // signed-out to resolve setup-status before routing.
-  const [gated] = useState(() => !onBypass);
+  const [gated] = useState(() => opening && !onBypass);
   // The deep-link the very first paint must cover, latched on mount so later in-app
   // navigations (and the background refetches) never re-gate the splash.
   const [deep] = useState<DeepLink | null>(() => {

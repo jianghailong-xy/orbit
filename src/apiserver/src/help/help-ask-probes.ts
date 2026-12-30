@@ -200,8 +200,8 @@ export class HelpAskProbes {
   ) {}
 
   /**
-   * The checks the guide may offer on one of the person's machines: its log, each engine it has reported (ticked), and
-   * each workspace folder on it (not ticked). Null when the machine is not the person's. An offline machine, or one
+   * The checks the guide may offer on one of the account's machines: its log, each engine it has reported (ticked), and
+   * each workspace folder on it (not ticked). Null when the machine is not the account's. An offline machine, or one
    * whose runner does not declare guide-probe/v1, gets its offer with why it cannot collect.
    */
   async offer(ownerId: string, machineId: string): Promise<GuideCheckOffer | null> {
@@ -257,15 +257,17 @@ export class HelpAskProbes {
    * POST /api/help/ask/:id/checks: the person's Collect. The checks are read strictly and each held to what the offer
    * for that machine lists, so the request cannot name an engine the machine never reported or a workspace that is
    * not on it. Refused while the machine is offline or its runner cannot collect. A collection the machine has not
-   * answered, and one of this Ask's the person has not sent, are discarded for the new one.
+   * answered, whoever in the account asked for it, and one of this Ask's the person has not sent, are discarded for the
+   * new one. `ownerId` is the person, whose the Ask is, and `accountId` the account the request acts in, whose the
+   * machine is.
    */
-  async collect(ownerId: string, askId: string, body: unknown): Promise<GuideCheck> {
+  async collect(ownerId: string, askId: string, body: unknown, accountId: string): Promise<GuideCheck> {
     const { machineId, probes, ...rest } = (body !== null && typeof body === 'object' && !Array.isArray(body) ? body : {}) as Record<string, unknown>;
     if (Object.keys(rest).length > 0) throw refused('A collection names a machine and its checks, nothing else.');
     const asked = readGuideProbeItems(probes);
     const ask = await this.prisma.helpAskConversation.findFirst({ where: { id: askId, ownerId }, select: { id: true } });
     if (!ask) throw new NotFoundException('no such question');
-    const offer = typeof machineId === 'string' ? await this.offer(ownerId, machineId) : null;
+    const offer = typeof machineId === 'string' ? await this.offer(accountId, machineId) : null;
     if (!offer) throw new NotFoundException('machine not found');
     if (offer.unavailable === 'offline') {
       throw new ConflictException({
@@ -287,7 +289,7 @@ export class HelpAskProbes {
     const row = await withTransactionRetry(this.prisma, async (tx) => {
       const now = new Date();
       await tx.helpAskProbe.updateMany({
-        where: { ownerId, OR: [{ runnerId: offer.machineId, state: { in: ['PENDING', 'COLLECTING'] } }, { askId, state: 'COLLECTED' }] },
+        where: { OR: [{ runnerId: offer.machineId, state: { in: ['PENDING', 'COLLECTING'] } }, { ownerId, askId, state: 'COLLECTED' }] },
         data: { state: 'DISCARDED', result: Prisma.DbNull, decidedAt: now },
       });
       return tx.helpAskProbe.create({

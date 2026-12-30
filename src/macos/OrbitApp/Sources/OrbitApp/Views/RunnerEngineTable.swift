@@ -10,6 +10,8 @@ import OrbitKit
 struct RunnerEngineTableRow: View {
     @Environment(\.l10n) private var l10n
     @Environment(\.machineFormMinWidth) private var machineFormMinWidth
+    /// In a team the accounts here are each member's own, and only the engine itself an owner's or admin's.
+    @Environment(\.machineAccess) private var access
     let runners: RunnersModel
     let health: RunnerEngineHealth
     let runner: Runner
@@ -90,7 +92,8 @@ struct RunnerEngineTableRow: View {
         let loginEngine = RunnerPageFormat.loginEngine(engine)
         let kind = RunnerEngineTableLogic.rowKind(eff, runner: runner)
         let rawAccounts = RunnerEngineTableLogic.groupAccounts(eff, runner: runner)
-        let accounts = RunnerEngineTableLogic.groupLines(eff, runner: runner, l10n: l10n)
+        let accounts = TeamMachines.lines(RunnerEngineTableLogic.groupLines(eff, runner: runner, l10n: l10n),
+                                          engine: engine, inTeam: access.inTeam)
         let grouped = !accounts.isEmpty
         let expanded = grouped && isOpen
         let regionBlocked = RunnerPageFormat.claudeRegionBlocked(runner, engine: engine)
@@ -145,7 +148,7 @@ struct RunnerEngineTableRow: View {
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                             .fixedSize()
-                            .disabled(offline || runners.regionChecking.contains(runner.id))
+                            .disabled(offline || !access.manages || runners.regionChecking.contains(runner.id))
                     }
                     if offersAdd, let loginEngine {
                         let addPanel = RunnerEngineTableLogic.addAccountPanel(loginEngine.rawValue)
@@ -163,10 +166,11 @@ struct RunnerEngineTableRow: View {
                         .controlSize(.small)
                         .tint(OrbitTokens.Palette.brand)
                         .fixedSize()
-                        .disabled(offline)
+                        .disabled(offline || !access.signsIn)
                     }
                     if let primaryAction {
                         primaryActionButton(primaryAction, eff: eff, loginEngine: loginEngine)
+                            .disabled(!mayPress(primaryAction))
                     }
                     if !singleMenuNodes.isEmpty {
                         OrbitMenu(align: .trailing, minWidth: 210) {
@@ -187,7 +191,7 @@ struct RunnerEngineTableRow: View {
 
             // Expanded multi-account rows + optional RemovedDefault row.
             if expanded {
-                let removedLine = RunnerPageFormat.removedDefaultLine(eff, l10n: l10n)
+                let removedLine = access.inTeam ? nil : RunnerPageFormat.removedDefaultLine(eff, l10n: l10n)
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(accounts) { line in
                         accountRow(line, eff: eff, rawAccount: rawByID[line.id],
@@ -217,12 +221,12 @@ struct RunnerEngineTableRow: View {
                 await pause(line, minutes: minutes)
             }
         }
-        .orbitConfirmation({ line in RunnerPageFormat.removalQuestion(line, health: eff, runner: runner, l10n: l10n).title },
+        .orbitConfirmation({ line in RunnerPageFormat.removalQuestion(line, health: eff, runner: runner, inTeam: access.inTeam, l10n: l10n).title },
                            isPresented: asked($pendingRemoval), presenting: pendingRemoval) { line in
             Button(l10n.t(OrbitL10n.Projects.confirmSheetRemove), role: .destructive) { remove(line) }
             Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         } message: { line in
-            Text(RunnerPageFormat.removalQuestion(line, health: eff, runner: runner, l10n: l10n).message)
+            Text(RunnerPageFormat.removalQuestion(line, health: eff, runner: runner, inTeam: access.inTeam, l10n: l10n).message)
         }
         .orbitConfirmation({ line in RunnerPageFormat.signOutQuestion(line, engine: eff.engine, runner: runner, l10n: l10n).title },
                            isPresented: asked($pendingSignOut), presenting: pendingSignOut) { line in
@@ -586,6 +590,11 @@ struct RunnerEngineTableRow: View {
 
     // MARK: - Primary actions
 
+    private func mayPress(_ action: RunnerEngineTableLogic.PrimaryAction) -> Bool {
+        if case .signIn = action { return access.signsIn }
+        return access.manages
+    }
+
     @ViewBuilder
     private func primaryActionButton(
         _ action: RunnerEngineTableLogic.PrimaryAction,
@@ -695,7 +704,7 @@ struct RunnerEngineTableRow: View {
                     .buttonStyle(.borderless)
                     .font(.orbitMeta.weight(.semibold))
                     .foregroundStyle(Color.accentColor)
-                    .disabled(offline)
+                    .disabled(offline || !access.signsIn)
                 }
             }
 
@@ -794,6 +803,7 @@ struct RunnerEngineTableRow: View {
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RunnerInk.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                .disabled(!access.manages)
             }
 
             // Update warning panel with Fix with an agent + Dismiss until next release.
@@ -828,6 +838,7 @@ struct RunnerEngineTableRow: View {
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RunnerInk.amber.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                .disabled(!access.manages)
             }
 
             // Inline standalone sign-in card.
@@ -962,7 +973,7 @@ struct RunnerEngineTableRow: View {
                 HStack(spacing: 6) {
                     if kind == .signedOut && !line.envKey && !regionBlocked
                         && RunnerPageFormat.canSignIn(runner, engine: engine) {
-                        if offline || removing {
+                        if offline || removing || !access.signsIn {
                             Button(RunnerPageCopy.signIn(l10n)) {}
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
@@ -1014,7 +1025,7 @@ struct RunnerEngineTableRow: View {
                         .buttonStyle(.borderless)
                         .font(.orbitMeta.weight(.semibold))
                         .foregroundStyle(Color.accentColor)
-                        .disabled(offline || removing)
+                        .disabled(offline || removing || !access.signsIn)
                     }
                 }
                 if kind == .signedOut && !removing && !regionBlocked {
@@ -1175,11 +1186,11 @@ struct RunnerEngineTableRow: View {
         if let signInLabel = RunnerEngineTableLogic.standaloneSignInMenuLabel(eff, runner: runner, l10n: l10n),
            let loginEngine {
             let panel = RunnerEngineTableLogic.enginePanel(loginEngine.rawValue)
-            nodes.append(.action(OrbitMenuAction(signInLabel, systemImage: "arrow.clockwise", disabled: offline) {
+            nodes.append(.action(OrbitMenuAction(signInLabel, systemImage: "arrow.clockwise", disabled: offline || !access.signsIn) {
                 setActiveSignIn(activeSignIn == panel ? nil : panel)
             }))
         }
-        if let single, !envKey, !regionBlocked, canPause(single, health: eff) {
+        if let single, !envKey, !regionBlocked, access.signsIn, canPause(single, health: eff) {
             let paused = AccountPause.isPaused(single.pausedUntil, now: now)
             if paused {
                 nodes.append(.action(OrbitMenuAction(l10n.t(OrbitL10n.Settings.accountCopyResumeNow), systemImage: "play.fill") { resume(single) }))
@@ -1189,7 +1200,7 @@ struct RunnerEngineTableRow: View {
             }
         }
         if let single, !regionBlocked,
-           RunnerPageFormat.offersSignOut(single, engine: engine, runner: runner) {
+           RunnerPageFormat.offersSignOut(single, engine: engine, runner: runner, inTeam: access.inTeam) {
             let signingOut = RunnerEngineTableLogic.signingOutDefault(runner, engine: engine)
             if !nodes.isEmpty { nodes.append(.divider) }
             nodes.append(.action(OrbitMenuAction(
@@ -1215,18 +1226,18 @@ struct RunnerEngineTableRow: View {
         let signingOut = line.isDefault && RunnerEngineTableLogic.signingOutDefault(runner, engine: engine)
         let paused = AccountPause.isPaused(line.pausedUntil, now: now)
         let regionBlocked = RunnerPageFormat.claudeRegionBlocked(runner, engine: engine)
-        OrbitMenuAction(l10n.t(OrbitL10n.Settings.accountCopyRename), systemImage: "pencil") {
+        OrbitMenuAction(l10n.t(OrbitL10n.Settings.accountCopyRename), systemImage: "pencil", disabled: !access.signsIn) {
             renameDraft = line.name
             renaming = line
         }
         if (line.auth == "yes" || line.auth == "unknown") && !line.envKey && !regionBlocked
             && RunnerPageFormat.canSignIn(runner, engine: engine) {
             OrbitMenuAction(line.auth == "yes" ? l10n.t(OrbitL10n.Projects.runnerAccountReSignIn) : l10n.t(OrbitL10n.Sessions.composerSignIn), systemImage: "arrow.clockwise",
-                            disabled: offline || pending) {
+                            disabled: offline || pending || !access.signsIn) {
                 setActiveSignIn(activeSignIn == panel ? nil : panel)
             }
         }
-        if canPause(line, health: eff) && !line.envKey {
+        if canPause(line, health: eff) && !line.envKey && access.signsIn {
             if paused {
                 OrbitMenuAction(l10n.t(OrbitL10n.Settings.accountCopyResumeNow), systemImage: "play.fill") { resume(line) }
                 OrbitMenuAction(l10n.t(OrbitL10n.Settings.accountCopyChangeDuration), systemImage: "clock") { pausing = line }
@@ -1234,13 +1245,13 @@ struct RunnerEngineTableRow: View {
                 OrbitMenuAction(l10n.t(OrbitL10n.Settings.accountCopyPause), systemImage: "pause.fill") { pausing = line }
             }
         }
-        if RunnerPageFormat.offersSetDefault(line, engine: engine) {
+        if RunnerPageFormat.offersSetDefault(line, engine: engine, inTeam: access.inTeam) {
             let blocked = RunnerPageFormat.setDefaultBlocked(runner, offline: offline, pressing: swapPressing, l10n: l10n)
             OrbitMenuAction(RunnerAccountCopy.setDefault(l10n),
                             subtitle: blocked ?? RunnerAccountCopy.setDefaultHint(l10n),
                             systemImage: "star", disabled: blocked != nil) { pendingSetDefault = line }
         }
-        if !regionBlocked && RunnerPageFormat.offersSignOut(line, engine: engine, runner: runner) {
+        if !regionBlocked && RunnerPageFormat.offersSignOut(line, engine: engine, runner: runner, inTeam: access.inTeam) {
             OrbitMenuDivider()
             OrbitMenuAction(RunnerAccountCopy.defaultSignOut(l10n), systemImage: "rectangle.portrait.and.arrow.right",
                             role: .destructive,
@@ -1318,7 +1329,7 @@ struct RunnerEngineTableRow: View {
                         .controlSize(.small)
                         .tint(OrbitTokens.Palette.brand)
                         .fixedSize()
-                        .disabled(offline || installPressing || runner.install?.inFlight == true)
+                        .disabled(offline || !access.manages || installPressing || runner.install?.inFlight == true)
                 } else if !installing && state == .ready {
                     Button { openURL(runners.baseURL.appendingPathComponent("providers/new/\(DshRuntime.keyPreset)")) } label: {
                         Label(DshRuntime.addKeyWords(l10n), systemImage: "plus")
@@ -1327,6 +1338,7 @@ struct RunnerEngineTableRow: View {
                     .font(.orbitListSubtitle)
                     .foregroundStyle(Color.accentColor)
                     .fixedSize()
+                    .disabled(!access.manages)
                 }
             }
 

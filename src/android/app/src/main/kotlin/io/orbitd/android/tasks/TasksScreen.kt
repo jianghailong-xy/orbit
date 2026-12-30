@@ -13,7 +13,7 @@ fun TasksScreen(app: OrbitApplication, handle: SessionHandle, route: OrbitRoute,
     open: (OrbitRoute) -> Unit, from: String? = null, back: () -> Unit = {}) {
     val resources = remember(handle, route.id) { ReaderResources(app.session, handle, imageCache = app.imageCache(handle)) }
     CompositionLocalProvider(LocalReaderResources provides resources) {
-    if (route.destination == Destination.TASK && route.id != null) TaskDetail(app, handle, route.id, revision, open, back, from)
+    if (route.destination == Destination.TASK && route.id != null) TaskDetail(app, handle, route.id, revision, open, back, from, route)
     else TaskBrowser(app, handle, route, revision, open)
     }
 }

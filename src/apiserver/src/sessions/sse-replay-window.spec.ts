@@ -101,7 +101,7 @@ function controllerOver(query: () => Promise<unknown>, hub: Observable<unknown>,
 function listen(t: TestContext, controller: SessionsController, sinceSeq?: string) {
   const seen: any[] = [];
   const errors: unknown[] = [];
-  const sub = (controller.events({ userId: 'u1' } as never, SESSION, sinceSeq, '2048') as any).subscribe({
+  const sub = (controller.events({ ownerId: 'u1', actorId: 'u1' } as never, SESSION, sinceSeq, '2048') as any).subscribe({
     next: (m: any) => {
       if (m.data.type !== 'ping') seen.push(m.data);
     },

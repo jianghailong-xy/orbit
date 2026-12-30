@@ -1,13 +1,16 @@
-import { useState, type JSX } from 'react';
+import { useMemo, useState, type JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useLocation } from 'react-router-dom';
 import { CloseOutlined, LeftOutlined } from '@ant-design/icons';
 import type { ProjectLandingCandidateDto } from '@orbit/shared';
 import { api } from '../api';
+import { useTeam } from '../lib/accounts';
 import { openLandingPanel } from '../lib/landingPanel';
 import { inlineLandingCopy, isCandidateTerminal, projectLandingsQuery, resolveLineageCandidate } from '../lib/landingPolicy';
 import { useLocale } from '../lib/locale';
+import type { WorkAccess } from '../lib/teamAccount';
 import { useIsMobile } from '../lib/useMediaQuery';
+import { AnsweredBy, useDeciderOf, type WorkRef } from './accounts/WorkInCharge';
 import { CandidateReceiptCard } from './CandidateReceiptCard';
 import { Button } from './ui/Button';
 import { Drawer } from './ui/Drawer';
@@ -30,6 +33,15 @@ export function LandingDetails({ candidate: pressed, projectId, onOpenSession, o
   onClose?: () => void;
 }): JSX.Element {
   const { t } = useLocale();
+  const team = useTeam();
+  const project = useQuery({
+    queryKey: ['project', projectId],
+    meta: { entities: ['project', 'task'] },
+    queryFn: () => api<WorkAccess & { id: string; title: string }>(`/projects/${encodeURIComponent(projectId)}`),
+    enabled: Boolean(team && projectId),
+  });
+  const work = useMemo<WorkRef | null>(() => (project.data ? { ...project.data, kind: 'project' } : null), [project.data]);
+  const decider = useDeciderOf(work);
   const { data } = useQuery({
     ...projectLandingsQuery(projectId, pressed.id),
     refetchIntervalInBackground: false,
@@ -53,16 +65,18 @@ export function LandingDetails({ candidate: pressed, projectId, onOpenSession, o
         {onClose ? <Button variant="text" icon={<CloseOutlined />} onClick={onClose} aria-label={t('common.close')} /> : null}
       </div>
       <div className="landing-details-body">
-        <CandidateReceiptCard
-          key={pressed.id}
-          candidate={resolveLineageCandidate(data) ?? pressed}
-          projectId={projectId}
-          variant="window"
-          details
-          onLeave={onLeave}
-          onOpenSession={onOpenSession}
-          onWatchSession={onWatchSession}
-        />
+        <AnsweredBy decider={decider} work={work}>
+          <CandidateReceiptCard
+            key={pressed.id}
+            candidate={resolveLineageCandidate(data) ?? pressed}
+            projectId={projectId}
+            variant="window"
+            details
+            onLeave={onLeave}
+            onOpenSession={onOpenSession}
+            onWatchSession={onWatchSession}
+          />
+        </AnsweredBy>
       </div>
     </>
   );

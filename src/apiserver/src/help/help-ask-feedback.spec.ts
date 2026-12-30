@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { draftReport, feedbackTaskDescription, fenced } from './help-ask-feedback';
-import { proposalRules, splitProposal } from './help-ask-proposals';
+import { feedbackTooEarly, proposalRules, splitProposal } from './help-ask-proposals';
 
 // The Send feedback card's pure parts (docs/guide-in-ask-design.md §4.9): the proposal line, the draft and the task.
 
@@ -25,6 +25,20 @@ test('a feedback proposal that cannot be read is reported and never shown; anoth
   assert.deepEqual(splitProposal(line('{"kind":"change-setting"')), { text: 'Here is the report.', proposal: null, brokenFeedback: false });
   assert.deepEqual(splitProposal('Here is the report.\n<orbit_act'), { text: 'Here is the report.', proposal: null, brokenFeedback: false });
   assert.equal(splitProposal('Use a < b.').text, 'Use a < b.');
+});
+
+test('a card waits while its answer still asks for a detail the report lacks, three questions at most', () => {
+  const bug = { feedback: 'bug', title: 'Paste', did: 'Pasted an image', happened: 'Nothing' };
+  const early = (fields: Record<string, unknown>, text: string, before: string[] = []) => feedbackTooEarly({ kind: 'send-feedback', fields }, text, before);
+  const question = '如果要把这个问题报告给管理员，我还需要知道：这种情况是每次都出现，还是偶尔出现？';
+  assert.equal(early(bug, question), true);
+  assert.equal(early(bug, `${question}\n\nSources:\n[1] [Merge](orbit:/help/a/b)`), true);
+  assert.equal(early({ feedback: 'request', title: 'Checks', wish: 'One press' }, 'What is difficult today?'), true);
+  assert.equal(early(bug, 'Here is the report.'), false, 'nothing is asked: the person does not know');
+  assert.equal(early({ ...bug, often: 'Every time' }, 'Shall I send it?'), false, 'nothing is missing');
+  assert.equal(early(bug, question, ['What did you do?', 'What happened?']), true);
+  assert.equal(early(bug, question, ['What did you do?', 'What happened?', 'How often?']), false, 'asked three times already');
+  assert.equal(feedbackTooEarly({ kind: 'change-setting', fields: {} }, 'Shall I?', []), false);
 });
 
 test('the draft has every heading of its kind, and says "Not given" for a detail nobody gave', () => {

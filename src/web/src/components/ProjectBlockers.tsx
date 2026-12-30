@@ -9,6 +9,7 @@ import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
 import { Textarea } from './ui/Textarea';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
+import { inAccount } from '../lib/accounts';
 import './ui/Typography.css';
 import { useLocale, renderSegments } from '../lib/locale';
 import { t as englishT, type createTranslator, type PlainMessageKey } from '@orbit/shared';
@@ -338,7 +339,7 @@ function RefusedTaskList({ projectId, taskIds }: { projectId: string; taskIds: s
         return (
           <li key={id}>
             <span className="project-blockers-task-dot" aria-hidden="true" />
-            <a className="project-blockers-task-title" href={`/tasks/${encodeURIComponent(id)}`}>
+            <a className="project-blockers-task-title" href={inAccount(`/tasks/${encodeURIComponent(id)}`)}>
               {task?.title ?? id}
             </a>
             {/* What this blocker says about that row: its start is the one this line refused. Not
@@ -400,7 +401,7 @@ function BlockerRow({
         {subject ? (
           <div className="project-blockers-subject">
             {taskPublicId ? (
-              <a href={`/tasks/${encodeURIComponent(taskPublicId)}`}>{subject}</a>
+              <a href={inAccount(`/tasks/${encodeURIComponent(taskPublicId)}`)}>{subject}</a>
             ) : subject}
           </div>
         ) : null}

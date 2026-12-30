@@ -729,8 +729,10 @@ const cases = {
     stream.read(1);
   },
   async 'being written'() {
+    const before = descriptors();
     writeHashedTempFile(new PassThrough(), FILES_DIR).catch(() => undefined);
-    await sleep(100);
+    // Opened in the background: a loaded host can take longer over it than any one pause.
+    for (let i = 0; i < 1000 && descriptors() === before; i += 1) await sleep(10);
   },
   // Its descriptor's number goes to the next file opened, whose descriptor stays that file's.
   async 'read to the end'() {
@@ -748,7 +750,8 @@ const cases = {
   const before = descriptors();
   await cases[process.env.CASE]();
   const held = descriptors();
-  for (let round = 0; round < 40; round += 1) {
+  // At least 40 rounds, for a descriptor that must stay; one that must close is waited for up to 1000.
+  for (let round = 0; round < 40 || (kept === undefined && descriptors() > before && round < 1000); round += 1) {
     globalThis.gc();
     await sleep(5);
   }

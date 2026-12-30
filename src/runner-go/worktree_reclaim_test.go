@@ -153,7 +153,7 @@ func TestWorktreeReclaimOnDemandSkipsOccupiedEndedCheckout(t *testing.T) {
 	f := newResumableFixture(t)
 	path := f.checkout(t, "sess-occupied")
 	f.set(func() { f.answers["sess-occupied"] = "ended" })
-	startProcess(t, sleeper(path))
+	f.startProcess(t, sleeper(path))
 
 	result := reclaimWorktreesOnDemand(f.transport, f.pool, &worktreeSweeper{}, &checkoutStorage{}, WorktreeReclaimCommand{})
 

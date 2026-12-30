@@ -51,8 +51,8 @@ const prisma = {
   },
   user: {
     findUnique: async ({ where }: { where: { id: string } }) => ({ preferences: preferences[where.id] ?? null }),
-    findUniqueOrThrow: async () => ({ name: 'Lin Wei' }),
   },
+  account: { findUniqueOrThrow: async () => ({ name: 'Lin Wei' }) },
   session: {
     findUnique: async ({ select }: { select: Row }) => {
       assert.deepEqual(Object.keys(select), ['permissionMode'], 'the head reads the permission mode and nothing else of the session');

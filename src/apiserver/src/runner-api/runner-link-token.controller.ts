@@ -32,6 +32,7 @@ import {
   type LinkTokenArrival,
   type RunnerLinkState,
 } from './runner-link-token';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 export interface RunnerLinkTokenRequest {
   /** The asking process's identity: the `leaseOwner` its heartbeats carry. */
@@ -58,7 +59,7 @@ export interface RunnerLinkRevocationsResponse {
  * here they only say whether anything stood in front, and a client that claims so itself is answered with this
  * deployment's own address: the web gateway always adds its own peer, so more than one entry means it received some.
  */
-function linkTokenArrival(request: Request): LinkTokenArrival {
+export function linkTokenArrival(request: Request): LinkTokenArrival {
   const single = (name: string) => {
     const value = request.headers[name];
     return Array.isArray(value) ? value.join(',') : value;
@@ -98,6 +99,7 @@ export class RunnerLinkGatewayGuard implements CanActivate {
  * credentials stopped vouching for the tokens it holds.
  */
 @Controller('runner/link-token')
+@ReadsNeither()
 export class RunnerLinkTokenController {
   constructor(
     private readonly prisma: PrismaService,

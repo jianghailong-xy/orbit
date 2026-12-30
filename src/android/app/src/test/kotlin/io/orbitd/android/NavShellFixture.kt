@@ -57,6 +57,8 @@ internal object NavShell {
     @Volatile var failWorkspaces: Int? = null
     /** Answers a test adds before the fixture's own (the drive's routes): null passes the request on. */
     @Volatile var routes: ((ApiRequest) -> ApiResponse?)? = null
+    /** The same, for answers that differ by the account a request is asked in: null is the person's own. */
+    @Volatile var inAccount: ((String?, ApiRequest) -> ApiResponse?)? = null
 
     /** Every request's method, path and body, in the order they were sent. */
     val bodies = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String>>()
@@ -71,7 +73,7 @@ internal object NavShell {
         // and post its toast here.
         holdDelete = null; holdOpen = null; holdDeletes.clear()
         holdScope = null; scopeStatus = null; extra = emptyMap(); scheduleHistory = false
-        folders = "[]"; filedIn = emptyMap(); tags = "[]"; failWorkspaces = null; routes = null
+        folders = "[]"; filedIn = emptyMap(); tags = "[]"; failWorkspaces = null; routes = null; inAccount = null
     }
 
     /** A row of Alpha's. [fields] are more of its JSON, starting with a comma. */
@@ -129,6 +131,7 @@ internal object NavShell {
         calls += "$method $path" + if (query.isEmpty()) "" else "?$query"
         bodies += ("$method $path" to (api.body?.decodeToString() ?: ""))
         routes?.invoke(api)?.let { return@HttpTransport it }
+        inAccount?.invoke(request.accountId, api)?.let { return@HttpTransport it }
         val id = api.path.getOrNull(1)?.let { part -> listOf(SESSION, PLAIN, RUN).firstOrNull { ObjectId.same(it, part) } }
         if (method == "DELETE") (id?.let { holdDeletes[it] } ?: holdDelete)?.await()
         if (method != "GET") refuse?.let { (status, message) -> return@HttpTransport ApiResponse(status, """{"message":"$message"}""".encodeToByteArray()) }

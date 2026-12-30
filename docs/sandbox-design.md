@@ -539,8 +539,8 @@ start:
 
 - **The sandboxes' totals are Kubernetes'.** What all sandboxes together may hold lives in one place: the
   ResourceQuota `sandbox-budget` in `orbit-cloud-sandboxes` (owner decision, 2026-12-02). It bounds CPU, memory and
-  ephemeral-storage requests (and memory and ephemeral limits), the storage of all kept sandboxes' volumes, Pods and
-  PVCs. The cluster operator sets its values directly (`deploy/managed-runner/sandbox/README.md`); on .3, memory is
+  ephemeral-storage requests (and memory and ephemeral limits), and the storage of all kept sandboxes' volumes (and,
+  until 2026-12-30, the number of Pods and of PVCs). The cluster operator sets its values directly (`deploy/managed-runner/sandbox/README.md`); on .3, memory is
   32 GiB. Orbit holds no copy of them: the profile has no sandbox budget, `managed_runner_capacity` has no row for
   sandboxes (migration 2111), and the manager has no RBAC on `resourcequotas`, so Orbit never reads the quota
   either. No Orbit surface shows the totals or what is left of them: not the API, a refusal, the CLI, a tool, the
@@ -2250,14 +2250,20 @@ waiting for room. So S13's 30 days is the most a stopped sandbox is kept, not a 
 The owner confirmed this decision as S22 in the [mount plan](sandbox-worktree-mount-plan.md#11-the-text-as-the-owner-confirmed-it)
 (rulings `358cUgJGlWXqhSAHfLmWE` and `358rpNTTgA9GOMle4u9f6`). S36 is its number here. Its "What it shows", "What
 this exposes" and "Ruled out" follow the owner's decisions of 2026-12-09 (write-behind and read-only git; the plan's
-§7 C11 and C14).
+§7 C11 and C14). Its "Opt-in (a)", "What this exposes" and "When it ends" follow the owner's decision of 2026-12-30
+(ruling `35NNj32BKxqPOO2ZU6FhB`): Orbit connects the files of a session's own preview again, and a failed run does not
+cut them off.
 
 > **S36 — Getting code in, with a mount (amends S3).** As S3 (`seed: checkout` at create, `orbit sandbox cp` both
 > ways), and also a **mount**: a session can mount its own worktree into a sandbox, at `/mnt/worktree`. Commands in
 > the sandbox then read and write the worktree's files directly, on the session's runner, over the sandbox's exec
 > connection. It is not a copy and not a sync.
 >
-> - **Opt-in (a).** Off by default. A session turns it on per sandbox or per call, read-write or read-only.
+> - **Opt-in (a).** Off by default. A session turns it on per sandbox or per call, read-write or read-only. **One
+>   exception, for a session's own preview.** Once a session on an Orbit Cloud runner has turned on a standing read-only
+>   mount, Orbit itself makes that mount again, read-only and with the same excludes, for a preview that only the owner
+>   can open and whose saved command uses the worktree: after the sandbox was woken, and after the mount was lost, as in
+>   a runner restart. It makes none for any other session, on any other runner, or read-write.
 > - **What it shows (f).** Every file and directory in the worktree, ignored files included. The worktree's own `.git`
 >   is a read-only, filtered view: its `HEAD`, index, refs and objects, and a configuration without credentials,
 >   includes or program-running keys, with no hooks. `git status`, `git diff` and `git log` work; a git command that
@@ -2290,9 +2296,14 @@ this exposes" and "Ruled out" follow the owner's decisions of 2026-12-09 (write-
 >   command's exit waits until its changes are on the runner (5,000 small files take seconds; a 100 MiB write takes
 >   about twice as long as on the sandbox's disk), and a first read waits for its bytes at the link's rate. Bulk file
 >   generation and large writes belong in the sandbox's local directories, whose contents never reach the worktree.
+>   While Orbit keeps a preview's mount, the programs in that sandbox and the account's other sessions can go on reading
+>   those files through it, also with nobody at work in the session.
 > - **Where.** From a Cloud session and other Linux runners. By the owner's decision, mounts from a Mac are not
 >   supported for now. A registered Windows machine refuses the mount until the Windows runner is released.
-> - **When it ends.** When the session unmounts it, when the sandbox stops, or when the session ends.
+> - **When it ends.** When somebody unmounts it, when the sandbox stops, or when the session ends. The read-only mount
+>   Orbit keeps for a session's own preview (a) also stays after a run that failed, that was stopped or that lost its
+>   runner, until the owner ends or completes the session or moves it to Trash, or its task is done or cancelled. An
+>   unmount somebody asked for ends that too: Orbit makes the mount again only once the session has mounted it again.
 > - **Ruled out.** A mount of any directory other than the session's own worktree; a mount with no session (the
 >   owner's own shell, S17); a writable `.git`, and any git write passed on to the runner.
 

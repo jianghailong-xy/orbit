@@ -6,6 +6,7 @@ import { PublicIdPipe } from '../common/public-id';
 import { actingSession } from './wiki.controller';
 import { WikiRunReads } from './wiki-run-reads';
 import { WikiRolloutGuard } from './wiki-rollout';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * One run, on the user door (contract `reviewModes.run.read`): a changeset by its id — what its ops did,
@@ -23,11 +24,12 @@ export class WikiRunsController {
   constructor(private readonly runs: WikiRunReads) {}
 
   @Get('changesets/:id')
+  @Reads('ownerId')
   changeset(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.runs.changeset(user.userId, id, actingSession(request.headers));
+    return this.runs.changeset(user.ownerId, id, actingSession(request.headers));
   }
 }

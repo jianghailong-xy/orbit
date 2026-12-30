@@ -9,6 +9,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import { machineIdFor, primaryAutoMachine } from '../workspaces/workspace-machine';
 import { freeModelTrialEligibility } from './free-model-trial';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * GET /api/free-model-trial?runnerId=…[&workspaceId=…]: whether a first message the owner sends on that runner, in
@@ -24,6 +25,7 @@ export class FreeModelTrialController {
 
   @PatScope('runners:read', { workspaceConfinable: false })
   @Get()
+  @Reads('ownerId')
   async eligibility(
     @CurrentUser() user: AuthUser,
     @Query('runnerId', PublicIdPipe) runnerId?: string,
@@ -31,7 +33,7 @@ export class FreeModelTrialController {
   ): Promise<FreeModelTrialEligibility> {
     const workspace = workspaceId
       ? await this.prisma.workspace.findFirst({
-          where: { id: workspaceId, ownerId: user.userId, ...VISIBLE_WORKSPACE },
+          where: { id: workspaceId, ownerId: user.ownerId, ...VISIBLE_WORKSPACE },
           select: { id: true, env: true },
         })
       : null;
@@ -42,8 +44,8 @@ export class FreeModelTrialController {
     const on = runnerId ?? (workspace ? (await primaryAutoMachine(this.prisma, workspace.id))?.runnerId : undefined);
     if (!on) throw new BadRequestException(workspace ? 'the workspace is bound to no runner' : 'runnerId is required');
     const [answer, account] = await Promise.all([
-      freeModelTrialEligibility(this.prisma, user.userId, on, workspace ?? undefined),
-      this.prisma.user.findUnique({ where: { id: user.userId }, select: { freeModelTrialConsentedAt: true } }),
+      freeModelTrialEligibility(this.prisma, user.ownerId, on, workspace ?? undefined),
+      this.prisma.user.findUnique({ where: { id: user.ownerId }, select: { freeModelTrialConsentedAt: true } }),
     ]);
     if (!answer) throw new NotFoundException('runner not found');
     return {

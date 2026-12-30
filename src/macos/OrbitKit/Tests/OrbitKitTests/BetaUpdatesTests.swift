@@ -154,6 +154,7 @@ final class BetaUpdatesTests: XCTestCase {
                                     to: "updateSection(card)")
         XCTAssertTrue(selfManaged.contains("} else if !managedWaiting, let latest = RunnerBetaHeld.held(runner.betaHeld) {\n"
                                            + "                RunnerBetaHeldSection(latest: latest)\n"
+                                           + "                    .disabled(!access.manages)\n"
                                            + "            } else if !managedWaiting, let card = RunnerPageFormat.updateCard(runner, now: now, l10n: l10n) {"),
                       "a self-managed runner's hold is drawn before, and in place of, its Update card")
         XCTAssertTrue(page.contains("RunnerPageFormat.isBehindLatest(runner, latest: runners.latestVersion), RunnerBetaHeld.held(runner.betaHeld) == nil,"),

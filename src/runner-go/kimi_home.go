@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -93,9 +94,19 @@ func effectiveKimiHome(env []string, cwd string) (string, error) {
 	return absoluteFrom(cwd, filepath.Join(home, ".kimi-code"))
 }
 
+// kimiHomeWithout is what a session's private home leaves out of the real one: nothing, or its login where that is one the
+// session's requester may not use (besideOthersLogin). On a key, Kimi sends a login it finds as it starts, and offers the
+// model a web search that is paid for with it.
+func kimiHomeWithout(job *ClaimedSession) []string {
+	if !job.besideOthersLogin("KIMI_CODE_HOME") {
+		return nil
+	}
+	return []string{"credentials", "oauth", "config.toml"}
+}
+
 // prepareKimiHomeOverlay builds this session's private Kimi home under its scratch dir
-// and links the real home's state into it.
-func prepareKimiHomeOverlay(scratchDir, realHome string) (string, error) {
+// and links the real home's state into it, except for what `without` names.
+func prepareKimiHomeOverlay(scratchDir, realHome string, without ...string) (string, error) {
 	dir, err := filepath.Abs(filepath.Join(scratchDir, "kimi-home"))
 	if err != nil {
 		return "", err
@@ -113,6 +124,9 @@ func prepareKimiHomeOverlay(scratchDir, realHome string) (string, error) {
 		return "", err
 	}
 	for _, name := range kimiHomeOverlayEntries {
+		if slices.Contains(without, name) {
+			continue
+		}
 		target := filepath.Join(realHome, name)
 		// Lstat: a link in the real home is borrowed as it stands, and a dangling one
 		// is skipped like any other absent entry.
@@ -126,8 +140,10 @@ func prepareKimiHomeOverlay(scratchDir, realHome string) (string, error) {
 			return "", err
 		}
 	}
-	if err := writeKimiHomeConfig(dir, realHome); err != nil {
-		return "", err
+	if !slices.Contains(without, "config.toml") {
+		if err := writeKimiHomeConfig(dir, realHome); err != nil {
+			return "", err
+		}
 	}
 	return dir, nil
 }

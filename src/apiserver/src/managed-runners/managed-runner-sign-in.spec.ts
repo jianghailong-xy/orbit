@@ -199,10 +199,10 @@ test('the sign-in step has one caller in the server: AuthService.completeLogin',
     assert.doesNotMatch(body, /signedIn|completeLogin/, `${name} does not reach the sign-in step`);
   }
   // And every way of signing in leaves by it: the password, the first-user bootstrap, a Google ticket.
-  assert.match(method(service, 'login'), /return this\.completeLogin\(user\)/);
-  assert.match(method(service, 'bootstrap'), /return this\.completeLogin\(user\)/);
+  assert.match(method(service, 'login'), /return this\.completeLogin\(user, host\)/);
+  assert.match(method(service, 'bootstrap'), /return this\.completeLogin\(user, host\)/);
   const google = readFileSync(path.join(src, 'auth/google-login.service.ts'), 'utf8');
-  assert.match(method(google, 'exchange'), /return this\.auth\.completeLogin\(user\)/);
+  assert.match(method(google, 'exchange'), /return this\.auth\.completeLogin\(user, input\.host\)/);
 });
 
 const WRITE_METHODS = new Set(['create', 'createMany', 'createManyAndReturn', 'update', 'updateMany', 'updateManyAndReturn', 'upsert', 'delete', 'deleteMany']);
@@ -397,7 +397,7 @@ test('signedIn: on, it never throws; an owner with a mapping, or one the server 
   const calls: string[] = [];
   const mapped = new ManagedRunnerService(recordingPrisma(calls, () => ({ id: 'mapping' })) as never, ON, enabledRuntime(kicks));
   await mapped.signedIn({ id: OWNER });
-  assert.deepEqual(calls, ['managedRunner.findUnique']);
+  assert.deepEqual(calls, ['managedRunner.findFirst']);
 
   // Not eligible: asked once, and nothing is written.
   calls.length = 0;
@@ -407,20 +407,20 @@ test('signedIn: on, it never throws; an owner with a mapping, or one the server 
   });
   await refused.signedIn({ id: OWNER });
   assert.deepEqual(asked, [OWNER]);
-  assert.deepEqual(calls, ['managedRunner.findUnique', 'user.findUnique'], 'the mapping, then whether the account is disabled: reads only');
+  assert.deepEqual(calls, ['managedRunner.findFirst', 'account.findUnique'], 'the mapping, then whether the account is disabled: reads only');
   assert.equal(kicks.n, 0);
 
   // A disabled account: not eligible whatever the rule says, and the rule is not asked.
   calls.length = 0;
   asked.length = 0;
   const disabled = new ManagedRunnerService(
-    recordingPrisma(calls, (call) => (call === 'user.findUnique' ? { disabledAt: new Date() } : null)) as never,
+    recordingPrisma(calls, (call) => (call === 'account.findUnique' ? { closedAt: null, user: { disabledAt: new Date() } } : null)) as never,
     ON,
     enabledRuntime(kicks),
     { eligible: async (ownerId) => (asked.push(ownerId), true) },
   );
   await disabled.signedIn({ id: OWNER });
   assert.deepEqual(asked, []);
-  assert.deepEqual(calls, ['managedRunner.findUnique', 'user.findUnique']);
+  assert.deepEqual(calls, ['managedRunner.findFirst', 'account.findUnique']);
   assert.equal(kicks.n, 0);
 });

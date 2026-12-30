@@ -73,7 +73,7 @@ public enum ProvidersOverview {
     /// Whether the row wears Shared: anybody but its owner can use the pool — which is so for everybody it
     /// was shared with.
     public static func isShared(_ pool: ProviderPool) -> Bool {
-        pool.shared.map(SharedPoolPage.hasPeople) ?? false
+        pool.shared.map { $0.team || SharedPoolPage.hasPeople($0) } ?? false
     }
 
     /// A Codex pool's line under its name: to somebody its owner added, whose it is and how many keys they

@@ -1192,7 +1192,7 @@ while (1) {
       const backups = createServiceBackups(lifecycle, BACKUPS ?? { endpoint: 'https://bucket.invalid', bucket: 'b', region: 'auto', accessKeyId: 'a', secretAccessKey: 's' });
       const control = new ServiceControl(db as unknown as PrismaService, lifecycle, backups);
       const door = { accountId: owner.id, runnerId: null };
-      const administrator = { userId: owner.id, email: OWNER };
+      const administrator = { ownerId: owner.id, actorId: owner.id, email: OWNER };
       const admin = new ServiceAdminController(undefined as never, db as unknown as PrismaService, lifecycle);
 
       await part('an App that is public until turned off answers anyone, also after 8 days, and stops when its owner says so', async () => {

@@ -86,7 +86,8 @@ struct RunnerSignInView: View {
             guard let baseURL = app.baseURL else { return }
             let fresh = model == nil
             let m = model ?? RunnerSignInModel(runnerID: runnerID, engine: engine, account: account,
-                                               adding: accountName != nil, since: since,
+                                               adding: accountName != nil,
+                                               inTeam: app.accounts.team != nil, since: since,
                                                baseURL: baseURL, tokenStore: app.tokenStore)
             model = m
             // Started by the card's first appearance only: a later one picks the relay back up. A card

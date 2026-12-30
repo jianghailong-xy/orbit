@@ -52,6 +52,15 @@ public enum RunnerPageCopy {
     public static func about(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerAbout) }
     public static var RUNNER_ABOUT: String { about(en) }
 
+    // MARK: Teams
+
+    public static let RUNNER_TEAMS = "Teams"
+    /// The card's title while the runner is not in the team yet; the team's name once it is.
+    public static func runnerTeamAddTitle(team: String) -> String { "Add to \(team)" }
+    public static let RUNNER_TEAM_ADD = "Add"
+    public static let RUNNER_TEAM_SAVE = "Save"
+    public static let RUNNER_TEAM_TAKE_BACK = "Take back"
+
     // MARK: Resources
 
     public static func resources(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerResources) }

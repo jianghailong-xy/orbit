@@ -139,7 +139,7 @@ func assertDefaultSignedOut(t *testing.T, reports []EngineHealthReport) {
 func signOutDone(t *testing.T, engine string) {
 	t.Helper()
 	for i := 0; i < 2; i++ {
-		res := defaultSignOutResult(signOutRequest(engine, false), nil)
+		res := signOutResult(signOutRequest(engine, false), nil)
 		want := AccountRemoveResultRequest{Engine: engine, Account: accountSlotDefaultID, Attempt: "a1", Status: "done"}
 		if !reflect.DeepEqual(res, want) {
 			t.Fatalf("sign-out #%d = %+v, want %+v", i+1, res, want)
@@ -267,7 +267,7 @@ esac`)
 	previous := lookLoginEngine
 	lookLoginEngine = func(engine string) (string, bool) { return bin, engine == providerCodex }
 	t.Cleanup(func() { lookLoginEngine = previous })
-	res := defaultSignOutResult(signOutRequest(providerCodex, false), nil)
+	res := signOutResult(signOutRequest(providerCodex, false), nil)
 	if res.Status != "failed" || !strings.Contains(res.Message, "still reports Default signed in") {
 		t.Fatalf("result = %+v, want failed: still signed in", res)
 	}
@@ -409,7 +409,7 @@ done`)
 		lookLoginEngine = func(engine string) (string, bool) { return bin, engine == providerKimi }
 		t.Cleanup(func() { lookLoginEngine = previous })
 
-		res := defaultSignOutResult(signOutRequest(providerKimi, false), nil)
+		res := signOutResult(signOutRequest(providerKimi, false), nil)
 		if res.Status != "failed" || !strings.Contains(res.Message, "Method not found") {
 			t.Fatalf("result = %+v, want failed with Method not found", res)
 		}
@@ -429,7 +429,7 @@ done`)
 		lookLoginEngine = func(engine string) (string, bool) { return bin, engine == providerKimi }
 		t.Cleanup(func() { lookLoginEngine = previous })
 
-		res := defaultSignOutResult(signOutRequest(providerKimi, false), nil)
+		res := signOutResult(signOutRequest(providerKimi, false), nil)
 		if res.Status != "failed" || !strings.Contains(res.Message, "still reports Default signed in") {
 			t.Fatalf("result = %+v, want failed: still signed in", res)
 		}
@@ -554,7 +554,7 @@ func TestDefaultSignOutsHandleReportsThenRefreshes(t *testing.T) {
 	token := antigravityGoogleTokenPath()
 	writeSiblings(t, filepath.Dir(token), filepath.Base(token))
 
-	var s defaultSignOuts
+	var s accountSignOuts
 	var ops countedOps
 	var mu sync.Mutex
 	var reports []AccountRemoveResultRequest
@@ -573,14 +573,14 @@ func TestDefaultSignOutsHandleReportsThenRefreshes(t *testing.T) {
 	if !s.begin(providerAntigravity) {
 		t.Fatal("could not claim the sign-out")
 	}
-	s.handle(signOutRequest(providerAntigravity, false), &ops, func() []string { return nil }, report, refresh, beat)
+	s.handle(signOutRequest(providerAntigravity, false), &ops, newSessionPool(1), &loginRelay{}, report, refresh, beat)
 	ops.wg.Wait()
 	if len(reports) != 0 {
 		t.Fatalf("a redelivery beside a sign-out under way ran: %+v", reports)
 	}
 	s.end(providerAntigravity)
 
-	s.handle(signOutRequest(providerAntigravity, false), &ops, func() []string { return nil }, report, refresh, beat)
+	s.handle(signOutRequest(providerAntigravity, false), &ops, newSessionPool(1), &loginRelay{}, report, refresh, beat)
 	ops.wg.Wait()
 	want := []AccountRemoveResultRequest{{Engine: providerAntigravity, Account: accountSlotDefaultID, Attempt: "a1", Status: "done"}}
 	if !reflect.DeepEqual(reports, want) || !reflect.DeepEqual(refreshed, []string{providerAntigravity}) || beats != 1 {
@@ -592,10 +592,10 @@ func TestDefaultSignOutsHandleReportsThenRefreshes(t *testing.T) {
 
 	// A refused one is reported and re-probes nothing.
 	reports, refreshed, beats = nil, nil, 0
-	s.handle(AccountRemoveCommand{Engine: providerAntigravity, Account: "0a1b2c3d", Action: accountRemoveActionSignOut}, &ops, func() []string { return nil }, report, refresh, beat)
+	s.handle(signOutRequest(providerOpenCode, false), &ops, newSessionPool(1), &loginRelay{}, report, refresh, beat)
 	ops.wg.Wait()
 	if len(reports) != 1 || reports[0].Status != "failed" || len(refreshed) != 0 || beats != 0 {
-		t.Fatalf("an added account's sign-out: reports %+v, refreshed %v, beats %d", reports, refreshed, beats)
+		t.Fatalf("the sign-out of an engine that keeps no accounts: reports %+v, refreshed %v, beats %d", reports, refreshed, beats)
 	}
 }
 
@@ -626,7 +626,7 @@ func TestDefaultSignOutWithASessionOnDefaultIsRefusedUnlessForced(t *testing.T) 
 	writeTestSessionMeta(t, "on-codex", sessionMeta{Provider: providerCodex, WorkDir: "/w"})
 	live := []string{"on-default", "on-work", "on-codex"}
 
-	res := defaultSignOutResult(signOutRequest(providerClaude, false), live)
+	res := signOutResult(signOutRequest(providerClaude, false), live)
 	if res.Status != "failed" || !reflect.DeepEqual(res.SessionIDs, []string{"on-default"}) ||
 		!strings.Contains(res.Message, "in use by a session") || !strings.Contains(res.Message, "sign out anyway") {
 		t.Fatalf("unforced sign-out = %+v, want refused naming on-default", res)
@@ -635,7 +635,7 @@ func TestDefaultSignOutWithASessionOnDefaultIsRefusedUnlessForced(t *testing.T) 
 		t.Fatalf("a refused sign-out removed the login: %v", err)
 	}
 
-	res = defaultSignOutResult(signOutRequest(providerClaude, true), live)
+	res = signOutResult(signOutRequest(providerClaude, true), live)
 	if res.Status != "done" || len(res.SessionIDs) != 0 {
 		t.Fatalf("forced sign-out = %+v, want done", res)
 	}
@@ -695,13 +695,13 @@ func TestAccountRemoveCommandCarriesActionAndForce(t *testing.T) {
 	}
 }
 
-// Every engine's Default sign-out is declared; Cursor CLI's only where its accounts are.
+// Every engine's Default sign-out is declared, and any other account's; Cursor CLI's only where its accounts are.
 func TestDefaultSignOutCapabilitiesAreDeclared(t *testing.T) {
 	declared := map[string]bool{}
 	for _, c := range strings.Split(runnerCapabilitiesV1, ",") {
 		declared[c] = true
 	}
-	for _, c := range []string{claudeDefaultSignOutCapabilityV1, codexDefaultSignOutCapabilityV1, kimiDefaultSignOutCapabilityV1, antigravityDefaultSignOutCapabilityV1} {
+	for _, c := range []string{claudeDefaultSignOutCapabilityV1, codexDefaultSignOutCapabilityV1, kimiDefaultSignOutCapabilityV1, antigravityDefaultSignOutCapabilityV1, accountSignOutCapabilityV1} {
 		if !declared[c] {
 			t.Fatalf("%s not declared in %s", c, runnerCapabilitiesV1)
 		}

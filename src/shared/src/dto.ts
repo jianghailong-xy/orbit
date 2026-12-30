@@ -984,6 +984,9 @@ export interface SessionMoveResult extends SessionMoveReport {
 
 export interface RunnerHeartbeatRequest {
   sessionMoveResults?: SessionMoveResult[];
+  /** Previews of this runner's `previewMounts` it cannot connect the files of, each repeated on every beat until the
+   *  answer no longer lists that wait. Read only from a managed runner that declares PREVIEW_MOUNT_V1. */
+  previewMountRefusals?: PreviewMountRefusal[];
   status: RunnerStatus;
   /** How many more active turns the runner can accept right now. Warm idle
    *  runtime processes do not consume this logical scheduling capacity. */
@@ -2013,6 +2016,11 @@ export interface RunnerHeartbeatResponse {
    *  docs/runner-browser-engine-sign-in-design.md): the whole list, an empty one included, on every beat of a managed
    *  runner that declares LOGIN_CLOUD_BROWSER_V1. Absent: this server says nothing, and nothing changes. */
   cloudBrowserSignIns?: CloudBrowserSignIn[];
+  /** The previews whose sandbox is to have its session's files (docs/sandbox-worktree-mount-plan.md §6.14): the whole
+   *  list, an empty one included, on every beat of a managed runner that declares PREVIEW_MOUNT_V1. A state, not an
+   *  order: a listed mount stays when its session's run ends, and one that is missing is made again. Only a PRESENT
+   *  list states anything: absent, this server could not say, and nothing changes. */
+  previewMounts?: PreviewMount[];
   /** This machine's free-space floor in MB (Runner.minFreeDiskMb), the same number the auto-run
    *  disk gate reads. Sent so the runner can apply it to work only it can see — reclaiming the
    *  session checkouts on its own disk — without keeping a second copy of the setting.
@@ -2143,6 +2151,45 @@ export const LOGIN_RUNNER_BROWSER_V1 = 'login-runner-browser/v1';
  *  (`cloudBrowserSignIns`, docs/runner-browser-engine-sign-in-design.md §9). A runner without it is not offered to them.
  *  runner-go asserts the same string. */
 export const LOGIN_CLOUD_BROWSER_V1 = 'login-cloud-browser/v1';
+
+/** Declared by a managed runner that keeps and restores the mounts `previewMounts` lists
+ *  (docs/sandbox-worktree-mount-plan.md §6.14). A runner without it is sent no list, and the server remembers no
+ *  preview's files for it. runner-go asserts the same string. */
+export const PREVIEW_MOUNT_V1 = 'preview-mount/v1';
+
+/** One preview whose sandbox is to have its session's worktree mounted, read-only, with the settings this runner saved
+ *  for that session and sandbox. */
+export interface PreviewMount {
+  sandboxId: string;
+  sessionId: string;
+  /** Present while the server waits for the files: when that wait began, to the millisecond. Every answer to the wait,
+   *  a mount report or a refusal, repeats it as it came. Absent while the server holds the files as connected: a runner
+   *  makes a mount only for a wait, and one whose mount is missing then unmounts it by its id, which begins one. */
+  waitSince?: string;
+}
+
+/** Why a runner cannot connect a preview's files. */
+export const PREVIEW_MOUNT_REFUSALS = [
+  /** The session's checkout is no longer on this runner. */
+  'CHECKOUT_GONE',
+  /** No saved settings for this session and sandbox, or none that pass the checks of a new read-only mount. */
+  'NO_SETTINGS',
+  /** The mount was lost three times in ten minutes. */
+  'LOST_TOO_OFTEN',
+  /** The sandbox has another mount. */
+  'OTHER_MOUNT',
+  /** The mount was refused or failed for any other reason, after the runner's own retries. */
+  'MOUNT_FAILED',
+] as const;
+export type PreviewMountRefusalReason = (typeof PREVIEW_MOUNT_REFUSALS)[number];
+
+/** RunnerHeartbeatRequest.previewMountRefusals: the answer to a wait that ends it without the files. */
+export interface PreviewMountRefusal {
+  sandboxId: string;
+  /** The wait it answers, as `previewMounts` gave it. An answer to an older wait is ignored. */
+  waitSince: string;
+  reason: PreviewMountRefusalReason;
+}
 
 /** RunnerHeartbeatResponse.cloudBrowserSignIns: one of the account's other runners' sign-ins the owner chose to finish
  *  in the Orbit Cloud browser. `url` while its link waits; `done` once that runner is signed in. */
@@ -2361,6 +2408,55 @@ export interface RunnerRegionView {
   name: string;
   viaProxy: boolean;
   checkedAt: string;
+}
+
+/** A member's own runner in one team they are in (docs/team-design.md §6.1): what PUT and DELETE /runners/:id/teams/:teamId answer. */
+export interface RunnerTeamView {
+  /** The team. */
+  id: string;
+  name: string;
+  /** Null while the runner is not added to it. */
+  addedAt: string | null;
+  /** It takes every member's work there, not only its person's. */
+  opened: boolean;
+  /** What the runner does for the team now, in words. */
+  line: string;
+}
+
+/** GET /runners/:id/teams, for the runner's own person: the teams they are in, and what the card that adds it to one says. */
+export interface RunnerTeamsAnswer {
+  teams: RunnerTeamView[];
+  card: { files: string; own: string; open: string; openHint: string; takeBack: string };
+}
+
+/** What a row of a team's audit log is about, to filter and label it by. */
+export type TeamAuditCategory = 'MEMBERS' | 'RUNNERS' | 'PROVIDERS' | 'SECRETS' | 'LANDING' | 'WORK' | 'CARDS';
+
+/** One change to a team: who made it, what it was, in words the server writes, and when (docs/team-design.md §8). */
+export interface TeamAuditEntry {
+  id: string;
+  /** `id` is null for a change no person is known to have made, which `name` then says ("The machine itself"). */
+  actor: { id: string | null; name: string };
+  category: TeamAuditCategory;
+  /** What they did, to read after their name: "invited sam@example.com as a member". */
+  text: string;
+  at: string;
+}
+
+/** GET /account/audit-log, newest first. `nextBefore` is the `before` of the next page, null on the last. */
+export interface TeamAuditPage {
+  entries: TeamAuditEntry[];
+  nextBefore: string | null;
+}
+
+/** GET /runners/added: a runner one of the team's members added to it. */
+export interface AddedRunnerView {
+  id: string;
+  name: string;
+  online: boolean;
+  person: { id: string; name: string };
+  opened: boolean;
+  addedAt: string;
 }
 
 /** The owner's Check again as a heartbeat response carries it, RunnerHeartbeatResponse
@@ -2709,6 +2805,9 @@ export interface LoginCommand {
    *  exactly as before the choice. A start adding a Kimi account (`accountName`, to a runner that
    *  declares `kimi-account-login/v1`) carries both: the new account signs in on that site. */
   region?: KimiRegion;
+  /** On the `start` of a member's sign-in on their team's runner: the runner then counts the account as signed in only by a
+   *  login of its own, not by a key in its environment. Absent on a person's own runner. */
+  team?: true;
 }
 
 /**
@@ -2723,15 +2822,17 @@ export interface AccountRemoveCommand {
   /** The engine whose account store holds the slot: `codex`, `claude`. Absent on the codex-named
    *  field older control planes hand over, which only ever meant Codex. */
   engine?: LoginEngine;
-  /** `default`, or the id of a slot the runner added. A sign-out names `default`. */
+  /** `default`, or the id of a slot the runner added. */
   account: string;
-  /** `remove` (also absent) takes an added slot off the machine; `sign-out` deletes Default's login
-   *  credential and nothing else (docs/default-sign-out-design.md). Only a runner that declares
-   *  `<engine>-default-sign-out/v1` is handed a sign-out: an older one would read it as a removal of
-   *  Default, which it refuses. */
+  /** `remove` (also absent) takes an added slot off the machine; `sign-out` deletes the account's login
+   *  credential and nothing else (docs/default-sign-out-design.md). A sign-out of Default is handed only
+   *  to a runner that declares `<engine>-default-sign-out/v1`: an older one would read it as a removal of
+   *  Default, which it refuses. One of an added slot, or of Grok's one login (`default`), only to a runner
+   *  that declares `account-sign-out/v1`. */
   action?: AccountRemoveAction;
-  /** With `sign-out`: sign out although sessions are running on Default — the person confirmed after
-   *  a refusal named them. They fail on their next turn. */
+  /** With `sign-out`: sign out although sessions are running on the account — the person confirmed after
+   *  a refusal named them, or whose login it was left the team (docs/team-design.md §6.2). They fail on
+   *  their next turn. */
   force?: boolean;
   /** Identifies this removal (Runner.codexAccountRemoveAt), so a report can be matched to the
    *  request it answers. */
@@ -2762,8 +2863,8 @@ export interface AccountRemoveResult {
   account: string;
   /** `done` once the slot's directory and record are gone; `failed` with the machine's own reason
    *  — Default, a slot a live session is in, or a directory that would not go away. A sign-out is
-   *  `done` once Default's credential is gone, `failed` while sessions run on Default (unforced) or
-   *  when the credential stayed. */
+   *  `done` once the account's credential is gone, `failed` while sessions run on it (unforced), when
+   *  the credential stayed, or when a turn that would not end may still save it again (forced). */
   status: 'done' | 'failed';
   message?: string;
   /** The `attempt` of the request this reports on. */
@@ -3265,6 +3366,17 @@ export interface RunnerAccountRemoveState {
   moving?: number;
 }
 
+/**
+ * An engine login a member has on a team's runner, as the team's admins see it (docs/team-design.md §6.2): that it is
+ * there, and whose it is. `member` is null for one of somebody who left the team, until the runner has signed it out.
+ */
+export interface RunnerMemberLogin {
+  engine: LoginEngine;
+  member: { id: string; name: string } | null;
+  /** ISO 8601. */
+  signedInAt: string;
+}
+
 /** A session that keeps an account from being removed: what the runner's page lists and opens. */
 export interface RunnerAccountRemoveSession {
   id: string;
@@ -3750,6 +3862,9 @@ export interface RemoteSubagentClaim {
   parentPermissionMode: string | null;
   /** The earlier run of this runner whose conversation this one continues, or null for a new conversation. */
   resumeOf: string | null;
+  /** The target machine's own logins not the requester's, cf. ClaimedSession.noMachineLogin and noMachineSetup. */
+  noMachineLogin?: boolean;
+  noMachineSetup?: boolean;
 }
 
 /** One child event the target runner relays (§10.3), numbered by the run from 1. */
@@ -4294,6 +4409,14 @@ export interface ClaimedSession {
    *  SubAgents are (docs/subagent-workflow-design.md §9 D2). Injected as ORBIT_WORKFLOWS=off so `orbit mcp` leaves out
    *  the `workflow` tool; `delegate` is not affected. Absent means on. */
   workflowsDisabled?: boolean;
+  /** Present, and true, only when whoever asked for this session may not use the engine logins of the machine itself:
+   *  they are their team's, or those of a member whose own runner is open to the team (docs/team-design.md §6.2). The
+   *  runner then writes the session's commit messages and the summary of an earlier conversation without a model, and an
+   *  engine it starts on a key beside such a login starts so that nothing is sent with it. */
+  noMachineLogin?: boolean;
+  /** Present, and true, only beside `noMachineLogin` on a member's own runner, where what OpenCode is set up with is
+   *  that member's too: its sessions keep their data in a folder of Orbit's, which holds no sign-in. */
+  noMachineSetup?: boolean;
   /** Present, and true, only for the session of a scheduled task's run (`Session.scheduleRunId`, docs/scheduled-
    *  tasks-design.md §7.1). Injected as ORBIT_SCHEDULE_RUN=1 so `orbit mcp` lists schedule_run_report. */
   scheduleRun?: boolean;
@@ -4352,9 +4475,27 @@ export interface RunEventBatch {
  *  tells it apart from a `DENIED` somebody actually chose. */
 export type ApprovalStatus = 'PENDING' | 'ALLOWED' | 'DENIED' | 'ABANDONED';
 
+/**
+ * Whose answer something waits for in a team (docs/team-design.md §5): one member's, or any admin's where it is about the
+ * team's own resources. Sent in a team only: in a personal account every answer is its one person's.
+ */
+export interface Decider {
+  /** The member who answers. Null where an admin does, and where nobody is in charge of the work any more. */
+  userId: string | null;
+  admins: boolean;
+  /** Whether the reader is one who may answer. */
+  you: boolean;
+}
+
 /** A tool-permission request awaiting a human allow/deny (from claude's
  *  --permission-prompt-tool, served by the orbit MCP server). */
 export interface ApprovalInfo {
+  /** Whose answer this card waits for. Only on a pending card, and only in a team. */
+  decider?: Decider;
+  /** The conversation it was asked in, null for one the reader does not see, and the member who asks. Only in the list
+   *  of what waits on the reader (`GET /account/approvals`). */
+  sessionTitle?: string | null;
+  requestedById?: string | null;
   /** Live destination for a settled project spin-off card. */
   createdProject?: { id: string; coordinatorSessionId: string | null };
   answeredBy?: 'COORDINATOR' | null;
@@ -4857,6 +4998,9 @@ export interface ReclaimSession {
   previewEnabled?: boolean;
   /** Workflows not on for the session's Agent, cf. ClaimedSession.workflowsDisabled. */
   workflowsDisabled?: boolean;
+  /** The machine's own logins not the requester's, cf. ClaimedSession.noMachineLogin and noMachineSetup. */
+  noMachineLogin?: boolean;
+  noMachineSetup?: boolean;
   /** A scheduled task's run, cf. ClaimedSession.scheduleRun. */
   scheduleRun?: boolean;
   /** Isolated Agent-First Landing role, cf. ClaimedSession.openedBy. */

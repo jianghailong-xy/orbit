@@ -305,6 +305,19 @@ test('moving a session to another workspace: the panel, the move, its refusals a
   const row = async (id: string): Promise<Json> =>
     (await sql.query('SELECT * FROM session WHERE id = $1::uuid', [id])).rows[0];
 
+  /** A sandbox whose preview wants the files of `sessionId` (managed-runners/kept-mount.ts), and what it remembers of it. */
+  const keeping = async (sessionId: string): Promise<string> => (await db.managedSandbox.create({
+    data: {
+      accountId: ownerId, runsForSessionId: sessionId, deploymentId: `move-${RUN}`, imageRef: 'debian:13', cpu: 500, memoryMiB: 1024, diskGiB: 8, pvcName: `sandbox-${randomUUID()}`,
+      state: 'STOPPED', keptMountSessionId: sessionId, keptMountId: 'a'.repeat(32), keptMountState: 'WAITING', keptMountSince: new Date(),
+    },
+  })).id;
+  const kept = async (sandboxId: string) => {
+    const s = await db.managedSandbox.findUniqueOrThrow({ where: { id: sandboxId } });
+    return [s.keptMountSessionId, s.keptMountId, s.keptMountState, s.keptMountSince, s.keptMountReason];
+  };
+  const FORGOTTEN = [null, null, null, null, null];
+
   /** What the service announced, oldest first. The hub itself is stream-for-user.spec's subject. */
   const published: string[] = [];
   const announced = (): string[] => published.splice(0);
@@ -511,6 +524,7 @@ test('moving a session to another workspace: the panel, the move, its refusals a
       folderId: here, claudeAccount: SLOT, claudeAccountPinned: true, codexAccount: 'default', codexAccountPinned: true,
     });
     const before = await row(id);
+    const [sandbox, bystander] = [await keeping(id), await keeping(await conversation('Stays'))];
     // Its own runner keeps its checkout: the session is still wikova's.
     assert.deepEqual(await removable(runners.wikova, [id]), []);
 
@@ -520,6 +534,8 @@ test('moving a session to another workspace: the panel, the move, its refusals a
     assert.equal(after.workspace_id, ws.site);
     assert.equal(after.folder_id, null, 'no folder named: none');
     assert.equal(after.assigned_runner_id, runners.macMini);
+    assert.deepEqual(await kept(sandbox), FORGOTTEN, "its preview's files are not here any more");
+    assert.equal((await kept(bystander))[2], 'WAITING', "another session's are where they were");
     assert.equal(after.branch, before.branch);
     for (const column of OLD_CHECKOUT) assert.equal(after[column], null, `${column} still describes the old checkout`);
     // An account id names a slot on one machine: cleared, to follow the new workspace.
@@ -1162,6 +1178,7 @@ test('moving a session to another workspace: the panel, the move, its refusals a
     }
 
     const old = await row(idle);
+    const idleSandbox = await keeping(idle);
     const pending = move(idle, body);
     const moveSyncId = await waitFor(idle, 'release');
     assert.equal((await row(idle)).end_reason, 'moved');
@@ -1181,6 +1198,7 @@ test('moving a session to another workspace: the panel, the move, its refusals a
       assert.deepEqual(await sessionMoveHeartbeat(prisma, runners.macMini, leaseOwner, [{ ...result, ...stale }], false), fetch);
     }
     assert.equal((await row(idle)).assigned_runner_id, runners.wikova);
+    assert.equal((await kept(idleSandbox))[2], 'WAITING', 'not moved yet');
     announced();
     assert.deepEqual(await sessionMoveHeartbeat(prisma, runners.macMini, leaseOwner, [result], false), []);
     const done = await pending;
@@ -1188,6 +1206,7 @@ test('moving a session to another workspace: the panel, the move, its refusals a
     const after = await row(idle);
     assert.equal(after.assigned_runner_id, runners.macMini);
     assert.equal(after.workspace_machine_id, target.id);
+    assert.deepEqual(await kept(idleSandbox), FORGOTTEN, 'a switch of machine forgets them too');
     assert.equal(after.folder_id, here);
     assert.equal(after.branch, old.branch);
     assert.equal(after.move_sync_ref, tip.moveSyncRef);

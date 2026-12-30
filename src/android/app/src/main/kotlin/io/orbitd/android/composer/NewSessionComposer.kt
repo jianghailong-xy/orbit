@@ -31,6 +31,7 @@ import io.orbitd.android.core.i18n.generated.Common
 import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.realtime.*
+import io.orbitd.android.core.teams.WorkVisibility
 import io.orbitd.android.directory.DirectoryData
 import io.orbitd.android.directory.DirectoryWorkspace
 import io.orbitd.android.directory.Folder
@@ -46,6 +47,7 @@ import io.orbitd.android.management.rememberResumed
 import io.orbitd.android.navigation.*
 import io.orbitd.android.projects.CoordinatorDraft
 import io.orbitd.android.projects.ProjectApi
+import io.orbitd.android.teams.NewSessionAudience
 import io.orbitd.android.ui.dismissKeyboardOnTap
 import io.orbitd.android.ui.rememberDismissKeyboard
 import kotlinx.coroutines.CancellationException
@@ -215,6 +217,9 @@ fun NewSessionComposer(
                                 model.pickMachine(machine?.runnerId)
                             }
                         }
+                        // A coordinator is seen by whoever sees its project.
+                        if (coordinatorFor == null) NewSessionAudience(WorkVisibility.of(state.draft.resumeConfig.text("visibility")), choosable,
+                            Modifier.padding(top = 14.dp), model::pickVisibility)
                     }
                     if (choosingEngine) EngineChoices(model, state, effective, handle.account.server, openRunner) { choosingEngine = false }
                 }
@@ -259,7 +264,7 @@ private fun CoordinatorIntentBanner(project: String?, keep: () -> Unit) {
         .padding(start = 12.dp, top = 8.dp, bottom = 8.dp).testTag("coordinator-intent"),
         verticalAlignment = Alignment.CenterVertically) {
         Text(buildAnnotatedString {
-            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { 
+            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
                 append("◧ " + l10n.t(Sessions.consoleNewCoordinatorFor, mapOf("project" to (project ?: l10n.t(Sessions.consoleThisProject)))))
             }
             withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) { append(" — " + l10n.t(Sessions.consoleNewCoordinatorDetail)) }

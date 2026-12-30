@@ -1,5 +1,5 @@
 {
-  "metadataVerifiedOn": "2026-12-28",
+  "metadataVerifiedOn": "2026-12-30",
   "supportedPlatforms": [
     "linux/amd64",
     "linux/arm64"
@@ -10,7 +10,7 @@
   "debianSnapshot": "20260928T000000Z",
   "codexPackage": "@openai/codex@0.180.0",
   "claudeCodePackage": "@anthropic-ai/claude-code@2.1.358",
-  "openCodePackage": "@opencode/cli-linux-x64-baseline@2.6.7 (amd64), @opencode/cli-linux-arm64@2.6.7 (arm64)",
+  "openCodePackage": "@opencode/cli-linux-x64-baseline@2.7.0 (amd64), @opencode/cli-linux-arm64@2.7.0 (arm64)",
   "kimiCode": {
     "version": "2.11.1",
     "sha256": {
@@ -19,10 +19,10 @@
     }
   },
   "antigravityCli": {
-    "version": "1.6.4",
+    "version": "1.6.5",
     "sha512": {
-      "linux/amd64": "ec5844c3130cd78b9ccdb10ec9bf6f6ec960933b4cc3efe7c23c6a80b4635591d2a4b3cc9d8e25c5afe0b60adddca3452cbea67112bade42f09240ad5e1d3272",
-      "linux/arm64": "4ccca64dd7eb8aafcc0513350f4d7f3b46c71c2a71751eca329a0c492b4c59fe627d9e741786dcba0fb02c70143747392eb1380573ce0629690868afee409265"
+      "linux/amd64": "3b9749fb83e1b10b22aa168449467d417b216a1dac595d574453f86c7f8022c46004381f9d5bf8898b44dd5bbc6cbacc9abc3c4b338dbcafb02f4962f36bb1f8",
+      "linux/arm64": "e9133262ff02b247489eca683d912334033875cc86e59300fcaa237b84696d7b66de345a69abdec01fa15a7fd4876abbd4d87347f06a8128ff891e89c664984e"
     }
   },
   "cursorCli": {
@@ -63,7 +63,7 @@
     "debian": "https://snapshot.debian.org/archive/debian/20260928T000000Z/dists/trixie/Release",
     "debianSecurity": "https://snapshot.debian.org/archive/debian-security/20260928T000000Z/dists/trixie-security/Release",
     "playwrightMcp": "https://registry.npmjs.org/@playwright/mcp/0.0.85",
-    "openCode": "https://registry.npmjs.org/@opencode/cli/2.6.7",
+    "openCode": "https://registry.npmjs.org/@opencode/cli/2.7.0",
     "kimiCode": "https://code.kimi.com/kimi-code/binaries/2.11.1/manifest.json",
     "antigravityCli": "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json",
     "cursorCli": "https://downloads.cursor.com/lab/2026.10.14-941492e/linux/x64/agent-cli-package.tar.gz"

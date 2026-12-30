@@ -23,6 +23,7 @@ import {
   VideoCameraOutlined,
 } from '@ant-design/icons';
 import { DriveChatHost, type DriveAgents } from '../components/drive/DriveChatHost';
+import { PageAccountChip } from '../components/accounts/AccountMark';
 import { setTitleDragImage } from '../components/SessionListRow';
 import { DriveWriterName } from '../components/drive/DriveWriterName';
 import { DriveMoveDialog } from '../components/drive/DriveMoveDialog';
@@ -883,6 +884,7 @@ function DriveBrowser() {
               </>
             )}
           </h1>
+          <PageAccountChip />
           <DriveStoragePill />
           <div className="files-head-actions">
             <Input

@@ -487,7 +487,7 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
       return { accountId, sessionId, id };
     };
     const listed = async (s: { accountId: string; sessionId: string; id: string }) =>
-      (await control.list(owner(s.accountId), s.sessionId)).find((row) => row.id === s.id);
+      (await control.list(owner(s.accountId), s.accountId, s.sessionId)).find((row) => row.id === s.id);
 
     for (const [how, ending] of [...Object.entries(PREVIEW_OUTLIVES), ['a session still open', null] as const]) {
       const s = await asleep('live', ending);
@@ -548,6 +548,29 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
         await w.lifecycle.stop(s.accountId, s.id, 'OWNER');
         await w.drive(s.id, 'STOPPED');
       }
+    }
+
+    // In a team the kept session is one member's, and the run is counted to the member who asked for the wake.
+    const [teamId, theirs, waker] = [randomUUID(), await w.account(), await w.account()];
+    await db.account.create({
+      data: { id: teamId, kind: 'TEAM', plan: 'TEAM', name: 'Team', slug: teamId, members: { create: [theirs, waker].map((userId) => ({ userId, role: 'MEMBER' as const })) } },
+    });
+    const sessionId = await parkedSandboxSession(db, teamId, undefined, theirs);
+    await db.session.update({ where: { id: sessionId }, data: { requestedById: theirs, responsibleId: theirs } });
+    const { id } = await w.running(teamId, sessionId);
+    await previewRoute(db, id);
+    const wakes: Array<[string, () => Promise<unknown>, string]> = [
+      ['by another member', () => control.wake({ ...owner(teamId), actorId: waker }, id, {}), waker],
+      ['naming nobody, it stays with whom the last run was counted to', () => w.lifecycle.wake({ accountId: teamId, sandboxId: id, runsForSessionId: null }), waker],
+    ];
+    for (const [how, wake, person] of wakes) {
+      await w.lifecycle.stop(teamId, id, 'OWNER');
+      await w.drive(id, 'STOPPED');
+      w.later(MINUTE);
+      await wake();
+      await w.drive(id, 'RUNNING');
+      const run = await db.managedSandboxRun.findFirstOrThrow({ where: { sandboxId: id }, orderBy: { startedAt: 'desc' } });
+      assert.deepEqual([(await w.row(id)).runsForSessionId, run.actorId], [sessionId, person], how);
     }
   });
 

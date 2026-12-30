@@ -60,6 +60,7 @@ function serviceOn(current: {
       findUniqueOrThrow: async () => ({
         id: ID,
         ownerId: OWNER,
+        owner: { user: { preferences: {} } },
         status: RunStatus.RUNNING,
         provider: 'claude',
         providerBuiltin: true,

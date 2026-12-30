@@ -34,8 +34,9 @@ vi.mock('../api', async (importOriginal) => {
   };
 });
 // jsdom has no IndexedDB, and a cached transcript would seed the window instead of the stub.
-// A short wait for the server's answer, so the Stop timeout case runs in real time.
-const answerLimit = vi.hoisted(() => ({ ms: 60 }));
+// How long the server has to answer: the app's own limit, but in the Stop timeout case, which sets a short one to run
+// in real time. A short limit anywhere else re-arms Stop between two presses on a loaded host.
+const answerLimit = vi.hoisted((): { ms?: number } => ({}));
 vi.mock('../lib/pendingSend', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/pendingSend')>();
   return { ...actual, answerDeadline: () => actual.answerDeadline(answerLimit.ms) };
@@ -125,6 +126,7 @@ const click = async (el: Element): Promise<void> => {
 };
 
 beforeEach(() => {
+  answerLimit.ms = undefined;
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
   vi.stubGlobal('EventSource', FakeEventSource);
@@ -382,6 +384,7 @@ describe('Stop in the composer', { timeout: 60_000 }, () => {
     const { clearToasts } = await import('../lib/toastStore');
     const { STOP_NOT_ANSWERED } = await import('../lib/pendingSend');
     session = { ...parkedAndIdle(), engineTurnActive: true };
+    answerLimit.ms = 60;
     unanswered('/interrupt');
     await mountSession();
     const toasts = document.createElement('div');
@@ -408,7 +411,6 @@ describe('Stop in the composer', { timeout: 60_000 }, () => {
     const { ToastViewport } = await import('./ToastViewport');
     const { clearToasts } = await import('../lib/toastStore');
     session = { ...parkedAndIdle(), engineTurnActive: true };
-    answerLimit.ms = 5_000;
     const base = fetchMock.getMockImplementation()!;
     let refused = false;
     fetchMock.mockImplementation(async (url: string) => {
@@ -441,7 +443,6 @@ describe('Stop in the composer', { timeout: 60_000 }, () => {
       expect(document.body.textContent).not.toContain('the next turn is already starting');
       expect((stop() as HTMLButtonElement).disabled, 'then waits on the engine as any Stop does').toBe(true);
     } finally {
-      answerLimit.ms = 60;
       await act(async () => clearToasts());
       await act(async () => toastRoot.unmount());
       toasts.remove();
