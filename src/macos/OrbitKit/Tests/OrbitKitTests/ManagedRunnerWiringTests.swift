@@ -147,7 +147,9 @@ final class ManagedRunnerWiringTests: XCTestCase {
         XCTAssertFalse(view.contains("ManagedWelcomeCard"))
         XCTAssertFalse(view.contains("blocksNewSession"))
         XCTAssertTrue(view.contains("ProviderMark(provider: currentEngine.slug"))
-        XCTAssertTrue(view.contains("if let managed = draft.managed, managed.showsBanner {"))
+        XCTAssertTrue(view.contains("if let managed = draft.managed, managed.showsBanner,"))
+        XCTAssertTrue(view.contains("!(draft.orbitStart != nil && managed.display.kind == .modelUnavailable)"),
+                      "hidden only where Orbit's own model can start it")
     }
 
     func testManagedSetupUsesTheSharedNoticeAndSkipsProbes() throws {
