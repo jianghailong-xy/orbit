@@ -36,6 +36,11 @@ a.user-feedback-work:hover { background: var(--bg-hover); color: var(--text-1); 
 .user-feedback-standing[data-tone='amber'] { color: var(--warning); }
 .user-feedback-standing[data-tone='green'] { color: var(--success); }
 .user-feedback-standing[data-tone='red'] { color: var(--error); }
+.user-feedback-update { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 12px; padding: 1px 0 1px 11px; border-left: 2px solid var(--border); line-height: 1.5; }
+.user-feedback-update > div { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.user-feedback-update small { display: block; margin-top: 3px; color: var(--text-3); font-size: 12px; white-space: normal; }
+.user-feedback-delete { flex: none; padding: 3px; border: 0; border-radius: 5px; background: none; color: var(--text-3); font-size: 12px; cursor: pointer; }
+.user-feedback-delete:hover { background: var(--bg-hover); color: var(--error); }
 .user-feedback-statuses.orbit-radio-group { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-bottom: 12px; }
 .user-feedback-statuses.orbit-radio-group[data-variant] > .orbit-choice { margin: 0; padding: 6px 10px; border: 1px solid var(--border); border-radius: 7px; }
 .user-feedback-statuses.orbit-radio-group[data-variant] > .orbit-choice:has([data-checked]) { border-color: var(--brand); background: var(--brand-tint); color: var(--brand); font-weight: 600; }

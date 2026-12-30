@@ -497,7 +497,7 @@ describe('the Send feedback card (guide-in-ask boards 08 and 09)', () => {
   let card = 0;
   beforeEach(() => {
     DRAFT = {
-      id: `f-${++card}`, state: 'offered', feedback: 'bug', title: 'Merge spins', report: 'What happened\nIt spins', attachmentIds: [], receivable: true, sentAt: null, answer: null,
+      id: `f-${++card}`, state: 'offered', feedback: 'bug', title: 'Merge spins', report: 'What happened\nIt spins', attachmentIds: [], receivable: true, sentAt: null, status: null, updates: [],
     };
     SEND = `/api/help/ask/s-ask/feedback/${DRAFT.id}`;
   });
@@ -527,7 +527,7 @@ describe('the Send feedback card (guide-in-ask boards 08 and 09)', () => {
     offered(DRAFT);
     doors = (url) => {
       if (url !== SEND) return null;
-      conversation = { ...conversation, feedback: [{ ...DRAFT, state: 'sent', feedback: 'request', title: 'Merge never ends', sentAt: AT }] };
+      conversation = { ...conversation, feedback: [{ ...DRAFT, state: 'sent', feedback: 'request', title: 'Merge never ends', sentAt: AT, status: 'new' }] };
       return [200, conversation];
     };
     await mount('/', { askSession: 's-ask' });
@@ -593,11 +593,24 @@ describe('the Send feedback card (guide-in-ask boards 08 and 09)', () => {
     expect((posts[0].body as { attachmentIds: string[] }).attachmentIds).toEqual(['img-2']);
   });
 
-  it('shows what an admin answered', async () => {
-    offered({ ...DRAFT, state: 'sent', sentAt: AT, answer: { status: 'planned', note: 'In the next update.', by: 'Alex Li', at: AT } });
+  it('keeps every update, marks where the unread ones start, and says once that they were read', async () => {
+    offered({ ...DRAFT, state: 'sent', sentAt: AT, status: 'resolved', updates: [
+      { id: 'u-1', note: 'In the next update.', status: 'planned', by: 'Alex Li', agent: false, at: AT, read: true },
+      { id: 'u-2', note: 'Found the cause.', status: null, by: 'Alex Li', agent: true, at: AT, read: false },
+      { id: 'u-3', note: null, status: 'resolved', by: 'Alex Li', agent: true, at: AT, read: false },
+    ] });
+    doors = (url) => {
+      if (!url.endsWith('/read')) return null;
+      conversation = { ...conversation, feedback: conversation.feedback!.map((sent) => ({ ...sent, updates: sent.updates.map((update) => ({ ...update, read: true })) })) };
+      return [200, {}];
+    };
     await mount('/', { askSession: 's-ask' });
-    for (const words of ['Your feedback', 'Planned', 'In the next update.', 'Alex Li']) expect(feedback()!.textContent).toContain(words);
+    for (const words of ['Your feedback', 'Resolved', 'In the next update.', 'Found the cause.', "Alex Li's agent", 'marked Resolved']) expect(feedback()!.textContent).toContain(words);
     expect(feedback()!.textContent).not.toContain('Sent to the admins');
+    expect(posts.map((post) => post.url)).toEqual([`${SEND}/updates/u-3/read`]);
+    // Read, New stays where the person is reading.
+    expect(feedback()!.querySelectorAll('.guide-feedback-new')).toHaveLength(1);
+    expect(feedback()!.querySelector('.guide-feedback-new')!.nextElementSibling!.textContent).toContain('Found the cause.');
   });
 
   it('cannot be sent where nobody can receive it', async () => {

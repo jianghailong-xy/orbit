@@ -92,7 +92,7 @@ const isOpenList = (queryKey: readonly unknown[]): boolean =>
 
 /** Every entity a control-plane event can move, as the query declarations name them. Used by the
  *  reconnect's sweep, which has to reach all of them at once. */
-const ENTITIES = ['task', 'session', 'project', 'workspace', 'checkout', 'tag', 'folder', 'provider', 'watch', 'wiki', 'ownerRequest', 'scheduleCard'] as const;
+const ENTITIES = ['task', 'session', 'project', 'workspace', 'checkout', 'tag', 'folder', 'provider', 'watch', 'wiki', 'ownerRequest', 'scheduleCard', 'feedback'] as const;
 
 /**
  * Whether a cached query says, in `meta.entities`, that it derives from one of `entities`. Every
@@ -801,6 +801,8 @@ export function ControlPlaneProvider({ children }: { children: ReactNode }) {
       if (type === 'owner_requests.changed') return ['ownerRequest'];
       // Some sessions' schedule cards moved (`hints=schedule_cards`); which sessions is `pendingCards`.
       if (type === 'schedule_cards.changed') return ['scheduleCard'];
+      // A report this person sent, or wrote an update on: the assistant's red dot and the open report.
+      if (type === 'feedback.updates_changed') return ['feedback'];
       // A session's state, its approvals, and a background job of its ending, which moves its row's
       // job mark and its workspace's tally.
       if (type.startsWith('session.') || type.startsWith('approval.') || type === 'background.task') {

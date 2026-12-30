@@ -17,6 +17,17 @@
   font-size: 12px;
   font-weight: 400;
 }
+.guide-history-button { position: relative; }
+.guide-unread-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--error); }
+.guide-history-button .guide-unread-dot { position: absolute; top: 3px; right: 2px; box-shadow: 0 0 0 2px var(--bg-base); }
+/* The updates nobody has read yet, above the conversation (board 11 part 1). */
+.guide-unread { flex: none; display: flex; flex-direction: column; gap: 8px; max-height: 40%; padding: 12px 16px 0; overflow-y: auto; }
+.guide-unread-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--guide-border); border-radius: 10px; background: var(--brand-tint); color: var(--text-1); font: inherit; text-align: left; cursor: pointer; }
+.guide-unread-row > .guide-unread-dot { margin-top: 6px; }
+.guide-unread-row > .anticon { margin-top: 5px; color: var(--text-3); font-size: 11px; }
+.guide-unread-words { flex: 1; min-width: 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.guide-unread-words b { display: block; font-weight: 600; }
+.guide-unread-words span { display: -webkit-box; overflow: hidden; color: var(--text-2); font-size: 12.5px; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .guide-history-list {
   margin-top: 0;
 }

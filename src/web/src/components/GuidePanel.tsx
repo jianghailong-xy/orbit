@@ -1,7 +1,8 @@
-import { guideObjectLabel } from '@orbit/shared';
+import { guideObjectLabel, type FeedbackUnread } from '@orbit/shared';
 import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { RightOutlined } from '@ant-design/icons';
 import { HeaderBackIcon, HeaderCloseIcon, HeaderHistoryIcon, HeaderNewIcon } from './SessionHeaderIcons';
 import { SidePanel } from './ui/SidePanel';
 import { PANEL_BREAKPOINT, useSideFit } from '../lib/panelLayout';
@@ -11,7 +12,9 @@ import { useLocale } from '../lib/locale';
 import { useGuide } from '../lib/guide';
 import { useGuideAvailable } from '../lib/guideSwitch';
 import { useHelpDrawer } from '../lib/helpDrawer';
-import { HELP_ASK_QUESTION_CHARS, helpAskListQuery } from '../lib/help/helpAsk';
+import { feedbackUnreadCount, feedbackUnreadQuery, HELP_ASK_QUESTION_CHARS, helpAskListQuery } from '../lib/help/helpAsk';
+import { FEEDBACK_STATUS_KEY } from './help/FeedbackParts';
+import { showGuideFeedback } from './help/GuideFeedback';
 import { AskConversation, NewAsk, isCoarsePointer, type ComposerAutoFocus } from './help/HelpAsk';
 import type { ComposerImage } from './WorkspaceView';
 import { QuestionRow } from '../pages/help/HelpQuestionsPage';
@@ -46,6 +49,9 @@ function OpenGuidePanel() {
   const { top, below, back } = useRightSlot();
   const host = top?.host;
   const failure = guide.failure;
+  const unread = useQuery(feedbackUnreadQuery()).data;
+  const unreadCount = feedbackUnreadCount(unread);
+  const historyLabel = unreadCount > 0 ? t('common.guideHistoryUnread', { count: unreadCount }) : t('common.guideHistory');
   const draftKey = guide.askSession ? `ask:${guide.askSession}` : `new:${guide.draft}`;
   const initialText = guide.askSession ? '' : (guide.query ?? '').slice(0, HELP_ASK_QUESTION_CHARS);
   const [drafts, setDrafts] = useState<Record<string, GuideAskDraft>>({});
@@ -146,15 +152,16 @@ function OpenGuidePanel() {
             <HeaderNewIcon />
           </button>
         </Tooltip>
-        <Tooltip content={t('common.guideHistory')}>
+        <Tooltip content={historyLabel}>
           <button
             type="button"
-            className="help-drawer-icon"
-            aria-label={t('common.guideHistory')}
+            className="help-drawer-icon guide-history-button"
+            aria-label={historyLabel}
             aria-pressed={guide.history}
             onClick={() => guide.showHistory(!guide.history)}
           >
             <HeaderHistoryIcon />
+            {unreadCount > 0 && <span className="guide-unread-dot" aria-hidden />}
           </button>
         </Tooltip>
         <Tooltip content={t('common.close')}>
@@ -163,9 +170,18 @@ function OpenGuidePanel() {
           </button>
         </Tooltip>
       </header>
+      {!guide.history && unread && unread.reports.length > 0 && (
+        <UnreadReports
+          reports={unread.reports}
+          onOpen={({ askId, feedbackId }) => {
+            if (guide.askSession !== askId) guide.setGuideSession(askId);
+            showGuideFeedback(feedbackId);
+          }}
+        />
+      )}
       <div className="help-drawer-body">
         {guide.history ? (
-          <GuideHistory onPick={(id) => { panelOwnsFocusRef.current = true; guide.setGuideSession(id); }} />
+          <GuideHistory unread={unread?.reports ?? []} onPick={(id) => { panelOwnsFocusRef.current = true; guide.setGuideSession(id); }} />
         ) : guide.askSession ? (
           // ＋ in the header starts a new one, so the conversation needs no way back of its own.
           <AskConversation
@@ -232,8 +248,31 @@ function emptyGuideAskDraft(text: string): GuideAskDraft {
   return { text, images: [], chipRemoved: false, selectionStart: text.length, selectionEnd: text.length, selectionDirection: 'none', sending: false };
 }
 
+/** The reports with updates the person has not read (board 11 part 1), above whatever the panel shows. */
+function UnreadReports({ reports, onOpen }: { reports: FeedbackUnread[]; onOpen: (report: FeedbackUnread) => void }) {
+  const { t } = useLocale();
+  return (
+    <div className="guide-unread">
+      {reports.map((report) => (
+        <button key={report.feedbackId} type="button" className="guide-unread-row" onClick={() => onOpen(report)}>
+          <span className="guide-unread-dot" aria-hidden />
+          <span className="guide-unread-words">
+            <b>
+              {report.status
+                ? t('common.feedbackUnreadStatus', { status: t(FEEDBACK_STATUS_KEY[report.status]), title: report.title })
+                : t('common.feedbackUnreadUpdate', { title: report.title })}
+            </b>
+            {report.note && <span>{report.note}</span>}
+          </span>
+          <RightOutlined aria-hidden />
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** ◷ past conversations (board 04 ④ ①): the account's earlier ones, newest first; one picked continues in the panel. */
-function GuideHistory({ onPick }: { onPick: (askId: string) => void }) {
+function GuideHistory({ unread, onPick }: { unread: FeedbackUnread[]; onPick: (askId: string) => void }) {
   const { t } = useLocale();
   const list = useQuery(helpAskListQuery());
   const rows = list.data?.questions ?? [];
@@ -246,7 +285,7 @@ function GuideHistory({ onPick }: { onPick: (askId: string) => void }) {
       ) : (
         <div className="help-questions-list guide-history-list">
           {rows.map((row) => (
-            <QuestionRow key={row.id} row={row} onOpen={() => onPick(row.id)} />
+            <QuestionRow key={row.id} row={row} unread={unread.some((report) => report.askId === row.id)} onOpen={() => onPick(row.id)} />
           ))}
         </div>
       )}

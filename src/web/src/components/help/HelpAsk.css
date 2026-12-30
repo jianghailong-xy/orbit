@@ -225,6 +225,10 @@
 .guide-feedback-sends label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .guide-feedback-sends input { margin: 0; accent-color: var(--brand); }
 .guide-feedback-to { color: var(--text-1); font-size: 13px; font-weight: 600; }
+.guide-feedback-update { padding: 1px 0 1px 10px; border-left: 2px solid var(--border-subtle); color: var(--text-1); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.guide-feedback-update[data-fresh] { border-color: var(--brand); }
+.guide-feedback-new { display: flex; align-items: center; gap: 8px; color: var(--error); font-size: 12px; }
+.guide-feedback-new::after { content: ''; flex: 1; height: 1px; background: var(--error); opacity: 0.35; }
 .guide-feedback-error { padding: 8px 10px; border-radius: 8px; background: var(--warning-bg); color: var(--warning); font-size: 12px; line-height: 1.4; }
 .guide-feedback .guide-card-head, .guide-feedback .guide-card-foot { margin: 0 -12px; padding: 8px 12px; }
 .guide-feedback { overflow: hidden; }
@@ -280,6 +284,7 @@
 .help-questions-row:hover { background: var(--bg-hover); }
 .help-questions-sub { color: var(--text-3); font-size: 12px; }
 .help-questions-outcome { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 12px; white-space: nowrap; }
+.help-questions-unread { display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--error); vertical-align: 1px; }
 .help-questions-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
 .help-questions-dot.is-answered { background: #52c41a; }
 .help-questions-dot.is-working { background: var(--brand); }
