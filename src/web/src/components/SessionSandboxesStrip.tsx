@@ -18,7 +18,11 @@ import {
   orderSandboxes,
   osName,
   purposeLine,
+  previewFailureLines,
+  previewProgressLine,
+  previewShowsTryAgain,
   queuedCountLine,
+  sandboxPreviewsNeedFastRefresh,
   SANDBOX_REVEAL_EVENT,
   stateLine,
   timeLine,
@@ -60,9 +64,7 @@ export function useSessionSandboxes(sessionId: string, enabled = true) {
     // between states; never re-poll a 404.
     refetchInterval: (q) => {
       if (q.state.error instanceof ApiError && q.state.error.status === 404) return false;
-      return q.state.data?.some((row) =>
-        (row.state !== 'RUNNING' && !SETTLED.has(row.state)) || row.previews?.some((preview) => preview.state === 'STARTING'))
-        ? 3_000 : 30_000;
+      return sandboxPreviewsNeedFastRefresh(q.state.data) ? 3_000 : 30_000;
     },
   });
 }
@@ -324,10 +326,22 @@ function SandboxPreviewRow({ sandbox, preview }: { sandbox: SandboxView; preview
       client.invalidateQueries({ queryKey: ['sessions'] }),
     ]),
   });
+  const tryAgain = useMutation({
+    mutationFn: () =>
+      exposeSandbox(sandboxId, {
+        port: preview.port,
+        visibility: preview.visibility === 'public' && preview.publicUntil ? 'public' : 'owner',
+      }),
+    onSettled: () => Promise.all([
+      client.invalidateQueries({ queryKey: [QUERY_KEY] }),
+      client.invalidateQueries({ queryKey: ['sessions'] }),
+      client.invalidateQueries({ queryKey: ['share-links'] }),
+    ]),
+  });
   // A sandbox that failed before it ever ran kept nothing to start.
   const stopped = preview.state === 'STOPPED' && (sandbox.state === 'STOPPED' || (sandbox.state === 'FAILED' && !!sandbox.runStartedAt));
-  const progress = preview.state !== 'STARTING' ? null
-    : sandbox.state === 'QUEUED' ? t('settings.sandboxesPreviewStartQueued') : t('settings.sandboxesPreviewStateStarting');
+  const progress = previewProgressLine(sandbox, preview, t);
+  const failureLines = previewFailureLines(preview, t);
   const startError = stopped ? startAgain.error?.message ?? (sandbox.state === 'FAILED' ? failureReason(sandbox) : null) : null;
   const isPublic = preview.visibility === 'public' && preview.publicUntil !== null;
   const chip = isPublic
@@ -343,13 +357,18 @@ function SandboxPreviewRow({ sandbox, preview }: { sandbox: SandboxView; preview
           {sandbox.state === 'QUEUED' ? <ClockCircleOutlined /> : <LoadingOutlined spin />} {progress}
         </span>
       )}
-      {preview.state === 'FAILED' && preview.failure && (
-        <span className="sandbox-preview-failure">{preview.failure}</span>
-      )}
+      {failureLines.map((line) => (
+        <span key={line} className="sandbox-preview-failure">{line}</span>
+      ))}
       <div className="sandbox-preview-actions">
         {stopped && !sandbox.sessionEnded && (
           <button type="button" className="chat-subagent-link" disabled={startAgain.isPending} onClick={() => startAgain.mutate()}>
             {startAgain.isPending ? t('settings.sandboxesPreviewStateStarting') : t('settings.sandboxesPreviewStartAgain')}
+          </button>
+        )}
+        {previewShowsTryAgain(preview) && (
+          <button type="button" className="chat-subagent-link" disabled={tryAgain.isPending} onClick={() => tryAgain.mutate()}>
+            {tryAgain.isPending ? t('settings.sandboxesPreviewStateStarting') : t('settings.sandboxesPreviewTryAgain')}
           </button>
         )}
         <button
@@ -388,6 +407,9 @@ function SandboxPreviewRow({ sandbox, preview }: { sandbox: SandboxView; preview
           {t('settings.sandboxesPreviewRemove')}
         </button>
       </div>
+      {stopped && preview.runnerSleeping && (
+        <div className="sandbox-preview-note">{t('settings.sandboxesPreviewRunnerSleeping')}</div>
+      )}
       {preview.command && (
         <div className="sandbox-preview-note">
           {t('settings.sandboxesPreviewStartCommand')} <code>{preview.command}</code>

@@ -923,6 +923,18 @@ export interface MessageParams {
   "settings.sandboxesPreviewStateStopped": undefined;
   "settings.sandboxesPreviewStartAgain": undefined;
   "settings.sandboxesPreviewStartQueued": undefined;
+  "settings.sandboxesPreviewRunnerSleeping": undefined;
+  "settings.sandboxesPreviewFilesWakingRunner": undefined;
+  "settings.sandboxesPreviewFilesRunnerWaitingCapacity": undefined;
+  "settings.sandboxesPreviewFilesConnecting": undefined;
+  "settings.sandboxesPreviewFilesReconnecting": undefined;
+  "settings.sandboxesPreviewFilesRunnerNoAnswer": undefined;
+  "settings.sandboxesPreviewFilesRunnerNoCapacity": undefined;
+  "settings.sandboxesPreviewFilesCheckoutGone": undefined;
+  "settings.sandboxesPreviewFilesLostTooOften": undefined;
+  "settings.sandboxesPreviewFilesOtherMount": undefined;
+  "settings.sandboxesPreviewFilesAskAgent": undefined;
+  "settings.sandboxesPreviewTryAgain": undefined;
   "settings.sandboxesPreviewStartCommand": undefined;
   "settings.sandboxesPreviewNoCommand": undefined;
   "settings.sandboxesPreviewSessionEnded": undefined;

@@ -32,7 +32,10 @@ import {
   queuedLine,
   queuedPlaceLine,
   runWhen,
+  previewShowsTryAgain,
+  previewStatusLine,
   runningNowLine,
+  sandboxPreviewsNeedFastRefresh,
   SANDBOX_OS,
   sandboxResourceStrip,
   sandboxSizeLine,
@@ -121,7 +124,7 @@ export function SandboxesSettingsPage() {
     queryKey: [QUERY_KEY, 'account', 'active'],
     queryFn: () => listAccountSandboxesPage({ scope: 'active' }),
     // A stop or a wake takes seconds: read again soon while any sandbox is between states.
-    refetchInterval: (q) => (q.state.data?.items.some((row) => !SETTLED.has(row.state)) ? 3_000 : 30_000),
+    refetchInterval: (q) => (sandboxPreviewsNeedFastRefresh(q.state.data?.items) || q.state.data?.items.some((row) => !SETTLED.has(row.state)) ? 3_000 : 30_000),
   });
   const usage = useQuery({ queryKey: [QUERY_KEY, 'usage'], queryFn: sandboxUsage, refetchInterval: 60_000 });
   // The types this server has turned on; none from an apiserver that does not say.
@@ -711,6 +714,12 @@ function ActivePreviewsSection({
     },
     onError: (error: Error) => toast.error(error.message),
   });
+  const tryPreviewAgain = useMutation({
+    mutationFn: ({ sandboxId, port, visibility }: { sandboxId: string; port: number; visibility: 'owner' | 'public' }) =>
+      exposeSandbox(sandboxId, { port, visibility }),
+    onSuccess: () => onRefresh(),
+    onError: (error: Error) => toast.error(error.message),
+  });
 
   return (
     <SettingsSection title={t('settings.sandboxesActivePreviews')}>
@@ -727,14 +736,7 @@ function ActivePreviewsSection({
               : t('settings.sandboxesPreviewOnlyYou');
             const title = purposeLine(row) ?? machineLabel(row, t);
             const canOpen = preview.state !== 'STOPPED' && preview.state !== 'FAILED';
-            const stateLabel =
-              preview.state === 'LIVE'
-                ? t('settings.sandboxesPreviewStateLive')
-                : preview.state === 'STARTING'
-                  ? t('settings.sandboxesPreviewStateStarting')
-                  : preview.state === 'FAILED'
-                    ? (preview.failure ?? t('settings.sandboxesStateFailed'))
-                    : t('settings.sandboxesPreviewStateStopped');
+            const stateLabel = previewStatusLine(row, preview, t);
             return (
               <div key={preview.id} className="settings-row sandbox-account-preview-row" data-preview-id={preview.id}>
                 <div className="settings-row-main">
@@ -779,6 +781,21 @@ function ActivePreviewsSection({
                   >
                     {isPublic ? t('settings.sandboxesPreviewMakePrivate') : t('settings.sandboxesPreviewMakePublic')}
                   </Button>
+                  {previewShowsTryAgain(preview) && (
+                    <Button
+                      size="small"
+                      disabled={!canWork || tryPreviewAgain.isPending}
+                      onClick={() =>
+                        tryPreviewAgain.mutate({
+                          sandboxId: row.id,
+                          port: preview.port,
+                          visibility: isPublic ? 'public' : 'owner',
+                        })
+                      }
+                    >
+                      {t('settings.sandboxesPreviewTryAgain')}
+                    </Button>
+                  )}
                   <Button
                     size="small"
                     danger
