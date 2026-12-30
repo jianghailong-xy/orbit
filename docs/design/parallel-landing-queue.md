@@ -879,6 +879,7 @@ It is an intent on the session, like `merge_after_turn_at`, and `merge_status` i
 
 - With the capability, the runner merges `merge_held_sha`, not the tip of the branch.
 - Without it, the commit is sent as `requiredSourceSha`. If the branch has moved, the runner answers `BRANCH_TIP_MISMATCH`, nothing is merged, and the requester is asked to queue it again (design §8).
+- Either way the operation sent to the runner keeps its commit in `session.merge_pinned_sha`, so a merge that is run again (a missing git identity, a pull request whose target moved) goes in with the same one. If the task has a verified checkpoint, the commit has to be the verified one when the merge is queued.
 - `merged_source_sha` is the merged commit, so a branch with newer commits offers Merge again, as today.
 
 **No target named.** An empty target means the runner's own choice of `main` or `master`. A runner with the capability reports that branch with its worktree report, kept as `session.merge_default_target`. Until it is known, a merge without a target waits whenever any hold is active in the repository. Once it is known, the merge joins that branch's line or goes at once.

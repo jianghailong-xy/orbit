@@ -11250,6 +11250,8 @@ export class SessionsService implements OnModuleDestroy {
       requestedBy?: MergeRequester;
       /** The person who pressed: the landing is theirs to decide, so in a team the one the session answers to. */
       requestedById?: string;
+      /** The commit this merge was first queued with, for one that is run again: see queueMerge. */
+      pinnedSourceSha?: string;
       /** The session asked to merge ITSELF, which it can only do from inside one of its own turns: a
        *  turn that is running is waited out (`mergeAfterTurnAt`) rather than refused, see queueMerge. */
       selfRequest?: boolean;
@@ -11369,6 +11371,8 @@ export class SessionsService implements OnModuleDestroy {
     options: {
       recoveryAction?: MergeRecoveryAction; previewId?: string; requestedBy?: MergeRequester; requestedById?: string | null;
       selfRequest?: boolean;
+      /** The commit to merge rather than the branch's tip (sessions/pinned-merge.ts). Not for a recovery action. */
+      pinnedSourceSha?: string | null;
     },
     also: Pick<Prisma.SessionUncheckedUpdateInput, 'mergeRepairTurnEndedAt'> = {},
   ) {
@@ -11482,6 +11486,12 @@ export class SessionsService implements OnModuleDestroy {
     if (gate.decision !== 'ALLOWED' && gate.decision !== 'ALREADY_LANDED' && options.recoveryAction !== 'sync-local') {
       throw new ConflictException(`${gate.decision}: ${gate.detail}`);
     }
+    // A pinned merge names its commit here, so §7's tip question is answered now rather than by the runner.
+    const pinnedSha = options.recoveryAction ? null : options.pinnedSourceSha ?? null;
+    if (pinnedSha && gate.decision === 'ALLOWED' && gate.checkpointId && gate.sourceSha !== pinnedSha) {
+      throw new ConflictException(
+        `BRANCH_TIP_MISMATCH: this merge is for ${pinnedSha.slice(0, 12)} but the verified checkpoint is ${gate.sourceSha?.slice(0, 12)}`);
+    }
     if (options.recoveryAction === 'confirm-landed') {
       return {
         outcome: { alreadyLanded: await this.confirmLanded(tx, session, recovery!, options.requestedById) },
@@ -11505,6 +11515,8 @@ export class SessionsService implements OnModuleDestroy {
         mergeRequestedBy: options.requestedBy ?? null,
         mergeRequestedById: options.requestedById ?? null,
         mergeOperationId: operationId,
+        // Always written, so a merge that names no commit never inherits an earlier one's.
+        mergePinnedSha: pinnedSha,
         // `[K6]` §7: which checkpoint THIS operation was authorised for, persisted with the
         // operation id it is part of. When the result comes back the server checks the reported
         // commit against this rather than against anything the runner sent — a gate that only
@@ -11707,11 +11719,13 @@ export class SessionsService implements OnModuleDestroy {
         where: { id },
         select: {
           ownerId: true, ...TURN_STATE_SELECT, cancelRequestedAt: true, mergeStatus: true,
-          mergePullRequestId: true, mergeRequestedBy: true, mergeRequestedById: true,
+          mergePullRequestId: true, mergeRequestedBy: true, mergeRequestedById: true, mergePinnedSha: true,
         },
       });
       if (session.mergeStatus !== 'pull_request' || session.mergePullRequestId !== pullRequestId) return 'MOVED_ON' as const;
-      if (SessionsService.mergeWaitsForTurn(session)) {
+      // A merge of one commit has nothing to wait for: the turn's own commits are not part of it, and the merge owed at
+      // the turn's end would take them. On a runner that cannot merge beside a turn, queueMerge refuses it.
+      if (SessionsService.mergeWaitsForTurn(session) && !session.mergePinnedSha) {
         await tx.session.update({ where: { id }, data: { mergeAfterTurnAt: new Date(), mergeAfterTurnTarget: target } });
         return 'AFTER_TURN' as const;
       }
@@ -11719,7 +11733,9 @@ export class SessionsService implements OnModuleDestroy {
         ? session.mergeRequestedBy as MergeRequester
         : undefined;
       try {
-        const queued = await this.queueMerge(tx, session.ownerId, id, target, { requestedBy, requestedById: session.mergeRequestedById });
+        const queued = await this.queueMerge(tx, session.ownerId, id, target, {
+          requestedBy, requestedById: session.mergeRequestedById, pinnedSourceSha: session.mergePinnedSha,
+        });
         queuedOn = queued.queuedOn;
         return queued.operationId ? 'QUEUED' as const : 'MOVED_ON' as const;
       } catch (error) {

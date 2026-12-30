@@ -13,7 +13,7 @@ import { readReleasedLostRuns } from '../sessions/lost-runner-run';
 import { AccountHealthService, makeTrialDue } from '../providers/account-health.service';
 import { type FailureCodeDecision, failureCodeOf, runFailureColumns } from './run-failure-columns';
 import {
-  type AgyHooksTrustCardInput, acceptsBetaUpdates, BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, GUIDE_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_BURST_UNBOUNDED, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1, SESSION_RELEASED_V1 } from '@orbit/shared';
+  type AgyHooksTrustCardInput, acceptsBetaUpdates, BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, GUIDE_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_BURST_UNBOUNDED, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, MERGE_PINNED_COMMIT_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1, SESSION_RELEASED_V1 } from '@orbit/shared';
 import { recordSessionMergePullRequest, storedBypassedRules } from '../projects/pull-request-landing';
 import { OWNER_SECRET_CAPABILITY, OwnerSecretsService } from '../owner-requests/owner-secrets.service';
 import { ConditionsService } from '../conditions/conditions.service';
@@ -70,6 +70,7 @@ import {
 } from '../projects/project-criterion-landing';
 import { TasksService } from '../tasks/tasks.service';
 import { MergeReceiptService } from '../sessions/merge-receipt.service';
+import { mergeFailureMessage, pinnedMergeLeftCommits } from '../sessions/pinned-merge';
 import {
   bgJobActivityAfterReports,
   sameBgJobActivity,
@@ -3058,6 +3059,8 @@ export class RunnerApiController {
                 ...(s.worktreeDirty !== undefined ? { worktreeDirty: s.worktreeDirty } : {}),
                 // Candidate branches for the "Merge to…" dropdown (older runners omit it).
                 ...(s.mergeTargets !== undefined ? { mergeTargets: s.mergeTargets } : {}),
+                // Where a merge with no target would go (older runners omit it).
+                ...(s.defaultMergeTarget !== undefined ? { mergeDefaultTarget: s.defaultMergeTarget } : {}),
                 // Whether the branch already landed in main → bar shows "✓ In main", not a
                 // redundant Merge button (older runners omit it → left untouched).
                 ...(branchMerged !== undefined ? { branchMerged } : {}),
@@ -3196,7 +3199,8 @@ export class RunnerApiController {
         // that is about to be replaced, which is what the staleness backstop then has to
         // clean up minutes later — the successor process claims these instead.
         if (!draining) {
-          mergeRequests = await this.realtime.drainMergeRequests(runner.id, heartbeatLeaseOwner);
+          mergeRequests = await this.realtime.drainMergeRequests(
+            runner.id, heartbeatLeaseOwner, runnerSupportsCapability(capabilities, MERGE_PINNED_COMMIT_CAPABILITY));
           // docs/design/protected-branch-landing.md §4.6: how each Merge reaches a protected target, for a runner that
           // can land one through a pull request. A failure costs only the fallback: the merge goes out as before.
           if (this.pullRequestDoor && mergeRequests.length > 0) {
@@ -9795,6 +9799,7 @@ export class RunnerApiController {
           // Whether the branch already landed in main — the turn-end snapshot an idle session
           // shows, so the bar offers "✓ In main" not a redundant Merge (older runners omit it).
           ...(branchMerged !== undefined ? { branchMerged } : {}),
+          ...(dto.defaultMergeTarget !== undefined ? { mergeDefaultTarget: dto.defaultMergeTarget } : {}),
           // The worktree's actual HEAD branch → flags divergence / offers Adopt (older runners omit).
           ...(dto.worktreeBranch !== undefined ? { worktreeBranch: dto.worktreeBranch } : {}),
           // The branch tip a confirmation review is held to (0370): written when reported.
@@ -12098,6 +12103,7 @@ export class RunnerApiController {
             : {}),
           // Candidate branches for the ended session's "Merge to…" dropdown (older runners omit it).
           ...(dto.mergeTargets !== undefined ? { mergeTargets: dto.mergeTargets } : {}),
+          ...(dto.defaultMergeTarget !== undefined ? { mergeDefaultTarget: dto.defaultMergeTarget } : {}),
           // What the runner MEASURED the checkout to be once finalization was done with it. This
           // used to be an unconditional `false`, on the reasoning that finalizeWorktree had just
           // committed everything — and so, on the runs where staging or committing failed, the
@@ -12483,6 +12489,7 @@ export class RunnerApiController {
         isolationStatus: dto.isolationStatus ?? undefined,
         ...(dto.changedFiles !== undefined ? { changedFiles: dto.changedFiles as unknown as Prisma.InputJsonValue } : {}),
         ...(dto.mergeTargets !== undefined ? { mergeTargets: dto.mergeTargets } : {}),
+        ...(dto.defaultMergeTarget !== undefined ? { mergeDefaultTarget: dto.defaultMergeTarget } : {}),
         ...(dto.worktreeDirty !== undefined ? { worktreeDirty: dto.worktreeDirty } : {}),
       },
     });
@@ -12794,6 +12801,8 @@ export class RunnerApiController {
           mergeRequestedBy: string | null;
           mergeRequestedById: string | null;
           mergeOwnerTokenFor: string | null;
+          mergePinnedSha: string | null;
+          branchSha: string | null;
         }>
       >`
         SELECT ${legacySessionStatusSql('"session"')} AS "status", ${sessionTurnStateSql('"session"')} AS "turnState", "finished_at" AS "finishedAt", "inbox_lease_owner" AS "inboxLeaseOwner",
@@ -12807,7 +12816,9 @@ export class RunnerApiController {
                "merge_recovery" AS "mergeRecovery",
                "merge_requested_by" AS "mergeRequestedBy",
                "merge_requested_by_id" AS "mergeRequestedById",
-               "merge_owner_token_for" AS "mergeOwnerTokenFor"
+               "merge_owner_token_for" AS "mergeOwnerTokenFor",
+               "merge_pinned_sha" AS "mergePinnedSha",
+               "branch_sha" AS "branchSha"
         FROM "session"
         WHERE id = ${sessionId}::uuid AND "assigned_runner_id" = ${runner.id}::uuid
         FOR UPDATE
@@ -12917,6 +12928,7 @@ export class RunnerApiController {
           write: {
             kind: 'MERGE', sessionId, taskId: current.taskId, projectId,
             mergeTarget: current.mergeTarget,
+            ...(current.mergePinnedSha ? { pinnedSourceSha: current.mergePinnedSha } : {}),
             requestedBy: current.mergeRequestedBy === 'USER' || current.mergeRequestedBy === 'AGENT' ? current.mergeRequestedBy : null,
             ...(current.mergeRequestedById ? { requestedById: current.mergeRequestedById } : {}),
           },
@@ -12936,26 +12948,28 @@ export class RunnerApiController {
       // A landing that leaves no recovery standing ends the recovery action with it. LOCAL_SYNC_PENDING is the
       // landing still being finished: it keeps both, for sync-local.
       const recoveryKept = !!recovery && recovery.code !== 'DONE';
+      const failure = mergeFailureMessage(current.mergePinnedSha, dto);
+      const leftCommits = merged && pinnedMergeLeftCommits(current, dto.sourceSha);
       await tx.session.update({
         where: { id: sessionId },
         data: {
           mergeStatus: dto.status,
           mergeRecovery: recoveryKept ? recovery as unknown as Prisma.InputJsonValue : Prisma.DbNull,
           ...(merged && !recoveryKept ? { mergeRecoveryAction: null } : {}),
-          mergeError: merged && recovery?.code !== 'LOCAL_SYNC_PENDING' ? null : (dto.message ?? null),
+          mergeError: merged && recovery?.code !== 'LOCAL_SYNC_PENDING' ? null : failure,
           ...(!['preview', 'sync-local'].includes(current.mergeRecoveryAction ?? '') ? { mergedAt: merged ? new Date() : null } : {}),
           // A successful merge is authoritative even when ancestry/patch-id heuristics cannot
           // recognize its conflict-adapted replay.
           ...(merged
             ? {
-                branchMerged: true,
+                branchMerged: !leftCommits,
                 mergedSourceSha: dto.sourceSha ?? null,
                 // Landing is the session changing for its owner: its row moves (session.listed_at, session-listed-at.ts).
                 listedAt: new Date(),
               }
             : {}),
           // On a successful merge, advance the recorded fork point to the merge tip.
-          ...(merged && dto.mergedSha && current.mergeRecoveryAction !== 'sync-local' ? { baseSha: dto.mergedSha } : {}),
+          ...(merged && dto.mergedSha && !leftCommits && current.mergeRecoveryAction !== 'sync-local' ? { baseSha: dto.mergedSha } : {}),
         },
       });
 
@@ -13009,7 +13023,7 @@ export class RunnerApiController {
           targetShaAfter: merged ? mergedSha : null,
           rebaseBaseSha: sha(dto.rebaseBaseSha),
           conflicts: dto.status === 'conflict' ? (dto.conflicts ?? []) : [],
-          message: dto.message ?? null,
+          message: failure,
           operationId: dto.operationId ?? null,
           // §10.6 O-R3: who pressed Merge, as the door recorded it when it queued this operation.
           requestedBy: current.mergeRequestedBy === 'USER' || current.mergeRequestedBy === 'AGENT'

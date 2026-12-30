@@ -3147,6 +3147,13 @@ model Session {
   // means the default — the runner auto-detects main, else master. Relayed to the runner in
   // the MergeCommand and shown on the merged ✓ chip.
   mergeTarget          String?   @map("merge_target")
+  /// The commit the queued merge puts in, when it was queued with one (migration 2530): the runner merges it and leaves
+  /// later commits on the branch (sessions/pinned-merge.ts). NULL merges the branch's tip. Written by every merge that
+  /// queues, so it always speaks of the operation in `mergeOperationId`.
+  mergePinnedSha       String?   @map("merge_pinned_sha")
+  /// The branch a merge with no `mergeTarget` goes into, as the runner resolves it in this session's repo: main, else
+  /// master (migration 2530). NULL until a runner that declares merge-pinned-commit/v1 has reported it.
+  mergeDefaultTarget   String?   @map("merge_default_target")
   // Candidate merge targets the runner reported for this session's repo (local branches
   // minus Orbit's own orbit/* session branches), populating the dropdown. Refreshed each
   // heartbeat while live and at completion; empty for older runners (dropdown hidden).
