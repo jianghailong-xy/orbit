@@ -322,7 +322,7 @@ test("Orbit's own models as a provider, on real PostgreSQL", { skip: !PG_URL, co
     }
   });
 
-  await t.test('(4) once a person connects a key, a sign-in or a pool, the next session starts there and not on the credit', async () => {
+  await t.test('(4) once a person connects a key or signs in, the next session starts there and not on the credit', async () => {
     const start = async (ownerId: string, at: Machine) =>
       (await sessionRow((await sessions.create(ownerId, { prompt: 'hello', title: 'next', workspaceId: at.workspaceId })).id)).provider;
 
