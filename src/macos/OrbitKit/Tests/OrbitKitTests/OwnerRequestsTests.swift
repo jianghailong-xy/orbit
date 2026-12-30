@@ -399,11 +399,32 @@ final class OwnerRequestsTests: XCTestCase {
         XCTAssertEqual(sent.all.first?.query, "state=declined")
     }
 
+    /// In a team only whoever answered reads "by you"; everybody else reads that member's name (docs/team-design.md §5).
+    func testInATeamTheResolvedLineNamesTheMemberWhoAnswered() {
+        func answered(by person: String?, _ state: OwnerRequestState = .done) -> OwnerRequest {
+            OwnerRequest(id: "x", kind: .confirm, state: state, title: "t", why: "", askedBySessionId: sessionID,
+                         resolvedByUserId: person, createdAt: "2026-11-07T10:00:00Z")
+        }
+        let members = AccountMembers(members: [AccountMember(userId: "me", role: .admin, name: "Hailong"),
+                                               AccountMember(userId: "mei", role: .member, name: "Mei")])
+        func by(_ request: OwnerRequest, _ reader: String, _ known: AccountMembers?) -> String {
+            OwnerRequests.byLine(request, reader: TeamAccounts.Reader(userID: reader, teamName: "Acme", members: known), now: now)
+        }
+        XCTAssertEqual(by(answered(by: "mei"), "mei", members), "by you")
+        XCTAssertEqual(by(answered(by: "mei"), "me", members), "by Mei")
+        XCTAssertEqual(by(answered(by: "gone"), "me", members), "by a former member")
+        XCTAssertEqual(by(answered(by: "mei"), "me", nil), "by another member", "before the members are read")
+        XCTAssertEqual(by(answered(by: nil), "me", members), "by the session that asked")
+        XCTAssertEqual(by(answered(by: "mei", .expired), "me", members), "")
+        XCTAssertEqual(OwnerRequests.byLine(answered(by: "mei"), reader: nil, now: now), "by you", "a person's own account")
+        XCTAssertNil(OwnerRequests.byAnother(answered(by: "mei"), reader: nil))
+    }
+
     func testTheResolvedLineSaysHowWhoAndWhen() {
         let done = secret(state: .done, grant: OwnerRequestSecretGrant(
             state: .active, expiresAt: "2026-11-14T10:58:00Z", deliveredAt: "2026-11-07T10:58:00Z"))
         XCTAssertEqual(OwnerRequests.outcomeLine(done, runner: "HPC"), "Delivered to HPC as DEEPSEEK_API_KEY")
-        XCTAssertEqual(OwnerRequests.byLine(done, now: now).hasPrefix("by you · "), true)
+        XCTAssertEqual(OwnerRequests.byLine(done, reader: nil, now: now).hasPrefix("by you · "), true)
         XCTAssertNotNil(OwnerRequests.resolvedGrant(done))
         XCTAssertTrue(OwnerRequests.grantLine(done.secretGrant!, runner: "HPC", now: now)!.hasPrefix("Key is in · expires "))
 
@@ -419,7 +440,7 @@ final class OwnerRequestsTests: XCTestCase {
         let expired = OwnerRequest(id: "z", kind: .confirm, state: .expired, title: "t", why: "",
                                    askedBySessionId: sessionID, createdAt: "2026-11-07T10:00:00Z")
         XCTAssertEqual(OwnerRequests.outcomeLine(expired, runner: ""), "Expired before anyone answered")
-        XCTAssertEqual(OwnerRequests.byLine(expired, now: now), "")
+        XCTAssertEqual(OwnerRequests.byLine(expired, reader: nil, now: now), "")
         XCTAssertEqual(OwnerRequests.deviceLabel("ios"), "via iPhone")
         let removing = OwnerRequestSecretGrant(state: .removing, expiresAt: "2026-11-14T10:58:00Z",
                                                runnerOnline: false, runnerLastSeenAt: "2026-11-07T09:00:00Z")

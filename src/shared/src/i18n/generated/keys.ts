@@ -3331,6 +3331,9 @@ export interface MessageParams {
   "sessions.ownerRequestMarkedDone": undefined;
   "sessions.ownerRequestPolicyUpdated": undefined;
   "sessions.ownerRequestByYou": undefined;
+  "sessions.ownerRequestByMember": { name: string };
+  "sessions.ownerRequestByAnotherMember": undefined;
+  "sessions.ownerRequestByFormerMember": undefined;
   "sessions.ownerRequestBySession": undefined;
   "sessions.ownerRequestVia": { device: string };
   "sessions.ownerRequestDeviceWeb": undefined;

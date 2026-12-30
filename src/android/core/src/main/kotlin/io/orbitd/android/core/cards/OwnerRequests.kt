@@ -12,6 +12,7 @@ import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.net.HttpMethod
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.core.teams.CardDecider
+import io.orbitd.android.core.teams.TeamAccounts
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -517,16 +518,26 @@ object OwnerRequests {
         }
     }
 
-    fun endedBy(request: OwnerRequest, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? = when {
+    /** "by Mei": the member who ended it, where that is not the reader. [reader] is null in a person's own account, where every answer is
+     * theirs. */
+    fun byAnother(request: OwnerRequest, reader: TeamAccounts.Reader?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? {
+        val id = request.resolvedByUserId
+        if (request.state == "EXPIRED" || id == null || reader == null || reader.isYou(id)) return null
+        val members = reader.members ?: return l10n.t(Sessions.ownerRequestByAnotherMember)
+        return members.member(id)?.let { l10n.t(Sessions.ownerRequestByMember, mapOf("name" to it.shownName)) }
+            ?: l10n.t(Sessions.ownerRequestByFormerMember)
+    }
+
+    fun endedBy(request: OwnerRequest, reader: TeamAccounts.Reader?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? = when {
         request.state == "EXPIRED" -> null
-        request.resolvedByUserId != null -> l10n.t(Sessions.ownerRequestByYou)
+        request.resolvedByUserId != null -> byAnother(request, reader, l10n) ?: l10n.t(Sessions.ownerRequestByYou)
         else -> l10n.t(Sessions.ownerRequestBySession)
     }
 
     /** "by you · 16:00 · via Android" — who, when and from which device. */
-    fun byLine(request: OwnerRequest, now: Instant, zone: ZoneId = ZoneId.systemDefault(),
+    fun byLine(request: OwnerRequest, reader: TeamAccounts.Reader?, now: Instant, zone: ZoneId = ZoneId.systemDefault(),
         l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String =
-        listOfNotNull(endedBy(request, l10n), request.resolvedAt?.let { OwnerReview.receiptTime(it, now, zone) },
+        listOfNotNull(endedBy(request, reader, l10n), request.resolvedAt?.let { OwnerReview.receiptTime(it, now, zone) },
             device(request.resolvedClient, l10n)?.let { l10n.t(Sessions.ownerRequestVia, mapOf("device" to it)) }).joinToString(" · ")
 
     fun device(client: String?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? =
