@@ -207,6 +207,8 @@ const DELIBERATE_STOP_REASONS: ReadonlySet<ManagedSandboxStopReason> = new Set([
   'ACCOUNT_DISABLED',
   'SWITCHED_OFF',
   'TURNED_OFF_IN_SETTINGS',
+  'PLAN_LIMIT',
+  'PLAN_NOT_STARTED',
 ]);
 /** With a run Pod a stop ends. */
 const WITH_RUN_POD: readonly ManagedSandboxState[] = ['RUNNING', 'SEEDING', 'WAKING'];
@@ -295,7 +297,9 @@ export type SandboxEvent = 'RUNNING' | 'FAILED' | 'OUT_OF_MEMORY' | 'NO_CAPACITY
  * ahead; SESSION_ENDED and ACCOUNT_DISABLED leave no one to tell): each is told to the session as a STOPPED event.
  * OUT_OF_MEMORY has its own event and words.
  */
-export const UNREQUESTED_STOPS: readonly ManagedSandboxStopReason[] = ['LOST', 'NETWORK_UNCONFINED', 'SWITCHED_OFF'];
+export const UNREQUESTED_STOPS: readonly ManagedSandboxStopReason[] = [
+  'LOST', 'NETWORK_UNCONFINED', 'SWITCHED_OFF', 'PLAN_LIMIT', 'PLAN_NOT_STARTED',
+];
 
 /** What one queue pass did (§16.3): for the log, and what the specs read. */
 export interface SandboxQueuePass {

@@ -1,5 +1,6 @@
 import { MANAGED_RUNNER_SLEEP_CAPABILITY, type ManagedRunnerSleepRequest, type ManagedRunnerWorkload } from '@orbit/shared';
 
+import { billingEnabled, billingLimitsEnforced } from '../accounts/billing-switch';
 import { heldFilter } from '../common/session-release';
 import type { PrismaService } from '../prisma/prisma.service';
 import { RUNNER_BEATS, runnerLastBeatAt } from '../runners/runner-presence';
@@ -7,6 +8,7 @@ import { turnStateFilter } from '../sessions/session-turn-state';
 import type { ManagedRunnerInstance } from './managed-runner-instance';
 import { readReservation } from './managed-runner-capacity';
 import type { ManagedCeilingSource } from './managed-runner-concurrency';
+import { ownerPlanNotStarted } from './managed-runner-eligibility';
 import { mappingSize } from './managed-runner-size';
 import { ownerUpdateDrain, type ManagedRunnerResizeHold } from './managed-runner-status';
 import { managedRunnerWork } from './managed-runner-work';
@@ -190,7 +192,7 @@ export interface ManagedHeartbeatAnswer {
  * while an acceptance is offered, the runner's recorded work; writes at most that one column.
  */
 export async function managedRunnerHeartbeat(
-  prisma: Pick<PrismaService, 'managedRunner' | '$queryRaw'>,
+  prisma: Pick<PrismaService, 'managedRunner' | 'account' | '$queryRaw'>,
   instance: ManagedRunnerInstance,
   workload: (ManagedRunnerWorkload & { sleepReady?: string }) | null,
   now: Date,
@@ -198,7 +200,7 @@ export async function managedRunnerHeartbeat(
   const mapping = await prisma.managedRunner.findUnique({
     where: { id: instance.mappingId },
     select: {
-      id: true, runnerId: true, generation: true, podUid: true, managementState: true, desiredState: true, concurrencyCap: true,
+      id: true, ownerId: true, runnerId: true, generation: true, podUid: true, managementState: true, desiredState: true, concurrencyCap: true,
       demandRevision: true, drainDemandRevision: true, stopRequestedAt: true, stopAcknowledgedAt: true,
       imageRollTo: true, updateRequestedAt: true, updateCompletedAt: true, sizeCpuMillis: true, sizeMemoryMiB: true,
       reservation: true,
@@ -221,7 +223,8 @@ export async function managedRunnerHeartbeat(
   if (mapping.stopAcknowledgedAt) return { draining: true, ...cap, sleep: { requestedAt, confirmed: true } };
   if (workload?.sleepReady === requestedAt && noUserWork(workload) && mapping.drainDemandRevision !== null) {
     const owners = ownerUpdateDrain(mapping);
-    const work = owners ? [] : await managedRunnerWork(prisma, mapping.runnerId);
+    const forced = owners || (billingEnabled() && billingLimitsEnforced() && await ownerPlanNotStarted(prisma, mapping.ownerId, now));
+    const work = forced ? [] : await managedRunnerWork(prisma, mapping.runnerId);
     if (work.length === 0) {
       const { count: accepted } = await prisma.managedRunner.updateMany({
         where: {

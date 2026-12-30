@@ -26,6 +26,7 @@ const SRC = path.resolve(__dirname, '..', '..', 'src');
 /** The files that may spell the two states together, and why. */
 const NOT_IN_FLIGHT_READERS: Readonly<Record<string, string>> = {
   'accounts/billing-limits.ts': 'a hosted service\'s state, not an integration job\'s',
+  'accounts/billing-running.ts': 'a hosted service\'s state, not an integration job\'s',
   'projects/in-flight-job-states.ts': 'the lists themselves: the in-flight one, and the runner-work one beside it',
   'projects/project-criterion-landing.ts': 'JOB_SAID_NOTHING_ABOUT_THE_BRANCH, an allowlist of states the line never reported on the branch in; a job '
     + 'waiting on its pull request did report, and stays out of it on purpose',
