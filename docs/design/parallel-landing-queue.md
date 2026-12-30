@@ -1,6 +1,6 @@
 # Parallel Multi-Project Landing: FIFO Queue, Conservative Fast-Carry & Durable Approvals (Phase 0 & Phase 1)
 
-> Status: **design locked** (Phase 0 & Phase 1 specification, 2026-12-22; Phase 2 deferred).
+> Status: **design locked** (Phase 0 & Phase 1 specification, 2026-12-22; Phase 2 deferred). D1 amended 2026-12-30 by [Hold main](../landing-hold-design.md) (§1.1, §3.12), not built yet.
 >
 > Builds on:
 >
@@ -95,6 +95,19 @@ Four concrete failure modes observed in production and grounded in today's codeb
      2. **Cross-project approval contamination (`M7`):** Asking an owner to `/approve` a speculative tree that bundles commits from another project violates project-scoped authority and review legibility.
      3. **Tree-seal ambiguity (`J2`):** If `C1` drops out, `C2`'s verified speculative tree can never be landed.
      4. **Unnecessary complexity:** Conservative disjoint fast-carry resolves the overwhelmingly common case (two projects touching unrelated trees) in `<=90s` with 0 LLM turns and zero speculative waste, while Non-Blocking Priority Eject handles the genuinely overlapping minority cleanly outside `J1`.
+
+#### Amendment to D1 (2026-12-30): a hold decides who may take `J1`
+
+The owner settled [Hold main](../landing-hold-design.md) on 2026-12-30. It amends D1 as follows:
+
+> **Ruling D1 Amendment (Hold main):** The owner may let one landing candidate, together with its catch-up and fast-carry children, hold a target branch while it is checked. Until that hold ends, every other write Orbit makes to that branch waits in line. Afterwards the waiting writes go one at a time, in the order they were asked for.
+
+- **Changed:** FIFO by `queuedToLandAt` (point 1) no longer decides alone who is next. While a branch is held, its holder is first in its own queue and `promoteQueueHead` passes over the others. The line afterwards also contains session merges and pull requests, which never went through `QUEUED_TO_LAND`.
+- **Kept, `J1`:** one `LANDING` per `serial_key`, acquired only for the git-only step of point 2 and released by Non-Blocking Priority Eject (point 3). A hold is a separate layer above it: it says whose turn it is to take `J1` and never takes `J1` itself. The holder does not own `J1` while it is checked.
+- **Kept, `J2`:** the tested tree is the landed tree. A candidate that is still being checked cannot be let ahead.
+- **Kept, point 4:** the speculative merge train stays rejected. Other candidates go on being checked on the real branch, not on a guess of what it will hold.
+
+What the design left open is settled in §3.12.
 
 ### 1.2 D2 Amendment: Conservative `main`-Defined Disjoint Fast-Carry (`FAST_REBASE_AND_LAND`)
 
@@ -746,6 +759,289 @@ The production data gave no reason to change these:
 - Approvals from before migration `2381` have no `approved_patch_digest`. They are not backfilled, and do not carry.
 - `package*.json` and `**/package*.json` stay global invalidators.
 
+### 3.12 Hold main
+
+Rules, wording and the board are in [the design](../landing-hold-design.md) (its rules are cited here as R1–R10). This section settles what it leaves open, against the code at `66652bd3f4`. Nothing here is built yet; names below are the ones to build.
+
+#### 3.12.1 The table
+
+One table, `landing_hold`. Its migration takes the first free number when it is written (the highest on any branch is `2503` today).
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `id` | uuid | |
+| `owner_id` | uuid | The account, as on every landing table. A hold never reaches another account (R9) |
+| `repo_key` | text | The repository, written as §3.12.5 says |
+| `branch_ref` | text | `refs/heads/<name>` |
+| `project_id`, `root_candidate_id` | uuid | Whose hold it is. `root_candidate_id` is the first candidate of the chain |
+| `candidate_id` | uuid | The candidate of the chain that is live now. Moved to the child in the transaction that creates it (`handleUpstreamMoved`, `attestFastCarry`) |
+| `state` | text | `REQUESTED`, `TAKING`, `HELD`, `DRAINING`, `FREE`, `CLOSED` |
+| `outcome` | text | Null until the hold ends: `LANDED`, `FAILED`, `CANCELLED` (also when the landing is declined, or replaced by one that is not its catch-up), `EXPIRED`, `RELEASED`, `PULL_REQUEST` |
+| `reason` | text | Detail of `outcome` or of `CLOSED`: `CONFLICT`, `OWNER_NO_ANSWER` (with `EXPIRED`), `SWITCHED_OFF` (with `RELEASED`); `DECLINED`, `OUTDATED` (with `CLOSED`) |
+| `requested_at`, `requested_by_session_id`, `requested_by_id` | timestamptz, uuid, uuid | The coordinator session, or the person |
+| `request_facts` | jsonb | The numbers on the request card, computed by the server when it is drawn up (§3.12.6) |
+| `approved_at`, `approved_by_id`, `limit_minutes` | timestamptz, uuid, int | Who approved, and for how long |
+| `taking_at`, `held_at`, `expires_at` | timestamptz | `expires_at` is `held_at + limit_minutes`, plus extensions |
+| `extension_count`, `extended_minutes`, `reminded_at` | int, int, timestamptz | `reminded_at` is cleared by an extension, so the next end is announced too |
+| `awaiting_owner_since` | timestamptz | Set when the holder's approval card reaches the owner (`reviewHolder: OWNER`), cleared when it leaves `AWAITING_OWNER` |
+| `ended_at`, `freed_at` | timestamptz | When it left `HELD` or `TAKING`, and when its line was empty |
+| `turn_kind`, `turn_id`, `turn_at` | text, uuid, timestamptz | The one write let through now: `SESSION_MERGE`, `PROJECT_LANDING`, `PULL_REQUEST`, `LAND_PROMOTION` or `PUSH`. Used by the line, by Merge now and by a Push the owner insists on |
+| `figures`, `delayed` | jsonb | §3.12.7 |
+
+- `landing_hold_active_key`: unique on (`owner_id`, `repo_key`, `branch_ref`) `WHERE state IN ('TAKING', 'HELD', 'DRAINING')`.
+- `landing_hold_chain_key`: unique on (`root_candidate_id`) `WHERE state IN ('REQUESTED', 'TAKING', 'HELD')`. Two projects may ask for the same branch at once; one chain may not ask twice. While another hold is active, the other request stays `REQUESTED` and its card names the holder instead of offering the button.
+- CHECKs: the closed lists above; `held_at` and `expires_at` set in `HELD`; `outcome` set in `DRAINING` and `FREE`; the three `turn_*` columns null together.
+- Only `project_id` and `owner_id` have foreign keys, so the transaction that inserts a hold locks those parents first, in rank order. Candidates, sessions and people are history here, so a deleted session does not take a figure with it.
+
+`PULL_REQUEST` is an outcome because the project's rules end a hold when the landing opens a pull request. The design's diagram (R1) does not list it.
+
+New columns elsewhere:
+
+| Column | Why |
+| --- | --- |
+| `session.merge_held_*`, `session.merge_default_target` | §3.12.3 |
+| `github_pull_request.merge_held_at` | Its ticket: set the first time the pull request could be merged and the branch was held |
+| `github_pull_request.merging_at` | Set and committed just before Orbit asks GitHub to merge, cleared with the answer. Nothing records this today |
+
+#### 3.12.2 The check, and the locks of each transaction
+
+**One check.** `landing-hold-check.ts` answers "may this write move this branch now?" for every route. A guard test lists the places that write a target branch and fails when one does not call it.
+
+| Situation, first match wins | Answer |
+| --- | --- |
+| The repository is not switched on (§3.12.4), its address cannot be matched, or the hold cannot be read | Go |
+| No target named, and any hold is active in that repository | Wait until the runner names the branch |
+| No active hold on the branch | Go |
+| The write is the current turn | Go |
+| `TAKING` or `HELD`, and it is the holder's chain | Go, unless another turn is running |
+| Anything else | Wait |
+
+While a hold is `TAKING`, the holder's own `PREPARE_CANDIDATE` is not handed out, so it prepares on the branch as it is once the writes under way have finished. If the holder was already past Prepare, and Orbit recorded a write to the branch since then, `handleUpstreamMoved` runs as soon as the hold is `HELD` instead of after a check that cannot land.
+
+**Closing the gap between looking and writing.** The writes happen on a runner or at GitHub, so no transaction can cover them. Each route marks its write, commits, and then looks; taking a hold commits `TAKING` and then looks for marks. Whichever commits second sees the other.
+
+| Route | Its mark | If it then finds the branch held |
+| --- | --- | --- |
+| Candidate | State `LANDING` | Cannot happen: promotion and approval take the same advisory lock |
+| Session merge, a schedule's `LAND`, recovery Apply | `merge_operation_owner`, set by `drainMergeRequests` | Gives up the claim and moves the merge to the line, before any command is sent |
+| Pull request Orbit merges | `merging_at` | Clears it and sets `merge_held_at` |
+| Push on the main checkout | Its `main_checkout_request` row, looked at again when it is handed to the runner | Finishes it as refused, naming the holder and the end time |
+| `LAND_PROMOTION` (projects without a sealed policy) | The claimed job | Gives it back as `releaseIntegrationJob` does |
+
+`LAND_TASK` and `STAGE_TASK` write project branches and are not affected. `TAKING` becomes `HELD` when no mark of another write is left. A mark whose runner has not been heard from for 2 minutes is no longer waited for, and neither is a `merging_at` older than that. A `pending` session merge that no runner has claimed is not under way: it moves to the line, with `merge_requested_at` as its ticket.
+
+**Lock order.** `landing_hold` joins rank 60 of `lock-order.ts` and is the last row taken in it: candidate, job, pull request, hold. A transaction that holds a `landing_hold` row never locks a session (rank 30).
+
+| Transaction | Locks, in order |
+| --- | --- |
+| Approve, or start directly | Advisory lock on (`owner_id`, `repo_key`, `branch_ref`); candidate; hold |
+| `promoteQueueHead` | The same advisory lock; then as today: candidate `SKIP LOCKED`, job; hold read last |
+| Queue a session merge | session (30); hold (60). The hold row is locked so that its line cannot be declared empty meanwhile |
+| Claim of a session merge | session alone, as today. The look comes after commit; giving up the claim is session, hold |
+| A session merge's result | session; hold, to clear the turn and write the figures |
+| A candidate ends (`LANDED`, `FAILED`, `CONFLICT`, `CANCELLED`, `DECLINED`, `PULL_REQUEST`) | candidate; its job; hold. The hold ends in the same transaction (R1) |
+| `handleUpstreamMoved`, `attestFastCarry` | As today; then hold, to move `candidate_id` |
+| Limit reached, or no answer from the owner | candidate; hold. Does nothing when the candidate is `QUEUED_TO_LAND` or `LANDING` (R3) |
+| Release, extend, Merge now, choose the next turn, declare `FREE` | hold alone; what waits is read, not locked |
+| Dispatch a session merge | A new transaction: session; hold, to see that the turn is still its own |
+
+Advisory locks come first in their transaction and follow the existing form: `pg_advisory_xact_lock(4000000 + <migration>, hashtext(key))`. A session row is still written once per transaction (I3). Every transaction above goes into `db-write-inventory.ts`.
+
+**After commit.** Nothing is dispatched inside the transaction that ends a hold. Once it has committed, the server chooses a turn (hold alone) and then dispatches it (its own transaction). The 60 s reaper repeats both steps, so a restart between them loses nothing. It also drives the limit, the reminder, the 15 minutes for the owner's answer and the 2 minutes of `TAKING`, so each of these can be up to a minute late.
+
+**The line.**
+
+- Order: `merge_held_at`, `queued_to_land_at` and the pull request's `merge_held_at` compared together, then `id`. The holder is not in it. A candidate still being checked is shown in the line, but its turn is not waited for.
+- No turn is chosen while any mark is out on the branch. This covers a hold released early while its candidate is `LANDING`.
+- A turn that nobody claims within 90 s is taken back and the item is skipped. For a candidate this needs one new transition, `LANDING → QUEUED_TO_LAND`, allowed only while its `LAND_CANDIDATE` job was never claimed. The job is cancelled in the same transaction and the ticket is kept. `J1` is freed sooner, and is otherwise unchanged.
+- A session merge that conflicts leaves the line and follows today's conflict flow. A candidate that has to catch up leaves it and comes back with its ticket.
+- **Skipped items and `FREE`.** R7 lets a skipped item keep its place and also makes the branch free only when the line is empty. Read literally, one offline runner would then keep the branch from ever being free. This document reads "empty" as "nothing left that can go": a skipped item stays queued with its ticket, does not hold back `FREE`, and is tried again when its runner is back. If the branch is held again by then, it waits in the new line, at its old ticket.
+
+#### 3.12.3 A queued session merge
+
+It is an intent on the session, like `merge_after_turn_at`, and `merge_status` is not `pending`. A `pending` merge blocks turns on an older runner, and has no timeout until it is claimed; a queued one leaves the session free to work.
+
+| Column on `session` | Meaning |
+| --- | --- |
+| `merge_held_at` | The ticket. Non-null means queued |
+| `merge_held_hold_id` | The hold it waits for |
+| `merge_held_target` | The branch asked for; null while the runner has not named it |
+| `merge_held_sha` | The commit to merge |
+| `merge_held_by`, `merge_held_by_id` | As `merge_requested_by`, `merge_requested_by_id` |
+| `merge_held_recovery` | True for a recovery Apply |
+| `merge_held_skipped_at`, `merge_held_skipped_reason` | Its turn came and it could not go: `RUNNER_OFFLINE`, `NOT_CLAIMED`, `TURN_RUNNING`, `REFUSED` |
+
+**Where it is written.** In `queueMerge`, after the gates that run today and before the step that would write `pending`. What an earlier attempt left in `merge_status` stays until the merge is dispatched.
+
+**With `merge_after_turn_at`.** The hold is looked at first. A session that merges itself during its turn on an older runner is queued at once, because a queued merge does not need the turn to end, and `merge_after_turn_at` is cleared as any queued merge clears it. If `merge_after_turn_at` was already set when the hold began, the end of the turn calls `queueMerge`, which puts it in the line then.
+
+**The commit.** `merge_held_sha` is `session.branch_sha` when the merge is queued: the last tip the runner reported, which can be about 30 s old. A runner that can merge a named commit (new capability `merge-pinned-commit/v1`) is asked for the real tip and the row is corrected once. The number of newer commits is read from `branch_commits`. Including them sets `merge_held_sha` to the newest reported tip and keeps the ticket.
+
+- With the capability, the runner merges `merge_held_sha`, not the tip of the branch.
+- Without it, the commit is sent as `requiredSourceSha`. If the branch has moved, the runner answers `BRANCH_TIP_MISMATCH`, nothing is merged, and the requester is asked to queue it again (design §8).
+- `merged_source_sha` is the merged commit, so a branch with newer commits offers Merge again, as today.
+
+**No target named.** An empty target means the runner's own choice of `main` or `master`. A runner with the capability reports that branch with its worktree report, kept as `session.merge_default_target`. Until it is known, a merge without a target waits whenever any hold is active in the repository. Once it is known, the merge joins that branch's line or goes at once.
+
+**Asking again** returns the merge already queued. A different target is refused until the queued one is cancelled.
+
+**Gates that run again at its turn**, in the dispatch transaction:
+
+1. the merge is still queued and the turn is its own;
+2. the session is not in Trash and is on the runner and machine it was queued on;
+3. no merge or commit of the session is `pending`;
+4. on a runner that cannot merge beside a turn, no turn is running;
+5. the person who asked is still in charge of the session (`assertInCharge`);
+6. `mergeDispatchGate`: landing policy, already landed, and the checkpoint, which must be for `merge_held_sha`;
+7. `assertRunnerTakes`.
+
+If 3, 4 or an offline runner stops it, it is skipped and keeps its place. If 5, 6 or 7 refuses it, it leaves the line with `merge_status = 'error'` and the gate's own sentence. If all pass, one update writes the `pending` columns and clears the `merge_held_*` ones, and the existing path takes over.
+
+**Leaving the line.** Moving the session to Trash or to another machine withdraws the merge. Completing the session does not. `session-needed.ts` counts `merge_held_at` as a reason to keep the checkout. `schedule-runs.service.ts#landRun` reads it as still merging.
+
+**Recovery.** `preview`, `sync-local` and `confirm-landed` do not write the remote branch and are not held. Apply does, so it waits like any other session merge. The runner refuses an Apply when the target moved after its preview (`PREVIEW_CHANGED`), so after a hold whose candidate landed it will answer that the merge has to be checked again. The requester is told so. Nothing wrong is merged, but the wait is wasted.
+
+#### 3.12.4 The switch
+
+`ORBIT_LANDING_HOLD_REPOS`, on the API server: repository addresses separated by commas. **Unset or empty means off, and that is the default.** There is no value for "all repositories". Addresses are normalized as in §3.12.5; one that cannot be read is ignored and logged. It is read at start, so a change needs the API recreated. The task that adds it adds its row to `docs/configuration.md` and its line to `docker-compose.yml`.
+
+When a repository is not listed:
+
+- the check answers Go for it, whatever the table holds;
+- a request or a direct start is refused with `LANDING_HOLD_DISABLED`, and clients draw no action.
+
+When it is taken off the list with work in flight, the reaper, which does not depend on the switch:
+
+- closes requests (`CLOSED`, `OUTDATED`);
+- ends live holds (`RELEASED`, `SWITCHED_OFF`) and tells whoever approved. The candidate goes on;
+- dispatches the queued merges one at a time in their order, each with its commit. None is dropped, and new merges do not wait for them.
+
+Turning the switch on is the owner's decision, separate from deploying the code.
+
+#### 3.12.5 Matching repository addresses
+
+The two sides are not written the same way:
+
+| | `workspace.repo_url` | `project_codebase.canonical_repo_url` |
+| --- | --- | --- |
+| Written by | A person, or the runner's probe when the field is empty (`link-heartbeat.ts`) | The binding, through `canonicalRepoUrl` |
+| Form | As typed or as `git` reports it: `git@host:o/r.git`, `https://…/`, with or without a user name | Trimmed, scheme and host in lower case, no user name, scp form as `ssh://`, no trailing `/` or `.git` |
+
+`canonicalRepoUrlSql` brings both to one form, except in one case that matters here: it keeps `ssh://github.com/o/r` and `https://github.com/o/r` apart, and keeps the case of the path. `landingRepositoryIdentity`, in the same file, already folds those for github.com, with its SQL twin inside `workOnProjectRepositorySql`.
+
+**`repo_key` is `landingRepositoryIdentity`**, exported together with its SQL form. It is `canonicalRepoUrl` plus the github.com folding, and it is used for the hold, the switch and all five routes. Without the folding, a session in an SSH checkout would pass a hold taken by a project bound over HTTPS.
+
+- `serial_key` keeps its unfolded form, so `J1` is unchanged. One GitHub repository bound in both forms has two `serial_key` values; the advisory lock and the check use `repo_key` and cover both.
+- Other hosts are not folded: they may serve different repositories over different transports.
+- An SSH host alias from `~/.ssh/config` does not match, and neither does a workspace without an address. Such a merge is let through (rule 11), and the figures cannot count it.
+
+**Production data.** Not checked yet. The design asks whether every production `workspace.repo_url` matches a binding under this rule; reading production needs the owner's permission.
+
+#### 3.12.6 Names clients and tools read
+
+The types go in `src/shared/src/landing-hold.ts`. Times are ISO 8601; clients turn them into local clock times. Every field is optional to older clients. For work that is `PRIVATE` to another member, `title` is `null`, `private` is `true` and no id is sent; clients then write "Another member's work".
+
+**The hold**, `LandingHoldDto`: on the candidate as `ProjectLandingCandidateDto.hold`, for the request card and for the holder's row.
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `state`, `outcome`, `reason` | As in §3.12.1 |
+| `branch` | `main`, without `refs/heads/` |
+| `heldFor` | `{ projectId, candidateId, title, private }` |
+| `requestedAt`, `approvedAt`, `heldAt`, `endedAt`, `freedAt` | |
+| `heldUntil` | `expires_at`; null before `HELD` and once it has ended |
+| `waitingCount` | "3 waiting" |
+| `movedOutsideAt` | Last time the branch moved outside Orbit under this hold |
+| `request` | Only in `REQUESTED`: `movesDuringChecks`, `checkMinutes`, `movesToday`, `defaultLimitMinutes`, `maxLimitMinutes`, and `takenBy` (a `heldFor`, or null) |
+| `actions` | What this reader may do: `approve`, `decline`, `extend`, `release` |
+
+`ProjectLandingCandidateDto.canHold` is true when the reader may start a hold directly.
+
+**A queued merge**, `QueuedMergeDto`: on the session as `queuedMerge`, null when none.
+
+| Field | Meaning |
+| --- | --- |
+| `holdId`, `branch`, `holdState`, `heldFor`, `heldUntil` | The landing it waits for, and its end time |
+| `position` | Its place, from 1 |
+| `sourceSha`, `newerCommits` | The commit it will merge, and how many are not included |
+| `queuedAt`, `requestedBy` | `requestedBy` is `USER` or `AGENT` |
+| `skippedAt`, `skippedReason` | Set when its turn came and it could not go |
+| `actions` | `cancel`, `includeNewer`, `mergeFirst` |
+
+Before anything is queued, `mergeHold` on the session (`{ holdId, branch, heldFor, heldUntil, mergeNow }`) tells the button to read `Queue merge to main`.
+
+**The line**, `LandingHoldLineDto`: `hold` and `items`, each `{ kind, id, title, private, position, state, sourceSha, queuedAt, checkingSince, skippedReason, actions: { mergeFirst } }`. `kind` is `SESSION_MERGE`, `PROJECT_LANDING`, `PULL_REQUEST` or `LAND_PROMOTION`. `state` is `READY`, `CHECKING`, `RUNNING` or `SKIPPED`. Items being checked are numbered after the ready ones.
+
+**Routes.**
+
+| Route | Who | Body |
+| --- | --- | --- |
+| `POST /projects/:id/landings/:candidateId/hold/request` | Coordinator session; in a team also the project's responsible person | none |
+| `POST /projects/:id/landings/:candidateId/hold` | Approver | `limitMinutes` |
+| `POST /landing-holds/:id/approve` | Approver | `limitMinutes` |
+| `POST /landing-holds/:id/decline` | Approver | none |
+| `POST /landing-holds/:id/extend` | Approver | `minutes` (30) |
+| `POST /landing-holds/:id/merge-first` | Approver | `kind`, `id`, `extendMinutes?` |
+| `POST /landing-holds/:id/release` | Approver, the holder's coordinator; in a team also the project's responsible person | none |
+| `GET /landing-holds/:id` | Members | Answers the line and the figures |
+| `GET /landing-holds?projectId=&state=` | Members | Answers holds, newest first, with their figures |
+| `POST /sessions/:id/merge` (existing) | As today | `mergeNow: true` queues it and gives it the turn; approver only |
+| `POST /sessions/:id/queued-merge/include-newer`, `…/cancel` | The person or session that asked | none |
+
+"Approver" is the owner, or in a team an `ADMIN` or `OWNER`. Those routes carry `@PatForbidden('OWNER_INTERACTIVE')` and refuse `X-Orbit-Session-Id`, like `/approve` on a candidate. A Push the owner insists on is the existing main-checkout action with `overrideHold: true`, under the same guard. The agent tools are `landing_hold_request`, `landing_hold_release` and `session_merge_cancel`.
+
+Merge now is accepted in `HELD` for a `READY` item, and refused while the holder is `LANDING` or another turn is running. It does not end the hold. The holder finds out that the branch moved as it does today, when it comes to land.
+
+| Refusal code | When |
+| --- | --- |
+| `LANDING_HOLD_DISABLED` | The repository is not switched on |
+| `LANDING_HOLD_TAKEN` | Another hold is active; the body has `takenBy` |
+| `LANDING_HOLD_OUTDATED` | The candidate or the hold has ended |
+| `LANDING_HOLD_ITEM_NOT_READY` | Merge now on an item still being checked (`J2`) |
+| `LANDING_HOLD_BUSY` | A turn is running, or the holder is landing |
+| `BRANCH_HELD` | Push; the body has `heldFor` and `heldUntil` |
+
+**`session_merge`** answers at once, even with `waitSeconds`:
+
+```json
+{
+  "ok": true,
+  "outcome": "QUEUED_BEHIND_HOLD",
+  "holdId": "…",
+  "branch": "main",
+  "heldFor": "Implement team accounts",
+  "position": 2,
+  "sourceSha": "13364a0…",
+  "heldUntil": "2026-12-30T08:36:00Z",
+  "next": "End your turn. Orbit merges this commit when its turn comes and wakes you with the receipt. If you must test on the new main first, cancel this queued merge and watch for \"main is free\"."
+}
+```
+
+Here `heldFor` is the title alone, as on the design's board. `heldUntil` is null once the hold has ended and its line is running. A merge an agent asked for wakes that agent with its result; one a person asked for notifies only that person.
+
+#### 3.12.7 The figures
+
+Times and the outcome are columns of `landing_hold`. The rest is written in the transaction that causes it, with the hold row locked, and never recomputed from sessions, which may be deleted.
+
+`figures`:
+
+| Key | Meaning |
+| --- | --- |
+| `catchUps`, `catchUpsLanded` | Catch-up candidates that were the holder while it was `HELD`, and how many of them landed |
+| `firstRounds`, `firstRoundsLanded` | The same for a root candidate the owner gave a hold directly |
+| `movedOutside` | Times the holder found the branch moved by a commit Orbit did not write |
+| `letFirst` | Merge now, and pushes the owner insisted on |
+
+`delayed`, one entry for each write that waited: `kind`, `id`, `requestedBy`, `queuedAt`, `dispatchedAt`, `settledAt`, `result` (`MERGED`, `CONFLICT`, `ERROR`, `REFUSED`, `CATCHING_UP`, `PULL_REQUEST`, `CANCELLED`), `skips` and `letFirst`. No title is stored: the reader looks it up under its own access rules.
+
+Read back, for one hold and for a period:
+
+- **Length held** = `ended_at − held_at`. **Time others waited** = `freed_at − taking_at`.
+- **Catch-ups that landed** = sum of `catchUpsLanded` / sum of `catchUps`. The trial's bar is at least 70%. First rounds are listed apart.
+- **Median wait of direct merges** = median of `dispatchedAt − queuedAt` over `delayed` entries of kind `SESSION_MERGE`. The bar is under 45 minutes. A skipped merge counts until it was finally dispatched. Cancelled merges and those still waiting are counted apart, not left out silently.
+
+A merge let through because its repository could not be matched is not in these figures. Neither is a write made outside Orbit, except as `movedOutside`.
+
 ---
 
 ## 4. Invariant-to-Test Verification Matrix
@@ -763,6 +1059,7 @@ Every Phase 0 and Phase 1 invariant maps to concrete automated tests before merg
 | **§9.1 Prompt-Injection & Scope Trust Boundary** | `.orbit/landing-scopes.json` read strictly via `git show <baseSha>:.orbit/landing-scopes.json`; `.orbit/**` and `src/apiserver/prisma/**` in `globalInvalidators`; `OrbitKit` `dependsOn` includes `src/web/src/**`, `src/shared/src/**`, `docs/mocks/**`, `docs/evidence/**`; `src/apiserver/prisma/migrations/` in `collisionDirectories`; Policy Agent widens only; `FilesService.readableInSession` scoped to bound candidate project & lineage. | **Go tests & PG specs:**<br>1. Editing `.orbit/landing-scopes.json` on the candidate branch to narrow scopes has zero effect (runner reads `baseSha` only); editing `.orbit/landing-scopes.json` on `main` triggers global invalidator and forces Smart Catch-Up.<br>2. `OrbitKit` candidate + upstream move in `src/web/src/**`, `src/shared/src/**`, `docs/mocks/**`, or `docs/evidence/**` refuses fast-carry.<br>3. Two concurrent migrations with distinct filenames under `src/apiserver/prisma/migrations/` trigger `FAST_CARRY_COLLISION_DIR` and refuse fast-carry.<br>4. Unmapped file path or missing/corrupt `.orbit/landing-scopes.json` fails closed to Smart Catch-Up.<br>5. Every tracked `src/*` directory is mapped to a scope (`TestOrbitLandingScopesCoverAllSrcDirectories`), and which pairs of changes are disjoint is pinned by `TestOrbitLandingScopesDecideWhatIsDisjoint`.<br>6. `POLICY_GATE` / `LANDING_VERIFIER` `file_fetch` returns `200` on project task evidence and lineage step screenshots (`evidenceId = null`), and `404` on unrelated session files and cross-tenant files. |
 | **Phase 0a & 0b Operational Guarantees** | Fast-lane `+2` slots in `claimOne`; `sparseCheckoutKeeps` (`git sparse-checkout check-rules --no-cone`) + candidate changed paths + `gc.auto=0` in `landing_step_sandbox.go`. | **PG specs & Go tests:**<br>1. Saturate runner's normal `LANDING_STEP_SHELL` slots -> `PREPARE_CANDIDATE` and `LAND_CANDIDATE` claim immediately while an extra `LANDING_STEP_SHELL` stays `QUEUED` (red before, green after).<br>2. `go test ./src/runner-go`: sandbox archive omits excluded `docs/mocks/` & `docs/evidence/` files, preserves `!` re-included paths and candidate-changed paths, disables `gc.auto` / `maintenance.auto`, and passes filtered baseline `viewDrift`. |
 | **Phase 1a Cross-Runner Claiming** | `claimOne` allows any ready runner of `(ownerId, canonicalRepoUrl)` to claim `REMOTE` `PREPARE_CANDIDATE`/`LAND_CANDIDATE`; `RUNNER_LOCAL` stays pinned to `authority_runner_id`. | **PG specs:**<br>1. Offline coordinator runner does not block a second ready runner for the same `(ownerId, canonicalRepoUrl)` from claiming `REMOTE` `PREPARE_CANDIDATE` and `LAND_CANDIDATE`.<br>2. `RUNNER_LOCAL` job is never claimed by another runner. |
+| **Hold main (§1.1 amendment, §3.12)** | `landing_hold_active_key`; the one check called by every route; mark, commit, then look; dispatch after commit. | To be written with the code:<br>1. Guard test: every place that writes a target branch calls the check.<br>2. PG specs: approval racing each route never leaves a write under way that `HELD` did not wait for; one active hold per account, repository and branch; none across accounts.<br>3. PG specs: every way a hold ends, the order of the line, a skipped item, and a restart between a hold's end and the first dispatch.<br>4. PG spec: switched off, every route behaves as before, and queued merges are dispatched.<br>5. Go tests: a named commit is merged while the branch has a newer one.<br>6. `J1` and `J2` specs above stay green unchanged. |
 | **English Copy & Docs Integrity** | `AGENTS.md` §5 English-only copy rule; `scripts/check-docs.mjs`. | `npm run docs:check` (exit 0); `src/web/src/copyLanguage.test.ts` (zero new Chinese literals); client unit/parity tests for `QUEUED_TO_LAND` and `FAST_CARRIED`. |
 
 ---
@@ -774,3 +1071,4 @@ Every Phase 0 and Phase 1 invariant maps to concrete automated tests before merg
 3. **Phase 1b:** Commit Orbit's `.orbit/landing-scopes.json` on `main`, ship Go runner disjointness evaluator + `FAST_REBASE_AND_LAND` (`landing-fast-carry/v1`) and server `attestFastCarry` (`FAST_CARRIED` J2 receipt).
 4. **Phase 1c:** `candidatePatchDigest` computation & durable owner `/approve` carry-over, shared DTO updates, and Web / Apple / Android UI for `QUEUED_TO_LAND` queue position and `FAST_CARRIED` receipts.
 5. **Phase 2 (deferred):** `os:darwin` verification moves into macOS Orbit Sandboxes once sandbox macOS support ships.
+6. **Hold main (§3.12):** the table, the check and the queued merge first, switched off; then the runner's `merge-pinned-commit/v1`, the clients and the figures. The owner turns it on for named repositories, separately from any deploy, for a two-day trial.
