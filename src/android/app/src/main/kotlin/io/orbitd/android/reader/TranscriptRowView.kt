@@ -155,7 +155,7 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
     // the conversation, the transcript's own error line and retry card for that failure are not drawn.
     val failureShown = LocalFailureCardShown.current
     if (failureShown != null) when (event.type) {
-        "error", "auth_error" -> if (event.seq > failureShown.after && SessionFailure.sameFailure(shown.body(), failureShown.error)) return
+        "error", "auth_error", "orbit_stop" -> if (event.seq > failureShown.after && SessionFailure.sameFailure(shown.body(), failureShown.error)) return
         "auto_retry" -> if (shown.fields["stale"] != JsonPrimitive(true)) return
     }
     val tool = event.type in setOf("tool_use", "tool_result")
@@ -319,7 +319,7 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
                 ?.let { l10n.t(Sessions.transcriptInterruptedByUpdateTo, mapOf("version" to it)) } ?: l10n.t(Sessions.transcriptInterruptedByUpdate)
             else -> l10n.t(Sessions.displayInterrupted)
         }
-        "error", "auth_error" -> l10n.t(Sessions.transcriptFindError)
+        "error", "auth_error", "orbit_stop" -> l10n.t(Sessions.transcriptFindError)
         "notice", "diagnostic", "auth_settled" -> l10n.t(Sessions.transcriptNotice)
         "auto_retry" -> EngineErrors.autoRetryTitle(shown.fields.string("variant") == "quota", shown.body(), l10n)
         else -> event.type.replace('_', ' ').replaceFirstChar(Char::uppercase)
@@ -394,6 +394,10 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
         if (event.type == "auth_error" && console != null) {
             val eventTsMs = event.ts?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
             Box(Modifier.conversationCard()) { AuthErrorCard(shown.body(), eventTsMs, console) }
+            return@Column
+        }
+        if (event.type == "orbit_stop") {
+            Box(Modifier.conversationCard()) { ConsoleOrbitStop(shown.fields.string("code").orEmpty(), shown.fields["stale"] != JsonPrimitive(true), console) }
             return@Column
         }
         if (event.type == "auto_retry" && console != null) {
