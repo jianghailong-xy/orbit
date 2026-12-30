@@ -57,6 +57,7 @@ import { storedCredential } from './engine-provider';
 import { geminiApiModel, isInternalHost } from './held-key';
 import { keyFingerprint } from './provider-engine-resolution';
 import { LANDING_PROVIDER_SLUG, pickFreeSlug, slugBase } from './provider-slug';
+import { ORBIT_MODELS_PROVIDER_SLUG } from './orbit-models';
 import { ACCOUNT_MODELS_SELECT, keyCanRun, offeredModelsField, poolOfferedModels } from './codex-pool-models';
 import { assertEngineSession } from '../sessions/engine-session';
 import { usablePoolScope } from './usable-pools';
@@ -81,6 +82,8 @@ export const COMPATIBILITY_GUARD_SLUGS: string[] = [
   AgentProvider.PI,
   // 0436: the LANDING session's provider, reserved like a built-in engine's name.
   LANDING_PROVIDER_SLUG,
+  // 2523: Orbit's own models, which no key or pool may answer to.
+  ORBIT_MODELS_PROVIDER_SLUG,
 ];
 
 /** The DeepSeek preset, and the retired one an older client still connects DeepSeek Harness with. */

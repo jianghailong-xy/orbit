@@ -4377,7 +4377,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2521_orbit_model_usage',
       // 2522 creates `orbit_model_credit`, the free credit a person accepted, and adds two columns with constant defaults to
       // `orbit_model_usage`. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
-      '2522_orbit_model_credit'],
+      '2522_orbit_model_credit',
+      // 2523 reserves the provider slug `orbit-models` as 0436 did `orbit`: whatever key, pool or retired name held it takes
+      // the next free name, `task.provider`, `task.model`, `task_route_decision` and BOUND run requests following it, and a
+      // guard row takes the slug. No task is judged, reopened or deleted, and no task trigger, function or DONE fence is
+      // named.
+      '2523_orbit_models_provider'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

@@ -1,4 +1,5 @@
 import { AgentProvider } from '@orbit/shared';
+import { ORBIT_MODELS_PROVIDER_SLUG } from './orbit-models';
 
 export const KIMI_ORPHAN_PROVIDER_TOMBSTONE = '__orbit_reserved_legacy_kimi_0077__';
 
@@ -12,6 +13,8 @@ const RESERVED = new Set<string>([
   ...Object.values(AgentProvider),
   KIMI_ORPHAN_PROVIDER_TOMBSTONE,
   LANDING_PROVIDER_SLUG,
+  // Orbit's own models (migration 2523): a platform value as well, though a session on it does run an engine.
+  ORBIT_MODELS_PROVIDER_SLUG,
 ]);
 // What a name that survives none of the normalisation below falls back to (a label written
 // entirely in a non-Latin script, say).
