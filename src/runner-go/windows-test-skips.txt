@@ -88,6 +88,8 @@ TestOpenCode2SilentTurnFailsAtFirstOutputLimit | engines | Unix-only file: OpenC
 TestOpenCode2StderrOnlyTurnFailsWithItsErrorOutput | engines | Unix-only file: OpenCode's start-up limits through a /bin/sh fake whose processes are checked with kill(pid, 0) [opencode_startup_unix_test.go]
 TestOpenCodeRealBinaryStartupLimits | engines | Unix-only file: OpenCode's start-up limits on opt-in real binaries, through the fixture of the /bin/sh fakes [opencode_startup_unix_test.go]
 TestOpenCodeFailedTurnSendsItsOwnErrorBesideTheReply | engines | Unix-only file: failed OpenCode turns through a /bin/sh fake [opencode_failure_session_test.go]
+TestOpenCodeFailureRulesFromRecordedErrors | engines | Unix-only file: OpenCode's failure rules against its recorded errors, beside the turns through a /bin/sh fake [opencode_failure_session_test.go]
+TestOpenCodeOutOfBalanceTurnReportsAccountAction | engines | Unix-only file: failed OpenCode turns through a /bin/sh fake [opencode_failure_session_test.go]
 TestParseIOPressureAvg60 | env/PATH | Linux-only file: machine resources read from /proc and cgroups; this one only parses text, but its parser is in machine_resources_linux.go [machine_resources_linux_test.go]
 TestManagedRunnerStopEndsTheCatalogProbeItInterrupts | not Windows | not built on Windows: stops a managed runner's Linux Pod process mid catalog read and reads the probe's processes in /proc; a Windows runner is self-registered [managed_stop_catalog_test.go]
 

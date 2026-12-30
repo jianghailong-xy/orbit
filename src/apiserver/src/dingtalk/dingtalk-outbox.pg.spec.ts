@@ -224,6 +224,8 @@ test('DingTalk: replies reach the owner at most once, and nothing waits on DingT
     assert.deepEqual(await state(), before);
 
     // And the session's own reply, once its turn ends, is one.
+    // The word that it started may have been going out when the worker died: its lease holds what follows it.
+    await sql.query(`UPDATE dingtalk_outbox SET due_at = now() WHERE app_id = $1 AND status = 'SENDING'`, [carol.appId]);
     await queue(carol, (await chat.sessions(carol))[0].id, 'the one reply');
     await until('carol’s reply', () => sentWith('the one reply') === 1);
   });

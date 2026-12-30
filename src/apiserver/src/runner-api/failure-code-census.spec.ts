@@ -166,6 +166,7 @@ const NOT_A_WRITE: Record<string, Record<string, string>> = {
   },
   'common/transaction-retry.ts': { "notify(options.onOutcome, { ...base, outcome: 'FAILED' });": 'a transaction retry\'s own outcome' },
   'common/carrying-turn.ts': { "outcome: 'FAILED',": 'the overload\'s parameter type, which takes the code beside it' },
+  'dingtalk/dingtalk-failures.ts': { "where: { sessionId, outcome: 'FAILED' }, orderBy: { seq: 'desc' }, select: { id: true },": 'a read' },
   'tasks/task-failure-to-creator.ts': { "where: { sessionId: runSessionId, outcome: 'FAILED' },": 'a read' },
   'email/resend.client.ts': {
     "| { outcome: 'FAILED'; status: number; error: string };": 'an email send result',

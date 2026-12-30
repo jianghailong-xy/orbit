@@ -16,7 +16,7 @@ import { DingTalkClient, describeFailure, mayHaveArrived } from './dingtalk-clie
 import { DingTalkGroupService, NEW_GROUP, NEW_SESSION } from './dingtalk-group.service';
 import { DINGTALK_OWNER_REPLIES, DingTalkOwnerService } from './dingtalk-owner.service';
 import type { InboundMessage } from './dingtalk-protocol';
-import { newSessionModelOf } from './dingtalk-session-model';
+import { newSessionModelOf, runsOnLabel } from './dingtalk-session-model';
 
 /** What the bot answers in the chat. English, as every word the bot sends (CLAUDE.md §5). */
 export const DINGTALK_DIRECT_REPLIES = {
@@ -28,9 +28,14 @@ export const DINGTALK_DIRECT_REPLIES = {
   noWorkspace: 'You have no workspace in Orbit yet. Create one in Orbit, then send your message again.',
   chooseWorkspace:
     'Choose the default workspace for new sessions in Orbit (Settings → Integrations → DingTalk), then send your message again.',
+  /** Sent through the outbox, not said by webhook: a quote of it continues its session. A group is not told what it runs on. */
+  started: (runsOn: string | null) => `Started a new session${runsOn ? ` on ${runsOn}` : ''}. I'll reply here when it's done.`,
   notStarted: (why: string) => `The session was not started: ${why}.`,
   notSent: (why: string) => `Your message was not sent: ${why}.`,
 } as const;
+
+/** What `start` reads of the session it made. */
+const STARTED = { workspaceId: true, engine: true, provider: true, model: true } as const;
 
 /** A post this shortly before a message was sent may not have been seen by whoever was writing it (§5, rule 4). */
 const JUST_POSTED_MS = 5_000;
@@ -238,7 +243,7 @@ export class DingTalkDirectService {
   }
 
   private async start(app: DingTalkDirectApp, message: DingTalkDirectMessage, sessionId: string, chat: Chat): Promise<string | null> {
-    const find = () => this.prisma.session.findFirst({ where: { id: sessionId, ownerId: app.ownerId }, select: { workspaceId: true } });
+    const find = () => this.prisma.session.findFirst({ where: { id: sessionId, ownerId: app.ownerId }, select: STARTED });
     let session = await find();
     if (!session) {
       const refuse = async (words: string): Promise<string> => {
@@ -264,7 +269,8 @@ export class DingTalkDirectService {
             ...(await this.asSaid(app, message, prompt, chat)),
           },
         );
-        session = { workspaceId: workspace.id };
+        session = await find();
+        if (!session) return null;
       } catch (error) {
         // Another worker handling the same message made it: its id is taken.
         if (error instanceof HttpException || (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) session = await find();
@@ -276,8 +282,10 @@ export class DingTalkDirectService {
       }
     }
     const { workspaceId } = session;
+    const words = DINGTALK_DIRECT_REPLIES.started(chat === 'GROUP' ? null : await runsOnLabel(this.prisma, { ...session, ownerId: app.ownerId }));
     await withTransactionRetry(this.prisma, async (tx) => {
       await this.spokeTo(tx, app, message, sessionId, chat);
+      await this.announceStart(tx, app, message, sessionId, words);
       await this.recordActivity(tx, app, message, 'dingtalk.session.created', { sessionId, workspaceId });
     }, loggedRetry(this.logger, 'dingtalkDirect.start'));
     this.logger.log(`dingtalk app ${app.clientId}: session ${sessionId} started from a ${chat === 'GROUP' ? 'group' : 'direct'} message`);
@@ -353,6 +361,15 @@ export class DingTalkDirectService {
       VALUES (${app.id}::uuid, ${message.conversationId}, ${sessionId}::uuid, ${message.staffId}, ${chat === 'GROUP'}::boolean, ${message.createAt}::timestamptz)
       ON CONFLICT ("app_id", "conversation_id", "session_id") DO UPDATE
         SET "last_spoken_at" = GREATEST(t."last_spoken_at", EXCLUDED."last_spoken_at"), "staff_id" = EXCLUDED."staff_id"`;
+  }
+
+  /** Tell the chat at once that its session started. Its keys are the message's, so it is said once. */
+  private async announceStart(tx: Prisma.TransactionClient, app: DingTalkDirectApp, message: DingTalkDirectMessage, sessionId: string, text: string): Promise<void> {
+    const id = derivedUuid('dingtalk-started', app.id, message.msgId);
+    await tx.dingTalkOutbox.createMany({
+      data: [{ id, appId: app.id, sessionId, turnId: id, conversationId: message.conversationId!, staffId: message.staffId!, text }],
+      skipDuplicates: true,
+    });
   }
 
   /** The turn the message wrote: its answer goes to this chat, whoever speaks to the session elsewhere meanwhile (registerDingTalkReply). */

@@ -23,13 +23,17 @@
  *       agent's language with the owner's words kept beside it; one that cannot be translated starts nothing and is
  *       refused in the chat; each handled twice does it once; with Translation off it goes as written.
  *   (15) with a model chosen for new sessions, they run on it; one that could not start is refused when it is saved, and one
- *       that no longer can is refused in the chat, with nothing else run in its place.
+ *       that no longer can is refused in the chat, with nothing else run in its place;
+ *   (16) a session that starts is said at once, once, with what it runs on; a quote of that continues it, which says nothing more;
+ *   (17) a turn that fails is answered in plain words, with or without a text of its own, never with its raw error; one the
+ *       server sends again is said to be, and its last failure follows.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/dingtalk/dingtalk-direct.pg.spec.ts
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { uuidToBase62 } from '@orbit/shared';
 import { call } from '../auth/pat-test-apiserver';
 import { sha256 } from '../common/crypto.util';
@@ -37,7 +41,7 @@ import { startDeepSeekStub } from '../test-support/deepseek-stub';
 import { DINGTALK_DIRECT_REPLIES as SAYS, dingtalkSessionId } from './dingtalk-direct.service';
 import { DINGTALK_GROUP_REPLIES } from './dingtalk-group.service';
 import { DINGTALK_OWNER_REPLIES as OWNER } from './dingtalk-owner.service';
-import { directChat, type ChatAccount } from './test-support/direct-chat';
+import { directChat, until, type ChatAccount } from './test-support/direct-chat';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -510,5 +514,70 @@ test('DingTalk: the owner starts and continues sessions by direct message, and a
     assert.equal((await patch(null)).status, 200);
     assert.equal(await saved(), null);
     assert.notEqual((await started('Unset again')).provider, key.slug);
+  });
+
+  await t.test('(16) a session that starts is said at once, once, with what it runs on; a quote of that continues it', async () => {
+    const n = await chat.account('nina');
+    const key = await chat.providerKey(n, 'nina');
+    const first = await dm(n, 'On the engine');
+    const line = async (sessionId: string) => (await db.dingTalkOutbox.findMany({ where: { sessionId } })).map((r) => r.text);
+    assert.match((await line(first.sessionId!))[0], /^Started a new session on \S.*\. I'll reply here when it's done\.$/);
+
+    assert.equal((await chat.settings(n, 'PATCH', { newSessionModel: { engine: 'claude', provider: key.slug, model: 'glm-5.3' } })).status, 200);
+    const second = await dm(n, '/new On the key');
+    const words = SAYS.started('Key nina · glm-5.3');
+    assert.deepEqual(await line(second.sessionId!), [words]);
+    assert.equal(chat.started().filter((x) => x.includes(words) && x.includes('[Open in Orbit](')).length, 1);
+    await again(n, second.msgId);
+    assert.deepEqual(await line(second.sessionId!), [words], 'handled twice, it is said once');
+
+    const { id } = await db.dingTalkOutbox.findFirstOrThrow({ where: { sessionId: second.sessionId! } });
+    const { messageKey } = await db.dingTalkMessage.findUniqueOrThrow({ where: { id } });
+    const more = await dm(n, 'And this too', { quote: messageKey });
+    assert.deepEqual([more.decision, more.sessionId], ['QUOTED', second.sessionId]);
+    assert.deepEqual(await line(second.sessionId!), [words], 'a message that continues a session is not announced');
+  });
+
+  await t.test('(17) a failed turn is answered in plain words, whatever it said, and a retry is said to be one', async () => {
+    const f = await chat.account('fred');
+    const key = await chat.providerKey(f, 'fred');
+    assert.equal((await chat.settings(f, 'PATCH', { newSessionModel: { engine: 'claude', provider: key.slug, model: 'glm-5.3' } })).status, 200);
+    const raw = 'Failed to authenticate. API Error: 401 {"code":401,"msg":"account overdue bills","request_id":"r-1"}';
+    const replies = async (sessionId: string) => (await db.dingTalkOutbox.findMany({ where: { sessionId }, orderBy: { createdAt: 'asc' } }))
+      .map((r) => r.text).filter((text) => !text.startsWith('Started'));
+    const told = (sessionId: string, count: number) => until(`${count} replies`, async () => {
+      const all = await replies(sessionId);
+      return all.length >= count ? all : null;
+    });
+    const refused = { status: 'FAILED', result: raw, error: raw, failure: { kind: 'ACCOUNT_ACTION_REQUIRED', said: raw }, admission: true };
+    const expected = 'Failed · Key fred account needs attention\n\nKey fred said: "account overdue bills". Fix it in your Key fred account, then retry. '
+      + 'Or choose another model for new sessions in Settings → Integrations → DingTalk.';
+
+    for (const text of [raw, null]) {
+      const { sessionId } = await dm(f, `/new Says ${text === null ? 'nothing' : 'the raw error'}`);
+      const turnId = await chat.firstTurn(sessionId!);
+      assert.equal((await chat.runTurn(sessionId!, turnId, text, f, refused)).status, 200);
+      assert.deepEqual(await told(sessionId!, 1), [expected]);
+      await until('it is sent', () => chat.sent().some((x) => x.includes(expected) && x.endsWith(`/sessions/${uuidToBase62(sessionId!)})`)));
+      await chat.complete(sessionId!, turnId, f, refused);
+      await sleep(300);
+      assert.deepEqual(await replies(sessionId!), [expected], 'a completion posted again says nothing more');
+    }
+
+    // The engine broke before anything ran: the server sends the message again, which is said once; the last failure follows.
+    const { sessionId } = await dm(f, '/new Breaks');
+    const broke = { status: 'FAILED', result: null, error: 'engine exited', failureCode: 'ENGINE_EXITED', admission: true, numTurns: 0 };
+    assert.equal((await chat.runTurn(sessionId!, await chat.firstTurn(sessionId!), null, f, broke)).status, 200);
+    assert.match((await told(sessionId!, 1))[0], /^Failed · Orbit hit a problem\n\n.* Trying again in about 1 min\.$/);
+    const { id } = await db.dingTalkOutbox.findFirstOrThrow({ where: { sessionId: sessionId!, text: { startsWith: 'Failed' } } });
+    await chat.settled(id, 'SENT');
+    const { messageKey } = await db.dingTalkMessage.findUniqueOrThrow({ where: { id } });
+    const next = await dm(f, 'Try it now', { quote: messageKey });
+    assert.deepEqual([next.decision, next.answer], ['QUOTED', null]);
+    await db.session.update({ where: { id: sessionId! }, data: { retryAt: null, retryAttempts: 1 } });
+    assert.equal((await chat.runTurn(sessionId!, (await chat.turns(sessionId!)).at(-1)!.id, null, f, broke)).status, 200);
+    const all = await told(sessionId!, 2);
+    assert.match(all[1], /^Failed · Orbit hit a problem\n\n/);
+    assert.doesNotMatch(all[1], /Trying again/);
   });
 });

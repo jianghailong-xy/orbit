@@ -1921,6 +1921,9 @@ export class SessionsService implements OnModuleDestroy {
     // a pinned run with no branch is refused at checkout (WORKTREE_REQUIRED), and running it in the
     // shared workDir would put it in the very directory the session it forked from may be writing.
     //
+    // So does every other run that starts from a SOURCE, a project task's: the workspace's setting is for
+    // sessions that name no commit, and with it off each start of the task was refused the same way.
+    //
     // A codeless task's run gets no branch here (design §3, B2): it is still isolated, in a checkout the claim
     // asks for detached, and its branch is made at finalize only if the run changed something.
     const codelessRun = isCodelessTaskRun({
@@ -1928,8 +1931,8 @@ export class SessionsService implements OnModuleDestroy {
       sourceKind: source.columns.sourceKind ?? null,
       task: sourceTask,
     });
-    let branch = (enableWorktree && !codelessRun && source.columns.sourceKind !== 'CANDIDATE_COMMIT')
-      || source.columns.sourceKind === 'SESSION_FORK'
+    const pinnedRun = source.columns.sourceState !== 'UNBOUND';
+    let branch = (enableWorktree || pinnedRun) && !codelessRun && source.columns.sourceKind !== 'CANDIDATE_COMMIT'
       ? makeBranchName(title)
       : null;
     // §13.8: a conversation gets no worktree, nor does a session that asked for none (`worktree: false`, a

@@ -69,6 +69,12 @@ public enum WikiStartCopy {
     /// On a repository in the Create wiki form that already has a wiki in use: one repository, one wiki.
     public static func hasAWiki(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.hasAWiki) }
     public static var hasAWiki: String { hasAWiki(OrbitL10n(.en)) }                                    // WIKI_HAS_A_WIKI
+    /// The head of the Create wiki group of workspaces with no repository.
+    public static func createNoRepository(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.createNoRepository) }
+    public static var createNoRepository: String { createNoRepository(OrbitL10n(.en)) }
+    /// Under a workspace with no repository: the wiki will describe its folder.
+    public static func createFolderNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.createFolderNote) }
+    public static var createFolderNote: String { createFolderNote(OrbitL10n(.en)) }
 
     // The card an agent files for a wiki (WIKI_CREATE, design §3.6).
     public static func cardRepository(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.createRepository) }
@@ -81,6 +87,9 @@ public enum WikiStartCopy {
     public static var changeSettings: String { changeSettings(OrbitL10n(.en)) }                        // WIKI_CREATE_CHANGE_SETTINGS
     public static func notHere(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.createNotHere) }
     public static var notHere: String { notHere(OrbitL10n(.en)) }                                      // WIKI_CREATE_NOT_HERE
+    /// The decline on a WIKI_CREATE card whose workspace has no repository. The reason goes to the agent in English.
+    public static func notThisWorkspace(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.ownerRequestWikiNotThisWorkspace) }
+    public static var notThisWorkspace: String { notThisWorkspace(OrbitL10n(.en)) }
     /// The maintenance a wiki made from the card starts with: the Create wiki form's defaults, on
     /// (`WIKI_CREATE_MAINTENANCE_TEXT`).
     public static func cardMaintenanceText(_ l10n: OrbitL10n) -> String {
@@ -272,8 +281,8 @@ public enum WikiStartLogic {
         return Card(title: WikiStartCopy.title(l10n), lead: WikiStartCopy.lead(l10n), steps: [first, second, third])
     }
 
-    /// The card of an account with no wiki: the same three steps, the first of which makes one — or, with no workspace
-    /// on a repository to make one from, says so and offers nothing to press (`wikiStartFirstCard`).
+    /// The card of an account with no wiki: the same three steps, the first of which makes one — or, with no
+    /// workspace to make one from, says so and offers nothing to press (`wikiStartFirstCard`).
     public static func firstCard(workspaces: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> Card {
         let first = workspaces
             ? Step(state: .wait, title: WikiStartCopy.connectFirst(l10n), text: WikiStartCopy.connectFirstText(l10n),
@@ -321,15 +330,18 @@ public enum WikiStartLogic {
     public struct WorkspaceChoice: Equatable, Sendable, Identifiable {
         public let id: String
         public let label: String
+        /// The workspace's own name, without its machine: what a wiki for one with no repository is called.
+        public let name: String?
         /// Its repository (`repositoryName`), and the URL as the workspace records it.
         public let repository: String?
         public let repoUrl: String?
         /// False when its runner is known to be offline.
         public let online: Bool
 
-        public init(id: String, label: String, repository: String?, repoUrl: String?, online: Bool) {
+        public init(id: String, label: String, name: String? = nil, repository: String?, repoUrl: String?, online: Bool) {
             self.id = id
             self.label = label
+            self.name = name
             self.repository = repository
             self.repoUrl = repoUrl
             self.online = online
@@ -351,7 +363,7 @@ public enum WikiStartLogic {
     /// offline (`useWikiWorkspaceChoices`). A runner no read has said anything of is not offline.
     public static func choices(_ agents: [Agent], runnerNames: [String: String], runnerOnline: [String: Bool]) -> [WorkspaceChoice] {
         agents.map { agent in
-            WorkspaceChoice(id: agent.id, label: label(agent, runnerNames: runnerNames),
+            WorkspaceChoice(id: agent.id, label: label(agent, runnerNames: runnerNames), name: agent.name,
                             repository: repositoryName(agent.repoUrl), repoUrl: agent.repoUrl,
                             online: runnerOnline.first { sameID($0.key, agent.runnerId) }?.value ?? true)
         }
@@ -383,11 +395,30 @@ public enum WikiStartLogic {
         public let repository: String?
         public let choices: [WorkspaceChoice]
         public let hasWiki: Bool
-        public var id: String { repository ?? "" }
+        /// The Create wiki group of workspaces with no repository, headed `No repository`.
+        public let noRepository: Bool
+        /// Folder workspaces already in a wiki in use: listed, greyed, and not pickable.
+        public let greyedIDs: Set<String>
+        public var id: String { repository ?? (noRepository ? "no-repository" : "") }
 
-        public init(repository: String?, choices: [WorkspaceChoice], hasWiki: Bool = false) {
+        public init(repository: String?, choices: [WorkspaceChoice], hasWiki: Bool = false,
+                    noRepository: Bool = false, greyedIDs: Set<String> = []) {
             self.repository = repository
             self.choices = choices
+            self.hasWiki = hasWiki
+            self.noRepository = noRepository
+            self.greyedIDs = greyedIDs
+        }
+    }
+
+    /// A workspace with no repository, as Create wiki lists it (`wikiFolderChoices`).
+    public struct FolderChoice: Equatable, Sendable, Identifiable {
+        public let choice: WorkspaceChoice
+        public let hasWiki: Bool
+        public var id: String { choice.id }
+
+        public init(choice: WorkspaceChoice, hasWiki: Bool) {
+            self.choice = choice
             self.hasWiki = hasWiki
         }
     }
@@ -407,10 +438,35 @@ public enum WikiStartLogic {
         }
     }
 
+    /// The workspaces with no repository — a folder that is not a git repository, or one with no remote — each of
+    /// which can have a wiki of its own. `inWiki` are the workspaces already in a wiki in use, greyed for the
+    /// server's same refusal (`wikiFolderChoices`). Ids are compared in both spellings.
+    public static func folderChoices(_ choices: [WorkspaceChoice], inWiki: [String] = []) -> [FolderChoice] {
+        choicesInOrder(choices)
+            .filter { $0.repository == nil }
+            .map { choice in
+                FolderChoice(choice: choice, hasWiki: inWiki.contains { sameID($0, choice.id) })
+            }
+    }
+
     /// The workspaces the form that makes a wiki lets one pick: those of the repositories with no wiki yet
     /// (`wikiCreateOffered`).
     public static func createOffered(_ groups: [WorkspaceGroup]) -> [WorkspaceChoice] {
         groups.filter { !$0.hasWiki }.flatMap(\.choices)
+    }
+
+    /// What Create wiki lets one pick: the repositories with no wiki, then the folder workspaces that are not
+    /// already in a wiki in use.
+    public static func createOffered(_ groups: [WorkspaceGroup], folders: [FolderChoice]) -> [WorkspaceChoice] {
+        createOffered(groups) + folders.filter { !$0.hasWiki }.map(\.choice)
+    }
+
+    /// The Create wiki menu: the repository groups, then the folder workspaces under `No repository` when there
+    /// are any.
+    public static func createMenuGroups(_ groups: [WorkspaceGroup], folders: [FolderChoice]) -> [WorkspaceGroup] {
+        guard !folders.isEmpty else { return groups }
+        return groups + [WorkspaceGroup(repository: nil, choices: folders.map(\.choice), noRepository: true,
+                                        greyedIDs: Set(folders.filter(\.hasWiki).map(\.choice.id)))]
     }
 
     /// The workspace a form opens on: the one maintenance already reads from; else the one the reader came from, when
@@ -441,14 +497,20 @@ public enum WikiStartLogic {
 
     /// The line under the workspace in the form that makes a wiki: what it will describe, for the workspace picked.
     public static func createWorkspaceNote(_ choice: WorkspaceChoice?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        choice?.repository.map { WikiStartCopy.createRepositoryNote($0, l10n: l10n) } ?? WikiModeCopy.repoFromNote(l10n)
+        if let repository = choice?.repository { return WikiStartCopy.createRepositoryNote(repository, l10n: l10n) }
+        if choice != nil { return WikiStartCopy.createFolderNote(l10n) }
+        return WikiModeCopy.repoFromNote(l10n)
     }
 
-    /// What Create wiki sends for the workspace picked: the wiki, named for its repository, with maintenance on from the
-    /// start. Nil for a workspace on no repository, which the form does not offer.
+    /// What Create wiki sends for the workspace picked: named for its repository, or for the workspace itself when
+    /// it has none, with maintenance on from the start. `repoUrl` is left out when there is no repository.
     public static func createRequest(_ choice: WorkspaceChoice, maintenance: WikiMaintenanceUpdate) -> WikiSpaceCreate? {
-        guard let repository = choice.repository, let repoUrl = choice.repoUrl else { return nil }
-        return WikiSpaceCreate(title: repositoryTitle(repository), repoUrl: repoUrl, maintenance: maintenance)
+        if let repository = choice.repository, let repoUrl = choice.repoUrl {
+            return WikiSpaceCreate(title: repositoryTitle(repository), repoUrl: repoUrl, maintenance: maintenance)
+        }
+        guard choice.repository == nil else { return nil }
+        let title = (choice.name?.isEmpty == false ? choice.name : nil) ?? choice.label
+        return WikiSpaceCreate(title: title, repoUrl: nil, maintenance: maintenance)
     }
 
     // MARK: the card an agent files for a wiki (WIKI_CREATE, design §3.6)

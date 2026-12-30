@@ -69,6 +69,31 @@ export interface SessionProjectRow<T> extends GroupableSession {
 /** A paused project, and what Resume has to call (§4.3). */
 export type ProjectRowPause = { kind: 'fuse'; episodeId: string } | { kind: 'owner' };
 
+/** How an open project is paused and the line that says so, on its row and on its sessions page; null
+ *  while it is not paused. The daily limit wins over the owner's own pause (§4.2). */
+export function projectPauseLine(
+  summary: Pick<SidebarProject, 'pausedAt' | 'pausedReason' | 'fuse' | 'buckets'> | null | undefined,
+  now: number,
+  t: TranslateFn = englishT,
+): { pause: ProjectRowPause | null; line: SessionProjectLine } | null {
+  const copy = sessionProjectCopy(t);
+  const { fuse, pausedAt } = summary ?? {};
+  const pause: ProjectRowPause | null = fuse?.paused && fuse.episodeId ? { kind: 'fuse', episodeId: fuse.episodeId }
+    : pausedAt ? { kind: 'owner' } : null;
+  if (fuse?.paused) {
+    return { pause, line: { text: copy.pausedAtLimit(fuse.observed, fuse.limit), tone: 'warning', glyph: 'pause' } };
+  }
+  if (!pausedAt) return null;
+  if (summary?.pausedReason === 'COORDINATOR_ENDED') {
+    return { pause, line: { text: copy.pausedCoordinatorEnded, tone: 'warning', glyph: 'pause' } };
+  }
+  const running = summary?.buckets.running ?? 0;
+  return {
+    pause,
+    line: { text: running > 0 ? copy.pausedRuns(running) : copy.pausedAgo(elapsedLabel(pausedAt, now, t)), tone: 'paused', glyph: 'pause' },
+  };
+}
+
 export type ProjectStateAction = 'pause' | 'resume' | 'complete';
 
 /** The first swipe slot / first menu item that is about the project's state (§4.3). Null for a project
@@ -718,22 +743,15 @@ export function sessionProjectRow<T extends SessionProjectSession>(
   const open = summary?.status === undefined || summary.status === 'OPEN';
   const fuse = open ? summary?.fuse : undefined;
   const pausedAt = open ? summary?.pausedAt : null;
-  const pause: ProjectRowPause | null = fuse?.paused && fuse.episodeId ? { kind: 'fuse', episodeId: fuse.episodeId }
-    : pausedAt ? { kind: 'owner' } : null;
-  const runningNow = summary?.buckets.running ?? 0;
+  const paused = open ? projectPauseLine(summary, now, t) : null;
+  const pause = paused?.pause ?? null;
   const coordinatorEnded = !!pausedAt && summary?.pausedReason === 'COORDINATOR_ENDED';
   // Read off `retryAt`, never `waitingOn`: a failed coordinator with only a scheduled wake-up is failed. A
   // server that sends no session facts marks nothing.
   const coordinatorDown = !coordinatorEnded && coordinator?.released === true && !coordinator.endReason
     && coordinator.lastTurnOutcome === 'FAILED'
     ? (coordinator.retryAt ? 'retrying' as const : 'failed' as const) : null;
-  const pausedLine: SessionProjectLine | null = fuse?.paused
-    ? { text: copy.pausedAtLimit(fuse.observed, fuse.limit), tone: 'warning', glyph: 'pause' }
-    : coordinatorEnded
-      ? { text: copy.pausedCoordinatorEnded, tone: 'warning', glyph: 'pause' }
-    : pausedAt
-      ? { text: runningNow > 0 ? copy.pausedRuns(runningNow) : copy.pausedAgo(elapsedLabel(pausedAt, now, t)), tone: 'paused', glyph: 'pause' }
-      : null;
+  const pausedLine = paused?.line ?? null;
   const main = mainBranchName(summary?.mainBranch);
   const summaryOwnerItems = open
     ? (summary?.attention?.ownerItems ?? []).filter((item) => item.count !== 0)
