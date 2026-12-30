@@ -65,11 +65,6 @@ export interface TeamUsage {
   unattributed: TeamUse;
 }
 
-/** Only an owner is answered; anybody else gets a 403. */
-export const teamUsageQuery = (teamId: string, month: string) => ({
-  queryKey: ['account', 'usage', teamId, month] as const,
-  queryFn: () => api<TeamUsage>(`/account/usage?month=${month}`),
-});
 export const teamMembersQuery = () => ({
   queryKey: ['account', 'members'] as const,
   queryFn: () => api<{ members: TeamMember[]; invites: TeamInvite[] }>('/account/members'),
@@ -116,6 +111,12 @@ export const waitingInQuery = (account: Pick<Account, 'id'>) => ({
     return sessions.filter(sessionNeedsOwner);
   },
   refetchInterval: 60_000,
+});
+
+/** What the team used in a month. Only an owner is answered; anybody else gets a 403. */
+export const teamUsageQuery = (teamId: string, month: string) => ({
+  queryKey: ['account', 'usage', teamId, month] as const,
+  queryFn: () => api<TeamUsage>(`/account/usage?month=${month}`),
 });
 
 /** The signed-in person's id, in the spelling every id here is compared in. */
