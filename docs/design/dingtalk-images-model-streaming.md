@@ -1,6 +1,6 @@
 # DingTalk bot: images, model choice and streamed replies
 
-> **Status:** Draft, revision 2 (2026-12-30), after a review by Claude Fable 5.2 and Gemini 4 Carbon (§7). Nothing is built. Waiting for
+> **Status:** Draft, revision 3 (2026-12-30), after two rounds of review by Claude Fable 5.2 and Gemini 4 Carbon (§7). Nothing is built. Waiting for
 > the owner's decisions (§6).
 > **Builds on:** `docs/design/dingtalk-bot.md` (cited as "Bot §n", facts as F1 to F12).
 
@@ -38,12 +38,16 @@ while they are written, and pictures sent to the bot. They are built and release
 `planDirect` and in the group's `plan` look at both. `/new` with images and no words starts a session with the images alone: today's
 `NEW_SESSION.exec(text)?.[1]?.trim() ?? text` would send the word "/new" as the prompt, so that line changes too.
 
+A quote is recognised on these two as well: `readMessage` looks for it inside `d.text` and at the top level, and these messages have
+`d.content` instead.
+
 **Fetch.** `POST /v1.0/robot/messageFiles/download` with `downloadCode` and `robotCode` answers a temporary `downloadUrl`. The documented
 permission is `qyapi_robot_sendmsg`, which the app has already. The exchange goes through `DingTalkClient`, so through the limiter, and may count
-against the quota (F1): one call per image, at most 9 images per message.
+against the quota (F1): one call per image. A message with
+more than 9 images is refused whole before anything is downloaded.
 
 The file is then fetched from `downloadUrl` with no token, no redirects, at most `MAX_UPLOAD_BYTES` (25 MB), and never from a private or
-link-local address. DingTalk's own example is an `http://` address, so `http` cannot simply be refused. What a real organization answers is
+link-local address: the address that was checked is the one connected to, so a name cannot resolve to another in between. DingTalk's own example is an `http://` address, so `http` cannot simply be refused. What a real organization answers is
 looked at first: if it is `https`, or the same address works over `https`, only `https` is allowed.
 
 **Keep.** The half of `FeishuAttachments` after the download (temporary file, size limit, type from the first bytes, `createAttachment`) moves to a
@@ -86,7 +90,8 @@ offered: a group can run on another machine, where the same choice would mean th
 **Behaviour.**
 
 - Saving checks two things. `SessionsService.assertStartResolves` checks that the provider exists, is enabled and runs the engine. It checks the model
-  for Codex pools only, so the save also requires the model to be one the key or pool offers.
+  for Codex pools only, so for a key the save also requires a model the key lists, or its default. Where Orbit has no list to go by (some pools, and
+  keys whose models a machine reports), the model is saved as chosen and a wrong one fails when it runs.
 - What depends on the machine (is the engine installed, is it recent enough) is known only when a session starts. `create` refuses then, and the
   chat gets the existing "The session was not started: ...".
 - `start` passes the three to `sessions.create`, for direct messages and for groups that start sessions. A group that follows one session starts
@@ -127,18 +132,22 @@ already turned down.
 
 `DingTalkProgress` is a small in-memory watcher in the process that handled the direct message. There is no new table and no worker pool.
 
-1. After `start` or `continue` wrote the message, it subscribes with `RealtimeService.streamForRun(sessionId)`, without `owner`. The turn it follows is
+1. When this handling itself wrote the session or the turn, and not when it found one written earlier, it subscribes with
+   `RealtimeService.streamForRun(sessionId)`, without `owner`. So a message handled twice makes one card. The turn it follows is
    `openingTurnId(sessionId)` for a new session, whose turn row is made only when a runner claims it, and the written turn's id otherwise. A message
-   that was steered into a running turn starts no card: that turn has its own, if it came from this chat.
-2. It adds up `text_delta` of its turn. At an `assistant` event the text so far stays on the card until new words come.
-3. At the first words it creates the card. Taken, the card's `carrierId` goes into `dingtalk_message` with `posted_at` set, so quoting the card continues
-   the session and rule 4 of Bot §5 counts it. Refused or unanswered, the watcher stops.
-4. It redraws the card as §4.4 allows, one call at a time, so an older text can never overwrite a newer one.
-5. When the turn ends, for whatever reason, or the session does, it draws the closing line once and unsubscribes. The line is the same for a
-   stopped or failed turn, with "Any reply" for "The reply", since the watcher does not know which it was.
+   that joined a running turn (`kind: 'steer'`) starts no card.
+2. It adds up `text_delta` that name its turn. At an `assistant` event the text so far stays on the card until new words come. When the turn is
+   started over, it begins again.
+3. At the first words it writes a `dingtalk_message` row with `posted_at` set, then creates the card, and puts the card's `carrierId` on the row. So quoting the
+   card continues the session, and rule 4 of Bot §5 counts the card even when no answer came. The row is deleted only when DingTalk proved that it
+   made no card. It is never left without `posted_at`: a process that died then would keep the chat from having a current session.
+4. It redraws the card as §4.4 allows, one call at a time, so an older text can never overwrite a newer one, and moves `posted_at` along.
+5. It draws the closing line once and unsubscribes when its turn ends (`TURN_END` or `INTERRUPT`), or on a final `STATUS`, which `/finalize` and the reaper
+   send without a turn. Some endings only announce that the session changed, so on `sessionUpdatesForRun` it reads whether the turn is still open.
+   The line is the same for a stopped or failed turn, with "Any reply" for "The reply", since the watcher does not know which it was.
 
-**Limits.** At most 50 watchers per process. One that has seen no text of its turn for 10 minutes stops waiting, and one ends after an hour in any case,
-with "Still working. The reply is sent as a message." Without a watcher there is simply no card.
+**Limits.** At most 50 watchers per process. One that has seen no text of its turn for 10 minutes stops, so a message that waits longer
+behind another turn gets no card. One ends after an hour in any case. A card that is already out then closes with "Still working. The reply is sent as a message." Without a watcher there is simply no card.
 
 **When no card appears, although it is on.**
 
@@ -158,8 +167,9 @@ hours, in one organization (F1, Bot §7.1). So:
 
 - Redraw after 1, 2, 4 and 8 seconds, then every 15 seconds, only when the text changed, and at most 20 times per reply. With the create, the
   closing line and the reply itself that is at most 23 calls, or about 430 of the longest replies a month if every call counts.
-- A redraw that is refused, or that the limiter would make wait, is dropped and not retried: the next one carries all the text. Progress never takes a
-  reply's turn at the limiter.
+- A redraw that is refused, or that the limiter would make wait, is dropped and not retried: the next one carries all the text. The limiter gets a
+  way to ask without waiting, which lets the card's calls through only while less than half of the app's and the deployment's calls of that second are used, so
+  replies always have the other half.
 - While the organization is over its quota, or DingTalk refuses this server's address, no card is made.
 
 ### 4.5 To find out first (S0-C, on a real organization)
@@ -172,7 +182,7 @@ hours, in one organization (F1, Bot §7.1). So:
 
 If 1 fails, or 2 shows that every update counts, part C stops here and the owner decides again.
 
-**Checks:** specs for a new session's first turn, a follow-up, a steered message, a turn that fails, is stopped or is retried, a create that is
+**Checks:** specs for a new session's first turn, a follow-up, a message that joins a running turn, a message handled twice, a turn that fails, is stopped or is retried, a create that is
 refused or gets no answer, the limits, and in each of them that the reply arrives exactly as it does with the switch off.
 
 ## 5. Order and releases
@@ -212,4 +222,9 @@ Both reviewers read revision 1 against the code and DingTalk's docs on 2026-12-3
 | A: `downloadUrl` | https only | Both: DingTalk's example is `http`. Redirects and private addresses are refused |
 | A: time | 45 s for downloads | Both: too long beside the 60 s lease. 25 s in all, after translating |
 | A: `/new` with a picture | Said to work | Carbon: would have sent "/new" as the prompt |
-| A: `create` links attachments late | Not mentioned | Carbon wants it closed here; revision 2 leaves it to a task of its own |
+| A: `create` links attachments late | Not mentioned | Carbon wanted it closed here, then agreed with Fable on a task of its own |
+
+**Second round, on revision 2.** Both approve all three parts, C with changes that revision 3 makes: the card's row is written before the card, card calls get
+at most half of the limiter, a message handled twice makes one card, and every way a turn ends is named. Carbon accepts the progress-only card for a first
+version. Fable names its weak side: the same text appears twice, so if question 5 of §4.5 says "clutter", C has little value as it is. Fable
+doubted that a DingTalk message can join a running turn; `createTurn` does that for a message that names no intent, so the case stays.
