@@ -2402,6 +2402,16 @@ public final class APIClient: @unchecked Sendable {
     /// (no key/baseUrl). Merged into the composer and agent Runtime picker alongside built-ins.
     public func providers() async throws -> [ConfiguredProvider] { try await get("providers") }
     public func personalProviders() async throws -> [ConfiguredProvider] { try await get("providers/mine") }
+    /// What a first message in this workspace on this machine is offered when no model is connected
+    /// (GET /free-model-trial); these apps read Orbit's own models from it.
+    public func freeModelTrial(runnerID: String, workspaceID: String) async throws -> FreeModelTrialAnswer {
+        try await get("free-model-trial", query: [URLQueryItem(name: "runnerId", value: runnerID),
+                                                  URLQueryItem(name: "workspaceId", value: workspaceID)])
+    }
+    /// The person accepts the free credit for Orbit's models (POST /orbit-models/credit); again answers the same one.
+    public func acceptOrbitModelsCredit() async throws {
+        try await postRaw("orbit-models/credit", body: Optional<Empty>.none)
+    }
     /// Every provider with its models' SubAgent tiers and prices (GET /providers/subagent-tiers): the
     /// Providers page's Model tiers table and the SubAgents settings' provider list.
     public func subagentTiers() async throws -> SubagentTiersResponse { try await get("providers/subagent-tiers") }

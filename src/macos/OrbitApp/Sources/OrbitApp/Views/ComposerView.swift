@@ -1679,7 +1679,7 @@ struct ComposerView: View {
     private var providerRowShown: Bool {
         guard !console.isDriveDraft else { return false }
         let choices = console.providerSwitchChoices
-        return choices.count > 1 || console.accountRowsOffered || choices.first?.kind == .key
+        return choices.count > 1 || console.accountRowsOffered || choices.first?.kind == .key || choices.first?.kind == .orbit
     }
 
     /// Provider, model and effort are one control, written the way the reference composer writes
@@ -2145,7 +2145,7 @@ struct ComposerView: View {
         } else {
             let selected = choice.slug == console.provider
             let fix = fixable && !choice.regionBlocked ? SessionProviderChoices.fixSuffix(choice.fixEngine) : ""
-            let icon: OrbitMenuIcon? = (choice.kind == .pool || choice.kind == .key)
+            let icon: OrbitMenuIcon? = (choice.kind == .pool || choice.kind == .key || choice.kind == .orbit)
                 ? .image(ProviderMenuIcon.tileImage(provider: choice.slug, brandKey: choice.brandKey, label: choice.label))
                 : nil
             // A key with no model is still a pick, saying so under its name (docs/mocks/provider-key-no-models ②).
@@ -2195,12 +2195,14 @@ struct ComposerView: View {
     /// does not serve (docs/mocks/provider-key-no-models ③) — else the catalog's friendly name.
     private var modelDisplayName: String {
         if console.noModelsKey != nil { return KeyNoModels.configured(l10n) }
-        return !console.providerCapabilitiesResolved && console.isDraft
-            ? l10n.t(OrbitL10n.Sessions.pickerRuntimeDefault)
-            : words.model(AgentDefaults.friendlyName(
-                console.modelID, engine: console.engine, provider: console.provider,
-                catalog: console.modelCatalog,
-                configured: console.configuredProviders))
+        if !console.providerCapabilitiesResolved && console.isDraft { return l10n.t(OrbitL10n.Sessions.pickerRuntimeDefault) }
+        let name = words.model(AgentDefaults.friendlyName(
+            console.modelID, engine: console.engine, provider: console.provider,
+            catalog: console.modelCatalog,
+            configured: console.configuredProviders))
+        // Orbit's own model says so once it is what runs; while it is only offered, the card does (web parity).
+        return console.provider == OrbitModels.provider && console.orbitOffer == nil
+            ? OrbitModels.label(console.modelID, fallback: name, l10n: l10n) : name
     }
 
     /// The chip's model, with the warning a key with no model carries in front of it (in the warning colour).
@@ -2578,7 +2580,7 @@ struct ComposerView: View {
     /// `BrandMark`), while an engine's own sign-in carries text alone.
     @ViewBuilder
     private func macProviderRowLabel(_ choice: ProviderChoice, title: String, forceMark: Bool = false) -> some View {
-        if forceMark || choice.kind == .pool || choice.kind == .key {
+        if forceMark || choice.kind == .pool || choice.kind == .key || choice.kind == .orbit {
             Label {
                 Text(title).lineLimit(1)
             } icon: {

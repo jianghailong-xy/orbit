@@ -9,8 +9,9 @@ import Foundation
 /// Mirrors web's `lib/sessionProviderChoices.ts`; keep the two in sync.
 public struct ProviderChoice: Equatable, Sendable, Identifiable {
     /// Where a credential comes from: the engine's own sign-in on the runner (`login`), OpenCode's own
-    /// configuration there (`opencode`), PI's own runner-local configuration (`pi`), an account pool, or one of the user's keys.
-    public enum Kind: Equatable, Sendable { case login, opencode, pi, pool, key }
+    /// configuration there (`opencode`), PI's own runner-local configuration (`pi`), an account pool, one of the user's keys,
+    /// or Orbit's own models (`orbit`).
+    public enum Kind: Equatable, Sendable { case login, opencode, pi, pool, key, orbit }
 
     /// What a session on it stores as its provider: the engine's name for its own sign-in, `opencode`
     /// for OpenCode's own configuration, the pool's or the key's slug.
@@ -567,7 +568,7 @@ public enum SessionProviderChoices {
                 return ProviderChoice(
                     slug: key.slug,
                     label: key.label,
-                    kind: .key,
+                    kind: key.slug == OrbitModels.provider ? .orbit : .key,
                     brandKey: key.presetSlug,
                     modelLabel: modelLabel(engine: engine, provider: key.slug, sources: sources),
                     unavailable: region ? ClaudeRegionCopy.CLAUDE_REGION_NOT_SUPPORTED : carried,
@@ -689,7 +690,8 @@ public enum SessionProviderChoices {
                                   labelDetail: "ORBIT_DSH_API_KEY")
         }
         let row = sources.configured.first { $0.slug == provider }
-        return ProviderChoice(slug: provider, label: row?.label ?? provider, kind: .key,
+        return ProviderChoice(slug: provider, label: row?.label ?? provider,
+                              kind: provider == OrbitModels.provider ? .orbit : .key,
                               brandKey: row?.presetSlug, modelLabel: label,
                               noModels: row.map(KeyNoModels.applies(to:)) ?? false)
     }
@@ -769,17 +771,14 @@ public enum SessionProviderChoices {
         guard remembered.unavailable != nil else { return nil }
         let openCodeSignedIn = engineHealth?.contains { $0.engine == "opencode" && $0.auth == "yes" } == true
         let piConfigured = engineHealth?.contains { $0.engine == "pi" && $0.auth == "yes" } == true
+        let ownReady: (ProviderChoice) -> Bool = {
+            // Nothing moves to Orbit's models silently (docs/orbit-models-design.md §2).
+            $0.kind != .orbit && ($0.kind != .opencode || openCodeSignedIn) && ($0.kind != .pi || piConfigured)
+        }
         let usableProvider: (EngineChoice?) -> ProviderChoice? = { choice in
             guard let choice else { return nil }
-            if let provider = choice.provider, choice.unavailable == nil,
-               (provider.kind != .opencode || openCodeSignedIn) && (provider.kind != .pi || piConfigured) {
-                return provider
-            }
-            let ready = choice.providers.filter {
-                $0.unavailable == nil && !$0.noModels
-                    && ($0.kind != .opencode || openCodeSignedIn)
-                    && ($0.kind != .pi || piConfigured)
-            }
+            if let provider = choice.provider, choice.unavailable == nil, ownReady(provider) { return provider }
+            let ready = choice.providers.filter { $0.unavailable == nil && !$0.noModels && ownReady($0) }
             return ready.first { !$0.inPool } ?? ready.first
         }
         let installed = { (choice: EngineChoice) in
@@ -893,6 +892,7 @@ public enum SessionProviderChoices {
             ("machine", signedIn ? "Signed in on \(machine)" : "On \(machine)", own),
             ("pools", "Account pools", rest.filter { $0.kind == .pool }),
             ("keys", "API keys", rest.filter { $0.kind == .key }),
+            ("orbit", "Orbit models", rest.filter { $0.kind == .orbit }),
         ]
         groups += rows.filter { !$0.2.isEmpty }.map { MenuGroup(id: $0.0, title: $0.1, choices: $0.2) }
         return groups
@@ -918,7 +918,7 @@ public enum SessionProviderChoices {
         case .login: return automatic ? "Automatic" : accountLabel ?? row.label
         case .opencode: return "Own sign-in"
         case .pi: return "Own config"
-        case .pool, .key: return row.label
+        case .pool, .key, .orbit: return row.label
         }
     }
 

@@ -385,7 +385,8 @@ public enum MachineSetup {
     /// Rule 5's step for the draft's engine and credential. Nothing reported is not "nothing
     /// installed": a machine that has only just come up says soon.
     public static func credential(runner: Runner, engine: String, provider: ProviderChoice?) -> SetupCredential {
-        if let provider, provider.kind == .key || provider.kind == .pool || provider.kind == .opencode || provider.kind == .pi {
+        if let provider, provider.kind == .key || provider.kind == .pool || provider.kind == .opencode || provider.kind == .pi
+            || provider.kind == .orbit {
             return .onKey(label: provider.label, pool: provider.kind == .pool)
         }
         if signedIn(engine, on: runner) { return .signedIn }

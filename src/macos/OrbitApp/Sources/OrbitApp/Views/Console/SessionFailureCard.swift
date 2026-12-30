@@ -34,6 +34,16 @@ struct SessionFailureCardView: View {
 
     @ViewBuilder
     private var content: some View {
+        if let stop = OrbitModelsStop(code: console.sessionFailureReason?.code) {
+            // The run Orbit's own models stopped says what the transcript says for such a turn (web parity).
+            OrbitModelsStopCardView(stop: stop, live: true, console: console)
+        } else {
+            classCard
+        }
+    }
+
+    @ViewBuilder
+    private var classCard: some View {
         // A second hand only where there is one to move: a failure with nothing armed is static
         // text, and ticking it once a second would be a battery cost with nothing to show for it.
         if console.armedRetryAt != nil {

@@ -382,6 +382,8 @@ struct UserBubbleView: View {
             } else if awaitingServer {
                 if bubble.queued, !bubble.isSending {
                     QueuedWord(label: l10n.t(OrbitL10n.Sessions.trayQueued))
+                } else if bubble.awaitingModel {
+                    Text(l10n.t(OrbitL10n.Sessions.freeTrialNotSentYet)).font(.orbitMeta).foregroundStyle(.secondary)
                 } else {
                     Text(UserBubble.sendingLabel(l10n)).font(.orbitMeta).foregroundStyle(.secondary)
                 }

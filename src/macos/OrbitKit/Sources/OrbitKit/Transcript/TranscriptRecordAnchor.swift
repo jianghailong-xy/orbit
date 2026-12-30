@@ -95,6 +95,7 @@ public enum TranscriptRecordAnchor {
         case .toolCall(let c):         return [c.inputSeq] + (c.resultSeq.map { [$0] } ?? [])
         case .interrupt(_, let seq, _, _, _): return [seq]
         case .autoRetry(let n):        return [n.seq]
+        case .orbitModelsStop(let n):  return [n.seq]
         case .user(let b):             return b.seq.map { [$0] } ?? []
         case .mainCheckout(let m):     return [m.seq]
         case .error, .authError, .notice, .diagnostic: return []

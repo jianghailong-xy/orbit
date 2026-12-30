@@ -25,6 +25,8 @@ public enum TranscriptItem: Identifiable, Equatable, Sendable, Codable {
     /// plain assistant text, but neither an error to act on nor a reply: a pause, with a retry the
     /// server has already armed.
     case autoRetry(AutoRetryNotice)
+    /// A turn on Orbit's own models that the free use or the day's limit stopped (web `OrbitModelsStopNode`).
+    case orbitModelsStop(OrbitModelsStopNotice)
     /// A heads-up carried on a `system` event (`payload.notice`): the turn worked, but something
     /// about it needs saying — the session moved to another account in its pool, fell back to the
     /// runner's own login, left edits in the shared checkout. A calm note, not an error: nothing is
@@ -50,6 +52,7 @@ public enum TranscriptItem: Identifiable, Equatable, Sendable, Codable {
         case .error(let id, _, _): return id
         case .authError(let id, _, _): return id
         case .autoRetry(let n): return n.id
+        case .orbitModelsStop(let n): return n.id
         case .notice(let id, _, _, _): return id
         case .diagnostic(let d): return d.id
         case .mainCheckout(let m): return m.id
@@ -304,6 +307,7 @@ public struct UserBubble: Equatable, Sendable, Codable {
         var translation: TurnTranslation?
         var opening: Bool = false
         var notSentReason: String? = nil
+        var awaitingModel: Bool = false
         var seq: Int? = nil
 
         // Tolerant decode so transcript snapshots written before `attachments`/`ts` existed still
@@ -714,6 +718,12 @@ public struct UserBubble: Equatable, Sendable, Codable {
     public var notSentReason: String? {
         get { storage.fields.notSentReason }
         set { ensureUnique(); storage.fields.notSentReason = newValue }
+    }
+    /// A first message held under the offer of a model: `Not sent yet`, until the person chooses one. Only the
+    /// new-session page draws it, so no snapshot carries it.
+    public var awaitingModel: Bool {
+        get { storage.fields.awaitingModel }
+        set { ensureUnique(); storage.fields.awaitingModel = newValue }
     }
 
     public init(id: String, text: String, attachments: [TurnAttachment] = [], ts: String? = nil,

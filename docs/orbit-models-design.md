@@ -74,6 +74,12 @@ paying is built, those cards offer **Connect your own** only, and their words do
 draws it. Another provider picked for the new session wins over the offer: the message goes as it does without Orbit models.
 The first-run guide's model step makes the same offer.
 
+**As built (Mac, iPhone, iPad).** `OrbitModelOfferCard` and `OrbitModelsStopCardView` say the same as the web's cards, for the
+same codes, and the label is the same. The apps show no price and no way to pay. A stop card opens the ways to connect a model
+inside itself, where the web opens a dialog; "Add an API key" opens the web page in the browser. These apps have no card for
+OpenCode's free models, and their first-run guide does not make the offer. In every app, Orbit's models are a group of their own in the
+provider menu, and a new session never falls back onto them unless the person accepted them.
+
 **As built (Android).** The app had no card for OpenCode's free models, so `OrbitModelCard` is its first and it offers Orbit's
 model only. The message is held on the phone with "Not sent yet" and sent once, by **Start free** or once a model of the
 person's own is connected. A message still held when the app is closed waits as an ordinary unsent one and never goes by itself.
