@@ -441,7 +441,8 @@ export interface MessageParams {
   "common.feedbackSendsOnlyImages": undefined;
   "common.feedbackRemoveImage": undefined;
   "common.feedbackSent": undefined;
-  "common.feedbackYours": undefined;
+  "common.feedbackYourBug": undefined;
+  "common.feedbackYourRequest": undefined;
   "common.feedbackStatusNew": undefined;
   "common.feedbackStatusPlanned": undefined;
   "common.feedbackStatusResolved": undefined;
@@ -456,6 +457,9 @@ export interface MessageParams {
   "common.feedbackSendError": undefined;
   "common.feedbackSentLine": { kind: string; title: string };
   "common.feedbackSentAt": { time: string };
+  "common.feedbackEarlier": { count: number };
+  "common.feedbackEarlierDraft": undefined;
+  "common.feedbackEarlierShow": undefined;
   "common.feedbackShowSent": undefined;
   "common.feedbackHideSent": undefined;
   "common.feedbackByAgent": { name: string };
