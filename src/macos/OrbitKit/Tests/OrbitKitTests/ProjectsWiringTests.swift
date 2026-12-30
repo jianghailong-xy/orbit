@@ -336,7 +336,7 @@ final class ProjectsWiringTests: XCTestCase {
                                    "OrbitL10n.Auth.signOut", "role: .destructive"],
                           "the web-aligned account menu")
         // The accounts stand between the profile and the rest; the foot itself is the person, or the team on screen.
-        try assertInOrder(footer, ["model.openSettings(page: .profile)", "accountSections()", "AccountMenuLogic.appearanceTitle(l10n: l10n)"],
+        try assertInOrder(footer, ["model.openSettings(page: .profile)", "accountMenuSections(model) { form = $0 }", "AccountMenuLogic.appearanceTitle(l10n: l10n)"],
                           "the accounts in the menu")
         XCTAssertTrue(footer.contains("if let team = accounts.team { AccountMark(account: team) } else { AccountAvatar(name: person) }"))
         XCTAssertTrue(footer.contains(".orbitTooltip(collapsed ? display : \"\", side: .trailing)"), "the rail names it in a tooltip")

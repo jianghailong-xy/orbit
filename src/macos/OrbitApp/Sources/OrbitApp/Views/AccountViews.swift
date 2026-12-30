@@ -2,7 +2,8 @@ import SwiftUI
 import OrbitKit
 
 // The account a person is in, as every page shows it: the row at the top of a phone's or an iPad's drawer with the team's
-// colour over it, the accounts it opens (on the Mac both are the sidebar's foot, `AccountFooter`), and the chip a page's header carries (docs/mocks/team-accounts, boards 1 to 3).
+// colour over it and the accounts it opens (on the Mac both are the sidebar's foot, `AccountFooter`), and the chip a page's
+// header carries (docs/mocks/team-accounts, boards 1 to 3).
 
 extension Color {
     private init(rgb: UInt32) {
@@ -278,6 +279,52 @@ struct AccountSwitcher: View {
 }
 
 #else
+/// The accounts' part of the menu at the sidebar's foot: the person's accounts, for somebody in more than one,
+/// and what they can do about them. Somebody in no team has only Create a team.
+@MainActor @OrbitMenuBuilder
+func accountMenuSections(_ model: AppModel, open: @escaping (AccountForm) -> Void) -> [OrbitMenuNode] {
+    let accounts = model.accounts
+    if accounts.several {
+        OrbitMenuSection {
+            for account in accounts.all {
+                let current = account.id == accounts.current?.id
+                OrbitMenuAction(
+                    account.name,
+                    id: "account-\(account.id)",
+                    subtitle: TeamAccounts.sheetSubtitle(account),
+                    subtitleTone: .secondary,
+                    icon: account.isTeam ? .team(account) : .avatar(photo: model.avatarImage, name: account.name, diameter: 32),
+                    checked: current ? true : nil,
+                    trailing: !current && account.waitingCount > 0 ? .waiting(account.waitingCount) : nil
+                ) {
+                    model.switchAccount(to: account)
+                }
+            }
+        }
+    }
+    OrbitMenuSection {
+        if accounts.several {
+            OrbitMenuAction(
+                "Waiting on you",
+                id: "waiting-on-you",
+                systemImage: "bell",
+                trailing: accounts.waitingCount > 0 ? .waiting(accounts.waitingCount) : nil
+            ) {
+                open(.waiting)
+            }
+            for team in accounts.all.filter({ $0.isTeam && $0.role >= .admin }) {
+                OrbitMenuAction("Manage \(team.name)…", id: "manage-\(team.id)", systemImage: "person.2") {
+                    model.switchAccount(to: team)
+                    model.openTeamSettings(.members)
+                }
+            }
+        }
+        OrbitMenuAction("Create a team", id: "create-team", systemImage: "plus") {
+            open(.createTeam)
+        }
+    }
+}
+
 /// What the account menu at the sidebar's foot opens.
 enum AccountForm: String, Identifiable {
     case createTeam, waiting
