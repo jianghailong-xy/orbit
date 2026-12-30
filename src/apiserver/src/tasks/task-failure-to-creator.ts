@@ -10,6 +10,7 @@ import {
 import { TaskStatus, type Prisma } from '@prisma/client';
 
 import { heldFilter } from '../common/session-release';
+import { isOrbitModelsStopCode } from '../runner-api/orbit-models-stop';
 import { LEGACY_STATUS_SELECT, legacySessionStatus } from '../sessions/session-legacy-words';
 import type { SessionsService } from '../sessions/sessions.service';
 import { TASK_FAILURE_TURN_KEY_PREFIX } from '../sessions/watch-turn-key';
@@ -412,6 +413,8 @@ export async function deliverRunFailureToCreator(
   }
   const statusWord = legacySessionStatus(run);
   if (statusWord !== 'FAILED') return 'SKIPPED';
+  // Stopped by Orbit models, not failed: the task is held, and its read says why (orbit-models-hold.ts).
+  if (isOrbitModelsStopCode(run.failureCode)) return 'SKIPPED';
 
   // Acceptance turns have their own richer ACCEPTANCE_FAILED / ACCEPTANCE_UNAVAILABLE deliveries.
   const latestFailedTurn = await db.conversationTurn.findFirst({

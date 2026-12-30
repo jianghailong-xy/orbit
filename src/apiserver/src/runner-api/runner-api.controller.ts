@@ -684,6 +684,7 @@ import { sanitizeMachineWrite, sanitizeWorkspaceWrite } from './runner-agents.co
 import { workspaceWriteCardInput } from './runner-workspace-approval';
 import { turnOutcomeOf } from './turn-outcome';
 import { failedTurnReason, NO_FAILURE_REASON } from './failed-turn-reason';
+import { isOrbitModelsStopCode, markOrbitModelsStops, orbitModelsStopFailure, orbitModelsStopOf } from './orbit-models-stop';
 import { carryingTurnOf, recordCarryingTurnOutcome } from '../common/carrying-turn';
 import { declaresSessionRelease, readRelease, sessionReleaseOffered } from './run-release';
 import { authorizeManagedRunnerInstance, type ManagedRunnerInstance } from '../managed-runners/managed-runner-instance';
@@ -1628,9 +1629,11 @@ function parseSupervisedSessionId(value: string): string {
 async function releaseTaskAfterFailedTurn(
   tx: Prisma.TransactionClient,
   sessionId: string,
-  current: { taskId: string | null; retryAt: Date | null; error: string | null },
+  current: { taskId: string | null; retryAt: Date | null; error: string | null; failureCode: string | null },
 ): Promise<boolean> {
   if (!current.taskId || current.retryAt != null) return false;
+  // Stopped by Orbit models, not failed: the task waits, and its read says why (tasks/orbit-models-hold.ts).
+  if (isOrbitModelsStopCode(current.failureCode)) return reclaimStalledTask(tx, current.taskId);
   const failed = await tx.conversationTurn.findFirst({
     where: { sessionId, outcome: 'FAILED' },
     orderBy: { seq: 'desc' },
@@ -9019,6 +9022,8 @@ export class RunnerApiController {
       const failureText = failSession && !dto.error
         ? await failedTurnReason(tx, sessionId, dto.turnId, dto.result)
         : dto.error || dto.result;
+      // Orbit's own models stopped the turn (orbit-models-stop.ts): nothing re-sends it, and its task waits, not failed.
+      const orbitStop = failSession && completedTurn?.kind === 'message' ? orbitModelsStopOf(current, failureText) : null;
       // Keep this formerly post-transaction cleanup behind the same process fence. It is
       // valid for duplicate completions too, so apply it before the idempotent ack check.
       let branchMerged = dto.branchMerged;
@@ -9098,6 +9103,7 @@ export class RunnerApiController {
         !regionStopped
         && !deliveryUnconfirmed
         && !settledByItsRun
+        && !orbitStop
         && !stoppedUnrun
         && completedTurn?.kind === 'message'
         && (await tx.runEvent.findFirst({
@@ -9214,6 +9220,7 @@ export class RunnerApiController {
             : runsOnLogin && current.provider === AgentProvider.CURSOR ? 'cursor' as const : null;
       const isUsageLimitFailure =
         failSession
+        && !orbitStop
         && completedTurn?.kind === 'message'
         && current.retryAt == null
         && runFailureIs({ failureKind: dto.failure?.kind, error: failureText }, [RunFailureKind.USAGE_LIMIT]);
@@ -9233,7 +9240,7 @@ export class RunnerApiController {
       // (`admission`; absent, nothing is armed): sessions/harness-retry.ts. The code is the one this completion records
       // below (failureDecision) for a message turn; a check's verdict is a shell turn's and is never re-sent. Where
       // this rule decides, the ladder below does not: one retry, not five.
-      const harnessCode = failSession && completedTurn?.kind === 'message' && !swallowed
+      const harnessCode = failSession && completedTurn?.kind === 'message' && !swallowed && !orbitStop
         ? failureCodeOf(dto, { otherwise: failureText === NO_FAILURE_REASON ? 'REASON_MISSING' : null })
         : null;
       const harnessDecides = harnessRetryDecides(harnessCode);
@@ -9468,9 +9475,9 @@ export class RunnerApiController {
       // disagreed or could not be compared, the message nobody answered), else the runner's code, else REASON_MISSING
       // when nothing the runner sent or emitted said why, else UNCLASSIFIED (failureCodeOf). An acceptance verdict is
       // the server's own, so nothing the runner classified rides with it.
-      const failureBody = acceptanceFailureReason ? {} : dto;
+      const failureBody = acceptanceFailureReason ? {} : orbitStop ? { ...dto, ...orbitModelsStopFailure(orbitStop) } : dto;
       const failureDecision: FailureCodeDecision = {
-        decided: acceptanceFailed
+        decided: orbitStop ? orbitStop : acceptanceFailed
           ? 'CHECK_MISMATCH'
           : acceptanceUnavailable
             ? (dto.status === RunStatus.FAILED ? 'CHECK_INTERRUPTED' : UNCLASSIFIED_FAILURE)
@@ -10019,7 +10026,9 @@ export class RunnerApiController {
           : [];
       // A release owed tells the task at the release (releaseTaskAfterFailedTurn): a task with a session still held is
       // not reclaimed (reclaimStalledTask), and the hold is one.
-      if (failTask && !retryPending && !releaseOwed) {
+      if (failTask && !retryPending && !releaseOwed && orbitStop) {
+        taskReclaimed = await reclaimStalledTask(tx, current.taskId!);
+      } else if (failTask && !retryPending && !releaseOwed) {
         // Surface the abandoned task for a human, and open its project's exception item in this same
         // transaction (contract §4.3 B).
         taskReclaimed = await reclaimStalledTask(tx, current.taskId!, TaskStatus.FAILED, {
@@ -11054,6 +11063,8 @@ export class RunnerApiController {
       await addEventImageSizes(tx, session.ownerId, durable);
       // A free model's failure from a runner too old to say so (free-model-unavailable.ts).
       markFreeModelFailures(durable, session);
+      // And a stop of Orbit's own models, with its code (orbit-models-stop.ts).
+      markOrbitModelsStops(durable, session);
       // A move between account-pool members is said on the first engine start after it — the first
       // event from a process holding the new member's key. It rides on the runner's own event
       // because the runner numbers this session's events: a row written here would take the seq its
@@ -11931,8 +11942,10 @@ export class RunnerApiController {
       const failedRun = effectiveStatus === RunStatus.FAILED && !failureReported;
       // The failure's kind: the runner's, else the legacy markers of its error (runFailureIs).
       const failure = { failureKind: dto.failure?.kind, error: dto.error };
+      // Orbit's own models stopped it, as at turn-complete.
+      const orbitStop = failedRun ? orbitModelsStopOf(current, dto.error) : null;
       const quotaSpent =
-        failedRun && current.retryAt == null && runFailureIs(failure, [RunFailureKind.USAGE_LIMIT]);
+        failedRun && !orbitStop && current.retryAt == null && runFailureIs(failure, [RunFailureKind.USAGE_LIMIT]);
       // A run that ended because its account refused the sign-in, on the runner's own login for its
       // engine. Most often the runner's check before it starts the engine (engineAuthPreflight) finds
       // the account signed out and ends the run with the message it took undelivered. Moved below.
@@ -12011,6 +12024,7 @@ export class RunnerApiController {
       const transientRetryAt =
         failedRun
         && !filed
+        && !orbitStop
         && !current.cancelRequestedAt
         && current.retryAt == null
         && !quotaRetryAt
@@ -12043,8 +12057,9 @@ export class RunnerApiController {
       // The failure columns this release writes, the code among them (migration 2324): a start the runner refused at
       // its checkout records the refusal's own code (`<CODE>: <reason>`, readDispatchRefusal), else the runner's code,
       // else UNCLASSIFIED (failureCodeOf). The turn that carries the failure records the same code below.
-      const releaseFailure = runFailureColumns(dto, failedRun, {
+      const releaseFailure = runFailureColumns(orbitStop ? { ...dto, ...orbitModelsStopFailure(orbitStop) } : dto, failedRun, {
         decided: failedRun ? readDispatchRefusal(dto.error, current)?.code ?? null : null,
+        ...(orbitStop ? { decided: orbitStop } : {}),
       });
       // A run that ended on a failure of Orbit's own (a HARNESS code: the engine did not come up) with no failed turn
       // reported is re-sent once, 30 seconds later, and only when the runner measured that nothing had run
@@ -12232,7 +12247,9 @@ export class RunnerApiController {
       // Not with the one retry of an Orbit fault armed above: the run goes on in 30 seconds, and its task is told
       // nothing yet, as a failed turn with a retry armed tells it nothing (turnComplete's retryPending). Spent, the
       // same end comes back with none armed and tells it here.
-      if (current.taskId && effectiveStatus !== RunStatus.SUCCEEDED && !failureReported && !harnessRetry) {
+      if (current.taskId && orbitStop) {
+        taskReclaimed = await reclaimStalledTask(tx, current.taskId);
+      } else if (current.taskId && effectiveStatus !== RunStatus.SUCCEEDED && !failureReported && !harnessRetry) {
         taskReclaimed = await reclaimStalledTask(
           tx,
           current.taskId,

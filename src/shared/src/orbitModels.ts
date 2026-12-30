@@ -71,6 +71,28 @@ export const ORBIT_MODELS_FREE_REFUSALS = {
   DAILY_LIMIT: 'ORBIT_MODELS_FREE_DAILY_LIMIT',
 } as const;
 
+export type OrbitModelsStopCode = (typeof ORBIT_MODELS_FREE_REFUSALS)[keyof typeof ORBIT_MODELS_FREE_REFUSALS];
+
+/** The refusal of a request that is too big for what is left, coded `USED_UP` as well. */
+export const ORBIT_MODELS_TOO_LITTLE_LEFT =
+  'Not enough Orbit models credit or balance remains for this request (at least 4,000 output tokens must fit).';
+
+/** What the gateway says with each code. An engine passes the sentence on and drops the code, so the server reads it back. */
+export const ORBIT_MODELS_STOP_MESSAGES: Readonly<Record<OrbitModelsStopCode, string>> = {
+  ORBIT_MODELS_CREDIT_NONE: 'This account has no free credit for Orbit models.',
+  ORBIT_MODELS_CREDIT_USED_UP: 'Your free use is finished.',
+  ORBIT_MODELS_CREDIT_ENDED: `Your free use has ended: it lasts ${ORBIT_MODELS_CREDIT_DAYS} days.`,
+  ORBIT_MODELS_CREDIT_HELD: 'What is left for Orbit models is held for your requests that are still running. Try again when they finish.',
+  ORBIT_MODELS_FREE_DAILY_LIMIT: 'Free use of Orbit models has reached its limit for today. It opens again at 00:00 UTC.',
+};
+
+/** The code of the refusal a failed turn on Orbit models ended with, read from its error, or null for any other failure. */
+export function orbitModelsStopCode(error: string | null | undefined): OrbitModelsStopCode | null {
+  if (!error) return null;
+  if (error.includes(ORBIT_MODELS_TOO_LITTLE_LEFT)) return ORBIT_MODELS_FREE_REFUSALS.USED_UP;
+  return Object.values(ORBIT_MODELS_FREE_REFUSALS).find((code) => error.includes(ORBIT_MODELS_STOP_MESSAGES[code])) ?? null;
+}
+
 /** One UTC day's settled Orbit models use, for administrators (docs/orbit-models-design.md §4, §5.3). */
 export interface OrbitModelsAdminDay {
   /** YYYY-MM-DD in UTC. */

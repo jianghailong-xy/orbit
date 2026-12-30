@@ -5,7 +5,10 @@ import { StringDecoder } from 'node:string_decoder';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { ORBIT_MODEL_PRICES, ORBIT_MODELS, ORBIT_MODELS_FREE_REFUSALS, orbitModel, type OrbitModelsCurrency } from '@orbit/shared';
+import {
+  ORBIT_MODEL_PRICES, ORBIT_MODELS, ORBIT_MODELS_FREE_REFUSALS, ORBIT_MODELS_STOP_MESSAGES, ORBIT_MODELS_TOO_LITTLE_LEFT, orbitModel,
+  type OrbitModelsCurrency,
+} from '@orbit/shared';
 import { ACCOUNT_DISABLED, ACCOUNT_STATE, accountOff } from '../auth/disabled-accounts';
 import { askerInSession } from '../auth/work-people';
 import { sha256 } from '../common/crypto.util';
@@ -284,8 +287,8 @@ export class OrbitModelsGatewayService {
         status: 402,
         type: 'billing_error',
         message: status.refusalMessage ?? (budget <= 0n
-          ? 'Your free use is finished.'
-          : 'Not enough Orbit models credit or balance remains for this request (at least 4,000 output tokens must fit).'),
+          ? ORBIT_MODELS_STOP_MESSAGES.ORBIT_MODELS_CREDIT_USED_UP
+          : ORBIT_MODELS_TOO_LITTLE_LEFT),
         ...(status.refusalCode ? { code: status.refusalCode } : {}),
         cliRetries: false,
         effect: null,
@@ -318,7 +321,7 @@ export class OrbitModelsGatewayService {
             ok: false,
             failure: {
               ...billingRefusal(status.available),
-              message: 'What is left for Orbit models is held for your requests that are still running. Try again when they finish.',
+              message: ORBIT_MODELS_STOP_MESSAGES.ORBIT_MODELS_CREDIT_HELD,
               ...(status.paying ? {} : { code: ORBIT_MODELS_FREE_REFUSALS.HELD }),
             },
             reason: 'the rest is held',
@@ -362,7 +365,7 @@ export class OrbitModelsGatewayService {
             failure: {
               status: 402,
               type: 'billing_error',
-              message: 'Free use of Orbit models has reached its limit for today. It opens again at 00:00 UTC.',
+              message: ORBIT_MODELS_STOP_MESSAGES.ORBIT_MODELS_FREE_DAILY_LIMIT,
               code: ORBIT_MODELS_FREE_REFUSALS.DAILY_LIMIT,
               cliRetries: false,
               effect: null,

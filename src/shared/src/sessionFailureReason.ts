@@ -65,6 +65,13 @@ export const SESSION_FAILURE_CODE_CLASSES = {
   CHECK_TOOL_MISSING: 'SETUP',
   /** The task's own command ran and exited with another code than the one it declares. */
   CHECK_MISMATCH: 'TASK_CHECK',
+  /** Orbit's own models stopped the turn: the free credit was never accepted, is used up, has ended, or is held for other
+   *  requests, or free use reached the server's limit for the day (ORBIT_MODELS_FREE_REFUSALS). */
+  ORBIT_MODELS_CREDIT_NONE: 'PROVIDER_LIMIT',
+  ORBIT_MODELS_CREDIT_USED_UP: 'PROVIDER_LIMIT',
+  ORBIT_MODELS_CREDIT_ENDED: 'PROVIDER_LIMIT',
+  ORBIT_MODELS_CREDIT_HELD: 'PROVIDER_LIMIT',
+  ORBIT_MODELS_FREE_DAILY_LIMIT: 'PROVIDER_LIMIT',
 } as const satisfies Record<string, SessionFailureClass>;
 export type SessionFailureCode = keyof typeof SESSION_FAILURE_CODE_CLASSES;
 export const SESSION_FAILURE_CODES = Object.keys(SESSION_FAILURE_CODE_CLASSES) as SessionFailureCode[];

@@ -2,12 +2,23 @@ import type { OrbitModelCredit, Prisma } from '@prisma/client';
 import {
   ORBIT_MODELS_CREDIT_DAYS,
   ORBIT_MODELS_CREDIT_USD,
+  ORBIT_MODEL_PRICES,
+  ORBIT_MODELS,
   ORBIT_MODELS_FREE_REFUSALS,
+  ORBIT_MODELS_STOP_MESSAGES,
   type OrbitModelsCredit,
   type OrbitModelsCurrency,
+  type OrbitModelsStopCode,
 } from '@orbit/shared';
 import type { PrismaService } from '../prisma/prisma.service';
-import { PAID_FROM_CREDIT, type OrbitModelsFundsReader } from './orbit-models-usage';
+import {
+  availableForOrbitModels,
+  ORBIT_MODELS_MIN_MAX_TOKENS,
+  PAID_FROM_CREDIT,
+  tokensCostMicros,
+  toStoredPrice,
+  type OrbitModelsFundsReader,
+} from './orbit-models-usage';
 
 /**
  * The free credit for Orbit models, and the server's daily limit on free use (docs/orbit-models-design.md §6.1).
@@ -91,15 +102,30 @@ export const freeCreditFunds: OrbitModelsFundsReader = async (tx, caller, now) =
   if (!credit) {
     return {
       currency: 'USD', gross: 0n, paying: false,
-      refusalCode: ORBIT_MODELS_FREE_REFUSALS.NONE, refusalMessage: 'This account has no free credit for Orbit models.',
+      refusalCode: ORBIT_MODELS_FREE_REFUSALS.NONE, refusalMessage: ORBIT_MODELS_STOP_MESSAGES.ORBIT_MODELS_CREDIT_NONE,
     };
   }
   const currency = credit.currency as OrbitModelsCurrency;
   if (credit.endsAt <= now) {
     return {
       currency, gross: 0n, paying: false,
-      refusalCode: ORBIT_MODELS_FREE_REFUSALS.ENDED, refusalMessage: `Your free use has ended: it lasts ${ORBIT_MODELS_CREDIT_DAYS} days.`,
+      refusalCode: ORBIT_MODELS_FREE_REFUSALS.ENDED, refusalMessage: ORBIT_MODELS_STOP_MESSAGES.ORBIT_MODELS_CREDIT_ENDED,
     };
   }
   return { currency, gross: credit.amount, paying: false, refusalCode: ORBIT_MODELS_FREE_REFUSALS.USED_UP };
 };
+
+/**
+ * Why no request of the account's could be answered on the free credit now, whatever it asked, or null when one could be. Read
+ * without the gateway's locks, so it only says whether starting work is worth it; the gateway decides each request.
+ */
+export async function orbitModelsStanding(db: Prisma.TransactionClient, accountId: string, now: Date): Promise<OrbitModelsStopCode | null> {
+  const funds = await availableForOrbitModels(db, { accountId, userId: accountId, sessionId: '' }, now, freeCreditFunds);
+  if (funds.refusalCode && funds.refusalCode !== ORBIT_MODELS_FREE_REFUSALS.USED_UP) return funds.refusalCode as OrbitModelsStopCode;
+  const price = ORBIT_MODEL_PRICES[funds.currency]?.[ORBIT_MODELS[0].value];
+  const least = price
+    ? tokensCostMicros({ cachedInput: 0n, input: 0n, output: BigInt(ORBIT_MODELS_MIN_MAX_TOKENS) }, toStoredPrice(price))
+    : 0n;
+  if (funds.unheld < least) return ORBIT_MODELS_FREE_REFUSALS.USED_UP;
+  return await freeUseOnDay(db, now) >= orbitModelsFreeDailyLimit() ? ORBIT_MODELS_FREE_REFUSALS.DAILY_LIMIT : null;
+}

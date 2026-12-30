@@ -12,6 +12,7 @@ import {
   runnerCatalogRow,
   settingLink,
   type AnthropicBoundCredential,
+  type OrbitModelsStopCode,
   type PlanUsage,
   type PlanUsageBucket,
   type PlanUsageLongBucket,
@@ -578,10 +579,13 @@ export interface ModelRoutingDecision extends ModelRoutingSelection {
  * Why a task waits instead of starting a run. ACCOUNT_NEEDS_ACTION (docs/routing-account-health-design.md §7.5): each
  * account that could have run it, and when the first is tried again. MODEL_TIER_UNAVAILABLE
  * (docs/model-routing-design.md §3.6): nothing in the asked tier, above it, untiered or one tier below can run, and a
- * run is not started further down.
+ * run is not started further down. ORBIT_MODELS_STOPPED (docs/orbit-models-design.md §7): it would run on Orbit's own
+ * models, and the free credit or the day's limit answers no request now.
  */
 export interface ModelRoutingHold {
-  kind: 'ACCOUNT_NEEDS_ACTION' | 'MODEL_TIER_UNAVAILABLE';
+  kind: 'ACCOUNT_NEEDS_ACTION' | 'MODEL_TIER_UNAVAILABLE' | 'ORBIT_MODELS_STOPPED';
+  /** ORBIT_MODELS_STOPPED: which of its stops it is, as a turn that ended on it is coded. */
+  code?: OrbitModelsStopCode;
   /** One sentence: "Waiting for an account: …. Next try at …", the pin named, or "Waiting for a model in tier …". */
   reason: string;
   /** The earliest end among `accounts` (ISO): the hold lifts then, and the held task takes the trial. Null for a tier

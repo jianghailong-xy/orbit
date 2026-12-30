@@ -39,6 +39,7 @@ import {
 } from '../providers/engine-provider';
 import { sessionEngine, sessionEnginesOf } from '../providers/session-engine';
 import { ACCOUNT_CHOICE, DEFAULT_ACCOUNT } from '../providers/account';
+import { ORBIT_MODELS_PROVIDER_SLUG, orbitModelsEnabled } from '../providers/orbit-models';
 import { loginsFor, RUNNER_LOGINS } from '../providers/runner-logins';
 import { automaticAccount, runAccount, workspaceLeavesAccountToOrbit, type WorkspaceAccountChoices } from '../providers/plan-usage-accounts';
 import { followsRuntimeCatalog } from '../providers/preset-overlay';
@@ -50,6 +51,7 @@ import type { SeedMachine } from '../workspaces/workspace-provider';
 import { taskRunSeed } from '../workspaces/start-anchor';
 import { runnersIn } from '../runners/added-runner';
 import { RUNNER_BEATS } from '../runners/runner-presence';
+import { orbitModelsTaskHold } from './orbit-models-hold';
 import { readExecutableAcceptanceOutcome } from './executable-acceptance-round';
 import {
   MODEL_ROUTING_LEVELS,
@@ -759,7 +761,24 @@ export function routeOfPlan(planned: PlannedTaskRunRoute | null): TaskRunRoute |
   return route;
 }
 
-export async function planTaskRunRoute(
+/**
+ * A task run's route, and the hold a run on Orbit's own models meets when they answer nothing now (orbit-models-hold.ts),
+ * whichever way that run came to them: routed, pinned or by default.
+ */
+export async function planTaskRunRoute(...args: Parameters<typeof planRoute>): Promise<PlannedTaskRunRoute | null> {
+  const planned = await planRoute(...args);
+  const [reads, task, { id, runnerId, machine }] = args;
+  if (!orbitModelsEnabled() || planned?.hold) return planned;
+  const provider = planned && !planned.notRouted
+    ? (planned.applied && planned.provider) || planned.baseline.provider
+    : (await routeEnvironment(reads, task, id, runnerId, machine)).provider;
+  if (provider !== ORBIT_MODELS_PROVIDER_SLUG) return planned;
+  const hold = await orbitModelsTaskHold(reads.prisma as unknown as Prisma.TransactionClient, reads.ownerId, task.id, reads.now);
+  if (!hold) return planned;
+  return planned ? { ...planned, hold } : { notRouted: true, hold };
+}
+
+async function planRoute(
   reads: TaskRouteReads,
   task: TaskRouteSubject,
   workspace: { id: string; runnerId: string; machine?: SeedMachine },

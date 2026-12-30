@@ -11,6 +11,7 @@ import { runnerAccountsSql } from '../runners/added-runner';
 import { sessionTurnStateSql } from '../sessions/session-turn-state';
 import type { RoutingHealthEntry } from '../tasks/model-routing';
 import { ACCOUNT_CHOICE } from './account';
+import { ORBIT_MODELS_PROVIDER_SLUG } from './orbit-models';
 import { runAccount } from './plan-usage-accounts';
 import { loginsFor, RUNNER_LOGINS, type LoginWork } from './runner-logins';
 import { sessionEngine } from './session-engine';
@@ -620,6 +621,8 @@ async function routeSubject(
   chosen: Partial<Record<(typeof ACCOUNT_CHOICE)[keyof typeof ACCOUNT_CHOICE], string | null>> | null,
   now: Date,
 ): Promise<AccountHealthSubject | null> {
+  // Orbit's own models are no account of the owner's.
+  if (run.provider === ORBIT_MODELS_PROVIDER_SLUG) return null;
   if (!run.builtin) {
     const row = await db.modelProvider.findFirst({
       where: { slug: run.provider, OR: [{ ownerId: work.ownerId }, { ownerId: null }] },

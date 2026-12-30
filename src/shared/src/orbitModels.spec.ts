@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { ORBIT_MODEL_PRICES, ORBIT_MODELS, orbitModel } from './orbitModels';
+import { isRetryableApiErrorText, isUsageLimitErrorText } from './events';
+import {
+  ORBIT_MODEL_PRICES, ORBIT_MODELS, ORBIT_MODELS_STOP_MESSAGES, ORBIT_MODELS_TOO_LITTLE_LEFT, orbitModel, orbitModelsStopCode,
+} from './orbitModels';
 
 describe('Orbit models', () => {
   it('are DeepSeek V4.1 Flash alone, by its exact name', () => {
@@ -15,5 +18,17 @@ describe('Orbit models', () => {
     const { cachedInput, input, output } = ORBIT_MODEL_PRICES.USD['deepseek-flash'];
     expect([cachedInput / 1e6, input / 1e6, output / 1e6]).toEqual([0.003, 0.15, 0.6]);
     expect(ORBIT_MODEL_PRICES.CNY).toBeNull();
+  });
+});
+
+describe('a stop of Orbit models', () => {
+  it('is read back from the sentence an engine passes on, and is no text that anything retries by itself', () => {
+    const said = [...Object.entries(ORBIT_MODELS_STOP_MESSAGES), ['ORBIT_MODELS_CREDIT_USED_UP', ORBIT_MODELS_TOO_LITTLE_LEFT]];
+    for (const [code, message] of said) {
+      expect(orbitModelsStopCode(`OpenCode: APIError: ${message}`)).toBe(code);
+      expect([isUsageLimitErrorText(message), isRetryableApiErrorText(message)]).toEqual([false, false]);
+    }
+    expect(orbitModelsStopCode('OpenCode: APIError: Service unavailable')).toBeNull();
+    expect(orbitModelsStopCode(null)).toBeNull();
   });
 });
