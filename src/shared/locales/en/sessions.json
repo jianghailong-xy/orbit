@@ -935,6 +935,7 @@
   "approvalSettingsDefault": "Default",
   "approvalSettingsDefaultModels": "Default model per provider",
   "approvalSettingsDefaultEffort": "Default effort",
+  "approvalSettingsDingTalkModel": "Model for the DingTalk bot's new sessions",
   "approvalSettingsSubagentProviders": "SubAgent providers",
   "approvalSettingsLivenessWindow": "Coordinator liveness window",
   "approvalSettingsDurationDays": "{count, plural, one {# day} other {# days}}",

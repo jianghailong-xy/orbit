@@ -4082,6 +4082,7 @@ export interface MessageParams {
   "sessions.approvalSettingsDefault": undefined;
   "sessions.approvalSettingsDefaultModels": undefined;
   "sessions.approvalSettingsDefaultEffort": undefined;
+  "sessions.approvalSettingsDingTalkModel": undefined;
   "sessions.approvalSettingsSubagentProviders": undefined;
   "sessions.approvalSettingsLivenessWindow": undefined;
   "sessions.approvalSettingsDurationDays": { count: number };

@@ -4081,6 +4081,7 @@ export const messages: Messages = {
   "sessions.approvalSettingsDefault": [["text","默认"]],
   "sessions.approvalSettingsDefaultModels": [["text","各提供商的默认模型"]],
   "sessions.approvalSettingsDefaultEffort": [["text","默认推理强度"]],
+  "sessions.approvalSettingsDingTalkModel": [["text","钉钉机器人新会话使用的模型"]],
   "sessions.approvalSettingsSubagentProviders": [["text","SubAgent 提供商"]],
   "sessions.approvalSettingsLivenessWindow": [["text","协调者存活检测时长"]],
   "sessions.approvalSettingsDurationDays": [["plural","count",{"one":[["arg","count"],["text"," 天"]],"other":[["arg","count"],["text"," 天"]]}]],

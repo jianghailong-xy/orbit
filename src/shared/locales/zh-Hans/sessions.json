@@ -935,6 +935,7 @@
   "approvalSettingsDefault": "默认",
   "approvalSettingsDefaultModels": "各提供商的默认模型",
   "approvalSettingsDefaultEffort": "默认推理强度",
+  "approvalSettingsDingTalkModel": "钉钉机器人新会话使用的模型",
   "approvalSettingsSubagentProviders": "SubAgent 提供商",
   "approvalSettingsLivenessWindow": "协调者存活检测时长",
   "approvalSettingsDurationDays": "{count, plural, one {# 天} other {# 天}}",

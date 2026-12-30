@@ -4081,6 +4081,7 @@ export const messages: Messages = {
   "sessions.approvalSettingsDefault": [["text","Default"]],
   "sessions.approvalSettingsDefaultModels": [["text","Default model per provider"]],
   "sessions.approvalSettingsDefaultEffort": [["text","Default effort"]],
+  "sessions.approvalSettingsDingTalkModel": [["text","Model for the DingTalk bot's new sessions"]],
   "sessions.approvalSettingsSubagentProviders": [["text","SubAgent providers"]],
   "sessions.approvalSettingsLivenessWindow": [["text","Coordinator liveness window"]],
   "sessions.approvalSettingsDurationDays": [["plural","count",{"one":[["arg","count"],["text"," day"]],"other":[["arg","count"],["text"," days"]]}]],
