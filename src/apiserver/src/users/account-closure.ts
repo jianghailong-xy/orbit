@@ -149,6 +149,7 @@ export class AccountClosure {
       await signOutLeaver(tx, userId);
       // The handover above keeps the tokens a team's running sessions spend on, as another member's.
       await tx.keyGatewayToken.deleteMany({ where: { userId } });
+      await tx.orbitModelToken.deleteMany({ where: { userId } });
       // Their address, on the invitations they accepted and the ones still waiting for them.
       await tx.accountInvite.deleteMany({ where: { OR: [{ acceptedById: userId }, { email: held[0].email.toLowerCase() }] } });
       await tx.activity.create({

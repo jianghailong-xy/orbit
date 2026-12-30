@@ -330,6 +330,7 @@ model User {
   deviceTokens     DeviceToken[] // APNs (iOS) and FCM (Android) registrations
   poolPlaces       ProviderPoolPerson[] // the shared pools this user is in (migration 0321)
   keyGatewayTokens KeyGatewayToken[] // Claude Code sessions on their OpenAI keys, through /api/gw/anthropic
+  orbitModelTokens OrbitModelToken[] // sessions on Orbit models, through /api/gw/models
   refreshTokens    RefreshToken[] // long-lived rotating refresh tokens (hashed at rest)
   accessTokensCreated PersonalAccessToken[] @relation("PersonalAccessTokenCreatedBy") // issued to this person, in any account (2357)
   patDeviceLogins  PatDeviceLogin[] // the `orbit login` requests this user approved or denied (0388)
@@ -656,6 +657,9 @@ model Account {
   // When an owner deleted the team (§4.1, 2486): nobody is in it, everything of it is refused, and the account purge
   // erases it. TEAM only, and never cleared; a person's close is `User.closedAt`.
   closedAt            DateTime?   @map("closed_at") @db.Timestamptz(3)
+  // The random id DeepSeek knows the account by on Orbit models (docs/orbit-models-design.md §5.2), made at its first
+  // request (2489). It names nobody outside this row.
+  orbitModelsUserId   String?     @map("orbit_models_user_id") @db.Uuid
 
   preferences         Json @default("{}")
 
@@ -673,6 +677,7 @@ model Account {
   runners          Runner[]
   enrollmentTokens EnrollmentToken[]
   serviceTokens    ServiceToken[]
+  orbitModelTokens OrbitModelToken[] // its sessions on Orbit models (2489)
   ownedSessions    Session[]         @relation("SessionOwner")
   ownedTasks       Task[] // tasks this account owns (tenant scope)
   taskRouteDecisions TaskRouteDecision[]
@@ -3264,6 +3269,7 @@ model Session {
   messageCharges        SessionMessageCharge[] @relation("SessionMessageChargeRecipient")
   poolGatewayTokens     PoolGatewayToken[]
   keyGatewayTokens      KeyGatewayToken[]
+  orbitModelTokens      OrbitModelToken[]
   coordinatorHandoffsFrom CoordinatorHandoff[] @relation("CoordinatorHandoffFrom")
   coordinatorHandoffsTo   CoordinatorHandoff[] @relation("CoordinatorHandoffTo")
   keyGatewayUsage       KeyGatewayUsage[]
@@ -9480,6 +9486,27 @@ model KeyGatewayToken {
   @@index([providerId])
   @@index([userId])
   @@map("key_gateway_token")
+}
+
+/// What a session on Orbit models sends to /api/gw/models in place of a key (migration 2489,
+/// docs/orbit-models-design.md §5.1): one session, of one person, in one account. KeyGatewayToken's twin, in a table of
+/// its own because Orbit's key is in no `model_provider` row. Only the SHA-256 of the token is kept.
+model OrbitModelToken {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tokenHash String   @unique @map("token_hash")
+  sessionId String   @map("session_id") @db.Uuid
+  session   Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  accountId String   @map("account_id") @db.Uuid
+  account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@index([sessionId])
+  @@index([accountId])
+  @@index([userId])
+  @@map("orbit_model_token")
 }
 
 /// One answer OpenAI gave a Claude Code session on an OpenAI key through /api/gw/anthropic (migration 0613):

@@ -108,6 +108,7 @@ export const UNDER_WORK: Readonly<Record<string, string>> = {
   github_pull_request: 'COALESCE(c.session_id, (SELECT l.project_id FROM project_landing l WHERE l.id = c.landing_id))',
   key_gateway_token: 'c.session_id',
   key_gateway_usage: 'c.session_id',
+  orbit_model_token: 'c.session_id',
   owner_card_push: 'c.session_id',
   owner_request: 'c.asked_by_session_id',
   owner_request_secret: 'c.session_id',

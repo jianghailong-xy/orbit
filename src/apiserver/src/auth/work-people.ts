@@ -156,7 +156,7 @@ export async function handoverMemberWork(tx: Prisma.TransactionClient, accountId
       WHERE ${theirs}
       ${returning}`));
   }
-  for (const token of ['key_gateway_token', 'pool_gateway_token']) {
+  for (const token of ['key_gateway_token', 'orbit_model_token', 'pool_gateway_token']) {
     await tx.$executeRaw(Prisma.sql`
       UPDATE ${Prisma.raw(token)} token SET user_id = session.responsible_id
         FROM session, account_member member
