@@ -468,7 +468,12 @@ object Server {
     const val errFeedbackBody = "server.errFeedbackBody"
     const val errFeedbackNoAdmin = "server.errFeedbackNoAdmin"
     const val errFeedbackSenderLimit = "server.errFeedbackSenderLimit"
-    const val errFeedbackAdminLimit = "server.errFeedbackAdminLimit"
+    const val errFeedbackDayLimit = "server.errFeedbackDayLimit"
+    const val errHelpAskImages = "server.errHelpAskImages"
+    const val errUserFeedbackNotFound = "server.errUserFeedbackNotFound"
+    const val errUserFeedbackImageGone = "server.errUserFeedbackImageGone"
+    const val errUserFeedbackStatus = "server.errUserFeedbackStatus"
+    const val errUserFeedbackAnswer = "server.errUserFeedbackAnswer"
 }
 
 private fun putServerEn0(m: MutableMap<String, List<Node>>) {
@@ -948,10 +953,15 @@ private fun putServerEn4(m: MutableMap<String, List<Node>>) {
     m["server.errFeedbackBody"] = listOf(Node.Text("Feedback needs a kind, a title of at most "), Node.Arg("title"), Node.Text(" characters and a report of at most "), Node.Arg("report"), Node.Text("."))
     m["server.errFeedbackNoAdmin"] = listOf(Node.Text("There is no admin on this Orbit to send it to."))
     m["server.errFeedbackSenderLimit"] = listOf(Node.Text("You can send "), Node.Arg("count"), Node.Text(" reports a day. Try again tomorrow."))
-    m["server.errFeedbackAdminLimit"] = listOf(Node.Arg("name"), Node.Text(" has received too many reports today. Try again tomorrow."))
+    m["server.errFeedbackDayLimit"] = listOf(Node.Text("This Orbit has received too many reports today. Try again tomorrow."))
+    m["server.errHelpAskImages"] = listOf(Node.Text("Attach at most "), Node.Arg("count"), Node.Text(" of your own PNG, JPEG, WebP or GIF images, up to 5 MB each."))
+    m["server.errUserFeedbackNotFound"] = listOf(Node.Text("no such feedback"))
+    m["server.errUserFeedbackImageGone"] = listOf(Node.Text("this image was deleted by the person who sent it"))
+    m["server.errUserFeedbackStatus"] = listOf(Node.Text("status must be new, planned, resolved or declined"))
+    m["server.errUserFeedbackAnswer"] = listOf(Node.Text("An answer needs a status and a note of at most "), Node.Arg("max"), Node.Text(" characters."))
 }
 
-internal val serverEn: Map<String, List<Node>> = buildMap(465) {
+internal val serverEn: Map<String, List<Node>> = buildMap(470) {
     putServerEn0(this)
     putServerEn1(this)
     putServerEn2(this)
@@ -1436,10 +1446,15 @@ private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
     m["server.errFeedbackBody"] = listOf(Node.Text("反馈需要类型、最多 "), Node.Arg("title"), Node.Text(" 个字符的标题，以及最多 "), Node.Arg("report"), Node.Text(" 个字符的报告。"))
     m["server.errFeedbackNoAdmin"] = listOf(Node.Text("此 Orbit 上没有可以接收反馈的管理员。"))
     m["server.errFeedbackSenderLimit"] = listOf(Node.Text("每天最多可发送 "), Node.Arg("count"), Node.Text(" 份报告。请明天再试。"))
-    m["server.errFeedbackAdminLimit"] = listOf(Node.Arg("name"), Node.Text(" 今天收到的报告过多。请明天再试。"))
+    m["server.errFeedbackDayLimit"] = listOf(Node.Text("今天收到的反馈太多了。请明天再试。"))
+    m["server.errHelpAskImages"] = listOf(Node.Text("最多附上 "), Node.Arg("count"), Node.Text(" 张自己的 PNG、JPEG、WebP 或 GIF 图片，每张不超过 5 MB。"))
+    m["server.errUserFeedbackNotFound"] = listOf(Node.Text("没有这条反馈"))
+    m["server.errUserFeedbackImageGone"] = listOf(Node.Text("这张图片已被发送人删除"))
+    m["server.errUserFeedbackStatus"] = listOf(Node.Text("status 必须是 new、planned、resolved 或 declined"))
+    m["server.errUserFeedbackAnswer"] = listOf(Node.Text("回复需要状态，说明最多 "), Node.Arg("max"), Node.Text(" 个字符。"))
 }
 
-internal val serverZhHans: Map<String, List<Node>> = buildMap(465) {
+internal val serverZhHans: Map<String, List<Node>> = buildMap(470) {
     putServerZhHans0(this)
     putServerZhHans1(this)
     putServerZhHans2(this)

@@ -1266,7 +1266,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "max by (resource) (kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=\"used\",resource=~\"requests[.]cpu|requests[.]memory|pods|requests[.]storage|persistentvolumeclaims\"}) / max by (resource) (kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=\"hard\",resource=~\"requests[.]cpu|requests[.]memory|pods|requests[.]storage|persistentvolumeclaims\"})",
+          "expr": "max by (resource) (kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=\"used\",resource=~\"requests[.]cpu|requests[.]memory|limits[.]memory|requests[.]ephemeral-storage|requests[.]storage\"}) / max by (resource) (kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=\"hard\",resource=~\"requests[.]cpu|requests[.]memory|limits[.]memory|requests[.]ephemeral-storage|requests[.]storage\"})",
           "legendFormat": "{{resource}}",
           "refId": "A",
           "range": false,
@@ -1728,8 +1728,8 @@
     },
     {
       "type": "timeseries",
-      "title": "Sandbox quota: volume claims",
-      "description": "PersistentVolumeClaims the sandboxes hold, used and the hard limit, over time. The operator sets the ResourceQuota with kubectl edit resourcequota sandbox-budget -n orbit-cloud-sandboxes. A sandbox create or wake that would pass it queues for room (Sandbox queue: length). The alerts warn at 80% and page at 95%.",
+      "title": "Sandbox volume claims",
+      "description": "PersistentVolumeClaims the sandboxes hold, running and stopped, over time. Nothing bounds their number: the storage quota bounds their size together, and when it is full a new sandbox recycles the oldest stopped ones.",
       "datasource": {
         "type": "prometheus",
         "uid": "orbit-prometheus"
@@ -1740,8 +1740,8 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "max by (type) (kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=~\"used|hard\",resource=\"persistentvolumeclaims\"})",
-          "legendFormat": "volume claims {{type}}",
+          "expr": "count(kube_persistentvolumeclaim_info{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\"})",
+          "legendFormat": "volume claims",
           "refId": "A",
           "range": true
         }

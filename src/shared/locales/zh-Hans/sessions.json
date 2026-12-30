@@ -2156,6 +2156,8 @@
   "consoleNewCoordinatorFor": "将为 {project} 启动新的协调者",
   "consoleNewCoordinatorDetail": "发送后，当前的协调者会移到已完成。请在上方选择新协调者的运行方式，并说明它应先处理什么",
   "consoleKeepCoordinator": "保留当前协调者",
+  "consoleFeedbackLinkError": "无法把此会话记录到反馈中",
+  "consoleFeedbackReady": "反馈“{label}”已准备好，可以作为消息使用。",
   "consoleKeyFixReady": "修复“{label}”的消息已准备好。",
   "subagentChangedFiles": "更改的文件",
   "subagentNotCommitted": "未提交",

@@ -614,6 +614,8 @@ final class SessionFolderPageWiringTests: XCTestCase {
         XCTAssertTrue(swipeable.contains("SessionFolderCopy.Words(l10n).unpin"))
         XCTAssertTrue(swipeable.contains("SessionFolderCopy.Words(l10n).newSessionSwipe"))
         XCTAssertTrue(swipeable.contains("SessionFolderCopy.Words(l10n).renameSwipe"))
+        XCTAssertTrue(swipeable.contains("systemImage: \"pencil.line\", tint: .indigo"),
+                      "a bare pencil is a thin sliver in the 47pt circle beside the filled trash")
         XCTAssertTrue(swipeable.contains("SessionFolderCopy.Words(l10n).deleteSwipe"))
         XCTAssertTrue(swipeable.contains("leadingFullSwipe: true, fullSwipeRemovesRow: false"))
         XCTAssertTrue(swipeable.contains(".swipeActions(edge: .trailing, allowsFullSwipe: false)"))

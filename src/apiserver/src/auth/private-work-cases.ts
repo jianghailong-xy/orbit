@@ -394,6 +394,10 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
     ],
   },
   {
+    why: "reports people sent to the server's administrators from their own Asks: a task made of one and a session started from one are named by title to the administrator whose they are, and to the others only by who has it",
+    routes: ['GET /admin/user-feedback', 'GET /admin/user-feedback/:id', 'GET /admin/user-feedback/:id/images/:attachmentId'],
+  },
+  {
     why: 'its decisions are asked for elsewhere now: it answers an empty list to everybody',
     routes: ['GET /outcomes/inbox'],
   },

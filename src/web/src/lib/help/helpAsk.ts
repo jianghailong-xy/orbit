@@ -43,8 +43,8 @@ export const createHelpAsk = (body: HelpAskCreateBody) =>
   api<{ id: string }>('/help/ask', { method: 'POST', body });
 
 /** POST /api/help/ask/:id/messages: a follow-up; answers with the Ask, working. */
-export const followUpHelpAsk = (id: string, content: string) =>
-  api<HelpAskConversation>(`/help/ask/${id}/messages`, { method: 'POST', body: { content } });
+export const followUpHelpAsk = (id: string, content: string, attachmentIds: string[] = []) =>
+  api<HelpAskConversation>(`/help/ask/${id}/messages`, { method: 'POST', body: { content, ...(attachmentIds.length > 0 ? { attachmentIds } : {}) } });
 
 // ── machine checks (docs/mocks/guide-in-ask board 02 ③) ─────────────────────────────────────────────────────────
 
@@ -70,7 +70,7 @@ export const approveGuideAction = (askId: string, actionId: string) =>
 export const dismissGuideAction = (askId: string, actionId: string) =>
   api<HelpAskConversation>(`/help/ask/${askId}/actions/${actionId}/dismiss`, { method: 'POST' });
 
-/** POST /api/help/ask/:id/feedback/:feedbackId: Send. The report becomes a task of an admin's. Answers the Ask. */
+/** POST /api/help/ask/:id/feedback/:feedbackId: Send. The report goes to the admins. Answers the Ask. */
 export const sendGuideFeedback = (askId: string, feedbackId: string, body: GuideFeedbackSendBody) =>
   api<HelpAskConversation>(`/help/ask/${askId}/feedback/${feedbackId}`, { method: 'POST', body });
 
@@ -260,6 +260,8 @@ export const isOrbitLink = (href: string | undefined): boolean => !!href?.starts
 
 export interface AskExchange {
   question: string;
+  /** The images the question carries. */
+  images: readonly string[];
   /** The question's place in the Ask's messages: what an answer's Yes / No is counted under. */
   index: number;
   /** When the question was asked: what happened in the Ask before the next question is drawn under this one. */
@@ -275,7 +277,7 @@ export function askExchanges(messages: readonly HelpAskMessage[]): AskExchange[]
   const out: AskExchange[] = [];
   messages.forEach((m, index) => {
     if (m.role === 'user') {
-      out.push({ question: m.text, index, at: m.at, answer: '', error: null, card: null });
+      out.push({ question: m.text, images: m.attachmentIds ?? [], index, at: m.at, answer: '', error: null, card: null });
       return;
     }
     const current = out[out.length - 1];

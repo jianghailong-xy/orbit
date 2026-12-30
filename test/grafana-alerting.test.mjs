@@ -96,19 +96,18 @@ test('the Capacity dashboard reads every capacity family, each combined across a
   }
 });
 
-test('the Capacity dashboard shows sandbox storage and volume claims against the quota, and the sandboxes queued for room', () => {
+test('the Capacity dashboard shows sandbox storage against the quota, the volume claims, and the sandboxes queued for room', () => {
   const capacity = JSON.parse(read('deploy/monitoring/grafana/dashboards/orbit/capacity.json'));
   const exprOf = (title) => {
     const panel = capacity.panels.find((p) => p.title === title);
     assert.ok(panel, title);
     return panel.targets.map((target) => target.expr).join('\n');
   };
-  for (const [title, resource] of [['Sandbox quota: storage', 'requests.storage'], ['Sandbox quota: volume claims', 'persistentvolumeclaims']]) {
-    const expr = exprOf(title);
-    assert.match(expr, /resourcequota="sandbox-budget"/, title);
-    assert.match(expr, /type=~"used\|hard"/, title);
-    assert.ok(expr.includes(`resource="${resource}"`), title);
-  }
+  const storage = exprOf('Sandbox quota: storage');
+  assert.match(storage, /resourcequota="sandbox-budget"/);
+  assert.match(storage, /type=~"used\|hard"/);
+  assert.ok(storage.includes('resource="requests.storage"'));
+  assert.match(exprOf('Sandbox volume claims'), /kube_persistentvolumeclaim_info\{[^}]*namespace="orbit-cloud-sandboxes"/);
   assert.match(exprOf('Sandbox queue: length'), /orbit_sandbox_queue_length/);
   const ids = capacity.panels.map((p) => p.id);
   assert.equal(new Set(ids).size, ids.length, 'panel ids repeat');
@@ -122,9 +121,9 @@ test('the Sandboxes dashboard shows the whole sandbox quota, the queue and the P
   const exprs = sandboxes.panels.flatMap((panel) => panel.targets.map((target) => target.expr));
   for (const expr of exprs) assert.deepEqual(outsideMax(expr), [], expr);
   for (const panel of sandboxes.panels) assert.equal(panel.datasource.uid, 'orbit-prometheus', panel.title);
-  // The memory limit and the Pod count hold the queue as often as the CPU does.
+  // The memory limit holds the queue as often as the CPU does.
   const quota = sandboxes.panels.find((p) => p.title === 'Quota used').targets[0].expr;
-  for (const resource of ['pods', 'persistentvolumeclaims', 'requests[.]cpu', 'requests[.]memory', 'limits[.]memory', 'requests[.]storage']) {
+  for (const resource of ['requests[.]cpu', 'requests[.]memory', 'limits[.]memory', 'requests[.]ephemeral-storage', 'requests[.]storage']) {
     assert.ok(quota.includes(resource), resource);
   }
   for (const family of ['orbit_sandboxes', 'orbit_sandbox_queue_length', 'orbit_sandbox_queue_oldest_wait_seconds', 'kube_pod_info']) {
