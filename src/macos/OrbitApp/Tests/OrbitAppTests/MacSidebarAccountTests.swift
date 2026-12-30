@@ -86,7 +86,8 @@ final class MacSidebarAccountTests: XCTestCase {
         try await shell(accounts: Self.teams) { app, window in
             try await press("Manage Acme…", in: try await openMenu(window))
             XCTAssertEqual(app.accounts.team?.name, "Acme")
-            XCTAssertEqual(app.settingsPage, .teamMembers)
+            XCTAssertEqual(app.selectedSection, .settings)
+            XCTAssertTrue(nodes(window).contains { $0.text == "Members" }, "\(nodes(window))")
         }
     }
 
