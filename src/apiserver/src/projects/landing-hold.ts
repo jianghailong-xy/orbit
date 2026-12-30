@@ -295,11 +295,13 @@ export function holdUnreadable(error: unknown): null {
  * hands its hold on, with the same limit; one that ended ends it. The caller holds the candidate's row. With a hold that
  * cannot be read the candidate goes on alone, and the minute's pass (`reapLandingHolds`) catches the hold up.
  */
-export function followCandidateInTx(tx: Prisma.TransactionClient, candidateId: string, now = new Date()): Promise<void> {
-  return orWithoutHolds(tx, undefined, () => followInTx(tx, candidateId, now));
-}
-
-async function followInTx(tx: Prisma.TransactionClient, candidateId: string, now: Date): Promise<void> {
+export async function followCandidateInTx(tx: Prisma.TransactionClient, candidateId: string, now = new Date()): Promise<void> {
+  // Only the reading may fail on its own: what is written below is undone with the candidate's own write.
+  const readable = await orWithoutHolds(tx, false, async () => {
+    await tx.landingHold.findFirst();
+    return true;
+  });
+  if (!readable) return;
   await recordRoundEndInTx(tx, candidateId, now);
   const hold = await lockLiveHoldInTx(tx, candidateId);
   if (!hold) return;
