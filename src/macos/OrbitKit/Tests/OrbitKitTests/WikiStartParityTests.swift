@@ -445,6 +445,7 @@ final class WikiStartParityTests: XCTestCase {
         XCTAssertEqual(spelled(WikiStartLogic.firstCard(workspaces: true)), start.first.workspaces)
         XCTAssertEqual(spelled(WikiStartLogic.firstCard(workspaces: false)), start.first.noRepository)
         XCTAssertNil(start.first.noRepository.steps[0].action)
+        XCTAssertNotNil(WikiStartLogic.firstCard(workspaces: true).steps[0].action, "any workspace is enough to offer Create wiki")
     }
 
     // MARK: whether it is drawn
@@ -459,7 +460,8 @@ final class WikiStartParityTests: XCTestCase {
 
     private func choices(_ start: StartFixture) -> [WikiStartLogic.WorkspaceChoice] {
         start.workspaces.choices.map {
-            WikiStartLogic.WorkspaceChoice(id: $0.id, label: $0.label, repository: $0.repository, repoUrl: $0.repoUrl, online: $0.online)
+            WikiStartLogic.WorkspaceChoice(id: $0.id, label: $0.label, name: $0.label.split(separator: "·").first.map { $0.trimmingCharacters(in: .whitespaces) },
+                                           repository: $0.repository, repoUrl: $0.repoUrl, online: $0.online)
         }
     }
 
@@ -486,6 +488,37 @@ final class WikiStartParityTests: XCTestCase {
         let groups = WikiStartLogic.repositoryGroups(choices(start))
         XCTAssertEqual(groups.map(\.repository), start.workspaces.groups.map(\.repository))
         XCTAssertEqual(groups.map { $0.choices.map(\.id) }, start.workspaces.groups.map(\.choices))
+    }
+
+    /// Workspaces with no repository are listed in their own group; one already in a wiki in use is greyed.
+    func testFolderWorkspacesAreOfferedAndOneAlreadyInAWikiIsGreyed() throws {
+        let start = try startFixture()
+        let all = choices(start)
+        let folders = WikiStartLogic.folderChoices(all)
+        XCTAssertEqual(folders.map(\.choice.id), ["no"])
+        XCTAssertEqual(folders.map(\.hasWiki), [false])
+        XCTAssertEqual(WikiStartCopy.createNoRepository, "No repository")
+
+        let groups = WikiStartLogic.repositoryGroups(all)
+        XCTAssertEqual(WikiStartLogic.createOffered(groups, folders: folders).map(\.id),
+                       WikiStartLogic.createOffered(groups).map(\.id) + ["no"])
+        let menu = WikiStartLogic.createMenuGroups(groups, folders: folders)
+        XCTAssertEqual(menu.last?.noRepository, true)
+        XCTAssertEqual(menu.last?.choices.map(\.id), ["no"])
+        XCTAssertEqual(menu.last?.greyedIDs, Set<String>())
+
+        let taken = WikiStartLogic.folderChoices(all, inWiki: ["no"])
+        XCTAssertEqual(taken.map(\.hasWiki), [true])
+        XCTAssertEqual(WikiStartLogic.createOffered(groups, folders: taken).map(\.id), WikiStartLogic.createOffered(groups).map(\.id))
+        XCTAssertEqual(WikiStartLogic.createMenuGroups(groups, folders: taken).last?.greyedIDs, Set(["no"]))
+
+        let uuid = "0196e300-0000-7000-8000-0000000000a1"
+        let listed = PublicID.toPublic(uuid)
+        let spelled = [WikiStartLogic.WorkspaceChoice(id: listed, label: "notes", name: "notes", repository: nil, repoUrl: nil, online: true)]
+        XCTAssertEqual(WikiStartLogic.folderChoices(spelled, inWiki: [uuid]).map(\.hasWiki), [true],
+                       "a space's workspaceIds and the list's ids meet in either spelling")
+        XCTAssertTrue(WikiStartLogic.createMenuGroups([], folders: []).isEmpty)
+        XCTAssertEqual(WikiStartLogic.folderChoices(all.filter { $0.repository != nil }), [])
     }
 
     func testAFormOpensOnTheWorkspaceInUseElseTheReadersIfItIsUpElseTheFirstThatIs() throws {
@@ -565,6 +598,8 @@ final class WikiStartParityTests: XCTestCase {
                                                           maintenance: WikiStartCopy.cardMaintenance), card.labels)
         XCTAssertEqual([OwnerRequests.primaryLabel(.wikiCreate), WikiStartCopy.changeSettings, WikiStartCopy.notHere], card.buttons)
         XCTAssertEqual(WikiStartCopy.create, OwnerRequests.primaryLabel(.wikiCreate))
+        XCTAssertEqual(WikiStartCopy.notThisWorkspace, "Not for this workspace")
+        XCTAssertEqual(WikiStartCopy.notHere, "Not for this repository")
     }
 
     func testTheCardReadsEachRequestAgainstTheWorkspaces() throws {
@@ -601,12 +636,15 @@ final class WikiStartParityTests: XCTestCase {
         let read = WikiStartLogic.choices(agents, runnerNames: [PublicID.toPublic(down): "build-02", "up": "build-01"],
                                           runnerOnline: [down: false, "up": true])
         XCTAssertEqual(read, [
-            WikiStartLogic.WorkspaceChoice(id: sg, label: "shop-cli @ SG · build-02", repository: "github.com/acme/shop-cli",
+            WikiStartLogic.WorkspaceChoice(id: sg, label: "shop-cli @ SG · build-02", name: "shop-cli @ SG",
+                                           repository: "github.com/acme/shop-cli",
                                            repoUrl: "git@github.com:acme/shop-cli.git", online: false),
-            WikiStartLogic.WorkspaceChoice(id: "us", label: "shop-cli @ US · build-01", repository: "github.com/acme/shop-cli",
+            WikiStartLogic.WorkspaceChoice(id: "us", label: "shop-cli @ US · build-01", name: "shop-cli @ US",
+                                           repository: "github.com/acme/shop-cli",
                                            repoUrl: "https://github.com/acme/shop-cli", online: true),
-            WikiStartLogic.WorkspaceChoice(id: "no", label: "notes", repository: nil, repoUrl: nil, online: true),
-            WikiStartLogic.WorkspaceChoice(id: "old", label: "from an older server", repository: nil, repoUrl: nil, online: true),
+            WikiStartLogic.WorkspaceChoice(id: "no", label: "notes", name: "notes", repository: nil, repoUrl: nil, online: true),
+            WikiStartLogic.WorkspaceChoice(id: "old", label: "from an older server", name: "from an older server",
+                                           repository: nil, repoUrl: nil, online: true),
         ])
         XCTAssertEqual(WikiStartLogic.optionLabel(read[0]), "shop-cli @ SG · build-02 · offline")
         XCTAssertEqual(WikiStartLogic.optionLabel(read[1]), "shop-cli @ US · build-01")
@@ -659,7 +697,11 @@ final class WikiStartParityTests: XCTestCase {
         let maintenance = WikiMaintenanceUpdate(enabled: true, workspaceId: "sg", dailyRunLimit: 8, lookbackDays: .some(14))
         let request = try XCTUnwrap(WikiStartLogic.createRequest(sg, maintenance: maintenance))
         XCTAssertEqual(request, WikiSpaceCreate(title: "shop-cli", repoUrl: "https://github.com/acme/shop-cli.git", maintenance: maintenance))
-        XCTAssertNil(WikiStartLogic.createRequest(try XCTUnwrap(choices(start).first { $0.id == "no" }), maintenance: maintenance))
+        let folder = try XCTUnwrap(choices(start).first { $0.id == "no" })
+        XCTAssertEqual(WikiStartLogic.createWorkspaceNote(folder), WikiStartCopy.createFolderNote)
+        let folderMaintenance = WikiMaintenanceUpdate(enabled: true, workspaceId: "no", dailyRunLimit: 8, lookbackDays: .some(14))
+        let folderRequest = try XCTUnwrap(WikiStartLogic.createRequest(folder, maintenance: folderMaintenance))
+        XCTAssertEqual(folderRequest, WikiSpaceCreate(title: "notes", repoUrl: nil, maintenance: folderMaintenance))
 
         let body = { (request: WikiSpaceCreate) throws -> [String: Any] in
             try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? [String: Any])
@@ -668,6 +710,11 @@ final class WikiStartParityTests: XCTestCase {
         XCTAssertEqual(Set(sent.keys), ["title", "repoUrl", "maintenance"])
         XCTAssertEqual(sent["title"] as? String, "shop-cli")
         XCTAssertEqual(sent["repoUrl"] as? String, "https://github.com/acme/shop-cli.git")
+        let folderSent = try body(folderRequest)
+        XCTAssertEqual(Set(folderSent.keys), ["title", "maintenance"])
+        XCTAssertEqual(folderSent["title"] as? String, "notes")
+        XCTAssertNil(folderSent["repoUrl"])
+        XCTAssertEqual((folderSent["maintenance"] as? [String: Any])?["workspaceId"] as? String, "no")
         let keys = try XCTUnwrap(sent["maintenance"] as? [String: Any])
         XCTAssertEqual(Set(keys.keys), ["enabled", "workspaceId", "dailyRunLimit", "lookbackDays"])
         XCTAssertEqual(keys["enabled"] as? Bool, true)
@@ -702,12 +749,17 @@ final class WikiStartParityTests: XCTestCase {
             ("WIKI_CREATE_NOT_HERE", WikiStartCopy.notHere),
             ("WIKI_START_CONFIRM_TODO", WikiStartCopy.confirmTodo), ("WIKI_CREATE_NOTE", WikiStartCopy.createNote),
         ]
+        XCTAssertEqual(WikiStartCopy.createNoRepository, "No repository")
+        XCTAssertEqual(WikiStartCopy.createFolderNote,
+                       "This workspace has no repository, so this wiki will describe its folder. The server reads the folder through this workspace’s runner.")
+        XCTAssertEqual(WikiStartCopy.notThisWorkspace, "Not for this workspace")
         for (name, fn) in constants { assertDeclares(lib, name, fn, in: Self.lib) }
 
         for key in [
             OrbitL10n.Wiki.startReadsFrom, OrbitL10n.Wiki.startConnected,
             OrbitL10n.Wiki.startConfirmed, OrbitL10n.Wiki.startConfirmedOn,
-            OrbitL10n.Wiki.createRepositoryNote, OrbitL10n.Wiki.startDraftQueued,
+            OrbitL10n.Wiki.createRepositoryNote, OrbitL10n.Wiki.createFolderNote,
+            OrbitL10n.Wiki.startDraftQueued,
             OrbitL10n.Wiki.startDraftingSoon, OrbitL10n.Wiki.startDraftingAttempt,
         ] {
             XCTAssertTrue(lib.contains("'\(key)'"), "\(Self.lib) no longer references \(key)")
@@ -818,8 +870,14 @@ final class WikiStartParityTests: XCTestCase {
                            "Section(\"\\(repository) · \\(WikiStartCopy.hasAWiki(l10n))\") { greyed(group.choices) }",
                            "} else if let repository = group.repository {",
                            "Section(repository) { options(group.choices) }"], "the form's picker")
-        assertSays(form, "private var offeredIDs: Set<String> { Set(groups.filter { !$0.hasWiki }.flatMap(\\.choices).map(\\.id)) }",
+        assertSays(form, "group.choices.filter { !group.greyedIDs.contains($0.id) }.map(\\.id)",
                    in: "WikiSettingsView.swift")
+        assertOrder(form, ["} else if group.noRepository {",
+                           "Section(WikiStartCopy.createNoRepository(l10n)) { folderOptions(group) }"],
+                    "the folder workspaces' group")
+        let folderRows = try slice(form, from: "private func folderOptions(", to: "var body: some View {")
+        assertOrder(folderRows, ["if group.greyedIDs.contains(workspace.id) {", ".foregroundStyle(.secondary)",
+                                 ".selectionDisabled()", ".disabled(true)"], "a folder workspace already in a wiki")
         let greyed = try slice(form, from: "private func greyed(", to: "var body: some View {")
         assertOrder(greyed, [".foregroundStyle(.secondary)", ".selectionDisabled()", ".disabled(true)"], "a repository that has a wiki")
         assertOrder(form, ["if let refusal {", "Text(refusal).foregroundStyle(.red)", "Button(submitLabel) {"], "the form's end")
@@ -836,10 +894,15 @@ final class WikiStartParityTests: XCTestCase {
         assertSays(dialog, "const groups = wikiRepositoryGroups(choices, (spaces.data ?? []).map((space) => space.repoUrlNorm));", in: Self.dialog)
         assertSays(dialog, "const offered = [...wikiCreateOffered(groups), ...folders.filter((row) => !row.hasWiki).map((row) => row.choice)];", in: Self.dialog)
         assertSays(dialog, "const asked = offered.find((row) => sameId(row.id, workspaceId))?.id ?? null;", in: Self.dialog)
+        assertSays(dialog, "const inWiki = new Set((spaces.data ?? []).flatMap((space) => (space.workspaceIds ?? []).map(encodeId)));", in: Self.dialog)
+        assertSays(dialog, "label: currentTranslator().t('wiki.createNoRepository'),", in: Self.dialog)
         assertOrder(create, ["WikiStartLogic.repositoryGroups(model.wikiWorkspaceChoices, wikis: wiki.spaces.map(\\.repoUrlNorm))",
-                             "let offered = WikiStartLogic.createOffered(groups)",
+                             "let inWiki = wiki.spaces.flatMap { $0.workspaceIds ?? [] }",
+                             "let folders = WikiStartLogic.folderChoices(model.wikiWorkspaceChoices, inWiki: inWiki)",
+                             "let offered = WikiStartLogic.createOffered(groups, folders: folders)",
                              "title: WikiStartCopy.create(l10n)", "note: WikiStartCopy.createNote(l10n)",
                              "submitLabel: WikiStartCopy.createAnswer(l10n)",
+                             "groups: WikiStartLogic.createMenuGroups(groups, folders: folders),",
                              "opensOn: WikiStartLogic.opensOn(offered, current: WikiStartLogic.asked(offered, workspaceId: workspaceID),",
                              "from: wiki.fromWorkspaceID),",
                              "initial: WikiMaintenanceChoice(.default)", "workspaceNote: { WikiStartLogic.createWorkspaceNote($0, l10n: l10n) }",
@@ -864,7 +927,7 @@ final class WikiStartParityTests: XCTestCase {
         let screens = try native("Views/WikiScreens.swift")
         let placeholder = try slice(screens, from: "struct WikiHomePlaceholder: View {", to: "struct WikiDetailPane: View {")
         assertOrder(placeholder, ["} else if wiki.spacesState.hasLoaded && wiki.spaces.isEmpty {", "WikiFirstStartScreen(wiki: wiki)",
-                                  "model.wikiWorkspacesLoading || model.wikiWorkspaceChoices.contains { $0.repository != nil }",
+                                  "model.wikiWorkspacesLoading || !model.wikiWorkspaceChoices.isEmpty",
                                   "WikiFirstStartPage(card: WikiStartLogic.firstCard(workspaces: workspaces, l10n: l10n), trashed: wiki.trash.count,",
                                   "openTrash: { model.push(.wikiTrash) }) { _ in creating = true }",
                                   ".sheet(isPresented: $creating) { WikiCreateSheet(wiki: wiki) }"], "the no-wiki page")
@@ -926,7 +989,8 @@ final class WikiStartParityTests: XCTestCase {
         assertOrder(actions, ["try await model.createWiki(request)", "await appModel.wiki?.loadSpaces()", "Text(OwnerRequests.primaryLabel(request.kind, l10n: l10n)).bold()",
                               ".cardAction(.primary)", "Button { changingSettings = true } label: {",
                               "Text(l10n.t(OrbitL10n.Sessions.ownerRequestWikiChangeSettings)).approvalActionLabel()", "chat",
-                              "Button(l10n.t(OrbitL10n.Sessions.ownerRequestWikiNotHere)) { run { try await model.decline(request, reason: WikiStartCopy.notHere) } }",
+                              "Button(l10n.t(request.repoUrlNorm == nil ? OrbitL10n.Sessions.ownerRequestWikiNotThisWorkspace : OrbitL10n.Sessions.ownerRequestWikiNotHere)) {",
+                              "run { try await model.decline(request, reason: request.repoUrlNorm == nil ? WikiStartCopy.notThisWorkspace : WikiStartCopy.notHere) }",
                               "WikiCreateSheet(wiki: wiki, workspaceID: request.workspaceId, created: { await model.load() })"], "the native buttons")
         let requests = try native("OwnerRequestsModel.swift")
         assertSays(requests, "adopt(try await api.createWikiFromOwnerRequest(request.id))", in: "OwnerRequestsModel.swift")
