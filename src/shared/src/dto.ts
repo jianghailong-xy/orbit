@@ -6941,6 +6941,10 @@ export interface ProjectLandingCandidateDto {
   candidatePatchDigest?: string | null;
   /** True when a durable owner approval carried automatically from an ancestor candidate (2377). */
   approvalCarried?: boolean;
+  /** This landing's request or hold on its target branch. Missing when there is none, where holds are off, and from an older server. */
+  hold?: import('./landing-hold').LandingHoldDto;
+  /** True when the reader may hold the target branch for this landing now. Missing otherwise. */
+  canHold?: boolean;
 }
 
 /** Body of `POST /projects/:id/landings/:candidateId/approve` (owner-interactive CAS, §9.3, §10.3). */

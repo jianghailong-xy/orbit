@@ -4366,7 +4366,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2490_feedback_updates',
       // 2522 creates `landing_hold`, one landing holding its target branch, with a foreign key to `project` and its
       // indexes. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
-      '2522_landing_hold'],
+      '2522_landing_hold',
+      // 2531 adds `landing_hold.result_notified_at` and restates `project_coordinator_wake_event_chk` with
+      // `LANDING_HOLD_SUGGESTED` added and every other spelling kept. No row is written, and no task, preserved
+      // relation, trigger, function or DONE fence is named.
+      '2531_landing_hold_words'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
