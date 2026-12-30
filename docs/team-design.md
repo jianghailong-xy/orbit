@@ -612,7 +612,8 @@ Account.seats  Int                    TEAM only: the seats paid for
   decision, 2026-12-28). It is not pooled and does not grow with seats.
 - **Usage is still recorded per member** (`actorId` on each sandbox run, Drive write and LLM usage row), so an OWNER
   can see who used what, and can set an optional cap per member, like `ProviderPoolPerson` caps today.
-- **Past the limit** is the same rule as a personal account: new cloud runs wait, files stay readable. The spend
+- **Past the limit** is the same rule as a personal account: new cloud runs wait, running sandboxes and hosted services
+  stop after a warning ([account-balance-design.md](account-balance-design.md) §5), Drive files stay readable. The spend
   cap that turns overage on is the account's, and only an OWNER sets it.
 - **A self-hosted server has no billing.** Its administrator sets a team's seats and quotas, as they set a
   person's Drive quota today.

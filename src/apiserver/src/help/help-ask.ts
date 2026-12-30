@@ -19,6 +19,7 @@ import { humanErrorBody, withErrorKey } from '../common/human-error';
 import { resolveUserUiLanguage, uiTranslator } from '../common/ui-language';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { settingsView } from '../owner-requests/settings-change';
+import { FilesService } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreateTaskDto } from '../tasks/dto';
 import { TasksService } from '../tasks/tasks.service';
@@ -35,7 +36,7 @@ import { HelpAskFeedbacks, helpAdminFor } from './help-ask-feedback';
 import { HelpAskProbes } from './help-ask-probes';
 import { draftText, feedbackTooEarly, proposalRules, splitProposal, type GuideProposal } from './help-ask-proposals';
 import { readMachines, readQuota, readSessions, readTasks } from './help-ask-reads';
-import { questionImages } from './help-ask-images';
+import { questionImages, readConversationImages } from './help-ask-images';
 import { helpAskTitle, readHelpAskPage, readPageOrNull } from './help-ask-marker';
 import { fixedFailureAnswer, isFailureOrigin, readGuideFailure } from './help-failure-answer';
 import { HelpLibrary } from './help-library';
@@ -168,6 +169,8 @@ export class HelpAsk {
     @Optional() private readonly actions?: HelpAskActions,
     /** Optional for the same reason: an Ask built without it offers no Send feedback card. */
     @Optional() private readonly feedback?: HelpAskFeedbacks,
+    /** Optional for the same reason: an Ask built without it gives the model no images. */
+    @Optional() private readonly files?: FilesService,
   ) {}
 
   // Serialize admission and the question write across replicas. Only user messages consume
@@ -419,7 +422,8 @@ export class HelpAsk {
             questionsLeft: Math.max(0, Math.floor((HELP_ASK_MAX_MESSAGES - 1 - earlier.length) / 2)),
           }) } : {}),
         }),
-        messages: messagesOf(row.messages),
+        messages: earlier,
+        ...(this.files ? { images: await readConversationImages(this.files, ownerId, earlier) } : {}),
         language,
       }, process.env, draft.write);
       // A proposal line is taken out of every answer; it becomes a card only where cards are allowed.

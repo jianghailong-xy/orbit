@@ -31,23 +31,23 @@
 .help-drawer-head .orbit-segmented {
   margin-right: 4px;
 }
+/* The session header's glyphs at its size and colour (docs/mocks/assistant-header-icons A). */
 .help-drawer-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   padding: 0;
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--text-3);
-  font-size: 13px;
+  color: var(--text-1);
+  font-size: 18px;
   cursor: pointer;
 }
 .help-drawer-icon:hover {
   background: var(--bg-hover);
-  color: var(--text-1);
 }
 .help-drawer-icon:focus-visible {
   outline: 2px solid var(--brand);

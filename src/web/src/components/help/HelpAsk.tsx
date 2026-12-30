@@ -57,7 +57,7 @@ export function isCoarsePointer(): boolean {
 
 /**
  * The images staged in an Ask's composer (guide-in-ask board 09 part 3): uploaded as they are pasted or dropped, at most
- * HELP_ASK_IMAGES to a message. The model cannot see them, which the line beside Send says while there are any.
+ * HELP_ASK_IMAGES to a message. The line beside Send says where they go while there are any.
  */
 function useAskImages(images: ComposerImage[], setImages: Dispatch<SetStateAction<ComposerImage[]>>) {
   const { t } = useLocale();

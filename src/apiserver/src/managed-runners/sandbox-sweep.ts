@@ -6,6 +6,7 @@ import {
   sandboxBillingStoppedForOwners,
   sandboxBillingWarningForOwners,
   sandboxBillingWarningForSession,
+  type SandboxSweepTarget,
 } from '../accounts/billing-running';
 import { billingEnabled } from '../accounts/billing-switch';
 import { EXEC_STALE_MS, lastCommandAt } from './sandbox-exec-records';
@@ -87,6 +88,8 @@ export const SANDBOX_NOTICE_BEFORE_MS = 5 * 60_000;
  * the next comma (orbitWrittenNotice.ts, OrbitEvent.swift, OrbitEvent.kt).
  */
 const NOTICE_IN = `in at most ${SANDBOX_NOTICE_BEFORE_MS / 60_000} minutes`;
+/** An event's notice that could not be sent is tried again every sweep for this long, then given up. */
+export const SANDBOX_UNTOLD_FOR_MS = 60 * 60_000;
 /** A Pod no row knows is deleted once it has been seen so for this long (§6). */
 export const SANDBOX_ORPHAN_POD_GRACE_MS = 10 * 60_000;
 
@@ -126,6 +129,12 @@ export class SandboxSweep {
   private readonly reportedPvcs = new Set<string>();
   /** Notices given, by key: a turn's own key makes a repeat harmless, and this keeps it from being asked for. */
   private readonly told = new Set<string>();
+  /** The words of a notice that failed, by its key: sent again as they were, since the first send may have been kept. */
+  private readonly unsent = new Map<string, string>();
+  /** By account: the sandboxes whose sessions are still to be sent the 30-minute warning of its present crossing. */
+  private readonly unwarned = new Map<string, { what: string; rows: Array<{ row: SandboxSweepTarget; text: string }> }>();
+  /** By account: the warning or stop notice some of its owners are still to be sent, and those who were. */
+  private readonly ownersUntold = new Map<string, { of: 'warn' | 'stop'; notice: { title: string; message: string }; told: Set<string> }>();
 
   constructor(
     private readonly prisma: PrismaClient,
@@ -148,6 +157,7 @@ export class SandboxSweep {
 
   async sweep(): Promise<SandboxSweepReport> {
     const report: SandboxSweepReport = { stopped: [], unmounted: [], orphanPodsDeleted: [], orphanPvcsReported: [] };
+    await this.tellUntold();
     if (this.lifecycle.enabled && this.readiness) {
       await this.readiness.checkClasses();
       if (this.readiness.canaryIsDue()) void this.readiness.startCanary();
@@ -225,7 +235,8 @@ export class SandboxSweep {
    * §5 of docs/account-balance-design.md: while billing is on, compare what is left with the account's current rate.
    * At 30 minutes or less, warn the owners and the session once per crossing; at nothing left (or a team without a paid
    * period), stop running and starting sandboxes with PLAN_LIMIT or PLAN_NOT_STARTED. Record-only mode records both and
-   * does neither.
+   * does neither. A warning or a stop notice that could not be sent is tried again by the next sweeps while the account
+   * is still in that crossing.
    */
   private async billingLimits(report: SandboxSweepReport): Promise<void> {
     const [active, tracked] = await Promise.all([
@@ -255,22 +266,15 @@ export class SandboxSweep {
       try {
         const decision = await decideSandboxBilling(this.prisma, this.deploymentId, accountId, now);
         if (decision.action === 'warn') {
-          const ownerNotice = sandboxBillingWarningForOwners(
-            decision.sandboxes, decision.leftMillicoreMs, decision.rateCpu, decision.depletionReason,
-          );
-          await this.tellOwners(accountId, ownerNotice);
-          for (const row of decision.sandboxes) {
-            try {
-              if (!row.runsForSessionId || await wokenByOwner(this.prisma, row)) continue;
-              await this.tell(
-                row,
-                `billing-warn:${decision.warnedAt.getTime()}`,
-                sandboxBillingWarningForSession(row, decision.leftMillicoreMs, decision.rateCpu, decision.depletionReason),
-              );
-            } catch (error) {
-              this.log.warn(`sandbox ${row.id}: its session could not be sent the billing warning: ${(error as Error).message}`);
-            }
-          }
+          const { sandboxes, leftMillicoreMs, rateCpu, depletionReason } = decision;
+          // Kept before anything is sent: the crossing is already recorded, so no later sweep decides it again.
+          this.unwarned.set(accountId, {
+            what: `billing-warn:${decision.warnedAt.getTime()}`,
+            rows: sandboxes.map((row) => ({ row, text: sandboxBillingWarningForSession(row, leftMillicoreMs, rateCpu, depletionReason) })),
+          });
+          this.ownersUntold.set(accountId, {
+            of: 'warn', notice: sandboxBillingWarningForOwners(sandboxes, leftMillicoreMs, rateCpu, depletionReason), told: new Set(),
+          });
         } else if (decision.action === 'stop') {
           let stoppedAny = false;
           for (const row of decision.sandboxes) {
@@ -284,30 +288,69 @@ export class SandboxSweep {
           }
           if (decision.notifyOwners) {
             if (stoppedAny) {
-              await this.tellOwners(
-                accountId,
-                sandboxBillingStoppedForOwners(decision.sandboxes, decision.stopReason, decision.depletionReason),
-              );
+              this.ownersUntold.set(accountId, {
+                of: 'stop', notice: sandboxBillingStoppedForOwners(decision.sandboxes, decision.stopReason, decision.depletionReason), told: new Set(),
+              });
             } else {
+              this.ownersUntold.delete(accountId);
               await clearSandboxBillingStoppedMark(this.prisma, accountId);
             }
           }
         }
+        const still = decision.action === 'none' ? decision.still : decision.action;
+        if (this.ownersUntold.get(accountId)?.of !== still) this.ownersUntold.delete(accountId);
+        await this.tellOwners(accountId);
+        await this.warnSessions(accountId, still === 'warn' ? decision.sandboxes ?? [] : []);
       } catch (error) {
         this.log.error(`account ${accountId}: the sandbox billing sweep failed and tries again next minute: ${(error as Error).message}`);
       }
     }
   }
 
-  private async tellOwners(accountId: string, notice: { title: string; message: string }): Promise<void> {
-    if (!this.notifier?.tellOwner) return;
-    for (const userId of await accountOwnerUserIds(this.prisma, accountId)) {
+  /** Sends the owners' notice to each owner who was not sent it yet, and keeps it for the next sweep if one could not be. */
+  private async tellOwners(accountId: string): Promise<void> {
+    const untold = this.ownersUntold.get(accountId);
+    if (!untold) return;
+    let failed = false;
+    try {
+      const owners = this.notifier?.tellOwner ? await accountOwnerUserIds(this.prisma, accountId) : [];
+      for (const userId of owners.filter((id) => !untold.told.has(id))) {
+        try {
+          await this.notifier!.tellOwner!(accountId, userId, untold.notice);
+          untold.told.add(userId);
+        } catch (error) {
+          failed = true;
+          this.log.warn(`account ${accountId}: owner ${userId} was not sent the sandbox billing notice, tried again next minute: ${(error as Error).message}`);
+        }
+      }
+    } catch (error) {
+      failed = true;
+      this.log.warn(`account ${accountId}: its owners were not sent the sandbox billing notice, tried again next minute: ${(error as Error).message}`);
+    }
+    if (!failed) this.ownersUntold.delete(accountId);
+  }
+
+  /**
+   * Sends the 30-minute warning to the sessions still to be sent it, and keeps those that could not be for the next
+   * sweep. One whose sandbox is not among `sandboxes` any more, or is a Linux sandbox that stopped and was woken since,
+   * is dropped.
+   */
+  private async warnSessions(accountId: string, sandboxes: SandboxSweepTarget[]): Promise<void> {
+    const unwarned = this.unwarned.get(accountId);
+    if (!unwarned) return;
+    const failed: typeof unwarned.rows = [];
+    for (const one of unwarned.rows) {
+      const row = sandboxes.find(({ id }) => id === one.row.id);
+      if (!row || (!isEphemeralSandbox(row.kind) && row.runStartedAt?.getTime() !== one.row.runStartedAt?.getTime())) continue;
       try {
-        await this.notifier.tellOwner(accountId, userId, notice);
+        if (row.runsForSessionId && !(await wokenByOwner(this.prisma, row))) await this.send(row, unwarned.what, one.text);
       } catch (error) {
-        this.log.warn(`account ${accountId}: owner ${userId} was not sent the sandbox billing notice: ${(error as Error).message}`);
+        failed.push(one);
+        this.log.warn(`sandbox ${row.id}: its session was not sent the billing warning, tried again next minute: ${(error as Error).message}`);
       }
     }
+    if (failed.length > 0) this.unwarned.set(accountId, { ...unwarned, rows: failed });
+    else this.unwarned.delete(accountId);
   }
 
   /** The running sandboxes: account, session, re-probe, TTL and idle, and the notices before a stop. */
@@ -457,7 +500,14 @@ export class SandboxSweep {
       report.stopped.push({ id: row.id, reason });
       this.log.log(after.state === 'CANCELLED' ? `sandbox ${row.id} was cancelled (${reason})` : `sandbox ${row.id} is stopping (${reason})`);
     }
-    if (after.stopReason === reason && UNREQUESTED_STOPS.includes(reason) && !(await wokenByOwner(this.prisma, after))) await this.tellEvent(after, 'STOPPED');
+    if (after.stopReason !== reason || !UNREQUESTED_STOPS.includes(reason)) return;
+    try {
+      if (await wokenByOwner(this.prisma, after)) return;
+    } catch (error) {
+      this.notTold(after.id, 'STOPPED', error);
+      return;
+    }
+    await this.tellEvent(after, 'STOPPED');
   }
 
   /** §6: five minutes before a TTL or an idle stop, the session it runs for is told, once for each stop time. */
@@ -487,45 +537,86 @@ export class SandboxSweep {
   /**
    * The lifecycle's events (§6, §16.5): RUNNING or FAILED after a create or a wake, a stop for memory, a sandbox that
    * joined the queue for room after its receipt said otherwise, and a wake that left the queue without running, told
-   * to the session. Each is sent once.
+   * to the session. Each is sent once; one that could not be sent is tried again by the next sweeps (`tellUntold`).
    */
   private async tellEvent(row: ManagedSandbox, event: SandboxEvent): Promise<void> {
+    const before = this.lifecycle.untold.get(row.id);
+    this.lifecycle.untold.delete(row.id);
+    try {
+      await this.sendEvent(row, event);
+    } catch (error) {
+      this.notTold(row.id, event, error, before?.event === event ? before.since : undefined);
+    }
+  }
+
+  private notTold(sandboxId: string, event: SandboxEvent, error: unknown, since = this.now()): void {
+    this.lifecycle.untold.set(sandboxId, { event, since });
+    this.log.warn(`sandbox ${sandboxId}: its session was not told (${event}), tried again next minute: ${(error as Error).message}`);
+  }
+
+  /** The events whose notice failed, once more each, while they are still so: a sandbox that moved on is not told of. */
+  private async tellUntold(): Promise<void> {
+    for (const [id, { event, since }] of [...this.lifecycle.untold]) {
+      if (this.now().getTime() - since.getTime() >= SANDBOX_UNTOLD_FOR_MS) {
+        this.lifecycle.untold.delete(id);
+        this.log.error(`sandbox ${id}: its session was not told (${event}) in an hour of tries, and is not told any more`);
+        continue;
+      }
+      try {
+        const row = await this.prisma.managedSandbox.findUnique({ where: { id } });
+        if (row && stillSo(row, event) && !(await wokenByOwner(this.prisma, row))) await this.tellEvent(row, event);
+        else this.lifecycle.untold.delete(id);
+      } catch (error) {
+        this.notTold(id, event, error, since);
+      }
+    }
+  }
+
+  private async sendEvent(row: ManagedSandbox, event: SandboxEvent): Promise<void> {
     if (!row.runsForSessionId) return;
     if (event === 'RUNNING') {
       const seed = row.seedFailure ? ` Its checkout was not copied in: ${row.seedFailure}` : row.seedRequested ? ` Its checkout is in ${row.kind === 'MACOS' ? '/Users/orbit/work' : '/work'}.` : '';
       const waited = row.queuedMs > 0 ? ` It waited ${spokenWait(row.queuedMs)} for room.` : '';
-      await this.tell(row, `running:${row.runStartedAt?.getTime() ?? 0}`,
+      await this.send(row, `running:${row.runStartedAt?.getTime() ?? 0}`,
         `Sandbox ${uuidToBase62(row.id)} is running, ${runningImage(row.imageRef, row.imageDigest)}, until ${row.stopsAt?.toISOString() ?? 'its TTL'}.${seed}${waited}`);
     } else if (event === 'QUEUED') {
       if (row.state !== 'QUEUED') return;
       const hold = saidHold(row);
       // With billing on, one that waited for room is told again when its account's allowance holds it after all, and by which.
-      await this.tell(row, `queued:${row.requestedAt.getTime()}${hold && billingEnabled() ? `:${hold}` : ''}`, hold
+      await this.send(row, `queued:${row.requestedAt.getTime()}${hold && billingEnabled() ? `:${hold}` : ''}`, hold
         ? heldMessage(uuidToBase62(row.id), hold) : queuedNotice(uuidToBase62(row.id), await this.lifecycle.queuePosition(row)));
     } else if (event === 'FAILED') {
-      await this.tell(row, `failed:${row.stoppedAt?.getTime() ?? row.createdAt.getTime()}`, `Sandbox ${uuidToBase62(row.id)} failed: ${row.failure ?? 'no reason was recorded.'}`);
+      await this.send(row, `failed:${row.stoppedAt?.getTime() ?? row.createdAt.getTime()}`, `Sandbox ${uuidToBase62(row.id)} failed: ${row.failure ?? 'no reason was recorded.'}`);
     } else if (event === 'NO_CAPACITY') {
       // A wake that left the queue without running, because it cannot fit: its `failure` says so (§16.4). Since S35
       // nothing ends one for its wait, so the notices of a request that reached the limit are gone (§16.5).
       const why = row.failure ?? 'Orbit Cloud has no room for it, and nothing was stopped to make room. It is still stopped with its files kept.';
-      await this.tell(row, `no-capacity:${row.stoppedAt?.getTime() ?? 0}`, `Sandbox ${uuidToBase62(row.id)} was not woken: ${why}`);
+      await this.send(row, `no-capacity:${row.stoppedAt?.getTime() ?? 0}`, `Sandbox ${uuidToBase62(row.id)} was not woken: ${why}`);
     } else if (event === 'STOPPED') {
-      await this.tell(row, `stopped:${row.runStartedAt?.getTime() ?? 0}`, stoppedNotice(row));
+      await this.send(row, `stopped:${row.runStartedAt?.getTime() ?? 0}`, stoppedNotice(row));
     } else if (isEphemeralSandbox(row.kind)) {
-      await this.tell(row, `oom:${row.runStartedAt?.getTime() ?? 0}`, `${row.kind === 'ANDROID' ? 'Android' : row.kind === 'MACOS' ? 'macOS' : 'Windows'} sandbox ${uuidToBase62(row.id)} ran out of memory and was discarded.`);
+      await this.send(row, `oom:${row.runStartedAt?.getTime() ?? 0}`, `${row.kind === 'ANDROID' ? 'Android' : row.kind === 'MACOS' ? 'macOS' : 'Windows'} sandbox ${uuidToBase62(row.id)} ran out of memory and was discarded.`);
     } else {
-      await this.tell(row, `oom:${row.runStartedAt?.getTime() ?? 0}`,
+      await this.send(row, `oom:${row.runStartedAt?.getTime() ?? 0}`,
         `Sandbox ${uuidToBase62(row.id)} ran out of memory at ${gib(row.memoryMiB)} and stopped; its files are kept. `
         + `Wake it with more cpu (sandbox_wake cpu): memory follows CPU at ${sandboxSizes(this.lifecycle.sandbox).memoryGiBPerCore} GiB per core.`);
     }
   }
 
-  private async tell(row: Pick<ManagedSandbox, 'id' | 'accountId' | 'runsForSessionId'>, what: string, text: string): Promise<void> {
+  private async send(row: Pick<ManagedSandbox, 'id' | 'accountId' | 'runsForSessionId'>, what: string, text: string): Promise<void> {
     const key = `sandbox:${row.id}:${what}`;
     if (!this.notifier || !row.runsForSessionId || this.told.has(key)) return;
+    const words = this.unsent.get(key) ?? text;
+    this.unsent.set(key, words);
+    await this.notifier.tell(row.accountId, row.runsForSessionId, key, words);
+    this.unsent.delete(key);
+    this.told.add(key);
+  }
+
+  /** A stop's notice, which the next sweep works out and sends again while the stop is still ahead. */
+  private async tell(row: Pick<ManagedSandbox, 'id' | 'accountId' | 'runsForSessionId'>, what: string, text: string): Promise<void> {
     try {
-      await this.notifier.tell(row.accountId, row.runsForSessionId, key, text);
-      this.told.add(key);
+      await this.send(row, what, text);
     } catch (error) {
       this.log.warn(`sandbox ${row.id}: its session was not told (${what}), tried again next minute: ${(error as Error).message}`);
     }
@@ -662,6 +753,13 @@ export function stoppedNotice(row: Pick<ManagedSandbox, 'id' | 'kind' | 'stopRea
 export function runningImage(imageRef: string, imageDigest: string | null): string {
   if (!imageDigest || imageRef.endsWith(`@${imageDigest}`)) return imageRef;
   return `${imageRef} (${imageDigest})`;
+}
+
+/** Whether what an event said of a sandbox still holds. */
+function stillSo(row: Pick<ManagedSandbox, 'state' | 'stopReason'>, event: SandboxEvent): boolean {
+  if (event === 'STOPPED') return row.stopReason !== null && UNREQUESTED_STOPS.includes(row.stopReason);
+  if (event === 'OUT_OF_MEMORY' || event === 'NO_CAPACITY') return row.stopReason === event;
+  return row.state === event;
 }
 
 function gib(mib: number): string {

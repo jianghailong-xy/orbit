@@ -29,7 +29,6 @@ import {
   CloudOutlined,
   CodeOutlined,
   DatabaseOutlined,
-  CloudServerOutlined,
   FolderOutlined,
   HistoryOutlined,
   HolderOutlined,
@@ -44,9 +43,7 @@ import {
   SunOutlined,
   EyeOutlined,
   TeamOutlined,
-  PieChartOutlined,
   UserOutlined,
-  WalletOutlined,
 } from '@ant-design/icons';
 import { managedRunnerCopy, type ManagedRunnerRow } from '@orbit/shared';
 import { api } from '../../api';
@@ -91,14 +88,14 @@ import {
   MODEL_ROUTING_PAGE,
   PERSONAL_PAGES,
   PROFILE_PAGE,
-  RESOURCE_PAGES,
   TEAM_AUDIT_PAGE,
   TEAM_PAGES,
+  availableResourcePages,
 } from '../../pages/settings/settingsIndex';
 import { ControlPlaneProvider } from '../../lib/useControlPlane';
-import { CloudAppIcon } from '../CloudAppIcon';
 import { ImpersonationBanner } from '../ImpersonationBanner';
 import { HelpDrawer } from '../HelpDrawer';
+import { RESOURCE_ICONS } from './resourceIcons';
 import { GuidePanel } from '../GuidePanel';
 
 import { roleAtLeast, useTeam } from '../../lib/accounts';
@@ -118,14 +115,6 @@ const PERSONAL_ICONS: Record<(typeof PERSONAL_PAGES)[number]['path'], ReactNode>
   '/settings/shared-links': <LinkOutlined />,
   '/settings/access-tokens': <KeyOutlined />,
   '/settings/secrets': <LockOutlined />,
-};
-
-/** Resources' rows' icons: account-level storage, Orbit Cloud sandboxes and hosted services. */
-const RESOURCE_ICONS: Record<(typeof RESOURCE_PAGES)[number]['path'], ReactNode> = {
-  '/settings/storage': <PieChartOutlined />,
-  '/settings/sandboxes': <CloudServerOutlined />,
-  '/settings/apps': <CloudAppIcon />,
-  '/settings/billing': <WalletOutlined />,
 };
 
 /** Integrations' rows' icons, one per connected service. */
@@ -311,13 +300,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
   const services = me?.servicesAvailable === true;
   // Billing is a page only where the server bills (GET /users/me `billingAvailable`).
   const billing = me?.billingAvailable === true;
-  const resourcePages = RESOURCE_PAGES.filter(
-    (page) =>
-      (drive || page.path !== '/settings/storage') &&
-      (sandboxes || page.path !== '/settings/sandboxes') &&
-      (services || page.path !== '/settings/apps') &&
-      (billing || page.path !== '/settings/billing'),
-  );
+  const resourcePages = availableResourcePages({ drive, sandboxes, services, billing });
   const profileLabel = t(PROFILE_PAGE.labelKey);
   const profileName = me?.name?.trim() || me?.email || profileLabel;
   const profileSub =

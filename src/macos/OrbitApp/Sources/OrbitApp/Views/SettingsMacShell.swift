@@ -88,10 +88,7 @@ struct SettingsMacSidebar: View {
                     group(model.accounts.team == nil ? l10n.t(OrbitL10n.Settings.groupPersonal) : "You", pages: [.general, .notifications, .appearance, .sharedLinks, .accessTokens, .secrets])
                     // Storage only while the server has Drive on, and Sandboxes only while the server has them, as the web's
                     // nav leaves them out; the group goes when neither is there.
-                    group(l10n.t(OrbitL10n.Settings.groupResources), pages: [.storage, .sandboxes].filter {
-                        ($0 != .storage || model.drive?.shown == true)
-                            && ($0 != .sandboxes || model.user?.sandboxesAvailable == true)
-                    })
+                    group(l10n.t(OrbitL10n.Settings.groupResources), pages: SettingsMacPage.resources(model))
                     group(l10n.t(OrbitL10n.Settings.groupIntegrations), pages: [.feishu, .github])
                     machinesGroup
                     providersGroup

@@ -445,7 +445,7 @@ export const messages: Messages = {
   "common.feedbackStatusPlanned": [["text","Planned"]],
   "common.feedbackStatusResolved": [["text","Resolved"]],
   "common.feedbackStatusDeclined": [["text","Declined"]],
-  "common.helpAskImagesLine": [["text","Can't see images · they go with a report"]],
+  "common.helpAskImagesLine": [["text","Reads your images · they go with a report"]],
   "common.helpAskTooManyImages": [["text","Attach at most "],["arg","count"],["text"," images to one message."]],
   "common.feedbackSendsYou": [["text","Your name and email, and Orbit's version"]],
   "common.feedbackSendsPage": [["text","The page: "],["arg","page"]],

@@ -24,7 +24,7 @@ const words = () => rows().map((row) => row.textContent);
 const separators = () => document.querySelectorAll('.tp-account-menu [role="separator"]').length;
 const row = (name: string) => rows().find((each) => each.textContent?.includes(name));
 const PROFILE = 'Hailonghailong@acme.test';
-const REST = ['AppearanceSystem', 'MachinesNone', 'Model routingBalance', 'Download apps', 'Help center', 'Settings', 'Log out'];
+const REST = ['AppearanceSystem', 'MachinesNone', 'Download apps', 'Help center', 'Settings', 'Log out'];
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} });

@@ -1754,11 +1754,11 @@ describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () 
       await settle();
     }
 
-    it('go with the question, and the line beside Send says they are not seen', async () => {
+    it('go with the question, and the line beside Send says where they go', async () => {
       await mount('/settings/machines');
       await paste(png('shot.png'));
       expect(chips()).toHaveLength(1);
-      expect(line()).toBe("Can't see images · they go with a report");
+      expect(line()).toBe("Reads your images · they go with a report");
 
       const drop = new Event('drop', { bubbles: true, cancelable: true });
       Object.defineProperty(drop, 'dataTransfer', { value: { types: ['Files'], files: [png('dropped.webp', 'image/webp')] } });

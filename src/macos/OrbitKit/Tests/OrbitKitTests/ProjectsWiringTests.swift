@@ -330,7 +330,7 @@ final class ProjectsWiringTests: XCTestCase {
         try assertInOrder(footer, ["AccountMenuLogic.profile(user: model.user, l10n: l10n)", "model.openSettings(page: .profile)",
                                    "AccountMenuLogic.appearanceTitle(l10n: l10n)", "AccountMenuLogic.ThemeChoice.allCases",
                                    "AccountMenuLogic.machinesTitle(l10n: l10n)", "AccountMenuLogic.addMachineTitle(l10n: l10n)",
-                                   "OrbitL10n.Settings.pageModelRouting", "model.openSettings(page: .routing)",
+                                   "SettingsMacPage.resources(model)", "OrbitL10n.Settings.groupResources", "model.openSettings(page: page)",
                                    "AccountMenuLogic.helpCenterTitle(l10n: l10n)", "model.helpCenterWebURL",
                                    "OrbitMenuAction(AppSection.settings.title(l10n: l10n)", "model.openSettings(page: .general)",
                                    "OrbitL10n.Auth.signOut", "role: .destructive"],

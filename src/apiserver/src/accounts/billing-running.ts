@@ -411,7 +411,13 @@ export type SandboxSweepTarget = Pick<
 >;
 
 export type SandboxBillingDecision =
-  | { action: 'none' }
+  | {
+      action: 'none';
+      /** The enforced crossing the account is still in: what an earlier sweep could not tell of it still holds. */
+      still?: 'warn' | 'stop';
+      /** With `still: 'warn'`: its sandboxes that run, or are being reset in place. */
+      sandboxes?: SandboxSweepTarget[];
+    }
   | {
       action: 'warn';
       warnedAt: Date;
@@ -526,6 +532,16 @@ async function applySandboxBillingInTx(
           leftMillicoreMs: reading.leftMillicoreMs,
         })),
       });
+    }
+  }
+
+  if (decision.action === 'none' && billingLimitsEnforced()) {
+    if (reading.unstarted || reading.leftMillicoreMs <= 0n) {
+      if (next.sandboxStoppedAt) decision = { action: 'none', still: 'stop' };
+    } else if (next.sandboxWarnedAt) {
+      // A reset takes a machine through the states of a start; a Linux sandbox in one of those had stopped.
+      const sandboxes = live.filter((row) => isEphemeralSandbox(row.kind) || running.includes(row));
+      if (sandboxes.length > 0) decision = { action: 'none', still: 'warn', sandboxes };
     }
   }
 
