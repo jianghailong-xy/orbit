@@ -127,7 +127,8 @@ function LatestLanding({ candidate, projectId }: { candidate: ProjectLandingCand
           onCurrentChange={setPreview}
           group={pictures.length > 1}
           items={pictures.map((picture, at) => ({ src: picture.url, alt: nameOf(at) }))}
-          caption={pictures[preview].caption || nameOf(preview)}
+          caption={pictures[preview].name || t('projects.landingCardScreenshot')}
+          report={pictures[preview].caption || undefined}
         />
       ) : null}
       {details.page}
