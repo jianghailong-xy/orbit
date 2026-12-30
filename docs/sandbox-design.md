@@ -40,7 +40,7 @@ Two more kinds build on this design: [Android sandboxes](android-sandbox-design.
 | # | Question | Decision |
 | --- | --- | --- |
 | S1 | How much power inside a sandbox | **A**: root inside a container run under **gVisor** (`runsc`). No nested Docker in v1. A microVM with nested Docker is v2. A privileged container is ruled out. |
-| S2 | Lifetime | Started by a session (or by the owner, S17). **Stops** with that session, at its TTL (default 2 h, extendable to 8 h per run), or when idle (S12). A running sandbox keeps the runner awake. What happens to its storage is S13. |
+| S2 | Lifetime | Started by a session (or by the owner, S17). **Stops** with that session (one with a preview outlives a failed turn, §6), at its TTL (default 2 h, extendable to 8 h per run), or when idle (S12). A running sandbox keeps the runner awake. What happens to its storage is S13. |
 | S3 | Getting code in | `seed: checkout` at create, and `orbit sandbox cp` both ways. No shared mount in v1. [S36](#s36-worktree-mount) adds an opt-in mount in v1.1. |
 | S4 | Quota and approval | No card inside the account's quota (1000 kept, running and stopped; no sandbox larger than the administrator's limit, S24; within the sandboxes' share, §5, which since the owner's decision of 2026-12-02 is the namespace's ResourceQuota alone). Refused in Plan and Don't Ask. Over quota is a refusal, not a queue, except the kept limit: since the owner's decision of 2026-12-04 (S22) a create at it is not refused, and recycles the account's oldest stopped sandbox. And except the namespace's quota having no room: since the owner's second decision of that day (S29) such a create or wake is queued, not refused (§16). The largest size and the switches still refuse at once. The 2 running sandboxes this row first allowed an account are no limit any more: removed for Linux on 2026-12-06 and for every kind on 2026-12-22. |
 | S5 | Images | Any public image up to a size ceiling, resolved and recorded by digest, plus a default `orbit-sandbox` image with common toolchains and services. |
@@ -228,7 +228,7 @@ The owner's words: "Add it", and later the same morning, "The queue should not h
 | --- | --- | --- |
 | S33 | An unschedulable Pod is no room | When Kubernetes reports a sandbox's Pod as unschedulable (`PodScheduled` is `False` with reason `Unschedulable`, for example "0/1 nodes are available: 1 Insufficient cpu.") for 30 seconds, Orbit deletes that Pod and puts the sandbox in S29's queue, in the same order, with the same notices, as if the quota had refused it. It applies to the unpack Pod (`UNPACKING`) and the run Pod (`STARTING`, `WAKING`), and to the canary. The totals stay in the ResourceQuota alone: Orbit reads no node's capacity, and learns that the node is full the way it learns the quota is, from Kubernetes' answer about one Pod. §16.11 is the design. |
 | S34 | A stuck Pod says Kubernetes' reason | Any other Pod that does not start (a volume that will not attach, an image that will not pull, a scheduled Pod whose container never starts) still fails at its state's deadline, but its failure quotes Kubernetes' own reason, read from Kubernetes when it fails: the scheduler's condition, a container's waiting reason and message, or the Pod's latest event, in that order. Addresses and names inside the cluster are taken out first, and the quote is at most 300 characters. "Pulling its image" is said only when Kubernetes says the image is being pulled. §16.12 is the design. |
-| S35 | The queue has no limit | A queued create or wake waits until room frees, or until it is cancelled: stopped, deleted, its session ends, the account is disabled, or a switch is turned off. There is no time limit and no profile value for one: `sandbox.deadlines.queuedSeconds` is removed. A request that cannot fit even with nothing else running still ends at once (§16.4). This replaces S29's 30 minutes; everything else in S29 stands. |
+| S35 | The queue has no limit | A queued create or wake waits until room frees, or until it is cancelled: stopped, deleted, its session ends (one with a preview waits on after a failed turn, §6), the account is disabled, or a switch is turned off. There is no time limit and no profile value for one: `sandbox.deadlines.queuedSeconds` is removed. A request that cannot fit even with nothing else running still ends at once (§16.4). This replaces S29's 30 minutes; everything else in S29 stands. |
 
 ## Owner decision (2026-12-06): no per-account running cap
 
@@ -709,7 +709,7 @@ from their own terminal (S17) runs for no session.
 | --- | --- |
 | A session or the owner calls `sandbox_stop` | `AGENT` / `OWNER` |
 | The owner presses Stop | `OWNER` (`ADMIN` is reserved for v1.1's administrator list, §15) |
-| The session it runs for ends or is deleted | `SESSION_ENDED` |
+| The session it runs for ends or is deleted, except one with a preview (below) | `SESSION_ENDED` |
 | Its TTL runs out: `ttlMinutes`, default 120, counted from this run's start; `sandbox_extend` adds time up to 8 h per run | `TTL` |
 | Idle for 15 minutes (S12) | `IDLE` |
 | The account is disabled | `ACCOUNT_DISABLED` |
@@ -719,6 +719,11 @@ from their own terminal (S17) runs for no session.
 | Its Pod is `OOMKilled` at its memory limit (§4.3) | `OUT_OF_MEMORY` |
 | Its supervisor's re-probe reaches a probe target (§4.3) | `NETWORK_UNCONFINED` |
 | A wake the namespace's ResourceQuota refuses (§5); since S29, a wake still queued at the queue's limit (§16); since S35, a queued wake that cannot fit (§16.4) | `NO_CAPACITY` |
+
+**A sandbox with a preview outlives a failed turn.** Since 2026-12-28 (`2a00148e82`), a sandbox with a preview route
+that is not revoked, running or queued, does not stop when its session's turn fails, its engine exits, its runner is
+lost, its run is stopped or it moves to another workspace. It runs on until idle or its TTL. The rule, and the ends of
+a session that still stop it, are in [sandbox-operations.md](sandbox-operations.md#when-a-sandbox-stops-on-its-own).
 
 | Purged when | Purge reason |
 | --- | --- |
@@ -1619,7 +1624,8 @@ Orbit retries by asking again, on two triggers, both kept in the database.
     histogram's figure (§16.7), and it still sums every time one request was queued.
   - *What else bounds a queued request:* only what bounds any request before it runs.
     - A queued wake or create for a session that ends is stopped by the session-end sweep (`SESSION_ENDED`), as
-      below, so no request waits for a session that is gone.
+      below, so no request waits for a session that is gone. A queued sandbox with a preview keeps waiting after a
+      failed turn (§6).
     - One the owner made from their own terminal (S17) runs for no session. It waits until room frees or the owner
       stops it; the owner sees it on Settings → Sandboxes.
     - A queued wake keeps its purge clock stopped (§16.1): someone asked for it.
@@ -2252,14 +2258,20 @@ waiting for room. So S13's 30 days is the most a stopped sandbox is kept, not a 
 The owner confirmed this decision as S22 in the [mount plan](sandbox-worktree-mount-plan.md#11-the-text-as-the-owner-confirmed-it)
 (rulings `358cUgJGlWXqhSAHfLmWE` and `358rpNTTgA9GOMle4u9f6`). S36 is its number here. Its "What it shows", "What
 this exposes" and "Ruled out" follow the owner's decisions of 2026-12-09 (write-behind and read-only git; the plan's
-§7 C11 and C14).
+§7 C11 and C14). Its "Opt-in (a)", "What this exposes" and "When it ends" follow the owner's decision of 2026-12-30
+(ruling `35NNj32BKxqPOO2ZU6FhB`): Orbit connects the files of a session's own preview again, and a failed run does not
+cut them off.
 
 > **S36 — Getting code in, with a mount (amends S3).** As S3 (`seed: checkout` at create, `orbit sandbox cp` both
 > ways), and also a **mount**: a session can mount its own worktree into a sandbox, at `/mnt/worktree`. Commands in
 > the sandbox then read and write the worktree's files directly, on the session's runner, over the sandbox's exec
 > connection. It is not a copy and not a sync.
 >
-> - **Opt-in (a).** Off by default. A session turns it on per sandbox or per call, read-write or read-only.
+> - **Opt-in (a).** Off by default. A session turns it on per sandbox or per call, read-write or read-only. **One
+>   exception, for a session's own preview.** Once a session on an Orbit Cloud runner has turned on a standing read-only
+>   mount, Orbit itself makes that mount again, read-only and with the same excludes, for a preview that only the owner
+>   can open and whose saved command uses the worktree: after the sandbox was woken, and after the mount was lost, as in
+>   a runner restart. It makes none for any other session, on any other runner, or read-write.
 > - **What it shows (f).** Every file and directory in the worktree, ignored files included. The worktree's own `.git`
 >   is a read-only, filtered view: its `HEAD`, index, refs and objects, and a configuration without credentials,
 >   includes or program-running keys, with no hooks. `git status`, `git diff` and `git log` work; a git command that
@@ -2292,9 +2304,14 @@ this exposes" and "Ruled out" follow the owner's decisions of 2026-12-09 (write-
 >   command's exit waits until its changes are on the runner (5,000 small files take seconds; a 100 MiB write takes
 >   about twice as long as on the sandbox's disk), and a first read waits for its bytes at the link's rate. Bulk file
 >   generation and large writes belong in the sandbox's local directories, whose contents never reach the worktree.
+>   While Orbit keeps a preview's mount, the programs in that sandbox and the account's other sessions can go on reading
+>   those files through it, also with nobody at work in the session.
 > - **Where.** From a Cloud session and other Linux runners. By the owner's decision, mounts from a Mac are not
 >   supported for now. A registered Windows machine refuses the mount until the Windows runner is released.
-> - **When it ends.** When the session unmounts it, when the sandbox stops, or when the session ends.
+> - **When it ends.** When somebody unmounts it, when the sandbox stops, or when the session ends. The read-only mount
+>   Orbit keeps for a session's own preview (a) also stays after a run that failed, that was stopped or that lost its
+>   runner, until the owner ends or completes the session or moves it to Trash, or its task is done or cancelled. An
+>   unmount somebody asked for ends that too: Orbit makes the mount again only once the session has mounted it again.
 > - **Ruled out.** A mount of any directory other than the session's own worktree; a mount with no session (the
 >   owner's own shell, S17); a writable `.git`, and any git write passed on to the runner.
 

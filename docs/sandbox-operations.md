@@ -257,6 +257,32 @@ shared libraries need to be there because gVisor cannot memory-map FUSE files.
   on the Linux runner host and tune it there. Each mount can use up to 65,536 watches and at most one quarter of
   the limit, and the runner's mounts together can use at most half. Remount to apply the new watch budget.
 
+### Live edits in a preview
+
+An agent shows a finished result by copying only the build output into the sandbox. When the person wants to see changes as
+they edit, it mounts the worktree read-only and runs the app's dev server on the mount. The recipe agents follow is
+`liveEditRecipe` in `src/runner-go/agent_guide.go`. What to check when live edits do not work:
+
+- **No update after a save:** no file events reach a mount, so the dev server must poll:
+  `CHOKIDAR_USEPOLLING=1 CHOKIDAR_INTERVAL=300`, or `1000` for a large app.
+- **The dev server refuses the host:** Vite needs `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=.orbitd.app`. Another dev server
+  needs its own polling and allowed-host settings.
+- **The install fails or the app cannot load a binary:** `node_modules` must be a `local` directory of the mount, installed
+  inside the sandbox.
+- **Secrets:** the mount must exclude `.env`, `.env.*`, `*.pem`, `*.key` and any other secret file, by name. Never run
+  `python3 -m http.server` on a mount: it serves every file.
+- **While the sandbox runs on an Orbit Cloud runner:** a failed session turn does not unmount the files; the preview stops
+  when the sandbox stops or the session is ended, completed or trashed. **Start again** and **Try again** reconnect the
+  session read-only before the app restarts when the start command uses `/mnt/worktree`. The web UI shows each step and,
+  on failure, the files reason before the app's own error; **Try again** calls `expose` with the port only so the server
+  starts or joins a files wait.
+- **Self-hosted runners and older previews:** files are connected only while the agent keeps a mount up. Previews created
+  before the kept-mount release, or any preview without saved mount settings, may start without files until the agent
+  mounts again. The preview also stops when the agent's run fails for good; ask the agent to start it again. Nothing is
+  reinstalled and the URL stays the same.
+
+`sandbox_expose` takes a `command` from runner `0.2.5-beta.7` on.
+
 ## When a sandbox stops on its own
 
 These are the stop reasons nobody asked for. For each one, the session the sandbox runs for gets a message with the
@@ -1225,6 +1251,26 @@ to use `ctl expose` unchanged, including from older runners.
   - `stop` (`22:39:51Z`) followed by `wake` (`22:40:12Z`) booted a new run Pod (`276018b2-10f6-41f5-bd31-db72e07d7b60`,
     `10.42.0.12`), minted a new release, and answered `HTTP/1.1 200 OK` at the same URL; `sandbox-egress` `.spec` SHA-256
     stayed `860a321ee6982de3d8154fd80a056fe0672bf39615272453594c2913fba36e59` and the lab VM stopped cleanly.
+
+**Recorded production run (2026-12-29 UTC, Orbit Cloud runner `0.2.5-beta.7`):** the original failure, repeated end to end.
+The run Pod used `orbit-sandbox-base` `sha256:8fbb9d219f33518196bfdd98c5508ec98d5155335792d814b24b13dbe64467ee`, and the
+agent ran OpenCode on `opencode/deepseek-v4.1-flash-free`. Every status below came from the server, not the browser's cache.
+
+| Step | Time | Answer at the same `orbitd.app` URL |
+| --- | --- | --- |
+| The agent built a static app and gave its link; opened signed in, at 1280 and 390 pixels wide | `12:29:56Z`, `12:30:09Z` | `200` |
+| Opened signed out | `12:29:36Z` | `302` to Orbit's sign-in for a page, `401` for a fetch |
+| A turn failed: `Free usage limit reached` | `12:46:26Z` | `200` at `12:59:24Z`, 12 min 58 s later |
+| **Stop** pressed on the session page | `12:59:52Z` | `503`, "This preview is stopped", at `13:00:14Z` |
+| **Start again** pressed, the free model still refusing | `13:00:27Z` | `200` at `13:00:34Z` |
+
+On the same base image, a preview whose app listens on `[::1]` alone answered `200` at `13:03:13Z`, and again at `13:03:55Z`
+after a stop and a wake, its saved command starting it. A hosted service created at `13:27:21Z` was live and healthy at
+`13:28:09Z`; it has since been deleted.
+
+**A stopped app can still show from the browser's cache.** After Stop, opening the link normally showed the app again, twice,
+until the page was reloaded past the cache. `python3 -m http.server` sends `Last-Modified` and no `Cache-Control`, and the
+gateway adds none, so the browser may reuse the page without asking. To check a stop, reload past the cache or use `curl`.
 
 ## Hosted services
 
