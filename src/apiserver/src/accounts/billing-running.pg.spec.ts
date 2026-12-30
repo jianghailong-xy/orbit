@@ -934,6 +934,7 @@ test('running sandboxes, hosted services and unstarted-team Cloud Machines under
     pushCalls.length = 0;
     await hosted.lifecycle().stop({ accountId: noticeTeam }, teamApp.id, 'AGENT');
     await hosted.settled(teamApp.id, 'STOPPED');
+    await serviceSweep.sweep();
     const offRecorded = serviceNoticeOwners.filter((n) => n.accountId === noticeTeam && n.kind === 'STOPPED');
     assert.equal(offRecorded.length, 1);
     assert.equal(offRecorded[0].owners, undefined, 'billing off: ServiceLifecycle.notify passes no owner list');
@@ -952,6 +953,7 @@ test('running sandboxes, hosted services and unstarted-team Cloud Machines under
     pushCalls.length = 0;
     await hosted.lifecycle().stop({ accountId: noticeTeam }, teamApp.id, 'AGENT');
     await hosted.settled(teamApp.id, 'STOPPED');
+    await serviceSweep.sweep();
     const onRecorded = serviceNoticeOwners.filter((n) => n.accountId === noticeTeam && n.kind === 'STOPPED');
     assert.equal(onRecorded.length, 1);
     assert.deepEqual([...(onRecorded[0].owners ?? [])].sort(), [owner1, owner2].sort());
@@ -1087,6 +1089,7 @@ test('running sandboxes, hosted services and unstarted-team Cloud Machines under
     // In record-only mode, the due CRASH_LOOP retry is NOT blocked and brings the service back to RUNNING!
     setEnv(BILLING_LIMITS_ENV, 'record');
     const retriedInRecord = await hosted.settled(crashSvc.id, 'RUNNING');
+    syncClocks(hosted.world.clock.now);
     assert.equal(retriedInRecord.state, 'RUNNING', 'record-only mode retries a due CRASH_LOOP service even without a team plan');
 
     // Now put it back in CRASH_LOOP with a due retry under ENFORCE mode: the retry IS blocked and failure explains why!
