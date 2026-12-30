@@ -1,7 +1,9 @@
 import { MANAGED_RUNNER_COPY, type ManagedRunnerDisplayKind } from '@orbit/shared';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useLocale } from '../lib/locale';
+import { acceptOrbitModelsCredit, ORBIT_MODELS_FREE_USE, orbitModelsStart } from '../lib/orbitModels';
 import { freeModelPolicyLine, freeModelTrialQuery, trialModelOf } from '../lib/freeModelTrial';
 import {
   MODEL_STEP_AFTER_SKIP,
@@ -11,6 +13,7 @@ import {
   MODEL_STEP_CONNECTED,
   MODEL_STEP_FREE,
   MODEL_STEP_INTRO,
+  MODEL_STEP_ORBIT,
   MODEL_STEP_SKIP,
   MODEL_STEP_SKIPPED,
   MODEL_STEP_STARTING,
@@ -20,6 +23,7 @@ import {
   SETUP_QUESTIONS_WORKSPACE,
   guideGreeting,
   modelStepAfterFree,
+  modelStepAfterOrbit,
   modelStepDone,
   readModelStepChoice,
   saveModelStepChoice,
@@ -54,6 +58,7 @@ const CLOUD_STATE_LABEL_KINDS: ReadonlySet<ManagedRunnerDisplayKind> = new Set([
 ]);
 
 export function FirstRunGuide({ managed, runners }: { managed: ManagedRunner; runners: Runner[] }) {
+  const { t } = useLocale();
   const me = useQuery(meQuery());
   const qc = useQueryClient();
   const [conversation, setConversation] = useState<string | null>(null);
@@ -68,15 +73,26 @@ export function FirstRunGuide({ managed, runners }: { managed: ManagedRunner; ru
   const userId = me.data?.id;
   const choice = picked ?? readModelStepChoice(userId);
   const done = modelStepDone(trial.data);
-  const freeModel = trial.data?.eligible ? trialModelOf(trial.data) : null;
+  // Orbit's own model comes before the free ones, and an acceptance is the account's, on every device.
+  const orbit = orbitModelsStart(trial.data?.orbitModels);
+  const startOnOrbit = useMutation({
+    mutationFn: acceptOrbitModelsCredit,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['providers'] });
+      // Step 2 opens on this read's `accepted`, so the button stays busy until it is back.
+      return qc.invalidateQueries({ queryKey: ['free-model-trial'] });
+    },
+  });
+  const freeModel = !orbit && trial.data?.eligible ? trialModelOf(trial.data) : null;
   const signInEngines = installedLogins(cloud?.engines);
   const choose = (next: ModelStepChoice) => {
     if (userId) saveModelStepChoice(userId, next);
     setPicked(next);
   };
   const signedIn = () => void qc.invalidateQueries({ queryKey: ['free-model-trial'] });
-  const stepTwo = done || choice !== null;
-  const modelLine = done ? MODEL_STEP_CONNECTED : choice === 'free' ? MODEL_STEP_FREE : MODEL_STEP_SKIPPED;
+  const onOrbit = !done && !!orbit?.accepted;
+  const stepTwo = done || onOrbit || choice !== null;
+  const modelLine = done ? MODEL_STEP_CONNECTED : onOrbit ? MODEL_STEP_ORBIT : choice === 'free' ? MODEL_STEP_FREE : MODEL_STEP_SKIPPED;
   // The trial read is the page's word on a model: a failed read is not "no model" (the line keeps
   // the runner's own words then), and a connected model is why no wake is asked for the sign-in.
   const readFailed = trial.isError;
@@ -136,7 +152,7 @@ export function FirstRunGuide({ managed, runners }: { managed: ManagedRunner; ru
             </div>
             <div className="first-run-say">
               <div className="first-run-say-who"><span className="guide-mark" aria-hidden>✦</span> Orbit Assistant</div>
-              <p>{!done && `${choice === 'free' && freeModel ? modelStepAfterFree(freeModel.label) : MODEL_STEP_AFTER_SKIP} `}
+              <p>{!done && `${onOrbit ? modelStepAfterOrbit(orbit!.model.label) : choice === 'free' && freeModel ? modelStepAfterFree(freeModel.label) : MODEL_STEP_AFTER_SKIP} `}
                 Next, a workspace: the project the agent works in.</p>
             </div>
             <section className="first-run-workspace" aria-label="Create workspace">
@@ -158,7 +174,20 @@ export function FirstRunGuide({ managed, runners }: { managed: ManagedRunner; ru
             {signInEngines.length === 0 && <p className="first-run-fine">{runnerId ? MODEL_STEP_STARTING : managed.display.detail}</p>}
             {runnerId && <ConnectModelOptions runnerId={runnerId} signInEngines={signInEngines} onSignedIn={signedIn} actionButtons />}
             {/* With no managed runner yet there is no trial to read, so Skip for now does not wait for one. */}
-            {(!runnerId || trial.isFetched) && (freeModel ? (
+            {(!runnerId || trial.isFetched) && (orbit ? (
+              <div className="first-run-way-past" data-variant="orbit">
+                <div className="first-run-way-past-row">
+                  <p><b>No model yet?</b> Start on Orbit’s model, <b>{orbit.model.label}</b>. Your first {ORBIT_MODELS_FREE_USE} of use is free.</p>
+                  <Button variant="primary" size="small" loading={startOnOrbit.isPending} onClick={() => startOnOrbit.mutate()}>
+                    {t('sessions.orbitOfferStart')}
+                  </Button>
+                </div>
+                <p className="first-run-fine">{t('sessions.orbitOfferFine')}</p>
+                {startOnOrbit.isError && (
+                  <p className="fmc-error" role="alert">{t('sessions.orbitOfferFailed', { error: startOnOrbit.error.message })}</p>
+                )}
+              </div>
+            ) : freeModel ? (
               <div className="first-run-way-past" data-variant="free">
                 <div className="first-run-way-past-row">
                   <p><b>No model yet?</b> Start on a free one: <b>{freeModel.label}</b>, through OpenCode.</p>
