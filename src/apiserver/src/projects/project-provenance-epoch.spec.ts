@@ -272,6 +272,10 @@ const ALLOWED_READERS: Readonly<Record<string, string>> = {
     'unnests project_landing_candidate.source_task_ids to count active candidate tasks; never reads Task provenance',
   'src/apiserver/src/runner-api/integration-job-relay.ts':
     'reads project_landing_candidate.source_task_ids when writing M9 LANDED receipts; never reads Task provenance',
+  // This one does decide something: whether an open item about a failed landing candidate is still owed, which it is not
+  // once newer candidates carry every task in the failed candidate's own `source_task_ids`. It never reads Task provenance.
+  'src/apiserver/src/projects/project-open-item.ts':
+    'reads project_landing_candidate.source_task_ids to decide whether an open item is still owed; never reads Task provenance',
 };
 
 /**
