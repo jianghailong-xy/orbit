@@ -28230,6 +28230,22 @@ a.evidence-decision-receipt-title:hover {
   display: grid;
   gap: 20px;
 }
+.dingtalk-session-model {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 12px;
+}
+.dingtalk-session-model > div {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.dingtalk-session-model-warning {
+  margin-top: 12px;
+}
 .feishu-hint {
   color: var(--text-3);
   font-size: 12px;

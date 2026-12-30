@@ -2841,6 +2841,11 @@ export interface MessageParams {
   "settings.dingtalkConnectAccount": undefined;
   "settings.dingtalkOwnerHint": undefined;
   "settings.dingtalkDefaultWorkspaceHint": undefined;
+  "settings.dingtalkSessionModel": undefined;
+  "settings.dingtalkSessionModelHint": undefined;
+  "settings.dingtalkSessionModelWorkspace": undefined;
+  "settings.dingtalkSessionModelOff": { provider: string };
+  "settings.dingtalkSessionModelGone": { provider: string };
   "settings.dingtalkGroupTemplate": undefined;
   "settings.dingtalkGroupTemplateHint": undefined;
   "settings.dingtalkGroupTemplateSaved": undefined;
