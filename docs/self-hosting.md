@@ -475,6 +475,7 @@ and the store ones `ORBIT_DRIVE_STORE_QUOTA_BYTES`. No label names an account, a
 | `orbit_sandboxes{state}` | Orbit Cloud sandboxes by state (`resolving` to `purged`; `other` is a state this version does not know). |
 | `orbit_sandbox_reserved{resource}` | What all sandboxes hold together: `cpu` (cores), `memory`, `ephemeral_storage` and `disk` (bytes), `pods` and `attachments`. Orbit keeps no total for them: that is the sandbox namespace's ResourceQuota, which Orbit does not read, so compare this with the quota you set. A sandbox queued for room holds no compute, and its compute is left out. |
 | `orbit_sandbox_account_limit{kind}`, `orbit_sandbox_accounts_at_limit{kind}` | The per-account limit Orbit enforces: the most sandboxes one account may have `kept` (1000, running and stopped together), and how many accounts are at it. An account at the kept limit recycles its oldest stopped sandbox on create (and refuses `SANDBOX_KEPT_LIMIT` only if all 1000 are running or queued). |
+| `orbit_sandbox_recycled_youngest_age_seconds` | Of the stopped sandboxes deleted in the last 24 hours to make room for new ones, how long the most recently stopped one had been stopped. No sample with none deleted. Stopped sandboxes are kept for 30 days when there is room; a low figure says the storage quota is too small. |
 | `orbit_sandbox_queue_length{kind, cause}` | Sandboxes queued for room now, `create` and `wake`, by `cause`: `quota` (the quota refused them), `scheduler` (the quota admitted their Pod, and for 30 seconds no node had room for it) or `behind` (behind an earlier request, with no refusal of their own). A queued create or wake waits until room frees or it is stopped: there is no time limit. |
 | `orbit_sandbox_queue_oldest_wait_seconds` | How long ago the earliest queued request was asked for; 0 with none queued. One that stays above 20 minutes is the sign of too little room: with cause `quota` the quota is too small; with cause `scheduler` the node is fuller than the quota allows for. |
 | `orbit_sandbox_queue_requested{resource}` | What the queued sandboxes ask for together: `cpu` (cores) and `memory` (bytes). |
@@ -910,10 +911,12 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | Pod stuck Pending | A Pod has not left `Pending`: it cannot be scheduled, pull its image or attach its volume. | 10 min |
 | Pod failed | A Pod is in the `Failed` phase. It fires until the Pod is deleted. | 5 min |
 | Volume claim over 85% | A mounted PersistentVolumeClaim is over 85% full and has less than 10 GiB free. | 5 min |
-| ResourceQuota over 90% | More than 90% of a resource of a ResourceQuota is used. One alert for each resource. The volume claims of `sandbox-budget` are left out: when they run out, Orbit deletes the oldest stopped sandboxes to make room. | 15 min |
-| Sandbox storage quota over 80% | The volumes of Orbit Cloud sandboxes request more than 80% of `requests.storage` in the ResourceQuota `sandbox-budget` (namespace `orbit-cloud-sandboxes`). At 100% every new sandbox queues for room. The volumes are thin Ceph RBD images, so a quota can promise more than Ceph holds: read it beside "Ceph pool over 80%" before raising it. | 15 min |
-| Sandbox storage quota over 95% | The same, over 95%. Critical. | 5 min |
-| Sandboxes queued for room over 10 minutes | `orbit_sandbox_queue_oldest_wait_seconds` is over 600: a sandbox create or wake has waited for room for more than 10 minutes. The capacity dashboard's queue panels say how many wait and why. Critical. | 1 min |
+| ResourceQuota over 90% | More than 90% of a resource of a ResourceQuota is used. One alert for each resource. The volume storage of `sandbox-budget` is left out: when it is full, Orbit deletes the sandboxes stopped the longest to make room, which the next two rules watch. | 15 min |
+| Stopped sandboxes deleted within 7 days | `orbit_sandbox_recycled_youngest_age_seconds` is under 7 days: in the last 24 hours a sandbox stopped for less than that was deleted to make room. Raise `requests.storage` of the ResourceQuota `sandbox-budget` (namespace `orbit-cloud-sandboxes`). The volumes are thin Ceph RBD images, so a quota can promise more than Ceph holds: read it beside "Ceph pool over 80%" first. | 5 min |
+| Stopped sandboxes deleted within 3 days | The same, under 3 days. Critical. | 5 min |
+| Sandboxes queued for room over 10 minutes | `orbit_sandbox_queue_oldest_wait_seconds` is over 600: a sandbox create or wake has waited for room for more than 10 minutes. The capacity dashboard's queue panels say how many wait and why. | 1 min |
+| Sandboxes queued for room over 60 minutes | The same, over 3600. Critical. | 1 min |
+| More than 10 sandboxes queued for room | `orbit_sandbox_queue_length` over all causes is over 10. | 15 min |
 | Kubernetes node not ready or under pressure | A node is not `Ready`, or reports `MemoryPressure` or `DiskPressure`. | 5 min |
 | Kubernetes metrics unreachable | A configured kube-state-metrics or kubelet target does not answer. | 5 min |
 | Image registry metrics unreachable | A configured [registry target](#the-image-registry) does not answer. | 5 min |
@@ -929,10 +932,9 @@ apiserver's own checks.
 
 The standby, Ceph, registry and capacity rules treat no data as OK, so a deployment with no such target never raises them: with no
 standby, ceph or registry target, managed runners off, or no store quota set, their gauges are not served and the rule stays quiet. No
-rule compares `orbit_sandbox_reserved` with a total, because Orbit does not know it; the sandbox quota rules read the
-ResourceQuota `sandbox-budget` from kube-state-metrics instead, and with no such quota they stay quiet. The sandbox
-storage rules overlap "ResourceQuota over 90%", which covers every quota but the sandboxes' volume claims; they add the early warning
-and the page.
+rule compares `orbit_sandbox_reserved` with a total, because Orbit does not know it; "ResourceQuota over 90%" reads the
+ResourceQuota `sandbox-budget` from kube-state-metrics instead, and with no such quota it stays quiet. It leaves out that quota's
+volume storage, which is full in normal use.
 
 A rule that cannot read Prometheus raises a "DatasourceError" alert of its own, so a broken Prometheus is not silent.
 
