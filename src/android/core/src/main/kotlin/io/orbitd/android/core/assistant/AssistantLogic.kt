@@ -3,6 +3,7 @@ package io.orbitd.android.core.assistant
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.i18n.formatDate
+import io.orbitd.android.core.i18n.formatTime
 import io.orbitd.android.core.i18n.generated.Common
 import java.time.Instant
 import java.time.ZoneId
@@ -229,6 +230,14 @@ object AssistantLogic {
         val at = runCatching { Instant.parse(iso) }.getOrNull() ?: return null
         if (at.atZone(zone).toLocalDate() != now.atZone(zone).toLocalDate()) return l10n.formatDate(Date.from(at), TimeZone.getTimeZone(zone))
         return l10n.t(Common.helpAskedToday, mapOf("time" to clock(iso, zone)))
+    }
+
+    /** When something on a card happened: the time, after its day unless that is today; "" for a time that cannot be read. */
+    fun saidAt(iso: String?, now: Instant, l10n: OrbitL10n, zone: ZoneId = ZoneId.systemDefault()): String {
+        val at = runCatching { Instant.parse(iso) }.getOrNull() ?: return ""
+        val time = l10n.formatTime(Date.from(at), TimeZone.getTimeZone(zone))
+        return if (at.atZone(zone).toLocalDate() == now.atZone(zone).toLocalDate()) time
+            else l10n.formatDate(Date.from(at), TimeZone.getTimeZone(zone)) + " " + time
     }
 
     /** `10:12`; "" for a time that cannot be read. */

@@ -34,9 +34,6 @@ class AssistantApi(private val api: OrbitApi, private val handle: SessionHandle)
         return ((body["helpAsk"] as? JsonObject)?.get("enabled") as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == true
     }
 
-    /** The person: their name for the greeting, and whether an administrator's page may be linked to. */
-    suspend fun me(): JsonObject = decode(get("users", "me"), JsonObject.serializer())
-
     suspend fun conversations(): List<AssistantRow> = decode(get("help", "ask", "conversations"), AssistantList.serializer()).questions
 
     suspend fun conversation(askId: String): AssistantConversation = conversation(get("help", "ask", askId))

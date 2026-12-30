@@ -2,6 +2,7 @@ package io.orbitd.android.text
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import io.orbitd.android.core.assistant.AssistantLogic
 import io.orbitd.android.core.cards.SettingsFromConversation
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -634,6 +635,11 @@ private fun inlineNodes(nodes: List<Node>, open: (String) -> Unit, bilingual: Bo
                     // An `orbit-settings:` link naming no Settings row reads as its words (web `ReferenceLink`).
                     val settingsKey = dest.takeIf { it.startsWith("orbit-settings:") }?.removePrefix("orbit-settings:")
                     if (settingsKey != null && SettingsFromConversation.place(settingsKey) == null) children()
+                    // The Orbit Assistant's `[n](cite:n)`: a small tinted number, the web's `.help-ask-cite`.
+                    else if (AssistantLogic.citation(dest) != null) withLink(LinkAnnotation.Clickable(dest,
+                        TextLinkStyles(SpanStyle(color = color, background = color.copy(alpha = 0.12f), fontSize = 0.75.em))) { open(dest) }) {
+                        append("\u00A0"); children(); append("\u00A0")
+                    }
                     else {
                         val linkName = if (dest.startsWith("orbit-attachment:")) n.title?.ifEmpty { null } ?: plain(n).trim().ifEmpty { null } else null
                         val click: () -> Unit = {
