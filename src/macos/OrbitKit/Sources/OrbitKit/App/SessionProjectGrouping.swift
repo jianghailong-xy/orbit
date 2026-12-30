@@ -76,16 +76,7 @@ public struct SessionProjectRow: Identifiable, Equatable, Sendable {
 
     /// What Resume calls, in order: the daily limit's episode, then the owner's pause — both lifted
     /// when both hold. Neither ever raises the limit.
-    public var resumeCalls: [SessionProjectResumeCall] {
-        var calls: [SessionProjectResumeCall] = []
-        if case .fuse(let episode, _, _, let alsoOwner)? = pause {
-            if let episode { calls.append(.fuse(episodeId: episode)) }
-            if alsoOwner { calls.append(.owner) }
-        } else if pause != nil {
-            calls.append(.owner)
-        }
-        return calls
-    }
+    public var resumeCalls: [SessionProjectResumeCall] { pause?.resumeCalls ?? [] }
 }
 
 public enum SessionProjectRowAction: Hashable, Sendable { case pause, resume, complete, pin, move }
@@ -112,6 +103,37 @@ public enum SessionProjectPause: Equatable, Sendable {
             self = .owner(since: at)
         } else {
             return nil
+        }
+    }
+
+    /// What Resume calls (`SessionProjectRow.resumeCalls`).
+    public var resumeCalls: [SessionProjectResumeCall] {
+        switch self {
+        case .fuse(let episode, _, _, let alsoOwner):
+            return (episode.map { [.fuse(episodeId: $0)] } ?? []) + (alsoOwner ? [.owner] : [])
+        case .owner:
+            return [.owner]
+        }
+    }
+
+    /// The line that says so, on the project's row and on its sessions page (web `projectPauseLine`).
+    public func line(_ summary: ProjectSummary?, now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> SessionLine {
+        switch self {
+        case .fuse(_, let observed, let limit, _):
+            return SessionLine(text: SessionProjectCopy.pausedAtLimit(observed: observed, limit: limit, l10n: l10n),
+                               tone: .warning, pauseGlyph: true)
+        case .owner(let since):
+            if summary?.pausedReason == "COORDINATOR_ENDED" {
+                return SessionLine(text: SessionProjectCopy.Words(l10n).pausedCoordinatorEnded,
+                                   tone: .warning, pauseGlyph: true)
+            }
+            let running = summary?.buckets.running ?? 0
+            return SessionLine(
+                text: running > 0
+                    ? SessionProjectCopy.pausedRuns(running, l10n: l10n)
+                    : SessionProjectCopy.pausedAgo(ProjectAttention.elapsedLabel(since, now: now).map(l10n.spanWords),
+                                                   l10n: l10n),
+                tone: .preview, pauseGlyph: true)
         }
     }
 }
@@ -401,22 +423,7 @@ public enum SessionProjectGrouping {
                                        tone: .approval)
             target = .session(lead.id)
         } else if let pause = SessionProjectPause(summary) {
-            switch pause {
-            case .fuse(_, let observed, let limit, _):
-                selectedLine = SessionLine(text: SessionProjectCopy.pausedAtLimit(observed: observed, limit: limit, l10n: l10n),
-                                           tone: .warning, pauseGlyph: true)
-            case .owner(let since):
-                let running = summary?.buckets.running ?? 0
-                selectedLine = coordinatorEnded
-                    ? SessionLine(text: words.pausedCoordinatorEnded,
-                                  tone: .warning, pauseGlyph: true)
-                    : SessionLine(
-                        text: running > 0
-                            ? SessionProjectCopy.pausedRuns(running, l10n: l10n)
-                            : SessionProjectCopy.pausedAgo(ProjectAttention.elapsedLabel(since, now: now).map(l10n.spanWords),
-                                                           l10n: l10n),
-                        tone: .preview, pauseGlyph: true)
-            }
+            selectedLine = pause.line(summary, now: now, l10n: l10n)
             target = coordinator.map { .session($0.id) } ?? .project(projectID)
         } else if let coordinator, let coordinatorDown {
             selectedLine = coordinatorDown == .failed
