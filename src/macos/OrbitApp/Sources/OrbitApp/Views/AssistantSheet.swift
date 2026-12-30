@@ -64,6 +64,8 @@ private struct AssistantSheet: View {
         .presentationDragIndicator(.visible)
         .presentationBackground(AssistantInk.bgRaised)
         .modifier(AssistantSheetSizing())
+        // A sheet reads the system's text size afresh: the app's cap (OrbitiOSApp) does not reach it.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
     private func headButton(_ symbol: String, _ label: String, on: Bool = false, unread: Bool = false,
