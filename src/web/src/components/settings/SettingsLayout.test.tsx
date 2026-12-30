@@ -6,7 +6,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
+import { enterAccount, setAccounts } from '../../lib/accounts';
 import { resetSettingsReturn } from '../../lib/settingsReturn';
+import { acme, OWN } from '../../test/teamAccount';
 import { DANGER_ZONE, SettingsCard, SettingsRow, SettingsSection } from '.';
 
 /**
@@ -186,6 +188,8 @@ afterEach(async () => {
     container.remove();
   }
   document.body.innerHTML = '';
+  setAccounts(null);
+  enterAccount(null);
   vi.unstubAllGlobals();
   apiMock.mockReset();
   localStorage.clear();
@@ -268,6 +272,26 @@ describe('the Settings window', () => {
     accounts = [{ id: 't1', kind: 'TEAM', name: 'Harbor', role: 'ADMIN' }];
     await visit('/settings/general');
     expect(rows('Team').map((r) => [r.label, r.href])).toEqual([['Audit log', '/settings/team/audit-log']]);
+  });
+
+  it.each([
+    ['OWNER', ['Members', 'Visibility', 'Pushing to GitHub', 'Usage']],
+    ['ADMIN', ['Members', 'Visibility', 'Pushing to GitHub']],
+    ['MEMBER', ['Members', 'Visibility', 'Pushing to GitHub']],
+    ['VIEWER', ['Members', 'Visibility', 'Pushing to GitHub']],
+  ] as const)("lists a team's usage for its owners alone: %s", async (role, pages) => {
+    const team = acme(role);
+    setAccounts([OWN, team]);
+    enterAccount(team);
+    await visit('/settings/general');
+    expect(rows('Acme').map((r) => r.label).filter((label) => label !== 'Audit log')).toEqual(pages);
+  });
+
+  it('lists no usage of a team in a personal account, though it owns one', async () => {
+    setAccounts([OWN, acme('OWNER')]);
+    enterAccount(OWN);
+    await visit('/settings/general');
+    expect(nav().querySelector('a[href*="/settings/team/usage"]')).toBeNull();
   });
 
   it('takes over the window: no app sidebar, Back to Orbit, the title, a search box', async () => {

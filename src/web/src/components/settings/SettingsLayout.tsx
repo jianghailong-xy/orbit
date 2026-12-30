@@ -28,6 +28,7 @@ import {
   DeleteOutlined,
   CloudOutlined,
   CodeOutlined,
+  DashboardOutlined,
   DatabaseOutlined,
   FolderOutlined,
   HistoryOutlined,
@@ -91,6 +92,7 @@ import {
   TEAM_AUDIT_PAGE,
   TEAM_PAGES,
   availableResourcePages,
+  TEAM_USAGE_PAGE,
 } from '../../pages/settings/settingsIndex';
 import { ControlPlaneProvider } from '../../lib/useControlPlane';
 import { ImpersonationBanner } from '../ImpersonationBanner';
@@ -366,7 +368,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
           drive,
           sandboxes,
           audited,
-          team: team ? { name: team.name, manages } : null,
+          team: team ? { name: team.name, manages, owns: team.role === 'OWNER' } : null,
           services,
           billing,
           wikis: wikis.map(({ space, name }) => ({ slug: space.slug, name, repository: space.repoUrlNorm })),
@@ -403,6 +405,9 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
             {TEAM_PAGES.map((page) => (
               <NavRow key={page.path} to={page.path} icon={TEAM_ICONS[page.path]} label={page.label} />
             ))}
+            {team.role === 'OWNER' && (
+              <NavRow to={TEAM_USAGE_PAGE.path} icon={<DashboardOutlined />} label={t(TEAM_USAGE_PAGE.labelKey)} />
+            )}
             {manages && (
               <NavRow to={TEAM_AUDIT_PAGE.path} icon={<HistoryOutlined />} label={TEAM_AUDIT_PAGE.label} />
             )}
