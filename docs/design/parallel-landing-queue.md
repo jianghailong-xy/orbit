@@ -839,7 +839,7 @@ While a hold is `TAKING`, the holder's own `PREPARE_CANDIDATE` is not handed out
 | Queue a session merge | session (30); hold (60). The hold row is locked so that its line cannot be declared empty meanwhile |
 | Claim of a session merge | session alone, as today. The look comes after commit; giving up the claim is session, hold |
 | A session merge's result | session; hold, to clear the turn and write the figures |
-| A candidate ends (`LANDED`, `FAILED`, `CONFLICT`, `CANCELLED`, `DECLINED`, `PULL_REQUEST`) | candidate; its job; hold. The hold ends in the same transaction (R1) |
+| A candidate ends (`LANDED`, `FAILED`, `CONFLICT`, `CANCELLED`, `DECLINED`, `PULL_REQUEST`) | candidate; its job; hold. The hold ends in the same transaction (R1); one still `REQUESTED` becomes `CLOSED`, `OUTDATED` |
 | `handleUpstreamMoved`, `attestFastCarry` | As today; then hold, to move `candidate_id` |
 | Limit reached, or no answer from the owner | candidate; hold. Does nothing when the candidate is `QUEUED_TO_LAND` or `LANDING` (R3) |
 | Release, extend, Merge now, choose the next turn, declare `FREE` | hold alone; what waits is read, not locked |
@@ -853,7 +853,7 @@ Advisory locks come first in their transaction and follow the existing form: `pg
 
 - Order: `merge_held_at`, `queued_to_land_at` and the pull request's `merge_held_at` compared together, then `id`. The holder is not in it. A candidate still being checked is shown in the line, but its turn is not waited for.
 - No turn is chosen while any mark is out on the branch. This covers a hold released early while its candidate is `LANDING`.
-- A turn that nobody claims within 90 s is taken back and the item is skipped. For a candidate this needs one new transition, `LANDING → QUEUED_TO_LAND`, allowed only while its `LAND_CANDIDATE` job was never claimed. The test and the cancellation are one conditional write on the job (`state = 'QUEUED'` and never claimed), and the candidate moves only if that write changed the row. A runner claiming at the 90-second mark therefore either has the job, and the landing goes on, or finds it cancelled. The ticket is kept. `J1` is freed sooner, and is otherwise unchanged.
+- A turn that nobody claims within 90 s is taken back and the item is skipped. For a candidate this needs one new transition, `LANDING → QUEUED_TO_LAND`, allowed only while its `LAND_CANDIDATE` job was never claimed. The test and the cancellation are one conditional write on the job (`state = 'QUEUED'` and never claimed), and the candidate moves only if that write changed the row. A runner claiming at the 90-second mark therefore either has the job, and the landing goes on, or finds it cancelled. The ticket is kept. `J1` is freed sooner, and is otherwise unchanged. A session merge is taken back the same way, by one write that requires `merge_operation_owner` to be null, and is queued again.
 - A session merge that conflicts leaves the line and follows today's conflict flow. A candidate that has to catch up leaves it and comes back with its ticket.
 - **Skipped items and `FREE`.** R7 lets a skipped item keep its place and also makes the branch free only when the line is empty. Read literally, one offline runner would then keep the branch from ever being free. This document reads "empty" as "nothing left that can go": a skipped item stays queued with its ticket, does not hold back `FREE`, and is tried again when its runner is back. If the branch is held again by then, it waits in the new line, at its old ticket. Going in later changes nothing else: it still merges only the commit it was queued with, runs every gate of §3.12.3 again, and can be cancelled until then. This is an interpretation of R7 agreed with the project's coordinator, not a decision of the owner, who can overrule it.
 
@@ -869,7 +869,7 @@ It is an intent on the session, like `merge_after_turn_at`, and `merge_status` i
 | `merge_held_sha` | The commit to merge |
 | `merge_held_by`, `merge_held_by_id` | As `merge_requested_by`, `merge_requested_by_id` |
 | `merge_held_recovery` | True for a recovery Apply |
-| `merge_held_skipped_at`, `merge_held_skipped_reason` | Its turn came and it could not go: `RUNNER_OFFLINE`, `NOT_CLAIMED`, `TURN_RUNNING`, `REFUSED` |
+| `merge_held_skipped_at`, `merge_held_skipped_reason` | Its turn came and it could not go: `RUNNER_OFFLINE`, `NOT_CLAIMED`, `TURN_RUNNING`, `BUSY` (a merge or commit is `pending`) |
 
 **Where it is written.** In `queueMerge`, after the gates that run today and before the step that would write `pending`. What an earlier attempt left in `merge_status` stays until the merge is dispatched.
 
