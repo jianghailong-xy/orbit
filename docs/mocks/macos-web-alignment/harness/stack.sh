@@ -54,7 +54,7 @@ export PUBLIC_ORIGIN="${PUBLIC_ORIGIN:-http://127.0.0.1:$PORT}"
 export CORS_ORIGINS="${CORS_ORIGINS:-$PUBLIC_ORIGIN}"
 export ACCESS_TOKEN_TTL=30d
 export ORBIT_LOG_FORMAT=text
-unset ORBIT_WIKI # an Orbit session exports it as "off", and the seed writes wiki pages
+unset ORBIT_WIKI ORBIT_WATCHES # an Orbit session exports them as "off", and the seed writes wiki pages and watches
 export ORBIT_DRIVE_ENABLED=true
 export ORBIT_DRIVE_DIR="${ORBIT_DRIVE_DIR:-$OUT/drive-files}"
 mkdir -p "$ORBIT_DRIVE_DIR"
