@@ -101,13 +101,15 @@ public enum WikiChatLogic {
     }
 
     /// The card's status line: `Draft · <label>` while it is open, its state after (`wikiChatCardTitle`) — an applied
-    /// card still waiting in Review (`appliedInReview`) says so rather than that it is confirmed.
-    public static func cardTitle(_ state: WikiChatDraftState, label: String, inReview: Bool = false, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+    /// card still waiting in Review (`appliedInReview`) says so rather than that it is confirmed. `name` is who
+    /// confirmed it, nil where the reader did.
+    public static func cardTitle(_ state: WikiChatDraftState, label: String, inReview: Bool = false, l10n: OrbitL10n = OrbitL10n(.en),
+                                 by name: String? = nil) -> String {
         switch state {
         case .draft:      return l10n.t(OrbitL10n.Wiki.chatCardDraft, ["label": .text(label)])
         case .replaced:   return WikiChatCopy.cardReplaced(l10n)
         case .changed:    return WikiChatCopy.cardChanged(l10n)
-        case .applied:    return inReview ? WikiChatCopy.cardAppliedInReview(l10n) : WikiChatCopy.cardApplied(l10n)
+        case .applied:    return inReview ? WikiChatCopy.cardAppliedInReview(l10n) : WikiChatCopy.cardApplied(l10n, by: name)
         case .rewritten:  return WikiChatCopy.cardRewritten(l10n)
         case .discarded:  return WikiChatCopy.cardDiscarded(l10n)
         case .notApplied: return WikiChatCopy.cardNotApplied(l10n)
@@ -314,21 +316,22 @@ public enum WikiChatLogic {
     // MARK: versions: See changes and the Docs rows (contract `docs.versions`)
 
     /// "after maintenance", "after <title> merged" … (`wikiDocVersionReason`).
-    public static func versionReason(_ reason: WikiDocVersionReason, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+    /// `restorer`: the team's word for who restored it, nil when that is the reader.
+    public static func versionReason(_ reason: WikiDocVersionReason, l10n: OrbitL10n = OrbitL10n(.en), restorer: String? = nil) -> String {
         switch reason.kind {
         case .maintenance: return l10n.t(OrbitL10n.Wiki.chatReasonMaintenance)
         case .build:       return l10n.t(OrbitL10n.Wiki.chatReasonBuild, ["version": .text(reason.planVersion.map(String.init) ?? "")])
         case .merge:       return l10n.t(OrbitL10n.Wiki.chatReasonMerge, ["title": .text(reason.title ?? "")])
         case .landing:     return l10n.t(OrbitL10n.Wiki.chatReasonLanding, ["title": .text(reason.title ?? "")])
         case .chat:        return l10n.t(OrbitL10n.Wiki.chatReasonChat, ["title": .text(reason.title ?? "")])
-        case .restore:     return l10n.t(OrbitL10n.Wiki.chatReasonRestore)
+        case .restore:     return l10n.decided(OrbitL10n.Wiki.chatReasonRestore, OrbitL10n.Wiki.chatReasonRestoreByMember, by: restorer)
         case .unknown:     return ""
         }
     }
 
     /// See changes' heading: the reason with a capital, and the commit when there is one (`wikiDocVersionHeading`).
-    public static func versionHeading(_ reason: WikiDocVersionReason, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        let phrase = versionReason(reason, l10n: l10n)
+    public static func versionHeading(_ reason: WikiDocVersionReason, l10n: OrbitL10n = OrbitL10n(.en), restorer: String? = nil) -> String {
+        let phrase = versionReason(reason, l10n: l10n, restorer: restorer)
         let head = phrase.prefix(1).uppercased() + phrase.dropFirst()
         guard let sha = reason.sha else { return head }
         return "\(head) · \(sha.prefix(7))"
@@ -888,11 +891,13 @@ public enum WikiChatLogic {
     /// The buttons the line under an applied card carries (board 42 ④'s lower row); the card carries the rest.
     static let rewriteLineActions: Set<WikiChatAction> = [.settings, .tryAgain, .seeChanges]
 
-    public static func cardLook(_ card: WikiChatDraftView, l10n: OrbitL10n = OrbitL10n(.en)) -> CardLook {
+    public static func cardLook(_ card: WikiChatDraftView, l10n: OrbitL10n = OrbitL10n(.en),
+                                reader: TeamAccounts.Reader? = nil) -> CardLook {
         let inReview = appliedInReview(card)
         let all = cardActions(card.card)
         return CardLook(
-            title: cardTitle(card.state, label: card.label, inReview: inReview, l10n: l10n),
+            title: cardTitle(card.state, label: card.label, inReview: inReview, l10n: l10n,
+                             by: reader?.decidedBy(card.decidedById, l10n: l10n)),
             tone: inReview ? .amber : tone(card.state),
             quiet: card.state != .draft && card.state != .changed,
             note: cardNote(card, inReview: inReview, l10n: l10n),
@@ -1291,8 +1296,10 @@ public enum WikiChatLogic {
     }
 
     /// The line over one write: why, how many sentences it changed, and when (`After chat … · 1 sentence changed · Nov 6, 10:47`).
-    public static func seeChangesCause(_ version: WikiDocSectionVersion, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        [version.reason.map { versionHeading($0, l10n: l10n) }, changed(version.changed, l10n: l10n), WikiDocCopy.monthDayTime(version.at, timeZone: timeZone, l10n: l10n)]
+    public static func seeChangesCause(_ version: WikiDocSectionVersion, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en),
+                                       reader: TeamAccounts.Reader? = nil) -> String {
+        // A version keeps nobody with it, so a team reads "a member".
+        [version.reason.map { versionHeading($0, l10n: l10n, restorer: reader?.decidedBy(nil, l10n: l10n)) }, changed(version.changed, l10n: l10n), WikiDocCopy.monthDayTime(version.at, timeZone: timeZone, l10n: l10n)]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 

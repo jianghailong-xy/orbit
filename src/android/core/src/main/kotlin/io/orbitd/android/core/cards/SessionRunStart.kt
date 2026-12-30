@@ -113,7 +113,7 @@ object SessionRunStart {
         val isQueued = status == "PENDING" || status == "QUEUED" || runState == "QUEUED"
         val isFailed = status == "FAILED" || (status == null && runState == "FAILED")
         if (!isFailed && !isQueued) return null
-        if (isQueued) memberLoginCard(detail, readerId)?.let { return it }
+        if (isQueued) memberLoginCard(detail, readerId, l10n)?.let { return it }
         if (isFailed && detail.text("engineStartedAt") != null) return null
         if (isRetryPending(detail.text("retryAt"), nowMs)) return null
         val effectiveQueuedReason = queuedReason ?: detail.text("queuedReason")
@@ -133,18 +133,19 @@ object SessionRunStart {
         )
     }
 
-    const val WAITING_FOR_SIGN_IN = "Waiting for a sign-in"
-    const val OPEN_THE_RUNNER = "Open the runner"
     /** The sentence a team's session waits with that has no login of its requester's (apiserver providers/runner-logins.ts). */
     private val NO_LOGIN_OF_THEIRS = Regex("""^Not signed in to .+ on this runner\. A session runs only on a login of the member who asked for it, """)
 
-    /** A team's session held until the member who asked for it signs in on its runner (docs/team-design.md §6.2): the server's sentence as
-     * it stands, and the way to that runner for that member alone ([readerId]), where their signing in is what ends the wait. Nobody
+    /** A team's session held until the member who asked for it signs in on its runner (docs/team-design.md §6.2): the server's sentence in
+     * the reader's language (one this build does not know as it stands), and the way to that runner for that member alone ([readerId]), where their signing in is what ends the wait. Nobody
      * else can end it, and nothing here is to be sent again: the message still waits. */
-    private fun memberLoginCard(detail: JsonObject, readerId: String?): Card? {
+    private fun memberLoginCard(detail: JsonObject, readerId: String?, l10n: OrbitL10n): Card? {
         val said = detail.text("error")?.trim()?.takeIf(NO_LOGIN_OF_THEIRS::containsMatchIn) ?: return null
-        val theirs = readerId != null && sameId(detail.text("requestedById"), readerId) && "once they sign in on the runner's page" in said
-        return Card("", said, actions = listOf(Action(Kind.OPEN_RUNNER, OPEN_THE_RUNNER)).filter { theirs }, title = WAITING_FOR_SIGN_IN)
+        val named = NoLoginHere.of(said)
+        val signInHelps = named?.signInHelps ?: ("once they sign in on the runner's page" in said)
+        val theirs = readerId != null && sameId(detail.text("requestedById"), readerId) && signInHelps
+        return Card("", named?.text(l10n) ?: said,
+            actions = listOf(Action(Kind.OPEN_RUNNER, l10n.t(Projects.runnerNeverOpenRunner))).filter { theirs }, title = l10n.t(Sessions.noLoginHereTitle))
     }
 
     /** A session whose workspace's clone failed: it stays queued, and starts once a Retry's clone is done (web `cloneFailed`). */

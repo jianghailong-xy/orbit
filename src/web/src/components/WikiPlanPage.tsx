@@ -137,6 +137,7 @@ import {
 import { useToast } from '../lib/toast';
 import { useLocale } from '../lib/locale';
 import { currentTranslator } from '../lib/localeState';
+import { useDecidedBy } from '../lib/teamAccount';
 
 /**
  * The plan page (criterion 11's owner half, criterion 10 revised: mocks 21–22): the plan a wiki's
@@ -233,6 +234,7 @@ type PlanPage = ReturnType<typeof usePlanPage>;
 
 function WikiPlanPage({ page, spaceId, spaceSlug }: { page: PlanPage; spaceId: string; spaceSlug: string }) {
   useLocale();
+  const decidedBy = useDecidedBy();
   const phone = useMediaQuery(MOBILE_QUERY);
   const navigate = useNavigate();
   const message = useToast();
@@ -329,7 +331,7 @@ function WikiPlanPage({ page, spaceId, spaceSlug }: { page: PlanPage; spaceId: s
         <div className="wk-pl-meta">
           {shown ? (
             <>
-              {wikiPlanMeta(shown, { job: open ?? plan.job, docs: inForce ? page.docs : null }).map((part, i) => (
+              {wikiPlanMeta(shown, { job: open ?? plan.job, docs: inForce ? page.docs : null }, undefined, undefined, decidedBy).map((part, i) => (
                 <Fragment key={part}>
                   {i > 0 && <span className="sep">·</span>}
                   <span>{part}</span>
@@ -424,9 +426,10 @@ function WikiPlanPage({ page, spaceId, spaceSlug }: { page: PlanPage; spaceId: s
 /** The version menu beside the title (mock 21 strip): every stored version. */
 function PlanVersionMenu({ page, spaceSlug }: { page: PlanPage; spaceSlug: string }) {
   useLocale();
+  const decidedBy = useDecidedBy();
   const navigate = useNavigate();
   const shown = page.shown!;
-  const rows = wikiPlanVersionRows(page.versions.data ?? []);
+  const rows = wikiPlanVersionRows(page.versions.data ?? [], undefined, undefined, decidedBy);
   const items = rows.map((row) => ({
     key: String(row.version),
     label: (

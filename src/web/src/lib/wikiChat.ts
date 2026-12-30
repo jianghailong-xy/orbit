@@ -46,6 +46,7 @@ import { api, ApiError, sendTurn } from '../api';
 import { routeId } from './idCodec';
 import { currentTranslator, englishTranslator, type Translator } from './localeState';
 import { compatibleUuid } from './uuid';
+import { DECIDED_BY_READER, type DecidedBy } from './teamAccount';
 
 type WikiT = Translator['t'];
 const enT: WikiT = englishTranslator.t;
@@ -942,13 +943,14 @@ const STATE_TONE: Record<WikiChatDraftView['state'], WikiChatTone> = {
 };
 
 export function wikiChatCardLook(
-  view: Pick<WikiChatDraftView, 'kind' | 'state' | 'undoable' | 'rewrite' | 'label' | 'ops'> & { held?: WikiChatDraftView['held'] },
+  view: Pick<WikiChatDraftView, 'kind' | 'state' | 'undoable' | 'rewrite' | 'label' | 'ops' | 'decidedById'> & { held?: WikiChatDraftView['held'] },
   t: WikiT = activeT(),
+  decidedBy: DecidedBy = DECIDED_BY_READER,
 ): WikiChatCardLook {
   const inReview = wikiChatAppliedInReview(view.state, view.ops);
   const all = wikiChatCardActions(wikiChatCardOf(view));
   return {
-    title: wikiChatCardTitle(view.state, view.label, inReview, t),
+    title: wikiChatCardTitle(view.state, view.label, inReview, t, decidedBy(view.decidedById)),
     tone: inReview ? 'amber' : STATE_TONE[view.state],
     quiet: view.state !== 'draft' && view.state !== 'changed',
     note: cardNote(view, inReview, t),
@@ -1189,8 +1191,8 @@ export const getWikiDocVersions = (spaceId: string, slug: string, key: string) =
 /** See changes' title for one section: `See changes · 3.1 §3`. */
 export const wikiSeeChangesTitle = (where: string, t: WikiT = activeT()): string => t('wiki.chatSeeChangesTitle', { where });
 /** Its line for one write: why, and how many sentences it changed (`After chat … · 1 sentence changed`). */
-export const wikiSeeChangesCause = (version: Pick<WikiDocSectionVersionView, 'reason' | 'changed'>, t: WikiT = activeT()): string =>
-  `${wikiDocVersionHeading(version.reason, t)} · ${wikiDocChanged(version.changed, t)}`;
+export const wikiSeeChangesCause = (version: Pick<WikiDocSectionVersionView, 'reason' | 'changed'>, t: WikiT = activeT(), restorer: string | null = null): string =>
+  `${wikiDocVersionHeading(version.reason, t, restorer)} · ${wikiDocChanged(version.changed, t)}`;
 /** The fold for the versions before the newest one (comment design §12.2: at most four more). */
 export const wikiEarlierChanges = (n: number, t: WikiT = activeT()): string => t('wiki.chatEarlierChanges', { count: String(n) });
 export const WIKI_SEE_CHANGES_SAME = enT('wiki.chatSeeChangesSame');

@@ -2512,10 +2512,37 @@ extension OrbitL10n {
         public static let dingtalkTrackerStep3Connecting = "settings.dingtalkTrackerStep3Connecting"
         public static let dingtalkTrackerStep4 = "settings.dingtalkTrackerStep4"
         public static let dingtalkTroublePromptHint = "settings.dingtalkTroublePromptHint"
+        public static let pageTeamUsage = "settings.pageTeamUsage"
+        public static let teamUsageDescription = "settings.teamUsageDescription"
+        public static let teamUsageOwnersOnly = "settings.teamUsageOwnersOnly"
+        public static let teamUsageLoadFailed = "settings.teamUsageLoadFailed"
+        public static let teamUsageShared = "settings.teamUsageShared"
+        public static let teamUsageCoreHours = "settings.teamUsageCoreHours"
+        public static let teamUsageAgainstToday = "settings.teamUsageAgainstToday"
+        public static let teamUsageRunningSandboxes = "settings.teamUsageRunningSandboxes"
+        public static let teamUsageCloudMachines = "settings.teamUsageCloudMachines"
+        public static let teamUsageDrive = "settings.teamUsageDrive"
+        public static let teamUsageNow = "settings.teamUsageNow"
+        public static let teamUsageStoredNow = "settings.teamUsageStoredNow"
+        public static let teamUsageStoredNoLimit = "settings.teamUsageStoredNoLimit"
+        public static let teamUsageOf = "settings.teamUsageOf"
+        public static let teamUsageByMember = "settings.teamUsageByMember"
+        public static let teamUsageMember = "settings.teamUsageMember"
+        public static let teamUsageMemberCoreHours = "settings.teamUsageMemberCoreHours"
+        public static let teamUsageMemberLimit = "settings.teamUsageMemberLimit"
+        public static let teamUsageMemberDrive = "settings.teamUsageMemberDrive"
+        public static let teamUsageMemberAiCost = "settings.teamUsageMemberAiCost"
+        public static let teamUsageTokens = "settings.teamUsageTokens"
+        public static let teamUsageYou = "settings.teamUsageYou"
+        public static let teamUsageLeft = "settings.teamUsageLeft"
+        public static let teamUsageNoMember = "settings.teamUsageNoMember"
+        public static let teamUsageWholeTeam = "settings.teamUsageWholeTeam"
+        public static let teamUsageNothing = "settings.teamUsageNothing"
+        public static let teamUsageNote = "settings.teamUsageNote"
     }
 
     static let settingsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2511)
+        var m = [String: [Node]](minimumCapacity: 2538)
         fillSettingsEn0(&m)
         fillSettingsEn1(&m)
         fillSettingsEn2(&m)
@@ -5132,10 +5159,37 @@ extension OrbitL10n {
         m["settings.dingtalkTrackerStep3Connecting"] = [.text("Connecting to DingTalk…")]
         m["settings.dingtalkTrackerStep4"] = [.text("Once the app is published, generate a one-time code on this page and send it to the bot in a direct message. Don't give it to the agent.")]
         m["settings.dingtalkTroublePromptHint"] = [.text("Paste this into your coding agent to diagnose and fix DingTalk setup issues:")]
+        m["settings.pageTeamUsage"] = [.text("Usage")]
+        m["settings.teamUsageDescription"] = [.text("What "), .arg("team"), .text(" shares, and what each member used of it. Private work counts here as amounts only. Only owners see this page.")]
+        m["settings.teamUsageOwnersOnly"] = [.text("Only an owner of "), .arg("team"), .text(" can see its usage.")]
+        m["settings.teamUsageLoadFailed"] = [.text("Couldn't load the usage")]
+        m["settings.teamUsageShared"] = [.text("Shared by the team")]
+        m["settings.teamUsageCoreHours"] = [.text("Sandbox core-hours")]
+        m["settings.teamUsageAgainstToday"] = [.arg("month"), .text(", against what the team shares today")]
+        m["settings.teamUsageRunningSandboxes"] = [.text("Sandboxes running")]
+        m["settings.teamUsageCloudMachines"] = [.text("Cloud Machines")]
+        m["settings.teamUsageDrive"] = [.text("Orbit Drive")]
+        m["settings.teamUsageNow"] = [.text("Now")]
+        m["settings.teamUsageStoredNow"] = [.text("Stored now")]
+        m["settings.teamUsageStoredNoLimit"] = [.text("Stored now, no limit")]
+        m["settings.teamUsageOf"] = [.arg("used"), .text(" of "), .arg("total")]
+        m["settings.teamUsageByMember"] = [.text("By member")]
+        m["settings.teamUsageMember"] = [.text("Member")]
+        m["settings.teamUsageMemberCoreHours"] = [.text("Core-hours")]
+        m["settings.teamUsageMemberLimit"] = [.text("limit "), .arg("limit")]
+        m["settings.teamUsageMemberDrive"] = [.text("Saved to Drive")]
+        m["settings.teamUsageMemberAiCost"] = [.text("AI cost")]
+        m["settings.teamUsageTokens"] = [.arg("tokens"), .text(" tokens")]
+        m["settings.teamUsageYou"] = [.text("You")]
+        m["settings.teamUsageLeft"] = [.text("Left the team")]
+        m["settings.teamUsageNoMember"] = [.text("Not tied to a member")]
+        m["settings.teamUsageWholeTeam"] = [.text("Whole team")]
+        m["settings.teamUsageNothing"] = [.text("Nobody used anything in "), .arg("month"), .text(".")]
+        m["settings.teamUsageNote"] = [.text("Months are in UTC. AI cost is an estimate at the models' list prices, not an Orbit charge.")]
     }
 
     static let settingsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2511)
+        var m = [String: [Node]](minimumCapacity: 2538)
         fillSettingsZhHans0(&m)
         fillSettingsZhHans1(&m)
         fillSettingsZhHans2(&m)
@@ -7752,5 +7806,32 @@ extension OrbitL10n {
         m["settings.dingtalkTrackerStep3Connecting"] = [.text("正在连接钉钉…")]
         m["settings.dingtalkTrackerStep4"] = [.text("应用发布后，在此页面生成一次性验证码并私聊发给机器人。不要把它发给代理。")]
         m["settings.dingtalkTroublePromptHint"] = [.text("将以下内容粘贴到你的编程代理中，以诊断并修复钉钉配置问题：")]
+        m["settings.pageTeamUsage"] = [.text("用量")]
+        m["settings.teamUsageDescription"] = [.arg("team"), .text(" 共享的资源，以及每位成员的用量。私密工作在此只计入数量。只有所有者能看到此页面。")]
+        m["settings.teamUsageOwnersOnly"] = [.text("只有 "), .arg("team"), .text(" 的所有者能查看其用量。")]
+        m["settings.teamUsageLoadFailed"] = [.text("无法加载用量")]
+        m["settings.teamUsageShared"] = [.text("团队共享")]
+        m["settings.teamUsageCoreHours"] = [.text("沙箱核时")]
+        m["settings.teamUsageAgainstToday"] = [.arg("month"), .text("，对照团队当前的共享额度")]
+        m["settings.teamUsageRunningSandboxes"] = [.text("运行中的沙箱")]
+        m["settings.teamUsageCloudMachines"] = [.text("Cloud Machine")]
+        m["settings.teamUsageDrive"] = [.text("Orbit Drive")]
+        m["settings.teamUsageNow"] = [.text("当前")]
+        m["settings.teamUsageStoredNow"] = [.text("当前已存储")]
+        m["settings.teamUsageStoredNoLimit"] = [.text("当前已存储，无上限")]
+        m["settings.teamUsageOf"] = [.arg("used"), .text(" / "), .arg("total")]
+        m["settings.teamUsageByMember"] = [.text("按成员")]
+        m["settings.teamUsageMember"] = [.text("成员")]
+        m["settings.teamUsageMemberCoreHours"] = [.text("核时")]
+        m["settings.teamUsageMemberLimit"] = [.text("上限 "), .arg("limit")]
+        m["settings.teamUsageMemberDrive"] = [.text("存入 Drive")]
+        m["settings.teamUsageMemberAiCost"] = [.text("AI 费用")]
+        m["settings.teamUsageTokens"] = [.arg("tokens"), .text(" 个 token")]
+        m["settings.teamUsageYou"] = [.text("你")]
+        m["settings.teamUsageLeft"] = [.text("已离开团队")]
+        m["settings.teamUsageNoMember"] = [.text("未关联成员")]
+        m["settings.teamUsageWholeTeam"] = [.text("整个团队")]
+        m["settings.teamUsageNothing"] = [.arg("month"), .text("没有任何用量。")]
+        m["settings.teamUsageNote"] = [.text("月份按 UTC 计算。AI 费用按模型标价估算，并非 Orbit 收费。")]
     }
 }

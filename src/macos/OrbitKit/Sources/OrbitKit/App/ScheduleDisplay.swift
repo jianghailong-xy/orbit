@@ -1217,13 +1217,18 @@ public enum ScheduleDisplay {
     // MARK: - History and the change line
 
     /// Who a history entry names: You, Session or Run — and You allowed for a change a session or a run asked for
-    /// that grew the envelope, which only the owner's Allow can apply (§4).
+    /// that grew the envelope, which only the owner's Allow can apply (§4). In a team it is the one who allowed it who
+    /// reads "You"; a change by hand keeps nobody, so everybody reads "A member".
     public static func historyWho(changedBy: String, before: [String: JSONValue]?,
-                                  after: [String: JSONValue]?, l10n: OrbitL10n = OrbitL10n(.en)) -> (who: String, text: String) {
+                                  after: [String: JSONValue]?, l10n: OrbitL10n = OrbitL10n(.en),
+                                  allowedByUserId: String? = nil,
+                                  reader: TeamAccounts.Reader? = nil) -> (who: String, text: String) {
         if changedBy != "USER", let b = ScheduleEnvelope(json: before?["envelope"]),
            let a = ScheduleEnvelope(json: after?["envelope"]), !widenedParts(before: b, after: a).isEmpty {
-            return ("ALLOWED", l10n.t(C.History.who["ALLOWED"]!))
+            return ("ALLOWED", l10n.decided(C.History.who["ALLOWED"]!, C.History.whoMember["ALLOWED"]!,
+                                            by: reader?.decidedBy(allowedByUserId, l10n: l10n)))
         }
+        if changedBy == "USER", reader != nil { return (changedBy, l10n.t(C.History.whoMember["USER"]!)) }
         return (changedBy, C.History.who[changedBy].map { l10n.t($0) } ?? changedBy)
     }
 
@@ -1342,10 +1347,12 @@ public enum ScheduleDisplay {
     /// The change line in a session: "Changed Codex stable check: time 10:00 → 09:00", or for an end "Ended
     /// Release 2.0 freeze watch: goal reached · by this run".
     public static func changeLineText(title: String, revision: Int, changedBy: String, before: [String: JSONValue]?,
-                                      after: [String: JSONValue], names: [String: String] = [:], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+                                      after: [String: JSONValue], names: [String: String] = [:], l10n: OrbitL10n = OrbitL10n(.en),
+                                      reader: TeamAccounts.Reader? = nil) -> String {
         if after["state"]?.asString == "ENDED" {
             let reason = endedReasonText(after["endedReason"], l10n)
-            let by = l10n.t(changedBy == "RUN" ? C.Record.byThisRun : changedBy == "USER" ? C.Record.byYou : C.Record.byASession)
+            let by = changedBy == "USER" ? l10n.decided(C.Record.byYou, C.Record.byMember, by: reader?.decidedBy(nil, l10n: l10n))
+                : l10n.t(changedBy == "RUN" ? C.Record.byThisRun : C.Record.byASession)
             return l10n.say(C.Record.ended, ["title": title, "reason": reason, "by": by])
         }
         let parts = recordParts(revision: revision, before: before, after: after, names: names, l10n: l10n)
@@ -1353,15 +1360,17 @@ public enum ScheduleDisplay {
         return l10n.say(C.Record.changed, ["title": title, "change": change])
     }
 
-    public static func changeLineText(_ record: ScheduleChangeRecord, names: [String: String] = [:], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+    public static func changeLineText(_ record: ScheduleChangeRecord, names: [String: String] = [:], l10n: OrbitL10n = OrbitL10n(.en),
+                                      reader: TeamAccounts.Reader? = nil) -> String {
         changeLineText(title: record.title, revision: record.revision, changedBy: record.changedBy,
-                       before: record.before, after: record.after, names: names, l10n: l10n)
+                       before: record.before, after: record.after, names: names, l10n: l10n, reader: reader)
     }
 
     /// The change line's parts for drawing: "Changed " + bold title + ": rest".
     public static func changeLineParts(_ record: ScheduleChangeRecord, names: [String: String] = [:],
-                                       l10n: OrbitL10n = OrbitL10n(.en)) -> (lead: String, title: String, rest: String) {
-        let text = changeLineText(record, names: names, l10n: l10n)
+                                       l10n: OrbitL10n = OrbitL10n(.en),
+                                       reader: TeamAccounts.Reader? = nil) -> (lead: String, title: String, rest: String) {
+        let text = changeLineText(record, names: names, l10n: l10n, reader: reader)
         guard !record.title.isEmpty, let range = text.range(of: record.title) else { return (text, "", "") }
         return (String(text[..<range.lowerBound]), record.title, String(text[range.upperBound...]))
     }

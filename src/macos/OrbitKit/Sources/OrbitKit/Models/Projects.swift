@@ -369,6 +369,8 @@ public struct ProjectSummary: Codable, Equatable, Sendable, Identifiable {
     /// Who recorded a DONE project done, and the gaps they accepted — what its row says beside the
     /// status (`ProjectDone.provenance`). Nil and empty on an open project and from an older server.
     public let doneBy: ProjectDoneBy?
+    /// Who pressed Record, for a project its owner recorded done.
+    public var doneById: String? = nil
     public let acceptedGaps: [AcceptedGap]
     /// When the project was started, or nil for one nobody has started — `GET /projects/sidebar`
     /// carries it; the index and older servers do not.
@@ -435,7 +437,7 @@ public struct ProjectSummary: Codable, Equatable, Sendable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case id, title, status, goal, createdAt, updatedAt, buckets, lastActivityAt, attention,
-             integration, coordinatorActivity, coordinatorWorkspaceId, taskCounts, doneBy, acceptedGaps, startedAt, mainBranch,
+             integration, coordinatorActivity, coordinatorWorkspaceId, taskCounts, doneBy, doneById, acceptedGaps, startedAt, mainBranch,
              pausedAt, pausedReason, fuse
         case counts = "_count"
     }
@@ -457,6 +459,7 @@ public struct ProjectSummary: Codable, Equatable, Sendable, Identifiable {
         coordinatorWorkspaceId = try c.decodeIfPresent(String.self, forKey: .coordinatorWorkspaceId)
         taskCounts = try c.decodeIfPresent(ProjectSidebarTaskCounts.self, forKey: .taskCounts)
         doneBy = try? c.decodeIfPresent(ProjectDoneBy.self, forKey: .doneBy)
+        doneById = (try? c.decodeIfPresent(String.self, forKey: .doneById)) ?? nil
         acceptedGaps = ((try? c.decodeIfPresent([AcceptedGap].self, forKey: .acceptedGaps)) ?? nil) ?? []
         startedAtRead = c.contains(.startedAt)
         startedAt = try c.decodeIfPresent(String.self, forKey: .startedAt)
@@ -484,6 +487,7 @@ public struct ProjectSummary: Codable, Equatable, Sendable, Identifiable {
         try c.encodeIfPresent(coordinatorWorkspaceId, forKey: .coordinatorWorkspaceId)
         try c.encodeIfPresent(taskCounts, forKey: .taskCounts)
         try c.encodeIfPresent(doneBy, forKey: .doneBy)
+        try c.encodeIfPresent(doneById, forKey: .doneById)
         if !acceptedGaps.isEmpty { try c.encode(acceptedGaps, forKey: .acceptedGaps) }
         if startedAtRead { try c.encode(startedAt, forKey: .startedAt) }
         try c.encodeIfPresent(mainBranch, forKey: .mainBranch)
@@ -495,7 +499,9 @@ public struct ProjectSummary: Codable, Equatable, Sendable, Identifiable {
 
     /// What a DONE project's row says beside its status — who recorded it, and the gaps accepted —
     /// or nil for any other project. Web's `doneProvenance` on the projects list.
-    public var doneProvenance: String? {
-        status == .done ? ProjectDone.provenance(doneBy: doneBy, acceptedGaps: acceptedGaps.count) : nil
+    public var doneProvenance: String? { doneProvenance(reader: nil) }
+    public func doneProvenance(reader: TeamAccounts.Reader?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        status == .done ? ProjectDone.provenance(doneBy: doneBy, acceptedGaps: acceptedGaps.count, l10n: l10n,
+                                                 doneById: doneById, reader: reader) : nil
     }
 }

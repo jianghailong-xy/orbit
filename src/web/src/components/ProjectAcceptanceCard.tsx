@@ -41,6 +41,7 @@ import { cardAgo } from '../lib/cardAgo';
 import { useLocale } from '../lib/locale';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import './ui/Typography.css';
+import { useDecidedBy } from '../lib/teamAccount';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -337,10 +338,10 @@ function RequiredAction({ code }: { code: string }) {
 }
 
 /** Who confirmed a criterion, as its row's state sentence says it. */
-function confirmedState(view: CriterionConfirmationView, t: TranslateFn): string {
+function confirmedState(view: CriterionConfirmationView, t: TranslateFn, name: string | null): string {
   if (view.confirmerKind === 'COORDINATOR') return t('projects.criteriaConfirmedByCoordinator');
   if (view.confirmerKind === 'AGENT_CHECK') return t('projects.criteriaCheckPassed');
-  return t('projects.criteriaConfirmedByYou');
+  return name ? t('projects.criteriaConfirmedByMember', { name }) : t('projects.criteriaConfirmedByYou');
 }
 
 function sessionPath(sessionId: string): string {
@@ -365,11 +366,12 @@ function ConfirmationWork({
   const current = standing?.current ?? null;
   const running = standing?.checkRunning ?? null;
   const state = standing?.state ?? 'UNCONFIRMED';
+  const name = useDecidedBy()(current?.decidedById);
   let sentence: string;
   let met = false;
   let note: string | null = null;
   if (state === 'CONFIRMED' && current) {
-    sentence = confirmedState(current, t);
+    sentence = confirmedState(current, t, name);
     met = true;
     note = current.confirmerKind === 'AGENT_CHECK'
       ? (current.note ? t('projects.criteriaPassNote', { note: current.note }) : null)
@@ -379,7 +381,7 @@ function ConfirmationWork({
     note = current.note ? t('projects.criteriaFailNote', { note: current.note }) : null;
   } else if (state === 'STALE' && current) {
     sentence = t('projects.criteriaStale');
-    const who = current.confirmerKind === 'OWNER' ? t('projects.criteriaWhoYou') : current.confirmerKind === 'COORDINATOR' ? t('projects.criteriaWhoCoordinator') : t('projects.criteriaWhoCheck');
+    const who = current.confirmerKind === 'OWNER' ? (name ? name.charAt(0).toUpperCase() + name.slice(1) : t('projects.criteriaWhoYou')) : current.confirmerKind === 'COORDINATOR' ? t('projects.criteriaWhoCoordinator') : t('projects.criteriaWhoCheck');
     note = t('projects.criteriaStaleDetail', { who, r: String(current.revision), date: formatDoneDate(current.at, resolved) ?? '' });
   } else {
     sentence = running ? t('projects.criteriaCheckRunning') : t('projects.criteriaWaitsConfirmation');
@@ -793,11 +795,12 @@ export function AcceptanceCriteriaList({
 /** Board 02 I: "Moved from <project> by you · Nov 11" under a criterion that came from another project. */
 function MovedFromLine({ moved }: { moved: CriterionMovedFrom }) {
   const { t, resolved } = useLocale();
+  const decidedBy = useDecidedBy();
   return (
     <div className="acceptance-moved">
       {t('projects.criteriaMovedFrom')}{' '}
       <AppLink to={`/projects/${moved.fromProjectId}`}>{moved.fromProjectTitle}</AppLink>{' '}
-      {movedByLine(formatDoneDate(moved.movedAt, resolved), t)}
+      {movedByLine(formatDoneDate(moved.movedAt, resolved), t, decidedBy(moved.movedByUserId))}
     </div>
   );
 }
@@ -805,6 +808,7 @@ function MovedFromLine({ moved }: { moved: CriterionMovedFrom }) {
 /** Board 02 G: the criteria this project moved out — "Criterion 4 moved to <project> by you · <when>". */
 export function MovedOutLines({ movedOut, className = 'acceptance-moved-out' }: { movedOut: readonly CriterionMovedOut[]; className?: string }) {
   const { t, resolved } = useLocale();
+  const decidedBy = useDecidedBy();
   if (movedOut.length === 0) return null;
   return (
     <ul className={className}>
@@ -812,7 +816,7 @@ export function MovedOutLines({ movedOut, className = 'acceptance-moved-out' }: 
         <li key={moved.definitionId}>
           {movedOutLead(moved, t)}{' '}
           <AppLink to={`/projects/${moved.toProjectId}`}>{moved.toProjectTitle}</AppLink>{' '}
-          {movedByLine(formatDoneDateTime(moved.movedAt, resolved), t)}
+          {movedByLine(formatDoneDateTime(moved.movedAt, resolved), t, decidedBy(moved.movedByUserId))}
         </li>
       ))}
     </ul>

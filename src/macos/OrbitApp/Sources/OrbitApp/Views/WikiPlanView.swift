@@ -49,6 +49,7 @@ struct WikiPlanActions {
 /// `WikiPlanLogic.PageSection`'s order, which is the web phone's.
 struct WikiPlanPage: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
     let state: WikiPlanState
     /// The version shown, or nil: the empty page.
     let shown: WikiPlanLogic.Shown?
@@ -193,7 +194,7 @@ struct WikiPlanPage: View {
 
     private var metaLine: String {
         if let shown {
-            return WikiPlanLogic.meta(shown, job: open ?? state.job, docs: inForce ? written : nil).joined(separator: " · ")
+            return WikiPlanLogic.meta(shown, job: open ?? state.job, docs: inForce ? written : nil, reader: app?.teamReader).joined(separator: " · ")
         }
         if let job = open ?? failed { return WikiPlanLogic.jobHead(job, l10n: l10n) }
         return WikiPlanCopy.none(l10n)

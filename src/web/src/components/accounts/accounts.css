@@ -126,6 +126,15 @@
   align-items: center;
   gap: 8px;
 }
+/* On a phone the name takes a line of its own under what it is, instead of the whole row. */
+@media (max-width: 600px) {
+  .settings-row:has(.settings-row-control > .team-form) {
+    flex-wrap: wrap;
+    > * {
+      flex: 1 0 100%;
+    }
+  }
+}
 .team-role {
   color: var(--text-2);
 }

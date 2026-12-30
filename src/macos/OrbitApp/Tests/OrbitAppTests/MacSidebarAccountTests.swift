@@ -19,7 +19,7 @@ final class MacSidebarAccountTests: XCTestCase {
     private static let teams = [own, team(acmeID, "Acme", role: "ADMIN", members: 6, waiting: 3),
                                 team(betaID, "Beta", role: "MEMBER", members: 2, waiting: 0)]
     private static let elsewhere = "Something is waiting on you in another account"
-    private static let rest = ["Appearance", "Machines", "Model routing", "Help center", "Settings", "Sign out"]
+    private static let rest = ["Appearance", "Machines", "Resources", "Help center", "Settings", "Sign out"]
 
     // MARK: the three states
 
@@ -82,6 +82,47 @@ final class MacSidebarAccountTests: XCTestCase {
         }
     }
 
+    /// However many teams, the menu stays in the window, and the arrow keys and a scroll reach every row of it.
+    func testTheMenuStaysInTheWindowWithTwoTeamsAndWithSix() async throws {
+        for count in [2, 6] {
+            let teams = (1...count).map { Self.team("0190a000-0000-7000-8000-0000000000a\($0)", "Team \($0)", role: "ADMIN", members: 2, waiting: 0) }
+            try await shell(accounts: [Self.own] + teams) { _, window in
+                try picture("\(count)-teams-window", window)
+                let menu = try await openMenu(window)
+                try picture("\(count)-teams-menu", window)
+                let card = try card(window)
+                XCTAssertLessThanOrEqual(card.maxY, window.frame.maxY, "\(count) teams: \(card) in \(window.frame)")
+                XCTAssertGreaterThanOrEqual(card.minY, window.frame.minY, "\(count) teams: \(card) in \(window.frame)")
+
+                let words = rows(menu).map(\.text)
+                XCTAssertEqual(words.count, 1 + (count + 1) + (2 + count) + Self.rest.count, "\(words)")
+                for (step, word) in words.enumerated() {
+                    try key(125, in: window)
+                    try await pump(0.15)
+                    let row = rows(read(try panel(window).contentView))[step]
+                    XCTAssertEqual(row.text, word)
+                    XCTAssertTrue(card.insetBy(dx: -1, dy: -1).contains(row.frame), "\(count) teams: \(word) at \(row.frame) in \(card)")
+                }
+                try picture("\(count)-teams-menu-end", window)
+                try key(115, in: window)
+                try await pump(0.3)
+                let first = rows(read(try panel(window).contentView))[0]
+                XCTAssertTrue(card.insetBy(dx: -1, dy: -1).contains(first.frame), "back at the top: \(first.frame) in \(card)")
+            }
+        }
+    }
+
+    /// The menu of somebody in no team fits the smallest window whole, so nothing about it scrolls.
+    func testInNoTeamTheMenuFitsTheSmallestWindow() async throws {
+        try await shell(accounts: [Self.own], height: 520) { _, window in
+            let menu = try await openMenu(window)
+            try picture("no-team-menu-520", window)
+            let card = try card(window)
+            for row in rows(menu) { XCTAssertTrue(card.contains(row.frame), "\(row.text) at \(row.frame) in \(card)") }
+            XCTAssertLessThanOrEqual(card.maxY, window.frame.maxY)
+        }
+    }
+
     func testManageOpensTheTeamsMembersInThatTeam() async throws {
         try await shell(accounts: Self.teams) { app, window in
             try await press("Manage Acme…", in: try await openMenu(window))
@@ -103,10 +144,62 @@ final class MacSidebarAccountTests: XCTestCase {
         }
     }
 
+    // MARK: what a role is offered (apiserver auth/team-role-cases.ts)
+
+    private static func role(_ role: String) -> [String] { [own, team(acmeID, "Acme", role: role, members: 6, waiting: 0)] }
+    /// A personal account and each role of a team, and whether it may add a machine and make a workspace.
+    private static let offers: [(accounts: [String], team: String?, manages: Bool)] =
+        [([own], nil, true), (role("OWNER"), "Acme", true), (role("ADMIN"), "Acme", true), (role("MEMBER"), "Acme", false), (role("VIEWER"), "Acme", false)]
+
+    func testOnlyWhoMayAddAMachineIsOfferedOneToAddOrSetUp() async throws {
+        let bare = #"[{"id":"r1","name":"mbp","online":true},{"id":"r2","name":"spare","online":true}]"#
+        for (accounts, team, manages) in Self.offers {
+            try await shell(accounts: accounts, in: team, runners: bare) { app, window in
+                await app.agents?.load()
+                try await pump(0.5)
+                XCTAssertEqual(app.agents?.machinesToSetUp.map(\.id), ["r2"], "the machine is there for every role")
+                XCTAssertEqual(app.machinesToSetUp.map(\.id), manages ? ["r2"] : [], "\(accounts)")
+                XCTAssertEqual(nodes(window).contains { $0.text.contains("Set up spare") }, manages, "\(accounts)")
+            }
+            try await shell(accounts: accounts, in: team) { _, window in
+                // This Mac is always under Machines here, so the row itself stays; adding one is what a role may lack.
+                try await press("Machines", in: try await openMenu(window))
+                let panels = (window.childWindows ?? []).filter { MacOrbitMenuController.owns(window: $0) }
+                XCTAssertEqual(panels.count, 2, "the menu, and the machines beside it")
+                let machines = rows(read(panels.last?.contentView))
+                XCTAssertTrue(machines.contains { $0.text.contains("This Mac") }, "\(machines)")
+                XCTAssertEqual(machines.contains { $0.text.contains("Add a machine") }, manages, "with no machine: \(accounts)")
+            }
+        }
+    }
+
+    func testAViewerIsOfferedNoStop() async throws {
+        struct Queue: Decodable { let listRunningAndQueued: [SessionSandbox] }
+        var root = URL(fileURLWithPath: #filePath)
+        for _ in 0..<5 { root.deleteLastPathComponent() }
+        let sandboxes = try JSONDecoder().decode(Queue.self, from: Data(contentsOf: root.appendingPathComponent("web/src/test/sandboxQueuePayloads.json")))
+            .listRunningAndQueued.filter { $0.state == "RUNNING" || $0.state == "QUEUED" }
+        XCTAssertEqual(Set(sandboxes.map(\.state)), ["RUNNING", "QUEUED"])
+        for (accounts, team, _) in Self.offers {
+            try await shell(accounts: accounts, in: team) { app, window in
+                let viewer = app.accounts.team?.role == .viewer
+                XCTAssertEqual(app.accounts.mayWork, !viewer)
+                window.contentViewController = NSHostingController(rootView: SandboxListCard(
+                    rows: sandboxes, now: Date(), paused: true, stop: { _ in }, mayStop: app.accounts.mayWork, open: true).frame(width: 680))
+                try await pump(0.5)
+                let nodes = nodes(window)
+                XCTAssertTrue(nodes.contains { $0.text == "Hide sandboxes" }, "\(nodes)")
+                for stop in ["Stop", "Stop waiting"] {
+                    XCTAssertEqual(nodes.contains { $0.button && $0.text == stop }, !viewer, "\(stop): \(accounts) \(nodes)")
+                }
+            }
+        }
+    }
+
     // MARK: the shell
 
     /// The app signed in as Hailong on a stub server, its window up, and `team` on screen.
-    private func shell(accounts: [String], in team: String? = nil, collapsed: Bool = false,
+    private func shell(accounts: [String], in team: String? = nil, collapsed: Bool = false, height: CGFloat = 720, runners: String = "[]",
                        _ body: (AppModel, NSWindow) async throws -> Void) async throws {
         NSApplication.shared.setActivationPolicy(.regular)
         NSApplication.shared.activate(ignoringOtherApps: true)
@@ -119,6 +212,7 @@ final class MacSidebarAccountTests: XCTestCase {
 
         let stub = try ShotsStubServer(routes: [
             "/api/agents": Data(#"[{"id":"ws1","name":"orbit-ws01","runnerId":"r1"},{"id":"ws2","name":"orbit-ws02","runnerId":"r1"}]"#.utf8),
+            "/api/runners": Data(runners.utf8),
             "/api/sessions": Data("[]".utf8),
             "/api/accounts": Data("[\(accounts.joined(separator: ","))]".utf8),
         ])
@@ -141,7 +235,7 @@ final class MacSidebarAccountTests: XCTestCase {
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentViewController = controller
-        window.setContentSize(NSSize(width: 1100, height: 720))
+        window.setContentSize(NSSize(width: 1100, height: height))
         window.makeKeyAndOrderFront(nil)
         defer { window.orderOut(nil) }
         try await pump(1.5)
@@ -199,8 +293,22 @@ final class MacSidebarAccountTests: XCTestCase {
     private func openMenu(_ window: NSWindow) async throws -> [Node] {
         XCTAssertTrue(press(try foot(window)))
         try await pump(0.6)
-        let panel = try XCTUnwrap(window.childWindows?.first { MacOrbitMenuController.owns(window: $0) }, "the menu did not open")
-        return read(panel.contentView)
+        return read(try panel(window).contentView)
+    }
+
+    private func panel(_ window: NSWindow) throws -> NSWindow {
+        try XCTUnwrap(window.childWindows?.first { MacOrbitMenuController.owns(window: $0) }, "the menu did not open")
+    }
+
+    /// The menu as it is seen: its panel less the room its shadow takes.
+    private func card(_ window: NSWindow) throws -> CGRect {
+        try panel(window).frame.insetBy(dx: OrbitTokens.Menu.shadowInset, dy: OrbitTokens.Menu.shadowInset)
+    }
+
+    private func key(_ code: UInt16, in window: NSWindow) throws {
+        NSApp.sendEvent(try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.numericPad, .function], timestamp: 0,
+                                                       windowNumber: window.windowNumber, context: nil, characters: "",
+                                                       charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)))
     }
 
     private func rows(_ menu: [Node]) -> [Node] {

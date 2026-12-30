@@ -38,6 +38,7 @@ import { TeamAuditLogPage } from './pages/settings/TeamAuditLogPage';
 import { ServicesSettingsPage } from './pages/settings/ServicesPage';
 import { AppearanceSettingsPage } from './pages/settings/AppearancePage';
 import { StorageSettingsPage } from './pages/drive/StoragePage';
+import { TeamUsagePage } from './pages/settings/TeamUsagePage';
 import { TeamMembersPage, TeamPushPage, TeamVisibilityPage } from './pages/settings/TeamPages';
 import { ModelRoutingPage } from './pages/settings/ModelRoutingPage';
 import { StorageFilesPage } from './pages/drive/StorageFilesPage';
@@ -493,6 +494,7 @@ export function App() {
             <Route path="team/members" element={<TeamMembersPage />} />
             <Route path="team/visibility" element={<TeamVisibilityPage />} />
             <Route path="team/github" element={<TeamPushPage />} />
+            <Route path="team/usage" element={<TeamUsagePage />} />
             {/* The account's GitHub connection (docs/github-workspace-design.md §8). */}
             <Route path="integrations/github" element={<GithubIntegrationPage />} />
             {/* Adding a machine from Settings stays in Settings; a new account's first sign-in still lands on the welcome card at /runners/register. */}

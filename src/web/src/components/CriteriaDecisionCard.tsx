@@ -7,6 +7,7 @@ import { CardActionButton, CardActions } from './CardAction';
 import { useAnswersToAnother } from './accounts/WorkInCharge';
 import { ReviewCard } from './ReviewCard';
 import { useLocale } from '../lib/locale';
+import { useDecidedBy } from '../lib/teamAccount';
 import { useIsMobile } from '../lib/useMediaQuery';
 import { ENTER_HINT, useApproveHotkey, useCardKeyClaim } from './CardHotkey';
 import { api } from '../api';
@@ -256,6 +257,8 @@ export interface SettledCriteriaDecision {
   intentId: string;
   decision: CriteriaDecision;
   decidedAt: string;
+  /** Who answered; absent from an older server. */
+  decidedById?: string;
   /** The seal the answer was given against. */
   baseSeal: string;
   /** The seal standing afterwards: `baseSeal` again for a refusal, moved by an approval. */
@@ -994,8 +997,13 @@ export function criteriaVerdictReceipt(
   settled: { decision: CriteriaDecision; decidedAt: string },
   t: TranslateFn = englishT,
   language: UiLanguage = 'en',
+  /** The member who answered, or null when the reader did. */
+  name: string | null = null,
 ): string {
   const time = receiptMoment(settled.decidedAt, language);
+  if (name) {
+    return t(settled.decision === 'APPROVE' ? 'projects.criteriaDecisionApprovedByMember' : 'projects.criteriaDecisionRefusedByMember', { name, time });
+  }
   return settled.decision === 'APPROVE'
     ? t('projects.criteriaDecisionApprovedByYou', { time })
     : t('projects.criteriaDecisionRefusedByYou', { time });
@@ -1192,6 +1200,7 @@ export function CriteriaDecisionReceipt({
   reply?: CriteriaDecisionReply | null;
 }): JSX.Element {
   const { t, resolved } = useLocale();
+  const name = useDecidedBy()(settled.decidedById);
   return (
     <div
       className="approval-card criteria-decision is-answered"
@@ -1206,7 +1215,7 @@ export function CriteriaDecisionReceipt({
         </Tooltip>
       </div>
       <p className="criteria-decision-receipt">
-        <span className="criteria-decision-verdict">{criteriaVerdictReceipt(settled, t, resolved)}</span>
+        <span className="criteria-decision-verdict">{criteriaVerdictReceipt(settled, t, resolved, name)}</span>
         <ReplyReceipt reply={reply} />
       </p>
       {/* In the live card's own body, so the fold sits under the same padding and the same 360px

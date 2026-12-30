@@ -713,6 +713,7 @@ test('the owner confirms one version of a project’s acceptance standard set, a
       projectId: waiting.id,
       projectTitle: 'waiting 的项目',
       criteriaCount: 1,
+      confirmedById: ownerId,
       held: [{ id: waiting.heldId, title: HELD }],
       heldCount: 1,
       settings: {
@@ -773,6 +774,7 @@ test('the owner confirms one version of a project’s acceptance standard set, a
       projectId: project.id,
       projectTitle: 'switched 的项目',
       criteriaCount: null,
+      confirmedById: null,
       held: [{ id: project.heldId, title: HELD }],
       heldCount: 1,
     }, 'the switch is drawn as its own kind of start, confirming nothing');

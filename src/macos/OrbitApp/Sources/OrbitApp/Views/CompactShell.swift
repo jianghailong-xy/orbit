@@ -1365,8 +1365,8 @@ struct NavigationDrawer: View {
                 agentRow(agent, agents: agents,
                          namesMachine: sharedNames.contains(agent.name))
             }
-            ForEach(agents.machinesToSetUp) { machine in
-                setUpRow(machine, separates: machine.isManaged && agents.machinesToSetUp.count > 1)
+            ForEach(model.machinesToSetUp) { machine in
+                setUpRow(machine, separates: machine.isManaged && model.machinesToSetUp.count > 1)
             }
         }
     }

@@ -23,11 +23,13 @@ const waiting = (id: string, title: string, access: object = {}) => ({
 const shared = (responsibleId: string | null, more: object = {}) => ({ visibility: 'TEAM', requestedById: responsibleId ?? MEI, responsibleId, ...more });
 const counts = { total: 1, open: 1, inProgress: 0, done: 0, failed: 0, cancelled: 0, running: 0, queued: 0, runnable: 0 };
 let rows: ReturnType<typeof waiting>[];
+let active: ReturnType<typeof waiting>[];
 let review: object | undefined;
 
 beforeEach(() => {
   localStorage.clear();
   rows = [];
+  active = [];
   review = undefined;
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} });
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} unobserve() {} });
@@ -40,7 +42,7 @@ beforeEach(() => {
       return { waiting: { requestId: 'r1', sessionId: 's1', requestedAt: '2026-12-29T00:00:00Z', report: null, ...(review && { review }) }, decisions: [] };
     }
     if (/^\/tasks\/(counts|summary)/.test(path)) return counts;
-    if (path.startsWith('/tasks/active')) return { items: [], total: 0 };
+    if (path.startsWith('/tasks/active')) return { items: active, total: active.length };
     if (/^\/tasks(\/page)?\?/.test(path)) return { items: rows, nextCursor: null, total: rows.length, counts };
     const one = rows.find((row) => path === `/tasks/${row.id}`);
     if (one) return { ...one, comments: [], sessions: [{ id: 's1', status: 'AWAITING_INPUT' }], attachments: [], dependsOn: [], dependedOnBy: [] };
@@ -136,6 +138,22 @@ describe('a task that waits to be confirmed, in the Tasks list', () => {
     rows = [{ ...waiting('t1', 'Rotate the certificates', shared(ME)), awaitingOwnerConfirmation: false }];
     await drawIn(acme(), [OWN, acme()], <TaskListView />);
     expect(lines()).toEqual([['Shared with Acme']]);
+  });
+
+  it('says nobody shared a task only where it shows no shared one', async () => {
+    const team = async () => {
+      await drawIn(acme(), [OWN, acme()], <TaskListView />);
+      await press([...document.querySelectorAll('.mine-team [role="radio"]')][1]);
+    };
+    active = [{ ...waiting('t1', 'Rotate the certificates', shared(MEI)), running: true }];
+    await team();
+    expect(document.querySelector('.task-active-strip')?.textContent).toContain('Rotate the certificates');
+    expect(text()).toContain('No other tasks.');
+    expect(text()).not.toContain('Nobody has shared a task');
+    await clear();
+    active = [];
+    await team();
+    expect(text()).toContain('Nobody has shared a task in Acme yet.');
   });
 
   it('leaves the rows of a person in no team as they were', async () => {
