@@ -3510,7 +3510,7 @@ final class ConsoleModel {
         case .assistant(let b): return b.isFinalized
         case .thinking(let b):  return b.isFinalized
         case .toolCall(let c):  return c.status != .running
-        case .user, .interrupt, .error, .authError, .autoRetry, .notice, .diagnostic, .mainCheckout: return true   // the agent still owes a reply
+        case .user, .interrupt, .error, .authError, .autoRetry, .orbitModelsStop, .notice, .diagnostic, .mainCheckout: return true   // the agent still owes a reply
         }
     }
 

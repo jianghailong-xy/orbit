@@ -382,9 +382,10 @@ struct UserBubbleView: View {
             } else if awaitingServer {
                 if bubble.queued, !bubble.isSending {
                     QueuedWord(label: l10n.t(OrbitL10n.Sessions.trayQueued))
+                } else if bubble.awaitingModel {
+                    Text(l10n.t(OrbitL10n.Sessions.freeTrialNotSentYet)).font(.orbitMeta).foregroundStyle(.secondary)
                 } else {
-                    Text(bubble.awaitingModel ? l10n.t(OrbitL10n.Sessions.freeTrialNotSentYet) : UserBubble.sendingLabel(l10n))
-                        .font(.orbitMeta).foregroundStyle(.secondary)
+                    Text(UserBubble.sendingLabel(l10n)).font(.orbitMeta).foregroundStyle(.secondary)
                 }
                 // A queued message can be withdrawn until the runner leases it (web parity). Offered
                 // only once the server `turnId` is known — the DELETE keys on it — which lands a tick

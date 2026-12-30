@@ -3168,10 +3168,11 @@ struct NewSessionView: View {
             ComposerBand {
                 // The managed runner's state, as the live console shows it, unless it already stands
                 // in the hero's place above, or in the welcome card's first step.
-                    if let managed = draft.managed, managed.showsBanner,
-                       // Orbit's model is there to start on: the card asks, or nothing has to (web parity).
-                       !(draft.orbitStart != nil && managed.display.kind == .modelUnavailable) {
-                        if managed.display.kind == .sleeping {
+                    if let managed = draft.managed, managed.showsBanner {
+                        if managed.display.kind == .modelUnavailable, draft.orbitStart != nil {
+                            // Orbit's model is there to start on: the card asks, or nothing has to (web parity).
+                            EmptyView()
+                        } else if managed.display.kind == .sleeping {
                             // Asleep is not a fault: the shared calm line, and sending wakes it.
                             Text(ManagedRunnerCopy.Asleep.composer(l10n))
                                 .font(.orbitLabel)
