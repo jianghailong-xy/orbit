@@ -66,7 +66,10 @@ final class AssistantStore {
 
     func newConversation() {
         panel.newConversation()
+        // A phone's keyboard would cover the questions a new conversation offers.
+        #if os(macOS)
         wantsFocus = true
+        #endif
     }
 
     /// The help index, for the suggested questions; the three anybody starts with stand in until it is read.
@@ -176,6 +179,12 @@ extension AppModel {
     /// Whether to show the assistant's entrance: only once the server has said it has one.
     var assistantAvailable: Bool { HelpAskLogic.available((try? drive?.capabilityRead?.get()) ?? nil) }
 
+    /// Keeps the entrance's dot current while the entrance is on screen.
+    func followAssistantUpdates() async {
+        await assistant?.panel.loadUnread()
+        await ViewPoll.run(self, every: 300) { await self.assistant?.panel.loadUnread() }
+    }
+
     /// The page a question is asked from: its web address, what it is called here, and the errors it shows.
     var assistantPage: HelpAskPage {
         func path(_ base: String, _ id: String?) -> String { id.map { "\(base)/\(PublicID.toPublic($0))" } ?? base }
@@ -273,5 +282,34 @@ extension AppModel {
     func closeMacAssistant() {
         if let panel = assistant?.panel, panel.isOpen { panel.close() }
     }
+    #else
+    // MARK: the phone's and the iPad's sheet
+
+    /// The ✦ in the drawer. The panel opens where it was left, what was typed in it included.
+    func openAssistant() {
+        guard assistantAvailable, let assistant else { return }
+        assistant.panel.setOpen()
+        Task { await assistant.panel.catchUp() }
+    }
+
+    func closeAssistant() {
+        if let panel = assistant?.panel, panel.isOpen { panel.close() }
+    }
     #endif
+}
+
+extension HelpAskPanelModel {
+    /// The entrance's name, with how many reports have something new.
+    func entranceLabel(_ l10n: OrbitL10n) -> String {
+        let count = HelpAskLogic.unreadCount(unread)
+        return count == 0 ? l10n.t(OrbitL10n.Common.guideTitle)
+            : l10n.t(OrbitL10n.Common.guideTitleUnread, ["count": .number(count)])
+    }
+
+    /// The history button's, in the panel's head.
+    func historyLabel(_ l10n: OrbitL10n) -> String {
+        let count = HelpAskLogic.unreadCount(unread)
+        return count == 0 ? l10n.t(OrbitL10n.Common.guideHistory)
+            : l10n.t(OrbitL10n.Common.guideHistoryUnread, ["count": .number(count)])
+    }
 }

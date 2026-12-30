@@ -267,6 +267,23 @@ final class HelpAskPanelModelTests: XCTestCase {
         XCTAssertEqual(model.text, "half a follow-up")
     }
 
+    func testWhatWasTypedIsThereWhenThePanelIsOpenedAgain() async {
+        let api = FakeHelpAsk([answered])
+        let model = model(api)
+        await model.open()
+        model.text = "half a question"
+        model.close()
+        XCTAssertFalse(model.isOpen)
+        await model.open()
+        XCTAssertEqual(model.text, "half a question")
+        await model.pick("s1")
+        model.text = "half a follow-up"
+        model.close()
+        await model.open()
+        XCTAssertEqual(model.askID, "s1")
+        XCTAssertEqual(model.text, "half a follow-up")
+    }
+
     func testAChangeIsCarriedOutOnlyByThePersonsPress() async {
         let pending = conversation("answered", messages: """
         {"role":"user","text":"Q","at":"1"},{"role":"assistant","text":"A","at":"2","card":{"kind":"change-setting","actionId":"a1"}}

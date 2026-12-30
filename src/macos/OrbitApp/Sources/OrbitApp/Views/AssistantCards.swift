@@ -23,11 +23,14 @@ extension View {
 
 /// A card's title, with who drafted it beside it.
 private struct AssistantCardHead: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let title: String
     var tag: String? = nil
 
     var body: some View {
-        HStack(spacing: 8) {
+        // At an accessibility size the tag goes under the title: beside it, it is wider than a phone.
+        let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 8))
+        row {
             Text(title)
                 .font(AssistantType.card.weight(.semibold))
                 .foregroundStyle(AssistantInk.text1)
@@ -39,7 +42,7 @@ private struct AssistantCardHead: View {
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1)
                     .background(AssistantInk.fillMuted, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                    .fixedSize()
+                    .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
             }
         }
         .assistantCardRow()
@@ -55,10 +58,12 @@ private struct AssistantCardFoot<Buttons: View>: View {
     @ViewBuilder let buttons: () -> Buttons
 
     var body: some View {
-        HStack(spacing: 6) {
-            Spacer(minLength: 0)
-            buttons()
+        // One under another where a large text size leaves no room for a row.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) { buttons() }
+            VStack(alignment: .trailing, spacing: 6) { buttons() }
         }
+        .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
     }
@@ -453,6 +458,7 @@ private struct AssistantCheckResult: View {
 /// nothing is sent before they confirm. What the administrators say afterwards is on the same card.
 struct AssistantFeedbackCard: View {
     @Environment(\.l10n) private var l10n
+    @Environment(\.dynamicTypeSize) private var typeSize
     let store: AssistantStore
     let card: GuideFeedbackCard
     /// Every report of the conversation: an unsent one before the last of them folds.
@@ -461,6 +467,8 @@ struct AssistantFeedbackCard: View {
     let page: String?
     @State private var showsSent = false
     @State private var showsAll = false
+    /// The middle of an update's first line, where its dot stands.
+    @ScaledMetric(relativeTo: .subheadline) private var firstLine: CGFloat = 8.5
     /// The updates that were unread when the card was drawn: their dots stay while the person reads.
     @State private var fresh: Set<String> = []
     /// The updates that stand on screen now.
@@ -493,9 +501,15 @@ struct AssistantFeedbackCard: View {
         Binding(get: { store.edits(of: card) }, set: { store.reports[card.id] = $0 })
     }
 
+    /// Words, and what stands at their right: under them at an accessibility size, as in `AssistantCardHead`.
+    private func row(spacing: CGFloat) -> AnyLayout {
+        typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: spacing))
+    }
+
     /// One line in place of a draft the conversation has a later card for.
     private var earlierDraft: some View {
-        HStack(spacing: 8) {
+        row(spacing: 8) {
             AssistantNote(l10n.t(OrbitL10n.Common.feedbackEarlierDraft)).frame(maxWidth: .infinity, alignment: .leading)
             Button(l10n.t(OrbitL10n.Common.feedbackEarlierShow)) { draft.wrappedValue.opened = true }
                 .buttonStyle(AssistantLinkButton())
@@ -605,7 +619,7 @@ struct AssistantFeedbackCard: View {
         let updates = HelpAskLogic.updates(of: card, fresh: fresh, all: showsAll)
         return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .top, spacing: 10) {
+                row(spacing: 10) {
                     VStack(alignment: .leading, spacing: 1) {
                         AssistantNote(l10n.t(card.feedback == .request ? OrbitL10n.Common.feedbackYourRequest : OrbitL10n.Common.feedbackYourBug))
                         Text(card.title).font(AssistantType.card.weight(.semibold)).foregroundStyle(AssistantInk.text1).textSelection(.enabled)
@@ -620,7 +634,7 @@ struct AssistantFeedbackCard: View {
             .assistantCardRow()
             AssistantDivider()
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
+                row(spacing: 8) {
                     AssistantNote(l10n.t(OrbitL10n.Common.feedbackSentAt, ["time": .text(HelpAskLogic.time(card.sentAt, l10n: l10n))]))
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button(l10n.t(showsSent ? OrbitL10n.Common.feedbackHideSent : OrbitL10n.Common.feedbackShowSent)) { showsSent.toggle() }
@@ -666,7 +680,7 @@ struct AssistantFeedbackCard: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 2)
             .background(ink.opacity(0.13), in: Capsule())
-            .fixedSize()
+            .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
     }
 
     private func update(_ update: FeedbackUpdate, last: Bool, earlier: Int) -> some View {
@@ -691,14 +705,14 @@ struct AssistantFeedbackCard: View {
         .overlay(alignment: .topLeading) {
             Circle().fill(unread ? AssistantInk.error : AssistantInk.border)
                 .frame(width: 7, height: 7)
-                .padding(.top, 5)
+                .padding(.top, firstLine - 3.5)
                 .accessibilityElement()
                 .accessibilityLabel(l10n.t(OrbitL10n.Common.feedbackNew))
                 .accessibilityHidden(!unread)
         }
         .overlay(alignment: .topLeading) {
             // Down to the next dot, across the gap between the two.
-            if !last { AssistantInk.borderSubtle.frame(width: 1).padding(.top, 16).padding(.leading, 3).padding(.bottom, -11) }
+            if !last { AssistantInk.borderSubtle.frame(width: 1).padding(.top, firstLine + 7.5).padding(.leading, 3).padding(.bottom, -firstLine - 2.5) }
         }
         .onGeometryChange(for: Bool.self) { geometry in
             guard let shown = geometry.bounds(of: .scrollView) else { return false }
