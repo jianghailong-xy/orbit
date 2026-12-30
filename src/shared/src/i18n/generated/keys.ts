@@ -3761,6 +3761,7 @@ export interface MessageParams {
   "sessions.projectStartAsked": { ago: string };
   "sessions.projectSuggestMain": { branch: string; count: string };
   "sessions.projectSuggestBranch": { count: string };
+  "sessions.projectSuggestNotGit": { count: string };
   "sessions.projectSuggestWhenCommits": { count: string };
   "sessions.projectStartReview": undefined;
   "sessions.projectStartNotAsked": undefined;
@@ -7970,6 +7971,10 @@ export interface MessageParams {
   "projects.startRunAgentPushConfirm": undefined;
   "projects.startRunCoordinator": undefined;
   "projects.startRunNotCode": undefined;
+  "projects.startRunNotGit": undefined;
+  "projects.startRunNotGitHint": undefined;
+  "projects.startRunNotGitCoordinator": undefined;
+  "projects.startRunNotGitPauseHint": undefined;
   "projects.startRunAtMost": undefined;
   "projects.startRunAutomaticOnNoLine": undefined;
   "projects.startOpensCoordinator": undefined;

@@ -223,6 +223,8 @@ describe('the line names the project’s main branch (board ⑪)', () => {
     // The owner's last choice for the repository outranks the suggestion, as on the card.
     expect(html({ ...undecided, lastMainBranch: { branch: 'develop', repository: 'acme/payments-api', chosenAt: SYNCED } },
       suggesting('refs/heads/master'))).toContain('directly into develop');
+    // A folder that is not a git repository has no line to decide.
+    expect(html({ ...undecided, folderNotGit: true }, suggesting())).toBe('');
   });
 });
 

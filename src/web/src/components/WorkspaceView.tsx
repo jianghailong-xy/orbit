@@ -2041,7 +2041,7 @@ function SessionProjectStartRow({ start, projectId }: { start: StartPageRow; pro
           </div>
           {settings ? (
             <div className="session-project-start-suggestion">
-              {copy.startSuggestion(settings, startMainBranch(settings.upstreamRef, standing))}
+              {copy.startSuggestion(settings, startMainBranch(settings.upstreamRef, standing), standing?.folderNotGit)}
             </div>
           ) : null}
         </div>

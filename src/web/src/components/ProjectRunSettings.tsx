@@ -408,6 +408,9 @@ export function ProjectRunSettings({
   const main = draft.upstream ?? DEFAULT_MAIN_BRANCH;
   const repository = view.repository || null;
   const delivery = draftDelivery(draft);
+  // A folder that is not a git repository: nothing lands, so there is no line, delivery, branch or policy to set.
+  const notGit = view.folderNotGit === true;
+  const pauseHint = notGit ? t('projects.startRunNotGitPauseHint') : runPauseHint(stored.upstream ?? DEFAULT_MAIN_BRANCH, t);
   // Moving a project Orbit lands for to the agent's way, while a merge into main is live, asks first:
   // the waiting card stays, and the reader is told so. Cancel leaves the choice where it was.
   const chooseDelivery = async (deliveryMode: DeliveryMode) => {
@@ -434,24 +437,25 @@ export function ProjectRunSettings({
         <div>
           {/* Where the work lands is the headline; how many run at once is the line under it. */}
           <strong>
-            {draft.line === null
+            {notGit ? t('projects.startRunNotGit') : draft.line === null
               ? view.repository === null ? t('projects.startRunNotCode') : t('projects.startNoLine')
               : draft.line === 'MAIN'
                 ? runLineMain(main, t)
                 : `${t('projects.startRunLineProjectBranch')} · ${shortBranch(branch)}`}
           </strong>
           <span>
-            {draft.maxConcurrentTasks !== null
+            {notGit ? t('projects.startRunNotGitHint') : draft.maxConcurrentTasks !== null
               ? `${draft.maxConcurrentTasks} ${runTasksAtATime(draft.maxConcurrentTasks, t)}`
               : ''}
           </span>
         </div>
       </div>
 
-      <div className="project-run-settings-grid">
+      <div className={notGit ? 'project-run-settings-grid is-single' : 'project-run-settings-grid'}>
         <div className="project-run-settings-group">
           <div className="project-run-settings-group-head">{t('projects.startRunExecution')}</div>
 
+          {notGit ? null : (
           <div className="project-integration-setting">
             <div className="project-integration-setting-label">{t('projects.startRunTasksLandOn')}</div>
             <div>
@@ -491,10 +495,11 @@ export function ProjectRunSettings({
               ) : null}
             </div>
           </div>
+          )}
 
           {/* How the work reaches main (§10.5 O-L1): a choice only a main line has, and one that does not
               lock. A server that predates it reports no mode, and draws no row. */}
-          {view.deliveryMode !== undefined ? (
+          {!notGit && view.deliveryMode !== undefined ? (
             <div className="project-integration-setting" id={RUN_DELIVERY_ANCHOR} tabIndex={-1}>
               <div className="project-integration-setting-label">{t('projects.startRunDelivery')}</div>
               <div>
@@ -548,7 +553,9 @@ export function ProjectRunSettings({
             <div>
               {/* What the coordinator does, for the line the project is on — or the one being chosen:
                   what it does with a merge into main depends on it, and on who delivers the work. */}
-              {delivery === 'AGENT_PUSH' ? (
+              {notGit ? (
+                <div className="project-integration-setting-hint">{t('projects.startRunNotGitCoordinator')}</div>
+              ) : delivery === 'AGENT_PUSH' ? (
                 <div className="project-integration-setting-hint">{runAutomaticHintAgentPush(main, t)}</div>
               ) : view.deliveryMode === undefined && draft.line === 'MAIN' ? (
                 // A server with no Delivery row: there is nowhere to point the reader, so the older
@@ -577,6 +584,7 @@ export function ProjectRunSettings({
           </div>
         </div>
 
+        {notGit ? null : (
         <div className="project-run-settings-group" data-landing-settings="agent-first">
           <div className="project-run-settings-group-head">{policyCopy.SECTION}</div>
 
@@ -763,6 +771,7 @@ export function ProjectRunSettings({
             </div>
           </div>
         </div>
+        )}
       </div>
 
       <div className="project-integration-setting-actions">
@@ -786,8 +795,8 @@ export function ProjectRunSettings({
       </div>
       <div className="project-integration-setting-hint project-run-pause-hint">
         {paused && project.pausedAt
-          ? `${runPausedSince(cardAgo(project.pausedAt, now, t), t)} ${runPauseHint(stored.upstream ?? DEFAULT_MAIN_BRANCH, t)}`
-          : runPauseHint(stored.upstream ?? DEFAULT_MAIN_BRANCH, t)}
+          ? `${runPausedSince(cardAgo(project.pausedAt, now, t), t)} ${pauseHint}`
+          : pauseHint}
       </div>
 
       {/* A refused press, in the door's own words: a 409 STALE_CONFIG_REVISION is not a Retry —
