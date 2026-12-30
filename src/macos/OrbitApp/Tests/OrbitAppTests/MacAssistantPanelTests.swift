@@ -133,6 +133,49 @@ final class MacAssistantPanelTests: XCTestCase {
         }
     }
 
+    /// Asking, a follow-up with an image, and every other card's button, each pressed in the window.
+    func testEveryPressReachesTheServer() async throws {
+        try await shell { app, window, stub in
+            let store = try XCTUnwrap(app.assistant), panel = store.panel
+            func posts() -> [String] { stub.requests.filter { $0.hasPrefix("POST /api/help/ask") } }
+            app.toggleMacAssistant()
+            try await pump(1)
+
+            try await press("Why is my session waiting?", window)
+            XCTAssertEqual(posts().last, "POST /api/help/ask")
+            XCTAssertEqual(panel.askID, "a5", "the new conversation is not on screen")
+
+            let image = NSImage(size: NSSize(width: 40, height: 40), flipped: false) { NSColor.systemTeal.setFill(); $0.fill(); return true }
+            store.stage(try XCTUnwrap(image.orbitPNGData()), type: .png, filename: "login.png")
+            panel.text = "It still loops"
+            try await pump(1.2)
+            XCTAssertEqual(store.images.map(\.remoteID), ["i1"])
+            XCTAssertNotNil(find("Reads your images · they go with a report", window))
+            try picture("light-image-attached", window)
+            try await press("Send", window)
+            XCTAssertEqual(posts().last, "POST /api/help/ask/a5/messages")
+            XCTAssertEqual(store.images.count, 0)
+            XCTAssertEqual(panel.text, "")
+
+            try await press("No", window)
+            try await pump(0.8)
+            try await press("Ask your admin", window)
+            XCTAssertEqual(posts().last, "POST /api/help/ask/a5/admin")
+
+            for (ask, button, request) in [("a1", "Dismiss", "actions/x1/dismiss"), ("a2", "Collect", "checks"),
+                                           ("a3", "Discard", "checks/c1/discard"), ("a3", "Send to the assistant", "checks/c1/send"),
+                                           ("a4", "Confirm and send", "feedback/f1")] {
+                await panel.pick(ask)
+                try await pump(1)
+                let before = posts().count
+                try await press(button, window)
+                XCTAssertEqual(Array(posts().dropFirst(before)), ["POST /api/help/ask/\(ask)/\(request)"], button)
+                if button == "Dismiss" { XCTAssertNotNil(find("Dismissed. Nothing was changed.", window)) }
+            }
+            XCTAssertNotNil(find("✓ Sent to the admins", window))
+        }
+    }
+
     // MARK: pictures
 
     func testPictures() async throws {
@@ -215,10 +258,16 @@ final class MacAssistantPanelTests: XCTestCase {
           {"name":"disk","label":"Free disk space","facts":{"freeGb":2,"totalGb":256}},
           {"name":"engine-login","engine":"claude","label":"Claude sign-in","facts":{"signedIn":true}}]}]
         """#
-        let report = #"""
-        ,"feedback":[{"id":"f1","state":"offered","feedback":"bug","title":"Login sends people back to itself","receivable":true,"attachmentIds":[],
+        func report(_ state: String) -> String { #"""
+        ,"feedback":[{"id":"f1","state":"\#(state)","feedback":"bug","title":"Login sends people back to itself","receivable":true,"attachmentIds":[],
           "report":"What I did\nSigned in from a shared link.\nWhat happened\nThe login page opened again."}]
-        """#
+        """# }
+        func feedback(_ state: String) -> Data {
+            conversation("a4", "The login page loops", "That looks like a bug in Orbit. I wrote it up for your admins.",
+                         card: #"{"kind":"send-feedback","feedbackId":"f1"}"#, rest: report(state))
+        }
+        let sources = conversation("a5", "How do I add a second machine?",
+                                   #"Run the install command on it, then pick it for a workspace [1][2].\n\n[Machines](orbit:/settings/machines)\n\nSources:\n[1] [Add a second machine](orbit:/help/machines/add-a-machine)\n[2] [Pick where a workspace runs](orbit:/help/workspaces/pick-a-machine)"#)
         return [
             "/api/auth/capabilities": Data(capabilities.utf8),
             "/api/agents": Data(#"[{"id":"ws1","name":"orbit-ws01","runnerId":"r1"}]"#.utf8),
@@ -237,12 +286,19 @@ final class MacAssistantPanelTests: XCTestCase {
             Self.approve: change("approved"),
             "/api/help/ask/a2": conversation("a2", "Why is build-box slow?", "I can't tell from here. The machine's own log and disk would say.", card: offer),
             "/api/help/ask/a3": conversation("a3", "Why is build-box slow?", "I can't tell from here. The machine's own log and disk would say.", card: offer, rest: collected),
-            "/api/help/ask/a4": conversation("a4", "The login page loops", "That looks like a bug in Orbit. I wrote it up for your admins.",
-                                             card: #"{"kind":"send-feedback","feedbackId":"f1"}"#, rest: report),
-            "/api/help/ask/a5": conversation("a5", "How do I add a second machine?",
-                                             #"Run the install command on it, then pick it for a workspace [1][2].\n\n[Machines](orbit:/settings/machines)\n\nSources:\n[1] [Add a second machine](orbit:/help/machines/add-a-machine)\n[2] [Pick where a workspace runs](orbit:/help/workspaces/pick-a-machine)"#),
+            "/api/help/ask/a4": feedback("offered"),
+            "/api/help/ask/a5": sources,
             "/api/help/ask/a5/stuck": Data(#"{"admin":{"name":"Alex Li"},"sentToAdmin":null}"#.utf8),
             "POST /api/help/feedback": Data("{}".utf8),
+            "POST /api/help/ask": Data(#"{"id":"a5"}"#.utf8),
+            "POST /api/attachments": Data(#"{"id":"i1"}"#.utf8),
+            "POST /api/help/ask/a5/messages": sources,
+            "POST /api/help/ask/a5/admin": Data(#"{"taskId":"t1","adminName":"Alex Li","at":"\#(Self.at(0))"}"#.utf8),
+            "POST /api/help/ask/a1/actions/x1/dismiss": change("dismissed"),
+            "POST /api/help/ask/a2/checks": Data(#"{"id":"c2","machineId":"r1","machine":"build-box","state":"collecting","askedAt":"\#(Self.at(0))"}"#.utf8),
+            "POST /api/help/ask/a3/checks/c1/discard": Data(#"{"id":"c1","machineId":"r1","machine":"build-box","state":"discarded","askedAt":"\#(Self.at(7))"}"#.utf8),
+            "POST /api/help/ask/a3/checks/c1/send": conversation("a3", "Why is build-box slow?", "The disk is full: 2 GB of 256 GB is free."),
+            "POST /api/help/ask/a4/feedback/f1": feedback("sent"),
         ]
     }
 
@@ -299,9 +355,11 @@ final class MacAssistantPanelTests: XCTestCase {
     }
 
     /// The element that says exactly `text`. SwiftUI's elements answer these selectors without conforming to
-    /// `NSAccessibilityProtocol`, so they are asked by name. A button wins over words that say the same.
+    /// `NSAccessibilityProtocol`, so they are asked by name. A button wins over words that
+    /// say the same, and of two buttons the one further right, where the panel is.
     private func find(_ text: String, _ window: NSWindow) -> NSObject? {
         var queue: [NSObject] = [window.contentView].compactMap { $0 }, seen = Set<ObjectIdentifier>(), found: NSObject?
+        var button: (element: NSObject, x: CGFloat)?
         while !queue.isEmpty {
             let next = queue.removeFirst()
             guard seen.insert(ObjectIdentifier(next)).inserted else { continue }
@@ -309,16 +367,19 @@ final class MacAssistantPanelTests: XCTestCase {
             let says = ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"].contains { name in
                 let selector = NSSelectorFromString(name)
                 let value = next.responds(to: selector) ? next.perform(selector)?.takeUnretainedValue() : nil
-                return (value as? String ?? (value as? NSAttributedString)?.string) == text
+                let words = value as? String ?? (value as? NSAttributedString)?.string
+                // A button of two lines says both, one after the other.
+                return words == text || words?.hasPrefix("\(text), ") == true
             }
             if says {
-                if element.accessibilityRole?() == .button { return next }
+                let x = element.accessibilityFrame?().minX ?? 0
+                if element.accessibilityRole?() == .button, x > button?.x ?? -.infinity { button = (next, x) }
                 found = found ?? next
             }
             let children: [Any]? = element.accessibilityChildren?()
             queue += (children ?? []).compactMap { $0 as? NSObject }
         }
-        return found
+        return button?.element ?? found
     }
 
     private func press(_ text: String, _ window: NSWindow) async throws {
