@@ -3,9 +3,10 @@ import type { ManagedSandboxExecState, ManagedSandboxMountMode, Prisma, PrismaCl
 
 import { hiddenFromReaders } from '../auth/work-visibility';
 import type { KubeExec, SandboxKubeClient } from './kube-client';
+import { clearKeptMount, keptMountEnded, keptMountReported, type MountReport } from './kept-mount';
 import { inSandboxAccount } from './managed-sandbox-capacity';
 import { SANDBOX_INIT } from './managed-sandbox-pods';
-import { EXEC_STALE_MS, ExecAttachRefused, requireAttachRoom, requireExecSandbox, type ExecAttachment } from './sandbox-exec-records';
+import { EXEC_SANDBOX_STATES, EXEC_STALE_MS, ExecAttachRefused, requireAttachRoom, requireExecSandbox, type ExecAttachment } from './sandbox-exec-records';
 
 /**
  * A sandbox's worktree mount, as the exec relay records it (docs/sandbox-worktree-mount-plan.md §6.2.3, §6.5, §6.6.3;
@@ -204,28 +205,82 @@ export async function dropMount(prisma: Db, at: MountAttachment): Promise<void> 
   await prisma.managedSandboxExec.deleteMany({ where: { id: at.execId, state: 'RUNNING', mountHolder: at.holder } });
 }
 
-/** The mounting runner's report of the directories it does not watch (plan §4). */
-export async function reportMount(prisma: Db, at: MountAttachment, unwatched: number): Promise<void> {
-  await prisma.managedSandboxExec.updateMany({ where: { id: at.execId, mountHolder: at.holder }, data: { mountUnwatched: unwatched } });
+/**
+ * `work` on a mount's row, in its account's unit, where what its sandbox remembers of its preview's files is written
+ * with it (kept-mount.ts). Undefined, with nothing done, for a row that is not there.
+ */
+async function inMountAccount<T>(
+  prisma: Db,
+  execId: string,
+  work: (tx: Prisma.TransactionClient, row: { sandboxId: string; mountId: string }) => Promise<T>,
+): Promise<T | undefined> {
+  const row = await prisma.managedSandboxExec.findUnique({ where: { id: execId }, select: { sandboxId: true, commandId: true, sandbox: { select: { accountId: true } } } });
+  if (!row || row.commandId === null) return undefined;
+  const mount = { sandboxId: row.sandboxId, mountId: row.commandId };
+  return inSandboxAccount(prisma as PrismaClient, row.sandbox.accountId, (tx) => work(tx, mount));
+}
+
+/** A mount ended, in the unit that ended its row: the preview it carried waits for its files, unless the sandbox went too. */
+async function mountEnded(tx: Prisma.TransactionClient, mount: { sandboxId: string; mountId: string }, now: Date): Promise<void> {
+  const runs = await tx.managedSandbox.findFirst({ where: { id: mount.sandboxId, state: { in: [...EXEC_SANDBOX_STATES] } }, select: { id: true } });
+  if (runs) await keptMountEnded(tx, mount.sandboxId, mount.mountId, now);
+}
+
+/**
+ * The mounting runner's report: the directories it does not watch (plan §4) and, from one with preview-mount/v1, that a
+ * standing mount is up (§6.14). `stale`: that mount answers a wait that is over, and the caller ends it.
+ */
+export async function reportMount(
+  prisma: Db,
+  at: MountAttachment,
+  report: MountReport,
+  cloudRunnerId: string | null,
+  now = new Date(),
+  previewsOn = true,
+): Promise<'heard' | 'stale'> {
+  await prisma.managedSandboxExec.updateMany({ where: { id: at.execId, mountHolder: at.holder }, data: { mountUnwatched: report.unwatched } });
+  if (report.standing !== true) return 'heard';
+  return (await inMountAccount(prisma, at.execId, async (tx, mount) => {
+    const row = await tx.managedSandboxExec.findFirst({
+      where: { id: at.execId, mountHolder: at.holder, state: 'RUNNING' },
+      select: { mountMode: true, session: { select: { id: true, assignedRunnerId: true } } },
+    });
+    if (!row) return 'heard' as const;
+    return keptMountReported(tx, { ...mount, mode: row.mountMode!, session: row.session }, report, cloudRunnerId, now, previewsOn);
+  })) ?? 'heard';
 }
 
 /** How a mount ended, once; `reason` only for one that ended by itself. True when this call ended it. */
 export async function endMount(prisma: Db, execId: string, state: Exclude<ManagedSandboxExecState, 'RUNNING'>, reason: string | null, now: Date): Promise<boolean> {
-  const { count } = await prisma.managedSandboxExec.updateMany({
-    where: { id: execId, state: 'RUNNING', mountMode: { not: null } },
-    data: { state, endedAt: now, attachedCount: 0, mountEndReason: reason },
-  });
-  return count === 1;
+  return (await inMountAccount(prisma, execId, async (tx, mount) => {
+    const { count } = await tx.managedSandboxExec.updateMany({
+      where: { id: execId, state: 'RUNNING', mountMode: { not: null } },
+      data: { state, endedAt: now, attachedCount: 0, mountEndReason: reason },
+    });
+    if (count === 1) await mountEnded(tx, mount, now);
+    return count === 1;
+  })) ?? false;
+}
+
+/** Somebody asked for an unmount, whether or not there is a mount: the preview no longer wants its files (§6.14). */
+export async function unmountAsked(prisma: Db, accountId: string, sandboxId: string): Promise<void> {
+  await inSandboxAccount(prisma as PrismaClient, accountId, (tx) => clearKeptMount(tx, { id: sandboxId }));
 }
 
 /**
  * `ctl unmount` succeeded: the mount was unmounted, whatever its own relay made of the daemon going meanwhile. A row
- * that relay ended LOST since `since`, when the unmount began, ended by this unmount and says so.
+ * that relay ended LOST since `since`, when the unmount began, ended by this unmount and says so. `asked`: somebody
+ * asked for it, so a report of this mount that crossed it is undone; one the runner made for itself leaves the files
+ * waited for.
  */
-export async function unmountedMount(prisma: Db, execId: string, since: Date, now: Date): Promise<void> {
-  await prisma.managedSandboxExec.updateMany({
-    where: { id: execId, mountMode: { not: null }, OR: [{ state: 'RUNNING' }, { state: 'LOST', endedAt: { gte: since } }] },
-    data: { state: 'EXITED', endedAt: now, attachedCount: 0, mountEndReason: null },
+export async function unmountedMount(prisma: Db, execId: string, since: Date, now: Date, asked: boolean): Promise<void> {
+  await inMountAccount(prisma, execId, async (tx, mount) => {
+    await tx.managedSandboxExec.updateMany({
+      where: { id: execId, mountMode: { not: null }, OR: [{ state: 'RUNNING' }, { state: 'LOST', endedAt: { gte: since } }] },
+      data: { state: 'EXITED', endedAt: now, attachedCount: 0, mountEndReason: null },
+    });
+    if (asked) await clearKeptMount(tx, { id: mount.sandboxId, keptMountId: mount.mountId });
+    else await mountEnded(tx, mount, now);
   });
 }
 
@@ -313,8 +368,11 @@ export async function settleMount(
     const detached = await unmount(known.id);
     reason = `The mount's daemon was no longer running${detached ? ', and the mount was detached.' : '.'}`;
   }
-  const { count } = await prisma.managedSandboxExec.updateMany({ where: unheld, data: { state: 'LOST', endedAt: now, attachedCount: 0, mountEndReason: reason } });
-  return count === 1 ? 'lost' : 'unchanged';
+  return (await inMountAccount(prisma, row.id, async (tx, mount) => {
+    const { count } = await tx.managedSandboxExec.updateMany({ where: unheld, data: { state: 'LOST', endedAt: now, attachedCount: 0, mountEndReason: reason } });
+    if (count === 1) await mountEnded(tx, mount, now);
+    return count === 1 ? 'lost' as const : 'unchanged' as const;
+  })) ?? 'unchanged';
 }
 
 /** A sandbox's mount as the list shows it (plan §6.2.3). */

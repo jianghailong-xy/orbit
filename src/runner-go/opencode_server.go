@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -52,6 +53,8 @@ type openCodeRunningServer struct {
 	fingerprint string
 	exited      chan struct{}
 	closeOnce   sync.Once
+	// follower is the `run` that still waits for this server's background jobs (opencode_background.go).
+	follower atomic.Pointer[openCodeFollower]
 }
 
 func (r *openCodeRunningServer) alive() bool {
@@ -71,6 +74,10 @@ func (r *openCodeRunningServer) stop() {
 		return
 	}
 	r.closeOnce.Do(func() {
+		// Taken off first, so that nothing `run` says about losing its server is shown.
+		if f := r.follower.Swap(nil); f != nil {
+			f.stop()
+		}
 		if r.cancel != nil {
 			r.cancel()
 		}
@@ -143,6 +150,7 @@ func (s *openCodeSessionServer) acquire(
 
 	if s.running != nil && s.running.alive() && s.running.fingerprint == fingerprint {
 		running := s.running
+		running.quietFollower(true)
 		s.mu.Unlock()
 		return running, nil
 	}
@@ -225,6 +233,15 @@ func (s *openCodeSessionServer) release(running *openCodeRunningServer, keepWarm
 		s.mu.Unlock()
 		return
 	}
+	running.quietFollower(false)
+	// A server with a follower still runs background jobs: its timer starts when they are over (followed).
+	if running.follower.Load() == nil {
+		s.armIdleTimerLocked(running)
+	}
+	s.mu.Unlock()
+}
+
+func (s *openCodeSessionServer) armIdleTimerLocked(running *openCodeRunningServer) {
 	if s.idleTimeout > 0 {
 		s.stopIdleTimerLocked()
 		s.idleGen++
@@ -233,7 +250,6 @@ func (s *openCodeSessionServer) release(running *openCodeRunningServer, keepWarm
 			s.evictIdle(running, gen)
 		})
 	}
-	s.mu.Unlock()
 }
 
 func (s *openCodeSessionServer) evictIdle(target *openCodeRunningServer, gen uint64) {

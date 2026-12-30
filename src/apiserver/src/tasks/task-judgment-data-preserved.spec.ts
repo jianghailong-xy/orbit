@@ -4367,6 +4367,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2491 adds a nullable column to feishu_chat_route and a default-false flag to feishu_thread. No row is written, and no task,
       // preserved relation, trigger, function or DONE fence is named: its session_id is only a pointer.
       '2491_feishu_make_group',
+      // 2492 adds five nullable columns with no default to managed_sandbox, and their enum: what a sandbox remembers of its
+      // preview's files. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2492_sandbox_kept_mount',
       // 2520 creates `orbit_model_token`, the session tokens of Orbit's own models, and adds the nullable
       // account.orbit_models_user_id with no default. No row is written, and no task, preserved relation, trigger,
       // function or DONE fence is named.

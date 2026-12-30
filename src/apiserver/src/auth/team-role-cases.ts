@@ -122,7 +122,6 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
     'POST /integrations/dingtalk/agent-setup',
     'POST /integrations/dingtalk/setup-sessions/:userCode/approve',
     'POST /integrations/dingtalk/setup-sessions/:userCode/deny',
-    'POST /owner-requests/:id/confirm-public-preview',
     'POST /runners/:id/worktree-reclaim',
     'POST /services/:id/visibility',
     'PUT /services/:id/secrets/:name',
@@ -214,6 +213,7 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
     // Refused to every member all the same: the free credit is a person's own (ORBIT_MODELS_CREDIT_PERSONAL_ONLY).
     'POST /orbit-models/credit',
     'POST /owner-requests/:id/apply-landing-policy',
+    'POST /owner-requests/:id/confirm-public-preview',
     'POST /owner-requests/:id/create-wiki',
     'POST /owner-requests/:id/decline',
     'POST /owner-requests/:id/done',
