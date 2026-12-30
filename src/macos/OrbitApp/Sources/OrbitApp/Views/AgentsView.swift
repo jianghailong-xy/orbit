@@ -2136,7 +2136,7 @@ struct AgentPanes: View {
                 deletingFolder = SessionFolderDeletion(folder: row.folder)
             },
             RowSwipeAction(title: SessionFolderCopy.Words(l10n).renameSwipe,
-                           systemImage: "pencil", tint: .indigo) {
+                           systemImage: "pencil.line", tint: .indigo) {
                 renamingFolder = row.folder
             },
         ]
