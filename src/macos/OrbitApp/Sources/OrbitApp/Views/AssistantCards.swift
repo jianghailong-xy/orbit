@@ -467,8 +467,8 @@ struct AssistantFeedbackCard: View {
     let page: String?
     @State private var showsSent = false
     @State private var showsAll = false
-    /// The middle of an update's first line, where its dot stands.
-    @ScaledMetric(relativeTo: .subheadline) private var firstLine: CGFloat = 8.5
+    /// The middle of an update's first line, where its dot stands: measured, as a line grows faster than a scaled metric.
+    @State private var firstLine: CGFloat = 8.5
     /// The updates that were unread when the card was drawn: their dots stay while the person reads.
     @State private var fresh: Set<String> = []
     /// The updates that stand on screen now.
@@ -502,9 +502,10 @@ struct AssistantFeedbackCard: View {
     }
 
     /// Words, and what stands at their right: under them at an accessibility size, as in `AssistantCardHead`.
-    private func row(spacing: CGFloat) -> AnyLayout {
-        typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+    private func row(spacing: CGFloat, @ViewBuilder _ content: () -> some View) -> some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
             : AnyLayout(HStackLayout(alignment: .top, spacing: spacing))
+        return layout { content() }
     }
 
     /// One line in place of a draft the conversation has a later card for.
@@ -648,6 +649,10 @@ struct AssistantFeedbackCard: View {
             .assistantCardRow()
         }
         .assistantCard()
+        .background {
+            Text(verbatim: " ").font(AssistantType.card).hidden()
+                .onGeometryChange(for: CGFloat.self) { $0.size.height / 2 } action: { firstLine = $0 }
+        }
         .onChange(of: card.updates, initial: true) { _, updates in
             fresh.formUnion(updates.filter { !$0.read }.map(\.id))
         }
