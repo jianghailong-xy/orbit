@@ -35161,6 +35161,17 @@ td > .routing-report-tier + .model-routing-flag {
   color: var(--text-1);
   font-weight: 600;
 }
+/* Under a BRANCH_HELD line: what a push anyway costs, and its button. */
+.mck-push-anyway {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: 520px;
+  margin: 2px 0 10px 20px;
+  color: var(--text-2);
+  font-size: 12px;
+}
 /* Under a GIT_IDENTITY_MISSING line: the name and email to save to that repository's .git/config. */
 .mck-identity {
   display: flex;

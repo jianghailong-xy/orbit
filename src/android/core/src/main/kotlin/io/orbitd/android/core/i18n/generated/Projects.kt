@@ -5136,6 +5136,103 @@ object Projects {
     const val landingDetailsLastLine = "projects.landingDetailsLastLine"
     const val landingDetailsFailureLines = "projects.landingDetailsFailureLines"
     const val landingDetailsCopyOutput = "projects.landingDetailsCopyOutput"
+    const val holdWorkPrivate = "projects.holdWorkPrivate"
+    const val holdWorkAnother = "projects.holdWorkAnother"
+    const val holdMinutes = "projects.holdMinutes"
+    const val holdHours = "projects.holdHours"
+    const val holdHoursMinutes = "projects.holdHoursMinutes"
+    const val holdAskTitle = "projects.holdAskTitle"
+    const val holdAskMoved = "projects.holdAskMoved"
+    const val holdAskCheck = "projects.holdAskCheck"
+    const val holdAskMoves = "projects.holdAskMoves"
+    const val holdAskMeanwhile = "projects.holdAskMeanwhile"
+    const val holdUpTo = "projects.holdUpTo"
+    const val holdUntil = "projects.holdUntil"
+    const val holdNotNow = "projects.holdNotNow"
+    const val holdHold = "projects.holdHold"
+    const val holdStart = "projects.holdStart"
+    const val holdTaken = "projects.holdTaken"
+    const val holdTakenDraining = "projects.holdTakenDraining"
+    const val holdTakenNext = "projects.holdTakenNext"
+    const val holdAskWaits = "projects.holdAskWaits"
+    const val holdHolding = "projects.holdHolding"
+    const val holdTaking = "projects.holdTaking"
+    const val holdTakingNote = "projects.holdTakingNote"
+    const val holdWaiting = "projects.holdWaiting"
+    const val holdExtend = "projects.holdExtend"
+    const val holdRelease = "projects.holdRelease"
+    const val holdReleaseTitle = "projects.holdReleaseTitle"
+    const val holdReleaseBody = "projects.holdReleaseBody"
+    const val holdExtendTitle = "projects.holdExtendTitle"
+    const val holdExtendBy = "projects.holdExtendBy"
+    const val holdExtendConfirm = "projects.holdExtendConfirm"
+    const val holdReminderTitle = "projects.holdReminderTitle"
+    const val holdReminderChecking = "projects.holdReminderChecking"
+    const val holdReminderNotDone = "projects.holdReminderNotDone"
+    const val holdReminderWaiting = "projects.holdReminderWaiting"
+    const val holdExtend30 = "projects.holdExtend30"
+    const val holdDontExtend = "projects.holdDontExtend"
+    const val holdResultLanded = "projects.holdResultLanded"
+    const val holdResultFailed = "projects.holdResultFailed"
+    const val holdResultConflict = "projects.holdResultConflict"
+    const val holdResultExpired = "projects.holdResultExpired"
+    const val holdResultNoAnswer = "projects.holdResultNoAnswer"
+    const val holdResultCancelled = "projects.holdResultCancelled"
+    const val holdResultPullRequest = "projects.holdResultPullRequest"
+    const val holdResultReleased = "projects.holdResultReleased"
+    const val holdResultSwitchedOff = "projects.holdResultSwitchedOff"
+    const val holdResultNext = "projects.holdResultNext"
+    const val holdFree = "projects.holdFree"
+    const val holdResultGoesOn = "projects.holdResultGoesOn"
+    const val holdQueueMerge = "projects.holdQueueMerge"
+    const val holdHeldUntil = "projects.holdHeldUntil"
+    const val holdHeldFor = "projects.holdHeldFor"
+    const val holdDraining = "projects.holdDraining"
+    const val holdMergeNow = "projects.holdMergeNow"
+    const val holdQueued = "projects.holdQueued"
+    const val holdQueuedCommit = "projects.holdQueuedCommit"
+    const val holdQueuedNoCommit = "projects.holdQueuedNoCommit"
+    const val holdNewer = "projects.holdNewer"
+    const val holdInclude = "projects.holdInclude"
+    const val holdCancelQueued = "projects.holdCancelQueued"
+    const val holdSkipped = "projects.holdSkipped"
+    const val holdRecheck = "projects.holdRecheck"
+    const val holdSkipOffline = "projects.holdSkipOffline"
+    const val holdSkipNotClaimed = "projects.holdSkipNotClaimed"
+    const val holdSkipTurn = "projects.holdSkipTurn"
+    const val holdSkipBusy = "projects.holdSkipBusy"
+    const val holdTagHeld = "projects.holdTagHeld"
+    const val holdTagTaking = "projects.holdTagTaking"
+    const val holdTagEnded = "projects.holdTagEnded"
+    const val holdKindSession = "projects.holdKindSession"
+    const val holdKindLanding = "projects.holdKindLanding"
+    const val holdKindPullRequest = "projects.holdKindPullRequest"
+    const val holdKindPromotion = "projects.holdKindPromotion"
+    const val holdItemQueued = "projects.holdItemQueued"
+    const val holdItemChecking = "projects.holdItemChecking"
+    const val holdItemRunning = "projects.holdItemRunning"
+    const val holdItemSkipped = "projects.holdItemSkipped"
+    const val holdHeldSince = "projects.holdHeldSince"
+    const val holdLineEmpty = "projects.holdLineEmpty"
+    const val holdLineFailed = "projects.holdLineFailed"
+    const val holdMergeThisFirst = "projects.holdMergeThisFirst"
+    const val holdOpenSession = "projects.holdOpenSession"
+    const val holdItemActions = "projects.holdItemActions"
+    const val holdFirstTitle = "projects.holdFirstTitle"
+    const val holdFirstCost = "projects.holdFirstCost"
+    const val holdFirstCostUnknown = "projects.holdFirstCostUnknown"
+    const val holdFirstEnds = "projects.holdFirstEnds"
+    const val holdFirstShort = "projects.holdFirstShort"
+    const val holdFirstMerge = "projects.holdFirstMerge"
+    const val holdFirstMergeExtend = "projects.holdFirstMergeExtend"
+    const val holdFirstGoingIn = "projects.holdFirstGoingIn"
+    const val holdFirstMerged = "projects.holdFirstMerged"
+    const val holdFirstWaits = "projects.holdFirstWaits"
+    const val holdFirstRefused = "projects.holdFirstRefused"
+    const val holdFirstExtended = "projects.holdFirstExtended"
+    const val holdFirstStillQueued = "projects.holdFirstStillQueued"
+    const val holdPushAnyway = "projects.holdPushAnyway"
+    const val holdPushCost = "projects.holdPushCost"
 }
 
 private fun putProjectsEn0(m: MutableMap<String, List<Node>>) {
@@ -10424,9 +10521,109 @@ private fun putProjectsEn51(m: MutableMap<String, List<Node>>) {
     m["projects.landingDetailsLastLine"] = listOf(Node.Text("Live · last line "), Node.Arg("span"), Node.Text(" ago"))
     m["projects.landingDetailsFailureLines"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" failure line")), "other" to listOf(Node.Arg("count"), Node.Text(" failure lines")))))
     m["projects.landingDetailsCopyOutput"] = listOf(Node.Text("Copy output"))
+    m["projects.holdWorkPrivate"] = listOf(Node.Text("Another member's work"))
+    m["projects.holdWorkAnother"] = listOf(Node.Text("Another landing"))
+    m["projects.holdMinutes"] = listOf(Node.Arg("minutes"), Node.Text(" min"))
+    m["projects.holdHours"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" hour")), "other" to listOf(Node.Arg("count"), Node.Text(" hours")))))
+    m["projects.holdHoursMinutes"] = listOf(Node.Arg("hours"), Node.Text(" h "), Node.Arg("minutes"), Node.Text(" min"))
+    m["projects.holdAskTitle"] = listOf(Node.Text("Hold "), Node.Arg("branch"), Node.Text(" for "), Node.Arg("work"), Node.Text("?"))
+    m["projects.holdAskMoved"] = listOf(Node.Arg("branch"), Node.Text(" moved during its last "), Node.Plural("count", mapOf("one" to listOf(Node.Text("check, so it")), "other" to listOf(Node.Arg("count"), Node.Text(" checks, so they")))), Node.Text(" had to start over."))
+    m["projects.holdAskCheck"] = listOf(Node.Text("One check takes about "), Node.Arg("minutes"), Node.Text(" min."))
+    m["projects.holdAskMoves"] = listOf(Node.Arg("branch"), Node.Text(" has moved "), Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" time")), "other" to listOf(Node.Arg("count"), Node.Text(" times")))), Node.Text(" in the last 24 hours."))
+    m["projects.holdAskMeanwhile"] = listOf(Node.Text("While it's held, other merges into "), Node.Arg("branch"), Node.Text(" wait in line and run automatically afterwards. Work on branches goes on."))
+    m["projects.holdUpTo"] = listOf(Node.Text("Up to"))
+    m["projects.holdUntil"] = listOf(Node.Text("until "), Node.Arg("time"))
+    m["projects.holdNotNow"] = listOf(Node.Text("Not now"))
+    m["projects.holdHold"] = listOf(Node.Text("Hold "), Node.Arg("branch"))
+    m["projects.holdStart"] = listOf(Node.Text("Hold "), Node.Arg("branch"), Node.Text("…"))
+    m["projects.holdTaken"] = listOf(Node.Arg("branch"), Node.Text(" is already held for "), Node.Arg("work"), Node.Text("."))
+    m["projects.holdTakenDraining"] = listOf(Node.Arg("branch"), Node.Text(" was held for "), Node.Arg("work"), Node.Text(". The merges that waited for it are going in now."))
+    m["projects.holdTakenNext"] = listOf(Node.Text("This request can be answered once "), Node.Arg("branch"), Node.Text(" is free."))
+    m["projects.holdAskWaits"] = listOf(Node.Text("Waiting for an admin of the team to answer."))
+    m["projects.holdHolding"] = listOf(Node.Text("Holding "), Node.Arg("branch"))
+    m["projects.holdTaking"] = listOf(Node.Text("Taking "), Node.Arg("branch"))
+    m["projects.holdTakingNote"] = listOf(Node.Text("once the merges under way finish"))
+    m["projects.holdWaiting"] = listOf(Node.Plural("count", mapOf("=0" to listOf(Node.Text("None waiting")), "one" to listOf(Node.Arg("count"), Node.Text(" waiting")), "other" to listOf(Node.Arg("count"), Node.Text(" waiting")))))
+    m["projects.holdExtend"] = listOf(Node.Text("Extend…"))
+    m["projects.holdRelease"] = listOf(Node.Text("Release "), Node.Arg("branch"))
+    m["projects.holdReleaseTitle"] = listOf(Node.Text("Release "), Node.Arg("branch"), Node.Text("?"))
+    m["projects.holdReleaseBody"] = listOf(Node.Text("The merges in line go in next. This landing goes on without the hold, so it may have to check again."))
+    m["projects.holdExtendTitle"] = listOf(Node.Text("Extend the hold on "), Node.Arg("branch"))
+    m["projects.holdExtendBy"] = listOf(Node.Text("Add"))
+    m["projects.holdExtendConfirm"] = listOf(Node.Text("Extend"))
+    m["projects.holdReminderTitle"] = listOf(Node.Arg("branch"), Node.Text(" is held for "), Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" more minute")), "other" to listOf(Node.Arg("count"), Node.Text(" more minutes")))))
+    m["projects.holdReminderChecking"] = listOf(Node.Arg("work"), Node.Text(" is still checking."))
+    m["projects.holdReminderNotDone"] = listOf(Node.Arg("work"), Node.Text(" has not finished."))
+    m["projects.holdReminderWaiting"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" merge is waiting.")), "other" to listOf(Node.Arg("count"), Node.Text(" merges are waiting.")))))
+    m["projects.holdExtend30"] = listOf(Node.Text("Extend 30 min"))
+    m["projects.holdDontExtend"] = listOf(Node.Text("Don't extend"))
+    m["projects.holdResultLanded"] = listOf(Node.Arg("work"), Node.Text(" landed"))
+    m["projects.holdResultFailed"] = listOf(Node.Arg("work"), Node.Text(" didn't pass its checks"))
+    m["projects.holdResultConflict"] = listOf(Node.Arg("work"), Node.Text(" conflicts with "), Node.Arg("branch"))
+    m["projects.holdResultExpired"] = listOf(Node.Arg("work"), Node.Text(" reached the end of its hold"))
+    m["projects.holdResultNoAnswer"] = listOf(Node.Arg("work"), Node.Text(" waited 15 minutes for approval"))
+    m["projects.holdResultCancelled"] = listOf(Node.Arg("work"), Node.Text(" was stopped"))
+    m["projects.holdResultPullRequest"] = listOf(Node.Arg("work"), Node.Text(" went on as a pull request"))
+    m["projects.holdResultReleased"] = listOf(Node.Arg("work"), Node.Text(" gave "), Node.Arg("branch"), Node.Text(" back early"))
+    m["projects.holdResultSwitchedOff"] = listOf(Node.Text("Holds were switched off for this repository"))
+    m["projects.holdResultNext"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" queued merge is next.")), "other" to listOf(Node.Arg("count"), Node.Text(" queued merges are next, one at a time.")))))
+    m["projects.holdFree"] = listOf(Node.Arg("branch"), Node.Text(" is no longer held."))
+    m["projects.holdResultGoesOn"] = listOf(Node.Text("The landing goes on without it."))
+    m["projects.holdQueueMerge"] = listOf(Node.Text("Queue merge to "), Node.Arg("branch"))
+    m["projects.holdHeldUntil"] = listOf(Node.Arg("branch"), Node.Text(" is held for "), Node.Arg("work"), Node.Text(" until "), Node.Arg("time"), Node.Text(", unless extended."))
+    m["projects.holdHeldFor"] = listOf(Node.Arg("branch"), Node.Text(" is held for "), Node.Arg("work"), Node.Text("."))
+    m["projects.holdDraining"] = listOf(Node.Arg("branch"), Node.Text(" is no longer held. The merges in line go in one at a time."))
+    m["projects.holdMergeNow"] = listOf(Node.Text("Merge now instead…"))
+    m["projects.holdQueued"] = listOf(Node.Text("Merge queued · #"), Node.Arg("position"))
+    m["projects.holdQueuedCommit"] = listOf(Node.Text("Merges "), Node.Tag(0, listOf(Node.Arg("sha"))), Node.Text(" automatically when its turn comes."))
+    m["projects.holdQueuedNoCommit"] = listOf(Node.Text("Merges automatically when its turn comes."))
+    m["projects.holdNewer"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" newer commit")), "other" to listOf(Node.Arg("count"), Node.Text(" newer commits")))), Node.Text(" not included"))
+    m["projects.holdInclude"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Include it")), "other" to listOf(Node.Text("Include them")))))
+    m["projects.holdCancelQueued"] = listOf(Node.Text("Cancel queued merge"))
+    m["projects.holdSkipped"] = listOf(Node.Text("Its turn came, but "), Node.Arg("reason"), Node.Text(". It keeps its place and is tried again."))
+    m["projects.holdRecheck"] = listOf(Node.Text("If "), Node.Arg("branch"), Node.Text(" moves before its turn, it has to be checked again."))
+    m["projects.holdSkipOffline"] = listOf(Node.Text("its machine is offline"))
+    m["projects.holdSkipNotClaimed"] = listOf(Node.Text("no machine picked it up"))
+    m["projects.holdSkipTurn"] = listOf(Node.Text("a turn was running in the session"))
+    m["projects.holdSkipBusy"] = listOf(Node.Text("another merge or commit was under way"))
+    m["projects.holdTagHeld"] = listOf(Node.Text("Held"))
+    m["projects.holdTagTaking"] = listOf(Node.Text("Taking"))
+    m["projects.holdTagEnded"] = listOf(Node.Text("No longer held"))
 }
 
-internal val projectsEn: Map<String, List<Node>> = buildMap(5132) {
+private fun putProjectsEn52(m: MutableMap<String, List<Node>>) {
+    m["projects.holdKindSession"] = listOf(Node.Text("Session merge"))
+    m["projects.holdKindLanding"] = listOf(Node.Text("Project landing"))
+    m["projects.holdKindPullRequest"] = listOf(Node.Text("Pull request"))
+    m["projects.holdKindPromotion"] = listOf(Node.Text("Promotion"))
+    m["projects.holdItemQueued"] = listOf(Node.Text("queued "), Node.Arg("time"))
+    m["projects.holdItemChecking"] = listOf(Node.Text("checking since "), Node.Arg("time"))
+    m["projects.holdItemRunning"] = listOf(Node.Text("going in now"))
+    m["projects.holdItemSkipped"] = listOf(Node.Text("skipped: "), Node.Arg("reason"))
+    m["projects.holdHeldSince"] = listOf(Node.Text("Held since "), Node.Arg("time"))
+    m["projects.holdLineEmpty"] = listOf(Node.Text("Nothing is waiting for "), Node.Arg("branch"), Node.Text("."))
+    m["projects.holdLineFailed"] = listOf(Node.Text("Couldn't load the line"))
+    m["projects.holdMergeThisFirst"] = listOf(Node.Text("Merge this first…"))
+    m["projects.holdOpenSession"] = listOf(Node.Text("Open session"))
+    m["projects.holdItemActions"] = listOf(Node.Text("Actions for "), Node.Arg("work"))
+    m["projects.holdFirstTitle"] = listOf(Node.Text("Merge this before "), Node.Arg("work"), Node.Text("?"))
+    m["projects.holdFirstCost"] = listOf(Node.Arg("branch"), Node.Text(" will change, so "), Node.Arg("work"), Node.Text(" may have to check again (about "), Node.Arg("minutes"), Node.Text(" min)."))
+    m["projects.holdFirstCostUnknown"] = listOf(Node.Arg("branch"), Node.Text(" will change, so "), Node.Arg("work"), Node.Text(" may have to check again."))
+    m["projects.holdFirstEnds"] = listOf(Node.Text("The hold ends at "), Node.Arg("time"), Node.Text("."))
+    m["projects.holdFirstShort"] = listOf(Node.Text("The time left is not enough for another check. Extending adds "), Node.Arg("minutes"), Node.Text(" min, until "), Node.Arg("time"), Node.Text("."))
+    m["projects.holdFirstMerge"] = listOf(Node.Text("Merge first"))
+    m["projects.holdFirstMergeExtend"] = listOf(Node.Text("Merge first and extend"))
+    m["projects.holdFirstGoingIn"] = listOf(Node.Text("It is going into "), Node.Arg("branch"), Node.Text(" now."))
+    m["projects.holdFirstMerged"] = listOf(Node.Text("It merged into "), Node.Arg("branch"), Node.Text("."))
+    m["projects.holdFirstWaits"] = listOf(Node.Text("It couldn't go in now: "), Node.Arg("reason"), Node.Text(". It keeps its place in line."))
+    m["projects.holdFirstRefused"] = listOf(Node.Text("It was refused and left the line."))
+    m["projects.holdFirstExtended"] = listOf(Node.Text("The hold now ends at "), Node.Arg("time"), Node.Text("."))
+    m["projects.holdFirstStillQueued"] = listOf(Node.Text("The merge is queued and keeps its place in line."))
+    m["projects.holdPushAnyway"] = listOf(Node.Text("Push anyway"))
+    m["projects.holdPushCost"] = listOf(Node.Text("A push moves "), Node.Arg("branch"), Node.Text(", so "), Node.Arg("work"), Node.Text(" may have to start its checks over."))
+}
+
+internal val projectsEn: Map<String, List<Node>> = buildMap(5229) {
     putProjectsEn0(this)
     putProjectsEn1(this)
     putProjectsEn2(this)
@@ -10479,6 +10676,7 @@ internal val projectsEn: Map<String, List<Node>> = buildMap(5132) {
     putProjectsEn49(this)
     putProjectsEn50(this)
     putProjectsEn51(this)
+    putProjectsEn52(this)
 }
 
 private fun putProjectsZhHans0(m: MutableMap<String, List<Node>>) {
@@ -15767,9 +15965,109 @@ private fun putProjectsZhHans51(m: MutableMap<String, List<Node>>) {
     m["projects.landingDetailsLastLine"] = listOf(Node.Text("实时 · 最后一行在 "), Node.Arg("span"), Node.Text("前"))
     m["projects.landingDetailsFailureLines"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 行失败信息")), "other" to listOf(Node.Arg("count"), Node.Text(" 行失败信息")))))
     m["projects.landingDetailsCopyOutput"] = listOf(Node.Text("复制输出"))
+    m["projects.holdWorkPrivate"] = listOf(Node.Text("另一位成员的工作"))
+    m["projects.holdWorkAnother"] = listOf(Node.Text("另一次落地"))
+    m["projects.holdMinutes"] = listOf(Node.Arg("minutes"), Node.Text(" 分钟"))
+    m["projects.holdHours"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 小时")), "other" to listOf(Node.Arg("count"), Node.Text(" 小时")))))
+    m["projects.holdHoursMinutes"] = listOf(Node.Arg("hours"), Node.Text(" 小时 "), Node.Arg("minutes"), Node.Text(" 分钟"))
+    m["projects.holdAskTitle"] = listOf(Node.Text("为"), Node.Arg("work"), Node.Text("占用 "), Node.Arg("branch"), Node.Text("？"))
+    m["projects.holdAskMoved"] = listOf(Node.Arg("branch"), Node.Text(" 在它最近"), Node.Plural("count", mapOf("one" to listOf(Node.Text("一次检查")), "other" to listOf(Node.Text(" "), Node.Arg("count"), Node.Text(" 次检查")))), Node.Text("期间移动过，检查只能重来。"))
+    m["projects.holdAskCheck"] = listOf(Node.Text("一次检查约需 "), Node.Arg("minutes"), Node.Text(" 分钟。"))
+    m["projects.holdAskMoves"] = listOf(Node.Text("过去 24 小时内 "), Node.Arg("branch"), Node.Text(" 移动了 "), Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 次")), "other" to listOf(Node.Arg("count"), Node.Text(" 次")))), Node.Text("。"))
+    m["projects.holdAskMeanwhile"] = listOf(Node.Text("占用期间，其他合并到 "), Node.Arg("branch"), Node.Text(" 的操作会排队，之后自动执行。分支上的工作照常进行。"))
+    m["projects.holdUpTo"] = listOf(Node.Text("最长"))
+    m["projects.holdUntil"] = listOf(Node.Text("到 "), Node.Arg("time"), Node.Text(" 为止"))
+    m["projects.holdNotNow"] = listOf(Node.Text("暂不"))
+    m["projects.holdHold"] = listOf(Node.Text("占用 "), Node.Arg("branch"))
+    m["projects.holdStart"] = listOf(Node.Text("占用 "), Node.Arg("branch"), Node.Text("…"))
+    m["projects.holdTaken"] = listOf(Node.Arg("branch"), Node.Text(" 已由"), Node.Arg("work"), Node.Text("占用。"))
+    m["projects.holdTakenDraining"] = listOf(Node.Arg("branch"), Node.Text(" 之前由"), Node.Arg("work"), Node.Text("占用，排队等它的合并正在进入。"))
+    m["projects.holdTakenNext"] = listOf(Node.Arg("branch"), Node.Text(" 空闲后即可答复这个请求。"))
+    m["projects.holdAskWaits"] = listOf(Node.Text("正在等待团队管理员答复。"))
+    m["projects.holdHolding"] = listOf(Node.Text("正在占用 "), Node.Arg("branch"))
+    m["projects.holdTaking"] = listOf(Node.Text("即将占用 "), Node.Arg("branch"))
+    m["projects.holdTakingNote"] = listOf(Node.Text("等进行中的合并完成"))
+    m["projects.holdWaiting"] = listOf(Node.Plural("count", mapOf("=0" to listOf(Node.Text("无人等待")), "one" to listOf(Node.Arg("count"), Node.Text(" 个在等待")), "other" to listOf(Node.Arg("count"), Node.Text(" 个在等待")))))
+    m["projects.holdExtend"] = listOf(Node.Text("延长…"))
+    m["projects.holdRelease"] = listOf(Node.Text("放开 "), Node.Arg("branch"))
+    m["projects.holdReleaseTitle"] = listOf(Node.Text("放开 "), Node.Arg("branch"), Node.Text("？"))
+    m["projects.holdReleaseBody"] = listOf(Node.Text("排队的合并会接着进入。这次落地会在没有占用的情况下继续，可能需要重新检查。"))
+    m["projects.holdExtendTitle"] = listOf(Node.Text("延长对 "), Node.Arg("branch"), Node.Text(" 的占用"))
+    m["projects.holdExtendBy"] = listOf(Node.Text("增加"))
+    m["projects.holdExtendConfirm"] = listOf(Node.Text("延长"))
+    m["projects.holdReminderTitle"] = listOf(Node.Arg("branch"), Node.Text(" 还会被占用 "), Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 分钟")), "other" to listOf(Node.Arg("count"), Node.Text(" 分钟")))))
+    m["projects.holdReminderChecking"] = listOf(Node.Arg("work"), Node.Text("仍在检查。"))
+    m["projects.holdReminderNotDone"] = listOf(Node.Arg("work"), Node.Text("尚未完成。"))
+    m["projects.holdReminderWaiting"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("有 "), Node.Arg("count"), Node.Text(" 个合并在等待。")), "other" to listOf(Node.Text("有 "), Node.Arg("count"), Node.Text(" 个合并在等待。")))))
+    m["projects.holdExtend30"] = listOf(Node.Text("延长 30 分钟"))
+    m["projects.holdDontExtend"] = listOf(Node.Text("不延长"))
+    m["projects.holdResultLanded"] = listOf(Node.Arg("work"), Node.Text("已落地"))
+    m["projects.holdResultFailed"] = listOf(Node.Arg("work"), Node.Text("未通过检查"))
+    m["projects.holdResultConflict"] = listOf(Node.Arg("work"), Node.Text("与 "), Node.Arg("branch"), Node.Text(" 冲突"))
+    m["projects.holdResultExpired"] = listOf(Node.Arg("work"), Node.Text("的占用已到期"))
+    m["projects.holdResultNoAnswer"] = listOf(Node.Arg("work"), Node.Text("等待批准已满 15 分钟"))
+    m["projects.holdResultCancelled"] = listOf(Node.Arg("work"), Node.Text("已停止"))
+    m["projects.holdResultPullRequest"] = listOf(Node.Arg("work"), Node.Text("已转为拉取请求继续"))
+    m["projects.holdResultReleased"] = listOf(Node.Arg("work"), Node.Text("提前放开了 "), Node.Arg("branch"))
+    m["projects.holdResultSwitchedOff"] = listOf(Node.Text("此仓库的占用功能已关闭"))
+    m["projects.holdResultNext"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("接下来是 "), Node.Arg("count"), Node.Text(" 个排队的合并，一次一个。")), "other" to listOf(Node.Text("接下来是 "), Node.Arg("count"), Node.Text(" 个排队的合并，一次一个。")))))
+    m["projects.holdFree"] = listOf(Node.Arg("branch"), Node.Text(" 不再被占用。"))
+    m["projects.holdResultGoesOn"] = listOf(Node.Text("这次落地会在没有占用的情况下继续。"))
+    m["projects.holdQueueMerge"] = listOf(Node.Text("排队合并到 "), Node.Arg("branch"))
+    m["projects.holdHeldUntil"] = listOf(Node.Arg("branch"), Node.Text(" 正由"), Node.Arg("work"), Node.Text("占用，到 "), Node.Arg("time"), Node.Text(" 为止，除非延长。"))
+    m["projects.holdHeldFor"] = listOf(Node.Arg("branch"), Node.Text(" 正由"), Node.Arg("work"), Node.Text("占用。"))
+    m["projects.holdDraining"] = listOf(Node.Arg("branch"), Node.Text(" 不再被占用。排队的合并会逐个进入。"))
+    m["projects.holdMergeNow"] = listOf(Node.Text("改为立即合并…"))
+    m["projects.holdQueued"] = listOf(Node.Text("合并已排队 · #"), Node.Arg("position"))
+    m["projects.holdQueuedCommit"] = listOf(Node.Text("轮到时自动合并 "), Node.Tag(0, listOf(Node.Arg("sha"))), Node.Text("。"))
+    m["projects.holdQueuedNoCommit"] = listOf(Node.Text("轮到时自动合并。"))
+    m["projects.holdNewer"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个较新的提交")), "other" to listOf(Node.Arg("count"), Node.Text(" 个较新的提交")))), Node.Text("未包含"))
+    m["projects.holdInclude"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("包含它们")), "other" to listOf(Node.Text("包含它们")))))
+    m["projects.holdCancelQueued"] = listOf(Node.Text("取消排队的合并"))
+    m["projects.holdSkipped"] = listOf(Node.Text("轮到它时，"), Node.Arg("reason"), Node.Text("。它保留原来的位置，之后会再试。"))
+    m["projects.holdRecheck"] = listOf(Node.Text("如果 "), Node.Arg("branch"), Node.Text(" 在轮到它之前移动，就需要重新检查。"))
+    m["projects.holdSkipOffline"] = listOf(Node.Text("它的机器离线"))
+    m["projects.holdSkipNotClaimed"] = listOf(Node.Text("没有机器接手"))
+    m["projects.holdSkipTurn"] = listOf(Node.Text("会话中有一轮正在运行"))
+    m["projects.holdSkipBusy"] = listOf(Node.Text("另一个合并或提交正在进行"))
+    m["projects.holdTagHeld"] = listOf(Node.Text("占用中"))
+    m["projects.holdTagTaking"] = listOf(Node.Text("即将占用"))
+    m["projects.holdTagEnded"] = listOf(Node.Text("不再占用"))
 }
 
-internal val projectsZhHans: Map<String, List<Node>> = buildMap(5132) {
+private fun putProjectsZhHans52(m: MutableMap<String, List<Node>>) {
+    m["projects.holdKindSession"] = listOf(Node.Text("会话合并"))
+    m["projects.holdKindLanding"] = listOf(Node.Text("项目落地"))
+    m["projects.holdKindPullRequest"] = listOf(Node.Text("拉取请求"))
+    m["projects.holdKindPromotion"] = listOf(Node.Text("晋升"))
+    m["projects.holdItemQueued"] = listOf(Node.Arg("time"), Node.Text(" 开始排队"))
+    m["projects.holdItemChecking"] = listOf(Node.Arg("time"), Node.Text(" 开始检查"))
+    m["projects.holdItemRunning"] = listOf(Node.Text("正在进入"))
+    m["projects.holdItemSkipped"] = listOf(Node.Text("已跳过："), Node.Arg("reason"))
+    m["projects.holdHeldSince"] = listOf(Node.Arg("time"), Node.Text(" 开始占用"))
+    m["projects.holdLineEmpty"] = listOf(Node.Text("没有合并在等待 "), Node.Arg("branch"), Node.Text("。"))
+    m["projects.holdLineFailed"] = listOf(Node.Text("无法加载队列"))
+    m["projects.holdMergeThisFirst"] = listOf(Node.Text("先合并这个…"))
+    m["projects.holdOpenSession"] = listOf(Node.Text("打开会话"))
+    m["projects.holdItemActions"] = listOf(Node.Arg("work"), Node.Text("的操作"))
+    m["projects.holdFirstTitle"] = listOf(Node.Text("在"), Node.Arg("work"), Node.Text("之前合并这个？"))
+    m["projects.holdFirstCost"] = listOf(Node.Arg("branch"), Node.Text(" 会变化，"), Node.Arg("work"), Node.Text("可能需要重新检查（约 "), Node.Arg("minutes"), Node.Text(" 分钟）。"))
+    m["projects.holdFirstCostUnknown"] = listOf(Node.Arg("branch"), Node.Text(" 会变化，"), Node.Arg("work"), Node.Text("可能需要重新检查。"))
+    m["projects.holdFirstEnds"] = listOf(Node.Text("占用到 "), Node.Arg("time"), Node.Text(" 结束。"))
+    m["projects.holdFirstShort"] = listOf(Node.Text("剩余时间不够再检查一次。延长会增加 "), Node.Arg("minutes"), Node.Text(" 分钟，到 "), Node.Arg("time"), Node.Text(" 为止。"))
+    m["projects.holdFirstMerge"] = listOf(Node.Text("先合并"))
+    m["projects.holdFirstMergeExtend"] = listOf(Node.Text("先合并并延长"))
+    m["projects.holdFirstGoingIn"] = listOf(Node.Text("它正在进入 "), Node.Arg("branch"), Node.Text("。"))
+    m["projects.holdFirstMerged"] = listOf(Node.Text("它已合并到 "), Node.Arg("branch"), Node.Text("。"))
+    m["projects.holdFirstWaits"] = listOf(Node.Text("现在无法进入："), Node.Arg("reason"), Node.Text("。它在队列中保留原来的位置。"))
+    m["projects.holdFirstRefused"] = listOf(Node.Text("它被拒绝并离开了队列。"))
+    m["projects.holdFirstExtended"] = listOf(Node.Text("占用现在到 "), Node.Arg("time"), Node.Text(" 结束。"))
+    m["projects.holdFirstStillQueued"] = listOf(Node.Text("合并已排队，并保留在队列中的位置。"))
+    m["projects.holdPushAnyway"] = listOf(Node.Text("仍然推送"))
+    m["projects.holdPushCost"] = listOf(Node.Text("推送会移动 "), Node.Arg("branch"), Node.Text("，"), Node.Arg("work"), Node.Text("的检查可能要重来。"))
+}
+
+internal val projectsZhHans: Map<String, List<Node>> = buildMap(5229) {
     putProjectsZhHans0(this)
     putProjectsZhHans1(this)
     putProjectsZhHans2(this)
@@ -15822,4 +16120,5 @@ internal val projectsZhHans: Map<String, List<Node>> = buildMap(5132) {
     putProjectsZhHans49(this)
     putProjectsZhHans50(this)
     putProjectsZhHans51(this)
+    putProjectsZhHans52(this)
 }
