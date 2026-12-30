@@ -1,0 +1,60 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>Session panel: sandbox CPU and memory on the native clients</title>
+<style>
+.n { position: relative; overflow: hidden; border-radius: 12px; box-sizing: border-box; text-align: left; font-feature-settings: "tnum" 0; }
+.n * { box-sizing: border-box; }
+.n svg { display: block; flex: none; }
+.n .row { display: flex; align-items: baseline; gap: 8px; }
+.n .grow { flex: 1; min-width: 0; }
+.n .u { text-decoration: underline; text-underline-offset: 2px; }
+.n .el { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* colours */
+.ios.light { --bg:#fff; --page:#f2f2f7; --card:#fff; --band:#f8f8f9; --line:#e4e4e8; --t1:#000; --t2:#7c7c81; --t3:#b4b4b9; --link:#3a6cf4; --bar:#3a6cf4; --live:#34a042; --red:#ff3b30; --btn:#e9e9ed; --strip:#f4f4f6; --alert:#f4f4f6; --abtn:#d9d9dd; --errbg:#fdeaea; --user:#e8f0ff; }
+.ios.dark  { --bg:#000; --page:#000; --card:#1c1c1e; --band:#131315; --line:#2e2e31; --t1:#fff; --t2:#98989e; --t3:#5c5c61; --link:#4a78f7; --bar:#4a78f7; --live:#5fce62; --red:#ff5a50; --btn:#38383b; --strip:#27272a; --alert:#2a2a2d; --abtn:#48484c; --errbg:#331413; --user:#1c3154; }
+.mac.light { --bg:#fff; --page:#fff; --card:#fff; --band:#fafafb; --line:#e3e4e8; --t1:#1f2329; --t2:#6b7079; --t3:#a6aab1; --link:#0a7aff; --bar:#3370ff; --live:#2ea121; --red:#e0352b; --btn:#fff; --strip:#f7f8fa; --alert:#f1f1f2; --abtn:#dcdcde; --errbg:#fdeaea; --user:#eaf1ff; }
+.mac.dark  { --bg:#1e1e20; --page:#1e1e20; --card:#1e1e20; --band:#28282b; --line:#3a3b3f; --t1:#e8e9eb; --t2:#9a9ca3; --t3:#686a70; --link:#3b95ff; --bar:#5b8def; --live:#4cb650; --red:#ff6057; --btn:#28282b; --strip:#161618; --alert:#323235; --abtn:#525256; --errbg:#3a1715; --user:#23385c; }
+.and.light { --bg:#fdfcff; --page:#fdfcff; --card:#eff0f4; --band:#f3f3f5; --line:#d9dade; --t1:#1a1c1f; --t2:#5b5e66; --t3:#a8abb2; --link:#0061b5; --bar:#0061b5; --live:#1b7a3f; --red:#b3261e; --btn:transparent; --strip:#f8f8fb; --alert:#ece6f0; --abtn:transparent; --errbg:#f6e3e2; --user:#e1effa; }
+.and.dark  { --bg:#000; --page:#000; --card:#2a2b2f; --band:#0b0b0c; --line:#3c3d42; --t1:#e4e4e8; --t2:#bcbec6; --t3:#74777f; --link:#8ec5ff; --bar:#8ec5ff; --live:#81d997; --red:#ffb4ab; --btn:transparent; --strip:#131416; --alert:#2b2930; --abtn:transparent; --errbg:#381413; --user:#1d3f5e; }
+.n { color: var(--t1); background: var(--bg); }
+.ios { width: 312px; font: 13px/1.35 Inter, "Noto Sans SC", sans-serif; letter-spacing: -.1px; }
+.and { width: 312px; font: 13px/1.38 Roboto, sans-serif; }
+.mac { width: 646px; font: 13px/1.38 Inter, sans-serif; letter-spacing: -.1px; }
+/* the session strip */
+.n .st { padding: 10px; }
+.n .band { background: var(--band); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; font-size: 11px; }
+.n .band + .band { margin-top: 10px; }
+.n .bh { display: flex; align-items: center; gap: 8px; padding: 0 10px; min-height: 30px; }
+.n .bh b { font-weight: 600; font-size: 12px; }
+.n .bh .cnt { color: var(--t2); white-space: nowrap; }
+.n .br { padding: 6px 10px; border-top: 1px solid var(--line); }
+.n .br .hd { display: flex; align-items: baseline; gap: 8px; }
+.n .br .nm { flex: 1; min-width: 0; font-weight: 600; font-size: 12px; }
+.n .br .sub { color: var(--t2); margin-top: 2px; }
+.n .br.gone .nm { color: var(--t2); }
+.n .lk { color: var(--link); white-space: nowrap; }
+.n .s2 { color: var(--t2); white-space: nowrap; }
+.and .br { padding: 6px 12px; } .and .br .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.and .br.act { padding-top: 14px; } .and .br.act .sub { margin-top: 12px; } .and .br.act .lk { padding: 0 8px; }
+.mac .band { font-size: 12px; } .mac .bh b, .mac .br .nm { font-size: 12.5px; }
+body{margin:0;padding:32px 36px;background:#eceef2;font:14px/1.5 Inter,"Noto Sans SC",sans-serif;color:#1f2329;width:1080px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:28px 0 10px}p{margin:0 0 6px;color:#555b66}
+.g{display:flex;gap:28px;align-items:flex-start}.lab{font-weight:600;font-size:13px;margin:0 0 6px}.n{font-family:Inter,"Noto Sans SC",sans-serif!important}
+.one .sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.new{background:#fff1b8;color:#5c4400;border-radius:3px}.dark .new{background:#5a4a12;color:#ffe9a3}
+.sub b{font-weight:600;color:var(--t1)}
+</style>
+<h1>会话面板 · 沙盒行显示 CPU 和内存</h1>
+<p>黄底是新增内容，只为标注，成品没有底色。位置在镜像之后、磁盘之前，与已改好的 Web 一致。</p>
+<h2>iOS</h2><div class="g" id="ios"></div>
+<h2>Android</h2><div class="g" id="and"></div>
+<h2>macOS</h2><div class="g" id="mac"></div>
+<script>
+const rows=[
+ {n:'Test a workspace folder that holds several git repositories',s:'启动中',o:'Linux',m:'orbit-sandbox',z:'2 核 · 8 GB 内存',r:'32 GB 磁盘'},
+ {n:'Run the apiserver pg specs',s:'运行中',a:'停止',o:'Linux',m:'orbit-sandbox',z:'4 核 · 16 GB 内存',r:'1.2 GB / 20 GB · 开始于 14:05 · 剩余 1 小时 50 分钟'},
+ {n:'Build OrbitKit on macOS 26',s:'运行中',a:'停止',o:'macOS',m:'macos26-dev',z:'4 核 · 6 GB 内存',r:'剩余 1 小时 15 分钟'}];
+const row=(r,add)=>`<div class="br${r.a?' act':''}"><div class="hd"><span class="nm">${r.n}</span><span class="s2">${r.s}</span>${r.a?`<span class="lk">${r.a}</span>`:''}</div><div class="sub"><b>${r.o}</b> · ${r.m} · ${add?`<span class="new">${r.z}</span> · `:''}${r.r}</div></div>`;
+const f=(p,t,add,one)=>`<div class="n ${p} ${t}${one?' one':''}"><div class="st"><div class="band"><div class="bh"><b>沙盒</b><span class="grow cnt">3 个运行中</span></div>${rows.map(r=>row(r,add)).join('')}</div></div></div>`;
+const put=(id,l)=>document.getElementById(id).innerHTML=l.map(([a,b])=>`<div><div class="lab">${a}</div>${b}</div>`).join('');
+put('ios',[['现在',f('ios','light',0)],['改后',f('ios','light',1)],['改后 · 深色',f('ios','dark',1)]]);
+put('and',[['现在（只留一行）',f('and','light',0,1)],['改后 A：仍留一行，剩余时间被截掉',f('and','light',1,1)],['改后 B：最多两行（推荐）',f('and','light',1)]]);
+put('mac',[['改后',f('mac','light',1)]]);
+</script></html>

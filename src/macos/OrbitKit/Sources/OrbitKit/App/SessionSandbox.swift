@@ -18,13 +18,15 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
     public var queuedAt: String?
     /// When its latest run started; nil until it has run, or from an older apiserver.
     public var runStartedAt: String?
+    public var cpuMillis, memoryMiB: Int?
 
     public init(id: String, state: String, kind: String? = nil, profile: String? = nil, runsForSessionId: String? = nil,
                 createdAt: String = "", purpose: String? = nil, imageRef: String = "",
                 imageDigest: String? = nil, stopReason: String? = nil, purgeReason: String? = nil,
                 purgeAt: String? = nil, purgedAt: String? = nil, stopsAt: String? = nil,
                 diskUsedBytes: String? = nil, failure: String? = nil, diskGiB: Int = 0,
-                queuePosition: Int? = nil, queuedAt: String? = nil, runStartedAt: String? = nil) {
+                queuePosition: Int? = nil, queuedAt: String? = nil, runStartedAt: String? = nil,
+                cpuMillis: Int? = nil, memoryMiB: Int? = nil) {
         self.id = id
         self.state = state
         self.kind = kind
@@ -45,6 +47,8 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
         self.queuePosition = queuePosition
         self.queuedAt = queuedAt
         self.runStartedAt = runStartedAt
+        self.cpuMillis = cpuMillis
+        self.memoryMiB = memoryMiB
     }
 
     public var deleted: Bool { state == "PURGED" }
@@ -113,6 +117,12 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
         folded.label = "Sandboxes"
         folded.accessibilityLabel = "Sandboxes, " + folded.accessibilityLabel.dropFirst(BackgroundRowRule.accessibilityPrefix.count)
         return folded
+    }
+
+    /// "2 cores · 8 GB memory", the size it asked for; nil when the answer leaves either out (web `sandboxComputeLine`).
+    public func computeLine(l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        guard let cpuMillis, let memoryMiB else { return nil }
+        return AccountSandboxes.sandboxComputeLine(cpuMillis: cpuMillis, memoryMiB: memoryMiB, l10n: l10n)
     }
 
     /// Its disk as the row says it; nil for an Android, Windows or macOS machine, which keeps none (web `accountDiskLine`).

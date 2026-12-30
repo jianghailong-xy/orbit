@@ -382,8 +382,6 @@ export interface MessageParams {
   "common.guideHistory": undefined;
   "common.guideClose": undefined;
   "common.guideReadingArticle": undefined;
-  "common.guideLookingForArticle": undefined;
-  "common.guideHelpCenterLink": undefined;
   "common.guideNoConversations": undefined;
   "common.guideStillNotSure": undefined;
   "common.guideAskAbout": undefined;
@@ -1096,6 +1094,7 @@ export interface MessageParams {
   "settings.sandboxesWhenAndResourcesAria": { name: string };
   "settings.sandboxesCoreSingle": { num: string };
   "settings.sandboxesCorePlural": { num: string };
+  "settings.sandboxesMemorySize": { gb: string };
   "settings.sandboxesDiskSize": { gb: string };
   "settings.sandboxesDiskOf": { used: string; total: string };
   "settings.sandboxesWaitSec": { seconds: string };
