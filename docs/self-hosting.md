@@ -886,6 +886,7 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | Work queued with no runner online | Sessions are queued, no runner is `online`, and the gauges could be read. | 10 min |
 | Disk over 85% | A filesystem on any monitored machine (tmpfs, overlay and the like left out) is over 85% full and has less than 50 GiB free, so a very large disk with room to spare does not alert. Each machine and mount point alerts on its own. | 5 min |
 | Cluster database disk below 200 GiB free | A filesystem mounted at `/mnt/develop`, where the k3s server keeps its datastore ([K3s deployment](managed-runner-k3s-xfs-deployment.md)), has less than 200 GiB free. No machine with that mount means no data, which is OK. | 5 min |
+| Cluster database backup missing or old | The newest checked backup of the k3s datastore ([K3s backup and restore](k3s-backup-restore.md)) is over 30 hours old, or a machine with a filesystem at `/mnt/develop` reports no such backup at all. Critical. No machine with that mount means no data, which is OK. | 15 min |
 | Base backup older than its interval | The newest base backup is older than `ORBIT_BASE_BACKUP_INTERVAL` plus an hour. | 10 min |
 | WAL archiving failing | `pg_stat_archiver`'s last failure is newer than its last success. | 5 min |
 | Off-host backup mirror failing | A poll's off-host copy failed in the last hour. | at once |

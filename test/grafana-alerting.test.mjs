@@ -20,7 +20,7 @@ test('the rules cover every alert the monitoring criterion names, and the Watchd
     'orbit-apiserver-down', 'orbit-base-backup-old',
     'orbit-ceph-health-err', 'orbit-ceph-health-warn', 'orbit-ceph-osd-down', 'orbit-ceph-pool-80', 'orbit-ceph-raw-80', 'orbit-ceph-target-down',
     'orbit-db-proxy-backend-down', 'orbit-disk-85', 'orbit-disk-k3s-datastore', 'orbit-drive-accounts-full', 'orbit-drive-store-80', 'orbit-drive-store-95',
-    'orbit-edge-target-down', 'orbit-gateway-5xx', 'orbit-gateway-internal-tls-expiring', 'orbit-http-5xx', 'orbit-http-p95', 'orbit-k8s-node-condition', 'orbit-k8s-pod-failed',
+    'orbit-edge-target-down', 'orbit-gateway-5xx', 'orbit-gateway-internal-tls-expiring', 'orbit-http-5xx', 'orbit-http-p95', 'orbit-k3s-backup-old', 'orbit-k8s-node-condition', 'orbit-k8s-pod-failed',
     'orbit-k8s-pod-pending', 'orbit-k8s-pod-restarting', 'orbit-k8s-pvc-85', 'orbit-k8s-quota-90', 'orbit-k8s-target-down', 'orbit-machine-down',
     'orbit-machine-unreachable', 'orbit-mirror-failing',
     'orbit-nats-client-disconnected', 'orbit-nats-no-connections', 'orbit-nats-slow-consumers', 'orbit-postgres-conflicts', 'orbit-registry-5xx', 'orbit-registry-failures',
@@ -614,6 +614,20 @@ test('the disk with the k3s datastore alerts below 200 GiB free', () => {
   assert.match(rule, /^ {10}severity: warning$/m);
   assert.ok(rule.includes(`expr: 'min by (instance, mountpoint) (node_filesystem_avail_bytes{mountpoint="/mnt/develop"}) / 1024 / 1024 / 1024', instant: true`));
   assert.ok(rule.includes('evaluator: {type: lt, params: [200]}'));
+  assert.doesNotMatch(rule, /watchdog/);
+});
+
+// The k3s datastore's daily backup. A machine that has the datastore's disk and no backup metric at all alerts too, which a rule on
+// the metric alone would read as no data; an installation without that mount has neither series and stays quiet.
+test('a backup of the k3s datastore older than 30 hours, or none at all, alerts', () => {
+  const rules = read(`${dir}/rules.yml`);
+  const start = rules.indexOf('- uid: orbit-k3s-backup-old\n');
+  const rule = rules.slice(start, rules.indexOf('\n  - orgId:', start));
+  assert.match(rule, /^ {8}for: 15m\n {8}noDataState: OK$/m);
+  assert.match(rule, /^ {10}severity: critical$/m);
+  assert.ok(rule.includes(`expr: 'max by (instance) (time() - orbit_k3s_backup_last_verified_timestamp_seconds) or on (instance) max by (instance) (node_filesystem_size_bytes{mountpoint="/mnt/develop"} * 0 + 1e9)', instant: true`));
+  assert.ok(rule.includes('evaluator: {type: gt, params: [108000]}'));
+  assert.match(read('deploy/k3s-backup/k3s-ceph-backup'), /^orbit_k3s_backup_last_verified_timestamp_seconds /m);
   assert.doesNotMatch(rule, /watchdog/);
 });
 
