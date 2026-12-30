@@ -128,7 +128,9 @@ test('with billing on, a team has what an administrator started for it', { skip:
     enabled: true, lifecycle: world.lifecycle, readiness: world.readiness, sweep: world.sweep,
   } as unknown as SandboxRuntime);
   const caller = { accountId: team, actorId: olga.userId, runnerId: null };
-  const sandbox = (purpose: string) => control.create(caller, { purpose, cpu: 1, seed: 'none' });
+  /** Moves the queue's clock up to the real time, which is what ends a plan: on a slow machine it falls behind. */
+  const catchUp = () => { world.clock.now = new Date(Math.max(Date.now(), world.clock.now.getTime())); };
+  const sandbox = (purpose: string) => { catchUp(); return control.create(caller, { purpose, cpu: 1, seed: 'none' }); };
   /** The queue's pass that is due now. */
   const pass = () => {
     world.clock.now = new Date(Math.max(Date.now(), world.clock.now.getTime()) + 3_000);
