@@ -330,7 +330,7 @@ At peak prices, with about 70,000 input tokens that were not cached, unless the 
   nobody wants any more. The daily comparison would show a change.
 - **One `content_block_delta` is one output token:** 25,022 of each over four long answers, and the same with thinking.
   Chinese text with emoji had 583 for 600 tokens.
-- OpenCode closes its connection within 30 ms of being stopped.
+- OpenCode closes its connection within 60 ms of being stopped.
 - When a stream breaks in the middle, OpenCode sends the request again, 7 times in 50 seconds, so each try can be
   billed.
 
@@ -369,7 +369,7 @@ Chinese, running commands, and 10 requests with one to three images. Input was 4
 - **DeepSeek counts at most 1,024 tokens for an image**, whatever its size
   ([Vision](https://api-docs.deepseek.com/guides/vision)).
 - **Use bytes ÷ 3 plus 1,024 an image.** It covered 105 of 106. The one it missed held a printed file of random ids and hashes.
-- **The worst text** is random base64, at 0.69 tokens a byte against the 0.33 held. Random ids are 0.62, hexadecimal 0.57,
+- **The worst text** is random base64, at 0.70 tokens a byte against the 0.33 held. Random ids are 0.62, hexadecimal 0.57,
   emoji 0.50, JSON 0.40 and Chinese 0.27. Holding for the worst would double every hold.
 - Requests of one run resemble each other, so 99% is a guide, not a guarantee. The gateway should record estimate and
   reported input for each request, and the divisor should be looked at again after step 2.
