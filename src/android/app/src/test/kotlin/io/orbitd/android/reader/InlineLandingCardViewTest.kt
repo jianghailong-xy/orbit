@@ -108,6 +108,20 @@ class InlineLandingCardViewTest {
             ),
         )
 
+    @Test fun thePolicyAgentCanBeWatchedWhileItWritesThePlan() {
+        val candidate = sampleCandidate(LandingCandidateStates.PLANNING).copy(plan = null)
+        var opened: String? = null
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                OrbitTheme(darkTheme = false) {
+                    InlineLandingCandidateCard(candidate = candidate, onOpenSession = { opened = it }, now = now)
+                }
+            }
+        }
+        compose.onNodeWithTag("inline-landing:cand-ui-1:policy-agent:transcript").assertTextEquals("Watch ›").performClick()
+        assertEquals("sess-policy-1", opened)
+    }
+
     @Test fun sandboxedShellStepsCarryTheSandboxBadgeAndASandboxFailureSaysSo() {
         val steps = listOf(
             sampleSteps()[0],

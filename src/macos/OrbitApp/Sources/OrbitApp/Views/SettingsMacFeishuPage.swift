@@ -71,7 +71,7 @@ private struct FeishuPageBody: View {
         if allowed {
             FeishuOwnerCard(feishu: feishu, app: app, awaitingOwner: $awaitingOwner)
             FeishuAccessCard(feishu: feishu, app: app).id(app.platform + app.appId)
-            FeishuGroupsCard(feishu: feishu, open: app.access.isOpen)
+            FeishuGroupsCard(feishu: feishu, open: app.access.isOpen, ownerOpenId: app.ownerOpenId)
         }
     }
 
@@ -982,6 +982,7 @@ private struct FeishuLimitField: View {
 private struct FeishuGroupsCard: View {
     let feishu: FeishuModel
     let open: Bool
+    let ownerOpenId: String?
     @Environment(AppModel.self) private var model
     @Environment(\.l10n) private var l10n
     @State private var removing: FeishuChatRoute?
@@ -1027,7 +1028,7 @@ private struct FeishuGroupsCard: View {
             return open ? FeishuCopy.firstUse(route, l10n: l10n) : w.openGroupIdle
         }
         let workspace = model.agents?.agent(route.workspaceId)?.name ?? l10n.t(OrbitL10n.Settings.feishuAWorkspace)
-        let line = FeishuCopy.groupLine(route, workspace: workspace, l10n: l10n)
+        let line = FeishuCopy.groupLine(route, workspace: workspace, ownerOpenId: ownerOpenId, l10n: l10n)
         if route.enabled || route.disabledReason == nil { return line }
         return line + "\n" + (route.botRemoved ? w.botRemoved : w.groupOff)
     }

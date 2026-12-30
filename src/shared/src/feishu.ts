@@ -201,6 +201,7 @@ export const FEISHU_APP_SCOPES = [
   'im:message.group_at_msg:readonly',
   'im:message:readonly',
   'im:chat:readonly',
+  'im:chat:create',
   'contact:user.base:readonly',
   'application:application:self_manage',
 ] as const;
@@ -274,6 +275,12 @@ export type FeishuChatRouteSource = (typeof FEISHU_CHAT_ROUTE_SOURCES)[number];
 export const FEISHU_CHAT_DISABLED_REASONS = ['BOT_REMOVED', 'OWNER'] as const;
 export type FeishuChatDisabledReason = (typeof FEISHU_CHAT_DISABLED_REASONS)[number];
 
+/** The session a group follows (§8.5). Its title is null once it is gone, or when the reader does not see it in a team. */
+export interface FeishuChatFollows {
+  id: string;
+  title: string | null;
+}
+
 /**
  * One group, as `GET /api/integrations/feishu/chats` and the writes answer it: a connected group, or one that uses the
  * settings above (`source` OPEN_ACCESS), whose workspace and permission mode are then empty and whose limits unused.
@@ -292,6 +299,8 @@ export interface FeishuChatRoute {
   workspaceId: string;
   /** A PermissionMode value. */
   permissionMode: string;
+  /** The one session the group follows; null for a group whose messages start sessions. */
+  followsSession: FeishuChatFollows | null;
   /** Who may start sessions; empty means everyone in the group. The owner always may. */
   allowedOpenIds: string[];
   maxConcurrentSessions: number;
@@ -309,6 +318,10 @@ export interface FeishuChatPending {
   expiresAt: string;
   /** The group is already connected: confirming replaces its settings. */
   connected: boolean;
+  /** Set when the group follows a session (§8.5): connecting it again changes only who may instruct it. */
+  follows: { session: FeishuChatFollows; workspaceId: string; permissionMode: string } | null;
+  /** The open_id of whoever asked for the link: alone on the list, nobody else may send work. */
+  askedBy: string;
   /**
    * The people in the group other than the owner, by name, to choose the allowed senders from (§8.1); null when Feishu
    * would not say who is in it. The owner may always start sessions.
@@ -329,14 +342,17 @@ export interface FeishuChatRoutes {
   pending: FeishuChatPending | null;
 }
 
-/** `POST /api/integrations/feishu/chats/confirm`. */
+/**
+ * `POST /api/integrations/feishu/chats/confirm`. A group that starts sessions needs every field; one that follows a session
+ * takes the ticket and `allowedOpenIds`, and leaves the rest as they are.
+ */
 export interface FeishuChatConfirm {
   ticket: string;
-  workspaceId: string;
-  permissionMode: string;
+  workspaceId?: string;
+  permissionMode?: string;
   allowedOpenIds: string[];
-  maxConcurrentSessions: number;
-  sessionsPerDay: number;
+  maxConcurrentSessions?: number;
+  sessionsPerDay?: number;
 }
 
 /** `PATCH /api/integrations/feishu/chats/:id`: every field optional. A group using the settings above takes `enabled` only. */
@@ -359,6 +375,8 @@ export const FEISHU_CHAT_BOT_REMOVED_MESSAGE =
 /** The 400 changing anything but the switch of a group that uses the app's settings answers (§14.2). */
 export const FEISHU_CHAT_USES_APP_SETTINGS_MESSAGE =
   'This group uses the settings of "Who can use the bot". To give it its own, send "@bot connect" in the group.';
+/** The 400 a confirm without them answers for a group that starts sessions. */
+export const FEISHU_CHAT_PLACE_REQUIRED_MESSAGE = 'Choose the workspace, the permission mode and the limits for this group.';
 /** The 404 a route answers for a group the account has not connected. */
 export const FEISHU_CHAT_NOT_FOUND_MESSAGE = 'No such connected group.';
 
@@ -376,6 +394,7 @@ export const FEISHU_REFUSAL_ERROR_KEYS = {
   NO_APP: 'server.errFeishuNoApp',
   CHAT_USES_APP_SETTINGS: 'server.errFeishuChatUsesAppSettings',
   CHAT_NOT_FOUND: 'server.errFeishuChatNotFound',
+  CHAT_PLACE_REQUIRED: 'server.errFeishuChatPlaceRequired',
 } as const;
 
 /**

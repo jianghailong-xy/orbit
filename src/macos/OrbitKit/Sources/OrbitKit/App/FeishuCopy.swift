@@ -183,6 +183,7 @@ public enum FeishuCopy {
                 ("im:message.group_at_msg:readonly", l10n.t(S.feishuScopeGroupAtMsg)),
                 ("im:message:readonly", l10n.t(S.feishuScopeMessageRead)),
                 ("im:chat:readonly", l10n.t(S.feishuScopeChatRead)),
+                ("im:chat:create", l10n.t(S.feishuScopeChatCreate)),
                 ("contact:user.base:readonly", l10n.t(S.feishuScopeUserBase)),
                 ("application:application:self_manage", l10n.t(S.feishuScopeAppSelfManage)),
             ]
@@ -315,12 +316,19 @@ public enum FeishuCopy {
     public static var groupRemoved: String { en.groupRemoved }
     public static var groupRemoveFailed: String { en.groupRemoveFailed }
 
-    /// A connected group's line: where its sessions open, how, who may start them, and its limits.
-    public static func groupLine(_ route: FeishuChatRoute, workspace: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        let count = route.allowedOpenIds.count
-        let who = count == 0
+    /// A connected group's line: where its sessions open, how, who may start them, and its limits; or the session it follows
+    /// and who may instruct it.
+    public static func groupLine(_ route: FeishuChatRoute, workspace: String, ownerOpenId: String? = nil,
+                                 l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let count = route.allowedOpenIds.filter { $0 != ownerOpenId }.count
+        let who = route.allowedOpenIds.isEmpty
             ? l10n.t(S.feishuEveryoneInGroup)
-            : l10n.t(S.feishuPeopleAndYou, ["count": .number(count)])
+            : count == 0 ? l10n.t(S.dingtalkOnlyYou) : l10n.t(S.feishuPeopleAndYou, ["count": .number(count)])
+        if let follows = route.followsSession {
+            return l10n.t(S.dingtalkGroupFollowsSummary, [
+                "session": .text(follows.title ?? l10n.t(S.dingtalkSessionGone)), "who": .text(who),
+            ])
+        }
         return l10n.t(S.feishuGroupSummary, [
             "workspace": .text(workspace),
             "mode": .text(modeLabel(route.permissionMode, l10n: l10n)),

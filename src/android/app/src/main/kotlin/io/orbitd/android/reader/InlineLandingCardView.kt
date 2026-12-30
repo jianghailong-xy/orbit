@@ -1144,7 +1144,8 @@ internal fun CandidatePolicyAgentBox(
         plan?.rationale
     }
     val amended = if (isTurn2) emptyList() else candidate.amendedSteps
-    if (note.isNullOrBlank() && plan?.staticDiffFindings.isNullOrEmpty() && amended.isEmpty()) return
+    val planning = candidate.planningSessionId != null
+    if (!planning && note.isNullOrBlank() && plan?.staticDiffFindings.isNullOrEmpty() && amended.isEmpty()) return
     val shape = RoundedCornerShape(10.dp)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(
@@ -1167,7 +1168,7 @@ internal fun CandidatePolicyAgentBox(
             )
             candidate.policySessionId?.takeIf { it.isNotBlank() }?.let { sessionId ->
                 Text(
-                    "${candidateCopy.transcript} ›",
+                    "${if (planning) candidateCopy.watch else candidateCopy.transcript} ›",
                     Modifier.clickable(role = Role.Button) { onOpenSession(sessionId) }.testTag("$tag:transcript"),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.primary,

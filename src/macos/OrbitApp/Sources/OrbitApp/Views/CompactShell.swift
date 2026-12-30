@@ -874,6 +874,19 @@ struct NavigationDrawer: View {
                     drawerHeader
                 }
             }
+            // The iPad column's title rides the bar, and the system's own edge effect let a row read through
+            // it: the same soft edge as the phone's header, behind the bar.
+            .overlay(alignment: .top) {
+                if inSidebarColumn {
+                    Color.clear.frame(height: 0)
+                        .background(alignment: .bottom) {
+                            SoftEdgeLayer(solidAt: .top, color: drawerSurface)
+                                .padding(.bottom, -12)
+                                .ignoresSafeArea(edges: .top)
+                        }
+                        .allowsHitTesting(false)
+                }
+            }
             .overlay(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 8) {
                     newSessionBlockedNote
