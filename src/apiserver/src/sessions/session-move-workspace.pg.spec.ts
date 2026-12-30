@@ -44,7 +44,7 @@ import { HttpAdapterHost, NestFactory, Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaClient, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
 import { SESSION_MACHINE_MOVE_V1, sessionMoveHeartbeat } from './session-machine-move';
-import { AgentProvider, MAIN_CHECKOUT_GIT_CAPABILITY, RunEventType, RunStatus, SESSION_RELEASE_V1 } from '@orbit/shared';
+import { AgentProvider, MAIN_CHECKOUT_GIT_CAPABILITY, RunEventType, RunStatus, SESSION_RELEASE_V1, SessionEndReason } from '@orbit/shared';
 import { uuidToBase62 } from '@orbit/shared';
 import { Client } from 'pg';
 
@@ -55,6 +55,8 @@ import { PublicIdExceptionFilter } from '../common/public-id.filter';
 import { PublicIdInterceptor } from '../common/public-id.interceptor';
 import { TransientDbConflictFilter } from '../common/transient-db-conflict.filter';
 import { WorkspaceAliasInterceptor } from '../common/workspace-alias.interceptor';
+import { lockSandboxAccount } from '../managed-runners/managed-sandbox-capacity';
+import { previewMountsFor } from '../managed-runners/preview-mounts';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { QueueService } from '../queue/queue.service';
@@ -1392,6 +1394,60 @@ test('moving a session to another workspace: the panel, the move, its refusals a
       await until('the switch ended', async () => (await lines(id)).length === 2);
       await onTarget(id);
       assert.deepEqual(await lines(id), ['Moving to mac-mini…', 'Moved from wikova to mac-mini']);
+    });
+
+    await t.test("a live-edit preview's files: the old machine's until the switch finishes, however late, and kept if it does not", async () => {
+      const previews = { deploymentId: `move-${RUN}`, on: true };
+      const listed = async (id: string, runnerId: string) =>
+        (await previewMountsFor(db, previews, { id: runnerId, ownerId }, new Date())).filter(mount => mount.sessionId === id).map(mount => mount.sandboxId);
+      // Released by a move, as a switch leaves an idle session: only a session its person ended stops its preview.
+      const released = (title: string) => conversation(title, { workspaceMachineId: source.id, endReason: SessionEndReason.MOVED });
+      const previewed = async (id: string) => {
+        const sandboxId = await keeping(id);
+        await db.managedSandbox.update({ where: { id: sandboxId }, data: { state: 'RUNNING', runStartedAt: new Date(), keptMountState: 'CONNECTED' } });
+        await db.managedSandboxRoute.create({
+          data: { sandboxId, port: 3000, host: `${randomUUID()}.preview.invalid`, startCommand: 'npm run dev', startCwd: '/mnt/worktree/app' },
+        });
+        return sandboxId;
+      };
+
+      const id = await released('Preview, slow target');
+      const [sandbox, bystander] = [await previewed(id), await previewed(await released('Stays with its preview'))];
+      const before = await kept(sandbox);
+      const slow = await start(id);
+      await stillMoving(slow.answer);
+      assert.deepEqual(await kept(sandbox), before, 'nothing is forgotten while the new machine fetches');
+      assert.deepEqual(await listed(id, runners.wikova), [sandbox], 'the released session is still on the old machine, which keeps the files there');
+      // The end of the switch waits for a wake, an unmount or a report of the account's sandboxes, and holds no row while it does.
+      await db.$transaction(async tx => {
+        await lockSandboxAccount(tx, ownerId);
+        await slow.confirm();
+        await until('the switch waits for the sandboxes', async () => (await sql.query(
+          `SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
+        )).rowCount);
+        await tx.$queryRaw`SELECT id FROM "session" WHERE id = ${id}::uuid FOR UPDATE NOWAIT`;
+        await tx.$queryRaw`SELECT session_id FROM "session_machine_move" WHERE session_id = ${id}::uuid FOR UPDATE NOWAIT`;
+        await onSource(id);
+        assert.deepEqual(await kept(sandbox), before);
+      }, { timeout: 20_000 });
+      await until('the switch ended', async () => (await lines(id)).length === 2);
+      await onTarget(id);
+      assert.deepEqual(await kept(sandbox), FORGOTTEN, 'the files are on another machine now');
+      assert.deepEqual([await listed(id, runners.wikova), await listed(id, runners.macMini)], [[], []], 'neither machine is to connect any');
+      assert.equal((await kept(bystander))[2], 'CONNECTED', "another session's stay");
+
+      const stays = await released('Preview, silent target');
+      const stayed = await previewed(stays);
+      const wanted = await kept(stayed);
+      limits.moveCheckoutWaitMs = 2 * REQUEST_MS;
+      const silent = await start(stays);
+      await stillMoving(silent.answer);
+      await until('the failure was written', async () => (await lines(stays)).length === 2);
+      limits.moveCheckoutWaitMs = 30_000;
+      assert.deepEqual(await silent.confirm(), []);
+      await onSource(stays);
+      assert.deepEqual(await kept(stayed), wanted, 'a switch that did not happen forgets nothing');
+      assert.deepEqual(await listed(stays, runners.wikova), [stayed]);
     });
 
     await t.test('its recap is written while it moves: the switch still finishes', async () => {
