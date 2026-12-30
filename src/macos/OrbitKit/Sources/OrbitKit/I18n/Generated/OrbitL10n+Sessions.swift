@@ -3106,6 +3106,7 @@ extension OrbitL10n {
         public static let failureMarkLimitReached = "sessions.failureMarkLimitReached"
         public static let failureMarkProviderUnavailable = "sessions.failureMarkProviderUnavailable"
         public static let failureMarkSignInNeeded = "sessions.failureMarkSignInNeeded"
+        public static let failureMarkAccountNeedsAction = "sessions.failureMarkAccountNeedsAction"
         public static let failureMarkSetupNeeded = "sessions.failureMarkSetupNeeded"
         public static let failureMarkMessageRefused = "sessions.failureMarkMessageRefused"
         public static let failureMarkCheckFailed = "sessions.failureMarkCheckFailed"
@@ -3119,6 +3120,7 @@ extension OrbitL10n {
         public static let failureActionSwitchAccountOrModel = "sessions.failureActionSwitchAccountOrModel"
         public static let failureActionRetryOnModel = "sessions.failureActionRetryOnModel"
         public static let failureActionOpenMachinesAndModels = "sessions.failureActionOpenMachinesAndModels"
+        public static let failureActionViewKeyAndBalance = "sessions.failureActionViewKeyAndBalance"
         public static let failureActionOpenTheRunner = "sessions.failureActionOpenTheRunner"
         public static let failureActionStartItAgain = "sessions.failureActionStartItAgain"
         public static let failureActionEditMessage = "sessions.failureActionEditMessage"
@@ -3229,7 +3231,7 @@ extension OrbitL10n {
     }
 
     static let sessionsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 3225)
+        var m = [String: [Node]](minimumCapacity: 3227)
         fillSessionsEn0(&m)
         fillSessionsEn1(&m)
         fillSessionsEn2(&m)
@@ -6465,6 +6467,7 @@ extension OrbitL10n {
         m["sessions.failureMarkLimitReached"] = [.text("Limit reached")]
         m["sessions.failureMarkProviderUnavailable"] = [.text("Provider unavailable")]
         m["sessions.failureMarkSignInNeeded"] = [.text("Sign-in needed")]
+        m["sessions.failureMarkAccountNeedsAction"] = [.text("Account needs action")]
         m["sessions.failureMarkSetupNeeded"] = [.text("Setup needed")]
         m["sessions.failureMarkMessageRefused"] = [.text("Message refused")]
         m["sessions.failureMarkCheckFailed"] = [.text("Check failed")]
@@ -6478,6 +6481,7 @@ extension OrbitL10n {
         m["sessions.failureActionSwitchAccountOrModel"] = [.text("Switch account or model")]
         m["sessions.failureActionRetryOnModel"] = [.text("Retry on "), .arg("model")]
         m["sessions.failureActionOpenMachinesAndModels"] = [.text("Open Machines & models")]
+        m["sessions.failureActionViewKeyAndBalance"] = [.text("View key and balance")]
         m["sessions.failureActionOpenTheRunner"] = [.text("Open the runner")]
         m["sessions.failureActionStartItAgain"] = [.text("Start it again")]
         m["sessions.failureActionEditMessage"] = [.text("Edit message")]
@@ -6558,11 +6562,11 @@ extension OrbitL10n {
         m["sessions.timelineMarkerKindCriteriaDecision"] = [.text("Criteria decision")]
         m["sessions.timelineMarkerKindEvidenceDecision"] = [.text("Evidence decision")]
         m["sessions.timelineMarkerKindAcceptance"] = [.text("Acceptance")]
-        m["sessions.timelineMarkerKindOwnerDecision"] = [.text("Owner decision")]
-        m["sessions.timelineMarkerKindReviewerReturn"] = [.text("Reviewer return")]
     }
 
     private static func fillSessionsEn32(_ m: inout [String: [Node]]) {
+        m["sessions.timelineMarkerKindOwnerDecision"] = [.text("Owner decision")]
+        m["sessions.timelineMarkerKindReviewerReturn"] = [.text("Reviewer return")]
         m["sessions.timelineMarkerKindMergeReceipt"] = [.text("Merge receipt")]
         m["sessions.timelineMarkerKindMergeBlocked"] = [.text("Merge blocked")]
         m["sessions.timelineMarkerKindProjectDone"] = [.text("Project done")]
@@ -6591,7 +6595,7 @@ extension OrbitL10n {
     }
 
     static let sessionsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 3225)
+        var m = [String: [Node]](minimumCapacity: 3227)
         fillSessionsZhHans0(&m)
         fillSessionsZhHans1(&m)
         fillSessionsZhHans2(&m)
@@ -9827,6 +9831,7 @@ extension OrbitL10n {
         m["sessions.failureMarkLimitReached"] = [.text("已达限额")]
         m["sessions.failureMarkProviderUnavailable"] = [.text("服务商不可用")]
         m["sessions.failureMarkSignInNeeded"] = [.text("需要登录")]
+        m["sessions.failureMarkAccountNeedsAction"] = [.text("账号需处理")]
         m["sessions.failureMarkSetupNeeded"] = [.text("需要配置")]
         m["sessions.failureMarkMessageRefused"] = [.text("消息被拒")]
         m["sessions.failureMarkCheckFailed"] = [.text("检查失败")]
@@ -9840,6 +9845,7 @@ extension OrbitL10n {
         m["sessions.failureActionSwitchAccountOrModel"] = [.text("切换账号或模型")]
         m["sessions.failureActionRetryOnModel"] = [.text("改用 "), .arg("model"), .text(" 重试")]
         m["sessions.failureActionOpenMachinesAndModels"] = [.text("打开机器与模型")]
+        m["sessions.failureActionViewKeyAndBalance"] = [.text("查看 Key 与余额")]
         m["sessions.failureActionOpenTheRunner"] = [.text("打开运行器")]
         m["sessions.failureActionStartItAgain"] = [.text("重新启动")]
         m["sessions.failureActionEditMessage"] = [.text("编辑消息")]
@@ -9920,11 +9926,11 @@ extension OrbitL10n {
         m["sessions.timelineMarkerKindCriteriaDecision"] = [.text("验收标准决策")]
         m["sessions.timelineMarkerKindEvidenceDecision"] = [.text("证据决策")]
         m["sessions.timelineMarkerKindAcceptance"] = [.text("验收确认")]
-        m["sessions.timelineMarkerKindOwnerDecision"] = [.text("所有者决策")]
-        m["sessions.timelineMarkerKindReviewerReturn"] = [.text("审核退回")]
     }
 
     private static func fillSessionsZhHans32(_ m: inout [String: [Node]]) {
+        m["sessions.timelineMarkerKindOwnerDecision"] = [.text("所有者决策")]
+        m["sessions.timelineMarkerKindReviewerReturn"] = [.text("审核退回")]
         m["sessions.timelineMarkerKindMergeReceipt"] = [.text("合并回执")]
         m["sessions.timelineMarkerKindMergeBlocked"] = [.text("合并受阻")]
         m["sessions.timelineMarkerKindProjectDone"] = [.text("项目完成")]

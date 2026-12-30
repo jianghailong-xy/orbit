@@ -3109,6 +3109,7 @@ object Sessions {
     const val failureMarkLimitReached = "sessions.failureMarkLimitReached"
     const val failureMarkProviderUnavailable = "sessions.failureMarkProviderUnavailable"
     const val failureMarkSignInNeeded = "sessions.failureMarkSignInNeeded"
+    const val failureMarkAccountNeedsAction = "sessions.failureMarkAccountNeedsAction"
     const val failureMarkSetupNeeded = "sessions.failureMarkSetupNeeded"
     const val failureMarkMessageRefused = "sessions.failureMarkMessageRefused"
     const val failureMarkCheckFailed = "sessions.failureMarkCheckFailed"
@@ -3122,6 +3123,7 @@ object Sessions {
     const val failureActionSwitchAccountOrModel = "sessions.failureActionSwitchAccountOrModel"
     const val failureActionRetryOnModel = "sessions.failureActionRetryOnModel"
     const val failureActionOpenMachinesAndModels = "sessions.failureActionOpenMachinesAndModels"
+    const val failureActionViewKeyAndBalance = "sessions.failureActionViewKeyAndBalance"
     const val failureActionOpenTheRunner = "sessions.failureActionOpenTheRunner"
     const val failureActionStartItAgain = "sessions.failureActionStartItAgain"
     const val failureActionEditMessage = "sessions.failureActionEditMessage"
@@ -6430,6 +6432,7 @@ private fun putSessionsEn31(m: MutableMap<String, List<Node>>) {
     m["sessions.failureMarkLimitReached"] = listOf(Node.Text("Limit reached"))
     m["sessions.failureMarkProviderUnavailable"] = listOf(Node.Text("Provider unavailable"))
     m["sessions.failureMarkSignInNeeded"] = listOf(Node.Text("Sign-in needed"))
+    m["sessions.failureMarkAccountNeedsAction"] = listOf(Node.Text("Account needs action"))
     m["sessions.failureMarkSetupNeeded"] = listOf(Node.Text("Setup needed"))
     m["sessions.failureMarkMessageRefused"] = listOf(Node.Text("Message refused"))
     m["sessions.failureMarkCheckFailed"] = listOf(Node.Text("Check failed"))
@@ -6443,6 +6446,7 @@ private fun putSessionsEn31(m: MutableMap<String, List<Node>>) {
     m["sessions.failureActionSwitchAccountOrModel"] = listOf(Node.Text("Switch account or model"))
     m["sessions.failureActionRetryOnModel"] = listOf(Node.Text("Retry on "), Node.Arg("model"))
     m["sessions.failureActionOpenMachinesAndModels"] = listOf(Node.Text("Open Machines & models"))
+    m["sessions.failureActionViewKeyAndBalance"] = listOf(Node.Text("View key and balance"))
     m["sessions.failureActionOpenTheRunner"] = listOf(Node.Text("Open the runner"))
     m["sessions.failureActionStartItAgain"] = listOf(Node.Text("Start it again"))
     m["sessions.failureActionEditMessage"] = listOf(Node.Text("Edit message"))
@@ -6523,11 +6527,11 @@ private fun putSessionsEn31(m: MutableMap<String, List<Node>>) {
     m["sessions.timelineMarkerKindCriteriaDecision"] = listOf(Node.Text("Criteria decision"))
     m["sessions.timelineMarkerKindEvidenceDecision"] = listOf(Node.Text("Evidence decision"))
     m["sessions.timelineMarkerKindAcceptance"] = listOf(Node.Text("Acceptance"))
-    m["sessions.timelineMarkerKindOwnerDecision"] = listOf(Node.Text("Owner decision"))
-    m["sessions.timelineMarkerKindReviewerReturn"] = listOf(Node.Text("Reviewer return"))
 }
 
 private fun putSessionsEn32(m: MutableMap<String, List<Node>>) {
+    m["sessions.timelineMarkerKindOwnerDecision"] = listOf(Node.Text("Owner decision"))
+    m["sessions.timelineMarkerKindReviewerReturn"] = listOf(Node.Text("Reviewer return"))
     m["sessions.timelineMarkerKindMergeReceipt"] = listOf(Node.Text("Merge receipt"))
     m["sessions.timelineMarkerKindMergeBlocked"] = listOf(Node.Text("Merge blocked"))
     m["sessions.timelineMarkerKindProjectDone"] = listOf(Node.Text("Project done"))
@@ -6555,7 +6559,7 @@ private fun putSessionsEn32(m: MutableMap<String, List<Node>>) {
     m["sessions.transcriptEarlierWaiting"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Earlier · still waiting on you")), "other" to listOf(Node.Text("Earlier · "), Node.Arg("count"), Node.Text(" still waiting on you")))))
 }
 
-internal val sessionsEn: Map<String, List<Node>> = buildMap(3225) {
+internal val sessionsEn: Map<String, List<Node>> = buildMap(3227) {
     putSessionsEn0(this)
     putSessionsEn1(this)
     putSessionsEn2(this)
@@ -9790,6 +9794,7 @@ private fun putSessionsZhHans31(m: MutableMap<String, List<Node>>) {
     m["sessions.failureMarkLimitReached"] = listOf(Node.Text("已达限额"))
     m["sessions.failureMarkProviderUnavailable"] = listOf(Node.Text("服务商不可用"))
     m["sessions.failureMarkSignInNeeded"] = listOf(Node.Text("需要登录"))
+    m["sessions.failureMarkAccountNeedsAction"] = listOf(Node.Text("账号需处理"))
     m["sessions.failureMarkSetupNeeded"] = listOf(Node.Text("需要配置"))
     m["sessions.failureMarkMessageRefused"] = listOf(Node.Text("消息被拒"))
     m["sessions.failureMarkCheckFailed"] = listOf(Node.Text("检查失败"))
@@ -9803,6 +9808,7 @@ private fun putSessionsZhHans31(m: MutableMap<String, List<Node>>) {
     m["sessions.failureActionSwitchAccountOrModel"] = listOf(Node.Text("切换账号或模型"))
     m["sessions.failureActionRetryOnModel"] = listOf(Node.Text("改用 "), Node.Arg("model"), Node.Text(" 重试"))
     m["sessions.failureActionOpenMachinesAndModels"] = listOf(Node.Text("打开机器与模型"))
+    m["sessions.failureActionViewKeyAndBalance"] = listOf(Node.Text("查看 Key 与余额"))
     m["sessions.failureActionOpenTheRunner"] = listOf(Node.Text("打开运行器"))
     m["sessions.failureActionStartItAgain"] = listOf(Node.Text("重新启动"))
     m["sessions.failureActionEditMessage"] = listOf(Node.Text("编辑消息"))
@@ -9883,11 +9889,11 @@ private fun putSessionsZhHans31(m: MutableMap<String, List<Node>>) {
     m["sessions.timelineMarkerKindCriteriaDecision"] = listOf(Node.Text("验收标准决策"))
     m["sessions.timelineMarkerKindEvidenceDecision"] = listOf(Node.Text("证据决策"))
     m["sessions.timelineMarkerKindAcceptance"] = listOf(Node.Text("验收确认"))
-    m["sessions.timelineMarkerKindOwnerDecision"] = listOf(Node.Text("所有者决策"))
-    m["sessions.timelineMarkerKindReviewerReturn"] = listOf(Node.Text("审核退回"))
 }
 
 private fun putSessionsZhHans32(m: MutableMap<String, List<Node>>) {
+    m["sessions.timelineMarkerKindOwnerDecision"] = listOf(Node.Text("所有者决策"))
+    m["sessions.timelineMarkerKindReviewerReturn"] = listOf(Node.Text("审核退回"))
     m["sessions.timelineMarkerKindMergeReceipt"] = listOf(Node.Text("合并回执"))
     m["sessions.timelineMarkerKindMergeBlocked"] = listOf(Node.Text("合并受阻"))
     m["sessions.timelineMarkerKindProjectDone"] = listOf(Node.Text("项目完成"))
@@ -9915,7 +9921,7 @@ private fun putSessionsZhHans32(m: MutableMap<String, List<Node>>) {
     m["sessions.transcriptEarlierWaiting"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("较早 · 仍在等你处理")), "other" to listOf(Node.Text("较早 · "), Node.Arg("count"), Node.Text(" 项仍在等你处理")))))
 }
 
-internal val sessionsZhHans: Map<String, List<Node>> = buildMap(3225) {
+internal val sessionsZhHans: Map<String, List<Node>> = buildMap(3227) {
     putSessionsZhHans0(this)
     putSessionsZhHans1(this)
     putSessionsZhHans2(this)

@@ -6246,6 +6246,7 @@ export interface MessageParams {
   "sessions.failureMarkLimitReached": undefined;
   "sessions.failureMarkProviderUnavailable": undefined;
   "sessions.failureMarkSignInNeeded": undefined;
+  "sessions.failureMarkAccountNeedsAction": undefined;
   "sessions.failureMarkSetupNeeded": undefined;
   "sessions.failureMarkMessageRefused": undefined;
   "sessions.failureMarkCheckFailed": undefined;
@@ -6259,6 +6260,7 @@ export interface MessageParams {
   "sessions.failureActionSwitchAccountOrModel": undefined;
   "sessions.failureActionRetryOnModel": { model: string };
   "sessions.failureActionOpenMachinesAndModels": undefined;
+  "sessions.failureActionViewKeyAndBalance": undefined;
   "sessions.failureActionOpenTheRunner": undefined;
   "sessions.failureActionStartItAgain": undefined;
   "sessions.failureActionEditMessage": undefined;

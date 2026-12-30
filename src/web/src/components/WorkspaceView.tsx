@@ -495,6 +495,7 @@ import { approvalRememberOffered, DSH_RUNNER_CAPABILITY, dshRepair } from '../li
 import { DriveFilePicker } from './drive/DriveFilePicker';
 import { FailureCardShownCtx, type FailureCardPresses } from './FailureCardFrame';
 import { SessionFailureCard } from './SessionFailureCard';
+import { hasDeepSeekBalance } from '../lib/deepseekBalance';
 import { checkOutputTurnId, failureEventTs, failureWorkRan, lastMessageSeq, showsFailureCard } from '../lib/sessionFailure';
 import { AcceptedTurnCancelCtx, AntigravityRepairCard, hasOpenTranscriptRepairCard, PendingSendCtx, Transcript, antigravityRepair, AttachmentImage, TurnStatusFootCtx, type AuthErrorHelp, type AutoRetryHelp, type CursorQuotaHelp, type FreeModelHelp, QueuedUserTurn, type SandboxFixHelp, type SteerWithdrawHandle, type TurnAttachmentRef, type TurnImage, type UnreadSteer, unreadSteersOf } from './Transcript';
 import { PendingTray, type PendingTrayRow } from './PendingTray';
@@ -11479,7 +11480,7 @@ export function WorkspaceView({
       : sessionPlanUsage(shownEngine, shownProvider, runnerUsage, configuredProviders);
   // The user's own keys, every one — the turned-off ones too, which GET /providers leaves out: where a
   // session's key is fixed (DeepSeek Harness's own, a Gemini key for Antigravity), and what became of
-  // a key the Provider menu no longer lists.
+  // a key the Provider menu no longer lists. And where a refused account's key is, for its failure card.
   const shownProviderListed = shownEngineProviders.some((choice) => choice.slug === shownProvider);
   const ownKeys = useQuery({
     queryKey: PROVIDERS_LIST_KEY,
@@ -11488,6 +11489,7 @@ export function WorkspaceView({
     enabled:
       shownEngine === AgentProvider.ANTIGRAVITY ||
       shownEngine === AgentProvider.DSH ||
+      selectedSession?.failureReason?.class === 'AUTH' ||
       (!!selected && !shownProviderListed && !isLoginProvider(shownProvider) && shownProvider !== AgentProvider.OPENCODE),
   });
   // What became of the session's own key when its engine's menu no longer lists it: turned off — its
@@ -13248,6 +13250,12 @@ export function WorkspaceView({
     failedClass === 'AUTH' && failed?.failureReason?.code === 'CREDENTIAL_REFUSED' && !failureApiKey
     && checkSignedIn(failureEventTs(shownTranscriptEvents, failed.error) ?? undefined, failed.error ?? undefined);
   const failureRunAgain = neverStartedActions.startAgain ?? autoRetryHelp.onRetry;
+  const openFailedAccount = () =>
+    navigate(
+      failureApiKey
+        ? failedKeyRow ? `/settings/providers/keys/${encodeId(failedKeyRow.id)}` : '/settings/providers'
+        : `/settings/machines/${encodeId(runner.id)}?engine=${selectedRuntime}`,
+    );
   const failurePresses: FailureCardPresses = {
     TRY_NOW: autoRetryHelp.onRetry,
     TURN_OFF_AUTO_RETRY: autoRetryHelp.onCancelAuto,
@@ -13265,12 +13273,8 @@ export function WorkspaceView({
         : autoRetryHelp.onOtherModel),
     RETRY_ON_MODEL: autoRetryHelp.retryOnNextModel?.run,
     modelLabel: autoRetryHelp.retryOnNextModel?.label,
-    OPEN_MACHINES_AND_MODELS: () =>
-      navigate(
-        failureApiKey
-          ? failedKeyRow ? `/settings/providers/keys/${encodeId(failedKeyRow.id)}` : '/settings/providers'
-          : `/settings/machines/${encodeId(runner.id)}?engine=${selectedRuntime}`,
-      ),
+    OPEN_MACHINES_AND_MODELS: openFailedAccount,
+    VIEW_KEY_AND_BALANCE: openFailedAccount,
     useAnotherProvider:
       configEditableForCard && providerSwitchChoices.length > 1 ? openProviderMenu : () => navigate('/settings/providers'),
     OPEN_THE_RUNNER: neverStartedActions.openRunner,
@@ -13301,6 +13305,7 @@ export function WorkspaceView({
         // Default is the machine's own sign-in, so the machine is its name.
         account: failureApiKey ? null : shownAccountRow && shownAccountRow.id !== 'default' ? shownAccountLabel : runnerShownName,
         apiKey: failureApiKey,
+        keyBalance: failureApiKey && !!failedKeyRow && hasDeepSeekBalance(failedKeyRow),
       }}
       workRan={failureWorkRan(shownTranscriptEvents, failed)}
       failedAt={failed.lastTurnAt ?? null}
