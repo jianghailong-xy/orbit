@@ -204,7 +204,7 @@ export async function resolveSessionMachineStart(
     accountDeferred = !!runnerAccountPausedUntil(healthy.accountPauses, login, spent, now)
       || !!planUsageBlockedUntil(weighedPlanUsage(healthy.planUsage, healthy.engines), login, now, spent, runModel);
   }
-  const bringsOwnCredentials = credential.kind === 'key' || credential.kind === 'pool';
+  const bringsOwnCredentials = credential.kind === 'key' || credential.kind === 'pool' || credential.kind === 'orbit-models';
   // With no login of its requester's there it is made all the same, and waits (queue.service.ts pausedPendingSessions).
   const noLogin = bringsOwnCredentials ? null : noLoginHere(engine, runner, { env, model });
   if (runner && engine === AgentProvider.CLAUDE && credentialIsAnthropicBound(regionCredentialOf(credential))) {

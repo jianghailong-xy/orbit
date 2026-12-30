@@ -27,6 +27,7 @@ import {
   isEngine,
   isEngineCompatible,
   openCodeKeyOf,
+  ORBIT_MODELS_FREE_REFUSALS,
   type LoginEngine,
 } from '@orbit/shared';
 import { Prisma, type ModelProvider } from '@prisma/client';
@@ -43,6 +44,9 @@ import {
 } from './custom-provider';
 import { engineTableOptions } from './key-gateway';
 import { isOwnCodexLoginPool, poolTableOptions } from './codex-login-claude';
+import { ORBIT_MODELS_PROVIDER_SLUG, orbitModelsEnabled } from './orbit-models';
+import { hasOrbitModelsCredit } from './orbit-models-credit';
+import { orbitModelsRow } from './orbit-models-dispatch';
 import { LANDING_PROVIDER_SLUG } from './provider-slug';
 import { codexPoolModelRefusal } from './codex-pool-models';
 import { noModelsRefusal } from './preset-overlay';
@@ -67,7 +71,9 @@ export type ResolvedCredential =
   | { kind: 'pool'; slug: string; engine: AgentProvider; ownLogin?: true }
   /** The built-in `dsh` slug: a legacy session's whose key is its workspace's ORBIT_DSH_API_KEY. A new
    *  write never stores it — it becomes the owner's default DeepSeek key (§3.3). */
-  | { kind: 'legacy-dsh' };
+  | { kind: 'legacy-dsh' }
+  /** Orbit's own models, which OpenCode runs through Orbit's gateway on a token of the session's (docs/orbit-models-design.md §5.1). */
+  | { kind: 'orbit-models' };
 
 /** The engines a resolved credential can run on, its default first (the shared compatibility table). */
 export function resolvedCredentialEngines(credential: ResolvedCredential): AgentProvider[] {
@@ -75,6 +81,7 @@ export function resolvedCredentialEngines(credential: ResolvedCredential): Agent
     case 'login':
       return [credential.engine as AgentProvider];
     case 'opencode':
+    case 'orbit-models':
       return [AgentProvider.OPENCODE];
     case 'pi':
       return [AgentProvider.PI];
@@ -87,6 +94,12 @@ export function resolvedCredentialEngines(credential: ResolvedCredential): Agent
   }
 }
 
+/** The row a run on `credential` is built from: a key's, or the one made for Orbit models. */
+function credentialRow(credential: ResolvedCredential): KeyRow | null {
+  if (credential.kind === 'orbit-models') return orbitModelsRow();
+  return credential.kind === 'key' ? credential.row : null;
+}
+
 /** The slug a session or a task stores for a resolved credential: a key's own, never a retired name. */
 export function storedSlug(credential: ResolvedCredential): { provider: string; providerBuiltin: boolean } {
   switch (credential.kind) {
@@ -96,6 +109,8 @@ export function storedSlug(credential: ResolvedCredential): { provider: string; 
       return { provider: AgentProvider.OPENCODE, providerBuiltin: true };
     case 'pi':
       return { provider: AgentProvider.PI, providerBuiltin: true };
+    case 'orbit-models':
+      return { provider: ORBIT_MODELS_PROVIDER_SLUG, providerBuiltin: true };
     case 'legacy-dsh':
       return { provider: AgentProvider.DSH, providerBuiltin: true };
     case 'pool':
@@ -143,6 +158,15 @@ export const DEEPSEEK_KEY_REQUIRED_MESSAGE =
 
 export function deepSeekKeyRequired(): BadRequestException {
   return new BadRequestException({ code: 'DEEPSEEK_KEY_REQUIRED', message: DEEPSEEK_KEY_REQUIRED_MESSAGE });
+}
+
+/** Orbit models were named by an account whose person has not accepted the free credit: only they can (orbit-models-credit.controller.ts). */
+function orbitModelsNotAccepted(): BadRequestException {
+  return new BadRequestException({
+    code: ORBIT_MODELS_FREE_REFUSALS.NONE,
+    message: 'Orbit models need the free credit, which the account\'s owner accepts in Orbit first',
+    provider: ORBIT_MODELS_PROVIDER_SLUG,
+  });
 }
 
 export function sessionEngineUnknown(): ConflictException {
@@ -203,7 +227,7 @@ export async function keyRowForSlug(
   ownerId: string,
   slug: string,
 ): Promise<KeyRow | null> {
-  if (slug === LANDING_PROVIDER_SLUG) return null;
+  if (slug === LANDING_PROVIDER_SLUG || slug === ORBIT_MODELS_PROVIDER_SLUG) return null;
   const row = await db.modelProvider.findFirst({ where: { slug, ...(await usableProviderScope(db, ownerId)) } });
   return row ?? (await aliasedKey(db, ownerId, slug))?.row ?? null;
 }
@@ -211,6 +235,7 @@ export async function keyRowForSlug(
 /**
  * What `slug` names for `ownerId`, in the order of §3.1, for a door about to write it:
  *
+ *  0. `orbit-models` — Orbit's own models, while they are on and the person has accepted the free credit.
  *  1. `claude`, `codex`, `kimi`, `antigravity`, `cursor` — the engine's sign-in; `opencode` — OpenCode's
  *     own configuration. A named `kimi` is never looked up as a configured row (0077), nor `cursor`,
  *     which migration 0426 reserved.
@@ -236,6 +261,11 @@ export async function classifyProvider(
   // or retired name may answer to it, and the compatibility row the migration parks on the slug is a
   // fence for older replicas — never a provider a door may resolve.
   if (slug === LANDING_PROVIDER_SLUG) throw new BadRequestException(notAvailable(door, slug));
+  if (slug === ORBIT_MODELS_PROVIDER_SLUG) {
+    if (!orbitModelsEnabled()) throw new BadRequestException(notAvailable(door, slug));
+    if (!(await hasOrbitModelsCredit(db, ownerId))) throw orbitModelsNotAccepted();
+    return { kind: 'orbit-models' };
+  }
   if (slug === AgentProvider.CLAUDE || slug === AgentProvider.CODEX || slug === AgentProvider.ANTIGRAVITY
     || slug === AgentProvider.CURSOR || slug === AgentProvider.GROK) {
     return { kind: 'login', engine: slug };
@@ -592,7 +622,7 @@ export interface SessionSwitch {
   provider: string;
   providerBuiltin: boolean;
   credential: ResolvedCredential | null;
-  /** The key behind it, disabled or not; null for a built-in credential and a pool. */
+  /** The key behind it, disabled or not; Orbit models' own row; null for a built-in credential and a pool. */
   customRow: KeyRow | null;
   changed: boolean;
   /** The model the request named, an OpenCode-encoded one written as its bare id. */
@@ -652,7 +682,7 @@ export async function resolveSessionSwitch(
       provider: session.provider,
       providerBuiltin: session.providerBuiltin,
       credential: current,
-      customRow: current.kind === 'key' ? current.row : null,
+      customRow: credentialRow(current),
       changed: false,
       model,
     };
@@ -677,7 +707,7 @@ export async function resolveSessionSwitch(
     recordsEngine: !recorded,
     ...stored,
     credential: target,
-    customRow: target.kind === 'key' ? target.row : null,
+    customRow: credentialRow(target),
     changed: stored.provider !== session.provider || stored.providerBuiltin !== session.providerBuiltin,
     model,
   };
@@ -696,6 +726,7 @@ export async function storedCredential(
   const slug = session.provider || AgentProvider.CLAUDE;
   const builtin = session.providerBuiltin ?? true;
   if (slug === LANDING_PROVIDER_SLUG) return null;
+  if (slug === ORBIT_MODELS_PROVIDER_SLUG) return orbitModelsEnabled() ? { kind: 'orbit-models' } : null;
   if (slug === AgentProvider.CLAUDE || slug === AgentProvider.CODEX || slug === AgentProvider.ANTIGRAVITY
     || slug === AgentProvider.CURSOR || slug === AgentProvider.GROK) {
     return { kind: 'login', engine: slug };
@@ -758,6 +789,7 @@ export async function taskPinCredential(
   slug: string,
 ): Promise<ResolvedCredential | null> {
   if (slug === LANDING_PROVIDER_SLUG) return null;
+  if (slug === ORBIT_MODELS_PROVIDER_SLUG) return orbitModelsEnabled() ? { kind: 'orbit-models' } : null;
   if (slug === AgentProvider.CLAUDE || slug === AgentProvider.CODEX || slug === AgentProvider.ANTIGRAVITY
     || slug === AgentProvider.KIMI || slug === AgentProvider.CURSOR || slug === AgentProvider.GROK) {
     return { kind: 'login', engine: slug };
@@ -879,7 +911,7 @@ export function workspaceHoldsDshKey(env: unknown): boolean {
  * key it has always run on (§3.3: that one is never replaced). Null for an engine's own sign-in,
  * OpenCode's own configuration, a legacy `dsh` session on its workspace's key or with no DeepSeek key
  * to run on (it fails on the runner as it always did), and a slug no key answers — an account pool,
- * which the claim resolves to a member, or nothing at all.
+ * which the claim resolves to a member, or nothing at all. For Orbit models it is the row made for them, while they are on.
  */
 export async function dispatchKeyRow(
   db: Prisma.TransactionClient,
@@ -888,6 +920,7 @@ export async function dispatchKeyRow(
 ): Promise<KeyRow | null> {
   const slug = session.provider;
   if (!slug) return null;
+  if (slug === ORBIT_MODELS_PROVIDER_SLUG) return orbitModelsRow();
   if (!isBuiltinProvider(slug, session.providerBuiltin ?? true)) return keyRowForSlug(db, session.ownerId, slug);
   if (slug !== AgentProvider.DSH || workspaceHoldsDshKey(workspaceEnv)) return null;
   return defaultDeepSeekKey(db, session.ownerId);

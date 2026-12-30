@@ -239,6 +239,9 @@ export function regionCredentialOf(credential: ResolvedCredential): AnthropicBou
       return { kind: 'key', presetSlug: credential.row.presetSlug ?? null, baseUrl: credential.row.baseUrl };
     case 'legacy-dsh':
       return { kind: 'key', presetSlug: null, baseUrl: null };
+    // OpenCode runs Orbit's models, and never reaches Anthropic for them.
+    case 'orbit-models':
+      return { kind: 'opencode' };
     default:
       return credential;
   }

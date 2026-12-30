@@ -4,7 +4,7 @@ import { generateToken, sha256 } from '../common/crypto.util';
 import type { PrismaService } from '../prisma/prisma.service';
 import { upstreamUrlRefusal } from './gateway-upstream';
 import { catalogModels } from './model-catalog';
-import { ORBIT_MODELS_PROVIDER_SLUG } from './orbit-models';
+import { mintOrbitModelToken, ORBIT_MODELS_PROVIDER_SLUG } from './orbit-models';
 import { POOL_GATEWAY_TOKEN_TTL_MS } from './shared-pool';
 import { spenderOf, type SpendingWork } from '../auth/work-people';
 
@@ -130,14 +130,18 @@ export async function revokeKeyGatewayTokens(
 /**
  * The row dispatch builds a session's environment from: `row` itself, unless the session runs Claude Code on an
  * OpenAI or OpenAI-compatible key with the gateway on — then a copy whose credential is a token minted for this build
- * (`sessionToken`, which injectedEnv's Claude branch hands the engine in the key's place).
+ * (`sessionToken`, which injectedEnv's Claude branch hands the engine in the key's place). A session on Orbit models
+ * always runs on a token of its own, since its row holds no key at all (orbit-models-dispatch.ts).
  */
-export async function withKeyGatewayToken<T extends { id: string; runtime: string; enabled: boolean }>(
+export async function withKeyGatewayToken<T extends { id: string; slug?: string; runtime: string; enabled: boolean }>(
   db: Prisma.TransactionClient | PrismaService,
   session: SpendingWork & { id: string },
   engine: AgentProvider | null | undefined,
   row: T | null,
 ): Promise<(T & { sessionToken?: string }) | null> {
+  if (row?.slug === ORBIT_MODELS_PROVIDER_SLUG) {
+    return { ...row, sessionToken: await mintOrbitModelToken(db, session, new Date()) };
+  }
   if (!row || !row.enabled || !anthropicGatewayEnabled() || !runsThroughAnthropicGateway(engine, row)) return row;
   const sessionToken = await mintKeyGatewayToken(
     db,

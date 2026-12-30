@@ -15,6 +15,7 @@ import { accountOnRunner, DEFAULT_ACCOUNT } from '../providers/account';
 import { dispatchKeyRow } from '../providers/engine-provider';
 import { loginsFor, RUNNER_LOGINS } from '../providers/runner-logins';
 import { withKeyGatewayToken } from '../providers/key-gateway';
+import { ORBIT_MODELS_PROVIDER_SLUG } from '../providers/orbit-models';
 import { codexPoolUnavailableReason } from '../providers/codex-login';
 import { keyCanRun as poolKeyCanRun, poolOfferedModels } from '../providers/codex-pool-models';
 import { loginCanRun } from '../providers/pool-login-select';
@@ -98,6 +99,10 @@ export async function sessionProviderExec(
     },
   });
   if (!read) return {};
+  // The gateway serves Orbit models to a session on them alone, so no other session's SubAgent is put there.
+  if (target?.provider === ORBIT_MODELS_PROVIDER_SLUG && read.provider !== ORBIT_MODELS_PROVIDER_SLUG) {
+    return { refusal: PROVIDER_UNAVAILABLE_ERROR };
+  }
   // With the logins of the one who asked for the session, a SubAgent's among it (runner-logins.ts).
   const runner = read.assignedRunner && loginsFor(read.assignedRunner, read);
   const session = target

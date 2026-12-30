@@ -27,6 +27,8 @@ import { claimTrialByKey } from '../providers/account-health.service';
 import { claimPermissionMode } from '../queue/claim-permission-mode';
 import { isBuiltinProvider, resolveProviderExec } from '../providers/custom-provider';
 import { dispatchKeyRow } from '../providers/engine-provider';
+import { withKeyGatewayToken } from '../providers/key-gateway';
+import { ORBIT_MODELS_PROVIDER_SLUG } from '../providers/orbit-models';
 import { accountLabel } from '../providers/plan-usage-accounts';
 import { loginsFor, machineLoginClaimFields, RUNNER_LOGINS } from '../providers/runner-logins';
 import {
@@ -49,7 +51,7 @@ import { agentProviderSeed, type AgentProviderSeed } from '../workspaces/workspa
 import { stripNul } from './strip-nul';
 import { appliedDecision, attemptsOf, fallbackCandidates, noProviderMessage, TRIAL_HELD_REASON, trialSubject } from './subagent-run';
 import { subagentRouteInput, type SubagentPlanUsageReader } from './subagent-route';
-import { preferencesHolderOf, SESSION_ASKER, WORK_PREFERENCES } from '../auth/work-people';
+import { preferencesHolderOf, SESSION_ASKER, WORK_PEOPLE, WORK_PREFERENCES } from '../auth/work-people';
 import { sessionReleasedSql } from '../common/session-release';
 import { assertEngineSession } from '../sessions/engine-session';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
@@ -487,7 +489,7 @@ export async function remoteSubagentExec(
   const parent = await tx.session.findUnique({
     where: { id: args.parentSessionId },
     select: {
-      requestedById: true,
+      id: true, ownerId: true, ...WORK_PEOPLE,
       engine: true, provider: true, permissionMode: true, actualPermissionMode: true, ...WORK_PREFERENCES,
       scheduleRun: { select: { accessLevel: true, trigger: true, schedule: { select: { accessLevel: true } } } },
     },
@@ -510,9 +512,14 @@ export async function remoteSubagentExec(
   const whose = target ? `${workspace.name}'s` : `${workspace.name}'s default`;
   if (!seed.engine) return { refusal: `${whose} provider ${seed.provider} is gone` };
   const builtin = isBuiltinProvider(seed.provider, seed.providerBuiltin);
-  const keyRow = await dispatchKeyRow(tx, { ownerId: workspace.ownerId, provider: seed.provider, providerBuiltin: seed.providerBuiltin }, workspace.env);
+  let keyRow = await dispatchKeyRow(tx, { ownerId: workspace.ownerId, provider: seed.provider, providerBuiltin: seed.providerBuiltin }, workspace.env);
   if (!builtin && !keyRow) {
     return { refusal: `${whose} provider ${seed.provider} is an account pool, which a remote SubAgent cannot run on yet` };
+  }
+  if (seed.provider === ORBIT_MODELS_PROVIDER_SLUG) {
+    // Orbit models are spent by a session on them alone (docs/orbit-models-design.md §5.4), on a token of that session's.
+    if (parent.provider !== ORBIT_MODELS_PROVIDER_SLUG) return { refusal: `${whose} provider is Orbit models, which this session does not run on` };
+    keyRow = await withKeyGatewayToken(tx, parent, seed.engine, keyRow);
   }
   let resolved: ReturnType<typeof resolveProviderExec>;
   try {

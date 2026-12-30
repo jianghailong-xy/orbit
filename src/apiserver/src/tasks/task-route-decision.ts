@@ -238,11 +238,11 @@ async function routeCredential(
  * Whether a run on `engine` with `credential` has a model space of its own rather than the engine's
  * runner-reported one, which is the only space a tier table describes (§4.3, docs/provider-engine-
  * contract.md §2.2): a key on Claude Code or OpenCode — unless its vendor IS that engine's own endpoint
- * (followsRuntimeCatalog), on that engine — and a credential nobody can resolve, which is not routed at
+ * (followsRuntimeCatalog), on that engine — Orbit's own models, and a credential nobody can resolve, which is not routed at
  * all. DeepSeek Harness reads its runtime catalogue on whatever DeepSeek key it spends.
  */
 export function ownModelSpace(credential: ResolvedCredential | null, engine: string): boolean {
-  if (!credential) return true;
+  if (!credential || credential.kind === 'orbit-models') return true;
   if (engine === AgentProvider.DSH || credential.kind !== 'key') return false;
   const native = resolvedCredentialEngines(credential)[0];
   return native !== engine || credential.row.runtime === AgentProvider.DSH || !followsRuntimeCatalog(credential.row);

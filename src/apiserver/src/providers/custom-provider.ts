@@ -15,6 +15,7 @@ import {
   openCodeKeyModel,
   openCodeKeyOf,
   openCodeKeyProvider,
+  orbitModel,
   PI_DIALECT_API,
   piBaseUrl,
   piDialect,
@@ -40,6 +41,7 @@ import { codexLoginToken, poolTableOptions } from './codex-login-claude';
 import { catalogModelMetadata, catalogModels, presetModelPrice } from './model-catalog';
 import { ANTHROPIC_HOST } from './plan-usage';
 import { decryptSecret } from './provider-crypto';
+import { ORBIT_MODELS_PROVIDER_SLUG } from './orbit-models';
 import { LANDING_PROVIDER_SLUG } from './provider-slug';
 import {
   NO_LOGIN_HERE, noLoginHere, noLoginRefusal, onKeyBesideOthers, onLoginBesideOthers, withoutOthersCredentials,
@@ -74,6 +76,8 @@ export function isBuiltinProvider(slug?: string | null, providerBuiltin = true):
   // built-in engine's slug it is never looked up as one. It has no engine (builtinSessionEngine
   // returns null), but "built-in" is what says no configured row answers to it.
   if (slug === LANDING_PROVIDER_SLUG) return true;
+  // Orbit's own models (2523): no configured row answers to them either, and OpenCode runs them.
+  if (slug === ORBIT_MODELS_PROVIDER_SLUG) return true;
   if (slug === AgentProvider.KIMI || slug === AgentProvider.DSH) return providerBuiltin;
   return false;
 }
@@ -100,6 +104,7 @@ export function builtinSessionEngine(
   ) {
     return provider;
   }
+  if (provider === ORBIT_MODELS_PROVIDER_SLUG) return AgentProvider.OPENCODE;
   if ((provider === AgentProvider.KIMI || provider === AgentProvider.DSH) && providerBuiltin) return provider;
   return null;
 }
@@ -262,7 +267,7 @@ export async function adminOnlyProviderRefusal(
 ): Promise<string | null> {
   // The LANDING provider's shared row is the migration's compatibility fence, not a provider any
   // account may be told about (0436).
-  if (slug === LANDING_PROVIDER_SLUG) return null;
+  if (slug === LANDING_PROVIDER_SLUG || slug === ORBIT_MODELS_PROVIDER_SLUG) return null;
   const shared = await db.modelProvider.findFirst({ where: { slug, ownerId: null }, select: { id: true } });
   if (!shared || (await isAdmin(db, ownerId))) return null;
   return `provider "${slug}" is available to admins only; ask an admin to add you to a shared pool`;
@@ -889,6 +894,10 @@ export function resolveProviderExec(args: {
   if (!customRow && !isBuiltinProvider(args.declaredProvider, args.declaredProviderBuiltin)) {
     throw new BadRequestException(`provider not available: "${args.declaredProvider}"`);
   }
+  // Orbit models without their row are off (orbitModelsRow): never OpenCode's own configuration in their place.
+  if (!customRow && args.declaredProvider === ORBIT_MODELS_PROVIDER_SLUG) {
+    throw new BadRequestException(`provider not available: "${args.declaredProvider}"`);
+  }
   const legacyInheritance = args.usesRuntimeDefaultModel === false;
   if (customRow) {
     // A runtime no engine speaks is refused in the words it always was, before anything is asked of it.
@@ -896,6 +905,9 @@ export function resolveProviderExec(args: {
     const engine = args.engine ?? native;
     const apiKey = customRow.sessionToken ?? decryptSecret(customRow.apiKeyEnc);
     const credential = keyCredential(customRow, apiKey);
+    if (customRow.slug === ORBIT_MODELS_PROVIDER_SLUG && engine !== AgentProvider.OPENCODE) {
+      throw engineIncompatible(customRow.slug, engine, [AgentProvider.OPENCODE]);
+    }
     const table = customRow.codexLogin ? poolTableOptions() : engineTableOptions(customRow.baseUrl);
     if (!isEngineCompatible(engine, credential, table)) {
       throw engineIncompatible(customRow.slug ?? args.declaredProvider ?? '', engine, credentialEngines(credential, table));
@@ -1143,6 +1155,8 @@ function retiredPin(
   model: string | undefined,
 ): boolean {
   if (!model) return false;
+  // Orbit models are Orbit's own list: a model a session brought from elsewhere is not one the gateway answers for.
+  if (row?.slug === ORBIT_MODELS_PROVIDER_SLUG) return !orbitModel(model);
   if (runtime === AgentProvider.OPENCODE || (runtime === AgentProvider.PI && !row)) return false;
   if (row && runtime !== AgentProvider.DSH && !followsRuntimeCatalog(row)) return false;
   if (runtime === AgentProvider.DSH) {

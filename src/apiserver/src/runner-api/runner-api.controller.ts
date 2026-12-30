@@ -5409,8 +5409,10 @@ export class RunnerApiController {
       // is left out, unavailable.
       const poolFallback = !declaredIsBuiltin && !customRow
         && (await accountPoolRuntime(this.prisma, s.ownerId, declared!)) === AgentProvider.CLAUDE;
-      if (!declaredIsBuiltin && !poolFallback && (!customRow?.enabled
-        || !['claude', 'codex', 'kimi', 'antigravity', 'dsh'].includes(customRow.runtime))) {
+      // Orbit models are a built-in value with a row of their own, which is missing while they are off.
+      if ((!declaredIsBuiltin && !poolFallback && (!customRow?.enabled
+        || !['claude', 'codex', 'kimi', 'antigravity', 'dsh'].includes(customRow.runtime)))
+        || (declared === ORBIT_MODELS_PROVIDER_SLUG && !customRow)) {
         // The same sentence the queue holds it with (QueueService.pausedPendingSessions), or the two would
         // take turns rewriting it.
         const adminOnly = !customRow && await adminOnlyProviderRefusal(this.prisma, s.ownerId, declared!);

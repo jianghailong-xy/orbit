@@ -77,6 +77,11 @@ function answer(credit: OrbitModelCredit): OrbitModelsCredit {
   };
 }
 
+/** Whether the account's person has accepted the free credit, spent or not. A team's account never has. */
+export async function hasOrbitModelsCredit(db: Pick<Prisma.TransactionClient, 'orbitModelCredit'>, accountId: string): Promise<boolean> {
+  return (await db.orbitModelCredit.findUnique({ where: { userId: accountId }, select: { userId: true } })) !== null;
+}
+
 /**
  * What an account has for Orbit models: its person's free credit and nothing else, whatever money it has. A personal
  * account's id is its person's, so a team's account finds none.

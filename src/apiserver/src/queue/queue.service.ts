@@ -30,6 +30,7 @@ import { runModelOn, runtimeCatalogModels } from '../common/runtime-model';
 import { sessionHeldSql } from '../common/session-release';
 import { turnStateFilter, turnStateOf } from '../sessions/session-turn-state';
 import { anthropicGatewayEnabled, engineTableOptions, withKeyGatewayToken } from '../providers/key-gateway';
+import { ORBIT_MODELS_PROVIDER_SLUG, orbitModelsEnabled } from '../providers/orbit-models';
 import {
   claudeCodexLoginEnabled,
   codexLoginClaudeExecRow,
@@ -420,6 +421,8 @@ export class QueueService {
       } else {
         // A built-in credential runs its own engine only.
         const builtin = builtinSessionEngine(slug, session.providerBuiltin);
+        // Orbit models turned off on this server.
+        if (slug === ORBIT_MODELS_PROVIDER_SLUG && !orbitModelsEnabled()) unavailable = true;
         engine ??= builtin;
         if (engine && builtin && engine !== builtin) incompatible = engineIncompatibleMessage(slug, engine, [builtin]);
         // Claude Code's own sign-in talks to Anthropic; every other built-in credential runs another engine.
@@ -693,6 +696,8 @@ export class QueueService {
                   s.provider IN ('claude', 'codex', 'opencode', 'antigravity', 'cursor', 'grok', 'pi')
                   OR (s."provider_builtin" AND s.provider = 'kimi')
                 ))
+                -- Orbit's own models, which OpenCode runs, while they are on (docs/orbit-models-design.md §5.1).
+                OR (${orbitModelsEnabled()} AND s."engine" = 'opencode' AND s.provider = ${ORBIT_MODELS_PROVIDER_SLUG})
                 OR (s."engine" = 'dsh' AND s.provider = 'dsh' AND s."provider_builtin")
                 OR (NOT s."provider_builtin" AND (
                   EXISTS (
