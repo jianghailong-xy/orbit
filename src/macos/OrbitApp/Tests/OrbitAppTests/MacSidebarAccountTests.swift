@@ -162,7 +162,13 @@ final class MacSidebarAccountTests: XCTestCase {
                 XCTAssertEqual(nodes(window).contains { $0.text.contains("Set up spare") }, manages, "\(accounts)")
             }
             try await shell(accounts: accounts, in: team) { _, window in
-                XCTAssertEqual(rows(try await openMenu(window)).contains { $0.text.contains("Machines") }, manages, "with no machine: \(accounts)")
+                // This Mac is always under Machines here, so the row itself stays; adding one is what a role may lack.
+                try await press("Machines", in: try await openMenu(window))
+                let panels = (window.childWindows ?? []).filter { MacOrbitMenuController.owns(window: $0) }
+                XCTAssertEqual(panels.count, 2, "the menu, and the machines beside it")
+                let machines = rows(read(panels.last?.contentView))
+                XCTAssertTrue(machines.contains { $0.text.contains("This Mac") }, "\(machines)")
+                XCTAssertEqual(machines.contains { $0.text.contains("Add a machine") }, manages, "with no machine: \(accounts)")
             }
         }
     }
@@ -182,7 +188,7 @@ final class MacSidebarAccountTests: XCTestCase {
                     rows: sandboxes, now: Date(), paused: true, stop: { _ in }, mayStop: app.accounts.mayWork, open: true).frame(width: 680))
                 try await pump(0.5)
                 let nodes = nodes(window)
-                XCTAssertTrue(nodes.contains { $0.text.contains("Sandboxes") }, "\(nodes)")
+                XCTAssertTrue(nodes.contains { $0.text == "Hide sandboxes" }, "\(nodes)")
                 for stop in ["Stop", "Stop waiting"] {
                     XCTAssertEqual(nodes.contains { $0.button && $0.text == stop }, !viewer, "\(stop): \(accounts) \(nodes)")
                 }
