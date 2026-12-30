@@ -262,7 +262,7 @@ migration 2370); `feishu_app.owner_open_id` belongs to personal accounts only.
 | `approval`：agent 的提问（AskUserQuestion） | 会话标题、`The agent asked you a question` | 问题与选项 | 详情模式下可在卡上作答；默认只有 Open in Orbit |
 | `approval`：编排确认卡（`orbit_task_create`、`orbit_project_create`、`orbit_agent_create` / `update`、删除 runner、MCP 授权等） | 会话标题、卡的种类 | 摘要 | 只有 Open in Orbit |
 | `approval`：别人发起的会话（上面三行都适用，任务 O5） | 卡片正文第一行多一句 `Started by <name> in <group>`（在接入的群里发起）或 `Started by <name> in a direct message`（私聊发起）；名字取会话首轮的外部发送者，飞书不给名字时写 `a Feishu user`，群没有名字时写 `a group`；主人自己的会话没有这一行。默认模式也显示：名字和群名与标题同级，不是谁说了什么。卡片终态保留这一行 | 同左 | 与对应的行相同；卡只发主人私聊，发起人收不到 |
-| `finished` / `failed` | 会话标题、`Finished` / `Failed` | recap 或失败原因（`settleAlert`） | 回复这条消息即回复会话 · Open in Orbit |
+| `finished` / `failed`（失败已在本人的私聊里说明的不发，§7.5） | 会话标题、`Finished` / `Failed` | recap 或失败原因（`settleAlert`） | 回复这条消息即回复会话 · Open in Orbit |
 | `agent-message` | 会话标题、`The agent sent you a message` | agent 写的那句话 | 回复即回复会话 · Open in Orbit |
 | owner item 四种 | 项目标题、事项种类 | `ownerItemAlert` 的正文 | 只有 Open in Orbit |
 | 其余 kind | 事件种类与标题 | 与推送同文 | Open in Orbit |
@@ -376,7 +376,7 @@ migration 2370); `feishu_app.owner_open_id` belongs to personal accounts only.
    agent 会被告知回复的是哪条消息：投递时在主人的话之后附 `<orbit-replied-to>`，引用被回复的回答或提醒卡的开头（至多 1000 字，
    `feishu/feishu-quoted-message.ts`，迁移 2378）；回执没有可引用的内容，不附。
 2. **私聊里的新消息**（不是回复）：在默认 workspace 开新会话。机器人回复这条消息，发回执
-   `Started · <title>`，不写 workspace 名，此后这条消息链就对应 S。没设默认 workspace 时回一张卡让主人选，选完记住。
+   `Started · <title>`，下一行写用的 key 和模型（`Running on <key> · <model>`），不写 workspace 名，此后这条消息链就对应 S。没设默认 workspace 时回一张卡让主人选，选完记住。
 3. **命令**（英文、整句匹配）：`help`、`status`（等我处理的会话与 owner item，每条带 Open）、`disconnect`；
    绑定码本身也算一条命令。
 4. **图片、文件、语音、视频和富文本**：文字作为消息，文件下载后作为这条消息的附件（`feishu/feishu-attachments.ts`），只发文件也算一条消息。
@@ -445,6 +445,16 @@ migration 2370); `feishu_app.owner_open_id` belongs to personal accounts only.
 - 失败：没接通或 5xx 记 `FAILED` 与 `last_error`，5 秒起翻倍、最长 10 分钟，共 12 次后 `GAVE_UP`；飞书明确拒绝立即 `GAVE_UP`；
   应用关了或 Secret 解不开也 `GAVE_UP`。该应用任一条回复发成功时，它其余 `FAILED` 的行立刻到期，恢复后马上补发。
   已发或放弃 7 天的行由 leader 删除。
+
+会话失败时（`feishu/feishu-failures.ts`，与钉钉共用 `common/session-failure-words.ts`）：
+
+- 失败的 turn 不走 `registerFeishuReply`，它最后的文本可能是引擎的原始报错。改由 `FeishuFailures` 监听本进程发布的
+  `final` STATUS，给最近说过话的那条链写一行 `feishu_outbox`，所以没有文字输出、runner 失联、没能启动的失败也会说。
+- 账号本人的私聊：失败卡片的原话（原因和下一步）。群和开放模式下别人的私聊：只有 `This run failed.`，
+  不提 key、账单、Orbit，也没有链接（§15.1）。文案跟随机器人的语言。
+- 服务器会自动重发时，第一次失败说大约多久后重试，之后只在最终失败时再说一次。
+- 已在本人私聊里说明的失败，不再发 `failed` 卡片：默认模式的卡片不带原因，留下说得清楚的那一条。团队里按最后从飞书说话的成员判断。
+- `turn_id` 用失败的那个 turn（没有就用会话 id，等待重试时用派生 id），同一次结束重复通知不会多写。
 
 ## 8. 群聊派活
 

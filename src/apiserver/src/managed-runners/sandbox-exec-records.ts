@@ -24,6 +24,8 @@ export const SANDBOX_EXEC_MAX_ATTACHED = 8;
 export const EXEC_HEARTBEAT_MS = 30_000;
 /** A row that has not beaten for this long holds no live attachment. */
 export const EXEC_STALE_MS = 3 * EXEC_HEARTBEAT_MS;
+/** How long a reattach waits for a command whose id is still being written to its row. */
+const EXEC_NAMING_MS = 5_000;
 
 /** States a sandbox takes commands in: running, and seeding (the seed's copy is itself one). */
 export const EXEC_SANDBOX_STATES = ['RUNNING', 'SEEDING'] as const;
@@ -57,13 +59,34 @@ export interface ExecAttachment {
  * Takes an attachment: a new row for a new command or copy (`commandId` absent), or one more on the row of the command
  * `commandId` names (a reattach). Refused while the sandbox takes no commands, past the cap, or for a command this
  * sandbox has no row of.
+ *
+ * A client learns its command's id as the id is written to the row (nameExec), so one that lost its socket right then
+ * can be back first. While the sandbox has a live row with no id yet, the refusal waits for it, up to EXEC_NAMING_MS.
  */
 export async function attachExec(
   prisma: Db,
   input: { accountId: string; sandboxId: string; sessionId: string | null; tty: boolean; commandId?: string },
   now: Date,
 ): Promise<ExecAttachment> {
-  return inSandboxAccount(prisma as PrismaClient, input.accountId, (tx) => takeAttachment(tx, input, now));
+  const deadline = Date.now() + EXEC_NAMING_MS;
+  for (;;) {
+    try {
+      return await inSandboxAccount(prisma as PrismaClient, input.accountId, (tx) => takeAttachment(tx, input, now));
+    } catch (error) {
+      if (!(error instanceof ExecAttachRefused && error.code === SANDBOX_EXEC_UNKNOWN_COMMAND) || Date.now() > deadline) throw error;
+      // Its own row counts too: the id can have been written since the refusal.
+      const coming = await prisma.managedSandboxExec.findFirst({
+        where: {
+          sandboxId: input.sandboxId,
+          mountMode: null,
+          OR: [{ commandId: input.commandId }, { commandId: null, state: 'RUNNING', heartbeatAt: { gt: new Date(now.getTime() - EXEC_STALE_MS) } }],
+        },
+        select: { id: true },
+      });
+      if (!coming) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
 }
 
 /** The supervisor keeps one device connection per ID. A new relay replaces the old holder. */

@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { hiddenWork } from '../auth/work-visibility';
 import { localizeErrorPayload } from '../common/human-error';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { runsOnLabel } from '../common/runs-on-label';
 import { uiTranslator } from '../common/ui-language';
 import { PrismaService } from '../prisma/prisma.service';
 import { ownerRequestDisplayTitle, taskMovesRowWord, type TranslationLanguage, type UiLanguage } from '@orbit/shared';
@@ -46,7 +47,9 @@ export function feishuDirectReplies(locale: UiLanguage = 'en') {
     help: t('server.feishuDirectHelp'),
     notLinked: t('server.feishuDirectNotLinked'),
     noWorkspace: t('server.feishuDirectNoWorkspace'),
-    started: (title: string) => t('server.feishuDirectStarted', { title }),
+    /** `runsOn` is the key and model, `Company gateway · glm-5.3`: only the owner's own chat is told. */
+    started: (title: string, runsOn: string | null = null) =>
+      runsOn ? t('server.feishuDirectStartedOn', { title, runsOn }) : t('server.feishuDirectStarted', { title }),
     notStarted: (reason: string) => t('server.feishuDirectNotStarted', { reason }),
     notSent: (reason: string) => t('server.feishuDirectNotSent', { reason }),
     workspaceGone: t('server.feishuDirectWorkspaceGone'),
@@ -85,6 +88,9 @@ export interface FeishuOpenDirectApp extends FeishuDirectApp {
   openWorkspaceId: string | null;
   openPermissionMode: string;
 }
+
+/** What `start` reads of the session it made. */
+const STARTED = { id: true, title: true, engine: true, provider: true, model: true } as const;
 
 type Json = Record<string, unknown>;
 const obj = (v: unknown): Json => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : {});
@@ -529,18 +535,18 @@ export class FeishuDirectService {
     }
     // Derived from the message, so the same event handled again finds the session the first handling made.
     const sessionId = feishuDerivedUuid('feishu-session', app.appId, message.messageId);
-    let session = await this.prisma.session.findFirst({ where: { id: sessionId, ownerId: app.ownerId }, select: { id: true, title: true } });
+    let session = await this.prisma.session.findFirst({ where: { id: sessionId, ownerId: app.ownerId }, select: STARTED });
     if (!session) {
       try {
         const translated = await this.translated(actor, text);
         // No permissionMode: the account's default applies (§7.2).
         const attachmentIds = await this.attachments.keep(app, message, null);
         const made = await this.sessions.create(app.ownerId, { workspaceId: workspace.id, prompt: text, attachmentIds }, { id: sessionId, requestedById: actor.actorId, credential: actor.credential, openedBy: 'FEISHU', openingSenderClient: { client: 'feishu' }, ...translated });
-        session = { id: made.id, title: made.title };
+        session = await this.prisma.session.findUniqueOrThrow({ where: { id: made.id }, select: STARTED });
       } catch (error) {
         // Written by another worker handling the same event: its key is taken, or its files are already the session's.
         if (error instanceof HttpException || (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) {
-          session = await this.prisma.session.findFirst({ where: { id: sessionId, ownerId: app.ownerId }, select: { id: true, title: true } });
+          session = await this.prisma.session.findFirst({ where: { id: sessionId, ownerId: app.ownerId }, select: STARTED });
         }
         if (!session) {
           if (!(error instanceof HttpException)) throw error;
@@ -559,7 +565,7 @@ export class FeishuDirectService {
     }, loggedRetry(this.logger, 'feishuDirect.start'));
     this.logger.log(`feishu app ${app.appId}: session ${opened.id} started from a direct message`);
     // Keyed on the message alone, not the words: the title may have been renamed before a second handling.
-    await this.receipt(app, message, replies.started(opened.title));
+    await this.receipt(app, message, replies.started(opened.title, await runsOnLabel(this.prisma, { ...opened, ownerId: app.ownerId })));
   }
 
   /** No default workspace: a card to choose one, or how to make one. */

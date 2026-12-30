@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dingtalkFailureWords, plainReason } from './dingtalk-failure-words';
+import { plainReason } from '../common/session-failure-words';
+import { dingtalkFailureWords } from './dingtalk-failure-words';
 
 const OVERDUE = 'Failed to authenticate. API Error: 401 {"code":401,"msg":"account overdue bills","request_id":"r-1"}';
 const NOW = new Date('2026-12-30T09:00:00Z');

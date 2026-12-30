@@ -2079,7 +2079,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         }
         if (!state.denied) CardReviewSheet(cards, reviewStates, openLink, discussCard)
         if (!state.denied) CardReceiptSheet(cards)
-        if (!state.denied) EvidenceFilesSheet(cards)
+        if (!state.denied) EvidenceFilesSheet(cards, open)
         if (settings && !state.denied) SessionSettingsPage(state.session, api, handle.account.server, data.tags,
             state.session?.fresh == true && data.fresh, openLink, { app.realtime.refreshDirectory(); app.realtime.refreshSession() }) { settings = false }
         action?.let { dialog -> DirectoryActionDialog(dialog, api, data.copy(fresh = data.fresh && state.session?.fresh == true), { action = it }) {
