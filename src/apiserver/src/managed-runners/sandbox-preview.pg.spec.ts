@@ -606,30 +606,46 @@ test('sandbox preview routes', { skip: !URL, concurrency: 1, timeout: 900_000 },
     }
   });
 
+  /** A start deadline no run of this spec reaches (its own limit is 15 minutes), for a start that ends when the test says so. */
+  const PAST_THIS_SPEC = 60 * MINUTE;
+  /** The app on `pod`, held `starting`, is healthy at the next status poll, and one started after it is too. */
+  const letItListen = (w: SandboxWorld, pod: string) => {
+    w.supervisors.set(pod, { ...w.supervisors.get(pod), previewStartPolls: 1 });
+    w.forwarderOf(pod).pollsLeft = 1;
+  };
+  /**
+   * The next app started on `pod` stays `starting` until the reconciles `make` returns, begun at its second status poll,
+   * have ended: they are in the middle of the start however slow the host is. Answers the app's health when they ended.
+   */
+  const reconcileMidStart = (w: SandboxWorld, pod: string, make: () => Array<Promise<void>>): (() => Promise<string | undefined>) => {
+    let during: Promise<string | undefined> | null = null;
+    w.supervisors.set(pod, {
+      previewStartPolls: Infinity,
+      onServiceStatusPoll: (poll) => {
+        if (poll !== 2 || during) return;
+        during = Promise.all(make()).then(() => {
+          const health = w.forwarderOf(pod).service?.health;
+          letItListen(w, pod);
+          return health;
+        });
+      },
+    });
+    return async () => during ?? assert.fail('the start was never polled twice');
+  };
+
   await t.test('(12) slow startup concurrency: reconcile during expose, reconcile during wake restore, superseded command replacement, and non-blocking sweep', async () => {
     // (a) reconcile() during an expose (across a second apiserver process): the app is started once, and the preview ends LIVE.
     {
       const w = await world();
       const replica = await sandboxWorld(db, { previews: true, sameDeploymentAs: w });
-      w.lifecycle.previews.startTimeoutMs = 90;
-      w.lifecycle.previews.startPollMs = 20;
-      replica.lifecycle.previews.startTimeoutMs = 90;
-      replica.lifecycle.previews.startPollMs = 20;
+      for (const { lifecycle } of [w, replica]) Object.assign(lifecycle.previews, { startTimeoutMs: PAST_THIS_SPEC, startPollMs: 20 });
       const accountId = await w.account();
       const { id } = await w.running(accountId, null);
       const pod = sandboxRunPodName(id);
-      let reconcilePromise: Promise<void> | null = null;
-      w.supervisors.set(pod, {
-        previewStartPolls: 4,
-        onServiceStatusPoll: (poll) => {
-          if (poll === 2 && !reconcilePromise) {
-            reconcilePromise = Promise.all([
-              w.lifecycle.previews.reconcile(id, [3000]),
-              replica.lifecycle.previews.reconcile(id, [3000]),
-            ]).then(() => undefined);
-          }
-        },
-      });
+      const reconciled = reconcileMidStart(w, pod, () => [
+        w.lifecycle.previews.reconcile(id, [3000]),
+        replica.lifecycle.previews.reconcile(id, [3000]),
+      ]);
       const preview = await w.lifecycle.previews.expose({
         accountId,
         sandboxId: id,
@@ -637,7 +653,7 @@ test('sandbox preview routes', { skip: !URL, concurrency: 1, timeout: 900_000 },
         port: 3000,
         command: 'npx vite preview --host 127.0.0.1 --port 3000',
       });
-      await reconcilePromise;
+      assert.equal(await reconciled(), 'starting', 'both reconciles ended while the app was still starting');
       await w.lifecycle.previews.waitForBackgroundStarts();
       await replica.lifecycle.previews.waitForBackgroundStarts();
       assert.equal(preview.state, 'LIVE');
@@ -649,10 +665,7 @@ test('sandbox preview routes', { skip: !URL, concurrency: 1, timeout: 900_000 },
     {
       const w = await world();
       const replica = await sandboxWorld(db, { previews: true, sameDeploymentAs: w });
-      w.lifecycle.previews.startTimeoutMs = 90;
-      w.lifecycle.previews.startPollMs = 20;
-      replica.lifecycle.previews.startTimeoutMs = 90;
-      replica.lifecycle.previews.startPollMs = 20;
+      for (const { lifecycle } of [w, replica]) Object.assign(lifecycle.previews, { startTimeoutMs: PAST_THIS_SPEC, startPollMs: 20 });
       const accountId = await w.account();
       const { id } = await w.running(accountId, null);
       const pod = sandboxRunPodName(id);
@@ -667,20 +680,12 @@ test('sandbox preview routes', { skip: !URL, concurrency: 1, timeout: 900_000 },
       await stop(w, accountId, id);
       w.later(MINUTE);
 
-      let reconcilePromise: Promise<void> | null = null;
-      w.supervisors.set(pod, {
-        previewStartPolls: 4,
-        onServiceStatusPoll: (poll) => {
-          if (poll === 2 && !reconcilePromise) {
-            reconcilePromise = Promise.all([
-              w.lifecycle.previews.reconcile(id, [5173]),
-              replica.lifecycle.previews.reconcile(id, []),
-            ]).then(() => undefined);
-          }
-        },
-      });
+      const reconciled = reconcileMidStart(w, pod, () => [
+        w.lifecycle.previews.reconcile(id, [5173]),
+        replica.lifecycle.previews.reconcile(id, []),
+      ]);
       await wake(w, accountId, id);
-      await reconcilePromise;
+      assert.equal(await reconciled(), 'starting', 'both reconciles ended while the app was still starting');
       await w.lifecycle.previews.waitForBackgroundStarts();
       await replica.lifecycle.previews.waitForBackgroundStarts();
       assert.equal(w.forwarderOf(pod).serviceStarts, 1, 'woken app started exactly once despite mid-restore reconcile');
@@ -693,40 +698,32 @@ test('sandbox preview routes', { skip: !URL, concurrency: 1, timeout: 900_000 },
     //     and two concurrent expose calls with the same command share the single start.
     {
       const w = await world();
-      w.lifecycle.previews.startTimeoutMs = 60;
+      w.lifecycle.previews.startTimeoutMs = PAST_THIS_SPEC;
       w.lifecycle.previews.startPollMs = 15;
       const accountId = await w.account();
       const { id } = await w.running(accountId, null);
       const pod = sandboxRunPodName(id);
+      const exposeWith = (command: string) => w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId: null, port: 3000, command });
 
-      // Start v1 (configured to never listen so v1 would otherwise time out, unexpose, and mark FAILED).
-      // On poll 2, caller 2 replaces port 3000 with v2 (which becomes healthy after 2 polls).
-      let secondExpose: Promise<Awaited<ReturnType<typeof w.lifecycle.previews.expose>>> | null = null;
-      w.supervisors.set(pod, {
-        previewStartFailure: { neverListens: true },
+      // v1 never listens. At its second poll, a second caller replaces it with v2, which is healthy after 2 polls.
+      let secondExpose!: ReturnType<typeof exposeWith>;
+      const replaced = new Promise<void>((resolve) => {
+        w.supervisors.set(pod, {
+          previewStartPolls: Infinity,
+          onServiceStatusPoll: (poll) => {
+            if (poll !== 2) return;
+            w.supervisors.set(pod, { previewStartPolls: 2 });
+            secondExpose = exposeWith('node healthy-v2.js');
+            resolve();
+          },
+        });
       });
-      const firstExpose = w.lifecycle.previews.expose({
-        accountId,
-        sandboxId: id,
-        sessionId: null,
-        port: 3000,
-        command: 'node slow-never-listens-v1.js',
-      });
-      // Let v1 enter its polling loop, then replace with healthy v2 before v1's 60 ms deadline expires.
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      w.supervisors.set(pod, { previewStartPolls: 2 });
-      secondExpose = w.lifecycle.previews.expose({
-        accountId,
-        sandboxId: id,
-        sessionId: null,
-        port: 3000,
-        command: 'node healthy-v2.js',
-      });
+      const firstExpose = exposeWith('node slow-never-listens-v1.js');
 
       await refused(firstExpose, 409, 'PREVIEW_EXPOSE_FAILED', /reconfigured by a newer expose request/);
+      await replaced;
+      // Both calls have ended, v1's own cleanup with them.
       const secondResult = await secondExpose;
-      // Wait past v1's original 60 ms timeout window to ensure no late cleanup touches v2.
-      await new Promise((resolve) => setTimeout(resolve, 60));
       assert.deepEqual([secondResult.state, secondResult.command, secondResult.failure], ['LIVE', 'node healthy-v2.js', null]);
       assert.equal(w.forwarderOf(pod).service?.command.at(-1), 'node healthy-v2.js', 'newer service stays running');
       await openFor(w, id, [3000]);
@@ -736,22 +733,35 @@ test('sandbox preview routes', { skip: !URL, concurrency: 1, timeout: 900_000 },
       // Two concurrent expose calls with the SAME command share one start (`serviceStarts` increments by 1, not 2).
       await unexpose(w, accountId, id, 3000);
       const startsBefore = w.forwarderOf(pod).serviceStarts;
-      w.supervisors.set(pod, { previewStartPolls: 3 });
-      const [sameA, sameB] = await Promise.all([
-        w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId: null, port: 3000, command: 'node shared-v3.js' }),
-        new Promise((resolve) => setTimeout(resolve, 15)).then(() =>
-          w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId: null, port: 3000, command: 'node shared-v3.js' }),
-        ),
-      ]);
+      // The app listens once the second call has joined the first one's start, or has wrongly made one of its own.
+      const previews = w.lifecycle.previews as unknown as { awaitJoinedStart: (...args: unknown[]) => Promise<unknown> };
+      const join = previews.awaitJoinedStart.bind(previews);
+      previews.awaitJoinedStart = (...args) => {
+        letItListen(w, pod);
+        return join(...args);
+      };
+      let sameB!: ReturnType<typeof exposeWith>;
+      let configured = 0;
+      w.supervisors.set(pod, {
+        previewStartPolls: Infinity,
+        onConfigureService: () => {
+          configured += 1;
+          if (configured > 1) letItListen(w, pod);
+        },
+        onServiceStatusPoll: (poll) => {
+          if (poll === 2) sameB ??= exposeWith('node shared-v3.js');
+        },
+      });
+      const sameA = await exposeWith('node shared-v3.js');
       assert.equal(sameA.state, 'LIVE');
-      assert.equal(sameB.state, 'LIVE');
+      assert.equal((await sameB).state, 'LIVE');
       assert.equal(w.forwarderOf(pod).serviceStarts - startsBefore, 1, 'identical concurrent expose joins the in-flight start');
     }
 
     // (d) One slow preview start in SandboxSweep does not hold up the sweep of other sandboxes.
     {
       const w = await world();
-      w.lifecycle.previews.startTimeoutMs = 5_000;
+      w.lifecycle.previews.startTimeoutMs = PAST_THIS_SPEC;
       w.lifecycle.previews.startPollMs = 50;
       const accountId = await w.account();
       const { id: slowSandbox } = await w.running(accountId, null, { ttlMinutes: 60 });
@@ -765,15 +775,14 @@ test('sandbox preview routes', { skip: !URL, concurrency: 1, timeout: 900_000 },
           startCommand: 'npx vite --port 3000',
         },
       });
-      // Keep slowSandbox active (`commandsRunning: 1`) and require 25 polls (~1.25 s) before its preview is healthy.
-      w.supervisors.set(sandboxRunPodName(slowSandbox), { commandsRunning: 1, previewStartPolls: 25 });
+      // Keep slowSandbox active (`commandsRunning: 1`), its preview starting until the sweep has returned.
+      w.supervisors.set(sandboxRunPodName(slowSandbox), { commandsRunning: 1, previewStartPolls: Infinity });
       w.later(15 * MINUTE);
 
-      const t0 = Date.now();
       const report = await w.sweepNow();
-      const sweepElapsedMs = Date.now() - t0;
-      assert.ok(sweepElapsedMs < 1_000, `sweep returned promptly (${sweepElapsedMs}ms) without waiting on 1.25s slow start`);
+      assert.notEqual((await viewOf(w, slowSandbox))[0].state, 'LIVE', 'the sweep returned without waiting on the slow start');
       assert.deepEqual(report.stopped, [{ id: idleSandbox, reason: 'IDLE' }], 'other sandboxes were swept without delay');
+      letItListen(w, sandboxRunPodName(slowSandbox));
       await w.lifecycle.previews.waitForBackgroundStarts();
       await openFor(w, slowSandbox, [3000]);
       assert.equal((await viewOf(w, slowSandbox))[0].state, 'LIVE');
