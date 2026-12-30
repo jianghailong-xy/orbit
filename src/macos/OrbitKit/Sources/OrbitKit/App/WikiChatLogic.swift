@@ -316,21 +316,22 @@ public enum WikiChatLogic {
     // MARK: versions: See changes and the Docs rows (contract `docs.versions`)
 
     /// "after maintenance", "after <title> merged" … (`wikiDocVersionReason`).
-    public static func versionReason(_ reason: WikiDocVersionReason, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+    /// `restorer`: the team's word for who restored it, nil when that is the reader.
+    public static func versionReason(_ reason: WikiDocVersionReason, l10n: OrbitL10n = OrbitL10n(.en), restorer: String? = nil) -> String {
         switch reason.kind {
         case .maintenance: return l10n.t(OrbitL10n.Wiki.chatReasonMaintenance)
         case .build:       return l10n.t(OrbitL10n.Wiki.chatReasonBuild, ["version": .text(reason.planVersion.map(String.init) ?? "")])
         case .merge:       return l10n.t(OrbitL10n.Wiki.chatReasonMerge, ["title": .text(reason.title ?? "")])
         case .landing:     return l10n.t(OrbitL10n.Wiki.chatReasonLanding, ["title": .text(reason.title ?? "")])
         case .chat:        return l10n.t(OrbitL10n.Wiki.chatReasonChat, ["title": .text(reason.title ?? "")])
-        case .restore:     return l10n.t(OrbitL10n.Wiki.chatReasonRestore)
+        case .restore:     return l10n.decided(OrbitL10n.Wiki.chatReasonRestore, OrbitL10n.Wiki.chatReasonRestoreByMember, by: restorer)
         case .unknown:     return ""
         }
     }
 
     /// See changes' heading: the reason with a capital, and the commit when there is one (`wikiDocVersionHeading`).
-    public static func versionHeading(_ reason: WikiDocVersionReason, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        let phrase = versionReason(reason, l10n: l10n)
+    public static func versionHeading(_ reason: WikiDocVersionReason, l10n: OrbitL10n = OrbitL10n(.en), restorer: String? = nil) -> String {
+        let phrase = versionReason(reason, l10n: l10n, restorer: restorer)
         let head = phrase.prefix(1).uppercased() + phrase.dropFirst()
         guard let sha = reason.sha else { return head }
         return "\(head) · \(sha.prefix(7))"
@@ -1295,8 +1296,10 @@ public enum WikiChatLogic {
     }
 
     /// The line over one write: why, how many sentences it changed, and when (`After chat … · 1 sentence changed · Nov 6, 10:47`).
-    public static func seeChangesCause(_ version: WikiDocSectionVersion, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        [version.reason.map { versionHeading($0, l10n: l10n) }, changed(version.changed, l10n: l10n), WikiDocCopy.monthDayTime(version.at, timeZone: timeZone, l10n: l10n)]
+    public static func seeChangesCause(_ version: WikiDocSectionVersion, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en),
+                                       reader: TeamAccounts.Reader? = nil) -> String {
+        // A version keeps nobody with it, so a team reads "a member".
+        [version.reason.map { versionHeading($0, l10n: l10n, restorer: reader?.decidedBy(nil, l10n: l10n)) }, changed(version.changed, l10n: l10n), WikiDocCopy.monthDayTime(version.at, timeZone: timeZone, l10n: l10n)]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 

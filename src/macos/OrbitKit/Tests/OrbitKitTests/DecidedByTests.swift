@@ -258,6 +258,7 @@ final class DecidedByTests: XCTestCase {
         {"scheduleId":"s","title":"Nightly","revision":2,"changedBy":"USER","before":null,"after":{"state":"ENDED","endedReason":"USER"},"createdAt":"$AT"}
         """#)
         let rejected: WikiDocViaEntry = try read(#"{"id":"e","title":"Entry","status":"rejected"}"#)
+        let restored: WikiDocSectionVersion = try read(#"{"id":"v","reason":{"kind":"restore"},"changed":1,"rows":[]}"#)
         let accepted: WikiPlanVersion = try read(#"{"id":"v","version":2,"status":"draft","origin":"owner","baseVersion":1,"proposalId":"x"}"#)
         let approved = ConditionView(id: "c", text: "Disk", command: "df", compare: .init(op: "GT", value: 90))
         let kept: [Record] = [
@@ -268,6 +269,7 @@ final class DecidedByTests: XCTestCase {
             }, "Removed: you revoked it", "Removed: a member revoked it"),
             Record("a run's question answered, in its transcript", { QuestionRecords.answerLabel(reader: $0) }, "Your answer", "a member"),
             Record("a condition's check approved", { ConditionDisplay.checksBlock(approved, timezone: "UTC", reader: $0).approved }, "you", "a member"),
+            Record("a wiki section restored", { WikiChatLogic.seeChangesCause(restored, reader: $0) }, "Restored by you", "Restored by a member"),
             Record("a wiki entry rejected", { WikiDocLogic.viaEntryStatus(rejected, reader: $0) }, "you", "Rejected by a member"),
             Record("a wiki plan's accepted change", { WikiPlanLogic.meta(WikiPlanLogic.fromVersion(accepted), job: nil, docs: nil, reader: $0).joined() },
              "you", "with an accepted change"),

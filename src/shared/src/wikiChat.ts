@@ -1280,8 +1280,9 @@ export interface WikiDocVersionReason {
   planVersion?: number;
 }
 
-/** "after maintenance", "after <title> merged" … : the reason as a phrase (lower case, as a row reads it). */
-export function wikiDocVersionReason(reason: WikiDocVersionReason, t: WikiChatTranslate = wikiChatEnglishT): string {
+/** "after maintenance", "after <title> merged" … : the reason as a phrase (lower case, as a row reads it). `restorer` is the
+ *  team's word for who restored it, null when that is the reader. */
+export function wikiDocVersionReason(reason: WikiDocVersionReason, t: WikiChatTranslate = wikiChatEnglishT, restorer: string | null = null): string {
   switch (reason.kind) {
     case 'maintenance':
       return t('wiki.chatReasonMaintenance');
@@ -1294,13 +1295,13 @@ export function wikiDocVersionReason(reason: WikiDocVersionReason, t: WikiChatTr
     case 'chat':
       return t('wiki.chatReasonChat', { title: reason.title ?? '' });
     case 'restore':
-      return t('wiki.chatReasonRestore');
+      return restorer ? t('wiki.chatReasonRestoreByMember', { name: restorer }) : t('wiki.chatReasonRestore');
   }
 }
 
 /** See changes' heading: the reason with a capital, and the commit when there is one. */
-export function wikiDocVersionHeading(reason: WikiDocVersionReason, t: WikiChatTranslate = wikiChatEnglishT): string {
-  const phrase = wikiDocVersionReason(reason, t);
+export function wikiDocVersionHeading(reason: WikiDocVersionReason, t: WikiChatTranslate = wikiChatEnglishT, restorer: string | null = null): string {
+  const phrase = wikiDocVersionReason(reason, t, restorer);
   const head = phrase.charAt(0).toUpperCase() + phrase.slice(1);
   return reason.sha ? `${head} · ${reason.sha.slice(0, 7)}` : head;
 }

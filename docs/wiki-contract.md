@@ -3799,7 +3799,7 @@ JSON 里是 `docs.versions`；设计 `docs/wiki-chat-design.md` §8.4，沿用 `
 | `merge` | 跟进作业，为会话合并到 main | `after <会话标题> merged` | `After <标题> merged · 7f3e2a1` |
 | `landing` | 跟进作业，为落地线进 main | `after <任务或项目标题> landed` | `After <标题> landed · a1b2c3d` |
 | `chat` | 跟进作业，为聊天按压 | `after chat <聊天标题>` | `After chat <标题>` |
-| `restore` | owner 恢复了一版 | `restored by you` | `Restored by you` |
+| `restore` | owner 恢复了一版 | `restored by you`（团队账号：`restored by a member`） | `Restored by you`（团队账号：`Restored by a member`） |
 
 `wikiDocVersionReason` 给一行里的说法，`wikiDocVersionHeading` 给 See changes 的标题（有提交就带短 sha）；客户端自己接上时间。
 

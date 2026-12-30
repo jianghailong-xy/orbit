@@ -2067,12 +2067,13 @@ private struct WikiSeeChangesSection: View {
 /// One kept write: why, how many sentences and when, then the rows it changed.
 private struct WikiSeeChangesVersion: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
     let version: WikiDocSectionVersion
     var earlier = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(WikiChatLogic.seeChangesCause(version, l10n: l10n))
+            Text(WikiChatLogic.seeChangesCause(version, l10n: l10n, reader: app?.teamReader))
                 .font(.orbitLabel.weight(.semibold))
                 .foregroundStyle(earlier ? Color.secondary : Color.primary)
                 .fixedSize(horizontal: false, vertical: true)

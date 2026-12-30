@@ -11856,6 +11856,7 @@ export const messages: Messages = {
   "wiki.chatReasonMaintenance": [["text","after maintenance"]],
   "wiki.chatReasonMerge": [["text","after "],["arg","title"],["text"," merged"]],
   "wiki.chatReasonRestore": [["text","restored by you"]],
+  "wiki.chatReasonRestoreByMember": [["text","restored by "],["arg","name"]],
   "wiki.chatRemove": [["text","Remove "],["arg","what"]],
   "wiki.chatRename": [["text","Rename…"]],
   "wiki.chatRenameField": [["text","Chat name"]],

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { acme, clear, drawIn, ME, MEI, OWN, PEOPLE, press, text, VIV } from '../test/teamAccount';
 import { movedByLine, confirmationLine, doneCriterionRowState, doneProvenance } from '../lib/projectDone';
 import { wikiChangeVerb, wikiConfirmedBy, wikiHandledAnswered } from '../lib/wiki';
-import { wikiChatCardLook } from '../lib/wikiChat';
+import { wikiChatCardLook, wikiSeeChangesCause } from '../lib/wikiChat';
 import { wikiViaEntryStatus } from '../lib/wikiDocs';
 import { wikiPlanMeta, wikiPlanVersionRows } from '../lib/wikiPlan';
 import { scheduleHistoryWho, scheduleChangeLineText } from '@orbit/shared';
@@ -160,6 +160,7 @@ const NOBODY_KEPT: Array<[string, (by: DecidedBy) => string | null | undefined, 
   ['a schedule changed by hand', (by) => scheduleHistoryWho(change({}), en, by).text, 'You', 'A member'],
   ['a schedule ended by hand, in the chat', (by) => scheduleChangeLineText(change({ after: { state: 'ENDED', endedReason: 'USER' } }), {}, en, by), 'by you', 'by a member'],
   ['a wiki question answered', (by) => wikiHandledAnswered('Yes', en, by(null)), 'You answered', '“Yes” was the answer'],
+  ['a wiki section restored', (by) => wikiSeeChangesCause({ reason: { kind: 'restore' }, changed: 1 }, en, by(null)), 'Restored by you', 'Restored by a member'],
   ['a wiki entry rejected', (by) => wikiViaEntryStatus({ status: 'rejected' } as never, en, by), 'you', 'Rejected by a member'],
 ];
 

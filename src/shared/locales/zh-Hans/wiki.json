@@ -243,6 +243,7 @@
   "chatReasonMaintenance": "维护后",
   "chatReasonMerge": "合并 {title} 后",
   "chatReasonRestore": "由你恢复",
+  "chatReasonRestoreByMember": "由{name}恢复",
   "chatRemove": "移除 {what}",
   "chatRename": "重命名…",
   "chatRenameField": "对话名称",

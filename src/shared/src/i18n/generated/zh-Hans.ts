@@ -11856,6 +11856,7 @@ export const messages: Messages = {
   "wiki.chatReasonMaintenance": [["text","维护后"]],
   "wiki.chatReasonMerge": [["text","合并 "],["arg","title"],["text"," 后"]],
   "wiki.chatReasonRestore": [["text","由你恢复"]],
+  "wiki.chatReasonRestoreByMember": [["text","由"],["arg","name"],["text","恢复"]],
   "wiki.chatRemove": [["text","移除 "],["arg","what"]],
   "wiki.chatRename": [["text","重命名…"]],
   "wiki.chatRenameField": [["text","对话名称"]],

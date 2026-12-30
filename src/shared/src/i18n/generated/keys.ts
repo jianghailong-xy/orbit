@@ -11857,6 +11857,7 @@ export interface MessageParams {
   "wiki.chatReasonMaintenance": undefined;
   "wiki.chatReasonMerge": { title: string };
   "wiki.chatReasonRestore": undefined;
+  "wiki.chatReasonRestoreByMember": { name: string };
   "wiki.chatRemove": { what: string };
   "wiki.chatRename": undefined;
   "wiki.chatRenameField": undefined;

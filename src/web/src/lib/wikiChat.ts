@@ -1191,8 +1191,8 @@ export const getWikiDocVersions = (spaceId: string, slug: string, key: string) =
 /** See changes' title for one section: `See changes · 3.1 §3`. */
 export const wikiSeeChangesTitle = (where: string, t: WikiT = activeT()): string => t('wiki.chatSeeChangesTitle', { where });
 /** Its line for one write: why, and how many sentences it changed (`After chat … · 1 sentence changed`). */
-export const wikiSeeChangesCause = (version: Pick<WikiDocSectionVersionView, 'reason' | 'changed'>, t: WikiT = activeT()): string =>
-  `${wikiDocVersionHeading(version.reason, t)} · ${wikiDocChanged(version.changed, t)}`;
+export const wikiSeeChangesCause = (version: Pick<WikiDocSectionVersionView, 'reason' | 'changed'>, t: WikiT = activeT(), restorer: string | null = null): string =>
+  `${wikiDocVersionHeading(version.reason, t, restorer)} · ${wikiDocChanged(version.changed, t)}`;
 /** The fold for the versions before the newest one (comment design §12.2: at most four more). */
 export const wikiEarlierChanges = (n: number, t: WikiT = activeT()): string => t('wiki.chatEarlierChanges', { count: String(n) });
 export const WIKI_SEE_CHANGES_SAME = enT('wiki.chatSeeChangesSame');
