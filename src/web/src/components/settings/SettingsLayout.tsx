@@ -460,34 +460,37 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
           )}
         </NavGroup>
 
-        <NavGroup
-          title={t('settings.groupMachines')}
-          add={manages ? { label: t('settings.addMachine'), onClick: () => navigate('/settings/machines/new') } : undefined}
-          empty={runners.length === 0 && !managed?.display.ensure}
-        >
-          {managed?.display.ensure && (
-            <NavRow
-              to="/settings/machines/managed"
-              icon={<PlusOutlined />}
-              label={managedRunnerCopy(t).entry.title}
-              trailing={<span className="settings-nav-meta">{managedRunnerCopy(t).entry.action}</span>}
-            />
-          )}
-          {/* Every seat of the team has its machine: the server's words where Set up would be. */}
-          {seatsTaken(managed?.status) && <p className="settings-nav-note">{seatsTaken(managed?.status)}</p>}
-          {runners.length === 0 ? (
-            // With no machine at all, the group is the one way to register one, as Providers does.
-            <NavRow to="/settings/machines/new" icon={<PlusOutlined />} label={t('settings.addMachine')} />
-          ) : (
-            <MachineRows
-              runners={runners}
-              managedId={managedRunnerId}
-              stateOf={stateOf}
-              managedRowOf={managedRowFor}
-              cloudUpdate={managed?.status.update?.phase === 'available' && !managed.status.betaHeld}
-            />
-          )}
-        </NavGroup>
+        {/* Nothing to list and nothing this person may add: no group. */}
+        {(manages || runners.length > 0 || managed?.display.ensure || seatsTaken(managed?.status)) && (
+          <NavGroup
+            title={t('settings.groupMachines')}
+            add={manages ? { label: t('settings.addMachine'), onClick: () => navigate('/settings/machines/new') } : undefined}
+            empty={runners.length === 0 && !managed?.display.ensure}
+          >
+            {managed?.display.ensure && (
+              <NavRow
+                to="/settings/machines/managed"
+                icon={<PlusOutlined />}
+                label={managedRunnerCopy(t).entry.title}
+                trailing={<span className="settings-nav-meta">{managedRunnerCopy(t).entry.action}</span>}
+              />
+            )}
+            {/* Every seat of the team has its machine: the server's words where Set up would be. */}
+            {seatsTaken(managed?.status) && <p className="settings-nav-note">{seatsTaken(managed?.status)}</p>}
+            {runners.length === 0 ? manages && (
+              // With no machine at all, the group is the one way to register one, as Providers does.
+              <NavRow to="/settings/machines/new" icon={<PlusOutlined />} label={t('settings.addMachine')} />
+            ) : (
+              <MachineRows
+                runners={runners}
+                managedId={managedRunnerId}
+                stateOf={stateOf}
+                managedRowOf={managedRowFor}
+                cloudUpdate={managed?.status.update?.phase === 'available' && !managed.status.betaHeld}
+              />
+            )}
+          </NavGroup>
+        )}
 
         <NavGroup title={t('settings.groupWorkspaces')} add={manages ? { label: t('settings.newWorkspace'), onClick: addWorkspace } : undefined} empty={workspaces.length === 0}>
           <WorkspaceRows workspaces={workspaces} machineOf={machineOf} />
