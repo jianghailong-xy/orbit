@@ -1189,8 +1189,9 @@ public struct BackgroundProc: Equatable, Sendable, Identifiable, Codable {
     /// tray's "5m ago". Optional, so it's nil until an event carrying `ts` lands and old snapshots
     /// still decode (synthesized Codable reads a missing optional as nil). Web parity: `BgShell.startedTs`.
     public var startedAt: String? = nil
-    /// What launched it: `shell` (Bash run_in_background), `agent` (an async Agent call) or
-    /// `workflow` (a Workflow call). Nil on rows from before this existed and on a row known only
+    /// What launched it: `shell` (Bash run_in_background), `agent` (an async Agent call),
+    /// `workflow` (a Workflow call), `job` (a bg_run) or `subagent` (an Orbit SubAgent's run, which
+    /// `TranscriptState.backgroundProcesses` leaves out). Nil on rows from before this existed and on a row known only
     /// from its end. Web parity: `BgShell.kind`.
     public var kind: String? = nil
     /// The runtime's own id for the task — the shell id, the agent id, the workflow's task id — read
