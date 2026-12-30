@@ -41,6 +41,21 @@ final class MacAssistantPanelTests: XCTestCase {
         }
     }
 
+    /// Esc closes the assistant alone: the panel under it stays.
+    func testEscClosesThePanel() async throws {
+        try await shell { app, window, _ in
+            app.toggleMacSessionSettings()
+            app.toggleMacAssistant()
+            try await pump(0.8)
+            NSApp.sendEvent(try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: MacEscapeKeyHandling.escapeKeyCode)))
+            try await pump(0.6)
+            XCTAssertFalse(app.macAssistantOpen)
+            XCTAssertNotNil(find(Self.closeSettings, window), "Esc closed the covered panel too")
+        }
+    }
+
     // MARK: turns with the other right-hand panels
 
     func testThePanelCoversAnotherAndBringsItBack() async throws {
@@ -179,7 +194,7 @@ final class MacAssistantPanelTests: XCTestCase {
         let decided = state == "pending" ? "null" : "\"\(Self.at(0))\""
         return conversation("a1", "Let build-box run 6 sessions at once",
                             "build-box runs at most **4** sessions at once now, and 2 are waiting. It can go up to 6.",
-                            card: #"{"kind":"action","actionId":"x1"}"#, rest: #"""
+                            card: #"{"kind":"change-setting","actionId":"x1"}"#, rest: #"""
         ,"actions":[{"id":"x1","kind":"change-setting","state":"\#(state)","title":"Change a setting","reason":"","decidedAt":\#(decided),
                      "setting":{"key":"machineSessions","title":"build-box · Max concurrent","from":4,"to":6}}]
         """#)
@@ -233,7 +248,8 @@ final class MacAssistantPanelTests: XCTestCase {
 
     // MARK: the shell
 
-    /// The app signed in as Dana on a stub server, on a conversation, its window up.
+    /// The app signed in as Dana on a stub server, on a conversation, its window up and wide enough for the panel to dock
+    /// with the sidebar open, as the board draws it.
     private func shell(capabilities: String = #"{"helpAsk":{"enabled":true}}"#, collapsed: Bool = false, dark: Bool = false,
                        _ body: (AppModel, NSWindow, ShotsStubServer) async throws -> Void) async throws {
         NSApplication.shared.setActivationPolicy(.regular)
@@ -262,13 +278,13 @@ final class MacAssistantPanelTests: XCTestCase {
 
         let controller = NSHostingController(rootView: MainView().environment(app).frame(minWidth: 820, minHeight: 520))
         controller.sceneBridgingOptions = [.toolbars, .title]
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1360, height: 780),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1560, height: 860),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         window.contentViewController = controller
-        window.setContentSize(NSSize(width: 1360, height: 780))
+        window.setContentSize(NSSize(width: 1560, height: 860))
         window.makeKeyAndOrderFront(nil)
         defer { window.orderOut(nil) }
         try await pump(1.5)
